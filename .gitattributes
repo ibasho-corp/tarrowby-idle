@@ -1,0 +1,25 @@
+# Normalize text to LF everywhere: the data files and the generated font
+# atlas must read the same on every platform.
+* text=auto eol=lf
+
+*.png  binary
+*.ico  binary
+*.ttf  binary
+*.otf  binary
+*.wasm binary
+*.ogg  binary
+*.wav  binary
+*.bin  binary
+
+# Generated text: GitHub folds these in a PR's diff, and a PR's size leaves
+# them out (AGENTS.md rule 10). A new generated file (one a command writes)
+# gets a line here.
+Cargo.lock                              linguist-generated
+crates/game/files/font/atlas.ron        linguist-generated
+crates/game/src/app_info.rs             linguist-generated
+# The font source, the input to `cargo shuyi font-atlas`.
+files-src/*.bdf                         linguist-generated
+# The engine's skill pack, copied at the pin, and the Codex loaders
+# `scripts/sync-agent-skills.ps1` writes.
+.claude/skills/shuyi-*/**               linguist-generated
+.agents/skills/**                       linguist-generated

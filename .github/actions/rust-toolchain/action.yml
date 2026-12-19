@@ -1,0 +1,32 @@
+name: Rust toolchain
+description: >-
+  Installs the toolchain rust-toolchain.toml pins (`scripts/install-rust.sh`, which retries a network blip), then
+  moves aside every other toolchain the runner image came with, so
+  Swatinem/rust-cache's key hashes the pinned toolchain alone. rust-cache
+  hashes every installed toolchain's version into its key, and the images
+  GitHub rolls out over days preinstall different `stable`s: two runs of
+  one commit got two keys, and each missed the other's cache (Visions of
+  Shuyi's ticket 1465). Run it after the checkout and before rust-cache.
+
+runs:
+  using: composite
+  steps:
+    # A rename inside rustup's home, not `rustup toolchain uninstall`:
+    # deleting a toolchain's thousands of files takes tens of seconds on
+    # Windows, and the folder moved out of `toolchains/` is no longer
+    # listed. Nothing in the job runs the image's `stable`.
+    - name: Keep only the pinned toolchain
+      shell: bash
+      run: |
+        bash scripts/install-rust.sh
+        active=$(rustup show active-toolchain | cut -d' ' -f1)
+        home=$(rustup show home)
+        if command -v cygpath > /dev/null; then home=$(cygpath -u "$home"); fi
+        mkdir -p "$home/toolchains-set-aside"
+        for toolchain in $(rustup toolchain list --quiet); do
+          if [ "$toolchain" != "$active" ]; then
+            echo "Setting aside $toolchain"
+            mv "$home/toolchains/$toolchain" "$home/toolchains-set-aside/"
+          fi
+        done
+        rustup toolchain list

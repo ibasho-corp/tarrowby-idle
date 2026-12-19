@@ -85,6 +85,15 @@
         hint: "react to an action (the keymap names the keys), or name a key through the player's keymap",
     ),
 
+    // `cargo shuyi check-text` (and `lint`, which runs it): no screen text
+    // written as a string literal in the game's code; a screen asks for its
+    // text by key from `files/en.ron`.
+    check_text: (
+        dir: "crates/game/src",
+        max_literals: 0,
+        hint: "put the text in crates/game/files/en.ron and ask for it by key",
+    ),
+
     // The game's own license texts (its font's): each goes whole into the
     // `NOTICES.txt` of every package the engine's tools make, beside the
     // notices of the crates and files they put in.
