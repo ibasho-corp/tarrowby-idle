@@ -1,0 +1,100 @@
+// The worked example of shuyi-balance-bots, a script of contract
+// commands run on a game made with `shuyi new <dir> --template grid`: the
+// engine's random bot plays it with `playtest`, the stage's plain bot run
+// with no checks; then two named bots, a random one and a rollout bot,
+// play it 20 times each, judged by the bands of a data file.
+Example(
+    template: "grid",
+    steps: [
+        // A plain bot run: 5 tries, how each ended, and a record of each.
+        // A new game's plan has one bot and no checks, so nothing is judged.
+        Shuyi(args: ["playtest", "--tries", "5"], expect: [
+            Is("/result/0/entrants/0/name", "random"),
+            Has("/result/0/entrants/0/outcomes"),
+            Has("/result/0/entrants/0/tries/4/record"),
+            Is("/result/0/report/checks", "[]"),
+        ]),
+        // The rules make a copy of the stage as your piece knows it: the
+        // luck to come redrawn, which a bot that plans plays on.
+        Edit(
+            file: "crates/rules/src/lib.rs",
+            find: "    Dir, Grid, Pos, RandomSource, Sides, SimRng, TerrainId, TerrainNames, TurnRules,",
+            replace: "    Determinize, Dir, Grid, Pos, RandomSource, Sides, SimRng, TerrainId, TerrainNames, TurnRules,",
+        ),
+        Edit(
+            file: "crates/rules/src/lib.rs",
+            find: "impl Sides for Stage {",
+            replace: "impl Determinize for Stage {\n    /// The stage with the wanderer's luck to come drawn from `seed`: your\n    /// piece can't know it. Nothing else is hidden.\n    fn determinize(&self, _: Player, seed: u64) -> Self {\n        Self {\n            rng: SimRng::new(seed),\n            ..self.clone()\n        }\n    }\n}\n\nimpl Sides for Stage {",
+        ),
+        // The entrants, how a try is measured and the plan, beside the
+        // stage's tools, and the checks as data.
+        Write(to: "crates/game/src/stages/top_down_grid/bots.rs", from: "example/bots.rs"),
+        Write(to: "crates/game/playtest.ron", from: "example/playtest.ron"),
+        Edit(
+            file: "crates/game/src/stages/top_down_grid.rs",
+            find: "#[cfg(feature = \"tools\")]\nmod tools;",
+            replace: "#[cfg(feature = \"tools\")]\nmod bots;\n#[cfg(feature = \"tools\")]\nmod tools;",
+        ),
+        // The stage's plan is now theirs, in place of its bot run.
+        Edit(
+            file: "crates/game/src/stages/top_down_grid/tools.rs",
+            find: "    /// The stage's bot run ([`playtest_plan`]); the game's options don't\n    /// change it.",
+            replace: "    /// `playtest`: the stage's two bots, judged by `playtest.ron`.",
+        ),
+        Edit(
+            file: "crates/game/src/stages/top_down_grid/tools.rs",
+            find: "        Ok(playtest_plan(self.map()?))",
+            replace: "        super::bots::plan(&self.map()?)",
+        ),
+        // Tool code isn't a screen's: check-text skips it.
+        Edit(
+            file: "shuyi.ron",
+            find: "            \"crates/game/src/stages/top_down_grid/tools.rs\",",
+            replace: "            \"crates/game/src/stages/top_down_grid/tools.rs\",\n            \"crates/game/src/stages/top_down_grid/bots.rs\",",
+        ),
+        // Each entrant plays 20 tries from seeds 0 to 19, every core at
+        // once, and each check gives its verdict.
+        Shuyi(args: ["playtest", "--tries", "20"], expect: [
+            // One answer per stage: this game has one.
+            Is("/result/0/entrants/0/name", "random"),
+            Is("/result/0/entrants/1/name", "rollout"),
+            Has("/result/0/entrants/1/seconds_per_try"),
+            Is("/result/0/report/entrants/1/tries/19/seed", "19"),
+            // Each band's verdict, in the checks' order: both rates are in
+            // their bands, and the rollout bot wins in fewer turns.
+            Is("/result/0/report/checks/0/found/Rate/verdict", "Within"),
+            Is("/result/0/report/checks/1/found/Rate/verdict", "Within"),
+            Is("/result/0/report/checks/2/found/Median/verdict", "Pass"),
+            Is("/result/0/report/blocked", "false"),
+        ]),
+        // One entrant alone, and the report kept in a file: a check that
+        // names an entrant who doesn't play is left out.
+        Shuyi(args: ["playtest", "--entrant", "rollout", "--tries", "10", "--report", "playtest.json"], expect: [
+            Is("/result/0/entrants/0/name", "rollout"),
+            Is("/result/0/report/checks/0/check/Rate/entrant", "rollout"),
+        ]),
+        Holds(file: "playtest.json", text: "\"op\": \"playtest\""),
+        // A band the bot misses is a verdict: too hard, since the whole of
+        // its 95% interval, 1–23% for 1 win in 20, is under the band. Only
+        // a rate under its floor fails the run.
+        Edit(
+            file: "crates/game/playtest.ron",
+            find: "        band: (min: 0, max: 20),",
+            replace: "        band: (min: 30, max: 60),\n        floor: Some(25),",
+        ),
+        Shuyi(args: ["playtest", "--entrant", "random", "--tries", "20"], ok: false, expect: [
+            Is("/result/0/report/checks/0/found/Rate/verdict", "Below"),
+            Is("/result/0/report/checks/0/found/Rate/interval/0", "1"),
+            Is("/result/0/report/checks/0/found/Rate/interval/1", "23"),
+            Is("/result/0/report/blocked", "true"),
+        ]),
+        Edit(
+            file: "crates/game/playtest.ron",
+            find: "        band: (min: 30, max: 60),\n        floor: Some(25),",
+            replace: "        band: (min: 0, max: 20),",
+        ),
+        Shuyi(args: ["lint"], expect: [Is("/result/findings", "[]")]),
+        Cargo(args: ["fmt", "--all", "--check"]),
+        Cargo(args: ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
+    ],
+)

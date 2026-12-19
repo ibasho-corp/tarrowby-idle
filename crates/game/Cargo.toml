@@ -1,0 +1,58 @@
+[package]
+name = "wurmvor-idle"
+description = "Wurmvor Idle: a game on Shuyi Engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The game's code calls it `game` whatever the game is called.
+name = "game"
+
+[[bin]]
+name = "wurmvor-idle"
+path = "src/main.rs"
+
+[[example]]
+# The game's tool program: `cargo shuyi <command>` runs it (shuyi.ron).
+name = "tools"
+required-features = ["tools"]
+
+[lints]
+workspace = true
+
+[features]
+# `tools`: the engine's tools for the game (`shuyi_cli::BasicTools`) and
+# its Harness, for its tool program and its tests.
+tools = ["dep:shuyi-cli"]
+# `link`: the live link, so `cargo shuyi attach` reaches the game running
+# in its window: `SHUYI_LINK=0 cargo run --features link`, in a debug
+# build. Off by default.
+link = ["shuyi-app/link"]
+# `packed`: the game's files are read from the pack beside the program
+# (`<package>.pack`), which `cargo shuyi export` bakes, in place of being
+# embedded. A release export of the desktop or the web turns it on;
+# `cargo run` and `cargo shuyi run` embed the files.
+packed = []
+
+[dependencies]
+# The engine: what the game names (`shuyi::prelude`), how it starts, the
+# macroquad backend (the window, input devices, audio and storage) and the
+# modules it turns on.
+shuyi.workspace = true
+shuyi-cli = { workspace = true, optional = true }
+# The macroquad backend, named for its `link` feature.
+shuyi-app = { workspace = true, optional = true }
+# The engine's assets, for their `sfx` feature: the sounds in
+# `files/sfx/` are sound effects written as a few numbers (`.sfx.ron`),
+# which the game renders as it loads them.
+shuyi-assets = { workspace = true, features = ["sfx"] }
+
+[package.metadata.cargo-machete]
+# Named for their features (`link`, `sfx`), not their code.
+ignored = ["shuyi-app", "shuyi-assets"]
+
+[dev-dependencies]
+# The Harness and the tools, for the tests in tests/.
+"wurmvor-idle" = { path = ".", features = ["tools"] }

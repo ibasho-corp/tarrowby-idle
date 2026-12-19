@@ -1,0 +1,66 @@
+# Wurmvor Idle: a game on Shuyi Engine, made with `shuyi new`.
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+# The engine's crates. Until its first release on crates.io a game
+# depends on the engine's repository at a commit (its README).
+# `shuyi` is the engine by its front door: `shuyi add <module>` turns on
+# a module's feature here.
+shuyi = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi-cli = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+# The macroquad backend, already under `shuyi`, named for its `link`
+# feature (the game crate's).
+shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+# The engine's assets, already under `shuyi`, named for the `sfx` feature
+# (the game crate's).
+shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Quick rebuilds: no debug info in dev and test builds, which takes about
+# a third off each rebuild's link. A panic still names its file and line;
+# a backtrace names functions only. For lines in backtraces, or to step
+# through the game in a debugger, set `debug = "line-tables-only"` (or
+# `true`). The engine and the other crates are built optimized, so the
+# game runs at speed in a debug build.
+[profile.dev]
+debug = false
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# The engine's sound and its old sound library each bring a crate that links
+# the system's ALSA library, which Cargo allows once in a build, on every
+# system. Until the old library leaves the engine, the engine gives it the
+# same bindings under its name, and Cargo reads that from here alone.
+[patch.crates-io]
+quad-alsa-sys = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }

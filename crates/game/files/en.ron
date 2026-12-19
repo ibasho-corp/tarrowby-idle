@@ -1,0 +1,27 @@
+// Wurmvor Idle's English: every screen's text by key. A `{name}` that is an
+// action's name shows the player's key for it ({Confirm}).
+{
+    // The keys and layouts the engine names.
+    "keys.not_mapped": "! not mapped",
+    "keys.arrows": "arrows",
+    "keys.chord_join": "+",
+    "layout.arrows": "Arrows",
+
+    // The title.
+    "title.name": "Wurmvor Idle",
+    "title.subtitle": "made with Shuyi Engine",
+    // Shown when the game has a stage to start.
+    "title.play": "{Confirm} play",
+    "title.help": "{Cancel} leave",
+
+    // The engine's pause menu and end of a run (`shuyi::ui::screens::run`),
+    // for a stage that opens them. Their help lines name the keys for
+    // Confirm and Cancel as {confirm} and {cancel}.
+    "pause.title": "Paused",
+    "pause.resume": "Resume",
+    "pause.quit": "Back to the title",
+    "pause.help": "{confirm} choose · {cancel} resume",
+    "over.again": "Play again",
+    "over.title": "Back to the title",
+    "over.help": "{confirm} choose · {cancel} title",
+}

@@ -1,0 +1,175 @@
+name: Engine changes
+
+# Once a week, what changed in the engine since this game's pin, the
+# engine's commit or release in Cargo.lock (`cargo shuyi changes`, the
+# engine's ADR-0171): each change past it, and where the game's code holds
+# what a migration renames. While there is something, one open issue
+# labelled `engine-changes` holds it, edited each week; once the pin is
+# current, the issue is closed. An agent or a person moves the pin from it:
+# the answer is the plan.
+#
+# It reads the engine's public site
+# (https://shuyi.dev/changes/changes.json) and, when the pin is in no
+# entry of the feed, asks GitHub's API where the pin lies (newer than the
+# feed or older, the engine's ADR-0219). It writes the issue, and asks
+# GitHub, with this repository's own token: the engine holds none of
+# yours. Delete this file to turn it off.
+#
+# Only a run on the default branch writes the issue (edits, creates or
+# closes it): the issue holds the default branch's plan. A run started by
+# hand on another branch answers for that branch's pin in its log, and
+# leaves the issue as it was.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# One run at a time: two runs that both find no open issue would each
+# create one.
+concurrency:
+  group: engine-changes
+  cancel-in-progress: false
+
+env:
+  # Downloads outlast a runner's network blip of a few minutes: cargo's
+  # 40 retries wait at least 380 seconds, rustup retries a component's
+  # download.
+  CARGO_NET_RETRY: 40
+  RUSTUP_MAX_RETRIES: 10
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: engine changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/install-rust.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'schedule' }}
+      - name: Set up Linux
+        run: bash scripts/setup-linux.sh
+      # The feed is fetched once, so both answers read the same one.
+      # `--json` says whether it ran and whether the pin is current; the
+      # text is the issue's body. An error (no network, a feed this game's
+      # tools can't read, a pin GitHub couldn't place: SH3023) fails the
+      # run and leaves the issue as it was. SH3022 (the pin is past the
+      # feed's end: the site hasn't published since) is no error here: the
+      # step says `past_feed=true`, and the steps below close the issue,
+      # which lists changes the game already has, and fail the run.
+      - name: What changed since the pin
+        id: changes
+        env:
+          FEED_URL: https://shuyi.dev/changes/changes.json
+          # GitHub's API answers 60 requests an hour to a runner's address
+          # with no token, shared with every other job on it.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          feed="$RUNNER_TEMP/feed.json"
+          curl -fsSL --retry 40 --retry-delay 10 --retry-all-errors -o "$feed" "$FEED_URL"
+          cargo shuyi changes --feed "$feed" --json > "$RUNNER_TEMP/changes.json" || true
+          if jq -e '.code == "SH3022"' "$RUNNER_TEMP/changes.json" > /dev/null; then
+            jq -r '.error' "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/past.txt"
+            cat "$RUNNER_TEMP/past.txt"
+            echo "past_feed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! jq -e '.error == null' "$RUNNER_TEMP/changes.json" > /dev/null; then
+            cat "$RUNNER_TEMP/changes.json"
+            echo "::error::cargo shuyi changes didn't run"
+            exit 1
+          fi
+          current=$(jq -r '.ok' "$RUNNER_TEMP/changes.json")
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          if [ "$current" != true ]; then
+            # Something new exits 1 with the answer on stdout; an error
+            # (also 1 when the feed can't be read) has its code on stderr.
+            status=0
+            cargo shuyi changes --feed "$feed" > "$RUNNER_TEMP/text.md" 2> "$RUNNER_TEMP/text.err" || status=$?
+            if [ "$status" != 1 ] || [ ! -s "$RUNNER_TEMP/text.md" ] || grep -q 'error\[SH' "$RUNNER_TEMP/text.err"; then
+              cat "$RUNNER_TEMP/text.md" "$RUNNER_TEMP/text.err"
+              echo "::error::cargo shuyi changes didn't answer (exit $status)"
+              exit 1
+            fi
+            {
+              echo "What changed in the engine since this game's pin, from \`cargo shuyi changes\`"
+              echo "(\`.github/workflows/engine-changes.yml\`, edited each week)."
+              echo
+              cat "$RUNNER_TEMP/text.md"
+            } > "$RUNNER_TEMP/body.md"
+            # An issue's body holds at most 65 536 characters.
+            if [ "$(wc -c < "$RUNNER_TEMP/body.md")" -gt 60000 ]; then
+              head -c 60000 "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/cut.md"
+              printf '\n\n…cut here: run `cargo shuyi changes` for the rest.\n' >> "$RUNNER_TEMP/cut.md"
+              mv "$RUNNER_TEMP/cut.md" "$RUNNER_TEMP/body.md"
+            fi
+            cat "$RUNNER_TEMP/body.md"
+          fi
+      - name: Keep the engine-changes issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT: ${{ steps.changes.outputs.current }}
+          PAST_FEED: ${{ steps.changes.outputs.past_feed }}
+          REF: ${{ github.ref }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          # The issue holds the default branch's plan: a run on another
+          # branch (started by hand) answers for that branch's pin, so it
+          # prints the answer and writes nothing, on every path.
+          if [ "$REF" != "$DEFAULT_REF" ]; then
+            echo "This run is on $REF, not $DEFAULT_REF: the engine-changes issue is left as it was. Its answer:"
+            if [ "$PAST_FEED" = true ]; then
+              cat "$RUNNER_TEMP/past.txt"
+            elif [ "$CURRENT" = true ]; then
+              echo "the engine pin is current"
+            else
+              cat "$RUNNER_TEMP/body.md"
+            fi
+            exit 0
+          fi
+          issue=$(gh issue list --label engine-changes --state open --json number --jq '.[0].number // empty')
+          if [ "$PAST_FEED" = true ]; then
+            # The feed ends before the pin: an open issue lists changes the
+            # game already has.
+            if [ -n "$issue" ]; then
+              {
+                echo "The engine's change feed ends before this game's pin, so it holds nothing new:"
+                echo
+                echo "> $(cat "$RUNNER_TEMP/past.txt")"
+                echo
+                echo "This workflow fails until the engine's site publishes past the pin."
+              } > "$RUNNER_TEMP/past.md"
+              gh issue close "$issue" --comment "$(cat "$RUNNER_TEMP/past.md")"
+            fi
+            exit 0
+          fi
+          if [ "$CURRENT" = true ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "the engine pin is current"
+            fi
+            exit 0
+          fi
+          gh label create engine-changes --force --color 0e8a16 \
+            --description "What changed in the engine since this game's pin"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --title "Engine changes since this game's pin" \
+              --label engine-changes --body-file "$RUNNER_TEMP/body.md"
+          fi
+      # Red until the site publishes past the pin, so a stale feed shows.
+      - name: The feed ends before the pin
+        if: steps.changes.outputs.past_feed == 'true'
+        run: |
+          cat "$RUNNER_TEMP/past.txt"
+          echo "::error::the engine's change feed ends before this game's pin (SH3022)"
+          exit 1

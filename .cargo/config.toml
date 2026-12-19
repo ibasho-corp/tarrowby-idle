@@ -1,0 +1,25 @@
+[alias]
+# The engine's tools on this game: `cargo shuyi check`, `cargo shuyi run
+# --script "Right Right"`, `cargo shuyi playtest --tries 20`... (`cargo shuyi` alone
+# lists them). They run in the game's own tool program.
+shuyi = "run -q -p wurmvor-idle --example tools --features tools --"
+
+# On Windows with the GNU toolchain, rustup's own linker lacks import
+# libraries macroquad needs: link with MSYS2's mingw-w64 instead
+# (`cargo shuyi doctor` says how to install it).
+#
+# gcc links with LLVM's lld (MSYS2's mingw-w64-x86_64-lld), not GNU ld: a
+# link holds about a tenth of the memory and is 2 to 4 times faster. `-B`
+# has gcc find `ld.lld` in MSYS2's folder even when it isn't on PATH.
+# `cargo shuyi doctor` checks that lld is installed, and `shuyi export`
+# keeps these flags in a release. To link with GNU ld instead, remove the
+# `rustflags` line and the `[env]` table.
+[target.x86_64-pc-windows-gnu]
+linker = "C:/msys64/mingw64/bin/gcc.exe"
+ar = "C:/msys64/mingw64/bin/ar.exe"
+rustflags = ["-C", "link-arg=-fuse-ld=lld", "-C", "link-arg=-BC:/msys64/mingw64/bin/"]
+
+# winapi's bundled import libraries hold GNU ld scripts, which lld refuses:
+# with this set, winapi links the system's import libraries instead.
+[env]
+WINAPI_NO_BUNDLED_LIBRARIES = "1"

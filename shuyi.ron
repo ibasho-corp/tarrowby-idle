@@ -1,0 +1,162 @@
+// Wurmvor Idle's project file: what `cargo shuyi <command>` (the engine's
+// tools) builds and runs here. Paths are from this folder.
+(
+    command: "cargo shuyi",
+
+    // Who the game is, the same on every target. `cargo shuyi check
+    // --target all` checks it; `cargo shuyi app-info` writes it into
+    // `code`, which the game's binary reads (`app_info::APP`): run it after
+    // each change here.
+    app: (
+        // The name players see.
+        name: "Wurmvor Idle",
+        // Its reverse-DNS id, unique to the game: the folder its saves are
+        // kept in follows it. Set your own (`io.github.<you>.<game>`)
+        // before you hand out a build, and never change it after.
+        id: "com.ibasho.wurmvor",
+        // Its version, semver; without it, the crate's (`Cargo.toml`).
+        // version: "0.1.0",
+        // A number that only grows from one build handed out to the next.
+        // build: 1,
+        // Who publishes it.
+        // publisher: "",
+        // The Rust file `app-info` writes.
+        code: "crates/game/src/app_info.rs",
+        // The game's icon: one square PNG, 512 pixels a side or more, which
+        // the tools downscale to every size a target asks.
+        // icon: "art/icon.png",
+        // Where `app-info` writes the window's icons, 16, 32 and 64 pixels,
+        // which `code` reads; outside `files/`, so they are embedded once.
+        window_icons: "crates/game/icon",
+        // Any of those sizes drawn by hand, each a square PNG of its side,
+        // used as it is in place of downscaling the icon.
+        // icon_sizes: { 16: "art/icon-16.png", 32: "art/icon-32.png" },
+        // The name of the folder its saves are kept in, in place of
+        // the id.
+        storage: "wurmvor",
+    ),
+
+    // The game's tool program, for the commands that run the game:
+    // frame-png, lang-status, font-atlas, check, run, scene, replay,
+    // playtest, import.
+    game: (package: "wurmvor-idle", example: "tools", features: ["tools"]),
+
+    // The folder of the game's files, which `cargo shuyi run --watch` lays
+    // over the embedded ones.
+    assets: "crates/game/files",
+
+    // `cargo shuyi font-atlas files-src/ter-u16n.bdf crates/game/files/font`:
+    // the atlas of Terminus. It runs the game and keeps the characters its
+    // text uses, and every glyph the engine's screens draw (these, which the
+    // game's loader requires too); `cargo shuyi check` names a character
+    // the atlas lacks.
+    font_atlas: (
+        required_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·…─│┌┐└┘├┤┬┴┼═║╔╗╚╝▓▲▼◄►",
+        readme: "README.md",
+    ),
+
+    // `cargo shuyi check --target all`: the targets the game ships on (the
+    // engine's profiles, `targets/` in its repository), each with its
+    // frame in pixels (48 × 24 cells of 8 × 16), its scale (`integer`, or
+    // `fit` to fill the window, drawn sharp; it matches the game's
+    // `GameSettings::DEFAULT_SCALE`) and its smallest text's height (the
+    // font's cell).
+    targets: {
+        "desktop": (frame: (384, 384), scale: integer, text_px: 16),
+        "web": (frame: (384, 384), scale: integer, text_px: 16),
+    },
+
+    // `cargo shuyi web`: the web build, the page and the game's `.wasm` in
+    // `dist` (serve that folder over HTTP to play it; `--release` for
+    // players). `crates/game/build.rs` gives the binary the link argument
+    // the page's JS plugins need.
+    web: (
+        package: "wurmvor-idle",
+        bin: "wurmvor-idle",
+        title: "Wurmvor Idle",
+        dist: "dist/web",
+    ),
+
+    // `cargo shuyi check-keys`: no key named in the game's code or text.
+    check_keys: (
+        rust: ["crates/game/src"],
+        assets: ["crates/game/files"],
+        not_text: ["crates/game/files/keymap.ron"],
+        hint: "react to an action (the keymap names the keys), or name a key through the player's keymap",
+    ),
+
+    // The game's own license texts (its font's): each goes whole into the
+    // `NOTICES.txt` of every package the engine's tools make, beside the
+    // notices of the crates and files they put in.
+    notices: (texts: ["crates/game/files/font/Terminus-LICENSE.txt"]),
+
+    // `cargo shuyi export <target> --edition <name>`: the game's editions,
+    // each built from its own folder of files and its own features, on any
+    // target. A public demo built from a folder that holds only what is out
+    // ships nothing else: what a build never embeds, nobody can dig out of
+    // it. `default_features` is always written, so the demo never turns on a
+    // default that only the full game has, and `never_features` refuses a
+    // build that does anyway. `disclosure` lists what its packages may hold,
+    // and `canaries` texts written only in what isn't out yet: a package that
+    // holds one is refused.
+    // editions: {
+    //     "public-demo": (
+    //         default_features: false,
+    //         never_features: ["full"],
+    //         content: "crates/game/files-demo",
+    //         disclosure: (canaries: ["CHAPTER-TWO-IS-NOT-OUT"]),
+    //     ),
+    //     "full": (default_features: true, content: "crates/game/files"),
+    // },
+
+    // `cargo shuyi private-assets`: the files Wurmvor Idle may not hand out (its
+    // writing, art and sounds), kept in a second repository so they can't be
+    // copied from the public code. It checks them out into `private/`
+    // (git-ignored) at the commit `private.rev` names; `--pin` writes that
+    // commit once a change there is pushed to its `main`. The build lays
+    // `private/files/` over `crates/game/files/` whenever the checkout is
+    // there; without it the game builds and runs on its public files.
+    private_assets: (
+        url: "https://github.com/ibasho-corp/wurmvor-idle-assets.git",
+        checkout: "private",
+        pin_file: "private.rev",
+        // `files/`, laid over the game's files, and `docs/`, the story and
+        // design documents, which no build reads.
+        folders: ["files", "docs"],
+        // The bought packs as they came, which `--library` brings too.
+        library: "library",
+        no_access: "https://github.com/ibasho-corp/wurmvor-idle-assets.git is the private repository of Wurmvor Idle's files: without access to it, the game builds and runs on its public files (crates/game/files/). Ask its owner for access, or sign in to git as someone who has it.",
+        // `cargo shuyi check-leaks`, which CI runs: no tracked file quotes a
+        // line of the private scripts or a row of the private maps, and no
+        // job that checks them out caches `target/` or uploads an artifact
+        // but these. Its other rules (`phrase`, `short`, `row`, `unsearched`,
+        // `action`) keep their defaults.
+        leaks: (
+            uploads: [
+                // A release's package (export.yml), which publishes the
+                // private files inside the program anyway: uploaded as it
+                // is from a private repository, sealed from a public one.
+                (workflow: "export.yml", job: "export", artifact: "package-${{ inputs.target }}"),
+            ],
+        ),
+    ),
+
+    // How `shuyi new` made this game: its template, at its version, and
+    // every answer, the defaults among them. `shuyi new` printed the
+    // command that makes it again.
+    created_with: (
+        template: "shuyi-default",
+        version: "1.0.0",
+        answers: {
+            "examples": ["yes"],
+            "kind": ["tactics"],
+            "online": ["none"],
+            "perspective": [],
+            "private-files": ["yes"],
+            "scripting": ["none"],
+            "state": ["plain"],
+            "targets": ["desktop", "web"],
+            "world-drawing": ["flat"],
+        },
+    ),
+)
