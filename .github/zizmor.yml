@@ -1,0 +1,8 @@
+# Findings wrong for this repository, each with why (security.yml's zizmor).
+rules:
+  unpinned-images:
+    ignore:
+      # export.yml, the engine template's, builds in the image its caller
+      # names: the one `cargo shuyi export --plan` gives, pinned by its
+      # digest (the engine's `.github/zizmor.yml` ignores the same line).
+      - export.yml:74

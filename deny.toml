@@ -1,0 +1,76 @@
+# Supply-chain policy for cargo-deny (security.yml's `deny` job).
+#
+# The [licenses] allow list is the permissive list of AGENTS.md's licensing
+# rule: no copyleft, no non-commercial, nothing that costs money. Never add
+# a denied license here. An unknown or custom license needs a
+# [[licenses.clarify]] or [licenses.exceptions] entry with a comment saying
+# why it is safe to ship commercially, and the PR that adds it says so.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+db-path = "$CARGO_HOME/advisory-dbs"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Every RUSTSEC advisory is denied unless it is ignored here, with a reason.
+# The one below is in macroquad's dependency tree (under the engine), with
+# no fixed version upstream; revisit at each engine pin move.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser (via fontdue via macroquad) is unmaintained, under the engine; no fix upstream; revisit at an engine pin move" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "Unlicense",
+    "OFL-1.1", # only if a font crate needs it
+]
+confidence-threshold = 0.9
+exceptions = []
+
+[licenses.private]
+# Our own crates are proprietary (LICENSE) and publish = false.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace crates depend on each other by path with no version requirement,
+# which cargo-deny otherwise flags as a wildcard.
+allow-wildcard-paths = true
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Shuyi Engine, pinned by revision in Cargo.toml until its first release on
+# crates.io. Its crates are MIT OR Apache-2.0.
+allow-git = ["https://github.com/ibasho-corp/shuyi-engine"]
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

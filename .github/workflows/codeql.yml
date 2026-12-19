@@ -1,0 +1,76 @@
+name: CodeQL
+
+# CodeQL for the workflows (`actions`) and the Rust code, weekly and on
+# every pull request (as Visions of Shuyi runs it). Code scanning's
+# "default setup" stays off on this repository: this workflow is the setup.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 7 * * 1" # weekly, Monday 07:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push to main is never cancelled: keyed by the commit, so each push is
+  # analyzed. A pull request's newer commit supersedes its older one.
+  group: codeql-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  # The one required check of this workflow: a ruleset names one stable
+  # check instead of each matrix leg's name.
+  codeql-result:
+    name: codeql-result
+    if: always()
+    needs: [analyze]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read the pull request's head now (scripts/ci-result.sh).
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-result.sh
+          sparse-checkout-cone-mode: false
+      # A cancelled leg is red only on the commit still at the head: a run
+      # a newer push cancelled passes with a notice.
+      - name: Fail if a needed job failed, or was cancelled on the head commit
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-result.sh

@@ -1,0 +1,25 @@
+# Words typos (security.yml) reads as misspellings that are ours. A new
+# entry says where the word comes from. Never allow a fragment of a commit
+# hash as a word: `extend-ignore-re` below skips hashes.
+
+[default.extend-words]
+# The game's working title and its crate, app id and save folder
+# (`wurmvor-idle`, `com.ibasho.wurmvor`).
+wurmvor = "wurmvor"
+# The idle game Nick named as the UX reference (AGENTS.md, *Melvor Idle*).
+melvor = "melvor"
+
+[default]
+# Commit hashes (an engine rev, a private.rev pin): typos splits them into
+# fragments like "ba". A hex run is skipped only when it holds a digit, so a
+# hex-only word like "deadbeef" is still read.
+extend-ignore-re = ['\b[0-9a-f]*[0-9][0-9a-f]*\b']
+
+[files]
+# Vendored third-party font data and the atlas generated from it: not our
+# prose, never edited by hand.
+extend-exclude = [
+    "files-src/*.bdf",
+    "crates/game/files/font/atlas.ron",
+    "crates/game/files/font/Terminus-LICENSE.txt",
+]

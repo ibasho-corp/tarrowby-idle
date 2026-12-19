@@ -2,7 +2,9 @@ name: CI
 
 # The gates (AGENTS.md): tests are the review. Cargo.lock is committed, and
 # the build and the tests use it as it is (`--locked`). release.yml runs
-# these gates first, as a reusable workflow.
+# these gates first, as a reusable workflow. `ci-result` is the one
+# required check a ruleset on `main` names; `sonar` reports to SonarCloud
+# and skips cleanly until the repository has the secret SONAR_TOKEN.
 
 on:
   pull_request:
@@ -11,6 +13,8 @@ on:
   workflow_call:
     secrets:
       PRIVATE_ASSETS_KEY:
+        required: false
+      SONAR_TOKEN:
         required: false
 
 permissions:
@@ -24,6 +28,11 @@ env:
   RUSTUP_MAX_RETRIES: 10
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Every proptest in a pull request's or main's run draws from this one
+  # seed, so a red is about the change and is reproduced with the same
+  # variable locally (`PROPTEST_RNG_SEED=150 cargo test`). Random seeds get
+  # a workflow of their own later (ticket 0107).
+  PROPTEST_RNG_SEED: "150"
 
 jobs:
   gates:
@@ -53,7 +62,8 @@ jobs:
         uses: ./.github/actions/private-files
         with:
           key: ${{ secrets.PRIVATE_ASSETS_KEY }}
-      - run: bash scripts/install-rust.sh
+      # The pinned toolchain alone, so rust-cache's key is stable.
+      - uses: ./.github/actions/rust-toolchain
       # No cache may embed the private files either: `target/` holds builds
       # that do, and a pull request's run, a fork's too, may restore its
       # base branch's caches. A game with private files caches only the
@@ -80,6 +90,12 @@ jobs:
         run: cargo shuyi check-keys
       - name: No key, no screen text in the code, and the rules kept pure
         run: cargo shuyi lint
+      - name: No screen text written as a string literal
+        run: cargo shuyi check-text
+      - name: Every skill keeps the engine's skill rules
+        run: cargo shuyi check-skills .claude/skills
+      - name: The game's identity is what shuyi.ron says
+        run: cargo shuyi app-info --check
       # A game with private files: no tracked file quotes a line of their
       # scripts or a row of their maps, and no job that checks them out
       # caches target/ or uploads an artifact `shuyi.ron` doesn't allow.
@@ -87,3 +103,81 @@ jobs:
       - name: No public file quotes the private files
         if: hashFiles('.github/actions/private-files/action.yml') != ''
         run: cargo shuyi check-leaks
+
+  # SonarCloud's analysis: coverage from the tests and clippy's findings, on
+  # the public files only (no private checkout, so its reports and its
+  # cache hold nothing private). It skips, green, without the secret
+  # SONAR_TOKEN (the project is imported at sonarcloud.io by the owner), and
+  # in a release's run.
+  sonar:
+    name: sonar
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Skip without SonarCloud
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice::No SONAR_TOKEN secret on this repository, so the SonarCloud analysis is skipped."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SONAR_TOKEN != ''
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/rust-toolchain
+        if: env.SONAR_TOKEN != ''
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.SONAR_TOKEN != ''
+        with:
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      - name: Set up Linux
+        if: env.SONAR_TOKEN != ''
+        run: bash scripts/setup-linux.sh
+      - name: Add the coverage tools
+        if: env.SONAR_TOKEN != ''
+        run: bash scripts/install-rust.sh component add llvm-tools-preview
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        if: env.SONAR_TOKEN != ''
+        with:
+          tool: cargo-llvm-cov
+      # The JSON report is the one SonarCloud imports; the gates job is the
+      # one that fails on a warning.
+      - name: Clippy's report
+        if: env.SONAR_TOKEN != ''
+        run: cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings > clippy.json || true
+      - name: The tests, with coverage
+        if: env.SONAR_TOKEN != ''
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+      - name: SonarCloud scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+
+  # The one required check of this workflow: a ruleset names it instead of
+  # each job, so a job added here is required by adding it to `needs`.
+  ci-result:
+    name: ci-result
+    if: always()
+    needs: [gates, sonar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read the pull request's head now (scripts/ci-result.sh).
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-result.sh
+          sparse-checkout-cone-mode: false
+      # A cancelled job is red only on the commit still at the head: a run
+      # a newer push cancelled passes with a notice.
+      - name: Fail if a needed job failed, or was cancelled on the head commit
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-result.sh
