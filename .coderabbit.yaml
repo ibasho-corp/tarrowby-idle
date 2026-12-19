@@ -1,0 +1,113 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews a PR only when an agent asks, once, for the PRs that
+# add an ADR and change code (the work-ticket skill, §6; as the engine's
+# ADR-0233 does). Its comments are advice. It reads AGENTS.md, CLAUDE.md
+# and the skills by default, so the repository's rules are not repeated
+# here.
+
+language: en-US
+tone_instructions: >-
+  Plain and short. No praise, no emoji. Name the bug, the input that
+  shows it and the fix. Say nothing about style a formatter settles.
+early_access: false
+
+reviews:
+  profile: chill
+  # The PR's body is the agent's and Nick's: the bot never edits it.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: true
+  # The title is the ticket's (`[NNNN] …`): no word in one asks the bot
+  # to rewrite it.
+  auto_title_placeholder: "coderabbit-title-placeholder-never-used"
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  collapse_walkthrough: true
+  changed_files_summary: true
+  review_status: true
+  # Its status never blocks a merge: tests are the review.
+  fail_commit_status: false
+  auto_approvals:
+    enabled: false
+
+  auto_review:
+    # Off: a review runs only on `@coderabbitai review`, posted by the
+    # agent (the work-ticket skill says when).
+    enabled: false
+    drafts: false
+    ignore_usernames:
+      - "dependabot[bot]"
+
+  # Files a tool writes (`.gitattributes`' linguist-generated).
+  path_filters:
+    - "!**/Cargo.lock"
+    - "!.agents/skills/**"
+    - "!.claude/skills/shuyi-*/**"
+    - "!**/font/atlas.ron"
+    - "!files-src/*.bdf"
+    - "!crates/game/src/app_info.rs"
+
+  path_instructions:
+    - path: "tickets/**"
+      instructions: >-
+        A ticket is read by the session that works it. Check its claims
+        against the code: every type, function, file and ticket it names
+        exists as it says. Skip wording.
+    - path: "docs/adr/**"
+      instructions: >-
+        An accepted ADR is never rewritten: only its Status line changes.
+        Check that the decision matches the code in the same PR.
+    - path: "crates/game/files/**"
+      instructions: >-
+        Game data: facts in our own words, never prose copied from a wiki
+        (AGENTS.md rule 13), and no proper noun invented by the MMO the
+        skills come from, nor the word "Wurm" (rule 14).
+
+  tools:
+    # CI runs clippy pedantic on the pinned Rust, and zizmor.
+    clippy:
+      enabled: false
+    actionlint:
+      enabled: false
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+    yamllint:
+      enabled: false
+    gitleaks:
+      enabled: true
+    shellcheck:
+      enabled: true
+    github-checks:
+      enabled: true
+
+  finishing_touches:
+    unit_tests:
+      enabled: false
+
+chat:
+  # An agent's answer in a thread must not wake the bot, nor the bot's
+  # reply the agent: they would loop under Auto-fix.
+  auto_reply: false
+  art: false
+
+knowledge_base:
+  learnings:
+    scope: local
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+    auto_planning:
+      enabled: false

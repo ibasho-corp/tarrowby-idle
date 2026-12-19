@@ -5,3 +5,31 @@
 # The private repository's checkout (`cargo shuyi private-assets`): its
 # files never go in this one.
 /private/
+
+# Test and quality tooling output
+/mutants.out/
+/mutants.out.old/
+lcov.info
+clippy.json
+*.profraw
+*.profdata
+
+# Local environment
+.env
+.claude/settings.local.json
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Shuyi Engine's local checkout and the patch that builds the game on it
+# (the engine-change skill): never committed.
+/shuyi-engine/
+/.cargo/engine-patch.toml
+
+# Claude Code's worktrees of this repository, made inside the main checkout.
+/.claude/worktrees/
