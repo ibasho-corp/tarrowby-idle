@@ -1,5 +1,8 @@
 //! The world: everything saved and hashed (`docs/architecture.md` §7.1).
 //! Declared by ticket 0201 with every part; ticket 0204 fills it.
+//!
+//! No `usize` is saved or hashed here, and every `Vec` indexed by a dense
+//! id is sized from the content when the world is made ([`World::start`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,13 +11,14 @@ use serde::{Deserialize, Serialize};
 pub mod activity;
 pub mod bank;
 
-pub use activity::{Activity, ImproveStep, Until};
-pub use bank::{Bank, Rarity, StackKey};
+pub use activity::{Activity, ImproveStep, Until, Work};
+pub use bank::{Bank, Instance, Rarity, Stack, StackKey};
 
 use crate::away::AwayRun;
-use crate::ids::{ActionId, InstanceId, SlotId};
+use crate::content::Content;
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
-use crate::units::{Coins, Pts, Steps};
+use crate::units::{Coins, Pts, Ql, Steps};
 use crate::{body, buffs, farm, kitchen, projects, queue, ranch, rarity, tracks};
 
 /// The saved, hashed state of one game.
@@ -101,12 +105,105 @@ impl World {
             away: None,
         }
     }
+
+    /// A new world on `content`, made with `seed`: every skill and
+    /// characteristic at its own start (or the start part's), and the
+    /// start part's bank, tools and coins. The start part's stations need
+    /// no state: until the projects system lands, a station is built when
+    /// the start part gives it (`Sim::has_station`).
+    #[must_use]
+    pub fn start(content: &Content, seed: u64) -> World {
+        let start = &content.tuning.start;
+        let mut world = World::new(seed);
+        world.skills = content.skills.iter().map(|(_, s)| s.start).collect();
+        world.chars = content.chars.iter().map(|(_, c)| c.start).collect();
+        for &(skill, to) in &start.skills {
+            if let Some(p) = world.skills.get_mut(usize::from(skill.0)) {
+                *p = to.min(Pts::MAX);
+            }
+        }
+        for &(ch, to) in &start.chars {
+            if let Some(p) = world.chars.get_mut(usize::from(ch.0)) {
+                *p = to.min(Pts::MAX);
+            }
+        }
+        world.bank.slots = start.bank_slots;
+        for &(item, count, ql) in &start.bank {
+            world.grant(content, item, count, ql);
+        }
+        for &(item, ql) in &start.tools {
+            world.grant(content, item, 1, ql);
+        }
+        world.coins = start.coins;
+        world
+    }
+
+    /// Puts `count` of `item` at quality `ql` (clamped to the made range)
+    /// in the bank, room or not: a stack if it stacks, else one instance
+    /// each. Says the stack's key, or `None` for instances.
+    pub fn grant(
+        &mut self,
+        content: &Content,
+        item: ItemId,
+        count: u32,
+        ql: Ql,
+    ) -> Option<StackKey> {
+        let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
+        if content.items.get(item).stack {
+            return Some(self.bank.put(item, Rarity::Common, u64::from(count), ql));
+        }
+        for _ in 0..count {
+            let id = self.new_instance();
+            self.bank.instances.insert(id, Instance::new(item, ql));
+        }
+        None
+    }
+
+    /// The next instance's id, deterministic.
+    pub fn new_instance(&mut self) -> InstanceId {
+        let id = InstanceId(self.next_instance);
+        self.next_instance = self.next_instance.saturating_add(1);
+        id
+    }
+
+    /// A skill's points (0 for an id this world doesn't have).
+    #[must_use]
+    pub fn skill(&self, skill: SkillId) -> Pts {
+        self.skills
+            .get(usize::from(skill.0))
+            .copied()
+            .unwrap_or(Pts::ZERO)
+    }
 }
 
-/// The player's toggles the rules read: larder rules, pins, Rested saving.
+/// The player's toggles the rules read: pins (the body and buffs systems
+/// add larder rules and Rested saving).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaySettings {}
+pub struct PlaySettings {
+    /// For an action's tag input, the stack the player picked: taken
+    /// while it qualifies, else the highest quality.
+    pub pins: BTreeMap<ActionId, BTreeMap<TagId, StackKey>>,
+}
+
+impl PlaySettings {
+    /// The stack pinned for `action`'s input of `tag`.
+    #[must_use]
+    pub fn pin(&self, action: ActionId, tag: TagId) -> Option<StackKey> {
+        self.pins.get(&action)?.get(&tag).copied()
+    }
+}
 
 /// Counters: completions, kills, items made.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stats {}
+pub struct Stats {
+    /// Attempts completed, success or not.
+    pub completions: u64,
+    /// Stacked units that came into the bank from work.
+    pub got: u64,
+    /// Instances made by work (and dropped by kills).
+    pub made: u64,
+    /// Foes killed.
+    pub kills: u64,
+    /// Deaths.
+    pub deaths: u64,
+}

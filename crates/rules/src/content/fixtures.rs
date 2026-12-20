@@ -1,12 +1,149 @@
-//! Content built in code for the rules' tests, which never read files.
-//! Ticket 0203 fills `tiny`; system tickets grow it, append-only.
+//! Content built in code for the rules' tests, which never read files:
+//! five skills (two crafts, a weapon skill, Fighting and Normal fighting),
+//! six items (the hatchet a weapon too), four actions and one creature
+//! (with a prefix, an area, a shop and an improve profile), written as one
+//! content file in
+//! [`TINY`] and built as the game builds its own. System tickets grow it,
+//! append-only.
 
 use std::sync::Arc;
 
-use super::Content;
+use super::{Content, ContentFile};
 
-/// A tiny content for tests: empty until ticket 0203 fills it.
+/// The tiny content's one file.
+// Stand-in numbers for tests, invented: not the game's balance.
+pub const TINY: &str = r#"(
+    chars: [
+        (id: "might", group: "brawn", start: "19.5", base: "20",
+         per_point: [(target: Damage, op: Pct("0.5%"))]),
+        (id: "reason", group: "wits", start: "19.5", base: "20"),
+    ],
+    groups: [(id: "gathering", sort: 10, icon: "group_gathering")],
+    pages: [
+        (id: "woodland", group: "gathering", layout: Cards, hosts: ["woodcutting", "carpentry"],
+         icon: "page_woodland", sort: 10,
+         tabs: [(id: "fell", skills: ["woodcutting"]), (id: "saw", skills: ["carpentry"])]),
+    ],
+    skills: [
+        (id: "woodcutting", kind: Main, chars: [("might", "2%")], page: "woodland",
+         icon: "skill_woodcutting"),
+        (id: "carpentry", kind: Main, parent: "woodcutting", parent_share: "20%",
+         chars: [("might", "1%"), ("reason", "1%")], page: "woodland", icon: "skill_carpentry"),
+        (id: "hatchet", kind: Tool, chars: [("might", "2%")], icon: "skill_hatchet"),
+        (id: "fighting", kind: Combat, chars: [("reason", "1%")], icon: "skill_fighting"),
+        (id: "normal_fighting", kind: Combat, parent: "fighting", parent_share: "20%",
+         icon: "skill_normal_fighting"),
+    ],
+    materials: [
+        (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0",
+         value: "1.0", ink: "wood_pale", vars: {"tier_req": "0"}),
+        (id: "oak", class: Wood, tier: 2, difficulty: "10", improve_difficulty: "5",
+         value: "1.4", ink: "wood_dark", vars: {"tier_req": "10"}),
+    ],
+    items: [
+        (id: "log_{m}", over: ["birch", "oak"], stack: true, tags: ["log"], material: "{m}",
+         weight: "24kg", value: "2i", icon: "log"),
+        (id: "plank_{m}", over: ["birch", "oak"], stack: true, tags: ["plank"], material: "{m}",
+         weight: "2kg", value: "1i", icon: "plank"),
+        (id: "hatchet", tags: ["tool"], material: "oak", weight: "1.5kg", value: "1c 20i",
+         icon: "hatchet", tool: (kind: "felling"),
+         equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("2", "6"), kind: Slash,
+                 swing: "3s"))),
+        (id: "saw", tags: ["tool"], material: "oak", weight: "1kg", value: "90i", icon: "saw",
+         tool: (kind: "saw"), improve: ("wood", "carpentry")),
+    ],
+    actions: [
+        (id: "fell_{m}", over: ["birch", "oak"], skill: "woodcutting", kind: Gather, tab: "fell",
+         time: "6s", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
+         requires: [Skill("woodcutting", "{m.tier_req}")],
+         tool: (kind: "felling", need: Required, wear: "0.02"),
+         outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", stamina: "1.5",
+         rarity: true),
+        (id: "saw_plank_{m}", over: ["birch", "oak"], skill: "carpentry", kind: Make, tab: "saw",
+         time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
+         tool: (kind: "saw", need: Required, wear: "0.01"),
+         inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (4, 4))]),
+    ],
+    improve: [(id: "wood", steps: [Tool("saw"), Material("log")], margin: "10")],
+    loot: [(id: "rat", rolls: 1, nothing: 50, entries: [(item: "log_birch", weight: 10)])],
+    creatures: [
+        (id: "large_rat", wounds_max: "20", attack: "4", defense: "3", swing: "2.4s",
+         damage: ("0.5", "2"), kind: Bite, armour: {Crush: "5%"}, weak: High, loot: "rat",
+         respawn: "3s", prefixes: ["hardy"], icon: "rat"),
+    ],
+    prefixes: [(id: "hardy", weight: 20, mods: [(target: Defense, op: Pct("20%"))], loot_bonus: "1.1")],
+    shops: [(id: "trader", offers: [
+        (give: Item(item: "saw", ql: "20"), price: "1c 50i"),
+        (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+    ])],
+    areas: [(id: "edge", foes: [("large_rat", 1)], icon: "area_edge")],
+    tuning: [
+        Core((
+            success: [("-40", "2%"), ("0", "50%"), ("40", "98%")],
+            chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
+            headroom: [("0", "1.0"), ("50", "0.5"), ("100", "0")],
+            speed: [("0", "1.0"), ("100", "0.5")],
+            tool_bonus: [("0", "0"), ("100", "10")],
+            tool_speed: [("0", "1.0"), ("100", "0.8")],
+            ql_from_skill: [("0", "1"), ("100", "100")],
+            ql_cap_make: [("0", "5"), ("100", "100")],
+            char_bonus: [("20", "0"), ("100", "5")],
+            fam_level: [("0", "0"), ("1000", "100")],
+            fam_bonus: [("0", "0"), ("100", "5")],
+            fam_speed: [("0", "1.0"), ("100", "0.9")],
+            fam_floor: [("0", "0.6"), ("100", "0.8")],
+            wear_by_ql: [("0", "2.0"), ("100", "0.5")],
+            damage_penalty: [("0", "1.0"), ("100", "0")],
+            parent_divisor: 10,
+            tool_skill_divisor: 10,
+            tool_skill_share: "50%",
+            char_headroom: [("0", "1.0"), ("100", "0")],
+            gain_cap: "1.0",
+            improve_difficulty: [("0", "0"), ("100", "100")],
+            improve_cap: [("0", "1"), ("100", "100")],
+            improve_step: [("0", "1"), ("100", "0.1")],
+            sweet_spot: (77, "23"),
+            sweet_mult: "2.0",
+            fail_damage: "0.5",
+            crit_fail: "1%",
+            crit_loss: "1",
+            offline_cap: "12h",
+            price_by_ql: [("0", "0.1"), ("50", "1.0"), ("100", "4.0")],
+            sell_ratio: "40%",
+        )),
+        Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50c")),
+        Combat((
+            fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10, defense: "30",
+            base_gain: "0.03", crit: "5%", crit_mult: "1.5",
+            ql_damage: [("0", "0.5"), ("100", "1.5")], flee_at: "70", death: "1m",
+            death_damage: "10", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
+        )),
+    ],
+    text: {
+        "char.might": "Might", "char.reason": "Reason",
+        "group.gathering": "Gathering", "page.woodland": "Woodland",
+        "skill.woodcutting": "Woodcutting", "skill.carpentry": "Carpentry",
+        "skill.hatchet": "Hatchet", "skill.fighting": "Fighting",
+        "skill.normal_fighting": "Normal fighting",
+        "material.birch": "Birch", "material.oak": "Oak",
+        "item.log_{m}": "{M} log", "item.log_{m}.about": "A felled {M} trunk.",
+        "item.plank_{m}": "{M} plank", "item.plank_{m}.about": "A sawn {M} board.",
+        "item.hatchet": "Hatchet", "item.hatchet.about": "Fells trees.",
+        "item.saw": "Saw", "item.saw.about": "Cuts logs to planks.",
+        "action.fell_{m}": "Fell {M}", "action.saw_plank_{m}": "Saw {M} planks",
+        "creature.large_rat": "Large rat", "area.edge": "The edge of the wood",
+    },
+)"#;
+
+/// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {
-    Arc::new(Content::default())
+    let file = ContentFile {
+        path: "tiny.ron",
+        text: TINY,
+    };
+    match Content::build(&[file]) {
+        Ok(content) => Arc::new(content),
+        Err(errors) => panic!("the tiny content doesn't build: {errors:?}"),
+    }
 }

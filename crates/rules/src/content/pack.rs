@@ -76,8 +76,42 @@ pub struct Pack {
     pub renames: Option<Vec<RawRename>>,
     /// Content display text, English, by key.
     pub text: Option<BTreeMap<String, String>>,
+    /// Terms no id or text may hold (`deny.ron`): the source game's own
+    /// names, which ours replace.
+    pub deny: Option<Vec<String>>,
 }
 
 /// One renamed id: `(kind: Item, from: "old", to: "new")`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct RawRename {}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawRename {
+    /// The kind of row renamed.
+    pub kind: RenameKind,
+    /// Its old id, which old saves hold.
+    pub from: String,
+    /// Its id now.
+    pub to: String,
+}
+
+/// The kinds of row whose ids saves hold, so a rename keeps them loading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum RenameKind {
+    /// A skill.
+    Skill,
+    /// A characteristic.
+    Char,
+    /// A material.
+    Material,
+    /// An item.
+    Item,
+    /// An action.
+    Action,
+    /// A creature.
+    Creature,
+    /// An area.
+    Area,
+    /// A project.
+    Project,
+    /// A track.
+    Track,
+}

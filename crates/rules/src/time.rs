@@ -2,6 +2,27 @@
 //! to event, every system's clocks elapsing together, simultaneous events
 //! firing in the fixed `ORDER`. Declared by ticket 0201 with every system's
 //! hooks idle; ticket 0204 owns it.
+//!
+//! The invariants every system's hooks keep (each a review rule; together
+//! they give the split law: any split of a span into `Advance`s gives the
+//! same `state_hash` as one `Advance` of the whole):
+//!
+//! 1. Nothing changes between events. Every continuous rate (stamina
+//!    regen, healing, favor, Rested drain, growth, fuel) is an `Every`
+//!    that moves its value by one content-sized unit per firing, keeping
+//!    its remainder.
+//! 2. Costs (stamina, hunger, wear) are paid at completions and swings,
+//!    never per step.
+//! 3. Thresholds (auto-eat, auto-heal, rest at 0 stamina, auto-flee,
+//!    out of inputs) are checked right after the event that changed the
+//!    value, never as a clock of their own.
+//! 4. No clock restarts at 0: every attempt is at least 1 step, and
+//!    validation refuses a duration of 0. (`advance_by` asserts it.)
+//! 5. An attempt's length is fixed when it starts: a better tool equipped
+//!    mid-attempt speeds the next one.
+//! 6. `elapse` may read the activity (rarity counts only active steps):
+//!    the activity changes only at a firing or a command, so it is
+//!    constant inside a span. (`advance_by` asserts no clock is passed.)
 
 use crate::event::Sink;
 use crate::sim::Sim;
@@ -52,7 +73,9 @@ pub(crate) const ORDER: [Hooks; 8] = [
     work::HOOKS,
 ];
 
-/// Simulates `left` steps, event to event.
+/// Simulates `left` steps, event to event: each pass jumps to the nearest
+/// event (or the end), elapses every clock by that much, then fires what
+/// is due in `ORDER` until nothing is.
 pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
     while left > 0 {
         let due = ORDER
@@ -62,10 +85,23 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
             .unwrap_or(u64::MAX)
             .max(1);
         let step = due.min(left);
+        #[cfg(debug_assertions)]
+        let before: [u64; ORDER.len()] = std::array::from_fn(|i| (ORDER[i].next_due)(sim));
         for h in &ORDER {
             (h.elapse)(sim, step);
         }
+        #[cfg(debug_assertions)]
+        for (h, was) in ORDER.iter().zip(before) {
+            // Invariant 6: elapsing never moves a clock past its event, and
+            // never brings it nearer than the steps that passed.
+            let now = (h.next_due)(sim);
+            debug_assert!(
+                was == u64::MAX || now.saturating_add(step) >= was,
+                "a clock elapsed past its event: due in {was}, {step} passed, due in {now}"
+            );
+        }
         sim.world.now = Steps(sim.world.now.0.saturating_add(step));
+        sink.now(sim.world.now);
         left -= step;
         let mut guard = 0u8;
         while let Some(h) = ORDER.iter().find(|h| (h.next_due)(sim) == 0) {
@@ -76,5 +112,11 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
                 break;
             }
         }
+        // Invariant 4: after the firings, every clock is at least a step
+        // away.
+        debug_assert!(
+            ORDER.iter().all(|h| (h.next_due)(sim) >= 1),
+            "a clock restarted at length 0"
+        );
     }
 }

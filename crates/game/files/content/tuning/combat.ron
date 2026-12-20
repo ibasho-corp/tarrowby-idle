@@ -1,0 +1,24 @@
+// Combat's numbers (`CombatTuning`): the skills a swing trains, the
+// character's defense, crits, the flee line, death (D04: gear damage only)
+// and drops. Invented stand-ins, not the game's balance: the private
+// overlay and the balance bots hold the tuned ones.
+(tuning: [Combat((
+    // Every swing trains the weapon's skill, Normal fighting and, through
+    // it, Fighting; Fighting / 10 helps every check.
+    fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10,
+    // The character's defense before Fighting and Finesse: a new character
+    // about holds its own against large rats.
+    defense: "25",
+    // A swing's gain per ten seconds of swing time.
+    base_gain: "0.03",
+    // Crits: 5% of hits, 150% damage (PvE crits, Wurmpedia "Fighting").
+    crit: "5%", crit_mult: "1.5",
+    // A weapon's damage by its effective quality.
+    ql_damage: [("0", "0.5"), ("100", "1.5")],
+    // Flee at 70 wounds; dead for a minute, back with 50; each weapon and
+    // worn item takes 10 damage.
+    flee_at: "70", death: "1m", death_damage: "10", wounds_after_death: "50",
+    // A foe comes plain at weight 60 against its prefixes'; a drop with no
+    // quality of its own is QL 20.
+    plain_weight: 60, drop_ql: "20",
+))])

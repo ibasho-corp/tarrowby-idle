@@ -93,6 +93,131 @@ drops its workaround.
   regions from the buffer's size (`ShellLayout::of`), named so a page
   moves onto 2329's layout by a swap.
 
+## Rows of a data file have no ids or positions (research proposal P7)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs "row id"` (it finds screen rows and
+  `.map` grids, nothing on data rows); `shuyi_assets::parse_ron` gives a
+  typed value and one error with a line, but no position inside the
+  value once it parsed.
+- **Expected:** a data table whose rows have string ids, numbered densely
+  and stably, with references between tables resolved and checked, and
+  each row's file and line kept for the problems found after parsing (a
+  repeated id, an unknown reference).
+- **What the game does (ticket 0203):** `rules::ids::{Names, Table}`
+  (sorted string ids to dense `u16` ids), `content/cx.rs` (each kind's
+  references resolved, every miss a problem), and `content/scan.rs`, a
+  token scan of the file's RON that finds each list field's rows and the
+  line each starts on, so a problem names its row's line. Not filed:
+  engine proposals wait for Nick's OK.
+
+## A game's own part can't report a warning and still load
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs "own part warning"` (nothing on it). The
+  short path reads a game's own part with `Own<T> = fn(&Bundle) ->
+  Result<T, Vec<ContentError>>` (`shuyi_ui::basic`): a `ContentError`
+  marked `as_warning` can only travel in the `Err`, which stops the load,
+  so `cargo shuyi check` can't list a warning about content that loads.
+- **Expected:** a way for the own part to hand `check` warnings beside a
+  value that loads (an `Ok((T, Vec<ContentError>))` form, or a warnings
+  hook on `BasicGame`).
+- **What the game does (ticket 0203):** `Content::build_with` keeps what
+  only warns on the public stand-ins in `Content::warnings`, and a game
+  test (`content_files::tests::the_game_builds_its_own_content`) checks
+  that they are warnings; `check` doesn't list them. On a build with
+  private content they are errors, which `check` lists. A new proposal,
+  for Nick's OK.
+
+## No row templates in data files
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs template` (it finds the game templates
+  of `shuyi new`, nothing on data rows). RON has no way to write one row
+  per material, and `ron::Value` can't carry the enum variants the rows
+  use, so a template can't be expanded after a generic parse.
+- **Expected:** a data table row written once over a list (`over:
+  ["birch", "oak"]`), its strings filled per entry, before the typed
+  read, with problems placed on the template's line.
+- **What the game does (ticket 0209):** `content/expand.rs` expands
+  template rows in the file's text before it is parsed (on the
+  `scan.rs` token scan), writing the copies on the template's first line
+  so every later line keeps its number, and names the material of a
+  copy a parse problem falls in. Part of the data-table proposal (P7),
+  for Nick's OK.
+
+## No wall time for a game, and no time missed while it runs (engine 2794, proposal P1)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs wall clock` (nothing on a game's wall
+  time: the hits are examples that say they read no clock), `docs
+  Resume` (the screens' page), and the source: `SystemEvent::Resume` carries no duration
+  (`crates/platform/src/platform.rs`), `App` forgets the time it was
+  away on `Resume`, the frame cap drops a slow frame's steps past
+  `MAX_STEPS`, and nothing hands a game the time of day or the time
+  since its save was written (engine 2794 covers only the load).
+- **Expected:** the engine hands a game wall time, or the time it didn't
+  run, at load and while it runs (a hidden tab, a laptop asleep, a pushed
+  screen, dropped steps), so an idle game credits it without reading a
+  clock itself, and the tools stay exact.
+- **What the game does (ticket 0402):** `crates/game/src/clock.rs` is
+  the one file that reads wall time, with `miniquad::date::now()` (the
+  engine backend's own source, on the desktop and the web; `miniquad` at
+  the version `Cargo.lock` holds, no features of its own, named directly
+  because cargo-deny reports `macroquad`'s soundness advisory,
+  RUSTSEC-2025-0035, for a direct dependency).
+  Only the binary installs it (`game::run`); the tools, the Harness and
+  `play.ron` have no clock, so only ticks move their time.
+  `session::Session::frame` turns each frame's gap into owed time (a
+  minute or more is one `Away`, less joins the frame's `Advance`), and a
+  load credits the time since the save. A test
+  (`clock::tests::only_this_file_reads_the_wall_time`) keeps every other
+  file off the clock. Drop the file and the owed-time arithmetic when 2794
+  and P1 land (P1 is a research proposal, for Nick's OK).
+
+## No catch-up runner for hours of simulated time (proposal P4)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Where:** a turn game's time moves by its commands; nothing in the
+  engine runs a long command over several frames within a frame budget,
+  nor keeps a bounded history for a game played for months (`History`
+  keeps every command).
+- **Expected:** a runner that slices a long advance over frames by a
+  work budget, and a history bounded by checkpoints.
+- **What the game does (ticket 0402):** `Session::frame` sends
+  `CatchUp` slices of ten simulated minutes until about 8 ms of the
+  frame are used (one a frame with no clock, so the tools stay exact),
+  holding the live ticks meanwhile; `session::ring::RecentLog` keeps a
+  checkpoint and the commands since (`Advance`s merged), rolled every ten
+  minutes of play, as the crash record.
+
+## A screen can't read the game's files from its `Ctx`
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs Bundle`; `Ctx<BasicData<A, T>>` has the
+  language, the palette, the images and the game's own part, but no
+  `Bundle`: a screen can't read a file of its own format
+  (`files/skin/glyphs.ron`) at run time, nor see it change under
+  `run --watch`.
+- **Expected:** the bundle (or a hot-reloaded file of the game's own
+  format) reachable from `ctx.game`, as `own` is.
+- **What the game does (ticket 0403):** `GlyphSkin::game()` reads the
+  icon file once from `crate::game().bundle()` into a `OnceLock`; a
+  change to it shows after a restart. `Own` stays `Arc<Content>`
+  (architecture §13.1).
+
+## The engine's pause menu has no Options or Key bindings row
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `shuyi::ui::screens::run::PauseMenu::new()`: Resume and
+  "Back to the title" only, and no way to add a row.
+- **Expected:** the architecture's pause menu (Options, Key bindings,
+  Title), or a builder that takes a game's rows as `OptionsScreen` does.
+- **What the game does (ticket 0403):** `Cancel` at the shell's top
+  level saves and pushes the engine's `PauseMenu` as it is; its "Back to
+  the title" pops the shell after another save. Options are on the
+  title, and the Settings page comes with ticket 0407.
+
 ## Grid sheets have no cutter into named pictures (engine#3850)
 
 - **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.

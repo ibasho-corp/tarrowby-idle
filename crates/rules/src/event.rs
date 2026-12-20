@@ -2,12 +2,15 @@
 //! (`docs/architecture.md` §7.4). The state never reads a sink. Every
 //! variant is declared here from the start; ticket 0204 adds coalescing.
 
-use serde::Serialize;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, ToolKind};
 use crate::state::{ImproveStep, Rarity, StackKey};
-use crate::units::{Pts, Ql};
+use crate::units::{Pts, Ql, Steps};
 use crate::{combat, farm, projects, ranch, tracks};
 
 /// What happened.
@@ -130,8 +133,9 @@ pub enum Event {
     AwayOver(Box<AwayReport>),
 }
 
-/// Why an activity stopped by itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// Why an activity stopped by itself. Saved inside an open away run's
+/// report, so it reads back too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StopReason {
     /// An input ran out.
     OutOfInputs(ItemId),
@@ -145,17 +149,25 @@ pub enum StopReason {
     BankFull,
     /// The character died.
     Died,
-    /// A system's own reason: its text key.
-    Rule(&'static str),
+    /// A system's own reason: its text key (`Cow::Borrowed("...")`; a
+    /// saved one reads back owned).
+    Rule(Cow<'static, str>),
 }
 
 /// Where events go: the live screens' list or an away report.
 pub trait Sink {
     /// Takes one event.
     fn push(&mut self, e: Event);
+
+    /// Simulated time has reached `now`: the events pushed until the next
+    /// call happened then. The time loop calls it before each pass's
+    /// firings; a sink that keeps no times ignores it.
+    fn now(&mut self, _now: Steps) {}
 }
 
-/// The live sink: keeps at most `cap` events, counting the rest.
+/// The live sink: coalesces the `Gained`, `Got` and `Used` of one key
+/// within one command into the first of them, and keeps at most `cap`
+/// events, counting the rest. Made fresh for each command.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VecSink {
     /// The events kept, in order.
@@ -164,14 +176,168 @@ pub struct VecSink {
     pub cap: u16,
     /// How many it dropped past `cap`.
     pub dropped: u32,
+    /// Where each coalesced key's event is, and for `Got` its quality sum.
+    merged: BTreeMap<Merge, (usize, u64)>,
+}
+
+/// What coalesces: one skill's gains, one stack's gets, one stack's uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Merge {
+    Gained(SkillId),
+    Got(StackKey),
+    Used(StackKey),
+}
+
+impl VecSink {
+    /// The most events a live command keeps: a long `Advance` reports
+    /// its first ones, and its counts are in the state.
+    pub const LIVE_CAP: u16 = 1_000;
+
+    /// An empty sink that keeps at most `cap` events (0: every one).
+    #[must_use]
+    pub fn new(cap: u16) -> VecSink {
+        VecSink {
+            cap,
+            ..VecSink::default()
+        }
+    }
+
+    /// Folds `e` into the event already kept for its key; `false` when it
+    /// has none.
+    fn coalesce(&mut self, e: &Event) -> bool {
+        let key = match e {
+            Event::Gained { skill, .. } => Merge::Gained(*skill),
+            Event::Got { key, .. } => Merge::Got(*key),
+            Event::Used { key, .. } => Merge::Used(*key),
+            _ => return false,
+        };
+        let Some((at, sum)) = self.merged.get_mut(&key) else {
+            return false;
+        };
+        match (self.events.get_mut(*at), e) {
+            (Some(Event::Gained { by, .. }), Event::Gained { by: more, .. }) => {
+                *by = by.add_capped(*more);
+            }
+            (
+                Some(Event::Got { count, ql, .. }),
+                Event::Got {
+                    count: more, ql: q, ..
+                },
+            ) => {
+                *count = count.saturating_add(*more);
+                *sum = sum.saturating_add(more.saturating_mul(u64::from(q.0)));
+                let avg = sum.checked_div(*count).unwrap_or(0);
+                *ql = Ql(u32::try_from(avg).unwrap_or(u32::MAX));
+            }
+            (Some(Event::Used { count, .. }), Event::Used { count: more, .. }) => {
+                *count = count.saturating_add(*more);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Remembers where the event just kept is, if it coalesces.
+    fn remember(&mut self, e: &Event, at: usize) {
+        let (key, sum) = match e {
+            Event::Gained { skill, .. } => (Merge::Gained(*skill), 0),
+            Event::Got { key, count, ql } => {
+                (Merge::Got(*key), count.saturating_mul(u64::from(ql.0)))
+            }
+            Event::Used { key, .. } => (Merge::Used(*key), 0),
+            _ => return,
+        };
+        self.merged.insert(key, (at, sum));
+    }
 }
 
 impl Sink for VecSink {
     fn push(&mut self, e: Event) {
+        if self.coalesce(&e) {
+            return;
+        }
         if self.cap == 0 || self.events.len() < usize::from(self.cap) {
+            self.remember(&e, self.events.len());
             self.events.push(e);
         } else {
             self.dropped = self.dropped.saturating_add(1);
         }
+    }
+}
+
+/// A sink that keeps nothing: for `check`, which only asks whether a
+/// command goes through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Discard;
+
+impl Sink for Discard {
+    fn push(&mut self, _e: Event) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::ItemId;
+
+    fn got(item: u16, count: u64, ql: u32) -> Event {
+        Event::Got {
+            key: StackKey::common(ItemId(item)),
+            count,
+            ql: Ql(ql),
+        }
+    }
+
+    #[test]
+    fn coalesces_gains_gets_and_uses_of_one_key() {
+        let mut sink = VecSink::default();
+        let skill = SkillId(1);
+        sink.push(Event::Gained { skill, by: Pts(5) });
+        sink.push(got(0, 1, 100_000));
+        sink.push(Event::Stopped {
+            why: StopReason::UntilMet,
+        });
+        sink.push(got(0, 3, 200_000));
+        sink.push(got(1, 1, 300_000));
+        sink.push(Event::Gained { skill, by: Pts(7) });
+        sink.push(Event::Used {
+            key: StackKey::common(ItemId(2)),
+            count: 2,
+        });
+        sink.push(Event::Used {
+            key: StackKey::common(ItemId(2)),
+            count: 1,
+        });
+        assert_eq!(
+            sink.events,
+            vec![
+                Event::Gained { skill, by: Pts(12) },
+                got(0, 4, 175_000),
+                Event::Stopped {
+                    why: StopReason::UntilMet
+                },
+                got(1, 1, 300_000),
+                Event::Used {
+                    key: StackKey::common(ItemId(2)),
+                    count: 3
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_at_most_cap_and_counts_the_rest() {
+        let mut sink = VecSink::new(2);
+        sink.push(got(0, 1, 100_000));
+        for a in 0..5 {
+            sink.push(Event::Completed {
+                action: crate::ids::ActionId(a),
+                success: true,
+            });
+        }
+        // A coalesced event takes no room, even past the cap.
+        sink.push(got(0, 1, 100_000));
+        assert_eq!(sink.events.len(), 2);
+        assert_eq!(sink.events[0], got(0, 2, 100_000));
+        assert_eq!(sink.dropped, 4);
     }
 }

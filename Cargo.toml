@@ -32,6 +32,12 @@ ron = "0.12"
 schemars = { version = "1", default-features = false, features = ["derive"] }
 # The rules' property tests.
 proptest = "1"
+# The wall clock, for the game's `clock.rs` only: the engine backend's
+# window library, exactly the version `Cargo.lock` holds under it, no
+# features of its own. Named directly rather than through `macroquad`,
+# whose soundness advisory (RUSTSEC-2025-0035) cargo-deny reports for a
+# workspace's direct dependencies; `date::now` is miniquad's.
+miniquad = { version = "=0.4.11", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

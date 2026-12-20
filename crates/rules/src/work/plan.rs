@@ -1,6 +1,302 @@
 //! `Plan`: one attempt's numbers, pure, shared by the rules and the UI's
-//! cards (`docs/architecture.md` §9.1). Filled by its system's ticket.
+//! cards (`docs/architecture.md` §9.1). A card is built from `Sim::plan`,
+//! and a completion rolls with the plan of the attempt that just ended, so
+//! a card can never promise a chance, a time or a quality the rules don't
+//! roll.
 
-/// One attempt's numbers: none yet.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Plan {}
+use crate::content::Content;
+use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
+use crate::gear;
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId};
+use crate::refusal::Refusal;
+use crate::sim::Sim;
+use crate::state::{Bank, Rarity, StackKey};
+use crate::units::{Chance, Mult, Pts, Ql, Steps};
+
+use super::check::{self, Parts};
+use super::gain::{self, Basis};
+use super::{familiarity, quality, tools};
+
+/// Steps in an hour of play.
+const HOUR: u128 = 3_600 * Steps::PER_SECOND as u128;
+
+/// One attempt's numbers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// The action.
+    pub action: ActionId,
+    /// The effective skill.
+    pub eff: Pts,
+    /// The action's difficulty.
+    pub difficulty: Pts,
+    /// Effective skill minus difficulty, in millionths of a point.
+    pub margin: i64,
+    /// The chance of success.
+    pub chance: Chance,
+    /// This attempt's length.
+    pub steps: u32,
+    /// The lowest and highest quality a success makes.
+    pub ql: (Ql, Ql),
+    /// What a success gains.
+    pub gain: Pts,
+    /// What a failure gains.
+    pub gain_fail: Pts,
+    /// The skill expected per hour at this chance and length.
+    pub gain_per_hour: Pts,
+    /// The outputs expected per hour, times 1,000.
+    pub made_per_hour_milli: u64,
+    /// The gain-rating pips, 1 to 5.
+    pub stars: u8,
+    /// The tool it uses: the best owned of the kind.
+    pub tool: Option<InstanceId>,
+    /// Which stacks the inputs come from, and their quality.
+    pub takes: Vec<Take>,
+    /// Why it can't run now, in the order a start refuses (empty: it can).
+    pub missing: Vec<Refusal>,
+    /// Improving near `0.77 x skill + 23` (ticket T19: never yet).
+    pub sweet_spot: bool,
+    /// The effective skill's parts, for the breakdown.
+    pub parts: Parts,
+    /// The tool's effective quality (0 without one).
+    pub tool_ql: Ql,
+    /// The tool's tool skill.
+    pub tool_skill: Option<SkillId>,
+    /// The familiarity level.
+    pub familiarity: Pts,
+    /// The quality a success aims at.
+    pub target: Ql,
+    /// The shares of `target` a success's quality falls between.
+    pub spread: (Mult, Mult),
+    /// What a success and a failure gain without the tool's help: the
+    /// parent, characteristics and tool skill take their shares of it.
+    pub pre_tool: (Pts, Pts),
+}
+
+/// Units an input takes from one stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Take {
+    /// The stack.
+    pub key: StackKey,
+    /// How many.
+    pub count: u32,
+    /// Their average quality.
+    pub ql: Ql,
+}
+
+impl Sim {
+    /// The plan of one attempt of `action` now (`target` for the actions
+    /// that work on an item). Refuses an id this content doesn't have
+    /// (`Unknown`) and the kinds whose system hasn't landed (`NotYet`);
+    /// every other reason it can't run is in `missing`.
+    pub fn plan(&self, action: ActionId, target: Option<InstanceId>) -> Result<Plan, Refusal> {
+        if action.0 >= self.content.actions.len() {
+            return Err(Refusal::Unknown);
+        }
+        let content: &Content = &self.content;
+        let world = &self.world;
+        let core = &content.tuning.core;
+        let def = content.actions.get(action);
+        if matches!(
+            def.kind,
+            ActionKind::Improve | ActionKind::Repair | ActionKind::Enchant
+        ) {
+            // Working on an item comes with its system (ticket T19).
+            return Err(Refusal::NotYet);
+        }
+        let mut missing = Vec::new();
+        if let Some(t) = target
+            && !world.bank.instances.contains_key(&t)
+        {
+            missing.push(Refusal::NoTarget);
+        }
+        if let Some(req) = self.first_unmet(&def.requires) {
+            missing.push(Refusal::Locked(req.clone()));
+        }
+        if let Some(p) = def.station
+            && !self.has_station(p)
+        {
+            missing.push(Refusal::NoStation(p));
+        }
+        let tool = def
+            .tool
+            .as_ref()
+            .and_then(|u| gear::best_tool(content, &world.bank, u.kind));
+        if let Some(u) = &def.tool
+            && u.need == Need::Required
+            && tool.is_none()
+        {
+            missing.push(Refusal::NoTool(u.kind));
+        }
+        let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
+        let mut bank = world.bank.clone();
+        let takes = take_inputs(self, action, def, &mut bank, &mut missing);
+
+        let fam = familiarity::level(core, familiarity::completions(world, action));
+        let parts = Parts::of(content, world, def, hand, fam);
+        let eff = parts.eff();
+        let margin = check::margin(eff, def.difficulty);
+        let chance = check::chance(core, margin, def.never_fails);
+        let pre_chance = check::chance(
+            core,
+            check::margin(parts.pre_tool(), def.difficulty),
+            def.never_fails,
+        );
+        let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
+        let steps = tools::steps(core, def, eff, tool_ql, fam);
+        let target_ql = quality::target(core, def, eff, weighted(&takes), tool_ql);
+        let spread = quality::spread(core, def, fam);
+        let ql = quality::range(target_ql, spread);
+        if !has_room(content, &bank, def, ql) {
+            missing.push(Refusal::BankFull);
+        }
+
+        let basis = Basis {
+            base_gain: def.base_gain,
+            steps,
+            skill: parts.skill,
+            fail_gain: def
+                .fail_gain
+                .unwrap_or(content.skills.get(def.skill).fail_gain),
+        };
+        let gain = gain::per_attempt(core, &basis, chance, true, &[]);
+        let gain_fail = gain::per_attempt(core, &basis, chance, false, &[]);
+        let pre_tool = (
+            gain::per_attempt(core, &basis, pre_chance, true, &[]),
+            gain::per_attempt(core, &basis, pre_chance, false, &[]),
+        );
+        Ok(Plan {
+            action,
+            eff,
+            difficulty: def.difficulty,
+            margin,
+            chance,
+            steps,
+            ql,
+            gain,
+            gain_fail,
+            gain_per_hour: per_hour(chance, gain, gain_fail, steps),
+            made_per_hour_milli: made_per_hour_milli(def, chance, steps),
+            stars: gain::stars(core, chance, parts.skill),
+            tool: tool.map(|(id, _)| id),
+            takes,
+            missing,
+            sweet_spot: false,
+            parts,
+            tool_ql,
+            tool_skill: hand.and_then(|t| t.skill),
+            familiarity: fam,
+            target: target_ql,
+            spread,
+            pre_tool,
+        })
+    }
+}
+
+/// Takes `def`'s inputs from `bank` (a copy), in order: an item input the
+/// highest quality stack holding enough, a tag input the pinned stack
+/// while it qualifies, else the highest quality. A missing input goes to
+/// `missing` (once each).
+fn take_inputs(
+    sim: &Sim,
+    action: ActionId,
+    def: &ActionDef,
+    bank: &mut Bank,
+    missing: &mut Vec<Refusal>,
+) -> Vec<Take> {
+    let mut takes = Vec::with_capacity(def.inputs.len());
+    for input in &def.inputs {
+        let (picked, count, lacking) = match *input {
+            Input::Item {
+                item,
+                count,
+                min_ql,
+            } => (bank.pick_item(item, u64::from(count), min_ql), count, item),
+            Input::Tag { tag, count, min_ql } => {
+                let pin = sim.world.settings.pin(action, tag);
+                let picked = bank.pick_tag(&sim.content, tag, u64::from(count), min_ql, pin);
+                (picked, count, item_of_tag(&sim.content, tag))
+            }
+        };
+        match picked {
+            Some(key) => {
+                let ql = bank.take(key, u64::from(count));
+                takes.push(Take { key, count, ql });
+            }
+            None => missing.push(Refusal::NoInputs(lacking)),
+        }
+    }
+    takes
+}
+
+/// The item a missing tag input names: the tag's first item.
+fn item_of_tag(content: &Content, tag: TagId) -> ItemId {
+    content
+        .items_with_tag
+        .get(&tag)
+        .and_then(|items| items.first())
+        .copied()
+        .unwrap_or(ItemId(0))
+}
+
+/// The weighted average quality of `takes`, floored; none without inputs.
+fn weighted(takes: &[Take]) -> Option<Ql> {
+    let units: u64 = takes.iter().map(|t| u64::from(t.count)).sum();
+    let sum: u64 = takes
+        .iter()
+        .map(|t| u64::from(t.count) * u64::from(t.ql.0))
+        .sum();
+    sum.checked_div(units)
+        .map(|q| Ql(u32::try_from(q).unwrap_or(u32::MAX)))
+}
+
+/// Whether a success's outputs fit in `bank` (after the inputs are
+/// taken): each new stack and each instance takes a slot. Every output
+/// counts at its most, whatever its chance, and a stack in both tiers its
+/// quality range reaches, so a completion never half-applies.
+fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bool {
+    let mut new_slots = 0u64;
+    let mut new_keys: Vec<StackKey> = Vec::new();
+    for out in &def.outputs {
+        if content.items.get(out.item).stack {
+            for q in [ql.0, ql.1] {
+                let key = StackKey {
+                    item: out.item,
+                    rarity: Rarity::Common,
+                    tier: bank.tier_of(out.item, q),
+                };
+                if !bank.stacks.contains_key(&key) && !new_keys.contains(&key) {
+                    new_keys.push(key);
+                    new_slots += 1;
+                }
+            }
+        } else {
+            new_slots = new_slots.saturating_add(u64::from(out.count.0.max(out.count.1)));
+        }
+    }
+    bank.has_room_for_instances(new_slots)
+}
+
+/// The skill expected per hour: the expected gain of an attempt
+/// (`chance x gain + (1 - chance) x gain_fail`) times attempts per hour.
+fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) -> Pts {
+    let one = u128::from(Chance::ONE.0);
+    let c = u128::from(chance.0);
+    let expected = c * u128::from(gain.0) + (one - c) * u128::from(gain_fail.0);
+    let per_hour = expected * HOUR / (one * u128::from(steps.max(1)));
+    Pts(u32::try_from(per_hour).unwrap_or(u32::MAX))
+}
+
+/// The outputs expected per hour, times 1,000: over every output, the
+/// chance of success times its own chance times its average count, times
+/// attempts per hour.
+fn made_per_hour_milli(def: &ActionDef, chance: Chance, steps: u32) -> u64 {
+    let one = u128::from(Chance::ONE.0);
+    let c = u128::from(chance.0);
+    let twice_units: u128 = def
+        .outputs
+        .iter()
+        .map(|o| u128::from(o.chance.0) * (u128::from(o.count.0) + u128::from(o.count.1)))
+        .sum();
+    let milli = c * twice_units * HOUR * 1_000 / (2 * one * one * u128::from(steps.max(1)));
+    u64::try_from(milli).unwrap_or(u64::MAX)
+}

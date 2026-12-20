@@ -1,9 +1,14 @@
 //! What the character is doing (`docs/architecture.md` §7.2). Declared by
 //! ticket 0201; ticket 0204 adds working, fighting, resting and dead.
+//!
+//! One activity at a time, and it changes only at a firing or a command
+//! (§4.4, invariant 6), so a system's clocks may read it while elapsing.
 
 use serde::{Deserialize, Serialize};
+use shuyi_core::timer::Countdown;
 
-use crate::ids::{TagId, ToolKind};
+use crate::combat;
+use crate::ids::{ActionId, InstanceId, TagId, ToolKind};
 use crate::units::Ql;
 
 /// What the character is doing.
@@ -12,6 +17,51 @@ pub enum Activity {
     /// Nothing.
     #[default]
     Idle,
+    /// Repeating an action.
+    Working(Work),
+    /// Fighting in an area (ticket 0208 fills the fight).
+    Fighting(Box<combat::Fight>),
+    /// Stamina ran out: catching breath, then back to `then`.
+    Resting {
+        /// Until breath is caught.
+        timer: Countdown,
+        /// What resumes after.
+        then: Box<Activity>,
+    },
+    /// Dead: back to idle when the timer runs out.
+    Dead {
+        /// Until the character is back.
+        timer: Countdown,
+    },
+}
+
+impl Activity {
+    /// The action being worked, if any.
+    #[must_use]
+    pub fn action(&self) -> Option<ActionId> {
+        match self {
+            Activity::Working(w) => Some(w.action),
+            _ => None,
+        }
+    }
+}
+
+/// An action being repeated.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    /// The action.
+    pub action: ActionId,
+    /// The item it works on (improve, repair, enchant).
+    pub target: Option<InstanceId>,
+    /// This attempt: its length was fixed when it started (§4.4,
+    /// invariant 5), and is never 0 (invariant 4).
+    pub timer: Countdown,
+    /// When it stops by itself.
+    pub until: Until,
+    /// Attempts completed since it started.
+    pub done: u32,
+    /// Improving: what the item asks for next.
+    pub step: Option<ImproveStep>,
 }
 
 /// When a started action stops by itself.
@@ -19,9 +69,10 @@ pub enum Activity {
 pub enum Until {
     /// Never: until inputs, tools or room run out, or the player stops it.
     Forever,
-    /// After this many completions.
+    /// After this many completions (0: none, it stops at once).
     Count(u32),
-    /// Once the improved item reaches this quality.
+    /// Once the improved item reaches this quality (an action with no
+    /// target never meets it).
     QlAtLeast(Ql),
 }
 

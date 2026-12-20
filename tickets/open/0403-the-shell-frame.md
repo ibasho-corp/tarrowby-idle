@@ -52,6 +52,16 @@ New → `shell`.
 Files touched: `crates/game/src/{shell/{mod,state,intent,focus}.rs,view/**,skin/glyph/{shell,header,sidebar}.rs,stages.rs}`,
 `play.ron`.
 
+Until this lands, ticket 0402's stand-in `session::screen::SessionScreen`
+(screen name `session`) holds the world: `Shell` replaces it where
+`session::open` returns it, where `session::system::on_system` and
+`session::ring::crash_record` reach it (`game.screen_mut`/`screen`),
+and in the Harness tests that name it (`tests/it/main.rs`); the
+stand-in's file is deleted. Write a save with
+`saves::write(&mut ctx.storage, &session.prepare_save(clock::now_ms()))`
+whenever `FrameOut::save_now` says, and before pushing an engine
+screen.
+
 ## Implementation steps
 
 1. `shell/mod.rs`: `Shell: Screen<Data>` with `update` in the order of

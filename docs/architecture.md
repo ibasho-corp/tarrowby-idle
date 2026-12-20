@@ -41,7 +41,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 9 | **Bank**: one stack per `(item, rarity, tier)` with `count` and `ql_sum` (exact average, no drift); tools, gear and corpses are **instances**. |
 | 10 | **One modifier fold** (`Mods`) for every bonus (characteristics, gear, rarity, enchants, buffs, stations, tracks, familiarity), with `why()` for the "why is my number this" tooltip. |
 | 11 | **Saves**: a string-keyed `SaveFile` RON envelope (`version`, `made`, wall times, hash, `WorldDto`, orphans); migrations are `ron::Value -> ron::Value` steps; renames are content data. Storage keys `save_auto`, `save_prev`, `save_head` per engine profile. |
-| 12 | **Wall time** is read in one game file, `clock.rs`, with `macroquad::miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
+| 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
 | 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); `GlyphSkin` paints now; `PictureSkin` wraps it and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
@@ -62,8 +62,9 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 schemars = { version = "1", default-features = false, features = ["derive"] }
 proptest = "1"
-# exactly the version Cargo.lock already holds, for clock.rs only
-macroquad = { version = "=<as in Cargo.lock>", default-features = false }
+# exactly the version Cargo.lock already holds, for clock.rs only (not macroquad:
+# cargo-deny reports its soundness advisory RUSTSEC-2025-0035 for a direct dependency)
+miniquad = { version = "=<as in Cargo.lock>", default-features = false }
 ```
 
 ### 1.2 `crates/rules/Cargo.toml`
@@ -102,7 +103,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 
 ### 1.4 `crates/game` additions
 
-- deps: `rules = { package = "wurmvor-idle-rules", path = "../rules" }`, `macroquad` (clock only),
+- deps: `rules = { package = "wurmvor-idle-rules", path = "../rules" }`, `miniquad` (clock only),
   `serde`, `ron`, `schemars`; `tools` turns on `rules/schema` and `rules/cheats`.
 - `main.rs` calls `game::run()` (which installs the wall clock, §16.2) instead of `run_game(game())`.
 
@@ -729,13 +730,14 @@ pub enum Event {
     Project(projects::ProjectEvent), Farm(farm::FarmEvent), Ranch(ranch::RanchEvent), Track(tracks::TrackEvent),
     AwayOver(Box<AwayReport>),
 }
-pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), ToolBroke(ItemId), UntilMet, BankFull, Died, Rule(&'static str) }
+pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), ToolBroke(ItemId), UntilMet, BankFull, Died, Rule(Cow<'static, str>) }   // Deserialize too: saved in an open away run's report
 
-pub trait Sink { fn push(&mut self, e: Event); }
+pub trait Sink { fn push(&mut self, e: Event); fn now(&mut self, _now: Steps) {} }   // `now`: advance_by's time before each pass's firings (the report's stop time)
 /// Live sink: coalesces Gained/Got/Used of the same key within one command, keeps at most `cap`.
 pub struct VecSink { pub events: Vec<Event>, pub cap: u16, pub dropped: u32 }
 impl Sink for VecSink {}
-impl Sink for AwayReport {}    // folds into counts
+impl Sink for AwayReport {}    // folds into counts; skills/chars are read from the world after each CatchUp slice
+impl Sim { pub fn apply_to(&mut self, c: &Command, sink: &mut dyn Sink) -> Result<(), Refusal>; }   // apply into any sink (checked first)
 ```
 
 **The state never reads a sink.** A property runs the same commands through both sinks and
@@ -968,7 +970,7 @@ above QL 90) and speed; bonus gain tick x(2, 5, 50) [tune]. UI: "Spark" (ours, n
 ### 10.4 Body, food, Rested (`body.rs`, `buffs.rs`)
 
 ```rust
-pub struct Body { pub stamina: Ql, pub hunger: Ql, pub nutrition: Ql, pub wounds: Ql, pub regen: Every, pub heal: Every }
+pub struct Body { pub stamina: Ql, pub hunger: Ql, pub nutrition: Ql, pub wounds: Ql, pub regen: Every, pub heal: Countdown }
 pub struct LarderRules { pub eat_below: Ql /* hunger threshold */, pub allowed: BTreeSet<ItemId> }
 pub struct Buff { pub left: Countdown, pub drains: Drain /* Always | WhileWorking */ }
 pub struct Buffs { pub on: BTreeMap<BuffId, Buff>, pub rested: Steps, pub save_rested: bool }
@@ -984,10 +986,11 @@ Rested (ours for the sleep bonus): x2 gain, drains while working unless `save_re
 ### 10.5 Combat (`combat/`)
 
 ```rust
-pub struct Fight { pub area: AreaId, pub foe: Foe, pub swing: Countdown, pub focus: u8 /* 0..=5 */,
-                   pub mode: FightMode, pub stance: Zone, pub between: Option<Countdown>, pub auto_heal_below: Ql }
+pub struct Fight { pub area: AreaId, pub pick: Option<CreatureId> /* None: any of the area's */, pub mode: FightMode,
+                   pub swing: Countdown, pub foe: Option<Foe> /* None: waiting for the next */, pub between: Countdown }
+                   // T47 adds focus and stance, T24 auto_heal_below
 pub struct Foe { pub creature: CreatureId, pub prefix: Option<PrefixId>, pub wounds: Ql, pub swing: Countdown }
-pub enum FightMode { Aggressive, Normal, Defensive }   // defensive unlocks near weapon skill 50 (Wurmpedia)
+pub enum FightMode { Normal }   // T24: Aggressive, Defensive (unlocks near weapon skill 50, Wurmpedia)
 ```
 
 A swing is a skill check (§9.3) with the weapon skill (+ Fighting / divisor + focus + mode +
@@ -998,6 +1001,18 @@ shield and armour by zone, adding wounds. Thresholds: auto-heal (first aid with 
 auto-flee at `tuning.combat.flee_at`. A kill rolls loot (`rng.loot`), drops a corpse instance;
 auto-butcher queues a `Butcher` action, else a fixed raw drop. Death: `Activity::Dead { timer }`,
 gear wear [D04]. Slice (0208): Normal mode, no armour slots, fixed raw drops, natural healing only.
+
+As built in 0208: the fight's clocks run in the activity's slot (`work::HOOKS` hands a fight to
+`combat::{next_due, elapse, fire}`); per firing the next foe comes, else the character swings (a
+kill ends the foe's turn), then the foe swings and death (100 wounds) then the flee line are
+checked. Natural healing is the body's `HOOKS`: a `Countdown` (an `Every` is never "due now" in
+`advance_by`'s sense) that runs only while there are wounds. Until T18's `Mods`, combat folds its
+own sources: prefix modifiers and characteristics' `per_point` (`Damage`, `Defense`). The
+character's defense is `tuning.combat.defense + Fighting / fighting_divisor` with those folds; the
+skills a swing trains are named in `tuning/combat.ron` (`fighting`, `normal`). A loot roll's
+prefix `loot_bonus` divides the `nothing` weight; `always` rows take their count from the first
+roll's count draw. `combat::swing::{character, foe}` are the numbers the combat page shows.
+`combat::bench_fight` is the bench's day of combat.
 
 ### 10.6 Passive systems
 
@@ -1020,8 +1035,9 @@ pub struct AwayReport {
     pub stopped: Option<(StopReason, Steps /* when, from the start */)>,
     pub skills: BTreeMap<SkillId, (Pts, Pts)>, pub chars: BTreeMap<CharId, (Pts, Pts)>,
     pub got: BTreeMap<StackKey, (u64, u64 /* ql_sum */)>, pub used: BTreeMap<StackKey, u64>,
-    pub made: u32, pub broke: Vec<ItemId>, pub eaten: BTreeMap<ItemId, u32>,
+    pub completions: u64, pub made: u64, pub broke: Vec<ItemId>, pub eaten: BTreeMap<ItemId, u32>,
     pub kills: BTreeMap<CreatureId, u32>, pub deaths: u32, pub rarities: [u32; 3], pub coins: i64,
+    pub from: Steps /* World.now at Away */, pub at: Steps /* the latest events' time (Sink::now) */,
 }
 ```
 
@@ -1243,29 +1259,37 @@ pub struct SaveFile {
     pub made: Made,                    // engine stamp: game id + version + content fingerprint (recorded, not enforced)
     pub saved_at_ms: u64,              // wall time from the game's clock: never in World, never hashed
     pub newest_wall_ms: u64,           // the largest wall time ever seen (a clock set back credits 0)
-    pub hash: u64,                     // state_hash(world) when written: a mismatch marks the save "edited"
+    pub hash: u64,                     // state_hash(world DTO) when written: a mismatch marks the save "edited"
     pub world: dto::WorldDto,          // every dense id replaced by its string id
     pub orphans: BTreeMap<String, String>,  // "kind:id" -> the RON of a row this content doesn't know
 }
-impl SaveFormat for SaveFile { const NAME: &'static str = "save"; const VERSION: u32 = SAVE_VERSION; }
+impl SaveFormat for SaveFile { const NAME: &'static str = "SaveFile"; const VERSION: u32 = SAVE_VERSION; }
 
-pub struct SaveMeta { pub saved_at_ms: u64, pub newest_wall_ms: u64 }
+pub struct SaveMeta { pub saved_at_ms: u64, pub newest_wall_ms: u64, pub orphans: BTreeMap<String, String> }
 pub struct LoadNotes { pub orphaned: Vec<String>, pub renamed: Vec<(String, String)>, pub edited: bool, pub stopped: bool }
 pub enum SaveError { Newer { version: u32 }, TooOld { version: u32 }, Unreadable(String) }
 
-pub fn to_text(sim: &Sim, made: &Made, meta: SaveMeta) -> String;            // compact RON
+pub fn to_text(sim: &Sim, made: &Made, meta: &SaveMeta) -> String;           // compact RON
 pub fn from_text(content: Arc<Content>, text: &str) -> Result<(Sim, SaveMeta, LoadNotes), SaveError>;
 pub fn migrate(from: u32, value: ron::Value) -> Result<ron::Value, SaveError>;   // v -> v+1 steps, pure
+pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_dto(Self::Dto, &mut Loader) -> Self; }
 ```
 
 - Load: `SaveHeader::<SaveFile>` reads `version`; newer → refused untouched; older →
   `migrate` chain on `ron::Value`; then `WorldDto` → `World` through `Names` and `content.renames`;
-  an unknown id goes to `orphans` (kept and written back, so a content rollback restores it);
-  a running action that no longer exists becomes `Idle`; a skill the save lacks starts at its
-  `start`; `state_hash(world) != hash` → `edited` (still loads).
-- `WorldDto` stores raw integers (skills as micro-points), string-keyed maps, `Rngs` as they are.
-  Each system's state converts itself in its own file (`fn to_dto(&self, &Content) -> XDto`,
-  `fn from_dto(XDto, &Content, &mut LoadNotes) -> Self`).
+  an unknown id goes to `orphans` (kept in `SaveMeta`, which the game hands back to the next save,
+  so a content rollback restores it); a running action that no longer exists becomes `Idle`; a
+  skill the save lacks starts at its `start`; `state_hash(world DTO) != hash` → `edited` (still
+  loads; checked on saves of the current version only, as a migrated save's hash is of its old
+  shape).
+- The hash is of the saved `WorldDto`, not of `World`: dense ids move whenever content adds a row,
+  which would mark every save edited after a content change.
+- `WorldDto` stores raw integers (skills as micro-points), string-keyed maps, `Rngs` as they are,
+  and **no enum variants** (a kind is a string: `"working"`, `"rare"`), so a save reads into a
+  `ron::Value` and back without loss (`ron::Value` has no variants). Each system's state converts
+  itself in its own file by implementing `save::SavePart`; a `Loader` carries the content, the
+  notes, the orphans found and the instances loaded. A system with nothing to save yet adds its
+  DTO field, with `#[serde(default)]`, when it has.
 - `SAVE_VERSION` rises when a saved shape or meaning changes, including `ORDER` and the per-event
   draw counts. A `#[serde(default)]` field meaning "nothing yet" does not raise it; a golden
   fixture of the old version proves it. Version 1 is frozen at the first playtest build Nick keeps;
@@ -1281,8 +1305,8 @@ Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`)
 | Key | Holds |
 |---|---|
 | `save_auto` | the live `SaveFile` |
-| `save_prev` | the previous good save, rotated before each write (and every 10 min of play) |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, summary_line, edited }` for the title's Continue row |
+| `save_prev` | the previous good save: before a write, every 10 min of play (and whenever it is missing), the save being replaced becomes it if it reads |
+| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited }` for the title's Continue row (`doing`: the action's id; the title writes the line) |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
 `Sell` of a locked-worth stack, `Track(Choose)`, in the `on_system` hook on `Suspend`,
@@ -1313,7 +1337,7 @@ world through `to_text` / `from_text` (same machinery as a load), so a designer 
 
 ```rust
 pub trait WallClock: Send + Sync + std::fmt::Debug { fn now_ms(&self) -> u64; }
-#[derive(Debug)] pub struct MiniquadClock;     // macroquad::miniquad::date::now() (JS Date.now() on the web); the f64 lives only here
+#[derive(Debug)] pub struct MiniquadClock;     // miniquad::date::now() (JS Date.now() on the web); the f64 lives only here
 #[derive(Debug)] pub struct FixedClock(pub std::sync::atomic::AtomicU64);   // tests
 static CLOCK: OnceLock<Box<dyn WallClock>> = OnceLock::new();
 pub fn install(clock: Box<dyn WallClock>);     // game::run() installs MiniquadClock; the tools program never does
@@ -1329,9 +1353,11 @@ engine ticket (P1 + 2794) that replaces it.
 pub struct Session {
     pub sim: Sim,
     pub ring: RecentLog,              // checkpoint text + commands since (Advance runs merged), rolled every 10 min
-    last_wall_ms: Option<u64>, owed_ms: u64, newest_wall_ms: u64,
+    meta: SaveMeta,                   // wall times (newest_wall_ms) and orphans for the next save
+    last_wall_ms: Option<u64>,
+    owed: i64,                        // owed time in 1/60 ms (a step is 1000), signed so frame jitter cancels; floor -1 s
     held_steps: u64,                  // live ticks held while an away run is open
-    since_save: u32,                  // ticks since the last autosave
+    since_save: u32, since_prev: u64, // ticks since the last autosave / save_prev rotation
     pub last_report: Option<AwayReport>,
 }
 pub struct FrameOut { pub events: Vec<Event>, pub away_over: Option<AwayReport>, pub save_now: bool, pub catching_up: Option<(u64, u64)> }
@@ -1341,9 +1367,10 @@ impl Session {
     /// Once per frame: wall-clock gap -> owed time; an open run gets one CatchUp slice sized to the
     /// work budget; else Advance { ticks + owed whole steps }; autosave timer.
     pub fn frame(&mut self, ticks: u32, now_ms: Option<u64>) -> FrameOut;
-    pub fn apply(&mut self, cmd: Command) -> Result<Vec<Event>, Refusal>;   // also appends to the ring
+    pub fn apply(&mut self, cmd: &Command) -> Result<Vec<Event>, Refusal>;  // also appends to the ring
     pub fn save_text(&self, now_ms: Option<u64>) -> String;
-    pub fn reload(&mut self, content: Arc<Content>) -> LoadNotes;
+    pub fn prepare_save(&mut self, now_ms: Option<u64>) -> saves::Write;   // text, head, rotate; restarts the timer
+    pub fn reload(&mut self, content: Arc<Content>) -> Result<LoadNotes, SaveError>;
 }
 pub const SLICE_STEPS: u32 = 36_000;   // 10 simulated minutes per CatchUp; the frame takes slices until ~8 ms are used
 ```
@@ -1409,7 +1436,9 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
   once a hosted skill has an unlocked action (≈9 rows at start, 30 at the end); the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
-  Bank, Shop, Homestead, Character, Log, Settings; footer: Brawn/Wits/Spirit with 2 decimals.
+  Bank, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
+  page in its group, shown always, as are the skill sheets; the combat page shows once an area
+  can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
   `ListCursor` window + wheel + a scroll bar (the game's own hits).
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
   strip** (visible on every page): action, pixel progress bar, time left, spark marker, stamina,
@@ -1452,7 +1481,8 @@ Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (
 `focus: FocusView` (the help row naming keys and the keyboard focus); `hint` and `hover` replace them.
 
 ```rust
-pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16) }
+pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16),
+                  Fold(String) /* a sidebar group, by id */ }
 pub trait Skin {
     fn paint(&self, v: &ShellView, l: &ShellLayout, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);
     fn icon(&self, icon: &IconRef, at: PxRect, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);

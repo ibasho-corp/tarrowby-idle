@@ -1,0 +1,400 @@
+//! The content's loader and checks (tickets 0203, 0209): the tiny fixture
+//! builds clean, templates expand per material, dense ids are stable, and
+//! each kind of bad file is reported with its file and line, all at once.
+
+use rules::content::fixtures::{TINY, tiny};
+use rules::content::kinds::action::Req;
+use rules::content::kinds::creature::DmgKind;
+use rules::content::kinds::page::PageLayout;
+use rules::content::kinds::shop::Give;
+use rules::content::{BuildOptions, Content, ContentError, ContentFile, RenameKind};
+use rules::mods::Op;
+use rules::{Coins, Grams, Mult, Pts, Ql, SkillId};
+
+/// The tiny content with `bad` (named `bad.ron`) laid beside it.
+fn with(bad: &str) -> Result<Content, Vec<ContentError>> {
+    with_options(bad, &BuildOptions::default())
+}
+
+fn with_options(bad: &str, options: &BuildOptions) -> Result<Content, Vec<ContentError>> {
+    let files = [
+        ContentFile {
+            path: "tiny.ron",
+            text: TINY,
+        },
+        ContentFile {
+            path: "bad.ron",
+            text: bad,
+        },
+    ];
+    Content::build_with(&files, options)
+}
+
+/// The problems of `bad`, which must not build.
+fn errors(bad: &str) -> Vec<ContentError> {
+    match with(bad) {
+        Ok(_) => panic!("built:\n{bad}"),
+        Err(errors) => errors,
+    }
+}
+
+/// Asserts a problem in `bad.ron` on `line` whose message holds `words`.
+fn assert_problem(errors: &[ContentError], line: u32, words: &str) {
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.file == "bad.ron" && e.line == Some(line) && e.message.contains(words)),
+        "no `{words}` at bad.ron:{line} in {errors:#?}"
+    );
+}
+
+#[test]
+fn the_tiny_content_builds_with_no_problem() {
+    let c = tiny();
+    assert_eq!(c.skills.len(), 5);
+    assert_eq!(c.chars.len(), 2);
+    assert!(c.warnings.is_empty(), "{:#?}", c.warnings);
+    assert_eq!(c.tuning.core.offline_cap, 12 * 3_600);
+    assert_eq!(c.tuning.start.coins, Coins(5_000));
+    let (carpentry, skill) = c.skills.find("carpentry").expect("carpentry");
+    assert_eq!(skill.parent, c.skills.names.get("woodcutting"));
+    assert_eq!(skill.parent_share, Mult(2_000));
+    assert_eq!(c.children[&skill.parent.expect("a parent")], [carpentry]);
+}
+
+#[test]
+fn every_kind_resolves() {
+    let c = tiny();
+    let (_, might) = c.chars.find("might").expect("might");
+    assert_eq!(
+        (might.start, might.base),
+        (Pts(19_500_000), Pts::points(20))
+    );
+    assert_eq!(might.per_point[0].op, Op::Pct(50));
+    let (_, page) = c.pages.find("woodland").expect("woodland");
+    let gathering = c.groups.names.get("gathering").expect("gathering");
+    assert_eq!(page.group, gathering);
+    assert_eq!(c.groups.get(gathering).sort, 10);
+    assert_eq!(page.layout, PageLayout::Cards);
+    let carpentry = c.skills.names.get("carpentry").expect("carpentry");
+    assert_eq!(page.tabs[1].skills, [carpentry]);
+    assert_eq!(page.hosts.len(), 2);
+    let (_, oak) = c.materials.find("oak").expect("oak");
+    assert_eq!((oak.tier, oak.value), (2, Mult(14_000)));
+    assert_eq!(oak.difficulty, Pts::points(10));
+    let woodcutting = c.skills.get(c.skills.names.get("woodcutting").expect("wc"));
+    assert_eq!(
+        (woodcutting.start, woodcutting.fail_gain),
+        (Pts::ONE, Mult::ONE)
+    );
+    assert_eq!(c.tuning.core.sweet_spot, (77, Pts::points(23)));
+    assert_eq!(c.text["skill.carpentry"], "Carpentry");
+}
+
+#[test]
+fn dense_ids_follow_sorted_string_ids() {
+    let c = tiny();
+    assert_eq!(c.skills.names.get("carpentry"), Some(SkillId(0)));
+    assert_eq!(c.skills.names.get("fighting"), Some(SkillId(1)));
+    assert_eq!(c.skills.names.get("woodcutting"), Some(SkillId(4)));
+    let names: Vec<&str> = c.materials.iter().map(|(_, m)| m.id.as_str()).collect();
+    assert_eq!(names, ["birch", "oak"]);
+    // A row written first in the file still numbers by its id.
+    let reordered = TINY.replace(
+        "    skills: [\n",
+        "    skills: [\n        (id: \"zzz\", kind: Passive, icon: \"x\"),\n",
+    );
+    let errors = Content::build(&[ContentFile {
+        path: "tiny.ron",
+        text: &reordered,
+    }])
+    .expect_err("the new skill has no text");
+    assert!(
+        errors.iter().all(|e| e.message.contains("zzz")),
+        "{errors:#?}"
+    );
+    let text = reordered.replace(
+        "    text: {\n",
+        "    text: {\n        \"skill.zzz\": \"Z\",\n",
+    );
+    let again = Content::build(&[ContentFile {
+        path: "tiny.ron",
+        text: &text,
+    }])
+    .expect("with its text");
+    assert_eq!(again.skills.names.get("carpentry"), Some(SkillId(0)));
+    assert_eq!(again.skills.names.get("zzz"), Some(SkillId(5)));
+}
+
+#[test]
+fn a_build_reports_every_problem_at_once() {
+    let bad = "(\n  skills: [(id: \"Bad Id\", kind: Main, icon: \"x\")],\n  pages: [(id: \"forge\", group: \"smiths\", layout: Workbench, icon: \"x\", sort: 1)],\n)";
+    let errors = errors(bad);
+    assert_problem(&errors, 2, "write ids in a-z");
+    assert_problem(&errors, 3, "no group `smiths`");
+    assert_problem(&errors, 3, "no text `page.forge`");
+}
+
+#[test]
+fn an_unknown_field_is_named() {
+    let bad = "(\n  skills: [\n    (id: \"a\", kind: Main, icon: \"x\", colour: 3),\n  ],\n)";
+    assert_problem(&errors(bad), 3, "colour");
+}
+
+#[test]
+fn a_float_is_refused() {
+    let bad = "(\n  materials: [(id: \"elm\", class: Wood, tier: 1,\n    difficulty: 2.5, improve_difficulty: \"0\", value: \"1\", ink: \"x\")],\n)";
+    assert_problem(&errors(bad), 3, "write decimals as text");
+}
+
+#[test]
+fn a_bad_duration_is_refused() {
+    let bad = "(\n  tuning: [Core((\n    offline_cap: \"12\",\n  ))],\n)";
+    assert_problem(&errors(bad), 3, "unit is missing");
+}
+
+#[test]
+fn a_duplicate_id_names_both_places() {
+    let bad = "(\n  groups: [\n    (id: \"crafting\", sort: 2, icon: \"x\"),\n    (id: \"gathering\", sort: 1, icon: \"x\"),\n  ],\n  text: {\"group.crafting\": \"Crafting\"},\n)";
+    let errors = errors(bad);
+    assert_problem(&errors, 4, "group `gathering` again");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("first at tiny.ron:"))
+    );
+}
+
+#[test]
+fn an_unknown_reference_is_named() {
+    let bad = "(\n  skills: [(id: \"mining\", kind: Main, icon: \"x\",\n    chars: [(\"might\", \"1%\"),\n            (\"grit\", \"1%\")])],\n  text: {\"skill.mining\": \"Mining\"},\n)";
+    assert_problem(&errors(bad), 4, "no characteristic `grit`");
+}
+
+#[test]
+fn a_parent_cycle_is_refused() {
+    let bad = "(\n  skills: [\n    (id: \"aa\", kind: Passive, parent: \"bb\", icon: \"x\"),\n    (id: \"bb\", kind: Passive, parent: \"aa\", icon: \"x\"),\n  ],\n  text: {\"skill.aa\": \"A\", \"skill.bb\": \"B\"},\n)";
+    let errors = errors(bad);
+    assert_problem(&errors, 3, "its own ancestor");
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn an_unsorted_curve_is_refused() {
+    let bad = "(\n  tuning: [Core((\n    speed: [(\"50\", \"1.0\"), (\"10\", \"0.5\")],\n  ))],\n)";
+    assert_problem(&errors(bad), 3, "must rise from left to right");
+}
+
+#[test]
+fn a_curve_that_turns_back_is_refused() {
+    let file = TINY.replace(
+        "success: [(\"-40\", \"2%\"), (\"0\", \"50%\"), (\"40\", \"98%\")]",
+        "success: [(\"-40\", \"2%\"), (\"0\", \"50%\"), (\"40\", \"30%\")]",
+    );
+    assert_ne!(file, TINY);
+    let errors = Content::build(&[ContentFile {
+        path: "bad.ron",
+        text: &file,
+    }])
+    .expect_err("a success curve that falls back");
+    let line = file
+        .lines()
+        .position(|l| l.contains("success:"))
+        .expect("success")
+        + 1;
+    let line = u32::try_from(line).expect("a line");
+    assert_problem(&errors, line, "`success` must only rise or only fall");
+}
+
+#[test]
+fn a_tuning_part_twice_is_refused() {
+    let bad = "(\n  tuning: [\n    Start((coins: \"1c\")),\n  ],\n)";
+    assert_problem(&errors(bad), 3, "tuning part `Start` again");
+}
+
+#[test]
+fn a_missing_text_key_is_named() {
+    let bad = "(\n  groups: [\n    (id: \"crafting\", sort: 2, icon: \"x\"),\n  ],\n)";
+    assert_problem(&errors(bad), 3, "no text `group.crafting`");
+}
+
+#[test]
+fn a_text_key_twice_is_refused() {
+    let bad = "(\n  text: {\n    \"skill.carpentry\": \"Joinery\",\n  },\n)";
+    assert_problem(&errors(bad), 3, "text `skill.carpentry` again");
+}
+
+#[test]
+fn a_denied_term_or_the_title_is_refused() {
+    let bad = "(\n  deny: [\"Grimvale\"],\n  groups: [\n    (id: \"grimvale_lore\", sort: 2, icon: \"x\"),\n  ],\n  text: {\n    \"group.grimvale_lore\": \"Lore\",\n    \"tip.x\": \"Welcome to Placeholder Quest\",\n  },\n)";
+    let options = BuildOptions {
+        forbidden: vec!["Placeholder Quest".into()],
+        ..BuildOptions::default()
+    };
+    let errors = with_options(bad, &options).expect_err("denied names");
+    assert_problem(&errors, 4, "denied name `Grimvale`");
+    assert_problem(&errors, 7, "denied name `Grimvale`");
+    assert_problem(&errors, 8, "denied name `Placeholder Quest`");
+}
+
+#[test]
+fn a_page_with_no_skill_warns_on_stand_ins_and_refuses_a_private_build() {
+    let bad = "(\n  pages: [\n    (id: \"empty\", group: \"gathering\", layout: Sheet, icon: \"x\", sort: 2),\n  ],\n  text: {\"page.empty\": \"Empty\"},\n)";
+    let built = with(bad).expect("a warning only");
+    assert_eq!(built.warnings.len(), 1, "{:#?}", built.warnings);
+    assert!(built.warnings[0].warning);
+    let strict = BuildOptions {
+        strict: true,
+        ..BuildOptions::default()
+    };
+    let errors = with_options(bad, &strict).expect_err("strict");
+    assert_problem(&errors, 3, "page `empty` hosts no skill");
+}
+
+#[test]
+fn renames_point_at_ids_that_exist() {
+    let bad = "(\n  renames: [\n    (kind: Skill, from: \"lumbering\", to: \"woodcutting\"),\n    (kind: Skill, from: \"old\", to: \"gone\"),\n    (kind: Skill, from: \"carpentry\", to: \"woodcutting\"),\n  ],\n)";
+    let errors = errors(bad);
+    assert_problem(&errors, 4, "no rename target `gone`");
+    assert_problem(&errors, 5, "still in use");
+    assert_eq!(errors.len(), 2, "{errors:#?}");
+    let good = "(renames: [(kind: Skill, from: \"lumbering\", to: \"woodcutting\")])";
+    let built = with(good).expect("a good rename");
+    let renamed = built.renames.get(RenameKind::Skill, "lumbering");
+    assert_eq!(renamed, Some("woodcutting"));
+}
+
+#[test]
+fn no_files_build_an_empty_content() {
+    let c = Content::build(&[]).expect("nothing to refuse");
+    assert!(c.skills.is_empty() && c.items.is_empty() && c.text.is_empty());
+    assert_eq!(
+        c.fingerprint,
+        Content::build(&[]).expect("again").fingerprint
+    );
+}
+
+#[test]
+fn template_rows_expand_per_material() {
+    let c = tiny();
+    let (_, fell) = c.actions.find("fell_oak").expect("fell_oak");
+    assert_eq!(fell.difficulty, Pts::points(10));
+    assert_eq!(fell.time, 360);
+    assert_eq!(fell.min_time, 150);
+    assert_eq!(
+        fell.outputs[0].item,
+        c.items.names.get("log_oak").expect("log_oak")
+    );
+    let (_, birch) = c.actions.find("fell_birch").expect("fell_birch");
+    assert_eq!(birch.difficulty, Pts::ZERO);
+    assert_eq!(c.text["item.log_oak"], "Oak log");
+    assert_eq!(c.text["item.plank_birch.about"], "A sawn Birch board.");
+    assert_eq!(c.text["action.saw_plank_oak"], "Saw Oak planks");
+    assert!(!c.text.keys().any(|k| k.contains('{')));
+}
+
+#[test]
+fn a_template_problem_names_its_line_and_material() {
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"teak\"],\n     weight: \"{m.density}\", value: \"1i\", icon: \"x\"),\n  ],\n)";
+    let found = errors(bad);
+    assert_problem(&found, 3, "no material `teak`");
+    assert_problem(&found, 3, "`birch` has no `density`");
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"oak\"],\n     weight: \"{m.tier}\", value: \"1i\", icon: \"x\"),\n  ],\n)";
+    assert_problem(&errors(bad), 3, "in the copy for material `birch`");
+}
+
+#[test]
+fn reachability_warns_on_stand_ins_and_refuses_a_private_build() {
+    let bad = "(\n  actions: [\n    (id: \"glue\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Tag(tag: \"tool\")], outputs: [(item: \"saw\")]),\n    (id: \"burn\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"plank_oak\")], outputs: [(item: \"hatchet\")]),\n  ],\n  text: {\"action.glue\": \"Glue\", \"action.burn\": \"Burn\"},\n)";
+    let built = with(bad).expect("warnings only");
+    assert!(built.warnings.is_empty(), "{:#?}", built.warnings);
+    let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"1i\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
+    let built = with(lonely).expect("warnings only");
+    assert!(
+        built.warnings.iter().all(|w| w.warning),
+        "{:#?}",
+        built.warnings
+    );
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("needs `gem`"))
+    );
+    let strict = BuildOptions {
+        strict: true,
+        ..BuildOptions::default()
+    };
+    let errors = with_options(lonely, &strict).expect_err("strict");
+    assert_problem(&errors, 5, "needs `gem`, which nothing gives");
+}
+
+#[test]
+fn shapes_are_checked() {
+    let bad = "(\n  actions: [\n    (id: \"rush\", skill: \"carpentry\", kind: Make, time: \"1s\", min_time: \"2s\",\n     difficulty: \"1\", base_gain: \"0.01\", outputs: [(item: \"saw\", count: (3, 2))]),\n  ],\n  text: {\"action.rush\": \"Rush\"},\n)";
+    let errors = errors(bad);
+    assert_problem(&errors, 3, "`min_time` is longer than `time`");
+    assert_problem(&errors, 3, "from nothing");
+    assert_problem(&errors, 4, "first number is above its second");
+}
+
+#[test]
+fn items_actions_and_creatures_resolve() {
+    let c = tiny();
+    assert_eq!(
+        (c.items.len(), c.actions.len(), c.creatures.len()),
+        (6, 4, 1)
+    );
+    assert_eq!(c.tuning.start.tools.len(), 2);
+    let carpentry = c.skills.names.get("carpentry").expect("carpentry");
+    assert_eq!(c.actions_of_skill[&carpentry].len(), 2);
+    let log = c.tags.get("log").expect("the log tag");
+    assert_eq!(c.items_with_tag[&log].len(), 2);
+    let names: Vec<&str> = c.items.iter().map(|(_, i)| i.id.as_str()).collect();
+    let sorted = [
+        "hatchet",
+        "log_birch",
+        "log_oak",
+        "plank_birch",
+        "plank_oak",
+        "saw",
+    ];
+    assert_eq!(names, sorted);
+    let (_, saw) = c.items.find("saw").expect("saw");
+    assert_eq!((saw.weight, saw.value), (Grams(1_000), Coins(90)));
+    let kind = saw.tool.as_ref().map(|t| c.tool_kinds.name(t.kind));
+    assert_eq!(kind, Some("saw"));
+    let (wood, profile) = c.improve.find("wood").expect("wood");
+    assert_eq!(saw.improve.map(|(p, _)| p), Some(wood));
+    assert_eq!(profile.margin, Ql(100_000));
+    let (_, rat) = c.creatures.find("large_rat").expect("large_rat");
+    assert_eq!((rat.swing, rat.respawn), (144, 180));
+    assert_eq!(rat.armour[&DmgKind::Crush], Mult(500));
+    assert_eq!(c.loot.get(rat.loot).nothing, 50);
+    assert_eq!(c.prefixes.get(rat.prefixes[0]).loot_bonus, Mult(11_000));
+    let (_, edge) = c.areas.find("edge").expect("edge");
+    assert_eq!(edge.foes.len(), 1);
+    let (_, trader) = c.shops.find("trader").expect("trader");
+    assert_eq!(trader.offers[0].price, Coins(150));
+    assert_eq!(trader.offers[1].give, Give::BankSlots(8));
+    let (_, fell) = c.actions.find("fell_oak").expect("fell_oak");
+    let woodcutting = c.skills.names.get("woodcutting").expect("wc");
+    assert_eq!(fell.requires, [Req::Skill(woodcutting, Pts::points(10))]);
+    assert_eq!(fell.tool.as_ref().map(|t| t.wear), Some(Ql(200)));
+}
+
+#[test]
+fn a_creatures_bad_duration_and_an_unknown_item_are_named() {
+    let bad = "(\n  creatures: [(id: \"elk\", wounds_max: \"20\", attack: \"4\", defense: \"3\",\n    swing: \"2.4\", damage: (\"1\", \"2\"), kind: Crush, loot: \"rat\", respawn: \"3s\", icon: \"x\")],\n)";
+    assert_problem(&errors(bad), 3, "unit is missing");
+    let bad = "(\n  loot: [(id: \"bones\", entries: [\n    (item: \"skull\")])],\n)";
+    assert_problem(&errors(bad), 3, "no item `skull`");
+}
+
+#[test]
+fn item_renames_point_at_items() {
+    let good = "(renames: [(kind: Item, from: \"log_white_birch\", to: \"log_birch\")])";
+    let built = with(good).expect("a good rename");
+    let renamed = built.renames.get(RenameKind::Item, "log_white_birch");
+    assert_eq!(renamed, Some("log_birch"));
+}

@@ -1,1 +1,168 @@
-//! Skill gain per attempt, its parent, characteristics and tool skill (`docs/architecture.md` §9.3).
+//! Skill gain per attempt, its parent, characteristics and tool skill
+//! (`docs/architecture.md` §9.3).
+//!
+//! ```text
+//! gain = base_gain x steps / 600            linear in attempt time (Wurmpedia)
+//!      x chance_factor(chance)              most near even odds (Wurmpedia)
+//!      x headroom(skill)
+//!      x (success ? 1 : fail_gain)          0 for skills with no gain on failure
+//!      (x Mods, ticket T18)
+//! gain = min(gain, gain_cap)                one product, one floor
+//! ```
+//!
+//! The parent gains `pre_tool x parent_share`, each characteristic
+//! `pre_tool x share x char_headroom(char)`, the tool skill
+//! `pre_tool x tool_skill_share`, where `pre_tool` is the same product at
+//! the chance the attempt has without the tool's help (Wurm: tool bonuses
+//! don't carry to the parent).
+
+use crate::content::Content;
+use crate::content::kinds::tuning::CoreTuning;
+use crate::event::{Event, Sink};
+use crate::ids::{CharId, SkillId};
+use crate::state::World;
+use crate::units::{Chance, Mult, Pts, apply_mults};
+
+/// The steps `base_gain` is written for: ten seconds of attempt.
+pub const BASE_STEPS: u64 = 600;
+
+/// What one attempt gains.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gains {
+    /// The action's skill.
+    pub skill: Pts,
+    /// The same without the tool's help: what the parent, the
+    /// characteristics and the tool skill take their shares of.
+    pub pre_tool: Pts,
+}
+
+/// The inputs of one gain: the action's numbers and the skill's level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Basis {
+    /// The action's gain per ten seconds of attempt.
+    pub base_gain: Pts,
+    /// The attempt's length.
+    pub steps: u32,
+    /// The skill's level now.
+    pub skill: Pts,
+    /// The share a failure gives (`fail_gain` of the action, else of the
+    /// skill).
+    pub fail_gain: Mult,
+}
+
+/// The gain of one attempt on `basis` at `chance`, a success or not, with
+/// the extra multipliers `mods` (none until ticket T18): one product, one
+/// floor, then capped at `gain_cap`.
+#[must_use]
+pub fn per_attempt(
+    core: &CoreTuning,
+    basis: &Basis,
+    chance: Chance,
+    success: bool,
+    mods: &[Mult],
+) -> Pts {
+    let mut mults = Vec::with_capacity(3 + mods.len());
+    mults.push(core.chance_factor.at(i64::from(chance.0)));
+    mults.push(core.headroom.at(i64::from(basis.skill.0)));
+    if !success {
+        mults.push(basis.fail_gain);
+    }
+    mults.extend_from_slice(mods);
+    let x = u64::from(basis.base_gain.0).saturating_mul(u64::from(basis.steps));
+    // One floor: flooring the exact product, then dividing by a whole
+    // number, is the floor of the whole quotient.
+    let gain = apply_mults(x, &mults) / BASE_STEPS;
+    Pts(u32::try_from(gain).unwrap_or(u32::MAX)).min(core.gain_cap)
+}
+
+/// The gain-rating pips of an attempt, 1 to 5: `chance_factor x
+/// headroom`, from 0 (one pip) to x1.0 (five).
+#[must_use]
+pub fn stars(core: &CoreTuning, chance: Chance, skill: Pts) -> u8 {
+    let factor = core.chance_factor.at(i64::from(chance.0));
+    let headroom = core.headroom.at(i64::from(skill.0));
+    let product = apply_mults(u64::from(Mult::SCALE), &[factor, headroom]);
+    let pips = 1 + product.saturating_mul(4) / u64::from(Mult::SCALE);
+    u8::try_from(pips.min(5)).unwrap_or(5)
+}
+
+/// Gives one attempt's `gains` (§9.2 step 8): the action's `skill`, then
+/// its parent, its characteristics and the tool skill `tool` their shares
+/// of `gains.pre_tool`. `Gained`, `CharGained` and `Whole` for each that
+/// rose.
+pub(crate) fn award(
+    content: &Content,
+    world: &mut World,
+    skill: SkillId,
+    tool: Option<SkillId>,
+    gains: Gains,
+    sink: &mut dyn Sink,
+) {
+    let core = &content.tuning.core;
+    let def = content.skills.get(skill);
+    raise(world, skill, gains.skill, sink);
+    if let Some(parent) = def.parent {
+        raise(world, parent, share(def.parent_share, gains.pre_tool), sink);
+    }
+    for &(ch, part) in &def.chars {
+        let points = world
+            .chars
+            .get(usize::from(ch.0))
+            .copied()
+            .unwrap_or(Pts::ZERO);
+        let headroom = core.char_headroom.at(i64::from(points.0));
+        let by = apply_mults(u64::from(gains.pre_tool.0), &[part, headroom]);
+        raise_char(world, ch, Pts(u32::try_from(by).unwrap_or(u32::MAX)), sink);
+    }
+    if let Some(tool) = tool {
+        raise(
+            world,
+            tool,
+            share(core.tool_skill_share, gains.pre_tool),
+            sink,
+        );
+    }
+}
+
+/// `m` of `p`, floored.
+fn share(m: Mult, p: Pts) -> Pts {
+    Pts(u32::try_from(m.apply(u64::from(p.0))).unwrap_or(u32::MAX))
+}
+
+/// Raises `skill` by `by` (never past 100): `Gained` by what it rose, and
+/// `Whole` when it crossed a whole point.
+fn raise(world: &mut World, skill: SkillId, by: Pts, sink: &mut dyn Sink) {
+    let Some(points) = world.skills.get_mut(usize::from(skill.0)) else {
+        return;
+    };
+    let old = *points;
+    *points = old.add_capped(by);
+    let rose = points.0 - old.0;
+    if rose == 0 {
+        return;
+    }
+    sink.push(Event::Gained {
+        skill,
+        by: Pts(rose),
+    });
+    if points.whole() > old.whole() {
+        sink.push(Event::Whole {
+            skill,
+            level: points.whole(),
+        });
+    }
+}
+
+/// Raises characteristic `ch` by `by` (never past 100): `CharGained` by
+/// what it rose.
+fn raise_char(world: &mut World, ch: CharId, by: Pts, sink: &mut dyn Sink) {
+    let Some(points) = world.chars.get_mut(usize::from(ch.0)) else {
+        return;
+    };
+    let old = *points;
+    *points = old.add_capped(by);
+    let rose = points.0 - old.0;
+    if rose > 0 {
+        sink.push(Event::CharGained { ch, by: Pts(rose) });
+    }
+}

@@ -2,16 +2,23 @@
 //! [`TurnRules`] (`docs/architecture.md` §7.1). Each command goes to its
 //! system; a refused command changes nothing. Declared by ticket 0201;
 //! ticket 0204 owns it.
+//!
+//! `apply` runs a command on a copy and keeps the copy only when the
+//! command went through, so a system may refuse after changing things and
+//! nothing half-applies; `check` is the same run, thrown away.
 
 use std::sync::Arc;
 
 use shuyi_core::TurnRules;
+use shuyi_core::hash::{StateHash, state_hash};
 
 use crate::command::Command;
 use crate::content::Content;
-use crate::event::{Event, Sink, VecSink};
+use crate::content::kinds::action::Req;
+use crate::event::{Discard, Event, Sink, VecSink};
+use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
-use crate::state::World;
+use crate::state::{Activity, Until, World};
 use crate::{
     away, bank_cmd, body, combat, farm, gear, kitchen, projects, queue, ranch, settings, shop,
     time, tracks, work,
@@ -31,18 +38,81 @@ pub struct Sim {
 pub enum Never {}
 
 impl Sim {
-    /// A new world on `content`, made with `seed`.
+    /// The steps of the `Advance` that `legal_commands` offers: ten minutes.
+    pub const LEGAL_ADVANCE: u32 = 36_000;
+
+    /// A new world on `content`, made with `seed`, from its start part
+    /// (skills, characteristics, bank, tools, coins).
     #[must_use]
     pub fn new(content: Arc<Content>, seed: u64) -> Sim {
-        Sim {
-            content,
-            world: World::new(seed),
+        let world = World::start(&content, seed);
+        Sim { content, world }
+    }
+
+    /// The hash of the world: what replays, saves and the properties
+    /// compare.
+    #[must_use]
+    pub fn hash(&self) -> StateHash {
+        // A world is plain data: its `Serialize` never refuses.
+        state_hash(&self.world).unwrap_or_default()
+    }
+
+    /// Whether station `p` is built. Until the projects system lands, the
+    /// stations the start part gives are the built ones.
+    #[must_use]
+    pub fn has_station(&self, p: ProjectId) -> bool {
+        self.content.tuning.start.stations.contains(&p)
+    }
+
+    /// Whether `req` is met. A track's level comes with the tracks system:
+    /// until then, never.
+    #[must_use]
+    pub fn met(&self, req: &Req) -> bool {
+        match req {
+            Req::Skill(skill, at) => self.world.skill(*skill) >= *at,
+            Req::Station(p) => self.has_station(*p),
+            Req::Track(..) => false,
+            Req::Item(item) => self.world.bank.owns(*item),
+            Req::Upgrade(id) => self.world.upgrades.contains(id),
         }
     }
 
+    /// The first of `reqs` not met.
+    #[must_use]
+    pub fn first_unmet<'a>(&self, reqs: &'a [Req]) -> Option<&'a Req> {
+        reqs.iter().find(|r| !self.met(r))
+    }
+
+    /// Whether every requirement of `action` is met (an id this content
+    /// doesn't have: no).
+    #[must_use]
+    pub fn unlocked(&self, action: ActionId) -> bool {
+        action.0 < self.content.actions.len()
+            && self
+                .first_unmet(&self.content.actions.get(action).requires)
+                .is_none()
+    }
+
+    /// Runs `command` with its events going to `sink` (the screens' list,
+    /// an away report, or `Discard`): what `TurnRules::apply` does with a
+    /// capped `VecSink`. The state never reads the sink, so any sink gives
+    /// the same world. A refused command changes nothing and sends the
+    /// sink nothing (it is checked first).
+    pub fn apply_to(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
+        self.check(command)?;
+        let mut trial = self.clone();
+        trial.run(command, sink)?;
+        self.world = trial.world;
+        Ok(())
+    }
+
     /// Sends `command` to its system. On a refusal the caller throws this
-    /// `Sim` away, so a system may refuse after changing it.
+    /// `Sim` away, so a system may refuse after changing it. While an away
+    /// run is open only `CatchUp` goes through (§4.2).
     fn run(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
+        if self.world.away.is_some() && !matches!(command, Command::CatchUp { .. }) {
+            return Err(Refusal::CatchingUp);
+        }
         match command {
             Command::Advance { steps } => {
                 time::advance_by(self, u64::from(*steps), sink);
@@ -81,20 +151,67 @@ impl TurnRules for Sim {
     type Outcome = Never;
 
     fn check(&self, command: &Command) -> Result<(), Refusal> {
+        // Time always passes, live unless an away run is open and away
+        // only while one is: no need to simulate it to know.
+        match (command, self.world.away.is_some()) {
+            (Command::Advance { .. }, false) | (Command::CatchUp { .. }, true) => return Ok(()),
+            (Command::Advance { .. }, true) => return Err(Refusal::CatchingUp),
+            (Command::CatchUp { .. }, false) => return Err(Refusal::NotCatchingUp),
+            _ => {}
+        }
         let mut trial = self.clone();
-        trial.run(command, &mut VecSink::default())
+        trial.run(command, &mut Discard)
     }
 
     fn apply(&mut self, command: &Command) -> Result<Vec<Event>, Refusal> {
         let mut trial = self.clone();
-        let mut sink = VecSink::default();
+        let mut sink = VecSink::new(VecSink::LIVE_CAP);
         trial.run(command, &mut sink)?;
         self.world = trial.world;
         Ok(sink.events)
     }
 
+    /// In a fixed order: `Stop` (when there is something to stop); `Start`
+    /// of each shown action that can start now, other than the one being
+    /// worked; `Engage` of each area the character can fight in now (any
+    /// of its creatures); `Advance` of ten minutes. Selling half of each
+    /// unlocked stack (ticket 0406) joins when its command lands. While an
+    /// away run is open, only `CatchUp`.
     fn legal_commands(&self) -> Vec<Command> {
-        vec![Command::Advance { steps: 36_000 }]
+        if self.world.away.is_some() {
+            return vec![Command::CatchUp {
+                steps: Self::LEGAL_ADVANCE,
+            }];
+        }
+        let mut legal = Vec::new();
+        if !matches!(self.world.activity, Activity::Idle | Activity::Dead { .. }) {
+            legal.push(Command::Stop);
+        }
+        let working = self.world.activity.action();
+        for (action, def) in self.content.actions.iter() {
+            if def.hidden || working == Some(action) {
+                continue;
+            }
+            if work::startable(self, action, None).is_ok() {
+                legal.push(Command::Start {
+                    action,
+                    target: None,
+                    until: Until::Forever,
+                });
+            }
+        }
+        for area in self.content.areas.names.ids() {
+            if combat::engageable(self, area, None).is_ok() {
+                legal.push(Command::Fight(combat::FightCmd::Engage {
+                    area,
+                    creature: None,
+                }));
+            }
+        }
+        legal.push(Command::Advance {
+            steps: Self::LEGAL_ADVANCE,
+        });
+        legal
     }
 
     fn outcome(&self) -> Option<Never> {

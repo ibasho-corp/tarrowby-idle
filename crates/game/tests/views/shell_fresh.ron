@@ -1,0 +1,192 @@
+(
+    sidebar: (
+        title: "title.name",
+        rows: [
+            (
+                kind: Group,
+                id: "gathering",
+                icon: (
+                    id: "group_gathering",
+                    ink: None,
+                ),
+                name: "Gathering",
+                level: None,
+                open: Some(true),
+                current: false,
+                active: false,
+                focused: false,
+            ),
+            (
+                kind: Page,
+                id: "woodland",
+                icon: (
+                    id: "page_woodland",
+                    ink: None,
+                ),
+                name: "Woodland",
+                level: Some((
+                    whole: 1,
+                    micro: 0,
+                )),
+                open: None,
+                current: true,
+                active: false,
+                focused: false,
+            ),
+            (
+                kind: Fixed,
+                id: "bank",
+                icon: (
+                    id: "page.bank",
+                    ink: None,
+                ),
+                name: "Bank",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+                focused: false,
+            ),
+            (
+                kind: Fixed,
+                id: "shop",
+                icon: (
+                    id: "page.shop",
+                    ink: None,
+                ),
+                name: "Shop",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+                focused: false,
+            ),
+            (
+                kind: Fixed,
+                id: "log",
+                icon: (
+                    id: "page.log",
+                    ink: None,
+                ),
+                name: "Log",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+                focused: false,
+            ),
+            (
+                kind: Fixed,
+                id: "settings",
+                icon: (
+                    id: "page.settings",
+                    ink: None,
+                ),
+                name: "Settings",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+                focused: false,
+            ),
+        ],
+        first: 0,
+        shown: 38,
+        chars: [
+            (
+                id: "brawn",
+                name: "char_group.brawn",
+                level: (
+                    whole: 19,
+                    micro: 500000,
+                ),
+                text: "19.50",
+            ),
+            (
+                id: "wits",
+                name: "char_group.wits",
+                level: (
+                    whole: 19,
+                    micro: 500000,
+                ),
+                text: "19.50",
+            ),
+        ],
+    ),
+    header: (
+        page: "woodland",
+        title: "Woodland",
+        icon: (
+            id: "page_woodland",
+            ink: None,
+        ),
+        skill: Some((
+            id: "woodcutting",
+            name: "Woodcutting",
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+        )),
+        coins: "50c",
+        bank: (2, 24),
+        bank_text: "bank 2/24",
+        active: None,
+        idle: "Nothing running: pick something to do",
+        meters: [
+            (
+                id: "stamina",
+                label: "stamina",
+                value: 1000000,
+                of: 1000000,
+            ),
+            (
+                id: "hunger",
+                label: "hunger",
+                value: 0,
+                of: 1000000,
+            ),
+            (
+                id: "rested",
+                label: "rested",
+                value: 0,
+                of: 1,
+            ),
+        ],
+    ),
+    page: Cards(()),
+    help: [
+        (
+            text: "Left",
+            key: true,
+        ),
+        (
+            text: " pages · ",
+            key: false,
+        ),
+        (
+            text: "Tab",
+            key: true,
+        ),
+        (
+            text: " next part · ",
+            key: false,
+        ),
+        (
+            text: "Backspace",
+            key: true,
+        ),
+        (
+            text: " menu",
+            key: false,
+        ),
+    ],
+    toasts: [],
+    modal: None,
+    focus: (
+        region: Body,
+        index: 0,
+    ),
+)

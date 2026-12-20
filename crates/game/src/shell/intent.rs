@@ -1,0 +1,213 @@
+//! What the player asked for, as data (architecture §13.6): input becomes
+//! [`Intent`]s, and the shell turns each into a command for the world, a
+//! page change, a modal, or the pause menu. Pages never touch the session.
+//!
+//! The page routing table lives here too: which body each page shows
+//! ([`page_view`]) and which input reaches it ([`page_input`]). It is one
+//! of the shared files (architecture §3): each page ticket changes its own
+//! line, so the lines merge in ticket order.
+
+use rules::Command;
+use rules::content::kinds::page::PageLayout;
+use shuyi::ui::input::PointerInput;
+
+use crate::stages::Action;
+use crate::text::Text;
+use crate::view::{
+    AlmanacView, BankView, CardsView, CharacterView, CombatView, FocusRegion, HomesteadView,
+    KitchenView, LogView, MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView,
+    ShopView, ShrineView, WorkbenchView,
+};
+
+use super::state::UiState;
+
+/// A page of the shell: one of the content's (by id), or a fixed one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PageRef {
+    /// A content page, by its id.
+    Page(String),
+    /// The bank.
+    Bank,
+    /// The shop.
+    Shop,
+    /// The log.
+    Log,
+    /// The settings.
+    Settings,
+}
+
+impl PageRef {
+    /// The fixed pages, in the sidebar's order.
+    pub const FIXED: [PageRef; 4] = [
+        PageRef::Bank,
+        PageRef::Shop,
+        PageRef::Log,
+        PageRef::Settings,
+    ];
+
+    /// Its id: the content page's, or the fixed page's own.
+    // check-text: not player text, the fixed pages' ids
+    pub fn id(&self) -> &str {
+        match self {
+            PageRef::Page(id) => id,
+            PageRef::Bank => "bank",
+            PageRef::Shop => "shop",
+            PageRef::Log => "log",
+            PageRef::Settings => "settings",
+        }
+    }
+
+    /// The page with id `id`: a fixed page's, else a content page's.
+    pub fn from_id(id: &str) -> PageRef {
+        PageRef::FIXED
+            .iter()
+            .find(|page| page.id() == id)
+            .cloned()
+            .unwrap_or_else(|| PageRef::Page(id.to_owned()))
+    }
+}
+
+/// A row or item picked on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectRef {
+    /// A row or item of the body.
+    Body(u16),
+    /// A row of the detail pane.
+    Detail(u16),
+}
+
+/// A modal to open (ticket 0405 adds the rest).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModalOpen {
+    /// The bank is full.
+    StorageFull,
+}
+
+/// What the player asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Intent {
+    /// A command for the world.
+    Run(Command),
+    /// Show a page.
+    Open(PageRef),
+    /// Show a tab of the page.
+    Tab(u8),
+    /// Pick a row or item of the page.
+    Select(SelectRef),
+    /// Open a modal.
+    Modal(ModalOpen),
+    /// Close the modal.
+    Close,
+    /// Save, and open the engine's pause menu.
+    Pause,
+    /// Scroll the page's list by rows (positive: later ones).
+    Scroll(i16),
+    /// Fold or unfold a sidebar group, by its id.
+    Fold(String),
+}
+
+/// The body page `page` shows, by its layout (a fixed page by its kind).
+/// Each page ticket swaps its line's empty view for its `build`.
+pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
+    let _ = (text, ui);
+    match page {
+        PageRef::Bank => PageView::Bank(BankView::default()),
+        PageRef::Shop => PageView::Shop(ShopView::default()),
+        PageRef::Log => PageView::Log(LogView::default()),
+        PageRef::Settings => PageView::Settings(SettingsView::default()),
+        PageRef::Page(id) => match sim.content.pages.find(id).map(|(_, p)| p.layout) {
+            Some(PageLayout::Cards) | None => PageView::Cards(CardsView::default()),
+            Some(PageLayout::Workbench) => PageView::Workbench(WorkbenchView::default()),
+            Some(PageLayout::Sheet) => PageView::Sheet(SheetView::default()),
+            Some(PageLayout::Combat) => PageView::Combat(CombatView::default()),
+            Some(PageLayout::Plots) => PageView::Plots(PlotsView::default()),
+            Some(PageLayout::Pens) => PageView::Pens(PensView::default()),
+            Some(PageLayout::Shrine) => PageView::Shrine(ShrineView::default()),
+            Some(PageLayout::Meditation) => PageView::Meditation(MeditationView::default()),
+            Some(PageLayout::Kitchen) => PageView::Kitchen(KitchenView::default()),
+            Some(PageLayout::Character) => PageView::Character(CharacterView::default()),
+        },
+    }
+}
+
+/// Bodies no layout of content shows yet, named so the match above stays
+/// complete when they arrive (Homestead, the Almanac).
+pub fn later_views() -> [PageView; 2] {
+    [
+        PageView::Homestead(HomesteadView::default()),
+        PageView::Almanac(AlmanacView::default()),
+    ]
+}
+
+/// The regions of `page` the keys' focus visits, besides the sidebar, in
+/// order. An empty body is still one region, so the keys can leave the
+/// sidebar. Each page ticket adds a `match` arm for its own view.
+pub fn page_regions(page: &PageView) -> &'static [FocusRegion] {
+    let _ = page;
+    &[FocusRegion::Body]
+}
+
+/// What `action` asks of `page`'s body while the keys' focus is in it, or
+/// `None` when the body has no use for it (the shell then uses it: Left
+/// goes to the sidebar). Each page ticket routes its own line to its
+/// `input`.
+pub fn page_action(page: &PageView, ui: &mut UiState, action: Action) -> Option<Vec<Intent>> {
+    let _ = (page, ui, action);
+    None
+}
+
+/// What the pointer asks of `page`'s body this frame (its hits: cards,
+/// recipes, slots, buttons). Each page ticket routes its own line.
+pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
+    let _ = (page, ui, pointer);
+    Vec::new()
+}
+
+/// The page a shortcut action opens: Bank, Shop and Log are fixed pages;
+/// Character and Combat are the content's pages of those ids.
+// check-text: not player text, the content's page ids
+pub fn shortcut(action: Action) -> Option<PageRef> {
+    match action {
+        Action::GoBank => Some(PageRef::Bank),
+        Action::GoShop => Some(PageRef::Shop),
+        Action::GoLog => Some(PageRef::Log),
+        Action::GoCharacter => Some(PageRef::Page("character".to_owned())),
+        Action::GoCombat => Some(PageRef::Page("combat".to_owned())),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_ref_round_trips_its_id() {
+        for page in PageRef::FIXED {
+            assert_eq!(PageRef::from_id(page.id()), page);
+        }
+        let mining = PageRef::from_id("mining");
+        assert_eq!(mining, PageRef::Page("mining".to_owned()));
+        assert_eq!(mining.id(), "mining");
+    }
+
+    #[test]
+    fn every_body_is_a_region_until_its_page_lands() {
+        for view in later_views() {
+            assert_eq!(page_regions(&view), [FocusRegion::Body]);
+            let mut ui = UiState::default();
+            assert_eq!(page_action(&view, &mut ui, Action::LEFT), None);
+        }
+    }
+
+    #[test]
+    fn the_shortcuts_open_their_pages() {
+        assert_eq!(shortcut(Action::GoBank), Some(PageRef::Bank));
+        assert_eq!(shortcut(Action::GoLog), Some(PageRef::Log));
+        assert_eq!(
+            shortcut(Action::GoCombat).map(|p| p.id().to_owned()),
+            Some("combat".to_owned())
+        );
+        assert_eq!(shortcut(Action::CONFIRM), None);
+    }
+}

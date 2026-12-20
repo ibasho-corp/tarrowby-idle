@@ -1,3 +1,242 @@
-//! Cross-kind checks of the built content: references, cycles,
-//! reachability, text keys, ranges (`docs/architecture.md` §11.3). Filled
-//! by ticket 0203 and grown by each kind's ticket.
+//! Cross-kind checks of the built content (`docs/architecture.md` §11.3
+//! #5-#7): the skill tree's cycles, curves that must not turn back,
+//! reachability (pages with no skill among it), text keys and the deny
+//! list. A row's own shape is checked
+//! by its kind's `resolve`. Filled by ticket 0203 and grown by each kind's
+//! ticket: each kind's checks are one call line in [`all`].
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::cx::{Cx, Origin};
+use super::kinds::action::Input;
+use super::kinds::shop::Give;
+use super::kinds::skill::SkillKind;
+use super::load::Raws;
+use super::{BuildOptions, Content};
+use crate::ids::ItemId;
+
+/// Every check, in order.
+pub fn all(
+    content: &Content,
+    raws: &Raws,
+    text_at: &BTreeMap<String, Origin>,
+    options: &BuildOptions,
+    cx: &mut Cx,
+) {
+    skill_tree(content, raws, cx);
+    curves(content, raws, cx);
+    reachable(content, raws, options, cx);
+    text_keys(content, raws, cx);
+    deny(content, raws, text_at, options, cx);
+}
+
+/// No skill is its own ancestor.
+fn skill_tree(content: &Content, raws: &Raws, cx: &mut Cx) {
+    for (id, _) in content.skills.iter() {
+        let mut at = content.skills.get(id).parent;
+        let mut seen = BTreeSet::from([id]);
+        while let Some(parent) = at {
+            if !seen.insert(parent) {
+                // Report a cycle once, at its smallest member.
+                if parent == id && seen.iter().next() == Some(&id) {
+                    let row = &raws.skills[usize::from(id.0)];
+                    let message = format!(
+                        "skill `{}` is its own ancestor: its parents go round",
+                        row.raw.id
+                    );
+                    cx.error(&row.at, Some("parent"), message);
+                }
+                break;
+            }
+            at = content.skills.get(parent).parent;
+        }
+    }
+}
+
+/// The curves declared monotonic never turn back.
+fn curves(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let Some(row) = raws.tuning.iter().find(|r| r.raw.name() == "Core") else {
+        return;
+    };
+    for (name, ok) in content.tuning.core.monotonic() {
+        if !ok {
+            let message = format!("curve `{name}` must only rise or only fall");
+            cx.error(&row.at, Some(name), message);
+        }
+    }
+}
+
+/// A problem that only warns on the public stand-ins.
+fn soft(cx: &mut Cx, options: &BuildOptions, at: &Origin, near: Option<&str>, message: String) {
+    let e = cx.problem(at, near, message);
+    if options.strict {
+        cx.errors.push(e);
+    } else {
+        cx.warnings.push(e.as_warning());
+    }
+}
+
+/// Every input can be had, every `Main` skill of the phase has an action,
+/// every page hosts a skill.
+fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    let mut had: BTreeSet<ItemId> = BTreeSet::new();
+    for (_, a) in content.actions.iter() {
+        had.extend(a.outputs.iter().map(|o| o.item));
+    }
+    for (_, l) in content.loot.iter() {
+        had.extend(l.entries.iter().chain(&l.always).map(|r| r.item));
+    }
+    for (_, s) in content.shops.iter() {
+        had.extend(s.offers.iter().filter_map(|o| match o.give {
+            Give::Item { item, .. } => Some(item),
+            _ => None,
+        }));
+    }
+    had.extend(content.creatures.iter().filter_map(|(_, c)| c.corpse));
+    let start = &content.tuning.start;
+    had.extend(
+        start
+            .bank
+            .iter()
+            .map(|b| b.0)
+            .chain(start.tools.iter().map(|t| t.0)),
+    );
+    for (id, a) in content.actions.iter() {
+        let at = &raws.actions[usize::from(id.0)].at;
+        for input in &a.inputs {
+            let (ok, name) = match input {
+                Input::Item { item, .. } => {
+                    (had.contains(item), content.items.get(*item).id.clone())
+                }
+                Input::Tag { tag, .. } => {
+                    let items = content
+                        .items_with_tag
+                        .get(tag)
+                        .map_or(&[][..], Vec::as_slice);
+                    (
+                        items.iter().any(|i| had.contains(i)),
+                        content.tags.name(*tag).to_owned(),
+                    )
+                }
+            };
+            if !ok {
+                let message = format!("action `{}` needs `{name}`, which nothing gives", a.id);
+                let quoted = format!("\"{name}\"");
+                soft(cx, options, at, Some(&quoted), message);
+            }
+        }
+    }
+    for (id, s) in content.skills.iter() {
+        let has_action = content.actions_of_skill.contains_key(&id);
+        if s.kind == SkillKind::Main && s.phase <= options.phase && !has_action {
+            let message = format!("skill `{}` has no action yet", s.id);
+            soft(
+                cx,
+                options,
+                &raws.skills[usize::from(id.0)].at,
+                None,
+                message,
+            );
+        }
+    }
+    for (id, p) in content.pages.iter() {
+        if p.hosts.is_empty() {
+            let message = format!("page `{}` hosts no skill", p.id);
+            soft(
+                cx,
+                options,
+                &raws.pages[usize::from(id.0)].at,
+                None,
+                message,
+            );
+        }
+    }
+}
+
+/// Every row's derived text key is in the text.
+fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let mut need = |prefix: &str, rows: &mut dyn Iterator<Item = (&str, &Origin)>, suffix: &str| {
+        for (id, at) in rows {
+            let key = format!("{prefix}.{id}{suffix}");
+            if !content.text.contains_key(&key) {
+                let quoted = format!("\"{id}\"");
+                cx.error(at, Some(&quoted), format!("no text `{key}`"));
+            }
+        }
+    };
+    macro_rules! keys {
+        ($($prefix:literal $field:ident $($suffix:literal)?;)*) => {
+            $(need(
+                $prefix,
+                &mut raws.$field.iter().map(|r| (r.raw.id.as_str(), &r.at)),
+                concat!("" $(, $suffix)?),
+            );)*
+        };
+    }
+    keys! {
+        "skill" skills;
+        "item" items;
+        "item" items ".about";
+        "action" actions;
+        "page" pages;
+        "group" groups;
+        "char" chars;
+        "material" materials;
+        "creature" creatures;
+        "area" areas;
+        "project" projects;
+    }
+}
+
+/// `term` as it would appear in an id: lower case, `_` for anything else.
+fn as_id(term: &str) -> String {
+    term.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// No id or text holds a denied term or the title.
+fn deny(
+    content: &Content,
+    raws: &Raws,
+    text_at: &BTreeMap<String, Origin>,
+    options: &BuildOptions,
+    cx: &mut Cx,
+) {
+    let terms: Vec<&str> = raws
+        .deny
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .chain(options.forbidden.iter().map(String::as_str))
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    for term in terms {
+        let (in_id, in_text) = (as_id(term), term.to_lowercase());
+        for (what, id, at) in raws.ids() {
+            if id.contains(&in_id) {
+                let quoted = format!("\"{id}\"");
+                cx.error(
+                    at,
+                    Some(&quoted),
+                    format!("{what} id `{id}` holds the denied name `{term}`"),
+                );
+            }
+        }
+        for (key, value) in &content.text {
+            if key.to_lowercase().contains(&in_id) || value.to_lowercase().contains(&in_text) {
+                let at = text_at.get(key).cloned().unwrap_or_default();
+                cx.error(
+                    &at,
+                    None,
+                    format!("text `{key}` holds the denied name `{term}`"),
+                );
+            }
+        }
+    }
+}

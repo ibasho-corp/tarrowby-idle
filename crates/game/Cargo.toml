@@ -26,7 +26,7 @@ workspace = true
 # `tools`: the engine's tools for the game (`shuyi_cli::BasicTools`) and
 # its Harness, for its tool program and its tests, with the rules' shapes
 # and cheats.
-tools = ["dep:shuyi-cli", "rules/schema", "rules/cheats"]
+tools = ["dep:shuyi-cli", "dep:schemars", "rules/schema", "rules/cheats"]
 # `link`: the live link, so `cargo shuyi attach` reaches the game running
 # in its window: `SHUYI_LINK=0 cargo run --features link`, in a debug
 # build. Off by default.
@@ -51,9 +51,18 @@ shuyi-app = { workspace = true, optional = true }
 # `files/sfx/` are sound effects written as a few numbers (`.sfx.ron`),
 # which the game renders as it loads them.
 shuyi-assets = { workspace = true, features = ["sfx"] }
-# The picture skin's icon file (`skin/icons.ron`), read with the engine's
-# RON reader.
+# The wall clock (`src/clock.rs`, the one file that reads it):
+# `miniquad::date::now()`, on the desktop and the web, as the engine's
+# backend reads it. Until the engine hands a game wall time (engine 2794,
+# research proposal P1; `engine-notes.md`).
+miniquad.workspace = true
+# The save's head (`src/session/saves.rs`), written as RON beside the
+# save, and the picture skin's icon file (`skin/icons.ron`), read with the
+# engine's RON reader.
 serde.workspace = true
+ron.workspace = true
+# The shapes of the shell's views, for the tools' scene (`tools` only).
+schemars = { workspace = true, optional = true }
 
 [package.metadata.cargo-machete]
 # Named for their features (`link`, `sfx`), not their code.
