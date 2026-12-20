@@ -2,7 +2,7 @@
 id: "0008"
 title: The art family for the picture skin
 type: design-decision
-milestone: M3 Depth
+milestone: M1 Vertical slice
 model: fable-5.2 / gpt-6-astra
 effort: medium
 status: todo
@@ -19,7 +19,8 @@ completed:
 
 Nick asked for bought itch.io packs (his library or bundles on a big sale
 with broad coverage). The game paints with a glyph skin now; the picture
-skin (T48 in [`docs/plan/build-plan.md`](../../docs/plan/build-plan.md))
+skin (0501, moved into M1 with the first art drop, 0502; T48 in
+[`docs/plan/build-plan.md`](../../docs/plan/build-plan.md))
 swaps sprites per icon id from the private repository and falls back to
 glyphs ([`docs/architecture.md`](../../docs/architecture.md) §13.6, §17
 D07; [`docs/design/ui.md`](../../docs/design/ui.md)). The research behind
@@ -27,7 +28,7 @@ the options (what Nick owns, what is on sale, prices, licenses) is in the
 agent's art research notes, which move to the private repository's
 `docs/` with the art.
 
-**Work proceeds on the default:** the glyph skin until T48; the code
+**Work proceeds on the default:** the glyph skin until 0502; the code
 doesn't depend on the family, only on icon ids.
 
 ## Nick input
@@ -64,11 +65,11 @@ materials, a matching UI kit, and the deepest discount, ending soonest.
 **In:**
 - Ask (before the sale ends if possible); record in `docs/design/ui.md`
   (the art family, the icon sizes used); update `docs/design/README.md`.
-- If a pack is bought: nothing else here; T48 brings the icons into the
+- If a pack is bought: nothing else here; 0502 brings the icons into the
   private repository with `THIRD_PARTY_ASSETS.md` rows.
 
 **Out (do not do):**
-- Buying anything (Nick does); copying art into either repository (T48).
+- Buying anything (Nick does); copying art into either repository (0502).
 
 ## Implementation steps
 

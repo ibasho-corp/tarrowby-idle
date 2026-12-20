@@ -7,9 +7,9 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 | Milestone | Goal | Done when |
 | --------- | ---- | --------- |
 | **M0 Setup** | The repository works like Visions of Shuyi's (ADR-0001): CI, security, tickets, skills, the first design decisions asked | The bootstrap (0100) and its `01xx` follow-ups that M1 needs are done; the first `00xx` decisions are answered |
-| **M1 Vertical slice** | Title → shell with a sidebar → Woodcutting, Mining, Carpentry and Smithing (smelt and blacksmithing) with QL, tools with QL and wear → bank and shop → save, load and offline progress with the away card → one combat area (4 creatures) → Character, Arms and Tools sheets. Glyph skin, public stand-in content | A player can train the slice's skills for an hour, close the game, come back and see what was earned; the slice's `play.ron` scenarios, bots and bench pass (0601); Nick plays it on the itch playtest page |
+| **M1 Vertical slice** | Title → shell with a sidebar → Woodcutting, Mining, Carpentry and Smithing (smelt and blacksmithing) with QL, tools with QL and wear → bank and shop → save, load and offline progress with the away card → one combat area (4 creatures) → Character, Arms and Tools sheets. The glyph skin, and the picture skin with the first bought itch.io art (icons, UI frames, creatures); public stand-in content | A player can train the slice's skills for an hour, close the game, come back and see what was earned; the slice's `play.ron` scenarios, bots and bench pass (0601); Nick plays it on the itch playtest page |
 | **M2 All skills** | Every skill of the design at a first depth: the systems every remaining skill needs (modifiers, improve and repair, projects and stations, farm, ranch, faith and meditation, gear and combat v2, body and food, the import tool), then a content pack per sidebar page, then a breadth closure | Every skill in [`design/roster.md`](design/roster.md) has an action (or is a tool or passive skill one uses), every page opens, and a balance bot run reports its pacing (T39) |
-| **M3 Depth** | The long game: rarity sparks, Rested and meal knacks, work orders, tooltips with breakdowns, kitchen discovery, breeding, favor and enchanting, combat v3, the picture skin and the first art drop, the Almanac and Log, bots II and balance, performance on full content, audio | The design's late-game systems are in, and the long-run bot plays a month of game time without a stall |
+| **M3 Depth** | The long game: rarity sparks, Rested and meal knacks, work orders, tooltips with breakdowns, kitchen discovery, breeding, favor and enchanting, combat v3, the Almanac and Log, bots II and balance, performance on full content, audio | The design's late-game systems are in, and the long-run bot plays a month of game time without a stall |
 | **M4 Release** | A game to sell: the final title (it is a placeholder until then), store pages, Steam and itch, polish | `cargo shuyi verify --complete` passes; Nick signs off on the release build |
 
 ## Now
@@ -36,7 +36,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 | Wave | Tickets |
 | ---- | ------- |
 | 1 | 0201 rules crate skeleton and fence · 0401 game UI foundation |
-| 2 | 0202 units, decimal text, curves and luck (0401 continues) |
+| 2 | 0202 units, decimal text, curves and luck · 0501 the picture skin (0401 continues) |
 | 3 | 0203 content schema, loader and validation |
 | 4 | 0301 roster tree and slice stand-ins · 0204 world, Sim, the time loop and the bank |
 | 5 | 0205 the action engine and Plan · 0206 away time and catch-up · 0207 saves |
@@ -44,6 +44,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 | 7 | 0403 the shell frame |
 | 8 | 0404 Cards and Workbench · 0405 toasts, modals and the away card · 0406 bank and shop · 0407 combat page, sheets, Character, Settings |
 | 9 | 0601 slice closure: scenarios, bots, bench |
+| any, after 0501 and 0008 | 0502 the first art drop (waits for Nick's OK to download the files) |
 
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
@@ -60,8 +61,8 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 - **M2 closure:** T39.
 - **M3:** T40 rarity sparks · T41 Rested, buffs and knacks · T42 work
   orders · T43 tooltips and bank keyboard · T44 kitchen discovery · T45
-  breeding · T46 favor and enchanting · T47 combat v3 · T48 picture skin
-  and the first art drop · T49 Almanac, Log, Settings · T50 bots II and
+  breeding · T46 favor and enchanting · T47 combat v3 · T49 Almanac, Log,
+  Settings · T50 bots II and
   balance · T51 performance on full content · T52 audio cues.
 
 ## Requests to Shuyi Engine
@@ -90,7 +91,8 @@ meanwhile and never waits:
 - engine#3612 binomial counts (P2), engine#2430 cursor and hand (P13),
   engine#4133 pop-up menu (P14), engine#2431 pointer repeat and double
   click (P15), engine#3849 baking a game's own kinds (P17), engine#3850
-  sheets into named pictures (P18), engine#3851 smaller sizes (P19),
+  sheets into named pictures (P18; 0501 cuts grid sheets meanwhile),
+  engine#3851 smaller sizes (P19),
   engine#4052 leak checks over packs and tables (P20), engine#3852
   spreadsheet tables (P21), engine#4053 art picks from bought packs (P22)
 - Setup found while bootstrapping: engine#4054 `shuyi repos` and an
