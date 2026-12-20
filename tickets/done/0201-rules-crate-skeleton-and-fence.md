@@ -5,10 +5,10 @@ type: feature
 milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: high
-status: todo
+status: done
 blocked_by: ["0100"]
 nick_input: none
-completed:
+completed: 2026-12-19
 ---
 
 # 0201 — Rules crate skeleton and fence
@@ -127,4 +127,59 @@ Estimated size: about 1,300 changed lines (mostly stubs).
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+**What was done**
+
+- `crates/rules` (package `wurmvor-idle-rules`, lib `rules`): every file
+  of `docs/architecture.md` §2.1 exists and compiles. Each system file
+  has its empty command enum (`#[expect(clippy::empty_enums)]`, so the
+  lint fails once a ticket adds a variant and forgets the attribute), its
+  `Default` state struct, its idle `HOOKS` where §4.4 lists one, its
+  tuning part and sub-event enum where it has one, and an `apply` the
+  `Sim` dispatches to. `Command`, `Event`, `World`, `Pack`, `Tuning` and
+  `ORDER` list every part named in the architecture.
+- The fence: `clippy.toml` and `tests/layers.rs` copied verbatim from the
+  grid template at the pin, `AGENTS.md` adapted (pointers to the
+  architecture's sections), `CLAUDE.md` copied. `shuyi.ron` names the
+  crate (`rules:`), so `cargo shuyi lint` runs the fence; `check_keys`
+  reads `crates/rules/src`; `check_text` was already the grid stage's.
+- Workspace deps `shuyi-core`, `serde`, `ron`, `schemars`, `proptest`;
+  `crates/game` depends on `rules` and its `tools` feature turns on
+  `rules/schema` and `rules/cheats` (§1.4), so the cheat code is checked
+  by the workspace's clippy and tests.
+- Tests (`tests/stubs.rs`): commands round-trip through RON (examples and
+  a property); `Away`, `CatchUp`, `Start` and `Stop` refuse with `NotYet`
+  in both `check` and `apply` and leave `World` equal; `Advance` moves
+  only `now`; `check` never panics (property); legal commands pass
+  `check`; the game never ends.
+- `engine-notes.md` created with the 3746 note.
+
+**Deviations**
+
+- To compile, the stub declares the few shapes `Command`, `Event` and
+  `Refusal` carry, exactly as the architecture writes them: the dense id
+  newtypes (`ids.rs`, 0203 adds `Names`/`Table`), the unit newtypes
+  (`units/mod.rs`, 0202 adds their scales and methods), `Rngs::new`
+  (`luck.rs`), `StackKey` and `Rarity` (`state/bank.rs`), `Until` and
+  `ImproveStep` (`state/activity.rs`), `Req` (`content/kinds/action.rs`)
+  and `StopReason`. `Activity` has only `Idle`.
+- `time::advance_by` holds §4.4's loop as written: with every hook idle
+  it only moves `now`, and a stub that ignored the hooks would leave them
+  dead code. 0204 owns it and its tests.
+- `Sim::apply` runs a command on a clone and keeps it only on success
+  (never half-applies); `check` runs it on a clone. 0204 may replace this.
+- `VecSink.cap == 0` keeps every event (so `VecSink::default()` works).
+- Kinds §2.1 doesn't place: groups live in `kinds/page.rs`, prefixes in
+  `kinds/creature.rs`, species in `kinds/animal.rs`, enchants in
+  `kinds/item.rs`, `RawBuff`/`BuffDef` in `buffs.rs`, `RawRename` in
+  `content/pack.rs`. Each system's tuning part is in its own file
+  (`BodyTuning` in `body.rs`, `FaithTuning` in `tracks.rs`...); core and
+  start are in `kinds/tuning.rs` with `Tuning` and `RawTuning`.
+- `content/kinds/mod.rs` added (Rust needs it); `Content` holds only
+  `tuning` until 0203.
+- `cargo-machete` would flag the game's unused `rules` dependency: it is
+  in the game's `ignored` list until the UI and content tickets read it.
+
+**Engine gaps**
+
+- No rules crate for a game without a map (engine 3746): the grid
+  template's fence copied by hand (`engine-notes.md`).
