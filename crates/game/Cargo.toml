@@ -56,7 +56,9 @@ shuyi-assets = { workspace = true, features = ["sfx"] }
 # backend reads it. Until the engine hands a game wall time (engine 2794,
 # research proposal P1; `engine-notes.md`).
 miniquad.workspace = true
-# The save's head (`src/session/saves.rs`), written as RON beside the save.
+# The save's head (`src/session/saves.rs`), written as RON beside the
+# save, and the picture skin's icon file (`skin/icons.ron`), read with the
+# engine's RON reader.
 serde.workspace = true
 ron.workspace = true
 # The shapes of the shell's views, for the tools' scene (`tools` only).
@@ -64,7 +66,9 @@ schemars = { workspace = true, optional = true }
 
 [package.metadata.cargo-machete]
 # Named for their features (`link`, `sfx`), not their code.
-ignored = ["shuyi-app", "shuyi-assets"]
+# The rules crate until the game's code reads it (the UI foundation and
+# content tickets).
+ignored = ["shuyi-app", "shuyi-assets", "rules"]
 
 [dev-dependencies]
 # The Harness and the tools, for the tests in tests/.

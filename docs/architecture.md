@@ -191,7 +191,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `skin/mod.rs` | `Skin` trait, `Ink` roles, `Look` | 0401 |
 | `skin/glyph/mod.rs` | `GlyphSkin` primitives: frames, bars (pixel `Overlay`), pips, icon from `skin/glyphs.ron` | 0401 |
 | `skin/glyph/<page>.rs` | the glyph painter of each page (records hits) | each page ticket |
-| `skin/picture.rs` | `PictureSkin`: sprites by icon id from `skin/icons.ron`, nine-slice frames, glyph fallback | T48 |
+| `skin/picture.rs` | `PictureSkin`: sprites by icon id from `skin/icons.ron`, nine-slice frames, glyph fallback | 0501 |
 | `text.rs` | `Text`: `ctx.text` for UI keys + `Content.text` for content keys, `{game}` filled from `APP.name` | 0203 |
 
 `crates/game/examples/`: `tools.rs` (scaffold), `balance.rs` (bots runner, 0601), `import.rs`
@@ -1624,7 +1624,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Held repeat, double click, sideways wheel | **P15** | x1/x10/x100/max buttons, shift-click | P15 |
 | Ship bar demands win/lose/restart | **P16** | `verify --complete` out of CI | P16 |
 | Short path can't bake a game's own kinds | 3811; **P17** | parse RON at start; bench start-up with full private content | P17 |
-| Icon sheets without metadata | 1123, 2274; **P18** | `skin/icons.ron` names sheet cells | P18 |
+| Icon sheets without metadata | 1123, 2274, 3850; **P18** | `skin/icons.ron` describes each grid sheet (cell, origin, gap) and names a cell per icon id (0501) | 3850 |
 | Smaller icon sizes | **P19** | 16 px art at 1x, 32 px at 2x only | P19 |
 | `check-leaks` ignores data tables/packs | 3784, 4012; **P20** | `no_private_quotes.rs` | P20 |
 | `.xlsx` player sheets | **P21** | export to CSV by hand into `private/library/`; `examples/import.rs` | P21 |

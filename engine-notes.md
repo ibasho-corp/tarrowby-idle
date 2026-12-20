@@ -217,3 +217,20 @@ drops its workaround.
   level saves and pushes the engine's `PauseMenu` as it is; its "Back to
   the title" pops the shell after another save. Options are on the
   title, and the Settings page comes with ticket 0407.
+
+## Grid sheets have no cutter into named pictures (engine#3850)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs sheet`: the engine cuts a sheet's frames
+  for a clip (`shuyi-animate`), a tileset by its `terrain-tiles` file and
+  pictures for one id by a `picture-set` file, but has no file that names
+  the cells of a plain grid sheet (an icon pack's 16-pixel grid) by id;
+  `ImageRect::cell` gives a cell's rectangle with no gap between cells.
+- **Expected:** a sheet description (picture, cell size, origin, gap)
+  and names for its cells, read and checked by the engine, giving a
+  `Picture` by name (engine#3850, proposal P18).
+- **What the game does (ticket 0501):** `crates/game/src/skin/picture.rs`
+  reads `files/skin/icons.ron`: its `sheets` describe each grid (picture,
+  cell, origin, gap) and its `icons` name a cell by index (or a whole
+  file) per icon id, checked against the image table with every problem
+  at its line. Swap it for the engine's when engine#3850 lands.

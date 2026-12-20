@@ -4,6 +4,7 @@
 
 mod combat;
 mod look;
+mod picture;
 mod shell;
 
 use std::path::Path;
