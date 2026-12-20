@@ -22,3 +22,17 @@ drops its workaround.
   template's `AGENTS.md`, and names the crate in `shuyi.ron` (`rules:`),
   so `cargo shuyi lint` checks the fence. Engine ticket 3746 would write
   these files; when it lands, compare and take the engine's.
+
+## No exact decimal text for data (research proposal P6)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs decimal` ("nothing matched"); `docs Fixed`. The engine reads
+  data tables and RON through serde, and has `Fixed` (binary fixed point)
+  but no type that reads decimal text (`"23.5"`, `"62%"`, `"6s"`) exactly
+  into a scaled integer and refuses a float or an extra digit.
+- **Expected:** a scaled decimal type (and a serde `with` module) so a
+  game's data writes designers' decimals without floats.
+- **What the game does (ticket 0202):** `crates/rules/src/units/dec.rs`
+  (`Scaled`, `Dec<T>`, `SDec<T>`, `parse_scaled`, `parse_duration`,
+  `parse_chance`, `parse_coins`, `parse_weight`). Not filed: engine
+  proposals wait for Nick's OK.
