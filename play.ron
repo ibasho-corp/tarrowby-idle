@@ -46,6 +46,28 @@
                 Is("/scene/data/page/Cards/cards/0/new", "false"),
             ],
         ),
+        // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
+        // script can pass time) shows the catch-up bar while it is
+        // simulated, ten minutes a frame without a clock, then the report.
+        (
+            name: "an hour away shows the catch-up bar",
+            steps: [act("Confirm"), debug("cheat_away_1h"), wait(0.02)],
+            expect: [
+                Is("/top_screen", "shell"),
+                Is("/scene/data/modal/body/CatchingUp/total", "216000"),
+                Is("/scene/data/modal/close", "null"),
+            ],
+        ),
+        (
+            name: "cheat_away_1h shows the away report",
+            steps: [act("Confirm"), debug("cheat_away_1h"), wait(0.5)],
+            expect: [
+                Is("/top_screen", "shell"),
+                Is("/scene/data/modal/body/Away/simulated_steps", "216000"),
+                Is("/scene/data/modal/body/Away/away_steps", "216000"),
+                Has("/scene/data/modal/close"),
+            ],
+        ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the
     // scenarios, then checks each part a finished game has through the

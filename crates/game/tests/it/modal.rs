@@ -1,0 +1,215 @@
+//! Toasts and modals through the Harness: an hour away shows the catch-up
+//! bar, then its report, whose numbers are the rules' `AwayReport`; the
+//! world, the sidebar and the header go on under a modal; a click outside
+//! it closes it; work shows its gains as toasts and floaters, and the log
+//! keeps them. Every check reads the shell's view or its hits, never its
+//! cells.
+
+use game::shell::Shell;
+use game::shell::modal::hit;
+use game::skin::widget;
+use game::view::sidebar::RowKind;
+use game::view::{ModalBody, PageView, ShellView};
+use rules::Command;
+use rules::state::Until;
+use shuyi::prelude::test::Harness;
+use shuyi::ui::frame::Hit;
+
+/// The game in the Harness.
+type H = Harness<game::Data>;
+
+/// A Harness past the title's New game.
+fn shell() -> H {
+    let mut h = game::game().harness();
+    h.keys("Enter");
+    assert_eq!(h.screens(), ["title", "shell"]);
+    h
+}
+
+/// The shell's view in `h`.
+fn view(h: &H) -> ShellView {
+    h.screen::<Shell>()
+        .unwrap_or_else(|| panic!("no shell: {:?}", h.screens()))
+        .view()
+        .clone()
+}
+
+/// The hits of the frame shown.
+fn hits(h: &H) -> Vec<Hit> {
+    h.game().buffer().hits().to_vec()
+}
+
+/// The first hit of `widget`'s `item` in the frame shown.
+fn hit_of(h: &H, widget: shuyi::ui::frame::WidgetKey, item: u32) -> Hit {
+    hits(h)
+        .into_iter()
+        .find(|hit| hit.widget == widget && hit.item == item)
+        .unwrap_or_else(|| panic!("no hit {widget:?} {item}"))
+}
+
+/// The centre of `hit`.
+fn centre(hit: Hit) -> (i32, i32) {
+    (hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2)
+}
+
+/// A Harness whose world was away an hour and has caught up, its report
+/// open; also the frames the catch-up bar showed.
+fn back_from_an_hour() -> (H, u32) {
+    let mut h = shell();
+    h.show_debug("cheat_away_1h");
+    let mut bar_frames = 0;
+    for _ in 0..40 {
+        h.steps(1);
+        match view(&h).modal.map(|m| m.body) {
+            Some(ModalBody::CatchingUp(bar)) => {
+                assert!(bar.done < bar.total, "{bar:?}");
+                assert_eq!(bar.total, 3_600 * 60);
+                bar_frames += 1;
+            }
+            Some(ModalBody::Away(_)) => return (h, bar_frames),
+            other => panic!("{other:?}"),
+        }
+    }
+    panic!("the hour never caught up");
+}
+
+#[test]
+fn an_hour_away_shows_the_bar_then_a_report_of_the_rules_numbers() {
+    let (h, bar_frames) = back_from_an_hour();
+    assert!(bar_frames > 0, "the bar showed");
+    let modal = view(&h).modal.unwrap();
+    assert_eq!(modal.title, h.ctx().text("away.title"));
+    assert!(modal.closable());
+    let ModalBody::Away(away) = modal.body else {
+        panic!("{modal:?}")
+    };
+    let report = h
+        .screen::<Shell>()
+        .unwrap()
+        .session()
+        .last_report
+        .clone()
+        .expect("the report is kept");
+    assert_eq!(
+        away.away_steps,
+        report.credited.0 + report.beyond_cap.0,
+        "{away:?}"
+    );
+    assert_eq!(away.simulated_steps, report.credited.0);
+    assert_eq!(away.rested_steps, report.rested_gained.0);
+    let content = &h.ctx().game.own;
+    for section in &away.sections {
+        match section.id.as_str() {
+            "skills" => {
+                assert_eq!(section.rows.len(), report.skills.len());
+                for row in &section.rows {
+                    let (id, _) = content.skills.find(&row.id).unwrap();
+                    let (before, after) = report.skills[&id];
+                    assert_eq!(row.raw, (i64::from(before.0), i64::from(after.0)));
+                }
+            }
+            "got" => assert_eq!(section.rows.len(), report.got.len()),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_world_sidebar_and_header_go_on_under_a_modal() {
+    let (mut h, _) = back_from_an_hour();
+    let now = |h: &H| h.screen::<Shell>().unwrap().session().sim.world.now;
+    let before = now(&h);
+    h.steps(30);
+    assert!(now(&h).0 > before.0, "time runs under the report");
+    assert!(view(&h).modal.is_some());
+    // A click on another page's sidebar row opens it, and closes the
+    // modal (a click outside it).
+    let rows = view(&h).sidebar.rows;
+    let (i, row) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, r)| r.kind == RowKind::Fixed)
+        .unwrap();
+    let (x, y) = centre(hit_of(&h, widget::SIDEBAR, u32::try_from(i).unwrap()));
+    h.click(x, y);
+    let after = view(&h);
+    assert_eq!(after.header.page, row.id);
+    assert!(after.modal.is_none());
+}
+
+#[test]
+fn a_click_outside_a_modal_closes_it_and_inside_does_not() {
+    let (mut h, _) = back_from_an_hour();
+    let boxed = hit_of(&h, widget::MODAL, hit::BOX);
+    let outside = hit_of(&h, widget::MODAL, hit::OUTSIDE);
+    // Inside its box, off its buttons: it stays.
+    h.click(boxed.rect.x + 2, boxed.rect.y + boxed.rect.h / 2);
+    assert!(view(&h).modal.is_some());
+    // On the dimmed page, outside the box: it closes.
+    let (x, y) = (outside.rect.x + 2, outside.rect.y + 2);
+    assert!(!boxed.rect.contains(x, y));
+    h.click(x, y);
+    assert!(view(&h).modal.is_none());
+    assert!(
+        !hits(&h).iter().any(|hit| hit.widget == widget::MODAL),
+        "no modal, no modal hits"
+    );
+}
+
+#[test]
+fn continue_closes_the_report() {
+    let (mut h, _) = back_from_an_hour();
+    let (x, y) = centre(hit_of(&h, widget::MODAL, 0));
+    h.click(x, y);
+    assert!(view(&h).modal.is_none());
+}
+
+#[test]
+fn work_shows_its_gains_as_toasts_and_floaters_and_the_log_keeps_them() {
+    let mut h = shell();
+    h.show_debug("cheat_kit_slice");
+    h.steps(1);
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let session = shell.session_mut();
+    let actions: Vec<_> = session.sim.content.actions.iter().map(|(a, _)| a).collect();
+    let started = actions.into_iter().any(|action| {
+        session
+            .apply(&Command::Start {
+                action,
+                target: None,
+                until: Until::Forever,
+            })
+            .is_ok()
+    });
+    assert!(started, "some action of the content starts with the kit");
+    let mut seen = false;
+    for _ in 0..120 {
+        h.steps(60);
+        let v = view(&h);
+        if !v.toasts.is_empty() && !v.floaters.is_empty() {
+            seen = true;
+            assert!(v.toasts.len() <= 5);
+            break;
+        }
+    }
+    assert!(seen, "two minutes of work show a toast and a floater");
+    // A click on a toast takes it away.
+    let shown = view(&h).toasts.len();
+    let (x, y) = centre(hit_of(&h, widget::TOAST, 0));
+    h.click(x, y);
+    assert_eq!(view(&h).toasts.len(), shown - 1);
+    // The log page lists what happened, newest first.
+    let (i, _) = view(&h)
+        .sidebar
+        .rows
+        .iter()
+        .enumerate()
+        .find(|(_, r)| r.id == "log")
+        .unwrap();
+    let (x, y) = centre(hit_of(&h, widget::SIDEBAR, u32::try_from(i).unwrap()));
+    h.click(x, y);
+    let PageView::Log(log) = view(&h).page else {
+        panic!("{:?}", view(&h).page)
+    };
+    assert!(!log.lines.is_empty(), "{log:?}");
+}
