@@ -18,12 +18,14 @@ pub fn names() -> &'static [&'static str] {
     &[]
 }
 
-/// The stages' own parts of the game's data: none.
-pub type Own = ();
+/// The game's own part of its data: the built content (the rules'
+/// skills, items, actions and their text), shared with every `Sim`.
+pub type Own = std::sync::Arc<rules::Content>;
 
-/// Reads the stages' own parts from the game's files.
-pub fn own(_: &Bundle) -> Result<Own, Vec<ContentError>> {
-    Ok(())
+/// Reads the content from the game's files ([`crate::content_files`]):
+/// every problem of every content file, or the content.
+pub fn own(bundle: &Bundle) -> Result<Own, Vec<ContentError>> {
+    crate::content_files::build(bundle).map(std::sync::Arc::new)
 }
 
 /// The title's line that says how to play: none, with no stage.

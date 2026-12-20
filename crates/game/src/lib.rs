@@ -21,10 +21,12 @@
 
 pub mod actions;
 pub mod app_info;
+pub mod content_files;
 pub mod fmt;
 pub mod shell;
 pub mod skin;
 pub mod stages;
+pub mod text;
 pub mod title;
 
 use std::sync::OnceLock;

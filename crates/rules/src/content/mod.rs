@@ -2,31 +2,301 @@
 //! `files/content/` parsed, merged, expanded, resolved to dense ids and
 //! validated, then never changed. Declared by ticket 0201; ticket 0203
 //! builds it.
+//!
+//! [`Content::build`] reads the files in four passes: the materials (which
+//! templates fill from), each file with its template rows expanded and
+//! parsed (`load`), every row resolved to dense ids by its kind's
+//! `resolve` (`kinds`), and the checks across kinds (`validate`). It
+//! collects every problem of every file, each with its file and line.
 
+pub mod cx;
 pub mod expand;
 pub mod fixtures;
 pub mod kinds;
+pub mod load;
 pub mod pack;
+pub mod scan;
 pub mod validate;
 
+use std::collections::BTreeMap;
+
+use shuyi_assets::fnv::Hasher;
+
+use crate::ids::{
+    ActionId, AreaId, BuffId, CharId, CreatureId, CropId, EnchantId, GroupId, ImproveId, ItemId,
+    LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId, SlotId,
+    SpeciesId, Table, TagId, ToolKind, TrackId,
+};
+use cx::{Cx, Origin, Row};
+use kinds::tuning::RawTuning;
 pub use kinds::tuning::Tuning;
-pub use pack::Pack;
+use kinds::{
+    action::ActionDef, animal::SpeciesDef, area::AreaDef, char::CharDef, creature::CreatureDef,
+    creature::PrefixDef, crop::CropDef, improve::ImproveDef, item::EnchantDef, item::ItemDef,
+    loot::LootDef, material::MaterialDef, page::GroupDef, page::PageDef, project::ProjectDef,
+    recipe::RecipeDef, shop::ShopDef, skill::SkillDef, track::TrackDef,
+};
+pub use pack::{Pack, RenameKind};
 /// A problem in a content file, with its file and line.
 pub use shuyi_assets::ContentError;
+
+use crate::buffs::BuffDef;
 
 /// One content file handed to the rules: its path and its text (the rules
 /// read no files).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContentFile<'a> {
-    /// The path, from the files' root (`content/tree/skills.ron`).
+    /// The path problems name (`files/content/tree/skills.ron`).
     pub path: &'a str,
     /// The file's text.
     pub text: &'a str,
 }
 
+/// What a build checks beyond the files themselves.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BuildOptions {
+    /// Words no id or text may hold besides the files' `deny` lists: the
+    /// game's title, which the game passes in (the rules never name it).
+    pub forbidden: Vec<String>,
+    /// A build with the private content: what only warns on the public
+    /// stand-ins (unreachable items, skills with no action) is an error.
+    pub strict: bool,
+    /// The build phase: a `Main` skill of this phase or before needs an
+    /// action.
+    pub phase: u8,
+}
+
+/// Renamed ids, by kind: old id to new.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Renames {
+    /// The renames of each kind.
+    pub by_kind: BTreeMap<RenameKind, BTreeMap<String, String>>,
+}
+
+impl Renames {
+    /// The id now of `kind`'s old id `from`, if it was renamed.
+    #[must_use]
+    pub fn get(&self, kind: RenameKind, from: &str) -> Option<&str> {
+        self.by_kind.get(&kind)?.get(from).map(String::as_str)
+    }
+}
+
 /// The built content: immutable once built, shared as `Arc<Content>`.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Content {
+    /// Characteristics.
+    pub chars: Table<CharId, CharDef>,
+    /// Sidebar groups.
+    pub groups: Table<GroupId, GroupDef>,
+    /// Sidebar pages.
+    pub pages: Table<PageId, PageDef>,
+    /// Skills.
+    pub skills: Table<SkillId, SkillDef>,
+    /// Materials.
+    pub materials: Table<MaterialId, MaterialDef>,
+    /// Item tags.
+    pub tags: Names<TagId>,
+    /// Tool kinds.
+    pub tool_kinds: Names<ToolKind>,
+    /// Equipment slots.
+    pub slots: Names<SlotId>,
+    /// Items.
+    pub items: Table<ItemId, ItemDef>,
+    /// Actions.
+    pub actions: Table<ActionId, ActionDef>,
+    /// Improve profiles.
+    pub improve: Table<ImproveId, ImproveDef>,
+    /// Loot tables.
+    pub loot: Table<LootId, LootDef>,
+    /// Creatures.
+    pub creatures: Table<CreatureId, CreatureDef>,
+    /// Combat areas.
+    pub areas: Table<AreaId, AreaDef>,
+    /// Creature prefixes.
+    pub prefixes: Table<PrefixId, PrefixDef>,
+    /// Shops.
+    pub shops: Table<ShopId, ShopDef>,
+    /// Projects and stations.
+    pub projects: Table<ProjectId, ProjectDef>,
+    /// Tracks.
+    pub tracks: Table<TrackId, TrackDef>,
+    /// Crops (their ticket fills them).
+    pub crops: Table<CropId, CropDef>,
+    /// Animal species (their ticket fills them).
+    pub species: Table<SpeciesId, SpeciesDef>,
+    /// Cooking recipes (their ticket fills them).
+    pub recipes: Table<RecipeId, RecipeDef>,
+    /// Enchants (their ticket fills them).
+    pub enchants: Table<EnchantId, EnchantDef>,
+    /// Buffs (their ticket fills them).
+    pub buffs: Table<BuffId, BuffDef>,
     /// Every system's numbers.
     pub tuning: Tuning,
+    /// Renamed ids, so old saves still load.
+    pub renames: Renames,
+    /// Content display text, English, templates filled.
+    pub text: BTreeMap<String, String>,
+    /// Each skill's actions.
+    pub actions_of_skill: BTreeMap<SkillId, Vec<ActionId>>,
+    /// Each tag's items.
+    pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
+    /// Each skill's children in the tree.
+    pub children: BTreeMap<SkillId, Vec<SkillId>>,
+    /// A mix of every file's path and text.
+    pub fingerprint: u64,
+    /// What only warns on a build of the public stand-ins.
+    pub warnings: Vec<ContentError>,
+}
+
+/// Builds each row of `rows` with `resolve` into a table.
+fn table<I, R, T>(
+    rows: &[Row<R>],
+    cx: &mut Cx,
+    resolve: fn(&R, &Origin, &mut Cx) -> T,
+) -> Table<I, T>
+where
+    I: Copy + From<u16> + Into<u16>,
+    R: load::HasId,
+{
+    Table::new(
+        rows.iter()
+            .map(|r| (r.raw.id().to_owned(), resolve(&r.raw, &r.at, cx)))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// A mix of every file's path and text, in order.
+fn fingerprint(files: &[ContentFile<'_>]) -> u64 {
+    let mut h = Hasher::new();
+    for f in files {
+        h.sized(f.path.as_bytes());
+        h.sized(f.text.as_bytes());
+    }
+    h.finish()
+}
+
+impl Content {
+    /// Parses, expands templates, resolves every reference to dense ids and
+    /// validates `files`, in the order given (the game's are sorted by
+    /// path), with no options: see [`Content::build_with`].
+    pub fn build(files: &[ContentFile<'_>]) -> Result<Content, Vec<ContentError>> {
+        Content::build_with(files, &BuildOptions::default())
+    }
+
+    /// As [`Content::build`], with `options`. Collects every problem (never
+    /// only the first), each with its file and line; warnings are kept in
+    /// [`Content::warnings`].
+    pub fn build_with(
+        files: &[ContentFile<'_>],
+        options: &BuildOptions,
+    ) -> Result<Content, Vec<ContentError>> {
+        let mut cx = Cx::default();
+        let mut raws = load::Raws::default();
+        let texts = load::read(files, &mut raws, &mut cx);
+        raws.finish(&mut cx);
+        cx.names = raws.names();
+        let (text, text_at) = load::text(texts, &mut cx);
+        let mut content = Content {
+            chars: table(&raws.chars, &mut cx, kinds::char::resolve),
+            groups: table(&raws.groups, &mut cx, kinds::page::resolve_group),
+            pages: table(&raws.pages, &mut cx, kinds::page::resolve),
+            skills: table(&raws.skills, &mut cx, kinds::skill::resolve),
+            materials: table(&raws.materials, &mut cx, kinds::material::resolve),
+            projects: table(&raws.projects, &mut cx, |r, _, _| ProjectDef {
+                id: r.id.clone(),
+            }),
+            tracks: table(&raws.tracks, &mut cx, |r, _, _| TrackDef {
+                id: r.id.clone(),
+            }),
+            text,
+            fingerprint: fingerprint(files),
+            ..Content::default()
+        };
+        content.tuning = tuning(&raws.tuning, &mut cx);
+        content.renames = renames(&raws.renames, &mut cx);
+        content.index();
+        validate::all(&content, &raws, &text_at, options, &mut cx);
+        if cx.errors.is_empty() {
+            content.warnings = cx.warnings;
+            Ok(content)
+        } else {
+            cx.errors
+                .sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+            Err(cx.errors)
+        }
+    }
+
+    /// Builds the derived indexes from the rows.
+    pub fn index(&mut self) {
+        self.actions_of_skill.clear();
+        self.items_with_tag.clear();
+        self.children.clear();
+        for (id, skill) in self.skills.iter() {
+            if let Some(parent) = skill.parent {
+                self.children.entry(parent).or_default().push(id);
+            }
+        }
+    }
+}
+
+/// The tuning parts: each at most once.
+fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
+    let mut tuning = Tuning::default();
+    let mut seen: BTreeMap<&str, &Origin> = BTreeMap::new();
+    for row in rows {
+        let name = row.raw.name();
+        if let Some(first) = seen.insert(name, &row.at) {
+            let path = cx.files.get(first.file).map_or("", |f| f.path.as_str());
+            let message = format!(
+                "tuning part `{name}` again (first at {path}:{})",
+                first.line
+            );
+            let e = cx.problem(&row.at, None, message);
+            cx.errors
+                .push(e.with_code(shuyi_assets::error::codes::DUPLICATE));
+        }
+        match &row.raw {
+            RawTuning::Core(core) => tuning.core = (**core).clone(),
+            RawTuning::Body(t) => tuning.body = t.clone(),
+            RawTuning::Rarity(t) => tuning.rarity = t.clone(),
+            RawTuning::Combat(t) => tuning.combat = t.clone(),
+            RawTuning::Faith(t) => tuning.faith = t.clone(),
+            RawTuning::Farm(t) => tuning.farm = t.clone(),
+            RawTuning::Ranch(t) => tuning.ranch = t.clone(),
+            RawTuning::Start(raw) => {
+                tuning.start = kinds::tuning::resolve_start(raw, &row.at, cx);
+            }
+        }
+    }
+    tuning
+}
+
+/// The renames: each to an id that exists, from one that doesn't.
+fn renames(rows: &[Row<pack::RawRename>], cx: &mut Cx) -> Renames {
+    let mut renames = Renames::default();
+    for row in rows {
+        let r = &row.raw;
+        let n = &cx.names;
+        let has = |id: &str| match r.kind {
+            RenameKind::Skill => n.skills.get(id).is_some(),
+            RenameKind::Char => n.chars.get(id).is_some(),
+            RenameKind::Material => n.materials.get(id).is_some(),
+            RenameKind::Project => n.projects.get(id).is_some(),
+            RenameKind::Track => n.tracks.get(id).is_some(),
+        };
+        let (to_exists, from_exists) = (has(&r.to), has(&r.from));
+        if !to_exists {
+            cx.missing(&row.at, "rename target", &r.to);
+        }
+        if from_exists {
+            let message = format!("rename from `{}`: that id is still in use", r.from);
+            cx.error(&row.at, Some(&r.from), message);
+        }
+        renames
+            .by_kind
+            .entry(r.kind)
+            .or_default()
+            .insert(r.from.clone(), r.to.clone());
+    }
+    renames
 }
