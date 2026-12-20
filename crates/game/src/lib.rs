@@ -15,9 +15,9 @@
 //! Its screens draw on one console of [`CONSOLE`]'s cells. Its UI is built
 //! from [`actions`] (what a player can ask for), [`fmt`] (numbers, skill,
 //! quality, chances, coins and durations as text), [`shell::layout`] (the
-//! shell's regions, from the buffer's size) and [`skin`] (palette roles and
-//! the glyph skin's primitives): pages build plain views, and a skin paints
-//! them.
+//! shell's regions, from the buffer's size) and [`skin`] (palette roles, the
+//! glyph skin's primitives and the picture skin over them, chosen at start
+//! by [`skin::chosen`]): pages build plain views, and a skin paints them.
 
 pub mod actions;
 pub mod app_info;

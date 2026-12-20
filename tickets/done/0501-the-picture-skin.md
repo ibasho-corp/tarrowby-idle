@@ -5,11 +5,11 @@ type: feature
 milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: high
-status: in-progress
+status: done
 blocked_by: ["0401"]
 blocks: ["0502"]
 nick_input: none
-completed:
+completed: 2026-12-19
 ---
 
 # 0501 — The picture skin: sprites by icon id, nine-slice frames, glyph fallback per icon
@@ -80,22 +80,22 @@ Estimated size: about 1,100 changed lines (code about 450, tests about
 
 ## Acceptance criteria
 
-- [ ] An icon with a picture paints one sprite item from its sheet's cell
+- [x] An icon with a picture paints one sprite item from its sheet's cell
   (`an_icon_with_a_picture_is_a_sprite_at_its_cells`).
-- [ ] An icon without one paints its glyph
+- [x] An icon without one paints its glyph
   (`an_icon_without_a_picture_falls_back_to_its_glyph`).
-- [ ] A frame kind with a slice paints nine-slice sprite items and no
+- [x] A frame kind with a slice paints nine-slice sprite items and no
   box glyphs; the others paint the glyph frame
   (`a_frame_with_a_slice_is_nine_sprites_and_the_others_are_glyphs`).
-- [ ] The icon file validates: an unknown sheet and a cell out of range
+- [x] The icon file validates: an unknown sheet and a cell out of range
   are errors with the file and line
   (`an_unknown_sheet_is_named_with_its_file_and_line`,
   `a_cell_out_of_range_is_named_with_its_file_and_line`).
-- [ ] The skin is chosen from the game's data: the glyph skin on the
+- [x] The skin is chosen from the game's data: the glyph skin on the
   public files, the picture skin over a layer of test art
   (`tests/it/picture.rs`).
-- [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
-- [ ] All gates in the `run-gates` skill pass.
+- [x] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -106,4 +106,43 @@ Estimated size: about 1,100 changed lines (code about 450, tests about
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+- **Done:** `crates/game/src/skin/picture.rs` (`PictureSkin`, the icon
+  file's shape and its checks), `Skin::icon_in` and `ICON_CELLS`,
+  `FrameKind::{ALL, name, from_name}`, `GlyphSkin::{has, icon_in}`,
+  `skin::chosen`, the public placeholder `files/skin/icons.ron`, unit
+  tests in `skin::picture::tests` and the integration tests in
+  `tests/it/picture.rs`, an `engine-notes.md` note (grid sheets, engine#3850),
+  the architecture's rows, the plan and the roadmap (T48 is 0501 + 0502
+  in M1; 0008 moves to M1; 0403 holds the chosen skin).
+- **The icon file** (`files/skin/icons.ron`, the module docs have it):
+  `sheets` (picture, `cell`, optional `origin` and `gap`), `icons`
+  (`Cell("sheet", index)` counted row by row from the top-left, or
+  `File("path.png")`), `frames` (`panel`, `card`, `focus`, `modal`: a
+  picture, `borders: (left, top, right, bottom)`, `edges: Stretch | Tile`,
+  `center: Stretch | Tile | Empty`, `zoom`). Every icon id it names must
+  have a glyph row (it catches a misspelt id, which would never be drawn).
+- **Scale:** the console is 1280 × 720 console pixels of 8 × 16 cells
+  (0003's fallback), drawn at a whole window scale (1 on a 1080p screen,
+  2 on 1440p). An icon at a cell covers two columns and one row: a
+  16-pixel icon at 1×, as tall as a line of text. `icon_in` draws it at
+  the largest whole zoom its place fits (2× in a card's 32-pixel corner,
+  3× in a 48-pixel bank slot), centred; never a fraction (the engine
+  draws nearest-neighbour only). A picture asked in ash (locked, spent)
+  is dimmed; other inks keep its own colours.
+- **Tests read sprite items, never pixels:** the unit tests use an image
+  table of sizes alone; the integration test draws its own sheet of
+  solid-colour cells (`shuyi_cli::encode_png`) in a layer laid over the
+  game's files. No bought file is used or committed.
+- **Deviations:** `the_files_load` now allows pictures in the private
+  files only (it asserted none at all) and loads the chosen skin, so CI
+  with the private files checks the private `icons.ron`. The skin is not
+  wired into a screen yet: no screen paints with a skin before 0403,
+  whose step 1 now says it holds `skin::chosen`'s.
+- **Follow-ups:** 0502 (the first art drop: download with Nick's OK,
+  the private `icons.ron`, `THIRD_PARTY_ASSETS.md` rows and credits).
+- GDD: no system change (the look only; the rules and views are the same).
+
+### For the next playtest
+
+Nothing for the playtest: no screen paints with the skin until 0403, and
+no art is in until 0502.
