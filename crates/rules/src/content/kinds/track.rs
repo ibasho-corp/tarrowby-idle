@@ -5,8 +5,15 @@ use serde::Deserialize;
 
 /// A track as a content file writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct RawTrack {}
+#[serde(deny_unknown_fields)]
+pub struct RawTrack {
+    /// Its id (ticket 0203 gives it, so references resolve; the rest is its system's ticket's).
+    pub id: String,
+}
 
 /// A track, built and resolved to dense ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TrackDef {}
+pub struct TrackDef {
+    /// Its id.
+    pub id: String,
+}
