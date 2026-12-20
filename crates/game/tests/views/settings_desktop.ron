@@ -1,0 +1,63 @@
+(
+    save_title: "Save",
+    export: (
+        label: "Export the save",
+        enabled: true,
+        focused: false,
+    ),
+    import: None,
+    drop_hint: None,
+    web_note: None,
+    notice: None,
+    toasts_title: "Toasts",
+    toasts: [
+        (
+            kind: Got,
+            label: "Items gained",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Level,
+            label: "Whole levels",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Coins,
+            label: "Coins gained and spent",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Broke,
+            label: "Broken tools",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Rare,
+            label: "Rare finds",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Stopped,
+            label: "Work that stopped",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Refused,
+            label: "Why something can\'t be done",
+            on: true,
+            state: "On",
+        ),
+        (
+            kind: Away,
+            label: "Short times away",
+            on: true,
+            state: "On",
+        ),
+    ],
+)
