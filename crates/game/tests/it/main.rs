@@ -2,6 +2,7 @@
 //! (the tool contract). Key names here are the Harness's test-script
 //! names, input to a test, not game code.
 
+mod combat;
 mod look;
 mod picture;
 

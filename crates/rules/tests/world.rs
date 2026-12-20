@@ -276,10 +276,19 @@ fn starting_checks_requirements_tools_and_ids() {
 fn legal_commands_come_in_a_fixed_order() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
-    // Idle, no logs, woodcutting 0: only birch can be felled.
+    // Idle, no logs, woodcutting 0: only birch can be felled; the edge of
+    // the wood can be fought in with the hatchet.
+    let engage = Command::Fight(rules::combat::FightCmd::Engage {
+        area: rules::AreaId(0),
+        creature: None,
+    });
     assert_eq!(
         sim.legal_commands(),
-        vec![start(fell), Command::Advance { steps: 36_000 }]
+        vec![
+            start(fell),
+            engage.clone(),
+            Command::Advance { steps: 36_000 }
+        ]
     );
     sim.apply(&start(fell)).unwrap();
     let log = StackKey::common(item(&sim, "log_birch"));
@@ -292,6 +301,7 @@ fn legal_commands_come_in_a_fixed_order() {
         vec![
             Command::Stop,
             start(saw),
+            engage,
             Command::Advance { steps: 36_000 }
         ]
     );
