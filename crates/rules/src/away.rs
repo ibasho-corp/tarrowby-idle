@@ -366,6 +366,9 @@ mod tests {
         let (log, _) = s.content.items.find("log_birch").unwrap();
         let (plank, _) = s.content.items.find("plank_birch").unwrap();
         s.world.bank.put(log, Rarity::Common, 2, Ql(300_000));
+        // Skilled enough that the attempts succeed (chance 99%).
+        let skill = s.content.actions.get(saw).skill;
+        s.world.skills[usize::from(skill.0)] = Pts::points(90);
         s.apply(&Command::Start {
             action: saw,
             target: None,
@@ -373,6 +376,25 @@ mod tests {
         })
         .unwrap();
         s.apply(&Command::Advance { steps: 30 }).unwrap();
+        // The same minute played live, one step at a time: the plan
+        // (ticket 0205) sets the attempt's length and luck the outcome, so
+        // the report is checked against live play, not fixed numbers.
+        let mut live = s.clone();
+        let (mut stopped, mut completions, mut planks, mut logs) = (None, 0, (0, 0), 0);
+        for step in 1..=Steps::secs(60).0 {
+            for event in live.apply(&Command::Advance { steps: 1 }).unwrap() {
+                match event {
+                    Event::Stopped { why } => stopped = Some((why, Steps(step))),
+                    Event::Completed { .. } => completions += 1,
+                    Event::Got { key, count, ql } if key == StackKey::common(plank) => {
+                        planks.0 += count;
+                        planks.1 += count * u64::from(ql.0);
+                    }
+                    Event::Used { key, count } if key == StackKey::common(log) => logs += count,
+                    _ => {}
+                }
+            }
+        }
         s.apply(&Command::Away { seconds: 60 }).unwrap();
         let mut events = Vec::new();
         for _ in 0..4 {
@@ -381,20 +403,17 @@ mod tests {
         let [Event::AwayOver(report)] = events.as_slice() else {
             panic!("{events:?}");
         };
-        let attempt = s.content.actions.get(saw).time;
         assert_eq!(report.activity_at_start, Some(saw));
         assert_eq!(report.from, Steps(30));
-        // Two attempts: the first had run 30 steps before the run opened.
-        assert_eq!(
-            report.stopped,
-            Some((
-                StopReason::OutOfInputs(log),
-                Steps(u64::from(attempt) * 2 - 30)
-            ))
-        );
-        assert_eq!(report.completions, 2);
-        assert_eq!(report.got[&StackKey::common(plank)], (8, 8 * 300_000));
-        assert_eq!(report.used[&StackKey::common(log)], 2);
+        // The logs ran out within the minute, at the same step as live.
+        assert!(matches!(stopped, Some((StopReason::OutOfInputs(l), _)) if l == log));
+        assert_eq!(report.stopped, stopped);
+        assert!(completions >= 2);
+        assert!(planks.0 > 0);
+        assert_eq!(report.completions, completions);
+        assert_eq!(report.got[&StackKey::common(plank)], planks);
+        assert_eq!(report.used[&StackKey::common(log)], logs);
+        assert_eq!(logs, 2);
     }
 
     #[test]
