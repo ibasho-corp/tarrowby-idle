@@ -1,0 +1,418 @@
+//! Saves (`docs/architecture.md` §12): the golden fixtures of each version
+//! load to known hashes; newer and damaged saves are refused; renames,
+//! orphans, `edited`, a missing skill and a vanished action; and a maxed
+//! save's size.
+//!
+//! The fixtures (`v1_*.ron`, read with `include_str!`: the rules read no
+//! files) are unfrozen until the first kept playtest build (ticket 0006):
+//! while they are, a change to a saved shape rewrites them. To write them
+//! again, run `cargo test -p wurmvor-idle-rules --test saves -- --ignored
+//! --nocapture print_fixtures`, paste each below its header comment, and
+//! update its hash here and in the header.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use rules::content::{Content, ContentFile, fixtures};
+use rules::save::dto::{BankDto, InstanceDto, StackDto, WorldDto};
+use rules::save::{
+    LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
+};
+use rules::state::Until;
+use rules::{Command, InstanceId, Pts, Sim};
+use shuyi_core::TurnRules;
+use shuyi_core::made::{ContentHash, Made};
+
+/// The stamp the tests save with.
+fn made(content: &Content) -> Made {
+    Made::new("tests", ContentHash(content.fingerprint))
+}
+
+/// Saved at the same wall time every run.
+fn meta() -> SaveMeta {
+    SaveMeta {
+        saved_at_ms: 1_797_000_000_000,
+        newest_wall_ms: 1_797_000_000_000,
+        orphans: BTreeMap::new(),
+    }
+}
+
+/// Saves `sim` with the tests' stamp and meta.
+fn save(sim: &Sim) -> String {
+    to_text(sim, &made(&sim.content), &meta())
+}
+
+/// Loads `text` onto `content`, which must work.
+fn load(content: &Arc<Content>, text: &str) -> (Sim, SaveMeta, LoadNotes) {
+    match from_text(content.clone(), text) {
+        Ok(loaded) => loaded,
+        Err(e) => panic!("the save doesn't load: {e:?}"),
+    }
+}
+
+/// A new world.
+fn fresh() -> Sim {
+    Sim::new(fixtures::tiny(), 7)
+}
+
+/// Felling birch, a few logs in and an attempt half done.
+fn mid_gather() -> Sim {
+    let mut sim = fresh();
+    let Some((action, _)) = sim.content.actions.find("fell_birch") else {
+        panic!("no fell_birch");
+    };
+    let start = Command::Start {
+        action,
+        target: None,
+        until: Until::Forever,
+    };
+    for command in [start, Command::Advance { steps: 2_000 }] {
+        if let Err(r) = sim.apply(&command) {
+            panic!("{command:?} refused: {r:?}");
+        }
+    }
+    sim
+}
+
+/// Felling birch with an away run open: an hour away, a part caught up.
+fn mid_away() -> Sim {
+    let mut sim = mid_gather();
+    for command in [
+        Command::Away { seconds: 3_600 },
+        Command::CatchUp { steps: 50_000 },
+    ] {
+        if let Err(r) = sim.apply(&command) {
+            panic!("{command:?} refused: {r:?}");
+        }
+    }
+    sim
+}
+
+/// Each fixture: its name, its text and the hash it loads to.
+const FIXTURES: [(&str, &str, u64); 3] = [
+    (
+        "v1_fresh",
+        include_str!("v1_fresh.ron"),
+        0x3166_acdb_4763_e883,
+    ),
+    (
+        "v1_mid_gather",
+        include_str!("v1_mid_gather.ron"),
+        0x854f_d1e2_b66d_8825,
+    ),
+    (
+        "v1_mid_away",
+        include_str!("v1_mid_away.ron"),
+        0xcc18_587e_5ad5_dcbb,
+    ),
+];
+
+/// The fixture's save text: its lines but the header comment.
+fn body(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+#[test]
+#[ignore = "writes the fixtures' text, to paste when a saved shape changes"]
+fn print_fixtures() {
+    for (name, sim) in [
+        ("v1_fresh", fresh()),
+        ("v1_mid_gather", mid_gather()),
+        ("v1_mid_away", mid_away()),
+    ] {
+        eprintln!("{name} {:#x}\n{}\n", sim.hash().0, save(&sim));
+    }
+}
+
+#[test]
+fn the_fixtures_load_to_known_hashes() {
+    let content = fixtures::tiny();
+    for (name, text, hash) in FIXTURES {
+        let (sim, meta, notes) = load(&content, text);
+        assert_eq!(sim.hash().0, hash, "{name} loads to {:#x}", sim.hash().0);
+        assert_eq!(notes, LoadNotes::default(), "{name}");
+        assert_eq!(meta, self::meta(), "{name}");
+        // Saved again with its own stamp, it is the same text.
+        let made = match SaveFile::read(text) {
+            Ok((file, _)) => file.made,
+            Err(e) => panic!("{name}: {e:?}"),
+        };
+        assert_eq!(
+            to_text(&sim, &made, &meta),
+            body(text),
+            "{name} saves as it was"
+        );
+    }
+}
+
+#[test]
+fn the_fixtures_are_the_worlds_they_name() {
+    let content = fixtures::tiny();
+    for ((name, text, _), sim) in FIXTURES
+        .into_iter()
+        .zip([fresh(), mid_gather(), mid_away()])
+    {
+        assert_eq!(load(&content, text).0.world, sim.world, "{name}");
+    }
+}
+
+#[test]
+fn a_save_reads_through_a_value_as_migrations_will() {
+    for (name, text, _) in FIXTURES {
+        let direct: SaveFile = match ron::from_str(text) {
+            Ok(file) => file,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        let value: ron::Value = match ron::from_str(text) {
+            Ok(value) => value,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        let through = migrate(SAVE_VERSION, value).and_then(|v| {
+            v.into_rust::<SaveFile>()
+                .map_err(|e| SaveError::Unreadable(e.to_string()))
+        });
+        assert_eq!(through, Ok(direct), "{name}");
+    }
+}
+
+#[test]
+fn a_newer_save_is_refused_untouched() {
+    let text = save(&fresh()).replacen("(version:1,", "(version:2,", 1);
+    let before = text.clone();
+    let refused = from_text(fixtures::tiny(), &text).map(|_| ());
+    assert_eq!(refused, Err(SaveError::Newer { version: 2 }));
+    assert_eq!(text, before);
+    // Even one whose other fields no longer parse.
+    let odd = "(world:\"a shape from the future\",version:9)";
+    let refused = from_text(fixtures::tiny(), odd).map(|_| ());
+    assert_eq!(refused, Err(SaveError::Newer { version: 9 }));
+}
+
+#[test]
+fn old_and_damaged_saves_are_refused() {
+    let text = save(&fresh()).replacen("(version:1,", "(version:0,", 1);
+    let refused = from_text(fixtures::tiny(), &text).map(|_| ());
+    assert_eq!(refused, Err(SaveError::TooOld { version: 0 }));
+    for bad in ["", "not a save", "(version:1)", "(version:1,made:3)"] {
+        let refused = from_text(fixtures::tiny(), bad).map(|_| ());
+        assert!(matches!(refused, Err(SaveError::Unreadable(_))), "{bad:?}");
+    }
+}
+
+/// The tiny content with the hatchet called an axe and carpentry called
+/// joinery, and renames from the old ids.
+fn renamed() -> Arc<Content> {
+    let text = fixtures::TINY
+        .replace("hatchet", "axe")
+        .replace("carpentry", "joinery")
+        .replacen(
+            "    tuning: [",
+            "    renames: [(kind: Item, from: \"hatchet\", to: \"axe\"),\n\
+             (kind: Skill, from: \"carpentry\", to: \"joinery\")],\n    tuning: [",
+            1,
+        );
+    let file = ContentFile {
+        path: "renamed.ron",
+        text: &text,
+    };
+    match Content::build(&[file]) {
+        Ok(content) => Arc::new(content),
+        Err(errors) => panic!("the renamed content doesn't build: {errors:?}"),
+    }
+}
+
+#[test]
+fn a_rename_in_content_maps_an_old_id() {
+    let mut old = fresh();
+    let Some((carpentry, _)) = old.content.skills.find("carpentry") else {
+        panic!("no carpentry");
+    };
+    old.world.skills[usize::from(carpentry.0)] = Pts(12_345_678);
+    let content = renamed();
+    let (sim, _, notes) = load(&content, &save(&old));
+    let Some((axe, _)) = content.items.find("axe") else {
+        panic!("no axe");
+    };
+    let Some((joinery, _)) = content.skills.find("joinery") else {
+        panic!("no joinery");
+    };
+    assert!(sim.world.bank.instances.values().any(|i| i.item == axe));
+    assert_eq!(sim.world.skill(joinery), Pts(12_345_678));
+    assert_eq!(
+        notes.renamed,
+        [
+            ("carpentry".to_owned(), "joinery".to_owned()),
+            ("hatchet".to_owned(), "axe".to_owned()),
+        ]
+    );
+    assert_eq!(notes.orphaned, Vec::<String>::new());
+    assert!(!notes.edited, "a rename is not an edit");
+}
+
+#[test]
+fn an_unknown_id_survives_a_load_and_a_save_as_an_orphan() {
+    // Saved by a build whose content has the axe; loaded by one without.
+    let new = renamed();
+    let mut first = Sim::new(new.clone(), 7);
+    let Some((joinery, _)) = new.skills.find("joinery") else {
+        panic!("no joinery");
+    };
+    first.world.skills[usize::from(joinery.0)] = Pts(3_000_000);
+    let text = save(&first);
+    let old = fixtures::tiny();
+    let (back, meta, notes) = load(&old, &text);
+    assert_eq!(notes.orphaned, ["instance:0", "skill:joinery"]);
+    assert!(!back.world.bank.instances.contains_key(&InstanceId(0)));
+    assert_eq!(back.world.next_instance, first.world.next_instance);
+    // Saved again with the orphans, then loaded where the axe is back.
+    let again = to_text(&back, &made(&old), &meta);
+    let (third, _, notes) = load(&old, &again);
+    assert_eq!(notes.orphaned, ["instance:0", "skill:joinery"]);
+    let (restored, meta, notes) = load(&new, &to_text(&third, &made(&old), &meta));
+    assert!(notes.orphaned.is_empty(), "{:?}", notes.orphaned);
+    assert!(meta.orphans.is_empty());
+    assert_eq!(restored.world, first.world);
+    assert_eq!(restored.hash(), first.hash());
+}
+
+#[test]
+fn an_edited_save_still_loads_and_says_so() {
+    let sim = fresh();
+    let mut file = SaveFile::of(&sim, &made(&sim.content), &meta());
+    file.world.coins += 1_000_000;
+    let (back, _, notes) = load(&sim.content, &file.to_text());
+    assert!(notes.edited);
+    assert_eq!(back.world.coins.0, sim.world.coins.0 + 1_000_000);
+    let (_, _, notes) = load(&sim.content, &save(&back));
+    assert!(!notes.edited, "saved again, it is the game's own");
+}
+
+#[test]
+fn a_skill_the_save_lacks_starts_at_its_start() {
+    let mut sim = fresh();
+    let Some((carpentry, _)) = sim.content.skills.find("carpentry") else {
+        panic!("no carpentry");
+    };
+    let start = sim.world.skill(carpentry);
+    sim.world.skills[usize::from(carpentry.0)] = Pts(50_000_000);
+    let mut file = SaveFile::of(&sim, &made(&sim.content), &meta());
+    file.world.skills.remove("carpentry");
+    let (back, _, _) = load(&sim.content, &file.to_text());
+    assert_eq!(back.world.skill(carpentry), start);
+}
+
+#[test]
+fn a_vanished_action_leaves_the_character_idle() {
+    let sim = mid_gather();
+    let mut file = SaveFile::of(&sim, &made(&sim.content), &meta());
+    let Some(work) = file.world.activity.work.as_mut() else {
+        panic!("not working");
+    };
+    work.action = "fell_unobtainium".to_owned();
+    file.world
+        .familiarity
+        .insert("fell_unobtainium".to_owned(), 9);
+    let (back, meta, notes) = load(&sim.content, &file.to_text());
+    assert_eq!(back.world.activity, rules::state::Activity::Idle);
+    assert!(notes.stopped);
+    assert_eq!(notes.orphaned, ["familiarity:fell_unobtainium"]);
+    assert_eq!(
+        meta.orphans
+            .get("familiarity:fell_unobtainium")
+            .map(String::as_str),
+        Some("9")
+    );
+}
+
+#[test]
+fn a_maxed_save_stays_under_512_kb() {
+    // A late save (architecture §12): 130 skills, 500 stacks, 100
+    // instances, 300 familiarity rows, with ids as long as real ones.
+    let world = WorldDto {
+        seed: u64::MAX,
+        rng: rules::luck::Rngs::new(u64::MAX),
+        now: u64::MAX / 3,
+        skills: (0..130)
+            .map(|i| (format!("skill_{i:03}_weaponsmithing"), 99_999_999))
+            .collect(),
+        chars: (0..12)
+            .map(|i| (format!("char_{i:02}_soul_depth"), 99_999_999))
+            .collect(),
+        familiarity: (0..300)
+            .map(|i| (format!("action_{i:03}_forge_large_maul_head"), u32::MAX))
+            .collect(),
+        bank: BankDto {
+            stacks: (0..500)
+                .map(|i| StackDto {
+                    item: format!("item_{:03}_lump_of_seryll", i / 4),
+                    rarity: ["common", "rare", "supreme", "fantastic"][i % 4].to_owned(),
+                    tier: 1,
+                    count: u64::MAX / 1_000_000,
+                    ql_sum: u64::MAX,
+                    locked: true,
+                })
+                .collect(),
+            instances: (0..100)
+                .map(|i| InstanceDto {
+                    id: u32::MAX - i,
+                    item: format!("item_{i:03}_large_maul_of_glimmer"),
+                    ql: 1_000_000,
+                    damage: 999_999,
+                    rarity: "fantastic".to_owned(),
+                    enchants: (0..3)
+                        .map(|e| (format!("enchant_{e}_blessing_of_storms"), 2_000_000))
+                        .collect(),
+                    locked: true,
+                })
+                .collect(),
+            splits: (0..125)
+                .map(|i| (format!("item_{i:03}_lump_of_seryll"), 500_000))
+                .collect(),
+            slots: u16::MAX,
+        },
+        equipped: (0..16)
+            .map(|i| (format!("slot_{i:02}_left_hand"), u32::MAX - i))
+            .collect(),
+        coins: u64::MAX,
+        activity: rules::save::dto::ActivityDto {
+            kind: "working".to_owned(),
+            ..Default::default()
+        },
+        settings: rules::save::dto::SettingsDto::default(),
+        stats: rules::save::dto::StatsDto {
+            completions: u64::MAX,
+            got: u64::MAX,
+            made: u64::MAX,
+        },
+        upgrades: (0..50)
+            .map(|i| format!("upgrade_{i:02}_bank_slots"))
+            .collect(),
+        next_instance: u32::MAX,
+        body: rules::save::dto::BodyDto::default(),
+        away: Some(rules::save::dto::AwayDto::default()),
+    };
+    let file = SaveFile {
+        version: SAVE_VERSION,
+        made: made(&fixtures::tiny()),
+        saved_at_ms: u64::MAX,
+        newest_wall_ms: u64::MAX,
+        hash: u64::MAX,
+        world,
+        orphans: (0..100)
+            .map(|i| {
+                (
+                    format!("stack:item_{i:03}_old:common:0"),
+                    "(item:\"x\")".to_owned(),
+                )
+            })
+            .collect(),
+    };
+    let text = file.to_text();
+    assert!(text.len() < 512 * 1024, "{} bytes", text.len());
+    assert_eq!(SaveFile::read(&text), Ok((file, false)));
+}
