@@ -970,7 +970,7 @@ above QL 90) and speed; bonus gain tick x(2, 5, 50) [tune]. UI: "Spark" (ours, n
 ### 10.4 Body, food, Rested (`body.rs`, `buffs.rs`)
 
 ```rust
-pub struct Body { pub stamina: Ql, pub hunger: Ql, pub nutrition: Ql, pub wounds: Ql, pub regen: Every, pub heal: Every }
+pub struct Body { pub stamina: Ql, pub hunger: Ql, pub nutrition: Ql, pub wounds: Ql, pub regen: Every, pub heal: Countdown }
 pub struct LarderRules { pub eat_below: Ql /* hunger threshold */, pub allowed: BTreeSet<ItemId> }
 pub struct Buff { pub left: Countdown, pub drains: Drain /* Always | WhileWorking */ }
 pub struct Buffs { pub on: BTreeMap<BuffId, Buff>, pub rested: Steps, pub save_rested: bool }
@@ -986,10 +986,11 @@ Rested (ours for the sleep bonus): x2 gain, drains while working unless `save_re
 ### 10.5 Combat (`combat/`)
 
 ```rust
-pub struct Fight { pub area: AreaId, pub foe: Foe, pub swing: Countdown, pub focus: u8 /* 0..=5 */,
-                   pub mode: FightMode, pub stance: Zone, pub between: Option<Countdown>, pub auto_heal_below: Ql }
+pub struct Fight { pub area: AreaId, pub pick: Option<CreatureId> /* None: any of the area's */, pub mode: FightMode,
+                   pub swing: Countdown, pub foe: Option<Foe> /* None: waiting for the next */, pub between: Countdown }
+                   // T47 adds focus and stance, T24 auto_heal_below
 pub struct Foe { pub creature: CreatureId, pub prefix: Option<PrefixId>, pub wounds: Ql, pub swing: Countdown }
-pub enum FightMode { Aggressive, Normal, Defensive }   // defensive unlocks near weapon skill 50 (Wurmpedia)
+pub enum FightMode { Normal }   // T24: Aggressive, Defensive (unlocks near weapon skill 50, Wurmpedia)
 ```
 
 A swing is a skill check (§9.3) with the weapon skill (+ Fighting / divisor + focus + mode +
@@ -1000,6 +1001,18 @@ shield and armour by zone, adding wounds. Thresholds: auto-heal (first aid with 
 auto-flee at `tuning.combat.flee_at`. A kill rolls loot (`rng.loot`), drops a corpse instance;
 auto-butcher queues a `Butcher` action, else a fixed raw drop. Death: `Activity::Dead { timer }`,
 gear wear [D04]. Slice (0208): Normal mode, no armour slots, fixed raw drops, natural healing only.
+
+As built in 0208: the fight's clocks run in the activity's slot (`work::HOOKS` hands a fight to
+`combat::{next_due, elapse, fire}`); per firing the next foe comes, else the character swings (a
+kill ends the foe's turn), then the foe swings and death (100 wounds) then the flee line are
+checked. Natural healing is the body's `HOOKS`: a `Countdown` (an `Every` is never "due now" in
+`advance_by`'s sense) that runs only while there are wounds. Until T18's `Mods`, combat folds its
+own sources: prefix modifiers and characteristics' `per_point` (`Damage`, `Defense`). The
+character's defense is `tuning.combat.defense + Fighting / fighting_divisor` with those folds; the
+skills a swing trains are named in `tuning/combat.ron` (`fighting`, `normal`). A loot roll's
+prefix `loot_bonus` divides the `nothing` weight; `always` rows take their count from the first
+roll's count draw. `combat::swing::{character, foe}` are the numbers the combat page shows.
+`combat::bench_fight` is the bench's day of combat.
 
 ### 10.6 Passive systems
 

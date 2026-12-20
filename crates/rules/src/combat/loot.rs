@@ -1,1 +1,133 @@
-//! Kills: loot rolls, corpses and butchering. Filled by the combat tickets.
+//! A kill's loot (`docs/architecture.md` §10.5, §8): fixed drops into the
+//! bank (corpses and butchering are ticket T24's).
+//!
+//! A table rolls `rolls` times, each drawing exactly
+//! [`LOOT_DRAWS_PER_ROLL`] from `rng.loot`, used or not: `d[0]` picks a row
+//! by weight against the `nothing` weight, `d[1]` its count (and its
+//! quality when the row gives a range). The `always` rows are given on
+//! every kill, their counts from the first roll's `d[1]`. A prefix's
+//! `loot_bonus` divides the `nothing` weight: a hardy foe (1.1) drops a
+//! little more often, a sickly one (0.9) a little less.
+
+use super::Content;
+use crate::content::kinds::loot::{LootDef, LootRow};
+use crate::event::{Event, Sink};
+use crate::ids::{ItemId, LootId};
+use crate::luck::{LOOT_DRAWS_PER_ROLL, draws, pick_weighted, span};
+use crate::state::{Instance, Rarity, World};
+use crate::units::{Mult, Ql, mul_div};
+
+/// One drop: an item, how many, at what quality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drop {
+    /// The item.
+    pub item: ItemId,
+    /// How many.
+    pub count: u64,
+    /// Their quality.
+    pub ql: Ql,
+}
+
+/// The drops `table` gives for the draws `rolls` (one pair per roll), with
+/// loot bonus `bonus`, a row with no quality range at `drop_ql`.
+#[must_use]
+pub fn drops(
+    table: &LootDef,
+    bonus: Mult,
+    drop_ql: Ql,
+    rolls: &[[u32; LOOT_DRAWS_PER_ROLL]],
+) -> Vec<Drop> {
+    let nothing = mul_div(
+        u64::from(table.nothing),
+        u64::from(Mult::SCALE),
+        u64::from(bonus.0.max(1)),
+    );
+    let mut weights = Vec::with_capacity(table.entries.len() + 1);
+    weights.push(u32::try_from(nothing).unwrap_or(u32::MAX));
+    weights.extend(table.entries.iter().map(|r| r.weight));
+    let mut out = Vec::new();
+    let give = |out: &mut Vec<Drop>, row: &LootRow, x: u32| {
+        let count = span(x, u64::from(row.count.0), u64::from(row.count.1));
+        let ql = row.ql.map_or(drop_ql, |(lo, hi)| {
+            Ql(u32::try_from(span(x, u64::from(lo.0), u64::from(hi.0))).unwrap_or(u32::MAX))
+        });
+        if count > 0 {
+            out.push(Drop {
+                item: row.item,
+                count,
+                ql: ql.clamp(Ql::MIN_MADE, Ql::MAX),
+            });
+        }
+    };
+    for d in rolls {
+        if let Some(i) = pick_weighted(d[0], &weights)
+            && i > 0
+            && let Some(row) = table.entries.get(i - 1)
+        {
+            give(&mut out, row, d[1]);
+        }
+    }
+    let first = rolls.first().map_or(0, |d| d[1]);
+    for row in &table.always {
+        give(&mut out, row, first);
+    }
+    out
+}
+
+/// Rolls table `loot` with `bonus` and puts its drops in the bank (`Got`
+/// for stacks, `Made` for instances). `false` when a drop had no room: it
+/// is not given, and the fight stops.
+pub(crate) fn roll(
+    content: &Content,
+    world: &mut World,
+    loot: LootId,
+    bonus: Mult,
+    sink: &mut dyn Sink,
+) -> bool {
+    let table = content.loot.get(loot);
+    let rolls: Vec<[u32; LOOT_DRAWS_PER_ROLL]> = (0..table.rolls)
+        .map(|_| draws::<LOOT_DRAWS_PER_ROLL>(&mut world.rng.loot).0)
+        .collect();
+    let mut room = true;
+    for drop in drops(table, bonus, content.tuning.combat.drop_ql, &rolls) {
+        if content.items.get(drop.item).stack {
+            let key = crate::state::StackKey {
+                item: drop.item,
+                rarity: Rarity::Common,
+                tier: world.bank.tier_of(drop.item, drop.ql),
+            };
+            if !world.bank.has_room_for(key) {
+                room = false;
+                continue;
+            }
+            let key = world
+                .bank
+                .put(drop.item, Rarity::Common, drop.count, drop.ql);
+            world.stats.got = world.stats.got.saturating_add(drop.count);
+            sink.push(Event::Got {
+                key,
+                count: drop.count,
+                ql: drop.ql,
+            });
+        } else {
+            if !world.bank.has_room_for_instances(drop.count) {
+                room = false;
+                continue;
+            }
+            for _ in 0..drop.count {
+                let instance = world.new_instance();
+                world
+                    .bank
+                    .instances
+                    .insert(instance, Instance::new(drop.item, drop.ql));
+                world.stats.made = world.stats.made.saturating_add(1);
+                sink.push(Event::Made {
+                    instance,
+                    item: drop.item,
+                    ql: drop.ql,
+                });
+            }
+        }
+    }
+    room
+}

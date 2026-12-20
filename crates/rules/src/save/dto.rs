@@ -14,8 +14,10 @@
 //!
 //! **Later systems.** The queue, buffs, rarity clock, projects, farm,
 //! ranch, tracks and kitchen are stubs with nothing to save yet; the body
-//! saves the stamina and hunger the action engine (ticket 0205) pays, and
-//! an open away run (ticket 0206) saves its report.
+//! saves the stamina and hunger the action engine (ticket 0205) pays and
+//! the wounds combat (ticket 0208) deals, a fight saves itself
+//! (`combat::FightDto`), and an open away run (ticket 0206) saves its
+//! report.
 //! Each system's ticket implements [`SavePart`] for its state in its own
 //! file and adds its field here with `#[serde(default)]` (nothing yet),
 //! which keeps older saves of this version readable (§12).
@@ -29,10 +31,12 @@ use std::borrow::Cow;
 
 use crate::away::{AwayReport, AwayRun};
 use crate::body::Body;
-use crate::combat::Fight;
+use crate::combat::{Fight, FightDto};
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
-use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, Names, SkillId, SlotId, TagId};
+use crate::ids::{
+    ActionId, AreaId, CharId, CreatureId, InstanceId, ItemId, Names, SkillId, SlotId, TagId,
+};
 use crate::luck::Rngs;
 use crate::state::{
     Activity, Bank, ImproveStep, Instance, PlaySettings, Rarity, Stack, StackKey, Stats, Until,
@@ -146,6 +150,18 @@ impl<'a> Loader<'a> {
         self.content.tags.get(id)
     }
 
+    /// The combat area `id` is now.
+    pub fn area(&mut self, id: &str) -> Option<AreaId> {
+        let c = self.content;
+        find(
+            &c.areas.names,
+            &c.renames,
+            Some(RenameKind::Area),
+            id,
+            &mut self.notes,
+        )
+    }
+
     /// The creature `id` is now.
     pub fn creature(&mut self, id: &str) -> Option<CreatureId> {
         let c = self.content;
@@ -239,13 +255,19 @@ pub struct WorldDto {
     pub away: Option<AwayDto>,
 }
 
-/// The body, saved: stamina and hunger in ten-thousandths.
+/// The body, saved: stamina, hunger and wounds in ten-thousandths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BodyDto {
     /// Stamina, 0 to 100.
     pub stamina: u32,
     /// Hunger, 0 to 100.
     pub hunger: u32,
+    /// Wounds, 0 to 100.
+    #[serde(default)]
+    pub wounds: u32,
+    /// Natural healing's clock.
+    #[serde(default)]
+    pub heal: TimerDto,
 }
 
 impl Default for BodyDto {
@@ -255,6 +277,8 @@ impl Default for BodyDto {
         BodyDto {
             stamina: body.stamina.0,
             hunger: body.hunger.0,
+            wounds: body.wounds.0,
+            heal: TimerDto::of(body.heal),
         }
     }
 }
@@ -420,7 +444,7 @@ pub struct TimerDto {
 
 impl TimerDto {
     /// `timer`, saved.
-    fn of(timer: Countdown) -> TimerDto {
+    pub(crate) fn of(timer: Countdown) -> TimerDto {
         TimerDto {
             length: timer.length(),
             left: timer.remaining(),
@@ -428,7 +452,7 @@ impl TimerDto {
     }
 
     /// The timer back (what is left at most its length).
-    fn countdown(self) -> Countdown {
+    pub(crate) fn countdown(self) -> Countdown {
         let mut timer = Countdown::new(self.length);
         timer.advance(self.length - self.left.min(self.length));
         timer
@@ -446,6 +470,9 @@ pub struct ActivityDto {
     pub timer: Option<TimerDto>,
     /// Resting: what resumes after.
     pub then: Option<Box<ActivityDto>>,
+    /// Fighting: the fight.
+    #[serde(default)]
+    pub fight: Option<FightDto>,
 }
 
 /// An action being repeated, saved.
@@ -507,6 +534,12 @@ pub struct StatsDto {
     pub got: u64,
     /// Instances made.
     pub made: u64,
+    /// Foes killed.
+    #[serde(default)]
+    pub kills: u64,
+    /// Deaths.
+    #[serde(default)]
+    pub deaths: u64,
 }
 
 impl WorldDto {
@@ -814,8 +847,10 @@ impl SavePart for Activity {
                 work: Some(work_dto(w, content)),
                 ..kind("working")
             },
-            // The combat system (ticket 0208) saves the fight.
-            Activity::Fighting(_) => kind("fighting"),
+            Activity::Fighting(f) => ActivityDto {
+                fight: Some(f.to_dto(content)),
+                ..kind("fighting")
+            },
             Activity::Resting { timer, then } => ActivityDto {
                 timer: Some(TimerDto::of(*timer)),
                 then: Some(Box::new(then.to_dto(content))),
@@ -836,7 +871,10 @@ impl SavePart for Activity {
                 .work
                 .and_then(|w| work_from(w, load))
                 .map(Activity::Working),
-            "fighting" => Some(Activity::Fighting(Box::<Fight>::default())),
+            "fighting" => dto
+                .fight
+                .and_then(|f| Fight::from_dto(f, load))
+                .map(|f| Activity::Fighting(Box::new(f))),
             "resting" => Some(Activity::Resting {
                 timer,
                 then: Box::new(
@@ -966,6 +1004,8 @@ impl SavePart for Body {
         BodyDto {
             stamina: self.stamina.0,
             hunger: self.hunger.0,
+            wounds: self.wounds.0,
+            heal: TimerDto::of(self.heal),
         }
     }
 
@@ -973,6 +1013,8 @@ impl SavePart for Body {
         Body {
             stamina: Ql(dto.stamina).min(Ql::MAX),
             hunger: Ql(dto.hunger).min(Ql::MAX),
+            wounds: Ql(dto.wounds).min(Ql::MAX),
+            heal: dto.heal.countdown(),
         }
     }
 }
@@ -1156,6 +1198,8 @@ impl SavePart for Stats {
             completions: self.completions,
             got: self.got,
             made: self.made,
+            kills: self.kills,
+            deaths: self.deaths,
         }
     }
 
@@ -1164,6 +1208,8 @@ impl SavePart for Stats {
             completions: dto.completions,
             got: dto.got,
             made: dto.made,
+            kills: dto.kills,
+            deaths: dto.deaths,
         }
     }
 }
@@ -1218,7 +1264,27 @@ mod tests {
         let all = [
             Activity::Idle,
             Activity::Working(work.clone()),
-            Activity::Fighting(Box::default()),
+            Activity::Fighting(Box::new(Fight {
+                area: AreaId(0),
+                pick: Some(CreatureId(0)),
+                mode: crate::combat::FightMode::Normal,
+                swing: timer,
+                foe: Some(crate::combat::Foe {
+                    creature: CreatureId(0),
+                    prefix: Some(crate::ids::PrefixId(0)),
+                    wounds: Ql(12_345),
+                    swing: timer,
+                }),
+                between: Countdown::new(180),
+            })),
+            Activity::Fighting(Box::new(Fight {
+                area: AreaId(0),
+                pick: None,
+                mode: crate::combat::FightMode::Normal,
+                swing: Countdown::new(180),
+                foe: None,
+                between: timer,
+            })),
             Activity::Dead { timer },
             Activity::Resting {
                 timer,

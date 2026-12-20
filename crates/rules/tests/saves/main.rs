@@ -88,22 +88,43 @@ fn mid_away() -> Sim {
     sim
 }
 
+/// Fighting at the edge of the wood with a few kills, wounds and drops in,
+/// a foe standing.
+fn in_combat() -> Sim {
+    let mut sim = fresh();
+    let engage = Command::Fight(rules::combat::FightCmd::Engage {
+        area: rules::AreaId(0),
+        creature: None,
+    });
+    for command in [engage, Command::Advance { steps: 9_000 }] {
+        if let Err(r) = sim.apply(&command) {
+            panic!("{command:?} refused: {r:?}");
+        }
+    }
+    sim
+}
+
 /// Each fixture: its name, its text and the hash it loads to.
-const FIXTURES: [(&str, &str, u64); 3] = [
+const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_fresh",
         include_str!("v1_fresh.ron"),
-        0x3166_acdb_4763_e883,
+        0xfed2_5175_60ef_cb69,
     ),
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0x854f_d1e2_b66d_8825,
+        0x5b42_40f2_a75a_8ec3,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0xcc18_587e_5ad5_dcbb,
+        0xa54c_a386_87f6_2a3e,
+    ),
+    (
+        "v1_in_combat",
+        include_str!("v1_in_combat.ron"),
+        0xe7a4_432f_d7ea_8745,
     ),
 ];
 
@@ -124,6 +145,7 @@ fn print_fixtures() {
         ("v1_fresh", fresh()),
         ("v1_mid_gather", mid_gather()),
         ("v1_mid_away", mid_away()),
+        ("v1_in_combat", in_combat()),
     ] {
         eprintln!("{name} {:#x}\n{}\n", sim.hash().0, save(&sim));
     }
@@ -153,9 +175,10 @@ fn the_fixtures_load_to_known_hashes() {
 #[test]
 fn the_fixtures_are_the_worlds_they_name() {
     let content = fixtures::tiny();
-    for ((name, text, _), sim) in FIXTURES
-        .into_iter()
-        .zip([fresh(), mid_gather(), mid_away()])
+    for ((name, text, _), sim) in
+        FIXTURES
+            .into_iter()
+            .zip([fresh(), mid_gather(), mid_away(), in_combat()])
     {
         assert_eq!(load(&content, text).0.world, sim.world, "{name}");
     }
@@ -204,8 +227,8 @@ fn old_and_damaged_saves_are_refused() {
     }
 }
 
-/// The tiny content with the hatchet called an axe and carpentry called
-/// joinery, and renames from the old ids.
+/// The tiny content with the hatchet (the item and its skill) called an
+/// axe and carpentry called joinery, and renames from the old ids.
 fn renamed() -> Arc<Content> {
     let text = fixtures::TINY
         .replace("hatchet", "axe")
@@ -213,7 +236,8 @@ fn renamed() -> Arc<Content> {
         .replacen(
             "    tuning: [",
             "    renames: [(kind: Item, from: \"hatchet\", to: \"axe\"),\n\
-             (kind: Skill, from: \"carpentry\", to: \"joinery\")],\n    tuning: [",
+             (kind: Skill, from: \"carpentry\", to: \"joinery\"),\n\
+             (kind: Skill, from: \"hatchet\", to: \"axe\")],\n    tuning: [",
             1,
         );
     let file = ContentFile {
@@ -266,13 +290,13 @@ fn an_unknown_id_survives_a_load_and_a_save_as_an_orphan() {
     let text = save(&first);
     let old = fixtures::tiny();
     let (back, meta, notes) = load(&old, &text);
-    assert_eq!(notes.orphaned, ["instance:0", "skill:joinery"]);
+    assert_eq!(notes.orphaned, ["instance:0", "skill:axe", "skill:joinery"]);
     assert!(!back.world.bank.instances.contains_key(&InstanceId(0)));
     assert_eq!(back.world.next_instance, first.world.next_instance);
     // Saved again with the orphans, then loaded where the axe is back.
     let again = to_text(&back, &made(&old), &meta);
     let (third, _, notes) = load(&old, &again);
-    assert_eq!(notes.orphaned, ["instance:0", "skill:joinery"]);
+    assert_eq!(notes.orphaned, ["instance:0", "skill:axe", "skill:joinery"]);
     let (restored, meta, notes) = load(&new, &to_text(&third, &made(&old), &meta));
     assert!(notes.orphaned.is_empty(), "{:?}", notes.orphaned);
     assert!(meta.orphans.is_empty());
@@ -388,6 +412,8 @@ fn a_maxed_save_stays_under_512_kb() {
             completions: u64::MAX,
             got: u64::MAX,
             made: u64::MAX,
+            kills: u64::MAX,
+            deaths: u64::MAX,
         },
         upgrades: (0..50)
             .map(|i| format!("upgrade_{i:02}_bank_slots"))

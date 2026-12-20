@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer};
 
 use crate::body::BodyTuning;
-use crate::combat::CombatTuning;
+use crate::combat::{CombatTuning, RawCombat};
 use crate::content::cx::{Cx, Origin};
 use crate::farm::FarmTuning;
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
@@ -238,7 +238,7 @@ pub enum RawTuning {
     /// The rarity part.
     Rarity(RarityTuning),
     /// The combat part.
-    Combat(CombatTuning),
+    Combat(RawCombat),
     /// The faith part.
     Faith(FaithTuning),
     /// The farm part.
