@@ -1,0 +1,40 @@
+//! Why a command was refused (`docs/architecture.md` §7.5). A refused
+//! command changes nothing.
+
+use crate::content::kinds::action::Req;
+use crate::ids::{ItemId, ProjectId, ToolKind};
+use crate::units::Coins;
+
+/// Why a command was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// An id this content doesn't have.
+    Unknown,
+    /// A requirement not met.
+    Locked(Req),
+    /// No tool of the kind is owned.
+    NoTool(ToolKind),
+    /// An input is missing.
+    NoInputs(ItemId),
+    /// The station isn't built.
+    NoStation(ProjectId),
+    /// The action needs an item to work on.
+    NoTarget,
+    /// The bank has no room.
+    BankFull,
+    /// Not enough money.
+    NotEnoughCoins {
+        /// The price.
+        need: Coins,
+    },
+    /// An away run is open: only `CatchUp` goes through.
+    CatchingUp,
+    /// `CatchUp` with no away run open.
+    NotCatchingUp,
+    /// The character is busy.
+    Busy,
+    /// The system's ticket hasn't landed yet (a stub).
+    NotYet,
+    /// A system's own refusal: its text key, e.g. `"refused.priest_cannot_improve"`.
+    Rule(&'static str),
+}
