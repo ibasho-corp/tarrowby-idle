@@ -16,6 +16,7 @@ pub mod tools;
 
 pub use plan::{Plan, Take};
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use shuyi_core::timer::Countdown;
@@ -172,7 +173,7 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
         Refusal::NoTool(kind) => broke.map_or(StopReason::NoTool(kind), StopReason::ToolBroke),
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
         Refusal::BankFull => StopReason::BankFull,
-        _ => StopReason::Rule(STOPPED_REQUIREMENT),
+        _ => StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
     }
 }
 
@@ -325,7 +326,11 @@ fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, sink: &mut dyn S
     }
     let target = work.target;
     let Ok(plan) = sim.plan(action, target) else {
-        return halt(sim, StopReason::Rule(STOPPED_REQUIREMENT), sink);
+        return halt(
+            sim,
+            StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
+            sink,
+        );
     };
     if let Some(refusal) = plan.missing.first() {
         return halt(sim, stop_of(refusal, broke), sink);
