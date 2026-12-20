@@ -15,9 +15,9 @@
 //! Its screens draw on one console of [`CONSOLE`]'s cells. Its UI is built
 //! from [`actions`] (what a player can ask for), [`fmt`] (numbers, skill,
 //! quality, chances, coins and durations as text), [`shell::layout`] (the
-//! shell's regions, from the buffer's size) and [`skin`] (palette roles and
-//! the glyph skin's primitives): pages build plain views, and a skin paints
-//! them.
+//! shell's regions, from the buffer's size) and [`skin`] (palette roles, the
+//! glyph skin's primitives and the picture skin over them, chosen at start
+//! by [`skin::chosen`]): pages build plain views, and a skin paints them.
 //!
 //! The live world is a [`session::Session`], held by the screen that shows
 //! it: the frames' ticks and the wall clock ([`clock`], which only the
@@ -182,7 +182,13 @@ mod tests {
     #[test]
     fn the_files_load() {
         let data = game().data().unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(data.images.images.is_empty(), "{:?}", data.images.images);
+        // The public files have no picture: every one is the private
+        // files' (the bought art of the picture skin).
+        for path in data.images.images.keys() {
+            let shown = data.bundle.display_path(path);
+            assert!(data.bundle.is_private(&shown), "{shown} is public");
+        }
+        crate::skin::chosen(&data).unwrap_or_else(|e| panic!("{e:?}"));
         let ctx = game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(ctx.console, CONSOLE);
     }

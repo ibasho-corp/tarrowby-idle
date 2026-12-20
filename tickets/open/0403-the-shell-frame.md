@@ -61,7 +61,10 @@ screen.
    §13.4 (reload check, `session.frame(ticks, clock::now_ms())`, events →
    toasts/log, build view, input → intents, intents → commands / page
    change / modal / autosave then `Push(PauseMenu)`), `draw` via the
-   skin, `state_hash` = the world's hash.
+   skin `skin::chosen` gives at start (0501: the picture skin when the
+   private `skin/icons.ron` names pictures, else the glyph skin; painters
+   call the `Skin` trait, never a glyph skin's own method), `state_hash`
+   = the world's hash.
 2. `shell/state.rs`: `UiState` (page, tab per page, focus, scrolls,
    selection, modal, toasts, floaters, log).
 3. `shell/intent.rs`: `Intent` of §13.6 and the page routing table
