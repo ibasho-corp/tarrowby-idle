@@ -140,8 +140,8 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `work/check.rs`, `gain.rs`, `quality.rs`, `tools.rs`, `familiarity.rs` | the formulas of §9 | 0205 |
 | `mods.rs` | `Mods`, `Target`, `Sel`, `Op`, `Source`, `Mods::of`, `value`, `mult`, `blocks`, `why` | T18 (stub returns identity in 0201) |
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
-| `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0406 |
-| `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0406 |
+| `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
+| `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `gear.rs` | `GearCmd` (`Equip`, `Unequip`), slots, derived stats | 0205 (tools), T24 (gear) |
 | `improve.rs` | improve and repair completions, steps, sweet spot | T19 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), stamina, hunger, nutrition, rest, wounds healing; `HOOKS` | 0208 (wounds/heal), T25 (food) |
@@ -629,6 +629,7 @@ pub struct World {
     pub settings: PlaySettings,                     // larder rules, toggles the rules read
     pub stats: Stats,                               // u64 counters (completions, kills, made...)
     pub upgrades: BTreeSet<String>,                 // bought upgrades by content id
+    pub shops: shop::Shops,                         // purchases per (shop, offer); left out of hash and save while empty
     pub next_instance: u32,
     pub away: Option<AwayRun>,
 }
@@ -684,7 +685,7 @@ pub enum Command {
     CatchUp { steps: u32 },
     Start { action: ActionId, target: Option<InstanceId>, until: Until },
     Stop,
-    Bank(bank_cmd::BankCmd),     // Sell { what: Holding, count: u64 }, SellBelow { below: Ql }, Lock { what, on }, Split { item, below }
+    Bank(bank_cmd::BankCmd),     // Sell { what: Holding, count: u64 }, SellBelow { item: Option<ItemId>, below: Ql }, Lock { what, on }, Split { item, below: Option<Ql> }
     Gear(gear::GearCmd),         // Equip { instance, slot }, Unequip { slot }
     Shop(shop::ShopCmd),         // Buy { shop, offer: u16, count: u32 }
     Body(body::BodyCmd),         // Eat { item: ItemId, count: u32 }, SetLarder(LarderRules)
@@ -725,6 +726,7 @@ pub enum Event {
     Rarity { tier: Rarity, item: ItemId },
     Ate { item: ItemId, ql: Ql },
     Stopped { why: StopReason },
+    Sold { item: ItemId, count: u64, ql: Ql }, Bought { item: ItemId, count: u64, ql: Ql },   // 0210: conservation's sold and bought
     Coins { delta: i64 },
     Combat(combat::CombatEvent),
     Project(projects::ProjectEvent), Farm(farm::FarmEvent), Ranch(ranch::RanchEvent), Track(tracks::TrackEvent),

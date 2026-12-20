@@ -6,7 +6,7 @@ milestone: M1 Vertical slice
 model: sonnet-5 / gpt-6.1-terra
 effort: high
 status: todo
-blocked_by: ["0403", "0205"]
+blocked_by: ["0403", "0210"]
 nick_input: none
 completed:
 ---
@@ -35,13 +35,12 @@ None.
 
 ## Scope
 
-**In** (build plan T14): rules `bank_cmd.rs` (`Sell`, `SellBelow`,
-`Lock`, `Split`), `shop.rs` (`Buy`, bank-slot upgrades with price
-growth), coins and `price_by_ql`; `pages/{bank,shop}.rs` (grid of
+**In** (build plan T14; its rules half, `bank_cmd.rs` and `shop.rs`, was
+split out to ticket 0210, as this ticket asked past 2,000 lines):
+`pages/{bank,shop}.rs` (grid of
 6×3-cell slots on `ListCursor` rows, QL band bars, rarity frame, damage
 bar, search via `NameBox`, tag tabs, detail pane, ItemMenu on
-right-click, shift-click bulk, wheel and a scroll bar) and painters; rules tests (sell math,
-conservation with sales); Harness tests.
+right-click, shift-click bulk, wheel and a scroll bar) and painters; Harness tests.
 
 **Out (do not do):**
 - Equip/unequip (T24), tooltips (T43), any keyboard path (ADR-0011), price
