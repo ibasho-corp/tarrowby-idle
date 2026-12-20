@@ -2,10 +2,12 @@
 //! promise. CI runs them with `PROPTEST_RNG_SEED=150`. Later tickets add
 //! their modules here, one line each.
 
+mod away;
 mod bounds;
 mod conservation;
 mod monotonic;
 mod refusal;
+mod sink;
 mod split;
 
 use rules::content::fixtures;
