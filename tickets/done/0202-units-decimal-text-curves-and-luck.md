@@ -5,10 +5,10 @@ type: feature
 milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: high
-status: todo
+status: done
 blocked_by: ["0201"]
 nick_input: none
-completed:
+completed: 2026-12-19
 ---
 
 # 0202 — Units, decimal text, curves and luck
@@ -88,4 +88,56 @@ Estimated size: about 1,100 changed lines.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+**What was done**
+
+- `units/mod.rs`: the `scaled!` newtypes with their scales and methods
+  (`Pts::points/whole/add_capped/diff`, `Ql::add_capped/sub_floor`,
+  `MIN_MADE`, `MAX`, `Power::MAX`, `Chance::ONE`, `Mult::apply/then`,
+  `Steps::secs/plus/clamp_u32`); `mul_div` (u128, saturating, `d == 0`
+  gives 0) and `apply_mults` (one floor at the end).
+- `units/dec.rs`: `Scaled` for every unit; `Dec<T>` reads text or a whole
+  number, never a float; `SDec<T>`; `DecError`; `parse_scaled` (`"62%"`
+  is 0.62, more places than the scale refused, never rounded),
+  `parse_duration` (ms/s/m/h/d, rounded up to steps, `"0s"` and a bare
+  number refused), `parse_chance` (`"62%"`, `"0.5"`, `"1/1000"`),
+  `parse_coins` (`"1s 20c 5i"`, `"120"`), `parse_weight` (`"18kg"`,
+  `"500g"`); `format_scaled`, the inverse of `parse_scaled`, and
+  `parse_signed`.
+- `units/curve.rs`: `Curve<X, Y>` read from `[("x", "y"), ...]`, x
+  strictly ascending (else refused, naming the point), linear between
+  with one floor in `i128`, flat beyond the ends; `at` clamps to the
+  unit; `is_monotonic` (never falls, or never rises).
+- `luck.rs`: `Draws<N>`, `draws`, `ppb_hit`, `span`, `pick_weighted`
+  (multiply-shift, one raw draw each), the fixed draw counts as constants
+  and a table in the module's docs.
+- Tests: unit tests on every function's edges and refusals; properties
+  (text round trip at scales 0, 4, 6, 9 and for `Pts`, `Ql`, `Chance`;
+  `ppb_hit`'s hit rate within 2% over 20,000 draws); `tests/luck.rs`
+  freezes the first 200 outputs of `ppb_hit`, `span` and `pick_weighted`
+  on seeds 0, 1 and `0x5EED_CAFE`, a sum of wide spans, and the first draw
+  of each of the five streams (so a renamed stream fails too).
+
+**Deviations**
+
+- A RON float is refused without the rules naming a float type (the
+  fence bans `f64`, even in a `visit_f64` that only refuses): serde's own
+  "invalid type: floating point" error says what was expected, and that
+  text carries `write decimals as text: "23.5"`, with RON's line and
+  column. `DecError::Float` stays for callers that refuse floats
+  themselves.
+- `Scaled` gained two provided methods, `parse_text` (time, weight, money
+  and chance read their own forms) and `from_whole` (a bare number is
+  whole units; a duration refuses it: it must name its unit).
+- `Dec<T>` only reads (content is read-only); saves keep raw integers.
+- Curve points are limited to ±2^62 raw (`Curve::LIMIT`, refused past
+  it), so the `i128` interpolation can never overflow.
+- `pick_weighted` resolves totals up to 2^32 exactly from one 32-bit
+  draw; past that the last few units can't be picked (documented and
+  tested). `span` accepts its ends in either order.
+- `"0.0001ms"` is one step (rounded up); only a zero duration is refused.
+
+**Engine gaps**
+
+- Decimal text in data (research proposal P6): `units::dec` is the
+  game-side workaround the architecture names (§15). Not filed (engine
+  proposals wait for Nick's OK).
