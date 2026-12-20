@@ -1,12 +1,14 @@
 //! The skeleton's promises (ticket 0201): commands round-trip through RON,
-//! every system not built yet refuses with `NotYet` and changes nothing,
 //! and only time moves an idle world. (`Start` and `Stop` are built since
-//! ticket 0204: `tests/world.rs`.)
+//! ticket 0204: `tests/world.rs`; `Away` and `CatchUp` since ticket 0206:
+//! `src/away.rs` and `tests/props/away.rs`. The other systems' commands
+//! are empty enums until their tickets, so nothing is left to refuse with
+//! `NotYet`.)
 
 use proptest::prelude::*;
 use rules::content::fixtures;
 use rules::state::{ImproveStep, Until};
-use rules::{ActionId, Command, InstanceId, Ql, Refusal, Sim, Steps, TagId, ToolKind};
+use rules::{ActionId, Command, InstanceId, Ql, Sim, Steps, TagId, ToolKind};
 use shuyi_core::TurnRules;
 
 fn sim() -> Sim {
@@ -37,20 +39,6 @@ fn stub_commands_round_trip_through_ron() {
         Command::Stop,
     ] {
         assert_eq!(round_trip(&command), Ok(command));
-    }
-}
-
-#[test]
-fn every_system_not_built_yet_refuses_and_changes_nothing() {
-    for command in [
-        Command::Away { seconds: 3_600 },
-        Command::CatchUp { steps: 600 },
-    ] {
-        let mut sim = sim();
-        let before = sim.world.clone();
-        assert_eq!(sim.check(&command), Err(Refusal::NotYet), "{command:?}");
-        assert_eq!(sim.apply(&command), Err(Refusal::NotYet), "{command:?}");
-        assert_eq!(sim.world, before, "{command:?} changed the world");
     }
 }
 

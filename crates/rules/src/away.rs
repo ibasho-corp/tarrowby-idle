@@ -1,33 +1,483 @@
-//! Away time (`docs/architecture.md` §4.2, §10.7): `Away` opens a run capped
-//! by the rules, `CatchUp` simulates it in slices, and the report folds what
-//! happened.
+//! Away time (`docs/architecture.md` §4.2, §10.7; ADR-0004): `Away` opens
+//! a run capped by the rules, `CatchUp` simulates it in slices through the
+//! same `advance_by` as live play, and the report folds what happened.
 //!
-//! Declared by ticket 0201 as a stub (§3); filled by its system's ticket.
+//! Away equals live: `Away { seconds }` then `CatchUp`s that add up to the
+//! credited steps leave the world exactly as one `Advance` of those steps
+//! would, because both are the one event-to-event loop and the split law
+//! holds for any slicing. While a run is open, `Sim` refuses every command
+//! but `CatchUp` with `Refusal::CatchingUp`, so live frames never
+//! interleave with away slices.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::{Event, Sink};
+use crate::event::{Event, Sink, StopReason};
+use crate::ids::{ActionId, CharId, CreatureId, ItemId, SkillId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::{Rarity, StackKey};
+use crate::time;
+use crate::units::{Pts, Steps};
 
-/// An open away run.
+/// An open away run: what is credited, what is left to simulate, and what
+/// has happened so far.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AwayRun {}
+pub struct AwayRun {
+    /// The steps credited (the away time up to the cap).
+    pub total: Steps,
+    /// The steps not simulated yet.
+    pub left: Steps,
+    /// The away time past the cap, which is not simulated.
+    pub beyond_cap: Steps,
+    /// What happened so far.
+    pub report: AwayReport,
+}
 
-/// What happened while away, folded into counts.
+/// What happened while away, folded into counts: the away card's numbers.
+///
+/// As a [`Sink`] it folds the events of the run; the skills and
+/// characteristics that moved are read from the world after each slice
+/// (`CatchUp`), since an event says how much was gained, not from where.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AwayReport {}
+pub struct AwayReport {
+    /// The steps credited and simulated.
+    pub credited: Steps,
+    /// The away time past the cap.
+    pub beyond_cap: Steps,
+    /// The Rested the time past the cap gave.
+    pub rested_gained: Steps,
+    /// The action being worked when the run opened.
+    pub activity_at_start: Option<ActionId>,
+    /// Why the activity last stopped by itself, and when (steps from the
+    /// run's start).
+    pub stopped: Option<(StopReason, Steps)>,
+    /// Attempts completed, success or not.
+    pub completions: u64,
+    /// Each skill that moved: its points before and after.
+    pub skills: BTreeMap<SkillId, (Pts, Pts)>,
+    /// Each characteristic that moved: its points before and after.
+    pub chars: BTreeMap<CharId, (Pts, Pts)>,
+    /// Stacked units that came in, by stack: how many, and their raw
+    /// quality summed (`count × ql`), so the average is exact.
+    pub got: BTreeMap<StackKey, (u64, u64)>,
+    /// Stacked units used, by stack.
+    pub used: BTreeMap<StackKey, u64>,
+    /// Instances made.
+    pub made: u64,
+    /// The items that broke, in order.
+    pub broke: Vec<ItemId>,
+    /// Food eaten, by item.
+    pub eaten: BTreeMap<ItemId, u32>,
+    /// Kills, by creature (the combat system folds its events here).
+    pub kills: BTreeMap<CreatureId, u32>,
+    /// Deaths.
+    pub deaths: u32,
+    /// Rare, supreme and fantastic items that came out.
+    pub rarities: [u32; 3],
+    /// Money gained (or lost), in the smallest coin.
+    pub coins: i64,
+    /// `World.now` when the run opened.
+    pub from: Steps,
+    /// The time of the latest events, from the time loop.
+    pub at: Steps,
+}
 
 impl Sink for AwayReport {
-    fn push(&mut self, _e: Event) {}
+    fn push(&mut self, e: Event) {
+        match e {
+            Event::Completed { .. } => self.completions = self.completions.saturating_add(1),
+            Event::Got { key, count, ql } => {
+                let (n, sum) = self.got.entry(key).or_default();
+                *n = n.saturating_add(count);
+                *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
+            }
+            Event::Used { key, count } => {
+                let n = self.used.entry(key).or_default();
+                *n = n.saturating_add(count);
+            }
+            Event::Made { .. } => self.made = self.made.saturating_add(1),
+            Event::Broke { item } => self.broke.push(item),
+            Event::Ate { item, .. } => {
+                let n = self.eaten.entry(item).or_default();
+                *n = n.saturating_add(1);
+            }
+            Event::Rarity { tier, .. } => {
+                let at = match tier {
+                    Rarity::Common => return,
+                    Rarity::Rare => 0,
+                    Rarity::Supreme => 1,
+                    Rarity::Fantastic => 2,
+                };
+                self.rarities[at] = self.rarities[at].saturating_add(1);
+            }
+            Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
+            Event::Stopped { why } => {
+                self.stopped = Some((why, Steps(self.at.0.saturating_sub(self.from.0))));
+            }
+            // Skills and characteristics are read from the world after each
+            // slice. Kills and deaths fold from `Event::Combat` when the
+            // combat system gives its events (ticket 0208).
+            Event::Gained { .. }
+            | Event::CharGained { .. }
+            | Event::Whole { .. }
+            | Event::Improved { .. }
+            | Event::Damaged { .. }
+            | Event::Spark { .. }
+            | Event::Combat(_)
+            | Event::Project(_)
+            | Event::Farm(_)
+            | Event::Ranch(_)
+            | Event::Track(_)
+            | Event::AwayOver(_) => {}
+        }
+    }
+
+    fn now(&mut self, now: Steps) {
+        self.at = now;
+    }
 }
 
-/// `Command::Away`: not yet.
-pub(crate) fn away(_sim: &mut Sim, _seconds: u64, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    Err(Refusal::NotYet)
+impl AwayReport {
+    /// The average quality of what came into `key`, floored; `None` when
+    /// nothing did.
+    #[must_use]
+    pub fn got_ql(&self, key: StackKey) -> Option<crate::units::Ql> {
+        let (n, sum) = self.got.get(&key)?;
+        let avg = sum.checked_div(*n)?;
+        Some(crate::units::Ql(u32::try_from(avg).unwrap_or(u32::MAX)))
+    }
+
+    /// Notes the skills and characteristics that moved over a slice:
+    /// `skills` and `chars` were the world's at its start, and `sim` is
+    /// the world at its end. A first move keeps where it started from;
+    /// every move updates where it is now.
+    fn settle(&mut self, skills: &[Pts], chars: &[Pts], sim: &Sim) {
+        settle_into(&mut self.skills, skills, &sim.world.skills, SkillId);
+        settle_into(&mut self.chars, chars, &sim.world.chars, CharId);
+    }
 }
 
-/// `Command::CatchUp`: not yet.
-pub(crate) fn catch_up(_sim: &mut Sim, _steps: u32, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    Err(Refusal::NotYet)
+/// For each index whose value went from `was` to `now`, keeps the first
+/// value it had in `map` and sets where it is now.
+fn settle_into<K: Ord>(
+    map: &mut BTreeMap<K, (Pts, Pts)>,
+    was: &[Pts],
+    now: &[Pts],
+    id: impl Fn(u16) -> K,
+) {
+    for (i, (a, b)) in was.iter().zip(now).enumerate() {
+        if a == b {
+            continue;
+        }
+        let Ok(i) = u16::try_from(i) else {
+            break;
+        };
+        map.entry(id(i)).or_insert((*a, *b)).1 = *b;
+    }
+}
+
+/// The most away time that counts, in seconds: the tuning's
+/// `offline_cap`. Its `Mods` fold (`Target::OfflineCap`) joins when the
+/// modifier fold lands; until then `Mods::of` folds nothing, so the value
+/// is the base.
+fn cap_seconds(sim: &Sim) -> u64 {
+    sim.content.tuning.core.offline_cap
+}
+
+/// The Rested that `beyond` seconds past the cap give, and its credit.
+/// The hook of the Rested system (ticket T41: a bed owned, its rate and
+/// cap from tuning); until then, none.
+fn credit_rested(_sim: &mut Sim, _beyond: u64) -> Steps {
+    Steps(0)
+}
+
+/// `Command::Away`: opens a run of `seconds` up to the cap, the time past
+/// it credited to Rested. Simulates nothing.
+pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<(), Refusal> {
+    if sim.world.away.is_some() {
+        return Err(Refusal::CatchingUp);
+    }
+    let credited = seconds.min(cap_seconds(sim));
+    let beyond = seconds - credited;
+    let rested_gained = credit_rested(sim, beyond);
+    let (total, beyond_cap) = (Steps::secs(credited), Steps::secs(beyond));
+    sim.world.away = Some(AwayRun {
+        total,
+        left: total,
+        beyond_cap,
+        report: AwayReport {
+            credited: total,
+            beyond_cap,
+            rested_gained,
+            activity_at_start: sim.world.activity.action(),
+            from: sim.world.now,
+            at: sim.world.now,
+            ..AwayReport::default()
+        },
+    });
+    Ok(())
+}
+
+/// `Command::CatchUp`: simulates up to `steps` of the open run into its
+/// report; when none is left, closes the run and says `AwayOver`.
+pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let Some(mut run) = sim.world.away.take() else {
+        return Err(Refusal::NotCatchingUp);
+    };
+    let n = u64::from(steps).min(run.left.0);
+    if n > 0 {
+        let (skills, chars) = (sim.world.skills.clone(), sim.world.chars.clone());
+        time::advance_by(sim, n, &mut run.report);
+        run.report.settle(&skills, &chars, sim);
+        run.left = Steps(run.left.0 - n);
+    }
+    if run.left.0 == 0 {
+        sink.push(Event::AwayOver(Box::new(run.report)));
+    } else {
+        sim.world.away = Some(run);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use shuyi_core::TurnRules;
+
+    use super::*;
+    use crate::command::Command;
+    use crate::content::fixtures;
+    use crate::state::Until;
+    use crate::units::Ql;
+
+    fn sim() -> Sim {
+        Sim::new(fixtures::tiny(), 7)
+    }
+
+    #[test]
+    fn caps_the_credit_and_records_the_rest() {
+        let mut s = sim();
+        let cap = s.content.tuning.core.offline_cap;
+        s.apply(&Command::Away { seconds: cap + 90 }).unwrap();
+        let run = s.world.away.as_ref().unwrap();
+        assert_eq!(run.total, Steps::secs(cap));
+        assert_eq!(run.left, run.total);
+        assert_eq!(run.beyond_cap, Steps::secs(90));
+        assert_eq!(run.report.credited, Steps::secs(cap));
+        assert_eq!(run.report.beyond_cap, Steps::secs(90));
+        assert_eq!(run.report.rested_gained, Steps(0));
+        // Opening a run simulates nothing.
+        assert_eq!(s.world.now, Steps(0));
+    }
+
+    #[test]
+    fn under_the_cap_credits_it_all() {
+        let mut s = sim();
+        s.apply(&Command::Away { seconds: 61 }).unwrap();
+        let run = s.world.away.as_ref().unwrap();
+        assert_eq!(run.total, Steps(61 * 60));
+        assert_eq!(run.beyond_cap, Steps(0));
+        let huge = Command::Away { seconds: u64::MAX };
+        let mut t = sim();
+        t.apply(&huge).unwrap();
+        let cap = t.content.tuning.core.offline_cap;
+        assert_eq!(
+            t.world.away.unwrap().beyond_cap,
+            Steps::secs(u64::MAX - cap)
+        );
+    }
+
+    #[test]
+    fn catch_up_without_a_run_is_refused() {
+        let mut s = sim();
+        let before = s.hash();
+        assert_eq!(
+            s.apply(&Command::CatchUp { steps: 10 }),
+            Err(Refusal::NotCatchingUp)
+        );
+        assert_eq!(
+            s.check(&Command::CatchUp { steps: 0 }),
+            Err(Refusal::NotCatchingUp)
+        );
+        assert_eq!(s.hash(), before);
+    }
+
+    #[test]
+    fn an_open_run_refuses_everything_but_catch_up() {
+        let mut s = sim();
+        s.apply(&Command::Away { seconds: 600 }).unwrap();
+        let before = s.hash();
+        let commands = [
+            Command::Advance { steps: 1 },
+            Command::Away { seconds: 5 },
+            Command::Stop,
+            Command::Start {
+                action: ActionId(0),
+                target: None,
+                until: Until::Forever,
+            },
+        ];
+        for c in &commands {
+            assert_eq!(s.check(c), Err(Refusal::CatchingUp), "{c:?}");
+            assert_eq!(s.apply(c), Err(Refusal::CatchingUp), "{c:?}");
+            assert_eq!(s.hash(), before, "{c:?}");
+        }
+        assert_eq!(
+            s.legal_commands(),
+            vec![Command::CatchUp {
+                steps: Sim::LEGAL_ADVANCE
+            }]
+        );
+    }
+
+    #[test]
+    fn slices_close_the_run_with_its_report() {
+        let mut s = sim();
+        s.apply(&Command::Away { seconds: 10 }).unwrap();
+        assert_eq!(s.apply(&Command::CatchUp { steps: 0 }), Ok(Vec::new()));
+        assert_eq!(s.apply(&Command::CatchUp { steps: 599 }), Ok(Vec::new()));
+        assert_eq!(s.world.away.as_ref().unwrap().left, Steps(1));
+        let events = s.apply(&Command::CatchUp { steps: 50 }).unwrap();
+        assert_eq!(s.world.now, Steps(600));
+        assert!(s.world.away.is_none());
+        let [Event::AwayOver(report)] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(report.credited, Steps(600));
+        assert_eq!(report.from, Steps(0));
+        // Closed: live play again.
+        assert!(s.apply(&Command::Advance { steps: 1 }).is_ok());
+    }
+
+    #[test]
+    fn a_run_of_nothing_closes_at_the_first_catch_up() {
+        let mut s = sim();
+        s.apply(&Command::Away { seconds: 0 }).unwrap();
+        let events = s.apply(&Command::CatchUp { steps: 0 }).unwrap();
+        assert!(matches!(events.as_slice(), [Event::AwayOver(_)]));
+        assert!(s.world.away.is_none());
+    }
+
+    #[test]
+    fn the_report_says_what_stopped_the_work_and_when() {
+        let mut s = sim();
+        let (saw, _) = s.content.actions.find("saw_plank_birch").unwrap();
+        let (log, _) = s.content.items.find("log_birch").unwrap();
+        let (plank, _) = s.content.items.find("plank_birch").unwrap();
+        s.world.bank.put(log, Rarity::Common, 2, Ql(300_000));
+        // Skilled enough that the attempts succeed (chance 99%).
+        let skill = s.content.actions.get(saw).skill;
+        s.world.skills[usize::from(skill.0)] = Pts::points(90);
+        s.apply(&Command::Start {
+            action: saw,
+            target: None,
+            until: Until::Forever,
+        })
+        .unwrap();
+        s.apply(&Command::Advance { steps: 30 }).unwrap();
+        // The same minute played live, one step at a time: the plan
+        // (ticket 0205) sets the attempt's length and luck the outcome, so
+        // the report is checked against live play, not fixed numbers.
+        let mut live = s.clone();
+        let (mut stopped, mut completions, mut planks, mut logs) = (None, 0, (0, 0), 0);
+        for step in 1..=Steps::secs(60).0 {
+            for event in live.apply(&Command::Advance { steps: 1 }).unwrap() {
+                match event {
+                    Event::Stopped { why } => stopped = Some((why, Steps(step))),
+                    Event::Completed { .. } => completions += 1,
+                    Event::Got { key, count, ql } if key == StackKey::common(plank) => {
+                        planks.0 += count;
+                        planks.1 += count * u64::from(ql.0);
+                    }
+                    Event::Used { key, count } if key == StackKey::common(log) => logs += count,
+                    _ => {}
+                }
+            }
+        }
+        s.apply(&Command::Away { seconds: 60 }).unwrap();
+        let mut events = Vec::new();
+        for _ in 0..4 {
+            events.extend(s.apply(&Command::CatchUp { steps: 1_000 }).unwrap());
+        }
+        let [Event::AwayOver(report)] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(report.activity_at_start, Some(saw));
+        assert_eq!(report.from, Steps(30));
+        // The logs ran out within the minute, at the same step as live.
+        assert!(matches!(stopped, Some((StopReason::OutOfInputs(l), _)) if l == log));
+        assert_eq!(report.stopped, stopped);
+        assert!(completions >= 2);
+        assert!(planks.0 > 0);
+        assert_eq!(report.completions, completions);
+        assert_eq!(report.got[&StackKey::common(plank)], planks);
+        assert_eq!(report.used[&StackKey::common(log)], logs);
+        assert_eq!(logs, 2);
+    }
+
+    #[test]
+    fn the_report_folds_counts() {
+        let key = StackKey::common(ItemId(1));
+        let mut r = AwayReport {
+            from: Steps(100),
+            ..AwayReport::default()
+        };
+        r.push(Event::Got {
+            key,
+            count: 2,
+            ql: Ql(100_000),
+        });
+        r.push(Event::Got {
+            key,
+            count: 1,
+            ql: Ql(400_000),
+        });
+        r.push(Event::Used { key, count: 3 });
+        r.push(Event::Completed {
+            action: ActionId(0),
+            success: false,
+        });
+        r.push(Event::Rarity {
+            tier: Rarity::Supreme,
+            item: ItemId(1),
+        });
+        r.push(Event::Coins { delta: -5 });
+        r.push(Event::Ate {
+            item: ItemId(2),
+            ql: Ql(1),
+        });
+        r.push(Event::Broke { item: ItemId(3) });
+        r.now(Steps(160));
+        r.push(Event::Stopped {
+            why: StopReason::UntilMet,
+        });
+        assert_eq!(r.got[&key], (3, 600_000));
+        assert_eq!(r.got_ql(key), Some(Ql(200_000)));
+        assert_eq!(r.used[&key], 3);
+        assert_eq!(r.completions, 1);
+        assert_eq!(r.rarities, [0, 1, 0]);
+        assert_eq!(r.coins, -5);
+        assert_eq!(r.eaten[&ItemId(2)], 1);
+        assert_eq!(r.broke, vec![ItemId(3)]);
+        assert_eq!(r.stopped, Some((StopReason::UntilMet, Steps(60))));
+    }
+
+    #[test]
+    fn settling_keeps_the_first_value_and_the_latest() {
+        let s = sim();
+        let mut r = AwayReport::default();
+        let mut was = s.world.skills.clone();
+        was[0] = Pts(5);
+        r.settle(&was, &s.world.chars, &s);
+        let now = s.world.skills[0];
+        assert_eq!(r.skills[&SkillId(0)], (Pts(5), now));
+        // A later slice keeps where it started.
+        let mut was = s.world.skills.clone();
+        was[0] = Pts(9);
+        r.settle(&was, &s.world.chars, &s);
+        assert_eq!(r.skills[&SkillId(0)], (Pts(5), now));
+        assert_eq!(r.skills.len(), 1);
+        assert!(r.chars.is_empty());
+    }
 }

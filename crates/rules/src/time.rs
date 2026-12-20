@@ -101,6 +101,7 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
             );
         }
         sim.world.now = Steps(sim.world.now.0.saturating_add(step));
+        sink.now(sim.world.now);
         left -= step;
         let mut guard = 0u8;
         while let Some(h) = ORDER.iter().find(|h| (h.next_due)(sim) == 0) {
