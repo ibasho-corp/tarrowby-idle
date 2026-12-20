@@ -1,15 +1,265 @@
 //! Items (with their tool, equipment and food parts) and enchants.
 //! Declared by ticket 0201; filled by ticket 0203 (enchants: their system's ticket).
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
-/// A item as a content file writes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct RawItem {}
+use super::creature::{DmgKind, Zone};
+use crate::content::cx::{Cx, Origin};
+use crate::ids::{CreatureId, ImproveId, ItemId, MaterialId, SkillId, SlotId, TagId, ToolKind};
+use crate::mods::{Modifier, RawModifier};
+use crate::units::{Coins, Dec, Grams, Mult, Ql, Steps};
 
-/// A item, built and resolved to dense ids.
+/// An item's tool part as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawTool {
+    /// The kind of tool it is.
+    pub kind: String,
+    /// The tool skill using it raises.
+    #[serde(default)]
+    pub skill: Option<String>,
+}
+
+/// An item's tool part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolDef {
+    /// The kind of tool it is.
+    pub kind: ToolKind,
+    /// The tool skill using it raises.
+    pub skill: Option<SkillId>,
+}
+
+/// A weapon as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawWeapon {
+    /// The fighting skill it uses.
+    pub skill: String,
+    /// Its least and most damage.
+    pub damage: (Dec<Ql>, Dec<Ql>),
+    /// The kind of damage it does.
+    pub kind: DmgKind,
+    /// Its swing time.
+    pub swing: Dec<Steps>,
+}
+
+/// A weapon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeaponDef {
+    /// The fighting skill it uses.
+    pub skill: SkillId,
+    /// Its least and most damage.
+    pub damage: (Ql, Ql),
+    /// The kind of damage it does.
+    pub kind: DmgKind,
+    /// Its swing time, in steps.
+    pub swing: u32,
+}
+
+/// Armour as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawArmour {
+    /// The body zone it covers.
+    pub zone: Zone,
+    /// The share of each kind of damage it takes away.
+    #[serde(default)]
+    pub reduce: BTreeMap<DmgKind, Dec<Mult>>,
+}
+
+/// Armour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmourDef {
+    /// The body zone it covers.
+    pub zone: Zone,
+    /// The share of each kind of damage it takes away.
+    pub reduce: BTreeMap<DmgKind, Mult>,
+}
+
+/// An item's equipment part as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawEquip {
+    /// The slot it is worn or held in.
+    pub slot: String,
+    /// What it gives while worn.
+    #[serde(default)]
+    pub mods: Vec<RawModifier>,
+    /// Its weapon part.
+    #[serde(default)]
+    pub weapon: Option<RawWeapon>,
+    /// Its armour part.
+    #[serde(default)]
+    pub armour: Option<RawArmour>,
+}
+
+/// An item's equipment part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EquipDef {
+    /// The slot it is worn or held in.
+    pub slot: SlotId,
+    /// What it gives while worn.
+    pub mods: Vec<Modifier>,
+    /// Its weapon part.
+    pub weapon: Option<WeaponDef>,
+    /// Its armour part.
+    pub armour: Option<ArmourDef>,
+}
+
+/// An item's food part as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawFood {
+    /// Nutrition it gives.
+    #[serde(default)]
+    pub nutrition: Option<Dec<Ql>>,
+    /// Stamina it gives.
+    #[serde(default)]
+    pub stamina: Option<Dec<Ql>>,
+    /// How many ingredients went in.
+    #[serde(default)]
+    pub complexity: u8,
+    /// Wounds it heals.
+    #[serde(default)]
+    pub heal: Option<Dec<Ql>>,
+}
+
+/// An item's food part.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ItemDef {}
+pub struct FoodDef {
+    /// Nutrition it gives.
+    pub nutrition: Ql,
+    /// Stamina it gives.
+    pub stamina: Ql,
+    /// How many ingredients went in.
+    pub complexity: u8,
+    /// Wounds it heals.
+    pub heal: Ql,
+}
+
+/// An item as a content file writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawItem {
+    /// Its id (a template's, with `{m}`, before expansion).
+    pub id: String,
+    /// The materials a template row is written over (after expansion, its
+    /// copy's one material).
+    #[serde(default)]
+    pub over: Vec<String>,
+    /// Whether its units stack in the bank (else each is an instance).
+    #[serde(default)]
+    pub stack: bool,
+    /// Its tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Its material.
+    #[serde(default)]
+    pub material: Option<String>,
+    /// Its weight.
+    pub weight: Dec<Grams>,
+    /// Its value at quality 50.
+    pub value: Dec<Coins>,
+    /// Its icon id.
+    pub icon: String,
+    /// Its tool part.
+    #[serde(default)]
+    pub tool: Option<RawTool>,
+    /// Its equipment part.
+    #[serde(default)]
+    pub equip: Option<RawEquip>,
+    /// Its food part.
+    #[serde(default)]
+    pub food: Option<RawFood>,
+    /// How it is improved: its profile and the skill.
+    #[serde(default)]
+    pub improve: Option<(String, String)>,
+    /// The creature it is the corpse of.
+    #[serde(default)]
+    pub corpse_of: Option<String>,
+    /// The part whose rarity the finished item keeps.
+    #[serde(default)]
+    pub keeps_rarity_of: Option<String>,
+}
+
+/// An item, built and resolved to dense ids.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemDef {
+    /// Its id.
+    pub id: String,
+    /// Whether its units stack in the bank.
+    pub stack: bool,
+    /// Its tags.
+    pub tags: Vec<TagId>,
+    /// Its material.
+    pub material: Option<MaterialId>,
+    /// Its weight.
+    pub weight: Grams,
+    /// Its value at quality 50.
+    pub value: Coins,
+    /// Its icon id.
+    pub icon: String,
+    /// Its tool part.
+    pub tool: Option<ToolDef>,
+    /// Its equipment part.
+    pub equip: Option<EquipDef>,
+    /// Its food part.
+    pub food: Option<FoodDef>,
+    /// How it is improved: its profile and the skill.
+    pub improve: Option<(ImproveId, SkillId)>,
+    /// The creature it is the corpse of.
+    pub corpse_of: Option<CreatureId>,
+    /// The part whose rarity the finished item keeps.
+    pub keeps_rarity_of: Option<ItemId>,
+}
+
+/// Builds `raw`.
+pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
+    let tool = raw.tool.as_ref().map(|t| ToolDef {
+        kind: cx.tool_kind(at, &t.kind),
+        skill: cx.opt(at, t.skill.as_ref(), Cx::skill),
+    });
+    let equip = raw.equip.as_ref().map(|e| EquipDef {
+        slot: cx.slot(at, &e.slot),
+        mods: cx.mods(at, &e.mods),
+        weapon: e.weapon.as_ref().map(|w| WeaponDef {
+            skill: cx.skill(at, &w.skill),
+            damage: cx.range(at, "damage", (w.damage.0.0, w.damage.1.0)),
+            kind: w.kind,
+            swing: u32::try_from(w.swing.0.0).unwrap_or(u32::MAX),
+        }),
+        armour: e.armour.as_ref().map(|a| ArmourDef {
+            zone: a.zone,
+            reduce: a.reduce.iter().map(|(k, m)| (*k, m.0)).collect(),
+        }),
+    });
+    let food = raw.food.as_ref().map(|f| FoodDef {
+        nutrition: Cx::or(f.nutrition.as_ref(), Ql::ZERO),
+        stamina: Cx::or(f.stamina.as_ref(), Ql::ZERO),
+        complexity: f.complexity,
+        heal: Cx::or(f.heal.as_ref(), Ql::ZERO),
+    });
+    ItemDef {
+        id: raw.id.clone(),
+        stack: raw.stack,
+        tags: raw.tags.iter().map(|t| cx.tag(at, t)).collect(),
+        material: cx.opt(at, raw.material.as_ref(), Cx::material),
+        weight: raw.weight.0,
+        value: raw.value.0,
+        icon: raw.icon.clone(),
+        tool,
+        equip,
+        food,
+        improve: raw
+            .improve
+            .as_ref()
+            .map(|(profile, skill)| (cx.improve(at, profile), cx.skill(at, skill))),
+        corpse_of: cx.opt(at, raw.corpse_of.as_ref(), Cx::creature),
+        keeps_rarity_of: cx.opt(at, raw.keeps_rarity_of.as_ref(), Cx::item),
+    }
+}
 
 /// A enchant as a content file writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

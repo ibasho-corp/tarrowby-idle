@@ -1,10 +1,13 @@
 //! Materials: class, tier, difficulty and value.
 //! Declared by ticket 0201; filled by ticket 0203.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::content::cx::{Cx, Origin};
-use crate::units::{Dec, Mult, Pts};
+use crate::units::dec::format_scaled;
+use crate::units::{Dec, Mult, Pts, Scaled};
 
 /// What a material is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -48,6 +51,32 @@ pub struct RawMaterial {
     pub value: Dec<Mult>,
     /// The palette role it is drawn in.
     pub ink: String,
+    /// Values templates fill with `{m.<name>}`, as text.
+    #[serde(default)]
+    pub vars: BTreeMap<String, String>,
+}
+
+impl RawMaterial {
+    /// Every value a template may fill: its fields, as written, and its
+    /// `vars`.
+    #[must_use]
+    pub fn template_vars(&self) -> BTreeMap<String, String> {
+        let mut vars = self.vars.clone();
+        let mut put = |name: &str, value: String| {
+            vars.entry(name.to_owned()).or_insert(value);
+        };
+        put("id", self.id.clone());
+        put("tier", self.tier.to_string());
+        put(
+            "difficulty",
+            format_scaled(self.difficulty.0.raw(), Pts::DIGITS),
+        );
+        let improve = format_scaled(self.improve_difficulty.0.raw(), Pts::DIGITS);
+        put("improve_difficulty", improve);
+        put("value", format_scaled(self.value.0.raw(), Mult::DIGITS));
+        put("ink", self.ink.clone());
+        vars
+    }
 }
 
 /// A material, built.

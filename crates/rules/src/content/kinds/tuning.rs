@@ -8,7 +8,7 @@ use crate::body::BodyTuning;
 use crate::combat::CombatTuning;
 use crate::content::cx::{Cx, Origin};
 use crate::farm::FarmTuning;
-use crate::ids::{CharId, ProjectId, SkillId};
+use crate::ids::{CharId, ItemId, ProjectId, SkillId};
 use crate::ranch::RanchTuning;
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
@@ -160,6 +160,12 @@ pub struct RawStart {
     /// Characteristics above their own start.
     #[serde(default)]
     pub chars: Vec<(String, Dec<Pts>)>,
+    /// Stacks in the bank: item, count, quality.
+    #[serde(default)]
+    pub bank: Vec<(String, u32, Dec<Ql>)>,
+    /// Tools (instances): item, quality.
+    #[serde(default)]
+    pub tools: Vec<(String, Dec<Ql>)>,
     /// Money.
     #[serde(default)]
     pub coins: Option<Dec<Coins>>,
@@ -178,6 +184,10 @@ pub struct StartTuning {
     pub skills: Vec<(SkillId, Pts)>,
     /// Characteristics above their own start.
     pub chars: Vec<(CharId, Pts)>,
+    /// Stacks in the bank: item, count, quality.
+    pub bank: Vec<(ItemId, u32, Ql)>,
+    /// Tools (instances): item, quality.
+    pub tools: Vec<(ItemId, Ql)>,
     /// Money.
     pub coins: Coins,
     /// Stations given, not built.
@@ -201,6 +211,16 @@ pub fn resolve_start(raw: &RawStart, at: &Origin, cx: &mut Cx) -> StartTuning {
             .chars
             .iter()
             .map(|(c, p)| (cx.char(at, c), p.0))
+            .collect(),
+        bank: raw
+            .bank
+            .iter()
+            .map(|(i, n, q)| (cx.item(at, i), *n, q.0))
+            .collect(),
+        tools: raw
+            .tools
+            .iter()
+            .map(|(i, q)| (cx.item(at, i), q.0))
             .collect(),
         coins: Cx::or(raw.coins.as_ref(), Coins(0)),
         stations: raw.stations.iter().map(|p| cx.project(at, p)).collect(),

@@ -1,8 +1,8 @@
 //! Content built in code for the rules' tests, which never read files:
-//! two characteristics, a page and two skills, two materials and the core
-//! tuning, written as one content file in [`TINY`] and built as the game
-//! builds its own. Ticket 0209 adds its items, actions and creature; system
-//! tickets grow it, append-only.
+//! two skills, six items, four actions and one creature (with a prefix, an
+//! area, a shop and an improve profile), written as one content file in
+//! [`TINY`] and built as the game builds its own. System tickets grow it,
+//! append-only.
 
 use std::sync::Arc;
 
@@ -30,10 +30,45 @@ pub const TINY: &str = r#"(
     ],
     materials: [
         (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0",
-         value: "1.0", ink: "wood_pale"),
+         value: "1.0", ink: "wood_pale", vars: {"tier_req": "0"}),
         (id: "oak", class: Wood, tier: 2, difficulty: "10", improve_difficulty: "5",
-         value: "1.4", ink: "wood_dark"),
+         value: "1.4", ink: "wood_dark", vars: {"tier_req": "10"}),
     ],
+    items: [
+        (id: "log_{m}", over: ["birch", "oak"], stack: true, tags: ["log"], material: "{m}",
+         weight: "24kg", value: "2i", icon: "log"),
+        (id: "plank_{m}", over: ["birch", "oak"], stack: true, tags: ["plank"], material: "{m}",
+         weight: "2kg", value: "1i", icon: "plank"),
+        (id: "hatchet", tags: ["tool"], material: "oak", weight: "1.5kg", value: "1c 20i",
+         icon: "hatchet", tool: (kind: "felling")),
+        (id: "saw", tags: ["tool"], material: "oak", weight: "1kg", value: "90i", icon: "saw",
+         tool: (kind: "saw"), improve: ("wood", "carpentry")),
+    ],
+    actions: [
+        (id: "fell_{m}", over: ["birch", "oak"], skill: "woodcutting", kind: Gather, tab: "fell",
+         time: "6s", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
+         requires: [Skill("woodcutting", "{m.tier_req}")],
+         tool: (kind: "felling", need: Required, wear: "0.02"),
+         outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", stamina: "1.5",
+         rarity: true),
+        (id: "saw_plank_{m}", over: ["birch", "oak"], skill: "carpentry", kind: Make, tab: "saw",
+         time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
+         tool: (kind: "saw", need: Required, wear: "0.01"),
+         inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (4, 4))]),
+    ],
+    improve: [(id: "wood", steps: [Tool("saw"), Material("log")], margin: "10")],
+    loot: [(id: "rat", rolls: 1, nothing: 50, entries: [(item: "log_birch", weight: 10)])],
+    creatures: [
+        (id: "large_rat", wounds_max: "20", attack: "4", defense: "3", swing: "2.4s",
+         damage: ("0.5", "2"), kind: Bite, armour: {Crush: "5%"}, weak: High, loot: "rat",
+         respawn: "3s", prefixes: ["hardy"], icon: "rat"),
+    ],
+    prefixes: [(id: "hardy", weight: 20, mods: [(target: Defense, op: Pct("20%"))], loot_bonus: "1.1")],
+    shops: [(id: "trader", offers: [
+        (give: Item(item: "saw", ql: "20"), price: "1c 50i"),
+        (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+    ])],
+    areas: [(id: "edge", foes: [("large_rat", 1)], icon: "area_edge")],
     tuning: [
         Core((
             success: [("-40", "2%"), ("0", "50%"), ("40", "98%")],
@@ -68,13 +103,19 @@ pub const TINY: &str = r#"(
             price_by_ql: [("0", "0.1"), ("50", "1.0"), ("100", "4.0")],
             sell_ratio: "40%",
         )),
-        Start((coins: "50c")),
+        Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50c")),
     ],
     text: {
         "char.might": "Might", "char.reason": "Reason",
         "group.gathering": "Gathering", "page.woodland": "Woodland",
         "skill.woodcutting": "Woodcutting", "skill.carpentry": "Carpentry",
         "material.birch": "Birch", "material.oak": "Oak",
+        "item.log_{m}": "{M} log", "item.log_{m}.about": "A felled {M} trunk.",
+        "item.plank_{m}": "{M} plank", "item.plank_{m}.about": "A sawn {M} board.",
+        "item.hatchet": "Hatchet", "item.hatchet.about": "Fells trees.",
+        "item.saw": "Saw", "item.saw.about": "Cuts logs to planks.",
+        "action.fell_{m}": "Fell {M}", "action.saw_plank_{m}": "Saw {M} planks",
+        "creature.large_rat": "Large rat", "area.edge": "The edge of the wood",
     },
 )"#;
 

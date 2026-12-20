@@ -1,17 +1,23 @@
-//! Reading the files into raw rows: each file parsed, its rows merged with
-//! every other file's by kind, sorted by id and checked (id spelling, one
-//! row per id, at most `u16::MAX`), and its text merged.
+//! Reading the files into raw rows: materials first (templates fill from
+//! them), then each file expanded and parsed, its rows merged with every
+//! other file's by kind, sorted by id and checked (id spelling, one row
+//! per id, at most `u16::MAX`), and its text merged with templates filled.
 
 use std::collections::BTreeMap;
 
+use serde::Deserialize;
+use shuyi_assets::ContentError;
 use shuyi_assets::error::codes;
 use shuyi_assets::ron::parse_ron_implicit_some;
 
 use super::ContentFile;
 use super::cx::{AllNames, Cx, Origin, Row, Source};
+use super::expand::{MatInfo, Mats, Template, expand_rows, fill, is_template};
 use super::kinds::{
-    char::RawChar, material::RawMaterial, page::RawGroup, page::RawPage, project::RawProject,
-    skill::RawSkill, track::RawTrack, tuning::RawTuning,
+    action::RawAction, area::RawArea, char::RawChar, creature::RawCreature, creature::RawPrefix,
+    improve::RawImprove, item::RawItem, loot::RawLoot, material::RawMaterial, page::RawGroup,
+    page::RawPage, project::RawProject, shop::RawShop, skill::RawSkill, track::RawTrack,
+    tuning::RawTuning,
 };
 use super::pack::{Pack, RawRename};
 use super::scan::row_lines;
@@ -65,13 +71,30 @@ macro_rules! row_kinds {
             /// Sorts each kind by id, refusing bad and repeated ids.
             pub fn finish(&mut self, cx: &mut Cx) {
                 $(sort_rows(&mut self.$field, $what, cx);)*
+                for row in &mut self.items {
+                    row.at.material = row.raw.over.first().cloned();
+                }
+                for row in &mut self.actions {
+                    row.at.material = row.raw.over.first().cloned();
+                }
+                for row in &mut self.loot {
+                    row.at.material = row.raw.over.first().cloned();
+                }
             }
 
             /// Every kind's ids.
             #[must_use]
             pub fn names(&self) -> AllNames {
+                let items = &self.items;
                 AllNames {
                     $($field: Names::new(self.$field.iter().map(|r| r.raw.id.clone())),)*
+                    tags: Names::new(items.iter().flat_map(|r| r.raw.tags.iter().cloned())),
+                    tool_kinds: Names::new(
+                        items.iter().filter_map(|r| r.raw.tool.as_ref().map(|t| t.kind.clone())),
+                    ),
+                    slots: Names::new(
+                        items.iter().filter_map(|r| r.raw.equip.as_ref().map(|e| e.slot.clone())),
+                    ),
                 }
             }
 
@@ -91,6 +114,14 @@ row_kinds! {
     pages: RawPage, "page";
     skills: RawSkill, "skill";
     materials: RawMaterial, "material";
+    items: RawItem, "item";
+    actions: RawAction, "action";
+    improve: RawImprove, "improve profile";
+    loot: RawLoot, "loot table";
+    creatures: RawCreature, "creature";
+    areas: RawArea, "area";
+    prefixes: RawPrefix, "prefix";
+    shops: RawShop, "shop";
     projects: RawProject, "project";
     tracks: RawTrack, "track";
 }
@@ -155,34 +186,100 @@ fn sort_rows<T: HasId>(rows: &mut Vec<Row<T>>, what: &str, cx: &mut Cx) {
     *rows = kept;
 }
 
+/// What a file holds for the templates: its materials and its text, read
+/// past everything else.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ForTemplates {
+    materials: Option<Vec<RawMaterial>>,
+    text: Option<BTreeMap<String, String>>,
+}
+
+/// Every material of `files`, with what templates fill from each. A file
+/// that doesn't parse gives none here: its problem is reported when it is
+/// read whole.
+#[must_use]
+pub fn materials(files: &[ContentFile<'_>]) -> Mats {
+    let read: Vec<ForTemplates> = files
+        .iter()
+        .filter_map(|f| parse_ron_implicit_some::<ForTemplates>(f.path, f.text).ok())
+        .collect();
+    let text: BTreeMap<&str, &str> = read
+        .iter()
+        .flat_map(|r| r.text.iter().flatten())
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let mut mats = Mats::new();
+    for m in read.iter().flat_map(|r| r.materials.iter().flatten()) {
+        let key = format!("material.{}", m.id);
+        let display = text
+            .get(key.as_str())
+            .map_or(m.id.as_str(), |t| *t)
+            .to_owned();
+        mats.entry(m.id.clone()).or_insert(MatInfo {
+            vars: m.template_vars(),
+            display,
+        });
+    }
+    mats
+}
+
 /// Each file's text map, by the file's place in the list.
 pub type Texts = Vec<(usize, BTreeMap<String, String>)>;
 
-/// Reads every file into `raws` and `cx.files`, collecting each file's
-/// text.
-pub fn read(files: &[ContentFile<'_>], raws: &mut Raws, cx: &mut Cx) -> Texts {
+/// Reads every file into `raws` and `cx.files`, collecting the template
+/// rows and each file's text.
+pub fn read(
+    files: &[ContentFile<'_>],
+    mats: &Mats,
+    raws: &mut Raws,
+    cx: &mut Cx,
+) -> (Vec<Template>, Texts) {
+    let mut templates = Vec::new();
     let mut texts = Vec::new();
     for (i, f) in files.iter().enumerate() {
+        let ex = expand_rows(f.text, mats);
         cx.files.push(Source {
             path: f.path.to_owned(),
-            text: f.text.to_owned(),
+            text: ex.text.clone(),
         });
-        match parse_ron_implicit_some::<Pack>(f.path, f.text) {
+        templates.extend(ex.templates.iter().cloned());
+        if !ex.errors.is_empty() {
+            for (line, message) in &ex.errors {
+                cx.errors
+                    .push(ContentError::new(f.path, message.clone()).at(*line, None));
+            }
+            continue;
+        }
+        match parse_ron_implicit_some::<Pack>(f.path, &ex.text) {
             Ok(mut pack) => {
                 if let Some(text) = pack.text.take() {
                     texts.push((i, text));
                 }
-                raws.take(i, pack, &row_lines(f.text));
+                raws.take(i, pack, &row_lines(&ex.text));
             }
-            Err(e) => cx.errors.push(e),
+            Err(mut e) => {
+                if let (Some(line), Some(column)) = (e.line, e.column)
+                    && let Some(m) = ex.material_at(line, column)
+                {
+                    e.message = format!("{} (in the copy for material `{m}`)", e.message);
+                }
+                cx.errors.push(e);
+            }
         }
     }
-    texts
+    (templates, texts)
 }
 
-/// The content text of every file, with each key's origin; a key twice is
-/// a problem.
-pub fn text(texts: Texts, cx: &mut Cx) -> (BTreeMap<String, String>, BTreeMap<String, Origin>) {
+/// The content text of every file, template keys filled over the materials
+/// of the template rows they name (`item.log_{m}.about` names `log_{m}`);
+/// with each key's origin.
+pub fn text(
+    texts: Texts,
+    templates: &[Template],
+    mats: &Mats,
+    cx: &mut Cx,
+) -> (BTreeMap<String, String>, BTreeMap<String, Origin>) {
     let mut out = BTreeMap::new();
     let mut at_of: BTreeMap<String, Origin> = BTreeMap::new();
     for (file, map) in texts {
@@ -195,15 +292,55 @@ pub fn text(texts: Texts, cx: &mut Cx) -> (BTreeMap<String, String>, BTreeMap<St
             let quoted = format!("\"{key}\"");
             let line = cx.problem(&at, Some(&quoted), "").line.unwrap_or(1);
             let at = Origin { line, ..at };
-            if let Some(first) = at_of.get(&key) {
-                let path = cx.files.get(first.file).map_or("", |f| f.path.as_str());
-                let message = format!("text `{key}` again (first at {path}:{})", first.line);
-                let e = cx.problem(&at, None, message).with_code(codes::DUPLICATE);
-                cx.errors.push(e);
-                continue;
+            let mut filled = Vec::new();
+            if is_template(&key) {
+                let materials: Vec<&String> = templates
+                    .iter()
+                    .filter(|t| key.split('.').nth(1) == Some(t.id.as_str()))
+                    .flat_map(|t| &t.materials)
+                    .collect();
+                if materials.is_empty() {
+                    cx.error(
+                        &at,
+                        None,
+                        format!("text `{key}`: no template row has the id it names"),
+                    );
+                }
+                for m in materials {
+                    let info = mats.get(m.as_str()).cloned().unwrap_or_default();
+                    match (fill(&key, m, &info), fill(&value, m, &info)) {
+                        (Ok(k), Ok(v)) => filled.push((k, v, Some(m.clone()))),
+                        (Err(var), _) | (_, Err(var)) => cx.error(
+                            &at,
+                            None,
+                            format!("text `{key}`: material `{m}` has no `{var}`"),
+                        ),
+                    }
+                }
+            } else if is_template(&value) {
+                cx.error(
+                    &at,
+                    None,
+                    format!("text `{key}` fills a material but its key has no `{{m}}`"),
+                );
+            } else {
+                filled.push((key, value, None));
             }
-            at_of.insert(key.clone(), at);
-            out.insert(key, value);
+            for (key, value, material) in filled {
+                let here = Origin {
+                    material,
+                    ..at.clone()
+                };
+                if let Some(first) = at_of.get(&key) {
+                    let path = cx.files.get(first.file).map_or("", |f| f.path.as_str());
+                    let message = format!("text `{key}` again (first at {path}:{})", first.line);
+                    let e = cx.problem(&here, None, message).with_code(codes::DUPLICATE);
+                    cx.errors.push(e);
+                    continue;
+                }
+                at_of.insert(key.clone(), here);
+                out.insert(key, value);
+            }
         }
     }
     (out, at_of)
