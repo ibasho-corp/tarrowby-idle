@@ -1,14 +1,19 @@
 //! Cross-kind checks of the built content (`docs/architecture.md` §11.3
 //! #5-#7): the skill tree's cycles, curves that must not turn back,
-//! pages with no skill, text keys and the deny list. A row's own shape is checked
+//! reachability (pages with no skill among it), text keys and the deny
+//! list. A row's own shape is checked
 //! by its kind's `resolve`. Filled by ticket 0203 and grown by each kind's
 //! ticket: each kind's checks are one call line in [`all`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cx::{Cx, Origin};
+use super::kinds::action::Input;
+use super::kinds::shop::Give;
+use super::kinds::skill::SkillKind;
 use super::load::Raws;
 use super::{BuildOptions, Content};
+use crate::ids::ItemId;
 
 /// Every check, in order.
 pub fn all(
@@ -71,8 +76,69 @@ fn soft(cx: &mut Cx, options: &BuildOptions, at: &Origin, near: Option<&str>, me
     }
 }
 
-/// Every page hosts a skill.
+/// Every input can be had, every `Main` skill of the phase has an action,
+/// every page hosts a skill.
 fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    let mut had: BTreeSet<ItemId> = BTreeSet::new();
+    for (_, a) in content.actions.iter() {
+        had.extend(a.outputs.iter().map(|o| o.item));
+    }
+    for (_, l) in content.loot.iter() {
+        had.extend(l.entries.iter().chain(&l.always).map(|r| r.item));
+    }
+    for (_, s) in content.shops.iter() {
+        had.extend(s.offers.iter().filter_map(|o| match o.give {
+            Give::Item { item, .. } => Some(item),
+            _ => None,
+        }));
+    }
+    had.extend(content.creatures.iter().filter_map(|(_, c)| c.corpse));
+    let start = &content.tuning.start;
+    had.extend(
+        start
+            .bank
+            .iter()
+            .map(|b| b.0)
+            .chain(start.tools.iter().map(|t| t.0)),
+    );
+    for (id, a) in content.actions.iter() {
+        let at = &raws.actions[usize::from(id.0)].at;
+        for input in &a.inputs {
+            let (ok, name) = match input {
+                Input::Item { item, .. } => {
+                    (had.contains(item), content.items.get(*item).id.clone())
+                }
+                Input::Tag { tag, .. } => {
+                    let items = content
+                        .items_with_tag
+                        .get(tag)
+                        .map_or(&[][..], Vec::as_slice);
+                    (
+                        items.iter().any(|i| had.contains(i)),
+                        content.tags.name(*tag).to_owned(),
+                    )
+                }
+            };
+            if !ok {
+                let message = format!("action `{}` needs `{name}`, which nothing gives", a.id);
+                let quoted = format!("\"{name}\"");
+                soft(cx, options, at, Some(&quoted), message);
+            }
+        }
+    }
+    for (id, s) in content.skills.iter() {
+        let has_action = content.actions_of_skill.contains_key(&id);
+        if s.kind == SkillKind::Main && s.phase <= options.phase && !has_action {
+            let message = format!("skill `{}` has no action yet", s.id);
+            soft(
+                cx,
+                options,
+                &raws.skills[usize::from(id.0)].at,
+                None,
+                message,
+            );
+        }
+    }
     for (id, p) in content.pages.iter() {
         if p.hosts.is_empty() {
             let message = format!("page `{}` hosts no skill", p.id);
@@ -109,10 +175,15 @@ fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
     }
     keys! {
         "skill" skills;
+        "item" items;
+        "item" items ".about";
+        "action" actions;
         "page" pages;
         "group" groups;
         "char" chars;
         "material" materials;
+        "creature" creatures;
+        "area" areas;
         "project" projects;
     }
 }

@@ -8,7 +8,11 @@ use std::fmt::Display;
 use shuyi_assets::ContentError;
 use shuyi_assets::error::codes;
 
-use crate::ids::{CharId, GroupId, MaterialId, Names, PageId, ProjectId, SkillId, TrackId};
+use super::kinds::action::{RawReq, Req};
+use crate::ids::{
+    ActionId, AreaId, CharId, CreatureId, GroupId, ImproveId, ItemId, LootId, MaterialId, Names,
+    PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind, TrackId,
+};
 use crate::mods::{Modifier, RawModifier, Sel};
 use crate::units::{Dec, Scaled};
 
@@ -46,6 +50,28 @@ pub struct AllNames {
     pub skills: Names<SkillId>,
     /// Materials.
     pub materials: Names<MaterialId>,
+    /// Item tags (each on one item or more).
+    pub tags: Names<TagId>,
+    /// Tool kinds (each some item's).
+    pub tool_kinds: Names<ToolKind>,
+    /// Equipment slots (each some item's).
+    pub slots: Names<SlotId>,
+    /// Items.
+    pub items: Names<ItemId>,
+    /// Actions.
+    pub actions: Names<ActionId>,
+    /// Improve profiles.
+    pub improve: Names<ImproveId>,
+    /// Loot tables.
+    pub loot: Names<LootId>,
+    /// Creatures.
+    pub creatures: Names<CreatureId>,
+    /// Combat areas.
+    pub areas: Names<AreaId>,
+    /// Creature prefixes.
+    pub prefixes: Names<PrefixId>,
+    /// Shops.
+    pub shops: Names<ShopId>,
     /// Projects and stations.
     pub projects: Names<ProjectId>,
     /// Tracks.
@@ -98,6 +124,16 @@ lookups! {
     page: pages PageId "page";
     skill: skills SkillId "skill";
     material: materials MaterialId "material";
+    tag: tags TagId "tag (on no item)";
+    tool_kind: tool_kinds ToolKind "tool kind (of no item)";
+    slot: slots SlotId "slot";
+    item: items ItemId "item";
+    action: actions ActionId "action";
+    improve: improve ImproveId "improve profile";
+    loot: loot LootId "loot table";
+    creature: creatures CreatureId "creature";
+    area: areas AreaId "area";
+    prefix: prefixes PrefixId "prefix";
     project: projects ProjectId "project";
     track: tracks TrackId "track";
 }
@@ -157,6 +193,36 @@ impl Cx {
     /// The value of an optional decimal, or `default`.
     pub fn or<T: Scaled>(value: Option<&Dec<T>>, default: T) -> T {
         value.map_or(default, |d| d.0)
+    }
+
+    /// A range `(low, high)` that must not fall: a problem if it does.
+    pub fn range<T: Copy + PartialOrd>(
+        &mut self,
+        at: &Origin,
+        what: &str,
+        range: (T, T),
+    ) -> (T, T) {
+        if range.0 > range.1 {
+            self.error(
+                at,
+                Some(what),
+                format!("`{what}`'s first number is above its second"),
+            );
+        }
+        range
+    }
+
+    /// Built requirements.
+    pub fn reqs(&mut self, at: &Origin, raw: &[RawReq]) -> Vec<Req> {
+        raw.iter()
+            .map(|r| match r {
+                RawReq::Skill(s, level) => Req::Skill(self.skill(at, s), level.0),
+                RawReq::Station(p) => Req::Station(self.project(at, p)),
+                RawReq::Track(t, level) => Req::Track(self.track(at, t), *level),
+                RawReq::Item(i) => Req::Item(self.item(at, i)),
+                RawReq::Upgrade(u) => Req::Upgrade(u.clone()),
+            })
+            .collect()
     }
 
     /// Built modifiers.

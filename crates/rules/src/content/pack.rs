@@ -102,6 +102,14 @@ pub enum RenameKind {
     Char,
     /// A material.
     Material,
+    /// An item.
+    Item,
+    /// An action.
+    Action,
+    /// A creature.
+    Creature,
+    /// An area.
+    Area,
     /// A project.
     Project,
     /// A track.

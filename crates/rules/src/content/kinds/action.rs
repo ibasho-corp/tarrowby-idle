@@ -1,11 +1,13 @@
 //! Actions: what a skill's cards and recipes do, with their requirements,
-//! tools, inputs and outputs. Declared by ticket 0201; ticket 0203 adds
-//! the kinds of action (pages' tabs and modifiers name them).
+//! tools, inputs and outputs. Declared by ticket 0201; filled by ticket
+//! 0203 (gathering and making; effects and daily limits come with their
+//! systems).
 
 use serde::Deserialize;
 
-use crate::ids::{ItemId, ProjectId, SkillId, TrackId};
-use crate::units::Pts;
+use crate::content::cx::{Cx, Origin};
+use crate::ids::{ItemId, LootId, ProjectId, SkillId, TagId, ToolKind, TrackId};
+use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
 
 /// What an action does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -37,13 +39,20 @@ pub enum ActionKind {
     Practice,
 }
 
-/// An action as a content file writes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct RawAction {}
-
-/// An action, built and resolved to dense ids.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActionDef {}
+/// A requirement as content writes it: `Skill("woodcutting", "5")`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum RawReq {
+    /// A skill at this level or above.
+    Skill(String, Dec<Pts>),
+    /// A station.
+    Station(String),
+    /// A track at this level or above.
+    Track(String, u8),
+    /// An item owned.
+    Item(String),
+    /// A bought upgrade.
+    Upgrade(String),
+}
 
 /// A requirement to start an action, enter an area or buy an offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,4 +67,350 @@ pub enum Req {
     Item(ItemId),
     /// A bought upgrade, by its content id.
     Upgrade(String),
+}
+
+/// Whether an action needs its tool, or only goes better with one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Need {
+    /// It can't start without one.
+    #[default]
+    Required,
+    /// It goes better with one.
+    Helps,
+}
+
+/// A tool an action uses, as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawToolUse {
+    /// The kind of tool.
+    pub kind: String,
+    /// Whether it is required.
+    #[serde(default)]
+    pub need: Need,
+    /// The damage each use does it.
+    #[serde(default)]
+    pub wear: Option<Dec<Ql>>,
+}
+
+/// A tool an action uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolUse {
+    /// The kind of tool.
+    pub kind: ToolKind,
+    /// Whether it is required.
+    pub need: Need,
+    /// The damage each use does it.
+    pub wear: Ql,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// An input as content writes it: `Item(item: "log", count: 1)`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum RawInput {
+    /// One item.
+    Item {
+        /// The item.
+        item: String,
+        /// How many (1 if not written).
+        #[serde(default = "one")]
+        count: u32,
+        /// The lowest quality taken.
+        #[serde(default)]
+        min_ql: Option<Dec<Ql>>,
+    },
+    /// Any item with a tag.
+    Tag {
+        /// The tag.
+        tag: String,
+        /// How many (1 if not written).
+        #[serde(default = "one")]
+        count: u32,
+        /// The lowest quality taken.
+        #[serde(default)]
+        min_ql: Option<Dec<Ql>>,
+    },
+}
+
+/// What an action consumes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// One item.
+    Item {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u32,
+        /// The lowest quality taken.
+        min_ql: Option<Ql>,
+    },
+    /// Any item with a tag.
+    Tag {
+        /// The tag.
+        tag: TagId,
+        /// How many.
+        count: u32,
+        /// The lowest quality taken.
+        min_ql: Option<Ql>,
+    },
+}
+
+fn one_one() -> (u32, u32) {
+    (1, 1)
+}
+
+/// An output as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawOutput {
+    /// The item.
+    pub item: String,
+    /// The fewest and most made ((1, 1) if not written).
+    #[serde(default = "one_one")]
+    pub count: (u32, u32),
+    /// The chance it is made at all (certain if not written).
+    #[serde(default)]
+    pub chance: Option<Dec<Chance>>,
+}
+
+/// What an action makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    /// The item.
+    pub item: ItemId,
+    /// The fewest and most made.
+    pub count: (u32, u32),
+    /// The chance it is made at all.
+    pub chance: Chance,
+}
+
+/// An action as a content file writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawAction {
+    /// Its id (a template's, with `{m}`, before expansion).
+    pub id: String,
+    /// The materials a template row is written over (after expansion, its
+    /// copy's one material).
+    #[serde(default)]
+    pub over: Vec<String>,
+    /// The skill it uses and raises.
+    pub skill: String,
+    /// What it does.
+    pub kind: ActionKind,
+    /// The page tab it shows on.
+    #[serde(default)]
+    pub tab: Option<String>,
+    /// How long one attempt takes at the start.
+    pub time: Dec<Steps>,
+    /// How short an attempt can get (`time` if not written).
+    #[serde(default)]
+    pub min_time: Option<Dec<Steps>>,
+    /// Its difficulty.
+    pub difficulty: Dec<Pts>,
+    /// What it needs before it starts.
+    #[serde(default)]
+    pub requires: Vec<RawReq>,
+    /// The tool it uses.
+    #[serde(default)]
+    pub tool: Option<RawToolUse>,
+    /// The station it needs.
+    #[serde(default)]
+    pub station: Option<String>,
+    /// What it consumes.
+    #[serde(default)]
+    pub inputs: Vec<RawInput>,
+    /// The share of the inputs a failure consumes (all if not written).
+    #[serde(default)]
+    pub fail_consumes: Option<Dec<Mult>>,
+    /// What it makes.
+    #[serde(default)]
+    pub outputs: Vec<RawOutput>,
+    /// A loot table rolled on success.
+    #[serde(default)]
+    pub extra: Option<String>,
+    /// A gathering source's highest quality.
+    #[serde(default)]
+    pub source_cap: Option<Dec<Ql>>,
+    /// The spread of quality made, as shares of the target ((0.6, 1) if
+    /// not written).
+    #[serde(default)]
+    pub ql_spread: Option<(Dec<Mult>, Dec<Mult>)>,
+    /// Stamina used per attempt.
+    #[serde(default)]
+    pub stamina: Option<Dec<Ql>>,
+    /// Hunger per attempt.
+    #[serde(default)]
+    pub hunger: Option<Dec<Ql>>,
+    /// Skill gained per ten seconds of attempt.
+    pub base_gain: Dec<Pts>,
+    /// The share of gain a failure gives, over the skill's.
+    #[serde(default)]
+    pub fail_gain: Option<Dec<Mult>>,
+    /// Whether a spark can make its output rare.
+    #[serde(default)]
+    pub rarity: bool,
+    /// Whether it always succeeds.
+    #[serde(default)]
+    pub never_fails: bool,
+    /// Whether it is hidden until found.
+    #[serde(default)]
+    pub hidden: bool,
+    /// Damage its target item takes per attempt.
+    #[serde(default)]
+    pub wear: Option<Dec<Ql>>,
+    /// Its own icon id, over its first output's.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// An action, built and resolved to dense ids.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionDef {
+    /// Its id.
+    pub id: String,
+    /// The skill it uses and raises.
+    pub skill: SkillId,
+    /// What it does.
+    pub kind: ActionKind,
+    /// The page tab it shows on.
+    pub tab: Option<String>,
+    /// How long one attempt takes at the start, in steps (1 or more).
+    pub time: u32,
+    /// How short an attempt can get, in steps (1 or more, at most `time`).
+    pub min_time: u32,
+    /// Its difficulty.
+    pub difficulty: Pts,
+    /// What it needs before it starts.
+    pub requires: Vec<Req>,
+    /// The tool it uses.
+    pub tool: Option<ToolUse>,
+    /// The station it needs.
+    pub station: Option<ProjectId>,
+    /// What it consumes.
+    pub inputs: Vec<Input>,
+    /// The share of the inputs a failure consumes.
+    pub fail_consumes: Mult,
+    /// What it makes.
+    pub outputs: Vec<Output>,
+    /// A loot table rolled on success.
+    pub extra: Option<LootId>,
+    /// A gathering source's highest quality.
+    pub source_cap: Option<Ql>,
+    /// The spread of quality made, as shares of the target.
+    pub ql_spread: (Mult, Mult),
+    /// Stamina used per attempt.
+    pub stamina: Ql,
+    /// Hunger per attempt.
+    pub hunger: Ql,
+    /// Skill gained per ten seconds of attempt.
+    pub base_gain: Pts,
+    /// The share of gain a failure gives, over the skill's.
+    pub fail_gain: Option<Mult>,
+    /// Whether a spark can make its output rare.
+    pub rarity: bool,
+    /// Whether it always succeeds.
+    pub never_fails: bool,
+    /// Whether it is hidden until found.
+    pub hidden: bool,
+    /// Damage its target item takes per attempt.
+    pub wear: Ql,
+    /// Its own icon id.
+    pub icon: Option<String>,
+}
+
+/// The default spread of quality made: 60% to 100% of the target.
+pub const QL_SPREAD: (Mult, Mult) = (Mult(6_000), Mult::ONE);
+
+fn steps(d: Dec<Steps>) -> u32 {
+    u32::try_from(d.0.0).unwrap_or(u32::MAX)
+}
+
+/// Builds `raw`; checks its times, counts and that a `Make` consumes
+/// something.
+pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
+    let time = steps(raw.time);
+    let min_time = raw.min_time.map_or(time, steps);
+    if min_time > time {
+        cx.error(
+            at,
+            Some("min_time"),
+            format!("action `{}`: `min_time` is longer than `time`", raw.id),
+        );
+    }
+    if raw.kind == ActionKind::Make && raw.inputs.is_empty() {
+        cx.error(
+            at,
+            None,
+            format!(
+                "action `{}` makes something from nothing: give it `inputs`",
+                raw.id
+            ),
+        );
+    }
+    let inputs = raw
+        .inputs
+        .iter()
+        .map(|i| match i {
+            RawInput::Item {
+                item,
+                count,
+                min_ql,
+            } => Input::Item {
+                item: cx.item(at, item),
+                count: *count,
+                min_ql: min_ql.map(|q| q.0),
+            },
+            RawInput::Tag { tag, count, min_ql } => Input::Tag {
+                tag: cx.tag(at, tag),
+                count: *count,
+                min_ql: min_ql.map(|q| q.0),
+            },
+        })
+        .collect();
+    let outputs = raw
+        .outputs
+        .iter()
+        .map(|o| Output {
+            item: cx.item(at, &o.item),
+            count: cx.range(at, "count", o.count),
+            chance: Cx::or(o.chance.as_ref(), Chance::ONE),
+        })
+        .collect();
+    let tool = raw.tool.as_ref().map(|t| ToolUse {
+        kind: cx.tool_kind(at, &t.kind),
+        need: t.need,
+        wear: Cx::or(t.wear.as_ref(), Ql::ZERO),
+    });
+    let spread = raw.ql_spread.map_or(QL_SPREAD, |(a, b)| (a.0, b.0));
+    ActionDef {
+        id: raw.id.clone(),
+        skill: cx.skill(at, &raw.skill),
+        kind: raw.kind,
+        tab: raw.tab.clone(),
+        time,
+        min_time,
+        difficulty: raw.difficulty.0,
+        requires: cx.reqs(at, &raw.requires),
+        tool,
+        station: cx.opt(at, raw.station.as_ref(), Cx::project),
+        inputs,
+        fail_consumes: Cx::or(raw.fail_consumes.as_ref(), Mult::ONE),
+        outputs,
+        extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),
+        source_cap: raw.source_cap.map(|q| q.0),
+        ql_spread: cx.range(at, "ql_spread", spread),
+        stamina: Cx::or(raw.stamina.as_ref(), Ql::ZERO),
+        hunger: Cx::or(raw.hunger.as_ref(), Ql::ZERO),
+        base_gain: raw.base_gain.0,
+        fail_gain: raw.fail_gain.map(|m| m.0),
+        rarity: raw.rarity,
+        never_fails: raw.never_fails,
+        hidden: raw.hidden,
+        wear: Cx::or(raw.wear.as_ref(), Ql::ZERO),
+        icon: raw.icon.clone(),
+    }
 }

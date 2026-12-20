@@ -191,17 +191,29 @@ impl Content {
         options: &BuildOptions,
     ) -> Result<Content, Vec<ContentError>> {
         let mut cx = Cx::default();
+        let mats = load::materials(files);
         let mut raws = load::Raws::default();
-        let texts = load::read(files, &mut raws, &mut cx);
+        let (templates, texts) = load::read(files, &mats, &mut raws, &mut cx);
         raws.finish(&mut cx);
         cx.names = raws.names();
-        let (text, text_at) = load::text(texts, &mut cx);
+        let (text, text_at) = load::text(texts, &templates, &mats, &mut cx);
         let mut content = Content {
             chars: table(&raws.chars, &mut cx, kinds::char::resolve),
             groups: table(&raws.groups, &mut cx, kinds::page::resolve_group),
             pages: table(&raws.pages, &mut cx, kinds::page::resolve),
             skills: table(&raws.skills, &mut cx, kinds::skill::resolve),
             materials: table(&raws.materials, &mut cx, kinds::material::resolve),
+            tags: cx.names.tags.clone(),
+            tool_kinds: cx.names.tool_kinds.clone(),
+            slots: cx.names.slots.clone(),
+            items: table(&raws.items, &mut cx, kinds::item::resolve),
+            actions: table(&raws.actions, &mut cx, kinds::action::resolve),
+            improve: table(&raws.improve, &mut cx, kinds::improve::resolve),
+            loot: table(&raws.loot, &mut cx, kinds::loot::resolve),
+            creatures: table(&raws.creatures, &mut cx, kinds::creature::resolve),
+            areas: table(&raws.areas, &mut cx, kinds::area::resolve),
+            prefixes: table(&raws.prefixes, &mut cx, kinds::creature::resolve_prefix),
+            shops: table(&raws.shops, &mut cx, kinds::shop::resolve),
             projects: table(&raws.projects, &mut cx, |r, _, _| ProjectDef {
                 id: r.id.clone(),
             }),
@@ -231,6 +243,17 @@ impl Content {
         self.actions_of_skill.clear();
         self.items_with_tag.clear();
         self.children.clear();
+        for (id, action) in self.actions.iter() {
+            self.actions_of_skill
+                .entry(action.skill)
+                .or_default()
+                .push(id);
+        }
+        for (id, item) in self.items.iter() {
+            for tag in &item.tags {
+                self.items_with_tag.entry(*tag).or_default().push(id);
+            }
+        }
         for (id, skill) in self.skills.iter() {
             if let Some(parent) = skill.parent {
                 self.children.entry(parent).or_default().push(id);
@@ -281,6 +304,10 @@ fn renames(rows: &[Row<pack::RawRename>], cx: &mut Cx) -> Renames {
             RenameKind::Skill => n.skills.get(id).is_some(),
             RenameKind::Char => n.chars.get(id).is_some(),
             RenameKind::Material => n.materials.get(id).is_some(),
+            RenameKind::Item => n.items.get(id).is_some(),
+            RenameKind::Action => n.actions.get(id).is_some(),
+            RenameKind::Creature => n.creatures.get(id).is_some(),
+            RenameKind::Area => n.areas.get(id).is_some(),
             RenameKind::Project => n.projects.get(id).is_some(),
             RenameKind::Track => n.tracks.get(id).is_some(),
         };

@@ -129,6 +129,23 @@ drops its workaround.
   private content they are errors, which `check` lists. A new proposal,
   for Nick's OK.
 
+## No row templates in data files
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs template` (it finds the game templates
+  of `shuyi new`, nothing on data rows). RON has no way to write one row
+  per material, and `ron::Value` can't carry the enum variants the rows
+  use, so a template can't be expanded after a generic parse.
+- **Expected:** a data table row written once over a list (`over:
+  ["birch", "oak"]`), its strings filled per entry, before the typed
+  read, with problems placed on the template's line.
+- **What the game does (ticket 0209):** `content/expand.rs` expands
+  template rows in the file's text before it is parsed (on the
+  `scan.rs` token scan), writing the copies on the template's first line
+  so every later line keeps its number, and names the material of a
+  copy a parse problem falls in. Part of the data-table proposal (P7),
+  for Nick's OK.
+
 ## Grid sheets have no cutter into named pictures (engine#3850)
 
 - **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
