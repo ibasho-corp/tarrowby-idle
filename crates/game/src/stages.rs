@@ -5,8 +5,9 @@
 
 use shuyi::prelude::*;
 
-/// The game's actions: the engine's six moves.
-pub use shuyi::prelude::UiAction as Action;
+/// The game's actions: the engine's six moves and the game's own
+/// shortcuts ([`crate::actions`]).
+pub use crate::actions::Action;
 
 use crate::Data;
 
