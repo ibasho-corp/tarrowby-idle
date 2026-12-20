@@ -1456,7 +1456,7 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
 pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub hint: String,
                        pub toasts: Vec<ToastView>, pub floaters: Vec<FloaterView>, pub modal: Option<ModalView>,
                        pub hover: Option<HoverRef> }
-pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView), Combat(CombatView), Bank(BankView),
+pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView), Combat(Box<CombatView>), Bank(Box<BankView>),
                     Shop(ShopView), Homestead(HomesteadView), Plots(PlotsView), Pens(PensView), Shrine(ShrineView),
                     Meditation(MeditationView), Kitchen(KitchenView), Character(CharacterView), Log(LogView),
                     Settings(SettingsView), Almanac(AlmanacView) }
@@ -1504,7 +1504,8 @@ Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (
 
 ```rust
 pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16),
-                  Fold(String) /* a sidebar group, by id */ }
+                  Fold(String) /* a sidebar group, by id */, Export, Import /* the save as a file (0407) */,
+                  ToggleToast(ToastKind) /* (0407) */ }
 pub trait Skin {
     fn paint(&self, v: &ShellView, l: &ShellLayout, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);
     fn icon(&self, icon: &IconRef, at: PxRect, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);

@@ -311,3 +311,19 @@ drops its workaround.
 - **What the game does (ticket 0406):** the shop's picker offers ×1,
   ×10, ×100 and Max (the most the purse, the stock and the bank allow),
   and a shift-click sells a whole bank slot.
+
+## A `play.ron` scenario can't click (engine 3472)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** a `play.ron` step (`shuyi_platform::script::Step`): keys,
+  a pad, an action, a wait, the crank, debug channels and a dropped file;
+  no pointer step.
+- **Expected:** a click on a hit (a widget key and item) or a console
+  pixel, so a scenario plays a mouse-only game (ADR-0011) as a player
+  does.
+- **What the game does (ticket 0407):** the combat, sheet, character and
+  settings pages are driven by clicks in Harness tests
+  (`crates/game/tests/it/sheets.rs`: an area clicked engages, Flee stops,
+  Export then a picked file restores the world); `play.ron` gains no
+  scenario for them until engine 3472's pointer steps, or ticket 0601's
+  tools-only channel.
