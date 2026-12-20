@@ -4,18 +4,23 @@
 //! [`Look`]; the kinds of frame ([`FrameKind`]); the widget keys painters
 //! record their hits with ([`widget`]); and the [`Skin`] trait's
 //! primitives, which [`glyph::GlyphSkin`] paints with the font's glyphs,
-//! pixel rectangles and the palette.
+//! pixel rectangles and the palette, and [`picture::PictureSkin`] with
+//! the pictures `files/skin/icons.ron` names, the glyph skin's for the
+//! rest. [`chosen`] picks one at start.
 //!
 //! Colour is never the only cue: a quality band's colour goes with the
 //! number in the detail, a locked card with its words.
 
 pub mod glyph;
+pub mod picture;
 
-use shuyi::prelude::{Ctx, EngineColor, GlyphBuffer, Rgb};
+use shuyi::prelude::{ContentError, Ctx, EngineColor, GlyphBuffer, Rgb};
 use shuyi::ui::frame::{Palette, PxRect, WidgetKey};
 
 use crate::Data;
 use crate::shell::layout::Region;
+use glyph::GlyphSkin;
+use picture::PictureSkin;
 
 /// A role of the palette (`files/palette.ron`): what a thing is drawn as,
 /// never a colour written in code.
@@ -200,6 +205,35 @@ pub enum FrameKind {
     Modal,
 }
 
+impl FrameKind {
+    /// Every kind, in order.
+    pub const ALL: [FrameKind; 4] = [
+        FrameKind::Panel,
+        FrameKind::Card,
+        FrameKind::Focus,
+        FrameKind::Modal,
+    ];
+
+    /// Its name in `files/skin/icons.ron`'s `frames`.
+    // check-text: not player text, the icon file's names of frames
+    pub const fn name(self) -> &'static str {
+        match self {
+            FrameKind::Panel => "panel",
+            FrameKind::Card => "card",
+            FrameKind::Focus => "focus",
+            FrameKind::Modal => "modal",
+        }
+    }
+
+    /// The kind named `name` in the icon file, if one is.
+    pub fn from_name(name: &str) -> Option<FrameKind> {
+        FrameKind::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.name() == name)
+    }
+}
+
 /// The widget keys painters record their hits with
 /// (`GlyphBuffer::hit`), one per kind of thing the pointer can land on;
 /// the hit's item says which one.
@@ -230,8 +264,13 @@ pub mod widget {
     pub const HEADER: WidgetKey = WidgetKey(11);
 }
 
+/// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two
+/// columns and one row, a 16-pixel picture at the console's 8 × 16 cells.
+/// A painter leaves them free; the glyph skin uses the first.
+pub const ICON_CELLS: (i32, i32) = (2, 1);
+
 /// What a skin paints with. The glyph skin paints with the font and
-/// pixel rectangles; a picture skin (ticket 0448) swaps in sprites where
+/// pixel rectangles; the picture skin (ticket 0501) swaps in sprites where
 /// it has them and falls back to the glyph skin's. The shell (ticket 0403)
 /// adds the painting of its whole view on top of these.
 pub trait Skin {
@@ -250,8 +289,25 @@ pub trait Skin {
     fn pips(&self, at: PxRect, lit: u8, of: u8, ink: Ink, look: &Look, buf: &mut GlyphBuffer);
 
     /// The icon `id` with its top-left cell at `(x, y)`, in `ink` or its
-    /// own.
+    /// own, over at most [`ICON_CELLS`] cells.
     fn icon(&self, id: &str, ink: Option<Ink>, x: i32, y: i32, look: &Look, buf: &mut GlyphBuffer);
+
+    /// The icon `id` as big as it fits in the pixels `at`, centred (a
+    /// bank slot, a card's corner), in `ink` or its own: a picture at the
+    /// largest whole zoom that fits, a glyph in the cell at the middle.
+    fn icon_in(&self, id: &str, ink: Option<Ink>, at: PxRect, look: &Look, buf: &mut GlyphBuffer);
+}
+
+/// The skin the game paints with, chosen at start from its files: the
+/// picture skin when `files/skin/icons.ron` names a picture (the private
+/// files' copy, with the bought art), else the glyph skin. Every problem
+/// of either icon file, by file and line.
+pub fn chosen(data: &Data) -> Result<Box<dyn Skin + Send + Sync>, Vec<ContentError>> {
+    let glyph = GlyphSkin::load(&data.bundle)?;
+    match PictureSkin::load(glyph.clone(), &data.bundle, &data.images)? {
+        Some(picture) => Ok(Box::new(picture)),
+        None => Ok(Box::new(glyph)),
+    }
 }
 
 /// Records `r` as `widget`'s `item` for the pointer (`buf.hit`): every
