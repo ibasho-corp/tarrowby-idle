@@ -37,7 +37,7 @@ working page) → **M3** depth (the deeper Wurm systems, art, balance, polish).
 | 0005 (D04) | Cost of death in combat | gear damage only | 0208 |
 | 0006 (D05) | One character, or a household later | one per engine profile | freeze of save v1 |
 | 0007 (D06) | Final `app.id`/`app.storage`; title shortlist | placeholders; title stays a variable | first handed-out build |
-| 0008 (D07) | Art family (Raven Fantasy collection vs cute ELV/Kenmi set; sale ends 2026-12-21 02:59 UTC) | Raven | T48 |
+| 0008 (D07) | Art family (Raven Fantasy collection vs cute ELV/Kenmi set; sale ends 2026-12-21 02:59 UTC) | Raven | 0502 (T48) |
 | 0009 (D08) | Novice curve below 20 | off | nothing (tuning) |
 
 ---
@@ -47,7 +47,8 @@ working page) → **M3** depth (the deeper Wurm systems, art, balance, polish).
 Goal: title → shell with sidebar → Woodcutting, Mining, Carpentry and Smithing (smelt +
 blacksmithing) pages working with QL, tools with QL and wear → bank and shop → save, load and
 offline progress with the away card → one combat area (4 creatures) → Character, Arms and Tools
-sheets. Glyph skin, public stand-in content.
+sheets. The glyph skin, and the picture skin with the first bought art (0501, 0502: T48 moved
+from M3, because Nick wants real itch art in the first playable build); public stand-in content.
 
 | Id | Block | Title | Scope | Files touched | Est. lines | Depends on | Parallel with |
 |---|---|---|---|---|---|---|---|
@@ -60,6 +61,8 @@ sheets. Glyph skin, public stand-in content.
 | 0205 (T07) | 02xx | The action engine and `Plan` | §9 in full: effective skill, chance, gain (parent, characteristics, tool skill, cap), QL out (gather, make), tool pick, wear, break, time, familiarity, stamina cost and rest at 0, the 12-step completion order, `Sim::plan` and `Plan`; `gear.rs` tool part; formula goldens on `fixtures::tiny()`; properties: monotonic, conservation | `crates/rules/src/work/**`, `crates/rules/src/gear.rs`, `crates/rules/tests/props/{monotonic,conservation}.rs`, `crates/rules/tests/formulas.rs` | 1,700 | 0204 | 0206, 0207, 0301 |
 | 0206 (T08) | 02xx | Away time and catch-up (rules) | `Away`, `CatchUp`, `AwayRun`, `AwayReport` as a `Sink`, the cap via tuning, Rested credit hook (no-op until T41), refusals while a run is open; properties: away = live, sink invariance, report adds up | `crates/rules/src/away.rs`, `crates/rules/tests/props/{away,sink}.rs` | 800 | 0204 | 0205, 0207 |
 | 0207 (T09) | 02xx | Saves (rules) | `save/{mod,dto,migrate}.rs`: `SaveFile`, `to_text`, `from_text`, `WorldDto` with string ids, per-part `to_dto/from_dto` for every M1 part, renames, orphans, `edited` hash check, `SaveError`, the `ron::Value` chain (empty), dev golden fixtures (`v1_fresh`, `v1_mid_gather`, `v1_mid_away`) marked unfrozen until 0006 (D05) / first playtest; round-trip property; save size test; soak (200 random commands, reload each) | `crates/rules/src/save/**`, `crates/rules/tests/{saves/**,props/save.rs,soak.rs}` | 1,300 | 0204 | 0205, 0206 |
+| 0501 (T48a) | 05xx | The picture skin: sprites by icon id, nine-slice frames, glyph fallback per icon | `skin/picture.rs`: `PictureSkin` wraps `GlyphSkin`; `files/skin/icons.ron` (public placeholder naming nothing; the private copy names sheets, cells or files per icon id, and a nine-slice per frame kind); grid sheets cut by the file's description until engine#3850; whole-zoom sprites (nearest-neighbour), `Skin::icon_in`; glyph per icon without a picture; `skin::chosen` picks the skin at start; validation by file and line; tests on a generated test sheet | `crates/game/src/skin/{mod.rs,picture.rs,glyph/mod.rs}`, `crates/game/files/skin/icons.ron`, `crates/game/tests/it/picture.rs`, `engine-notes.md` | 1,100 | 0401 | 0202-0208, 0301 |
+| 0502 (T48b) | 05xx | The first art drop | with Nick's OK to download: the agreed itch packs into `private/library/`, the slice's icons, the four frames and the four creatures into `private/files/skin/` with the private `icons.ron`; `THIRD_PARTY_ASSETS.md` rows and credits; the pin move | private `library/**`, `files/skin/**`; `THIRD_PARTY_ASSETS.md`, `crates/game/files/credits.ron`, `private.rev` | 300 (+ art) | 0501, 0008 (D07), Nick's OK | everything |
 | 0402 (T10) | 04xx | Session, wall clock, storage and the title | `clock.rs`; `session/{mod,saves,ring,system}.rs`: `frame()` (owed time, catch-up slices by budget, held ticks), `apply()`, autosave every 20 s and on events, `save_auto/prev/head`, `on_system` via `game.screen_mut::<Shell>()`, `RecentLog` + `crash_record`, hot-reload re-map, export/import text; title Continue/New; tests with `FixedClock` (a 1 h gap gives one `Away`, a clock set back credits 0, slices sum to the gap) | `crates/game/src/{clock.rs,session/**,title.rs,lib.rs (hook wiring)}`, `crates/game/Cargo.toml` (macroquad), `engine-notes.md` (clock) | 1,500 | 0401, 0206, 0207 | 0208 |
 | 0403 (T11) | 04xx | The shell frame | `Shell` screen (update/draw/actions/state_hash), `UiState`, `Intent`, `Focus`, `view/{mod,header,sidebar}.rs` (groups and pages from content, fractional bars, active strip, characteristics footer), their glyph painters, `stages::start` and `with_scene`, cheat channels, ~~top-level `Cancel`~~ the header's Menu button → autosave + engine `PauseMenu`; Harness tests (click a sidebar row; ~~keys reach every row~~); **Mouse only (0010, ADR-0011):** no `Focus`, no help row naming keys, no key-path tests; `play.ron`: title → New → `shell` | `crates/game/src/{shell/{mod,state,intent,focus}.rs,view/**,skin/glyph/{shell,header,sidebar}.rs,stages.rs}`, `play.ron` | 1,400 | 0205, 0402 | 0208 |
 | 0404 (T12) | 04xx | Skill pages: Cards and Workbench | `pages/{cards,workbench}.rs` (views from `Sim::plan`: chance, pips, time, QL range, takes, tool, familiarity, progress; Workbench detail leads with the QL story) and their painters; start/stop by click ~~and keys~~; view goldens; Harness card click; **Mouse only (0010, ADR-0011):** no focus or key path on cards and recipes; `play.ron`: start the first card, a log arrives | `crates/game/src/{pages/{cards,workbench}.rs,skin/glyph/{cards,workbench}.rs}`, `crates/game/tests/views/**` | 1,600 | 0403 | 0405, 0406, 0407 |
@@ -72,11 +75,12 @@ sheets. Glyph skin, public stand-in content.
 **Critical path:** 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 0404 → 0601 (0205 must also
 precede 0403; 0208 → 0407 runs beside the UI lane).
 
-**Agent waves (M1):** 1: 0201, 0401 · 2: 0202 (0401 continues) · 3: 0203 · 4: 0301, 0204 · 5: 0205, 0206,
-0207 · 6: 0402, 0208 · 7: 0403 · 8: 0404, 0405, 0406, 0407 · 9: 0601.
+**Agent waves (M1):** 1: 0201, 0401 · 2: 0202, 0501 (0401 continues) · 3: 0203 · 4: 0301, 0204 · 5: 0205,
+0206, 0207 · 6: 0402, 0208 · 7: 0403 · 8: 0404, 0405, 0406, 0407 · 9: 0601. 0502 runs whenever 0501 is
+merged, 0008 is answered and Nick has said OK to the downloads.
 
-**M1 PRs:** one per ticket (17 PRs), merged in wave order. 0301's stand-ins are public; the private
-repository needs nothing in M1.
+**M1 PRs:** one per ticket (19 PRs), merged in wave order. 0301's stand-ins are public; the private
+repository's first files in M1 are 0502's art (a private PR, then the public PR with the pin move).
 
 ---
 
@@ -145,13 +149,13 @@ their systems land (up to 11 content agents at once, disjoint files) · D: T39.
 | T45 | 02xx | Breeding and traits | `ranch.rs` v2: pairing, pregnancy clock, trait inheritance and new rolls capped by Animal husbandry, trait effects (speed, draft, vigour, hardiness, fertility, negatives) as `Mods` sources | `crates/rules/src/ranch.rs`, `crates/game/src/pages/pens.rs` | 1,500 | T22, T35 | T40-T44, T46 |
 | T46 | 02xx | Favor and enchanting | favor pool and slowing regen (`Every` with a period re-read from a curve), channeling enchant actions on instances (power, replace if higher), original enchant families | `crates/rules/src/{tracks.rs (favor),improve.rs (enchant kind)}`, `crates/rules/src/content/kinds/enchant.rs`, `crates/game/src/pages/shrine.rs` | 1,500 | T23, T38 | T40-T45, T47 |
 | T47 | 02xx | Combat v3 | focus 0-5, stance vs weak zones, special moves at Fighting thresholds, tamed companions fighting alongside, bounty board (our own naming) | `crates/rules/src/combat/**`, `crates/game/src/pages/combat.rs` | 1,800 | T24, T35 | T40-T46 |
-| T48 | 05xx | Picture skin and the first art drop | `skin/picture.rs` (sprites by icon id, nine-slice frames, glyph fallback per icon, chosen when `skin/icons.ron` names sheets); an icon-fallback test; then a private PR with the chosen pack's icons and UI frames + `THIRD_PARTY_ASSETS.md` rows (credits), and the pin move | `crates/game/src/skin/picture.rs`, `crates/game/files/skin/icons.ron` (public placeholder), private `files/skin/**` | 1,200 (+ art) | 0406, D07 | T40-T47 |
+| T48 | 05xx | Picture skin and the first art drop | **Moved to M1** as 0501 (the skin) and 0502 (the first art drop): see §2. M3 keeps only the art of later content, brought by each content ticket | — | — | — | — |
 | T49 | 04xx | Almanac, Log and Settings | Almanac pages generated from content (where from, what uses, drops, which page); Log page (events, rates per hour, away history); Settings full (number style, toast kinds, autosave interval) | `crates/game/src/pages/{almanac,log,settings}.rs` + painters | 1,500 | T39 | T50-T52 |
 | T50 | 06xx | Bots II and balance | personas `Improver`, `Fighter`; autobalance knobs (headroom points, `base_gain`); weekly full run and long-run workflows; issues on band misses | `crates/rules/src/bots.rs`, `crates/game/examples/balance.rs`, `.github/workflows/{balance,long-run}.yml` | 1,200 | 0601, T39 | T49, T51, T52 |
 | T51 | 06xx | Performance on the full content | wasm budgets for catch-up and start-up with the private tables; slice size per platform; decide baking (engine 3811/P17) | `bench/**`, `crates/game/src/session/mod.rs` (slice budget) | 800 | T39 | T49, T50, T52 |
 | T52 | 05xx | Audio cues | UI, completion, level-up, spark, loot cues with minimum gaps; `audio.ron` | `crates/game/files/{audio.ron,sfx/**}`, `crates/game/src/shell/mod.rs` (cue calls) | 400 | 0405 | T49-T51 |
 
-**M3 PRs:** one per ticket; T48 is a code PR plus a private art PR and its pin move.
+**M3 PRs:** one per ticket (T48 moved to M1 as 0501 and 0502).
 
 ---
 
@@ -159,9 +163,9 @@ their systems land (up to 11 content agents at once, disjoint files) · D: T39.
 
 | Milestone | Tickets | Code/data lines (est.) | PRs |
 |---|---|---|---|
-| M1 slice | 0201-0208, 0301, 0401-0407, 0601 (0201-0601) | ~25k | 17 |
+| M1 slice | 0201-0208, 0301, 0401-0407, 0501, 0502, 0601 (0201-0601) | ~26k | 19 |
 | M2 breadth | T18-T39 | ~15k code + ~22k RON | ~34 |
-| M3 depth | T40-T52 | ~16k | ~15 |
+| M3 depth | T40-T47, T49-T52 | ~15k | ~14 |
 
 Engine tickets to propose to Nick (never filed without his OK; `engine-change` flow), in order of
 value to this plan: P1 (wall time and missed time; removes `clock.rs`), P12 (optional shortcuts),

@@ -47,23 +47,25 @@
 
     // `cargo shuyi font-atlas files-src/ter-u16n.bdf crates/game/files/font`:
     // the atlas of Terminus. It runs the game and keeps the characters its
-    // text uses, and every glyph the engine's screens draw (these, which the
-    // game's loader requires too); `cargo shuyi check` names a character
-    // the atlas lacks.
+    // text uses, and every glyph the engine's screens draw and the game's
+    // skin paints (these: blocks for the glyph skin, the icons of
+    // `files/skin/glyphs.ron`, arrows; the game's loader requires them too);
+    // `cargo shuyi check` names a character the atlas lacks.
     font_atlas: (
-        required_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·…─│┌┐└┘├┤┬┴┼═║╔╗╚╝▓▲▼◄►",
+        required_glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·…─│┌┐└┘├┤┬┴┼═║╔╗╚╝▓▲▼◄►░▒█▀▄▌▐■●○◆♦¤§☺☼≡←↑→↓",
         readme: "README.md",
     ),
 
     // `cargo shuyi check --target all`: the targets the game ships on (the
     // engine's profiles, `targets/` in its repository), each with its
-    // frame in pixels (48 × 24 cells of 8 × 16), its scale (`integer`, or
-    // `fit` to fill the window, drawn sharp; it matches the game's
-    // `GameSettings::DEFAULT_SCALE`) and its smallest text's height (the
-    // font's cell).
+    // frame in pixels (the game's `CONSOLE`: 160 × 45 cells of 8 × 16, the
+    // fallback of ticket 0003 until the 6 × 12 font is in), its scale
+    // (`integer`, or `fit` to fill the window, drawn sharp; it matches the
+    // game's `GameSettings::DEFAULT_SCALE`) and its smallest text's height
+    // (the font's cell).
     targets: {
-        "desktop": (frame: (384, 384), scale: integer, text_px: 16),
-        "web": (frame: (384, 384), scale: integer, text_px: 16),
+        "desktop": (frame: (1280, 720), scale: integer, text_px: 16),
+        "web": (frame: (1280, 720), scale: integer, text_px: 16),
     },
 
     // `cargo shuyi web`: the web build, the page and the game's `.wasm` in

@@ -24,4 +24,43 @@
     "over.again": "Play again",
     "over.title": "Back to the title",
     "over.help": "{confirm} choose · {cancel} title",
+
+    // The Key bindings rows: each action's label (`actions.rs`).
+    "key_bindings.action.up": "Up",
+    "key_bindings.action.down": "Down",
+    "key_bindings.action.left": "Left",
+    "key_bindings.action.right": "Right",
+    "key_bindings.action.confirm": "Choose, start or stop",
+    "key_bindings.action.cancel": "Back, menu",
+    "key_bindings.action.next_region": "Next part of the screen",
+    "key_bindings.action.prev_region": "Previous part of the screen",
+    "key_bindings.action.next_tab": "Next tab",
+    "key_bindings.action.prev_tab": "Previous tab",
+    "key_bindings.action.toggle": "Start or stop the action",
+    "key_bindings.action.item_menu": "Item menu",
+    "key_bindings.action.bulk": "Whole stack (hold)",
+    "key_bindings.action.search": "Search",
+    "key_bindings.action.go_bank": "Bank",
+    "key_bindings.action.go_shop": "Shop",
+    "key_bindings.action.go_character": "Character",
+    "key_bindings.action.go_combat": "Combat",
+    "key_bindings.action.go_log": "Log",
+
+    // Numbers (`fmt.rs`): the decimal mark, the short counts' suffixes
+    // (1.2K), the percent sign, the durations' units (1h 05m) and the
+    // coins' (1s 20c 5i: gold, silver, copper, iron).
+    "fmt.decimal": ".",
+    "fmt.thousand": "K",
+    "fmt.million": "M",
+    "fmt.billion": "B",
+    "fmt.trillion": "T",
+    "fmt.percent": "%",
+    "fmt.days": "d",
+    "fmt.hours": "h",
+    "fmt.minutes": "m",
+    "fmt.seconds": "s",
+    "fmt.gold": "g",
+    "fmt.silver": "s",
+    "fmt.copper": "c",
+    "fmt.iron": "i",
 }
