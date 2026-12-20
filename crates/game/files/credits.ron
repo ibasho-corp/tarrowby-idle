@@ -1,0 +1,27 @@
+// Every third-party work the game uses but its music and sound effects
+// (the audio manifest credits those): each with its title, its author as
+// they want to be credited, the page it came from and its license. A
+// bought work names the private files it covers (`private`, paths in the
+// private repository's `files/`); it is shown only in a build that has
+// them. `THIRD_PARTY_ASSETS.md` has a row for each.
+(
+    credits: [
+        (
+            id: "terminus",
+            group: Fonts,
+            title: "Terminus Font 4.49.1",
+            author: "Dimitar Zhekov",
+            source: "https://terminus-font.sourceforge.net/",
+            license: "OFL-1.1",
+        ),
+        (
+            id: "clockwork-raven",
+            group: Art,
+            title: "Raven Fantasy Icons and GUI kits (additional art assets)",
+            author: "Clockwork Raven",
+            source: "https://itch.io/s/87674/raven-fantasy-icons-full-collection",
+            license: "Custom (Clockwork Raven)",
+            private: ["skin/icons.png", "skin/frames.png"],
+        ),
+    ],
+)

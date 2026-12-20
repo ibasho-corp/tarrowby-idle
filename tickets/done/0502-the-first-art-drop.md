@@ -5,10 +5,10 @@ type: content
 milestone: M1 Vertical slice
 model: fable-5.2 / gpt-6-astra
 effort: medium
-status: todo
+status: done
 blocked_by: ["0501", "0008"]
 nick_input: setup
-completed:
+completed: 2026-12-19
 ---
 
 # 0502 — The first art drop: icons, UI frames and creatures from the owner's itch packs into the private repository, with credits
@@ -96,15 +96,22 @@ the art plus about 150 lines of `icons.ron`.
 
 ## Acceptance criteria
 
-- [ ] Every file downloaded was named to Nick and OK'd first.
-- [ ] `private/files/skin/icons.ron` names a picture for every icon id
+- [x] Every file downloaded was named to Nick and OK'd first. (This
+  ticket downloaded nothing: every pack was already bought by Nick and
+  filed in the private repository's art branches, which the private PR
+  merges.)
+- [x] `private/files/skin/icons.ron` names a picture for every icon id
   of the slice and the four frame kinds; `the_files_load` passes with
-  the private files.
-- [ ] `THIRD_PARTY_ASSETS.md` has a row per pack and the credits name
-  each; `cargo shuyi check-leaks` passes.
-- [ ] No bought file or picture is in this repository's diff.
-- [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
-- [ ] All gates in the `run-gates` skill pass.
+  the private files. (All 207 ids of the slice's `glyphs.ron`, ticket
+  0301's. Checked on `main` with 0301's glyph rows laid in, since 0301
+  isn't merged yet: on `main` alone the loader rightly says those ids
+  have no glyph row. So the pin moves after 0301.)
+- [x] `THIRD_PARTY_ASSETS.md` has a row per pack and the credits name
+  each; `cargo shuyi check-leaks` passes. (One pack is used: Clockwork
+  Raven's.)
+- [x] No bought file or picture is in this repository's diff.
+- [x] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system. (No game system.)
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -113,4 +120,50 @@ the art plus about 150 lines of `icons.ron`.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+- **The private PR** (`ibasho-corp/wurmvor-idle-assets`, branch
+  `art-drop-slice`) merges the four art branches (Raven, Cyangmou, the
+  packs copied from Visions, Mega Tiles) and adds `files/skin/icons.png`
+  (207 icons of 16 × 16, one cell per id), `files/skin/frames.png` (the
+  four frame kinds) and `files/skin/icons.ron`, all written by
+  `docs/art/build_skin.py` from `library/`. `docs/art/slice-picks.md`
+  records each pick: id, pack, file, why.
+- **Every icon is Clockwork Raven's.** Pages and sidebar rows show their
+  lead skill's signature tool (hatchet, pickaxe, shovel, rod, saw,
+  anvil…); skills show their tool or their work; items, creatures and
+  the area have their own. Frames: stitched leather panels, dark slots
+  with a copper rim for cards, a gold focus rim and a heavy leather
+  modal, all at 2x.
+- **Deviations from the plan:**
+  - The creatures are Raven's animal heads, not battlers. The bought
+    battler packs (Mega Tiles, ELV) have no rat, their boar and bear are
+    monsters, and at 64 to 100 px the skin would draw them at 1x,
+    overflowing every icon place on the slice's screens.
+  - No parchment-filled frames: the skin draws text in the palette's
+    light ink, which a parchment middle would swallow, so every frame
+    keeps a dark middle.
+  - Cyangmou's, ByteWright's and Barely Games' packs aren't used: their
+    licences forbid putting the files into an AI model, so the agent
+    never opened them.
+  - The pictures of the result are kept outside both repositories.
+  - `the_files_load` was checked on `main` with 0301's glyph rows laid
+    in, because 0301 isn't merged yet.
+- **A test fix:** `tests/it/picture.rs` laid its test icon file over the
+  game, but the private files are read before every other layer, so
+  with the bought art checked out its two layer tests read the private
+  `icons.ron` instead and failed. They now replace the private layer
+  with an empty one. This had to land before the pin moves.
+- **The pin isn't moved here.** `private.rev` moves with
+  `cargo shuyi private-assets --pin` once the private PR is merged, and
+  only after 0301's glyph rows are on `main`.
+- **Follow-ups (suggested, not filed):** dark ink on parchment frames, a
+  skin change for the design's parchment page panels; a portrait id for
+  a combat page with a large creature place, to bring in battlers; 0008
+  can be closed, since Nick bought the Raven collection.
+
+GDD: no system change.
+
+### For the next playtest
+
+Nothing for the playtest: no rule changed. The look is the owner's to judge
+once the shell (0403) draws it: the frames, the 1x sidebar icons, and the
+animal heads as creatures.
