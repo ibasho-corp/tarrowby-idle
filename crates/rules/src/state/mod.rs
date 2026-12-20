@@ -200,6 +200,10 @@ pub struct Stats {
     pub completions: u64,
     /// Stacked units that came into the bank from work.
     pub got: u64,
-    /// Instances made by work.
+    /// Instances made by work (and dropped by kills).
     pub made: u64,
+    /// Foes killed.
+    pub kills: u64,
+    /// Deaths.
+    pub deaths: u64,
 }

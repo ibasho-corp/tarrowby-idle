@@ -1,6 +1,8 @@
 //! Content built in code for the rules' tests, which never read files:
-//! two skills, six items, four actions and one creature (with a prefix, an
-//! area, a shop and an improve profile), written as one content file in
+//! five skills (two crafts, a weapon skill, Fighting and Normal fighting),
+//! six items (the hatchet a weapon too), four actions and one creature
+//! (with a prefix, an area, a shop and an improve profile), written as one
+//! content file in
 //! [`TINY`] and built as the game builds its own. System tickets grow it,
 //! append-only.
 
@@ -27,6 +29,10 @@ pub const TINY: &str = r#"(
          icon: "skill_woodcutting"),
         (id: "carpentry", kind: Main, parent: "woodcutting", parent_share: "20%",
          chars: [("might", "1%"), ("reason", "1%")], page: "woodland", icon: "skill_carpentry"),
+        (id: "hatchet", kind: Tool, chars: [("might", "2%")], icon: "skill_hatchet"),
+        (id: "fighting", kind: Combat, chars: [("reason", "1%")], icon: "skill_fighting"),
+        (id: "normal_fighting", kind: Combat, parent: "fighting", parent_share: "20%",
+         icon: "skill_normal_fighting"),
     ],
     materials: [
         (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0",
@@ -40,7 +46,9 @@ pub const TINY: &str = r#"(
         (id: "plank_{m}", over: ["birch", "oak"], stack: true, tags: ["plank"], material: "{m}",
          weight: "2kg", value: "1i", icon: "plank"),
         (id: "hatchet", tags: ["tool"], material: "oak", weight: "1.5kg", value: "1c 20i",
-         icon: "hatchet", tool: (kind: "felling")),
+         icon: "hatchet", tool: (kind: "felling"),
+         equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("2", "6"), kind: Slash,
+                 swing: "3s"))),
         (id: "saw", tags: ["tool"], material: "oak", weight: "1kg", value: "90i", icon: "saw",
          tool: (kind: "saw"), improve: ("wood", "carpentry")),
     ],
@@ -104,11 +112,19 @@ pub const TINY: &str = r#"(
             sell_ratio: "40%",
         )),
         Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50c")),
+        Combat((
+            fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10, defense: "30",
+            base_gain: "0.03", crit: "5%", crit_mult: "1.5",
+            ql_damage: [("0", "0.5"), ("100", "1.5")], flee_at: "70", death: "1m",
+            death_damage: "10", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
+        )),
     ],
     text: {
         "char.might": "Might", "char.reason": "Reason",
         "group.gathering": "Gathering", "page.woodland": "Woodland",
         "skill.woodcutting": "Woodcutting", "skill.carpentry": "Carpentry",
+        "skill.hatchet": "Hatchet", "skill.fighting": "Fighting",
+        "skill.normal_fighting": "Normal fighting",
         "material.birch": "Birch", "material.oak": "Oak",
         "item.log_{m}": "{M} log", "item.log_{m}.about": "A felled {M} trunk.",
         "item.plank_{m}": "{M} plank", "item.plank_{m}.about": "A sawn {M} board.",

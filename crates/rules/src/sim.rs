@@ -173,10 +173,10 @@ impl TurnRules for Sim {
 
     /// In a fixed order: `Stop` (when there is something to stop); `Start`
     /// of each shown action that can start now, other than the one being
-    /// worked; `Advance` of ten minutes. Fighting each open area (ticket
-    /// 0208) and selling half of each unlocked stack (ticket 0406) join
-    /// when their commands land. While an away run is open, only
-    /// `CatchUp`.
+    /// worked; `Engage` of each area the character can fight in now (any
+    /// of its creatures); `Advance` of ten minutes. Selling half of each
+    /// unlocked stack (ticket 0406) joins when its command lands. While an
+    /// away run is open, only `CatchUp`.
     fn legal_commands(&self) -> Vec<Command> {
         if self.world.away.is_some() {
             return vec![Command::CatchUp {
@@ -198,6 +198,14 @@ impl TurnRules for Sim {
                     target: None,
                     until: Until::Forever,
                 });
+            }
+        }
+        for area in self.content.areas.names.ids() {
+            if combat::engageable(self, area, None).is_ok() {
+                legal.push(Command::Fight(combat::FightCmd::Engage {
+                    area,
+                    creature: None,
+                }));
             }
         }
         legal.push(Command::Advance {

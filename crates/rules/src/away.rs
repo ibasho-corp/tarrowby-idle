@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::combat::CombatEvent;
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, CharId, CreatureId, ItemId, SkillId};
 use crate::refusal::Refusal;
@@ -113,12 +114,16 @@ impl Sink for AwayReport {
                 self.rarities[at] = self.rarities[at].saturating_add(1);
             }
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
+            Event::Combat(CombatEvent::Killed { creature, .. }) => {
+                let n = self.kills.entry(creature).or_insert(0);
+                *n = n.saturating_add(1);
+            }
+            Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
             Event::Stopped { why } => {
                 self.stopped = Some((why, Steps(self.at.0.saturating_sub(self.from.0))));
             }
             // Skills and characteristics are read from the world after each
-            // slice. Kills and deaths fold from `Event::Combat` when the
-            // combat system gives its events (ticket 0208).
+            // slice.
             Event::Gained { .. }
             | Event::CharGained { .. }
             | Event::Whole { .. }
