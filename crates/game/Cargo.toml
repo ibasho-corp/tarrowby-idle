@@ -54,7 +54,9 @@ shuyi-assets = { workspace = true, features = ["sfx"] }
 
 [package.metadata.cargo-machete]
 # Named for their features (`link`, `sfx`), not their code.
-ignored = ["shuyi-app", "shuyi-assets"]
+# The rules crate until the game's code reads it (the UI foundation and
+# content tickets).
+ignored = ["shuyi-app", "shuyi-assets", "rules"]
 
 [dev-dependencies]
 # The Harness and the tools, for the tests in tests/.
