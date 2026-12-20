@@ -243,7 +243,10 @@ impl Shell {
                 Intent::Run(command) => drop(self.session.apply(&command)),
                 Intent::Open(page) => self.ui.page = page,
                 Intent::Tab(tab) => {
-                    self.ui.tabs.insert(self.ui.page.clone(), tab);
+                    let page = self.ui.page.clone();
+                    self.ui.selection.remove(&page);
+                    self.ui.scrolls.remove(&page);
+                    self.ui.tabs.insert(page, tab);
                 }
                 Intent::Select(SelectRef::Body(i) | SelectRef::Detail(i)) => {
                     self.ui.selection.insert(self.ui.page.clone(), i);
@@ -272,8 +275,27 @@ impl Shell {
             .map(str::to_owned)
             .collect();
         for id in on {
+            if id == cheats::CLICK_FIRST {
+                continue;
+            }
             ctx.debug_view.set(&id, false);
             cheats::run(&mut self.session, &id);
+        }
+    }
+
+    /// The intents of the click channel, once, as a click on the frame's
+    /// view gives them: the first card's, or a workbench's button.
+    #[cfg(feature = "tools")]
+    fn debug_click(&self, ctx: &mut Ctx<Data>) -> Vec<Intent> {
+        use crate::view::PageView;
+        if !ctx.debug_view.is_on(cheats::CLICK_FIRST) {
+            return Vec::new();
+        }
+        ctx.debug_view.set(cheats::CLICK_FIRST, false);
+        match &self.view.page {
+            PageView::Cards(view) => crate::pages::cards::click(view, 0),
+            PageView::Workbench(view) => crate::pages::workbench::press(view),
+            _ => Vec::new(),
         }
     }
 }
@@ -315,7 +337,13 @@ impl Screen<Data> for Shell {
         }
         // The frame's events become toasts and the log in ticket 0405.
         self.rebuild(ctx);
-        let intents = self.input(input);
+        #[cfg_attr(
+            not(feature = "tools"),
+            expect(unused_mut, reason = "the click channel's")
+        )]
+        let mut intents = self.input(input);
+        #[cfg(feature = "tools")]
+        intents.extend(self.debug_click(ctx));
         let transition = self.run(ctx, intents);
         self.rebuild(ctx);
         transition

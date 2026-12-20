@@ -39,6 +39,30 @@
     "page.log": "Log",
     "page.settings": "Settings",
 
+    // The skill pages' cards and workbenches (`pages/`): numbers come
+    // filled in as text, each from the action's plan.
+    "pages.ql_range": "QL {lo}-{hi}",
+    "pages.per_hour": "{n}/h",
+    "pages.gain_per_hour": "{gain}/h",
+    "pages.familiarity": "Familiarity {level}",
+    "pages.needs_skill": "Needs {skill} {level}",
+    "pages.needs": "Needs {what}",
+    "pages.needs_tool": "Needs a tool: {tool}",
+    "pages.out_of": "Out of {what}",
+    "pages.bank_full": "The bank is full",
+    "pages.cannot": "Can't start now",
+    "pages.start": "Start",
+    "pages.stop": "Stop",
+    "bench.ql_story": "Expected QL {lo}-{hi}",
+    "bench.ql_skill": "skill allows {ql}",
+    "bench.ql_inputs": "inputs {ql}",
+    "bench.ql_tool": "tool +{ql}",
+    "bench.ql_source": "source {ql}",
+    "bench.makes": "Makes {count} × {item}",
+    "bench.input": "{count} × {item} · QL {ql} · {held} in bank",
+    "bench.input_missing": "{count} × {item} · {held} in bank",
+    "bench.tool": "{tool} · QL {ql} · damage {damage}",
+
     // The engine's options screen (`OptionsScreen`), opened from the title.
     "options.title": "Options",
     "options.row.fullscreen": "Fullscreen",

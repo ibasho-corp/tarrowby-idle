@@ -5,9 +5,11 @@
 //! page's painter (tickets 0403 on) lives beside this file and paints its
 //! view with these.
 
+pub mod cards;
 pub mod header;
 pub mod shell;
 pub mod sidebar;
+pub mod workbench;
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

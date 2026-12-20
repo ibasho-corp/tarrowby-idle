@@ -11,12 +11,13 @@ use rules::Command;
 use rules::content::kinds::page::PageLayout;
 use shuyi::ui::input::PointerInput;
 
+use crate::pages::{cards, workbench};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::view::{
-    AlmanacView, BankView, CardsView, CharacterView, CombatView, FocusRegion, HomesteadView,
-    KitchenView, LogView, MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView,
-    ShopView, ShrineView, WorkbenchView,
+    AlmanacView, BankView, CharacterView, CombatView, FocusRegion, HomesteadView, KitchenView,
+    LogView, MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShopView,
+    ShrineView,
 };
 
 use super::state::UiState;
@@ -109,15 +110,14 @@ pub enum Intent {
 /// The body page `page` shows, by its layout (a fixed page by its kind).
 /// Each page ticket swaps its line's empty view for its `build`.
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
-    let _ = (text, ui);
     match page {
         PageRef::Bank => PageView::Bank(BankView::default()),
         PageRef::Shop => PageView::Shop(ShopView::default()),
         PageRef::Log => PageView::Log(LogView::default()),
         PageRef::Settings => PageView::Settings(SettingsView::default()),
         PageRef::Page(id) => match sim.content.pages.find(id).map(|(_, p)| p.layout) {
-            Some(PageLayout::Cards) | None => PageView::Cards(CardsView::default()),
-            Some(PageLayout::Workbench) => PageView::Workbench(WorkbenchView::default()),
+            Some(PageLayout::Cards) | None => PageView::Cards(cards::build(sim, ui, text)),
+            Some(PageLayout::Workbench) => PageView::Workbench(workbench::build(sim, ui, text)),
             Some(PageLayout::Sheet) => PageView::Sheet(SheetView::default()),
             Some(PageLayout::Combat) => PageView::Combat(CombatView::default()),
             Some(PageLayout::Plots) => PageView::Plots(PlotsView::default()),
@@ -159,8 +159,11 @@ pub fn page_action(page: &PageView, ui: &mut UiState, action: Action) -> Option<
 /// What the pointer asks of `page`'s body this frame (its hits: cards,
 /// recipes, slots, buttons). Each page ticket routes its own line.
 pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
-    let _ = (page, ui, pointer);
-    Vec::new()
+    match page {
+        PageView::Cards(view) => cards::input(view, ui, pointer),
+        PageView::Workbench(view) => workbench::input(view, ui, pointer),
+        _ => Vec::new(),
+    }
 }
 
 /// The page a shortcut action opens: Bank, Shop and Log are fixed pages;

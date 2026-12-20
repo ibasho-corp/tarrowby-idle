@@ -1,13 +1,13 @@
 //! The glyph skin's painter of the whole shell (architecture §13.5): the
 //! ground, the sidebar ([`super::sidebar`]), the header
-//! ([`super::header`]), the page's frame (its body is its page ticket's
-//! painter), and the help row, its keys in the palette's key colour.
+//! ([`super::header`]), the page's frame and its body (its page's
+//! painter: [`super::cards`], [`super::workbench`]), and the help row, its keys in the palette's key colour.
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rgb};
 
 use crate::shell::layout::{Region, ShellLayout};
 use crate::skin::{FrameKind, Ink, Look, Skin};
-use crate::view::{HelpSpan, ShellView};
+use crate::view::{HelpSpan, PageView, ShellView};
 
 /// `text` cut to `cols` characters.
 pub fn fit(text: &str, cols: i32) -> String {
@@ -44,6 +44,12 @@ pub fn paint(
     super::sidebar::paint(skin, &view.sidebar, &layout.sidebar, look, buf);
     super::header::paint(skin, &view.header, &layout.header, look, buf);
     skin.frame(FrameKind::Panel, &layout.page, look, buf);
+    let body = layout.page.inset(1);
+    match &view.page {
+        PageView::Cards(cards) => super::cards::paint(skin, cards, &body, look, buf),
+        PageView::Workbench(bench) => super::workbench::paint(skin, bench, &body, look, buf),
+        _ => {}
+    }
     help(&view.help, &layout.help, look, key, buf);
 }
 

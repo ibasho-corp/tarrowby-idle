@@ -23,8 +23,14 @@ pub const KIT_SLICE: &str = "cheat_kit_slice";
 // check-text: not player text, a debug channel's id
 pub const SKILL_50: &str = "cheat_skill_50";
 
+/// A click on the page's first card, or on a workbench's Start: the
+/// shell gives it the intents that click gives (`play.ron` has no
+/// pointer step until engine 3472; ADR-0011).
+// check-text: not player text, a debug channel's id
+pub const CLICK_FIRST: &str = "cheat_click_first";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
+pub const ALL: [&str; 4] = [AWAY_1H, KIT_SLICE, SKILL_50, CLICK_FIRST];
 
 /// How many of each input the kit gives per one an action takes.
 const KIT_STOCK: u32 = 20;

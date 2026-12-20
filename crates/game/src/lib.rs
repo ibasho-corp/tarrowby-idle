@@ -30,6 +30,7 @@ pub mod app_info;
 pub mod clock;
 pub mod content_files;
 pub mod fmt;
+pub mod pages;
 pub mod session;
 pub mod shell;
 pub mod skin;
