@@ -13,12 +13,13 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
-use crate::pages::{bank, cards, shop, workbench};
+use crate::pages::{bank, cards, character, combat, settings, sheet, shop, workbench};
 use crate::stages::Action;
 use crate::text::Text;
+use crate::view::overlay::ToastKind;
 use crate::view::{
-    AlmanacView, CharacterView, CombatView, FocusRegion, HomesteadView, KitchenView,
-    MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShrineView,
+    AlmanacView, FocusRegion, HomesteadView, KitchenView, MeditationView, PageView, PensView,
+    PlotsView, ShrineView,
 };
 
 use super::modal::{ConfirmOpen, QuantityOpen};
@@ -117,37 +118,47 @@ pub enum Intent {
     Scroll(i16),
     /// Fold or unfold a sidebar group, by its id.
     Fold(String),
+    /// Hand the player the save as a file.
+    Export,
+    /// Ask the player for a save file to import.
+    Import,
+    /// Turn a toast kind off, or on again.
+    ToggleToast(ToastKind),
 }
 
 /// The body page `page` shows, by its layout (a fixed page by its kind).
 /// Each page ticket swaps its line's empty view for its `build`.
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
+    let fmt = Fmt::of(text.ctx());
     match page {
         PageRef::Bank => {
             let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx()).page);
-            PageView::Bank(Box::new(bank::build(
-                sim,
-                ui,
-                text,
-                &Fmt::of(text.ctx()),
-                &layout,
-            )))
+            PageView::Bank(Box::new(bank::build(sim, ui, text, &fmt, &layout)))
         }
-        PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &Fmt::of(text.ctx()))),
+        PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
-        PageRef::Settings => PageView::Settings(SettingsView::default()),
-        PageRef::Page(id) => match sim.content.pages.find(id).map(|(_, p)| p.layout) {
-            Some(PageLayout::Cards) | None => PageView::Cards(cards::build(sim, ui, text)),
-            Some(PageLayout::Workbench) => PageView::Workbench(workbench::build(sim, ui, text)),
-            Some(PageLayout::Sheet) => PageView::Sheet(SheetView::default()),
-            Some(PageLayout::Combat) => PageView::Combat(CombatView::default()),
-            Some(PageLayout::Plots) => PageView::Plots(PlotsView::default()),
-            Some(PageLayout::Pens) => PageView::Pens(PensView::default()),
-            Some(PageLayout::Shrine) => PageView::Shrine(ShrineView::default()),
-            Some(PageLayout::Meditation) => PageView::Meditation(MeditationView::default()),
-            Some(PageLayout::Kitchen) => PageView::Kitchen(KitchenView::default()),
-            Some(PageLayout::Character) => PageView::Character(CharacterView::default()),
-        },
+        PageRef::Settings => PageView::Settings(settings::build(ui, text, &text.ctx().platform)),
+        PageRef::Page(id) => {
+            let Some((page, def)) = sim.content.pages.find(id) else {
+                return PageView::Cards(cards::build(sim, ui, text));
+            };
+            match def.layout {
+                PageLayout::Cards => PageView::Cards(cards::build(sim, ui, text)),
+                PageLayout::Workbench => PageView::Workbench(workbench::build(sim, ui, text)),
+                PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, text, &fmt)),
+                PageLayout::Combat => {
+                    PageView::Combat(Box::new(combat::build(sim, &ui.loot, text, &fmt)))
+                }
+                PageLayout::Plots => PageView::Plots(PlotsView::default()),
+                PageLayout::Pens => PageView::Pens(PensView::default()),
+                PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
+                PageLayout::Meditation => PageView::Meditation(MeditationView::default()),
+                PageLayout::Kitchen => PageView::Kitchen(KitchenView::default()),
+                PageLayout::Character => {
+                    PageView::Character(character::build(sim, id, ui.tab(), text, &fmt))
+                }
+            }
+        }
     }
 }
 
@@ -217,6 +228,9 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Workbench(view) => workbench::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
+        PageView::Combat(view) => combat::input(view, pointer),
+        PageView::Character(view) => character::input(view, pointer),
+        PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }
 }

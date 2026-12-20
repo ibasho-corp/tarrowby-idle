@@ -35,7 +35,8 @@ use shuyi::ui::screens::run::{PauseMenu, RunChoice};
 use shuyi::ui::storage::StorageError;
 
 use crate::fmt::Fmt;
-use crate::pages::bank;
+use crate::pages::settings::Notice;
+use crate::pages::{bank, combat};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::glyph::GlyphSkin;
 use crate::skin::{Ink, Look, widget};
@@ -301,6 +302,18 @@ impl Shell {
                 Intent::Pause => pause = true,
                 Intent::Scroll(rows) => self.ui.scroll(rows),
                 Intent::Fold(group) => self.ui.fold(&group),
+                Intent::Export => {
+                    saves::offer(ctx, &self.session, clock::now_ms());
+                    self.ui.notice = Some(Notice::Exported);
+                }
+                Intent::Import => {
+                    saves::ask(ctx);
+                    self.ui.notice = Some(Notice::Asked);
+                }
+                Intent::ToggleToast(kind) => {
+                    let on = self.ui.toasts.off.contains(&kind);
+                    self.ui.toasts.set_on(kind, on);
+                }
             }
         }
         if pause {
@@ -322,12 +335,14 @@ impl Shell {
         }
     }
 
-    /// Shows `events` as toasts and floaters; the work stopping on a full
+    /// Shows `events` as toasts and floaters, and a kill's drops on the
+    /// combat page's loot line; the work stopping on a full
     /// bank opens the bank-full notice, if nothing else is open.
     fn show_events(&mut self, ctx: &Ctx<Data>, events: &[Event]) {
         let Shell { session, ui, .. } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
+        combat::note(&mut ui.loot, sim, events);
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
         let full = events.iter().any(|e| {
             matches!(
