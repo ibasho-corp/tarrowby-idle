@@ -1,10 +1,213 @@
-//! The save format (`docs/architecture.md` §12): a string-keyed RON
-//! envelope around the world, with migrations. Declared by ticket 0201;
-//! filled by its system's ticket.
+//! The save format (`docs/architecture.md` §12; ADR-0007): a string-keyed
+//! RON envelope around the world, with migrations. Storage, autosave and
+//! the wall clock are the game's (ticket 0402): the rules turn a `Sim`
+//! into text and text back into a `Sim`, and read no file and no clock.
+//!
+//! - [`to_text`] writes a [`SaveFile`] as compact RON: the version, the
+//!   engine's `Made` stamp, the game's wall times (never in the world,
+//!   never hashed), a hash of the saved world, the world as a
+//!   [`WorldDto`] of string ids, and the orphans.
+//! - [`from_text`] reads the version alone first (`SaveHeader`): a newer
+//!   save is refused untouched, an older one is moved up by
+//!   [`migrate`] as a `ron::Value`; then the DTO becomes a `World` on
+//!   this content, renamed ids mapped, unknown rows kept as orphans (and
+//!   written back by the next save), work that can't resume stopped.
+//!
+//! **The hash** is the engine's `state_hash` of the saved [`WorldDto`],
+//! not of the `World`: a world's dense ids move whenever content adds a
+//! row, which would mark every save edited after a content change, while
+//! the DTO is what the text holds. A save of the current version whose
+//! DTO doesn't hash to it was edited (it still loads). A migrated save's
+//! hash is of its old shape, so it isn't checked.
+//!
+//! **Version 1 is not frozen** until the first playtest build Nick keeps
+//! (ticket 0006): until then a saved shape may change without a
+//! migration, and the golden fixtures in `tests/saves/` change with it.
 
 pub mod dto;
 pub mod migrate;
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use ron::Value;
+use serde::{Deserialize, Serialize};
+use shuyi_core::hash::state_hash;
+use shuyi_core::made::Made;
+use shuyi_core::save::{SaveFormat, SaveHeader};
+
+pub use dto::{Loader, SavePart, WorldDto};
+pub use migrate::migrate;
+
+use crate::content::Content;
+use crate::sim::Sim;
+use crate::state::World;
+
 /// The save format's version: it rises when a saved shape or meaning
-/// changes, including `ORDER` and the draw counts.
+/// changes, including `ORDER` and the draw counts. A new field with
+/// `#[serde(default)]` that means "nothing yet" does not raise it.
 pub const SAVE_VERSION: u32 = 1;
+
+/// A save, as its text holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveFile {
+    /// The version that wrote it.
+    pub version: u32,
+    /// What wrote it: the engine, the game's build and its content's
+    /// fingerprint. Recorded, not enforced.
+    pub made: Made,
+    /// The wall time it was written, from the game's clock (ms since the
+    /// Unix epoch).
+    pub saved_at_ms: u64,
+    /// The largest wall time ever seen: a clock set back credits nothing.
+    pub newest_wall_ms: u64,
+    /// `state_hash` of `world` when written: a mismatch marks it edited.
+    pub hash: u64,
+    /// The world, every dense id as its string id.
+    pub world: WorldDto,
+    /// Rows this content didn't know, by key (`"kind:id"`), each the RON
+    /// of its DTO: kept, so a content rollback restores them.
+    #[serde(default)]
+    pub orphans: BTreeMap<String, String>,
+}
+
+impl SaveFormat for SaveFile {
+    const NAME: &'static str = "SaveFile";
+    const VERSION: u32 = SAVE_VERSION;
+}
+
+impl SaveFile {
+    /// The save of `sim`, stamped `made`, with the game's `meta`.
+    #[must_use]
+    pub fn of(sim: &Sim, made: &Made, meta: &SaveMeta) -> SaveFile {
+        let world = sim.world.to_dto(&sim.content);
+        SaveFile {
+            version: SAVE_VERSION,
+            made: made.clone(),
+            saved_at_ms: meta.saved_at_ms,
+            newest_wall_ms: meta.newest_wall_ms,
+            hash: hash_of(&world),
+            world,
+            orphans: meta.orphans.clone(),
+        }
+    }
+
+    /// Compact RON.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        // A save is plain data: RON writes every value of it.
+        ron::to_string(self).unwrap_or_default()
+    }
+
+    /// Reads `text`: its version first, a newer one refused, an older one
+    /// migrated. Says the save at this build's version, and whether it
+    /// was migrated.
+    pub fn read(text: &str) -> Result<(SaveFile, bool), SaveError> {
+        let header: SaveHeader<SaveFile> = ron::from_str(text).map_err(|e| unreadable(&e))?;
+        let version = header.version;
+        if version > SAVE_VERSION {
+            return Err(SaveError::Newer { version });
+        }
+        if version == SAVE_VERSION {
+            let file = ron::from_str(text).map_err(|e| unreadable(&e))?;
+            return Ok((file, false));
+        }
+        let value: Value = ron::from_str(text).map_err(|e| unreadable(&e))?;
+        let file = migrate(version, value)?
+            .into_rust()
+            .map_err(|e| SaveError::Unreadable(e.to_string()))?;
+        Ok((file, true))
+    }
+
+    /// Whether the world isn't the one the hash was written for.
+    #[must_use]
+    pub fn edited(&self) -> bool {
+        hash_of(&self.world) != self.hash
+    }
+}
+
+/// The hash of a saved world.
+fn hash_of(world: &WorldDto) -> u64 {
+    // A DTO is plain data: its `Serialize` never refuses.
+    state_hash(world).unwrap_or_default().0
+}
+
+/// A RON error, as `Unreadable`.
+fn unreadable(e: &ron::error::SpannedError) -> SaveError {
+    SaveError::Unreadable(e.to_string())
+}
+
+/// What the game keeps beside a loaded `Sim` and hands back to the next
+/// save: the wall times and the orphans.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveMeta {
+    /// The wall time of the save (ms since the Unix epoch).
+    pub saved_at_ms: u64,
+    /// The largest wall time ever seen.
+    pub newest_wall_ms: u64,
+    /// Rows this content doesn't know, written back by the next save.
+    pub orphans: BTreeMap<String, String>,
+}
+
+/// What a load changed, for the game to tell the player.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoadNotes {
+    /// The keys of the orphans kept (`"stack:log_ash:common:0"`).
+    pub orphaned: Vec<String>,
+    /// Old ids mapped to new ones by the content's renames.
+    pub renamed: Vec<(String, String)>,
+    /// The saved world doesn't match its hash: the text was edited.
+    pub edited: bool,
+    /// The activity couldn't resume (its action, target or step is gone)
+    /// and the character is idle.
+    pub stopped: bool,
+}
+
+/// Why a save can't be loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveError {
+    /// A later build wrote it: refused, and the text left as it is.
+    Newer {
+        /// Its version.
+        version: u32,
+    },
+    /// Older than any version this build migrates from.
+    TooOld {
+        /// Its version.
+        version: u32,
+    },
+    /// Not a save, or damaged: what the parser said.
+    Unreadable(String),
+}
+
+/// The save text of `sim`: compact RON, stamped `made`, with the game's
+/// `meta` (wall times, orphans to write back).
+#[must_use]
+pub fn to_text(sim: &Sim, made: &Made, meta: &SaveMeta) -> String {
+    SaveFile::of(sim, made, meta).to_text()
+}
+
+/// The `Sim` of save `text` on `content`, the save's meta (to hand back
+/// to the next save), and what the load changed.
+pub fn from_text(
+    content: Arc<Content>,
+    text: &str,
+) -> Result<(Sim, SaveMeta, LoadNotes), SaveError> {
+    let (mut file, migrated) = SaveFile::read(text)?;
+    let edited = !migrated && file.edited();
+    let kept = file.world.adopt(std::mem::take(&mut file.orphans));
+    let mut load = Loader::new(&content);
+    load.orphans = kept;
+    load.notes.edited = edited;
+    let world = World::from_dto(file.world, &mut load);
+    let Loader {
+        mut notes, orphans, ..
+    } = load;
+    notes.orphaned = orphans.keys().cloned().collect();
+    let meta = SaveMeta {
+        saved_at_ms: file.saved_at_ms,
+        newest_wall_ms: file.newest_wall_ms,
+        orphans,
+    };
+    Ok((Sim { content, world }, meta, notes))
+}
