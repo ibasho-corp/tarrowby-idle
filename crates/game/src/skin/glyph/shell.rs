@@ -57,6 +57,10 @@ pub fn paint(
             super::bank::paint(skin, page, &BankLayout::of(&layout.page), look, buf);
         }
         PageView::Shop(page) => super::shop::paint(skin, page, &layout.page, look, buf),
+        PageView::Combat(page) => super::combat::paint(skin, page, &body, look, buf),
+        PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
+        PageView::Character(page) => super::character::paint(skin, page, &body, look, buf),
+        PageView::Settings(page) => super::settings::paint(page, &body, look, buf),
         _ => {}
     }
     help(&view.help, &layout.help, look, key, buf);

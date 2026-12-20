@@ -7,8 +7,12 @@
 
 pub mod bank;
 pub mod cards;
+pub mod character;
+pub mod combat;
 pub mod header;
 pub mod modal;
+pub mod settings;
+pub mod sheet;
 pub mod shell;
 pub mod shop;
 pub mod sidebar;
@@ -118,6 +122,17 @@ impl GlyphSkin {
             .iter()
             .map(|(id, &(glyph, ink))| (id.as_str(), glyph, ink))
     }
+}
+
+/// The pixels of a bar `cells` wide from column `x` of row `y`, half a
+/// cell high in the row's middle, for cells `cell` pixels in size.
+pub fn cell_bar(cell: (i32, i32), x: i32, y: i32, cells: i32) -> Rect {
+    Rect::new(
+        x * cell.0,
+        y * cell.1 + cell.1 / 4,
+        cells.max(0) * cell.0,
+        (cell.1 / 2).max(1),
+    )
 }
 
 /// `filled` of `of` of `w` pixels, cut down: full only when `filled`

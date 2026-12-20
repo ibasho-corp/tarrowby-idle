@@ -82,6 +82,10 @@
     "stop.until_met": "done as many as asked",
     "stop.bank_full": "the bank is full",
     "stop.died": "you died",
+    // Why the rules stopped it (`StopReason::Rule`).
+    "stopped.fled": "you fled, too wounded to go on",
+    "stopped.no_weapon": "no weapon left to fight with",
+    "stopped.requirement_lost": "it isn't unlocked any more",
     // Why something asked for was refused.
     "refused.unknown": "that isn't known",
     "refused.locked": "it isn't unlocked yet",
