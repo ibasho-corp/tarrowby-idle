@@ -93,6 +93,19 @@ impl Sim {
                 .is_none()
     }
 
+    /// Runs `command` with its events going to `sink` (the screens' list,
+    /// an away report, or `Discard`): what `TurnRules::apply` does with a
+    /// capped `VecSink`. The state never reads the sink, so any sink gives
+    /// the same world. A refused command changes nothing and sends the
+    /// sink nothing (it is checked first).
+    pub fn apply_to(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
+        self.check(command)?;
+        let mut trial = self.clone();
+        trial.run(command, sink)?;
+        self.world = trial.world;
+        Ok(())
+    }
+
     /// Sends `command` to its system. On a refusal the caller throws this
     /// `Sim` away, so a system may refuse after changing it. While an away
     /// run is open only `CatchUp` goes through (§4.2).
@@ -138,14 +151,13 @@ impl TurnRules for Sim {
     type Outcome = Never;
 
     fn check(&self, command: &Command) -> Result<(), Refusal> {
-        if let Command::Advance { .. } = command {
-            // Time always passes, unless an away run is open: no need to
-            // simulate it to know.
-            return if self.world.away.is_some() {
-                Err(Refusal::CatchingUp)
-            } else {
-                Ok(())
-            };
+        // Time always passes, live unless an away run is open and away
+        // only while one is: no need to simulate it to know.
+        match (command, self.world.away.is_some()) {
+            (Command::Advance { .. }, false) | (Command::CatchUp { .. }, true) => return Ok(()),
+            (Command::Advance { .. }, true) => return Err(Refusal::CatchingUp),
+            (Command::CatchUp { .. }, false) => return Err(Refusal::NotCatchingUp),
+            _ => {}
         }
         let mut trial = self.clone();
         trial.run(command, &mut Discard)
