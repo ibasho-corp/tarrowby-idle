@@ -2,14 +2,15 @@
 //! (`docs/architecture.md` §7.4). The state never reads a sink. Every
 //! variant is declared here from the start; ticket 0204 adds coalescing.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, ToolKind};
 use crate::state::{ImproveStep, Rarity, StackKey};
-use crate::units::{Pts, Ql};
+use crate::units::{Pts, Ql, Steps};
 use crate::{combat, farm, projects, ranch, tracks};
 
 /// What happened.
@@ -132,8 +133,9 @@ pub enum Event {
     AwayOver(Box<AwayReport>),
 }
 
-/// Why an activity stopped by itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// Why an activity stopped by itself. Saved inside an open away run's
+/// report, so it reads back too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StopReason {
     /// An input ran out.
     OutOfInputs(ItemId),
@@ -147,14 +149,20 @@ pub enum StopReason {
     BankFull,
     /// The character died.
     Died,
-    /// A system's own reason: its text key.
-    Rule(&'static str),
+    /// A system's own reason: its text key (`Cow::Borrowed("...")`; a
+    /// saved one reads back owned).
+    Rule(Cow<'static, str>),
 }
 
 /// Where events go: the live screens' list or an away report.
 pub trait Sink {
     /// Takes one event.
     fn push(&mut self, e: Event);
+
+    /// Simulated time has reached `now`: the events pushed until the next
+    /// call happened then. The time loop calls it before each pass's
+    /// firings; a sink that keeps no times ignores it.
+    fn now(&mut self, _now: Steps) {}
 }
 
 /// The live sink: coalesces the `Gained`, `Got` and `Used` of one key
