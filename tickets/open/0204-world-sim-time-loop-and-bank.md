@@ -6,7 +6,7 @@ milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: xhigh
 status: todo
-blocked_by: ["0203"]
+blocked_by: ["0203", "0209"]
 nick_input: none
 completed:
 ---

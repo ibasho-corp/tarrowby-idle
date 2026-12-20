@@ -6,7 +6,7 @@ milestone: M1 Vertical slice
 model: sonnet-5 / gpt-6.1-terra
 effort: medium
 status: todo
-blocked_by: ["0203", "0401"]
+blocked_by: ["0203", "0209", "0401"]
 nick_input: none
 completed:
 ---

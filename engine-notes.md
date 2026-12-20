@@ -92,3 +92,39 @@ drops its workaround.
   `Region`, `Size`, `split_rows`, `split_cols`, `inset`, and the shell's
   regions from the buffer's size (`ShellLayout::of`), named so a page
   moves onto 2329's layout by a swap.
+
+## Rows of a data file have no ids or positions (research proposal P7)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs "row id"` (it finds screen rows and
+  `.map` grids, nothing on data rows); `shuyi_assets::parse_ron` gives a
+  typed value and one error with a line, but no position inside the
+  value once it parsed.
+- **Expected:** a data table whose rows have string ids, numbered densely
+  and stably, with references between tables resolved and checked, and
+  each row's file and line kept for the problems found after parsing (a
+  repeated id, an unknown reference).
+- **What the game does (ticket 0203):** `rules::ids::{Names, Table}`
+  (sorted string ids to dense `u16` ids), `content/cx.rs` (each kind's
+  references resolved, every miss a problem), and `content/scan.rs`, a
+  token scan of the file's RON that finds each list field's rows and the
+  line each starts on, so a problem names its row's line. Not filed:
+  engine proposals wait for Nick's OK.
+
+## A game's own part can't report a warning and still load
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs "own part warning"` (nothing on it). The
+  short path reads a game's own part with `Own<T> = fn(&Bundle) ->
+  Result<T, Vec<ContentError>>` (`shuyi_ui::basic`): a `ContentError`
+  marked `as_warning` can only travel in the `Err`, which stops the load,
+  so `cargo shuyi check` can't list a warning about content that loads.
+- **Expected:** a way for the own part to hand `check` warnings beside a
+  value that loads (an `Ok((T, Vec<ContentError>))` form, or a warnings
+  hook on `BasicGame`).
+- **What the game does (ticket 0203):** `Content::build_with` keeps what
+  only warns on the public stand-ins in `Content::warnings`, and a game
+  test (`content_files::tests::the_game_builds_its_own_content`) checks
+  that they are warnings; `check` doesn't list them. On a build with
+  private content they are errors, which `check` lists. A new proposal,
+  for Nick's OK.
