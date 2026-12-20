@@ -54,7 +54,7 @@ Files touched: `crates/rules/src/save/**`,
 2. `save/dto.rs`: `WorldDto` with raw integers and string-keyed maps;
    `to_dto(&self, &Content)` / `from_dto(dto, &Content, &mut LoadNotes)`
    for every M1 part (skills, chars, familiarity, bank, equipped, coins,
-   activity, settings, stats, upgrades, `next_instance`, `away`, `rng`);
+   activity, body, settings, stats, upgrades, `next_instance`, `away`, `rng`);
    renames through `content.renames`; unknown ids → `orphans` (written
    back); a running action that no longer exists → `Idle` (`stopped`); a
    skill the save lacks starts at its `start`; hash mismatch → `edited`.
@@ -143,13 +143,16 @@ Estimated size: about 1,300 changed lines.
   `Loader` rather than `(&Content, &mut LoadNotes)`.
 - `SaveFormat::NAME` is `"SaveFile"`, the struct's name, which is what
   RON writes when it names structs.
-- Away: the away run is still the stub of ticket 0206, so the DTO saves
-  whether one is open (`away: bool`); 0206 replaces it with the run's
-  DTO, and `v1_mid_away` puts the run in by hand until `Away` opens it.
-  Likewise a fight saves as `"fighting"` until 0208 adds its DTO. The
-  stub systems (queue, body, buffs, rarity, projects, farm, ranch,
-  tracks, kitchen) have nothing to save; each adds its field with
-  `#[serde(default)]`.
+- Away and body: stacked on 0205 and 0206, the save holds the open away
+  run (`AwayDto` with its `ReportDto`; the stop reason is a kind string
+  and an id) and the body's stamina and hunger (`BodyDto`), both with
+  `#[serde(default)]`. A report row whose id this content doesn't know
+  is dropped rather than orphaned: the report is a summary of a run in
+  progress. `v1_mid_away` now opens its run with `Away` and catches part
+  of it up. A fight still saves as `"fighting"` until 0208 adds its
+  DTO. The other stub systems (queue, buffs, rarity, projects, farm,
+  ranch, tracks, kitchen) have nothing to save; each adds its field
+  with `#[serde(default)]`.
 - The size test builds the maxed `SaveFile` directly (no content of
   that size exists to make it from a `Sim`).
 - No `play.ron` scenario: saves have no screen until 0402.

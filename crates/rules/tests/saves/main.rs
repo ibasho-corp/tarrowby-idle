@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rules::away::AwayRun;
 use rules::content::{Content, ContentFile, fixtures};
 use rules::save::dto::{BankDto, InstanceDto, StackDto, WorldDto};
 use rules::save::{
@@ -75,12 +74,17 @@ fn mid_gather() -> Sim {
     sim
 }
 
-/// Felling birch with an away run open.
+/// Felling birch with an away run open: an hour away, a part caught up.
 fn mid_away() -> Sim {
     let mut sim = mid_gather();
-    // The away system (ticket 0206) opens runs with `Away`; until it
-    // lands, the run is put in by hand.
-    sim.world.away = Some(AwayRun::default());
+    for command in [
+        Command::Away { seconds: 3_600 },
+        Command::CatchUp { steps: 50_000 },
+    ] {
+        if let Err(r) = sim.apply(&command) {
+            panic!("{command:?} refused: {r:?}");
+        }
+    }
     sim
 }
 
@@ -89,17 +93,17 @@ const FIXTURES: [(&str, &str, u64); 3] = [
     (
         "v1_fresh",
         include_str!("v1_fresh.ron"),
-        0x2860_229c_3c5e_24f8,
+        0x3166_acdb_4763_e883,
     ),
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0x219d_8fde_b109_a08f,
+        0x854f_d1e2_b66d_8825,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0x2a7b_88a0_3152_61ad,
+        0xcc18_587e_5ad5_dcbb,
     ),
 ];
 
@@ -389,7 +393,8 @@ fn a_maxed_save_stays_under_512_kb() {
             .map(|i| format!("upgrade_{i:02}_bank_slots"))
             .collect(),
         next_instance: u32::MAX,
-        away: true,
+        body: rules::save::dto::BodyDto::default(),
+        away: Some(rules::save::dto::AwayDto::default()),
     };
     let file = SaveFile {
         version: SAVE_VERSION,

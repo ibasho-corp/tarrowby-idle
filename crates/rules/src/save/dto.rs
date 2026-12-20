@@ -12,8 +12,10 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, body, buffs, rarity clock, projects,
-//! farm, ranch, tracks and kitchen are stubs with nothing to save yet.
+//! **Later systems.** The queue, buffs, rarity clock, projects, farm,
+//! ranch, tracks and kitchen are stubs with nothing to save yet; the body
+//! saves the stamina and hunger the action engine (ticket 0205) pays, and
+//! an open away run (ticket 0206) saves its report.
 //! Each system's ticket implements [`SavePart`] for its state in its own
 //! file and adds its field here with `#[serde(default)]` (nothing yet),
 //! which keeps older saves of this version readable (§12).
@@ -23,10 +25,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
-use crate::away::AwayRun;
+use std::borrow::Cow;
+
+use crate::away::{AwayReport, AwayRun};
+use crate::body::Body;
 use crate::combat::Fight;
 use crate::content::{Content, RenameKind, Renames};
-use crate::ids::{ActionId, CharId, InstanceId, ItemId, Names, SkillId, SlotId, TagId};
+use crate::event::StopReason;
+use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, Names, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::state::{
     Activity, Bank, ImproveStep, Instance, PlaySettings, Rarity, Stack, StackKey, Stats, Until,
@@ -139,6 +145,18 @@ impl<'a> Loader<'a> {
     pub fn tag(&mut self, id: &str) -> Option<TagId> {
         self.content.tags.get(id)
     }
+
+    /// The creature `id` is now.
+    pub fn creature(&mut self, id: &str) -> Option<CreatureId> {
+        let c = self.content;
+        find(
+            &c.creatures.names,
+            &c.renames,
+            Some(RenameKind::Creature),
+            id,
+            &mut self.notes,
+        )
+    }
 }
 
 /// `id` in `names`, or the id it was renamed to (noted).
@@ -205,6 +223,9 @@ pub struct WorldDto {
     pub coins: u64,
     /// What the character is doing.
     pub activity: ActivityDto,
+    /// Stamina and hunger.
+    #[serde(default)]
+    pub body: BodyDto,
     /// The player's toggles.
     pub settings: SettingsDto,
     /// Counters.
@@ -213,9 +234,123 @@ pub struct WorldDto {
     pub upgrades: BTreeSet<String>,
     /// The next instance's number.
     pub next_instance: u32,
-    /// Whether an away run is open. The away system (ticket 0206) gives
-    /// the run its fields and replaces this with the run's DTO.
-    pub away: bool,
+    /// The open away run, if any.
+    #[serde(default)]
+    pub away: Option<AwayDto>,
+}
+
+/// The body, saved: stamina and hunger in ten-thousandths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyDto {
+    /// Stamina, 0 to 100.
+    pub stamina: u32,
+    /// Hunger, 0 to 100.
+    pub hunger: u32,
+}
+
+impl Default for BodyDto {
+    /// A new character's: rested and fed.
+    fn default() -> BodyDto {
+        let body = Body::default();
+        BodyDto {
+            stamina: body.stamina.0,
+            hunger: body.hunger.0,
+        }
+    }
+}
+
+/// An open away run, saved: its times in steps and its report so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwayDto {
+    /// The steps credited.
+    pub total: u64,
+    /// The steps not simulated yet.
+    pub left: u64,
+    /// The away time past the cap.
+    pub beyond_cap: u64,
+    /// What happened so far.
+    pub report: ReportDto,
+}
+
+/// An away report, saved. It is a summary: a row whose id this content
+/// doesn't know is dropped, not orphaned.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportDto {
+    /// The steps credited and simulated.
+    pub credited: u64,
+    /// The away time past the cap.
+    pub beyond_cap: u64,
+    /// The Rested the time past the cap gave.
+    pub rested_gained: u64,
+    /// The action id worked when the run opened.
+    pub activity_at_start: Option<String>,
+    /// Why the activity last stopped, and when.
+    pub stopped: Option<StopDto>,
+    /// Attempts completed.
+    pub completions: u64,
+    /// Each skill that moved, by skill id.
+    pub skills: BTreeMap<String, MovedDto>,
+    /// Each characteristic that moved, by characteristic id.
+    pub chars: BTreeMap<String, MovedDto>,
+    /// Stacked units that came in.
+    pub got: Vec<CountDto>,
+    /// Stacked units used (`ql_sum` 0).
+    pub used: Vec<CountDto>,
+    /// Instances made.
+    pub made: u64,
+    /// The item ids that broke, in order.
+    pub broke: Vec<String>,
+    /// Food eaten, by item id.
+    pub eaten: BTreeMap<String, u32>,
+    /// Kills, by creature id.
+    pub kills: BTreeMap<String, u32>,
+    /// Deaths.
+    pub deaths: u32,
+    /// Rare, supreme and fantastic items that came out.
+    pub rarities: Vec<u32>,
+    /// Money gained (or lost), in the smallest coin.
+    pub coins: i64,
+    /// `World.now` when the run opened.
+    pub from: u64,
+    /// The time of the latest events.
+    pub at: u64,
+}
+
+/// Why an activity stopped, and when, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopDto {
+    /// `out_of_inputs`, `no_tool`, `tool_broke`, `until_met`, `bank_full`,
+    /// `died` or `rule`.
+    pub kind: String,
+    /// The item id, the tool kind's id or the rule's text key; empty for
+    /// the others.
+    pub id: String,
+    /// Steps from the run's start.
+    pub at: u64,
+}
+
+/// Points before and after, in millionths, saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedDto {
+    /// Before.
+    pub before: u32,
+    /// After.
+    pub after: u32,
+}
+
+/// A count of one stack's units, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountDto {
+    /// The item id.
+    pub item: String,
+    /// Its rarity.
+    pub rarity: String,
+    /// Its tier.
+    pub tier: u8,
+    /// How many units.
+    pub count: u64,
+    /// Their quality summed, raw.
+    pub ql_sum: u64,
 }
 
 /// The bank, saved.
@@ -496,11 +631,12 @@ impl SavePart for World {
                 .collect(),
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
+            body: self.body.to_dto(content),
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
             next_instance: self.next_instance,
-            away: self.away.is_some(),
+            away: self.away.as_ref().map(|run| run.to_dto(content)),
         }
     }
 
@@ -544,13 +680,14 @@ impl SavePart for World {
         }
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
+        world.body = Body::from_dto(dto.body, load);
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;
         // Never hand out a number an instance has.
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);
-        world.away = dto.away.then(AwayRun::default);
+        world.away = dto.away.map(|run| AwayRun::from_dto(run, load));
         world
     }
 }
@@ -822,6 +959,195 @@ impl SavePart for PlaySettings {
     }
 }
 
+impl SavePart for Body {
+    type Dto = BodyDto;
+
+    fn to_dto(&self, _content: &Content) -> BodyDto {
+        BodyDto {
+            stamina: self.stamina.0,
+            hunger: self.hunger.0,
+        }
+    }
+
+    fn from_dto(dto: BodyDto, _load: &mut Loader<'_>) -> Body {
+        Body {
+            stamina: Ql(dto.stamina).min(Ql::MAX),
+            hunger: Ql(dto.hunger).min(Ql::MAX),
+        }
+    }
+}
+
+impl SavePart for AwayRun {
+    type Dto = AwayDto;
+
+    fn to_dto(&self, content: &Content) -> AwayDto {
+        AwayDto {
+            total: self.total.0,
+            left: self.left.0,
+            beyond_cap: self.beyond_cap.0,
+            report: self.report.to_dto(content),
+        }
+    }
+
+    fn from_dto(dto: AwayDto, load: &mut Loader<'_>) -> AwayRun {
+        AwayRun {
+            total: Steps(dto.total),
+            left: Steps(dto.left),
+            beyond_cap: Steps(dto.beyond_cap),
+            report: AwayReport::from_dto(dto.report, load),
+        }
+    }
+}
+
+impl SavePart for AwayReport {
+    type Dto = ReportDto;
+
+    fn to_dto(&self, content: &Content) -> ReportDto {
+        let item = |id: ItemId| content.items.names.name(id).to_owned();
+        let count = |key: &StackKey, count: u64, ql_sum: u64| CountDto {
+            item: item(key.item),
+            rarity: rarity_name(key.rarity).to_owned(),
+            tier: key.tier,
+            count,
+            ql_sum,
+        };
+        let moved = |(before, after): &(Pts, Pts)| MovedDto {
+            before: before.0,
+            after: after.0,
+        };
+        ReportDto {
+            credited: self.credited.0,
+            beyond_cap: self.beyond_cap.0,
+            rested_gained: self.rested_gained.0,
+            activity_at_start: self
+                .activity_at_start
+                .map(|a| content.actions.names.name(a).to_owned()),
+            stopped: self.stopped.as_ref().map(|(why, at)| {
+                let (kind, id) = match why {
+                    StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
+                    StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
+                    StopReason::ToolBroke(i) => ("tool_broke", item(*i)),
+                    StopReason::UntilMet => ("until_met", String::new()),
+                    StopReason::BankFull => ("bank_full", String::new()),
+                    StopReason::Died => ("died", String::new()),
+                    StopReason::Rule(key) => ("rule", key.to_string()),
+                };
+                StopDto {
+                    kind: kind.to_owned(),
+                    id,
+                    at: at.0,
+                }
+            }),
+            completions: self.completions,
+            skills: self
+                .skills
+                .iter()
+                .map(|(s, m)| (content.skills.names.name(*s).to_owned(), moved(m)))
+                .collect(),
+            chars: self
+                .chars
+                .iter()
+                .map(|(c, m)| (content.chars.names.name(*c).to_owned(), moved(m)))
+                .collect(),
+            got: self
+                .got
+                .iter()
+                .map(|(key, (n, sum))| count(key, *n, *sum))
+                .collect(),
+            used: self.used.iter().map(|(key, n)| count(key, *n, 0)).collect(),
+            made: self.made,
+            broke: self.broke.iter().map(|i| item(*i)).collect(),
+            eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
+            kills: self
+                .kills
+                .iter()
+                .map(|(c, n)| (content.creatures.names.name(*c).to_owned(), *n))
+                .collect(),
+            deaths: self.deaths,
+            rarities: self.rarities.to_vec(),
+            coins: self.coins,
+            from: self.from.0,
+            at: self.at.0,
+        }
+    }
+
+    fn from_dto(dto: ReportDto, load: &mut Loader<'_>) -> AwayReport {
+        let mut report = AwayReport {
+            credited: Steps(dto.credited),
+            beyond_cap: Steps(dto.beyond_cap),
+            rested_gained: Steps(dto.rested_gained),
+            activity_at_start: dto.activity_at_start.and_then(|a| load.action(&a)),
+            completions: dto.completions,
+            made: dto.made,
+            deaths: dto.deaths,
+            coins: dto.coins,
+            from: Steps(dto.from),
+            at: Steps(dto.at),
+            ..AwayReport::default()
+        };
+        report.stopped = dto.stopped.and_then(|s| {
+            let why = match s.kind.as_str() {
+                "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
+                "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
+                "tool_broke" => StopReason::ToolBroke(load.item(&s.id)?),
+                "until_met" => StopReason::UntilMet,
+                "bank_full" => StopReason::BankFull,
+                "died" => StopReason::Died,
+                "rule" => StopReason::Rule(Cow::Owned(s.id)),
+                _ => return None,
+            };
+            Some((why, Steps(s.at)))
+        });
+        for (name, m) in dto.skills {
+            if let Some(id) = load.skill(&name) {
+                report.skills.insert(id, (Pts(m.before), Pts(m.after)));
+            }
+        }
+        for (name, m) in dto.chars {
+            if let Some(id) = load.char(&name) {
+                report.chars.insert(id, (Pts(m.before), Pts(m.after)));
+            }
+        }
+        let key = |c: &CountDto, load: &mut Loader<'_>| {
+            Some(StackKey {
+                item: load.item(&c.item)?,
+                rarity: rarity_of(&c.rarity)?,
+                tier: c.tier,
+            })
+        };
+        for c in dto.got {
+            if let Some(k) = key(&c, load) {
+                let have = report.got.entry(k).or_default();
+                have.0 = have.0.saturating_add(c.count);
+                have.1 = have.1.saturating_add(c.ql_sum);
+            }
+        }
+        for c in dto.used {
+            if let Some(k) = key(&c, load) {
+                let have = report.used.entry(k).or_default();
+                *have = have.saturating_add(c.count);
+            }
+        }
+        report.broke = dto.broke.iter().filter_map(|i| load.item(i)).collect();
+        for (name, n) in dto.eaten {
+            if let Some(i) = load.item(&name) {
+                let have = report.eaten.entry(i).or_default();
+                *have = have.saturating_add(n);
+            }
+        }
+        for (name, n) in dto.kills {
+            if let Some(c) = load.creature(&name) {
+                let have = report.kills.entry(c).or_default();
+                *have = have.saturating_add(n);
+            }
+        }
+        for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
+            *have = n;
+        }
+        report
+    }
+}
+
 impl SavePart for Stats {
     type Dto = StatsDto;
 
@@ -908,6 +1234,41 @@ mod tests {
             let back = Activity::from_dto(a.to_dto(&content), &mut load);
             assert_eq!(back, a);
             assert!(!load.notes.stopped);
+        }
+    }
+
+    #[test]
+    fn every_stop_reason_round_trips_in_a_report() {
+        let content = fixtures::tiny();
+        let (Some((log, _)), Some(kind)) = (
+            content.items.find("log_birch"),
+            content
+                .tool_kinds
+                .get(content.tool_kinds.name(crate::ids::ToolKind(0))),
+        ) else {
+            panic!("no log_birch or tool kind");
+        };
+        let all = [
+            StopReason::OutOfInputs(log),
+            StopReason::NoTool(kind),
+            StopReason::ToolBroke(log),
+            StopReason::UntilMet,
+            StopReason::BankFull,
+            StopReason::Died,
+            StopReason::Rule(Cow::Borrowed("stopped.requirement_lost")),
+        ];
+        for why in all {
+            let report = AwayReport {
+                stopped: Some((why, Steps(42))),
+                broke: vec![log],
+                rarities: [1, 2, 3],
+                ..AwayReport::default()
+            };
+            let mut load = Loader::new(&content);
+            assert_eq!(
+                AwayReport::from_dto(report.to_dto(&content), &mut load),
+                report
+            );
         }
     }
 
