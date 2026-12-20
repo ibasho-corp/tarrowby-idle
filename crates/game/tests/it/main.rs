@@ -4,6 +4,7 @@
 
 mod combat;
 mod look;
+mod pages;
 mod picture;
 mod shell;
 

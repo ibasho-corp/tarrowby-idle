@@ -1,0 +1,258 @@
+//! The skill pages through the Harness: the gathering pages show cards,
+//! the crafting pages a workbench with its detail; a click on a card
+//! starts it and a second stops it, the header's active strip following;
+//! a click on a recipe picks it and its button starts it. Every check
+//! reads the shell's view or its hits, never its cells. Plus a golden of
+//! each layout's view, on the rules' tiny content.
+
+use std::path::Path;
+
+use game::pages::{cards, workbench};
+use game::shell::Shell;
+use game::shell::intent::PageRef;
+use game::shell::state::UiState;
+use game::skin::widget;
+use game::text::Text;
+use game::view::{PageView, ShellView};
+use rules::Sim;
+use rules::content::fixtures;
+use shuyi::prelude::test::Harness;
+use shuyi::ui::frame::WidgetKey;
+
+/// The game in the Harness.
+type H = Harness<game::Data>;
+
+/// A Harness past the title's New game.
+fn shell() -> H {
+    let mut h = game::game().harness();
+    h.keys("Enter");
+    assert_eq!(h.screens(), ["title", "shell"]);
+    h
+}
+
+/// The shell's view in `h`.
+fn view(h: &H) -> ShellView {
+    h.screen::<Shell>()
+        .unwrap_or_else(|| panic!("no shell: {:?}", h.screens()))
+        .view()
+        .clone()
+}
+
+/// The centre pixel of `widget`'s hit `item` in the frame shown.
+fn hit_px(h: &H, widget: WidgetKey, item: usize) -> Option<(i32, i32)> {
+    h.game()
+        .buffer()
+        .hits()
+        .iter()
+        .find(|hit| hit.widget == widget && hit.item as usize == item)
+        .map(|hit| (hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2))
+}
+
+/// Clicks `widget`'s hit `item`.
+fn click(h: &mut H, widget: WidgetKey, item: usize) {
+    let (x, y) = hit_px(h, widget, item)
+        .unwrap_or_else(|| panic!("no hit {widget:?} {item}: {:?}", view(h).page));
+    h.click(x, y);
+}
+
+/// Opens page `id` by its sidebar row.
+fn open(h: &mut H, id: &str) {
+    let row = view(h)
+        .sidebar
+        .rows
+        .iter()
+        .position(|r| r.id == id)
+        .unwrap_or_else(|| panic!("no sidebar row {id}"));
+    click(h, widget::SIDEBAR, row);
+    assert_eq!(view(h).header.page, id);
+}
+
+/// The cards shown.
+fn cards_of(h: &H) -> cards::CardsView {
+    match view(h).page {
+        PageView::Cards(v) => v,
+        other => panic!("not cards: {other:?}"),
+    }
+}
+
+/// The workbench shown.
+fn bench_of(h: &H) -> workbench::WorkbenchView {
+    match view(h).page {
+        PageView::Workbench(v) => v,
+        other => panic!("not a workbench: {other:?}"),
+    }
+}
+
+#[test]
+fn gathering_pages_show_cards_and_crafting_pages_a_workbench() {
+    let mut h = shell();
+    for id in ["woodcutting", "mining"] {
+        open(&mut h, id);
+        let cards = cards_of(&h);
+        assert!(!cards.cards.is_empty(), "{id}");
+        assert!(cards.tabs.iter().any(|t| t.current), "{id}");
+        assert!(hit_px(&h, widget::CARD, 0).is_some(), "{id}");
+    }
+    for id in ["carpentry", "smithing"] {
+        open(&mut h, id);
+        let bench = bench_of(&h);
+        assert!(!bench.recipes.is_empty(), "{id}");
+        let detail = bench.detail.unwrap_or_else(|| panic!("{id}: no detail"));
+        assert_eq!(detail.action, bench.recipes[0].action);
+        assert!(hit_px(&h, widget::RECIPE, 0).is_some(), "{id}");
+        assert!(hit_px(&h, widget::BUTTON, 0).is_some(), "{id}");
+    }
+}
+
+#[test]
+fn a_cards_numbers_equal_its_plan() {
+    let mut h = shell();
+    open(&mut h, "woodcutting");
+    let shown = cards_of(&h);
+    let sim = &h.screen::<Shell>().unwrap().session().sim;
+    for card in &shown.cards {
+        let (id, _) = sim.content.actions.find(&card.action).unwrap();
+        let plan = sim.plan(id, None).unwrap();
+        assert_eq!(card.plan.chance_ppb, plan.chance.0, "{}", card.action);
+        assert_eq!(card.plan.steps, plan.steps, "{}", card.action);
+        assert_eq!(
+            card.plan.ql,
+            Some((plan.ql.0.0, plan.ql.1.0)),
+            "{}",
+            card.action
+        );
+        assert_eq!(card.locked.is_some(), !plan.missing.is_empty());
+    }
+}
+
+#[test]
+fn a_click_starts_a_card_and_a_second_stops_it() {
+    let mut h = shell();
+    open(&mut h, "woodcutting");
+    let first = cards_of(&h).cards[0].clone();
+    assert!(first.locked.is_none(), "{first:?}");
+    assert_eq!(view(&h).header.active, None);
+    click(&mut h, widget::CARD, 0);
+    let after = view(&h);
+    let strip = after
+        .header
+        .active
+        .clone()
+        .unwrap_or_else(|| panic!("nothing runs"));
+    assert_eq!(strip.action.as_deref(), Some(first.action.as_str()));
+    assert!(cards_of(&h).cards[0].active);
+    h.steps(30);
+    let progress = cards_of(&h).cards[0].progress;
+    assert!(
+        matches!(progress, Some((done, _)) if done > 0),
+        "{progress:?}"
+    );
+    click(&mut h, widget::CARD, 0);
+    assert_eq!(view(&h).header.active, None);
+    assert!(!cards_of(&h).cards[0].active);
+}
+
+#[test]
+fn a_click_on_a_tab_shows_it() {
+    let mut h = shell();
+    // Smithing hosts smelting and blacksmithing, each on its own tab.
+    open(&mut h, "smithing");
+    let before = bench_of(&h);
+    assert!(before.tabs.len() >= 2, "{:?}", before.tabs);
+    assert!(before.tabs[0].current);
+    click(&mut h, widget::TAB, 1);
+    let after = bench_of(&h);
+    assert_eq!(after.tab, 1);
+    assert!(after.tabs[1].current);
+    assert_eq!(after.selected, 0);
+    assert_ne!(after.recipes, before.recipes);
+}
+
+#[test]
+fn a_recipe_is_picked_by_a_click_and_its_button_starts_it() {
+    let mut h = shell();
+    open(&mut h, "carpentry");
+    let bench = bench_of(&h);
+    if bench.recipes.len() > 1 {
+        click(&mut h, widget::RECIPE, 1);
+        let picked = bench_of(&h);
+        assert_eq!(picked.selected, 1);
+        assert_eq!(picked.detail.unwrap().action, bench.recipes[1].action);
+        click(&mut h, widget::RECIPE, 0);
+    }
+    let detail = bench_of(&h).detail.unwrap();
+    assert!(detail.button.enabled, "{detail:?}");
+    click(&mut h, widget::BUTTON, 0);
+    let strip = view(&h)
+        .header
+        .active
+        .unwrap_or_else(|| panic!("nothing runs"));
+    assert_eq!(strip.action.as_deref(), Some(detail.action.as_str()));
+    let running = bench_of(&h).detail.unwrap();
+    assert!(running.active);
+    click(&mut h, widget::BUTTON, 0);
+    assert_eq!(view(&h).header.active, None);
+}
+
+/// `view` as pretty RON, against the golden `tests/views/<name>.ron`
+/// (written again with `UPDATE_VIEWS=1`).
+fn golden<T: serde::Serialize>(name: &str, view: &T) {
+    let pretty = ron::ser::PrettyConfig::default().new_line("\n");
+    let text = ron::ser::to_string_pretty(view, pretty).unwrap_or_else(|e| panic!("{e}")) + "\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/views/{name}.ron"));
+    if std::env::var_os("UPDATE_VIEWS").is_some() {
+        std::fs::write(&path, &text).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let golden = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; write it with UPDATE_VIEWS=1 and read it",
+            path.display()
+        )
+    });
+    assert_eq!(text, golden.replace("\r\n", "\n"));
+}
+
+/// The rules' tiny world, a few attempts of felling birch in, on its
+/// page's tab `tab`.
+fn tiny_world(tab: u8) -> (Sim, UiState) {
+    let mut sim = Sim::new(fixtures::tiny(), 1);
+    let (fell, _) = sim
+        .content
+        .actions
+        .find("fell_birch")
+        .unwrap_or_else(|| panic!("no fell_birch"));
+    let start = rules::Command::Start {
+        action: fell,
+        target: None,
+        until: rules::state::Until::Forever,
+    };
+    sim.apply_to(&start, &mut rules::event::Discard)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    sim.apply_to(
+        &rules::Command::Advance { steps: 1_000 },
+        &mut rules::event::Discard,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    let mut ui = UiState::on(PageRef::Page("woodland".to_owned()));
+    ui.tabs.insert(ui.page.clone(), tab);
+    (sim, ui)
+}
+
+#[test]
+fn the_cards_view_is_its_golden() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let (sim, ui) = tiny_world(0);
+    let text = Text::over(&ctx, &sim.content.text);
+    golden("cards_woodland", &cards::build(&sim, &ui, &text));
+}
+
+#[test]
+fn the_workbench_view_is_its_golden() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let (sim, ui) = tiny_world(1);
+    let text = Text::over(&ctx, &sim.content.text);
+    golden(
+        "workbench_woodland_saw",
+        &workbench::build(&sim, &ui, &text),
+    );
+}

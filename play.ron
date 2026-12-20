@@ -29,6 +29,23 @@
                 Is("/scene/data/focus/region", "Body"),
             ],
         ),
+        // Ticket 0404: a click on Woodcutting's first card starts it, the
+        // header's active strip follows, and an attempt completes (the card
+        // is no longer new; ticket 0406's bank page will show the log). The
+        // game is played by the mouse alone (ADR-0011), and play.ron has no
+        // pointer step until engine 3472: the tools-only channel
+        // `cheat_click_first` gives the shell the intents of that click.
+        (
+            name: "a click on the first card starts it and an attempt completes",
+            steps: [act("Confirm"), debug("cheat_click_first"), wait(12.0)],
+            expect: [
+                Is("/scene/data/header/page", "woodcutting"),
+                Is("/scene/data/header/active/action", "fell_birch"),
+                Is("/scene/data/page/Cards/cards/0/action", "fell_birch"),
+                Is("/scene/data/page/Cards/cards/0/active", "true"),
+                Is("/scene/data/page/Cards/cards/0/new", "false"),
+            ],
+        ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the
     // scenarios, then checks each part a finished game has through the
