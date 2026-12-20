@@ -1,23 +1,30 @@
-//! The soak harness (`docs/architecture.md` §14), its skeleton: a seeded
-//! player picks among `legal_commands` for a while, every pick must go
-//! through, and two runs of one seed end on one hash. Ticket 0207 adds
-//! saving and reloading the world after each command.
+//! The soak (`docs/architecture.md` §14): a seeded player picks among
+//! `legal_commands` 200 times, every pick must go through, two runs of
+//! one seed end on one hash, and saving and reloading the world after
+//! every command keeps its hash and changes nothing that follows (engine
+//! ticket 2527 replaces it).
 
 use rules::content::fixtures;
+use rules::save::{LoadNotes, SaveMeta, from_text, to_text};
 use rules::{Command, Sim};
 use shuyi_core::TurnRules;
 use shuyi_core::hash::StateHash;
+use shuyi_core::made::{ContentHash, Made};
 use shuyi_core::rng::SimRng;
 
 /// Commands each soak plays.
 const COMMANDS: usize = 200;
 
-/// Plays `COMMANDS` picks of seed `seed` and says the hash after each.
-fn soak(seed: u64) -> Vec<StateHash> {
+/// Plays `COMMANDS` picks of seed `seed` and says the hash after each;
+/// with `reload`, each command plays on the world saved and loaded back
+/// after the one before.
+fn soak(seed: u64, reload: bool) -> Vec<StateHash> {
     let mut sim = Sim::new(fixtures::tiny(), seed);
+    let made = Made::new("soak", ContentHash(sim.content.fingerprint));
+    let mut meta = SaveMeta::default();
     let mut rng = SimRng::stream(seed, "soak");
     let mut hashes = Vec::with_capacity(COMMANDS);
-    for _ in 0..COMMANDS {
+    for i in 0..COMMANDS {
         let legal = sim.legal_commands();
         assert!(!legal.is_empty(), "nothing legal");
         let n = u32::try_from(legal.len()).unwrap_or(u32::MAX);
@@ -31,7 +38,19 @@ fn soak(seed: u64) -> Vec<StateHash> {
             panic!("seed {seed}: legal {command:?} refused: {refusal:?}");
         }
         assert!(sim.world.skills.iter().all(|p| *p <= rules::Pts::MAX));
-        hashes.push(sim.hash());
+        let hash = sim.hash();
+        if reload {
+            let text = to_text(&sim, &made, &meta);
+            let (back, back_meta, notes) = match from_text(sim.content.clone(), &text) {
+                Ok(loaded) => loaded,
+                Err(e) => panic!("seed {seed}, command {i}: the save doesn't load: {e:?}"),
+            };
+            assert_eq!(back.hash(), hash, "seed {seed}, command {i}: {command:?}");
+            assert_eq!(notes, LoadNotes::default());
+            sim = back;
+            meta = back_meta;
+        }
+        hashes.push(hash);
     }
     hashes
 }
@@ -39,6 +58,21 @@ fn soak(seed: u64) -> Vec<StateHash> {
 #[test]
 fn legal_play_always_goes_through_and_replays() {
     for seed in [1, 150, 0xdead_beef] {
-        assert_eq!(soak(seed), soak(seed), "seed {seed} replayed differently");
+        assert_eq!(
+            soak(seed, false),
+            soak(seed, false),
+            "seed {seed} replayed differently"
+        );
+    }
+}
+
+#[test]
+fn saving_and_reloading_after_every_command_changes_nothing() {
+    for seed in [1, 150, 0xdead_beef] {
+        assert_eq!(
+            soak(seed, true),
+            soak(seed, false),
+            "seed {seed}: reloading changed the game"
+        );
     }
 }
