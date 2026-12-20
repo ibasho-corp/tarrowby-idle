@@ -1,0 +1,193 @@
+# Food and cooking
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+> "many player made resources are in excel sheets like a data mined cooking
+> recipe one....."
+
+(From the project brief. Nothing below is decided yet.)
+
+## Summary
+
+In Melvor, cooking feeds combat hit points. Here **cooking feeds every
+skill**:
+
+- **Hunger** makes you eat; the **Larder** eats for you.
+- What you eat sets **Nourishment** (a small gain bonus for every skill) and
+  four **food values** that each help one thing (stamina, regeneration,
+  favor, hunger).
+- Each dish gives a timed **Knack**: +10% gain to one skill, a different skill
+  for each player and each recipe, found by eating it.
+- Recipes are **containers × heat × ingredient groups**. Basic ones are known;
+  the rest are **discovered** in the Kitchen with hints.
+
+## 1. Hunger and the Larder
+
+- **Fullness** 0-100%, falling **1% per minute of work** (less with Sinew,
+  below). Resting and being away while idle don't make you hungry.
+- The **Larder** (a tab of the Bank) eats for you when fullness drops below
+  **40%** (a setting). You choose which foods are allowed and the order:
+  - best Nourishment first (default),
+  - a dish whose Knack matches the skill you're training,
+  - cheapest first.
+- A meal fills **20-60%** by its size: roughly one meal per **45 minutes**
+  of work, ~16 over 12 hours away.
+- Empty larder and 0% fullness: **Hungry**. Stamina regeneration is halved
+  and Nourishment fades. The work never stops.
+- There is **no thirst** (Wurm has one; it adds chores without choices).
+  Drinks are food with their own perks (§6).
+
+## 2. Nourishment
+
+Our name for Wurm's nutrition. A bar from 0 to 100%.
+
+| Nourishment | Skill gain (every skill) |
+|---|---|
+| 0-20% | ×0.90 |
+| 50% | ×1.00 |
+| 100% | ×1.05 (Wurmpedia: +1% per 10% above 50%) |
+
+Each meal has a Nourishment value:
+
+```
+meal Nourishment = 20% + QL × 0.5% + complexity × 3%     (at most 100%)
+```
+
+Eating moves your bar toward the meal's value, more for a bigger meal. So
+raw berries keep you near 25%; a QL 60 six-ingredient stew holds you near
+68%; a QL 95 feast near 100%. [tune]
+
+## 3. The four food values
+
+Wurm tracks calories, carbs, fats and proteins, combined from ingredients.
+We keep the four, with our own names and idle-friendly effects. Each is a
+bar from 0 to 100% that drains over about 8 hours of work and is filled by
+the dish's ingredients (meat and fish are high in Sinew, bread and grain in
+Staple, cheese, butter and oil in Richness, most cooked food in Vigour).
+
+| Ours | Wurm's | Effect above 50% (full effect at 100%) [tune] |
+|---|---|---|
+| **Vigour** | calories | stamina cost per attempt down, up to −20% |
+| **Staple** | carbs | stamina regeneration up, up to +20% |
+| **Richness** | fats | favor regeneration up to +20%; Rested drains up to 20% slower (Wurmpedia: fats slow sleep-bonus drain) |
+| **Sinew** | proteins | hunger falls up to 25% slower (Wurmpedia: proteins reduce food use) |
+
+A varied, complex meal fills all four. That makes the big mixed dishes worth
+cooking, as in Wurm ("the larger and more varied, the better").
+
+## 4. Knacks
+
+Our name for Wurm's affinities.
+
+### Meal Knacks (timed)
+
+- Every cooked dish gives a **Knack: +10% gain to one skill** for a while.
+- **Which skill** is fixed per player and per recipe (from the save's seed),
+  so two players' "trout stew" train different skills. Until you eat a dish,
+  its Knack shows **"???"**; after, the cookbook remembers.
+- Duration: **5 minutes × complexity × QL ÷ 50, at least 5 minutes** (a QL 50, complexity 4
+  stew gives 20 minutes) [tune]. Rare dishes last 10% longer, supreme 40%,
+  fantastic 90% (Wurmpedia).
+- Knacks on different skills run side by side. More of the same Knack adds
+  time (up to 4 hours a skill), not strength.
+- Finding a dish that trains your main skill, then cooking it at high QL,
+  is a long-tail goal that ties Cooking to every other skill.
+
+### Permanent Knacks
+
+- Every new game starts with **one permanent Knack** (+10%) in a random
+  skill (Wurm gives each character one).
+- While a **Spark** is open (`quality.md` §7), every successful attempt also
+  has a small chance to grant a permanent Knack in that skill: **1 in 500**,
+  then 1 in 1,000 with one Knack, 1 in 1,500 with two, and so on (Wurmpedia's
+  odds). Up to **5 per skill** (+50%). Expect one every few weeks.
+
+## 5. Recipes and the Kitchen
+
+### How a recipe is built
+
+| Part | Examples |
+|---|---|
+| Container | frying pan, cooking pot, saucepan, baking stone, pie dish, cake tin, roasting dish, jar, barrel, still |
+| Heat | none, campfire, oven |
+| Required ingredients | specific items or **groups**: any meat, any fish, any vegetable, any berry, any mushroom, any herb, any spice, any flour, any dairy, water, salt, oil |
+| Optional ingredients | each adds about +5 difficulty and raises complexity and the food values (Wurmpedia) |
+
+The dish's QL comes from the Cooking child skill, the ingredients' QL and
+the container's QL. Complexity counts the ingredients and the steps behind
+them (flour that was milled, meat that was minced).
+
+### Known and discovered
+
+- A **starter cookbook** of about **10 basic recipes** is known to everyone
+  (Wurm marks these green).
+- The rest are **discovered** on the Kitchen page: pick a container and heat,
+  put ingredients in the slots (up to 6), and **Taste** (free, instant):
+  - "This would make *a meat stew* when cooked." (a known recipe)
+  - "This may well work when cooked." (a new recipe: Cook it to learn it)
+  - "Try adding any spice." (part of a recipe)
+  - "This might work in a different container."
+  - "Nothing comes of this."
+  Hints point each player at their own random recipe for those ingredients
+  (Wurm's "lore").
+- **Recipe scraps** drop from some creatures, contracts and the travelling
+  merchant.
+- A learned recipe becomes a normal repeatable card on its Cooking tab.
+
+### How many
+
+| Phase | Recipes [tune] |
+|---|---|
+| Slice | 12 (Hot food cooking only) |
+| Homestead | about 80 (baking, milling, butchery, dairy basics) |
+| Full game | about 250 |
+
+The datamined Wurm cooking sheet can guide the **structure** (which
+containers, which groups, how complexity works). Every recipe name, number
+and combination is our own; the sheet's data goes to the private repository
+only.
+
+### Slice recipes (proposed names)
+
+| Dish | Container, heat | Ingredients |
+|---|---|---|
+| Fried meat | frying pan, campfire | any meat |
+| Fried fish | frying pan, campfire | any fish (when fishing arrives) |
+| Roast mushrooms | frying pan, campfire | any mushroom |
+| Berry mash | pot, none | any berry ×2 |
+| Forager's broth | pot, campfire | water, any vegetable or mushroom ×2 |
+| Meat stew | pot, campfire | water, any meat, any vegetable |
+| Hunter's stew | pot, campfire | water, any meat ×2, any herb, (any vegetable) |
+| Woodsman's hash | frying pan, campfire | any meat, any mushroom, (any herb) |
+| Bramble tart filling | pot, campfire | any berry ×3, (honey) |
+| Boar roast | roasting dish, campfire | boar meat, (any herb), (salt) |
+| Wolf-hide broth | pot, campfire | bone, water, (any herb) |
+| Campfire skewer | none, campfire | any meat, any vegetable |
+
+## 6. The cooking skills
+
+| Skill | Page tab | What it adds |
+|---|---|---|
+| Hot food cooking | Hot food | fried, boiled, stewed and roasted dishes |
+| Baking | Baking | bread, pies, cakes; needs an oven (a Masonry project) |
+| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** restores 20 stamina at once; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
+| Dairy | Dairy | butter, cheese, cream from the Ranch's milk |
+| Milling | Mill | flour from grain, salt from rock salt |
+| Butchering | Butchery page | corpses into meat, hide, fat, bone (`combat.md` §11) |
+
+## 7. Spoiling
+
+**Default: nothing spoils in the bank.** Pillar 3 (no losses for being away)
+wins over Wurm's decay. Corpses don't rot either; the queue just has a size
+limit. (An open question offers Wurm-style decay as an option.)
+
+## Where this came from
+
+Wurmpedia *Cooking* (cookbook, known and discovered recipes, lore hints,
+optional ingredients +5 difficulty, calories/carbs/fats/proteins and their
+effects, temporary affinities per player and per meal, rarity +10/+40/+90%,
+wine aging), *Affinity* (one starting affinity, the 15 s windows and their
+odds, +10% each up to 5), *Skills* (nutrition bonus). Names and numbers not
+from those pages are ours.

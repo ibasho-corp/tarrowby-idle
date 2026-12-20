@@ -1,0 +1,136 @@
+# Economy
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+(None yet. This file is an agent proposal.)
+
+## Summary
+
+Single-player, so there is no player market. Money comes from the
+**Trader** (who buys anything) and **contracts** (deliveries at a minimum
+QL). It goes on **bank space**, starter and replacement **tools**, a few
+things you can't make yet, and **rare stock** from a travelling merchant.
+QL and rarity set every price.
+
+## 1. Coins
+
+Wurm's four coins (the metals are generic English):
+
+| Coin | Worth |
+|---|---|
+| Iron (i) | the smallest |
+| Copper (c) | 100 iron |
+| Silver (s) | 100 copper |
+| Gold (g) | 100 silver |
+
+Prices are written like `1s 20c 5i`. [verify Wurm's ratios]
+
+Income targets [tune]:
+
+| When | Typical income |
+|---|---|
+| First hour | about 10c an hour selling made goods |
+| Day 3 | about 1s an hour |
+| Week 2 | about 10s an hour |
+| Month 2 | 1g a day from contracts and high-QL goods |
+
+## 2. Sale value
+
+```
+price = base value of the item
+      × QL factor
+      × rarity factor
+      × (100 − damage) ÷ 100
+```
+
+| QL | 1 | 10 | 20 | 30 | 50 | 70 | 80 | 90 | 95 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| QL factor [tune] | ×0.1 | ×0.2 | ×0.35 | ×0.55 | ×1.0 | ×1.8 | ×2.5 | ×3.5 | ×4.5 | ×6 |
+
+Rarity: rare ×2, supreme ×5, fantastic ×20. Base values are written at QL 50
+(a birch log 2i, an iron lump 15i, a hatchet 1c 20i [tune]).
+
+So **raising QL pays more than making more**: one QL 90 hatchet is worth
+about 10 QL 20 ones. That is pillar 1 in the economy.
+
+## 3. The bank
+
+| What | Proposed [tune] |
+|---|---|
+| Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
+| Start | **64 slots** |
+| Buy more | +8 slots from the Trader, **10c** for the first, ×1.5 each time, up to 25 times (264) |
+| Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry), a larder +8 for food |
+| Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops |
+
+Bank tools (meeting what Melvor Idle 2 added, from day one):
+
+- **Search**, **sort** (by default order, value, QL, name), **tag tabs**
+  (named by the player, with an icon), **placeholders** (an empty slot
+  keeps its place).
+- **Filters** by group (wood, metal, food...), by QL band, by rarity.
+- **Lock** an item so it can't be sold or used up.
+- **Sell below QL...**: sell every unit of an item under a QL line in one go
+  (respecting locks).
+- **Split stack** at a QL line (see `quality.md` §4).
+- An **item panel**: QL, damage, rarity, enchants, maker, value, "where from"
+  and "what uses it" links to the Almanac.
+- Badges: QL as a coloured bar under the icon (grey under 20, green 20-40,
+  blue 40-60, purple 60-80, orange 80-95, gold 95+); rarity as the frame;
+  damage as a thin red bar.
+
+## 4. The Trader
+
+Always available from the Shop row in the sidebar.
+
+**Buys**: anything not locked, at the full price above. Bulk sell with a
+quantity box, "all", "all but 1".
+
+**Sells** (at 2× value):
+
+| Stock | Notes |
+|---|---|
+| Starter tools at QL 20 | hatchet, saw, pickaxe, hammer, whetstone, carving knife, file, mallet, shovel, rake, sickle, needle, scissors... so a broken tool never strands you |
+| Basic supplies | salt, string, nails (until you make your own), seeds for the first crops |
+| Bank slots | as above |
+| Plain gear | cloth hood, cloth shirt (the slice has no armour crafting) |
+
+**The travelling merchant** [tune]: once per game day a cart brings **3
+special offers**: a tool or weapon at QL 40-60, a rare ingredient or seed, a
+meditation rug, a recipe scrap. It leaves after a day. A small "come back
+later" reason that is never mandatory.
+
+## 5. Contracts (the notice board)
+
+Our own take on a task board (not Melvor's Slayer or Township tasks). From
+the Homestead phase.
+
+- The board shows **3 contracts**, refreshed once per game day; you can
+  swap one a day for free.
+- A contract asks for a delivery **at a minimum QL**: "20 iron lumps at QL
+  30+", "a hatchet at QL 50+", "6 trout stews at QL 25+", or a hunt: "bring
+  4 wolf pelts".
+- Reward: **1.5× to 3× the sale value** in coins, sometimes plus a recipe,
+  a seed, a rug, or a cosmetic.
+- Contracts scale with your skills, so they always ask for something you
+  can just about make: a reason to push QL past "good enough".
+
+## 6. Money sinks
+
+| Sink | Why |
+|---|---|
+| Bank slots | the classic idle sink, softened by building storage |
+| Replacement tools early | until you can make good ones |
+| Merchant offers | rare seeds, rugs, recipe scraps |
+| Hiring help on projects [later, optional] | pay coins to skip a project part's labour, never its materials |
+| Repair is free | (the QL cost of repair is the sink) |
+
+Not proposed: upkeep or rent (Wurm's deed upkeep). It punishes absence and
+breaks pillar 3.
+
+## Where this came from
+
+Wurm's coins and its trader NPC; Melvor's bank slots, shop and sell modes;
+Melvor Idle 2's bank placeholders, tags and named tabs. Numbers are ours.

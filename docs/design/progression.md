@@ -1,0 +1,148 @@
+# Progression: the first ten minutes to the long arc
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+(None yet. This file is an agent proposal.)
+
+## Summary
+
+The game opens small (one clearing, a few tools, about 9 sidebar rows) and
+grows into a homestead with ~130 skills. The first hour teaches the core
+chain (**gather → refine → make → improve**) and the first meal; the first
+day teaches **time away**; the first week brings the **big choices**
+(priest or improver, a deity, a meditation path); months go to **QL 90+,
+high enchants and the great beasts**. Every beat below is a target the
+balance bots measure.
+
+## 1. The start
+
+| What you have | Proposed |
+|---|---|
+| Place | a clearing at the edge of a wood, with a stream (water is free) |
+| Stations, already built | a campfire, a small forge with an anvil, a cooking pot |
+| Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, whetstone |
+| Coins | 50c |
+| Bank | 64 slots |
+| Knack | one permanent Knack in a random skill |
+| Skills | 1.0 everywhere; characteristics 19.5 |
+
+A one-line **guide** at the top of the page suggests the next step until
+the player dismisses it. It never blocks anything.
+
+## 2. The first ten minutes
+
+| Minute | What happens | Why it matters |
+|---|---|---|
+| 0 | New game lands on **Woodcutting**. "Fell a young birch": 6 s, about 55%, QL 6-10 | the card shows chance, pips, time and QL from the first second |
+| 1-3 | Gain pop-ups on every attempt; Woodcutting crosses **2.000000**, a flash and a toast | the decimal skill and the whole-number moment |
+| 3 | You have logs: **Carpentry** appears. Carve shafts and kindling with the carving knife | a page appears because you can use it |
+| 4 | **Firemaking** appears: light the forge with kindling and a log (hot for 20 minutes) | Wurm's "the forge must be hot" rule, a light upkeep |
+| 5-7 | **Mining**: rock shards, then iron ore (needs 3) | the second resource |
+| 8 | **Smithing**: smelt iron ore into lumps (QL 8-12) | refining; QL carries from ore to lump |
+| 10 | The guide shows **work orders**: "mine 20 iron ore, then smelt it all" | the game keeps going without you |
+
+At 10 minutes: Woodcutting about 3, Mining 2, Carpentry 2, Firemaking 2,
+Smithing 1.5. [tune]
+
+## 3. The first hour
+
+| Around | Beat |
+|---|---|
+| 15 min | Smith iron nails; sell a batch to the Trader for your first coins |
+| 20 min | **Combat** appears: large rats at the Woodland Edge. Your hatchet is your weapon. First kill gives meat and a pelt |
+| 25 min | **Cooking**: fry the meat. Eating it reveals its **Knack**: "+10% Mining for 5 minutes". The cookbook remembers |
+| 25 min | **Foraging**: berries and mushrooms for better meals |
+| 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
+| 35 min | The **Improve** tab opens (Blacksmithing 5). The pickaxe asks for: hammer, whetstone, **pelt** (from the rat), water, a lump. Improve it from 12 to 20 |
+| 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
+| 50 min | Buy the first bank expansion (10c) or save for a better saw |
+| 60 min | A **Spark** may have opened (one every ~3 hours of work); the guide explains it the first time |
+
+At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,
+Blacksmithing ~7, Carpentry ~6, Firemaking ~5, Fighting ~4, Foraging ~4,
+Hot food cooking ~3; the tool skills Hatchet, Pickaxe, Hammer and Saw 3-5;
+characteristics 19.6.
+
+## 4. The first day
+
+- Before leaving, the guide suggests: **cook a stack of meals** (about 16
+  for 12 hours), set the **larder**, queue **work orders** ("mine iron,
+  smelt it, smith nails until out of lumps").
+- Coming back: the **"While you were away"** card. 12 hours of mining and
+  smelting: Mining from ~10 to ~25, a few thousand ore turned into lumps and
+  nails, 15 meals eaten, perhaps 4 rares. If it stopped ("out of fuel after
+  6 h"), it says so and when.
+- **Old Forest** opens at Fighting 15. The first tool at **QL 25+**.
+- By the end of day 1 the main skill is near **30** (`skills.md` pace
+  targets), others 10-20.
+
+## 5. The first week (Homestead phase content)
+
+| Day | Beats |
+|---|---|
+| 1-2 | Pick a **deity** at the Shrine; start daily prayers. Build a **bed** (Fine carpentry): away time past the cap now becomes **Rested** |
+| 2-3 | First **projects**: a stone oven (Masonry) for baking, a storage shed (+16 slots). First **fields** sown; the first animals in a pen |
+| 3-4 | **Meditation 15**: choose a path. The first level comes 12 hours later |
+| 3-5 | The **notice board**: contracts at a minimum QL push you past "good enough". Fen and Riverbank opens (Fighting 25) |
+| 5-7 | **Faith 30**: the first real fork. Ordain (enchants, but no more improving) or stay a layperson who improves |
+| 7 | Main skill about **50**, a few others 30-40, Fighting about 30; characteristics about **25**; tools at QL 40-50; a supreme is likely by now |
+
+## 6. The long arc
+
+| When | Beats |
+|---|---|
+| Month 1 | main skill ~70 and climbing slowly; QL 60-70 tools and gear; enchants at power 40-60; path level 6; Highland Crags and Deep Caves; first Great Beast attempts |
+| Months 2-3 | main skill **90+** for the focused; the three star metals (Mining 70/80/90); the Sunderings; path level 9-10; contracts for QL 80+ work |
+| Months 4-6 | skills toward **99**; enchants near power 100; path level 12 (about 78 days after joining); the Sunder King; most skills above 30 |
+| Beyond | 100.000000 in a skill; a fantastic item; every recipe discovered; the Ledger at 100% |
+
+### The Ledger
+
+Our completion tracker (not Melvor's Completion Log): per-group pages
+listing skills crossed 30 / 50 / 70 / 90 / 100, items made at QL 50 / 70 /
+90, every rarity found, recipes discovered, creatures slain, Great Beasts,
+path levels. A percentage for each and in total. Some entries give a small
+cosmetic (a frame, a title).
+
+## 7. The vertical slice
+
+The first playable build proves the core loop end to end.
+
+**In it:**
+
+| Area | Content |
+|---|---|
+| Skills with actions (8) | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Blacksmithing, Hot food cooking, Fighting |
+| Skills that rise passively (~22) | Smithing, Cooking, Nature, Normal fighting, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, the 7 characteristics |
+| Pages | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character; Arms and Tools as read-only sheets; Bank, Shop, Log, Settings |
+| Content | 3 trees (birch, pine, oak) in 3 ages; rock and 3 ores (iron, copper, tin); planks, shafts, handles, a crate and a stool; smelting 3 metals, nails, 4 tool heads, 4 assembled tools; metal improving; 12 hot-food recipes; Woodland Edge with 4 creatures (Normal mode, fixed drops); the Trader |
+| Systems | QL everywhere, tool wear and breaking, Familiarity, work orders (3 slots), stamina and resting, hunger and the larder, the save, time away with the summary card |
+| Look | the glyph look (no bought art yet), the palette and frames of `ui.md` |
+
+**Not in it:** projects (stations are given), Rested (no bed yet), Sparks
+and rarity, faith, meditation, farming, the ranch, armour, the notice board.
+
+**Done when** (the bots measure these on the slice) [tune]:
+
+| Beat | Target for a "casual" bot |
+|---|---|
+| First whole number crossed | ≤ 3 minutes |
+| First lump smelted | ≤ 10 minutes |
+| First kill | ≤ 25 minutes |
+| First tool made | ≤ 35 minutes |
+| First improve success | ≤ 40 minutes |
+| A tool at QL 20 | ≤ 60 minutes |
+| 12 hours away | the summary is right and matches live play exactly |
+| Stalls | the bot never sits idle more than 5 minutes without the header saying why |
+
+The build plan delivers the slice in order: first gathering, carpentry,
+smithing, bank, shop, saves, time away and combat; then foraging,
+firemaking, cooking and hunger as their systems land.
+
+## Where this came from
+
+The phases in [`roster.md`](roster.md), the build plan's milestones ([`../plan/build-plan.md`](../plan/build-plan.md)),
+Melvor's onboarding complaints ("I had to use the wiki"). Beats and numbers
+are ours.

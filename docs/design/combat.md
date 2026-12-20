@@ -1,0 +1,213 @@
+# Combat
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+(None yet. This file is an agent proposal. The cost of death is design
+question D04.)
+
+## Summary
+
+Idle auto-combat like Melvor (pick an area, pick a creature, the swings
+happen on timers), shaped by Wurm:
+
+- **Your weapon's skill** does the hitting, helped by **Fighting** (the
+  parent) and a **fight mode** (Aggressive, Normal, Defensive), each its own
+  skill.
+- **Focus** builds during a fight; **stance** aims at a creature's weak zone.
+- You take **wounds**, not hit points. Food doesn't heal; **natural healing
+  and First aid** do. You **retreat** on your own before it goes badly.
+- Kills leave **corpses**: butcher them for meat, hide, fat and bone, which
+  feed Cooking, Leatherworking and the Apothecary. Combat is part of the
+  crafting web, not a separate game.
+- Death is mild: your gear takes damage, nothing is lost (D04).
+
+## 1. The fight loop
+
+1. Pick an **area**, then a **creature** (or "any in this area").
+2. You and the creature each have a **swing timer** (your weapon's speed vs
+   the creature's).
+3. Each of your swings is a **skill check**: your effective weapon skill vs
+   the creature's defense, using the same chance table as all actions
+   (`actions-and-time.md` §2).
+4. A hit deals damage; the creature's swings do the same to you, against
+   your defense.
+5. At 0 health the creature dies: loot, a corpse, gain. The next one
+   appears after a short pause (3-5 s).
+6. If your wounds pass the **retreat line**, you step back, heal, and come
+   back on your own.
+
+Each swing trains the **weapon's skill** (and its group: a longsword trains
+Longsword and Swords), the **fight mode's skill**, and **Fighting**. Fighting
+grows best against creatures near your own strength; easy kills teach little
+(Wurm). Each creature shows a label against you: **Easy / Fair / Hard /
+Deadly**.
+
+## 2. Your numbers
+
+```
+to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL bonus
+            versus the creature's defense
+damage    = weapon damage range
+            × weapon QL (×0.5 at QL 0, ×1.5 at QL 100, after damage)
+            × Might (+0.5% per point above 20)
+            × mode × focus
+            × 1.5 on a critical hit (Wurmpedia: PvE crits deal 150%)
+            − the creature's armour against that damage kind
+your defense = Finesse + Defensive fighting ÷ 10 + shield skill + mode + armour
+```
+
+Critical hits: **5%** base, **+10%** when your stance matches the creature's
+weak zone [tune].
+
+## 3. Fight modes
+
+| Mode | Unlocks | Effect [tune] | Trains |
+|---|---|---|---|
+| Normal | from the start | balanced | Normal fighting |
+| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Aggressive fighting |
+| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Defensive fighting |
+
+The mode is Melvor's "attack style" choice with Wurm's names and rules. The
+slice has Normal only.
+
+## 4. Focus
+
+A meter from 0 to 5 that fills during a fight: **+1 every 3 hits**, up to a
+cap of **1 + Fighting ÷ 20** (5 at Fighting 80). Each level gives **+4% to
+hit and +4% damage**. A single blow of more than 10 wounds knocks it down one
+level. It resets each fight, so long fights against big creatures ramp up.
+
+## 5. Stance and weak zones
+
+Three zones: **High** (head), **Mid** (body and arms), **Low** (legs and
+feet). You pick a stance before or during a fight. Each creature has a weak
+zone (data, shown once you've killed it 10 times): aiming there gives
++10% crit chance. A small knowledge puzzle per creature, then set and forget.
+
+## 6. Special moves
+
+Passive moves at Fighting thresholds (our names) [tune]:
+
+| Fighting | Move | Effect |
+|---|---|---|
+| 30 | Sweep | in Aggressive mode, every 8th swing strikes twice |
+| 50 | Riposte | in Defensive mode, a parry gives a free swing |
+| 70 | Hamstring | with a Low stance, a crit slows the creature's swings 20% for 10 s |
+| 90 | Skull-ringer | with a High stance, a crushing crit stuns for 2 s |
+
+## 7. Wounds, healing and retreat
+
+| What | Proposed [tune] |
+|---|---|
+| Health | 100 (+0.3% per Might point above 20) |
+| Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
+| Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
+| First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
+| Retreat line | **70%** wounds by default (a setting): you step back, heal to 20%, and return |
+| Food | does **not** heal (Wurm); it keeps stamina up. Swings cost stamina like heavy work |
+
+Retreating is what makes idle combat safe: a fight you can't win turns into
+a slow loop of fight, retreat, heal, not a death spiral.
+
+## 8. Death (D04)
+
+- At 100 wounds you fall. You wake at the homestead **60 seconds** later at
+  half health.
+- **Every worn item and your weapon take 10 damage.** No items, coins or
+  skill are lost.
+- With "keep fighting" on, you go back. **Three deaths within an hour stop
+  combat** (safety, especially while away), with a note in the Log.
+
+## 9. Gear
+
+| Slot | Covers zone | From |
+|---|---|---|
+| Head | High | Cloth tailoring, Leatherworking, Chain and Plate armour smithing |
+| Torso, Arms, Hands | Mid | same |
+| Legs, Feet | Low | same |
+| Main hand | | weapon (any weapon group), or a tool used as a weapon (hatchet, carving knife) |
+| Off hand | | shield (6 shield skills) |
+| Neck, 2 rings | | Jewelry smithing (Breadth phase) |
+
+Armour reduces damage by kind (at QL 50; ×1.5 at QL 100) [tune] [verify
+Wurm's armour table]:
+
+| Armour | Crush | Slash | Pierce | Bite | Burn | Cold | Swing speed |
+|---|---|---|---|---|---|---|---|
+| Cloth | 5% | 10% | 5% | 10% | 5% | 15% | |
+| Leather | 15% | 15% | 10% | 20% | 10% | 10% | |
+| Studded leather | 20% | 20% | 15% | 25% | 10% | 10% | −2% |
+| Chain | 15% | 35% | 25% | 30% | 5% | 5% | −5% |
+| Plate | 35% | 40% | 30% | 40% | 10% | 5% | −10% |
+
+Shields: a chance to **block** a blow completely, from the shield's skill and
+QL (about 10% at skill 20, 35% at 90 [tune]); Shield bashing adds a small
+stun chance. Gear wears with use and needs repair and improving, which ties
+fighters into Smithing, Tailoring and Repairing.
+
+## 10. Areas and creatures
+
+Generic animals keep their names; Wurm-coined monsters and named uniques
+are replaced by our own (`naming.md`). All numbers [tune].
+
+| Area | Fighting band | Creatures (health · defense · damage kind) | Unlock |
+|---|---|---|---|
+| **Woodland Edge** | 1-25 | large rat (20 · 3 · bite), wild boar (45 · 8 · pierce), black wolf (70 · 14 · bite), brown bear (140 · 18 · slash) | start (slice) |
+| **Old Forest** | 15-35 | wild dog (60 · 15 · bite), black bear (120 · 22 · slash), huge spider (90 · 20 · pierce + venom), mountain lion (110 · 26 · slash) | Fighting 15 |
+| **Fen and Riverbank** | 25-45 | crab (100 · 45 · crush, armoured), anaconda (160 · 30 · crush), crocodile (180 · 34 · bite) | Fighting 25 |
+| **Highland Crags** | 35-60 | goblin (120 · 38 · slash), cave bug (150 · 50 · pierce), troll (260 · 40 · crush), grizzly bear (240 · 44 · slash) | Fighting 35 + Climbing 10 |
+| **Deep Caves** | 50-75 | deep troll (360 · 52 · crush), ember spider (260 · 50 · burn), stone-eye (480 · 55 · crush) | Fighting 50 + a lamp |
+| **The Sunderings** | 65-90 | sunder-hound (320 · 66 · bite), sunder-caller (300 · 60 · cold, casts), sunder-brute (600 · 70 · crush), sunder-warlord (900 · 80 · slash) | Fighting 65 |
+| **Great Beasts** (one at a time, a long respawn) | 55-100 | the Grey Matriarch (600), the Saltmaw (1,000), the Mossback Chieftain (1,200), the Stone-eye Elder (1,600), the Sunder King (2,500) | an area's kill count |
+
+Creature **attack** roughly equals its defense ± 5, and its **swing** is
+2.2-3.5 s.
+
+### Creature variants
+
+Each spawn may roll a variant (our list, in the spirit of Wurm's creature
+types) [tune]:
+
+| Variant | Weight | Effect | Loot |
+|---|---|---|---|
+| (none) | 60 | | normal |
+| Young | 10 | −30% health and damage | less meat, lower QL |
+| Hardy | 10 | +25% health | ×1.1 |
+| Wary | 8 | +20% defense | ×1.1 |
+| Frenzied | 6 | +20% swing speed, −15% defense | ×1.2 |
+| Sickly | 3 | −20% everything | half |
+| Old | 2 | +10% everything | better hide and bone QL |
+| Alpha | 1 | +50% everything | double, plus a rare drop chance |
+
+## 11. Loot and butchering
+
+- **Slice**: each kill drops a small fixed bundle (meat, sometimes a pelt or
+  bone) at a QL from the creature.
+- **Homestead phase**: kills leave a **corpse**. With **auto-butcher** on,
+  you spend a Butchering action on it between fights (slower overall, but
+  full yields: 2-6 meat, a hide or pelt, fat, bones, horns, teeth or
+  feathers, QL from Butchering skill, knife QL and the creature). The
+  **corpse queue** holds 10; past that, kills give the small fixed bundle.
+  Nothing is lost for being away.
+- Some creatures drop **recipe scraps** (Wurm: trolls and goblins carry their
+  own recipes), coins, or for Alphas and Great Beasts a rare material.
+
+## 12. Later combat (Breadth phase)
+
+- **Archery**: a bow opens each fight with 2-3 shots before the creature
+  closes; uses arrows (Fletching).
+- **Tamed companions** (Animal taming): one fights beside you; Taunting pulls
+  blows off it.
+- **Hunt contracts** on the notice board (`economy.md` §5).
+- **Siege** (Extras phase): crew war machines against raider camps as a
+  slow event track.
+
+## Where this came from
+
+Wurmpedia *Fighting* and the fight-mode skills (modes, focus capped by
+Fighting, defensive stances near weapon skill 50, crits at 150% in PvE),
+*Quality level* (the low-QL lift for weapons and armour), Wurm's creature
+types and butchering. Melvor's auto-combat loop as the genre base. Numbers
+and names are ours.

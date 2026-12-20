@@ -1,20 +1,57 @@
-# Game design decisions
+# Game design
 
-Nick decides how the game plays. Each `00xx` ticket asks him (the
-`ask-nick` skill: options from real games + "describe your own") and
-records the answer here as a concrete, implementable rule set.
-Implementation tickets treat these files as the source of truth and never
-invent answers that aren't here (AGENTS.md, hard rule 3).
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
-The game design document (GDD) in the private repository,
-`private/docs/gdd/`, sums the whole design up in one readable document. It
-summarizes and never decides: this folder stays the source of truth.
+Nick decides how the game plays. Each file here describes one area of the
+game as a concrete set of rules, with numbers. Implementation tickets treat
+these files as the source of truth and never invent design that isn't here.
+
+**Everything in this folder is an agent proposal until Nick confirms it.**
+Each file carries the line "Proposed by the agent, 2026-12-19; Nick to
+confirm". When Nick answers a question (through a `00xx` ticket and the
+`ask-nick` skill), the file gets `Decided: <date>`, `Source: ticket NNNN` and
+a *Nick's words* section with his answer quoted, and the row below changes to
+"decided".
+
+The game's title is a placeholder held in one variable (see
+[`naming.md`](naming.md)). These files say "the game" or `{game}`.
+
+How to read the numbers:
+
+- A plain number is the proposed starting value.
+- **[tune]** marks a number the balance bots will move to hit the targets
+  given in the same file. Nick confirms the *target*, not the knob.
+- **[verify]** marks a remembered Wurm Online fact that someone should check
+  on Wurmpedia before we lean on it.
+- **D01-D08** are the design questions filed as tickets 0002-0009 (each
+  with the agent's default; work proceeds on the default until Nick
+  answers). All questions are collected in [`open-questions.md`](open-questions.md).
 
 What the game is, in Nick's words (2026-12-19), until `00xx` tickets turn
 it into rules: an incremental / idle game with the skills and depth of a
 sandbox crafting MMO (the facts researched from Wurmpedia, ADR-0002), with
 a UI that takes heavy inspiration from Melvor Idle without copying it.
 
+## What covers what
+
 | Topic | File | Ticket | Status |
 | ----- | ---- | ------ | ------ |
-| *(none yet: the first `00xx` tickets fill this table)* | | | |
+| The 4 pillars every other choice is checked against | [`pillars.md`](pillars.md) | to file (00xx) | Proposed, Nick to confirm |
+| The skill roster: every skill id, the 30 pages in 8 groups, the phases | [`roster.md`](roster.md) | 0301 builds the data | Proposed, Nick to confirm |
+| Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, tool skills, the 7 characteristics, all 30 skill pages | [`skills.md`](skills.md) | to file (00xx) | Proposed, Nick to confirm |
+| Quality (QL): materials, averaged stacks, the improve loop, damage and repair, rarity | [`quality.md`](quality.md) | to file (00xx) | Proposed, Nick to confirm |
+| Actions and time: timers, success chance, Familiarity, work orders, stamina, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01) + to file | Proposed, Nick to confirm |
+| Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | to file (00xx) | Proposed, Nick to confirm |
+| Combat: idle auto-combat, fight modes, focus, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04) + to file | Proposed, Nick to confirm |
+| Food and cooking: hunger, Nourishment, the four food values, meals, Knacks, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | to file (00xx) | Proposed, Nick to confirm |
+| Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
+| The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07) + to file | Proposed, Nick to confirm |
+| Progression: the first 10 minutes, first hour, first week, the long arc, the vertical slice | [`progression.md`](progression.md) | 0006 (D05), 0009 (D08) + to file | Proposed, Nick to confirm |
+| Names: the title variable, the rename table (Wurm nouns to our own), our system names | [`naming.md`](naming.md) | 0007 (D06) + to file | Proposed, Nick to confirm |
+| Questions for Nick, each with options from real games and the agent's default | [`open-questions.md`](open-questions.md) | 0002-0009 (D01-D08) + new | Waiting on Nick |
+
+The readable game design document (GDD) that sums all of this up lives in
+the private repository (`private/docs/gdd/`), because it names real Wurm
+Online sources and the art plan. It summarizes and never decides: this
+folder stays the source of truth (AGENTS.md rule 3). It is rewritten as
+decisions land.

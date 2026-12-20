@@ -1,0 +1,139 @@
+# Names: the title, the renames, our words
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+> "no it will not be the final title we can brainstorm other titles before
+> launch keep it as a variable to easily change"
+
+(Nick's answer when asked whether to keep "Wurmvor Idle" as the in-game
+title. The rest of this file is an agent proposal.)
+
+## 1. The title is one variable
+
+- The title lives in **one place**: the game's settings file (`shuyi.ron`,
+  `app.name`, with the web page title kept equal to it by a test).
+- Every piece of player text writes **`{game}`** instead of the name, and the
+  game fills it in. No art, file name, save or text hard-codes it.
+- The working title is **"Wurmvor Idle"**. It **will not ship**: "Wurm" is
+  Code Club AB's trademark, and the name leans on Melvor's.
+- Before the first build anyone else plays, two hidden ids must also be
+  final (the app id and the save folder name), because changing them later
+  orphans saves (D06).
+
+### A starting list for the title brainstorm
+
+Not checked for trademarks yet; only a seed for Nick's own ideas.
+
+| Title | Why |
+|---|---|
+| **Hearthwright** | home, fire and making; fits the homestead |
+| **Kindling & Ore** | the two first resources; plain and warm |
+| **The Long Improve** | the improve loop as the game's heart |
+| **Ironbark** | wood and metal, the two main chains |
+| **Tallow & Iron** | rough, handmade, old-world |
+| **Homestead Ledger** | the parchment-ledger look |
+| **Wildhold** | a clearing held against the wilds |
+| **Lumps & Logs** | playful, for a lighter tone |
+
+## 2. What never ships
+
+### Wurm Online's proper nouns
+
+Generic English words Wurm also uses are fine (iron, wolf, troll, axe,
+prayer, the skill names). Wurm's **coined names** and **distinctive sets**
+are not.
+
+| Category | Wurm's | Ours |
+|---|---|---|
+| Game and world | Wurm, Wurm Online, Wurm Unlimited, Wurmpedia | `{game}`; never named in the game |
+| Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
+| Their groups | Body, Mind, Soul | **Brawn, Wits, Spirit** |
+| Skill display names | Miscellaneous items, Cartography, Meditating, Dairy food making | **Tools, Mapmaking, Meditation, Dairy** |
+| Rarity moment | "Moment of inspiration" | **Spark** |
+| Sleep bonus | Sleep bonus | **Rested** |
+| Affinities | Affinity | **Knack** |
+| Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Vigour, Staple, Richness, Sinew** |
+| Cooking hints | Lore | **Taste** |
+| Achievements | Journal | **Ledger** |
+| Settlement | Deed, settlement, village | **Homestead** |
+| Rarity tiers (the set) | rare, supreme, fantastic | working labels for now; proposed display names **Rare, Masterwork, Fabled** (see open questions) |
+| Creature types | fierce, angry, raging, slow, greenish, lurking, sly, hardened, scared, diseased, champion... [verify] | **Young, Hardy, Wary, Frenzied, Sickly, Old, Alpha** |
+| Deities | Fo, Magranon, Vynora, Libila, and the demigods and ascended | **Tavra, Sevrine, Oskeld, Vosk** (no one-to-one mapping: two light, one neutral, one dark) |
+| Divine places and events | Valrei, Altar of Three, Bone Altar, Hunt of the Ancients | none |
+| Kingdoms | Jenn-Kellon, Mol Rehan, Horde of the Summoned, Freedom Isles, and others | none (no kingdoms) |
+| Servers | Independence, Deliverance, Exodus, Celebration, Pristine, Release, Xanadu, Chaos, Elevation, Defiance, Cadence, Harmony, Melody | areas named by landscape: **Woodland Edge, Old Forest, Fen and Riverbank, Highland Crags, Deep Caves, the Sunderings** |
+| Moon metals (the set) | Seryll, Glimmersteel, Adamantine | the **star metals**: **Skyiron, Dawnsilver, Hollowgold** (found in deep veins where stars fell; Mining 70 / 80 / 90) |
+| Rifts and their creatures | rift, Rift Beast, Rift Ogre, Rift Caster, Rift Summoner, Rift Warmaster... [verify] | **the Sunderings**: sunder-hound, sunder-brute, sunder-caller, sunder-warlord; boss **the Sunder King** |
+| Unique and coined creatures | Troll King, Goblin Leader, Forest Giant, Kyklops, the coloured dragons and drakes, Avatars, Hell hound, Lava fiend, Lava spider, Fog spider, Sea serpent | **the Mossback Chieftain**, **stone-eye** and **the Stone-eye Elder**, **ember spider**, **the Saltmaw**, **the Grey Matriarch**; no dragons, avatars or fiends |
+| Spells (functions kept, names ours) | Wind of Ages, Circle of Cunning, Blessings of the Dark, Flaming Aura, Frostbrand, Life Transfer, Rotting Touch, Oakshell, Wild Growth / Humid Drizzle, Opulence | **Quickhand, Lessonmark, Hollow Bargain, Kindled Blade, Rimebite, Marrowdrink, Gnawing Blight, Barkhide, Green Tide, Larder's Grace** |
+| Other spells | Bloodthirst, Nimbleness, Mind Stealer, Aura of Shared Pain, Web Armour, Venom, Courier, Dark Messenger, Lurker in the Woods/Deep/Dark, Mole Senses, Genesis, Light of Fo, Scorn of Libila, Holy Crop, Ritual of the Sun, Charm Animal, Rebirth, Fungus, Morning Fog, Strongwall, Tangleweave | none (our own list: `spirit.md` §5) |
+| Rite spells | rites | **Rites** (generic word, our effect) |
+| Meditation paths | Path of Love, Hate, Knowledge, Power, Insanity | **Stillwater, Embers, the Lantern, the Mountain, the Moth** |
+| Path titles | Initiate, Eager, Explorer, Sheetfolder, Desertmind, Hierophant, Eidolon, Sovereign, Deva, Harbinger... | our own ladders (`spirit.md` §7) |
+| Religion terms | Spirit Templar, "white light / black light" | none; "light" and "dark" only as plain words |
+| Items | sorcery items, Valrei artifacts, strange bone, rift stone/crystal/wood, moon-metal items | none; **sunder-shards** as our late material |
+| Training dummy | practice doll | **training post** |
+| Coined plant | wemp (Wurm's rope fibre) | **hemp** |
+
+### Melvor Idle's names and trade dress
+
+Never: Melvor, Golbin, Golbin Raid, Township, Astrology, Agility (as a
+skill), Slayer and Slayer Coins, Summoning tablets, Runecrafting, Herblore,
+Mastery Pool, Mastery Token, Mastery Guilds, Skillcape, "Welcome Back!",
+Ancient Relics, Throne of the Herald, Atlas of Discovery, Into the Abyss,
+Abyssal levels, Corruption, Alt. Magic, Passive Pillars, Completion Log,
+the Bronze-Iron-Steel-Mithril-Adamant-Rune-Dragon ladder, the
+Normal-Oak-Willow-Teak-Maple-Mahogany-Yew-Magic-Redwood ladder, its pet
+names, its icons, sounds, colours and card look. (`ui.md` §6 lists what we
+do instead.)
+
+Words Melvor and RuneScape also use but Wurm owns as plain English skills
+stay: Woodcutting, Mining, Fishing, Firemaking, Cooking, Smithing,
+Fletching, Prayer, Archaeology, Farming. If the art direction wants more
+distance, Archaeology could become **Delving**.
+
+## 3. Our own words (glossary)
+
+| Word | Meaning |
+|---|---|
+| **QL** | quality level, 0-100, on every item |
+| **Spark** | a short window in which work can come out rare |
+| **Rested** | stored double skill gain, earned while away past the cap |
+| **Knack** | +10% gain to one skill: timed from meals, or permanent |
+| **Nourishment** | how well fed you are; a small gain bonus to every skill |
+| **Vigour, Staple, Richness, Sinew** | the four food values |
+| **Familiarity** | per-action skill from repetition, 0-100, never spent |
+| **Work orders** | the action queue |
+| **Homestead** | your base: projects, stations, storage, the notice board |
+| **Project** | a multi-part build (forge, oven, bed, ship) |
+| **Station** | a finished project that unlocks or improves actions |
+| **Larder** | the food rules that eat for you |
+| **Taste** | the free hint when experimenting in the Kitchen |
+| **Trader** | the shop that buys and sells |
+| **Travelling merchant** | a daily cart of special offers |
+| **Notice board / contracts** | deliveries at a minimum QL for coins |
+| **Retreat line** | the wound level at which you step back from a fight |
+| **Great Beasts** | the bosses |
+| **The Sunderings** | the late-game area of torn ground |
+| **Star metals** | Skyiron, Dawnsilver, Hollowgold |
+| **Ledger** | the completion tracker |
+| **Almanac** | the in-game encyclopedia generated from the data |
+| **While you were away** | the away summary card |
+
+## 4. How the rule is kept
+
+- A **deny list** of every Wurm and Melvor name above sits with the game's
+  data; loading content that contains one is an error.
+- Anything taken from Wurmpedia or player spreadsheets (recipe tables, item
+  lists) goes **only to the private repository**, renamed. Structure may
+  follow a sheet; every name, number and combination is our own.
+- Generic Wurm items (whetstone, pelt, lump, shaft, plank) and generic
+  animals keep their names.
+
+## Where this came from
+
+the agent's research notes on the source MMO (§16, the rename list) and on Melvor Idle's UX (§5) (the lists of
+what not to copy), [`roster.md`](roster.md) §2 (the characteristic
+labels). Every proposed name here is new and Nick may replace any of them.
