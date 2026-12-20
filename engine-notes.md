@@ -145,3 +145,48 @@ drops its workaround.
   so every later line keeps its number, and names the material of a
   copy a parse problem falls in. Part of the data-table proposal (P7),
   for Nick's OK.
+
+## No wall time for a game, and no time missed while it runs (engine 2794, proposal P1)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs wall clock` (nothing on a game's wall
+  time: the hits are examples that say they read no clock), `docs
+  Resume` (the screens' page), and the source: `SystemEvent::Resume` carries no duration
+  (`crates/platform/src/platform.rs`), `App` forgets the time it was
+  away on `Resume`, the frame cap drops a slow frame's steps past
+  `MAX_STEPS`, and nothing hands a game the time of day or the time
+  since its save was written (engine 2794 covers only the load).
+- **Expected:** the engine hands a game wall time, or the time it didn't
+  run, at load and while it runs (a hidden tab, a laptop asleep, a pushed
+  screen, dropped steps), so an idle game credits it without reading a
+  clock itself, and the tools stay exact.
+- **What the game does (ticket 0402):** `crates/game/src/clock.rs` is
+  the one file that reads wall time, with `miniquad::date::now()` (the
+  engine backend's own source, on the desktop and the web; `miniquad` at
+  the version `Cargo.lock` holds, no features of its own, named directly
+  because cargo-deny reports `macroquad`'s soundness advisory,
+  RUSTSEC-2025-0035, for a direct dependency).
+  Only the binary installs it (`game::run`); the tools, the Harness and
+  `play.ron` have no clock, so only ticks move their time.
+  `session::Session::frame` turns each frame's gap into owed time (a
+  minute or more is one `Away`, less joins the frame's `Advance`), and a
+  load credits the time since the save. A test
+  (`clock::tests::only_this_file_reads_the_wall_time`) keeps every other
+  file off the clock. Drop the file and the owed-time arithmetic when 2794
+  and P1 land (P1 is a research proposal, for Nick's OK).
+
+## No catch-up runner for hours of simulated time (proposal P4)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Where:** a turn game's time moves by its commands; nothing in the
+  engine runs a long command over several frames within a frame budget,
+  nor keeps a bounded history for a game played for months (`History`
+  keeps every command).
+- **Expected:** a runner that slices a long advance over frames by a
+  work budget, and a history bounded by checkpoints.
+- **What the game does (ticket 0402):** `Session::frame` sends
+  `CatchUp` slices of ten simulated minutes until about 8 ms of the
+  frame are used (one a frame with no clock, so the tools stay exact),
+  holding the live ticks meanwhile; `session::ring::RecentLog` keeps a
+  checkpoint and the commands since (`Advance`s merged), rolled every ten
+  minutes of play, as the crash record.

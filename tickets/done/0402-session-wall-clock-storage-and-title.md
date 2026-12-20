@@ -103,7 +103,7 @@ Estimated size: about 1,500 changed lines.
   `install`, `now_ms() -> Option<u64>`. `game::run()` installs the
   system clock; the tools, the Harness and `play.ron` never do. A test
   (`only_this_file_reads_the_wall_time`) scans `src/` so no other file
-  reads the time. `macroquad = "=0.4.16"` (the version `Cargo.lock`
+  reads the time. `miniquad = "=0.4.11"` (the version `Cargo.lock`
   holds), default features off, in the workspace and the game crate;
   `serde` and `ron` join the game crate for the save's head.
 - `session/mod.rs`: `Session` (`new_game`, `load`, `frame`,
@@ -156,6 +156,11 @@ Estimated size: about 1,500 changed lines.
 
 **Deviations.**
 
+- The clock depends on `miniquad` (what `macroquad::miniquad` re-exports,
+  at the version `Cargo.lock` holds) rather than `macroquad`: as a direct
+  dependency, `macroquad` makes `cargo deny check` fail on its soundness
+  advisory RUSTSEC-2025-0035, which it reports only for a workspace's
+  own dependencies; `miniquad` has none, and no gate is changed.
 - `save_prev` rotates before a write every 10 min of play (and whenever
   it is missing), only from a save that reads, rather than before every
   write: a 20 s autosave would leave a "previous" save only 20 s old.
