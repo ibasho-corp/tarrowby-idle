@@ -729,13 +729,14 @@ pub enum Event {
     Project(projects::ProjectEvent), Farm(farm::FarmEvent), Ranch(ranch::RanchEvent), Track(tracks::TrackEvent),
     AwayOver(Box<AwayReport>),
 }
-pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), ToolBroke(ItemId), UntilMet, BankFull, Died, Rule(&'static str) }
+pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), ToolBroke(ItemId), UntilMet, BankFull, Died, Rule(Cow<'static, str>) }   // Deserialize too: saved in an open away run's report
 
-pub trait Sink { fn push(&mut self, e: Event); }
+pub trait Sink { fn push(&mut self, e: Event); fn now(&mut self, _now: Steps) {} }   // `now`: advance_by's time before each pass's firings (the report's stop time)
 /// Live sink: coalesces Gained/Got/Used of the same key within one command, keeps at most `cap`.
 pub struct VecSink { pub events: Vec<Event>, pub cap: u16, pub dropped: u32 }
 impl Sink for VecSink {}
-impl Sink for AwayReport {}    // folds into counts
+impl Sink for AwayReport {}    // folds into counts; skills/chars are read from the world after each CatchUp slice
+impl Sim { pub fn apply_to(&mut self, c: &Command, sink: &mut dyn Sink) -> Result<(), Refusal>; }   // apply into any sink (checked first)
 ```
 
 **The state never reads a sink.** A property runs the same commands through both sinks and
@@ -1020,8 +1021,9 @@ pub struct AwayReport {
     pub stopped: Option<(StopReason, Steps /* when, from the start */)>,
     pub skills: BTreeMap<SkillId, (Pts, Pts)>, pub chars: BTreeMap<CharId, (Pts, Pts)>,
     pub got: BTreeMap<StackKey, (u64, u64 /* ql_sum */)>, pub used: BTreeMap<StackKey, u64>,
-    pub made: u32, pub broke: Vec<ItemId>, pub eaten: BTreeMap<ItemId, u32>,
+    pub completions: u64, pub made: u64, pub broke: Vec<ItemId>, pub eaten: BTreeMap<ItemId, u32>,
     pub kills: BTreeMap<CreatureId, u32>, pub deaths: u32, pub rarities: [u32; 3], pub coins: i64,
+    pub from: Steps /* World.now at Away */, pub at: Steps /* the latest events' time (Sink::now) */,
 }
 ```
 
