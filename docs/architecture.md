@@ -1452,7 +1452,8 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub hint: String,
-                       pub toasts: Vec<ToastView>, pub modal: Option<ModalView>, pub hover: Option<HoverRef> }
+                       pub toasts: Vec<ToastView>, pub floaters: Vec<FloaterView>, pub modal: Option<ModalView>,
+                       pub hover: Option<HoverRef> }
 pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView), Combat(CombatView), Bank(BankView),
                     Shop(ShopView), Homestead(HomesteadView), Plots(PlotsView), Pens(PensView), Shrine(ShrineView),
                     Meditation(MeditationView), Kitchen(KitchenView), Character(CharacterView), Log(LogView),
@@ -1482,8 +1483,11 @@ pub struct BankView { pub search: String, pub tabs: Vec<TabView>, pub tab: u8, p
                       pub scroll: u16, pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
 pub struct SlotView { pub holding: String, pub icon: IconRef, pub count: String, pub ql_band: u8, pub rarity: u8,
                       pub damage: Option<u8>, pub locked: bool, pub new: bool, pub selected: bool }
-pub enum ModalView { CatchingUp { done: u64, total: u64 }, Away(AwayView), Confirm(ConfirmView),
-                     Quantity(QuantityView), ItemMenu(ItemMenuView), StorageFull }
+// ticket 0405: the frame's parts once, the body by kind (view/overlay.rs)
+pub struct ModalView { pub title: String, pub close: Option<String> /* None: the catch-up bar, which no click closes */,
+                       pub buttons: Vec<ButtonView>, pub body: ModalBody }
+pub enum ModalBody { CatchingUp(CatchingUpView /* done, total, note */), Away(AwayView), Confirm(ConfirmView),
+                     Quantity(QuantityView), ItemMenu, StorageFull(Vec<String>) }
 ```
 
 Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (pure, tested) and
@@ -1552,6 +1556,13 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
   report: time away and simulated, what ran and when/why it stopped, per-skill before→after with
   decimals and whole points crossed, items in/out with average QL, food eaten, kills, deaths,
   sparks and rares, Rested earned; Continue. Shown for gaps ≥ 5 min; shorter ones are a toast.
+- As built (ticket 0405): toast kinds `Got`, `Level`, `Coins`, `Broke`, `Rare`, `Stopped`, `Refused`,
+  `Away` (`view/overlay.rs`); skill gains are floaters only, rising over the page's corner above the
+  toasts until the cards' painter anchors them over the active card. A click on a toast dismisses
+  it. A modal's hits are `MODAL` items: its buttons by index, `hit::BOX`, `hit::OUTSIDE` (the
+  dimmed page) and `hit::CLOSE`; a click outside (the page, the sidebar, the header) closes it and
+  still reaches the sidebar. The log page lists the log's last 100 lines. Quantity's count is for a
+  `QuantityFor` (`Start(action)` now: do it N times; 0406 adds the bank's).
 
 ### 13.9 Pages (roster.md §3 plus fixed pages)
 

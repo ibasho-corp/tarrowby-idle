@@ -251,3 +251,35 @@ drops its workaround.
   gives, read from the frame's view, after the frame's own input. The
   Harness tests click for real (`Harness::click` on the painters' hits).
   Drop the channel when engine 3472 lands.
+
+## A modal over a running simulation (engine 2367, parked)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `Transition::Push` of a dialog screen: the screen under it
+  gets no `update`, so the world under a question or the away report
+  would stop (`cargo shuyi docs overlay`: an overlay lets the screen
+  below show through, but only the top screen updates).
+- **Expected:** an overlay screen that takes only its own actions and
+  pointer, so the screen below keeps running (engine 2367, parked).
+- **What the game does (ticket 0405):** every modal (the catch-up bar,
+  the away report, Confirm, Quantity, the item menu's frame, the
+  bank-full notice) is a `ModalView` the shell builds and paints over its
+  own page (`shell/modal.rs`, `skin/glyph/modal.rs`): a `MODAL` hit over
+  the dimmed page (its click closes the modal), one over the box, one per
+  button and the close mark. The world, the sidebar and the header go on
+  under it.
+
+## Toasts, floating text and a message log (engine 4102, 3277, 2766)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs toast` finds no toast widget (only a
+  quest skill's mention of one); `crates/ui` at the pin has no toast
+  queue, no rising text and no message log.
+- **Expected:** a HUD toast queue with merging by key and lifetimes
+  (4102), text that rises and fades (3277), a message log (2766).
+- **What the game does (ticket 0405):** `shell/toasts.rs` keeps toasts
+  merged by key within 60 ticks, 180 ticks of life (600 for a rare find
+  or a broken tool), at most five, each kind able to be turned off;
+  floaters for skill gains over 60 ticks; the log's last 100 lines for
+  the log page. Ages count the frame's ticks; the glyph skin paints them
+  (`skin/glyph/toasts.rs`).
