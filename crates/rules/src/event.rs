@@ -114,6 +114,24 @@ pub enum Event {
         /// Why.
         why: StopReason,
     },
+    /// Units or an instance were sold (ticket 0406).
+    Sold {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u64,
+        /// Their quality.
+        ql: Ql,
+    },
+    /// Units or instances were bought (ticket 0406).
+    Bought {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u64,
+        /// Their quality.
+        ql: Ql,
+    },
     /// Money changed.
     Coins {
         /// By how much, in the smallest coin.

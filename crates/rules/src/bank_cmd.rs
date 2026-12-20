@@ -1,24 +1,526 @@
-//! Bank commands: selling, selling below a quality, locking, splitting; coins.
+//! Bank commands (`docs/architecture.md` §7.3, §10.1; ticket 0406):
+//! selling, selling everything below a quality, locking, splitting a
+//! stack at a quality line; and what an item sells for.
 //!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1).
+//! A sale pays `ItemDef.value × price_by_ql(ql) × sell_ratio` (and, for a
+//! damaged instance, × the share it isn't damaged), with one floor at the
+//! end (`apply_mults`). A locked stack or instance never sells, nor does
+//! an instance being worn or worked on. Every sale says what went
+//! (`Event::Sold`) and what it paid (`Event::Coins`).
+//!
+//! Rarity's price factor waits for the rarity system (T40), which makes
+//! the first rare items: until then a rare unit sells as a common one.
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::Sink;
+use crate::command::Holding;
+use crate::content::Content;
+use crate::event::{Event, Sink};
+use crate::ids::{InstanceId, ItemId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::{Activity, World};
+use crate::units::{Coins, Mult, Ql, apply_mults};
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BankCmd {}
+pub enum BankCmd {
+    /// Sells `count` units of a stack (at most all of them), or an
+    /// instance (`count` is then ignored).
+    Sell {
+        /// The stack or instance.
+        what: Holding,
+        /// How many units of a stack.
+        count: u64,
+    },
+    /// Sells every unlocked stack whose average quality is below `below`
+    /// and every unlocked instance of lower quality: of `item` only, or of
+    /// every item with `None`.
+    SellBelow {
+        /// The item, or every item.
+        item: Option<ItemId>,
+        /// The quality line: what is below it sells.
+        below: Ql,
+    },
+    /// Locks a stack or an instance (never sold; a locked stack keeps its
+    /// slot when empty), or unlocks it.
+    Lock {
+        /// The stack or instance.
+        what: Holding,
+        /// Locked or not.
+        on: bool,
+    },
+    /// Sets `item`'s split: units coming in below `below` go to a stack of
+    /// their own (tier 1). `None` clears it and puts each tier-1 stack
+    /// back into its tier-0 stack. A stack keeps only its average, so the
+    /// units already in it stay where they are.
+    Split {
+        /// The item.
+        item: ItemId,
+        /// The quality line, or `None` to clear it.
+        below: Option<Ql>,
+    },
+}
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here; its ticket refuses with `Refusal::NotYet` until it lands.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &BankCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// What `count` units of `item` at quality `ql`, damaged `damage`, sell
+/// for: the item's value × the price by quality × the sell ratio × the
+/// share it isn't damaged (cut to a `Mult`), floored once.
+#[must_use]
+pub fn sale_value(content: &Content, item: ItemId, ql: Ql, damage: Ql, count: u64) -> Coins {
+    let core = &content.tuning.core;
+    let base = content.items.get(item).value.0.saturating_mul(count);
+    let by_ql = core.price_by_ql.at(i64::from(ql.0));
+    let whole = Ql::MAX.0.saturating_sub(damage.0.min(Ql::MAX.0));
+    let undamaged = Mult(whole / (Ql::MAX.0 / Mult::SCALE));
+    Coins(apply_mults(base, &[by_ql, undamaged, core.sell_ratio]))
+}
+
+/// Whether instance `id` is worn, or the item the activity works on.
+#[must_use]
+pub fn in_use(world: &World, id: InstanceId) -> bool {
+    fn target(activity: &Activity) -> Option<InstanceId> {
+        match activity {
+            Activity::Working(work) => work.target,
+            Activity::Resting { then, .. } => target(then),
+            _ => None,
+        }
+    }
+    world.equipped.values().any(|&worn| worn == id) || target(&world.activity) == Some(id)
+}
+
+/// Applies `cmd`. An id this world doesn't hold is `Unknown`; selling
+/// nothing, or something locked or in use, is a `Rule` refusal.
+pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    match *cmd {
+        BankCmd::Sell { what, count } => {
+            let paid = sell(sim, what, count, sink)?;
+            pay(sim, paid, sink);
+            Ok(())
+        }
+        BankCmd::SellBelow { item, below } => sell_below(sim, item, below, sink),
+        BankCmd::Lock { what, on } => {
+            let bank = &mut sim.world.bank;
+            let locked = match what {
+                Holding::Stack(key) => bank.stacks.get_mut(&key).map(|s| &mut s.locked),
+                Holding::Instance(id) => bank.instances.get_mut(&id).map(|i| &mut i.locked),
+            };
+            *locked.ok_or(Refusal::Unknown)? = on;
+            // An empty stack was kept only for its lock.
+            if let Holding::Stack(key) = what
+                && !on
+                && bank.count(key) == 0
+            {
+                bank.stacks.remove(&key);
+            }
+            Ok(())
+        }
+        BankCmd::Split { item, below } => {
+            if item.0 >= sim.content.items.len() || !sim.content.items.get(item).stack {
+                return Err(Refusal::Unknown);
+            }
+            let bank = &mut sim.world.bank;
+            if let Some(line) = below {
+                bank.splits.insert(item, line.clamp(Ql::MIN_MADE, Ql::MAX));
+                return Ok(());
+            }
+            bank.splits.remove(&item);
+            let low: Vec<_> = bank
+                .stacks
+                .keys()
+                .copied()
+                .filter(|k| k.item == item && k.tier == 1)
+                .collect();
+            for key in low {
+                let Some(stack) = bank.stacks.remove(&key) else {
+                    continue;
+                };
+                let kept = bank
+                    .stacks
+                    .entry(crate::state::StackKey { tier: 0, ..key })
+                    .or_default();
+                kept.count = kept.count.saturating_add(stack.count);
+                kept.ql_sum = kept.ql_sum.saturating_add(stack.ql_sum);
+                kept.locked |= stack.locked;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Sells `what` (`count` units of a stack), says what it paid.
+fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result<Coins, Refusal> {
+    let content = sim.content.clone();
+    let world = &mut sim.world;
+    match what {
+        Holding::Stack(key) => {
+            let stack = world.bank.stack(key).ok_or(Refusal::Unknown)?;
+            if stack.locked {
+                return Err(Refusal::Rule("refused.locked"));
+            }
+            let n = count.min(stack.count);
+            if n == 0 {
+                return Err(Refusal::Rule("refused.nothing_to_sell"));
+            }
+            let ql = world.bank.take(key, n);
+            sink.push(Event::Sold {
+                item: key.item,
+                count: n,
+                ql,
+            });
+            Ok(sale_value(&content, key.item, ql, Ql::ZERO, n))
+        }
+        Holding::Instance(id) => {
+            let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
+            if instance.locked {
+                return Err(Refusal::Rule("refused.locked"));
+            }
+            if in_use(world, id) {
+                return Err(Refusal::Rule("refused.in_use"));
+            }
+            let (item, ql, damage) = (instance.item, instance.ql, instance.damage);
+            world.bank.instances.remove(&id);
+            sink.push(Event::Sold { item, count: 1, ql });
+            Ok(sale_value(&content, item, ql, damage, 1))
+        }
+    }
+}
+
+/// Sells everything of `item` (or every item) below `below` that may be
+/// sold; refused when that is nothing.
+fn sell_below(
+    sim: &mut Sim,
+    item: Option<ItemId>,
+    below: Ql,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
+    if item.is_some_and(|i| i.0 >= sim.content.items.len()) {
+        return Err(Refusal::Unknown);
+    }
+    let of_item = |i: ItemId| item.is_none_or(|want| want == i);
+    let bank = &sim.world.bank;
+    let mut what: Vec<Holding> = bank
+        .stacks
+        .iter()
+        .filter(|(k, s)| of_item(k.item) && !s.locked && s.count > 0 && s.ql() < below)
+        .map(|(k, _)| Holding::Stack(*k))
+        .collect();
+    what.extend(
+        bank.instances
+            .iter()
+            .filter(|(id, i)| {
+                of_item(i.item) && !i.locked && i.ql < below && !in_use(&sim.world, **id)
+            })
+            .map(|(id, _)| Holding::Instance(*id)),
+    );
+    if what.is_empty() {
+        return Err(Refusal::Rule("refused.nothing_to_sell"));
+    }
+    let mut paid = Coins(0);
+    for holding in what {
+        paid = Coins(paid.0.saturating_add(sell(sim, holding, u64::MAX, sink)?.0));
+    }
+    pay(sim, paid, sink);
+    Ok(())
+}
+
+/// Adds `paid` to the purse and says so.
+fn pay(sim: &mut Sim, paid: Coins, sink: &mut dyn Sink) {
+    sim.world.coins = Coins(sim.world.coins.0.saturating_add(paid.0));
+    sink.push(Event::Coins {
+        delta: i64::try_from(paid.0).unwrap_or(i64::MAX),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::fixtures;
+    use crate::event::VecSink;
+    use crate::state::{Instance, Rarity, StackKey};
+    use shuyi_core::TurnRules;
+
+    fn sim() -> Sim {
+        Sim::new(fixtures::tiny(), 3)
+    }
+
+    fn item(sim: &Sim, name: &str) -> ItemId {
+        match sim.content.items.find(name) {
+            Some((id, _)) => id,
+            None => panic!("no item {name}"),
+        }
+    }
+
+    fn run(sim: &mut Sim, cmd: BankCmd) -> Result<Vec<Event>, Refusal> {
+        sim.apply(&crate::Command::Bank(cmd))
+    }
+
+    #[test]
+    fn the_sale_value_is_value_by_ql_by_ratio_floored_once() {
+        let sim = sim();
+        let log = item(&sim, "log_birch"); // 2i at QL 50
+        let c = &sim.content;
+        // QL 50: x1.0, ratio 40%: 10 logs = 20i x 0.4 = 8i.
+        assert_eq!(sale_value(c, log, Ql(500_000), Ql::ZERO, 10), Coins(8));
+        // QL 75: x2.5 -> 3 logs = 6i x 2.5 x 0.4 = 6i.
+        assert_eq!(sale_value(c, log, Ql(750_000), Ql::ZERO, 3), Coins(6));
+        // QL 25: x0.55 -> 1 log = 2 x 0.55 x 0.4 = 0.44: floored to 0;
+        // 100 of them 44i, not 100 x 0.
+        assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 1), Coins(0));
+        assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 100), Coins(44));
+        // A hatchet (1c 20i) at QL 50, half damaged: 120 x 0.5 x 0.4 = 24i.
+        let hatchet = item(&sim, "hatchet");
+        assert_eq!(
+            sale_value(c, hatchet, Ql(500_000), Ql(500_000), 1),
+            Coins(24)
+        );
+        assert_eq!(sale_value(c, hatchet, Ql(500_000), Ql::MAX, 1), Coins(0));
+    }
+
+    #[test]
+    fn selling_a_stack_pays_and_takes_the_units() {
+        let mut sim = sim();
+        let log = item(&sim, "log_birch");
+        let key = sim.world.bank.put(log, Rarity::Common, 10, Ql(500_000));
+        let coins = sim.world.coins;
+        let events = run(
+            &mut sim,
+            BankCmd::Sell {
+                what: Holding::Stack(key),
+                count: 4,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            events,
+            vec![
+                Event::Sold {
+                    item: log,
+                    count: 4,
+                    ql: Ql(500_000)
+                },
+                Event::Coins { delta: 3 }, // 8 x 0.4 = 3.2
+            ]
+        );
+        assert_eq!(sim.world.coins, Coins(coins.0 + 3));
+        assert_eq!(sim.world.bank.count(key), 6);
+        // More than held sells what there is; the emptied stack goes.
+        run(
+            &mut sim,
+            BankCmd::Sell {
+                what: Holding::Stack(key),
+                count: u64::MAX,
+            },
+        )
+        .unwrap();
+        assert_eq!(sim.world.bank.stack(key), None);
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::Sell {
+                    what: Holding::Stack(key),
+                    count: 1
+                }
+            ),
+            Err(Refusal::Unknown)
+        );
+    }
+
+    #[test]
+    fn locked_and_worn_things_never_sell() {
+        let mut sim = sim();
+        let log = item(&sim, "log_birch");
+        let key = sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
+        run(
+            &mut sim,
+            BankCmd::Lock {
+                what: Holding::Stack(key),
+                on: true,
+            },
+        )
+        .unwrap();
+        let before = sim.hash();
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::Sell {
+                    what: Holding::Stack(key),
+                    count: 1
+                }
+            ),
+            Err(Refusal::Rule("refused.locked"))
+        );
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::SellBelow {
+                    item: None,
+                    below: Ql::MAX
+                }
+            ),
+            Ok(vec![
+                // Only the two tools sell: the logs are locked.
+                Event::Sold {
+                    item: item(&sim, "hatchet"),
+                    count: 1,
+                    ql: Ql(200_000)
+                },
+                Event::Sold {
+                    item: item(&sim, "saw"),
+                    count: 1,
+                    ql: Ql(200_000)
+                },
+                // QL 20: x0.46. Hatchet 120 x 0.46 x 0.4 = 22, saw 90 -> 16.
+                Event::Coins { delta: 38 },
+            ])
+        );
+        assert_ne!(sim.hash(), before);
+        assert_eq!(sim.world.bank.count(key), 5);
+        // A worn instance stays.
+        let id = sim.world.new_instance();
+        let saw = item(&sim, "saw");
+        sim.world
+            .bank
+            .instances
+            .insert(id, Instance::new(saw, Ql(100_000)));
+        let slot = sim.content.slots.ids().next().unwrap();
+        sim.world.equipped.insert(slot, id);
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::Sell {
+                    what: Holding::Instance(id),
+                    count: 1
+                }
+            ),
+            Err(Refusal::Rule("refused.in_use"))
+        );
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::SellBelow {
+                    item: Some(saw),
+                    below: Ql::MAX
+                }
+            ),
+            Err(Refusal::Rule("refused.nothing_to_sell"))
+        );
+    }
+
+    #[test]
+    fn sell_below_sells_only_below_the_line() {
+        let mut sim = sim();
+        let log = item(&sim, "log_birch");
+        let oak = item(&sim, "log_oak");
+        sim.world.bank.slots = 10;
+        let low = sim.world.bank.put(log, Rarity::Rare, 2, Ql(200_000));
+        let high = sim.world.bank.put(log, Rarity::Common, 3, Ql(400_000));
+        let other = sim.world.bank.put(oak, Rarity::Common, 3, Ql(100_000));
+        let events = run(
+            &mut sim,
+            BankCmd::SellBelow {
+                item: Some(log),
+                below: Ql(400_000),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            events[0],
+            Event::Sold {
+                item: log,
+                count: 2,
+                ql: Ql(200_000)
+            }
+        );
+        assert_eq!(events.len(), 2);
+        assert_eq!(sim.world.bank.count(low), 0);
+        assert_eq!(sim.world.bank.count(high), 3, "at the line: kept");
+        assert_eq!(sim.world.bank.count(other), 3, "another item: kept");
+        // Every item: the tools at QL 20 and the oak go.
+        run(
+            &mut sim,
+            BankCmd::SellBelow {
+                item: None,
+                below: Ql(250_000),
+            },
+        )
+        .unwrap();
+        assert_eq!(sim.world.bank.count(other), 0);
+        assert!(sim.world.bank.instances.is_empty());
+    }
+
+    #[test]
+    fn an_unlocked_empty_stack_goes_and_splits_merge_back() {
+        let mut sim = sim();
+        let log = item(&sim, "log_birch");
+        sim.world.bank.slots = 10;
+        let key = sim.world.bank.put(log, Rarity::Common, 1, Ql(300_000));
+        run(
+            &mut sim,
+            BankCmd::Lock {
+                what: Holding::Stack(key),
+                on: true,
+            },
+        )
+        .unwrap();
+        sim.world.bank.take(key, 1);
+        assert_eq!(sim.world.bank.used(), 3, "kept for its lock");
+        run(
+            &mut sim,
+            BankCmd::Lock {
+                what: Holding::Stack(key),
+                on: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(sim.world.bank.used(), 2);
+        run(
+            &mut sim,
+            BankCmd::Split {
+                item: log,
+                below: Some(Ql(300_000)),
+            },
+        )
+        .unwrap();
+        let low = sim.world.bank.put(log, Rarity::Common, 2, Ql(100_000));
+        let high = sim.world.bank.put(log, Rarity::Common, 2, Ql(500_000));
+        assert_eq!((low.tier, high.tier), (1, 0));
+        run(
+            &mut sim,
+            BankCmd::Split {
+                item: log,
+                below: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(sim.world.bank.count(low), 0);
+        assert_eq!(sim.world.bank.count(high), 4);
+        assert_eq!(sim.world.bank.stack(high).unwrap().ql(), Ql(300_000));
+        let hatchet = item(&sim, "hatchet");
+        assert_eq!(
+            run(
+                &mut sim,
+                BankCmd::Split {
+                    item: hatchet,
+                    below: None
+                }
+            ),
+            Err(Refusal::Unknown),
+            "an instance item has no stack to split"
+        );
+    }
+
+    #[test]
+    fn a_sale_sends_its_events_to_any_sink() {
+        let mut sim = sim();
+        let log = item(&sim, "log_birch");
+        let key = sim.world.bank.put(log, Rarity::Common, 10, Ql(500_000));
+        let mut sink = VecSink::new(0);
+        let cmd = crate::Command::Bank(BankCmd::Sell {
+            what: Holding::Stack(key),
+            count: 10,
+        });
+        sim.apply_to(&cmd, &mut sink).unwrap();
+        assert_eq!(sink.events.len(), 2);
+        assert_eq!(StackKey::common(log), key);
+    }
 }
