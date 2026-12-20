@@ -1,0 +1,611 @@
+//! The action engine's formulas (`docs/architecture.md` §9), each as a
+//! worked example on `fixtures::tiny()` (its stand-in curves are in
+//! `content/fixtures.rs`): effective skill, chance, time, quality, gain and
+//! its shares, the tool pick, wear and breaking, familiarity, stamina and
+//! rest, the fixed six draws, and the plan a card shows being the one a
+//! completion rolls.
+
+use std::sync::Arc;
+
+use rules::content::fixtures::{TINY, tiny};
+use rules::content::{Content, ContentFile};
+use rules::state::{Activity, Instance, Rarity, StackKey, Until};
+use rules::units::Curve;
+use rules::work::check::{self, Parts};
+use rules::work::gain::{self, Basis};
+use rules::work::{familiarity, quality, tools};
+use rules::{
+    ActionId, Chance, Command, Event, InstanceId, ItemId, Mult, Pts, Ql, Refusal, Sim, SkillId,
+    StopReason, gear,
+};
+use shuyi_core::TurnRules;
+use shuyi_core::rng::SimRng;
+
+fn sim() -> Sim {
+    Sim::new(tiny(), 7)
+}
+
+fn action(sim: &Sim, name: &str) -> ActionId {
+    match sim.content.actions.find(name) {
+        Some((id, _)) => id,
+        None => panic!("no action {name}"),
+    }
+}
+
+fn item(sim: &Sim, name: &str) -> ItemId {
+    match sim.content.items.find(name) {
+        Some((id, _)) => id,
+        None => panic!("no item {name}"),
+    }
+}
+
+fn skill(sim: &Sim, name: &str) -> SkillId {
+    match sim.content.skills.find(name) {
+        Some((id, _)) => id,
+        None => panic!("no skill {name}"),
+    }
+}
+
+fn start(action: ActionId, until: Until) -> Command {
+    Command::Start {
+        action,
+        target: None,
+        until,
+    }
+}
+
+/// The instance of the start part's tool `name`.
+fn tool(sim: &Sim, name: &str) -> InstanceId {
+    let item = item(sim, name);
+    match sim
+        .world
+        .bank
+        .instances
+        .iter()
+        .find(|(_, i)| i.item == item)
+    {
+        Some((id, _)) => *id,
+        None => panic!("no {name} owned"),
+    }
+}
+
+/// The tiny content with a few more rows for the cases it lacks: a tool
+/// skill on a second saw, an action whose tool only helps, one that
+/// never fails, and a skill that gains nothing on failure.
+fn extended() -> Arc<Content> {
+    let extra = r#"(
+        skills: [
+            (id: "sawing", kind: Tool, icon: "skill_sawing"),
+            (id: "picking", kind: Main, fail_gain: "0", icon: "skill_picking"),
+        ],
+        items: [
+            (id: "bow_saw", tags: ["tool"], material: "oak", weight: "1kg", value: "2c",
+             icon: "saw", tool: (kind: "saw", skill: "sawing")),
+        ],
+        actions: [
+            (id: "gather_twigs", skill: "woodcutting", kind: Gather, time: "3s",
+             min_time: "1s", difficulty: "0", base_gain: "0.01",
+             tool: (kind: "felling", need: Helps, wear: "0.01"),
+             outputs: [(item: "log_birch")]),
+            (id: "stack_logs", skill: "woodcutting", kind: Gather, time: "2s",
+             difficulty: "90", base_gain: "0.01", never_fails: true,
+             outputs: [(item: "log_birch")]),
+            (id: "pick_bark", skill: "picking", kind: Gather, time: "2s",
+             difficulty: "90", base_gain: "0.01", outputs: [(item: "log_birch")]),
+        ],
+        text: {
+            "skill.sawing": "Sawing", "skill.picking": "Picking",
+            "item.bow_saw": "Bow saw", "item.bow_saw.about": "A saw on a bow.",
+            "action.gather_twigs": "Gather twigs", "action.stack_logs": "Stack logs",
+            "action.pick_bark": "Pick bark",
+        },
+    )"#;
+    let files = [
+        ContentFile {
+            path: "tiny.ron",
+            text: TINY,
+        },
+        ContentFile {
+            path: "extra.ron",
+            text: extra,
+        },
+    ];
+    match Content::build(&files) {
+        Ok(content) => Arc::new(content),
+        Err(errors) => panic!("doesn't build: {errors:?}"),
+    }
+}
+
+#[test]
+fn felling_birch_worked_example() {
+    let sim = sim();
+    let fell = action(&sim, "fell_birch");
+    let plan = sim.plan(fell, None).unwrap();
+    // Woodcutting 1, a QL 20 hatchet (tool_bonus 0..100 -> 0..10: +2),
+    // Might 19.5 (char_bonus is 0 below 20), no familiarity.
+    assert_eq!(
+        plan.parts,
+        Parts {
+            skill: Pts::ONE,
+            parent: Pts::ZERO,
+            tool_skill: Pts::ZERO,
+            tool: Pts(2_000_000),
+            char: Pts::ZERO,
+            familiarity: Pts::ZERO,
+        }
+    );
+    assert_eq!(plan.eff, Pts(3_000_000));
+    assert_eq!((plan.difficulty, plan.margin), (Pts::ZERO, 3_000_000));
+    // success: 50% at 0, 98% at +40: +3 is 50% + 48% x 3/40.
+    assert_eq!(plan.chance, Chance(536_000_000));
+    // 360 steps x speed(3) 0.985 x tool_speed(20) 0.96 = 340.4.
+    assert_eq!(plan.steps, 340);
+    // ql_from_skill(3) = 3.97, under the birch's cap of 40; spread 60-100%.
+    assert_eq!(plan.target, Ql(39_700));
+    assert_eq!(plan.spread, (Mult(6_000), Mult::ONE));
+    assert_eq!(plan.ql, (Ql(23_820), Ql(39_700)));
+    // 0.05 x 340/600 x chance_factor(53.6%) 0.9424 x headroom(1) 0.99.
+    assert_eq!(plan.gain, Pts(26_434));
+    assert_eq!(plan.gain_fail, Pts(26_434), "the skill's failures gain all");
+    // Without the hatchet's +2: 51.2%, a little nearer the peak.
+    assert_eq!(plan.pre_tool, (Pts(27_511), Pts(27_511)));
+    assert_eq!(plan.stars, 4);
+    assert_eq!(plan.gain_per_hour, Pts(16_793_364));
+    // 53.6% of 216,000 / 340 attempts, one log each.
+    assert_eq!(plan.made_per_hour_milli, 340_517);
+    assert_eq!(plan.tool, Some(tool(&sim, "hatchet")));
+    assert_eq!(plan.tool_ql, Ql(200_000));
+    assert!(plan.takes.is_empty() && plan.missing.is_empty());
+}
+
+#[test]
+fn sawing_planks_worked_example() {
+    let mut sim = sim();
+    let saw = action(&sim, "saw_plank_birch");
+    let log = item(&sim, "log_birch");
+    sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
+    let plan = sim.plan(saw, None).unwrap();
+    // Carpentry 1 + Woodcutting 1 / 10 + the QL 20 saw's +2.
+    assert_eq!(plan.parts.parent, Pts(100_000));
+    assert_eq!(plan.eff, Pts(3_100_000));
+    assert_eq!(plan.margin, 100_000);
+    assert_eq!(plan.chance, Chance(501_200_000));
+    // 240 x 0.9845 x 0.96 = 226.8.
+    assert_eq!(plan.steps, 226);
+    assert_eq!(plan.takes.len(), 1);
+    assert_eq!(
+        (plan.takes[0].key, plan.takes[0].count, plan.takes[0].ql),
+        (StackKey::common(log), 1, Ql(300_000))
+    );
+    // Making: the lower of ql_cap_make(3.1) = 7.945 and the logs' 30 plus
+    // the saw's term (its +2 read as quality).
+    assert_eq!(
+        quality::tool_term(&sim.content.tuning.core, Ql(200_000)),
+        Ql(20_000)
+    );
+    assert_eq!(plan.target, Ql(79_450));
+    assert_eq!(plan.ql, (Ql(47_670), Ql(79_450)));
+    assert_eq!(plan.gain, Pts(11_164));
+    assert_eq!(plan.pre_tool.0, Pts(10_778));
+    // Four planks a success.
+    assert_eq!(
+        plan.made_per_hour_milli,
+        501_200_000 * 4 * 216_000 * 1_000 / (1_000_000_000 * 226)
+    );
+}
+
+#[test]
+fn a_completion_gives_the_parent_and_characteristics_their_shares() {
+    let mut sim = sim();
+    let saw = action(&sim, "saw_plank_birch");
+    let log = item(&sim, "log_birch");
+    sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
+    let plan = sim.plan(saw, None).unwrap();
+    sim.apply(&start(saw, Until::Count(1))).unwrap();
+    let events = sim.apply(&Command::Advance { steps: plan.steps }).unwrap();
+    let success = events.contains(&Event::Completed {
+        action: saw,
+        success: true,
+    });
+    let (gain, pre) = if success {
+        (plan.gain, plan.pre_tool.0)
+    } else {
+        (plan.gain_fail, plan.pre_tool.1)
+    };
+    let (carpentry, woodcutting) = (skill(&sim, "carpentry"), skill(&sim, "woodcutting"));
+    assert!(events.contains(&Event::Gained {
+        skill: carpentry,
+        by: gain
+    }));
+    // The parent: 20% of the gain without the tool's help.
+    assert_eq!(pre, Pts(10_778));
+    assert!(events.contains(&Event::Gained {
+        skill: woodcutting,
+        by: Pts(2_155)
+    }));
+    // Each characteristic: 1% of it x char_headroom(19.5) 0.805.
+    for ch in [rules::CharId(0), rules::CharId(1)] {
+        assert!(events.contains(&Event::CharGained { ch, by: Pts(86) }));
+    }
+    assert_eq!(sim.world.skills[usize::from(woodcutting.0)], Pts(1_002_155));
+    assert_eq!(sim.world.chars[0], Pts(19_500_086));
+}
+
+#[test]
+fn parents_and_tool_skills_take_no_tool_bonus() {
+    let content = extended();
+    let mut sim = Sim::new(content, 3);
+    let saw = action(&sim, "saw_plank_birch");
+    let log = item(&sim, "log_birch");
+    sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
+    let per_step = |sim: &Sim| {
+        let plan = sim.plan(saw, None).unwrap();
+        (
+            plan.pre_tool.0.0 * 1_000 / plan.steps,
+            plan.gain,
+            plan.steps,
+        )
+    };
+    let (low, gain_low, _) = per_step(&sim);
+    // A better saw: the action's own gain moves with the chance, the
+    // shares' basis only with the attempt's length.
+    let id = tool(&sim, "saw");
+    sim.world.bank.instances.get_mut(&id).unwrap().ql = Ql(900_000);
+    let (high, gain_high, _) = per_step(&sim);
+    assert_ne!(gain_low, gain_high);
+    // (Equal but for the floors.)
+    assert!(low.abs_diff(high) <= low / 1_000, "{low} vs {high}");
+    // A saw with a tool skill: it adds the skill / 10 and gains a share.
+    let bow = item(&sim, "bow_saw");
+    sim.world.bank.instances.clear();
+    let bow_id = InstanceId(50);
+    sim.world
+        .bank
+        .instances
+        .insert(bow_id, Instance::new(bow, Ql(200_000)));
+    let sawing = skill(&sim, "sawing");
+    sim.world.skills[usize::from(sawing.0)] = Pts::points(20);
+    let plan = sim.plan(saw, None).unwrap();
+    assert_eq!(plan.tool_skill, Some(sawing));
+    assert_eq!(plan.parts.tool_skill, Pts::points(2));
+    sim.apply(&start(saw, Until::Count(1))).unwrap();
+    let events = sim.apply(&Command::Advance { steps: plan.steps }).unwrap();
+    let pre = if events.contains(&Event::Completed {
+        action: saw,
+        success: true,
+    }) {
+        plan.pre_tool.0
+    } else {
+        plan.pre_tool.1
+    };
+    // 50% of the gain without the tool's help.
+    assert!(events.contains(&Event::Gained {
+        skill: sawing,
+        by: Pts(pre.0 / 2)
+    }));
+}
+
+#[test]
+fn gain_peaks_near_even_odds_falls_with_skill_and_is_capped() {
+    let core = &tiny().tuning.core;
+    let basis = |skill: Pts| Basis {
+        base_gain: Pts(50_000),
+        steps: 600,
+        skill,
+        fail_gain: Mult(5_000),
+    };
+    let at =
+        |pct: u32| gain::per_attempt(core, &basis(Pts::ONE), Chance(pct * 10_000_000), true, &[]);
+    let gains: Vec<Pts> = [5, 25, 50, 75, 95].into_iter().map(at).collect();
+    assert_eq!(gains.iter().max(), Some(&gains[2]));
+    assert!(gains[1] < gains[2] && gains[3] < gains[2]);
+    assert_eq!(gains[0], gains[4], "the chance factor is symmetric");
+    // 0.05 x 1 x chance_factor(50%) 1.0 x headroom(1) 0.99.
+    assert_eq!(gains[2], Pts(49_500));
+    let half = Chance(500_000_000);
+    let by_skill: Vec<Pts> = [1, 25, 50, 75, 99]
+        .into_iter()
+        .map(|s| gain::per_attempt(core, &basis(Pts::points(s)), half, true, &[]))
+        .collect();
+    assert!(by_skill.windows(2).all(|w| w[1] < w[0]), "{by_skill:?}");
+    assert_eq!(
+        gain::per_attempt(core, &basis(Pts::points(100)), half, true, &[]),
+        Pts::ZERO
+    );
+    // A failure gains its share.
+    assert_eq!(
+        gain::per_attempt(core, &basis(Pts::ONE), half, false, &[]),
+        Pts(24_750)
+    );
+    // However long the attempt, never past the cap.
+    let huge = Basis {
+        base_gain: Pts::points(50),
+        steps: 6_000,
+        ..basis(Pts::ONE)
+    };
+    assert_eq!(
+        gain::per_attempt(core, &huge, half, true, &[]),
+        core.gain_cap
+    );
+    // Linear in the attempt's length.
+    let long = Basis {
+        steps: 1_200,
+        ..basis(Pts::ONE)
+    };
+    assert_eq!(gain::per_attempt(core, &long, half, true, &[]), Pts(99_000));
+    // The pips: five at the peak with headroom, one with none.
+    assert_eq!(gain::stars(core, half, Pts::ZERO), 5);
+    assert_eq!(gain::stars(core, half, Pts::points(100)), 1);
+    assert_eq!(gain::stars(core, Chance(50_000_000), Pts::ZERO), 2);
+    assert_eq!(gain::stars(core, Chance::ZERO, Pts::ZERO), 1);
+}
+
+#[test]
+fn chance_is_clamped_unless_the_action_never_fails() {
+    // A success curve from 0% to 100%: the ends are clamped.
+    let mut core = tiny().tuning.core.clone();
+    core.success = Curve::new(vec![(-40_000_000, 0), (40_000_000, 1_000_000_000)]).unwrap();
+    assert_eq!(check::chance(&core, -100_000_000, false), check::CHANCE_MIN);
+    assert_eq!(check::chance(&core, 100_000_000, false), check::CHANCE_MAX);
+    assert_eq!(check::chance(&core, 0, false), Chance(500_000_000));
+    assert_eq!(check::chance(&core, -100_000_000, true), Chance::ONE);
+    let sim = Sim::new(extended(), 1);
+    let plan = sim.plan(action(&sim, "stack_logs"), None).unwrap();
+    assert_eq!(plan.chance, Chance::ONE);
+    let plan = sim.plan(action(&sim, "pick_bark"), None).unwrap();
+    // The tiny curve's own floor, 2%, is above the clamp.
+    assert_eq!(plan.chance, Chance(20_000_000));
+    assert_eq!(
+        plan.gain_fail,
+        Pts::ZERO,
+        "a skill that gains nothing on failure"
+    );
+}
+
+#[test]
+fn tools_are_picked_by_effective_quality_then_lowest_id() {
+    let mut sim = sim();
+    let content = sim.content.clone();
+    let felling = content.tool_kinds.get("felling").unwrap();
+    let hatchet = item(&sim, "hatchet");
+    let bank = &mut sim.world.bank;
+    bank.instances.clear();
+    for (id, ql, damage) in [(10, 300_000, 0), (11, 400_000, 500_000), (12, 300_000, 0)] {
+        let mut inst = Instance::new(hatchet, Ql(ql));
+        inst.damage = Ql(damage);
+        bank.instances.insert(InstanceId(id), inst);
+    }
+    // damage_penalty(50) = 0.5: the QL 40 hatchet works as QL 20.
+    assert_eq!(
+        gear::effective_ql(&content, &bank.instances[&InstanceId(11)]),
+        Ql(200_000)
+    );
+    assert_eq!(
+        gear::best_tool(&content, bank, felling),
+        Some((InstanceId(10), Ql(300_000))),
+        "a tie goes to the lowest id"
+    );
+    bank.instances.get_mut(&InstanceId(12)).unwrap().ql = Ql(300_001);
+    assert_eq!(
+        gear::best_tool(&content, bank, felling).map(|t| t.0),
+        Some(InstanceId(12))
+    );
+    // A broken one is never picked.
+    for inst in bank.instances.values_mut() {
+        inst.damage = Ql::MAX;
+    }
+    assert_eq!(gear::best_tool(&content, bank, felling), None);
+    let fell = action(&sim, "fell_birch");
+    assert_eq!(
+        sim.plan(fell, None).unwrap().missing,
+        vec![Refusal::NoTool(felling)]
+    );
+}
+
+#[test]
+fn a_tool_that_only_helps_is_slower_without() {
+    let mut sim = Sim::new(extended(), 1);
+    let twigs = action(&sim, "gather_twigs");
+    let with = sim.plan(twigs, None).unwrap();
+    assert!(with.tool.is_some());
+    sim.world.bank.instances.clear();
+    let without = sim.plan(twigs, None).unwrap();
+    assert_eq!(without.missing, Vec::new());
+    assert_eq!(without.tool, None);
+    assert!(without.steps > with.steps, "{with:?}\n{without:?}");
+    assert!(without.chance < with.chance);
+}
+
+#[test]
+fn time_speed_and_wear_by_their_curves() {
+    let sim = sim();
+    let core = &sim.content.tuning.core;
+    let def = sim.content.actions.get(action(&sim, "fell_birch"));
+    // speed(100) 0.5 x tool_speed(100) 0.8 x fam_speed(100) 0.9: 129.6, but
+    // never under the least time of 2.5 s.
+    assert_eq!(
+        tools::steps(core, def, Pts::MAX, Ql::MAX, Pts::MAX),
+        def.min_time
+    );
+    assert_eq!(tools::steps(core, def, Pts::ZERO, Ql::ZERO, Pts::ZERO), 360);
+    // wear_by_ql: x2 at QL 0, x0.5 at QL 100.
+    assert_eq!(tools::wear(core, Ql(200), Ql::ZERO), Ql(400));
+    assert_eq!(tools::wear(core, Ql(200), Ql::MAX), Ql(100));
+    assert_eq!(tools::wear(core, Ql(200), Ql(200_000)), Ql(340));
+}
+
+#[test]
+fn a_tool_breaks_at_full_damage_and_work_stops_unless_another_is_owned() {
+    let mut sim = sim();
+    let fell = action(&sim, "fell_birch");
+    let hatchet = tool(&sim, "hatchet");
+    let hatchet_item = item(&sim, "hatchet");
+    sim.world.bank.instances.get_mut(&hatchet).unwrap().damage = Ql(999_900);
+    let mut spare = sim.clone();
+    let steps = sim.plan(fell, None).unwrap().steps;
+    sim.apply(&start(fell, Until::Forever)).unwrap();
+    let events = sim.apply(&Command::Advance { steps }).unwrap();
+    // QL 20 wears 0.02 x 1.6 = 0.032 a use: past 100.
+    assert!(events.contains(&Event::Damaged {
+        instance: hatchet,
+        damage: Ql::MAX
+    }));
+    assert!(
+        events.contains(&Event::Broke { item: hatchet_item }),
+        "{events:?}"
+    );
+    assert_eq!(
+        events.last(),
+        Some(&Event::Stopped {
+            why: StopReason::ToolBroke(hatchet_item)
+        })
+    );
+    assert!(!sim.world.bank.instances.contains_key(&hatchet));
+    assert_eq!(sim.world.activity, Activity::Idle);
+    // With a second hatchet (worse still, so the first is used), work goes
+    // on with it.
+    let second = spare.world.new_instance();
+    let mut worse = Instance::new(hatchet_item, Ql(100_000));
+    worse.damage = Ql(999_950);
+    spare.world.bank.instances.insert(second, worse);
+    assert_eq!(spare.plan(fell, None).unwrap().tool, Some(hatchet));
+    spare.apply(&start(fell, Until::Forever)).unwrap();
+    let events = spare.apply(&Command::Advance { steps }).unwrap();
+    assert!(events.contains(&Event::Broke { item: hatchet_item }));
+    assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
+    assert_eq!(spare.plan(fell, None).unwrap().tool, Some(second));
+    assert!(matches!(spare.world.activity, Activity::Working(_)));
+}
+
+#[test]
+fn familiarity_counts_completions_and_its_level_follows_the_curve() {
+    let mut sim = sim();
+    let core = &sim.content.tuning.core.clone();
+    let fell = action(&sim, "fell_birch");
+    assert_eq!(familiarity::level(core, 0), Pts::ZERO);
+    // fam_level: 0 at 0 completions, 100 at 1,000.
+    assert_eq!(familiarity::level(core, 250), Pts::points(25));
+    assert_eq!(familiarity::level(core, 5_000), Pts::MAX);
+    assert_eq!(familiarity::bonus(core, Pts::points(50)), Pts(2_500_000));
+    assert_eq!(familiarity::speed(core, Pts::points(50)), Mult(9_500));
+    assert_eq!(familiarity::floor(core, Pts::points(50)), Mult(7_000));
+    sim.apply(&start(fell, Until::Count(5))).unwrap();
+    sim.apply(&Command::Advance { steps: 100_000 }).unwrap();
+    assert_eq!(familiarity::completions(&sim.world, fell), 5);
+    // Familiarity raises the spread's low end.
+    sim.world.familiarity.insert(fell, 500);
+    let plan = sim.plan(fell, None).unwrap();
+    assert_eq!(plan.familiarity, Pts::points(50));
+    assert_eq!(plan.spread.0, Mult(7_000));
+    assert_eq!(plan.parts.familiarity, Pts(2_500_000));
+}
+
+#[test]
+fn quality_rolls_within_the_spread() {
+    let target = Ql(500_000);
+    let spread = (Mult(6_000), Mult::ONE);
+    assert_eq!(quality::range(target, spread), (Ql(300_000), target));
+    assert_eq!(quality::roll(target, spread, 0), Ql(300_000));
+    assert_eq!(quality::roll(target, spread, u32::MAX), target);
+    assert_eq!(quality::roll(target, spread, 1 << 31), Ql(400_000));
+    // Never below the least made quality.
+    assert_eq!(
+        quality::range(Ql(100), spread),
+        (Ql::MIN_MADE, Ql::MIN_MADE)
+    );
+}
+
+#[test]
+fn a_completion_draws_exactly_six_whether_used_or_not() {
+    for name in ["fell_birch", "stack_logs", "pick_bark"] {
+        let mut sim = Sim::new(extended(), 11);
+        let act = action(&sim, name);
+        let steps = sim.plan(act, None).unwrap().steps;
+        let mut expected: SimRng = sim.world.rng.work.clone();
+        for _ in 0..6 {
+            expected.next_u32();
+        }
+        sim.apply(&start(act, Until::Count(1))).unwrap();
+        sim.apply(&Command::Advance { steps }).unwrap();
+        assert_eq!(sim.world.rng.work, expected, "{name}");
+    }
+    // A completion that can't run stops before any draw.
+    let mut sim = sim();
+    let saw = action(&sim, "saw_plank_birch");
+    let log = item(&sim, "log_birch");
+    sim.world.bank.put(log, Rarity::Common, 1, Ql(300_000));
+    sim.apply(&start(saw, Until::Forever)).unwrap();
+    sim.world.bank.take(StackKey::common(log), 1);
+    let before = sim.world.rng.work.clone();
+    let events = sim.apply(&Command::Advance { steps: 1_000 }).unwrap();
+    assert_eq!(sim.world.rng.work, before);
+    assert_eq!(
+        events,
+        vec![Event::Stopped {
+            why: StopReason::OutOfInputs(log)
+        }]
+    );
+}
+
+#[test]
+fn the_card_is_what_the_completion_rolls() {
+    let mut sim = sim();
+    let fell = action(&sim, "fell_birch");
+    for _ in 0..40 {
+        let plan = sim.plan(fell, None).unwrap();
+        if !matches!(sim.world.activity, Activity::Working(_)) {
+            sim.apply(&start(fell, Until::Forever)).unwrap();
+        }
+        let Activity::Working(work) = &sim.world.activity else {
+            panic!("not working: {:?}", sim.world.activity);
+        };
+        assert_eq!(work.timer.remaining(), plan.steps, "the attempt's length");
+        let events = sim.apply(&Command::Advance { steps: plan.steps }).unwrap();
+        for e in &events {
+            if let Event::Got { ql, .. } = e {
+                assert!(
+                    (plan.ql.0..=plan.ql.1).contains(ql),
+                    "{ql:?} vs {:?}",
+                    plan.ql
+                );
+            }
+            if let Event::Gained { skill, by } = e
+                && *skill == sim.content.actions.get(fell).skill
+            {
+                assert!(*by == plan.gain || *by == plan.gain_fail);
+            }
+        }
+    }
+}
+
+#[test]
+fn stamina_pays_each_attempt_and_rests_at_zero() {
+    let mut sim = sim();
+    let fell = action(&sim, "fell_birch");
+    let rest = sim.content.tuning.body.rest;
+    assert_eq!(sim.world.body.stamina, Ql::MAX);
+    sim.world.body.stamina = Ql(20_000);
+    let steps = sim.plan(fell, None).unwrap().steps;
+    sim.apply(&start(fell, Until::Forever)).unwrap();
+    sim.apply(&Command::Advance { steps }).unwrap();
+    // 1.5 a felling: 2 -> 0.5.
+    assert_eq!(sim.world.body.stamina, Ql(5_000));
+    assert!(matches!(sim.world.activity, Activity::Working(_)));
+    sim.apply(&Command::Advance { steps }).unwrap();
+    assert_eq!(sim.world.body.stamina, Ql::ZERO);
+    let Activity::Resting { timer, then } = &sim.world.activity else {
+        panic!("not resting: {:?}", sim.world.activity);
+    };
+    assert_eq!(timer.remaining(), rest);
+    assert!(matches!(**then, Activity::Working(ref w) if w.action == fell));
+    let done = sim.world.stats.completions;
+    sim.apply(&Command::Advance { steps: rest }).unwrap();
+    assert_eq!(sim.world.stats.completions, done, "nothing while resting");
+    assert_eq!(sim.world.body.stamina, Ql::MAX);
+    assert!(matches!(sim.world.activity, Activity::Working(ref w) if w.action == fell));
+    // Starting with no stamina rests first.
+    sim.apply(&Command::Stop).unwrap();
+    sim.world.body.stamina = Ql::ZERO;
+    sim.apply(&start(fell, Until::Forever)).unwrap();
+    assert!(matches!(sim.world.activity, Activity::Resting { .. }));
+}
