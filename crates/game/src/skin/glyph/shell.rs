@@ -1,0 +1,71 @@
+//! The glyph skin's painter of the whole shell (architecture §13.5): the
+//! ground, the sidebar ([`super::sidebar`]), the header
+//! ([`super::header`]), the page's frame (its body is its page ticket's
+//! painter), and the help row, its keys in the palette's key colour.
+
+use shuyi::prelude::{Cell, GlyphBuffer, Rgb};
+
+use crate::shell::layout::{Region, ShellLayout};
+use crate::skin::{FrameKind, Ink, Look, Skin};
+use crate::view::{HelpSpan, ShellView};
+
+/// `text` cut to `cols` characters.
+pub fn fit(text: &str, cols: i32) -> String {
+    text.chars()
+        .take(usize::try_from(cols.max(0)).unwrap_or(0))
+        .collect()
+}
+
+/// How many cells `text` takes: one a character in this font.
+pub fn cols(text: &str) -> i32 {
+    i32::try_from(text.chars().count()).unwrap_or(i32::MAX)
+}
+
+/// Prints `text` at `(x, y)` in `ink`, no further than the column `right`
+/// (exclusive); says the column after it.
+pub fn print_to(buf: &mut GlyphBuffer, x: i32, y: i32, right: i32, text: &str, ink: Rgb) -> i32 {
+    let text = fit(text, right - x);
+    buf.print_fg(x, y, &text, ink);
+    x + cols(&text)
+}
+
+/// Paints `view` on `buf` through `skin`, its parts where `layout` puts
+/// them; the help row's keys in `key`.
+pub fn paint(
+    skin: &dyn Skin,
+    view: &ShellView,
+    layout: &ShellLayout,
+    look: &Look,
+    key: Rgb,
+    buf: &mut GlyphBuffer,
+) {
+    let ground = look.ink(Ink::Ground);
+    buf.fill_rect(buf.bounds(), Cell::new(' ', look.ink(Ink::Text), ground));
+    super::sidebar::paint(skin, &view.sidebar, &layout.sidebar, look, buf);
+    super::header::paint(skin, &view.header, &layout.header, look, buf);
+    skin.frame(FrameKind::Panel, &layout.page, look, buf);
+    help(&view.help, &layout.help, look, key, buf);
+}
+
+/// The help row: plain words dim, keys in `key`.
+fn help(spans: &[HelpSpan], region: &Region, look: &Look, key: Rgb, buf: &mut GlyphBuffer) {
+    let y = region.cells.y;
+    let mut x = region.cells.x + 1;
+    for span in spans {
+        let ink = if span.key { key } else { look.ink(Ink::Dim) };
+        x = print_to(buf, x, y, region.right(), &span.text, ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_cut_to_its_room() {
+        assert_eq!(fit("Woodcutting", 4), "Wood");
+        assert_eq!(fit("Mining", 10), "Mining");
+        assert_eq!(fit("Mining", -1), "");
+        assert_eq!(cols("·▼x"), 3);
+    }
+}

@@ -5,7 +5,12 @@
 //! page's painter (tickets 0403 on) lives beside this file and paints its
 //! view with these.
 
+pub mod header;
+pub mod shell;
+pub mod sidebar;
+
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use shuyi::assets::parse_ron;
 use shuyi::prelude::{BoxStyle, Bundle, Cell, ContentError, GlyphBuffer, Rect};
@@ -72,6 +77,18 @@ impl GlyphSkin {
         let missing = || vec![ContentError::new(GLYPHS_FILE, "missing or not UTF-8")];
         let source = bundle.file(GLYPHS_FILE).ok_or_else(missing)?;
         Self::parse(&bundle.display_path(GLYPHS_FILE), &source)
+    }
+
+    /// The skin of the game's own icon file, read once: its public file,
+    /// or the private one over it. A file that doesn't read gives a skin
+    /// of `unknown` alone (a test reads the game's file).
+    pub fn game() -> &'static GlyphSkin {
+        static SKIN: OnceLock<GlyphSkin> = OnceLock::new();
+        SKIN.get_or_init(|| {
+            GlyphSkin::load(&crate::game().bundle()).unwrap_or_else(|_| GlyphSkin {
+                glyphs: BTreeMap::from([(UNKNOWN.to_owned(), LAST_RESORT)]),
+            })
+        })
     }
 
     /// The glyph and role of icon `id`: the `unknown` row's for an id with

@@ -25,9 +25,19 @@
     "title.help_quit": "{Cursor} move · {Confirm} choose · {Cancel} leave",
 
     // The live world's screen until the shell lands.
-    "session.played": "{time} played",
-    "session.catching_up": "Catching up: {percent}%",
-    "session.help": "{Cancel} save and go back to the title",
+    "shell.help": "{Left} pages · {NextRegion} next part · {Cancel} menu",
+    "shell.help_sidebar": "{Cursor} move · {Confirm} open · {Right} page · {Cancel} menu",
+    "shell.bank": "bank {used}/{slots}",
+    "shell.idle": "Nothing running: pick something to do",
+    "shell.resting": "Catching breath",
+    "shell.dead": "Recovering",
+    "shell.meter.stamina": "stamina",
+    "shell.meter.hunger": "hunger",
+    "shell.meter.rested": "rested",
+    "page.bank": "Bank",
+    "page.shop": "Shop",
+    "page.log": "Log",
+    "page.settings": "Settings",
 
     // The engine's options screen (`OptionsScreen`), opened from the title.
     "options.title": "Options",

@@ -19,6 +19,8 @@ pub const GAME: &str = "{game}";
 #[derive(Clone, Copy)]
 pub struct Text<'a> {
     ctx: &'a Ctx<Data>,
+    /// The content's text: the game's own, or a world's on other content.
+    content: &'a BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for Text<'_> {
@@ -31,14 +33,25 @@ impl std::fmt::Debug for Text<'_> {
 impl<'a> Text<'a> {
     /// The text of the game `ctx` runs.
     pub fn of(ctx: &'a Ctx<Data>) -> Self {
-        Text { ctx }
+        Self::over(ctx, &ctx.game.own.text)
+    }
+
+    /// The UI text of the game `ctx` runs over the content text `content`
+    /// (a world's, which may be on other content than the game's).
+    pub fn over(ctx: &'a Ctx<Data>, content: &'a BTreeMap<String, String>) -> Self {
+        Text { ctx, content }
+    }
+
+    /// The game `ctx` it reads its UI text from.
+    pub fn ctx(&self) -> &'a Ctx<Data> {
+        self.ctx
     }
 
     /// `key`'s text, `{game}` filled: a UI key's, else a content key's,
     /// else the key itself (a missing content key shows, never panics).
     pub fn get(&self, key: &str) -> String {
         let ui = self.ctx.game.lang().has(key).then(|| self.ctx.text(key));
-        pick(ui, &self.ctx.game.own.text, key)
+        pick(ui, self.content, key)
     }
 }
 

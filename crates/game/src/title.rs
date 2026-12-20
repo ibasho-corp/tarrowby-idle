@@ -23,8 +23,8 @@ use shuyi::ui::widgets::menu::{self, MenuView};
 use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 
 use crate::fmt::Fmt;
+use crate::session;
 use crate::session::saves::{self, SaveHead};
-use crate::session::{self, Session};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::{Data, clock};
@@ -156,11 +156,11 @@ impl Title {
 
     /// Starts a new world and saves it at once, so Continue finds it.
     fn new_game(ctx: &mut Ctx<Data>) -> Transition<Data> {
-        let now = clock::now_ms();
-        let mut session = Session::new_game(ctx.game.own.clone(), now.unwrap_or(FIXED_SEED));
         // A failed write shows as no Continue later; the world plays on.
-        let _ = saves::write(&mut ctx.storage, &session.prepare_save(now));
-        Transition::Push(session::open(session))
+        match crate::stages::start(ctx) {
+            Some(shell) => Transition::Push(shell),
+            None => Transition::None,
+        }
     }
 }
 
