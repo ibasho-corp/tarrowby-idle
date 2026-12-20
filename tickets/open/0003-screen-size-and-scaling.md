@@ -27,6 +27,16 @@ the fallback by itself if the proof fails.
 **Work proceeds on the default.** Pictures for this question come from
 0401's proof (private repository, `docs/pictures/`).
 
+**From 0401 (2026-12-19): the game runs on the fallback for now.** The
+Terminus 12 font the default (A) needs isn't in the repository yet, and
+fetching it waits for Nick's OK, so 0401 switched to the fallback's size
+by itself: 1280×720, 160×45 cells of 8×16, the Terminus 16 already
+shipped. Its scale stays whole steps (`integer`), since a game on the
+engine's short path can't make `fit` its default yet (`engine-notes.md`);
+`fit` is the player's choice in the options. 0401's picture shows this
+size; one of A follows the font. Nothing else names the size (the layout
+reads the buffer's), so either answer is a small change.
+
 ## Nick input
 
 **Decision.** Asked with `ask-nick`, with 0401's pictures:
@@ -57,8 +67,10 @@ Settings.
 **In:**
 - Ask with 0401's pictures; record the answer in `docs/design/ui.md`;
   update `docs/design/README.md`.
-- If the answer is B: a follow-up `04xx` ticket switching `CONSOLE` and
-  `shuyi.ron`'s targets (small: the layout reads the buffer's size).
+- If the answer is A: a follow-up `04xx` ticket adding Terminus 12
+  (`ter-u12n.bdf`, its license row), baking the atlas and switching
+  `CONSOLE` and `shuyi.ron`'s targets to 960×540 (small: the layout reads
+  the buffer's size). If B: none, the game is on it already (0401).
 
 **Out (do not do):**
 - Layout code; C before the engine has it (an engine request needs
