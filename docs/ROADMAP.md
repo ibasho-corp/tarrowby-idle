@@ -71,19 +71,32 @@ ticket filed with Nick's OK (the `engine-change` skill). One line each:
 the engine ticket (`engine#NNNN`), what it gives, and the game tickets
 waiting on it.
 
-*(none filed yet.)* Proposed by the agent, each waiting for Nick's OK
-before an engine ticket is filed; the game uses the workaround named in
-[`architecture.md`](architecture.md) §15 meanwhile and never waits:
+Filed in the engine's pull request
+[ibasho-corp/shuyi-engine#1074](https://github.com/ibasho-corp/shuyi-engine/pull/1074)
+(Nick asked for them on 2026-12-19; open until he merges it). The game
+uses the workaround named in [`architecture.md`](architecture.md) §15
+meanwhile and never waits:
 
-- P1 wall time and missed time for a running game (removes `clock.rs`; 0402)
-- P12 optional shortcuts and no-controller games (0401)
-- P8 number and duration styles from the language pack (0401)
-- P16 a ship bar for endless games (`verify --complete` in CI)
-- P4 bounded history and time as an advance command (0402)
-- P11 a page host inside a persistent frame (0403)
-- P9 / P10 a button and pressable card; a slot grid (0404, 0406)
-- P6 / P7 decimal text; keyed rows and references (0202, 0203)
-- P3 keeping web saves (0402)
-- P5 quantiles in playtests (0601)
-- P2, P13–P15, P17–P22 and two new ones (several English files on the
-  short path; a script step that passes time): see architecture §15.
+- engine#3386 wall time and missed time for a running game (P1; removes `clock.rs`; 0402)
+- engine#2429 optional actions and no-controller games (P12; 0401)
+- engine#4129 number and duration styles from the language pack (P8; 0401)
+- engine#4051 a ship bar for endless games (P16; `verify --complete` in CI)
+- engine#3613 bounded history and time as an advance command (P4; 0402)
+- engine#4132 a page host inside a persistent frame (P11; 0403)
+- engine#4130 / engine#4131 a button and pressable card; a slot grid (P9 / P10; 0404, 0406)
+- engine#3847 / engine#3848 decimal text; keyed rows and references (P6 / P7; 0202, 0203)
+- engine#3387 keeping web saves (P3; 0402)
+- engine#4050 quantiles in playtests (P5; 0601)
+- engine#3612 binomial counts (P2), engine#2430 cursor and hand (P13),
+  engine#4133 pop-up menu (P14), engine#2431 pointer repeat and double
+  click (P15), engine#3849 baking a game's own kinds (P17), engine#3850
+  sheets into named pictures (P18), engine#3851 smaller sizes (P19),
+  engine#4052 leak checks over packs and tables (P20), engine#3852
+  spreadsheet tables (P21), engine#4053 art picks from bought packs (P22)
+- Setup found while bootstrapping: engine#4054 `shuyi repos` and an
+  empty private repository, engine#4055 a new game's first push carries
+  its `Cargo.lock`, engine#4241 game-green over several games,
+  engine#4056 the template's engine-changes dispatch, engine#4057 the
+  template's supply-chain checks.
+- Still only proposed (architecture §15): several English files on the
+  short path; a script step that passes time.
