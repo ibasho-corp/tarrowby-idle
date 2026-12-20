@@ -1,0 +1,15 @@
+// The sidebar's eight groups, in order.
+// The ids, tree and pages follow the roster (docs/design/roster.md, Nick
+// to confirm through skills.md); every number here is an invented
+// stand-in, which the private overlay's tables replace.
+
+(groups: [
+    (id: "gathering", sort: 10, icon: "group.gathering"),
+    (id: "refining", sort: 20, icon: "group.refining"),
+    (id: "crafting", sort: 30, icon: "group.crafting"),
+    (id: "kitchen", sort: 40, icon: "group.kitchen"),
+    (id: "husbandry", sort: 50, icon: "group.husbandry"),
+    (id: "combat", sort: 60, icon: "group.combat"),
+    (id: "faith", sort: 70, icon: "group.faith"),
+    (id: "character", sort: 80, icon: "group.character"),
+])
