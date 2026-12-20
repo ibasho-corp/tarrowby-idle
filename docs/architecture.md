@@ -1245,29 +1245,37 @@ pub struct SaveFile {
     pub made: Made,                    // engine stamp: game id + version + content fingerprint (recorded, not enforced)
     pub saved_at_ms: u64,              // wall time from the game's clock: never in World, never hashed
     pub newest_wall_ms: u64,           // the largest wall time ever seen (a clock set back credits 0)
-    pub hash: u64,                     // state_hash(world) when written: a mismatch marks the save "edited"
+    pub hash: u64,                     // state_hash(world DTO) when written: a mismatch marks the save "edited"
     pub world: dto::WorldDto,          // every dense id replaced by its string id
     pub orphans: BTreeMap<String, String>,  // "kind:id" -> the RON of a row this content doesn't know
 }
-impl SaveFormat for SaveFile { const NAME: &'static str = "save"; const VERSION: u32 = SAVE_VERSION; }
+impl SaveFormat for SaveFile { const NAME: &'static str = "SaveFile"; const VERSION: u32 = SAVE_VERSION; }
 
-pub struct SaveMeta { pub saved_at_ms: u64, pub newest_wall_ms: u64 }
+pub struct SaveMeta { pub saved_at_ms: u64, pub newest_wall_ms: u64, pub orphans: BTreeMap<String, String> }
 pub struct LoadNotes { pub orphaned: Vec<String>, pub renamed: Vec<(String, String)>, pub edited: bool, pub stopped: bool }
 pub enum SaveError { Newer { version: u32 }, TooOld { version: u32 }, Unreadable(String) }
 
-pub fn to_text(sim: &Sim, made: &Made, meta: SaveMeta) -> String;            // compact RON
+pub fn to_text(sim: &Sim, made: &Made, meta: &SaveMeta) -> String;           // compact RON
 pub fn from_text(content: Arc<Content>, text: &str) -> Result<(Sim, SaveMeta, LoadNotes), SaveError>;
 pub fn migrate(from: u32, value: ron::Value) -> Result<ron::Value, SaveError>;   // v -> v+1 steps, pure
+pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_dto(Self::Dto, &mut Loader) -> Self; }
 ```
 
 - Load: `SaveHeader::<SaveFile>` reads `version`; newer → refused untouched; older →
   `migrate` chain on `ron::Value`; then `WorldDto` → `World` through `Names` and `content.renames`;
-  an unknown id goes to `orphans` (kept and written back, so a content rollback restores it);
-  a running action that no longer exists becomes `Idle`; a skill the save lacks starts at its
-  `start`; `state_hash(world) != hash` → `edited` (still loads).
-- `WorldDto` stores raw integers (skills as micro-points), string-keyed maps, `Rngs` as they are.
-  Each system's state converts itself in its own file (`fn to_dto(&self, &Content) -> XDto`,
-  `fn from_dto(XDto, &Content, &mut LoadNotes) -> Self`).
+  an unknown id goes to `orphans` (kept in `SaveMeta`, which the game hands back to the next save,
+  so a content rollback restores it); a running action that no longer exists becomes `Idle`; a
+  skill the save lacks starts at its `start`; `state_hash(world DTO) != hash` → `edited` (still
+  loads; checked on saves of the current version only, as a migrated save's hash is of its old
+  shape).
+- The hash is of the saved `WorldDto`, not of `World`: dense ids move whenever content adds a row,
+  which would mark every save edited after a content change.
+- `WorldDto` stores raw integers (skills as micro-points), string-keyed maps, `Rngs` as they are,
+  and **no enum variants** (a kind is a string: `"working"`, `"rare"`), so a save reads into a
+  `ron::Value` and back without loss (`ron::Value` has no variants). Each system's state converts
+  itself in its own file by implementing `save::SavePart`; a `Loader` carries the content, the
+  notes, the orphans found and the instances loaded. A system with nothing to save yet adds its
+  DTO field, with `#[serde(default)]`, when it has.
 - `SAVE_VERSION` rises when a saved shape or meaning changes, including `ORDER` and the per-event
   draw counts. A `#[serde(default)]` field meaning "nothing yet" does not raise it; a golden
   fixture of the old version proves it. Version 1 is frozen at the first playtest build Nick keeps;
