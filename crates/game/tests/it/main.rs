@@ -4,11 +4,12 @@
 
 mod combat;
 mod look;
+mod shell;
 
 use std::path::Path;
 
-use game::session::screen::SessionScreen;
 use game::session::{Session, saves};
+use game::shell::Shell;
 use game::title::{Row, Title, TitleView};
 use shuyi::platform::ChosenFile;
 use shuyi::prelude::audio::{AudioConfig, format_problem, playable};
@@ -170,12 +171,12 @@ fn new_game_opens_the_world_and_saves_it() {
     let mut h = game::game().harness();
     assert_eq!(saves::head(&h.ctx().storage), None);
     h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "session"]);
+    assert_eq!(h.screens(), ["title", "shell"]);
     let head = saves::head(&h.ctx().storage).expect("New game saves");
     assert_eq!(head.played_steps, 0);
     // Without a clock only ticks move time: a second of frames.
     h.steps(60);
-    let world = &h.screen::<SessionScreen>().unwrap().session().sim.world;
+    let world = &h.screen::<Shell>().unwrap().session().sim.world;
     assert!(world.away.is_none());
     assert!(world.now.0 >= 60, "{:?}", world.now);
 }
@@ -185,8 +186,12 @@ fn continue_loads_the_game_cancel_saved() {
     let mut h = game::game().harness();
     h.keys("Enter");
     h.steps(90);
-    let played = h.screen::<SessionScreen>().unwrap().session().sim.world.now;
+    let played = h.screen::<Shell>().unwrap().session().sim.world.now;
+    // Cancel saves and pauses; the pause menu's second row goes back to
+    // the title, saving again.
     h.keys("Backspace");
+    assert_eq!(h.screens(), ["title", "shell", "pause"]);
+    h.keys("Down Enter");
     assert_eq!(h.screens(), ["title"]);
     // The frame of the press played its tick before the save.
     let head = saves::head(&h.ctx().storage).unwrap();
@@ -198,8 +203,8 @@ fn continue_loads_the_game_cancel_saved() {
     let note = title_view(&h).menu.items[0].note.clone().unwrap();
     assert_ne!(note, "");
     h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "session"]);
-    let session = h.screen::<SessionScreen>().unwrap().session();
+    assert_eq!(h.screens(), ["title", "shell"]);
+    let session = h.screen::<Shell>().unwrap().session();
     assert!(session.sim.world.now.0 >= played.0);
 }
 
@@ -208,7 +213,7 @@ fn new_game_over_a_save_asks_first() {
     let mut h = game::game().harness();
     h.keys("Enter");
     h.steps(30);
-    h.keys("Backspace");
+    h.keys("Backspace Down Enter");
     let saved = saves::head(&h.ctx().storage).unwrap();
     // Continue is first: Down to New game, then no.
     h.keys("Down Enter");
@@ -219,7 +224,7 @@ fn new_game_over_a_save_asks_first() {
     assert_eq!(saves::head(&h.ctx().storage), Some(saved));
     // Yes: a new world, saved at once.
     h.keys("Enter Enter");
-    assert_eq!(h.screens(), ["title", "session"]);
+    assert_eq!(h.screens(), ["title", "shell"]);
     assert_eq!(saves::head(&h.ctx().storage).unwrap().played_steps, 0);
 }
 
@@ -229,7 +234,7 @@ fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
     h.keys("Enter");
     h.steps(45);
     h.system(SystemEvent::Suspend);
-    let played = h.screen::<SessionScreen>().unwrap().session().sim.world.now;
+    let played = h.screen::<Shell>().unwrap().session().sim.world.now;
     assert_eq!(
         saves::head(&h.ctx().storage).unwrap().played_steps,
         played.0
@@ -241,12 +246,12 @@ fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
     h.system(SystemEvent::FileChosen(ChosenFile::picked(
         "save.ron", text,
     )));
-    let world = &h.screen::<SessionScreen>().unwrap().session().sim;
+    let world = &h.screen::<Shell>().unwrap().session().sim;
     assert_eq!(world.hash(), other.sim.hash());
     assert_eq!(saves::head(&h.ctx().storage).unwrap().played_steps, 600);
     // A file that isn't a save changes nothing.
     h.system(SystemEvent::FileChosen(ChosenFile::picked("x.ron", "no")));
-    let world = &h.screen::<SessionScreen>().unwrap().session().sim;
+    let world = &h.screen::<Shell>().unwrap().session().sim;
     assert_eq!(world.hash(), other.sim.hash());
 }
 
@@ -264,11 +269,7 @@ fn the_crash_record_is_the_open_worlds_recent_log() {
 fn a_save_offered_is_the_worlds_text() {
     let mut h = game::game().harness();
     h.keys("Enter");
-    let text = h
-        .screen::<SessionScreen>()
-        .unwrap()
-        .session()
-        .save_text(None);
+    let text = h.screen::<Shell>().unwrap().session().save_text(None);
     let session = Session::load(h.ctx().game.own.clone(), &text, None)
         .unwrap()
         .0;

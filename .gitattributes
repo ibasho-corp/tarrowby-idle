@@ -17,6 +17,8 @@
 Cargo.lock                              linguist-generated
 crates/game/files/font/atlas.ron        linguist-generated
 crates/game/src/app_info.rs             linguist-generated
+# The view goldens `UPDATE_VIEWS=1 cargo test` writes.
+crates/game/tests/views/*.ron           linguist-generated
 # The font source, the input to `cargo shuyi font-atlas`.
 files-src/*.bdf                         linguist-generated
 # The engine's skill pack, copied at the pin, and the Codex loaders

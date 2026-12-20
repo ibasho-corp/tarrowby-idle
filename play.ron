@@ -17,6 +17,18 @@
             name: "the title opens",
             expect: [Is("/top_screen", "title")],
         ),
+        // Ticket 0403: New game opens the shell, on the first page of the
+        // sidebar, which starts with a group.
+        (
+            name: "new game opens the shell",
+            steps: [act("Confirm")],
+            expect: [
+                Is("/top_screen", "shell"),
+                Is("/scene/data/header/page", "woodcutting"),
+                Is("/scene/data/sidebar/rows/0/kind", "Group"),
+                Is("/scene/data/focus/region", "Body"),
+            ],
+        ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the
     // scenarios, then checks each part a finished game has through the
