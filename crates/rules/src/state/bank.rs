@@ -286,31 +286,6 @@ impl Bank {
         }
         best.map(|(key, _)| key)
     }
-
-    /// The best owned instance of a tool of `kind`: the highest quality
-    /// after damage, then the lowest `InstanceId`. The action engine
-    /// (ticket 0205) weighs damage by its curve; until then, quality less
-    /// damage.
-    #[must_use]
-    pub fn best_tool(&self, content: &Content, kind: crate::ids::ToolKind) -> Option<InstanceId> {
-        let mut best: Option<(InstanceId, u32)> = None;
-        for (id, inst) in &self.instances {
-            let is_kind = content
-                .items
-                .get(inst.item)
-                .tool
-                .as_ref()
-                .is_some_and(|t| t.kind == kind);
-            if !is_kind || inst.damage >= Ql::MAX {
-                continue;
-            }
-            let worth = inst.ql.0.saturating_sub(inst.damage.0);
-            if best.is_none_or(|(_, b)| worth > b) {
-                best = Some((*id, worth));
-            }
-        }
-        best.map(|(id, _)| id)
-    }
 }
 
 #[cfg(test)]

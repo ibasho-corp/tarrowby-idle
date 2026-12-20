@@ -1,5 +1,5 @@
 //! The world comes alive (ticket 0204): a new world from the start part,
-//! `Start` and `Stop`, the stand-in completion, the bank's tag picks and
+//! `Start` and `Stop`, completions (ticket 0205's engine), the bank's tag picks and
 //! pins, `legal_commands`' order and the cheats.
 
 use std::sync::Arc;
@@ -95,40 +95,53 @@ fn a_new_world_comes_from_the_start_part() {
     );
 }
 
+/// How many attempts `events` completed, and how many succeeded.
+fn completed(events: &[Event]) -> (u64, u64) {
+    events.iter().fold((0, 0), |(n, ok), e| match e {
+        Event::Completed { success, .. } => (n + 1, ok + u64::from(*success)),
+        _ => (n, ok),
+    })
+}
+
 #[test]
-fn gathering_gives_items_at_the_source_cap_and_stop_goes_idle() {
+fn gathering_gives_items_in_the_plans_range_and_stop_goes_idle() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
     let log = StackKey::common(item(&sim, "log_birch"));
+    let plan = sim.plan(fell, None).unwrap();
+    assert_eq!(plan.missing, Vec::new());
     assert_eq!(sim.apply(&start(fell)), Ok(Vec::new()));
     assert!(matches!(sim.world.activity, Activity::Working(ref w) if w.action == fell));
-    // A 6 s attempt: nothing after 359 steps, one log on the 360th.
-    sim.apply(&Command::Advance { steps: 359 }).unwrap();
-    assert_eq!(sim.world.bank.count(log), 0);
+    // Nothing until the plan's last step, then one attempt.
+    sim.apply(&Command::Advance {
+        steps: plan.steps - 1,
+    })
+    .unwrap();
+    assert_eq!(sim.world.stats.completions, 0);
     let events = sim.apply(&Command::Advance { steps: 1 }).unwrap();
-    assert_eq!(
-        events,
-        vec![
-            Event::Got {
-                key: log,
-                count: 1,
-                ql: Ql(400_000)
-            },
-            Event::Completed {
-                action: fell,
-                success: true
-            },
-        ]
-    );
-    // Ten more attempts in one step's worth of a minute.
-    sim.apply(&Command::Advance { steps: 3_600 }).unwrap();
-    assert_eq!(sim.world.bank.count(log), 11);
-    assert_eq!(sim.world.bank.stack(log).unwrap().ql(), Ql(400_000));
-    assert_eq!(sim.world.stats.completions, 11);
+    assert_eq!(completed(&events).0, 1);
+    // Many more: one log a success (the live sink sums them), their
+    // average in the plan's range.
+    let events = sim.apply(&Command::Advance { steps: 30 * 60 }).unwrap();
+    let (_, successes) = completed(&events);
+    assert!(successes > 0);
+    let got: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Got { key, count, ql } => Some((*key, *count, *ql)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].0, got[0].1), (log, successes));
+    assert!((plan.ql.0..=plan.ql.1).contains(&got[0].2));
+    assert_eq!(completed(&events).0 + 1, sim.world.stats.completions);
+    let logs = sim.world.bank.count(log);
+    assert!(logs >= successes && logs <= successes + 1);
     assert_eq!(sim.apply(&Command::Stop), Ok(Vec::new()));
     assert_eq!(sim.world.activity, Activity::Idle);
     sim.apply(&Command::Advance { steps: 3_600 }).unwrap();
-    assert_eq!(sim.world.bank.count(log), 11, "idle gathers nothing");
+    assert_eq!(sim.world.bank.count(log), logs, "idle gathers nothing");
     assert_eq!(sim.apply(&Command::Stop), Ok(Vec::new()), "stop when idle");
 }
 
@@ -142,12 +155,21 @@ fn making_consumes_inputs_and_stops_when_they_run_out() {
     sim.world
         .bank
         .put(log, rules::state::Rarity::Common, 2, Ql(300_000));
+    let plan = sim.plan(saw, None).unwrap();
+    assert_eq!(plan.takes.len(), 1);
+    assert_eq!(plan.takes[0].ql, Ql(300_000));
     sim.apply(&start(saw)).unwrap();
     let events = sim.apply(&Command::Advance { steps: 10_000 }).unwrap();
-    // Two 4 s attempts, four planks each, at the logs' quality; the
-    // second takes the last log, so it stops at once.
-    assert_eq!(sim.world.bank.count(plank), 8);
-    assert_eq!(sim.world.bank.stack(plank).unwrap().ql(), Ql(300_000));
+    // Two attempts, each taking one log (a failure too: it consumes all
+    // its inputs here), four planks a success; the second takes the last
+    // log, so it stops at once.
+    let (attempts, successes) = completed(&events);
+    assert_eq!(attempts, 2);
+    assert_eq!(sim.world.bank.count(plank), 4 * successes);
+    if successes > 0 {
+        let ql = sim.world.bank.stack(plank).unwrap().ql();
+        assert!((plan.ql.0..=plan.ql.1).contains(&ql));
+    }
     assert_eq!(sim.world.bank.count(StackKey::common(log)), 0);
     assert_eq!(sim.world.activity, Activity::Idle);
     assert_eq!(
@@ -175,7 +197,9 @@ fn until_count_stops_after_that_many() {
     })
     .unwrap();
     let events = sim.apply(&Command::Advance { steps: 100_000 }).unwrap();
-    assert_eq!(sim.world.bank.count(log), 3);
+    let (attempts, successes) = completed(&events);
+    assert_eq!(attempts, 3);
+    assert_eq!(sim.world.bank.count(log), successes);
     assert_eq!(
         events.last(),
         Some(&Event::Stopped {
@@ -258,7 +282,10 @@ fn legal_commands_come_in_a_fixed_order() {
         vec![start(fell), Command::Advance { steps: 36_000 }]
     );
     sim.apply(&start(fell)).unwrap();
-    sim.apply(&Command::Advance { steps: 360 }).unwrap();
+    let log = StackKey::common(item(&sim, "log_birch"));
+    while sim.world.bank.count(log) == 0 {
+        sim.apply(&Command::Advance { steps: 60 }).unwrap();
+    }
     let saw = action(&sim, "saw_plank_birch");
     assert_eq!(
         sim.legal_commands(),
