@@ -1,7 +1,13 @@
-// The default keys and buttons (`shuyi_assets::keymap`). Screens
-// only see the action names on the left; the player rebinds each from the
-// options (Key bindings), keeping up to 3 chords per action. Esc always
-// cancels and Delete empties a key slot, so neither may appear here.
+// The default keys and buttons (`shuyi_assets::keymap`) of the game's
+// actions (`crates/game/src/actions.rs`). Screens only see the action names
+// on the left; the player rebinds each from the options (Key bindings),
+// keeping up to 3 chords per action. Esc always cancels and Delete empties
+// a key slot, so neither may appear here.
+//
+// The six moves are required: each keeps a key and a button. The rest are
+// shortcuts for what the mouse and the six already reach, which a player
+// may leave with no key ([] leaves one unbound). The mouse's right button
+// opens an item's menu; Shift held makes a click act on a whole stack.
 (
     layouts: [
         (
@@ -15,6 +21,20 @@
                 "Right": ["Right", "d"],
                 "Confirm": ["Enter", "Space", "z"],
                 "Cancel": ["Backspace", "x"],
+
+                "NextRegion": ["Tab"],
+                "PrevRegion": ["Shift+Tab"],
+                "NextTab": ["e", "]"],
+                "PrevTab": ["q", "["],
+                "Toggle": ["f"],
+                "ItemMenu": ["MouseRight", "m"],
+                "Bulk": ["Shift"],
+                "Search": ["/"],
+                "GoBank": ["b"],
+                "GoShop": ["p"],
+                "GoCharacter": ["c"],
+                "GoCombat": ["k"],
+                "GoLog": ["l"],
             },
         ),
     ],
@@ -25,7 +45,8 @@
         "Down": ["Down"],
         "Confirm": ["Enter"],
     },
-    // Buttons by their place on an Xbox-shaped pad.
+    // Buttons by their place on an Xbox-shaped pad. The shortcuts have
+    // none but the tabs' and the item menu's.
     pad: {
         "Up": ["DpadUp", "LeftStickUp"],
         "Down": ["DpadDown", "LeftStickDown"],
@@ -33,6 +54,19 @@
         "Right": ["DpadRight", "LeftStickRight"],
         "Confirm": ["South"],
         "Cancel": ["East"],
+        "NextRegion": [],
+        "PrevRegion": [],
+        "NextTab": ["RightShoulder"],
+        "PrevTab": ["LeftShoulder"],
+        "Toggle": [],
+        "ItemMenu": ["West"],
+        "Bulk": [],
+        "Search": [],
+        "GoBank": [],
+        "GoShop": [],
+        "GoCharacter": [],
+        "GoCombat": [],
+        "GoLog": [],
     },
     // Each target's own buttons, named after its profile (`targets/<id>.ron`
     // in the engine's repository): a target of shuyi.ron that has no

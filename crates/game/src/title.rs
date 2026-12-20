@@ -67,15 +67,15 @@ impl Screen<Data> for Title {
 
     /// Confirm, if there is a stage to start, and Cancel to leave.
     fn actions(&self) -> Option<Vec<Action>> {
-        let play = (!stages::names().is_empty()).then_some(Action::Confirm);
-        Some(play.into_iter().chain([Action::Cancel]).collect())
+        let play = (!stages::names().is_empty()).then_some(Action::CONFIRM);
+        Some(play.into_iter().chain([Action::CANCEL]).collect())
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
-        if ctx.platform.can_quit() && input.actions.contains(&Action::Cancel) {
+        if ctx.platform.can_quit() && input.actions.contains(&Action::CANCEL) {
             return Transition::Quit;
         }
-        if input.actions.contains(&Action::Confirm)
+        if input.actions.contains(&Action::CONFIRM)
             && let Some(stage) = stages::start(ctx)
         {
             return Transition::Push(stage);
