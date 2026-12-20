@@ -1,0 +1,83 @@
+//! `Pack`: the one shape of every content file, each kind an optional list
+//! (`docs/architecture.md` §11.1). Declared by ticket 0201; ticket 0203
+//! reads it.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use super::kinds::action::RawAction;
+use super::kinds::animal::RawSpecies;
+use super::kinds::area::RawArea;
+use super::kinds::char::RawChar;
+use super::kinds::creature::{RawCreature, RawPrefix};
+use super::kinds::crop::RawCrop;
+use super::kinds::improve::RawImprove;
+use super::kinds::item::{RawEnchant, RawItem};
+use super::kinds::loot::RawLoot;
+use super::kinds::material::RawMaterial;
+use super::kinds::page::{RawGroup, RawPage};
+use super::kinds::project::RawProject;
+use super::kinds::recipe::RawRecipe;
+use super::kinds::shop::RawShop;
+use super::kinds::skill::RawSkill;
+use super::kinds::track::RawTrack;
+use super::kinds::tuning::RawTuning;
+use crate::buffs::RawBuff;
+
+/// One content file: every kind optional, merged with the others in path
+/// order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pack {
+    /// Characteristics.
+    pub chars: Option<Vec<RawChar>>,
+    /// Sidebar groups.
+    pub groups: Option<Vec<RawGroup>>,
+    /// Sidebar pages.
+    pub pages: Option<Vec<RawPage>>,
+    /// Skills.
+    pub skills: Option<Vec<RawSkill>>,
+    /// Materials.
+    pub materials: Option<Vec<RawMaterial>>,
+    /// Items.
+    pub items: Option<Vec<RawItem>>,
+    /// Actions.
+    pub actions: Option<Vec<RawAction>>,
+    /// Improve profiles.
+    pub improve: Option<Vec<RawImprove>>,
+    /// Loot tables.
+    pub loot: Option<Vec<RawLoot>>,
+    /// Creatures.
+    pub creatures: Option<Vec<RawCreature>>,
+    /// Combat areas.
+    pub areas: Option<Vec<RawArea>>,
+    /// Creature prefixes.
+    pub prefixes: Option<Vec<RawPrefix>>,
+    /// Shops.
+    pub shops: Option<Vec<RawShop>>,
+    /// Projects and stations.
+    pub projects: Option<Vec<RawProject>>,
+    /// Tracks.
+    pub tracks: Option<Vec<RawTrack>>,
+    /// Crops.
+    pub crops: Option<Vec<RawCrop>>,
+    /// Animal species.
+    pub species: Option<Vec<RawSpecies>>,
+    /// Cooking recipes.
+    pub recipes: Option<Vec<RawRecipe>>,
+    /// Enchants.
+    pub enchants: Option<Vec<RawEnchant>>,
+    /// Buffs.
+    pub buffs: Option<Vec<RawBuff>>,
+    /// Tuning parts.
+    pub tuning: Option<Vec<RawTuning>>,
+    /// Renamed ids, so old saves still load.
+    pub renames: Option<Vec<RawRename>>,
+    /// Content display text, English, by key.
+    pub text: Option<BTreeMap<String, String>>,
+}
+
+/// One renamed id: `(kind: Item, from: "old", to: "new")`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct RawRename {}

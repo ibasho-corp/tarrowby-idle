@@ -22,6 +22,16 @@ shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec241
 # The engine's assets, already under `shuyi`, named for the `sfx` feature
 # (the game crate's).
 shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+# The engine's core alone, for the rules crate, which depends on it and on
+# `shuyi-assets` only, which keeps it pure.
+shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+# The rules' commands, state and content shapes, and their saves.
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+# The shapes of the rules' types, for the game's tools.
+schemars = { version = "1", default-features = false, features = ["derive"] }
+# The rules' property tests.
+proptest = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,38 @@
+[package]
+# Not player text: the game's title lives in shuyi.ron alone.
+name = "wurmvor-idle-rules"
+description = "The game's rules: pure and deterministic, over Shuyi Engine's TurnRules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The game's code calls it `rules` whatever the game is called.
+name = "rules"
+
+[lints]
+workspace = true
+
+[features]
+# `schema`: the rules' types describe their shapes, for the game's tools.
+# The game crate's `tools` turns it on; the game itself builds without it.
+schema = ["dep:schemars", "shuyi-core/schema"]
+# `cheats`: `Command::Cheat`, for tests, play.ron and the tools only. The
+# game crate's `tools` turns it on; a player's build never has it.
+cheats = []
+
+[dependencies]
+# The turn rules, the seeded luck, the timers, the state hash, the save
+# stamp and the bots.
+shuyi-core.workspace = true
+# RON parsing with file and line, and `ContentError` (bytes in, no I/O).
+shuyi-assets.workspace = true
+serde.workspace = true
+# The save text and its `ron::Value` migrations.
+ron.workspace = true
+# The shapes, with `schema`.
+schemars = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
