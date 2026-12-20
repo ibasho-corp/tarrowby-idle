@@ -1,7 +1,10 @@
 //! The glyph skin's painter of the whole shell (architecture §13.5): the
 //! ground, the sidebar ([`super::sidebar`]), the header
 //! ([`super::header`]), the page's frame and its body (its page's
-//! painter: [`super::cards`], [`super::workbench`]), and the help row, its keys in the palette's key colour.
+//! painter: [`super::cards`], [`super::workbench`], the log in
+//! [`super::toasts`]), the help row, its keys in the palette's key colour;
+//! then over the page the modal ([`super::modal`]), and the floaters and
+//! toasts ([`super::toasts`]), which stay live over a modal.
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rgb};
 
@@ -48,9 +51,15 @@ pub fn paint(
     match &view.page {
         PageView::Cards(cards) => super::cards::paint(skin, cards, &body, look, buf),
         PageView::Workbench(bench) => super::workbench::paint(skin, bench, &body, look, buf),
+        PageView::Log(log) => super::toasts::log(log, &layout.page, look, buf),
         _ => {}
     }
     help(&view.help, &layout.help, look, key, buf);
+    if let Some(modal) = &view.modal {
+        super::modal::paint(skin, modal, &layout.page, &layout.modal, look, buf);
+    }
+    super::toasts::floaters(&view.floaters, &layout.page, &layout.toasts, look, buf);
+    super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
 }
 
 /// The help row: plain words dim, keys in `key`.

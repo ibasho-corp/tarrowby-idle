@@ -1,0 +1,589 @@
+//! Toasts, floaters and the log (architecture §13.8): what the world's
+//! events look like to the player while they play.
+//!
+//! - **Toasts** in the page's corner: one per thing that happened, the same
+//!   thing again within [`MERGE_TICKS`] growing the toast already shown
+//!   (`+7 birch log QL 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
+//!   for a rare find and a broken tool); at most [`MAX_TOASTS`] show, the
+//!   oldest leaving first. Each [`ToastKind`] can be turned off; the log
+//!   keeps every one.
+//! - **Floaters**: each skill gain (`+0.022230`) rises for
+//!   [`FLOATER_TICKS`].
+//! - **The log**: the latest [`LOG_LINES`] things that happened, for the log
+//!   page.
+//!
+//! Ages count the frame's ticks: a look, never a rule. Nothing here reads
+//! the world: [`parts`] turns events into [`Part`]s with their names, and
+//! [`Toasts`] keeps them; the words are made when the view is built
+//! ([`words`]), so a test of the merging needs no text.
+
+use std::collections::{BTreeSet, VecDeque};
+
+use rules::event::{Event, StopReason};
+use rules::state::Rarity;
+use rules::{Refusal, Sim};
+
+use crate::fmt::Fmt;
+use crate::text::Text;
+use crate::view::overlay::{FloaterView, LogView, ToastKind, ToastView};
+
+use super::state::UiState;
+
+/// A part within this many ticks of the toast it matches grows it.
+pub const MERGE_TICKS: u32 = 60;
+/// How long a toast shows.
+pub const LIFE_TICKS: u32 = 180;
+/// How long a rare find's or a broken tool's toast shows.
+pub const LONG_LIFE_TICKS: u32 = 600;
+/// The most toasts that show at once.
+pub const MAX_TOASTS: usize = 5;
+/// How long a floater rises.
+pub const FLOATER_TICKS: u32 = 60;
+/// The most floaters at once.
+pub const MAX_FLOATERS: usize = 6;
+/// The lines the log keeps.
+pub const LOG_LINES: usize = 100;
+
+/// Something that happened, with its names, as a toast holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// Items came into the bank: how many, and their raw quality summed.
+    Got {
+        /// The item's name.
+        item: String,
+        /// How many.
+        count: u64,
+        /// Their raw quality summed (`count × ql`).
+        ql_sum: u64,
+    },
+    /// A skill reached a whole level.
+    Level {
+        /// The skill's name.
+        skill: String,
+        /// The level.
+        level: u8,
+    },
+    /// Money changed, in iron coins.
+    Coins(i64),
+    /// A tool broke.
+    Broke(String),
+    /// A rare find: its tier (1 rare, 2 supreme, 3 fantastic) and item.
+    Rare(u8, String),
+    /// The work stopped by itself: why, in words.
+    Stopped(String),
+    /// A command was refused: why, in words.
+    Refused(String),
+    /// A short time away was caught up: its steps.
+    Away(u64),
+}
+
+impl Part {
+    /// Its kind.
+    pub fn kind(&self) -> ToastKind {
+        match self {
+            Part::Got { .. } => ToastKind::Got,
+            Part::Level { .. } => ToastKind::Level,
+            Part::Coins(_) => ToastKind::Coins,
+            Part::Broke(_) => ToastKind::Broke,
+            Part::Rare(..) => ToastKind::Rare,
+            Part::Stopped(_) => ToastKind::Stopped,
+            Part::Refused(_) => ToastKind::Refused,
+            Part::Away(_) => ToastKind::Away,
+        }
+    }
+
+    /// How long its toast shows.
+    pub fn life(&self) -> u32 {
+        match self {
+            Part::Rare(..) | Part::Broke(_) => LONG_LIFE_TICKS,
+            _ => LIFE_TICKS,
+        }
+    }
+
+    /// Whether `other` is the same thing: one item's gets, one skill's
+    /// levels, coins.
+    fn same(&self, other: &Part) -> bool {
+        match (self, other) {
+            (Part::Got { item, .. }, Part::Got { item: i, .. }) => item == i,
+            (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
+            (Part::Coins(_), Part::Coins(_)) => true,
+            _ => false,
+        }
+    }
+
+    /// Folds `other` into it, if they are the same thing; says whether it
+    /// did.
+    fn merge(&mut self, other: &Part) -> bool {
+        if !self.same(other) {
+            return false;
+        }
+        match (self, other) {
+            (
+                Part::Got { count, ql_sum, .. },
+                Part::Got {
+                    count: c,
+                    ql_sum: q,
+                    ..
+                },
+            ) => {
+                *count = count.saturating_add(*c);
+                *ql_sum = ql_sum.saturating_add(*q);
+            }
+            (Part::Level { level, .. }, Part::Level { level: l, .. }) => *level = (*level).max(*l),
+            (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
+            _ => {}
+        }
+        true
+    }
+}
+
+/// A toast showing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    /// What it says.
+    pub part: Part,
+    /// Ticks since it began or last grew.
+    pub age: u32,
+}
+
+/// A floater rising.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Floater {
+    /// Its words.
+    pub text: String,
+    /// Ticks since it began.
+    pub age: u32,
+}
+
+/// The toasts, floaters and log of a shell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Toasts {
+    /// The toasts showing, oldest first.
+    pub shown: Vec<Toast>,
+    /// The floaters rising, oldest first.
+    pub floaters: Vec<Floater>,
+    /// What happened, newest first.
+    pub log: VecDeque<Part>,
+    /// The kinds turned off.
+    pub off: BTreeSet<ToastKind>,
+}
+
+impl Toasts {
+    /// Shows `part`: it grows a toast of the same thing within
+    /// [`MERGE_TICKS`], else a new toast joins (the oldest leaving past
+    /// [`MAX_TOASTS`]). The log keeps it, its kind turned off or not.
+    pub fn add(&mut self, part: Part) {
+        self.log(&part);
+        if self.off.contains(&part.kind()) {
+            return;
+        }
+        if let Some(toast) = self
+            .shown
+            .iter_mut()
+            .rev()
+            .find(|t| t.age < MERGE_TICKS && t.part.same(&part))
+        {
+            toast.part.merge(&part);
+            toast.age = 0;
+            return;
+        }
+        self.shown.push(Toast { part, age: 0 });
+        if self.shown.len() > MAX_TOASTS {
+            let extra = self.shown.len() - MAX_TOASTS;
+            self.shown.drain(..extra);
+        }
+    }
+
+    /// Notes `part` in the log, merged into its newest line when they are
+    /// the same thing.
+    fn log(&mut self, part: &Part) {
+        if self.log.front_mut().is_some_and(|last| last.merge(part)) {
+            return;
+        }
+        self.log.push_front(part.clone());
+        self.log.truncate(LOG_LINES);
+    }
+
+    /// Adds a floater saying `text`.
+    pub fn float(&mut self, text: String) {
+        self.floaters.push(Floater { text, age: 0 });
+        if self.floaters.len() > MAX_FLOATERS {
+            self.floaters.remove(0);
+        }
+    }
+
+    /// Ages every toast and floater by `ticks`; those past their life go.
+    pub fn tick(&mut self, ticks: u32) {
+        for toast in &mut self.shown {
+            toast.age = toast.age.saturating_add(ticks);
+        }
+        self.shown.retain(|t| t.age < t.part.life());
+        for floater in &mut self.floaters {
+            floater.age = floater.age.saturating_add(ticks);
+        }
+        self.floaters.retain(|f| f.age < FLOATER_TICKS);
+    }
+
+    /// Takes the toast at `index` away (a click on it).
+    pub fn dismiss(&mut self, index: usize) {
+        if index < self.shown.len() {
+            self.shown.remove(index);
+        }
+    }
+
+    /// Turns toasts of `kind` on or off.
+    pub fn set_on(&mut self, kind: ToastKind, on: bool) {
+        if on {
+            self.off.remove(&kind);
+        } else {
+            self.off.insert(kind);
+            self.shown.retain(|t| t.part.kind() != kind);
+        }
+    }
+
+    /// The toasts' views.
+    pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
+        self.shown
+            .iter()
+            .map(|t| ToastView {
+                kind: t.part.kind(),
+                text: words(&t.part, text, fmt),
+                age: t.age,
+                life: t.part.life(),
+            })
+            .collect()
+    }
+
+    /// The floaters' views.
+    pub fn floater_views(&self) -> Vec<FloaterView> {
+        self.floaters
+            .iter()
+            .map(|f| FloaterView {
+                text: f.text.clone(),
+                age: f.age,
+                life: FLOATER_TICKS,
+            })
+            .collect()
+    }
+
+    /// The log's lines, newest first.
+    pub fn log_lines(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+        self.log.iter().map(|p| words(p, text, fmt)).collect()
+    }
+
+    /// Shows the toasts and floaters of `events`, from `sim`'s world.
+    pub fn events(&mut self, events: &[Event], sim: &Sim, text: &Text<'_>, fmt: &Fmt) {
+        for event in events {
+            if let Event::Gained { by, .. } = event {
+                self.float(fmt.gain(i64::from(by.0)));
+            }
+        }
+        for part in parts(events, sim, text) {
+            self.add(part);
+        }
+    }
+}
+
+/// The log page's body: what happened, newest first.
+pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
+    LogView {
+        title: text.get("log.title"),
+        lines: ui.toasts.log_lines(text, &Fmt::of(text.ctx())),
+        empty: text.get("log.empty"),
+    }
+}
+
+/// The parts of `events` a toast shows, named from `sim`'s content.
+pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<Part> {
+    let content = &sim.content;
+    let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
+    let mut parts = Vec::new();
+    for event in events {
+        let part = match event {
+            Event::Got { key, count, ql } => Some(Part::Got {
+                item: item(key.item),
+                count: *count,
+                ql_sum: count.saturating_mul(u64::from(ql.0)),
+            }),
+            Event::Made { item: id, ql, .. } => Some(Part::Got {
+                item: item(*id),
+                count: 1,
+                ql_sum: u64::from(ql.0),
+            }),
+            Event::Whole { skill, level } => Some(Part::Level {
+                skill: text.get(&format!("skill.{}", content.skills.get(*skill).id)),
+                level: *level,
+            }),
+            Event::Coins { delta } => Some(Part::Coins(*delta)),
+            Event::Broke { item: id } => Some(Part::Broke(item(*id))),
+            Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
+            Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
+            _ => None,
+        };
+        parts.extend(part);
+    }
+    parts
+}
+
+/// A rarity's tier: 0 common, 1 rare, 2 supreme, 3 fantastic.
+fn tier_of(rarity: Rarity) -> u8 {
+    match rarity {
+        Rarity::Common => 0,
+        Rarity::Rare => 1,
+        Rarity::Supreme => 2,
+        Rarity::Fantastic => 3,
+    }
+}
+
+/// Why the work stopped, in words.
+pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
+    match why {
+        StopReason::OutOfInputs(id) => ctx.text_with("stop.out_of", &[("item", &item(*id))]),
+        StopReason::NoTool(kind) => {
+            let tool = text.get(&format!("tool.{}", content.tool_kinds.name(*kind)));
+            ctx.text_with("stop.no_tool", &[("tool", &tool)])
+        }
+        StopReason::ToolBroke(id) => ctx.text_with("stop.tool_broke", &[("item", &item(*id))]),
+        StopReason::UntilMet => text.get("stop.until_met"),
+        StopReason::BankFull => text.get("stop.bank_full"),
+        StopReason::Died => text.get("stop.died"),
+        StopReason::Rule(key) => text.get(key),
+    }
+}
+
+/// Why a command was refused, in words.
+pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    match refusal {
+        Refusal::NoTool(kind) => {
+            let tool = text.get(&format!("tool.{}", content.tool_kinds.name(*kind)));
+            ctx.text_with("refused.no_tool", &[("tool", &tool)])
+        }
+        Refusal::NoInputs(id) => {
+            let item = text.get(&format!("item.{}", content.items.get(*id).id));
+            ctx.text_with("refused.no_inputs", &[("item", &item)])
+        }
+        Refusal::Unknown => text.get("refused.unknown"),
+        Refusal::Locked(_) => text.get("refused.locked"),
+        Refusal::NoStation(_) => text.get("refused.no_station"),
+        Refusal::NoTarget => text.get("refused.no_target"),
+        Refusal::BankFull => text.get("refused.bank_full"),
+        Refusal::NotEnoughCoins { .. } => text.get("refused.coins"),
+        Refusal::CatchingUp | Refusal::NotCatchingUp => text.get("refused.catching_up"),
+        Refusal::Busy => text.get("refused.busy"),
+        Refusal::NotYet => text.get("refused.not_yet"),
+        Refusal::Rule(key) => text.get(key),
+    }
+}
+
+/// `part` in words.
+pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
+    let ctx = text.ctx();
+    match part {
+        Part::Got {
+            item,
+            count,
+            ql_sum,
+        } => {
+            let ql = u32::try_from(ql_sum / (*count).max(1)).unwrap_or(u32::MAX);
+            let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
+            ctx.text_with(
+                "toast.got",
+                &[("count", &n), ("item", item), ("ql", &fmt.ql(ql))],
+            )
+        }
+        Part::Level { skill, level } => {
+            ctx.text_with("toast.level", &[("skill", skill), ("level", level)])
+        }
+        Part::Coins(delta) => {
+            let coins = fmt.coins(delta.unsigned_abs());
+            let key = if *delta < 0 {
+                "toast.coins_spent"
+            } else {
+                "toast.coins_got"
+            };
+            ctx.text_with(key, &[("coins", &coins)])
+        }
+        Part::Broke(item) => ctx.text_with("toast.broke", &[("item", item)]),
+        Part::Rare(tier, item) => {
+            let key = match tier {
+                3 => "toast.fantastic",
+                2 => "toast.supreme",
+                _ => "toast.rare",
+            };
+            ctx.text_with(key, &[("item", item)])
+        }
+        Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
+        Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
+        Part::Away(steps) => ctx.text_with("toast.away", &[("time", &fmt.duration_steps(*steps))]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // check-text: not player text, test names
+    fn log(count: u64, ql: u64) -> Part {
+        Part::Got {
+            item: "birch log".to_owned(),
+            count,
+            ql_sum: count * ql,
+        }
+    }
+
+    #[test]
+    fn the_same_gain_within_sixty_ticks_grows_one_toast() {
+        let mut toasts = Toasts::default();
+        toasts.add(log(3, 300_000));
+        toasts.tick(30);
+        toasts.add(log(4, 320_000));
+        assert_eq!(toasts.shown.len(), 1);
+        assert_eq!(
+            toasts.shown[0].part,
+            log(7, 0).with_sum(3 * 300_000 + 4 * 320_000)
+        );
+        assert_eq!(toasts.shown[0].age, 0, "growing starts it again");
+        // Sixty ticks on, the same gain is a new toast.
+        toasts.tick(MERGE_TICKS);
+        toasts.add(log(1, 300_000));
+        assert_eq!(toasts.shown.len(), 2);
+        // The log merged them all into one line.
+        assert_eq!(toasts.log.len(), 1);
+    }
+
+    impl Part {
+        fn with_sum(mut self, sum: u64) -> Part {
+            if let Part::Got { ql_sum, .. } = &mut self {
+                *ql_sum = sum;
+            }
+            self
+        }
+    }
+
+    #[test]
+    fn at_most_five_show_and_the_oldest_leaves_first() {
+        let mut toasts = Toasts::default();
+        for level in 1..=7 {
+            // check-text: not player text, test names
+            toasts.add(Part::Broke(format!("tool {level}")));
+        }
+        assert_eq!(toasts.shown.len(), MAX_TOASTS);
+        // check-text: not player text, test names
+        assert_eq!(toasts.shown[0].part, Part::Broke("tool 3".to_owned()));
+        assert_eq!(toasts.log.len(), 7);
+    }
+
+    #[test]
+    fn toasts_age_by_ticks_and_rare_ones_last_longer() {
+        let mut toasts = Toasts::default();
+        toasts.add(log(1, 0));
+        // check-text: not player text, test names
+        toasts.add(Part::Rare(1, "birch log".to_owned()));
+        toasts.float("+0.022230".to_owned());
+        toasts.tick(FLOATER_TICKS);
+        assert_eq!(toasts.floaters.len(), 0);
+        toasts.tick(LIFE_TICKS - FLOATER_TICKS);
+        assert_eq!(toasts.shown.len(), 1);
+        assert_eq!(toasts.shown[0].part.kind(), ToastKind::Rare);
+        toasts.tick(LONG_LIFE_TICKS - LIFE_TICKS);
+        assert_eq!(toasts.shown.len(), 0);
+    }
+
+    #[test]
+    fn a_kind_turned_off_shows_nothing_but_is_logged() {
+        let mut toasts = Toasts::default();
+        toasts.add(Part::Coins(5));
+        toasts.set_on(ToastKind::Coins, false);
+        assert_eq!(toasts.shown.len(), 0);
+        toasts.add(Part::Coins(7));
+        assert_eq!(toasts.shown.len(), 0);
+        assert_eq!(toasts.log, [Part::Coins(12)]);
+        toasts.set_on(ToastKind::Coins, true);
+        toasts.add(Part::Coins(1));
+        assert_eq!(toasts.shown.len(), 1);
+        toasts.dismiss(0);
+        toasts.dismiss(3);
+        assert_eq!(toasts.shown.len(), 0);
+    }
+
+    #[test]
+    fn different_things_never_merge() {
+        let mut toasts = Toasts::default();
+        // check-text: not player text, test names
+        let oak = Part::Got {
+            item: "oak log".to_owned(),
+            count: 1,
+            ql_sum: 0,
+        };
+        toasts.add(log(1, 0));
+        toasts.add(oak);
+        toasts.add(Part::Level {
+            // check-text: not player text, test names
+            skill: "Woodcutting".to_owned(),
+            level: 2,
+        });
+        toasts.add(Part::Level {
+            // check-text: not player text, test names
+            skill: "Woodcutting".to_owned(),
+            level: 3,
+        });
+        assert_eq!(toasts.shown.len(), 3);
+        assert_eq!(
+            toasts.shown[2].part,
+            Part::Level {
+                // check-text: not player text, test names
+                skill: "Woodcutting".to_owned(),
+                level: 3
+            }
+        );
+    }
+
+    #[test]
+    fn a_completions_events_become_a_floater_and_toasts_in_words() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(rules::content::fixtures::tiny(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let (birch, _) = sim.content.items.find("log_birch").unwrap();
+        let (skill, _) = sim.content.skills.find("woodcutting").unwrap();
+        let key = rules::state::StackKey::common(birch);
+        let events = [
+            Event::Gained {
+                skill,
+                by: rules::units::Pts(22_230),
+            },
+            Event::Got {
+                key,
+                count: 2,
+                ql: rules::units::Ql(312_000),
+            },
+            Event::Got {
+                key,
+                count: 5,
+                ql: rules::units::Ql(312_000),
+            },
+            Event::Stopped {
+                why: StopReason::BankFull,
+            },
+        ];
+        let mut toasts = Toasts::default();
+        toasts.events(&events, &sim, &text, &fmt);
+        assert_eq!(toasts.floater_views()[0].text, "+0.022230");
+        let views = toasts.views(&text, &fmt);
+        assert_eq!(views.len(), 2, "{views:?}");
+        let name = text.get("item.log_birch");
+        let want = ctx.text_with(
+            "toast.got",
+            &[("count", &"7"), ("item", &name), ("ql", &"31.20")],
+        );
+        assert_eq!(views[0].text, want);
+        assert_eq!(views[1].kind, ToastKind::Stopped);
+        assert!(views[1].text.contains(&text.get("stop.bank_full")));
+        assert_eq!(toasts.log_lines(&text, &fmt).len(), 2);
+    }
+}

@@ -6,10 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use shuyi::ui::widgets::list::ListCursor;
 
-use crate::view::{FloaterView, ToastView};
-
 use super::focus::Focus;
 use super::intent::{ModalOpen, PageRef};
+use super::toasts::Toasts;
 
 /// What the shell shows and where the keys are.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,14 +27,12 @@ pub struct UiState {
     pub scrolls: BTreeMap<PageRef, u16>,
     /// The row or item picked on each page.
     pub selection: BTreeMap<PageRef, u16>,
-    /// The modal open over the page (ticket 0405).
+    /// The modal open over the page.
     pub modal: Option<ModalOpen>,
-    /// The toasts showing (ticket 0405).
-    pub toasts: Vec<ToastView>,
-    /// The gains rising over the active card (ticket 0405).
-    pub floaters: Vec<FloaterView>,
-    /// The latest lines of the log (ticket 0405).
-    pub log: Vec<String>,
+    /// The rows the modal's lists are scrolled by.
+    pub modal_scroll: u16,
+    /// The toasts showing, the gains rising and the log.
+    pub toasts: Toasts,
 }
 
 impl Default for UiState {
@@ -56,9 +53,8 @@ impl UiState {
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),
             modal: None,
-            toasts: Vec::new(),
-            floaters: Vec::new(),
-            log: Vec::new(),
+            modal_scroll: 0,
+            toasts: Toasts::default(),
         }
     }
 
@@ -72,6 +68,12 @@ impl UiState {
         if !self.folded.remove(id) {
             self.folded.insert(id.to_owned());
         }
+    }
+
+    /// Opens `modal` over the page, its lists at their top.
+    pub fn open(&mut self, modal: ModalOpen) {
+        self.modal = Some(modal);
+        self.modal_scroll = 0;
     }
 
     /// Scrolls the page shown by `rows` (positive: later rows), never

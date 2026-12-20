@@ -20,11 +20,14 @@ pub mod cheats;
 pub mod focus;
 pub mod intent;
 pub mod layout;
+pub mod modal;
 pub mod state;
+pub mod toasts;
 
 use std::sync::Arc;
 
-use rules::Content;
+use rules::event::StopReason;
+use rules::{Content, Event, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::frame::color::KEY;
@@ -32,7 +35,7 @@ use shuyi::ui::screens::run::{PauseMenu, RunChoice};
 use shuyi::ui::storage::StorageError;
 
 use crate::fmt::Fmt;
-use crate::session::{Session, saves};
+use crate::session::{FrameOut, Session, saves};
 use crate::skin::glyph::GlyphSkin;
 use crate::skin::{Ink, Look, widget};
 use crate::stages::Action;
@@ -42,7 +45,7 @@ use crate::view::{FocusRegion, ShellView, header, help_spans};
 use crate::{Data, clock};
 
 use focus::Focus;
-use intent::{Intent, SelectRef};
+use intent::{Intent, ModalOpen, SelectRef};
 use layout::{Region, ShellLayout};
 use state::UiState;
 
@@ -162,8 +165,9 @@ impl Shell {
             header: header::build(sim, &ui.page, &text, &fmt),
             page,
             help: help_spans(&ctx.text_styled(help, &[])),
-            toasts: ui.toasts.clone(),
-            modal: None,
+            toasts: ui.toasts.views(&text, &fmt),
+            floaters: ui.toasts.floater_views(),
+            modal: modal::shown(sim, ui, &text, &fmt),
             focus: ui.focus.view(ui.sidebar.focus()),
         };
     }
@@ -176,6 +180,15 @@ impl Shell {
         let mut intents = Vec::new();
         let shown = usize::from(view.sidebar.shown);
         if let Some(pointer) = input.pointer() {
+            // A modal takes the pointer first; a toast's click takes it
+            // away.
+            if let Some(modal) = &view.modal {
+                intents.extend(modal::pointer(modal, ui, pointer));
+            }
+            if let Some(hit) = pointer.clicked.filter(|h| h.widget == widget::TOAST) {
+                ui.toasts
+                    .dismiss(usize::try_from(hit.item).unwrap_or(usize::MAX));
+            }
             let sidebar_row = |hit: Option<Hit>| {
                 hit.filter(|h| h.widget == widget::SIDEBAR)
                     .and_then(|h| usize::try_from(h.item).ok())
@@ -194,16 +207,23 @@ impl Shell {
             if pointer.wheel != 0 && sidebar_row(pointer.over).is_some() {
                 ui.sidebar.scroll_by(-pointer.wheel, shown, |_| true);
             }
-            intents.extend(intent::page_pointer(&view.page, ui, pointer));
+            if view.modal.is_none() {
+                intents.extend(intent::page_pointer(&view.page, ui, pointer));
+            }
         }
         let page_regions = intent::page_regions(&view.page);
         for &action in &input.actions {
+            let closable = view.modal.as_ref().map(crate::view::ModalView::closable);
             if action == Action::CANCEL {
-                intents.push(if ui.modal.is_some() {
+                intents.push(if closable == Some(true) {
                     Intent::Close
                 } else {
                     Intent::Pause
                 });
+                continue;
+            }
+            // Under a modal the keys reach nothing else.
+            if closable.is_some() {
                 continue;
             }
             if let Some(page) = intent::shortcut(action) {
@@ -239,8 +259,10 @@ impl Shell {
         let mut pause = false;
         for intent in intents {
             match intent {
-                // A refusal changes nothing; ticket 0405 shows it as a toast.
-                Intent::Run(command) => drop(self.session.apply(&command)),
+                Intent::Run(command) => match self.session.apply(&command) {
+                    Ok(events) => self.show_events(ctx, &events),
+                    Err(refusal) => self.refused(ctx, &refusal),
+                },
                 Intent::Open(page) => self.ui.page = page,
                 Intent::Tab(tab) => {
                     let page = self.ui.page.clone();
@@ -251,7 +273,7 @@ impl Shell {
                 Intent::Select(SelectRef::Body(i) | SelectRef::Detail(i)) => {
                     self.ui.selection.insert(self.ui.page.clone(), i);
                 }
-                Intent::Modal(modal) => self.ui.modal = Some(modal),
+                Intent::Modal(modal) => self.ui.open(modal),
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
                 Intent::Scroll(rows) => self.ui.scroll(rows),
@@ -263,6 +285,51 @@ impl Shell {
             return Transition::Push(Box::new(PauseMenu::new()));
         }
         Transition::None
+    }
+
+    /// Shows what a frame did: its events as toasts and floaters; an away
+    /// run that closed as its report (or a toast, for a short one).
+    fn show_frame(&mut self, ctx: &Ctx<Data>, out: FrameOut) {
+        self.show_events(ctx, &out.events);
+        if let Some(report) = out.away_over {
+            match modal::after_away(report) {
+                Ok(open) => self.ui.open(open),
+                Err(part) => self.ui.toasts.add(part),
+            }
+        }
+    }
+
+    /// Shows `events` as toasts and floaters; the work stopping on a full
+    /// bank opens the bank-full notice, if nothing else is open.
+    fn show_events(&mut self, ctx: &Ctx<Data>, events: &[Event]) {
+        let Shell { session, ui, .. } = self;
+        let sim = &session.sim;
+        let text = Text::over(ctx, &sim.content.text);
+        ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
+        let full = events.iter().any(|e| {
+            matches!(
+                e,
+                Event::Stopped {
+                    why: StopReason::BankFull
+                }
+            )
+        });
+        if full && ui.modal.is_none() {
+            ui.open(ModalOpen::StorageFull);
+        }
+    }
+
+    /// Shows why a command was refused: a toast, and for a full bank its
+    /// notice.
+    fn refused(&mut self, ctx: &Ctx<Data>, refusal: &Refusal) {
+        let Shell { session, ui, .. } = self;
+        let sim = &session.sim;
+        let text = Text::over(ctx, &sim.content.text);
+        let why = toasts::refusal_words(refusal, sim, &text);
+        ui.toasts.add(toasts::Part::Refused(why));
+        if *refusal == Refusal::BankFull && ui.modal.is_none() {
+            ui.open(ModalOpen::StorageFull);
+        }
     }
 
     /// Runs the cheat channels turned on, each once.
@@ -335,7 +402,8 @@ impl Screen<Data> for Shell {
         if out.save_now {
             self.save(ctx);
         }
-        // The frame's events become toasts and the log in ticket 0405.
+        self.ui.toasts.tick(input.ticks());
+        self.show_frame(ctx, out);
         self.rebuild(ctx);
         #[cfg_attr(
             not(feature = "tools"),

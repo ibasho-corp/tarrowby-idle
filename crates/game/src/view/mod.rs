@@ -10,12 +10,14 @@
 //! through the tools' scene (`stages::tools`).
 
 pub mod header;
+pub mod overlay;
 pub mod sidebar;
 
 use serde::Serialize;
 use shuyi::prelude::text::{StyledText, TextRole};
 
 pub use header::HeaderView;
+pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
 pub use sidebar::SidebarView;
 
 /// Everything the shell shows in one frame.
@@ -30,9 +32,11 @@ pub struct ShellView {
     pub page: PageView,
     /// The keys of what can be done now, keys named from the keymap.
     pub help: Vec<HelpSpan>,
-    /// The toasts, oldest first (ticket 0405).
+    /// The toasts, oldest first.
     pub toasts: Vec<ToastView>,
-    /// The modal over the page, if one is open (ticket 0405).
+    /// The gains rising over the work, oldest first.
+    pub floaters: Vec<FloaterView>,
+    /// The modal over the page, if one is open.
     pub modal: Option<ModalView>,
     /// Where the keys' focus is.
     pub focus: FocusView,
@@ -121,61 +125,10 @@ empty_views! {
     KitchenView;
     /// The character page's body.
     CharacterView;
-    /// The log's body.
-    LogView;
     /// The settings' body.
     SettingsView;
     /// The almanac's body.
     AlmanacView;
-    /// A modal's away report (ticket 0405).
-    AwayView;
-    /// A modal's question (ticket 0405).
-    ConfirmView;
-    /// A modal's count picker (ticket 0405).
-    QuantityView;
-    /// An item's menu (ticket 0405).
-    ItemMenuView;
-}
-
-/// A modal over the page (ticket 0405 fills them).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub enum ModalView {
-    /// Away time being simulated: steps done of steps credited.
-    CatchingUp {
-        /// Steps simulated.
-        done: u64,
-        /// Steps credited.
-        total: u64,
-    },
-    /// What happened while the player was away.
-    Away(AwayView),
-    /// A yes or no question.
-    Confirm(ConfirmView),
-    /// How many.
-    Quantity(QuantityView),
-    /// What can be done with an item.
-    ItemMenu(ItemMenuView),
-    /// The bank is full.
-    StorageFull,
-}
-
-/// A toast (ticket 0405 fills them).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct ToastView {
-    /// Its words.
-    pub text: String,
-}
-
-/// A gain rising over the active card (ticket 0405 fills them).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct FloaterView {
-    /// Its words.
-    pub text: String,
-    /// Ticks since it began.
-    pub age: u16,
 }
 
 /// An icon by id: the skin decides whether it is a glyph or a sprite.
