@@ -2,6 +2,8 @@
 //! (the tool contract). Key names here are the Harness's test-script
 //! names, input to a test, not game code.
 
+mod look;
+
 use std::path::Path;
 
 use game::title::Title;
