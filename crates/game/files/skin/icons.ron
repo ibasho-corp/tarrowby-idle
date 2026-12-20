@@ -1,0 +1,13 @@
+// The picture skin's pictures (`skin::picture::PictureSkin`): sheets cut
+// in a grid, a picture per icon id (a cell of a sheet, or a whole file),
+// and a nine-slice per frame kind (panel, card, focus, modal). The
+// module's docs show every field. This public file names none, so a build
+// without the private files paints with the glyph skin
+// (`files/skin/glyphs.ron`). The private repository's copy, at this same
+// path, names the bought art, which lives only there; an icon id it
+// gives no picture is drawn as its glyph.
+(
+    sheets: {},
+    icons: {},
+    frames: {},
+)
