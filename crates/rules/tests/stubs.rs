@@ -1,6 +1,7 @@
 //! The skeleton's promises (ticket 0201): commands round-trip through RON,
 //! every system not built yet refuses with `NotYet` and changes nothing,
-//! and only time moves the world.
+//! and only time moves an idle world. (`Start` and `Stop` are built since
+//! ticket 0204: `tests/world.rs`.)
 
 use proptest::prelude::*;
 use rules::content::fixtures;
@@ -44,12 +45,6 @@ fn every_system_not_built_yet_refuses_and_changes_nothing() {
     for command in [
         Command::Away { seconds: 3_600 },
         Command::CatchUp { steps: 600 },
-        Command::Start {
-            action: ActionId(0),
-            target: None,
-            until: Until::Forever,
-        },
-        Command::Stop,
     ] {
         let mut sim = sim();
         let before = sim.world.clone();
