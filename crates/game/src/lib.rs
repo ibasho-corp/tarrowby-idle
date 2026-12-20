@@ -18,11 +18,19 @@
 //! shell's regions, from the buffer's size) and [`skin`] (palette roles, the
 //! glyph skin's primitives and the picture skin over them, chosen at start
 //! by [`skin::chosen`]): pages build plain views, and a skin paints them.
+//!
+//! The live world is a [`session::Session`], held by the screen that shows
+//! it: the frames' ticks and the wall clock ([`clock`], which only the
+//! binary installs) move its time, it saves itself in the player's storage
+//! ([`session::saves`]), and the system hook saves it when the game is
+//! about to stop ([`session::system`]).
 
 pub mod actions;
 pub mod app_info;
+pub mod clock;
 pub mod content_files;
 pub mod fmt;
+pub mod session;
 pub mod shell;
 pub mod skin;
 pub mod stages;
@@ -102,11 +110,12 @@ pub type Data = BasicData<stages::Action, stages::Own>;
 pub fn game() -> BasicGame<stages::Action, stages::Own> {
     let (files, unreadable) = files();
     let game = BasicGame::with_own(app_info::APP, files, stages::own, |_| {
-        Box::new(title::Title)
+        Box::new(title::Title::default())
     })
     .console(CONSOLE)
     .screens(screens)
-    .modules(|_| shuyi::enabled_modules());
+    .modules(|_| shuyi::enabled_modules())
+    .on_system(session::system::on_system);
     // A packed build's pack holds its private files already.
     #[cfg(not(feature = "packed"))]
     // check-text: not player text, a folder
@@ -130,9 +139,11 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
 /// about a second. Without this function, every such rebuild compiles the
 /// whole loop again (the engine's ticket 4221).
 ///
-/// Whatever the binary alone sets up before the game runs goes here (the
-/// wall clock, ticket 0402): tools and tests build [`game`] without it.
+/// Whatever the binary alone sets up before the game runs goes here: the
+/// wall clock ([`clock::MiniquadClock`]). Tools and tests build [`game`]
+/// without it, so only ticks move their time.
 pub fn run() {
+    clock::install(Box::new(clock::MiniquadClock));
     run_game(game());
 }
 
@@ -149,9 +160,17 @@ pub fn made() -> Made {
     .clone()
 }
 
-/// Every screen the game can show: the title and its stages'.
+/// Every screen the game can show: the title, its options, the live
+/// world's and its stages'.
 fn screens(ctx: &mut Ctx<Data>) -> Vec<Box<dyn Screen<Data>>> {
-    let mut screens: Vec<Box<dyn Screen<Data>>> = vec![Box::new(title::Title)];
+    let world = session::Session::new_game(ctx.game.own.clone(), title::FIXED_SEED);
+    let mut screens: Vec<Box<dyn Screen<Data>>> = vec![
+        Box::new(title::Title::default()),
+        Box::new(shuyi::ui::screens::options::OptionsScreen::new(
+            title::option_rows,
+        )),
+        session::open(world),
+    ];
     screens.extend(stages::screens(ctx));
     screens
 }

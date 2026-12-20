@@ -41,7 +41,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 9 | **Bank**: one stack per `(item, rarity, tier)` with `count` and `ql_sum` (exact average, no drift); tools, gear and corpses are **instances**. |
 | 10 | **One modifier fold** (`Mods`) for every bonus (characteristics, gear, rarity, enchants, buffs, stations, tracks, familiarity), with `why()` for the "why is my number this" tooltip. |
 | 11 | **Saves**: a string-keyed `SaveFile` RON envelope (`version`, `made`, wall times, hash, `WorldDto`, orphans); migrations are `ron::Value -> ron::Value` steps; renames are content data. Storage keys `save_auto`, `save_prev`, `save_head` per engine profile. |
-| 12 | **Wall time** is read in one game file, `clock.rs`, with `macroquad::miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
+| 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
 | 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); `GlyphSkin` paints now; `PictureSkin` wraps it and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
@@ -62,8 +62,9 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 schemars = { version = "1", default-features = false, features = ["derive"] }
 proptest = "1"
-# exactly the version Cargo.lock already holds, for clock.rs only
-macroquad = { version = "=<as in Cargo.lock>", default-features = false }
+# exactly the version Cargo.lock already holds, for clock.rs only (not macroquad:
+# cargo-deny reports its soundness advisory RUSTSEC-2025-0035 for a direct dependency)
+miniquad = { version = "=<as in Cargo.lock>", default-features = false }
 ```
 
 ### 1.2 `crates/rules/Cargo.toml`
@@ -102,7 +103,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 
 ### 1.4 `crates/game` additions
 
-- deps: `rules = { package = "wurmvor-idle-rules", path = "../rules" }`, `macroquad` (clock only),
+- deps: `rules = { package = "wurmvor-idle-rules", path = "../rules" }`, `miniquad` (clock only),
   `serde`, `ron`, `schemars`; `tools` turns on `rules/schema` and `rules/cheats`.
 - `main.rs` calls `game::run()` (which installs the wall clock, §16.2) instead of `run_game(game())`.
 
@@ -1291,8 +1292,8 @@ Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`)
 | Key | Holds |
 |---|---|
 | `save_auto` | the live `SaveFile` |
-| `save_prev` | the previous good save, rotated before each write (and every 10 min of play) |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, summary_line, edited }` for the title's Continue row |
+| `save_prev` | the previous good save: before a write, every 10 min of play (and whenever it is missing), the save being replaced becomes it if it reads |
+| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited }` for the title's Continue row (`doing`: the action's id; the title writes the line) |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
 `Sell` of a locked-worth stack, `Track(Choose)`, in the `on_system` hook on `Suspend`,
@@ -1323,7 +1324,7 @@ world through `to_text` / `from_text` (same machinery as a load), so a designer 
 
 ```rust
 pub trait WallClock: Send + Sync + std::fmt::Debug { fn now_ms(&self) -> u64; }
-#[derive(Debug)] pub struct MiniquadClock;     // macroquad::miniquad::date::now() (JS Date.now() on the web); the f64 lives only here
+#[derive(Debug)] pub struct MiniquadClock;     // miniquad::date::now() (JS Date.now() on the web); the f64 lives only here
 #[derive(Debug)] pub struct FixedClock(pub std::sync::atomic::AtomicU64);   // tests
 static CLOCK: OnceLock<Box<dyn WallClock>> = OnceLock::new();
 pub fn install(clock: Box<dyn WallClock>);     // game::run() installs MiniquadClock; the tools program never does
@@ -1339,9 +1340,11 @@ engine ticket (P1 + 2794) that replaces it.
 pub struct Session {
     pub sim: Sim,
     pub ring: RecentLog,              // checkpoint text + commands since (Advance runs merged), rolled every 10 min
-    last_wall_ms: Option<u64>, owed_ms: u64, newest_wall_ms: u64,
+    meta: SaveMeta,                   // wall times (newest_wall_ms) and orphans for the next save
+    last_wall_ms: Option<u64>,
+    owed: i64,                        // owed time in 1/60 ms (a step is 1000), signed so frame jitter cancels; floor -1 s
     held_steps: u64,                  // live ticks held while an away run is open
-    since_save: u32,                  // ticks since the last autosave
+    since_save: u32, since_prev: u64, // ticks since the last autosave / save_prev rotation
     pub last_report: Option<AwayReport>,
 }
 pub struct FrameOut { pub events: Vec<Event>, pub away_over: Option<AwayReport>, pub save_now: bool, pub catching_up: Option<(u64, u64)> }
@@ -1351,9 +1354,10 @@ impl Session {
     /// Once per frame: wall-clock gap -> owed time; an open run gets one CatchUp slice sized to the
     /// work budget; else Advance { ticks + owed whole steps }; autosave timer.
     pub fn frame(&mut self, ticks: u32, now_ms: Option<u64>) -> FrameOut;
-    pub fn apply(&mut self, cmd: Command) -> Result<Vec<Event>, Refusal>;   // also appends to the ring
+    pub fn apply(&mut self, cmd: &Command) -> Result<Vec<Event>, Refusal>;  // also appends to the ring
     pub fn save_text(&self, now_ms: Option<u64>) -> String;
-    pub fn reload(&mut self, content: Arc<Content>) -> LoadNotes;
+    pub fn prepare_save(&mut self, now_ms: Option<u64>) -> saves::Write;   // text, head, rotate; restarts the timer
+    pub fn reload(&mut self, content: Arc<Content>) -> Result<LoadNotes, SaveError>;
 }
 pub const SLICE_STEPS: u32 = 36_000;   // 10 simulated minutes per CatchUp; the frame takes slices until ~8 ms are used
 ```
