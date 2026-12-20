@@ -1,0 +1,12 @@
+// The trader: the tools improving asks for, a spare saw, and bank slots.
+// Stand-in prices, invented.
+(shops: [
+    (id: "trader", offers: [
+        (give: Item(item: "saw", ql: "15"), price: "1c 50i"),
+        (give: Item(item: "whetstone", ql: "15"), price: "60i"),
+        (give: Item(item: "file", ql: "15"), price: "90i"),
+        (give: Item(item: "mallet", ql: "15"), price: "60i"),
+        (give: Item(item: "water_bucket", ql: "15"), price: "30i"),
+        (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+    ]),
+])

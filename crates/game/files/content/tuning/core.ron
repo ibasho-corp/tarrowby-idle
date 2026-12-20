@@ -1,0 +1,51 @@
+// The action engine's curves and constants, every field (`CoreTuning`).
+// Invented stand-ins, not the game's balance: the private overlay and the
+// balance bots hold the tuned ones. Curves are (x, y) points, linear
+// between and flat outside.
+(tuning: [Core((
+    // Success chance by margin (effective skill minus difficulty).
+    success: [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],
+    // Gain by success chance: most near even odds.
+    chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
+    // Gain as the skill nears 100.
+    headroom: [("0", "1.0"), ("50", "0.5"), ("70", "0.25"), ("90", "0.06"), ("99", "0.01"), ("100", "0")],
+    // Attempt time by effective skill.
+    speed: [("0", "1.0"), ("50", "0.75"), ("100", "0.5")],
+    // Effective-skill bonus and attempt time by tool quality.
+    tool_bonus: [("0", "0"), ("50", "5"), ("100", "10")],
+    tool_speed: [("0", "1.1"), ("50", "1.0"), ("100", "0.8")],
+    // Gathering's target quality and making's highest quality by effective skill.
+    ql_from_skill: [("0", "1"), ("50", "45"), ("100", "100")],
+    ql_cap_make: [("0", "5"), ("50", "50"), ("100", "100")],
+    // Effective-skill bonus by a linked characteristic.
+    char_bonus: [("20", "0"), ("50", "2"), ("100", "5")],
+    // Familiarity: its level by completions, and what it gives.
+    fam_level: [("0", "0"), ("100", "20"), ("1000", "60"), ("5000", "100")],
+    fam_bonus: [("0", "0"), ("100", "5")],
+    fam_speed: [("0", "1.0"), ("100", "0.9")],
+    fam_floor: [("0", "0.6"), ("100", "0.8")],
+    // Tool wear by its quality, and its effect by its damage.
+    wear_by_ql: [("0", "2.0"), ("50", "1.0"), ("100", "0.5")],
+    damage_penalty: [("0", "1.0"), ("50", "0.8"), ("100", "0")],
+    parent_divisor: 10,
+    tool_skill_divisor: 10,
+    tool_skill_share: "50%",
+    // A characteristic's gain as it rises.
+    char_headroom: [("0", "1.0"), ("50", "0.3"), ("100", "0")],
+    gain_cap: "1.0",
+    // Improving: difficulty by the item's quality, the highest quality and
+    // one step's quality by effective skill, the sweet spot.
+    improve_difficulty: [("0", "0"), ("100", "100")],
+    improve_cap: [("0", "1"), ("100", "100")],
+    improve_step: [("0", "1"), ("50", "0.5"), ("100", "0.1")],
+    sweet_spot: (77, "23"),
+    sweet_mult: "2.0",
+    fail_damage: "0.5",
+    crit_fail: "1%",
+    crit_loss: "1",
+    // How much away time counts (design ticket 0002's default).
+    offline_cap: "12h",
+    // Price by quality, and the share of it selling gives.
+    price_by_ql: [("0", "0.1"), ("50", "1.0"), ("100", "4.0")],
+    sell_ratio: "40%",
+))])

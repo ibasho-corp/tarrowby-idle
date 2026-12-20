@@ -1,0 +1,23 @@
+// Carpentry: saw logs to planks, carve shafts and handles, nail a crate,
+// improve wooden goods. Stand-in numbers, invented.
+(actions: [
+    (id: "saw_plank_{m}", over: ["birch", "pine", "oak"], skill: "carpentry", kind: Make, tab: "carpentry",
+     time: "4s", min_time: "1.5s", difficulty: "{m.difficulty}", base_gain: "0.03",
+     tool: (kind: "saw", need: Required, wear: "0.01"),
+     inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (3, 4))]),
+    (id: "carve_shaft", skill: "carpentry", kind: Make, tab: "carpentry",
+     time: "5s", min_time: "2s", difficulty: "5", base_gain: "0.03",
+     tool: (kind: "carving_knife", need: Required, wear: "0.01"),
+     inputs: [Tag(tag: "log", count: 1)], outputs: [(item: "shaft", count: (2, 3))]),
+    (id: "carve_handle", skill: "carpentry", kind: Make, tab: "carpentry",
+     time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
+     tool: (kind: "carving_knife", need: Required, wear: "0.01"),
+     inputs: [Tag(tag: "log", count: 1)], outputs: [(item: "handle", count: (4, 6))]),
+    (id: "make_small_crate", skill: "carpentry", kind: Make, tab: "carpentry",
+     time: "20s", min_time: "6s", difficulty: "12", base_gain: "0.08",
+     requires: [Skill("carpentry", "5")], tool: (kind: "hammer", need: Required, wear: "0.02"),
+     inputs: [Tag(tag: "plank", count: 6), Item(item: "nails", count: 4)],
+     outputs: [(item: "small_crate", count: (1, 1))], rarity: true),
+    (id: "improve_wood", skill: "carpentry", kind: Improve, tab: "improve",
+     time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.1", rarity: true),
+])
