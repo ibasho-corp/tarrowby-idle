@@ -27,7 +27,6 @@
 
 pub mod ring;
 pub mod saves;
-pub mod screen;
 pub mod system;
 
 use std::sync::Arc;
@@ -42,10 +41,9 @@ use crate::Data;
 use crate::session::ring::RecentLog;
 use crate::session::saves::{SaveHead, Write};
 
-/// The screen that holds `session`'s world: the stand-in
-/// [`screen::SessionScreen`] until the shell lands (ticket 0403).
+/// The screen that holds `session`'s world: the shell.
 pub fn open(session: Session) -> Box<dyn Screen<Data>> {
-    Box::new(screen::SessionScreen::new(session))
+    Box::new(crate::shell::Shell::new(session))
 }
 
 /// Steps in a second: the rules' clock.

@@ -1,0 +1,490 @@
+//! The sidebar's view (architecture §13.5): the game's name, the content's
+//! groups as folding headers with their pages under them, the fixed pages,
+//! and the characteristics' sets at its foot.
+//!
+//! A page shows once it has something to do: a page of actions once a
+//! skill it hosts has an action whose requirements are met, the combat
+//! page once an area can be entered; a sheet of passive skills and the
+//! character page always. A group with no page showing is left out. Each
+//! page row carries its lead skill's (its first host's) level, whose
+//! fraction the skin draws as a one-pixel bar.
+
+use std::collections::BTreeSet;
+
+use rules::Sim;
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::ids::{GroupId, PageId};
+use rules::state::Activity;
+use rules::units::Pts;
+use serde::Serialize;
+use shuyi::prelude::Rect;
+
+use super::{IconRef, Level};
+use crate::fmt::Fmt;
+use crate::shell::intent::PageRef;
+use crate::shell::layout::{Region, Size};
+use crate::text::Text;
+
+/// What a sidebar row is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum RowKind {
+    /// A group's folding header.
+    #[default]
+    Group,
+    /// A content page.
+    Page,
+    /// A fixed page (Bank, Shop, Log, Settings).
+    Fixed,
+}
+
+/// One row of the sidebar.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SidebarRow {
+    /// What it is.
+    pub kind: RowKind,
+    /// The group's or page's id.
+    pub id: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// A page's lead skill's level.
+    pub level: Option<Level>,
+    /// A group: whether it is unfolded (none for a page).
+    pub open: Option<bool>,
+    /// A page: the one shown.
+    pub current: bool,
+    /// A page: the running action is on it.
+    pub active: bool,
+    /// The keys' focus is on it.
+    pub focused: bool,
+}
+
+/// A characteristics' set at the sidebar's foot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct CharLine {
+    /// The set's id (`brawn`).
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The mean of its characteristics.
+    pub level: Level,
+    /// The level with two decimals.
+    pub text: String,
+}
+
+/// The sidebar.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SidebarView {
+    /// The game's name, at its top.
+    pub title: String,
+    /// Every row, top to bottom.
+    pub rows: Vec<SidebarRow>,
+    /// The first row shown.
+    pub first: u16,
+    /// How many rows its list shows.
+    pub shown: u16,
+    /// The characteristics' sets.
+    pub chars: Vec<CharLine>,
+}
+
+/// A row before its words: what [`rows`] lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowRef {
+    /// A group.
+    Group(GroupId),
+    /// A content page.
+    Page(PageId),
+    /// A fixed page.
+    Fixed(PageRef),
+}
+
+/// The sidebar's parts inside its frame: the title row, the list, and the
+/// footer of `footer` characteristic rows under a rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidebarParts {
+    /// The game's name.
+    pub title: Region,
+    /// The rows.
+    pub list: Region,
+    /// The rule over the footer.
+    pub rule: Region,
+    /// The characteristics.
+    pub footer: Region,
+}
+
+impl SidebarParts {
+    /// The parts of the sidebar `region`, with `footer` characteristic
+    /// rows.
+    pub fn of(region: &Region, footer: usize) -> SidebarParts {
+        let footer = i32::try_from(footer).unwrap_or(0);
+        let rows = region.inset(1).split_rows(&[
+            Size::Cells(1),
+            Size::Cells(1),
+            Size::Fill,
+            Size::Cells(1),
+            Size::Cells(footer),
+        ]);
+        let get = |i: usize| {
+            rows.get(i)
+                .copied()
+                .unwrap_or(Region::new(Rect::new(0, 0, 0, 0), region.cell))
+        };
+        SidebarParts {
+            title: get(0),
+            list: get(2),
+            rule: get(3),
+            footer: get(4),
+        }
+    }
+
+    /// How many rows the list shows.
+    pub fn list_rows(&self) -> usize {
+        usize::try_from(self.list.cells.h.max(0)).unwrap_or(0)
+    }
+}
+
+/// Whether `page` has something to do in `sim`'s world.
+pub fn visible(sim: &Sim, page: &PageDef) -> bool {
+    let content = &sim.content;
+    match page.layout {
+        PageLayout::Sheet | PageLayout::Character => true,
+        PageLayout::Combat => content
+            .areas
+            .iter()
+            .any(|(_, area)| sim.first_unmet(&area.requires).is_none()),
+        _ => page.hosts.iter().any(|skill| {
+            content
+                .actions_of_skill
+                .get(skill)
+                .is_some_and(|actions| actions.iter().any(|&a| sim.unlocked(a)))
+        }),
+    }
+}
+
+/// The pages of group `group` that show, in their order.
+fn pages_of(sim: &Sim, group: GroupId) -> Vec<PageId> {
+    let mut pages: Vec<(u16, &str, PageId)> = sim
+        .content
+        .pages
+        .iter()
+        .filter(|(_, p)| p.group == group && visible(sim, p))
+        .map(|(id, p)| (p.sort, p.id.as_str(), id))
+        .collect();
+    pages.sort_unstable();
+    pages.into_iter().map(|(_, _, id)| id).collect()
+}
+
+/// The sidebar's rows: each group with a page showing, its pages under it
+/// unless it is in `folded`, then the fixed pages.
+pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
+    let mut groups: Vec<(u16, &str, GroupId)> = sim
+        .content
+        .groups
+        .iter()
+        .map(|(id, g)| (g.sort, g.id.as_str(), id))
+        .collect();
+    groups.sort_unstable();
+    let mut rows = Vec::new();
+    for (_, name, group) in groups {
+        let pages = pages_of(sim, group);
+        if pages.is_empty() {
+            continue;
+        }
+        rows.push(RowRef::Group(group));
+        if !folded.contains(name) {
+            rows.extend(pages.into_iter().map(RowRef::Page));
+        }
+    }
+    rows.extend(PageRef::FIXED.into_iter().map(RowRef::Fixed));
+    rows
+}
+
+/// The first page that shows, the page a new shell opens on: the bank
+/// when no content page shows.
+pub fn first_page(sim: &Sim) -> PageRef {
+    rows(sim, &BTreeSet::new())
+        .into_iter()
+        .find_map(|row| match row {
+            RowRef::Page(id) => Some(PageRef::Page(sim.content.pages.get(id).id.clone())),
+            _ => None,
+        })
+        .unwrap_or(PageRef::Bank)
+}
+
+/// The page the running activity is on: the page of the worked action's
+/// skill, or the combat page while fighting.
+pub fn active_page(sim: &Sim) -> Option<PageId> {
+    let content = &sim.content;
+    let mut activity = &sim.world.activity;
+    while let Activity::Resting { then, .. } = activity {
+        activity = then;
+    }
+    match activity {
+        Activity::Working(work) => {
+            content
+                .skills
+                .get(content.actions.get(work.action).skill)
+                .page
+        }
+        Activity::Fighting(_) => content
+            .pages
+            .iter()
+            .find(|(_, p)| p.layout == PageLayout::Combat)
+            .map(|(id, _)| id),
+        _ => None,
+    }
+}
+
+/// The lead skill of `page`: its first host.
+pub fn lead_level(sim: &Sim, page: &PageDef) -> Option<Level> {
+    page.hosts.first().map(|&s| Level::of(sim.world.skill(s)))
+}
+
+/// The characteristics' sets, by id (content gives them no order of
+/// their own), each the mean of its characteristics' points.
+pub fn char_lines(sim: &Sim, text: &Text<'_>, fmt_mark: &str) -> Vec<CharLine> {
+    let mut sets: Vec<(&str, u64, u64)> = Vec::new();
+    for (id, def) in sim.content.chars.iter() {
+        let points = sim
+            .world
+            .chars
+            .get(usize::from(id.0))
+            .copied()
+            .unwrap_or(Pts::ZERO);
+        match sets.iter_mut().find(|(g, _, _)| *g == def.group) {
+            Some(set) => {
+                set.1 += u64::from(points.0);
+                set.2 += 1;
+            }
+            None => sets.push((def.group.as_str(), u64::from(points.0), 1)),
+        }
+    }
+    sets.sort_unstable_by_key(|(group, _, _)| *group);
+    sets.into_iter()
+        .map(|(group, sum, n)| {
+            let mean = Pts(u32::try_from(sum / n.max(1)).unwrap_or(u32::MAX));
+            let level = Level::of(mean);
+            CharLine {
+                id: group.to_owned(),
+                name: text.get(&format!("char_group.{group}")),
+                level,
+                text: level.two_decimals(fmt_mark),
+            }
+        })
+        .collect()
+}
+
+/// The sidebar of `sim`'s world: `rows` (from [`rows`]) with their words,
+/// the page shown `page`, the list's window from `first` for `shown` rows,
+/// and the keys' focus on row `focused` if it is in the sidebar.
+#[expect(clippy::too_many_arguments, reason = "the view's inputs, each plain")]
+pub fn build(
+    sim: &Sim,
+    rows: &[RowRef],
+    folded: &BTreeSet<String>,
+    page: &PageRef,
+    first: usize,
+    shown: usize,
+    focused: Option<usize>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> SidebarView {
+    let content = &sim.content;
+    let active = active_page(sim);
+    let rows = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut out = match row {
+                RowRef::Group(id) => {
+                    let group = content.groups.get(*id);
+                    SidebarRow {
+                        kind: RowKind::Group,
+                        id: group.id.clone(),
+                        icon: IconRef::new(group.icon.clone()),
+                        name: text.get(&format!("group.{}", group.id)),
+                        open: Some(!folded.contains(&group.id)),
+                        ..SidebarRow::default()
+                    }
+                }
+                RowRef::Page(id) => {
+                    let def = content.pages.get(*id);
+                    SidebarRow {
+                        kind: RowKind::Page,
+                        id: def.id.clone(),
+                        icon: IconRef::new(def.icon.clone()),
+                        name: text.get(&format!("page.{}", def.id)),
+                        level: lead_level(sim, def),
+                        current: matches!(page, PageRef::Page(p) if *p == def.id),
+                        active: active == Some(*id),
+                        ..SidebarRow::default()
+                    }
+                }
+                RowRef::Fixed(fixed) => SidebarRow {
+                    kind: RowKind::Fixed,
+                    id: fixed.id().to_owned(),
+                    icon: IconRef::new(format!("page.{}", fixed.id())),
+                    name: text.get(&format!("page.{}", fixed.id())),
+                    current: page == fixed,
+                    ..SidebarRow::default()
+                },
+            };
+            out.focused = focused == Some(i);
+            out
+        })
+        .collect();
+    SidebarView {
+        title: text.get("title.name"),
+        rows,
+        first: u16::try_from(first).unwrap_or(u16::MAX),
+        shown: u16::try_from(shown).unwrap_or(u16::MAX),
+        chars: char_lines(sim, text, fmt.decimal()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rules::content::fixtures;
+
+    fn sim() -> Sim {
+        Sim::new(fixtures::tiny(), 7)
+    }
+
+    /// The index of skill `id` in `sim`'s world.
+    fn skill(sim: &Sim, id: &str) -> usize {
+        let found = sim.content.skills.find(id).map(|(s, _)| usize::from(s.0));
+        found.unwrap_or_else(|| panic!("no skill {id}"))
+    }
+
+    fn ids(sim: &Sim, rows: &[RowRef]) -> Vec<String> {
+        rows.iter()
+            .map(|row| match row {
+                RowRef::Group(id) => format!("group {}", sim.content.groups.get(*id).id),
+                RowRef::Page(id) => format!("page {}", sim.content.pages.get(*id).id),
+                RowRef::Fixed(page) => format!("fixed {}", page.id()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_page_shows_once_a_hosted_skill_has_an_unlocked_action() {
+        let mut sim = sim();
+        let all = rows(&sim, &BTreeSet::new());
+        assert_eq!(
+            ids(&sim, &all),
+            [
+                "group gathering",
+                "page woodland",
+                "fixed bank",
+                "fixed shop",
+                "fixed log",
+                "fixed settings"
+            ]
+        );
+        assert_eq!(first_page(&sim), PageRef::Page("woodland".to_owned()));
+        // Every action needs Woodcutting 90: the page and its group go.
+        let text = fixtures::TINY
+            .replace(
+                r#"requires: [Skill("woodcutting", "{m.tier_req}")],"#,
+                r#"requires: [Skill("woodcutting", "90")],"#,
+            )
+            .replace(
+                r#"tool: (kind: "saw", need: Required, wear: "0.01"),"#,
+                r#"requires: [Skill("woodcutting", "90")], tool: (kind: "saw", need: Required, wear: "0.01"),"#,
+            );
+        let file = rules::content::ContentFile {
+            path: "locked.ron",
+            text: &text,
+        };
+        let locked = rules::Content::build(&[file]).unwrap_or_else(|e| panic!("{e:?}"));
+        sim = Sim::new(std::sync::Arc::new(locked), 7);
+        let none = rows(&sim, &BTreeSet::new());
+        assert_eq!(ids(&sim, &none)[0], "fixed bank");
+        assert_eq!(first_page(&sim), PageRef::Bank);
+        // Raising the skill unlocks them again.
+        let woodcutting = skill(&sim, "woodcutting");
+        sim.world.skills[woodcutting] = Pts::points(90);
+        assert_eq!(ids(&sim, &rows(&sim, &BTreeSet::new()))[1], "page woodland");
+    }
+
+    #[test]
+    fn a_folded_group_hides_its_pages() {
+        let sim = sim();
+        let folded = BTreeSet::from(["gathering".to_owned()]);
+        let rows = rows(&sim, &folded);
+        assert_eq!(ids(&sim, &rows)[..2], ["group gathering", "fixed bank"]);
+    }
+
+    #[test]
+    fn the_lead_skill_and_the_characteristics_show_their_levels() {
+        let mut sim = sim();
+        let woodcutting = skill(&sim, "woodcutting");
+        sim.world.skills[woodcutting] = Pts(12_345_678);
+        let page = sim.content.pages.find("woodland").map(|(_, p)| p.clone());
+        let page = page.unwrap_or_else(|| panic!("no woodland"));
+        assert_eq!(
+            lead_level(&sim, &page),
+            Some(Level {
+                whole: 12,
+                micro: 345_678
+            })
+        );
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &sim.content.text);
+        sim.world.chars = vec![Pts(19_500_000), Pts(20_420_000)];
+        let lines = char_lines(&sim, &text, ".");
+        let got: Vec<(&str, &str)> = lines
+            .iter()
+            .map(|l| (l.id.as_str(), l.text.as_str()))
+            .collect();
+        assert_eq!(got, [("brawn", "19.50"), ("wits", "20.42")]);
+    }
+
+    #[test]
+    fn the_view_marks_the_page_shown_the_running_one_and_the_focus() {
+        let mut sim = sim();
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let content = sim.content.clone();
+        let text = Text::over(&ctx, &content.text);
+        let fmt = Fmt::of(&ctx);
+        let fell = sim.content.actions.find("fell_birch").map(|(id, _)| id);
+        let fell = fell.unwrap_or_else(|| panic!("no fell_birch"));
+        let start = rules::Command::Start {
+            action: fell,
+            target: None,
+            until: rules::state::Until::Forever,
+        };
+        sim.apply_to(&start, &mut rules::event::Discard)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let folded = BTreeSet::new();
+        let all = rows(&sim, &folded);
+        let page = PageRef::Page("woodland".to_owned());
+        let view = build(&sim, &all, &folded, &page, 0, 10, Some(1), &text, &fmt);
+        assert_eq!(view.title, ctx.text("title.name"));
+        let woodland = &view.rows[1];
+        assert_eq!(woodland.name, "Woodland");
+        assert!(woodland.current && woodland.active && woodland.focused);
+        assert!(view.rows[0].open == Some(true) && !view.rows[0].focused);
+        assert_eq!(view.rows[0].name, "Gathering");
+        assert_eq!(view.rows[2].kind, RowKind::Fixed);
+        assert_eq!(view.rows[2].name, ctx.text("page.bank"));
+        assert_eq!(view.chars.len(), 2);
+    }
+
+    #[test]
+    fn the_parts_fill_the_sidebar_inside_its_frame() {
+        let region = Region::new(Rect::new(0, 0, 28, 45), (6, 12));
+        let parts = SidebarParts::of(&region, 3);
+        assert_eq!(parts.title.cells, Rect::new(1, 1, 26, 1));
+        assert_eq!(parts.list.cells, Rect::new(1, 3, 26, 37));
+        assert_eq!(parts.rule.cells.y, 40);
+        assert_eq!(parts.footer.cells, Rect::new(1, 41, 26, 3));
+        assert_eq!(parts.list_rows(), 37);
+    }
+}

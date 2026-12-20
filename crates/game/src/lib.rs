@@ -19,8 +19,8 @@
 //! glyph skin's primitives and the picture skin over them, chosen at start
 //! by [`skin::chosen`]): pages build plain views, and a skin paints them.
 //!
-//! The live world is a [`session::Session`], held by the screen that shows
-//! it: the frames' ticks and the wall clock ([`clock`], which only the
+//! The live world is a [`session::Session`], held by the shell
+//! ([`shell::Shell`], the one screen while a world is loaded): the frames' ticks and the wall clock ([`clock`], which only the
 //! binary installs) move its time, it saves itself in the player's storage
 //! ([`session::saves`]), and the system hook saves it when the game is
 //! about to stop ([`session::system`]).
@@ -36,6 +36,7 @@ pub mod skin;
 pub mod stages;
 pub mod text;
 pub mod title;
+pub mod view;
 
 use std::sync::OnceLock;
 

@@ -191,6 +191,33 @@ drops its workaround.
   checkpoint and the commands since (`Advance`s merged), rolled every ten
   minutes of play, as the crash record.
 
+## A screen can't read the game's files from its `Ctx`
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs Bundle`; `Ctx<BasicData<A, T>>` has the
+  language, the palette, the images and the game's own part, but no
+  `Bundle`: a screen can't read a file of its own format
+  (`files/skin/glyphs.ron`) at run time, nor see it change under
+  `run --watch`.
+- **Expected:** the bundle (or a hot-reloaded file of the game's own
+  format) reachable from `ctx.game`, as `own` is.
+- **What the game does (ticket 0403):** `GlyphSkin::game()` reads the
+  icon file once from `crate::game().bundle()` into a `OnceLock`; a
+  change to it shows after a restart. `Own` stays `Arc<Content>`
+  (architecture §13.1).
+
+## The engine's pause menu has no Options or Key bindings row
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `shuyi::ui::screens::run::PauseMenu::new()`: Resume and
+  "Back to the title" only, and no way to add a row.
+- **Expected:** the architecture's pause menu (Options, Key bindings,
+  Title), or a builder that takes a game's rows as `OptionsScreen` does.
+- **What the game does (ticket 0403):** `Cancel` at the shell's top
+  level saves and pushes the engine's `PauseMenu` as it is; its "Back to
+  the title" pops the shell after another save. Options are on the
+  title, and the Settings page comes with ticket 0407.
+
 ## Grid sheets have no cutter into named pictures (engine#3850)
 
 - **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.

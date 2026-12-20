@@ -13,7 +13,7 @@ use serde::Serialize;
 use shuyi::prelude::Game;
 
 use crate::Data;
-use crate::session::screen::SessionScreen;
+use crate::shell::Shell;
 
 /// Steps of play between checkpoints: ten minutes.
 pub const ROLL_STEPS: u64 = 10 * 60 * 60;
@@ -91,7 +91,7 @@ impl RecentLog {
 /// The game's record of its play for a crash report: the open world's
 /// recent log, or none on the title.
 pub fn crash_record(game: &Game<Data>) -> Option<String> {
-    game.screen::<SessionScreen>()
+    game.screen::<Shell>()
         .map(|screen| screen.session().ring.record())
 }
 

@@ -1,9 +1,8 @@
 //! The game's hook for the system's events (architecture §12): the world
 //! is saved, with the wall time, when the game is about to stop running
 //! (`Suspend`, `QuitRequested`, `LowBattery`), and a save file the player
-//! picked is imported. The world lives in a screen, which the hook
-//! reaches with `game.screen_mut` (until the shell lands, the
-//! [`SessionScreen`]).
+//! picked is imported. The world lives in the [`Shell`], which the hook
+//! reaches with `game.screen_mut`.
 //!
 //! A `Resume` needs nothing: the app forgets the time away, and the next
 //! frame's wall-clock gap credits it ([`super::Session::frame`]).
@@ -12,7 +11,7 @@ use shuyi::platform::ChosenFile;
 use shuyi::prelude::{Game, SystemEvent};
 
 use crate::session::saves;
-use crate::session::screen::SessionScreen;
+use crate::shell::Shell;
 use crate::title::Title;
 use crate::{Data, clock};
 
@@ -29,13 +28,13 @@ pub fn on_system(game: &mut Game<Data>, event: SystemEvent) {
 fn save(game: &mut Game<Data>) {
     let now = clock::now_ms();
     let Some(write) = game
-        .screen_mut::<SessionScreen>()
+        .screen_mut::<Shell>()
         .map(|screen| screen.session_mut().prepare_save(now))
     else {
         return;
     };
     let result = saves::write(&mut game.ctx_mut().storage, &write);
-    if let Some(screen) = game.screen_mut::<SessionScreen>() {
+    if let Some(screen) = game.screen_mut::<Shell>() {
         screen.saved(result);
     }
 }
@@ -49,7 +48,7 @@ fn import(game: &mut Game<Data>, text: &str) {
     else {
         return;
     };
-    if let Some(screen) = game.screen_mut::<SessionScreen>() {
+    if let Some(screen) = game.screen_mut::<Shell>() {
         screen.replace(session);
     }
     if let Some(title) = game.screen_mut::<Title>() {

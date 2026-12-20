@@ -1436,7 +1436,9 @@ row 44 └ Wits / Spirit┴ HELP  {Confirm} start/stop · {ItemMenu} item · {Ca
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
   once a hosted skill has an unlocked action (≈9 rows at start, 30 at the end); the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
-  Bank, Shop, Homestead, Character, Log, Settings; footer: Brawn/Wits/Spirit with 2 decimals.
+  Bank, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
+  page in its group, shown always, as are the skill sheets; the combat page shows once an area
+  can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
   `ListCursor` window + wheel.
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
   strip** (visible on every page): action, pixel progress bar, time left, spark marker, stamina,
@@ -1476,7 +1478,8 @@ Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (
 `pub fn input(view: &XView, ui: &mut UiState, input: &FrameInput<Action>) -> Vec<Intent>`.
 
 ```rust
-pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16) }
+pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16),
+                  Fold(String) /* a sidebar group, by id */ }
 pub trait Skin {
     fn paint(&self, v: &ShellView, l: &ShellLayout, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);
     fn icon(&self, icon: &IconRef, at: PxRect, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);

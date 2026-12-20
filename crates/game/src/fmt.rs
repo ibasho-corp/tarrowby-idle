@@ -70,6 +70,11 @@ impl Fmt {
         Self::from_text(|key| ctx.text(key).to_owned())
     }
 
+    /// The decimal mark (`.`).
+    pub fn decimal(&self) -> &str {
+        &self.decimal
+    }
+
     /// A count, short: up to 999 whole, then a tenth while under 100 of
     /// the unit (`1.2K`, `45.6M`), then whole units (`123K`, `4567T`). A
     /// tenth of zero is left out (`1K`).
