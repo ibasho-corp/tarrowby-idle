@@ -1,0 +1,21 @@
+// The slice's materials: three woods, rock and three metals. Stand-in
+// numbers, invented (the private overlay holds the real tables). `vars`
+// are what templates fill with `{m.<name>}`: the skill an action over the
+// material asks for (`tier_req`) and how long felling or mining it takes.
+// The high-tier metals are original names and private only.
+(materials: [
+    (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "parchment",
+     vars: {"tier_req": "0", "fell_time": "5s"}),
+    (id: "pine", class: Wood, tier: 1, difficulty: "5", improve_difficulty: "2", value: "1.1", ink: "moss",
+     vars: {"tier_req": "5", "fell_time": "6s"}),
+    (id: "oak", class: Wood, tier: 2, difficulty: "15", improve_difficulty: "5", value: "1.5", ink: "bark",
+     vars: {"tier_req": "15", "fell_time": "8s"}),
+    (id: "rock", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
+     vars: {"tier_req": "0", "mine_time": "5s"}),
+    (id: "iron", class: Metal, tier: 1, difficulty: "5", improve_difficulty: "0", value: "1.0", ink: "iron",
+     vars: {"tier_req": "1", "mine_time": "7s"}),
+    (id: "tin", class: Metal, tier: 1, difficulty: "8", improve_difficulty: "2", value: "1.1", ink: "ql_grey",
+     vars: {"tier_req": "5", "mine_time": "7s"}),
+    (id: "copper", class: Metal, tier: 1, difficulty: "10", improve_difficulty: "3", value: "1.2", ink: "ochre",
+     vars: {"tier_req": "8", "mine_time": "8s"}),
+])

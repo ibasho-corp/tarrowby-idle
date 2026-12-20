@@ -1,0 +1,15 @@
+// The seven characteristics, in three sets (Brawn, Wits, Spirit: their labels
+// are `char_group.<id>` text). Each whole point above `base` gives `per_point`.
+// The ids, tree and pages follow the roster (docs/design/roster.md, Nick
+// to confirm through skills.md); every number here is an invented
+// stand-in, which the private overlay's tables replace.
+
+(chars: [
+    (id: "might", group: "brawn", start: "19.5", base: "20", per_point: [(target: Damage, op: Pct("0.5%"))]),
+    (id: "endurance", group: "brawn", start: "19.5", base: "20", per_point: [(target: StaminaMax, op: Pct("1%"))]),
+    (id: "finesse", group: "brawn", start: "19.5", base: "20", per_point: [(target: Defense, op: Add("0.1"))]),
+    (id: "reason", group: "wits", start: "19.5", base: "20", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
+    (id: "quickness", group: "wits", start: "19.5", base: "20", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
+    (id: "resolve", group: "spirit", start: "19.5", base: "20", per_point: []),
+    (id: "attunement", group: "spirit", start: "19.5", base: "20", per_point: [(target: FavorMax, op: Pct("1%"))]),
+])

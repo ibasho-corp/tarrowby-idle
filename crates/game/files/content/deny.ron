@@ -1,0 +1,49 @@
+// Names no content id or text may hold (docs/design/naming.md §2): the
+// source MMO's coined names, which ours replace, and Melvor Idle's. A term
+// matches anywhere in an id (as `a_b`) or a text (any case), so a short or
+// common word that our own words contain is left out: the deity "Fo"
+// (foraging, forestry), "imp" (improve), "rune" (prune), "lore" (explore),
+// "deed" (needed), and plain words the source also uses for one thing of
+// its own (walnut, jackal, venom, courier, genesis, rebirth, the server
+// names that are everyday words, the Melvor tree and metal ladders). The
+// game's title is refused besides, by the game.
+(deny: [
+    // The source game and its wiki.
+    "Wurm",
+    // Deities and demigods.
+    "Magranon", "Vynora", "Libila", "Nahjo", "Nogump", "Pharmakos", "The Deep One",
+    // Divine places and events.
+    "Valrei", "Altar of Three", "Bone Altar", "Hunt of the Ancients",
+    // Kingdoms.
+    "Jenn-Kellon", "Mol Rehan", "Horde of the Summoned", "Freedom Isles",
+    // Servers with coined names.
+    "Xanadu", "Deliverance", "Exodus",
+    // Moon metals.
+    "Seryll", "Glimmersteel", "Adamantine", "Moon metal",
+    // Rifts and their creatures.
+    "Rift Beast", "Rift Ogre", "Rift Caster", "Rift Summoner", "Rift Warmaster", "Rift Jackal",
+    "Rift stone", "Rift crystal",
+    // Unique and coined creatures.
+    "Troll King", "Goblin Leader", "Forest Giant", "Kyklops", "Hell hound", "Lava fiend", "Lava spider",
+    "Fog spider", "Sea serpent", "Red drake", "Black drake", "Green drake", "White drake", "Blue drake",
+    "Red dragon", "Black dragon", "Green dragon", "White dragon", "Blue dragon", "Avatar of",
+    // Spells.
+    "Wind of Ages", "Circle of Cunning", "Blessings of the Dark", "Bloodthirst", "Life Transfer",
+    "Rotting Touch", "Nimbleness", "Frostbrand", "Flaming Aura", "Mind Stealer", "Aura of Shared Pain",
+    "Web Armour", "Opulence", "Dark Messenger", "Lurker in the", "Mole Senses", "Wild Growth",
+    "Humid Drizzle", "Strongwall", "Tangleweave", "Light of Fo", "Scorn of Libila", "Wrath of Magranon",
+    "Holy Crop", "Ritual of the Sun", "Rite of Spring", "Charm Animal", "Morning Fog", "Oakshell",
+    "Willowspine", "Truehit", "Fireheart", "Worm Brains",
+    // Meditation paths and titles.
+    "Path of Love", "Path of Hate", "Path of Knowledge", "Path of Power", "Path of Insanity",
+    "Sheetfolder", "Desertmind",
+    // Religion terms and items.
+    "Spirit Templar", "white light", "black light", "Strange bone", "Sorcery",
+    // Systems with coined names.
+    "Moment of inspiration", "Sleep bonus", "Affinity", "CCFP", "wemp", "practice doll",
+    // Melvor Idle's names.
+    "Melvor", "Golbin", "Township", "Astrology", "Agility", "Slayer", "Summoning tablet", "Runecrafting",
+    "Herblore", "Mastery Pool", "Mastery Token", "Mastery Guild", "Skillcape", "Welcome Back!",
+    "Ancient Relics", "Throne of the Herald", "Atlas of Discovery", "Into the Abyss", "Abyssal level",
+    "Alt. Magic", "Passive Pillar", "Completion Log",
+])
