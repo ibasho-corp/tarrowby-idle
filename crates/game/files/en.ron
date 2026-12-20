@@ -10,9 +10,50 @@
     // The title.
     "title.name": "Wurmvor Idle",
     "title.subtitle": "made with Shuyi Engine",
-    // Shown when the game has a stage to start.
-    "title.play": "{Confirm} play",
-    "title.help": "{Cancel} leave",
+    // Its menu: Continue shows when there is a save, its note under the
+    // menu; Quit only where the game can quit.
+    "title.continue": "Continue",
+    "title.continue_note": "{time} played",
+    "title.continue_doing": "{time} played · {action}",
+    "title.new_game": "New game",
+    "title.options": "Options",
+    "title.quit": "Quit",
+    "title.load_failed": "The saved game can't be read.",
+    "title.replace": "Start a new game? It replaces the saved one.",
+    "title.replace_keys": "{Confirm} yes · {Cancel} no",
+    "title.help": "{Cursor} move · {Confirm} choose",
+    "title.help_quit": "{Cursor} move · {Confirm} choose · {Cancel} leave",
+
+    // The live world's screen until the shell lands.
+    "session.played": "{time} played",
+    "session.catching_up": "Catching up: {percent}%",
+    "session.help": "{Cancel} save and go back to the title",
+
+    // The engine's options screen (`OptionsScreen`), opened from the title.
+    "options.title": "Options",
+    "options.row.fullscreen": "Fullscreen",
+    "options.row.master_volume": "Volume",
+    "options.row.music_volume": "Music volume",
+    "options.row.sound_volume": "Sound volume",
+    "options.row.restore_defaults": "Restore defaults",
+    "options.value.on": "On",
+    "options.value.off": "Off",
+    "options.message.restored": "Defaults restored",
+    "options.message.not_saved": "Couldn't save: the change lasts until you quit",
+    "options.question.restore": "Restore every option to its default?",
+    "options.question.answers": "{Confirm} yes / {Cancel} no",
+    "options.question.keep": "Keep these changes?",
+    "options.leave.keep": "Keep",
+    "options.leave.discard": "Discard",
+    "options.leave.back": "Back",
+    "options.help.change": "{Cursor} move · {Confirm} change · {Cancel} back",
+    "options.help.volume": "{Cursor} move · {Confirm} type a number · {Cancel} back",
+    "options.help.number_pad": "{Cursor} change · {Confirm} done · {Cancel} cancel",
+    "options.help.open": "{Cursor} move · {Confirm} open · {Cancel} back",
+    "options.help.restore": "{Cursor} move · {Confirm} restore · {Cancel} back",
+    "options.help.none": "{Cursor} move · {Cancel} back",
+    "options.help.question": "{Confirm} yes · {Cancel} no",
+    "options.help.leave": "{Cursor} choose · {Confirm} pick · {Cancel} back",
 
     // The engine's pause menu and end of a run (`shuyi::ui::screens::run`),
     // for a stage that opens them. Their help lines name the keys for

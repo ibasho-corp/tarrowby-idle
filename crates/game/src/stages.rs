@@ -44,9 +44,10 @@ pub fn screens(_: &mut Ctx<Data>) -> Vec<Box<dyn Screen<Data>>> {
     Vec::new()
 }
 
-/// The game's record of its play for a crash report: none.
+/// The game's record of its play for a crash report: the live world's
+/// recent log ([`crate::session::ring`]).
 pub fn crash_record() -> Option<shuyi::platform::CrashRecord<Data>> {
-    None
+    Some(crate::session::ring::crash_record)
 }
 
 /// The game's tools: the engine's, for a game on the short path. A
