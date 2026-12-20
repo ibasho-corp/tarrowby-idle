@@ -25,6 +25,13 @@ so the simulation never stops
 reference only (AGENTS.md rule 15): a sidebar of skills, never its
 layout, names or look.
 
+**Mouse only** (Nick, 2026-12-20, ticket 0010;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)):
+no keyboard shortcut, focus, key path or help row naming keys; every
+control is a click, and Harness tests click. Where this ticket's text
+below still says keys, ADR-0011 wins; ticket 0408 removes whatever a
+merged ticket added for the keyboard.
+
 ## Nick input
 
 None.
@@ -82,8 +89,8 @@ Estimated size: about 1,400 changed lines.
 ## Acceptance criteria
 
 - [ ] New game opens the shell; the sidebar lists the slice pages from content; the header shows coins and bank slots.
-- [ ] Clicking a sidebar row opens its page; every row is reachable by keys.
-- [ ] `Cancel` at top level autosaves and opens the engine's pause menu; time away in it is credited on return.
+- [ ] Clicking a sidebar row opens its page.
+- [ ] The header's Menu button autosaves and opens the engine's pause menu; time away in it is credited on return (ADR-0011: not `Cancel`).
 - [ ] `play.ron` reads `/scene/data/...`; no test reads cells for behaviour.
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
 - [ ] All gates in the `run-gates` skill pass.
@@ -91,7 +98,7 @@ Estimated size: about 1,400 changed lines.
 ## Tests required
 
 - Unit: sidebar view from `fixtures`-built content (rows appear on unlock); header view.
-- Harness: click a sidebar row opens the page; keys reach every row.
+- Harness: click a sidebar row opens the page; a click on the Menu button opens `pause`.
 - View snapshot: `ShellView` golden for a fresh world.
 - `play.ron`: title → New → `shell`.
 

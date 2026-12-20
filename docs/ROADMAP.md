@@ -26,6 +26,9 @@ ticket is, not when. A milestone closes when it has no open ticket left.
   (**the recommended bundle's sale ends 2026-12-21 02:59 UTC**), 0009 the
   novice curve. More questions wait in
   [`design/open-questions.md`](design/open-questions.md).
+- Decided by Nick: 0010 (2026-12-20), the game is mouse only, with no
+  keyboard shortcuts ([ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md));
+  0408 takes the key paths out of the slice's screens.
 
 ## M1 tickets
 
@@ -43,7 +46,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 | 6 | 0402 session, wall clock, storage and the title · 0208 combat v1 |
 | 7 | 0403 the shell frame |
 | 8 | 0404 Cards and Workbench · 0405 toasts, modals and the away card · 0406 bank and shop · 0407 combat page, sheets, Character, Settings |
-| 9 | 0601 slice closure: scenarios, bots, bench |
+| 9 | 0408 remove keyboard shortcuts and key paths (mouse only, 0010) · then 0601 slice closure: scenarios, bots, bench |
 
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
@@ -59,7 +62,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
   pastimes · T38 the faith pack.
 - **M2 closure:** T39.
 - **M3:** T40 rarity sparks · T41 Rested, buffs and knacks · T42 work
-  orders · T43 tooltips and bank keyboard · T44 kitchen discovery · T45
+  orders · T43 tooltips and breakdowns · T44 kitchen discovery · T45
   breeding · T46 favor and enchanting · T47 combat v3 · T48 picture skin
   and the first art drop · T49 Almanac, Log, Settings · T50 bots II and
   balance · T51 performance on full content · T52 audio cues.
@@ -100,3 +103,25 @@ meanwhile and never waits:
   template's supply-chain checks.
 - Still only proposed (architecture §15): several English files on the
   short path; a script step that passes time.
+- Proposed for a mouse-only game (ticket 0010, ADR-0011; not filed, each
+  needs Nick's OK). Engine tickets 2429, 2430, 4133 and 3230 don't cover
+  them:
+  - the engine's Options and Key bindings screens played by the pointer
+    alone: a clickable way out (today only Cancel leaves them), and
+    their yes/no questions (Restore defaults, keep the changes) and the
+    volume box answered by a click (today by keys only); the game opens
+    neither meanwhile (0407, 0408);
+  - the ship bar's `settings` part passing for a game with no bindings of
+    its own and no Key bindings screen (today `Ship::rebinding` is
+    required, and engine#4051 refuses to waive `settings`);
+  - a game played by the pointer alone: `check --target` asks for a
+    pointer, not a keyboard (engine#2429 refuses targets with no
+    keyboard for a no-controller game), and the six `UiAction`s may go
+    unbound once every engine screen it shows is pointer-played;
+  - a scroll bar to click and drag on a scroll panel or a `ListCursor`
+    list (engine#3234 scrolls by the wheel and the focus only; its notes
+    say scroll bars have no ticket); the game draws its own meanwhile.
+- Already ticketed in the engine and wanted by the mouse-only game (no
+  request needed): engine#3472 click and wheel steps in the script, for
+  `play.ron` (0601 uses debug channels until then); engine#2430 the
+  cursor stays shown and turns to a hand over a hit.

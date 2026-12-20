@@ -45,7 +45,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
 | 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); `GlyphSkin` paints now; `PictureSkin` wraps it and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
-| 16 | **Mouse first, every click has a key path.** Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`; shift-click reads `pointer.held`. |
+| 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, `held` for shift-click, wheel); a header Menu button replaces Cancel; the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
 | 17 | **Parallel build by stubs.** Ticket 0201 declares every module file, every `Command`/`Event` sub-enum, every `World` part, every `Pack` kind and every time hook as compiling stubs. Later tickets edit only their own files. |
 
 ---
@@ -175,12 +175,12 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `session/ring.rs` | `RecentLog`: checkpoint + commands since, merged `Advance`s; crash record | 0402 |
 | `session/system.rs` | the `on_system` hook (save on Suspend/Quit/LowBattery, note wall time) | 0402 |
 | `fmt.rs` | numbers (`1.2K`), skill (`43.271654`), QL (`71.38`), chance (`62%`), coins (`1s 20c 5i`), durations (`1h 05m`, `6.0s`) with suffixes from text keys | 0401 |
-| `actions.rs` | the game's long-form `ActionSet` | 0401 |
+| `actions.rs` | the game's `ActionSet`: the six `UiAction`s only (ADR-0011) | 0401 |
 | `shell/mod.rs` | `Shell: Screen<Data>`; owns `Session`, `UiState`, last `ShellView`, the skin | 0403 |
 | `shell/layout.rs` | `Region`, `Size`, `ShellLayout::of(&GlyphBuffer)` (integer rows/columns; replaced by engine 2329 later) | 0401 |
-| `shell/state.rs` | `UiState`: page, tab per page, focus, scrolls, selection, modal, toasts, floaters, log | 0403 |
+| `shell/state.rs` | `UiState`: page, tab per page, hover, scrolls, selection, modal, toasts, floaters, log | 0403 |
 | `shell/intent.rs` | `Intent`, routing of intents to commands, page changes, modals | 0403 |
-| `shell/focus.rs` | `Focus` regions and key navigation | 0403 |
+| ~~`shell/focus.rs`~~ | *Superseded 2026-12-20 (ADR-0011): no keyboard focus; the file is not written (0408 removes it if merged)* | — |
 | `shell/toasts.rs` | toast queue (merge, age by ticks), floaters | 0405 |
 | `shell/modal.rs` | modal views and input: Confirm, Quantity, CatchingUp, Away, ItemMenu, StorageFull | 0405 |
 | `shell/tooltip.rs` | hover tooltips from `pointer.over` with `Mods::why` breakdowns | T43 |
@@ -200,7 +200,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 `audio.ron`, `sfx/`, `content/**` (public stand-ins), `skin/glyphs.ron`, `skin/icons.ron`
 (empty public; real one private).
 
-`crates/game/tests/`: `views/*.ron` goldens, `harness_*.rs` pointer/key tests,
+`crates/game/tests/`: `views/*.ron` goldens, `harness_*.rs` pointer tests,
 `title_once.rs`, `content_loads.rs`, `no_private_quotes.rs`.
 
 ---
@@ -1354,7 +1354,7 @@ pub const SLICE_STEPS: u32 = 36_000;   // 10 simulated minutes per CatchUp; the 
 pub struct Shell { session: Session, ui: UiState, view: ShellView, skin: Box<dyn Skin> }
 impl Screen<Data> for Shell {
     fn name(&self) -> &'static str { "shell" }
-    fn actions(&self) -> Option<Vec<Action>>;         // every game action the shell reacts to
+    fn actions(&self) -> Option<Vec<Action>>;         // Some(vec![]): the shell reacts to the pointer only (ADR-0011)
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data>;
     //   1. content reload check  2. session.frame(ticks, clock::now_ms())  3. events -> toasts/floaters/log
     //   4. view = build(&session.sim, &ui, &text)   5. intents = input(&view, &mut ui, input)
@@ -1395,7 +1395,7 @@ impl ShellLayout { pub fn of(buf: &GlyphBuffer) -> ShellLayout; }   // from buf.
 
 ```
 col 0                 28                                                                    160
-row 0  ┌ SIDEBAR ─────┬ HEADER  page icon + name · 43.271654 (dim decimals) · coins · bank 54/80 ┐
+row 0  ┌ SIDEBAR ─────┬ HEADER  icon + name · 43.271654 (dim decimals) · coins · bank 54/80 [Menu]┐
 row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · Spark · stamina ▬▬▬ hunger ▬▬ rested ▬ │
 row 2  │ ▼ GATHERING  ├────────────────────────────────────────────────────────────────────┤
 row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab row (1), body        │
@@ -1403,26 +1403,27 @@ row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab ro
        │ ▼ CRAFTING   │                                                  ┌ toasts ──────────┐ │
 row 40 │ Bank · Shop  │                                                  │ +7 birch log 31.2│ │
 row 41 │ Brawn  20.41 │                                                  └──────────────────┘ │
-row 44 └ Wits / Spirit┴ HELP  {Confirm} start/stop · {ItemMenu} item · {Cancel} menu ──────────┘
+row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
 
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
   once a hosted skill has an unlocked action (≈9 rows at start, 30 at the end); the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
   Bank, Shop, Homestead, Character, Log, Settings; footer: Brawn/Wits/Spirit with 2 decimals.
-  `ListCursor` window + wheel.
+  `ListCursor` window + wheel + a scroll bar (the game's own hits).
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
   strip** (visible on every page): action, pixel progress bar, time left, spark marker, stamina,
-  hunger, Rested, favor when a follower.
-- Help row: keys named through `{Action}` spans, never literal.
+  hunger, Rested, favor when a follower; the **Menu** button (autosave, then the engine's `PauseMenu`).
+- Hint row: what a click does on the hit under the pointer, in words; it names no key (ADR-0011).
+  *Superseded 2026-12-20:* "Help row: keys named through `{Action}` spans, never literal."
 - Modals: a centred framed box over the dimmed page area; sidebar and header stay live.
 
 ### 13.6 Views, pages and skins
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub help: Vec<HelpSpan>,
-                       pub toasts: Vec<ToastView>, pub modal: Option<ModalView>, pub focus: FocusView }
+pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub hint: String,
+                       pub toasts: Vec<ToastView>, pub modal: Option<ModalView>, pub hover: Option<HoverRef> }
 pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView), Combat(CombatView), Bank(BankView),
                     Shop(ShopView), Homestead(HomesteadView), Plots(PlotsView), Pens(PensView), Shrine(ShrineView),
                     Meditation(MeditationView), Kitchen(KitchenView), Character(CharacterView), Log(LogView),
@@ -1446,7 +1447,9 @@ pub enum ModalView { CatchingUp { done: u64, total: u64 }, Away(AwayView), Confi
 ```
 
 Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (pure, tested) and
-`pub fn input(view: &XView, ui: &mut UiState, input: &FrameInput<Action>) -> Vec<Intent>`.
+`pub fn input(view: &XView, ui: &mut UiState, input: &FrameInput<Action>) -> Vec<Intent>`, which reads
+`input.pointer()` only (ADR-0011). *Superseded 2026-12-20:* `ShellView`'s `help: Vec<HelpSpan>` and
+`focus: FocusView` (the help row naming keys and the keyboard focus); `hint` and `hover` replace them.
 
 ```rust
 pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16) }
@@ -1465,28 +1468,37 @@ pub struct PictureSkin { glyph: GlyphSkin, icons: BTreeMap<String, (ImageId, PxR
   number in the detail so colour is never the only cue). No `N / 99` pill, no rounded cards, no
   pool bar, no Requires/Produces/Grants triptych.
 - Painters record every hit: `buf.hit(px, WidgetKey(K), item)` with
-  `SIDEBAR=1, TAB=2, CARD=3, RECIPE=4, SLOT=5, BUTTON=6, OFFER=7, MODAL=8, TOAST=9, CREATURE=10, HEADER=11`.
+  `SIDEBAR=1, TAB=2, CARD=3, RECIPE=4, SLOT=5, BUTTON=6, OFFER=7, MODAL=8, TOAST=9, CREATURE=10, HEADER=11`
+  (`HEADER` includes the Menu button), `SCROLL=12` (a scroll bar's arrows and track). Every control has a hit:
+  the hits are the only way in.
 
 ### 13.7 Input
 
+Mouse only (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)).
+
 ```rust
-// actions.rs: long form; only the six UiActions are required (and pad-bound so Key bindings can close)
-pub enum Action { Ui(UiAction), NextRegion, PrevRegion, NextTab, PrevTab, Toggle, ItemMenu, Bulk, Search,
-                  GoBank, GoShop, GoCharacter, GoCombat, GoLog }
-pub enum Focus { Sidebar, Tabs, Body(u16), Detail(u16), Modal(u8) }
+// actions.rs: only the six UiActions the engine's own screens require, with the keymap's defaults
+pub enum Action { Ui(UiAction) }
+// Shell::actions() -> Some(vec![]): the shell reacts to no action, only to input.pointer()
 ```
 
-| Do | Mouse | Keys |
-|---|---|---|
-| Open a page | click a sidebar row | `PrevRegion` to the sidebar, Up/Down, `Confirm` |
-| Start/stop | click a card or Start | `Confirm` or `Toggle` on the focused card |
-| Bank select / sell / bulk | click / Sell / shift-click (`pointer.held` has `Bulk`) | arrows (game 2D cursor until engine 2354), `Confirm`, `Bulk` held |
-| Item menu | right-click (`ItemMenu` bound to `MouseRight`) | `ItemMenu` |
-| Scroll | wheel over a list or grid | Up/Down past the edge |
-| Close / back | click outside, or the close mark | `Cancel`; at top level `Cancel` autosaves and pushes the engine's `PauseMenu` |
+| Do | Mouse |
+|---|---|
+| Open a page | click a sidebar row |
+| Start/stop | click a card or Start |
+| Bank select / sell / bulk | click / Sell / shift-click (`pointer.held`) |
+| Item menu | right-click (the pointer's right button) |
+| Scroll | wheel over a list or grid, or its scroll bar |
+| Close / back | click outside, or the close mark |
+| Pause, back to the title | the header's Menu button: autosave, then the engine's `PauseMenu` |
 
-Hover moves focus only on frames where the pointer moved (the engine's rule). A modal takes input
-first; a click outside closes it. Tooltips appear after 30 frames on the same hit.
+Hover highlights the hit under the pointer. A modal takes the pointer first; a click outside closes
+it. Tooltips appear after 30 frames on the same hit. Typing goes only to a text box (bank search, a
+name).
+
+*Superseded 2026-12-20:* the long-form `Action` (`NextRegion`, `PrevRegion`, `NextTab`, `PrevTab`,
+`Toggle`, `ItemMenu`, `Bulk`, `Search`, `Go*`), `Focus { Sidebar, Tabs, Body, Detail, Modal }`, the
+table's Keys column, and top-level `Cancel` opening the pause menu.
 
 ### 13.8 Title, toasts, the away card
 
@@ -1552,9 +1564,9 @@ first; a click outside closes it. Tooltips appear after 30 frames on the same hi
 | Golden saves | `rules/tests/saves/v<N>_*.ron` | each loads and migrates in every later version to a known hash |
 | Soak | `rules/tests/soak.rs` | 200 random `legal_commands`, save and reload after each, hash equal (engine 2527 replaces it) |
 | View snapshots | `game/tests/views/*.ron` | `ShellView` per page for fixture worlds as RON goldens (`UPDATE_VIEWS=1`); tests never read cells |
-| Harness input | `game/tests/harness_*.rs` | click a sidebar row opens the page; click a card sends `Start`; shift-click sells in bulk; right-click opens the item menu; a click outside a modal closes it; every hit has a key path (walk `FocusView`) |
+| Harness input | `game/tests/harness_*.rs` | click a sidebar row opens the page; click a card sends `Start`; shift-click sells in bulk; right-click opens the item menu; a click outside a modal closes it; the Menu button opens `pause`; no test walks by keys (ADR-0011) |
 | Look | `frame-png` goldens | one per page, glyph skin, public files only; the only tests that read cells |
-| `play.ron` | repo root | title opens; New game opens `shell`; `Down`/`Confirm` starts the first card (`/scene/data/header/active`); `wait(20)` then the bank holds a log; `cheat_away_1h` then the away card shows a report; `Cancel` opens `pause`; each M1 page opens. Waits ≤ 30 s; long behaviour is in rules tests |
+| `play.ron` | repo root | title opens; New game opens `shell`; clicking the first card starts it (`/scene/data/header/active`; a click step needs engine 3472, a tools-only debug channel until then); `wait(20)` then the bank holds a log; `cheat_away_1h` then the away card shows a report; the Menu button opens `pause`; each M1 page opens. Waits ≤ 30 s; long behaviour is in rules tests |
 | Title once | `game/tests/title_once.rs` | `shuyi.ron` `web.title == app.name`; no tracked file outside `shuyi.ron`, `app_info.rs`, `Cargo.lock` holds the literal title |
 | Leaks | `game/tests/no_private_quotes.rs` | with `private/` present, no tracked file equals or quotes a 60-char run of a private `content/**` or `text/**` file (engine `check-leaks` reads neither) |
 | Bots and pacing | `rules/src/bots.rs`, `examples/balance.rs` | personas `Focused(skill)`, `Chain(item)`, `Improver(skill)`, `Fighter(area)`, `Casual` (2 h live, 22 h away) deciding every 10 simulated minutes; measures `t_skill_<id>_<20/50/70/90>`, `t_first_<item>`, `coins_per_h`, `stops_per_day`; p10/p50/p90 against `balance/targets.ron` (public stand-in; private bands); PR smoke (2 tries, 50 h), weekly full run |
@@ -1586,9 +1598,12 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Pacing playtests (quantiles, no per-command record) | 3482; **P5** | `examples/balance.rs` computes p10/p50/p90 itself | P5 |
 | Number and duration styles | **P8** | `fmt.rs`, suffixes from text keys, `Arg::Text` | P8 |
 | Button / pressable card / icon on a menu item | **P9** | own painters + `buf.hit` | P9 |
-| Slot grid for hundreds of items | **P10**; 2354 | own grid on `ListCursor` rows, own 2D focus | P10, 2354 |
+| Slot grid for hundreds of items | **P10**; 2354 | own grid on `ListCursor` rows, clicked by hits (no 2D focus: ADR-0011) | P10 |
 | Page host (persistent frame, swapping pages) | **P11** | `PageView` enum in `Shell` | P11 |
-| Optional shortcuts, keyboard-and-mouse game | **P12** | long-form `ActionSet` | P12 |
+| A game with no controller; optional actions | **P12** (2429) | the six `UiAction`s and a pad table, as the template has (ADR-0011) | 2429 |
+| A mouse-only game: the engine's Options and Key bindings left by pointer, their questions answered by pointer; the ship bar's `settings` part without Key bindings; `check --target` asking for a pointer | **new** (ticket 0010; [`ROADMAP.md`](ROADMAP.md)) | the game's own Settings page; neither engine screen opened | the new tickets |
+| A scroll bar to click | **new** (ticket 0010) | the game's own bar with `SCROLL` hits | the new ticket |
+| Clicks in a `play.ron` script | 3472 | Harness `click`/`click_text`; a tools-only debug channel | 3472 |
 | Cursor hides after 2 s; no hand over hits | **P13** | hover highlights | P13 |
 | Pop-up menu at a hit | **P14** | in-shell `ItemMenu` modal | P14 |
 | Held repeat, double click, sideways wheel | **P15** | x1/x10/x100/max buttons, shift-click | P15 |

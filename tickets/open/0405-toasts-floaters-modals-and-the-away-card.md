@@ -23,6 +23,13 @@ simulation, is parked)
 [`docs/design/actions-and-time.md`](../../docs/design/actions-and-time.md)).
 The away card has our own title ("While you were away"), not Melvor's.
 
+**Mouse only** (Nick, 2026-12-20, ticket 0010;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)):
+no keyboard shortcut, focus, key path or help row naming keys; every
+control is a click, and Harness tests click. Where this ticket's text
+below still says keys, ADR-0011 wins; ticket 0408 removes whatever a
+merged ticket added for the keyboard.
+
 ## Nick input
 
 None.
@@ -63,7 +70,7 @@ Estimated size: about 1,100 changed lines.
 
 - [ ] Repeated gains merge into one toast; at most 5 show.
 - [ ] A 1 h away shows the catch-up bar, then a report whose numbers equal the `AwayReport`.
-- [ ] Sidebar and header stay live under a modal; a click outside closes it.
+- [ ] Sidebar and header stay live under a modal; a click outside or on its close mark closes it (no key does).
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
 - [ ] All gates in the `run-gates` skill pass.
 

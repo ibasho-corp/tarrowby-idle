@@ -19,8 +19,15 @@ The bank holds one stack per item, rarity and tier with an exact average
 QL, plus instances for tools and gear; selling pays by QL; the shop sells
 items and more bank slots ([`docs/architecture.md`](../../docs/architecture.md)
 §10.1, §7.3, §13.6, §13.7; [`docs/design/economy.md`](../../docs/design/economy.md)).
-The engine has no slot grid or 2D focus yet (proposal P10, engine 2354),
-so the bank grid is the game's own (§15).
+The engine has no slot grid yet (proposal P10), so the bank grid is the
+game's own (§15).
+
+**Mouse only** (Nick, 2026-12-20, ticket 0010;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)):
+no keyboard shortcut, focus, key path or help row naming keys; every
+control is a click, and Harness tests click. Where this ticket's text
+below still says keys, ADR-0011 wins; ticket 0408 removes whatever a
+merged ticket added for the keyboard.
 
 ## Nick input
 
@@ -33,11 +40,11 @@ None.
 growth), coins and `price_by_ql`; `pages/{bank,shop}.rs` (grid of
 6×3-cell slots on `ListCursor` rows, QL band bars, rarity frame, damage
 bar, search via `NameBox`, tag tabs, detail pane, ItemMenu on
-right-click, shift-click bulk) and painters; rules tests (sell math,
+right-click, shift-click bulk, wheel and a scroll bar) and painters; rules tests (sell math,
 conservation with sales); Harness tests.
 
 **Out (do not do):**
-- Equip/unequip (T24), bank keyboard polish and tooltips (T43), price
+- Equip/unequip (T24), tooltips (T43), any keyboard path (ADR-0011), price
   tuning (the bots).
 
 Files touched: `crates/rules/src/{bank_cmd.rs,shop.rs}`,
@@ -71,7 +78,7 @@ PRs if it passes 2,000 before tests).
 - [ ] Selling pays the documented value; locked stacks never sell; `SellBelow` sells only below the QL.
 - [ ] Bank-slot offers grow in price and stop at their limit.
 - [ ] Conservation holds with sales and purchases (start + produced + bought = end + consumed + sold).
-- [ ] Click selects, right-click opens the item menu, shift-click sells in bulk; every hit has a key path.
+- [ ] Click selects, right-click opens the item menu, shift-click sells in bulk; the wheel and the scroll bar scroll the grid.
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
 - [ ] All gates in the `run-gates` skill pass.
 
@@ -79,7 +86,7 @@ PRs if it passes 2,000 before tests).
 
 - Unit (rules): sell math, refusals, slot price growth.
 - Property: conservation with sales.
-- Harness: shift-click sells in bulk; right-click opens the item menu.
+- Harness: shift-click sells in bulk; right-click opens the item menu; the scroll bar scrolls the grid.
 - View snapshot: bank for a fixture world.
 
 ## Completion notes

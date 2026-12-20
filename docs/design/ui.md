@@ -1,6 +1,7 @@
 # The screen: shell, pages and look
 
-Status: Proposed by the agent, 2026-12-19; Nick to confirm
+Status: Proposed by the agent, 2026-12-19; Nick to confirm, except §5
+(Controls): decided by Nick, 2026-12-20, ticket 0010
 
 ## Nick's words
 
@@ -10,9 +11,13 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 > bought packs I have a lot or you can look for packs to suggest me to buy I
 > prefer bundles that are on mega sale and have broad coverage of what would
 > fit the game"
+>
+> (On controls, 2026-12-20) "the game should be mouse driven probably no
+> keyboard shortcuts tbh just wanna make that clear since visions of shuyi is
+> opposite approach"
 
-(Nothing below is decided yet. The screen size is design question D02 and
-the art family D07.)
+(Nothing below is decided yet but §5, Controls. The screen size is design
+question D02 and the art family D07.)
 
 ## Summary
 
@@ -30,7 +35,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 1080p is a crisp 2× and 4K a crisp 4×) (D02).
 
 ```
-┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12s 40c 7i · bank 54/64 ──────────────┐
+┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12s 40c 7i · bank 54/64 ────── [Menu] ┐
 │ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · stamina ▬▬▬ full ▬▬ rest ▬ │
 │ ▼ GATHERING  ├──────────────────────────────────────────────────────────────────────┤
 │  Woodcutting 12│ PAGE: header (skill, decimals, gain per hour, parent, characteristic) │
@@ -46,15 +51,15 @@ One screen holds the whole game while you play. A fixed grid of text cells
 │ Brawn  20.41 │                                                                        │
 │ Wits   20.12 │                                                                        │
 │ Spirit 19.73 │                                                                        │
-└──────────────┴ HELP  {Confirm} start/stop · {ItemMenu} item · {Cancel} menu ─────────┘
+└──────────────┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
 
 | Part | What it shows |
 |---|---|
 | **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 30 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows Bank, Shop, Homestead, Log, Almanac, Settings; the footer shows Brawn, Wits and Spirit |
-| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used; the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, stamina, fullness, Rested, favor (for followers), and the next work order |
+| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, stamina, fullness, Rested, favor (for followers), and the next work order |
 | **Page** | the page's own layout (below) |
-| **Help row** (bottom) | what the keys do right now, each key **named from the player's own keymap**, never written into the text |
+| **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
 | **Toasts** | bottom-right, merged ("+7 birch log, QL 31.2" rather than seven toasts), each kind can be turned off |
 | **Modals** | a framed box over the dimmed page; the sidebar, header and the game itself keep running |
 
@@ -169,7 +174,7 @@ and in look.
 | **Arms / Tools** | sheets of passive skills (weapon and tool skills), the Repair queue |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
-| **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import, keys |
+| **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import (no keys: §5) |
 
 ## 4. Feedback
 
@@ -178,19 +183,33 @@ and in look.
   a toast.
 - **Spark**: a small ember marker in the header while one is open; a rare
   result gets a framed toast that stays longer.
-- **"Why is it this?"**: hover any number (or press the key the help row
-  names) for its breakdown: base, each bonus, where it came from.
+- **"Why is it this?"**: hover any number for its breakdown: base, each
+  bonus, where it came from.
 - **Stops are explained**: when the action stops, the header says why ("out
   of iron ore", "bank full", "hammer broke") and the Log keeps it.
 - **The away card** (`actions-and-time.md` §7).
 
 ## 5. Controls
 
-- **Mouse first**; every click also has a keyboard path (and later a
-  controller path).
-- Right-click on an item opens its menu; shift-click acts on many.
-- Keys are never written in text: the help row and tips name them from the
-  player's keymap, so rebinding never leaves wrong hints.
+Decided: 2026-12-20 · Source: ticket 0010 · Nick's words above (*On
+controls*). Technical shape:
+[ADR-0011](../adr/0011-mouse-only-no-keyboard-shortcuts.md).
+
+- **Mouse only.** Every control is something to click on screen: sidebar
+  rows, cards, buttons, tabs, bank slots, a close mark on every modal, and
+  a **Menu** button in the header (pause, back to the title; Settings is
+  the sidebar row, Quit is on the title where the platform allows it).
+- **Scroll** with the mouse wheel, or the scroll bar beside every list and
+  grid.
+- Right-click on an item opens its menu; shift-click acts on many; hover
+  shows a number's breakdown.
+- **No keyboard shortcuts** for any game action, no help row naming keys,
+  no keyboard focus or "walk the screen with the arrows".
+- The keyboard types text: the bank's search and a name box.
+
+*Superseded 2026-12-20 (ticket 0010):* "Mouse first; every click also has
+a keyboard path (and later a controller path)", and the help row naming
+keys from the player's keymap.
 
 ## 6. What we keep from Melvor, and what we change
 
