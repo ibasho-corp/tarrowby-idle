@@ -1,24 +1,85 @@
-//! Cheats, for tests, play.ron and the tools only (feature `cheats`).
-//!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1).
+//! Cheats, for tests, play.ron and the tools only (feature `cheats`): a
+//! player's build never has them. Ticket 0204 fills them.
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::Sink;
+use crate::event::{Event, Sink};
+use crate::ids::{ItemId, SkillId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::{Rarity, StackKey};
+use crate::units::{Pts, Ql};
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// What a test or a tool asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CheatCmd {}
+pub enum CheatCmd {
+    /// Puts `count` of `item` at quality `ql` (clamped to the made range)
+    /// in the bank: a stack, or one instance each.
+    Grant {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u32,
+        /// Their quality.
+        ql: Ql,
+    },
+    /// Sets a skill's points (at most 100).
+    SetSkill {
+        /// The skill.
+        skill: SkillId,
+        /// Its points.
+        to: Pts,
+    },
+}
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here; its ticket refuses with `Refusal::NotYet` until it lands.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &CheatCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// Applies `cmd`: an id this content doesn't have is `Unknown`, and a grant
+/// that doesn't fit is `BankFull`.
+pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    match *cmd {
+        CheatCmd::Grant { item, count, ql } => {
+            let content = sim.content.clone();
+            if item.0 >= content.items.len() {
+                return Err(Refusal::Unknown);
+            }
+            let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
+            let bank = &sim.world.bank;
+            let fits = if content.items.get(item).stack {
+                bank.has_room_for(StackKey {
+                    item,
+                    rarity: Rarity::Common,
+                    tier: bank.tier_of(item, ql),
+                })
+            } else {
+                bank.has_room_for_instances(u64::from(count))
+            };
+            if !fits {
+                return Err(Refusal::BankFull);
+            }
+            let first = sim.world.next_instance;
+            match sim.world.grant(&content, item, count, ql) {
+                Some(key) => sink.push(Event::Got {
+                    key,
+                    count: u64::from(count),
+                    ql,
+                }),
+                None => {
+                    for n in first..sim.world.next_instance {
+                        sink.push(Event::Made {
+                            instance: crate::ids::InstanceId(n),
+                            item,
+                            ql,
+                        });
+                    }
+                }
+            }
+            Ok(())
+        }
+        CheatCmd::SetSkill { skill, to } => {
+            let Some(points) = sim.world.skills.get_mut(usize::from(skill.0)) else {
+                return Err(Refusal::Unknown);
+            };
+            *points = to.min(Pts::MAX);
+            Ok(())
+        }
+    }
 }

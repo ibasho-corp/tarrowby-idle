@@ -1,24 +1,68 @@
-//! The player's toggles the rules read.
-//!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1).
+//! The player's toggles the rules read (`docs/architecture.md` §7.1,
+//! `PlaySettings`). Ticket 0204 adds the pins of tag inputs; the body and
+//! buffs systems add their own toggles here.
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::kinds::action::Input;
 use crate::event::Sink;
+use crate::ids::{ActionId, TagId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::StackKey;
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// What the player sets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SettingCmd {}
+pub enum SettingCmd {
+    /// Pins the stack `action`'s input of `tag` takes (while it qualifies),
+    /// or clears the pin with `None`.
+    Pin {
+        /// The action.
+        action: ActionId,
+        /// One of its tag inputs.
+        tag: TagId,
+        /// A stack of an item with that tag, or `None` to clear.
+        stack: Option<StackKey>,
+    },
+}
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here; its ticket refuses with `Refusal::NotYet` until it lands.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
+pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
+    match *cmd {
+        SettingCmd::Pin { action, tag, stack } => {
+            let content = &sim.content;
+            if action.0 >= content.actions.len() {
+                return Err(Refusal::Unknown);
+            }
+            let takes_tag = content
+                .actions
+                .get(action)
+                .inputs
+                .iter()
+                .any(|i| matches!(i, Input::Tag { tag: t, .. } if *t == tag));
+            if !takes_tag {
+                return Err(Refusal::Unknown);
+            }
+            let pins = &mut sim.world.settings.pins;
+            match stack {
+                Some(key) => {
+                    let tagged = key.item.0 < content.items.len()
+                        && content.items.get(key.item).tags.contains(&tag);
+                    if !tagged {
+                        return Err(Refusal::Unknown);
+                    }
+                    pins.entry(action).or_default().insert(tag, key);
+                }
+                None => {
+                    if let Some(of_action) = pins.get_mut(&action) {
+                        of_action.remove(&tag);
+                        if of_action.is_empty() {
+                            pins.remove(&action);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
 }
