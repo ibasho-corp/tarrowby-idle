@@ -1,0 +1,217 @@
+# The screen: shell, pages and look
+
+Status: Proposed by the agent, 2026-12-19; Nick to confirm
+
+## Nick's words
+
+> "take heavy melvor idle ui inspiration without outright copying"
+>
+> (On art) "buy itch assets, u can use claude chrome plugin to browse my itch
+> bought packs I have a lot or you can look for packs to suggest me to buy I
+> prefer bundles that are on mega sale and have broad coverage of what would
+> fit the game"
+
+(Nothing below is decided yet. The screen size is design question D02 and
+the art family D07.)
+
+## Summary
+
+The **skeleton** is the idle-game convention Melvor made famous (a skill
+sidebar on the left, a thin header showing what's running, a page of action
+cards, a bank grid). The **skin** is ours: a dark, earthy sidebar of soot and
+bark, **parchment panels** with iron frames, ember and moss accents, and
+**quality and decimals front and centre**. It reads like a woodsman's ledger,
+not a web dashboard.
+
+## 1. The shell
+
+One screen holds the whole game while you play. A fixed grid of text cells
+(160 × 45 cells of 6 × 12 pixels: **960 × 540**, scaled by whole numbers, so
+1080p is a crisp 2× and 4K a crisp 4×) (D02).
+
+```
+┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12s 40c 7i · bank 54/64 ──────────────┐
+│ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · stamina ▬▬▬ full ▬▬ rest ▬ │
+│ ▼ GATHERING  ├──────────────────────────────────────────────────────────────────────┤
+│  Woodcutting 12│ PAGE: header (skill, decimals, gain per hour, parent, characteristic) │
+│  Mining       8│        tabs                                                          │
+│  Foraging     5│        cards or list | detail                                        │
+│ ▼ REFINING   │                                                                        │
+│  Firemaking   9│                                                  ┌ toasts ─────────┐ │
+│ ▼ CRAFTING   │                                                  │ +3 iron lump 31.2│ │
+│  Carpentry   10│                                                  └─────────────────┘ │
+│  Smithing    43│                                                                      │
+│ Bank · Shop  │                                                                        │
+│ Homestead    │                                                                        │
+│ Brawn  20.41 │                                                                        │
+│ Wits   20.12 │                                                                        │
+│ Spirit 19.73 │                                                                        │
+└──────────────┴ HELP  {Confirm} start/stop · {ItemMenu} item · {Cancel} menu ─────────┘
+```
+
+| Part | What it shows |
+|---|---|
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 30 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows Bank, Shop, Homestead, Log, Almanac, Settings; the footer shows Brawn, Wits and Spirit |
+| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used; the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, stamina, fullness, Rested, favor (for followers), and the next work order |
+| **Page** | the page's own layout (below) |
+| **Help row** (bottom) | what the keys do right now, each key **named from the player's own keymap**, never written into the text |
+| **Toasts** | bottom-right, merged ("+7 birch log, QL 31.2" rather than seven toasts), each kind can be turned off |
+| **Modals** | a framed box over the dimmed page; the sidebar, header and the game itself keep running |
+
+## 2. The look
+
+### Palette (proposed)
+
+| Role | Colour | Used for |
+|---|---|---|
+| Soot | `#1c1915` | sidebar and header background |
+| Bark | `#3a2e23` | group headers, frames on dark |
+| Iron | `#6b6f73` | panel frames, separators |
+| Parchment | `#e9dfc4` | page panels and cards |
+| Vellum | `#d8caa5` | alternate rows, locked cards |
+| Ink | `#2a2018` | text on parchment |
+| Ash | `#d9d2c3` | text on dark |
+| Moss | `#6f8f3c` | progress, success, gains |
+| Ember | `#d8832f` | the running action, focus, Sparks |
+| Rust | `#a3472a` | damage, wounds, warnings |
+| Gold | `#d4b048` | supreme, milestones |
+| Frost | `#7da5b6` | faith, favor, meditation |
+
+**QL bands** (a short bar under every item icon): grey under 20, green
+20-40, blue 40-60, purple 60-80, orange 80-95, gold 95+. **Rarity** is the
+icon's **frame** (silver, gold, ember), so QL and rarity never fight for the
+same signal.
+
+### Shapes
+
+- **Rectangular frames with square corners** (iron or wood), not rounded
+  cards.
+- **Parchment panels** on a dark ground, so the page reads like a ledger.
+- Numbers in a fixed-width pixel font; decimals in a dimmer ink.
+- Small pixel **pips** for gain ratings (1-5), never stars borrowed from
+  anyone's look.
+
+### Art (D07)
+
+- Until bought art arrives the game draws everything with its own **glyph
+  look** (box-drawing frames, pixel bars, coloured letters as icons) and must
+  already look tidy and readable that way.
+- Then a **picture look** swaps in icons and frames from bought itch.io packs,
+  one icon at a time, falling back to glyphs where an icon is missing.
+- Proposed family: **Clockwork Raven's "Raven Fantasy Icons, Full
+  Collection"** (8,000+ icons covering nearly every Wurm material, tool, food
+  and creature part in one palette that matches the 18 Raven Fantasy tilesets
+  Nick owns), on sale for $35.50 **until 2026-12-21 02:59 UTC**. Owned
+  alternatives: ByteWright's Pixel Loot Megapack (858 icons) with its
+  Parchment UI kit. This is the most time-sensitive question in
+  `open-questions.md`.
+- Bought art lives **only in the private repository** and ships inside built
+  games; never in the public repository.
+
+## 3. Pages
+
+### Cards (gathering and other one-click skills)
+
+A grid of action cards, 4 to a row. Each card:
+
+```
+┌ Old oak ──────────── 35 ┐
+│ [icon]  62% · ▪▪▪▪▫      │   success chance · gain rating (pips)
+│ 5.4s  · QL 38-52         │   time · QL it will produce
+│ +0.0142/h · 611 logs/h   │   skill per hour · items per hour
+│ Familiarity 14 ▓▓░░░░░░  │
+└──────────────────────────┘
+```
+
+- Locked cards stay visible in vellum with "Needs Woodcutting 35".
+- The running card has an ember frame and its own progress bar; a click
+  starts or stops it.
+- Tabs across the top for child skills (Fell / Grove on Woodcutting).
+- Gathering nodes show their **QL cap** and, for veins, quantity left.
+
+### Workbench (crafting skills)
+
+A recipe **list** on the left (category tabs, small icons, locked ones
+greyed) and a **detail** panel on the right that leads with the **quality
+story**:
+
+```
+Hatchet head ───────────────────────────────────
+Expected QL 18-27  (skill allows 31 · lumps 26.4 · hammer +1.2)
+Success 58%  · ▪▪▪▪▪ · 11.2s · Familiarity 6
+Uses   2 × iron lump  (stack QL 26.4, 140 in bank)
+       hammer QL 22.0 (damage 14) · forge hot 12 min
+Makes  1 × hatchet head
+Gain   +0.0310 Blacksmithing · +0.0062 Smithing · Hammer, Might
+[ Make ]  [ Make 10 ]  [ Add to work orders ]
+```
+
+Tabs: **Make / Improve / Repair** on every crafting page. Improve shows the
+item, its next required step as an icon, the sweet-spot marker and the
+target ("until QL 50").
+
+The two-column shape is the genre convention; ours differs in content and
+order (QL story first, every input's QL shown, tool and station state shown)
+and in look.
+
+### Other pages
+
+| Page | Layout |
+|---|---|
+| **Combat** | area picker; your panel (wounds by kind, stamina, focus pips, fight mode, stance, weapon); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
+| **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
+| **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
+| **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
+| **Kitchen** | container, heat and ingredient slots, Taste and Cook, the cookbook (Knacks shown once eaten) |
+| **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
+| **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
+| **Character** | characteristics with 3 decimals, the whole skill tree, Knacks, path and deity |
+| **Arms / Tools** | sheets of passive skills (weapon and tool skills), the Repair queue |
+| **Log** | everything that happened, the away reports, rates per hour |
+| **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
+| **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import, keys |
+
+## 4. Feedback
+
+- **Gain pop-ups**: "+0.012345" rises over the running card on every attempt
+  (Wurm's feel); a whole number crossed gets a short flash in the sidebar and
+  a toast.
+- **Spark**: a small ember marker in the header while one is open; a rare
+  result gets a framed toast that stays longer.
+- **"Why is it this?"**: hover any number (or press the key the help row
+  names) for its breakdown: base, each bonus, where it came from.
+- **Stops are explained**: when the action stops, the header says why ("out
+  of iron ore", "bank full", "hammer broke") and the Log keeps it.
+- **The away card** (`actions-and-time.md` §7).
+
+## 5. Controls
+
+- **Mouse first**; every click also has a keyboard path (and later a
+  controller path).
+- Right-click on an item opens its menu; shift-click acts on many.
+- Keys are never written in text: the help row and tips name them from the
+  player's keymap, so rebinding never leaves wrong hints.
+
+## 6. What we keep from Melvor, and what we change
+
+| Melvor | Ours |
+|---|---|
+| Left skill sidebar with levels | Same idea; our 8 groups and order; level as a decimal with a fractional bar; no `42 / 99` pill |
+| Action cards with interval and XP | Cards lead with **success chance, gain pips, QL range**, plus items/h and skill/h |
+| Two-column artisan panel | Workbench detail leads with the **QL story**; Make / Improve / Repair tabs |
+| Mastery level and pool bar | **Familiarity** per action, never spent, no pool, no checkpoints |
+| HP bar, eat food in combat | **Wounds** by kind, healing covers, retreat line; food keeps stamina |
+| Slate blue dashboard, rounded cards | Soot and bark sidebar, **parchment** panels, square iron frames |
+| "Welcome Back!" modal | "While you were away" card with *why it stopped* |
+| Modifier list | A breakdown on **every** number |
+| No action queue | **Work orders** from day one |
+| Bank slots, sell modes | Slots plus built storage, tags, placeholders, sell below QL, split by QL |
+
+Never used: Melvor's names (Mastery Pool, Township, Astrology, Slayer,
+Golbin...), icons, sounds, layouts copied one-to-one, or its colours.
+
+## Where this came from
+
+the agent's Melvor Idle UX notes (screen anatomy, what players love and hate, trade
+dress to avoid), the agent's itch.io art notes (owned packs and the sale),
+the architecture's shell layout. Look and words are ours.
