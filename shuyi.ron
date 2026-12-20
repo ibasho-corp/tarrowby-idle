@@ -77,9 +77,14 @@
         dist: "dist/web",
     ),
 
+    // `cargo shuyi lint`: check-keys, check-text and the rules crate's
+    // fence (clippy's bans in crates/rules/clippy.toml, and no screen or
+    // device crate under it), each finding with its file and line.
+    rules: "wurmvor-idle-rules",
+
     // `cargo shuyi check-keys`: no key named in the game's code or text.
     check_keys: (
-        rust: ["crates/game/src"],
+        rust: ["crates/game/src", "crates/rules/src"],
         assets: ["crates/game/files"],
         not_text: ["crates/game/files/keymap.ron"],
         hint: "react to an action (the keymap names the keys), or name a key through the player's keymap",

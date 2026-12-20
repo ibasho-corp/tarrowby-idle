@@ -24,8 +24,9 @@ workspace = true
 
 [features]
 # `tools`: the engine's tools for the game (`shuyi_cli::BasicTools`) and
-# its Harness, for its tool program and its tests.
-tools = ["dep:shuyi-cli"]
+# its Harness, for its tool program and its tests, with the rules' shapes
+# and cheats.
+tools = ["dep:shuyi-cli", "rules/schema", "rules/cheats"]
 # `link`: the live link, so `cargo shuyi attach` reaches the game running
 # in its window: `SHUYI_LINK=0 cargo run --features link`, in a debug
 # build. Off by default.
@@ -37,6 +38,8 @@ link = ["shuyi-app/link"]
 packed = []
 
 [dependencies]
+# The game's rules: pure and deterministic, over the engine's TurnRules.
+rules = { package = "wurmvor-idle-rules", path = "../rules" }
 # The engine: what the game names (`shuyi::prelude`), how it starts, the
 # macroquad backend (the window, input devices, audio and storage) and the
 # modules it turns on.
@@ -51,7 +54,9 @@ shuyi-assets = { workspace = true, features = ["sfx"] }
 
 [package.metadata.cargo-machete]
 # Named for their features (`link`, `sfx`), not their code.
-ignored = ["shuyi-app", "shuyi-assets"]
+# The rules crate until the game's code reads it (the UI foundation and
+# content tickets).
+ignored = ["shuyi-app", "shuyi-assets", "rules"]
 
 [dev-dependencies]
 # The Harness and the tools, for the tests in tests/.
