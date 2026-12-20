@@ -1,0 +1,17 @@
+// The glyph skin's icons (`skin::glyph::GlyphSkin`): each icon id a view
+// names, as one character of the font and the palette role it is drawn in
+// (`files/palette.ron`). `unknown` stands in for an id with no row. Each
+// content ticket adds a row for every icon id it brings; a character must
+// be in the font atlas (a test checks it). A picture skin's sprites, when
+// it has one for an id, are drawn instead.
+{
+    "unknown": ('?', "ash"),
+    "coins": ('¤', "ochre"),
+    "spark": ('♦', "ql_gold"),
+    "page.bank": ('■', "bark"),
+    "page.shop": ('§', "ochre"),
+    "page.homestead": ('▲', "bark"),
+    "page.character": ('☺', "parchment"),
+    "page.log": ('≡', "parchment"),
+    "page.settings": ('☼', "iron"),
+}

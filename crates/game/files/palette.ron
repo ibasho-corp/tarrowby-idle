@@ -1,18 +1,39 @@
 // Wurmvor Idle's colors by name: the engine's (its screens and widgets draw
-// with them), and the game's own after them.
+// with them), then the game's own roles (`skin::Ink`), which its skins
+// paint with. Earthy and our own: moss, bark, iron, parchment, ash and
+// ochre, and the quality bands, lowest first. A test checks every role is
+// here and that no two bands share a colour.
 {
     // The engine's.
-    "text": "#e4e4dc",
-    "text_dim": "#8a8a80",
-    "panel": "#16161c",
-    "border": "#5a5a6e",
-    "highlight": "#ffd75a",
-    "warning": "#ff7a5a",
-    "focus": "#5ac8ff",
-    "background": "#0a0a0e",
-    "accent": "#a0e07a",
-    "bright": "#ffffff",
+    "text": "#e6d8b8",
+    "text_dim": "#8c8070",
+    "panel": "#1d1913",
+    "border": "#6b5a44",
+    "highlight": "#e0a840",
+    "warning": "#d0583a",
+    "focus": "#9cc46a",
+    "background": "#110e0a",
+    "accent": "#7f9f52",
+    "bright": "#fff4dc",
     // A key's name in a hint ("{Confirm} play"): no `key_bg`, so the
     // cells behind it stay the line's.
-    "key": "#c8a0ff",
+    "key": "#d8b878",
+
+    // The game's roles.
+    "moss": "#6f8f4a",
+    "bark": "#8a6440",
+    "iron": "#8a96a0",
+    "parchment": "#e6d8b8",
+    "ash": "#6a645c",
+    "ochre": "#d49a3a",
+    // The empty part of a bar or a pip.
+    "well": "#2a241c",
+
+    // Quality bands: below 20, 20, 40, 60, 80, 95.
+    "ql_grey": "#9a968e",
+    "ql_green": "#6fbf5a",
+    "ql_blue": "#5a96d8",
+    "ql_purple": "#a47ad8",
+    "ql_orange": "#e0863a",
+    "ql_gold": "#f0cc50",
 }

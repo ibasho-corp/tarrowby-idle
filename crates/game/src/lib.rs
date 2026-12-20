@@ -11,8 +11,19 @@
 //! `examples/tools.rs` hands it to the engine's tools. Who the game is,
 //! its name, id and version, is `shuyi.ron`'s `app`, which
 //! `cargo shuyi app-info` writes into [`app_info`].
+//!
+//! Its screens draw on one console of [`CONSOLE`]'s cells. Its UI is built
+//! from [`actions`] (what a player can ask for), [`fmt`] (numbers, skill,
+//! quality, chances, coins and durations as text), [`shell::layout`] (the
+//! shell's regions, from the buffer's size) and [`skin`] (palette roles and
+//! the glyph skin's primitives): pages build plain views, and a skin paints
+//! them.
 
+pub mod actions;
 pub mod app_info;
+pub mod fmt;
+pub mod shell;
+pub mod skin;
 pub mod stages;
 pub mod title;
 
@@ -20,6 +31,14 @@ use std::sync::OnceLock;
 
 use shuyi::core::prelude::Made;
 use shuyi::prelude::*;
+
+/// The console every screen draws on: 160 × 45 cells of 8 × 16 pixels,
+/// 1280 × 720 (`shuyi.ron`'s targets), Terminus 16. It is the fallback of
+/// the architecture's 960 × 540 at 6 × 12 (ticket 0003): the Terminus 12
+/// font that size needs is not in the repository yet. Nothing else names
+/// the size: the shell's layout reads the buffer's ([`shell::layout`]), so
+/// moving to 6 × 12 cells is this line, the targets and the font.
+pub const CONSOLE: ConsoleSpec = ConsoleSpec::text(160, 45);
 
 /// The game's files, embedded: `files/`, or an edition's own folder when
 /// `cargo shuyi export --edition` builds one with a content root
@@ -83,6 +102,7 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
     let game = BasicGame::with_own(app_info::APP, files, stages::own, |_| {
         Box::new(title::Title)
     })
+    .console(CONSOLE)
     .screens(screens)
     .modules(|_| shuyi::enabled_modules());
     // A packed build's pack holds its private files already.
@@ -107,6 +127,9 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
 /// `main.rs` then reuses that copy, and a change to `main.rs` rebuilds in
 /// about a second. Without this function, every such rebuild compiles the
 /// whole loop again (the engine's ticket 4221).
+///
+/// Whatever the binary alone sets up before the game runs goes here (the
+/// wall clock, ticket 0402): tools and tests build [`game`] without it.
 pub fn run() {
     run_game(game());
 }
@@ -139,7 +162,8 @@ mod tests {
     fn the_files_load() {
         let data = game().data().unwrap_or_else(|e| panic!("{e:?}"));
         assert!(data.images.images.is_empty(), "{:?}", data.images.images);
-        assert!(game().ctx().is_ok());
+        let ctx = game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(ctx.console, CONSOLE);
     }
 
     /// The checkout of the private files, if the game has one.
