@@ -51,7 +51,7 @@ fn assert_problem(errors: &[ContentError], line: u32, words: &str) {
 #[test]
 fn the_tiny_content_builds_with_no_problem() {
     let c = tiny();
-    assert_eq!(c.skills.len(), 2);
+    assert_eq!(c.skills.len(), 5);
     assert_eq!(c.chars.len(), 2);
     assert!(c.warnings.is_empty(), "{:#?}", c.warnings);
     assert_eq!(c.tuning.core.offline_cap, 12 * 3_600);
@@ -95,7 +95,8 @@ fn every_kind_resolves() {
 fn dense_ids_follow_sorted_string_ids() {
     let c = tiny();
     assert_eq!(c.skills.names.get("carpentry"), Some(SkillId(0)));
-    assert_eq!(c.skills.names.get("woodcutting"), Some(SkillId(1)));
+    assert_eq!(c.skills.names.get("fighting"), Some(SkillId(1)));
+    assert_eq!(c.skills.names.get("woodcutting"), Some(SkillId(4)));
     let names: Vec<&str> = c.materials.iter().map(|(_, m)| m.id.as_str()).collect();
     assert_eq!(names, ["birch", "oak"]);
     // A row written first in the file still numbers by its id.
@@ -122,7 +123,7 @@ fn dense_ids_follow_sorted_string_ids() {
     }])
     .expect("with its text");
     assert_eq!(again.skills.names.get("carpentry"), Some(SkillId(0)));
-    assert_eq!(again.skills.names.get("zzz"), Some(SkillId(2)));
+    assert_eq!(again.skills.names.get("zzz"), Some(SkillId(5)));
 }
 
 #[test]
