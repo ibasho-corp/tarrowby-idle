@@ -161,7 +161,13 @@ mod tests {
     #[test]
     fn the_files_load() {
         let data = game().data().unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(data.images.images.is_empty(), "{:?}", data.images.images);
+        // The public files have no picture: every one is the private
+        // files' (the bought art of the picture skin).
+        for path in data.images.images.keys() {
+            let shown = data.bundle.display_path(path);
+            assert!(data.bundle.is_private(&shown), "{shown} is public");
+        }
+        crate::skin::chosen(&data).unwrap_or_else(|e| panic!("{e:?}"));
         let ctx = game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(ctx.console, CONSOLE);
     }

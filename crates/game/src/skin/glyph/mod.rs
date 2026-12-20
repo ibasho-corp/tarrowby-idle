@@ -84,6 +84,11 @@ impl GlyphSkin {
             .unwrap_or(LAST_RESORT)
     }
 
+    /// Whether icon `id` has a row of its own.
+    pub fn has(&self, id: &str) -> bool {
+        self.glyphs.contains_key(id)
+    }
+
     /// Every icon, by id.
     pub fn icons(&self) -> impl Iterator<Item = (&str, char, Ink)> + '_ {
         self.glyphs
@@ -157,6 +162,15 @@ impl Skin for GlyphSkin {
             glyph.encode_utf8(&mut [0; 4]),
             look.ink(ink.unwrap_or(own)),
         );
+    }
+
+    fn icon_in(&self, id: &str, ink: Option<Ink>, at: PxRect, look: &Look, buf: &mut GlyphBuffer) {
+        if at.is_empty() {
+            return;
+        }
+        let (cw, ch) = buf.spec().cell_px();
+        let (x, y) = (at.x + at.w / 2, at.y + at.h / 2);
+        self.icon(id, ink, x.div_euclid(cw), y.div_euclid(ch), look, buf);
     }
 }
 
@@ -290,6 +304,18 @@ mod tests {
         assert_eq!(cell(4), Some((glyph, look.ink(Ink::Danger))));
         let (unknown, ink) = skin.glyph(UNKNOWN);
         assert_eq!(cell(6), Some((unknown, look.ink(ink))));
+    }
+
+    #[test]
+    fn an_icon_in_pixels_is_its_glyph_in_the_middle_cell() {
+        let (skin, look) = (skin(), look());
+        let mut buf = buffer();
+        // Three cells by three, from cell (2, 1): the middle is cell (3, 2).
+        skin.icon_in("coins", None, Rect::new(16, 16, 24, 48), &look, &mut buf);
+        skin.icon_in("coins", None, Rect::new(0, 0, 0, 0), &look, &mut buf);
+        let (glyph, _) = skin.glyph("coins");
+        assert_eq!(buf.get(3, 2).map(|c| c.glyph), Some(glyph));
+        assert_eq!(buf.get(0, 0).map(|c| c.glyph), Some(' '));
     }
 
     #[test]
