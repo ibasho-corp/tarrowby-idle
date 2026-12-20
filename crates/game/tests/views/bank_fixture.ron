@@ -1,0 +1,151 @@
+(
+    search: "search items",
+    searching: false,
+    tabs: [
+        (
+            id: "all",
+            label: "All",
+        ),
+        (
+            id: "materials",
+            label: "Materials",
+        ),
+        (
+            id: "tools",
+            label: "Tools",
+        ),
+        (
+            id: "gear",
+            label: "Gear",
+        ),
+        (
+            id: "food",
+            label: "Food",
+        ),
+    ],
+    tab: 0,
+    slots: [
+        (
+            holding: Instance(0),
+            item: "hatchet",
+            item_id: 0,
+            icon: (
+                id: "hatchet",
+                ink: None,
+            ),
+            count: "",
+            ql: "20.00",
+            ql_raw: 200000,
+            ql_band: 1,
+            rarity: 0,
+            damage: None,
+            marks: [
+                Focused,
+            ],
+        ),
+        (
+            holding: Stack((
+                item: 1,
+                rarity: Common,
+                tier: 0,
+            )),
+            item: "log_birch",
+            item_id: 1,
+            icon: (
+                id: "log",
+                ink: None,
+            ),
+            count: "12",
+            ql: "42.31",
+            ql_raw: 423100,
+            ql_band: 2,
+            rarity: 0,
+            damage: None,
+            marks: [],
+        ),
+        (
+            holding: Stack((
+                item: 4,
+                rarity: Common,
+                tier: 0,
+            )),
+            item: "plank_oak",
+            item_id: 4,
+            icon: (
+                id: "plank",
+                ink: None,
+            ),
+            count: "3",
+            ql: "15.00",
+            ql_raw: 150000,
+            ql_band: 0,
+            rarity: 0,
+            damage: None,
+            marks: [
+                New,
+            ],
+        ),
+        (
+            holding: Instance(1),
+            item: "saw",
+            item_id: 5,
+            icon: (
+                id: "saw",
+                ink: None,
+            ),
+            count: "",
+            ql: "20.00",
+            ql_raw: 200000,
+            ql_band: 1,
+            rarity: 0,
+            damage: None,
+            marks: [
+                Selected,
+            ],
+        ),
+    ],
+    cols: 14,
+    rows: 12,
+    scroll: 0,
+    used: (4, 24),
+    used_text: "4 of 24 slots",
+    value: "sellable for 46i",
+    detail: Some((
+        name: "Saw",
+        about: "Cuts logs to planks.",
+        icon: (
+            id: "saw",
+            ink: None,
+        ),
+        count: "1 held",
+        ql: "QL 20.00",
+        rarity: "Common",
+        damage: Some("damage 0.00"),
+        each: "one sells for 16i",
+        all: "all sell for 16i",
+        kept: None,
+        buttons: [
+            (
+                label: "Sell one",
+                enabled: true,
+                focused: false,
+            ),
+            (
+                label: "Sell all",
+                enabled: true,
+                focused: false,
+            ),
+            (
+                label: "Sell all of lower QL",
+                enabled: false,
+                focused: false,
+            ),
+            (
+                label: "Lock",
+                enabled: true,
+                focused: false,
+            ),
+        ],
+    )),
+    menu: None,
+)

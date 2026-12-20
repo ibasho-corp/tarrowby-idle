@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use shuyi::ui::widgets::list::ListCursor;
 
+use crate::pages::bank::BankUi;
+use crate::pages::shop::ShopUi;
+
 use super::focus::Focus;
 use super::intent::{ModalOpen, PageRef};
 use super::toasts::Toasts;
@@ -33,6 +36,10 @@ pub struct UiState {
     pub modal_scroll: u16,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
+    /// The bank's search, picked slot, item menu and grid (ticket 0406).
+    pub bank: BankUi,
+    /// The shop's quantity picker (ticket 0406).
+    pub shop: ShopUi,
 }
 
 impl Default for UiState {
@@ -55,6 +62,8 @@ impl UiState {
             modal: None,
             modal_scroll: 0,
             toasts: Toasts::default(),
+            bank: BankUi::default(),
+            shop: ShopUi::default(),
         }
     }
 

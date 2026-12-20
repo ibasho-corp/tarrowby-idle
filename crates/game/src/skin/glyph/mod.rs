@@ -5,10 +5,12 @@
 //! page's painter (tickets 0403 on) lives beside this file and paints its
 //! view with these.
 
+pub mod bank;
 pub mod cards;
 pub mod header;
 pub mod modal;
 pub mod shell;
+pub mod shop;
 pub mod sidebar;
 pub mod toasts;
 pub mod workbench;
