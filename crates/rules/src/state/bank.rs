@@ -1,13 +1,31 @@
 //! The bank (`docs/architecture.md` §10.1): stacks by item, rarity and
 //! tier, and item instances. Declared by ticket 0201; ticket 0204 fills it.
+//!
+//! A stack keeps its count and the sum of its units' quality, so its
+//! average is exact: putting in never rounds, and taking out takes a
+//! proportional share of the sum with one floor, which leaves the rest
+//! with the remainder. Tools, gear and corpses are instances, one each.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ItemId;
+use crate::content::Content;
+use crate::ids::{EnchantId, InstanceId, ItemId, TagId};
+use crate::units::{Power, Ql};
 
 /// Every stack and instance the character owns.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Bank {}
+pub struct Bank {
+    /// Stacks of stacking items. An emptied stack goes, unless it is locked.
+    pub stacks: BTreeMap<StackKey, Stack>,
+    /// Item instances: tools, gear, corpses.
+    pub instances: BTreeMap<InstanceId, Instance>,
+    /// Each item's split: units below this quality go to tier 1.
+    pub splits: BTreeMap<ItemId, Ql>,
+    /// How many stacks and instances the bank holds.
+    pub slots: u16,
+}
 
 /// Which stack: the item, its rarity and its tier (0, or 1 below the
 /// player's split).
@@ -19,6 +37,18 @@ pub struct StackKey {
     pub rarity: Rarity,
     /// 0, or 1 for the part below the player's split.
     pub tier: u8,
+}
+
+impl StackKey {
+    /// The common, tier-0 stack of `item`.
+    #[must_use]
+    pub const fn common(item: ItemId) -> StackKey {
+        StackKey {
+            item,
+            rarity: Rarity::Common,
+            tier: 0,
+        }
+    }
 }
 
 /// An item's rarity.
@@ -35,4 +65,358 @@ pub enum Rarity {
     Supreme,
     /// Fantastic.
     Fantastic,
+}
+
+/// Units of one item, rarity and tier: how many, and their quality summed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stack {
+    /// How many units.
+    pub count: u64,
+    /// The sum of every unit's raw quality: `Σ ql.0 × count`.
+    pub ql_sum: u64,
+    /// Kept (and its slot held) when empty, and never sold.
+    pub locked: bool,
+}
+
+impl Stack {
+    /// The average quality, floored; `Ql(0)` when empty.
+    #[must_use]
+    pub fn ql(&self) -> Ql {
+        if self.count == 0 {
+            return Ql::ZERO;
+        }
+        Ql(u32::try_from(self.ql_sum / self.count).unwrap_or(u32::MAX))
+    }
+
+    /// Puts in `n` units of quality `ql`. Every unit of an item weighs the
+    /// same, so the units combine by count. Saturates (never reached: a
+    /// count of `u64::MAX / Ql::MAX` is far past any game).
+    pub fn put(&mut self, n: u64, ql: Ql) {
+        self.count = self.count.saturating_add(n);
+        self.ql_sum = self
+            .ql_sum
+            .saturating_add(n.saturating_mul(u64::from(ql.0)));
+    }
+
+    /// Takes out `n` units (at most all of them) and says their average
+    /// quality: a proportional share of the sum, `ql_sum × n / count`,
+    /// floored once, so what stays keeps the remainder and never drifts
+    /// below the average.
+    pub fn take(&mut self, n: u64) -> Ql {
+        let n = n.min(self.count);
+        if n == 0 {
+            return Ql::ZERO;
+        }
+        let share = crate::units::mul_div(self.ql_sum, n, self.count);
+        self.count -= n;
+        self.ql_sum -= share;
+        if self.count == 0 {
+            // The floor's remainder goes with the last units.
+            self.ql_sum = 0;
+        }
+        Ql(u32::try_from(share / n).unwrap_or(u32::MAX))
+    }
+}
+
+/// One item that doesn't stack: a tool, a weapon, an armour piece, a corpse.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Instance {
+    /// The item.
+    pub item: ItemId,
+    /// Its quality.
+    pub ql: Ql,
+    /// Its damage: at `Ql::MAX` it breaks.
+    pub damage: Ql,
+    /// Its rarity.
+    pub rarity: Rarity,
+    /// Enchants on it and their power.
+    pub enchants: BTreeMap<EnchantId, Power>,
+    /// Never sold while locked.
+    pub locked: bool,
+}
+
+impl Instance {
+    /// A new, undamaged, common `item` of quality `ql`.
+    #[must_use]
+    pub fn new(item: ItemId, ql: Ql) -> Instance {
+        Instance {
+            item,
+            ql,
+            damage: Ql::ZERO,
+            rarity: Rarity::Common,
+            enchants: BTreeMap::new(),
+            locked: false,
+        }
+    }
+}
+
+impl Bank {
+    /// Slots in use: every stack kept (empty locked ones too) and every
+    /// instance.
+    #[must_use]
+    pub fn used(&self) -> u16 {
+        let n = self.stacks.len().saturating_add(self.instances.len());
+        u16::try_from(n).unwrap_or(u16::MAX)
+    }
+
+    /// Whether units of `key` fit: its stack is kept already, or a slot is
+    /// free.
+    #[must_use]
+    pub fn has_room_for(&self, key: StackKey) -> bool {
+        self.stacks.contains_key(&key) || self.used() < self.slots
+    }
+
+    /// Whether `n` more instances fit.
+    #[must_use]
+    pub fn has_room_for_instances(&self, n: u64) -> bool {
+        u64::from(self.used()).saturating_add(n) <= u64::from(self.slots)
+    }
+
+    /// The stack of `key`, if kept.
+    #[must_use]
+    pub fn stack(&self, key: StackKey) -> Option<&Stack> {
+        self.stacks.get(&key)
+    }
+
+    /// How many units of `key` the bank holds.
+    #[must_use]
+    pub fn count(&self, key: StackKey) -> u64 {
+        self.stacks.get(&key).map_or(0, |s| s.count)
+    }
+
+    /// The tier `ql` units of `item` go to: 1 below the item's split, else 0.
+    #[must_use]
+    pub fn tier_of(&self, item: ItemId, ql: Ql) -> u8 {
+        match self.splits.get(&item) {
+            Some(below) if ql < *below => 1,
+            _ => 0,
+        }
+    }
+
+    /// Puts `n` units of `item` of quality `ql` and `rarity` in the stack
+    /// their tier says, and returns its key. The caller checked the room.
+    pub fn put(&mut self, item: ItemId, rarity: Rarity, n: u64, ql: Ql) -> StackKey {
+        let key = StackKey {
+            item,
+            rarity,
+            tier: self.tier_of(item, ql),
+        };
+        self.stacks.entry(key).or_default().put(n, ql);
+        key
+    }
+
+    /// Takes `n` units from the stack of `key` and says their average
+    /// quality; an emptied stack goes unless it is locked.
+    pub fn take(&mut self, key: StackKey, n: u64) -> Ql {
+        let Some(stack) = self.stacks.get_mut(&key) else {
+            return Ql::ZERO;
+        };
+        let ql = stack.take(n);
+        if stack.count == 0 && !stack.locked {
+            self.stacks.remove(&key);
+        }
+        ql
+    }
+
+    /// Whether the bank owns any unit or instance of `item`.
+    #[must_use]
+    pub fn owns(&self, item: ItemId) -> bool {
+        self.stacks
+            .iter()
+            .any(|(k, s)| k.item == item && s.count > 0)
+            || self.instances.values().any(|i| i.item == item)
+    }
+
+    /// The stack an input of `count` units of `item` takes from: the
+    /// highest average quality at or above `min_ql` holding `count`, then
+    /// the lowest key.
+    #[must_use]
+    pub fn pick_item(&self, item: ItemId, count: u64, min_ql: Option<Ql>) -> Option<StackKey> {
+        self.best(count, min_ql, |key| key.item == item)
+    }
+
+    /// The stack an input of `count` units with `tag` takes from: the
+    /// `pinned` stack when it qualifies, else the highest average quality,
+    /// then the lowest `ItemId` (then the lowest key).
+    #[must_use]
+    pub fn pick_tag(
+        &self,
+        content: &Content,
+        tag: TagId,
+        count: u64,
+        min_ql: Option<Ql>,
+        pinned: Option<StackKey>,
+    ) -> Option<StackKey> {
+        let tagged = |key: &StackKey| content.items.get(key.item).tags.contains(&tag);
+        if let Some(pin) = pinned
+            && tagged(&pin)
+            && self.qualifies(pin, count, min_ql)
+        {
+            return Some(pin);
+        }
+        self.best(count, min_ql, tagged)
+    }
+
+    /// Whether the stack of `key` holds `count` units at or above `min_ql`.
+    fn qualifies(&self, key: StackKey, count: u64, min_ql: Option<Ql>) -> bool {
+        self.stacks
+            .get(&key)
+            .is_some_and(|s| s.count >= count && min_ql.is_none_or(|m| s.ql() >= m))
+    }
+
+    /// Of the stacks `wanted` keeps that qualify, the highest average
+    /// quality, then the lowest key (whose first part is the item).
+    fn best(
+        &self,
+        count: u64,
+        min_ql: Option<Ql>,
+        wanted: impl Fn(&StackKey) -> bool,
+    ) -> Option<StackKey> {
+        let mut best: Option<(StackKey, Ql)> = None;
+        for (key, stack) in &self.stacks {
+            if !wanted(key) || !self.qualifies(*key, count, min_ql) {
+                continue;
+            }
+            let ql = stack.ql();
+            // Keys come in ascending order: only a strictly higher quality
+            // replaces the one found first.
+            if best.is_none_or(|(_, b)| ql > b) {
+                best = Some((*key, ql));
+            }
+        }
+        best.map(|(key, _)| key)
+    }
+
+    /// The best owned instance of a tool of `kind`: the highest quality
+    /// after damage, then the lowest `InstanceId`. The action engine
+    /// (ticket 0205) weighs damage by its curve; until then, quality less
+    /// damage.
+    #[must_use]
+    pub fn best_tool(&self, content: &Content, kind: crate::ids::ToolKind) -> Option<InstanceId> {
+        let mut best: Option<(InstanceId, u32)> = None;
+        for (id, inst) in &self.instances {
+            let is_kind = content
+                .items
+                .get(inst.item)
+                .tool
+                .as_ref()
+                .is_some_and(|t| t.kind == kind);
+            if !is_kind || inst.damage >= Ql::MAX {
+                continue;
+            }
+            let worth = inst.ql.0.saturating_sub(inst.damage.0);
+            if best.is_none_or(|(_, b)| worth > b) {
+                best = Some((*id, worth));
+            }
+        }
+        best.map(|(id, _)| id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stack(puts: &[(u64, u32)]) -> Stack {
+        let mut s = Stack::default();
+        for &(n, q) in puts {
+            s.put(n, Ql(q));
+        }
+        s
+    }
+
+    #[test]
+    fn average_of_puts_is_exact() {
+        let s = stack(&[(3, 200_000), (1, 600_000)]);
+        assert_eq!(s.count, 4);
+        assert_eq!(s.ql(), Ql(300_000));
+        let s = stack(&[(2, 100_001), (1, 100_000)]);
+        // (200_002 + 100_000) / 3 = 100_000.67: floored.
+        assert_eq!(s.ql(), Ql(100_000));
+        assert_eq!(s.ql_sum, 300_002);
+    }
+
+    #[test]
+    fn take_is_proportional_with_one_floor() {
+        let mut s = stack(&[(2, 100_001), (1, 100_000)]);
+        // 300_002 x 1 / 3 = 100_000.67 -> 100_000 taken, 200_002 stays.
+        assert_eq!(s.take(1), Ql(100_000));
+        assert_eq!((s.count, s.ql_sum), (2, 200_002));
+        assert_eq!(s.ql(), Ql(100_001));
+        assert_eq!(s.take(5), Ql(100_001));
+        assert_eq!((s.count, s.ql_sum), (0, 0));
+        assert_eq!(s.ql(), Ql::ZERO);
+        assert_eq!(s.take(1), Ql::ZERO);
+    }
+
+    #[test]
+    fn one_quality_never_drifts() {
+        let mut s = stack(&[(1_000, 333_333)]);
+        for n in [7, 1, 300, 2, 1, 600] {
+            assert_eq!(s.take(n), Ql(333_333));
+            assert_eq!(s.ql(), Ql(333_333));
+        }
+        assert_eq!(s.count, 89);
+    }
+
+    #[test]
+    fn room_counts_stacks_and_instances() {
+        let mut bank = Bank {
+            slots: 2,
+            ..Bank::default()
+        };
+        let a = bank.put(ItemId(0), Rarity::Common, 5, Ql(100_000));
+        assert!(bank.has_room_for(a));
+        assert!(bank.has_room_for(StackKey::common(ItemId(1))));
+        bank.instances
+            .insert(InstanceId(0), Instance::new(ItemId(2), Ql(200_000)));
+        assert_eq!(bank.used(), 2);
+        assert!(bank.has_room_for(a), "a kept stack always has room");
+        assert!(!bank.has_room_for(StackKey::common(ItemId(1))));
+        assert!(!bank.has_room_for_instances(1));
+        bank.take(a, 5);
+        assert_eq!(bank.used(), 1, "an emptied stack goes");
+    }
+
+    #[test]
+    fn a_locked_stack_keeps_its_slot_when_empty() {
+        let mut bank = Bank {
+            slots: 4,
+            ..Bank::default()
+        };
+        let a = bank.put(ItemId(0), Rarity::Common, 1, Ql(100_000));
+        if let Some(s) = bank.stacks.get_mut(&a) {
+            s.locked = true;
+        }
+        bank.take(a, 1);
+        assert_eq!(bank.count(a), 0);
+        assert_eq!(bank.used(), 1);
+    }
+
+    #[test]
+    fn splits_send_low_units_to_tier_one() {
+        let mut bank = Bank {
+            slots: 4,
+            ..Bank::default()
+        };
+        bank.splits.insert(ItemId(3), Ql(300_000));
+        let low = bank.put(ItemId(3), Rarity::Common, 1, Ql(299_999));
+        let high = bank.put(ItemId(3), Rarity::Common, 1, Ql(300_000));
+        assert_eq!((low.tier, high.tier), (1, 0));
+    }
+
+    #[test]
+    fn item_inputs_take_the_highest_quality_holding_enough() {
+        let mut bank = Bank {
+            slots: 8,
+            ..Bank::default()
+        };
+        let common = bank.put(ItemId(0), Rarity::Common, 5, Ql(200_000));
+        let rare = bank.put(ItemId(0), Rarity::Rare, 1, Ql(500_000));
+        assert_eq!(bank.pick_item(ItemId(0), 1, None), Some(rare));
+        assert_eq!(bank.pick_item(ItemId(0), 2, None), Some(common));
+        assert_eq!(bank.pick_item(ItemId(0), 6, None), None);
+        assert_eq!(bank.pick_item(ItemId(0), 2, Some(Ql(300_000))), None);
+        assert_eq!(bank.pick_item(ItemId(1), 1, None), None);
+    }
 }
