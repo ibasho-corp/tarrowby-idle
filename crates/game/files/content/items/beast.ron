@@ -1,0 +1,9 @@
+// What the woodland's creatures drop. Stand-in numbers, invented. The pelt
+// is a tool too: improving polishes with it.
+(items: [
+    (id: "raw_meat", stack: true, tags: ["meat"], weight: "500g", value: "2i", icon: "item.raw_meat"),
+    (id: "bone", stack: true, tags: ["bone"], weight: "300g", value: "1i", icon: "item.bone"),
+    (id: "pelt", tags: ["hide"], weight: "800g", value: "10i", icon: "item.pelt", tool: (kind: "pelt")),
+    (id: "tusk", stack: true, tags: ["trophy"], weight: "400g", value: "8i", icon: "item.tusk"),
+    (id: "bear_claw", stack: true, tags: ["trophy"], weight: "100g", value: "12i", icon: "item.bear_claw"),
+])

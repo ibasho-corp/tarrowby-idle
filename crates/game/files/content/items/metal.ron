@@ -1,0 +1,23 @@
+// The slice's stone and metal goods: rock shards, ore and lumps of each
+// metal (templates), nails, and the four tool heads the smithy makes.
+// Stand-in numbers, invented. Facts from Wurmpedia's Ore, Metal lump,
+// Hatchet head, Pickaxe head, Hammer head and Carving knife blade pages, in
+// our words (a head is improved with hammer, whetstone, pelt, water and a
+// lump of its metal).
+(items: [
+    (id: "rock_shard", stack: true, tags: ["stone"], material: "rock", weight: "10kg", value: "1i",
+     icon: "item.rock_shard"),
+    (id: "ore_{m}", over: ["iron", "tin", "copper"], stack: true, tags: ["ore"], material: "{m}",
+     weight: "15kg", value: "3i", icon: "item.ore"),
+    (id: "lump_{m}", over: ["iron", "tin", "copper"], stack: true, tags: ["lump"], material: "{m}",
+     weight: "1kg", value: "5i", icon: "item.lump"),
+    (id: "nails", stack: true, tags: ["nails"], material: "iron", weight: "200g", value: "2i", icon: "item.nails"),
+    (id: "hatchet_head", tags: ["tool_head"], material: "iron", weight: "1.5kg", value: "40i",
+     icon: "item.hatchet_head", improve: ("metal", "blacksmithing")),
+    (id: "pickaxe_head", tags: ["tool_head"], material: "iron", weight: "1kg", value: "40i",
+     icon: "item.pickaxe_head", improve: ("metal", "blacksmithing")),
+    (id: "hammer_head", tags: ["tool_head"], material: "iron", weight: "500g", value: "30i",
+     icon: "item.hammer_head", improve: ("metal", "blacksmithing")),
+    (id: "carving_knife_blade", tags: ["tool_head"], material: "iron", weight: "300g", value: "30i",
+     icon: "item.carving_knife_blade", improve: ("metal", "blacksmithing")),
+])

@@ -1,0 +1,14 @@
+// What a new world starts with: a few skills ahead of the rest, the five
+// tools the slice's actions need (low quality: the smithy makes better
+// ones), some logs to burn, coins, and the stations the homestead begins
+// with (the forge, the anvil, the campfire; building them is a later
+// phase's). Characteristics start at their own `start`. Stand-in numbers,
+// invented.
+(tuning: [Start((
+    skills: [("woodcutting", "5"), ("mining", "5"), ("carpentry", "3"), ("smithing", "3"), ("blacksmithing", "3")],
+    bank: [("log_birch", 10, "10")],
+    tools: [("hatchet", "10"), ("pickaxe", "10"), ("saw", "10"), ("carving_knife", "10"), ("hammer", "10")],
+    coins: "50c",
+    stations: ["forge", "anvil", "campfire"],
+    bank_slots: 32,
+))])

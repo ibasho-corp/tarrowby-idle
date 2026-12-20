@@ -1,0 +1,7 @@
+// The slice's stations, given by `tuning/start.ron` (the projects ticket
+// makes them buildable; until then only their ids exist).
+(projects: [
+    (id: "anvil"),
+    (id: "campfire"),
+    (id: "forge"),
+])

@@ -1,0 +1,13 @@
+// The slice's wooden goods: logs and planks of each wood (templates), shafts
+// and handles of any wood, a crate. Stand-in numbers, invented. Facts from
+// Wurmpedia's Log, Plank, Shaft, Handle and Small crate pages, in our words.
+(items: [
+    (id: "log_{m}", over: ["birch", "pine", "oak"], stack: true, tags: ["log", "fuel"], material: "{m}",
+     weight: "24kg", value: "2i", icon: "item.log"),
+    (id: "plank_{m}", over: ["birch", "pine", "oak"], stack: true, tags: ["plank"], material: "{m}",
+     weight: "2kg", value: "1i", icon: "item.plank"),
+    (id: "shaft", stack: true, tags: ["shaft"], weight: "1kg", value: "2i", icon: "item.shaft"),
+    (id: "handle", stack: true, tags: ["handle"], weight: "100g", value: "1i", icon: "item.handle"),
+    (id: "small_crate", tags: ["container"], weight: "6kg", value: "30i", icon: "item.small_crate",
+     improve: ("wood", "carpentry")),
+])
