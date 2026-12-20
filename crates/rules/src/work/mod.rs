@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use shuyi_core::timer::Countdown;
 
+use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::event::{Event, Sink, StopReason};
@@ -47,12 +48,13 @@ pub(crate) const HOOKS: Hooks = Hooks {
 pub const STOPPED_REQUIREMENT: &str = "stopped.requirement_lost";
 
 /// Steps until the activity's timer runs out (0: now); never for idle.
-/// A fight's clocks come with ticket 0208.
+/// A fight's clocks are the combat system's (`combat::next_due`).
 fn next_due(sim: &Sim) -> u64 {
     match &sim.world.activity {
         Activity::Working(w) => u64::from(w.timer.remaining()),
         Activity::Resting { timer, .. } | Activity::Dead { timer } => u64::from(timer.remaining()),
-        Activity::Idle | Activity::Fighting(_) => u64::MAX,
+        Activity::Fighting(fight) => combat::next_due(fight),
+        Activity::Idle => u64::MAX,
     }
 }
 
@@ -67,12 +69,14 @@ fn elapse(sim: &mut Sim, n: u64) {
         Activity::Resting { timer, .. } | Activity::Dead { timer } => {
             timer.advance(n);
         }
-        Activity::Idle | Activity::Fighting(_) => {}
+        Activity::Fighting(fight) => combat::elapse(fight, n),
+        Activity::Idle => {}
     }
 }
 
-/// What ran out: an attempt completes; a rest ends with stamina full and
-/// resumes what it paused; a dead character is back, idle.
+/// What ran out: an attempt completes; a fight's swing or spawn fires; a
+/// rest ends with stamina full and resumes what it paused; a dead
+/// character is back, idle.
 fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
     match std::mem::take(&mut sim.world.activity) {
         working @ Activity::Working(_) => {
@@ -84,7 +88,10 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
             sim.world.activity = *then;
         }
         Activity::Dead { .. } | Activity::Idle => {}
-        fighting @ Activity::Fighting(_) => sim.world.activity = fighting,
+        fighting @ Activity::Fighting(_) => {
+            sim.world.activity = fighting;
+            combat::fire(sim, sink);
+        }
     }
 }
 

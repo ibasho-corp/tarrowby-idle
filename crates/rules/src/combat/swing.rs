@@ -1,1 +1,329 @@
-//! One swing as a skill check, its damage and wounds. Filled by the combat tickets.
+//! One swing as a skill check (`docs/architecture.md` §10.5, §9.3).
+//!
+//! ```text
+//! character's swing
+//!   eff     = weapon skill + its parent / parent_divisor
+//!           + Fighting / fighting_divisor
+//!           + tool_bonus(weapon's effective QL) + char_bonus(the skill's characteristic)
+//!   defense = the foe's creature's defense, with its prefix's Defense modifiers
+//! foe's swing
+//!   eff     = its creature's attack, with its prefix's Accuracy modifiers
+//!   defense = tuning defense + Fighting / fighting_divisor, with the
+//!             characteristics' Defense modifiers (Finesse)
+//! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
+//! damage    = span(d[1], damage range)
+//!           x ql_damage(weapon's effective QL) x Might x (1 - the foe's armour)
+//!           (the foe's: x its prefix's Damage modifiers)
+//!           x crit_mult when d[2] hits the crit chance        one product, one floor
+//! ```
+//!
+//! A swing draws exactly [`SWING_DRAWS`] from `rng.combat`, used or not:
+//! `d[0]` hit, `d[1]` damage, `d[2]` crit, `d[3]` spare. The character's
+//! swing trains the weapon's skill and Normal fighting (and through their
+//! parents Fighting and the weapon's group) by the actions' gain formula,
+//! a miss as a failed attempt. [`Swing`] is what the combat page shows:
+//! the numbers the rules roll.
+
+use super::{Fight, Foe, char_mods, fold, weapon};
+use crate::content::Content;
+use crate::event::{Event, Sink};
+use crate::ids::{InstanceId, SkillId};
+use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
+use crate::mods::Target;
+use crate::state::World;
+use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
+use crate::work::check::{chance, margin, tool_bonus};
+use crate::work::gain::{self, Basis, Gains};
+
+use super::CombatEvent;
+
+/// One side's swing, planned: the chances and the damage it can do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Swing {
+    /// The swinger's effective skill (attack).
+    pub eff: Pts,
+    /// The other side's defense.
+    pub defense: Pts,
+    /// The chance it hits.
+    pub hit: Chance,
+    /// The chance a hit is critical.
+    pub crit: Chance,
+    /// The least and most base damage, before `mults`.
+    pub damage: (Ql, Ql),
+    /// The damage multipliers but the crit's.
+    pub mults: Vec<Mult>,
+    /// The swing's length, in steps (at least 1).
+    pub steps: u32,
+}
+
+/// What one swing did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blow {
+    /// Whether it hit.
+    pub hit: bool,
+    /// Whether the hit was critical.
+    pub crit: bool,
+    /// The wounds it dealt (0 on a miss).
+    pub damage: Ql,
+}
+
+impl Swing {
+    /// The blow the draws `d` give: `d[0]` against the hit chance, `d[1]`
+    /// the base damage, `d[2]` against the crit chance (a miss is never
+    /// critical).
+    #[must_use]
+    pub fn roll(&self, crit_mult: Mult, d: [u32; SWING_DRAWS]) -> Blow {
+        let hit = ppb_hit(d[0], self.hit);
+        let crit = hit && ppb_hit(d[2], self.crit);
+        if !hit {
+            return Blow {
+                hit,
+                crit,
+                damage: Ql::ZERO,
+            };
+        }
+        let base = span(d[1], u64::from(self.damage.0.0), u64::from(self.damage.1.0));
+        let mut mults = self.mults.clone();
+        if crit {
+            mults.push(crit_mult);
+        }
+        let damage = apply_mults(base, &mults);
+        Blow {
+            hit,
+            crit,
+            damage: Ql(u32::try_from(damage).unwrap_or(u32::MAX)),
+        }
+    }
+}
+
+/// The character's swing against `foe`, with the weapon it swings and the
+/// weapon's skill; `None` with no weapon.
+#[must_use]
+pub fn character(
+    content: &Content,
+    world: &World,
+    foe: &Foe,
+) -> Option<(Swing, InstanceId, SkillId)> {
+    let (instance, ql) = weapon(content, world)?;
+    let item = world.bank.instances.get(&instance)?.item;
+    let w = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
+    let core = &content.tuning.core;
+    let tuning = &content.tuning.combat;
+    let skill_def = content.skills.get(w.skill);
+    let divided = |s: Option<SkillId>, by: u32| {
+        s.map_or(0, |s| world.skill(s).0.checked_div(by).unwrap_or(0))
+    };
+    let char_bonus = skill_def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
+        core.char_bonus
+            .at(i64::from(super::char_points(world, ch).0))
+    });
+    let eff = [
+        world.skill(w.skill).0,
+        divided(skill_def.parent, core.parent_divisor),
+        divided(tuning.fighting, tuning.fighting_divisor),
+        tool_bonus(core, ql).0,
+        char_bonus.0,
+    ]
+    .iter()
+    .fold(0u32, |a, p| a.saturating_add(*p));
+    let creature = content.creatures.get(foe.creature);
+    let prefix = prefix_mods(content, foe);
+    let defense = fold(
+        prefix.iter().map(|m| (*m, 1)),
+        |t| matches!(t, Target::Defense),
+        i64::from(creature.defense.0),
+    );
+    let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
+    let might = fold(
+        char_mods(content, world),
+        |t| matches!(t, Target::Damage),
+        i64::from(Mult::SCALE),
+    );
+    let armour = creature.armour.get(&w.kind).copied().unwrap_or(Mult::ZERO);
+    let swing = Swing {
+        eff: Pts(eff),
+        defense,
+        hit: chance(core, margin(Pts(eff), defense), false),
+        crit: tuning.crit,
+        damage: w.damage,
+        mults: vec![
+            tuning.ql_damage.at(i64::from(ql.0)),
+            Mult(u32::try_from(might).unwrap_or(u32::MAX)),
+            Mult(Mult::SCALE.saturating_sub(armour.0)),
+        ],
+        steps: w.swing.max(1),
+    };
+    Some((swing, instance, w.skill))
+}
+
+/// The length of the character's next swing; `None` with no weapon.
+#[must_use]
+pub fn character_steps(content: &Content, world: &World) -> Option<u32> {
+    let (instance, _) = weapon(content, world)?;
+    let item = world.bank.instances.get(&instance)?.item;
+    let w = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
+    Some(w.swing.max(1))
+}
+
+/// `foe`'s swing against the character.
+#[must_use]
+pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
+    let core = &content.tuning.core;
+    let tuning = &content.tuning.combat;
+    let creature = content.creatures.get(foe.creature);
+    let prefix = prefix_mods(content, foe);
+    let eff = fold(
+        prefix.iter().map(|m| (*m, 1)),
+        |t| matches!(t, Target::Accuracy),
+        i64::from(creature.attack.0),
+    );
+    let eff = Pts(u32::try_from(eff).unwrap_or(u32::MAX));
+    let fighting = tuning.fighting.map_or(0, |s| {
+        world
+            .skill(s)
+            .0
+            .checked_div(tuning.fighting_divisor)
+            .unwrap_or(0)
+    });
+    let defense = fold(
+        char_mods(content, world),
+        |t| matches!(t, Target::Defense),
+        i64::from(tuning.defense.0.saturating_add(fighting)),
+    );
+    let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
+    let damage = fold(
+        prefix.iter().map(|m| (*m, 1)),
+        |t| matches!(t, Target::Damage),
+        i64::from(Mult::SCALE),
+    );
+    Swing {
+        eff,
+        defense,
+        hit: chance(core, margin(eff, defense), false),
+        crit: tuning.crit,
+        damage: creature.damage,
+        mults: vec![Mult(u32::try_from(damage).unwrap_or(u32::MAX))],
+        steps: creature.swing.max(1),
+    }
+}
+
+/// The modifiers `foe`'s prefix carries.
+fn prefix_mods<'a>(content: &'a Content, foe: &Foe) -> Vec<&'a crate::mods::Modifier> {
+    foe.prefix
+        .map_or_else(Vec::new, |p| content.prefixes.get(p).mods.iter().collect())
+}
+
+/// The character swings at the foe: the blow's wounds, the gains, and the
+/// next swing started. Says whether the foe died; `None` (nothing drawn)
+/// with no weapon or no foe.
+pub(crate) fn by_character(
+    content: &Content,
+    world: &mut World,
+    fight: &mut Fight,
+    sink: &mut dyn Sink,
+) -> Option<bool> {
+    let foe = fight.foe.as_ref()?;
+    let (swing, _, skill) = character(content, world, foe)?;
+    let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
+    let tuning = &content.tuning.combat;
+    let blow = swing.roll(tuning.crit_mult, d);
+    sink.push(Event::Combat(CombatEvent::Swung {
+        hit: blow.hit,
+        crit: blow.crit,
+        damage: blow.damage,
+    }));
+    train(content, world, &swing, skill, blow.hit, sink);
+    let foe = fight.foe.as_mut()?;
+    foe.wounds = Ql(foe.wounds.0.saturating_add(blow.damage.0));
+    let dead = foe.wounds >= content.creatures.get(foe.creature).wounds_max;
+    fight.swing =
+        shuyi_core::timer::Countdown::new(character_steps(content, world).unwrap_or(swing.steps));
+    Some(dead)
+}
+
+/// The gains of one of the character's swings: the weapon's skill and the
+/// mode's, each by the actions' formula at the swing's chance and length
+/// (their parents take their shares in `award`).
+fn train(
+    content: &Content,
+    world: &mut World,
+    swing: &Swing,
+    weapon_skill: SkillId,
+    hit: bool,
+    sink: &mut dyn Sink,
+) {
+    let core = &content.tuning.core;
+    let tuning = &content.tuning.combat;
+    for skill in std::iter::once(weapon_skill).chain(tuning.normal) {
+        let basis = Basis {
+            base_gain: tuning.base_gain,
+            steps: swing.steps,
+            skill: world.skill(skill),
+            fail_gain: content.skills.get(skill).fail_gain,
+        };
+        let by = gain::per_attempt(core, &basis, swing.hit, hit, &[]);
+        let gains = Gains {
+            skill: by,
+            pre_tool: by,
+        };
+        gain::award(content, world, skill, None, gains, sink);
+    }
+}
+
+/// The foe swings at the character: the blow's wounds on the body, and
+/// the foe's next swing started. The caller checks the thresholds.
+pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) {
+    let Some(f) = fight.foe.as_mut() else {
+        return;
+    };
+    let swing = foe(content, world, f);
+    let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
+    let blow = swing.roll(content.tuning.combat.crit_mult, d);
+    f.swing = shuyi_core::timer::Countdown::new(swing.steps);
+    sink.push(Event::Combat(CombatEvent::Struck {
+        hit: blow.hit,
+        crit: blow.crit,
+        damage: blow.damage,
+    }));
+    crate::body::wound(content, world, blow.damage);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_miss_deals_nothing_and_is_never_critical() {
+        let swing = Swing {
+            eff: Pts::ZERO,
+            defense: Pts::ZERO,
+            hit: Chance(500_000_000),
+            crit: Chance::ONE,
+            damage: (Ql(10_000), Ql(30_000)),
+            mults: vec![Mult::ONE],
+            steps: 60,
+        };
+        let miss = swing.roll(Mult(15_000), [u32::MAX, 0, 0, 0]);
+        assert_eq!(
+            miss,
+            Blow {
+                hit: false,
+                crit: false,
+                damage: Ql::ZERO
+            }
+        );
+        // d[0] = 0 hits; d[1] = 0 is the least damage; the crit is certain.
+        let crit = swing.roll(Mult(15_000), [0, 0, 0, 0]);
+        assert_eq!(
+            crit,
+            Blow {
+                hit: true,
+                crit: true,
+                damage: Ql(15_000)
+            }
+        );
+        // d[1] = u32::MAX is the most.
+        let most = swing.roll(Mult(15_000), [0, u32::MAX, 0, 0]);
+        assert_eq!(most.damage, Ql(45_000));
+    }
+}

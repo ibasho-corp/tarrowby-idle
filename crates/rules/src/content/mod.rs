@@ -282,7 +282,9 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
             RawTuning::Core(core) => tuning.core = (**core).clone(),
             RawTuning::Body(t) => tuning.body = t.clone(),
             RawTuning::Rarity(t) => tuning.rarity = t.clone(),
-            RawTuning::Combat(t) => tuning.combat = t.clone(),
+            RawTuning::Combat(raw) => {
+                tuning.combat = crate::combat::resolve_tuning(raw, &row.at, cx);
+            }
             RawTuning::Faith(t) => tuning.faith = t.clone(),
             RawTuning::Farm(t) => tuning.farm = t.clone(),
             RawTuning::Ranch(t) => tuning.ranch = t.clone(),
