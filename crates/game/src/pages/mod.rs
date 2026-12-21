@@ -1,0 +1,360 @@
+//! The pages' bodies (architecture §13.6, §13.9): one file per kind of
+//! body, each a plain view built from the world and the shell's state
+//! (`build`) and the intents the pointer asks of it (`input`). Nothing
+//! here paints; the glyph skin's painter of each lives in
+//! `skin/glyph/<page>.rs`.
+//!
+//! This file holds what the skill pages share: which actions a page lists
+//! on which of its tabs ([`tabs`]), and an action's numbers as the player
+//! reads them ([`PlanView`]), every one of them from `Sim::plan`, so a
+//! card or a recipe never promises a chance, a time or a quality the
+//! rules don't roll.
+//!
+//! The game is played with the mouse alone (ADR-0011): `input` reads only
+//! the pointer.
+
+pub mod cards;
+pub mod workbench;
+
+use rules::Sim;
+use rules::content::Content;
+use rules::content::kinds::action::{ActionDef, ActionKind, Req};
+use rules::content::kinds::page::PageDef;
+use rules::ids::{ActionId, ItemId, PageId};
+use rules::refusal::Refusal;
+use rules::state::Activity;
+use rules::work::familiarity;
+use rules::work::plan::Plan;
+use serde::Serialize;
+
+use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
+use crate::shell::intent::PageRef;
+use crate::shell::state::UiState;
+use crate::text::Text;
+use crate::view::{IconRef, Level, StackChip, TabView, ToolChip};
+
+/// The kinds of action whose system hasn't landed on the skill pages:
+/// working on an item comes with Improve and Repair (ticket T19).
+const LATER: [ActionKind; 3] = [ActionKind::Improve, ActionKind::Repair, ActionKind::Enchant];
+
+/// An action's familiarity: its level and the completions behind it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FamiliarityView {
+    /// Its level, 0 to 100, whose fraction the skin draws as a bar.
+    pub level: Level,
+    /// The completions of the action so far, success or not.
+    pub done: u32,
+    /// Its words (`Familiarity 3`).
+    pub text: String,
+}
+
+/// One attempt's numbers, as the player reads them: each from the
+/// action's `Plan`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PlanView {
+    /// The chance of success, in parts per billion (the plan's).
+    pub chance_ppb: u32,
+    /// The chance, in tenths of a percent.
+    pub chance_pct_tenths: u16,
+    /// The chance as text (`62%`).
+    pub chance: String,
+    /// The gain-rating pips lit, 1 to 5.
+    pub stars: u8,
+    /// One attempt's length in steps (the plan's).
+    pub steps: u32,
+    /// One attempt's length in tenths of a second.
+    pub seconds_tenths: u32,
+    /// The attempt's length as text (`5.4s`).
+    pub time: String,
+    /// The lowest and highest quality a success makes, raw (none for an
+    /// action that makes nothing).
+    pub ql: Option<(u32, u32)>,
+    /// The quality range as text (`QL 6.00-10.00`), or nothing.
+    pub ql_text: String,
+    /// The skill expected per hour (`+0.142000/h`).
+    pub gain_per_hour: String,
+    /// The outputs expected per hour (`611/h`), or nothing.
+    pub made_per_hour: String,
+    /// The stacks the inputs come from, with their quality.
+    pub takes: Vec<StackChip>,
+    /// The tool it uses.
+    pub tool: Option<ToolChip>,
+    /// Its familiarity.
+    pub familiarity: FamiliarityView,
+}
+
+/// The tabs a skill page shows and the actions each lists, the lowest
+/// level needed first (then the easiest, then content order). An
+/// action goes on the tab its content names, else on the first tab of its
+/// skill or its kind; a page with no tabs lists everything on one. A tab
+/// with nothing to list is left out, and so are hidden actions never done
+/// and the kinds whose system hasn't landed.
+pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
+    let content = &sim.content;
+    let mut out: Vec<(Option<usize>, Vec<ActionId>)> = if page.tabs.is_empty() {
+        vec![(None, Vec::new())]
+    } else {
+        (0..page.tabs.len())
+            .map(|i| (Some(i), Vec::new()))
+            .collect()
+    };
+    for (id, def) in content.actions.iter() {
+        if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) {
+            continue;
+        }
+        if def.hidden && familiarity::completions(&sim.world, id) == 0 {
+            continue;
+        }
+        let by_name = def
+            .tab
+            .as_ref()
+            .and_then(|name| page.tabs.iter().position(|t| t.id == *name));
+        let tab = by_name.or_else(|| {
+            page.tabs
+                .iter()
+                .position(|t| t.skills.contains(&def.skill) || t.kinds.contains(&def.kind))
+        });
+        let slot = if page.tabs.is_empty() { Some(0) } else { tab };
+        if let Some(i) = slot {
+            out[i].1.push(id);
+        }
+    }
+    out.retain(|(_, actions)| !actions.is_empty());
+    for (_, actions) in &mut out {
+        actions.sort_by_key(|&a| {
+            let def = content.actions.get(a);
+            (needs_level(def), def.difficulty, a)
+        });
+    }
+    out
+}
+
+/// The level of its own skill `def` needs: what a list is ordered by,
+/// the earliest first.
+fn needs_level(def: &ActionDef) -> rules::Pts {
+    def.requires
+        .iter()
+        .filter_map(|req| match req {
+            Req::Skill(skill, level) if *skill == def.skill => Some(*level),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(rules::Pts::ZERO)
+}
+
+/// The content page `ui` shows, if it is one.
+pub fn page_of<'a>(sim: &'a Sim, ui: &UiState) -> Option<(PageId, &'a PageDef)> {
+    match &ui.page {
+        PageRef::Page(id) => sim.content.pages.find(id),
+        _ => None,
+    }
+}
+
+/// The tab views of `page`'s `tabs` (from [`tabs`]), the one at `shown`
+/// current.
+pub fn tab_views(
+    page: &PageDef,
+    tabs: &[(Option<usize>, Vec<ActionId>)],
+    shown: usize,
+    text: &Text<'_>,
+) -> Vec<TabView> {
+    tabs.iter()
+        .enumerate()
+        .map(|(i, (tab, _))| {
+            let (id, label) = match tab {
+                Some(t) => {
+                    let id = page.tabs[*t].id.clone();
+                    let label = text.get(&format!("tab.{}.{id}", page.id));
+                    (id, label)
+                }
+                None => (page.id.clone(), text.get(&format!("page.{}", page.id))),
+            };
+            TabView {
+                id,
+                label,
+                current: i == shown,
+            }
+        })
+        .collect()
+}
+
+/// The tab shown of `count` tabs: the one `ui` picked, kept in range.
+pub fn shown_tab(ui: &UiState, count: usize) -> usize {
+    usize::from(ui.tab()).min(count.saturating_sub(1))
+}
+
+/// The action being worked now, and how far its attempt is (none while
+/// catching breath before it).
+pub fn running(sim: &Sim) -> Option<(ActionId, Option<(u32, u32)>)> {
+    match &sim.world.activity {
+        Activity::Working(work) => Some((
+            work.action,
+            Some((work.timer.elapsed(), work.timer.length())),
+        )),
+        Activity::Resting { then, .. } => then.action().map(|a| (a, None)),
+        _ => None,
+    }
+}
+
+/// The icon of `def`: its own, else its first output's, else its skill's.
+pub fn action_icon(content: &Content, def: &ActionDef) -> IconRef {
+    let id = def
+        .icon
+        .clone()
+        .or_else(|| {
+            def.outputs
+                .first()
+                .map(|o| content.items.get(o.item).icon.clone())
+        })
+        .unwrap_or_else(|| content.skills.get(def.skill).icon.clone());
+    IconRef::new(id)
+}
+
+/// The name of `item`.
+pub fn item_name(content: &Content, item: ItemId, text: &Text<'_>) -> String {
+    text.get(&format!("item.{}", content.items.get(item).id))
+}
+
+/// The name of an action.
+pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
+    text.get(&format!("action.{}", def.id))
+}
+
+/// Why an action can't start, in words: the first of its plan's
+/// `missing`.
+pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    match refusal {
+        Refusal::Locked(Req::Skill(skill, level)) => {
+            let name = text.get(&format!("skill.{}", content.skills.get(*skill).id));
+            let level = level.whole();
+            ctx.text_with("pages.needs_skill", &[("skill", &name), ("level", &level)])
+        }
+        Refusal::Locked(Req::Station(p)) | Refusal::NoStation(p) => {
+            let name = text.get(&format!("project.{}", content.projects.get(*p).id));
+            ctx.text_with("pages.needs", &[("what", &name)])
+        }
+        Refusal::Locked(Req::Item(item)) => {
+            let name = item_name(content, *item, text);
+            ctx.text_with("pages.needs", &[("what", &name)])
+        }
+        Refusal::NoTool(kind) => {
+            let tool = content
+                .items
+                .iter()
+                .find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == *kind))
+                .map_or_default(|(item, _)| item_name(content, item, text));
+            ctx.text_with("pages.needs_tool", &[("tool", &tool)])
+        }
+        Refusal::NoInputs(item) => {
+            let name = item_name(content, *item, text);
+            ctx.text_with("pages.out_of", &[("what", &name)])
+        }
+        Refusal::BankFull => text.get("pages.bank_full"),
+        _ => text.get("pages.cannot"),
+    }
+}
+
+/// The numbers of `plan`, an attempt of `def`, as the player reads them.
+pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> PlanView {
+    let content = &sim.content;
+    let bank = &sim.world.bank;
+    let ctx = text.ctx();
+    let chance_ppb = plan.chance.0;
+    let tenths = u64::from(plan.steps) * 10 / STEPS_PER_SECOND;
+    let ql = (!def.outputs.is_empty()).then_some((plan.ql.0.0, plan.ql.1.0));
+    let ql_text = ql.map_or_else(String::new, |(lo, hi)| {
+        let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
+        ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
+    });
+    let made = plan.made_per_hour_milli / 1_000;
+    let made_per_hour = if def.outputs.is_empty() {
+        String::new()
+    } else {
+        let n = fmt.count(i64::try_from(made).unwrap_or(i64::MAX));
+        ctx.text_with("pages.per_hour", &[("n", &n)])
+    };
+    let gain = fmt.gain(i64::from(plan.gain_per_hour.0));
+    let takes = plan
+        .takes
+        .iter()
+        .map(|take| {
+            let item = content.items.get(take.key.item);
+            StackChip {
+                icon: IconRef::new(item.icon.clone()),
+                name: item_name(content, take.key.item, text),
+                count: fmt.count(i64::from(take.count)),
+                ql: fmt.ql(take.ql.0),
+            }
+        })
+        .collect();
+    let tool = plan
+        .tool
+        .and_then(|id| bank.instances.get(&id))
+        .map(|inst| {
+            let item = content.items.get(inst.item);
+            ToolChip {
+                icon: IconRef::new(item.icon.clone()),
+                name: item_name(content, inst.item, text),
+                ql: fmt.ql(inst.ql.0),
+                damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
+            }
+        });
+    let done = familiarity::completions(&sim.world, plan.action);
+    let level = Level::of(plan.familiarity);
+    PlanView {
+        chance_ppb,
+        chance_pct_tenths: u16::try_from(chance_ppb / (CHANCE_SCALE / 1_000)).unwrap_or(1_000),
+        chance: fmt.chance(chance_ppb),
+        stars: plan.stars,
+        steps: plan.steps,
+        seconds_tenths: u32::try_from(tenths).unwrap_or(u32::MAX),
+        time: fmt.duration_steps(u64::from(plan.steps)),
+        ql,
+        ql_text,
+        gain_per_hour: ctx.text_with("pages.gain_per_hour", &[("gain", &gain)]),
+        made_per_hour,
+        takes,
+        tool,
+        familiarity: FamiliarityView {
+            level,
+            done,
+            text: ctx.text_with("pages.familiarity", &[("level", &level.whole)]),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rules::content::fixtures;
+
+    #[test]
+    fn each_tab_lists_the_actions_of_its_skill() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let (_, page) = sim.content.pages.find("woodland").unwrap();
+        let ids = |actions: &[ActionId]| -> Vec<String> {
+            actions
+                .iter()
+                .map(|&a| sim.content.actions.get(a).id.clone())
+                .collect()
+        };
+        let tabs = tabs(&sim, page);
+        assert_eq!(tabs.len(), 2);
+        assert_eq!(tabs[0].0, Some(0));
+        assert_eq!(ids(&tabs[0].1), ["fell_birch", "fell_oak"]);
+        assert_eq!(ids(&tabs[1].1), ["saw_plank_birch", "saw_plank_oak"]);
+    }
+
+    #[test]
+    fn the_tab_shown_stays_in_range() {
+        let mut ui = UiState::on(PageRef::Page("woodland".to_owned()));
+        assert_eq!(shown_tab(&ui, 2), 0);
+        ui.tabs.insert(ui.page.clone(), 5);
+        assert_eq!(shown_tab(&ui, 2), 1);
+        assert_eq!(shown_tab(&ui, 0), 0);
+    }
+}

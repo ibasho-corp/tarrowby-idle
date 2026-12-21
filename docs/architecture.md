@@ -1459,14 +1459,25 @@ pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView)
                     Settings(SettingsView), Almanac(AlmanacView) }
 pub struct IconRef { pub id: String, pub ink: Option<String> }        // the skin decides glyph or sprite
 pub struct Level { pub whole: u8, pub micro: u32 }
-pub struct CardView { pub action: String, pub name: String, pub icon: IconRef, pub locked: Option<String>,
-                      pub chance_pct_tenths: u16, pub stars: u8, pub seconds_tenths: u32, pub ql: Option<(u32, u32)>,
-                      pub takes: Vec<StackChip>, pub tool: Option<ToolChip>, pub familiarity: (u8, u32, u32),
-                      pub progress: Option<(u32, u32)>, pub active: bool, pub new: bool }
+// pages/mod.rs: one attempt's numbers, each from Sim::plan (0404), shared by cards and recipe details
+pub struct PlanView { pub chance_ppb: u32, pub chance_pct_tenths: u16, pub chance: String, pub stars: u8,
+                      pub steps: u32, pub seconds_tenths: u32, pub time: String, pub ql: Option<(u32, u32)>,
+                      pub ql_text: String, pub gain_per_hour: String, pub made_per_hour: String,
+                      pub takes: Vec<StackChip>, pub tool: Option<ToolChip>, pub familiarity: FamiliarityView }
+pub struct FamiliarityView { pub level: Level, pub done: u32, pub text: String }
+pub struct CardView { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
+                      pub locked: Option<String>, pub plan: PlanView, pub progress: Option<(u32, u32)>,
+                      pub active: bool, pub new: bool /* never done yet */ }
+pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView>, pub scroll: u16 }
 pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8, pub recipes: Vec<RecipeRow>, pub scroll: u16,
-                           pub detail: Option<RecipeDetail> }   // detail leads with the QL story: tool QL/damage,
-                                                                // inputs and the QL they will use, output QL range,
-                                                                // chance, gain/h, items/h, Start/Stop under a bar
+                           pub selected: u16, pub detail: Option<Box<RecipeDetail>> }
+pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
+                          pub ql_story: String, pub ql_why: String,   // leads: QL range, then skill cap · inputs · tool
+                          pub plan: PlanView, pub inputs: Vec<InputLine>, pub tool: Option<String>,
+                          pub station: Option<String>, pub makes: Vec<String>, pub locked: Option<String>,
+                          pub button: ButtonView /* Start/Stop under the bar */, pub progress: Option<(u32, u32)>,
+                          pub active: bool }
+pub struct TabView { pub id: String, pub label: String, pub current: bool }
 pub struct BankView { pub search: String, pub tabs: Vec<TabView>, pub tab: u8, pub slots: Vec<SlotView>, pub cols: u8,
                       pub scroll: u16, pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
 pub struct SlotView { pub holding: String, pub icon: IconRef, pub count: String, pub ql_band: u8, pub rarity: u8,
@@ -1647,6 +1658,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Layout, widget contract, scroll, tabs, tooltips, toasts, floating text | 2329, 3230, 3234, 3266, 4102, 3277 | `shell/layout.rs`, `ListCursor` windows, shell tooltips and toasts | those land |
 | UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 960×540 integer, `fit` as the player's option | 3231 / 2376 |
 | Short path reads English from one `en.ron` only | **new** ("a language pack in several files on the short path, each replaceable by the private layer, read by check-text and lang-status") | content text in `content/text/en/*.ron` loaded by `Own`, passed as `Arg::Text` | the new ticket |
+| `play.ron` has no pointer step (a mouse-only game, ADR-0011) | 3472 | `cheat_click_first` debug channel: the intents of a click on the first card or a workbench's Start (ticket 0404) | 3472 |
 | `play.ron` can't pass time without frames | 3469 (until step) partly; **new** if P1 doesn't add a time-passing script step | `cheat_away_1h` debug channel | a script time step |
 | `game-green` and dispatch for a second game | **new** (visions-integrations §engine candidates) | skip the engine-status job | that ticket |
 

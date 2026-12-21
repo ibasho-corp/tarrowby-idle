@@ -1,0 +1,266 @@
+//! The Cards body (architecture §13.6, design `ui.md` §3): a gathering
+//! page's tabs and a grid of action cards, four to a row. Each card leads
+//! with what the player weighs (the chance, the gain pips, the time and
+//! the quality it will make), then what it uses and its familiarity; the
+//! running card shows its attempt's progress. A locked card stays in
+//! sight with its reason. Every number is the action's `Sim::plan`.
+//!
+//! A click on a card starts it, or stops it if it is running; a click on
+//! a tab shows it; the wheel over the grid scrolls it (ADR-0011: the
+//! pointer only).
+
+use rules::state::Until;
+use rules::{ActionId, Command, Sim};
+use serde::Serialize;
+use shuyi::ui::frame::Hit;
+use shuyi::ui::input::PointerInput;
+
+use super::{PlanView, action_icon, action_name, plan_view, refusal_text, running};
+use crate::fmt::Fmt;
+use crate::shell::intent::Intent;
+use crate::shell::state::UiState;
+use crate::skin::widget;
+use crate::text::Text;
+use crate::view::{IconRef, TabView};
+
+/// One action card.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct CardView {
+    /// The action's dense id, for its intents (not shown).
+    #[serde(skip)]
+    pub id: u16,
+    /// The action's id.
+    pub action: String,
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Why it can't start, if it can't.
+    pub locked: Option<String>,
+    /// One attempt's numbers.
+    pub plan: PlanView,
+    /// The running attempt: steps done of its length.
+    pub progress: Option<(u32, u32)>,
+    /// Whether it is the action running.
+    pub active: bool,
+    /// Whether it has never been done.
+    pub new: bool,
+}
+
+/// A gathering page's body.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct CardsView {
+    /// The page's tabs.
+    pub tabs: Vec<TabView>,
+    /// The tab shown.
+    pub tab: u8,
+    /// The tab's cards.
+    pub cards: Vec<CardView>,
+    /// The grid scrolled by rows of cards.
+    pub scroll: u16,
+}
+
+/// The card of action `id` in `sim`'s world, or none for an action that
+/// can't be planned yet.
+pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardView> {
+    let def = sim.content.actions.get(id);
+    let plan = sim.plan(id, None).ok()?;
+    let run = running(sim).filter(|(a, _)| *a == id);
+    let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
+    let plan_view = plan_view(sim, def, &plan, text, fmt);
+    Some(CardView {
+        id: id.0,
+        action: def.id.clone(),
+        name: action_name(def, text),
+        icon: action_icon(&sim.content, def),
+        locked,
+        new: plan_view.familiarity.done == 0,
+        plan: plan_view,
+        progress: run.and_then(|(_, p)| p),
+        active: run.is_some(),
+    })
+}
+
+/// The Cards body of the page `ui` shows.
+pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
+    let Some((_, page)) = super::page_of(sim, ui) else {
+        return CardsView::default();
+    };
+    let fmt = Fmt::of(text.ctx());
+    let tabs = super::tabs(sim, page);
+    let shown = super::shown_tab(ui, tabs.len());
+    let cards = tabs.get(shown).map_or_default(|(_, actions)| {
+        actions
+            .iter()
+            .filter_map(|&a| card(sim, a, text, &fmt))
+            .collect()
+    });
+    CardsView {
+        tabs: super::tab_views(page, &tabs, shown, text),
+        tab: u8::try_from(shown).unwrap_or(u8::MAX),
+        cards,
+        scroll: ui.scrolls.get(&ui.page).copied().unwrap_or(0),
+    }
+}
+
+/// What a click on card `i` asks: stop it if it runs, else start it
+/// unless it is locked.
+pub fn click(view: &CardsView, i: usize) -> Vec<Intent> {
+    let Some(card) = view.cards.get(i) else {
+        return Vec::new();
+    };
+    if card.active {
+        vec![Intent::Run(Command::Stop)]
+    } else if card.locked.is_none() {
+        vec![Intent::Run(Command::Start {
+            action: ActionId(card.id),
+            target: None,
+            until: Until::Forever,
+        })]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The item of `hit` if it is `widget`'s.
+pub fn item_of(hit: Option<Hit>, widget: shuyi::ui::frame::WidgetKey) -> Option<usize> {
+    hit.filter(|h| h.widget == widget)
+        .and_then(|h| usize::try_from(h.item).ok())
+}
+
+/// What the pointer asks of the Cards body this frame.
+pub fn input(view: &CardsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
+    let _ = ui;
+    let mut intents = Vec::new();
+    if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
+        intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
+    }
+    if let Some(i) = item_of(pointer.clicked, widget::CARD) {
+        intents.extend(click(view, i));
+    }
+    if pointer.wheel != 0 && item_of(pointer.over, widget::CARD).is_some() {
+        intents.push(Intent::Scroll(if pointer.wheel > 0 { -1 } else { 1 }));
+    }
+    intents
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::intent::PageRef;
+    use rules::content::fixtures;
+    use rules::event::Discard;
+
+    fn woodland() -> UiState {
+        UiState::on(PageRef::Page("woodland".to_owned()))
+    }
+
+    fn view_of(sim: &Sim, ui: &UiState) -> CardsView {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &sim.content.text);
+        build(sim, ui, &text)
+    }
+
+    fn id(sim: &Sim, action: &str) -> ActionId {
+        sim.content
+            .actions
+            .find(action)
+            .map_or_else(|| panic!("no {action}"), |(id, _)| id)
+    }
+
+    #[test]
+    fn a_cards_numbers_are_its_plans() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let view = view_of(&sim, &woodland());
+        let names: Vec<&str> = view.tabs.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(view.tabs.len(), 2, "{names:?}");
+        assert!(view.tabs[0].current);
+        let birch = &view.cards[0];
+        assert_eq!(birch.action, "fell_birch");
+        assert_eq!(birch.name, "Fell Birch");
+        let plan = sim.plan(id(&sim, "fell_birch"), None).unwrap();
+        assert_eq!(birch.plan.chance_ppb, plan.chance.0);
+        assert_eq!(birch.plan.steps, plan.steps);
+        assert_eq!(birch.plan.ql, Some((plan.ql.0.0, plan.ql.1.0)));
+        assert_eq!(birch.plan.stars, plan.stars);
+        assert_eq!(birch.locked, None);
+        assert!(birch.new);
+        let tool = birch
+            .plan
+            .tool
+            .as_ref()
+            .unwrap_or_else(|| panic!("no tool"));
+        assert_eq!(tool.name, "Hatchet");
+        assert!(!birch.active);
+    }
+
+    #[test]
+    fn a_card_above_the_skill_is_locked_and_says_why() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let view = view_of(&sim, &woodland());
+        let oak = &view.cards[1];
+        assert_eq!(oak.action, "fell_oak");
+        let why = oak.locked.as_deref().unwrap_or_else(|| panic!("open"));
+        assert!(why.contains("Woodcutting") && why.contains("10"), "{why}");
+        assert_eq!(click(&view, 1), Vec::new(), "a locked card starts nothing");
+    }
+
+    #[test]
+    fn a_card_without_its_tool_says_so() {
+        let mut sim = Sim::new(fixtures::tiny(), 1);
+        let hatchet = sim.content.items.find("hatchet").map(|(i, _)| i).unwrap();
+        sim.world
+            .bank
+            .instances
+            .retain(|_, inst| inst.item != hatchet);
+        let view = view_of(&sim, &woodland());
+        let birch = &view.cards[0];
+        assert_eq!(birch.plan.tool, None);
+        let why = birch.locked.as_deref().unwrap_or_else(|| panic!("open"));
+        assert!(why.contains("Hatchet"), "{why}");
+    }
+
+    #[test]
+    fn the_running_card_shows_its_progress_and_a_click_stops_it() {
+        let mut sim = Sim::new(fixtures::tiny(), 1);
+        let ui = woodland();
+        let view = view_of(&sim, &ui);
+        let start = click(&view, 0);
+        let [Intent::Run(command)] = start.as_slice() else {
+            panic!("{start:?}")
+        };
+        sim.apply_to(command, &mut Discard).unwrap();
+        sim.apply_to(&Command::Advance { steps: 30 }, &mut Discard)
+            .unwrap();
+        let view = view_of(&sim, &ui);
+        let birch = &view.cards[0];
+        assert!(birch.active);
+        assert_eq!(birch.progress, Some((30, birch.plan.steps)));
+        assert!(!view.cards[1].active);
+        assert_eq!(click(&view, 0), [Intent::Run(Command::Stop)]);
+        assert_eq!(click(&view, 9), Vec::new());
+    }
+
+    #[test]
+    fn the_second_tab_lists_its_skills_actions() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let mut ui = woodland();
+        ui.tabs.insert(ui.page.clone(), 1);
+        let view = view_of(&sim, &ui);
+        assert_eq!(view.tab, 1);
+        assert!(view.tabs[1].current);
+        let ids: Vec<&str> = view.cards.iter().map(|c| c.action.as_str()).collect();
+        assert_eq!(ids, ["saw_plank_birch", "saw_plank_oak"]);
+        let saw = &view.cards[0];
+        assert_eq!(saw.plan.takes.len(), 0, "no logs in a new world's bank");
+        assert!(saw.locked.is_some());
+    }
+
+    #[test]
+    fn a_page_that_isnt_a_content_page_has_no_cards() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        assert_eq!(view_of(&sim, &UiState::default()), CardsView::default());
+    }
+}

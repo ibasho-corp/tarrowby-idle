@@ -95,11 +95,10 @@ macro_rules! empty_views {
     };
 }
 
+pub use crate::pages::cards::CardsView;
+pub use crate::pages::workbench::WorkbenchView;
+
 empty_views! {
-    /// Action cards' body.
-    CardsView;
-    /// A workbench's body.
-    WorkbenchView;
     /// A skill sheet's body.
     SheetView;
     /// The combat page's body.
@@ -265,6 +264,18 @@ pub struct ButtonView {
     pub enabled: bool,
     /// Whether it has the keys' focus.
     pub focused: bool,
+}
+
+/// A tab of a page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct TabView {
+    /// Its id, unique on its page.
+    pub id: String,
+    /// Its words.
+    pub label: String,
+    /// Whether it is the tab shown.
+    pub current: bool,
 }
 
 /// One run of the help row's words: plain, or a key the player pressed

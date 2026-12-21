@@ -234,3 +234,20 @@ drops its workaround.
   cell, origin, gap) and its `icons` name a cell by index (or a whole
   file) per icon id, checked against the image table with every problem
   at its line. Swap it for the engine's when engine#3850 lands.
+
+## `play.ron` has no pointer step (engine 3472)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** a `play.ron` scenario that clicks a card. The script's
+  steps (`crates/platform/src/script.rs`, `Step`) are `keys`, `pad`,
+  `act`, `wait`, `crank`, `debug` and `drop`: no click, no pointer
+  position, no wheel. `cargo shuyi frame-png` has the same steps.
+- **Expected:** a pointer step (`click(x, y)`, or a click on a hit by
+  its widget key and item), so a mouse-only game (ADR-0011) plays its
+  scenarios the way a player does.
+- **What the game does (ticket 0404):** a tools-only debug channel,
+  `cheat_click_first` (`shell/cheats.rs`): the shell turns it, once, into
+  the intents a click on the page's first card (or a workbench's Start)
+  gives, read from the frame's view, after the frame's own input. The
+  Harness tests click for real (`Harness::click` on the painters' hits).
+  Drop the channel when engine 3472 lands.
