@@ -38,7 +38,6 @@
             note: "Out of Oak log",
         ),
     ],
-    scroll: 0,
     selected: 0,
     detail: Some((
         action: "saw_plank_birch",
@@ -115,7 +114,7 @@
         button: (
             label: "Start",
             enabled: true,
-            focused: false,
+            lit: true,
         ),
         progress: None,
         active: false,

@@ -34,6 +34,8 @@ use shuyi::prelude::SystemEvent;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::platform_facts::{FilePicker, PlatformFacts, StoragePlace};
 
+use crate::in_the_world as shell;
+
 /// The fixture's pages on top of the rules' tiny content: a combat page,
 /// a sheet (whose last host no tab names) and a character page.
 // Stand-in ids and words for tests, invented.
@@ -331,14 +333,6 @@ fn settings_offers_what_the_platform_can_do() {
 /// The game in the Harness.
 type H = Harness<game::Data>;
 
-/// A Harness past the title's New game.
-fn shell() -> H {
-    let mut h = game::game().harness();
-    h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "shell"]);
-    h
-}
-
 /// The shell in `h`.
 fn the_shell(h: &H) -> &Shell {
     h.screen::<Shell>()
@@ -547,5 +541,23 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
         .iter()
         .filter(|hit| hit.widget == widget::BUTTON)
         .count();
-    assert_eq!(buttons, 1 + kinds, "Export and the switches, nothing else");
+    let sound = 2 * settings::VOLUMES.len();
+    assert_eq!(
+        buttons,
+        2 + sound + kinds,
+        "Export, fullscreen, the volumes and the switches, nothing else"
+    );
+    // Fullscreen and the volumes are the engine's own settings, saved.
+    assert!(!h.ctx().settings().fullscreen);
+    click(&mut h, widget::BUTTON, settings::FULLSCREEN);
+    assert!(h.ctx().settings().fullscreen);
+    click(&mut h, widget::BUTTON, settings::FULLSCREEN);
+    assert!(!h.ctx().settings().fullscreen);
+    let (master, _) = settings::VOLUMES[0];
+    let loud = h.ctx().volume(master);
+    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME);
+    let quieter = h.ctx().volume(master);
+    assert!(quieter < loud && quieter.is_multiple_of(10), "{quieter}");
+    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME + 1);
+    assert_eq!(h.ctx().volume(master), quieter + 10);
 }

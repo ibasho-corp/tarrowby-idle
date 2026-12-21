@@ -7,6 +7,7 @@
 use serde::Serialize;
 
 use super::ButtonView;
+use super::scroll::ScrollView;
 
 /// What a toast is about: each kind can be turned off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -83,8 +84,17 @@ pub struct ModalView {
     /// Its buttons along its foot, in order: a click on the `i`th is
     /// button `i`.
     pub buttons: Vec<ButtonView>,
+    /// The window on its lists, if it has them.
+    pub scroll: ScrollView,
     /// What it shows.
     pub body: ModalBody,
+}
+
+impl AwayView {
+    /// How many lines its lists take: each list its heading and its rows.
+    pub fn lines(&self) -> usize {
+        self.sections.iter().map(|s| 1 + s.rows.len()).sum()
+    }
 }
 
 impl ModalView {
@@ -106,8 +116,6 @@ pub enum ModalBody {
     Confirm(ConfirmView),
     /// How many.
     Quantity(QuantityView),
-    /// What can be done with an item (ticket 0406 fills its buttons).
-    ItemMenu,
     /// The bank is full: its lines.
     StorageFull(Vec<String>),
 }
@@ -147,8 +155,6 @@ pub struct AwayView {
     /// The lists: skills, characteristics, items in and out, food eaten,
     /// kills, tools broken (each only when it has a row).
     pub sections: Vec<AwaySection>,
-    /// The first line of the lists shown (the wheel scrolls them).
-    pub scroll: u16,
 }
 
 /// A list of the away report.

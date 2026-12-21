@@ -45,7 +45,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
 | 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); `GlyphSkin` paints now; `PictureSkin` wraps it and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
-| 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, `held` for shift-click, wheel); a header Menu button replaces Cancel; the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
+| 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, wheel); a header Menu button replaces Cancel and opens the game's own menu ([ADR-0012](adr/0012-the-menu-button-opens-the-games-own-menu.md)); the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
 | 17 | **Parallel build by stubs.** Ticket 0201 declares every module file, every `Command`/`Event` sub-enum, every `World` part, every `Pack` kind and every time hook as compiling stubs. Later tickets edit only their own files. |
 
 ---
@@ -1387,7 +1387,7 @@ impl Screen<Data> for Shell {
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data>;
     //   1. content reload check  2. session.frame(ticks, clock::now_ms())  3. events -> toasts/floaters/log
     //   4. view = build(&session.sim, &ui, &text)   5. intents = input(&view, &mut ui, input)
-    //   6. intents -> session.apply / page change / modal / Push(engine PauseMenu) after an autosave
+    //   6. intents -> session.apply / page change / modal / Push(shell::pause::PauseMenu) after an autosave
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);   // skin.paint(&self.view, &layout, ctx, buf)
     fn state_hash(&self) -> Option<StateHash>;        // the world's hash, for the frame hash and replays
 }
@@ -1396,7 +1396,8 @@ impl Screen<Data> for Shell {
 `stages::tools()` adds `.with_scene::<Shell, ShellView>("idle shell", |s| (String::new(), s.view.clone()))`
 so `play.ron` reads `/scene/data/...`. Cheat channels (tools builds only), read through
 `ctx.debug_view.on()` (explicit ids only, never `all`): `cheat_away_1h`, `cheat_kit_slice`
-(grants the slice's tools and inputs), `cheat_skill_50`.
+(grants the slice's tools and inputs), `cheat_skill_50`; and `click_<widget>_<item>` (clicks parted by
+`__`, one a frame: `click_sidebar_bank__right_slot_0`), until scripts can click (engine 3472).
 
 ### 13.5 Console and layout
 
@@ -1418,7 +1419,7 @@ pub enum Size { Cells(i32), Fill }
 pub struct Region { pub cells: Rect }
 impl Region { pub fn px(&self) -> PxRect; pub fn split_rows(&self, s: &[Size]) -> Vec<Region>;
               pub fn split_cols(&self, s: &[Size]) -> Vec<Region>; pub fn inset(&self, n: i32) -> Region; }
-pub struct ShellLayout { pub header: Region, pub sidebar: Region, pub page: Region, pub help: Region, pub toasts: Region, pub modal: Region }
+pub struct ShellLayout { pub header: Region, pub sidebar: Region, pub page: Region, pub hint: Region, pub toasts: Region, pub modal: Region }
 impl ShellLayout { pub fn of(buf: &GlyphBuffer) -> ShellLayout; }   // from buf.width()/height(), never constants
 ```
 
@@ -1441,10 +1442,10 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
   Bank, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
   page in its group, shown always, as are the skill sheets; the combat page shows once an area
   can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
-  `ListCursor` window + wheel + a scroll bar (the game's own hits).
+  A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
   strip** (visible on every page): action, pixel progress bar, time left, spark marker, stamina,
-  hunger, Rested, favor when a follower; the **Menu** button (autosave, then the engine's `PauseMenu`).
+  hunger, Rested, favor when a follower; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
 - Hint row: what a click does on the hit under the pointer, in words; it names no key (ADR-0011).
   *Superseded 2026-12-20:* "Help row: keys named through `{Action}` spans, never literal."
 - Modals: a centred framed box over the dimmed page area; sidebar and header stay live.
@@ -1453,9 +1454,11 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub hint: String,
+pub struct ShellView { pub sidebar: SidebarView, pub header: HeaderView, pub page: PageView, pub scroll: ScrollView /* the page's list */, pub hint: String,
                        pub toasts: Vec<ToastView>, pub floaters: Vec<FloaterView>, pub modal: Option<ModalView>,
                        pub hover: Option<HoverRef> }
+pub struct ScrollView { pub first: u16, pub shown: u16, pub of: u16 }   // view/scroll.rs: the window and its thumb
+pub struct HoverRef { pub widget: u16, pub item: u32 }                 // the hit under the pointer, lit last by the skin
 pub enum PageView { Cards(CardsView), Workbench(WorkbenchView), Sheet(SheetView), Combat(Box<CombatView>), Bank(Box<BankView>),
                     Shop(ShopView), Homestead(HomesteadView), Plots(PlotsView), Pens(PensView), Shrine(ShrineView),
                     Meditation(MeditationView), Kitchen(KitchenView), Character(CharacterView), Log(LogView),
@@ -1471,8 +1474,8 @@ pub struct FamiliarityView { pub level: Level, pub done: u32, pub text: String }
 pub struct CardView { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
                       pub locked: Option<String>, pub plan: PlanView, pub progress: Option<(u32, u32)>,
                       pub active: bool, pub new: bool /* never done yet */ }
-pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView>, pub scroll: u16 }
-pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8, pub recipes: Vec<RecipeRow>, pub scroll: u16,
+pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView> }
+pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8, pub recipes: Vec<RecipeRow>,
                            pub selected: u16, pub detail: Option<Box<RecipeDetail>> }
 pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
                           pub ql_story: String, pub ql_why: String,   // leads: QL range, then skill cap · inputs · tool
@@ -1482,19 +1485,19 @@ pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub na
                           pub active: bool }
 pub struct TabView { pub id: String, pub label: String, pub current: bool }
 pub struct BankView { pub search: String, pub tabs: Vec<TabView>, pub tab: u8, pub slots: Vec<SlotView>, pub cols: u8,
-                      pub scroll: u16, pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
+                      pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
 pub struct SlotView { pub holding: Holding, pub item: String, pub item_id: ItemId, pub icon: IconRef, pub count: String,
                       pub ql: String, pub ql_raw: u32, pub ql_band: u8, pub rarity: u8, pub damage: Option<u8>,
-                      pub marks: Vec<SlotMark> /* Locked, New, Selected, Focused */ }
+                      pub marks: Vec<SlotMark> /* Locked, New, Selected */ }
 // 0406 (pages/bank.rs, pages/shop.rs): BankView also has `searching`, `rows` shown, `used_text` and `menu` (the item
 // menu, drawn by the bank's painter beside its slot); ShopView { tabs, tab, offers, coins, pick } has its quantity
 // picker (x1, x10, x100, Max, Buy, Cancel). Both pages draw their own pop-ups (engine P14) until the modal layer
 // of 0405 takes them.
 // ticket 0405: the frame's parts once, the body by kind (view/overlay.rs)
 pub struct ModalView { pub title: String, pub close: Option<String> /* None: the catch-up bar, which no click closes */,
-                       pub buttons: Vec<ButtonView>, pub body: ModalBody }
+                       pub buttons: Vec<ButtonView>, pub scroll: ScrollView, pub body: ModalBody }
 pub enum ModalBody { CatchingUp(CatchingUpView /* done, total, note */), Away(AwayView), Confirm(ConfirmView),
-                     Quantity(QuantityView), ItemMenu, StorageFull(Vec<String>) }
+                     Quantity(QuantityView), StorageFull(Vec<String>) }
 ```
 
 Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (pure, tested) and
@@ -1503,9 +1506,9 @@ Every page file: `pub fn build(sim: &Sim, ui: &UiState, text: &Text) -> XView` (
 `focus: FocusView` (the help row naming keys and the keyboard focus); `hint` and `hover` replace them.
 
 ```rust
-pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause, Scroll(i16),
+pub enum Intent { Run(Command), Open(PageRef), Tab(u8), Select(SelectRef), Modal(ModalOpen), Close, Pause,
                   Fold(String) /* a sidebar group, by id */, Export, Import /* the save as a file (0407) */,
-                  ToggleToast(ToastKind) /* (0407) */ }
+                  SwitchToast(ToastKind) /* (0407) */, Fullscreen(bool), Volume(usize, u8) /* the engine's settings (0408) */ }
 pub trait Skin {
     fn paint(&self, v: &ShellView, l: &ShellLayout, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);
     fn icon(&self, icon: &IconRef, at: PxRect, ctx: &Ctx<Data>, buf: &mut GlyphBuffer);
@@ -1539,14 +1542,14 @@ pub enum Action { Ui(UiAction) }
 |---|---|
 | Open a page | click a sidebar row |
 | Start/stop | click a card or Start |
-| Bank select / sell / bulk | click / Sell / shift-click (`pointer.held`) |
-| Item menu | right-click (the pointer's right button) |
-| Scroll | wheel over a list or grid, or its scroll bar |
+| Bank select / sell / bulk | click / Sell one / Sell all (the detail's buttons or the item menu; shift-click waits for the engine, `engine-notes.md`) |
+| Item menu | right-click (any other mouse button's press) |
+| Scroll | wheel over a list or grid, or its scroll bar: an arrow, the track, or drag the thumb |
 | Close / back | click outside, or the close mark |
-| Pause, back to the title | the header's Menu button: autosave, then the engine's `PauseMenu` |
+| Menu: settings, save, back to the title, quit | the header's Menu button: autosave, then the game's menu (`shell/pause.rs`) |
 
 Hover highlights the hit under the pointer. A modal takes the pointer first; a click outside closes
-it. Tooltips appear after 30 frames on the same hit. Typing goes only to a text box (bank search, a
+it. The hint row says what a click there does (`shell/hint.rs`). Typing goes only to a text box (bank search, a
 name).
 
 *Superseded 2026-12-20:* the long-form `Action` (`NextRegion`, `PrevRegion`, `NextTab`, `PrevTab`,
@@ -1556,7 +1559,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 ### 13.8 Title, toasts, the away card
 
 - Title: Continue (when `save_head` exists, with its summary line), New game (seed from the clock,
-  or fixed under tools), Options, Quit where `ctx.platform.can_quit()`. Its text writes `{game}`.
+  or fixed under tools; over a save it asks first, its answers to click), Quit where `ctx.platform.can_quit()`. No Options row: the engine's Options screen is left only by a key; volume and fullscreen are on the Settings page. Its text writes `{game}`.
 - Toasts: merged by key within 60 frames ("+7 birch log QL 31.2"), life 180 frames (600 for Rare,
   ToolBroke), at most 5, each kind can be turned off; floaters "+0.022230" rise over the active card.
   Ages count ticks (a look, not a rule).
@@ -1658,7 +1661,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Pacing playtests (quantiles, no per-command record) | 3482; **P5** | `examples/balance.rs` computes p10/p50/p90 itself | P5 |
 | Number and duration styles | **P8** | `fmt.rs`, suffixes from text keys, `Arg::Text` | P8 |
 | Button / pressable card / icon on a menu item | **P9** | own painters + `buf.hit` | P9 |
-| Slot grid for hundreds of items | **P10**; 2354 | own grid on `ListCursor` rows, clicked by hits (no 2D focus: ADR-0011) | P10 |
+| Slot grid for hundreds of items | **P10**; 2354 | own grid of hits, scrolled by `shell/scroll.rs` (no 2D focus: ADR-0011) | P10 |
 | Page host (persistent frame, swapping pages) | **P11** | `PageView` enum in `Shell` | P11 |
 | A game with no controller; optional actions | **P12** (2429) | the six `UiAction`s and a pad table, as the template has (ADR-0011) | 2429 |
 | A mouse-only game: the engine's Options and Key bindings left by pointer, their questions answered by pointer; the ship bar's `settings` part without Key bindings; `check --target` asking for a pointer | **new** (ticket 0010; [`ROADMAP.md`](ROADMAP.md)) | the game's own Settings page; neither engine screen opened | the new tickets |
@@ -1677,7 +1680,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Layout, widget contract, scroll, tabs, tooltips, toasts, floating text | 2329, 3230, 3234, 3266, 4102, 3277 | `shell/layout.rs`, `ListCursor` windows, shell tooltips and toasts | those land |
 | UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 960×540 integer, `fit` as the player's option | 3231 / 2376 |
 | Short path reads English from one `en.ron` only | **new** ("a language pack in several files on the short path, each replaceable by the private layer, read by check-text and lang-status") | content text in `content/text/en/*.ron` loaded by `Own`, passed as `Arg::Text` | the new ticket |
-| `play.ron` has no pointer step (a mouse-only game, ADR-0011) | 3472 | `cheat_click_first` debug channel: the intents of a click on the first card or a workbench's Start (ticket 0404) | 3472 |
+| `play.ron` has no pointer step (a mouse-only game, ADR-0011) | 3472 | the `click_` debug channels: each click named reaches the shell as the pointer's (tickets 0404, 0408) | 3472 |
 | `play.ron` can't pass time without frames | 3469 (until step) partly; **new** if P1 doesn't add a time-passing script step | `cheat_away_1h` debug channel | a script time step |
 | `game-green` and dispatch for a second game | **new** (visions-integrations §engine candidates) | skip the engine-status job | that ticket |
 

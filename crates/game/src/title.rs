@@ -1,23 +1,22 @@
 //! The title, the game's first screen (architecture §13.8): the game's
-//! name in a box, a line under it, a menu, and the help.
+//! name in a box, a line under it and a menu of rows to click.
 //!
 //! The menu: **Continue** when a save exists, its note saying how long
 //! the world has been played and what it was doing ([`SaveHead`]); **New
 //! game**, which asks first when it would replace a save, and seeds the
 //! world from the wall clock (a fixed seed under the tools, which have no
-//! clock); **Options**, the engine's options screen; **Quit** where the
-//! game can (`ctx.platform.can_quit()`: not on the web, where the player
-//! closes the tab, nor on a console, where the home button leaves).
-//! Cancel leaves too, where the game can.
+//! clock); **Quit** where the game can (`ctx.platform.can_quit()`: not on
+//! the web, where the player closes the tab, nor on a console, where the
+//! home button leaves). There is no row for the engine's options screen,
+//! which only a key closes (ADR-0011): the world's Settings page has what
+//! it had. The question's answers are clicked too.
 //!
 //! It builds a [`TitleView`] (plain data) and paints it with glyphs:
 //! tests of what it shows read the view. Its rows follow the console's
 //! height ([`block_top`]): the box, the subtitle and the menu stay
 //! together in the middle, on a console of 15 rows too.
 
-use shuyi::prelude::text::{StyledText, print_centered_styled};
 use shuyi::prelude::*;
-use shuyi::ui::screens::options::{OptionRow, OptionsScreen};
 use shuyi::ui::widgets::ask::{self, AskView};
 use shuyi::ui::widgets::menu::{self, MenuView};
 use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
@@ -25,6 +24,7 @@ use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 use crate::fmt::Fmt;
 use crate::session;
 use crate::session::saves::{self, SaveHead};
+use crate::skin::widget;
 use crate::stages::Action;
 use crate::text::Text;
 use crate::{Data, clock};
@@ -40,8 +40,6 @@ pub enum Row {
     Continue,
     /// Start a new world.
     NewGame,
-    /// The engine's options.
-    Options,
     /// Leave the game.
     Quit,
 }
@@ -60,9 +58,6 @@ pub struct TitleView {
     /// The question over the title, while it is open (New game over a
     /// save).
     pub asking: Option<AskView<bool>>,
-    /// The help line; its keys are key spans, which the palette's `key`
-    /// colour paints. It names Cancel only where the game can quit.
-    pub help: StyledText,
 }
 
 /// The menu's top row, counted from the box's top row.
@@ -105,11 +100,10 @@ impl Title {
             );
         }
         items.push(MenuItem::keyed("title.new_game").with_value(Row::NewGame));
-        items.push(MenuItem::keyed("title.options").with_value(Row::Options));
         if ctx.platform.can_quit() {
             items.push(MenuItem::keyed("title.quit").with_value(Row::Quit));
         }
-        Menu::new(items)
+        Menu::new(items).without_cancel()
     }
 
     /// What it shows.
@@ -118,18 +112,12 @@ impl Title {
             Some(menu) => menu.view(),
             None => Self::menu(ctx).view(),
         };
-        let help = if ctx.platform.can_quit() {
-            "title.help_quit"
-        } else {
-            "title.help"
-        };
         TitleView {
             title: ctx.text("title.name").to_owned(),
             subtitle: ctx.text("title.subtitle").to_owned(),
             menu,
             message: self.message.map(|key| ctx.text(key).to_owned()),
             asking: self.asking.as_ref().map(|ask| ask.view(ctx)),
-            help: ctx.text_styled(help, &[]),
         }
     }
 
@@ -139,17 +127,22 @@ impl Title {
         match row {
             Row::Continue => {
                 if let Ok(loaded) = saves::load(&ctx.storage, &ctx.game.own, clock::now_ms()) {
-                    return Transition::Push(session::open(loaded.session));
+                    return Transition::Push(session::open(ctx, loaded.session));
                 }
                 self.message = Some("title.load_failed");
                 Transition::None
             }
             Row::NewGame if saves::head(&ctx.storage).is_some() => {
-                self.asking = Some(Ask::yes_no("title.replace", "title.replace_keys"));
+                let answers = [(true, "title.replace_yes"), (false, "title.replace_no")];
+                self.asking = Some(
+                    Ask::new("title.replace", answers)
+                        .keyed(widget::MODAL)
+                        .focused_on(false)
+                        .cancelled_by(false),
+                );
                 Transition::None
             }
             Row::NewGame => Self::new_game(ctx),
-            Row::Options => Transition::Push(Box::new(OptionsScreen::new(option_rows))),
             Row::Quit => Transition::Quit,
         }
     }
@@ -181,17 +174,6 @@ fn continue_note(ctx: &Ctx<Data>, head: &SaveHead) -> String {
     }
 }
 
-/// The options the title offers: the window and the volumes.
-pub fn option_rows(_: &Ctx<Data>) -> Vec<OptionRow<Data>> {
-    vec![
-        OptionRow::fullscreen(),
-        OptionRow::master_volume(),
-        OptionRow::music_volume(),
-        OptionRow::sound_volume(),
-        OptionRow::restore_defaults(),
-    ]
-}
-
 impl Screen<Data> for Title {
     // check-text: not player text, the screen's id
     fn name(&self) -> &'static str {
@@ -216,20 +198,17 @@ impl Screen<Data> for Title {
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
         let menu = self.menu.get_or_insert_with(|| Self::menu(ctx));
         if let Some(asking) = &mut self.asking {
+            let mut answer = asking.point(input.pointer(), &mut ctx.audio);
             for &action in &input.actions {
-                match asking.handle(action, &mut ctx.audio) {
-                    Some(true) => {
-                        self.asking = None;
-                        return Self::new_game(ctx);
-                    }
-                    Some(false) => {
-                        self.asking = None;
-                        return Transition::None;
-                    }
-                    None => {}
-                }
+                answer = answer.or_else(|| asking.handle(action, &mut ctx.audio));
             }
-            return Transition::None;
+            if answer.is_some() {
+                self.asking = None;
+            }
+            return match answer {
+                Some(true) => Self::new_game(ctx),
+                _ => Transition::None,
+            };
         }
         let mut event = menu.point_with_sound(input.pointer(), &mut ctx.audio);
         for &action in &input.actions {
@@ -240,7 +219,6 @@ impl Screen<Data> for Title {
         }
         match event {
             Some(MenuEvent::Chosen(row)) => self.choose(ctx, row),
-            Some(MenuEvent::Cancelled) if ctx.platform.can_quit() => Transition::Quit,
             _ => Transition::None,
         }
     }
@@ -266,18 +244,18 @@ impl Screen<Data> for Title {
             bg,
         );
         print_centered(buf, top + 1, &view.title, c(EngineColor::Highlight), bg);
+        // The question takes the menu's place: only its answers are there
+        // to click.
+        if let Some(asking) = &view.asking {
+            ask::glyph::paint_in(ctx, asking, buf);
+            return;
+        }
         print_centered(buf, top + 4, &view.subtitle, c(EngineColor::TextDim), bg);
         let menu_x = (i32::from(buf.width()) - menu_w).max(0) / 2;
         menu::glyph::paint(ctx, &view.menu, buf, menu_x, top + MENU);
         if let Some(message) = &view.message {
             let y = top + MENU + menu_h;
             print_centered(buf, y, message, c(EngineColor::Warning), bg);
-        }
-        let last = i32::from(buf.height()) - 1;
-        let colors = ctx.palette.text_colors_on(c(EngineColor::TextDim), bg);
-        print_centered_styled(buf, last, &view.help, colors);
-        if let Some(asking) = &view.asking {
-            ask::glyph::paint_in(ctx, asking, buf);
         }
     }
 

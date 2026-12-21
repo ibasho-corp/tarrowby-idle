@@ -9,7 +9,14 @@ use rules::content::kinds::action::Input;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
+use shuyi::prelude::Rect;
+use shuyi::ui::frame::{Hit, WidgetKey};
+use shuyi::ui::input::PointerInput;
+
 use crate::session::Session;
+use crate::skin::widget;
+use crate::view::ShellView;
+use crate::view::sidebar::RowKind;
 
 /// An hour away: one `Away` of 3,600 seconds, caught up over the next
 /// frames.
@@ -23,14 +30,83 @@ pub const KIT_SLICE: &str = "cheat_kit_slice";
 // check-text: not player text, a debug channel's id
 pub const SKILL_50: &str = "cheat_skill_50";
 
-/// A click on the page's first card, or on a workbench's Start: the
-/// shell gives it the intents that click gives (`play.ron` has no
-/// pointer step until engine 3472; ADR-0011).
+/// What a click channel's id starts with (`play.ron` and `frame-png` have
+/// no pointer step until engine 3472; ADR-0011). After it, one or more
+/// clicks parted by `__`, played one a frame, each a widget's name and the
+/// item's number: `click_card_0`, `click_sidebar_bank__slot_0`. A sidebar row is named by
+/// its page's id, the header's button is `header_1`, and `right_` before
+/// the widget is a right-click (`click_right_slot_0`).
 // check-text: not player text, a debug channel's id
-pub const CLICK_FIRST: &str = "cheat_click_first";
+pub const CLICK: &str = "click_";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 4] = [AWAY_1H, KIT_SLICE, SKILL_50, CLICK_FIRST];
+pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
+
+/// The widgets a click channel names.
+// check-text: not player text, the click channels' names of widgets
+const WIDGETS: [(&str, WidgetKey); 11] = [
+    ("sidebar", widget::SIDEBAR),
+    ("tab", widget::TAB),
+    ("card", widget::CARD),
+    ("recipe", widget::RECIPE),
+    ("slot", widget::SLOT),
+    ("button", widget::BUTTON),
+    ("offer", widget::OFFER),
+    ("modal", widget::MODAL),
+    ("toast", widget::TOAST),
+    ("creature", widget::CREATURE),
+    ("header", widget::HEADER),
+];
+
+/// A click of a click channel, not yet played.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Click {
+    /// What it lands on.
+    widget: WidgetKey,
+    /// Which: a number, or a sidebar row's id.
+    item: String,
+    /// Whether it is a right-click.
+    right: bool,
+}
+
+impl Click {
+    /// The pointer of the click on `view`, and whether it is another
+    /// button's; none for a sidebar row that isn't there.
+    pub fn pointer(&self, view: &ShellView) -> Option<(PointerInput, bool)> {
+        let item = self.item.parse().ok().or_else(|| {
+            let mut rows = view.sidebar.rows.iter();
+            let row = rows.position(|r| r.kind != RowKind::Group && r.id == self.item)?;
+            u32::try_from(row).ok()
+        })?;
+        let hit = Hit::new(Rect::new(0, 0, 1, 1), self.widget, item);
+        let mut pointer = PointerInput::at(0, 0);
+        pointer.over = Some(hit);
+        if !self.right {
+            pointer.clicked = Some(hit);
+            pointer.released = true;
+        }
+        Some((pointer, self.right))
+    }
+}
+
+/// The clicks of channel `id`, in order (one that names no widget is left
+/// out).
+pub fn clicks(id: &str) -> Vec<Click> {
+    let steps = id.strip_prefix(CLICK).unwrap_or_default();
+    steps
+        .split("__")
+        .filter_map(|step| {
+            let plain = step.strip_prefix("right_");
+            let (name, item) = plain.unwrap_or(step).split_once('_')?;
+            let (_, widget) = WIDGETS.iter().find(|(n, _)| *n == name)?;
+            Some(Click {
+                widget: *widget,
+                item: item.to_owned(),
+                right: plain.is_some(),
+            })
+        })
+        .collect()
+}
 
 /// How many of each input the kit gives per one an action takes.
 const KIT_STOCK: u32 = 20;
@@ -104,6 +180,24 @@ pub fn run(session: &mut Session, id: &str) {
 mod tests {
     use super::*;
     use rules::content::fixtures;
+
+    #[test]
+    fn a_click_channel_reads_its_clicks_in_order() {
+        let got: Vec<(WidgetKey, String, bool)> =
+            clicks("click_sidebar_bank__right_slot_0__nothing_1__modal_1")
+                .into_iter()
+                .map(|c| (c.widget, c.item, c.right))
+                .collect();
+        assert_eq!(
+            got,
+            [
+                (widget::SIDEBAR, "bank".to_owned(), false),
+                (widget::SLOT, "0".to_owned(), true),
+                (widget::MODAL, "1".to_owned(), false),
+            ]
+        );
+        assert_eq!(clicks("cheat_away_1h"), []);
+    }
 
     #[test]
     fn each_cheat_does_what_its_id_says() {

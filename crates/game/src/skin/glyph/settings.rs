@@ -1,34 +1,46 @@
-//! The glyph skin's settings painter: the save part (Export and Import as
-//! bracketed buttons, the drop line, the browser's note, what the page
-//! said last) over the toasts part (one switch per kind, its state in
-//! brackets). Every button and switch is a `BUTTON` hit.
+//! The glyph skin's settings painter: the save part (Export and Import,
+//! the drop line, the browser's note, what the page said last), the
+//! picture and the sound (the fullscreen switch, each volume's bar between
+//! its two buttons), and the toasts part (one switch per kind). Every button and switch is a `BUTTON` hit.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
-use super::shell::print_to;
-use crate::pages::settings::{EXPORT, FIRST_TOAST, IMPORT, SettingsView};
+use super::cell_bar;
+use super::shell::{button, print_to};
+use crate::pages::settings::{
+    EXPORT, FIRST_TOAST, FIRST_VOLUME, FULLSCREEN, IMPORT, SettingsView, VolumeRow,
+};
 use crate::shell::layout::Region;
-use crate::skin::{Ink, Look, target, widget};
+use crate::skin::{Ink, Look, Skin, target, widget};
 use crate::view::ButtonView;
 
-/// A button's opening bracket.
-const OPEN: &str = "[ ";
-/// A button's closing bracket.
-const CLOSE: &str = " ]";
 /// Between two buttons.
-const GAP: i32 = 3;
+const GAP: i32 = 2;
 /// A switch's label column, in cells.
-const LABEL_COLS: i32 = 28;
+const LABEL_COLS: i32 = 30;
+/// A volume's bar, in cells.
+const BAR_COLS: i32 = 20;
+/// A volume's buttons: quieter and louder.
+const LESS: &str = "-";
+/// Louder.
+const MORE: &str = "+";
 
 /// Paints `view` in `body` (the page's inside).
-pub fn paint(view: &SettingsView, body: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let (x, end, cell) = (body.cells.x, body.right(), body.cell);
+pub fn paint(
+    skin: &dyn Skin,
+    view: &SettingsView,
+    body: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let (x, end, cell) = (body.cells.x + 1, body.right(), body.cell);
     let mut y = body.cells.y;
     print_to(buf, x, y, end, &view.save_title, look.ink(Ink::Parchment));
     y += 2;
-    let after = button(&view.export, EXPORT, (x, y, end), cell, look, buf);
+    let hit = |item| (widget::BUTTON, item);
+    let after = button(&view.export, (x, y, end), hit(EXPORT), look, buf);
     if let Some(import) = &view.import {
-        button(import, IMPORT, (after + GAP, y, end), cell, look, buf);
+        button(import, (after + GAP, y, end), hit(IMPORT), look, buf);
     }
     y += 1;
     for (line, ink) in [
@@ -42,49 +54,80 @@ pub fn paint(view: &SettingsView, body: &Region, look: &Look, buf: &mut GlyphBuf
         }
     }
     y += 3;
+    print_to(
+        buf,
+        x,
+        y,
+        end,
+        &view.display_title,
+        look.ink(Ink::Parchment),
+    );
+    y += 1;
+    if let Some(full) = &view.fullscreen {
+        y += 1;
+        let words = (full.label.as_str(), full.state.as_str());
+        switch(words, full.on, FULLSCREEN, (x, y, end), cell, look, buf);
+    }
+    for (item, row) in (FIRST_VOLUME..).step_by(2).zip(&view.volumes) {
+        y += 1;
+        volume(skin, row, item, (x, y, end), look, buf);
+    }
+    y += 3;
     print_to(buf, x, y, end, &view.toasts_title, look.ink(Ink::Parchment));
     y += 1;
-    for (i, switch) in view.toasts.iter().enumerate() {
+    for (i, kind) in view.toasts.iter().enumerate() {
         y += 1;
         if y >= body.bottom() {
             return;
         }
-        print_to(
-            buf,
-            x,
-            y,
-            x + LABEL_COLS,
-            &switch.label,
-            look.ink(Ink::Text),
-        );
-        let state = format!("{OPEN}{}{CLOSE}", switch.state);
-        let ink = if switch.on { Ink::Moss } else { Ink::Ash };
-        let right = print_to(buf, x + LABEL_COLS, y, end, &state, look.ink(ink));
         let item = FIRST_TOAST + u32::try_from(i).unwrap_or(0);
-        let hit = Region::new(Rect::new(x, y, right - x, 1), cell);
-        target(buf, &hit, widget::BUTTON, item);
+        let words = (kind.label.as_str(), kind.state.as_str());
+        switch(words, kind.on, item, (x, y, end), cell, look, buf);
     }
 }
 
-/// Paints `b` as a bracketed button at `(x, y)`, its hit `item`; says the
-/// column after it.
-// check-text: not a data name, the view's words in the player's language
-fn button(
-    b: &ButtonView,
+/// A switch's row, its words then its state (lit when `on`): the whole of
+/// it the `BUTTON` hit `item`.
+fn switch(
+    (label, state): (&str, &str),
+    on: bool,
     item: u32,
     (x, y, end): (i32, i32, i32),
     cell: (i32, i32),
     look: &Look,
     buf: &mut GlyphBuffer,
-) -> i32 {
-    let ink = if b.enabled { Ink::Ochre } else { Ink::Ash };
-    let label = format!("{OPEN}{}{CLOSE}", b.label);
-    let right = print_to(buf, x, y, end, &label, look.ink(ink));
-    target(
-        buf,
-        &Region::new(Rect::new(x, y, right - x, 1), cell),
-        widget::BUTTON,
-        item,
-    );
-    right
+) {
+    print_to(buf, x, y, x + LABEL_COLS, label, look.ink(Ink::Text));
+    let ink = if on { Ink::Moss } else { Ink::Ash };
+    let right = print_to(buf, x + LABEL_COLS, y, end, state, look.ink(ink));
+    let hit = Region::new(Rect::new(x, y, right - x + 1, 1), cell);
+    target(buf, &hit, widget::BUTTON, item);
+}
+
+/// A volume's row: its words, its quieter button (`BUTTON` hit `item`),
+/// its bar, its louder button (the next item) and how loud it is.
+fn volume(
+    skin: &dyn Skin,
+    row: &VolumeRow,
+    item: u32,
+    (x, y, end): (i32, i32, i32),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    print_to(buf, x, y, x + LABEL_COLS, &row.label, look.ink(Ink::Text));
+    let mark = |label: &str, enabled| ButtonView {
+        label: label.to_owned(),
+        enabled,
+        lit: false,
+    };
+    let less = mark(LESS, row.value > 0);
+    let at = x + LABEL_COLS;
+    let at = button(&less, (at, y, end), (widget::BUTTON, item), look, buf) + 1;
+    let bar = cell_bar(buf.spec().cell_px(), at, y, BAR_COLS);
+    let (value, of) = (u32::from(row.value), u32::from(row.of));
+    skin.bar(bar, value, of, Ink::Moss, look, buf);
+    let more = mark(MORE, row.value < row.of);
+    let at = at + BAR_COLS + 1;
+    let at = button(&more, (at, y, end), (widget::BUTTON, item + 1), look, buf);
+    print_to(buf, at + 1, y, end, &row.text, look.ink(Ink::Parchment));
 }

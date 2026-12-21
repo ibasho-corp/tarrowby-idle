@@ -5,8 +5,8 @@
 
 use shuyi::prelude::*;
 
-/// The game's actions: the engine's six moves and the game's own
-/// shortcuts ([`crate::actions`]).
+/// The game's actions: the engine's six moves, and none of its
+/// own ([`crate::actions`]).
 pub use crate::actions::Action;
 
 use crate::Data;
@@ -41,7 +41,7 @@ pub fn start(ctx: &mut Ctx<Data>) -> Option<Box<dyn Screen<Data>>> {
     let seed = now.unwrap_or(crate::title::FIXED_SEED);
     let mut session = crate::session::Session::new_game(ctx.game.own.clone(), seed);
     let _ = crate::session::saves::write(&mut ctx.storage, &session.prepare_save(now));
-    Some(crate::session::open(session))
+    Some(crate::session::open(ctx, session))
 }
 
 /// Every screen the stages can show, for the check that the game's

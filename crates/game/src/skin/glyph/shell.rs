@@ -2,16 +2,17 @@
 //! ground, the sidebar ([`super::sidebar`]), the header
 //! ([`super::header`]), the page's frame and its body (its page's
 //! painter: [`super::cards`], [`super::workbench`], the log in
-//! [`super::toasts`]), the help row, its keys in the palette's key colour;
-//! then over the page the modal ([`super::modal`]), and the floaters and
-//! toasts ([`super::toasts`]), which stay live over a modal.
+//! [`super::toasts`]), the hint row; then over the page the modal ([`super::modal`]), and the floaters and
+//! toasts ([`super::toasts`]), which stay live over a modal; and last what
+//! the pointer is over, lit ([`super::hover`]).
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rgb};
+use shuyi::prelude::{Cell, GlyphBuffer, Rect, Rgb};
+use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankLayout;
 use crate::shell::layout::{Region, ShellLayout};
-use crate::skin::{FrameKind, Ink, Look, Skin};
-use crate::view::{HelpSpan, PageView, ShellView};
+use crate::skin::{FrameKind, Ink, Look, Skin, target};
+use crate::view::{ButtonView, PageView, ShellView};
 
 /// `text` cut to `cols` characters.
 pub fn fit(text: &str, cols: i32) -> String {
@@ -33,14 +34,39 @@ pub fn print_to(buf: &mut GlyphBuffer, x: i32, y: i32, right: i32, text: &str, i
     x + cols(&text)
 }
 
+/// Paints `button` from `(x, y)`, a hit of `widget`'s `item`: its words on
+/// a ground of their own, the lit one's bright, a disabled one's spent.
+/// Says the column after it.
+pub fn button(
+    button: &ButtonView,
+    (x, y, right): (i32, i32, i32),
+    (widget, item): (WidgetKey, u32),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) -> i32 {
+    let w = (cols(&button.label) + 2).min(right - x);
+    if w <= 0 {
+        return x;
+    }
+    let (ink, ground) = match (button.enabled, button.lit) {
+        (false, _) => (Ink::Ash, Ink::Well),
+        (true, true) => (Ink::Ground, Ink::Ochre),
+        (true, false) => (Ink::Parchment, Ink::Well),
+    };
+    let r = Region::new(Rect::new(x, y, w, 1), buf.spec().cell_px());
+    buf.fill_rect(r.cells, Cell::new(' ', look.ink(ink), look.ink(ground)));
+    print_to(buf, x + 1, y, x + w, &button.label, look.ink(ink));
+    target(buf, &r, widget, item);
+    x + w
+}
+
 /// Paints `view` on `buf` through `skin`, its parts where `layout` puts
-/// them; the help row's keys in `key`.
+/// them.
 pub fn paint(
     skin: &dyn Skin,
     view: &ShellView,
     layout: &ShellLayout,
     look: &Look,
-    key: Rgb,
     buf: &mut GlyphBuffer,
 ) {
     let ground = look.ink(Ink::Ground);
@@ -50,35 +76,40 @@ pub fn paint(
     skin.frame(FrameKind::Panel, &layout.page, look, buf);
     let body = layout.page.inset(1);
     match &view.page {
-        PageView::Cards(cards) => super::cards::paint(skin, cards, &body, look, buf),
-        PageView::Workbench(bench) => super::workbench::paint(skin, bench, &body, look, buf),
-        PageView::Log(log) => super::toasts::log(log, &layout.page, look, buf),
-        PageView::Bank(page) => {
-            super::bank::paint(skin, page, &BankLayout::of(&layout.page), look, buf);
+        PageView::Cards(cards) => super::cards::paint(skin, cards, view.scroll, &body, look, buf),
+        PageView::Workbench(bench) => {
+            super::workbench::paint(skin, bench, view.scroll, &body, look, buf);
         }
-        PageView::Shop(page) => super::shop::paint(skin, page, &layout.page, look, buf),
-        PageView::Combat(page) => super::combat::paint(skin, page, &body, look, buf),
+        PageView::Log(log) => super::toasts::log(log, view.scroll, &layout.page, look, buf),
+        PageView::Bank(page) => {
+            let parts = BankLayout::of(&layout.page);
+            super::bank::paint(skin, page, view.scroll, &parts, look, buf);
+        }
+        PageView::Shop(page) => {
+            super::shop::paint(skin, page, view.scroll, &layout.page, look, buf);
+        }
+        PageView::Combat(page) => super::combat::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
         PageView::Character(page) => super::character::paint(skin, page, &body, look, buf),
-        PageView::Settings(page) => super::settings::paint(page, &body, look, buf),
+        PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}
     }
-    help(&view.help, &layout.help, look, key, buf);
+    let hint = layout.hint.cells;
+    let ink = look.ink(Ink::Dim);
+    print_to(
+        buf,
+        hint.x + 1,
+        hint.y,
+        layout.hint.right(),
+        &view.hint,
+        ink,
+    );
     if let Some(modal) = &view.modal {
         super::modal::paint(skin, modal, &layout.page, &layout.modal, look, buf);
     }
     super::toasts::floaters(&view.floaters, &layout.page, &layout.toasts, look, buf);
     super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
-}
-
-/// The help row: plain words dim, keys in `key`.
-fn help(spans: &[HelpSpan], region: &Region, look: &Look, key: Rgb, buf: &mut GlyphBuffer) {
-    let y = region.cells.y;
-    let mut x = region.cells.x + 1;
-    for span in spans {
-        let ink = if span.key { key } else { look.ink(Ink::Dim) };
-        x = print_to(buf, x, y, region.right(), &span.text, ink);
-    }
+    super::hover::paint(view.hover, look, buf);
 }
 
 #[cfg(test)]

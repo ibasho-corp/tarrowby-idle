@@ -1,0 +1,54 @@
+//! The hint row (architecture §13.5): what a click does on the thing under
+//! the pointer, in words. It names no key (ADR-0011); over nothing to
+//! click it is empty.
+
+use crate::skin::widget;
+use crate::text::Text;
+use crate::view::header::MENU;
+use crate::view::sidebar::RowKind;
+use crate::view::{HoverRef, PageView, ShellView};
+
+/// The hint of `view`'s frame for what the pointer is over.
+pub fn of(view: &ShellView, text: &Text<'_>) -> String {
+    let Some(over) = view.hover else {
+        return String::new();
+    };
+    let ctx = text.ctx();
+    let item = usize::try_from(over.item).unwrap_or(usize::MAX);
+    let key = match over {
+        HoverRef { widget, item: MENU } if widget == widget::HEADER.0 => "hint.menu",
+        HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
+            let Some(row) = view.sidebar.rows.get(item) else {
+                return String::new();
+            };
+            let key = match (row.kind, row.open) {
+                (RowKind::Group, Some(true)) => "hint.fold",
+                (RowKind::Group, _) => "hint.unfold",
+                _ => "hint.page",
+            };
+            // check-text: not a data name, the row's words from its text key
+            return ctx.text_with(key, &[("name", &row.name)]);
+        }
+        HoverRef { widget, .. } if widget == widget::CARD.0 => {
+            let PageView::Cards(cards) = &view.page else {
+                return String::new();
+            };
+            match cards.cards.get(item) {
+                Some(card) if card.active => "hint.stop",
+                Some(card) if card.locked.is_some() => "hint.locked",
+                _ => "hint.start",
+            }
+        }
+        HoverRef { widget, .. } => match widget {
+            w if w == widget::TAB.0 => "hint.tab",
+            w if w == widget::RECIPE.0 => "hint.recipe",
+            w if w == widget::SLOT.0 => "hint.slot",
+            w if w == widget::OFFER.0 => "hint.offer",
+            w if w == widget::CREATURE.0 => "hint.fight",
+            w if w == widget::TOAST.0 => "hint.toast",
+            w if w == widget::SCROLL.0 => "hint.scroll",
+            _ => return String::new(),
+        },
+    };
+    text.get(key)
+}

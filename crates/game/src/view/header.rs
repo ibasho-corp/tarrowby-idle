@@ -2,7 +2,8 @@
 //! skill to all six decimals, the coins and the bank's slots; then the
 //! active strip, shown on every page: what is running, how far its
 //! current attempt is and the time left, the spark marker, and the
-//! stamina, hunger and Rested meters.
+//! stamina, hunger and Rested meters. The **Menu** button at its right end
+//! opens the game's menu ([`crate::shell::pause`]).
 
 use rules::Sim;
 use rules::state::Activity;
@@ -14,6 +15,10 @@ use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::shell::intent::PageRef;
 use crate::text::Text;
+
+/// The `HEADER` hit's item of the Menu button; the rest of the header is
+/// item 0.
+pub const MENU: u32 = 1;
 
 /// A page's lead skill in the header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -104,6 +109,8 @@ pub struct HeaderView {
     pub idle: String,
     /// Stamina, hunger and Rested.
     pub meters: Vec<MeterView>,
+    /// The words of the Menu button.
+    pub menu: String,
 }
 
 /// The header of `sim`'s world on page `page`.
@@ -139,6 +146,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
         meters: meters(sim, text),
+        menu: text.get("shell.menu"),
     }
 }
 

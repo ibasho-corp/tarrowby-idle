@@ -3,12 +3,38 @@
     export: (
         label: "Export the save",
         enabled: true,
-        focused: false,
+        lit: false,
     ),
     import: None,
     drop_hint: None,
     web_note: None,
     notice: None,
+    display_title: "Picture and sound",
+    fullscreen: Some((
+        label: "Fullscreen",
+        on: false,
+        state: "Off",
+    )),
+    volumes: [
+        (
+            label: "Volume",
+            value: 100,
+            of: 100,
+            text: "100%",
+        ),
+        (
+            label: "Music",
+            value: 97,
+            of: 100,
+            text: "97%",
+        ),
+        (
+            label: "Sounds",
+            value: 97,
+            of: 100,
+            text: "97%",
+        ),
+    ],
     toasts_title: "Toasts",
     toasts: [
         (

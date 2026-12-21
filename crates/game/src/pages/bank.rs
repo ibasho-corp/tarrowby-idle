@@ -4,16 +4,14 @@
 //!
 //! A slot is 6 × 3 cells: the item's icon and count, its quality, and a
 //! bar of its quality band under them (a thin damage bar for a damaged
-//! tool, a frame in its rarity's ink). The engine has no slot grid or 2D
-//! focus yet (engine 2354, proposal P10), so the grid is the game's own: a
-//! `ListCursor` over its rows and a column beside it.
+//! tool, a frame in its rarity's ink). The engine has no slot grid yet
+//! (engine 2354, proposal P10), so the grid is the game's own; the shell
+//! scrolls it by its rows ([`crate::shell::scroll`]).
 //!
-//! The mouse: a click picks a slot, a right-click opens its item menu (Sell
-//! one, Sell all, Sell all of lower quality, Lock), a shift-click (the
-//! click's `held` has `Bulk`) sells the whole slot. The keys reach the
-//! same: the arrows move over the grid, `Confirm` picks, `ItemMenu` opens
-//! the menu, the detail pane's buttons are a region of their own, `Search`
-//! types into the search box, and `NextTab`/`PrevTab` change the tab.
+//! A click picks a slot, whose detail has the sale buttons; a right-click
+//! opens its item menu (Sell one, Sell all, Sell all of lower quality,
+//! Lock), closed by its close mark or a click anywhere else. A click on the
+//! search box types into it, until Enter or a click elsewhere.
 //!
 //! The item menu and the search box are drawn by the page itself, over the
 //! grid: the shell's modal layer (ticket 0405) wasn't on this page's base.
@@ -28,12 +26,10 @@ use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
 use shuyi::prelude::{Ctx, FrameInput};
 use shuyi::ui::input::PointerInput;
-use shuyi::ui::widgets::list::ListCursor;
 use shuyi::ui::widgets::name_entry::{NameBox, NameEvent, NameRules};
 
 use crate::Data;
 use crate::fmt::Fmt;
-use crate::shell::focus::Focus;
 use crate::shell::intent::Intent;
 use crate::shell::layout::{Region, Size};
 use crate::shell::state::UiState;
@@ -89,10 +85,8 @@ pub struct BankUi {
     pub typing: Option<NameBox>,
     /// The slot picked.
     pub picked: Option<Holding>,
-    /// The slot whose item menu is open, and the menu's focused row.
-    pub menu: Option<(Holding, u8)>,
-    /// The grid's rows: the focused row and the window shown.
-    pub rows: ListCursor,
+    /// The slot whose item menu is open.
+    pub menu: Option<Holding>,
     /// What the player has seen; anything else is marked new. `None`
     /// until the shell first fills it, which marks nothing new.
     pub seen: Option<BTreeSet<Holding>>,
@@ -153,8 +147,6 @@ pub enum SlotMark {
     New,
     /// The slot picked.
     Selected,
-    /// The slot the keys are on.
-    Focused,
 }
 
 /// The picked slot's detail.
@@ -191,6 +183,8 @@ pub struct ItemDetailView {
 pub struct BankMenuView {
     /// The slot's place among the slots.
     pub slot: u16,
+    /// Its close mark.
+    pub close: String,
     /// Its rows: as the detail's buttons.
     pub rows: Vec<ButtonView>,
 }
@@ -213,8 +207,6 @@ pub struct BankView {
     pub cols: u8,
     /// Rows of the grid shown.
     pub rows: u8,
-    /// The first row shown.
-    pub scroll: u16,
     /// Slots used and how many there are.
     pub used: (u16, u16),
     /// The slots, as text.
@@ -443,22 +435,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
-    let slots: Vec<SlotView> = kept
-        .iter()
-        .enumerate()
-        .map(|(n, h)| slot_view(sim, ui, h, u16::try_from(n).unwrap_or(u16::MAX), fmt))
-        .collect();
+    let slots: Vec<SlotView> = kept.iter().map(|h| slot_view(sim, ui, h, fmt)).collect();
     let (detail, menu) = detail_and_menu(sim, ui, &all, &slots, text, fmt);
     let used = (sim.world.bank.used(), sim.world.bank.slots);
     let ctx = text.ctx();
     let cols = layout.cols();
-    let shown = u16::from(layout.rows());
-    let grid_rows = u16::try_from(slots.len())
-        .unwrap_or(u16::MAX)
-        .div_ceil(u16::from(cols));
-    let scroll = u16::try_from(bank_ui.rows.first_shown())
-        .unwrap_or(0)
-        .min(grid_rows.saturating_sub(shown));
     let searching = bank_ui.typing.is_some();
     let search = match &bank_ui.typing {
         Some(typing) => typing.name().to_owned(),
@@ -479,7 +460,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         slots,
         cols,
         rows: layout.rows(),
-        scroll,
         used,
         used_text: ctx.text_with("bank.used", &[("used", &used.0), ("slots", &used.1)]),
         value: ctx.text_with("bank.value", &[("coins", &fmt.coins(total))]),
@@ -488,14 +468,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     }
 }
 
-/// The slot of `h`, place `n` among the slots shown.
-fn slot_view(sim: &Sim, ui: &UiState, h: &Held, n: u16, fmt: &Fmt) -> SlotView {
+/// The slot of `h`.
+fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
     let content = &sim.content;
     let bank_ui = &ui.bank;
-    let focus = match ui.focus {
-        Focus::Body(i) => Some(i),
-        _ => None,
-    };
     let def = content.items.get(h.item);
     SlotView {
         holding: h.holding,
@@ -523,7 +499,6 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, n: u16, fmt: &Fmt) -> SlotView {
                     .is_some_and(|seen| !seen.contains(&h.holding)),
             ),
             (SlotMark::Selected, bank_ui.picked == Some(h.holding)),
-            (SlotMark::Focused, focus == Some(n)),
         ]
         .into_iter()
         .filter_map(|(mark, on)| on.then_some(mark))
@@ -531,8 +506,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, n: u16, fmt: &Fmt) -> SlotView {
     }
 }
 
-/// The picked slot's detail (its buttons lit where the keys are) and the
-/// open item menu.
+/// The picked slot's detail and the open item menu.
 fn detail_and_menu(
     sim: &Sim,
     ui: &UiState,
@@ -542,25 +516,17 @@ fn detail_and_menu(
     fmt: &Fmt,
 ) -> (Option<ItemDetailView>, Option<BankMenuView>) {
     let bank_ui = &ui.bank;
-    let mut detail = bank_ui
+    let detail = bank_ui
         .picked
         .and_then(|p| all.iter().find(|h| h.holding == p))
         .map(|h| detail(sim, h, all, text, fmt));
-    if let (Some(d), Focus::Detail(i)) = (&mut detail, ui.focus)
-        && let Some(b) = d.buttons.get_mut(usize::from(i))
-    {
-        b.focused = true;
-    }
-    let menu = bank_ui.menu.and_then(|(holding, row)| {
+    let menu = bank_ui.menu.and_then(|holding| {
         let at = slots.iter().position(|s| s.holding == holding)?;
         let h = all.iter().find(|h| h.holding == holding)?;
-        let mut rows = buttons(sim, h, all, text);
-        if let Some(b) = rows.get_mut(usize::from(row)) {
-            b.focused = true;
-        }
         Some(BankMenuView {
             slot: u16::try_from(at).unwrap_or(u16::MAX),
-            rows,
+            close: text.get("modal.close"),
+            rows: buttons(sim, h, all, text),
         })
     });
     (detail, menu)
@@ -581,7 +547,7 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellBelow => lower,
                 Do::Lock => true,
             },
-            focused: false,
+            lit: false,
         })
         .collect()
 }
@@ -628,15 +594,6 @@ fn see(ui: &mut UiState, holding: Holding) {
     }
 }
 
-/// Focuses slot `n` of `view`, its row in the grid's cursor.
-fn focus_slot(view: &BankView, ui: &mut UiState, n: u16) {
-    let cols = u16::from(view.cols.max(1));
-    ui.focus = Focus::Body(n);
-    ui.bank.rows.set_len(usize::from(view.grid_rows()));
-    ui.bank.rows = std::mem::take(&mut ui.bank.rows).at(usize::from(n / cols));
-    ui.bank.rows.window(usize::from(view.rows));
-}
-
 /// Opens the search box on the search typed.
 fn open_search(ui: &mut UiState) {
     ui.bank.typing = Some(NameBox::new(
@@ -671,12 +628,6 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
             ui.bank.menu = None;
             return Vec::new();
         }
-        if p.moved
-            && let Some(row) = hit(p.over, widget::MODAL)
-            && let Some((holding, _)) = ui.bank.menu
-        {
-            ui.bank.menu = Some((holding, u8::try_from(row).unwrap_or(0)));
-        }
         return Vec::new();
     }
     let mut intents = Vec::new();
@@ -684,23 +635,24 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         && let Some(n) = hit(p.over, widget::SLOT)
         && let Some(slot) = view.slot(n)
     {
-        focus_slot(view, ui, n);
         see(ui, slot.holding);
     }
     if let Some(n) = hit(p.clicked, widget::SLOT)
         && let Some(slot) = view.slot(n)
     {
-        focus_slot(view, ui, n);
         see(ui, slot.holding);
-        if p.held.contains(Action::Bulk) {
-            intents.extend(act(view, n, Do::SellAll));
-        } else {
-            ui.bank.picked = Some(slot.holding);
-        }
+        ui.bank.picked = Some(slot.holding);
     }
     if let Some(tab) = hit(p.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(0)));
-        ui.bank.rows = ListCursor::default();
+    }
+    // A click anywhere but on the search box ends its typing: what was
+    // typed stays the search.
+    if p.pressed
+        && p.over
+            .is_none_or(|h| (h.widget, h.item) != (widget::BUTTON, SEARCH_BOX))
+    {
+        ui.bank.typing = None;
     }
     match p
         .clicked
@@ -710,19 +662,6 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         Some(SEARCH_BOX) => open_search(ui),
         Some(n) => intents.extend(press(view, ui, n.saturating_sub(1))),
         None => {}
-    }
-    if p.wheel != 0 && hit(p.over, widget::SLOT).is_some() {
-        let shown = usize::from(view.rows);
-        ui.bank.rows.set_len(usize::from(view.grid_rows()));
-        if ui.bank.rows.scroll_by(-p.wheel, shown, |_| true) {
-            let cols = u16::from(view.cols.max(1));
-            let row = u16::try_from(ui.bank.rows.focus()).unwrap_or(0);
-            let col = match ui.focus {
-                Focus::Body(i) => i % cols,
-                _ => 0,
-            };
-            ui.focus = Focus::Body(row * cols + col);
-        }
     }
     intents
 }
@@ -748,120 +687,21 @@ fn press(view: &BankView, ui: &UiState, n: u32) -> Vec<Intent> {
     }
 }
 
-/// What `action` asks of the bank while the keys' focus is on it; `None`
-/// for one it has no use for (Left at the grid's first column goes to the
-/// sidebar).
-pub fn action(view: &BankView, ui: &mut UiState, action: Action) -> Option<Vec<Intent>> {
-    if let Some((holding, row)) = ui.bank.menu {
-        let last = u8::try_from(Do::ALL.len() - 1).unwrap_or(0);
-        match action {
-            Action::UP => ui.bank.menu = Some((holding, row.saturating_sub(1))),
-            Action::DOWN => ui.bank.menu = Some((holding, (row + 1).min(last))),
-            Action::CONFIRM => {
-                ui.bank.menu = None;
-                let menu = view.menu.as_ref()?;
-                let enabled = menu.rows.get(usize::from(row)).is_some_and(|b| b.enabled);
-                let what = *Do::ALL.get(usize::from(row))?;
-                return Some(if enabled {
-                    act(view, menu.slot, what)
-                } else {
-                    Vec::new()
-                });
-            }
-            _ => {}
-        }
-        return Some(Vec::new());
-    }
-    let tabs = u8::try_from(TABS.len()).unwrap_or(1);
-    match action {
-        Action::NextTab => return Some(vec![Intent::Tab((view.tab + 1) % tabs)]),
-        Action::PrevTab => return Some(vec![Intent::Tab((view.tab + tabs - 1) % tabs)]),
-        Action::Search => {
-            open_search(ui);
-            return Some(Vec::new());
-        }
-        _ => {}
-    }
-    match ui.focus {
-        Focus::Detail(i) => detail_action(view, ui, i, action),
-        _ => grid_action(view, ui, action),
-    }
-}
-
-/// The keys on the grid: the arrows move, `Confirm` picks, `ItemMenu`
-/// opens the menu.
-fn grid_action(view: &BankView, ui: &mut UiState, action: Action) -> Option<Vec<Intent>> {
-    let cols = u16::from(view.cols.max(1));
-    let len = u16::try_from(view.slots.len()).unwrap_or(u16::MAX);
-    let at = match ui.focus {
-        Focus::Body(i) => i.min(len.saturating_sub(1)),
-        _ => 0,
-    };
-    let to = match action {
-        Action::LEFT if at % cols == 0 => return None,
-        Action::LEFT => at - 1,
-        Action::RIGHT => (at + 1).min(len.saturating_sub(1)),
-        Action::UP => at.checked_sub(cols).unwrap_or(at),
-        Action::DOWN if at + cols < len => at + cols,
-        Action::DOWN => at,
-        Action::CONFIRM => {
-            if let Some(slot) = view.slot(at) {
-                ui.bank.picked = Some(slot.holding);
-                see(ui, slot.holding);
-            }
-            return Some(Vec::new());
-        }
-        Action::ItemMenu => {
-            if let Some(slot) = view.slot(at) {
-                ui.bank.menu = Some((slot.holding, 0));
-            }
-            return Some(Vec::new());
-        }
-        _ => return None,
-    };
-    focus_slot(view, ui, to);
-    Some(Vec::new())
-}
-
-/// The keys on the detail pane: Up and Down over its buttons, `Confirm`
-/// presses one.
-fn detail_action(
-    view: &BankView,
-    ui: &mut UiState,
-    at: u16,
-    action: Action,
-) -> Option<Vec<Intent>> {
-    let last = u16::try_from(Do::ALL.len() - 1).unwrap_or(0);
-    match action {
-        Action::UP => ui.focus = Focus::Detail(at.saturating_sub(1)),
-        Action::DOWN => ui.focus = Focus::Detail((at + 1).min(last)),
-        Action::CONFIRM => return Some(press(view, ui, u32::from(at))),
-        _ => return None,
-    }
-    Some(Vec::new())
-}
-
 /// Opens the item menu of the slot `n` the pointer is on (a right-click).
 pub fn menu_at(view: &BankView, ui: &mut UiState, n: u16) {
     if let Some(slot) = view.slot(n) {
-        focus_slot(view, ui, n);
-        ui.bank.menu = Some((slot.holding, 0));
+        see(ui, slot.holding);
+        ui.bank.menu = Some(slot.holding);
     }
 }
 
-/// Closes the menu or the search box, if one is open: what `Cancel` does
-/// first on the bank. Says whether it did.
-pub fn close(ui: &mut UiState) -> bool {
-    ui.bank.menu.take().is_some() || ui.bank.typing.take().is_some()
-}
-
-/// Types into the search box, if it is open; says whether it is (then the
-/// frame's actions are the box's). `Done` keeps the search, the box's
-/// cancel clears it.
-pub fn type_search(ui: &mut UiState, input: &FrameInput<Action>, ctx: &mut Ctx<Data>) -> bool {
+/// Types into the search box, if it is open: `Done` keeps the search, the
+/// box's cancel clears it.
+pub fn type_search(ui: &mut UiState, input: &FrameInput<Action>, ctx: &mut Ctx<Data>) {
     let Some(typing) = &mut ui.bank.typing else {
-        return false;
+        return;
     };
+    let before = ui.bank.query.clone();
     match typing.handle(input, ctx) {
         NameEvent::Open => ui.bank.query = typing.name().to_owned(),
         NameEvent::Done => {
@@ -873,6 +713,7 @@ pub fn type_search(ui: &mut UiState, input: &FrameInput<Action>, ctx: &mut Ctx<D
             ui.bank.typing = None;
         }
     }
-    ui.bank.rows = ListCursor::default();
-    true
+    if ui.bank.query != before {
+        ui.scrolls.remove(&ui.page);
+    }
 }

@@ -7,8 +7,10 @@
 //! reload; the session plays the frame's ticks and the wall clock (and
 //! the save is written when it asks); the view is built; input becomes
 //! [`intent::Intent`]s; the intents become commands, a page change, a
-//! modal, or (`Cancel` at the top) a save and the engine's pause menu.
-//! Time spent under the pause menu is credited when the shell is back on
+//! modal, or (the header's Menu button) a save and the game's menu
+//! ([`pause`]). It reads the pointer alone, never a key (ADR-0011), but
+//! for what is typed in the bank's search box.
+//! Time spent under the menu is credited when the shell is back on
 //! top: the wall clock's gap. The view is built again, so the tools'
 //! scene (`play.ron`'s `/scene/data/...`) shows the frame's outcome.
 //!
@@ -17,10 +19,12 @@
 
 #[cfg(feature = "tools")]
 pub mod cheats;
-pub mod focus;
+pub mod hint;
 pub mod intent;
 pub mod layout;
 pub mod modal;
+pub mod pause;
+pub mod scroll;
 pub mod state;
 pub mod toasts;
 
@@ -29,26 +33,24 @@ use std::sync::Arc;
 use rules::event::StopReason;
 use rules::{Content, Event, Refusal};
 use shuyi::prelude::*;
-use shuyi::ui::frame::Hit;
-use shuyi::ui::frame::color::KEY;
-use shuyi::ui::screens::run::{PauseMenu, RunChoice};
+use shuyi::ui::input::PointerInput;
 use shuyi::ui::storage::StorageError;
 
 use crate::fmt::Fmt;
-use crate::pages::settings::Notice;
+use crate::pages::settings::{self, Notice};
 use crate::pages::{bank, combat};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::glyph::GlyphSkin;
-use crate::skin::{Ink, Look, widget};
+use crate::skin::{Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::view::sidebar::{self, SidebarParts};
-use crate::view::{FocusRegion, ShellView, header, help_spans};
+use crate::view::{HoverRef, ScrollView, ShellView, header};
 use crate::{Data, clock};
 
-use focus::Focus;
 use intent::{Intent, ModalOpen, SelectRef};
 use layout::{Region, ShellLayout};
+use pause::{PauseChoice, PauseMenu};
 use state::UiState;
 
 /// The live world's screen.
@@ -63,6 +65,9 @@ pub struct Shell {
     own: Arc<Content>,
     /// Why the last save failed, until one works.
     save_failed: Option<StorageError>,
+    /// The clicks a debug channel asked for, one a frame.
+    #[cfg(feature = "tools")]
+    script: std::collections::VecDeque<cheats::Click>,
 }
 
 impl Shell {
@@ -81,6 +86,8 @@ impl Shell {
             view: ShellView::default(),
             own,
             save_failed: None,
+            #[cfg(feature = "tools")]
+            script: std::collections::VecDeque::new(),
         }
     }
 
@@ -147,134 +154,67 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
+        let layout = Self::layout(ctx);
         let rows = sidebar::rows(sim, &ui.folded);
         let footer = sidebar::char_lines(sim, &text, fmt.decimal()).len();
-        let shown = SidebarParts::of(&Self::layout(ctx).sidebar, footer).list_rows();
-        ui.sidebar.set_len(rows.len());
-        let window = ui.sidebar.window(shown);
-        let focused = (ui.focus == Focus::Sidebar).then(|| ui.sidebar.focus());
+        let shown = SidebarParts::of(&layout.sidebar, footer).list_rows();
+        let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
+        ui.sidebar_scroll = side.first;
         let page = intent::page_view(&ui.page, &text, sim, ui);
-        let help = match ui.focus.region() {
-            FocusRegion::Sidebar => "shell.help_sidebar",
-            _ => "shell.help",
-        };
+        let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
+        if ui.scroll() != scroll.first {
+            ui.scrolls.insert(ui.page.clone(), scroll.first);
+        }
+        let modal = modal::shown(sim, ui, &layout.modal, &text, &fmt);
+        ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
         *view = ShellView {
-            sidebar: sidebar::build(
-                sim,
-                &rows,
-                &ui.folded,
-                &ui.page,
-                window.start,
-                shown,
-                focused,
-                &text,
-                &fmt,
-            ),
+            sidebar: sidebar::build(sim, &rows, &ui.folded, &ui.page, side, &text, &fmt),
             header: header::build(sim, &ui.page, &text, &fmt),
             page,
-            help: help_spans(&ctx.text_styled(help, &[])),
+            scroll,
+            hint: String::new(),
             toasts: ui.toasts.views(&text, &fmt),
             floaters: ui.toasts.floater_views(),
-            modal: modal::shown(sim, ui, &text, &fmt),
-            focus: ui.focus.view(ui.sidebar.focus()),
+            modal,
+            hover: ui.hover,
         };
+        view.hint = hint::of(view, &text);
     }
 
-    /// The intents of this frame's input, the keys' focus moved on the
-    /// way: the pointer first (hover moves the focus only on a frame it
-    /// moved), then each action in turn. While the page takes typing
-    /// (`typing`, the bank's search box), the actions are the box's.
-    fn input(&mut self, input: &FrameInput<Action>, typing: bool) -> Vec<Intent> {
+    /// The intents of this frame's pointer, `other` when a button besides
+    /// the first went down (a right-click). A scroll bar takes it first,
+    /// then a modal, then what it landed on.
+    fn input(&mut self, pointer: &PointerInput, other: bool, layout: &ShellLayout) -> Vec<Intent> {
         let Shell { ui, view, .. } = self;
+        let barred = scroll::pointer(view, layout, ui, pointer);
+        ui.hover = pointer.over.filter(|_| ui.grab.is_none()).map(HoverRef::of);
         let mut intents = Vec::new();
-        let shown = usize::from(view.sidebar.shown);
-        if let Some(pointer) = input.pointer() {
-            // A modal takes the pointer first; a toast's click takes it
-            // away.
-            if let Some(modal) = &view.modal {
-                intents.extend(modal::pointer(modal, ui, pointer));
-            }
-            if let Some(hit) = pointer.clicked.filter(|h| h.widget == widget::TOAST) {
-                ui.toasts
-                    .dismiss(usize::try_from(hit.item).unwrap_or(usize::MAX));
-            }
-            let sidebar_row = |hit: Option<Hit>| {
-                hit.filter(|h| h.widget == widget::SIDEBAR)
-                    .and_then(|h| usize::try_from(h.item).ok())
-            };
-            if pointer.moved
-                && let Some(row) = sidebar_row(pointer.over)
-            {
-                ui.focus = Focus::Sidebar;
-                ui.sidebar = std::mem::take(&mut ui.sidebar).at(row);
-            }
-            if let Some(row) = sidebar_row(pointer.clicked) {
-                ui.focus = Focus::Sidebar;
-                ui.sidebar = std::mem::take(&mut ui.sidebar).at(row);
-                intents.extend(focus::row_intent(&view.sidebar, row));
-            }
-            if pointer.wheel != 0 && sidebar_row(pointer.over).is_some() {
-                ui.sidebar.scroll_by(-pointer.wheel, shown, |_| true);
-            }
-            if view.modal.is_none() {
-                intents.extend(intent::page_pointer(&view.page, ui, pointer));
+        if barred {
+            return intents;
+        }
+        if let Some(modal) = &view.modal {
+            intents.extend(modal::pointer(modal, ui, pointer));
+        }
+        if let Some(hit) = pointer.clicked {
+            let item = usize::try_from(hit.item).unwrap_or(usize::MAX);
+            match hit.widget {
+                widget::TOAST => ui.toasts.dismiss(item),
+                widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
+                widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
+                _ => {}
             }
         }
-        let page_regions = intent::page_regions(&view.page);
-        let actions: &[Action] = if typing { &[] } else { &input.actions };
-        for &action in actions {
-            let closable = view.modal.as_ref().map(crate::view::ModalView::closable);
-            if closable.is_none() {
-                if action == Action::CANCEL && intent::page_close(&view.page, ui) {
-                    continue;
-                }
-                if action == Action::ItemMenu
-                    && intent::page_item_menu(&view.page, ui, input.pointer().and_then(|p| p.over))
-                {
-                    continue;
-                }
+        if view.modal.is_none() {
+            if other && intent::page_item_menu(&view.page, ui, pointer.over) {
+                return intents;
             }
-            if action == Action::CANCEL {
-                intents.push(if closable == Some(true) {
-                    Intent::Close
-                } else {
-                    Intent::Pause
-                });
-                continue;
-            }
-            // Under a modal the keys reach nothing else.
-            if closable.is_some() {
-                continue;
-            }
-            if let Some(page) = intent::shortcut(action) {
-                if view.sidebar.rows.iter().any(|row| row.id == page.id()) {
-                    intents.push(Intent::Open(page));
-                }
-                continue;
-            }
-            if matches!(action, Action::NextRegion | Action::PrevRegion) {
-                let regions = focus::regions(page_regions);
-                ui.focus = focus::step_region(ui.focus, &regions, action == Action::NextRegion);
-                continue;
-            }
-            if ui.focus == Focus::Sidebar {
-                intents.extend(
-                    focus::sidebar_action(&view.sidebar, ui, action, page_regions)
-                        .unwrap_or_default(),
-                );
-            } else {
-                match intent::page_action(&view.page, ui, action) {
-                    Some(more) => intents.extend(more),
-                    None if action == Action::LEFT => ui.focus = Focus::Sidebar,
-                    None => {}
-                }
-            }
+            intents.extend(intent::page_pointer(&view.page, ui, pointer));
         }
         intents
     }
 
     /// Carries out `intents`: the last of them that pauses saves and
-    /// opens the pause menu.
+    /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
         let mut pause = false;
         for intent in intents {
@@ -286,6 +226,7 @@ impl Shell {
                 Intent::Open(page) => {
                     self.ui.page = page;
                     self.ui.bank.menu = None;
+                    self.ui.bank.typing = None;
                     self.ui.shop.pick = None;
                 }
                 Intent::Tab(tab) => {
@@ -300,7 +241,6 @@ impl Shell {
                 Intent::Modal(modal) => self.ui.open(modal),
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
-                Intent::Scroll(rows) => self.ui.scroll(rows),
                 Intent::Fold(group) => self.ui.fold(&group),
                 Intent::Export => {
                     saves::offer(ctx, &self.session, clock::now_ms());
@@ -310,17 +250,35 @@ impl Shell {
                     saves::ask(ctx);
                     self.ui.notice = Some(Notice::Asked);
                 }
-                Intent::ToggleToast(kind) => {
+                Intent::SwitchToast(kind) => {
                     let on = self.ui.toasts.off.contains(&kind);
                     self.ui.toasts.set_on(kind, on);
+                }
+                // A setting that can't be written holds until the game
+                // closes.
+                Intent::Fullscreen(on) => {
+                    let _ = ctx.change_settings(|s| s.fullscreen = on);
+                }
+                Intent::Volume(group, volume) => {
+                    if let Some((id, _)) = settings::VOLUMES.get(group) {
+                        ctx.preview_volume(id, volume);
+                        let _ = ctx.keep_settings();
+                    }
                 }
             }
         }
         if pause {
-            self.save(ctx);
-            return Transition::Push(Box::new(PauseMenu::new()));
+            return self.menu(ctx);
         }
         Transition::None
+    }
+
+    /// Saves, and opens the game's menu, which says how the save went.
+    fn menu(&mut self, ctx: &mut Ctx<Data>) -> Transition<Data> {
+        self.save(ctx);
+        self.ui.hover = None;
+        self.ui.grab = None;
+        Transition::Push(Box::new(PauseMenu::new(self.save_failed.is_none())))
     }
 
     /// Shows what a frame did: its events as toasts and floaters; an away
@@ -380,28 +338,32 @@ impl Shell {
             .map(str::to_owned)
             .collect();
         for id in on {
-            if id == cheats::CLICK_FIRST {
-                continue;
-            }
             ctx.debug_view.set(&id, false);
             cheats::run(&mut self.session, &id);
         }
+        let clicks: Vec<String> = ctx
+            .debug_view
+            .on()
+            .filter(|id| id.starts_with(cheats::CLICK))
+            .map(str::to_owned)
+            .collect();
+        for id in clicks {
+            ctx.debug_view.set(&id, false);
+            self.script.extend(cheats::clicks(&id));
+        }
     }
 
-    /// The intents of the click channel, once, as a click on the frame's
-    /// view gives them: the first card's, or a workbench's button.
+    /// The intents of the script's next click, as the pointer's gives
+    /// them.
     #[cfg(feature = "tools")]
-    fn debug_click(&self, ctx: &mut Ctx<Data>) -> Vec<Intent> {
-        use crate::view::PageView;
-        if !ctx.debug_view.is_on(cheats::CLICK_FIRST) {
+    fn scripted(&mut self, layout: &ShellLayout) -> Vec<Intent> {
+        let Some(click) = self.script.pop_front() else {
             return Vec::new();
-        }
-        ctx.debug_view.set(cheats::CLICK_FIRST, false);
-        match &self.view.page {
-            PageView::Cards(view) => crate::pages::cards::click(view, 0),
-            PageView::Workbench(view) => crate::pages::workbench::press(view),
-            _ => Vec::new(),
-        }
+        };
+        let Some((pointer, other)) = click.pointer(&self.view) else {
+            return Vec::new();
+        };
+        self.input(&pointer, other, layout)
     }
 }
 
@@ -410,27 +372,9 @@ impl Screen<Data> for Shell {
         Self::NAME
     }
 
+    /// None: it reads the pointer alone (ADR-0011).
     fn actions(&self) -> Option<Vec<Action>> {
-        Some(vec![
-            Action::UP,
-            Action::DOWN,
-            Action::LEFT,
-            Action::RIGHT,
-            Action::CONFIRM,
-            Action::CANCEL,
-            Action::NextRegion,
-            Action::PrevRegion,
-            Action::NextTab,
-            Action::PrevTab,
-            Action::ItemMenu,
-            Action::Bulk,
-            Action::Search,
-            Action::GoBank,
-            Action::GoShop,
-            Action::GoCharacter,
-            Action::GoCombat,
-            Action::GoLog,
-        ])
+        Some(Vec::new())
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
@@ -448,26 +392,46 @@ impl Screen<Data> for Shell {
         self.ui.toasts.tick(input.ticks());
         self.show_frame(ctx, out);
         self.rebuild(ctx);
-        let typing =
-            self.ui.page == intent::PageRef::Bank && bank::type_search(&mut self.ui, input, ctx);
+        if self.ui.page == intent::PageRef::Bank {
+            bank::type_search(&mut self.ui, input, ctx);
+        }
+        let layout = Self::layout(ctx);
+        // The mouse's other buttons come as presses of their own.
+        let other = input.pressed_chords().iter().any(|c| c.key.is_mouse());
         #[cfg_attr(
             not(feature = "tools"),
-            expect(unused_mut, reason = "the click channel's")
+            expect(unused_mut, reason = "the click script's")
         )]
-        let mut intents = self.input(input, typing);
+        let mut intents = if let Some(pointer) = input.pointer() {
+            self.input(pointer, other, &layout)
+        } else {
+            self.ui.hover = None;
+            Vec::new()
+        };
         #[cfg(feature = "tools")]
-        intents.extend(self.debug_click(ctx));
+        intents.extend(self.scripted(&layout));
         let transition = self.run(ctx, intents);
         self.rebuild(ctx);
         transition
     }
 
-    /// Back on top: from the pause menu's "back to the title", save and
-    /// leave; else go on (the wall clock credits the time it was covered).
+    /// Back on top from the game's menu: does what was chosen there, and
+    /// goes on (the wall clock credits the time it was covered).
     fn uncovered(&mut self, ctx: &mut Ctx<Data>, result: Option<ScreenResult>) -> Transition<Data> {
-        if result.and_then(ScreenResult::take::<RunChoice>) == Some(RunChoice::Title) {
-            self.save(ctx);
-            return Transition::Pop;
+        match result.and_then(ScreenResult::take::<PauseChoice>) {
+            Some(PauseChoice::Save) => return self.menu(ctx),
+            Some(PauseChoice::Title) => {
+                self.save(ctx);
+                return Transition::Pop;
+            }
+            Some(PauseChoice::Quit) => {
+                self.save(ctx);
+                return Transition::Quit;
+            }
+            Some(PauseChoice::Settings) => {
+                self.run(ctx, vec![Intent::Open(intent::PageRef::Settings)]);
+            }
+            Some(PauseChoice::Resume) | None => {}
         }
         self.rebuild(ctx);
         Transition::None
@@ -475,9 +439,8 @@ impl Screen<Data> for Shell {
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
         let look = Look::of(ctx);
-        let key = ctx.palette.lookup(KEY).unwrap_or(look.ink(Ink::Ochre));
         let layout = ShellLayout::of(buf);
-        crate::skin::glyph::shell::paint(GlyphSkin::game(), &self.view, &layout, &look, key, buf);
+        crate::skin::glyph::shell::paint(GlyphSkin::game(), &self.view, &layout, &look, buf);
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {

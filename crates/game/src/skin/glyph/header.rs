@@ -2,14 +2,16 @@
 //! title, its lead skill with the decimals dimmed, the coins and the
 //! bank's slots on the right), the active strip (what runs, a pixel bar,
 //! the time left, the spark mark, and the meters on the right), and a rule
-//! under them. The whole header is one hit, `HEADER`.
+//! under them, with the Menu button at the title line's end. The whole
+//! header is one hit, `HEADER`, and the button another (item [`MENU`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
-use super::shell::{cols, print_to};
+use super::shell::{button, cols, print_to};
 use crate::shell::layout::Region;
 use crate::skin::{Ink, Look, Skin, target, widget};
-use crate::view::HeaderView;
+use crate::view::header::MENU;
+use crate::view::{ButtonView, HeaderView};
 
 /// The running mark.
 const RUNNING: &str = "►";
@@ -41,7 +43,8 @@ pub fn paint(
         return;
     }
     let (x, end) = (r.x + 1, r.x + r.w - 1);
-    title_line(skin, view, x, r.y, end, look, buf);
+    let menu_at = (end - cols(&view.menu) - 2).max(x);
+    title_line(skin, view, x, r.y, menu_at - 2, look, buf);
     if r.h > 1 {
         strip(skin, view, region, r.y + 1, look, buf);
     }
@@ -50,6 +53,18 @@ pub fn paint(
         buf.print_fg(r.x, r.y + 2, &line, look.ink(Ink::Edge));
     }
     target(buf, region, widget::HEADER, 0);
+    let menu = ButtonView {
+        label: view.menu.clone(),
+        enabled: true,
+        lit: false,
+    };
+    button(
+        &menu,
+        (menu_at, r.y, end),
+        (widget::HEADER, MENU),
+        look,
+        buf,
+    );
 }
 
 /// Row 0: the page, its skill, the coins and the bank.

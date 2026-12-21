@@ -4,10 +4,9 @@
 //! opens its quantity picker (1, 10, 100, the most that can be bought),
 //! which shows the whole price and buys.
 //!
-//! The keys: Up and Down over the offers, `Confirm` opens the picker;
-//! in it Left and Right over its buttons, `Confirm` presses one, `Cancel`
-//! closes it. The picker is drawn by the page itself, as the bank's item
-//! menu is (the shell's modal layer, ticket 0405, wasn't on its base).
+//! The picker is drawn by the page itself, as the bank's item menu is (the
+//! shell's modal layer, ticket 0405, wasn't on its base); its close mark,
+//! its Cancel or a click outside it closes it.
 
 use rules::content::kinds::shop::{Give, Offer};
 use rules::refusal::Refusal;
@@ -18,11 +17,9 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
-use crate::shell::focus::Focus;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
-use crate::stages::Action;
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
@@ -40,9 +37,8 @@ const MOST: u32 = 9_999;
 /// The shop page's own state in the shell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShopUi {
-    /// The open picker: its offer, the count picked and its focused
-    /// button.
-    pub pick: Option<(u16, u32, u8)>,
+    /// The open picker: its offer and the count picked.
+    pub pick: Option<(u16, u32)>,
 }
 
 /// A tab: one shop.
@@ -73,8 +69,6 @@ pub struct OfferView {
     pub enabled: bool,
     /// Why not, if not.
     pub why: Option<String>,
-    /// The keys are on it.
-    pub focused: bool,
 }
 
 /// The open quantity picker.
@@ -91,7 +85,9 @@ pub struct QuantityPick {
     pub max: u32,
     /// The count and its whole price, in words.
     pub total: String,
-    /// 1, 10, 100, Max, Buy, Cancel.
+    /// Its close mark.
+    pub close: String,
+    /// 1, 10, 100, Max, Buy, Cancel: the count picked and Buy lit.
     pub buttons: Vec<ButtonView>,
 }
 
@@ -211,10 +207,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
         })
         .collect();
     let ctx = text.ctx();
-    let focus = match ui.focus {
-        Focus::Body(i) => Some(i),
-        _ => None,
-    };
     let defs: &[Offer] = if shops == 0 {
         &[]
     } else {
@@ -238,11 +230,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 }),
                 enabled: why.is_none(),
                 why,
-                focused: focus == Some(place),
             }
         })
         .collect();
-    let pick = ui.shop.pick.and_then(|(place, count, at)| {
+    let pick = ui.shop.pick.and_then(|(place, count)| {
         let offer = defs.get(usize::from(place))?;
         let max = most(sim, shop, place, offer);
         let bought = sim.world.shops.count(shop, place);
@@ -252,27 +243,24 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
             .map(|n| ButtonView {
                 label: ctx.text_with("shop.times", &[("count", n)]),
                 enabled: *n <= max,
-                focused: false,
+                lit: *n == count,
             })
             .collect();
         buttons.push(ButtonView {
             label: ctx.text_with("shop.max", &[("count", &max)]),
             enabled: max > 0,
-            focused: false,
+            lit: max > 0 && max == count && !COUNTS.contains(&max),
         });
         buttons.push(ButtonView {
             label: text.get("shop.buy"),
             enabled: count >= 1 && count <= max,
-            focused: false,
+            lit: count >= 1 && count <= max,
         });
         buttons.push(ButtonView {
             label: text.get("shop.cancel"),
             enabled: true,
-            focused: false,
+            lit: false,
         });
-        if let Some(b) = buttons.get_mut(usize::from(at)) {
-            b.focused = true;
-        }
         Some(QuantityPick {
             offer: place,
             name: give_name(sim, offer, text, fmt).0,
@@ -282,6 +270,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 "shop.total",
                 &[("count", &count), ("coins", &fmt.coins(total.0))],
             ),
+            close: text.get("modal.close"),
             buttons,
         })
     });
@@ -320,14 +309,14 @@ fn press(view: &ShopView, ui: &mut UiState, at: u8) -> Vec<Intent> {
         MAX => pick.max,
         n => COUNTS.get(usize::from(n)).copied().unwrap_or(1),
     };
-    ui.shop.pick = Some((pick.offer, count, at));
+    ui.shop.pick = Some((pick.offer, count));
     Vec::new()
 }
 
-/// Opens the picker of offer `place`, one picked, on Buy.
-fn open(ui: &mut UiState, place: u16) {
-    ui.focus = Focus::Body(place);
-    ui.shop.pick = Some((place, 1, BUY));
+/// Whether the click `p` ends is on the picker's box, off its buttons.
+fn on_box(p: &PointerInput) -> bool {
+    p.clicked
+        .is_some_and(|h| h.widget == widget::MODAL && h.item == crate::shell::modal::hit::BOX)
 }
 
 /// What the pointer asks of the shop this frame.
@@ -340,57 +329,18 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         if let Some(at) = hit(p.clicked, widget::MODAL) {
             return press(view, ui, u8::try_from(at).unwrap_or(CANCEL));
         }
-        if p.clicked.is_some() {
+        if p.released && !on_box(p) {
             ui.shop.pick = None;
         }
         return Vec::new();
     }
-    if p.moved
-        && let Some(place) = hit(p.over, widget::OFFER)
-    {
-        ui.focus = Focus::Body(place);
-    }
     if let Some(place) = hit(p.clicked, widget::OFFER) {
-        open(ui, place);
+        ui.shop.pick = Some((place, 1));
     }
     match hit(p.clicked, widget::TAB) {
         Some(tab) => vec![Intent::Tab(u8::try_from(tab).unwrap_or(0))],
         None => Vec::new(),
     }
-}
-
-/// What `action` asks of the shop while the keys' focus is on it.
-pub fn action(view: &ShopView, ui: &mut UiState, action: Action) -> Option<Vec<Intent>> {
-    if let Some((place, count, at)) = ui.shop.pick {
-        match action {
-            Action::LEFT => ui.shop.pick = Some((place, count, at.saturating_sub(1))),
-            Action::RIGHT => ui.shop.pick = Some((place, count, (at + 1).min(CANCEL))),
-            Action::CONFIRM => return Some(press(view, ui, at)),
-            _ => {}
-        }
-        return Some(Vec::new());
-    }
-    let len = u16::try_from(view.offers.len()).unwrap_or(0);
-    let tabs = u8::try_from(view.tabs.len().max(1)).unwrap_or(1);
-    let at = match ui.focus {
-        Focus::Body(i) => i,
-        _ => 0,
-    };
-    match action {
-        Action::UP => ui.focus = Focus::Body(at.saturating_sub(1)),
-        Action::DOWN => ui.focus = Focus::Body((at + 1).min(len.saturating_sub(1))),
-        Action::CONFIRM if at < len => open(ui, at),
-        Action::NextTab => return Some(vec![Intent::Tab((view.tab + 1) % tabs)]),
-        Action::PrevTab => return Some(vec![Intent::Tab((view.tab + tabs - 1) % tabs)]),
-        _ => return None,
-    }
-    Some(Vec::new())
-}
-
-/// Closes the picker, if it is open: what `Cancel` does first on the
-/// shop. Says whether it did.
-pub fn close(ui: &mut UiState) -> bool {
-    ui.shop.pick.take().is_some()
 }
 
 #[cfg(test)]

@@ -100,5 +100,4 @@
             new: true,
         ),
     ],
-    scroll: 0,
 )

@@ -106,7 +106,7 @@ fn sample_panel() -> GlyphBuffer {
     let cards = rows[4].split_cols(&[Size::Fill, Size::Fill, Size::Fill]);
     for (card, kind) in cards
         .iter()
-        .zip([FrameKind::Card, FrameKind::Focus, FrameKind::Modal])
+        .zip([FrameKind::Card, FrameKind::Active, FrameKind::Modal])
     {
         skin.frame(kind, card, &look, &mut buf);
     }

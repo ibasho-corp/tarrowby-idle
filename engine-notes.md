@@ -245,12 +245,12 @@ drops its workaround.
 - **Expected:** a pointer step (`click(x, y)`, or a click on a hit by
   its widget key and item), so a mouse-only game (ADR-0011) plays its
   scenarios the way a player does.
-- **What the game does (ticket 0404):** a tools-only debug channel,
-  `cheat_click_first` (`shell/cheats.rs`): the shell turns it, once, into
-  the intents a click on the page's first card (or a workbench's Start)
-  gives, read from the frame's view, after the frame's own input. The
-  Harness tests click for real (`Harness::click` on the painters' hits).
-  Drop the channel when engine 3472 lands.
+- **What the game does (tickets 0404, 0408):** the tools-only `click_`
+  channels (`shell/cheats.rs`: `click_card_0`,
+  `click_sidebar_bank__right_slot_0`): each click named reaches the shell
+  as a `PointerInput` with that hit, one a frame, through the same code as
+  the player's. The Harness tests click for real (`Harness::click` on the
+  painters' hits). Drop the channels when engine 3472 lands.
 
 ## A modal over a running simulation (engine 2367, parked)
 
@@ -295,9 +295,9 @@ drops its workaround.
 - **Expected:** a slot grid widget (its window, its hits, a 2D cursor and
   wheel scrolling), and a pop-up menu anchored to a hit.
 - **What the game does (ticket 0406):** `pages/bank.rs` lays the slots
-  out itself (`BankLayout`, 6 × 3 cells each) on a `ListCursor` over the
-  grid's rows, with the column kept beside it; the item menu is drawn by
-  the bank's painter beside its slot (`MODAL` hits), and the shop's
+  out itself (`BankLayout`, 6 × 3 cells each), scrolled by its rows
+  (`shell/scroll.rs`), with no cursor; the item menu is drawn by the
+  bank's painter beside its slot (`MODAL` hits), and the shop's
   quantity picker by the shop's, both inside the shell (engine 2367,
   architecture §15).
 
@@ -310,20 +310,30 @@ drops its workaround.
   more.
 - **What the game does (ticket 0406):** the shop's picker offers ×1,
   ×10, ×100 and Max (the most the purse, the stock and the bank allow),
-  and a shift-click sells a whole bank slot.
+  and Sell all sells a whole bank slot.
 
-## A `play.ron` scenario can't click (engine 3472)
+## The pointer has no right button and no modifier
 
 - **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** a `play.ron` step (`shuyi_platform::script::Step`): keys,
-  a pad, an action, a wait, the crank, debug channels and a dropped file;
-  no pointer step.
-- **Expected:** a click on a hit (a widget key and item) or a console
-  pixel, so a scenario plays a mouse-only game (ADR-0011) as a player
-  does.
-- **What the game does (ticket 0407):** the combat, sheet, character and
-  settings pages are driven by clicks in Harness tests
-  (`crates/game/tests/it/sheets.rs`: an area clicked engages, Flee stops,
-  Export then a picked file restores the world); `play.ron` gains no
-  scenario for them until engine 3472's pointer steps, or ticket 0601's
-  tools-only channel.
+- **Command:** `PointerInput` (`crates/ui/src/input/pointer.rs`): the other
+  mouse buttons are keys (`Key::is_mouse`) and `held` holds only the
+  game's own actions, so a game with no action of its own (ADR-0011) sees
+  neither a right-click nor a shift-click on the pointer.
+- **Expected:** `PointerInput` saying which button clicked, and whether
+  Shift was held, as data, with no action bound.
+- **What the game does (ticket 0408):** the shell reads a right-click as a
+  press of any key that `is_mouse()` among the frame's `pressed_chords`
+  (no key is named), over the hit under the pointer. Shift-click is gone:
+  Sell all is a button of the bank's detail and a row of the item menu.
+
+## No scroll bar (proposed in `docs/ROADMAP.md`)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs scroll bar`: the lists scroll by the wheel
+  and the focus only; none draws a bar to click or drag.
+- **Expected:** a bar with arrows, a track and a thumb to drag, on a scroll
+  panel or a `ListCursor`.
+- **What the game does (ticket 0408):** `view/scroll.rs` (the window and
+  the thumb's pixels), `shell/scroll.rs` (the wheel, the arrows, the drag)
+  and `skin/glyph/scroll.rs` (the painter), for the sidebar, every page
+  with a list or a grid, and the away report.

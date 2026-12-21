@@ -26,18 +26,17 @@
                 Is("/top_screen", "shell"),
                 Is("/scene/data/header/page", "woodcutting"),
                 Is("/scene/data/sidebar/rows/0/kind", "Group"),
-                Is("/scene/data/focus/region", "Body"),
             ],
         ),
         // Ticket 0404: a click on Woodcutting's first card starts it, the
         // header's active strip follows, and an attempt completes (the card
         // is no longer new; ticket 0406's bank page will show the log). The
         // game is played by the mouse alone (ADR-0011), and play.ron has no
-        // pointer step until engine 3472: the tools-only channel
-        // `cheat_click_first` gives the shell the intents of that click.
+        // pointer step until engine 3472: the tools-only `click_` channels
+        // (`shell/cheats.rs`) give the shell the clicks they name.
         (
             name: "a click on the first card starts it and an attempt completes",
-            steps: [act("Confirm"), debug("cheat_click_first"), wait(12.0)],
+            steps: [act("Confirm"), debug("click_card_0"), wait(12.0)],
             expect: [
                 Is("/scene/data/header/page", "woodcutting"),
                 Is("/scene/data/header/active/action", "fell_birch"),
@@ -69,11 +68,11 @@
             ],
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
-        // the item menu opens on the slot the keys are on, and its Sell all
-        // sells the slot.
+        // a right-click on a slot opens its item menu, and its Sell all sells
+        // the slot.
         (
             name: "the bank opens and its item menu sells a slot",
-            steps: [act("Confirm"), act("GoBank"), act("ItemMenu")],
+            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
                 Is("/scene/data/page/Bank/used/0", "6"),
@@ -83,20 +82,37 @@
         ),
         (
             name: "selling from the item menu pays",
-            steps: [act("Confirm"), act("GoBank"), act("ItemMenu"), act("Down"), act("Confirm")],
+            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1"), wait(0.2)],
             expect: [
                 Is("/scene/data/page/Bank/used/0", "5"),
                 Is("/scene/data/header/bank/0", "5"),
             ],
         ),
-        // Ticket 0406: the shop's picker opens on Buy, and buys one saw.
+        // Ticket 0406: a click on an offer opens its picker, whose Buy (its
+        // fifth button) buys one saw.
         (
             name: "the shop buys one of an offer",
-            steps: [act("Confirm"), act("GoShop"), act("Confirm"), act("Confirm")],
+            steps: [act("Confirm"), debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "shop"),
                 Is("/scene/data/header/coins", "48c 50i"),
                 Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
+        // Ticket 0408: the header's Menu button opens the game's menu, and
+        // no key does anything in the world.
+        (
+            name: "the menu button opens the menu",
+            steps: [act("Confirm"), debug("click_header_1"), wait(0.1)],
+            expect: [Is("/top_screen", "pause")],
+        ),
+        (
+            name: "no key does anything in the world",
+            steps: [act("Confirm"), act("Cancel"), act("Confirm"), act("Down")],
+            expect: [
+                Is("/top_screen", "shell"),
+                Is("/scene/data/header/page", "woodcutting"),
+                Is("/scene/data/header/active", "null"),
             ],
         ),
     ],
@@ -116,8 +132,8 @@
         // moves between their rows: a stage's part writes them.
         play: [],
         // The steps that pause in play, and the screen they open: the
-        // engine's pause menu (`shuyi::ui::screens::run::PauseMenu`).
-        pause: [act("Cancel")],
+        // header's Menu button, and the game's menu (`shell/pause.rs`).
+        pause: [debug("click_header_1")],
         pause_screen: "pause",
         // The settings screen, and the one that rebinds the keys: the
         // engine's (`OptionsScreen`, `KeyBindingsScreen`).

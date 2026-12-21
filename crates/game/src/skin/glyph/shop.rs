@@ -1,14 +1,19 @@
 //! The glyph skin's shop painter (ticket 0406): the shops as tabs
 //! (`TAB`), the purse, the offers as rows (`OFFER`, whose item is the
 //! offer's place) with their price, growth and stock, and an open quantity
-//! picker in the page's middle (`MODAL`, one per button).
+//! picker in the page's middle (`MODAL`, one per button) with its close
+//! mark, the page dimmed under it.
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 
-use super::shell::{cols, print_to};
+use super::modal::{DIM, close_mark};
+use super::shell::{button, cols, print_to};
 use crate::pages::shop::{OfferView, ShopView};
 use crate::shell::layout::{Region, Size};
+use crate::shell::modal::hit;
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::view::ScrollView;
 
 /// The price column's width.
 const PRICE_COLS: i32 = 16;
@@ -16,12 +21,28 @@ const PRICE_COLS: i32 = 16;
 const GROWTH_COLS: i32 = 14;
 /// The stock column's width.
 const STOCK_COLS: i32 = 10;
+/// An offer's rows: its own, and why it can't be bought.
+const OFFER_ROWS: i32 = 2;
 /// The picker's size in cells.
 const PICK: (i32, i32) = (64, 9);
 
+/// How many offers `body` (the page's inside) shows, and how many there
+/// are.
+pub fn rows(view: &ShopView, body: &Region) -> (usize, usize) {
+    let list = (body.cells.h - 2) / OFFER_ROWS;
+    (usize::try_from(list.max(0)).unwrap_or(0), view.offers.len())
+}
+
 /// Paints `view` in the page's region `page` (its frame included).
 // check-text: not a data name, the view's words in the player's language
-pub fn paint(skin: &dyn Skin, view: &ShopView, page: &Region, look: &Look, buf: &mut GlyphBuffer) {
+pub fn paint(
+    skin: &dyn Skin,
+    view: &ShopView,
+    scroll: ScrollView,
+    page: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
     let inner = page.inset(1);
     let parts = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
     let top = parts[0].cells;
@@ -45,19 +66,21 @@ pub fn paint(skin: &dyn Skin, view: &ShopView, page: &Region, look: &Look, buf: 
     }
     let coins_x = (top.x + top.w - cols(&view.coins)).max(x);
     buf.print_fg(coins_x, top.y, &view.coins, look.ink(Ink::Ochre));
-    let list = parts[2];
-    for (i, offer) in view.offers.iter().enumerate() {
-        let y = list.cells.y + i32::try_from(i).unwrap_or(0) * 2;
-        if y >= list.bottom() {
-            break;
-        }
+    let list = super::scroll::paint(Bar::Page, scroll, &parts[2], look, buf);
+    let first = usize::from(scroll.first);
+    let shown = usize::from(scroll.shown);
+    for (i, offer) in view.offers.iter().enumerate().skip(first).take(shown) {
+        let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * OFFER_ROWS;
         let row = Region::new(Rect::new(list.cells.x, y, list.cells.w, 1), list.cell);
         offer_row(skin, offer, &row, look, buf);
         target(buf, &row, widget::OFFER, u32::try_from(i).unwrap_or(0));
     }
     if let Some(pick) = &view.pick {
+        buf.dim(page.cells, DIM);
         let r = page.centered(PICK.0, PICK.1);
         skin.frame(FrameKind::Modal, &r, look, buf);
+        target(buf, &r, widget::MODAL, hit::BOX);
+        close_mark(&pick.close, &r, look, buf);
         let inner = r.inset(1);
         let (x, end) = (inner.cells.x + 1, inner.right());
         print_to(buf, x, inner.cells.y, end, &pick.name, look.ink(Ink::Ochre));
@@ -72,19 +95,8 @@ pub fn paint(skin: &dyn Skin, view: &ShopView, page: &Region, look: &Look, buf: 
         let mut bx = x;
         let y = inner.bottom() - 2;
         for (i, b) in pick.buttons.iter().enumerate() {
-            let w = cols(&b.label) + 2;
-            let cells = Region::new(Rect::new(bx, y, w, 1), inner.cell);
-            let (fg, bg) = if b.focused {
-                (Ink::Ground, Ink::Focus)
-            } else if b.enabled {
-                (Ink::Text, Ink::Well)
-            } else {
-                (Ink::Ash, Ink::Well)
-            };
-            buf.fill_rect(cells.cells, Cell::new(' ', look.ink(fg), look.ink(bg)));
-            buf.print_fg(bx + 1, y, &b.label, look.ink(fg));
-            target(buf, &cells, widget::MODAL, u32::try_from(i).unwrap_or(0));
-            bx += w + 1;
+            let item = u32::try_from(i).unwrap_or(hit::BOX);
+            bx = button(b, (bx, y, end), (widget::MODAL, item), look, buf) + 1;
         }
     }
 }
@@ -94,12 +106,6 @@ pub fn paint(skin: &dyn Skin, view: &ShopView, page: &Region, look: &Look, buf: 
 // check-text: not a data name, the view's words in the player's language
 fn offer_row(skin: &dyn Skin, offer: &OfferView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let (x, y, end) = (r.cells.x, r.cells.y, r.right());
-    if offer.focused {
-        buf.fill_rect(
-            r.cells,
-            Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Edge)),
-        );
-    }
     skin.icon(&offer.icon.id, None, x + 1, y, look, buf);
     let cols_start = end - PRICE_COLS - GROWTH_COLS - STOCK_COLS;
     let name_ink = if offer.enabled { Ink::Text } else { Ink::Ash };

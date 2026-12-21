@@ -397,7 +397,7 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         flee: ButtonView {
             label: text.get("combat.flee"),
             enabled: fight.is_some(),
-            focused: false,
+            lit: false,
         },
         loot: loot_text(sim, loot, text, fmt),
         kills: text

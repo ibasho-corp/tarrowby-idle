@@ -3,14 +3,18 @@
 //! (Import, where the platform has a file picker; where a file dropped on
 //! the window is heard, a line says so), each toast kind turned on or off,
 //! and, where the save lives in the browser's site storage, a line that
-//! the browser may clear it. Every control is a button (`BUTTON`); there
+//! the browser may clear it; and the picture and the sound: fullscreen
+//! where the game has a window, and each volume louder or quieter, kept in
+//! the engine's settings. Every control is a button (`BUTTON`); there
 //! is no keys row and no way into the engine's Options or Key bindings
 //! screens (the game is mouse only, ADR-0011). The full page is ticket
 //! T49's.
 
 use serde::Serialize;
+use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX};
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
+use shuyi::ui::settings::MAX_VOLUME;
 
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -23,6 +27,20 @@ use crate::view::overlay::ToastKind;
 pub const EXPORT: u32 = 0;
 /// The `BUTTON` item of Import.
 pub const IMPORT: u32 = 1;
+/// The `BUTTON` item of the fullscreen switch.
+pub const FULLSCREEN: u32 = 2;
+/// The `BUTTON` item of the first volume's quieter button; its louder one
+/// is next, then the next volume's two.
+pub const FIRST_VOLUME: u32 = 8;
+/// The volumes: each sound group's id and its words' text key.
+// check-text: not player text, text keys
+pub const VOLUMES: [(&str, &str); 3] = [
+    (MASTER, "settings.volume.master"),
+    (MUSIC, "settings.volume.music"),
+    (SFX, "settings.volume.sound"),
+];
+/// A click moves a volume to the next multiple of this.
+const VOLUME_STEP: u8 = 10;
 /// The `BUTTON` item of the first toast kind's switch; the next kinds
 /// follow it.
 pub const FIRST_TOAST: u32 = 16;
@@ -62,6 +80,32 @@ pub struct ToastSwitch {
     pub state: String,
 }
 
+/// The fullscreen switch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FullscreenSwitch {
+    /// Its words.
+    pub label: String,
+    /// Whether the game fills the screen.
+    pub on: bool,
+    /// The switch's state, as words.
+    pub state: String,
+}
+
+/// A volume.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct VolumeRow {
+    /// Its words.
+    pub label: String,
+    /// How loud it is.
+    pub value: u8,
+    /// How loud it can be.
+    pub of: u8,
+    /// How loud it is, as text.
+    pub text: String,
+}
+
 /// The settings page's body.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -79,6 +123,12 @@ pub struct SettingsView {
     pub web_note: Option<String>,
     /// What the page said last.
     pub notice: Option<String>,
+    /// The picture and sound part's heading.
+    pub display_title: String,
+    /// Fullscreen, where the game has a window.
+    pub fullscreen: Option<FullscreenSwitch>,
+    /// Each volume of [`VOLUMES`].
+    pub volumes: Vec<VolumeRow>,
     /// The toasts part's heading.
     pub toasts_title: String,
     /// Each toast kind's switch.
@@ -105,8 +155,27 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
     let button = |key: &str| ButtonView {
         label: text.get(key),
         enabled: true,
-        focused: false,
+        lit: false,
     };
+    let ctx = text.ctx();
+    let state = |on: bool| text.get(if on { "settings.on" } else { "settings.off" });
+    let fullscreen = platform.windowed.then(|| FullscreenSwitch {
+        label: text.get("settings.fullscreen"),
+        on: ctx.settings().fullscreen,
+        state: state(ctx.settings().fullscreen),
+    });
+    let volumes = VOLUMES
+        .into_iter()
+        .map(|(group, key)| {
+            let value = ctx.volume(group);
+            VolumeRow {
+                label: text.get(key),
+                value,
+                of: MAX_VOLUME,
+                text: ctx.text_with("settings.volume", &[("value", &value)]),
+            }
+        })
+        .collect();
     let toasts = ToastKind::ALL
         .into_iter()
         .map(|kind| {
@@ -115,7 +184,7 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
                 kind,
                 label: text.get(kind_key(kind)),
                 on,
-                state: text.get(if on { "settings.on" } else { "settings.off" }),
+                state: state(on),
             }
         })
         .collect();
@@ -127,9 +196,28 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         web_note: matches!(platform.storage_place, StoragePlace::Browser { .. })
             .then(|| text.get("settings.web_note")),
         notice: ui.notice.map(|n| text.get(n.key())),
+        display_title: text.get("settings.display"),
+        fullscreen,
+        volumes,
         toasts_title: text.get("settings.toasts"),
         toasts,
     }
+}
+
+/// What the volumes' button `n` asks for: its volume a step quieter, or
+/// louder.
+fn volume(view: &SettingsView, n: u32) -> Vec<Intent> {
+    let group = usize::try_from(n / 2).unwrap_or(usize::MAX);
+    let Some(row) = view.volumes.get(group) else {
+        return Vec::new();
+    };
+    // To the next tenth, whatever it starts from.
+    let to = if n.is_multiple_of(2) {
+        row.value.saturating_sub(1) / VOLUME_STEP * VOLUME_STEP
+    } else {
+        (row.value / VOLUME_STEP + 1).saturating_mul(VOLUME_STEP)
+    };
+    vec![Intent::Volume(group, to.min(row.of))]
 }
 
 /// What a click on the settings page asks for.
@@ -140,9 +228,15 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
     match hit.item {
         EXPORT => vec![Intent::Export],
         IMPORT if view.import.is_some() => vec![Intent::Import],
+        FULLSCREEN => view
+            .fullscreen
+            .iter()
+            .map(|switch| Intent::Fullscreen(!switch.on))
+            .collect(),
+        item @ FIRST_VOLUME..FIRST_TOAST => volume(view, item - FIRST_VOLUME),
         item => item
             .checked_sub(FIRST_TOAST)
             .and_then(|i| view.toasts.get(usize::try_from(i).ok()?))
-            .map_or_else(Vec::new, |switch| vec![Intent::ToggleToast(switch.kind)]),
+            .map_or_else(Vec::new, |switch| vec![Intent::SwitchToast(switch.kind)]),
     }
 }

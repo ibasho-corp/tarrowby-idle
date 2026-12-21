@@ -68,7 +68,7 @@
     flee: (
         label: "Flee",
         enabled: true,
-        focused: false,
+        lit: false,
     ),
     loot: None,
     kills: "Kills: 0",

@@ -4,28 +4,29 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use shuyi::ui::widgets::list::ListCursor;
-
 use crate::pages::bank::BankUi;
 use crate::pages::combat::LootLine;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
+use crate::view::HoverRef;
 
-use super::focus::Focus;
 use super::intent::{ModalOpen, PageRef};
+use super::scroll::Grab;
 use super::toasts::Toasts;
 
-/// What the shell shows and where the keys are.
+/// What the shell shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiState {
     /// The page shown.
     pub page: PageRef,
     /// The tab shown on each page that has been visited.
     pub tabs: BTreeMap<PageRef, u8>,
-    /// Where the keys' focus is.
-    pub focus: Focus,
-    /// The sidebar's focused row and its window of rows.
-    pub sidebar: ListCursor,
+    /// What the pointer is over.
+    pub hover: Option<HoverRef>,
+    /// The scroll bar's thumb the pointer holds.
+    pub grab: Option<Grab>,
+    /// The rows the sidebar is scrolled by.
+    pub sidebar_scroll: u16,
     /// The sidebar groups folded shut, by id.
     pub folded: BTreeSet<String>,
     /// Each page's list scrolled by rows.
@@ -55,13 +56,14 @@ impl Default for UiState {
 }
 
 impl UiState {
-    /// The state of a shell showing `page`, the keys on its body.
+    /// The state of a shell showing `page`.
     pub fn on(page: PageRef) -> Self {
         UiState {
             page,
             tabs: BTreeMap::new(),
-            focus: Focus::default(),
-            sidebar: ListCursor::default(),
+            hover: None,
+            grab: None,
+            sidebar_scroll: 0,
             folded: BTreeSet::new(),
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),
@@ -93,11 +95,9 @@ impl UiState {
         self.modal_scroll = 0;
     }
 
-    /// Scrolls the page shown by `rows` (positive: later rows), never
-    /// above its top.
-    pub fn scroll(&mut self, rows: i16) {
-        let at = self.scrolls.entry(self.page.clone()).or_insert(0);
-        *at = at.saturating_add_signed(rows);
+    /// The rows the page shown is scrolled by.
+    pub fn scroll(&self) -> u16 {
+        self.scrolls.get(&self.page).copied().unwrap_or(0)
     }
 }
 
@@ -118,11 +118,9 @@ mod tests {
     fn tabs_and_scrolls_are_per_page() {
         let mut ui = UiState::on(PageRef::Page("mining".to_owned()));
         ui.tabs.insert(ui.page.clone(), 1);
-        ui.scroll(3);
-        ui.scroll(-5);
-        assert_eq!(ui.tab(), 1);
-        assert_eq!(ui.scrolls[&ui.page], 0);
+        ui.scrolls.insert(ui.page.clone(), 3);
+        assert_eq!((ui.tab(), ui.scroll()), (1, 3));
         ui.page = PageRef::Shop;
-        assert_eq!(ui.tab(), 0);
+        assert_eq!((ui.tab(), ui.scroll()), (0, 0));
     }
 }
