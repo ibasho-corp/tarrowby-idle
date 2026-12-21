@@ -7,8 +7,10 @@
 
 pub mod cards;
 pub mod header;
+pub mod modal;
 pub mod shell;
 pub mod sidebar;
+pub mod toasts;
 pub mod workbench;
 
 use std::collections::BTreeMap;

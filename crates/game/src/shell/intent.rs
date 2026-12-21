@@ -16,10 +16,10 @@ use crate::stages::Action;
 use crate::text::Text;
 use crate::view::{
     AlmanacView, BankView, CharacterView, CombatView, FocusRegion, HomesteadView, KitchenView,
-    LogView, MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShopView,
-    ShrineView,
+    MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShopView, ShrineView,
 };
 
+use super::modal::{ConfirmOpen, QuantityOpen};
 use super::state::UiState;
 
 /// A page of the shell: one of the content's (by id), or a fixed one.
@@ -77,11 +77,21 @@ pub enum SelectRef {
     Detail(u16),
 }
 
-/// A modal to open (ticket 0405 adds the rest).
+/// A modal to open ([`super::modal`] builds its view and reads its
+/// clicks). The catch-up bar is no modal to open: it shows while an away
+/// run is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModalOpen {
     /// The bank is full.
     StorageFull,
+    /// The report of an away run that closed.
+    Away(Box<rules::away::AwayReport>),
+    /// A yes or no question.
+    Confirm(Box<ConfirmOpen>),
+    /// How many.
+    Quantity(QuantityOpen),
+    /// What can be done with an item.
+    ItemMenu(rules::command::Holding),
 }
 
 /// What the player asked for.
@@ -113,7 +123,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
     match page {
         PageRef::Bank => PageView::Bank(BankView::default()),
         PageRef::Shop => PageView::Shop(ShopView::default()),
-        PageRef::Log => PageView::Log(LogView::default()),
+        PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
         PageRef::Settings => PageView::Settings(SettingsView::default()),
         PageRef::Page(id) => match sim.content.pages.find(id).map(|(_, p)| p.layout) {
             Some(PageLayout::Cards) | None => PageView::Cards(cards::build(sim, ui, text)),
