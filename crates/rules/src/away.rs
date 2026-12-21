@@ -130,6 +130,9 @@ impl Sink for AwayReport {
             | Event::Improved { .. }
             | Event::Damaged { .. }
             | Event::Spark { .. }
+            // Player commands: never while away.
+            | Event::Sold { .. }
+            | Event::Bought { .. }
             | Event::Combat(_)
             | Event::Project(_)
             | Event::Farm(_)

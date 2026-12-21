@@ -248,6 +248,9 @@ pub struct WorldDto {
     pub stats: StatsDto,
     /// Bought upgrades, by content id.
     pub upgrades: BTreeSet<String>,
+    /// Purchases by shop id and offer place (left out while none).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shops: BTreeMap<String, BTreeMap<u16, u32>>,
     /// The next instance's number.
     pub next_instance: u32,
     /// The open away run, if any.
@@ -599,6 +602,14 @@ impl WorldDto {
                 self.bank.instances.push(i);
                 true
             }),
+            "shop" => id
+                .rsplit_once(':')
+                .and_then(|(shop, offer)| Some((shop, offer.parse::<u16>().ok()?, number()?)))
+                .is_some_and(|(shop, offer, n)| {
+                    let offers = self.shops.entry(shop.to_owned()).or_default();
+                    offers.entry(offer).or_insert(n);
+                    true
+                }),
             "pin" => ron::from_str::<PinDto>(text).is_ok_and(|p| {
                 self.settings.pins.push(p);
                 true
@@ -668,6 +679,12 @@ impl SavePart for World {
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
+            shops: self
+                .shops
+                .bought
+                .iter()
+                .map(|(s, o)| (content.shops.names.name(*s).to_owned(), o.clone()))
+                .collect(),
             next_instance: self.next_instance,
             away: self.away.as_ref().map(|run| run.to_dto(content)),
         }
@@ -717,6 +734,21 @@ impl SavePart for World {
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;
+        for (name, offers) in dto.shops {
+            let shop = load
+                .content
+                .shops
+                .find(&name)
+                .map(|(id, s)| (id, s.offers.len()));
+            for (offer, n) in offers {
+                match shop {
+                    Some((id, len)) if usize::from(offer) < len => {
+                        world.shops.bought.entry(id).or_default().insert(offer, n);
+                    }
+                    _ => load.orphan(format!("shop:{name}:{offer}"), &n),
+                }
+            }
+        }
         // Never hand out a number an instance has.
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);

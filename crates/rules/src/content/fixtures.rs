@@ -132,6 +132,7 @@ pub const TINY: &str = r#"(
         "item.saw": "Saw", "item.saw.about": "Cuts logs to planks.",
         "action.fell_{m}": "Fell {M}", "action.saw_plank_{m}": "Saw {M} planks",
         "creature.large_rat": "Large rat", "area.edge": "The edge of the wood",
+        "shop.trader": "Trader",
     },
 )"#;
 

@@ -30,6 +30,7 @@ pub struct Bank {
 /// Which stack: the item, its rarity and its tier (0, or 1 below the
 /// player's split).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StackKey {
     /// The item.
     pub item: ItemId,
@@ -55,6 +56,7 @@ impl StackKey {
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Rarity {
     /// Common.
     #[default]

@@ -418,6 +418,10 @@ fn a_maxed_save_stays_under_512_kb() {
         upgrades: (0..50)
             .map(|i| format!("upgrade_{i:02}_bank_slots"))
             .collect(),
+        shops: BTreeMap::from([(
+            "trader".to_owned(),
+            BTreeMap::from([(0, u32::MAX), (1, u32::MAX)]),
+        )]),
         next_instance: u32::MAX,
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),
@@ -441,4 +445,30 @@ fn a_maxed_save_stays_under_512_kb() {
     let text = file.to_text();
     assert!(text.len() < 512 * 1024, "{} bytes", text.len());
     assert_eq!(SaveFile::read(&text), Ok((file, false)));
+}
+
+#[test]
+fn purchases_save_and_an_unknown_shop_is_an_orphan() {
+    let mut sim = fresh();
+    sim.world.coins = rules::Coins(1_000_000);
+    let buy = Command::Shop(rules::shop::ShopCmd::Buy {
+        shop: rules::ShopId(0),
+        offer: 1,
+        count: 3,
+    });
+    sim.apply(&buy).unwrap_or_else(|r| panic!("{r:?}"));
+    let content = fixtures::tiny();
+    let (back, _, notes) = load(&content, &save(&sim));
+    assert_eq!(notes, LoadNotes::default());
+    assert_eq!(back.world.shops.count(rules::ShopId(0), 1), 3);
+    assert_eq!(back.hash(), sim.hash());
+    // A shop this content lacks is kept as an orphan, and comes back.
+    let text = save(&sim).replace("\"trader\":{1:3}", "\"tinker\":{1:3}");
+    let (lost, meta, notes) = load(&content, &text);
+    assert_eq!(notes.orphaned, ["shop:tinker:1"]);
+    assert!(lost.world.shops.is_empty());
+    let mut dto = rules::save::dto::SavePart::to_dto(&lost.world, &content);
+    let kept = dto.adopt(meta.orphans);
+    assert!(kept.is_empty());
+    assert_eq!(dto.shops["tinker"][&1], 3);
 }

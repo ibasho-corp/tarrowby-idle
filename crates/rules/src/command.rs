@@ -69,7 +69,8 @@ pub enum Command {
 }
 
 /// Something the bank holds: a stack or an instance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Holding {
     /// A stack.
     Stack(StackKey),

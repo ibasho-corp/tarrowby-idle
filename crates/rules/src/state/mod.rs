@@ -19,7 +19,7 @@ use crate::content::Content;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
-use crate::{body, buffs, farm, kitchen, projects, queue, ranch, rarity, tracks};
+use crate::{body, buffs, farm, kitchen, projects, queue, ranch, rarity, shop, tracks};
 
 /// The saved, hashed state of one game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +68,10 @@ pub struct World {
     pub stats: Stats,
     /// Bought upgrades, by content id.
     pub upgrades: BTreeSet<String>,
+    /// Purchases of each shop offer (ticket 0406). Left out while empty,
+    /// so a world that never bought hashes as before shops counted.
+    #[serde(default, skip_serializing_if = "shop::Shops::is_empty")]
+    pub shops: shop::Shops,
     /// The next item instance's number.
     pub next_instance: u32,
     /// An open away run, while away time is being caught up.
@@ -101,6 +105,7 @@ impl World {
             settings: PlaySettings::default(),
             stats: Stats::default(),
             upgrades: BTreeSet::new(),
+            shops: shop::Shops::default(),
             next_instance: 0,
             away: None,
         }

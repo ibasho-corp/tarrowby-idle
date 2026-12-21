@@ -174,9 +174,9 @@ impl TurnRules for Sim {
     /// In a fixed order: `Stop` (when there is something to stop); `Start`
     /// of each shown action that can start now, other than the one being
     /// worked; `Engage` of each area the character can fight in now (any
-    /// of its creatures); `Advance` of ten minutes. Selling half of each
-    /// unlocked stack (ticket 0406) joins when its command lands. While an
-    /// away run is open, only `CatchUp`.
+    /// of its creatures); `Advance` of ten minutes; selling half of each
+    /// unlocked stack of two or more. While an away run is open, only
+    /// `CatchUp`.
     fn legal_commands(&self) -> Vec<Command> {
         if self.world.away.is_some() {
             return vec![Command::CatchUp {
@@ -211,6 +211,14 @@ impl TurnRules for Sim {
         legal.push(Command::Advance {
             steps: Self::LEGAL_ADVANCE,
         });
+        for (key, stack) in &self.world.bank.stacks {
+            if !stack.locked && stack.count >= 2 {
+                legal.push(Command::Bank(bank_cmd::BankCmd::Sell {
+                    what: crate::command::Holding::Stack(*key),
+                    count: stack.count / 2,
+                }));
+            }
+        }
         legal
     }
 
