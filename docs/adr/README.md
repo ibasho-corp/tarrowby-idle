@@ -19,5 +19,6 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0006](0006-content-as-data-with-dense-and-string-ids.md) | Content is data, with dense ids in the rules and string ids outside them | Accepted |
 | [0007](0007-string-keyed-saves-with-value-migrations.md) | Saves are a string-keyed envelope with value migrations | Accepted |
 | [0008](0008-one-root-shell-views-as-data-graphics-as-a-skin.md) | One root Shell screen; views are data and graphics are a skin | Accepted |
-| [0009](0009-a-960x540-console-mouse-first-with-key-paths.md) | A 960×540 console at 6×12 cells, mouse first with a key path for everything | Accepted |
+| [0009](0009-a-960x540-console-mouse-first-with-key-paths.md) | A 960×540 console at 6×12 cells, mouse first with a key path for everything | Accepted; partly superseded by ADR-0011 (decision 2, the key paths) |
 | [0010](0010-the-title-is-one-variable-and-names-are-renamed.md) | The title is one variable; the source MMO's and Melvor's names are renamed | Accepted |
+| [0011](0011-mouse-only-no-keyboard-shortcuts.md) | Mouse only: no keyboard shortcuts | Accepted |

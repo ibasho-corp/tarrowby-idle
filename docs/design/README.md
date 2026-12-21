@@ -45,7 +45,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Combat: idle auto-combat, fight modes, focus, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04) + to file | Proposed, Nick to confirm |
 | Food and cooking: hunger, Nourishment, the four food values, meals, Knacks, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | to file (00xx) | Proposed, Nick to confirm |
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
-| The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07) + to file | Proposed, Nick to confirm |
+| The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07), 0010 + to file | Proposed, Nick to confirm; §5 Controls (mouse only) **decided** 2026-12-20 (0010) |
 | Progression: the first 10 minutes, first hour, first week, the long arc, the vertical slice | [`progression.md`](progression.md) | 0006 (D05), 0009 (D08) + to file | Proposed, Nick to confirm |
 | Names: the title variable, the rename table (Wurm nouns to our own), our system names | [`naming.md`](naming.md) | 0007 (D06) + to file | Proposed, Nick to confirm |
 | Questions for Nick, each with options from real games and the agent's default | [`open-questions.md`](open-questions.md) | 0002-0009 (D01-D08) + new | Waiting on Nick |

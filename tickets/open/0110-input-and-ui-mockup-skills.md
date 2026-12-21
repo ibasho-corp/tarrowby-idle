@@ -6,7 +6,7 @@ milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: medium
 status: blocked
-blocked_by: []
+blocked_by: ["0010"]
 nick_input: answer-first
 completed:
 ---
@@ -24,7 +24,11 @@ built.
 
 **Blocked:** until the first `00xx` UI decisions (mouse vs keyboard, the
 shell's layout) are answered; whoever files them adds their ids to
-`blocked_by` and sets `status: todo`.
+`blocked_by` and sets `status: todo`. Mouse vs keyboard is answered:
+ticket 0010, mouse only (no shortcuts, no key paths;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)),
+so the `input` skill is a mouse skill. The shell's layout is still
+Nick's to answer (no ticket filed yet).
 
 ## Nick input
 

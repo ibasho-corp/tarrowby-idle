@@ -6,7 +6,7 @@ milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: high
 status: todo
-blocked_by: ["0404", "0405", "0406", "0208", "0407"]
+blocked_by: ["0404", "0405", "0406", "0208", "0407", "0408"]
 nick_input: none
 completed:
 ---
@@ -22,6 +22,13 @@ proves catch-up fits its budget
 bench, `play.ron`); [`docs/plan/build-plan.md`](../../docs/plan/build-plan.md)
 §2). The engine's playtests give no quantiles yet (engine 3482, proposal
 P5), so `examples/balance.rs` computes p10/p50/p90 itself (§15).
+
+**Mouse only** (Nick, 2026-12-20, ticket 0010;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)): a
+scenario never presses a key in the shell. It reaches a page or starts
+an action with a click step once engine 3472 lands, and until then with
+a tools-only debug channel (explicit ids, as `cheat_away_1h`); the pause
+menu opens from the header's Menu button (ticket 0408).
 
 ## Nick input
 

@@ -23,6 +23,13 @@ Settings page with save export/import
 (storage), §13.6, §13.9; [`docs/design/combat.md`](../../docs/design/combat.md),
 [`docs/design/skills.md`](../../docs/design/skills.md)).
 
+**Mouse only** (Nick, 2026-12-20, ticket 0010;
+[ADR-0011](../../docs/adr/0011-mouse-only-no-keyboard-shortcuts.md)):
+no keyboard shortcut, focus, key path or help row naming keys; every
+control is a click, and Harness tests click. Where this ticket's text
+below still says keys, ADR-0011 wins; ticket 0408 removes whatever a
+merged ticket added for the keyboard.
+
 ## Nick input
 
 None.
@@ -65,7 +72,7 @@ Estimated size: about 1,700 changed lines.
 - [ ] Engaging the woodland area from the page starts a fight whose panel follows the rules' state; Flee stops it.
 - [ ] Arms and Tools show every hosted skill with its value; Character shows the characteristics and the tree.
 - [ ] Export then import of a save restores the same world hash.
-- [ ] Every hit has a key path.
+- [ ] Every control is a recorded hit; Settings offers no keys row and does not open the engine's Options or Key bindings screens (ADR-0011).
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
 - [ ] All gates in the `run-gates` skill pass.
 

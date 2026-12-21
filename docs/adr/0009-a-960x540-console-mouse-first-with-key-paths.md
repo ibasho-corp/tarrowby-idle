@@ -1,6 +1,6 @@
 # ADR-0009: A 960×540 console at 6×12 cells, mouse first with a key path for everything
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 2 (the key paths) partly superseded by ADR-0011
 - **Date:** 2026-12-19
 - **Related tickets:** 0001, 0003, 0401, 0403
 
