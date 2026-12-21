@@ -9,14 +9,16 @@
 
 use rules::Command;
 use rules::content::kinds::page::PageLayout;
+use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
-use crate::pages::{cards, workbench};
+use crate::fmt::Fmt;
+use crate::pages::{bank, cards, shop, workbench};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::view::{
-    AlmanacView, BankView, CharacterView, CombatView, FocusRegion, HomesteadView, KitchenView,
-    MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShopView, ShrineView,
+    AlmanacView, CharacterView, CombatView, FocusRegion, HomesteadView, KitchenView,
+    MeditationView, PageView, PensView, PlotsView, SettingsView, SheetView, ShrineView,
 };
 
 use super::modal::{ConfirmOpen, QuantityOpen};
@@ -121,8 +123,17 @@ pub enum Intent {
 /// Each page ticket swaps its line's empty view for its `build`.
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
     match page {
-        PageRef::Bank => PageView::Bank(BankView::default()),
-        PageRef::Shop => PageView::Shop(ShopView::default()),
+        PageRef::Bank => {
+            let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx()).page);
+            PageView::Bank(Box::new(bank::build(
+                sim,
+                ui,
+                text,
+                &Fmt::of(text.ctx()),
+                &layout,
+            )))
+        }
+        PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &Fmt::of(text.ctx()))),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
         PageRef::Settings => PageView::Settings(SettingsView::default()),
         PageRef::Page(id) => match sim.content.pages.find(id).map(|(_, p)| p.layout) {
@@ -153,8 +164,10 @@ pub fn later_views() -> [PageView; 2] {
 /// order. An empty body is still one region, so the keys can leave the
 /// sidebar. Each page ticket adds a `match` arm for its own view.
 pub fn page_regions(page: &PageView) -> &'static [FocusRegion] {
-    let _ = page;
-    &[FocusRegion::Body]
+    match page {
+        PageView::Bank(_) => &[FocusRegion::Body, FocusRegion::Detail],
+        _ => &[FocusRegion::Body],
+    }
 }
 
 /// What `action` asks of `page`'s body while the keys' focus is in it, or
@@ -162,8 +175,38 @@ pub fn page_regions(page: &PageView) -> &'static [FocusRegion] {
 /// goes to the sidebar). Each page ticket routes its own line to its
 /// `input`.
 pub fn page_action(page: &PageView, ui: &mut UiState, action: Action) -> Option<Vec<Intent>> {
-    let _ = (page, ui, action);
-    None
+    match page {
+        PageView::Bank(view) => bank::action(view, ui, action),
+        PageView::Shop(view) => shop::action(view, ui, action),
+        _ => None,
+    }
+}
+
+/// Closes what `page`'s body has open over it (a menu, a picker, a search
+/// box): what `Cancel` does before it pauses. Says whether it closed
+/// anything. Each page ticket routes its own line.
+pub fn page_close(page: &PageView, ui: &mut UiState) -> bool {
+    match page {
+        PageView::Bank(_) => bank::close(ui),
+        PageView::Shop(_) => shop::close(ui),
+        _ => false,
+    }
+}
+
+/// Opens the item menu of what the pointer is `over` on `page` (a
+/// right-click: `ItemMenu` bound to the mouse's right button); says
+/// whether it did. Each page with item menus routes its own line.
+pub fn page_item_menu(page: &PageView, ui: &mut UiState, over: Option<Hit>) -> bool {
+    let slot = over
+        .filter(|h| h.widget == crate::skin::widget::SLOT)
+        .and_then(|h| u16::try_from(h.item).ok());
+    match (page, slot) {
+        (PageView::Bank(view), Some(n)) => {
+            bank::menu_at(view, ui, n);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// What the pointer asks of `page`'s body this frame (its hits: cards,
@@ -172,6 +215,8 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
     match page {
         PageView::Cards(view) => cards::input(view, ui, pointer),
         PageView::Workbench(view) => workbench::input(view, ui, pointer),
+        PageView::Bank(view) => bank::pointer(view, ui, pointer),
+        PageView::Shop(view) => shop::pointer(view, ui, pointer),
         _ => Vec::new(),
     }
 }

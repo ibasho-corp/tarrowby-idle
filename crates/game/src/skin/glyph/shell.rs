@@ -8,6 +8,7 @@
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rgb};
 
+use crate::pages::bank::BankLayout;
 use crate::shell::layout::{Region, ShellLayout};
 use crate::skin::{FrameKind, Ink, Look, Skin};
 use crate::view::{HelpSpan, PageView, ShellView};
@@ -52,6 +53,10 @@ pub fn paint(
         PageView::Cards(cards) => super::cards::paint(skin, cards, &body, look, buf),
         PageView::Workbench(bench) => super::workbench::paint(skin, bench, &body, look, buf),
         PageView::Log(log) => super::toasts::log(log, &layout.page, look, buf),
+        PageView::Bank(page) => {
+            super::bank::paint(skin, page, &BankLayout::of(&layout.page), look, buf);
+        }
+        PageView::Shop(page) => super::shop::paint(skin, page, &layout.page, look, buf),
         _ => {}
     }
     help(&view.help, &layout.help, look, key, buf);

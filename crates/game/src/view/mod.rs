@@ -16,6 +16,8 @@ pub mod sidebar;
 use serde::Serialize;
 use shuyi::prelude::text::{StyledText, TextRole};
 
+pub use crate::pages::bank::BankView;
+pub use crate::pages::shop::ShopView;
 pub use header::HeaderView;
 pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
 pub use sidebar::SidebarView;
@@ -56,7 +58,7 @@ pub enum PageView {
     /// Areas, foes and the fight (ticket 0407).
     Combat(CombatView),
     /// The bank (ticket 0406).
-    Bank(BankView),
+    Bank(Box<BankView>),
     /// The shop (ticket 0406).
     Shop(ShopView),
     /// Projects and stations.
@@ -107,10 +109,6 @@ empty_views! {
     SheetView;
     /// The combat page's body.
     CombatView;
-    /// The bank's body.
-    BankView;
-    /// The shop's body.
-    ShopView;
     /// The homestead's body.
     HomesteadView;
     /// The plots' body.

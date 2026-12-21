@@ -283,3 +283,31 @@ drops its workaround.
   floaters for skill gains over 60 ticks; the log's last 100 lines for
   the log page. Ages count the frame's ticks; the glyph skin paints them
   (`skin/glyph/toasts.rs`).
+
+## No slot grid, no 2D focus, no pop-up menu at a hit
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs grid focus`, `cargo shuyi docs popup`:
+  the widgets are lists (`ListCursor`, menus); nothing lays out hundreds
+  of items as a grid of slots with a focus that moves in two directions
+  (engine 2354, proposal P10), and nothing opens a small menu beside the
+  hit a right-click landed on (proposal P14).
+- **Expected:** a slot grid widget (its window, its hits, a 2D cursor and
+  wheel scrolling), and a pop-up menu anchored to a hit.
+- **What the game does (ticket 0406):** `pages/bank.rs` lays the slots
+  out itself (`BankLayout`, 6 × 3 cells each) on a `ListCursor` over the
+  grid's rows, with the column kept beside it; the item menu is drawn by
+  the bank's painter beside its slot (`MODAL` hits), and the shop's
+  quantity picker by the shop's, both inside the shell (engine 2367,
+  architecture §15).
+
+## A held key or button never repeats a count, so quantities are buttons
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs repeat`: only the four moves repeat
+  while held, and there is no double click (proposal P15).
+- **Expected:** a held "+" that counts up, or a double click to buy one
+  more.
+- **What the game does (ticket 0406):** the shop's picker offers ×1,
+  ×10, ×100 and Max (the most the purse, the stock and the bank allow),
+  and a shift-click sells a whole bank slot.

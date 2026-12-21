@@ -13,7 +13,9 @@
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
+pub mod bank;
 pub mod cards;
+pub mod shop;
 pub mod workbench;
 
 use rules::Sim;

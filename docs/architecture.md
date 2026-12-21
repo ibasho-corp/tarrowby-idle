@@ -1483,8 +1483,13 @@ pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub na
 pub struct TabView { pub id: String, pub label: String, pub current: bool }
 pub struct BankView { pub search: String, pub tabs: Vec<TabView>, pub tab: u8, pub slots: Vec<SlotView>, pub cols: u8,
                       pub scroll: u16, pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
-pub struct SlotView { pub holding: String, pub icon: IconRef, pub count: String, pub ql_band: u8, pub rarity: u8,
-                      pub damage: Option<u8>, pub locked: bool, pub new: bool, pub selected: bool }
+pub struct SlotView { pub holding: Holding, pub item: String, pub item_id: ItemId, pub icon: IconRef, pub count: String,
+                      pub ql: String, pub ql_raw: u32, pub ql_band: u8, pub rarity: u8, pub damage: Option<u8>,
+                      pub marks: Vec<SlotMark> /* Locked, New, Selected, Focused */ }
+// 0406 (pages/bank.rs, pages/shop.rs): BankView also has `searching`, `rows` shown, `used_text` and `menu` (the item
+// menu, drawn by the bank's painter beside its slot); ShopView { tabs, tab, offers, coins, pick } has its quantity
+// picker (x1, x10, x100, Max, Buy, Cancel). Both pages draw their own pop-ups (engine P14) until the modal layer
+// of 0405 takes them.
 // ticket 0405: the frame's parts once, the body by kind (view/overlay.rs)
 pub struct ModalView { pub title: String, pub close: Option<String> /* None: the catch-up bar, which no click closes */,
                        pub buttons: Vec<ButtonView>, pub body: ModalBody }

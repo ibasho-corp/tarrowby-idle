@@ -68,6 +68,37 @@
                 Has("/scene/data/modal/close"),
             ],
         ),
+        // Ticket 0406: the bank shows the new world's log stack and tools,
+        // the item menu opens on the slot the keys are on, and its Sell all
+        // sells the slot.
+        (
+            name: "the bank opens and its item menu sells a slot",
+            steps: [act("Confirm"), act("GoBank"), act("ItemMenu")],
+            expect: [
+                Is("/scene/data/header/page", "bank"),
+                Is("/scene/data/page/Bank/used/0", "6"),
+                Is("/scene/data/page/Bank/menu/slot", "0"),
+                Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
+            ],
+        ),
+        (
+            name: "selling from the item menu pays",
+            steps: [act("Confirm"), act("GoBank"), act("ItemMenu"), act("Down"), act("Confirm")],
+            expect: [
+                Is("/scene/data/page/Bank/used/0", "5"),
+                Is("/scene/data/header/bank/0", "5"),
+            ],
+        ),
+        // Ticket 0406: the shop's picker opens on Buy, and buys one saw.
+        (
+            name: "the shop buys one of an offer",
+            steps: [act("Confirm"), act("GoShop"), act("Confirm"), act("Confirm")],
+            expect: [
+                Is("/scene/data/header/page", "shop"),
+                Is("/scene/data/header/coins", "48c 50i"),
+                Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the
     // scenarios, then checks each part a finished game has through the

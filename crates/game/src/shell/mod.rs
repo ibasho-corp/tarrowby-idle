@@ -35,6 +35,7 @@ use shuyi::ui::screens::run::{PauseMenu, RunChoice};
 use shuyi::ui::storage::StorageError;
 
 use crate::fmt::Fmt;
+use crate::pages::bank;
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::glyph::GlyphSkin;
 use crate::skin::{Ink, Look, widget};
@@ -71,7 +72,8 @@ impl Shell {
     /// The shell of `session`, on the first page that shows.
     pub fn new(session: Session) -> Self {
         let own = session.sim.content.clone();
-        let ui = UiState::on(sidebar::first_page(&session.sim));
+        let mut ui = UiState::on(sidebar::first_page(&session.sim));
+        ui.bank.seen = Some(bank::holdings(&session.sim));
         Shell {
             session,
             ui,
@@ -101,6 +103,11 @@ impl Shell {
         &self.ui
     }
 
+    /// What the player is looking at, to change (tests and tools).
+    pub fn ui_mut(&mut self) -> &mut UiState {
+        &mut self.ui
+    }
+
     /// Why the last save failed, until one works.
     pub fn save_failed(&self) -> Option<&StorageError> {
         self.save_failed.as_ref()
@@ -124,7 +131,7 @@ impl Shell {
     }
 
     /// The shell's regions on `ctx`'s console.
-    fn layout(ctx: &Ctx<Data>) -> ShellLayout {
+    pub fn layout(ctx: &Ctx<Data>) -> ShellLayout {
         let spec = ctx.console;
         let cells = Rect::new(0, 0, i32::from(spec.cols), i32::from(spec.rows));
         let cell = (i32::from(spec.cell_w), i32::from(spec.cell_h));
@@ -174,8 +181,9 @@ impl Shell {
 
     /// The intents of this frame's input, the keys' focus moved on the
     /// way: the pointer first (hover moves the focus only on a frame it
-    /// moved), then each action in turn.
-    fn input(&mut self, input: &FrameInput<Action>) -> Vec<Intent> {
+    /// moved), then each action in turn. While the page takes typing
+    /// (`typing`, the bank's search box), the actions are the box's.
+    fn input(&mut self, input: &FrameInput<Action>, typing: bool) -> Vec<Intent> {
         let Shell { ui, view, .. } = self;
         let mut intents = Vec::new();
         let shown = usize::from(view.sidebar.shown);
@@ -212,8 +220,19 @@ impl Shell {
             }
         }
         let page_regions = intent::page_regions(&view.page);
-        for &action in &input.actions {
+        let actions: &[Action] = if typing { &[] } else { &input.actions };
+        for &action in actions {
             let closable = view.modal.as_ref().map(crate::view::ModalView::closable);
+            if closable.is_none() {
+                if action == Action::CANCEL && intent::page_close(&view.page, ui) {
+                    continue;
+                }
+                if action == Action::ItemMenu
+                    && intent::page_item_menu(&view.page, ui, input.pointer().and_then(|p| p.over))
+                {
+                    continue;
+                }
+            }
             if action == Action::CANCEL {
                 intents.push(if closable == Some(true) {
                     Intent::Close
@@ -263,7 +282,11 @@ impl Shell {
                     Ok(events) => self.show_events(ctx, &events),
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
-                Intent::Open(page) => self.ui.page = page,
+                Intent::Open(page) => {
+                    self.ui.page = page;
+                    self.ui.bank.menu = None;
+                    self.ui.shop.pick = None;
+                }
                 Intent::Tab(tab) => {
                     let page = self.ui.page.clone();
                     self.ui.selection.remove(&page);
@@ -382,6 +405,11 @@ impl Screen<Data> for Shell {
             Action::CANCEL,
             Action::NextRegion,
             Action::PrevRegion,
+            Action::NextTab,
+            Action::PrevTab,
+            Action::ItemMenu,
+            Action::Bulk,
+            Action::Search,
             Action::GoBank,
             Action::GoShop,
             Action::GoCharacter,
@@ -405,11 +433,13 @@ impl Screen<Data> for Shell {
         self.ui.toasts.tick(input.ticks());
         self.show_frame(ctx, out);
         self.rebuild(ctx);
+        let typing =
+            self.ui.page == intent::PageRef::Bank && bank::type_search(&mut self.ui, input, ctx);
         #[cfg_attr(
             not(feature = "tools"),
             expect(unused_mut, reason = "the click channel's")
         )]
-        let mut intents = self.input(input);
+        let mut intents = self.input(input, typing);
         #[cfg(feature = "tools")]
         intents.extend(self.debug_click(ctx));
         let transition = self.run(ctx, intents);
