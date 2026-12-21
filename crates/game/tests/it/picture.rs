@@ -25,7 +25,9 @@ fn sheet(cols: u32, rows: u32, side: u32) -> Vec<u8> {
 }
 
 /// The game with `icons` as its `skin/icons.ron`, over a test sheet and a
-/// frame picture.
+/// frame picture, on its public files alone: the private files are read
+/// before every other layer, so their `skin/icons.ron` (the bought art's)
+/// would hide the test's. An empty private layer replaces them.
 fn game_with(icons: &str) -> shuyi::prelude::BasicGame<game::stages::Action, game::stages::Own> {
     let files = BTreeMap::from([
         ("skin/icons.ron".to_owned(), icons.as_bytes().to_vec()),
@@ -33,7 +35,9 @@ fn game_with(icons: &str) -> shuyi::prelude::BasicGame<game::stages::Action, gam
         ("skin/test/frame.png".to_owned(), sheet(3, 3, 4)),
     ]);
     let layer = Layer::owned("test-art".to_owned(), files).unwrap_or_else(|e| panic!("{e}"));
-    game::game().over(layer)
+    let no_private =
+        Layer::owned("no-private".to_owned(), BTreeMap::new()).unwrap_or_else(|e| panic!("{e}"));
+    game::game().private(no_private).over(layer)
 }
 
 fn buffer() -> GlyphBuffer {

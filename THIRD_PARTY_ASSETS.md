@@ -31,4 +31,9 @@ The menu sounds in `crates/game/files/sfx/` are the template's own
 
 | Pack | Seller | Store license | Bought | AI-assisted | Used for |
 | ---- | ------ | ------------- | ------ | ----------- | -------- |
-| *(none yet: the first purchase is a `05xx` ticket)* | | | | | |
+| *Raven Fantasy Icons - Full Collection*, the itch.io sale <https://itch.io/s/87674/raven-fantasy-icons-full-collection> (47 products: the icon packs and the two UI kits, *Raven Fantasy - PixelArt Menu, GUI, HUD - Classic* and *Raven Fantasy - PixelArt Menu, GUI, HUD and UI Kit - Starter Set*) | Clockwork Raven (Caio Carlos), <https://clockworkraven.itch.io/> | Clockwork Raven General Licence v1.2: commercial use in any number of products; attribution not required (credited as "Clockwork Raven - Additional Art Assets" in `crates/game/files/credits.ron`); modification allowed; the files may not be redistributed, sold or shared as assets; no NFTs; no training AI on them | 2026-12-19 | Not stated by the store | The picture skin (ticket 0502): 207 icons, 16 × 16, cut into the private `files/skin/icons.png`, and the four frame kinds' nine-slices into `files/skin/frames.png`. Modified: four item icons are a tool with its handle cut away (the hatchet, pickaxe and hammer heads, the carving knife's blade), and `item.nails` is a spike drawn twice; the rest are as bought |
+
+The private repository also holds packs the game doesn't use yet (Cyangmou's
+food icons, ByteWright's, Barely Games', unTied Games', ELV Games' and Mega
+Tiles' packs, and free music): each gets its row and its credit in the PR
+that first ships one of its files.
