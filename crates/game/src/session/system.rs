@@ -1,8 +1,8 @@
 //! The game's hook for the system's events (architecture §12): the world
 //! is saved, with the wall time, when the game is about to stop running
 //! (`Suspend`, `QuitRequested`, `LowBattery`), and a save file the player
-//! picked is imported. The world lives in the [`Shell`], which the hook
-//! reaches with `game.screen_mut`.
+//! picked (or dropped on the window) is imported. The world lives in the
+//! [`Shell`], which the hook reaches with `game.screen_mut`.
 //!
 //! A `Resume` needs nothing: the app forgets the time away, and the next
 //! frame's wall-clock gap credits it ([`super::Session::frame`]).
@@ -20,6 +20,20 @@ pub fn on_system(game: &mut Game<Data>, event: SystemEvent) {
     match event {
         SystemEvent::Suspend | SystemEvent::QuitRequested | SystemEvent::LowBattery => save(game),
         SystemEvent::FileChosen(ChosenFile::Picked { text, .. }) => import(game, &text),
+        SystemEvent::FilesDropped(files) => {
+            // The first dropped file that is a save's kind, if it is text.
+            let text = files
+                .iter()
+                .find(|f| {
+                    saves::IMPORT_EXTENSIONS
+                        .iter()
+                        .any(|e| f.name().ends_with(e))
+                })
+                .and_then(|f| std::str::from_utf8(f.bytes()).ok());
+            if let Some(text) = text {
+                import(game, text);
+            }
+        }
         _ => {}
     }
 }

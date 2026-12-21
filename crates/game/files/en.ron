@@ -82,6 +82,10 @@
     "stop.until_met": "done as many as asked",
     "stop.bank_full": "the bank is full",
     "stop.died": "you died",
+    // Why the rules stopped it (`StopReason::Rule`).
+    "stopped.fled": "you fled, too wounded to go on",
+    "stopped.no_weapon": "no weapon left to fight with",
+    "stopped.requirement_lost": "it isn't unlocked any more",
     // Why something asked for was refused.
     "refused.unknown": "that isn't known",
     "refused.locked": "it isn't unlocked yet",
@@ -188,6 +192,53 @@
     "refused.in_use": "It is in use",
     "refused.sold_out": "Sold out",
     "refused.no_count": "Pick how many",
+
+    // The combat page (ticket 0407): the areas, the fight panel, the loot
+    // line; why an area or a fight can't start.
+    "combat.areas": "Areas",
+    "combat.you": "You",
+    "combat.wounds": "{wounds} / {of} wounds",
+    "combat.weapon": "{weapon} QL {ql}",
+    "combat.prefixed": "{prefix} {creature}",
+    "combat.next": "The next foe comes in",
+    "combat.dead": "Recovering from death",
+    "combat.idle": "Pick an area, or one of its creatures, to fight there",
+    "combat.flee": "Flee",
+    "combat.kills": "Kills: {kills}",
+    "combat.loot": "{foe} dropped {drops}",
+    "combat.loot_nothing": "nothing",
+    "combat.drop": "{count}x {item} QL {ql}",
+    "combat.drop_sep": ", ",
+    "locked.skill": "Needs {skill} {level}",
+    "locked.item": "Needs a {item}",
+    "locked.other": "Not open yet",
+    "refused.no_weapon": "No weapon to fight with",
+    "refused.too_wounded": "Too wounded to fight: rest first",
+    "refused.not_in_area": "That creature doesn't live there",
+    "refused.not_fighting": "Not fighting",
+
+    // The character page (ticket 0407): a tab whose body comes later.
+    "character.empty": "Nothing here yet",
+
+    // The settings page (ticket 0407): the save as a file, the toast kinds.
+    "settings.save": "Save",
+    "settings.export": "Export the save",
+    "settings.import": "Import a save",
+    "settings.drop": "Or drop a save file on the window to import it",
+    "settings.web_note": "This browser keeps the save in its site storage, which it may clear: export a copy now and then",
+    "settings.exported": "The save was handed over as a file",
+    "settings.asked": "Pick a save file to import",
+    "settings.toasts": "Toasts",
+    "settings.toast.got": "Items gained",
+    "settings.toast.level": "Whole levels",
+    "settings.toast.coins": "Coins gained and spent",
+    "settings.toast.broke": "Broken tools",
+    "settings.toast.rare": "Rare finds",
+    "settings.toast.stopped": "Work that stopped",
+    "settings.toast.refused": "Why something can't be done",
+    "settings.toast.away": "Short times away",
+    "settings.on": "On",
+    "settings.off": "Off",
 
     // The engine's options screen (`OptionsScreen`), opened from the title.
     "options.title": "Options",

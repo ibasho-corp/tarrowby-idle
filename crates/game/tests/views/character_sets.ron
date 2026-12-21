@@ -1,0 +1,54 @@
+(
+    tabs: [
+        (
+            id: "characteristics",
+            label: "Characteristics",
+            current: true,
+        ),
+        (
+            id: "skill_tree",
+            label: "Skill tree",
+            current: false,
+        ),
+        (
+            id: "knacks",
+            label: "Knacks",
+            current: false,
+        ),
+    ],
+    tab: 0,
+    body: Characteristics([
+        (
+            id: "brawn",
+            name: "Brawn",
+            mean: "19.500",
+            chars: [
+                (
+                    id: "might",
+                    name: "Might",
+                    level: (
+                        whole: 19,
+                        micro: 500000,
+                    ),
+                    text: "19.500",
+                ),
+            ],
+        ),
+        (
+            id: "wits",
+            name: "Wits",
+            mean: "19.500",
+            chars: [
+                (
+                    id: "reason",
+                    name: "Reason",
+                    level: (
+                        whole: 19,
+                        micro: 500000,
+                    ),
+                    text: "19.500",
+                ),
+            ],
+        ),
+    ]),
+)

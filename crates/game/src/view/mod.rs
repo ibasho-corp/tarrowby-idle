@@ -17,6 +17,10 @@ use serde::Serialize;
 use shuyi::prelude::text::{StyledText, TextRole};
 
 pub use crate::pages::bank::BankView;
+pub use crate::pages::character::CharacterView;
+pub use crate::pages::combat::CombatView;
+pub use crate::pages::settings::SettingsView;
+pub use crate::pages::sheet::SheetView;
 pub use crate::pages::shop::ShopView;
 pub use header::HeaderView;
 pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
@@ -55,8 +59,8 @@ pub enum PageView {
     Workbench(WorkbenchView),
     /// A sheet of passive skills (ticket 0407).
     Sheet(SheetView),
-    /// Areas, foes and the fight (ticket 0407).
-    Combat(CombatView),
+    /// Areas, foes and the fight (ticket 0407), boxed: the largest body.
+    Combat(Box<CombatView>),
     /// The bank (ticket 0406).
     Bank(Box<BankView>),
     /// The shop (ticket 0406).
@@ -105,10 +109,6 @@ pub use crate::pages::cards::CardsView;
 pub use crate::pages::workbench::WorkbenchView;
 
 empty_views! {
-    /// A skill sheet's body.
-    SheetView;
-    /// The combat page's body.
-    CombatView;
     /// The homestead's body.
     HomesteadView;
     /// The plots' body.
@@ -121,10 +121,6 @@ empty_views! {
     MeditationView;
     /// The kitchen's body.
     KitchenView;
-    /// The character page's body.
-    CharacterView;
-    /// The settings' body.
-    SettingsView;
     /// The almanac's body.
     AlmanacView;
 }

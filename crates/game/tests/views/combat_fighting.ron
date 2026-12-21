@@ -1,0 +1,75 @@
+(
+    areas_title: "Areas",
+    areas: [
+        (
+            id: "edge",
+            area: 0,
+            name: "The edge of the wood",
+            icon: (
+                id: "area_edge",
+                ink: None,
+            ),
+            locked: None,
+            active: true,
+            foes: [
+                (
+                    id: "large_rat",
+                    creature: 0,
+                    name: "Large rat",
+                    icon: (
+                        id: "rat",
+                        ink: None,
+                    ),
+                    share: "100%",
+                    active: true,
+                ),
+            ],
+        ),
+    ],
+    you: (
+        title: "You",
+        wounds: 0,
+        of: 1000000,
+        flee_at: 700000,
+        wounds_text: "0.00 / 100.00 wounds",
+        weapon: "Hatchet QL 20.00",
+        swing: Some((
+            done: 120,
+            total: 180,
+            left: "1.0s",
+        )),
+    ),
+    fight: Some((
+        area: "The edge of the wood",
+        foe: Some((
+            id: "large_rat",
+            prefix: Some("hardy"),
+            name: "Hardy Large rat",
+            icon: (
+                id: "rat",
+                ink: None,
+            ),
+            wounds: 0,
+            of: 200000,
+            wounds_text: "0.00 / 20.00 wounds",
+            swing: (
+                done: 120,
+                total: 144,
+                left: "0.4s",
+            ),
+        )),
+        next: None,
+        next_text: "The next foe comes in",
+        resting: false,
+    )),
+    dead: None,
+    dead_text: "Recovering from death",
+    idle: "Pick an area, or one of its creatures, to fight there",
+    flee: (
+        label: "Flee",
+        enabled: true,
+        focused: false,
+    ),
+    loot: None,
+    kills: "Kills: 0",
+)

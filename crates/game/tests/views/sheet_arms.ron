@@ -1,0 +1,48 @@
+(
+    groups: [
+        (
+            id: "axes",
+            name: "Axes",
+            skills: [
+                (
+                    id: "hatchet",
+                    name: "Hatchet",
+                    icon: (
+                        id: "skill_hatchet",
+                        ink: None,
+                    ),
+                    level: (
+                        whole: 23,
+                        micro: 456789,
+                    ),
+                    whole: "23",
+                    decimals: ".456789",
+                    depth: 0,
+                    page: None,
+                ),
+            ],
+        ),
+        (
+            id: "",
+            name: "",
+            skills: [
+                (
+                    id: "normal_fighting",
+                    name: "Normal fighting",
+                    icon: (
+                        id: "skill_normal_fighting",
+                        ink: None,
+                    ),
+                    level: (
+                        whole: 1,
+                        micro: 0,
+                    ),
+                    whole: "1",
+                    decimals: ".000000",
+                    depth: 0,
+                    page: None,
+                ),
+            ],
+        ),
+    ],
+)

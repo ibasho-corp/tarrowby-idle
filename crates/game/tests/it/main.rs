@@ -8,6 +8,7 @@ mod look;
 mod modal;
 mod pages;
 mod picture;
+mod sheets;
 mod shell;
 
 use std::path::Path;

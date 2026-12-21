@@ -1,0 +1,102 @@
+(
+    tabs: [
+        (
+            id: "characteristics",
+            label: "Characteristics",
+            current: false,
+        ),
+        (
+            id: "skill_tree",
+            label: "Skill tree",
+            current: true,
+        ),
+        (
+            id: "knacks",
+            label: "Knacks",
+            current: false,
+        ),
+    ],
+    tab: 1,
+    body: Tree([
+        (
+            id: "fighting",
+            name: "Fighting",
+            icon: (
+                id: "skill_fighting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: None,
+        ),
+        (
+            id: "normal_fighting",
+            name: "Normal fighting",
+            icon: (
+                id: "skill_normal_fighting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 1,
+            page: None,
+        ),
+        (
+            id: "hatchet",
+            name: "Hatchet",
+            icon: (
+                id: "skill_hatchet",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: None,
+        ),
+        (
+            id: "woodcutting",
+            name: "Woodcutting",
+            icon: (
+                id: "skill_woodcutting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: Some("Woodland"),
+        ),
+        (
+            id: "carpentry",
+            name: "Carpentry",
+            icon: (
+                id: "skill_carpentry",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 1,
+            page: Some("Woodland"),
+        ),
+    ]),
+)

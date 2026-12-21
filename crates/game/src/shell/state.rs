@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use shuyi::ui::widgets::list::ListCursor;
 
 use crate::pages::bank::BankUi;
+use crate::pages::combat::LootLine;
+use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 
 use super::focus::Focus;
@@ -40,6 +42,10 @@ pub struct UiState {
     pub bank: BankUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
+    /// The last kill and its drops, for the combat page.
+    pub loot: LootLine,
+    /// What the settings page said last.
+    pub notice: Option<Notice>,
 }
 
 impl Default for UiState {
@@ -64,6 +70,8 @@ impl UiState {
             toasts: Toasts::default(),
             bank: BankUi::default(),
             shop: ShopUi::default(),
+            loot: LootLine::default(),
+            notice: None,
         }
     }
 

@@ -41,12 +41,19 @@ fn away_then_catch_up(
         .clamp_u32();
     let mut report = None;
     for steps in slices(total, cuts) {
+        // A cut at the very end leaves empty slices after the one that
+        // closed the run: there is nothing left to catch up.
+        if report.is_some() {
+            if steps != 0 {
+                return Err("the run closed early".into());
+            }
+            continue;
+        }
         for e in sim.apply(&Command::CatchUp { steps }).map_err(show)? {
-            if let Event::AwayOver(r) = e {
-                if report.is_some() {
-                    return Err("two reports".into());
-                }
-                report = Some(*r);
+            if let Event::AwayOver(r) = e
+                && report.replace(*r).is_some()
+            {
+                return Err("two reports".into());
             }
         }
     }

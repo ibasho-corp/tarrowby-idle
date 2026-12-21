@@ -1,0 +1,551 @@
+//! The combat page, the Arms and Tools sheets, the character page and the
+//! settings page (ticket 0407): each page's view built on a fixture world
+//! (fresh, in a fight, after a death) with a golden of each, then the
+//! pages through the Harness on the game's own content, driven by clicks
+//! alone (the game is mouse only, ADR-0011). Every check reads a view, the
+//! world or the frame's hits, never cells.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use game::fmt::Fmt;
+use game::pages::character::{self, CharacterBody};
+use game::pages::combat::{self, LootLine};
+use game::pages::{settings, sheet};
+use game::shell::Shell;
+use game::shell::intent::PageRef;
+use game::shell::state::UiState;
+use game::skin::widget;
+use game::text::Text;
+use game::view::PageView;
+use game::view::overlay::ToastKind;
+use game::view::sidebar::RowKind;
+use rules::combat::{CombatEvent, FightCmd};
+use rules::content::ContentFile;
+use rules::content::fixtures::TINY;
+use rules::content::kinds::page::PageLayout;
+use rules::state::{Activity, Rarity, StackKey};
+use rules::units::Ql;
+use rules::{Command, Content, Event, Sim};
+use serde::Serialize;
+use shuyi::core::timer::Countdown;
+use shuyi::platform::ChosenFile;
+use shuyi::prelude::SystemEvent;
+use shuyi::prelude::test::Harness;
+use shuyi::ui::platform_facts::{FilePicker, PlatformFacts, StoragePlace};
+
+/// The fixture's pages on top of the rules' tiny content: a combat page,
+/// a sheet (whose last host no tab names) and a character page.
+// Stand-in ids and words for tests, invented.
+const PAGES: &str = r#"(
+    groups: [(id: "combat", sort: 20, icon: "group_combat"),
+             (id: "character", sort: 30, icon: "group_character")],
+    pages: [
+        (id: "combat", group: "combat", layout: Combat, hosts: ["fighting", "normal_fighting"],
+         icon: "page_combat", sort: 10, tabs: [(id: "areas", skills: ["fighting"])]),
+        (id: "arms", group: "combat", layout: Sheet, hosts: ["hatchet", "normal_fighting"],
+         icon: "page_arms", sort: 20, tabs: [(id: "axes", skills: ["hatchet"])]),
+        (id: "character", group: "character", layout: Character, hosts: ["woodcutting"],
+         icon: "page_character", sort: 10,
+         tabs: [(id: "characteristics"), (id: "skill_tree"), (id: "knacks")]),
+    ],
+    text: {
+        "group.combat": "Combat", "group.character": "Character",
+        "page.combat": "Combat", "page.arms": "Arms", "page.character": "Character",
+        "tab.combat.areas": "Areas", "tab.arms.axes": "Axes",
+        "tab.character.characteristics": "Characteristics",
+        "tab.character.skill_tree": "Skill tree", "tab.character.knacks": "Knacks",
+        "char_group.brawn": "Brawn", "char_group.wits": "Wits",
+        "prefix.hardy": "Hardy",
+    },
+)"#;
+
+/// The fixture content: the tiny content and its pages.
+fn content() -> Arc<Content> {
+    let files = [
+        ContentFile {
+            path: "tiny.ron",
+            text: TINY,
+        },
+        ContentFile {
+            path: "pages.ron",
+            text: PAGES,
+        },
+    ];
+    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("the fixture builds: {e:?}")))
+}
+
+/// A fresh fixture world.
+fn fresh() -> Sim {
+    Sim::new(content(), 11)
+}
+
+/// A fixture world fighting large rats at the edge, two seconds in.
+fn fighting() -> Sim {
+    let mut sim = fresh();
+    let c = &sim.content;
+    let area = c
+        .areas
+        .names
+        .get("edge")
+        .unwrap_or_else(|| panic!("no edge"));
+    let rat = c
+        .creatures
+        .names
+        .get("large_rat")
+        .unwrap_or_else(|| panic!("no rat"));
+    let engage = Command::Fight(FightCmd::Engage {
+        area,
+        creature: Some(rat),
+    });
+    sim.apply_to(&engage, &mut rules::event::Discard)
+        .unwrap_or_else(|e| panic!("doesn't engage: {e:?}"));
+    sim.apply_to(&Command::Advance { steps: 120 }, &mut rules::event::Discard)
+        .unwrap_or_else(|e| panic!("time doesn't pass: {e:?}"));
+    sim
+}
+
+/// A fixture world whose character died a moment ago.
+fn dead() -> Sim {
+    let mut sim = fresh();
+    sim.world.activity = Activity::Dead {
+        timer: Countdown::new(3_600),
+    };
+    sim.world.stats.deaths = 1;
+    sim
+}
+
+/// The game's context, and English numbers.
+fn ctx() -> shuyi::prelude::Ctx<game::Data> {
+    game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// The golden `tests/views/<name>.ron` of `view`, written again with
+/// `UPDATE_VIEWS=1`.
+fn golden(name: &str, view: &impl Serialize) {
+    let pretty = ron::ser::PrettyConfig::default().new_line("\n");
+    let text = ron::ser::to_string_pretty(view, pretty).unwrap_or_else(|e| panic!("{e}")) + "\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/views/{name}.ron"));
+    if std::env::var_os("UPDATE_VIEWS").is_some() {
+        std::fs::write(&path, &text).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; write it with UPDATE_VIEWS=1 and read it",
+            path.display()
+        )
+    });
+    assert_eq!(text, want.replace("\r\n", "\n"), "{name}");
+}
+
+#[test]
+fn the_combat_page_follows_the_fight() {
+    let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let sim = fresh();
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
+    assert_eq!(view.areas.len(), 1);
+    assert_eq!(view.areas[0].id, "edge");
+    assert_eq!(view.areas[0].foes[0].id, "large_rat");
+    assert_eq!(view.areas[0].locked, None);
+    assert_eq!(view.fight, None);
+    assert!(!view.flee.enabled);
+    assert_eq!(view.you.wounds, 0);
+    assert!(view.you.weapon.contains("Hatchet"), "{}", view.you.weapon);
+    golden("combat_fresh", &view);
+
+    let sim = fighting();
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
+    assert!(view.flee.enabled);
+    assert!(view.areas[0].active && view.areas[0].foes[0].active);
+    let fight = view.fight.clone().expect("a fight");
+    let Activity::Fighting(rules_fight) = &sim.world.activity else {
+        panic!("not fighting");
+    };
+    match (&fight.foe, &rules_fight.foe) {
+        (Some(shown), Some(foe)) => {
+            assert_eq!(shown.wounds, foe.wounds.0);
+            assert_eq!(shown.swing.done, foe.swing.elapsed());
+            assert!(shown.name.contains("Large rat"), "{}", shown.name);
+            assert_eq!(
+                view.you.swing.as_ref().map(|s| s.done),
+                Some(rules_fight.swing.elapsed())
+            );
+        }
+        (None, None) => assert!(fight.next.is_some()),
+        other => panic!("the view and the world disagree: {other:?}"),
+    }
+    golden("combat_fighting", &view);
+
+    let sim = dead();
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
+    assert_eq!(view.fight, None);
+    let left = view.dead.clone().expect("dead");
+    assert_eq!((left.done, left.total), (0, 3_600));
+    golden("combat_dead", &view);
+}
+
+#[test]
+fn the_loot_line_is_the_last_kills_drops() {
+    let ctx = ctx();
+    let sim = fresh();
+    let c = &sim.content;
+    let rat = c.creatures.names.get("large_rat").expect("the rat");
+    let hardy = c.prefixes.names.get("hardy").expect("hardy");
+    let log = c.items.names.get("log_birch").expect("a log");
+    let key = StackKey {
+        item: log,
+        rarity: Rarity::Common,
+        tier: 0,
+    };
+    let mut line = LootLine::default();
+    let got = |count| Event::Got {
+        key,
+        count,
+        ql: Ql(200_000),
+    };
+    let killed = Event::Combat(CombatEvent::Killed {
+        creature: rat,
+        prefix: Some(hardy),
+    });
+    let struck = Event::Combat(CombatEvent::Spawned {
+        creature: rat,
+        prefix: None,
+    });
+    combat::note(
+        &mut line,
+        &sim,
+        &[got(9), killed.clone(), got(2), struck, got(5)],
+    );
+    assert_eq!(line.creature, Some(rat));
+    assert_eq!(line.items, [(log, 2, Ql(200_000))]);
+    // Something bought or gathered later is no loot of the last kill.
+    combat::note(&mut line, &sim, &[killed.clone(), got(2)]);
+    combat::note(&mut line, &sim, &[got(7)]);
+    assert_eq!(line.items, [(log, 2, Ql(200_000))]);
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let loot = view.loot.expect("a loot line");
+    assert!(loot.contains("Hardy Large rat"), "{loot}");
+    assert!(loot.contains("2x Birch log"), "{loot}");
+}
+
+#[test]
+fn a_sheet_shows_every_hosted_skill_by_tab() {
+    let ctx = ctx();
+    let mut sim = fresh();
+    let hatchet = sim.content.skills.names.get("hatchet").expect("hatchet");
+    sim.world.skills[usize::from(hatchet.0)] = rules::units::Pts(23_456_789);
+    let text = Text::over(&ctx, &sim.content.text);
+    let (arms, _) = sim.content.pages.find("arms").expect("arms");
+    let view = sheet::build(&sim, arms, &text, &Fmt::of(&ctx));
+    assert_eq!(view.groups.len(), 2, "the axes, then the untabbed host");
+    assert_eq!(view.groups[0].name, "Axes");
+    assert_eq!(view.groups[1].id, "");
+    let ids: Vec<&str> = view.skill_ids().collect();
+    assert_eq!(ids, ["hatchet", "normal_fighting"]);
+    let row = &view.groups[0].skills[0];
+    assert_eq!(
+        (row.whole.as_str(), row.decimals.as_str()),
+        ("23", ".456789")
+    );
+    golden("sheet_arms", &view);
+}
+
+#[test]
+fn the_character_page_shows_the_sets_and_the_tree() {
+    let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let sim = fresh();
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = character::build(&sim, "character", 0, &text, &fmt);
+    assert_eq!(view.tabs.len(), 3);
+    assert!(view.tabs[0].current);
+    let CharacterBody::Characteristics(sets) = &view.body else {
+        panic!("{:?}", view.body);
+    };
+    let names: Vec<&str> = sets.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Brawn", "Wits"]);
+    assert_eq!(sets[0].chars[0].text, "19.500");
+    golden("character_sets", &view);
+
+    let view = character::build(&sim, "character", 1, &text, &fmt);
+    let CharacterBody::Tree(rows) = &view.body else {
+        panic!("{:?}", view.body);
+    };
+    let tree: Vec<(&str, u8)> = rows.iter().map(|r| (r.id.as_str(), r.depth)).collect();
+    assert_eq!(
+        tree,
+        [
+            ("fighting", 0),
+            ("normal_fighting", 1),
+            ("hatchet", 0),
+            ("woodcutting", 0),
+            ("carpentry", 1),
+        ]
+    );
+    golden("character_tree", &view);
+
+    let view = character::build(&sim, "character", 2, &text, &fmt);
+    assert!(
+        matches!(view.body, CharacterBody::Empty(_)),
+        "{:?}",
+        view.body
+    );
+}
+
+#[test]
+fn settings_offers_what_the_platform_can_do() {
+    let ctx = ctx();
+    let text = Text::over(&ctx, &ctx.game.own.text);
+    let mut ui = UiState::on(PageRef::Settings);
+    let desktop = PlatformFacts::default();
+    let view = settings::build(&ui, &text, &desktop);
+    assert_eq!(view.import, None, "no picker on a desktop");
+    assert_eq!(view.web_note, None);
+    assert!(view.toasts.iter().all(|t| t.on));
+    assert_eq!(view.toasts.len(), ToastKind::ALL.len());
+    golden("settings_desktop", &view);
+
+    ui.toasts.set_on(ToastKind::Rare, false);
+    let web = PlatformFacts::default()
+        .with_file_picker(FilePicker::Opens)
+        .with_storage_place(StoragePlace::Browser {
+            prefix: "wurmvor/".to_owned(),
+        });
+    let view = settings::build(&ui, &text, &web);
+    assert!(view.import.is_some());
+    assert!(view.web_note.is_some());
+    let off: Vec<ToastKind> = view
+        .toasts
+        .iter()
+        .filter(|t| !t.on)
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(off, [ToastKind::Rare]);
+}
+
+/// The game in the Harness.
+type H = Harness<game::Data>;
+
+/// A Harness past the title's New game.
+fn shell() -> H {
+    let mut h = game::game().harness();
+    h.keys("Enter");
+    assert_eq!(h.screens(), ["title", "shell"]);
+    h
+}
+
+/// The shell in `h`.
+fn the_shell(h: &H) -> &Shell {
+    h.screen::<Shell>()
+        .unwrap_or_else(|| panic!("no shell: {:?}", h.screens()))
+}
+
+/// The middle of the hit of `widget`'s `item` in the frame shown.
+fn hit_px(h: &H, widget: shuyi::ui::frame::WidgetKey, item: u32) -> (i32, i32) {
+    let hit = h
+        .game()
+        .buffer()
+        .hits()
+        .iter()
+        .find(|hit| hit.widget == widget && hit.item == item)
+        .copied()
+        .unwrap_or_else(|| panic!("no hit {widget:?} {item} in the frame"));
+    (hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2)
+}
+
+/// Clicks the hit of `widget`'s `item`.
+fn click(h: &mut H, widget: shuyi::ui::frame::WidgetKey, item: u32) {
+    let (x, y) = hit_px(h, widget, item);
+    h.click(x, y);
+}
+
+/// Opens the content page of layout `layout` (its first) by clicking its
+/// sidebar row; says its id.
+fn open_layout(h: &mut H, layout: PageLayout) -> String {
+    let id = h
+        .ctx()
+        .game
+        .own
+        .pages
+        .iter()
+        .find(|(_, p)| p.layout == layout)
+        .map_or_else(|| panic!("no {layout:?} page"), |(_, p)| p.id.clone());
+    open(h, &id);
+    id
+}
+
+/// Opens page `id` by clicking its sidebar row (not its group's, which
+/// may share its id).
+fn open(h: &mut H, id: &str) {
+    let row = the_shell(h)
+        .view()
+        .sidebar
+        .rows
+        .iter()
+        .position(|r| r.kind != RowKind::Group && r.id == id)
+        .unwrap_or_else(|| panic!("{id} isn't in the sidebar"));
+    click(h, widget::SIDEBAR, u32::try_from(row).unwrap_or(u32::MAX));
+    assert_eq!(the_shell(h).view().header.page, id);
+}
+
+#[test]
+fn clicking_an_area_engages_and_flee_stops() {
+    let mut h = shell();
+    open_layout(&mut h, PageLayout::Combat);
+    let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the combat page");
+    };
+    let first = view.areas.first().expect("an area");
+    assert_eq!(first.locked, None, "the woodland is open from the start");
+    // A click on the area's first creature fights it alone.
+    click(&mut h, widget::CREATURE, combat::target(0, 1));
+    let sim = &the_shell(&h).session().sim;
+    let Activity::Fighting(fight) = &sim.world.activity else {
+        panic!("not fighting: {:?}", sim.world.activity);
+    };
+    assert_eq!(fight.pick.map(|c| c.0), Some(first.foes[0].creature));
+    h.steps(90);
+    let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the combat page");
+    };
+    let shown = view.fight.expect("the panel shows the fight");
+    let Activity::Fighting(fight) = &the_shell(&h).session().sim.world.activity else {
+        panic!("the fight stopped");
+    };
+    assert_eq!(
+        shown.foe.as_ref().map(|f| f.wounds),
+        fight.foe.as_ref().map(|f| f.wounds.0)
+    );
+    assert!(view.flee.enabled);
+    click(&mut h, widget::BUTTON, combat::FLEE);
+    let sim = &the_shell(&h).session().sim;
+    assert_eq!(sim.world.activity, Activity::Idle);
+    // A click on the area itself fights any of its creatures.
+    click(&mut h, widget::CREATURE, combat::target(0, 0));
+    let Activity::Fighting(fight) = &the_shell(&h).session().sim.world.activity else {
+        panic!("not fighting");
+    };
+    assert_eq!(fight.pick, None);
+}
+
+#[test]
+fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
+    let mut h = shell();
+    let sheets: Vec<String> = h
+        .ctx()
+        .game
+        .own
+        .pages
+        .iter()
+        .filter(|(_, p)| p.layout == PageLayout::Sheet)
+        .map(|(_, p)| p.id.clone())
+        .collect();
+    assert!(sheets.len() >= 2, "{sheets:?}");
+    for id in &sheets {
+        open(&mut h, id);
+        let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {
+            panic!("{id} isn't a sheet");
+        };
+        let content = &h.ctx().game.own;
+        let (_, def) = content.pages.find(id).expect("the page");
+        let shown: Vec<&str> = view.skill_ids().collect();
+        for &host in &def.hosts {
+            let host = &content.skills.get(host).id;
+            assert!(shown.contains(&host.as_str()), "{id}: {host} isn't shown");
+        }
+    }
+    let id = open_layout(&mut h, PageLayout::Character);
+    let PageView::Character(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the character page");
+    };
+    let CharacterBody::Characteristics(sets) = &view.body else {
+        panic!("{id} opens on {:?}", view.body);
+    };
+    let chars: usize = sets.iter().map(|s| s.chars.len()).sum();
+    assert_eq!(chars, usize::from(h.ctx().game.own.chars.len()));
+    let tree = view
+        .tabs
+        .iter()
+        .position(|t| t.id == character::SKILL_TREE)
+        .expect("a skill tree tab");
+    click(&mut h, widget::TAB, u32::try_from(tree).unwrap_or(0));
+    let PageView::Character(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the character page");
+    };
+    let CharacterBody::Tree(rows) = &view.body else {
+        panic!("{:?}", view.body);
+    };
+    assert_eq!(rows.len(), usize::from(h.ctx().game.own.skills.len()));
+}
+
+#[test]
+fn export_then_import_restores_the_same_world() {
+    let mut h = shell();
+    h.steps(30);
+    open(&mut h, PageRef::Settings.id());
+    let PageView::Settings(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the settings page");
+    };
+    assert_eq!(view.notice, None);
+    click(&mut h, widget::BUTTON, settings::EXPORT);
+    let exported = the_shell(&h).session().sim.hash();
+    let (_, text) = h
+        .offered()
+        .iter()
+        .find(|(name, _)| name == game::session::saves::EXPORT_NAME)
+        .cloned()
+        .expect("the save was offered");
+    let PageView::Settings(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the settings page");
+    };
+    assert!(view.notice.is_some());
+    h.steps(240);
+    assert_ne!(the_shell(&h).session().sim.hash(), exported);
+    // The picker covers the game (a browser's): suspended, it plays no
+    // ticks, so the world shown is the file's as it was read.
+    h.system(SystemEvent::Suspend);
+    h.system(SystemEvent::FileChosen(ChosenFile::picked(
+        game::session::saves::EXPORT_NAME,
+        text,
+    )));
+    assert_eq!(the_shell(&h).session().sim.hash(), exported);
+}
+
+#[test]
+fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
+    let mut h = shell();
+    open(&mut h, PageRef::Settings.id());
+    let kinds = ToastKind::ALL.len();
+    for i in 0..kinds {
+        let item = settings::FIRST_TOAST + u32::try_from(i).unwrap_or(0);
+        click(&mut h, widget::BUTTON, item);
+        assert_eq!(h.screens(), ["title", "shell"]);
+    }
+    let PageView::Settings(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the settings page");
+    };
+    assert!(view.toasts.iter().all(|t| !t.on), "{:?}", view.toasts);
+    // The switches are the shell's own toasts: each kind is off there, and
+    // a second click turns it on again.
+    let off = &the_shell(&h).ui().toasts.off;
+    assert!(ToastKind::ALL.iter().all(|k| off.contains(k)), "{off:?}");
+    click(&mut h, widget::BUTTON, settings::FIRST_TOAST);
+    let off = &the_shell(&h).ui().toasts.off;
+    assert!(!off.contains(&ToastKind::ALL[0]), "{off:?}");
+    click(&mut h, widget::BUTTON, settings::EXPORT);
+    assert_eq!(h.screens(), ["title", "shell"]);
+    // No keys row, no way into the engine's Options or Key bindings.
+    let buttons = h
+        .game()
+        .buffer()
+        .hits()
+        .iter()
+        .filter(|hit| hit.widget == widget::BUTTON)
+        .count();
+    assert_eq!(buttons, 1 + kinds, "Export and the switches, nothing else");
+}

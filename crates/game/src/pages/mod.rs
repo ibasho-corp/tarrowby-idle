@@ -8,13 +8,19 @@
 //! on which of its tabs ([`tabs`]), and an action's numbers as the player
 //! reads them ([`PlanView`]), every one of them from `Sim::plan`, so a
 //! card or a recipe never promises a chance, a time or a quality the
-//! rules don't roll.
+//! rules don't roll. It also holds what the other pages share: a clock's
+//! bar ([`BarView`]), a skill as a row ([`SkillRow`]) and a page's own
+//! tabs ([`content_tabs`]).
 //!
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
 pub mod bank;
 pub mod cards;
+pub mod character;
+pub mod combat;
+pub mod settings;
+pub mod sheet;
 pub mod shop;
 pub mod workbench;
 
@@ -22,12 +28,13 @@ use rules::Sim;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Req};
 use rules::content::kinds::page::PageDef;
-use rules::ids::{ActionId, ItemId, PageId};
+use rules::ids::{ActionId, ItemId, PageId, SkillId};
 use rules::refusal::Refusal;
 use rules::state::Activity;
 use rules::work::familiarity;
 use rules::work::plan::Plan;
 use serde::Serialize;
+use shuyi::core::timer::Countdown;
 
 use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
 use crate::shell::intent::PageRef;
@@ -327,6 +334,87 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             text: ctx.text_with("pages.familiarity", &[("level", &level.whole)]),
         },
     }
+}
+
+/// A clock's bar: steps done of its length, and the time left as text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct BarView {
+    /// Steps done.
+    pub done: u32,
+    /// Steps it takes.
+    pub total: u32,
+    /// The time left, as text.
+    pub left: String,
+}
+
+impl BarView {
+    /// The bar of `timer`.
+    pub fn of(timer: Countdown, fmt: &Fmt) -> BarView {
+        BarView {
+            done: timer.elapsed(),
+            total: timer.length(),
+            left: fmt.duration_steps(u64::from(timer.remaining())),
+        }
+    }
+}
+
+/// A skill as a row of a sheet or of the skill tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SkillRow {
+    /// The skill's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its level.
+    pub level: Level,
+    /// Its whole points (`43`).
+    pub whole: String,
+    /// Its mark and six decimals (`.271654`), which the skin dims.
+    pub decimals: String,
+    /// How deep in the skill tree it is: 0 for a skill with no parent.
+    pub depth: u8,
+    /// The name of the page it is on, if it is on one.
+    pub page: Option<String>,
+}
+
+/// The row of `skill` in `sim`'s world, `depth` deep in the tree.
+pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fmt) -> SkillRow {
+    let content = &sim.content;
+    let def = content.skills.get(skill);
+    let points = sim.world.skill(skill);
+    let (whole, decimals) = fmt.skill_parts(i64::from(points.0));
+    SkillRow {
+        id: def.id.clone(),
+        name: text.get(&format!("skill.{}", def.id)),
+        icon: IconRef::new(def.icon.clone()),
+        level: Level::of(points),
+        whole,
+        decimals,
+        depth,
+        page: def
+            .page
+            .map(|page| text.get(&format!("page.{}", content.pages.get(page).id))),
+    }
+}
+
+/// The tabs of content page `page` (by id), tab `current` shown.
+pub fn content_tabs(sim: &Sim, page: &str, current: u8, text: &Text<'_>) -> Vec<TabView> {
+    let Some((_, def)) = sim.content.pages.find(page) else {
+        return Vec::new();
+    };
+    def.tabs
+        .iter()
+        .enumerate()
+        .map(|(i, tab)| TabView {
+            id: tab.id.clone(),
+            label: text.get(&format!("tab.{page}.{}", tab.id)),
+            current: usize::from(current) == i,
+        })
+        .collect()
 }
 
 #[cfg(test)]
