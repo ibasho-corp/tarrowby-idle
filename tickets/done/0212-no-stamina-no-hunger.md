@@ -30,8 +30,8 @@ None left: decided above. The numbers of the food bonuses are proposals in
 **In:** stamina, hunger, the forced rest and their meters out of the rules,
 the content's shape, the bots, the saves and the screen; the design docs.
 
-**Out (do not do):** the food bonus itself (T25, with cooking); a new effect
-for Endurance, proposed in `skills.md` §7.
+**Out (do not do):** the food bonus itself (T25, with cooking); faster healing
+or longer meals from Endurance, open in `skills.md` §7.
 
 ## Acceptance criteria
 
@@ -46,6 +46,8 @@ for Endurance, proposed in `skills.md` §7.
 
 ## Completion notes
 
-Endurance gives nothing for now, and its card says so. The private content
+Endurance raises the time away that counts, 15 minutes a point (Nick:
+"probably inc offline idle limit"); the Character page shows the limit.
+Reason, Quickness and Attunement still wait for the modifiers (T18), as before. The private content
 packs write `stamina` and `hunger` on their actions, which the loader now
 refuses: they come out before that content is used.

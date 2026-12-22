@@ -13,9 +13,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::combat::CombatEvent;
+use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, CharId, CreatureId, ItemId, SkillId};
+use crate::mods::Target;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey};
@@ -187,11 +188,18 @@ fn settle_into<K: Ord>(
 }
 
 /// The most away time that counts, in seconds: the tuning's
-/// `offline_cap`. Its `Mods` fold (`Target::OfflineCap`) joins when the
-/// modifier fold lands; until then `Mods::of` folds nothing, so the value
-/// is the base.
-fn cap_seconds(sim: &Sim) -> u64 {
-    sim.content.tuning.core.offline_cap
+/// `offline_cap`, raised by the characteristics (`Target::OfflineCap`:
+/// Endurance) as they are when the time away is counted, before any of it
+/// is played.
+#[must_use]
+pub fn cap_seconds(sim: &Sim) -> u64 {
+    let base = Steps::secs(sim.content.tuning.core.offline_cap).0;
+    let steps = combat::fold(
+        combat::char_mods(&sim.content, &sim.world),
+        |t| matches!(t, Target::OfflineCap),
+        i64::try_from(base).unwrap_or(i64::MAX),
+    );
+    u64::try_from(steps).unwrap_or(0) / Steps::secs(1).0
 }
 
 /// The Rested that `beyond` seconds past the cap give, and its credit.
@@ -251,11 +259,13 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use shuyi_core::TurnRules;
 
     use super::*;
     use crate::command::Command;
-    use crate::content::fixtures;
+    use crate::content::{Content, ContentFile, fixtures};
     use crate::state::Until;
     use crate::units::Ql;
 
@@ -277,6 +287,31 @@ mod tests {
         assert_eq!(run.report.rested_gained, Steps(0));
         // Opening a run simulates nothing.
         assert_eq!(s.world.now, Steps(0));
+    }
+
+    #[test]
+    fn endurance_raises_the_cap() {
+        let text = fixtures::TINY.replace(
+            r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
+            r#"(id: "reason", group: "wits", start: "19.5", base: "20",
+                per_point: [(target: OfflineCap, op: Add("15m"))])"#,
+        );
+        assert_ne!(text, fixtures::TINY);
+        let file = ContentFile {
+            path: "tiny.ron",
+            text: &text,
+        };
+        let mut s = Sim::new(Arc::new(Content::build(&[file]).unwrap()), 7);
+        let base = s.content.tuning.core.offline_cap;
+        assert_eq!(cap_seconds(&s), base, "below its base it gives nothing");
+        let reason = s.content.chars.find("reason").unwrap().0;
+        // Whole points count: 24.9 is four above 20.
+        s.world.chars[usize::from(reason.0)] = Pts(24_900_000);
+        assert_eq!(cap_seconds(&s), base + 4 * 15 * 60);
+        s.apply(&Command::Away { seconds: base * 2 }).unwrap();
+        let run = s.world.away.as_ref().unwrap();
+        assert_eq!(run.total, Steps::secs(base + 3_600));
+        assert_eq!(run.beyond_cap, Steps::secs(base - 3_600));
     }
 
     #[test]

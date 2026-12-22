@@ -454,7 +454,7 @@ impl Bot {
         if self.over() {
             return;
         }
-        let credited = steps.min(Steps::secs(self.sim.content.tuning.core.offline_cap).0);
+        let credited = steps.min(Steps::secs(crate::away::cap_seconds(&self.sim)).0);
         if !matches!(self.sim.world.activity, Activity::Dead { .. }) {
             self.pick(credited, u64::MAX);
         }

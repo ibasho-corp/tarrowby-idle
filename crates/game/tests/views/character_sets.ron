@@ -44,6 +44,10 @@
                 label: "Deaths",
                 value: "0",
             ),
+            (
+                label: "Time away that counts",
+                value: "12h 00m",
+            ),
         ],
         weapon_title: "Fights with",
         weapon: Some((

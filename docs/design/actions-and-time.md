@@ -119,8 +119,9 @@ eats is a bonus to earn, never an upkeep to pay: `food-and-cooking.md`.
 - The game remembers when you left. When you come back, it **simulates every
   attempt, swing and tick** you missed, exactly as if the game had been open.
   Same rolls, same results: **away play equals live play**.
-- The simulated time is capped at **12 hours** (D01) [tune; shop and
-  meditation upgrades may raise it].
+- The simulated time is capped at **12 hours** (D01), and each whole point of
+  Endurance above 10.5 adds **15 minutes**: about 15 h 30 at 25, 19 h at 40
+  [tune; shop and meditation upgrades may raise it too].
 - Catching up is fast: 12 hours of the fastest action is about 20,000
   attempts and takes a few seconds behind a progress bar.
 - Short gaps (a hidden browser tab, a sleeping laptop, an alt-tab) are

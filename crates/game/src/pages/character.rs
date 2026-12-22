@@ -137,6 +137,7 @@ fn gives(def: &CharDef, text: &Text<'_>) -> String {
     let key = match first.target {
         Target::Damage => "character.gives.damage",
         Target::Defense => "character.gives.defense",
+        Target::OfflineCap => "character.gives.away",
         Target::Chance(_) => "character.gives.chance",
         Target::Speed(_) => "character.gives.speed",
         _ => "character.gives.nothing",
@@ -175,6 +176,10 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
             ),
             fact("character.fact.kills", count(stats.kills)),
             fact("character.fact.deaths", count(stats.deaths)),
+            fact(
+                "character.fact.away",
+                fmt.duration_secs(rules::away::cap_seconds(sim)),
+            ),
         ],
         weapon_title: text.get("character.weapon"),
         weapon: weapon_view(sim, text, fmt),

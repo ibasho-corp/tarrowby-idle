@@ -214,7 +214,7 @@ is renamed, see `naming.md`):
 | Ours | Group | What it does here (per point above 10.5) [tune] |
 |---|---|---|
 | **Might** | Brawn | +0.5% melee and archery damage; +1% carry per gathering trip; −0.3% damage taken |
-| **Endurance** | Brawn | open since stamina went (0212): proposed, wounds heal 1% faster and meals last 1% longer |
+| **Endurance** | Brawn | **+15 minutes on the time away that counts** (Nick, 2026-12-21: "probably inc offline idle limit"); maybe also faster healing and longer meals, open |
 | **Finesse** | Brawn | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
 | **Reason** | Wits | +0.2% success on making and improving; +1 work-order slot at 15, 20, 30 and 40 |
 | **Quickness** | Wits | −0.2% time on every action (−6% at 40); +0.3% swing speed |

@@ -21,7 +21,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 | Id | Wurm | Ours | Group (ours) | Wurm effect (wiki) | Idle effect (design) |
 |---|---|---|---|---|---|
 | `body_strength` | Body strength | **Might** | Brawn | Carry more, take less damage, deal more melee/archery damage (+1% archery dmg per point) | Max hit and damage cap; trip capacity for gathering; lower damage taken |
-| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | Open since stamina went (0212, `skills.md` §7) |
+| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | How long away counts (`skills.md` §7) |
 | `body_control` | Body control | **Finesse** | Brawn | Evasion in fights; needed to ride (21) and steal (20.5); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, fine carpentry, fletching) |
 | `mind_logic` | Mind logic | **Reason** | Wits | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
 | `mind_speed` | Mind speed | **Quickness** | Wits | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
