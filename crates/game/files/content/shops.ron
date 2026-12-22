@@ -1,5 +1,6 @@
 // The trader: the tools improving asks for, a spare saw, and bank slots.
-// Stand-in prices, invented.
+// Stand-in prices, invented. Saves count purchases by an offer's place:
+// add offers at the end.
 (shops: [
     (id: "trader", offers: [
         (give: Item(item: "saw", ql: "15"), price: "1c 50i"),
@@ -8,5 +9,12 @@
         (give: Item(item: "mallet", ql: "15"), price: "60i"),
         (give: Item(item: "water_bucket", ql: "15"), price: "30i"),
         (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+        // The way out of a broken tool. With no tool, no weapon and no coins
+        // nothing earns, so these cost nothing, and sell for nothing.
+        (give: Item(item: "crude_hatchet", ql: "5"), price: "0"),
+        (give: Item(item: "crude_pickaxe", ql: "5"), price: "0"),
+        // Making either needs one already.
+        (give: Item(item: "hammer", ql: "10"), price: "1c 20i"),
+        (give: Item(item: "carving_knife", ql: "10"), price: "1c"),
     ]),
 ])

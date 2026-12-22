@@ -63,7 +63,7 @@ pub struct AwayReport {
     /// Stacked units that came in, by stack: how many, and their raw
     /// quality summed (`count × ql`), so the average is exact.
     pub got: BTreeMap<StackKey, (u64, u64)>,
-    /// Stacked units used, by stack.
+    /// Units used, by stack (instances by item and rarity).
     pub used: BTreeMap<StackKey, u64>,
     /// Instances made.
     pub made: u64,

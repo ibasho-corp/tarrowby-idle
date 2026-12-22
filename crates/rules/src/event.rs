@@ -62,9 +62,9 @@ pub enum Event {
         /// Its quality.
         ql: Ql,
     },
-    /// Stacked items were used.
+    /// Items were used up by an action.
     Used {
-        /// The stack.
+        /// The stack; for instances, their item and rarity at tier 0.
         key: StackKey,
         /// How many.
         count: u64,
