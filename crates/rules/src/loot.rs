@@ -145,7 +145,7 @@ pub(crate) fn roll(
                 rarity: Rarity::Common,
                 tier: world.bank.tier_of(drop.item, drop.ql),
             };
-            if !world.bank.has_room_for(key) {
+            if !world.bank.has_room_for(content, key) {
                 room = false;
                 continue;
             }
@@ -159,7 +159,7 @@ pub(crate) fn roll(
                 ql: drop.ql,
             });
         } else {
-            if !world.bank.has_room_for_instances(drop.count) {
+            if !world.bank.has_room_for_instances(content, drop.count) {
                 room = false;
                 continue;
             }

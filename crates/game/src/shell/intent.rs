@@ -32,6 +32,8 @@ pub enum PageRef {
     Page(String),
     /// The bank.
     Bank,
+    /// The pantry: the bank's food and ingredients.
+    Pantry,
     /// The shop.
     Shop,
     /// The log.
@@ -42,8 +44,9 @@ pub enum PageRef {
 
 impl PageRef {
     /// The fixed pages, in the sidebar's order.
-    pub const FIXED: [PageRef; 4] = [
+    pub const FIXED: [PageRef; 5] = [
         PageRef::Bank,
+        PageRef::Pantry,
         PageRef::Shop,
         PageRef::Log,
         PageRef::Settings,
@@ -55,6 +58,7 @@ impl PageRef {
         match self {
             PageRef::Page(id) => id,
             PageRef::Bank => "bank",
+            PageRef::Pantry => "pantry",
             PageRef::Shop => "shop",
             PageRef::Log => "log",
             PageRef::Settings => "settings",
@@ -143,7 +147,7 @@ pub enum Intent {
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
     let fmt = Fmt::of(text.ctx());
     match page {
-        PageRef::Bank => {
+        PageRef::Bank | PageRef::Pantry => {
             let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx(), Head::Plain).page);
             PageView::Bank(Box::new(bank::build(sim, ui, text, &fmt, &layout)))
         }

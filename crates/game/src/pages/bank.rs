@@ -2,6 +2,11 @@
 //! instance as a slot of a grid, a search box, tabs by kind of item, and
 //! the picked slot's detail with its sale buttons.
 //!
+//! The pantry's page (ticket 0217) is this page too, showing the food and
+//! ingredients the rules keep there ([`Content::in_pantry`]): its own tabs
+//! and words, and no limit of slots. Each keeps its own search and pick
+//! ([`UiState::room`]).
+//!
 //! A slot is 10 × 5 cells: a tray whose rim is the item's rarity, with its
 //! icon, its count, its quality and a line of its damage. Past what is
 //! held come the free slots, then the ones still to buy, boarded over.
@@ -25,7 +30,6 @@ use std::collections::BTreeSet;
 use rules::bank_cmd::{BankCmd, in_use, sale_value};
 use rules::body::BodyCmd;
 use rules::content::Content;
-use rules::content::kinds::item::ItemDef;
 use rules::state::{Rarity, StackKey};
 use rules::units::Ql;
 use rules::{Command, Holding, ItemId, Sim};
@@ -36,7 +40,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::search::{CLEAR_SEARCH, SEARCH_W, SearchBox};
 use crate::fmt::Fmt;
-use crate::shell::intent::{Intent, ModalOpen};
+use crate::shell::intent::{Intent, ModalOpen, PageRef};
 use crate::shell::layout::Region;
 use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
@@ -52,9 +56,17 @@ pub const SLOT_H: i32 = 5;
 /// The width of the sheet beside the grid, in pixels.
 pub const SHEET_W: i32 = 332;
 
-/// The tabs' ids, in order: everything, then by the kind of item.
+/// The bank's tabs' ids, in order: everything, then by the kind of item.
 // check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
-pub const TABS: [&str; 5] = ["all", "materials", "tools", "gear", "food"];
+pub const TABS: [&str; 4] = ["all", "materials", "tools", "gear"];
+/// The pantry's; `dish` and `drink` are the tags of what is in them too.
+// check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
+pub const PANTRY_TABS: [&str; 4] = ["all", "dish", "drink", "ingredients"];
+
+/// The tabs of the bank, or of the pantry.
+const fn tabs(pantry: bool) -> [&'static str; 4] {
+    if pantry { PANTRY_TABS } else { TABS }
+}
 
 /// The `BUTTON` hit of the search box; the detail pane's buttons are
 /// `1 + ` their place ([`Do`]).
@@ -90,7 +102,7 @@ impl Do {
     ];
 }
 
-/// The bank page's own state in the shell.
+/// The bank page's own state in the shell; the pantry's has another.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BankUi {
     /// The search box.
@@ -205,11 +217,14 @@ impl Fact {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct LedgerView {
+    /// Its icon.
+    pub icon: IconRef,
     /// Its name.
     pub name: String,
     /// What to do to see an item instead.
     pub about: String,
-    /// Slots used by kind of item, those free, and what it all sells for.
+    /// How many of each kind of item, the room left, and what it all sells
+    /// for.
     pub facts: Vec<Fact>,
     /// What the quality marks' key is called.
     pub marks_name: String,
@@ -284,15 +299,18 @@ pub struct BankView {
     pub cols: u8,
     /// Rows of the grid shown.
     pub rows: u8,
-    /// Slots used and how many there are.
-    pub used: (u16, u16),
-    /// The slots, as text.
+    /// Whether it is the pantry.
+    pub pantry: bool,
+    /// Slots used and how many there are; none for the pantry, which has
+    /// no limit.
+    pub used: Option<(u16, u16)>,
+    /// The slots, or how much the pantry holds, as text.
     pub used_text: String,
     /// What everything sellable would sell for, as text.
     pub value: String,
     /// The same, in iron coins.
     pub worth: u64,
-    /// Whether the grid shows the whole bank: no tab, no search.
+    /// Whether the grid shows all there is: no tab, no search.
     pub whole: bool,
     /// What the grid says when the tab and the search keep nothing.
     pub empty: Option<String>,
@@ -413,11 +431,15 @@ impl BankLayout {
     }
 }
 
-/// Which tab item `def` goes in besides All.
-fn tab_of(def: &ItemDef) -> u8 {
-    if def.food.is_some() {
-        4
-    } else if def.tool.is_some() {
+/// Which tab of its page `item` goes in besides All.
+fn tab_of(content: &Content, item: ItemId) -> u8 {
+    let def = content.items.get(item);
+    if content.in_pantry(item) {
+        let tagged = |id: &&str| def.tags.iter().any(|&t| content.tags.name(t) == *id);
+        let named = PANTRY_TABS.iter().position(tagged);
+        return named.and_then(|n| u8::try_from(n).ok()).unwrap_or(3);
+    }
+    if def.tool.is_some() {
         2
     } else if def.equip.is_some() {
         3
@@ -438,8 +460,9 @@ struct Held {
     locked: bool,
 }
 
-/// Everything `sim`'s bank holds, by item then stacks before instances.
-fn held(sim: &Sim) -> Vec<Held> {
+/// Everything `sim`'s bank or `pantry` holds, by item then stacks before
+/// instances.
+fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
     let bank = &sim.world.bank;
     let mut all: Vec<Held> = bank
         .stacks
@@ -462,14 +485,15 @@ fn held(sim: &Sim) -> Vec<Held> {
             count: 1,
             locked: i.locked,
         }))
+        .filter(|h| sim.content.in_pantry(h.item) == pantry)
         .collect();
     all.sort_by_key(|h| (h.item, h.holding));
     all
 }
 
-/// Every holding of `sim`'s bank: what a new shell has seen.
-pub fn holdings(sim: &Sim) -> BTreeSet<Holding> {
-    held(sim).into_iter().map(|h| h.holding).collect()
+/// Every holding of `sim`'s bank or `pantry`: what a new shell has seen.
+pub fn holdings(sim: &Sim, pantry: bool) -> BTreeSet<Holding> {
+    held(sim, pantry).into_iter().map(|h| h.holding).collect()
 }
 
 /// Whether `h` may be sold.
@@ -518,12 +542,14 @@ fn rarity_key(r: Rarity) -> &'static str {
     }
 }
 
-/// The tabs the bank shows, by their places in [`TABS`]: a kind the game
-/// has no item of yet gets none.
-fn shown_tabs(content: &Content) -> Vec<u8> {
-    let has = |tab| tab == 0 || content.items.iter().any(|(_, def)| tab_of(def) == tab);
+/// The tabs the bank or the `pantry` shows, by their places in [`tabs`]: a
+/// kind the game has no item of yet gets none.
+fn shown_tabs(content: &Content, pantry: bool) -> Vec<u8> {
+    let ids = || content.items.iter().map(|(id, _)| id);
+    let own = |tab| ids().any(|i| content.in_pantry(i) == pantry && tab_of(content, i) == tab);
+    let has = |tab| tab == 0 || own(tab);
     (0u8..)
-        .zip(TABS)
+        .zip(tabs(pantry))
         .map(|(tab, _)| tab)
         .filter(|&tab| has(tab))
         .collect()
@@ -531,11 +557,13 @@ fn shown_tabs(content: &Content) -> Vec<u8> {
 
 /// The text key of a kind of item, by its tab ([`tab_of`]).
 // check-text: not player text, text keys
-fn kind_key(def: &ItemDef) -> &'static str {
-    match tab_of(def) {
-        2 => "bank.kind.tool",
-        3 => "bank.kind.gear",
-        4 => "bank.kind.food",
+fn kind_key(content: &Content, item: ItemId) -> &'static str {
+    match (content.in_pantry(item), tab_of(content, item)) {
+        (false, 2) => "bank.kind.tool",
+        (false, 3) => "bank.kind.gear",
+        (true, 1) => "bank.kind.dish",
+        (true, 2) => "bank.kind.drink",
+        (true, _) => "bank.kind.ingredient",
         _ => "bank.kind.material",
     }
 }
@@ -593,18 +621,19 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
     Command::Bank(bank)
 }
 
-/// The bank of `sim`'s world as the player looks at it, laid out by
-/// `layout`.
+/// The bank of `sim`'s world as the player looks at it, or on its page the
+/// pantry, laid out by `layout`.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankLayout) -> BankView {
     let content = &sim.content;
-    let bank_ui = &ui.bank;
-    let tabs = shown_tabs(content);
-    // The tab picked is a place among those shown; its kind is in `TABS`.
+    let bank_ui = ui.room();
+    let pantry = ui.page == PageRef::Pantry;
+    let tabs = shown_tabs(content, pantry);
+    // The tab picked is a place among those shown; its kind is in `tabs`.
     let tab = ui.tab().min(u8::try_from(tabs.len() - 1).unwrap_or(0));
     let kind = tabs[usize::from(tab)];
     let query = bank_ui.search.query.to_lowercase();
     let name_of = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
-    let all = held(sim);
+    let all = held(sim, pantry);
     let total: u64 = all
         .iter()
         .filter(|h| sellable(sim, h))
@@ -613,8 +642,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let kept: Vec<&Held> = all
         .iter()
         .filter(|h| {
-            let def = content.items.get(h.item);
-            (kind == 0 || tab_of(def) == kind)
+            (kind == 0 || tab_of(content, h.item) == kind)
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
@@ -627,22 +655,35 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
             ..slot_view(sim, ui, h, fmt)
         })
         .collect();
-    // A mark on everything marks nothing.
-    let new = slots.iter().filter(|s| s.has(SlotMark::New)).count();
+    // A mark on everything marks nothing, whatever the tab and search keep.
+    let seen = bank_ui.seen.as_ref();
+    let new = all.iter().filter(|h| is_new(seen, h.holding)).count();
     if new * 2 > all.len() {
         for slot in &mut slots {
             slot.marks.retain(|&mark| mark != SlotMark::New);
         }
     }
     let (detail, menu) = detail_and_menu(sim, ui, &all, &slots, text, fmt);
-    let used = (sim.world.bank.used(), sim.world.bank.slots);
     let ctx = text.ctx();
+    let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.slots));
+    let used_text = match used {
+        Some((used, slots)) => ctx.text_with("bank.used", &[("used", &used), ("slots", &slots)]),
+        None => ctx.text_with("pantry.used", &[("count", &all.len())]),
+    };
     let cols = layout.cols();
     let searching = bank_ui.search.typing.is_some();
-    let search = bank_ui.search.words(|| text.get("bank.search_hint"));
+    let search = bank_ui.search.words(|| {
+        text.get(if pantry {
+            "pantry.search_hint"
+        } else {
+            "bank.search_hint"
+        })
+    });
     let whole = tab == 0 && query.is_empty();
     let empty = slots.is_empty().then(|| {
-        text.get(if query.is_empty() {
+        text.get(if pantry && all.is_empty() {
+            "pantry.empty"
+        } else if query.is_empty() {
             "bank.empty"
         } else {
             "bank.no_match"
@@ -654,7 +695,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         search_clear: bank_ui.search.mark(|| text.get("modal.close")),
         tabs: tabs
             .iter()
-            .map(|&tab| TABS[usize::from(tab)])
+            .map(|&tab| self::tabs(pantry)[usize::from(tab)])
             .map(|id| BankTab {
                 id: id.to_owned(),
                 label: text.get(&format!("bank.tab.{id}")),
@@ -664,13 +705,14 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         slots,
         cols,
         rows: layout.rows(),
+        pantry,
         used,
-        used_text: ctx.text_with("bank.used", &[("used", &used.0), ("slots", &used.1)]),
+        used_text,
         value: ctx.text_with("bank.value", &[("coins", &fmt.coins(total))]),
         worth: total,
         whole,
         empty,
-        ledger: ledger(sim, &all, total, text, fmt),
+        ledger: ledger(sim, pantry, (&all, total), text, fmt),
         detail,
         menu,
         ask: SaleWords {
@@ -684,25 +726,39 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     }
 }
 
-/// The whole bank, `all` of it, worth `total`, in a few lines.
-fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> LedgerView {
-    let tabs = shown_tabs(&sim.content);
-    let kinds = tabs.iter().filter(|&&tab| tab != 0).map(|&tab| {
-        let id = TABS[usize::from(tab)];
-        let of = all
-            .iter()
-            .filter(|h| tab_of(sim.content.items.get(h.item)) == tab);
+/// The whole bank or `pantry`, `all` of it, worth `total`, in a few lines.
+fn ledger(
+    sim: &Sim,
+    pantry: bool,
+    (all, total): (&[Held], u64),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> LedgerView {
+    let shown = shown_tabs(&sim.content, pantry);
+    let kinds = shown.iter().filter(|&&tab| tab != 0).map(|&tab| {
+        let id = tabs(pantry)[usize::from(tab)];
+        let of = all.iter().filter(|h| tab_of(&sim.content, h.item) == tab);
         Fact::new(text.get(&format!("bank.tab.{id}")), of.count().to_string())
     });
     let mut facts: Vec<Fact> = kinds.collect();
-    let bank = &sim.world.bank;
-    let free = bank.slots.saturating_sub(bank.used());
-    facts.push(Fact::new(text.get("bank.fact.free"), free.to_string()));
+    facts.push(if pantry {
+        Fact::new(text.get("pantry.space"), text.get("pantry.no_limit"))
+    } else {
+        let free = sim.world.bank.free(&sim.content);
+        Fact::new(text.get("bank.fact.free"), free.to_string())
+    });
     let worth = text.get("bank.fact.worth");
     facts.push(Fact::price(worth, fmt.coins(total), total));
+    // check-text: not a data name, text keys and an icon's id
+    let (icon, name, about) = if pantry {
+        ("page.pantry", "pantry.ledger", "pantry.ledger.about")
+    } else {
+        ("page.bank", "bank.ledger", "bank.ledger.about")
+    };
     LedgerView {
-        name: text.get("bank.ledger"),
-        about: text.get("bank.ledger.about"),
+        icon: IconRef::new(icon.to_owned()),
+        name: text.get(name),
+        about: text.get(about),
         facts,
         marks_name: text.get("bank.key.quality"),
         marks: BANDS_FROM.iter().map(ToString::to_string).collect(),
@@ -711,10 +767,15 @@ fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> Le
     }
 }
 
+/// Whether `holding` came in since what the player has `seen`.
+fn is_new(seen: Option<&BTreeSet<Holding>>, holding: Holding) -> bool {
+    seen.is_some_and(|seen| !seen.contains(&holding))
+}
+
 /// The slot of `h`.
 fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
     let content = &sim.content;
-    let bank_ui = &ui.bank;
+    let bank_ui = ui.room();
     let def = content.items.get(h.item);
     SlotView {
         holding: h.holding,
@@ -734,13 +795,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
             .filter(|_| h.damage > Ql::ZERO),
         marks: [
             (SlotMark::Locked, h.locked),
-            (
-                SlotMark::New,
-                bank_ui
-                    .seen
-                    .as_ref()
-                    .is_some_and(|seen| !seen.contains(&h.holding)),
-            ),
+            (SlotMark::New, is_new(bank_ui.seen.as_ref(), h.holding)),
             (SlotMark::Selected, bank_ui.picked == Some(h.holding)),
         ]
         .into_iter()
@@ -813,7 +868,7 @@ fn detail_and_menu(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> (Option<ItemDetailView>, Option<BankMenuView>) {
-    let bank_ui = &ui.bank;
+    let bank_ui = ui.room();
     let detail = bank_ui
         .picked
         .and_then(|p| all.iter().find(|h| h.holding == p))
@@ -882,7 +937,7 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
             "bank.kind_line",
             &[
                 ("rarity", &text.get(rarity_key(h.rarity))),
-                ("kind", &text.get(kind_key(def))),
+                ("kind", &text.get(kind_key(content, h.item))),
             ],
         ),
         ql_label: text.get("bank.fact.quality"),
@@ -945,14 +1000,18 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     out
 }
 
-/// Marks all of `sim`'s bank seen: the player has been there and left.
+/// Marks all of `sim`'s bank or pantry seen, if its page is the one shown:
+/// the player leaves it.
 pub fn seen_all(ui: &mut UiState, sim: &Sim) {
-    ui.bank.seen = Some(holdings(sim));
+    if matches!(ui.page, PageRef::Bank | PageRef::Pantry) {
+        let pantry = ui.page == PageRef::Pantry;
+        ui.room_mut().seen = Some(holdings(sim, pantry));
+    }
 }
 
 /// Marks `holding` seen.
 fn see(ui: &mut UiState, holding: Holding) {
-    if let Some(seen) = &mut ui.bank.seen {
+    if let Some(seen) = &mut ui.room_mut().seen {
         seen.insert(holding);
     }
 }
@@ -998,14 +1057,14 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     };
     if let Some(menu) = &view.menu {
         if let Some(row) = hit(p.clicked, widget::MODAL) {
-            ui.bank.menu = None;
+            ui.room_mut().menu = None;
             return Do::ALL
                 .get(usize::from(row))
                 .filter(|_| menu.rows.get(usize::from(row)).is_some_and(|b| b.enabled))
                 .map_or_else(Vec::new, |&what| act(view, menu.slot, what));
         }
         if p.clicked.is_some() || p.released {
-            ui.bank.menu = None;
+            ui.room_mut().menu = None;
             return Vec::new();
         }
         return Vec::new();
@@ -1021,12 +1080,12 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         && let Some(slot) = view.slot(n)
     {
         see(ui, slot.holding);
-        ui.bank.picked = Some(slot.holding);
+        ui.room_mut().picked = Some(slot.holding);
     }
     if let Some(tab) = hit(p.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(0)));
     }
-    if ui.bank.search.pointer(p, SEARCH_BOX) {
+    if ui.room_mut().search.pointer(p, SEARCH_BOX) {
         ui.scrolls.remove(&ui.page);
     }
     match p
@@ -1052,7 +1111,7 @@ fn press(view: &BankView, ui: &UiState, n: u32) -> Vec<Intent> {
     let at = view
         .slots
         .iter()
-        .position(|s| Some(s.holding) == ui.bank.picked);
+        .position(|s| Some(s.holding) == ui.room().picked);
     match (Do::ALL.get(usize::try_from(n).unwrap_or(usize::MAX)), at) {
         (Some(&what), Some(at)) if enabled => {
             act(view, u16::try_from(at).unwrap_or(u16::MAX), what)
@@ -1065,7 +1124,7 @@ fn press(view: &BankView, ui: &UiState, n: u32) -> Vec<Intent> {
 pub fn menu_at(view: &BankView, ui: &mut UiState, n: u16) {
     if let Some(slot) = view.slot(n) {
         see(ui, slot.holding);
-        ui.bank.menu = Some(slot.holding);
+        ui.room_mut().menu = Some(slot.holding);
     }
 }
 

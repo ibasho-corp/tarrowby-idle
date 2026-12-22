@@ -38,7 +38,7 @@ woodcutting||0.2
 woodcutting-running|click_card_0|9
 kit|look_kit|0.5
 hover-card|look_over_card_1|0.2
-hover-row|look_over_sidebar_2|0.2
+hover-row|look_over_sidebar_3|0.2
 held-button|look_held_header_1|0.2
 woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
@@ -78,11 +78,20 @@ long-typing|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__bu
 long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__type_pizza|0.2
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
-bank-food|cheat_hoard,click_sidebar_bank__tab_3__slot_3|0.2
-bank-feast|cheat_feast,click_sidebar_bank__tab_3__slot_0|0.2
-rested|cheat_feast,cheat_rested,click_sidebar_bank__tab_3__slot_0__button_5__sidebar_mining__card_0,look_over_header_5|2
-feasting|cheat_feast,click_sidebar_bank__tab_3__slot_0__button_5__sidebar_woodcutting,look_over_header_4|0.4
-eating|cheat_hoard,click_sidebar_bank__tab_3__slot_3__button_5__sidebar_woodcutting__card_0,look_over_header_4|2
+pantry|cheat_kit_slice,click_sidebar_pantry|0.2
+pantry-empty|click_sidebar_pantry|0.2
+pantry-few|click_sidebar_foraging__card_0__sidebar_pantry|30
+pantry-full|cheat_hoard,click_sidebar_pantry|0.2
+pantry-dishes|cheat_hoard,click_sidebar_pantry__tab_1__slot_3|0.2
+pantry-drinks|cheat_hoard,click_sidebar_pantry__tab_2__slot_3|0.2
+pantry-ingredient|cheat_hoard,click_sidebar_pantry__tab_3__slot_3|0.2
+pantry-search|cheat_hoard,click_sidebar_pantry__type_berry|0.2
+pantry-no-match|cheat_hoard,click_sidebar_pantry__type_pizza|0.2
+pantry-item-menu|cheat_hoard,click_sidebar_pantry__right_slot_2|0.2
+pantry-feast|cheat_feast,click_sidebar_pantry__tab_1__slot_0|0.2
+rested|cheat_feast,cheat_rested,click_sidebar_pantry__tab_1__slot_0__button_5__sidebar_mining__card_0,look_over_header_5|2
+feasting|cheat_feast,click_sidebar_pantry__tab_1__slot_0__button_5__sidebar_woodcutting,look_over_header_4|0.4
+eating|cheat_hoard,click_sidebar_pantry__tab_1__slot_3__button_5__sidebar_woodcutting__card_0,look_over_header_4|2
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
 carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30
@@ -126,7 +135,7 @@ menu|click_header_1|0.2
 catching-up|cheat_away_1h|0.02
 away-report|click_card_0__sidebar_mining,cheat_away_1h|0.8
 confirm|show_confirm|0.2
-sell-ask|cheat_hoard,click_sidebar_bank__slot_3__button_2|0.2
+sell-ask|cheat_hoard,click_sidebar_bank__slot_2__button_2|0.2
 quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2

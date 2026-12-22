@@ -113,13 +113,16 @@ pub fn fits(content: &Content, world: &World, offer: &Offer, count: u32) -> bool
     match offer.give {
         Give::Item { item, ql } => {
             if content.items.get(item).stack {
-                world.bank.has_room_for(StackKey {
-                    item,
-                    rarity: Rarity::Common,
-                    tier: world.bank.tier_of(item, ql),
-                })
+                world.bank.has_room_for(
+                    content,
+                    StackKey {
+                        item,
+                        rarity: Rarity::Common,
+                        tier: world.bank.tier_of(item, ql),
+                    },
+                )
             } else {
-                world.bank.has_room_for_instances(u64::from(count))
+                world.bank.has_room_for_instances(content, u64::from(count))
             }
         }
         Give::BankSlots(_) | Give::Upgrade(_) => true,
@@ -238,7 +241,7 @@ mod tests {
     fn buying_an_item_pays_and_grants_it() {
         let mut sim = sim();
         let coins = sim.world.coins;
-        let used = sim.world.bank.used();
+        let used = sim.world.bank.used(&sim.content);
         let events = buy(&mut sim, 0, 2).unwrap();
         let saw = sim.content.items.find("saw").unwrap().0;
         assert_eq!(
@@ -253,7 +256,7 @@ mod tests {
             ]
         );
         assert_eq!(sim.world.coins, Coins(coins.0 - 300));
-        assert_eq!(sim.world.bank.used(), used + 2);
+        assert_eq!(sim.world.bank.used(&sim.content), used + 2);
         assert_eq!(sim.world.shops.count(ShopId(0), 0), 2);
     }
 
@@ -288,7 +291,7 @@ mod tests {
             })
         );
         sim.world.coins = Coins(1_000_000);
-        sim.world.bank.slots = sim.world.bank.used();
+        sim.world.bank.slots = sim.world.bank.used(&sim.content);
         let hash_full = sim.hash();
         assert_eq!(buy(&mut sim, 0, 1), Err(Refusal::BankFull));
         assert_eq!(sim.hash(), hash_full);

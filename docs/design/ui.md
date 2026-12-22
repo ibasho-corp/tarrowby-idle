@@ -46,7 +46,8 @@ One screen holds the whole game while you play. A fixed grid of text cells
 │ ▼ CRAFTING   │                                                  │ +3 iron lump 31.2│ │
 │  Carpentry   10│                                                  └─────────────────┘ │
 │  Smithing    43│                                                                      │
-│ Bank · Shop  │                                                                        │
+│ Bank · Pantry│                                                                        │
+│ Shop         │                                                                        │
 │ Homestead    │                                                                        │
 │ Brawn  20.41 │                                                                        │
 │ Wits   20.12 │                                                                        │
@@ -56,7 +57,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 | Part | What it shows |
 |---|---|
-| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 30 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows: Bank and Shop on top, then the groups, then Homestead, Log, Almanac, Settings; the footer shows Brawn, Wits and Spirit |
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 30 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows: Bank, Pantry and Shop on top, then the groups, then Homestead, Log, Almanac, Settings; the footer shows Brawn, Wits and Spirit |
 | **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, the meal's time left, Rested, favor (for followers), and the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
@@ -195,6 +196,7 @@ and in look.
 |---|---|
 | **Combat** | area picker; your panel (wounds by kind, focus pips, fight mode, stance, weapon); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
+| **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
 | **Kitchen** | container, heat and ingredient slots, Taste and Cook, the cookbook (Talents shown once eaten) |
@@ -235,7 +237,7 @@ controls*). Technical shape:
   shows a number's breakdown.
 - **No keyboard shortcuts** for any game action, no help row naming keys,
   no keyboard focus or "walk the screen with the arrows".
-- The keyboard types text: a search box (the bank's, a long recipe list's) and
+- The keyboard types text: a search box (the bank's, the pantry's, a long recipe list's) and
   a name box.
 
 *Superseded 2026-12-20 (ticket 0010):* "Mouse first; every click also has

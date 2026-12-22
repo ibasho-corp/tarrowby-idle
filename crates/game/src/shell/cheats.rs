@@ -49,7 +49,7 @@ pub const SKILL_50: &str = "cheat_skill_50";
 /// item's number: `click_card_0`, `click_sidebar_bank__slot_0`. A sidebar row is named by
 /// its page's id, the header's button is `header_1`, and `right_` before
 /// the widget is a right-click (`click_right_slot_0`). `type_onion` types
-/// into the search box of the workbench shown.
+/// into the search box of the page shown.
 // check-text: not player text, a debug channel's id
 pub const CLICK: &str = "click_";
 
@@ -217,7 +217,7 @@ pub struct Click {
     item: String,
     /// Whether it is a right-click.
     right: bool,
-    /// Whether `item` is typed in the workbench's search box instead.
+    /// Whether `item` is typed in the page's search box instead.
     typed: bool,
 }
 
@@ -527,11 +527,11 @@ mod tests {
                 .iter()
                 .all(|&p| p == Pts::points(50))
         );
-        let before = session.sim.world.bank.used();
+        let before = session.sim.world.bank.used(&session.sim.content);
         run(&mut session, SELL_TOOLS);
         assert_eq!(session.sim.world.bank.instances.len(), 0);
         run(&mut session, KIT_SLICE);
-        assert!(session.sim.world.bank.used() > before);
+        assert!(session.sim.world.bank.used(&session.sim.content) > before);
         let rare = |s: &Session| {
             let bank = &s.sim.world.bank;
             let stacks = bank.stacks.keys().map(|k| k.rarity);

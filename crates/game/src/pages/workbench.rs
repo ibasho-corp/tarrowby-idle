@@ -141,7 +141,7 @@ pub struct InputLine {
     pub band: u8,
     /// How many the bank holds.
     pub held: String,
-    /// The same in words (`10 in bank`).
+    /// The same in words (`10 in bank`, `4 in pantry`).
     pub held_text: String,
     /// Whether the bank has too few.
     pub missing: bool,
@@ -473,16 +473,26 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                     }
                     Input::Item { .. } => source(sim, &[item]),
                 });
+            // check-text: not a data name, text keys
+            let room = text.get(if item.is_some_and(|i| content.in_pantry(i)) {
+                "bench.room.pantry"
+            } else {
+                "bench.room.bank"
+            });
+            let ctx = text.ctx();
             let words = match &made {
                 Some(place) => {
                     let page = text.get(&format!("page.{}", place.page));
-                    text.ctx()
-                        .text_with("bench.source", &[("held", &held), ("page", &page)])
+                    ctx.text_with(
+                        "bench.source",
+                        &[("held", &held), ("room", &room), ("page", &page)],
+                    )
                 }
-                None if any.is_some() && take.is_some() => text
-                    .ctx()
-                    .text_with("bench.held_any", &[("held", &held), ("item", &own)]),
-                None => text.ctx().text_with("bench.held", &[("held", &held)]),
+                None if any.is_some() && take.is_some() => ctx.text_with(
+                    "bench.held_any",
+                    &[("held", &held), ("room", &room), ("item", &own)],
+                ),
+                None => ctx.text_with("bench.held", &[("held", &held), ("room", &room)]),
             };
             InputLine {
                 held_text: words,

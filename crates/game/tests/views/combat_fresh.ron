@@ -46,7 +46,7 @@
         ((
             id: "item.pelt",
             ink: None,
-        ), "Loot goes straight to your bank."),
+        ), "Loot goes straight to your bank or pantry."),
     ],
     wounds_label: "Wounds",
     swing_label: "Swing",

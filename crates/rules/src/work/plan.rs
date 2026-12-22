@@ -352,7 +352,7 @@ fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bo
                     rarity: Rarity::Common,
                     tier: bank.tier_of(out.item, q),
                 };
-                if !bank.stacks.contains_key(&key) && !new_keys.contains(&key) {
+                if !bank.needs_no_slot(content, key) && !new_keys.contains(&key) {
                     new_keys.push(key);
                     new_slots += 1;
                 }
@@ -370,10 +370,10 @@ fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bo
                 rarity: Rarity::Common,
                 tier: bank.tier_of(row.item, ql.1),
             };
-            content.items.get(row.item).stack && bank.stacks.contains_key(&key)
-        }) || bank.has_room_for_instances(1)
+            content.items.get(row.item).stack && bank.needs_no_slot(content, key)
+        }) || bank.has_room_for_instances(content, 1)
     });
-    bank.has_room_for_instances(new_slots) && find_fits
+    bank.has_room_for_instances(content, new_slots) && find_fits
 }
 
 /// The skill expected per hour: the expected gain of an attempt

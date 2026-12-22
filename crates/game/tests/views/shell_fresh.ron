@@ -17,6 +17,19 @@
             ),
             (
                 kind: Fixed,
+                id: "pantry",
+                icon: (
+                    id: "page.pantry",
+                    ink: None,
+                ),
+                name: "Pantry",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+            ),
+            (
+                kind: Fixed,
                 id: "shop",
                 icon: (
                     id: "page.shop",
@@ -87,7 +100,7 @@
         scroll: (
             first: 0,
             shown: 24,
-            of: 6,
+            of: 7,
         ),
         chars: [
             (

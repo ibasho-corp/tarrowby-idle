@@ -249,6 +249,31 @@ fn a_full_bank_refuses_and_stops() {
     );
 }
 
+#[cfg(feature = "cheats")]
+#[test]
+fn a_cheat_gives_food_to_a_full_bank_and_nothing_else() {
+    use rules::cheat::CheatCmd;
+    let content = rules::content::fixtures::with_pantry();
+    let mut sim = Sim::new(content, 5);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    for (name, fits) in [("salt", Ok(())), ("stone", Err(Refusal::BankFull))] {
+        let item = item(&sim, name);
+        let (rarity, ql) = (rules::state::Rarity::Rare, Ql(200_000));
+        let grant = CheatCmd::Grant { item, count: 2, ql };
+        let stock = CheatCmd::Stock {
+            item,
+            rarity,
+            count: 2,
+            ql,
+            damage: Ql::ZERO,
+        };
+        for cheat in [grant, stock] {
+            let done = sim.apply(&Command::Cheat(cheat)).map(|_| ());
+            assert_eq!(done, fits, "{name}");
+        }
+    }
+}
+
 #[test]
 fn starting_checks_requirements_tools_and_ids() {
     let mut sim = sim();
@@ -427,7 +452,7 @@ fn cheats_grant_items_and_set_skills() {
         })),
         Err(Refusal::Unknown)
     );
-    sim.world.bank.slots = sim.world.bank.used();
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
     assert_eq!(
         sim.apply(&Command::Cheat(CheatCmd::Grant {
             item: saw,

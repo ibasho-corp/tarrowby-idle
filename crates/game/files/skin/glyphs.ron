@@ -9,6 +9,7 @@
     "coins": ('¤', "ochre"),
     "spark": ('♦', "ql_gold"),
     "page.bank": ('■', "bark"),
+    "page.pantry": ('●', "ochre"),
     "page.shop": ('§', "ochre"),
     "page.homestead": ('▲', "bark"),
     "page.character": ('☺', "parchment"),

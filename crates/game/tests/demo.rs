@@ -387,7 +387,7 @@ fn fight_flee_and_fall(p: &mut Player) {
         shell.session_mut().sim.world.body.wounds = wounds;
     };
     let dead = |p: &Player| matches!(p.sim().world.activity, Activity::Dead { .. });
-    let owned = (p.coins(), p.sim().world.bank.used());
+    let owned = (p.coins(), p.sim().world.bank.used(&p.sim().content));
     for _ in 0..20 {
         hurt(p, Ql(Ql::MAX.0 - 1));
         p.until("a blow", 120, |p| !fight(p));
@@ -405,7 +405,10 @@ fn fight_flee_and_fall(p: &mut Player) {
     p.click(widget::CREATURE, target(0, 1));
     assert!(dead(p), "nothing starts while out");
     p.until("up again", 70, |p| !dead(p));
-    assert_eq!((p.coins(), p.sim().world.bank.used()), owned);
+    assert_eq!(
+        (p.coins(), p.sim().world.bank.used(&p.sim().content)),
+        owned
+    );
     assert!(p.sim().world.body.wounds < Ql(51 * Ql::SCALE));
 }
 

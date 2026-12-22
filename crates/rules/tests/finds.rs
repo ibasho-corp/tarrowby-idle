@@ -96,7 +96,7 @@ fn work_finds_beside_what_it_makes() {
 fn a_walk_stops_when_a_find_has_no_room_and_a_dig_passes_it_by() {
     let mut sim = Sim::new(with_finds(), 5);
     // Room for one new thing, and each brings two kinds.
-    sim.world.bank.slots = sim.world.bank.used() + 1;
+    sim.world.bank.slots = sim.world.bank.used(&sim.content) + 1;
     work(&mut sim, "dig", 9).unwrap();
     assert_eq!((held(&sim, "nut"), held(&sim, "gem")), (9, 0));
     let events = work(&mut sim, "walk", 99).unwrap();
@@ -105,7 +105,7 @@ fn a_walk_stops_when_a_find_has_no_room_and_a_dig_passes_it_by() {
     }));
     // With no room for anything a walk can find, it doesn't start.
     sim.world.bank.stacks.clear();
-    sim.world.bank.slots = sim.world.bank.used();
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
     assert_eq!(work(&mut sim, "walk", 1), Err(Refusal::BankFull));
 }
 

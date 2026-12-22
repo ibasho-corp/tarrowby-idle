@@ -60,13 +60,16 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
             let bank = &sim.world.bank;
             let fits = if content.items.get(item).stack {
-                bank.has_room_for(StackKey {
-                    item,
-                    rarity: Rarity::Common,
-                    tier: bank.tier_of(item, ql),
-                })
+                bank.has_room_for(
+                    &content,
+                    StackKey {
+                        item,
+                        rarity: Rarity::Common,
+                        tier: bank.tier_of(item, ql),
+                    },
+                )
             } else {
-                bank.has_room_for_instances(u64::from(count))
+                bank.has_room_for_instances(&content, u64::from(count))
             };
             if !fits {
                 return Err(Refusal::BankFull);
@@ -115,13 +118,19 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             let world = &mut sim.world;
             if sim.content.items.get(item).stack {
                 let tier = world.bank.tier_of(item, ql);
-                if !world.bank.has_room_for(StackKey { item, rarity, tier }) {
+                if !world
+                    .bank
+                    .has_room_for(&sim.content, StackKey { item, rarity, tier })
+                {
                     return Err(Refusal::BankFull);
                 }
                 world.bank.put(item, rarity, u64::from(count), ql);
                 return Ok(());
             }
-            if !world.bank.has_room_for_instances(u64::from(count)) {
+            if !world
+                .bank
+                .has_room_for_instances(&sim.content, u64::from(count))
+            {
                 return Err(Refusal::BankFull);
             }
             for _ in 0..count {

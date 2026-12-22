@@ -109,13 +109,18 @@
     ],
     cols: 8,
     rows: 6,
-    used: (4, 24),
+    pantry: false,
+    used: Some((4, 24)),
     used_text: "4 of 24 slots",
     value: "46i if sold",
     worth: 46,
     whole: true,
     empty: None,
     ledger: (
+        icon: (
+            id: "page.bank",
+            ink: None,
+        ),
         name: "Your items",
         about: "Pick an item to see its details. A green corner means it\'s new.",
         facts: [

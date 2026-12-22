@@ -30,7 +30,8 @@ fn assert_bounds(sim: &Sim) -> Result<(), TestCaseError> {
         prop_assert!((Ql::MIN_MADE..=Ql::MAX).contains(&inst.ql));
         prop_assert!(inst.damage <= Ql::MAX);
     }
-    prop_assert!(w.bank.used() <= w.bank.slots.max(w.bank.used()));
+    let used = w.bank.used(&sim.content);
+    prop_assert!(used <= w.bank.slots.max(used));
     prop_assert!(w.body.wounds <= Ql::MAX);
     Ok(())
 }
