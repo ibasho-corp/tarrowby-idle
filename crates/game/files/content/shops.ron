@@ -22,5 +22,16 @@
         (give: Item(item: "crude_frying_pan", ql: "5"), price: "0"),
         (give: Item(item: "crude_cooking_pot", ql: "5"), price: "0"),
         (give: Item(item: "crude_quern", ql: "5"), price: "0"),
+        // For the kitchen: the price paces them.
+        (give: Item(item: "milk", ql: "40"), price: "4i"),
+        (give: Item(item: "fowl", ql: "40"), price: "13i"),
+        (give: Item(item: "mutton", ql: "40"), price: "16i"),
+        (give: Item(item: "pepper", ql: "40"), price: "20i"),
+        (give: Item(item: "raisin", ql: "40"), price: "16i"),
+        (give: Item(item: "ginger", ql: "40"), price: "23i"),
+        (give: Item(item: "cinnamon", ql: "40"), price: "29i"),
+        (give: Item(item: "sugar", ql: "40"), price: "36i"),
+        (give: Item(item: "lemon", ql: "40"), price: "42i"),
+        (give: Item(item: "wild_egg", ql: "40"), price: "10i"),
     ]),
 ])

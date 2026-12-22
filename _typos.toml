@@ -11,6 +11,8 @@ melvor = "melvor"
 # A deity of the source MMO, named in docs/design/naming.md's rename table
 # (renamed in the game; the deny list refuses it in content).
 fo = "fo"
+# Pease pudding, a dish of boiled split peas (the cookbook).
+pease = "pease"
 
 [default]
 # Commit hashes (an engine rev, a private.rev pin): typos splits them into
