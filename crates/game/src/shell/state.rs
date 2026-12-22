@@ -49,6 +49,8 @@ pub struct UiState {
     pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
     pub bank: BankUi,
+    /// The pantry's (ticket 0217).
+    pub pantry: BankUi,
     /// The workbenches' picked recipes and long lists' filters (ticket 0412).
     pub bench: BenchUi,
     /// The shop's quantity picker (ticket 0406).
@@ -85,11 +87,28 @@ impl UiState {
             toasts: Toasts::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
+            pantry: BankUi::default(),
             bench: BenchUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),
             notice: None,
             stopped: None,
+        }
+    }
+
+    /// The state of the pantry on its page, else of the bank.
+    pub fn room(&self) -> &BankUi {
+        match self.page {
+            PageRef::Pantry => &self.pantry,
+            _ => &self.bank,
+        }
+    }
+
+    /// The same, to change.
+    pub fn room_mut(&mut self) -> &mut BankUi {
+        match self.page {
+            PageRef::Pantry => &mut self.pantry,
+            _ => &mut self.bank,
         }
     }
 

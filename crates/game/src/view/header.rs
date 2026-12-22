@@ -160,7 +160,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
-    let bank = (world.bank.used(), world.bank.slots);
+    let bank = (world.bank.used(&sim.content), world.bank.slots);
     let ctx = text.ctx();
     HeaderView {
         page: page.id().to_owned(),
@@ -268,7 +268,10 @@ mod tests {
             ("43", ".271654")
         );
         assert_eq!(view.coins, fmt.coins(1_20_05));
-        assert_eq!(view.bank, (sim.world.bank.used(), sim.world.bank.slots));
+        assert_eq!(
+            view.bank,
+            (sim.world.bank.used(&sim.content), sim.world.bank.slots)
+        );
         assert!(view.bank_text.contains(&view.bank.1.to_string()));
         assert_eq!(view.active, None);
 

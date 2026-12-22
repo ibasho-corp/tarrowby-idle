@@ -42,6 +42,7 @@ use shuyi::ui::storage::StorageError;
 
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
+use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{bank, bench_list, combat, workbench};
 use crate::session::{FrameOut, Session, saves};
@@ -87,7 +88,8 @@ impl Shell {
     pub fn new(session: Session) -> Self {
         let own = session.sim.content.clone();
         let mut ui = UiState::on(sidebar::first_page(&session.sim));
-        ui.bank.seen = Some(bank::holdings(&session.sim));
+        ui.bank.seen = Some(bank::holdings(&session.sim, false));
+        ui.pantry.seen = Some(bank::holdings(&session.sim, true));
         Shell {
             session,
             ui,
@@ -221,7 +223,7 @@ impl Shell {
             if pointer.pressed {
                 // As a press anywhere on the page does.
                 ui.bench.menu = None;
-                ui.bank.menu = None;
+                ui.room_mut().menu = None;
             }
             return intents;
         }
@@ -244,7 +246,7 @@ impl Shell {
                     intents.push(Intent::Run(Command::Setting(keep)));
                 }
                 widget::HEADER if hit.item == header::MEAL => {
-                    intents.push(Intent::Open(intent::PageRef::Bank));
+                    intents.push(Intent::Open(intent::PageRef::Pantry));
                 }
                 widget::HEADER if hit.item == header::STOP => {
                     intents.push(Intent::Run(Command::Stop));
@@ -280,8 +282,6 @@ impl Shell {
                 Intent::Open(page) => {
                     self.leave_bank();
                     self.ui.page = page;
-                    self.ui.bank.menu = None;
-                    self.ui.bank.search.typing = None;
                     self.ui.bench.leave();
                     self.ui.shop.pick = None;
                 }
@@ -289,7 +289,6 @@ impl Shell {
                     self.leave_bank();
                     let Shell { session, ui, .. } = self;
                     guide::go(ui, &session.sim);
-                    ui.bank.menu = None;
                     ui.shop.pick = None;
                 }
                 Intent::Go(place) => {
@@ -351,11 +350,22 @@ impl Shell {
         Transition::None
     }
 
-    /// What was in the bank has been seen, once the player looks elsewhere.
-    fn leave_bank(&mut self) {
-        if self.ui.page == intent::PageRef::Bank {
-            bank::seen_all(&mut self.ui, &self.session.sim);
+    /// The search box of the page shown.
+    fn search(&mut self) -> &mut SearchBox {
+        match self.view.page {
+            PageView::Bank(_) => &mut self.ui.room_mut().search,
+            _ => &mut self.ui.bench.search,
         }
+    }
+
+    /// What was in the bank or the pantry has been seen, once the player
+    /// looks elsewhere; its item menu closes and its search takes no more
+    /// typing.
+    fn leave_bank(&mut self) {
+        bank::seen_all(&mut self.ui, &self.session.sim);
+        let room = self.ui.room_mut();
+        room.menu = None;
+        room.search.typing = None;
     }
 
     /// Lets go of what the pointer was over: another screen covers it.
@@ -500,7 +510,7 @@ impl Shell {
             return Vec::new();
         };
         if let Some(words) = click.typed() {
-            words.clone_into(&mut self.ui.bench.search.query);
+            words.clone_into(&mut self.search().query);
             return Vec::new();
         }
         let Some((pointer, other)) = click.pointer(&self.view) else {
@@ -542,11 +552,7 @@ impl Screen<Data> for Shell {
         }
         self.show_frame(ctx, out);
         self.rebuild(ctx);
-        let search = match self.view.page {
-            PageView::Bank(_) => &mut self.ui.bank.search,
-            _ => &mut self.ui.bench.search,
-        };
-        if search.type_into(input, ctx) {
+        if self.search().type_into(input, ctx) {
             self.ui.scrolls.remove(&self.ui.page);
         }
         let layout = Self::layout(ctx, Head::of(&self.view.page));

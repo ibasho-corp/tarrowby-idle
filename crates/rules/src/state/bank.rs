@@ -5,6 +5,9 @@
 //! average is exact: putting in never rounds, and taking out takes a
 //! proportional share of the sum with one floor, which leaves the rest
 //! with the remainder. Tools, gear and corpses are instances, one each.
+//!
+//! The pantry is no store of its own: its stacks are here too, and only
+//! take no slot ([`Content::in_pantry`]).
 
 use std::collections::BTreeMap;
 
@@ -23,7 +26,7 @@ pub struct Bank {
     pub instances: BTreeMap<InstanceId, Instance>,
     /// Each item's split: units below this quality go to tier 1.
     pub splits: BTreeMap<ItemId, Ql>,
-    /// How many stacks and instances the bank holds.
+    /// How many stacks and instances the bank holds, the pantry's aside.
     pub slots: u16,
 }
 
@@ -153,31 +156,50 @@ impl Instance {
 }
 
 impl Bank {
-    /// Slots in use: every stack kept (empty locked ones too) and every
-    /// instance.
+    /// Slots in use: every stack kept (empty locked ones too) but the
+    /// pantry's, and every instance.
     #[must_use]
-    pub fn used(&self) -> u16 {
-        let n = self.stacks.len().saturating_add(self.instances.len());
+    pub fn used(&self, content: &Content) -> u16 {
+        let stacks = self.stacks.keys().filter(|k| !content.in_pantry(k.item));
+        let n = stacks.count().saturating_add(self.instances.len());
         u16::try_from(n).unwrap_or(u16::MAX)
     }
 
-    /// Whether units of `key` fit: its stack is kept already, or a slot is
-    /// free.
+    /// The slots nothing takes.
     #[must_use]
-    pub fn has_room_for(&self, key: StackKey) -> bool {
-        self.stacks.contains_key(&key) || self.used() < self.slots
+    pub fn free(&self, content: &Content) -> u16 {
+        self.slots.saturating_sub(self.used(content))
     }
 
-    /// Whether `n` more instances fit.
+    /// Whether units of `key` fit: the pantry keeps them, their stack is
+    /// kept already, or a slot is free.
     #[must_use]
-    pub fn has_room_for_instances(&self, n: u64) -> bool {
-        u64::from(self.used()).saturating_add(n) <= u64::from(self.slots)
+    pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool {
+        content.in_pantry(key.item) || self.stacks.contains_key(&key) || self.free(content) > 0
+    }
+
+    /// Whether `n` more instances fit. None always do, even in a bank over
+    /// full (one of an old save whose items the bank now keeps).
+    #[must_use]
+    pub fn has_room_for_instances(&self, content: &Content, n: u64) -> bool {
+        n == 0 || u64::from(self.used(content)).saturating_add(n) <= u64::from(self.slots)
     }
 
     /// The stack of `key`, if kept.
     #[must_use]
     pub fn stack(&self, key: StackKey) -> Option<&Stack> {
         self.stacks.get(&key)
+    }
+
+    /// The stacks of `item`, of every rarity and tier.
+    pub fn stacks_of(&self, item: ItemId) -> impl Iterator<Item = (StackKey, Stack)> + '_ {
+        let last = StackKey {
+            item,
+            rarity: Rarity::Fantastic,
+            tier: u8::MAX,
+        };
+        let stacks = self.stacks.range(StackKey::common(item)..=last);
+        stacks.map(|(key, stack)| (*key, *stack))
     }
 
     /// How many units of `key` the bank holds.
@@ -353,17 +375,18 @@ mod tests {
             slots: 2,
             ..Bank::default()
         };
+        let none = Content::default();
         let a = bank.put(ItemId(0), Rarity::Common, 5, Ql(100_000));
-        assert!(bank.has_room_for(a));
-        assert!(bank.has_room_for(StackKey::common(ItemId(1))));
+        assert!(bank.has_room_for(&none, a));
+        assert!(bank.has_room_for(&none, StackKey::common(ItemId(1))));
         bank.instances
             .insert(InstanceId(0), Instance::new(ItemId(2), Ql(200_000)));
-        assert_eq!(bank.used(), 2);
-        assert!(bank.has_room_for(a), "a kept stack always has room");
-        assert!(!bank.has_room_for(StackKey::common(ItemId(1))));
-        assert!(!bank.has_room_for_instances(1));
+        assert_eq!(bank.used(&none), 2);
+        assert!(bank.has_room_for(&none, a), "a kept stack always has room");
+        assert!(!bank.has_room_for(&none, StackKey::common(ItemId(1))));
+        assert!(!bank.has_room_for_instances(&none, 1));
         bank.take(a, 5);
-        assert_eq!(bank.used(), 1, "an emptied stack goes");
+        assert_eq!(bank.used(&none), 1, "an emptied stack goes");
     }
 
     #[test]
@@ -372,13 +395,14 @@ mod tests {
             slots: 4,
             ..Bank::default()
         };
+        let none = Content::default();
         let a = bank.put(ItemId(0), Rarity::Common, 1, Ql(100_000));
         if let Some(s) = bank.stacks.get_mut(&a) {
             s.locked = true;
         }
         bank.take(a, 1);
         assert_eq!(bank.count(a), 0);
-        assert_eq!(bank.used(), 1);
+        assert_eq!(bank.used(&none), 1);
     }
 
     #[test]

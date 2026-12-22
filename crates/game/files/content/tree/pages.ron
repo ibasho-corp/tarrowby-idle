@@ -113,7 +113,7 @@
          (id: "substances", skills: ["alchemy", "natural_substances"]),
          (id: "first_aid", skills: ["healing", "first_aid"]),
      ]),
-    (id: "cooking", group: "kitchen", layout: Workbench, icon: "page.cooking", sort: 170,
+    (id: "cooking", group: "kitchen", layout: Workbench, icon: "page.cooking", sort: 170, pantry: true,
      hosts: ["cooking", "hot_food_cooking", "baking", "beverages", "dairy_food_making", "milling"],
      tabs: [
          (id: "hot_food", skills: ["cooking", "hot_food_cooking"]),

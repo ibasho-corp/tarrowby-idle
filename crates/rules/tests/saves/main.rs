@@ -486,3 +486,32 @@ fn purchases_save_and_an_unknown_shop_is_an_orphan() {
     assert!(kept.is_empty());
     assert_eq!(dto.shops["tinker"][&1], 3);
 }
+
+/// A save from before the pantry (ticket 0217), its bank over full of food:
+/// it loads as it was, saves as it was, and only gets its slots back.
+#[test]
+fn an_old_save_over_full_of_food_gets_its_slots_back() {
+    let content = fixtures::with_pantry();
+    let mut sim = Sim::new(content.clone(), 7);
+    let tools = sim.world.bank.used(&content);
+    for (id, def) in content.items.iter() {
+        if def.stack && content.in_pantry(id) {
+            sim.world.grant(&content, id, 40, rules::Ql(300_000));
+        }
+    }
+    sim.world.bank.slots = tools + 2;
+    assert!(sim.world.bank.stacks.len() > 2);
+    let text = save(&sim);
+    let (mut loaded, _, notes) = load(&content, &text);
+    assert_eq!(notes, LoadNotes::default());
+    assert_eq!(loaded.world, sim.world);
+    assert_eq!(save(&loaded), text);
+    assert_eq!(loaded.world.bank.free(&content), 2);
+    let (action, _) = content.actions.find("fell_birch").unwrap();
+    let start = Command::Start {
+        action,
+        target: None,
+        until: Until::Forever,
+    };
+    assert!(loaded.apply(&start).is_ok());
+}

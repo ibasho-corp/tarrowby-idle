@@ -128,6 +128,7 @@ fn run() -> Result<bool, String> {
         ("a frame, woodcutting", "click_card_0"),
         ("a frame, a workbench", "click_card_0__sidebar_smithing"),
         ("a frame, a full bank", "click_card_0__sidebar_bank"),
+        ("a frame, a full pantry", "click_card_0__sidebar_pantry"),
         ("a frame, a fight", "click_sidebar_combat__creature_1"),
         ("a frame, 350 recipes", LONG),
         ("a frame, 350, can make", LONG_CAN_MAKE),
@@ -135,7 +136,7 @@ fn run() -> Result<bool, String> {
     ] {
         let mut h: Harness<game::Data> = game::game().harness();
         h.keys("Enter");
-        if what.ends_with("bank") {
+        if what.contains("a full") {
             h.show_debug("cheat_hoard");
         }
         if page.starts_with(LONG) {

@@ -147,7 +147,7 @@ fn a_better_blade_makes_a_better_saw() {
 #[test]
 fn a_full_bank_has_room_for_the_tool_its_blade_becomes() {
     let (mut sim, _) = world(9, &[300_000]);
-    sim.world.bank.slots = sim.world.bank.used();
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
     assert_eq!(sim.plan(fit(&sim), None).unwrap().missing, []);
 }
 

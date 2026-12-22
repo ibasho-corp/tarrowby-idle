@@ -462,7 +462,7 @@ mod tests {
         )
         .unwrap();
         sim.world.bank.take(key, 1);
-        assert_eq!(sim.world.bank.used(), 3, "kept for its lock");
+        assert_eq!(sim.world.bank.used(&sim.content), 3, "kept for its lock");
         run(
             &mut sim,
             BankCmd::Lock {
@@ -471,7 +471,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(sim.world.bank.used(), 2);
+        assert_eq!(sim.world.bank.used(&sim.content), 2);
         run(
             &mut sim,
             BankCmd::Split {

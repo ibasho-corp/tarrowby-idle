@@ -39,7 +39,7 @@ skill**:
   down only while you work or fight.
 - When it ends, the bonus ends: back to normal, nothing below it.
 - **Auto-eat** starts the next meal when one ends: a switch on each food in the
-  Bank (it takes the place of the Larder tab proposed first). Of the foods
+  pantry (`economy.md` §3; it takes the place of the Larder tab proposed first). Of the foods
   switched on, the most nourishing goes first. Later you choose the order:
   - best Nourishment first (default),
   - a dish whose Talent matches the skill you're training,
@@ -198,7 +198,7 @@ only.
 
 ## 7. Spoiling
 
-**Default: nothing spoils in the bank.** Pillar 3 (no losses for being away)
+**Default: nothing spoils in the pantry or the bank.** Pillar 3 (no losses for being away)
 wins over Wurm's decay. Corpses don't rot either; the queue just has a size
 limit. (An open question offers Wurm-style decay as an option.)
 

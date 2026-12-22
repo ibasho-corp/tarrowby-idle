@@ -106,6 +106,10 @@ pub struct RawPage {
     pub icon: String,
     /// Its place in its group.
     pub sort: u16,
+    /// Whether what its skills make, and what only they use, is kept in
+    /// the pantry.
+    #[serde(default)]
+    pub pantry: bool,
 }
 
 /// A sidebar page, built and resolved to dense ids.
@@ -125,6 +129,9 @@ pub struct PageDef {
     pub icon: String,
     /// Its place in its group.
     pub sort: u16,
+    /// Whether what its skills make, and what only they use, is kept in
+    /// the pantry.
+    pub pantry: bool,
 }
 
 /// Builds `raw`.
@@ -162,5 +169,6 @@ pub fn resolve(raw: &RawPage, at: &Origin, cx: &mut Cx) -> PageDef {
         tabs,
         icon: raw.icon.clone(),
         sort: raw.sort,
+        pantry: raw.pantry,
     }
 }

@@ -15,6 +15,7 @@ pub mod fixtures;
 pub mod kinds;
 pub mod load;
 pub mod pack;
+pub mod pantry;
 pub mod scan;
 pub mod validate;
 
@@ -142,6 +143,9 @@ pub struct Content {
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
     /// Each skill's children in the tree.
     pub children: BTreeMap<SkillId, Vec<SkillId>>,
+    /// Whether the pantry keeps each item, by its id's place
+    /// ([`Content::in_pantry`]).
+    pantry: Vec<bool>,
     /// A mix of every file's path and text.
     pub fingerprint: u64,
     /// What only warns on a build of the public stand-ins.
@@ -259,6 +263,15 @@ impl Content {
                 self.children.entry(parent).or_default().push(id);
             }
         }
+        self.pantry = pantry::of(self);
+    }
+
+    /// Whether the pantry keeps `item`, which then takes no slot of the
+    /// bank ([`pantry`]).
+    #[must_use]
+    pub fn in_pantry(&self, item: ItemId) -> bool {
+        let kept = self.pantry.get(usize::from(item.0));
+        kept.copied().unwrap_or(false)
     }
 }
 

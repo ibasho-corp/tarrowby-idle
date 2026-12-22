@@ -134,7 +134,7 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   each.
 
 Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
-the trader's cart; the storeroom (bank), the parlour (character), the tool
+the trader's cart; the storeroom (bank and pantry), the parlour (character), the tool
 wall, the rack of arms, the writing desk (log), the lamp bench (settings);
 and the homestead for every page still to come.
 

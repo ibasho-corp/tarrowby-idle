@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(nuts.len(), 25);
         assert!(nuts.iter().all(|id| n(id).unwrap() % 4 == 3));
         // A full bank is no lack.
-        sim.world.bank.slots = sim.world.bank.used();
+        sim.world.bank.slots = sim.world.bank.used(&sim.content);
         assert_eq!(listed(&sim, &ui), nuts);
         sim.world.bank.slots += 9;
         // Its last nut in the pan, the dish on the fire is still there.

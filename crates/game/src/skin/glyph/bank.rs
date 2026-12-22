@@ -38,9 +38,6 @@ const MENU_HEAD: i32 = 48;
 const LARGE: i32 = 112;
 /// A food's: at four times its size.
 const SMALL: i32 = 72;
-/// The icon on the whole bank's sheet.
-// check-text: not player text, an icon's id
-const CHEST: &str = "page.bank";
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
 
@@ -97,7 +94,7 @@ pub fn paint(
                 let item = u32::try_from(n).unwrap_or(u32::MAX);
                 kit.buf.hit(at, widget::SLOT, item);
             }
-            None if n >= usize::from(view.used.1) => kit.shutter(at.x, at.y),
+            None if view.used.is_some_and(|(_, of)| n >= of.into()) => kit.shutter(at.x, at.y),
             None => kit.tray(at, Rim::Empty),
         }
     }
@@ -153,14 +150,16 @@ pub fn search(
     }
 }
 
-/// The drawer's foot: the slots used and their meter, and the value.
+/// The drawer's foot: the slots used and their meter (the pantry has none),
+/// and the value.
 fn foot(kit: &mut Kit<'_>, view: &BankView, r: PxRect) {
     let y = kit.middle(Face::Note, r);
     let end = kit.text(Face::Note, &view.used_text, r.x, y, Ink::Tan);
-    let bar = Rect::new(end + GAP_BAR, r.y + (r.h - METER) / 2, 160, METER);
-    let (used, of) = view.used;
-    let tone = if used >= of { Tone::Wound } else { Tone::Kept };
-    kit.bar(bar, used.into(), of.into(), tone);
+    if let Some((used, of)) = view.used {
+        let bar = Rect::new(end + GAP_BAR, r.y + (r.h - METER) / 2, 160, METER);
+        let tone = if used >= of { Tone::Wound } else { Tone::Kept };
+        kit.bar(bar, used.into(), of.into(), tone);
+    }
     let x = r.x + r.w - kit.coins_width(Face::Body, view.worth);
     let at = kit.middle(Face::Body, r);
     kit.coins(Face::Body, view.worth, (x, at), Ink::Ochre);
@@ -316,7 +315,8 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
 // check-text: not a data name, the view's words in the player's language
 fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
     let words = (view.name.as_str(), "", view.about.as_str());
-    let y = sheet_head(kit, (CHEST, Rim::Common), words, r, LARGE);
+    let icon = (view.icon.id.as_str(), Rim::Common);
+    let y = sheet_head(kit, icon, words, r, LARGE);
     let y = facts(kit, &view.facts, r, y, r.y + r.h - KEY_H) + S2;
     key(kit, view, r, y);
 }

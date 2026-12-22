@@ -4,7 +4,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
-(None yet. This file is an agent proposal.)
+(On the pantry in §3 and the free tools in §4. The rest is an agent proposal.)
 
 ## Summary
 
@@ -62,15 +62,16 @@ about 10 QL 20 ones. That is pillar 1 in the economy.
 | Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **10c** for the first, ×1.5 each time, up to 25 times (264) |
-| Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry), a larder +8 for food |
-| Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops |
+| Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
+| Food and ingredients | in the pantry, which takes no slots (below) |
+| Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops, nor does food |
 
 Bank tools (meeting what Melvor Idle 2 added, from day one):
 
 - **Search**, **sort** (by default order, value, QL, name), **tag tabs**
   (named by the player, with an icon), **placeholders** (an empty slot
   keeps its place).
-- **Filters** by group (wood, metal, food...), by QL band, by rarity.
+- **Filters** by group (wood, metal...), by QL band, by rarity.
 - **Lock** an item so it can't be sold or used up.
 - **Sell below QL...**: sell every unit of an item under a QL line in one go
   (respecting locks).
@@ -80,6 +81,28 @@ Bank tools (meeting what Melvor Idle 2 added, from day one):
 - Badges: QL as a coloured bar under the icon (grey under 20, green 20-40,
   blue 40-60, purple 60-80, orange 80-95, gold 95+); rarity as the frame;
   damage as a thin red bar.
+
+### The pantry
+
+Decided: 2026-12-22. Source: ticket 0217. Nick's words: "Ok sure", to "I'd give
+food and ingredients their own space, separate from the bank". The game has
+about 700 foods, and the bank opens with 32 slots.
+
+- Food and ingredients are kept in the **pantry**, its own row under Bank. It
+  has **no limit** and takes no bank slot, so a full bank never stops foraging,
+  fishing, cooking or buying food.
+- Everything the bank does with an item works there: search, tabs (dishes,
+  drinks, ingredients), sell, lock, Eat, Auto-eat.
+- Which of the two keeps an item is a fixed rule (the agent's), never a choice
+  the player makes. The pantry keeps:
+  - what can be eaten or drunk;
+  - what the Cooking page makes (flour, dough, butter, salt);
+  - any kind of thing only its recipes ask for by kind (any herb, any fish),
+    even where one of them has another use: nettles, shrimp;
+  - any other ingredient that nothing but cooking uses (rock salt, bones).
+- The rest stays in the bank: a branch, which smokes fish and also makes a fish
+  trap; bait (worms, minnows); a pot, a quern and its stones.
+- The larder first proposed as a building with room for food is dropped.
 
 ## 4. The Trader
 

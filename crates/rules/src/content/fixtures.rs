@@ -228,6 +228,67 @@ pub fn with_food() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("food.ron", FOOD)])
 }
 
+/// A file beside [`TINY`]: a kitchen, whose page keeps its things in the
+/// pantry, and work that shares some of them (ticket 0217).
+pub const PANTRY: &str = r#"(
+    pages: [(id: "kitchen", group: "gathering", layout: Workbench, hosts: ["cooking"],
+             icon: "page_kitchen", sort: 20, pantry: true, tabs: [(id: "cook", skills: ["cooking"])])],
+    skills: [(id: "cooking", kind: Main, page: "kitchen", icon: "skill_cooking")],
+    items: [
+        (id: "stew", stack: true, tags: ["dish"], weight: "1kg", value: "9i", icon: "stew",
+         food: (lasts: "30m", complexity: 2, carbs: "30%")),
+        (id: "flour", stack: true, weight: "1kg", value: "2i", icon: "flour"),
+        (id: "salt", stack: true, weight: "1kg", value: "2i", icon: "salt"),
+        (id: "thyme", stack: true, tags: ["herb"], weight: "9g", value: "1i", icon: "thyme"),
+        (id: "nettle", stack: true, tags: ["herb"], weight: "9g", value: "1i", icon: "nettle"),
+        (id: "twig", stack: true, tags: ["wood"], weight: "90g", value: "1i", icon: "twig"),
+        (id: "stone", stack: true, weight: "1kg", value: "1i", icon: "stone"),
+        (id: "quern", tags: ["tool"], weight: "9kg", value: "9i", icon: "quern", tool: (kind: "quern")),
+    ],
+    loot: [(id: "hedge", rolls: 1, entries: [(item: "thyme", weight: 3), (item: "twig", weight: 1)])],
+    actions: [
+        (id: "pick_thyme", skill: "woodcutting", kind: Gather, tab: "fell", time: "4s",
+         difficulty: "1", base_gain: "0.05", outputs: [(item: "thyme")], never_fails: true),
+        (id: "forage", skill: "woodcutting", kind: Gather, tab: "fell", time: "4s",
+         difficulty: "1", base_gain: "0.05", extra: "hedge", never_fails: true),
+        (id: "tie_plank", skill: "carpentry", kind: Make, tab: "saw", time: "4s", difficulty: "1",
+         base_gain: "0.03", outputs: [(item: "plank_oak")],
+         inputs: [Item(item: "twig", count: 2), Item(item: "nettle", count: 1)]),
+        (id: "cook_stew", skill: "cooking", kind: Make, tab: "cook", time: "4s", difficulty: "1",
+         base_gain: "0.03", outputs: [(item: "stew")], never_fails: true,
+         inputs: [Tag(tag: "herb", count: 1), Item(item: "salt", count: 1),
+                  Item(item: "twig", count: 1)]),
+        (id: "grind_salt", skill: "cooking", kind: Make, tab: "cook", time: "4s", difficulty: "1",
+         base_gain: "0.03", inputs: [Item(item: "salt", count: 1)], outputs: [(item: "flour")]),
+        (id: "carve_quern", skill: "cooking", kind: Make, tab: "cook", time: "4s", difficulty: "1",
+         base_gain: "0.03", inputs: [Item(item: "stone", count: 3)], outputs: [(item: "quern")]),
+    ],
+    shops: [(id: "grocer", offers: [
+        (give: Item(item: "salt", ql: "20"), price: "1i"),
+        (give: Item(item: "stone", ql: "20"), price: "1i"),
+    ])],
+    text: {
+        "page.kitchen": "Kitchen", "skill.cooking": "Cooking", "shop.grocer": "Grocer",
+        "item.stew": "Stew", "item.stew.about": "Stew.",
+        "item.flour": "Flour", "item.flour.about": "Flour.",
+        "item.salt": "Salt", "item.salt.about": "Salt.",
+        "item.thyme": "Thyme", "item.thyme.about": "Thyme.",
+        "item.nettle": "Nettle", "item.nettle.about": "A nettle.",
+        "item.twig": "Twig", "item.twig.about": "A twig.",
+        "item.stone": "Stone", "item.stone.about": "A stone.",
+        "item.quern": "Quern", "item.quern.about": "A quern.",
+        "action.pick_thyme": "Pick thyme", "action.forage": "Forage",
+        "action.tie_plank": "Tie a plank", "action.cook_stew": "Cook a stew",
+        "action.grind_salt": "Grind salt", "action.carve_quern": "Carve a quern",
+    },
+)"#;
+
+/// The tiny content with [`PANTRY`], built.
+#[must_use]
+pub fn with_pantry() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("pantry.ron", PANTRY)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

@@ -33,9 +33,10 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
     let view = view(&h);
     let content = &h.ctx().game.own;
     let rows = &view.sidebar.rows;
-    // The bank and the shop, then the groups.
-    assert_eq!(rows[1].id, "shop");
-    assert_eq!(rows[2].kind, RowKind::Group);
+    // The bank, the pantry and the shop, then the groups.
+    assert_eq!(rows[1].id, "pantry");
+    assert_eq!(rows[2].id, "shop");
+    assert_eq!(rows[3].kind, RowKind::Group);
     let pages: Vec<&str> = rows
         .iter()
         .filter(|r| r.kind == RowKind::Page)
@@ -50,13 +51,17 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
         .filter(|r| r.kind == RowKind::Fixed)
         .map(|r| r.id.as_str())
         .collect();
-    assert_eq!(fixed, ["bank", "shop", "log", "settings"]);
+    assert_eq!(fixed, ["bank", "pantry", "shop", "log", "settings"]);
     // It opens on the first page shown, its lead skill in the header.
     assert_eq!(view.header.page, pages[0]);
     assert!(view.header.skill.is_some(), "{:?}", view.header);
     assert_ne!(view.header.coins, "");
-    let world = &h.screen::<Shell>().unwrap().session().sim.world;
-    assert_eq!(view.header.bank, (world.bank.used(), world.bank.slots));
+    let sim = &h.screen::<Shell>().unwrap().session().sim;
+    let world = &sim.world;
+    assert_eq!(
+        view.header.bank,
+        (world.bank.used(&sim.content), world.bank.slots)
+    );
     assert_eq!(view.sidebar.title, h.ctx().text("title.name"));
     assert_ne!(view.sidebar.chars.len(), 0);
     assert_eq!(view.hint, "", "the pointer is over nothing");

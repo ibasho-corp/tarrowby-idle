@@ -14,11 +14,11 @@ it from end to end.
 | Dig fourteen kinds of ground, some with old things in them | Digging |
 | Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
 | Cook seventeen hot dishes, mill eight flours and bake thirteen breads, pies and cakes | Cooking |
-| Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Bank, Food |
+| Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Pantry |
 | Smelt three metals; smith nails and tool heads; fit heads and blades to shafts and handles | Smithing |
 | Saw planks, carve handles and shafts, nail crates together (Carpentry 5) | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |
-| Search, sort by tab, lock and sell what is held | Bank |
+| Search, sort by tab, lock and sell what is held | Bank, Pantry |
 | Buy more bank slots; take a crude tool for nothing when they have none of its kind | Shop |
 | Fight four creatures at the treeline, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises | Character, Arms, Tools |

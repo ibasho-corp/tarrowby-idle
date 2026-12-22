@@ -531,12 +531,15 @@ impl Bot {
                 return Some(sale(Holding::Instance(owned[0].1), 1));
             }
         }
-        if bank.used() + 3 < bank.slots {
+        if bank.free(content) > 3 {
             return None;
         }
         self.buy(|give| matches!(give, Give::BankSlots(_)))
             .or_else(|| {
-                let (key, stack) = bank.stacks.iter().max_by_key(|(_, s)| s.count)?;
+                // What the pantry keeps takes no slot: selling it frees none.
+                let stacks = bank.stacks.iter();
+                let held = stacks.filter(|(key, _)| !content.in_pantry(key.item));
+                let (key, stack) = held.max_by_key(|(_, s)| s.count)?;
                 Some(sale(Holding::Stack(*key), stack.count))
             })
     }
@@ -807,6 +810,42 @@ mod tests {
             Persona::chain(),
             Persona::casual(),
         ]
+    }
+
+    #[test]
+    fn a_bot_short_of_slots_never_sells_food_for_room() {
+        let content = fixtures::with_pantry();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        let mut hold = |name: &str, n| {
+            let item = content.items.names.get(name).unwrap();
+            sim.world.grant(&content, item, n, Ql(200_000));
+            item
+        };
+        hold("thyme", 900);
+        let twig = hold("twig", 5);
+        sim.world.bank.slots = sim.world.bank.used(&content);
+        sim.world.coins = crate::Coins(0);
+        let bot = Bot {
+            sim,
+            log: Log {
+                content: Arc::clone(&content),
+                report: Report::default(),
+                made: BTreeMap::new(),
+                now: Beat::default(),
+                clock: Steps::default(),
+                live: true,
+            },
+            style: Style::Chain,
+            windows: Vec::new(),
+            locked: Vec::new(),
+            turn: 0,
+            fights: 0,
+            since: Steps::default(),
+        };
+        let Some(Command::Bank(BankCmd::Sell { what, .. })) = bot.tidy() else {
+            panic!("a full bank sells something");
+        };
+        assert_eq!(what, Holding::Stack(crate::state::StackKey::common(twig)));
     }
 
     #[test]

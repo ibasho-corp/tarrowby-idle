@@ -146,7 +146,7 @@ pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     if let Give::Item { item, .. } = offer.give
         && !sim.content.items.get(item).stack
     {
-        let free = world.bank.slots.saturating_sub(world.bank.used());
+        let free = world.bank.free(&sim.content);
         hi = hi.min(u32::from(free));
     }
     if is_free(offer) {

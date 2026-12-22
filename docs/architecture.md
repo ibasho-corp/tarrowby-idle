@@ -124,6 +124,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `content/mod.rs` | `Content` (built, immutable), `ContentFile`, `Content::build` | 0203 |
 | `content/pack.rs` | `Pack`: the raw shape of every file (each kind an `Option<Vec<Raw…>>`) | 0201 (stub), 0203 |
 | `content/expand.rs` | `{m}` / `{m.var}` / `{M}` template expansion over materials, for rows and text | 0203 |
+| `content/pantry.rs` | which items the pantry keeps: `Content::in_pantry`, worked out when the content is built | 0217 |
 | `content/validate.rs` | cross-kind checks (refs, cycles, reachability, text keys, ranges) → `Vec<ContentError>` | 0203, grown by kind tickets |
 | `content/kinds/{skill,char,page,material,item,action,improve,loot,creature,area,shop,project,track,crop,animal,recipe,tuning}.rs` | per kind: `Raw…` (serde), built `…Def`, `resolve()` raw → built | stub 0201; each kind's system ticket |
 | `content/fixtures.rs` | `fixtures::tiny() -> Arc<Content>` built in code (2 skills, 6 items, 4 actions, 1 creature): rules tests never read files | 0203 (grown by system tickets, append-only) |
@@ -928,8 +929,11 @@ pub struct Instance { pub item: ItemId, pub ql: Ql, pub damage: Ql, pub rarity: 
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
 pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: BTreeMap<InstanceId, Instance>,
                   pub splits: BTreeMap<ItemId, Ql>, pub slots: u16 }
-impl Bank { pub fn used(&self) -> u16; pub fn has_room_for(&self, key: StackKey) -> bool; }
+impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool; }
 ```
+
+The pantry (0217) is no second store: its stacks are in `stacks` too, and only take no slot.
+`Content::in_pantry(item)` says which those are, from the content and never from a save.
 
 Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`), else the
 highest QL (then lowest `ItemId`). An input that doesn't stack (a tool's head) takes the instances of
@@ -1435,7 +1439,7 @@ row 2  │ ▼ GATHERING  ├─────────────────
 row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab row (1), body        │
  ...   │  Mining       4│      Cards: up to 4 tall, else rows of low · Workbench: list | detail    │
        │ ▼ CRAFTING   │                                                  ┌ toasts ──────────┐ │
-row 40 │ Bank · Shop  │                                                  │ +7 birch log 31.2│ │
+row 40 │ Bank, Pantry…│                                                  │ +7 birch log 31.2│ │
 row 41 │ Brawn  20.41 │                                                  └──────────────────┘ │
 row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
@@ -1443,7 +1447,7 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
   once a hosted skill has an unlocked action (≈9 rows at start, 30 at the end); the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
-  Bank, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
+  Bank, Pantry, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
   page in its group, shown always, as are the skill sheets; the combat page shows once an area
   can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
@@ -1627,7 +1631,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
 | Tools | Character | Sheet | misc items + tool skills, repairing (Repair queue) | M1 (sheet), M2 |
 | Pastimes | Character | Cards | toys, yoyo, puppeteering | M2 (last) |
-| Bank, Shop | fixed | Bank / Shop | | M1 |
+| Bank, Pantry, Shop | fixed | Bank / Bank / Shop | | M1 |
 | Homestead | fixed | Homestead | projects and stations | M2 |
 | Log, Settings | fixed | Log / Settings | | M1 (minimal), M3 |
 | Almanac | fixed | Almanac | generated from content: where from, what uses, drops | M3 |

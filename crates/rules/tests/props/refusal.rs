@@ -82,7 +82,7 @@ proptest! {
         let mut sim = working(seed, logs, action);
         if slots > 0 {
             // A nearly full bank, so room refusals come up too.
-            sim.world.bank.slots = sim.world.bank.used() + slots - 1;
+            sim.world.bank.slots = sim.world.bank.used(&sim.content) + slots - 1;
         }
         for command in commands {
             let before = sim.hash();

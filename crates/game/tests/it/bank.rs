@@ -92,7 +92,7 @@ fn a_click_picks_a_slot_and_shows_its_detail() {
     let mut h = on(&PageRef::Bank);
     let view = bank(&h);
     assert!(view.detail.is_none());
-    assert_eq!(view.used.0 as usize, view.slots.len());
+    assert_eq!(view.used.unwrap().0 as usize, view.slots.len());
     let (x, y) = centre(&h, widget::SLOT, 0);
     h.click(x, y);
     let view = bank(&h);
@@ -152,7 +152,7 @@ fn item_name(h: &H, id: &str) -> String {
 #[test]
 fn what_was_new_is_seen_once_the_bank_is_left() {
     let mut h = on(&PageRef::Bank);
-    let all = game::pages::bank::holdings(&shell(&h).session().sim);
+    let all = game::pages::bank::holdings(&shell(&h).session().sim, false);
     let see = |h: &mut H, seen: std::collections::BTreeSet<rules::Holding>| {
         let shell_mut = h.screen_mut::<Shell>().unwrap();
         shell_mut.ui_mut().bank.seen = Some(seen);
@@ -337,11 +337,11 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     let facts = &view.ledger.facts;
     let (counts, worth) = facts.split_at(facts.len() - 1);
     let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
-    assert_eq!(sum, view.used.1);
+    assert_eq!(sum, view.used.unwrap().1);
     assert!(worth[0].coins.is_some());
     // No tab for a kind of item the game has none of yet.
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(tabs, ["all", "materials", "tools", "food"]);
+    assert_eq!(tabs, ["all", "materials", "tools"]);
     // A tab with nothing in it says so, and no longer shows the whole.
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.bank.instances.clear();
@@ -425,7 +425,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
 /// much of it is left; Auto-eat turns on and off.
 #[test]
 fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
-    let mut h = on(&PageRef::Bank);
+    let mut h = on(&PageRef::Pantry);
     let session = h.screen_mut::<Shell>().unwrap().session_mut();
     let content = session.sim.content.clone();
     let stew = content.items.find("meat_stew").unwrap().0;
@@ -465,9 +465,138 @@ fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
     }
 }
 
+/// Puts `n` of each of `ids` in the world of `h`.
+fn grant(h: &mut H, ids: &[&str], n: u32) {
+    let Some(shell) = h.screen_mut::<Shell>() else {
+        panic!("no shell");
+    };
+    let session = shell.session_mut();
+    let content = session.sim.content.clone();
+    for id in ids {
+        let Some((item, _)) = content.items.find(id) else {
+            panic!("no item {id}");
+        };
+        let world = &mut session.sim.world;
+        world.grant(&content, item, n, rules::Ql(500_000));
+    }
+    h.steps(1);
+}
+
+/// Clicks the sidebar's row of `page`.
+fn go(h: &mut H, page: &PageRef) {
+    let rows = &shell(h).view().sidebar.rows;
+    let row = rows.iter().position(|r| r.id == page.id());
+    let row = row.unwrap_or_else(|| panic!("no sidebar row {page:?}"));
+    let (x, y) = centre(h, widget::SIDEBAR, row);
+    h.click(x, y);
+}
+
+/// The items on the page shown, in order.
+fn items(h: &H) -> Vec<String> {
+    bank(h).slots.into_iter().map(|s| s.item).collect()
+}
+
+/// Food and ingredients are on the pantry's page alone and take no slot;
+/// each page keeps its own search and pick.
+#[test]
+fn the_pantry_shows_food_and_the_bank_everything_else() {
+    let mut h = on(&PageRef::Pantry);
+    let view = bank(&h);
+    assert!(view.pantry && view.used.is_none());
+    assert!(view.slots.is_empty() && view.empty.is_some());
+    let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(tabs, ["all", "dish", "drink", "ingredients"]);
+    let used = shell_used(&h);
+    let food = ["ale_posset", "blackberry", "meat_stew", "salt"];
+    grant(&mut h, &food, 3);
+    grant(&mut h, &["branch"], 3);
+    assert_eq!(items(&h), food);
+    assert!(bank(&h).empty.is_none());
+    assert_eq!(shell_used(&h), used + 1);
+    assert_eq!(shell(&h).view().header.bank.0, used + 1);
+    for (tab, kept) in [
+        (1, vec!["meat_stew"]),
+        (2, vec!["ale_posset"]),
+        (3, vec!["blackberry", "salt"]),
+    ] {
+        let (x, y) = centre(&h, widget::TAB, tab);
+        h.click(x, y);
+        assert_eq!(items(&h), kept);
+    }
+    let (x, y) = centre(&h, widget::TAB, 0);
+    h.click(x, y);
+    // The ledger counts what is there, and says there is no limit.
+    let facts = bank(&h).ledger.facts;
+    let counts: Vec<&str> = facts.iter().map(|f| f.value.as_str()).collect();
+    assert_eq!(counts[..3], ["1", "1", "2"]);
+    // A search here is not the bank's, nor is a pick.
+    let (x, y) = centre(&h, widget::BUTTON, 0);
+    h.click(x, y);
+    h.type_text("sal");
+    assert_eq!(items(&h), ["salt"]);
+    let (x, y) = centre(&h, widget::SLOT, 0);
+    h.click(x, y);
+    assert!(bank(&h).detail.is_some());
+    go(&mut h, &PageRef::Bank);
+    let view = bank(&h);
+    assert!(!view.pantry && !view.searching && view.detail.is_none());
+    let held = items(&h);
+    assert!(held.contains(&"branch".to_owned()));
+    assert!(food.iter().all(|id| !held.iter().any(|item| item == id)));
+    assert_eq!(view.slots.len(), usize::from(view.used.unwrap().0));
+    go(&mut h, &PageRef::Pantry);
+    assert_eq!(items(&h), ["salt"]);
+}
+
+/// What came in is marked new on the page it is on, until that page is left.
+#[test]
+fn new_food_is_marked_in_the_pantry_until_it_is_left() {
+    let mut h = on(&PageRef::Pantry);
+    grant(&mut h, &["blackberry", "salt", "thyme"], 1);
+    go(&mut h, &PageRef::Bank);
+    grant(&mut h, &["meat_stew"], 1);
+    go(&mut h, &PageRef::Pantry);
+    let new = |h: &H| -> Vec<String> {
+        let slots = bank(h).slots.into_iter();
+        slots
+            .filter(|s| s.has(SlotMark::New))
+            .map(|s| s.item)
+            .collect()
+    };
+    assert_eq!(new(&h), ["meat_stew"]);
+    go(&mut h, &PageRef::Bank);
+    go(&mut h, &PageRef::Pantry);
+    assert_eq!(new(&h), [""; 0]);
+    // With everything new nothing is marked, nor in what a tab keeps.
+    let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+    ui.pantry.seen = Some(std::collections::BTreeSet::new());
+    let (x, y) = centre(&h, widget::TAB, 1);
+    h.click(x, y);
+    assert_eq!(items(&h), ["meat_stew"]);
+    assert_eq!(new(&h), [""; 0]);
+}
+
+/// The meal in the header leads to where food is kept.
+#[test]
+fn the_meal_leads_to_the_pantry() {
+    let mut h = on(&PageRef::Pantry);
+    grant(&mut h, &["meat_stew"], 2);
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let stew = sim.content.items.find("meat_stew").unwrap().0;
+    let food = rules::state::StackKey::common(stew);
+    let eat = rules::Command::Body(rules::body::BodyCmd::Eat { food });
+    shuyi::core::TurnRules::apply(sim, &eat).unwrap();
+    go(&mut h, &PageRef::Shop);
+    let meal = game::view::header::MEAL as usize;
+    let (x, y) = centre(&h, widget::HEADER, meal);
+    h.click(x, y);
+    assert_eq!(shell(&h).view().header.page, "pantry");
+}
+
 /// The bank's slots used in `h`.
 fn shell_used(h: &H) -> u16 {
-    shell(h).session().sim.world.bank.used()
+    let sim = &shell(h).session().sim;
+    sim.world.bank.used(&sim.content)
 }
 
 /// The golden of the bank of a fixture world: `tests/views/bank_fixture.ron`,
