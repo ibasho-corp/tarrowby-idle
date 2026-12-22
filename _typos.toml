@@ -3,9 +3,9 @@
 # hash as a word: `extend-ignore-re` below skips hashes.
 
 [default.extend-words]
-# The game's working title and its crate, app id and save folder
-# (`wurmvor-idle`, `com.ibasho.wurmvor`).
-wurmvor = "wurmvor"
+# The game's title and its crate, app id and save folder
+# (`tarrowby-idle`, `com.ibasho.tarrowby`).
+tarrowby = "tarrowby"
 # The idle game Nick named as the UX reference (AGENTS.md, *Melvor Idle*).
 melvor = "melvor"
 # A deity of the source MMO, named in docs/design/naming.md's rename table

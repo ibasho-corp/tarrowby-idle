@@ -7,7 +7,7 @@
 ## Context
 
 This game was made with Shuyi Engine's `shuyi new` (the blank template,
-private files in `ibasho-corp/wurmvor-idle-assets`, desktop and web). The
+private files in `ibasho-corp/tarrowby-idle-assets`, desktop and web). The
 template gives a game its gates (`ci.yml`), its release, the engine's skill
 pack and the private files, but none of the process Visions of Shuyi, the
 engine's first game, grew around it: tickets, ADRs, Nick's design

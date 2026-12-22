@@ -42,7 +42,7 @@ runs:
         # is whoever re-ran it).
         DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         OWNER: ${{ github.repository_owner }}
-        URL: "https://github.com/ibasho-corp/wurmvor-idle-assets.git"
+        URL: "https://github.com/ibasho-corp/tarrowby-idle-assets.git"
       run: |
         set -euo pipefail
         repository=${URL#https://github.com/}

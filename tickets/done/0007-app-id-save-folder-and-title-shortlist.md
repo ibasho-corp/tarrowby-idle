@@ -5,10 +5,10 @@ type: design-decision
 milestone: M4 Release
 model: opus-5.5 / gpt-6.1-sol
 effort: medium
-status: todo
+status: done
 blocked_by: []
 nick_input: decision
-completed:
+completed: 2026-12-21
 ---
 
 # 0007 — The app id, the save folder and a title shortlist
@@ -82,10 +82,10 @@ Estimated size: about 100 changed lines.
 
 ## Acceptance criteria
 
-- [ ] `docs/design/naming.md` records the shortlist, the answer, and the app id and save folder decision.
-- [ ] The title, if chosen, appears only in its one place (`title_once.rs` test once it exists).
-- [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
-- [ ] All gates in the `run-gates` skill pass.
+- [x] `docs/design/naming.md` records the shortlist, the answer, and the app id and save folder decision.
+- [x] The title, if chosen, appears only in its one place (`title_once.rs` test once it exists).
+- [x] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -93,4 +93,7 @@ Estimated size: about 100 changed lines.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+Decided with Nick in chat, 2026-12-21: "Tarrowby Idle", after three rounds of
+names. App id and save folder take the title's name (option B). The answer
+and what was checked are in `docs/design/naming.md` section 1; ticket 0113, in the
+same pull request, applied it.

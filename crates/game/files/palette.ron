@@ -1,4 +1,4 @@
-// The game's colors by name: the engine's (its screens and widgets draw
+// Tarrowby Idle's colors by name: the engine's (its screens and widgets draw
 // with them), then the game's own roles (`skin::Ink`), which its skins
 // paint with. The look is the workshop by lamplight
 // (`docs/design/look.md`, which says what each is for and its contrast on
