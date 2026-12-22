@@ -55,6 +55,7 @@ fishing-finds|cheat_skill_50,cheat_kit_slice,click_sidebar_fishing,look_over_car
 fishing-running|click_sidebar_fishing__card_0|3
 cooking|cheat_kit_slice,cheat_skill_50,click_sidebar_cooking__recipe_6|0.2
 cooking-fresh|click_sidebar_cooking|0.2
+cooking-drinks|cheat_kit_slice,cheat_skill_50,click_sidebar_cooking__tab_2__recipe_12|0.2
 cooking-mill|cheat_kit_slice,cheat_skill_50,click_sidebar_cooking__tab_1|0.2
 cooking-baking|cheat_kit_slice,cheat_skill_50,click_sidebar_cooking__tab_2__recipe_4|0.2
 bank-food|cheat_hoard,click_sidebar_bank__tab_3__slot_3|0.2
