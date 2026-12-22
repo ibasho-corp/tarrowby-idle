@@ -2,7 +2,7 @@
 
 Status: food only rewards, **decided** 2026-12-21 (ticket 0212); the numbers and
 the rest proposed by the agent, Nick to confirm. Built so far (ticket 0305):
-meals, Nourishment, the food values, auto-eat, 688 recipes on five tabs, and
+meals, Nourishment, the food values, auto-eat, 703 recipes on five tabs, and
 finding them (§5, **decided** 2026-12-22, tickets 0215 and 0413). Not yet:
 Talents, ovens.
 
@@ -154,7 +154,8 @@ The numbers and the details below are the agent's.
   Fried mushrooms, Baked potato, Vegetable soup, Meat stew, Barley flatbread,
   Oatcakes, Onion bread), the whole Mill, and the 52 goods other dishes are
   made from (butter, dough, stock, rye bread), since those are steps and not finds. The
-  other 608 are to find.
+  other 623 are to find. What the trader sells leads to a dish of the first
+  levels, so buying something is never a dead end.
 - **Finding one:** on Cooking's Discover tab, pick what to cook in (a cooking
   pot, a frying pan, the campfire alone, no fire) and put in up to six
   ingredients. How many of each isn't asked. A line says at once, for nothing,
@@ -178,8 +179,8 @@ The numbers and the details below are the agent's.
 
 ### How many
 
-688 (tickets 0305, 0307 and 0308): Hot food 349, Baking 188, Beverages 86,
-Dairy 42, the Mill 23.
+703 (tickets 0305, 0307, 0308 and 0218): Hot food 360, Baking 188, Beverages 88,
+Dairy 44, the Mill 23.
 
 The datamined Wurm cooking sheet can guide the **structure** (which
 containers, which groups, how complexity works). Every recipe name, number

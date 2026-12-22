@@ -495,7 +495,7 @@ impl CardPainter<'_> {
     /// The card low over `r`, one of two rows.
     // check-text: not a data name, the view's words in the player's language
     fn low(&mut self, r: PxRect) {
-        let card = self.card;
+        let (card, labels) = (self.card, &self.view.labels);
         let plan = &card.plan;
         let (x, w) = (r.x + PAD, r.w - 2 * PAD);
         let right = x + w;
@@ -518,8 +518,14 @@ impl CardPainter<'_> {
             kit.text(Face::Note, &why, row.x, y, Ink::Danger);
         } else {
             let y = kit.middle(Face::Note, row);
-            kit.text(Face::Note, &plan.time, row.x, y, Ink::Tan);
-            kit.text_right(Face::Note, &plan.made_per_hour, right - 2, y, Ink::Tan);
+            let end = kit.text(Face::Note, &plan.time, row.x, y, Ink::Tan) + S2;
+            let end = kit.text(Face::Note, &plan.made_per_hour, end, y, Ink::Dim) + S2;
+            // What an hour teaches, with its label where there is room.
+            let from = right - 2 - kit.width(Face::Note, &plan.gain);
+            kit.text_right(Face::Note, &plan.gain, right - 2, y, Ink::Moss);
+            if from - S1 - kit.width(Face::Note, &labels.gain) >= end {
+                kit.text_right(Face::Note, &labels.gain, from - S1, y, Ink::Tan);
+            }
         }
         self.foot(Rect::new(x, r.y + r.h - PAD - BAR, w, BAR));
     }

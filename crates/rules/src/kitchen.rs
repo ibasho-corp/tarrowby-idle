@@ -249,6 +249,9 @@ pub struct Larder {
     most: Vec<u64>,
     /// Whether each can be come by.
     near: Vec<bool>,
+    /// The level each that can't waits for: that of the easiest work that
+    /// gives it.
+    later: Vec<Pts>,
 }
 
 impl Larder {
@@ -313,7 +316,16 @@ impl Larder {
                 break;
             }
         }
-        Larder { most, near }
+        let mut later = vec![Pts::MAX; near.len()];
+        let known = |id: &ActionId| knows(content, &sim.world, *id);
+        for (_, def) in content.actions.iter().filter(|(id, _)| known(id)) {
+            let level = waits(sim, def);
+            for item in def.gives(content) {
+                let least = &mut later[usize::from(item.0)];
+                *least = level.min(*least);
+            }
+        }
+        Larder { most, near, later }
     }
 
     /// How well `count` of `item` can be come by.
@@ -326,6 +338,27 @@ impl Larder {
             Supply::Near
         } else {
             Supply::Far
+        }
+    }
+
+    /// The level the player waits for before `input` can be come by, from no
+    /// item of `but`: 0 when it can be now.
+    fn wait(&self, content: &Content, input: &Input, but: &[ItemId]) -> Pts {
+        let one = |item: ItemId| {
+            let at = usize::from(item.0);
+            if self.near.get(at).copied().unwrap_or(false) {
+                Pts::ZERO
+            } else {
+                self.later.get(at).copied().unwrap_or(Pts::MAX)
+            }
+        };
+        match input {
+            Input::Item { item, .. } => one(*item),
+            Input::Tag { tag, .. } => {
+                let of = content.items_with_tag.get(tag).into_iter().flatten();
+                let of = of.filter(|i| !but.contains(i));
+                of.map(|i| one(*i)).min().unwrap_or(Pts::MAX)
+            }
         }
     }
 
@@ -353,7 +386,8 @@ pub struct Hint {
     pub input: Input,
     /// How well the player can come by it.
     pub supply: Supply,
-    /// How far off the recipe is: the level it waits for (0 when met), and
+    /// How far off the recipe is: the level it or an ingredient waits for (0
+    /// when met), and
     /// how well all it takes can be come by. Less is nearer.
     pub far: (Pts, Supply),
 }
@@ -384,9 +418,10 @@ fn waits(sim: &Sim, def: &ActionDef) -> Pts {
     unmet.map(level).max().unwrap_or(Pts::ZERO)
 }
 
-/// Where `def` comes among the recipes a hint may lead to: one the player has
-/// the level for, else the lowest level; one whose every ingredient is held,
-/// else can be come by; then an order of the world's own.
+/// Where `def` comes among the recipes a hint may lead to: one the player can
+/// cook and get everything for now, else the one the lowest level opens, its
+/// own or an ingredient's; one whose every ingredient is held, else can be
+/// come by; then an order of the world's own.
 fn rank(sim: &Sim, larder: &Larder, def: &ActionDef) -> (Pts, Supply, u32) {
     let named = def.inputs.iter().filter_map(|input| match input {
         Input::Item { item, .. } => Some(*item),
@@ -397,7 +432,12 @@ fn rank(sim: &Sim, larder: &Larder, def: &ActionDef) -> (Pts, Supply, u32) {
     let inputs = def.inputs.iter();
     let supply = inputs.map(|i| larder.input(&sim.content, i, &named)).max();
     let draw = SimRng::stream(sim.world.seed, &format!("taste:{}", def.id)).next_u32();
-    (waits(sim, def), supply.unwrap_or_default(), draw)
+    let wait = def
+        .inputs
+        .iter()
+        .map(|i| larder.wait(&sim.content, i, &named));
+    let wait = wait.fold(waits(sim, def), Pts::max);
+    (wait, supply.unwrap_or_default(), draw)
 }
 
 /// Among recipes the same ingredients make: the one that names the most of

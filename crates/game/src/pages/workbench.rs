@@ -222,6 +222,9 @@ pub struct WorkbenchView {
     pub bounds: String,
     /// What the thing made goes into, as a heading.
     pub uses: String,
+    /// How many recipes of the tab are still to find: a click goes to where
+    /// they are found ([`super::kitchen`]).
+    pub to_find: Option<String>,
 }
 
 impl WorkbenchView {
@@ -303,6 +306,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         takes: text.get("bench.takes"),
         bounds: text.get("bench.bounds"),
         uses: text.get("bench.uses"),
+        to_find: None,
     }
 }
 
@@ -668,6 +672,16 @@ pub fn source_of(view: &WorkbenchView, n: usize) -> Option<&Place> {
     detail.inputs.get(n.checked_sub(1)?)?.source.as_ref()
 }
 
+/// What a click on a link to `place` asks: the page, its recipe picked if it
+/// names one.
+pub fn visit(place: &Place) -> Intent {
+    if place.action.is_empty() {
+        Intent::Open(PageRef::from_id(&place.page))
+    } else {
+        Intent::Go(place.clone())
+    }
+}
+
 /// The `BUTTON` items round a long list; the detail's inputs are below
 /// them and [`USES`] above.
 pub mod item {
@@ -681,6 +695,8 @@ pub mod item {
     pub const USES: u32 = 53;
     /// Everything again.
     pub const CLEAR: u32 = 54;
+    /// How many recipes are still to find. 55 is the search's mark.
+    pub const TO_FIND: u32 = 56;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -749,13 +765,11 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
     }
     match item_of(pointer.clicked, widget::BUTTON) {
         Some(0) => intents.extend(press(view)),
-        Some(n) => intents.extend(source_of(view, n).map(|place| {
-            if place.action.is_empty() {
-                Intent::Open(PageRef::from_id(&place.page))
-            } else {
-                Intent::Go(place.clone())
-            }
-        })),
+        // Its tab is the last.
+        Some(n) if u32::try_from(n) == Ok(item::TO_FIND) => {
+            intents.extend(u8::try_from(view.tabs.len().saturating_sub(1)).map(Intent::Tab));
+        }
+        Some(n) => intents.extend(source_of(view, n).map(visit)),
         None => {}
     }
     intents

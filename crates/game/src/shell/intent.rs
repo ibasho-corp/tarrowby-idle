@@ -13,12 +13,13 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
-use crate::pages::{Place, bank, cards, character, combat, settings, sheet, shop, workbench};
+use crate::pages::{
+    Place, bank, cards, character, combat, kitchen, settings, sheet, shop, workbench,
+};
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
 use crate::view::{
-    AlmanacView, HomesteadView, KitchenView, MeditationView, PageView, PensView, PlotsView,
-    ShrineView,
+    AlmanacView, HomesteadView, MeditationView, PageView, PensView, PlotsView, ShrineView,
 };
 
 use super::layout::Head;
@@ -171,7 +172,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Pens => PageView::Pens(PensView::default()),
                 PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
                 PageLayout::Meditation => PageView::Meditation(MeditationView::default()),
-                PageLayout::Kitchen => PageView::Kitchen(KitchenView::default()),
+                PageLayout::Kitchen => kitchen::page(sim, ui, text),
                 PageLayout::Character => {
                     PageView::Character(character::build(sim, id, ui, text, &fmt))
                 }
@@ -210,6 +211,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
     match page {
         PageView::Cards(view) => cards::input(view, pointer),
         PageView::Workbench(view) => workbench::input(view, ui, pointer),
+        PageView::Kitchen(view) => kitchen::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),

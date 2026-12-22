@@ -160,6 +160,9 @@ and the homestead for every page still to come.
   that is on lit, and a menu of them on leather. The
   pattern says what sets the quality, and marks it on a rule
   from nothing to a hundred in the bands' colours.
+- **Discover**: trays on the leather, the six slots and the dish on vellum. The
+  dish's tray is dark with nothing in, and burns once the ingredients make
+  something new. Lit round a tray means "click this next".
 
 ## The fight, the log, the sheets
 

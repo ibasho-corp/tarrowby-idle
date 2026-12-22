@@ -107,9 +107,26 @@ pub const RESTED: &str = "cheat_rested";
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
 
+/// Every recipe found.
+// check-text: not player text, a debug channel's id
+pub const FIND_ALL: &str = "cheat_find_all";
+
+/// Twenty of everything that goes in a recipe to find, and room for it.
+// check-text: not player text, a debug channel's id
+pub const INGREDIENTS: &str = "cheat_ingredients";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 8] = [
-    AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS, FEAST, RESTED, LONG_LIST,
+pub const ALL: [&str; 10] = [
+    AWAY_1H,
+    KIT_SLICE,
+    SKILL_50,
+    HOARD,
+    SELL_TOOLS,
+    FEAST,
+    RESTED,
+    LONG_LIST,
+    FIND_ALL,
+    INGREDIENTS,
 ];
 
 /// How many recipes [`long_list`] gives a tab.
@@ -459,6 +476,28 @@ pub fn run(session: &mut Session, id: &str) {
         // A world that doesn't move stays on its old content.
         let long = Arc::new(long_list(&session.sim.content));
         let _ = session.reload(long);
+        return;
+    }
+    if id == FIND_ALL {
+        let hidden = session.sim.content.kitchen.hidden.iter().copied();
+        session.sim.world.kitchen.learned = hidden.collect();
+        return;
+    }
+    if id == INGREDIENTS {
+        let content = session.sim.content.clone();
+        let wanted = rules::kitchen::wanted_items(&session.sim);
+        let world = &mut session.sim.world;
+        world.bank.slots = world.bank.slots.max(500);
+        for item in wanted {
+            world.grant(&content, item, KIT_STOCK, KIT_QL);
+        }
+        for kind in content.kitchen.vessels.iter().filter_map(|v| v.tool) {
+            let mut items = content.items.iter();
+            let tool = items.find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind));
+            if let Some((tool, _)) = tool {
+                world.grant(&content, tool, 1, KIT_QL);
+            }
+        }
         return;
     }
     for command in commands(&session.sim, id) {

@@ -32,10 +32,12 @@ pub mod toasts;
 
 use std::sync::Arc;
 
-use rules::content::kinds::page::PageLayout;
+use rules::away::AwayReport;
 use rules::event::StopReason;
+use rules::kitchen::KitchenCmd;
 use rules::state::Activity;
-use rules::{Command, Content, Event, Refusal};
+use rules::work::familiarity;
+use rules::{ActionId, Command, Content, Event, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::storage::StorageError;
@@ -44,7 +46,7 @@ use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
-use crate::pages::{bank, bench_list, combat, workbench};
+use crate::pages::{bank, bench_list, combat, kitchen, workbench};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::{Look, widget};
 use crate::sound::{self, Mood, Sounds, phrase};
@@ -167,8 +169,14 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
-        if crate::pages::page_of(sim, ui).is_some_and(|(_, p)| p.layout == PageLayout::Workbench) {
-            bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
+        if kitchen::shown(sim, ui) {
+            kitchen::settle(sim, &mut ui.kitchen);
+        } else {
+            // What was learned is no news once the player looks elsewhere.
+            ui.kitchen.last = None;
+            if crate::pages::page_of(sim, ui).is_some_and(|(_, p)| kitchen::lists_recipes(p)) {
+                bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
+            }
         }
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
@@ -272,7 +280,7 @@ impl Shell {
         let (mut pause, mut credits) = (false, false);
         for intent in intents {
             match intent {
-                Intent::Run(command) => match self.session.apply(&command) {
+                Intent::Run(command) => match self.apply(&command) {
                     Ok(events) => {
                         self.sounds.ran(&command);
                         self.show_events(ctx, &events);
@@ -350,6 +358,33 @@ impl Shell {
         Transition::None
     }
 
+    /// Has the world do `command`. A dish cooked to learn it keeps in mind
+    /// the work it takes the place of; anything else done instead forgets it.
+    fn apply(&mut self, command: &Command) -> Result<Vec<Event>, Refusal> {
+        let was = kitchen::again(&self.session.sim);
+        let events = self.session.apply(command)?;
+        match command {
+            Command::Kitchen(KitchenCmd::Cook { .. }) => self.ui.kitchen.back = was,
+            Command::Start { .. } | Command::Stop | Command::Fight(_) => {
+                self.ui.kitchen.back = None;
+            }
+            _ => {}
+        }
+        Ok(events)
+    }
+
+    /// Goes back to the work a dish took the place of, now that it is
+    /// learned or couldn't be cooked. Work that can't go on says why, as if it had stopped.
+    fn go_back(&mut self) {
+        let idle = matches!(self.session.sim.world.activity, Activity::Idle);
+        let Some(back) = self.ui.kitchen.back.take().filter(|_| idle) else {
+            return;
+        };
+        if let Err(why) = self.session.apply(&back) {
+            self.ui.stopped = Some(rules::work::stop_of(&why, None));
+        }
+    }
+
     /// The search box of the page shown.
     fn search(&mut self) -> &mut SearchBox {
         match self.view.page {
@@ -395,7 +430,10 @@ impl Shell {
     fn show_frame(&mut self, ctx: &Ctx<Data>, out: FrameOut) {
         self.show_events(ctx, &out.events);
         if let Some(report) = out.away_over {
-            if let Some((why, _)) = &report.stopped {
+            let learned = self.learned_away(&report);
+            if let Some((why, _)) = &report.stopped
+                && !(learned.is_some() && *why == StopReason::UntilMet)
+            {
                 self.ui.stopped = Some(why.clone());
             }
             match modal::after_away(report) {
@@ -405,7 +443,25 @@ impl Shell {
                 }
                 Err(part) => self.ui.toasts.add(part),
             }
+            // After the card, which clears the toasts.
+            if let Some(action) = learned {
+                self.show_events(ctx, &[Event::Learned { action }]);
+            }
+            self.go_back();
         }
+    }
+
+    /// The dish that was cooked to learn it as the player left, and is
+    /// learned: the report counts it as work done.
+    fn learned_away(&self, report: &AwayReport) -> Option<ActionId> {
+        let sim = &self.session.sim;
+        let action = report
+            .activity_at_start
+            .filter(|_| report.completions > 0)?;
+        let def = sim.content.actions.get(action);
+        let once = familiarity::completions(&sim.world, action) == 1;
+        let new = def.hidden && once && !sim.world.kitchen.learned.contains(&action);
+        new.then_some(action)
     }
 
     /// Shows `events` as toasts and floaters, and a kill's drops on the
@@ -427,6 +483,11 @@ impl Shell {
             {
                 ui.stopped = Some(why.clone());
             }
+            if let Event::Learned { action } = event
+                && !ui.kitchen.moved
+            {
+                ui.kitchen.last = Some(sim.content.actions.get(*action).id.clone());
+            }
         }
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
@@ -446,6 +507,9 @@ impl Shell {
         });
         if full && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
+        }
+        if events.iter().any(|e| matches!(e, Event::Stopped { .. })) {
+            self.go_back();
         }
     }
 
@@ -537,6 +601,8 @@ impl Screen<Data> for Shell {
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
         if !Arc::ptr_eq(&self.own, &ctx.game.own) {
             self.own = ctx.game.own.clone();
+            // Its action's number may be another's now.
+            self.ui.kitchen.back = None;
             // A world that doesn't move stays on its old content.
             let _ = self.session.reload(self.own.clone());
         }

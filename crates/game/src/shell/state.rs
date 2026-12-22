@@ -9,6 +9,7 @@ use rules::event::StopReason;
 use crate::pages::bank::BankUi;
 use crate::pages::bench_list::BenchUi;
 use crate::pages::combat::LootLine;
+use crate::pages::kitchen::KitchenUi;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 use crate::view::HoverRef;
@@ -53,6 +54,8 @@ pub struct UiState {
     pub pantry: BankUi,
     /// The workbenches' picked recipes and long lists' filters (ticket 0412).
     pub bench: BenchUi,
+    /// What is put together on the Discover tab (ticket 0413).
+    pub kitchen: KitchenUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
     /// The last kill and its drops, for the combat page.
@@ -89,6 +92,7 @@ impl UiState {
             bank: BankUi::default(),
             pantry: BankUi::default(),
             bench: BenchUi::default(),
+            kitchen: KitchenUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),
             notice: None,

@@ -132,7 +132,7 @@ pub fn paint(
                 filters.search_clear.as_deref(),
             );
             super::bank::search(&mut kit, words, at, item::SEARCH);
-            paint_filters(&mut kit, filters, left.px());
+            paint_filters(&mut kit, filters, view.to_find.as_deref(), left.px());
             let c = left.cells;
             let tall = c.h - FILTER_ROWS - COUNT_ROWS;
             Region::new(Rect::new(c.x, c.y + FILTER_ROWS, c.w, tall), left.cell)
@@ -145,8 +145,14 @@ pub fn paint(
             let tall = recipe_rows(view) * list.cell.1;
             let used = tall * i32::try_from(view.recipes.len()).unwrap_or(0);
             let l = list.px();
-            let rest = Rect::new(l.x, l.y + used + S3, l.w - S2, l.h - used - S4);
-            paint_uses(&mut Kit::new(skin, look, buf), &view.uses, d, rest);
+            let mut kit = Kit::new(skin, look, buf);
+            let mut top = l.y + used + S3;
+            if let Some(words) = &view.to_find {
+                paint_to_find(&mut kit, words, Rect::new(l.x + S2, top - S2, 0, 20));
+                top += S4;
+            }
+            let rest = Rect::new(l.x, top, l.w - S2, l.y + l.h - S2 - top);
+            paint_uses(&mut kit, &view.uses, d, rest);
         }
         let r = detail.px();
         let sheet = Rect::new(r.x, r.y + 2, r.w, sheet_height(d) / 2 * 2);
@@ -168,7 +174,7 @@ pub fn paint(
 
 /// The filters over a long list in `r`, and its count under it; in its
 /// middle what it says when it is empty.
-fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
+fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>, r: PxRect) {
     let mut strap = |button: &ButtonView, (x, w): (i32, i32), item: u32, opens: bool| {
         let at = Rect::new(r.x + x, r.y, w, MENU.1);
         kit.tag(at, button.lit);
@@ -197,7 +203,10 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
     }
     let foot = Rect::new(r.x + S2, r.y + r.h - 18, r.w - S2, 20);
     let y = kit.middle(Face::Note, foot);
-    kit.text(Face::Note, &filters.count, foot.x, y, Ink::Dim);
+    let end = kit.text(Face::Note, &filters.count, foot.x, y, Ink::Dim);
+    if let Some(words) = to_find {
+        paint_to_find(kit, words, Rect::new(end + GAP, foot.y, 0, foot.h));
+    }
     let Some(clear) = &filters.clear else {
         return;
     };
@@ -215,6 +224,16 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
         kit.fill(Rect::new(at.x, at.y + at.h - 2, w, 1), Ink::Tan);
         kit.buf.hit(at, widget::BUTTON, item::CLEAR);
     }
+}
+
+/// How many recipes are still to find, from the left of `r`, underlined: a
+/// click goes to where they are found.
+fn paint_to_find(kit: &mut Kit<'_>, words: &str, r: PxRect) {
+    let at = Rect::new(r.x, r.y, kit.width(Face::Note, words), r.h);
+    let y = kit.middle(Face::Note, at);
+    kit.text(Face::Note, words, at.x, y, Ink::Copper);
+    kit.fill(Rect::new(at.x, at.y + at.h - 2, at.w, 1), Ink::Copper);
+    kit.buf.hit(at, widget::BUTTON, item::TO_FIND);
 }
 
 /// The open `menu` over the list in `r`, under its button.

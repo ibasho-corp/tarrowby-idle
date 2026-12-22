@@ -69,6 +69,27 @@ fn hints_lead_from_each_ingredient_to_every_dish_it_goes_in() {
     }
 }
 
+/// What the trader sells for the kitchen from the first minute leads a new
+/// player to a dish of the first levels that needs nothing further off.
+#[test]
+fn what_a_new_player_buys_leads_to_a_dish_soon() {
+    let Some(content) = cookbook() else { return };
+    let new = Sim::new(content.clone(), 3);
+    let larder = Larder::of(&new);
+    for good in ["milk", "wild_egg", "fowl", "mutton", "pepper", "raisin"] {
+        let (item, _) = content.items.find(good).unwrap();
+        let soon = |vessel: &Vessel| {
+            let tasted = kitchen::taste(&new, &larder, *vessel, &[item]);
+            let level = |id: ActionId| content.actions.get(id).difficulty.0;
+            tasted.new.map_or_else(
+                || tasted.hint.is_some_and(|h| h.far.0 <= Pts::points(8)),
+                |id| level(id) <= Pts::points(8).0,
+            )
+        };
+        assert!(content.kitchen.vessels.iter().any(soon), "{good}");
+    }
+}
+
 /// The skills with a dish to find that a player at `level` in everything, with
 /// nothing in the bank, can cook with what can be come by, and that is at most
 /// ten levels under it.

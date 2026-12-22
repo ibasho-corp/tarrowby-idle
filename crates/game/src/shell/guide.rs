@@ -17,7 +17,6 @@
 
 use rules::Sim;
 use rules::content::kinds::action::{Input, Req};
-use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, SkillId};
 use rules::refusal::Refusal;
 use rules::state::Activity;
@@ -29,6 +28,7 @@ use shuyi::ui::storage::Storage;
 
 use crate::Data;
 use crate::fmt::Fmt;
+use crate::pages::kitchen::lists_recipes;
 use crate::pages::workbench::takes;
 use crate::pages::{Place, combat, page_of, tabs};
 use crate::skin::widget;
@@ -504,7 +504,7 @@ pub fn go(ui: &mut UiState, sim: &Sim) {
 pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     let page = PageRef::from_id(&place.page);
     ui.page = page.clone();
-    if page_of(sim, ui).is_some_and(|(_, p)| p.layout == PageLayout::Workbench) {
+    if page_of(sim, ui).is_some_and(|(_, p)| lists_recipes(p)) {
         ui.bench.clear();
     } else {
         ui.bench.leave();
@@ -638,7 +638,7 @@ pub fn fits(sim: &Sim, goal: &Goal) -> bool {
             .content
             .pages
             .find(&id)
-            .is_some_and(|(_, p)| p.layout == PageLayout::Workbench),
+            .is_some_and(|(_, p)| lists_recipes(p)),
         _ => false,
     };
     doable(sim, goal) && goal.recipe.is_some() == bench
