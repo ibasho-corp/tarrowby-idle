@@ -55,7 +55,7 @@ pub fn paint(
         let y = frame.cells.y + 1 + i32::try_from(row).unwrap_or(0);
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
         let color = look.ink(if ending { Ink::Dim } else { ink(toast.kind) });
-        print_to(buf, r.x + 1, y, r.x + r.w - 1, &toast.text, color);
+        print_to(buf, r.x + 2, y, r.x + r.w - 2, &toast.text, color);
         let line = Region::new(Rect::new(r.x, y, r.w, 1), region.cell);
         target(
             buf,
@@ -105,7 +105,7 @@ pub fn log(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let inner = region.inset(1);
+    let inner = region.framed();
     let r = inner.cells;
     if r.h <= LOG_TOP {
         return;

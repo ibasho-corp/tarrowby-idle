@@ -44,7 +44,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
 | 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
-| 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); `GlyphSkin` paints now; `PictureSkin` wraps it and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
+| 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); every screen paints with `skin::of(&ctx.game)` (0503): `PictureSkin` wraps `GlyphSkin` and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
 | 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, wheel); a header Menu button replaces Cancel and opens the game's own menu ([ADR-0012](adr/0012-the-menu-button-opens-the-games-own-menu.md)); the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
 | 17 | **Parallel build by stubs.** Ticket 0201 declares every module file, every `Command`/`Event` sub-enum, every `World` part, every `Pack` kind and every time hook as compiling stubs. Later tickets edit only their own files. |
 
@@ -1526,6 +1526,12 @@ pub struct PictureSkin { glyph: GlyphSkin, icons: BTreeMap<String, (ImageId, PxR
   grey < 20, green 20-40, blue 40-60, purple 60-80, orange 80-95, gold 95+, always with the
   number in the detail so colour is never the only cue). No `N / 99` pill, no rounded cards, no
   pool bar, no Requires/Produces/Grants triptych.
+- **The skin of a screen** is `skin::of(&ctx.game)` (0503): `skin::chosen` of the data's files, kept while its
+  content is the same. The painters (`skin/glyph/*.rs`) lay a view out for either skin; where there is room
+  they ask `icon_over`, which gives a picture its largest whole zoom (a card 64 pixels, a bank slot 48, a
+  recipe or a shop's offer 32, a picked item 96, a fighter 160). `Region::framed` is what a frame leaves
+  free. A modal darkens the page with `GlyphBuffer::fade`, pictures too, before the sidebar and the header
+  are painted. `scripts/gallery.sh <folder>` draws every page and state to look at.
 - Painters record every hit: `buf.hit(px, WidgetKey(K), item)` with
   `SIDEBAR=1, TAB=2, CARD=3, RECIPE=4, SLOT=5, BUTTON=6, OFFER=7, MODAL=8, TOAST=9, CREATURE=10, HEADER=11`
   (`HEADER` includes the Menu button), `SCROLL=12` (a scroll bar's arrows and track). Every control has a hit:

@@ -23,6 +23,9 @@ const OPEN: &str = "▼";
 const FOLDED: &str = "►";
 /// The mark of the page that is running.
 const RUNNING: &str = "►";
+/// Where a page's name starts in its row: past the mark, the icon's two
+/// cells and a gap.
+const NAME_AT: i32 = 4;
 /// The rule over the footer.
 const RULE: char = '─';
 
@@ -104,7 +107,7 @@ fn paint_row(skin: &dyn Skin, row: &SidebarRow, r: &Region, look: &Look, buf: &m
             let level = row.level.map_or_else(String::new, |l| l.whole.to_string());
             let name_end = end - cols(&level) - 1;
             let name_ink = if row.current { Ink::Ochre } else { Ink::Text };
-            print_to(buf, x + 3, y, name_end, &row.name, ink(name_ink));
+            print_to(buf, x + NAME_AT, y, name_end, &row.name, ink(name_ink));
             if let Some(level) = row.level {
                 buf.print_fg(
                     end - cols(&level.whole.to_string()),
@@ -122,7 +125,7 @@ fn paint_row(skin: &dyn Skin, row: &SidebarRow, r: &Region, look: &Look, buf: &m
 /// the name's column.
 fn fraction(skin: &dyn Skin, level: Level, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let px = r.px();
-    let indent = 3 * r.cell.0;
+    let indent = NAME_AT * r.cell.0;
     let at = Rect::new(px.x + indent, px.y + px.h - 1, (px.w - indent).max(0), 1);
     skin.bar(at, level.micro, Level::SCALE, Ink::Moss, look, buf);
 }

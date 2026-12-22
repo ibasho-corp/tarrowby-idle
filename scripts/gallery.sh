@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Draws every page and state of the game to a folder of pictures, to look
+# at a change to the skin or a page all at once:
+#
+#   bash scripts/gallery.sh <folder> [name...]
+#
+# With names, only those pictures (`bank`, `combat-fighting`...). Each is
+# one `cargo shuyi frame-png` from a new game: the title's Confirm, the
+# tools' debug channels of `crates/game/src/shell/cheats.rs`, a wait.
+#
+# The pictures show the bought art, so they never go in this repository:
+# the script refuses a folder inside it (AGENTS.md, The private files).
+set -euo pipefail
+
+if [ $# -lt 1 ]; then
+    echo "usage: bash scripts/gallery.sh <folder outside the repository> [name...]" >&2
+    exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+mkdir -p "$1"
+out=$(cd "$1" && pwd -P)
+shift
+top=$(git -C "$out" rev-parse --show-toplevel 2>/dev/null || true)
+if [ -n "$top" ] && [ "$(git -C "$out" config --get remote.origin.url)" = \
+    "$(git -C "$root" config --get remote.origin.url)" ]; then
+    echo "gallery: $out is in the public repository; pictures of the game never go there" >&2
+    exit 2
+fi
+command -v cygpath >/dev/null && out=$(cygpath -m "$out")
+
+# name | debug channels, comma-separated | seconds to wait (33 at most in
+# one wait: more, parted by spaces)
+shots='
+title||0
+woodcutting||0.2
+woodcutting-running|click_card_0|9
+mining|click_sidebar_mining|0.2
+mining-running|click_sidebar_mining__card_0|3
+carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
+carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
+smithing|cheat_kit_slice,click_sidebar_smithing|0.2
+smithing-locked|click_sidebar_smithing__recipe_2|0.2
+smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
+bank|cheat_kit_slice,click_sidebar_bank|0.2
+bank-item|cheat_kit_slice,click_sidebar_bank__slot_3|0.2
+bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
+shop|click_sidebar_shop|0.2
+shop-buying|click_sidebar_shop__offer_0|0.2
+combat|click_sidebar_combat|0.2
+combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
+combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
+combat-fled|click_sidebar_combat__creature_4|30 28
+arms|cheat_skill_50,click_sidebar_arms|0.2
+tools|click_sidebar_tools|0.2
+character|click_sidebar_character|0.2
+character-skills|click_sidebar_character__tab_1|0.2
+log|click_card_0__sidebar_log|20
+settings|click_sidebar_settings|0.2
+menu|click_header_1|0.2
+catching-up|cheat_away_1h|0.02
+away-report|click_card_0__sidebar_mining,cheat_away_1h|0.8
+confirm|show_confirm|0.2
+quantity|show_quantity|0.2
+storage-full|show_full|0.2
+toasts|show_toasts|0.2
+'
+
+cd "$root"
+# The one build; then the program itself, without cargo's checks each time.
+cargo build -q -p wurmvor-idle --example tools --features tools
+tools=target/debug/examples/tools
+known=0
+while IFS='|' read -r name channels wait; do
+    [ -n "$name" ] || continue
+    if [ $# -gt 0 ]; then
+        case " $* " in *" $name "*) ;; *) continue ;; esac
+    fi
+    args=("$out/$name.png" --scale 1)
+    [ "$name" = title ] || args+=(--act Confirm)
+    for seconds in $wait; do
+        [ "$seconds" = 0 ] || args+=(--wait "$seconds")
+    done
+    [ -z "$channels" ] || args+=(--debug "$channels")
+    "$tools" frame-png "${args[@]}"
+    known=$((known + 1))
+done <<<"$shots"
+if [ "$known" -eq 0 ]; then
+    echo "gallery: no picture named: $*" >&2
+    exit 2
+fi

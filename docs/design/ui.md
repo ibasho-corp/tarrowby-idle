@@ -117,7 +117,8 @@ same signal.
 
 ### Cards (gathering and other one-click skills)
 
-A grid of action cards, 4 to a row. Each card:
+A grid of action cards, 3 to a row (4 until ticket 0503 drew their
+pictures large). Each card:
 
 ```
 ┌ Old oak ──────────── 35 ┐

@@ -12,7 +12,7 @@ use shuyi::prelude::*;
 use shuyi::ui::audio::MenuSound;
 
 use crate::Data;
-use crate::skin::glyph::{GlyphSkin, pause as glyph};
+use crate::skin::glyph::pause as glyph;
 use crate::skin::{Look, widget};
 use crate::stages::Action;
 use crate::view::HoverRef;
@@ -162,7 +162,8 @@ impl Screen<Data> for PauseMenu {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
-        glyph::paint(GlyphSkin::game(), &self.view(ctx), &Look::of(ctx), buf);
+        let skin = crate::skin::of(&ctx.game);
+        glyph::paint(skin.as_ref(), &self.view(ctx), &Look::of(ctx), buf);
     }
 
     fn as_any(&self) -> Option<&dyn std::any::Any> {

@@ -21,7 +21,7 @@ pub const HEADER_ROWS: i32 = 3;
 /// The hint row's height.
 pub const HINT_ROWS: i32 = 1;
 /// The toasts' box: five toasts and its frame.
-pub const TOAST_COLS: i32 = 36;
+pub const TOAST_COLS: i32 = 46;
 /// The toasts' box's height.
 pub const TOAST_ROWS: i32 = 7;
 /// The largest modal, in cells; a smaller page gets a smaller one.
@@ -121,6 +121,15 @@ impl Region {
         self.at(Rect::new(left, top, width, height))
     }
 
+    /// What a frame drawn round it leaves free: a row at its top and foot,
+    /// and two columns at each side, so its text never touches the frame.
+    #[must_use]
+    pub fn framed(&self) -> Region {
+        let r = self.inset(1).cells;
+        let w = r.w.saturating_sub(2).max(0);
+        self.at(Rect::new(r.x + (r.w - w) / 2, r.y, w, r.h))
+    }
+
     /// A region `w × h` in its middle, no larger than it.
     #[must_use]
     pub fn centered(&self, w: i32, h: i32) -> Region {
@@ -203,8 +212,8 @@ impl ShellLayout {
         let w = TOAST_COLS.min(page.cells.w.saturating_sub(2).max(0));
         let h = TOAST_ROWS.min(page.cells.h);
         let toasts = page.at(Rect::new(
-            (page.right() - w - 1).max(page.cells.x),
-            page.bottom() - h,
+            (page.right() - w - 2).max(page.cells.x),
+            (page.bottom() - h - 1).max(page.cells.y),
             w,
             h,
         ));
@@ -264,7 +273,7 @@ mod tests {
             assert_eq!(l.header.cells, Rect::new(28, 0, 132, 3));
             assert_eq!(l.page.cells, Rect::new(28, 3, 132, 41));
             assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
-            assert_eq!(l.toasts.cells, Rect::new(123, 37, 36, 7));
+            assert_eq!(l.toasts.cells, Rect::new(112, 36, 46, 7));
             assert_eq!(l.modal.cells, Rect::new(52, 10, 84, 26));
         }
     }
@@ -338,6 +347,9 @@ mod tests {
         assert!(inside(r.inset(9).cells, r.cells));
         assert_eq!(r.centered(10, 3).cells, Rect::new(15, 7, 10, 3));
         assert_eq!(r.centered(99, 99).cells, r.cells);
+        assert_eq!(r.framed().cells, Rect::new(12, 6, 16, 5));
+        let thin = Region::new(Rect::new(3, 3, 3, 1), (8, 16));
+        assert!(thin.framed().is_empty());
         assert_eq!(r.right(), 30);
         assert_eq!(r.bottom(), 12);
     }
