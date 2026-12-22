@@ -9,7 +9,7 @@
 //! ([`makeable`]).
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, Input};
@@ -33,8 +33,8 @@ pub const LONG_ROW: i32 = 2;
 pub const FILTER_ROWS: i32 = 2;
 /// The rows of cells under it, for its count.
 pub const COUNT_ROWS: i32 = 1;
-/// The most kinds of ingredient the menu offers.
-const KINDS: usize = 10;
+/// The most kinds of ingredient the menu offers: as fit under it.
+const KINDS: usize = 11;
 /// The quality dishes are compared at by how nourishing they are.
 pub const FAIR: Ql = Ql(50 * Ql::SCALE);
 
@@ -147,6 +147,9 @@ pub struct BenchUi {
     pub menu: Option<BenchMenu>,
     /// The recipe picked on each page's tab, by its action's id.
     pub picked: BTreeMap<(PageRef, u8), String>,
+    /// The recipe the pointer went down on, by its action's id: the list may
+    /// move under it before it comes up.
+    pub pressed: Option<String>,
     /// Whether the list is to scroll to the recipe picked.
     pub reveal: bool,
 }
@@ -167,10 +170,10 @@ impl BenchUi {
         self.order = Order::Level;
     }
 
-    /// Whether a list may leave something out.
-    pub fn filters(&self) -> bool {
+    /// Whether a list in `order` ([`order`]) isn't the whole of it by level.
+    pub fn filters(&self, order: Order) -> bool {
         let searched = !self.search.query.trim().is_empty();
-        searched || self.can_make || self.uses.is_some() || self.order != Order::Level
+        searched || self.can_make || self.uses.is_some() || order != Order::Level
     }
 }
 
@@ -179,18 +182,28 @@ pub fn place(ui: &UiState) -> (PageRef, u8) {
     (ui.page.clone(), ui.tab())
 }
 
-/// The kinds of ingredient `actions` ask for, the most asked for first.
+/// The kinds of ingredient `actions` take, those most take first: each that
+/// has words, asked for as a kind or by a thing of it.
 pub fn kinds(content: &Content, actions: &[ActionId]) -> Vec<TagId> {
     let mut asked: BTreeMap<TagId, usize> = BTreeMap::new();
     for &action in actions {
+        let mut own: BTreeSet<TagId> = BTreeSet::new();
         for input in &content.actions.get(action).inputs {
-            if let Input::Tag { tag, .. } = input {
-                *asked.entry(*tag).or_default() += 1;
+            match input {
+                Input::Tag { tag, .. } => own.extend([*tag]),
+                Input::Item { item, .. } => own.extend(&content.items.get(*item).tags),
             }
+        }
+        for tag in own {
+            *asked.entry(tag).or_default() += 1;
         }
     }
     let mut kinds: Vec<(Reverse<usize>, TagId)> = asked
         .into_iter()
+        .filter(|(tag, _)| {
+            let words = format!("tag.{}", content.tags.name(*tag));
+            content.text.contains_key(&words)
+        })
         .map(|(tag, n)| (Reverse(n), tag))
         .collect();
     kinds.sort_unstable();
@@ -213,9 +226,9 @@ pub fn makeable(sim: &Sim, action: ActionId) -> bool {
 }
 
 /// The recipes of `actions` that `query` finds: those with each of its
-/// words in their name, their ingredients' or their kinds'. When there is
-/// none, those that would take a thing of that name as one of a kind
-/// (`trout` finds what takes any fish).
+/// words in their name, their ingredients' or their kinds', and those that
+/// take a thing of that name as one of a kind (`trout` finds what takes any
+/// fish too).
 fn search(content: &Content, actions: &[ActionId], query: &str, text: &Text<'_>) -> Vec<ActionId> {
     let query = query.to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
@@ -223,7 +236,10 @@ fn search(content: &Content, actions: &[ActionId], query: &str, text: &Text<'_>)
         return actions.to_vec();
     }
     let found = |line: &str| words.iter().all(|word| line.contains(word));
-    let by_name = actions.iter().copied().filter(|&action| {
+    let items = content.items.iter().map(|(item, _)| item);
+    let named = |&item: &ItemId| found(&item_name(content, item, text).to_lowercase());
+    let named: Vec<ItemId> = items.filter(named).collect();
+    let finds = |&action: &ActionId| {
         let def = content.actions.get(action);
         let mut line = action_name(def, text);
         for input in &def.inputs {
@@ -233,18 +249,9 @@ fn search(content: &Content, actions: &[ActionId], query: &str, text: &Text<'_>)
                 Input::Tag { tag, .. } => text.get(&format!("tag.{}", content.tags.name(*tag))),
             });
         }
-        found(&line.to_lowercase())
-    });
-    let by_name: Vec<ActionId> = by_name.collect();
-    if !by_name.is_empty() {
-        return by_name;
-    }
-    let items = content.items.iter().map(|(item, _)| item);
-    let named = |&item: &ItemId| found(&item_name(content, item, text).to_lowercase());
-    let named: Vec<ItemId> = items.filter(named).collect();
-    let takes = |def: &ActionDef| named.iter().any(|&item| def.uses_up(content, item));
-    let by_kind = actions.iter().copied();
-    by_kind.filter(|&a| takes(content.actions.get(a))).collect()
+        found(&line.to_lowercase()) || named.iter().any(|&item| def.uses_up(content, item))
+    };
+    actions.iter().copied().filter(finds).collect()
 }
 
 /// The recipes of a tab's `actions` (by level) that `ui` lists, in its
@@ -461,11 +468,11 @@ mod tests {
         let sim = many(ADDED);
         assert_eq!(listed(&sim, &looking("DISH 42")), ["dish_42"]);
         assert_eq!(listed(&sim, &looking("  ")).len(), actions(&sim).len());
-        // An ingredient by its own name, with the content's own recipe.
+        // An ingredient by its own name, and what takes it as any log.
         let birch = listed(&sim, &looking("birch log"));
         assert!(birch.contains(&"saw_plank_birch".to_owned()));
-        assert!(birch.iter().filter_map(|id| n(id)).all(|n| n % 4 == 0));
-        assert_eq!(birch.iter().filter_map(|id| n(id)).count(), 25);
+        assert!(birch.iter().filter_map(|id| n(id)).all(|n| n % 4 < 2));
+        assert_eq!(birch.iter().filter_map(|id| n(id)).count(), 50);
         // A kind by its words, and two words of two ingredients.
         let any = listed(&sim, &looking("any log"));
         assert!(any.iter().filter_map(|id| n(id)).any(|n| n % 4 == 1));
@@ -522,7 +529,10 @@ mod tests {
         let sim = many(ADDED);
         let kinds = kinds(&sim.content, &actions(&sim));
         let tag = |id: &str| sim.content.tags.get(id).unwrap();
-        assert_eq!(kinds, [tag("log"), tag("plank")], "as many: by id");
+        assert_eq!(kinds, [tag("log"), tag("plank")], "the most taken first");
+        // One taken by name offers its kind; a tag with no words doesn't.
+        let of_birch = sim.content.actions.find("dish_0").unwrap().0;
+        assert_eq!(super::kinds(&sim.content, &[of_birch]), [tag("log")]);
         let of = |uses| {
             listed(
                 &sim,
@@ -656,6 +666,82 @@ mod tests {
         assert_eq!(shown(&fewer, &mut ui), ("dish_7".to_owned(), true));
         ui.bench.reveal = true;
         assert_eq!(shown(&sim, &mut ui), ("dish_7".to_owned(), true));
+    }
+
+    /// The rows and filters of `ui`'s list, on its tab's `actions`.
+    fn view(sim: &Sim, ui: &UiState) -> workbench::WorkbenchView {
+        let ctx = game();
+        workbench::build(sim, ui, &Text::over(&ctx, &sim.content.text))
+    }
+
+    #[test]
+    fn a_row_says_what_it_is_ordered_by_and_what_it_waits_for() {
+        let mut sim = many(ADDED);
+        level(&mut sim, 20);
+        give(&mut sim, "plank_oak", 1);
+        let mut ui = tab();
+        ui.bench.search.query = "dish 22".to_owned();
+        // Level 50 at 20, by level.
+        let row = view(&sim, &ui).recipes.swap_remove(0);
+        assert_eq!(
+            (row.much.as_deref(), row.level.as_deref()),
+            (Some("50"), Some("50"))
+        );
+        assert_eq!(row.held, None);
+        // By food too it says it is locked, beside how much there is.
+        ui.bench.order = Order::Fat;
+        let row = view(&sim, &ui).recipes.swap_remove(0);
+        assert_eq!(
+            (row.much.as_deref(), row.level.as_deref()),
+            (Some("100%"), Some("50"))
+        );
+        // Opened, one of its two ingredients is held; then both.
+        level(&mut sim, 60);
+        let row = view(&sim, &ui).recipes.swap_remove(0);
+        assert_eq!((row.level, row.held.as_deref()), (None, Some("1/2")));
+        give(&mut sim, "log_oak", 1);
+        let row = view(&sim, &ui).recipes.swap_remove(0);
+        assert_eq!((row.held, row.locked), (None, false));
+    }
+
+    #[test]
+    fn a_food_order_is_no_filter_where_no_food_is_made() {
+        let sim = many(ADDED);
+        let mut ui = tab();
+        ui.bench.order = Order::Fat;
+        assert!(view(&sim, &ui).filters.unwrap().clear.is_some());
+        let mut content = (*sim.content).clone();
+        let foodless = content.items.iter().map(|(_, def)| {
+            let mut def = def.clone();
+            def.food = None;
+            (def.id.clone(), def)
+        });
+        content.items = Table::new(foodless.collect::<Vec<_>>());
+        let sim = Sim::new(Arc::new(content), 1);
+        let filters = view(&sim, &ui).filters.unwrap();
+        assert_eq!((filters.clear, filters.order), (None, None));
+    }
+
+    #[test]
+    fn the_recipe_pressed_is_the_one_picked_though_the_list_moves() {
+        use shuyi::prelude::Rect;
+        use shuyi::ui::frame::Hit;
+        use shuyi::ui::input::PointerInput;
+        let sim = many(ADDED);
+        let mut ui = tab();
+        let hit = Hit::new(Rect::new(0, 0, 1, 1), crate::skin::widget::RECIPE, 2);
+        let before = view(&sim, &ui);
+        let mut down = PointerInput::at(0, 0);
+        (down.over, down.pressed) = (Some(hit), true);
+        workbench::input(&before, &mut ui, &down);
+        // The rows over it are gone before the pointer comes up.
+        ui.bench.search.query = "dish 9".to_owned();
+        let after = view(&sim, &ui);
+        assert_ne!(after.recipes[2].action, before.recipes[2].action);
+        let mut up = PointerInput::at(0, 0);
+        (up.over, up.clicked, up.released) = (Some(hit), Some(hit), true);
+        workbench::input(&after, &mut ui, &up);
+        assert_eq!(ui.bench.picked[&place(&ui)], before.recipes[2].action);
     }
 
     #[test]

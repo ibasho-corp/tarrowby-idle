@@ -244,6 +244,10 @@ fn typing_in_the_search_box_reaches_nothing_else() {
     let view = bank(&h);
     assert!(!view.searching);
     assert_eq!(view.search, "w a");
+    // Its mark clears it.
+    let (x, y) = centre(&h, widget::BUTTON, 55);
+    h.click(x, y);
+    assert!(bank(&h).search.is_empty() && bank(&h).search_clear.is_none());
 }
 
 #[test]

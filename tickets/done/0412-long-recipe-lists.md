@@ -55,6 +55,11 @@ favourites: each its own ticket.
 
 ## Completion notes
 
+After a review: a row shows what the list is sorted by, and a lock with its
+level or how many ingredients are held; one rule for the search; kinds of
+ingredients taken by name; a mark that clears the search, in the bank too; an
+ingredient that is bought or dropped leads to the shop or the fights.
+
 Only the rows on screen are planned, so the list's length costs little; Can
 make plans every recipe on the tab. `cargo run --release -p tarrowby-idle
 --example speed --features tools` times both with `cheat_long_list`, which

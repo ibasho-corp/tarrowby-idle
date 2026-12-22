@@ -166,19 +166,20 @@ find one; a shorter tab keeps its plain list. Everything is a click but the
 words typed in the search box.
 
 - **Search**, beside the tabs: by the name of the recipe, of an ingredient, or
-  of a kind it takes ("any herb"). Every word typed must be there. If nothing
-  matches, it looks for what takes a thing of that name as one of a kind, so
-  "trout" finds what takes any fish.
+  of a kind it takes ("any herb"). Every word typed must be there. A thing's
+  name also finds what takes it as one of a kind: "trout" finds the trout
+  dishes and those that take any fish. A mark at its end clears it alone.
 - **Can make**: only what can be made now, and what is running.
-- **Order**: by level, or by a food value with the most first, leaving out
+- **Sort**: by level, or by a food value with the most first, leaving out
   dishes with none of it. Nourishment is compared at quality 50, since it
   grows with quality. Shown only where food is made.
-- **Any kind**: only recipes that take one kind of ingredient, from a menu of
-  the ten the tab uses most.
+- **All ingredients**: only recipes that take one kind of ingredient, as a
+  kind or by name, from a menu of the eleven the tab uses most.
 - Under the list, how many are listed of how many, and **Clear filters**.
-- A row is one line: icon, name, and the best quality it makes, or the level
-  it needs beside a lock, or the food value chosen. What can't be made now is
-  dim; the hint row says why.
+- A row is one line: icon, name, and at the right what the list is sorted by,
+  the level or the food value. Before it, a lock and the level needed when the
+  skill is too low; else, when ingredients lack, how many are held ("2/3").
+  What can't be made now is dim; the hint row says why.
 - The list opens on what is running, else on the highest recipe that can be
   made now. The recipe on the sheet stays when a filter leaves it out. Another
   tab or page forgets the search and the kind; Can make and the order stay. A
