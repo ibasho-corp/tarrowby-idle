@@ -218,7 +218,7 @@ and in look.
 
 | Page | Layout |
 |---|---|
-| **Combat** | area picker; your panel (wounds by kind, focus pips, fight mode, stance, weapon); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
+| **Combat** | area picker; your panel (wounds by kind, focus pips, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
@@ -227,7 +227,7 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it and a way to where it rises, and what hasn't begun, dim; the Repair queue |
+| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim; the Repair queue |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import (no keys: §5) |

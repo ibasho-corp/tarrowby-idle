@@ -89,6 +89,8 @@ pub mod phrase {
     pub const CRIT: Phrase = &[(0, "hit"), (0, "crit")];
     /// A blow, yours or the foe's, misses.
     pub const MISS: Phrase = &[(0, "swish")];
+    /// Your shield takes the foe's blow.
+    pub const BLOCK: Phrase = &[(0, "knock"), (2, "swish")];
     /// The foe's blow lands.
     pub const HURT: Phrase = &[(0, "hurt")];
     /// The foe falls.
@@ -97,9 +99,9 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 24] = [
+    pub const ALL: [Phrase; 25] = [
         CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED,
-        LEVEL, RARE, BROKE, COIN, LOOT, HIT, CRIT, MISS, HURT, FELLED, DIED,
+        LEVEL, RARE, BROKE, COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
     ];
 }
 
@@ -342,6 +344,7 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
                 }
             }
             CombatEvent::Struck { hit: true, .. } => phrase::HURT,
+            CombatEvent::Struck { blocked: true, .. } => phrase::BLOCK,
             CombatEvent::Swung { .. } | CombatEvent::Struck { .. } => phrase::MISS,
             CombatEvent::Killed { .. } => phrase::FELLED,
             CombatEvent::Fled => phrase::STOP,

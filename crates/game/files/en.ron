@@ -428,7 +428,7 @@
 
     // The shop (ticket 0406): its offers and the quantity picker.
     "shop.quality": "quality",
-    "shop.about": "Buy bank slots and ingredients. Basic tools you don't have are free.",
+    "shop.about": "Buy bank slots and ingredients. Basic tools and gear you don't have are free.",
     "shop.bank_slots": "{count} bank slots",
     "shop.bank_slots.about": "Adds more room to your bank.",
     "shop.growth": "Price grows ×{mult}",
@@ -476,9 +476,11 @@
     "combat.threat.deadly": "Deadly",
     "combat.fact.hits": "Hits",
     "combat.fact.deals": "Deals",
+    "combat.fact.blocks": "Blocks",
     "combat.fact.flees": "Flees at",
     "combat.range": "{least}-{most}",
     "combat.miss": "miss",
+    "combat.block": "block",
     "combat.blows": "Combat log",
     "combat.blow.hit": "You hit for {wounds}",
     "combat.blow.crit": "Critical hit for {wounds}",
@@ -486,6 +488,7 @@
     "combat.blow.struck": "It hits you for {wounds}",
     "combat.blow.struck_hard": "It hits you hard for {wounds}",
     "combat.blow.dodged": "It misses you",
+    "combat.blow.blocked": "You block its hit",
     "combat.spoils": "Loot from this fight",
     "combat.spoils_empty": "Loot shows up here",
     "combat.gained": "+{count}",
@@ -507,6 +510,7 @@
     "refused.too_wounded": "Too wounded to fight",
     "refused.not_in_area": "That creature doesn't live there",
     "refused.not_fighting": "Not fighting",
+    "refused.not_worn": "That can't be worn",
 
     // The character page (ticket 0407): a tab whose body comes later.
     "character.empty": "Nothing here yet",
@@ -518,6 +522,7 @@
     "character.fact.deaths": "Deaths",
     "character.fact.away": "Max offline progress",
     "character.weapon": "Weapon",
+    "character.shield": "Shield",
     "character.best": "Best skills",
     "character.gives.damage": "More damage",
     "character.gives.away": "More offline time",
@@ -531,6 +536,8 @@
     "sheet.held": "You use",
     "sheet.held_none": "You have nothing that uses it",
     "sheet.rises": "Trained by",
+    "sheet.wear": "Use in fights",
+    "sheet.worn": "Used in fights",
 
     // The settings page (ticket 0407): the save as a file, the toast kinds.
     "settings.save": "Save",

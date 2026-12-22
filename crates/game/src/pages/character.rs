@@ -14,7 +14,7 @@ use rules::units::Pts;
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
-use super::combat::{FactView, WeaponView, weapon_view};
+use super::combat::{FactView, WeaponView, figure, shield_view, weapon_view};
 use super::sheet::{self, SkillDetail, picked};
 use super::{SkillRow, begun, content_tabs, next, skill_row};
 use crate::fmt::Fmt;
@@ -69,10 +69,11 @@ pub struct ProfileView {
     pub title: String,
     /// What it has done: its time in the world, what it made and killed.
     pub facts: Vec<FactView>,
-    /// The weapon in hand's heading.
-    pub weapon_title: String,
-    /// The weapon it would fight with.
-    pub weapon: Option<WeaponView>,
+    /// Its picture's id, by what it holds.
+    pub figure: String,
+    /// The weapon and the shield it would fight with, each with its
+    /// heading.
+    pub hands: Vec<(String, WeaponView)>,
     /// The best skills' heading.
     pub best_title: String,
     /// Its best skills, highest first, [`BEST`] at most; none never used.
@@ -179,8 +180,14 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
                 fmt.duration_secs(rules::away::cap_seconds(sim)),
             ),
         ],
-        weapon_title: text.get("character.weapon"),
-        weapon: weapon_view(sim, text, fmt),
+        figure: figure(sim),
+        hands: [
+            ("character.weapon", weapon_view(sim, text, fmt)),
+            ("character.shield", shield_view(sim, text, fmt)),
+        ]
+        .into_iter()
+        .filter_map(|(title, held)| Some((text.get(title), held?)))
+        .collect(),
         best_title: text.get("character.best"),
         best: skills
             .iter()

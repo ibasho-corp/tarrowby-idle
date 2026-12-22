@@ -18,6 +18,8 @@ use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
 const FADE_TICKS: u32 = 30;
 /// How far a floater rises over its life, in pixels.
 const RISE: i32 = 32;
+/// A floater's line, in pixels.
+const LINE: i32 = 24;
 /// Where the floaters rise, from the head's left: past its skill's bar.
 const GAIN_X: i32 = super::header::SKILL_END + S4;
 /// From one toast to the next, in pixels.
@@ -110,8 +112,37 @@ pub fn paint(
     }
 }
 
+/// Which of `floaters` (oldest first) are shown, and how far up each is.
+/// Gains of a fight come fast: one that would lie over a newer one is gone
+/// before its time.
+fn lines(floaters: &[FloaterView]) -> Vec<(usize, i32)> {
+    let (mut stacked, mut last) = (0, None);
+    let mut all = Vec::new();
+    for (n, floater) in floaters.iter().enumerate() {
+        stacked = if last == Some(floater.age) {
+            stacked + 1
+        } else {
+            0
+        };
+        last = Some(floater.age);
+        if stacked <= 2 {
+            let risen = motion::rise(floater.age, floater.life, RISE);
+            all.push((floater.age, n, risen + stacked * LINE));
+        }
+    }
+    all.sort_by_key(|&(age, n, _)| (age, n));
+    let mut shown: Vec<(usize, i32)> = Vec::new();
+    for (_, n, up) in all {
+        if shown.iter().all(|(_, other)| (up - other).abs() >= LINE) {
+            shown.push((n, up));
+        }
+    }
+    shown
+}
+
 /// Paints `floaters` rising through the head `head`, over the page's
-/// place: those of one moment one over the other, three at most.
+/// place: those of one moment one over the other, three at most, and none
+/// over another, the newest first ([`lines`]).
 pub fn floaters(
     skin: &dyn Skin,
     floaters: &[FloaterView],
@@ -121,21 +152,10 @@ pub fn floaters(
 ) {
     let r = head.px();
     let mut kit = Kit::new(skin, look, buf).over();
-    let mut stacked = 0;
-    let mut last = None;
-    for floater in floaters {
-        stacked = if last == Some(floater.age) {
-            stacked + 1
-        } else {
-            0
-        };
-        last = Some(floater.age);
-        if stacked > 2 {
-            continue;
-        }
+    for (n, up) in lines(floaters) {
+        let floater = &floaters[n];
         let w = kit.width(Face::Name, &floater.text);
-        let risen = motion::rise(floater.age, floater.life, RISE);
-        let y = r.y + r.h - 56 - risen - stacked * 24;
+        let y = r.y + r.h - 56 - up;
         let x = r.x + GAIN_X;
         kit.scrim((x + w / 2, y + 14), w + 2 * PAD, 40);
         kit.text_on_scene(Face::Name, &floater.text, x, y, Ink::Moss);
@@ -259,4 +279,30 @@ fn tally(kit: &mut Kit<'_>, view: &LogView, r: PxRect) {
     let y = y + kit.line_height(Face::Head) + S1;
     kit.fill(Rect::new(r.x + PAD, y, r.w - 2 * PAD, 2), Ink::ScriptRule);
     super::bank::facts(kit, &view.tally, r, y + S2, r.y + r.h - PAD);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_gain_is_painted_over_another() {
+        let at = |age| FloaterView {
+            text: "+0.0100".to_owned(),
+            age,
+            life: 60,
+        };
+        for between in 1..60 {
+            let old = [at(between), at(between), at(between)];
+            let all: Vec<FloaterView> = old.into_iter().chain([at(0), at(0), at(0)]).collect();
+            let shown = lines(&all);
+            for (i, (_, up)) in shown.iter().enumerate() {
+                let apart = |(_, other): &(usize, i32)| (up - other).abs() >= LINE;
+                assert!(shown[i + 1..].iter().all(apart), "{between}: {shown:?}");
+            }
+            for new in 3..6 {
+                assert!(shown.iter().any(|(n, _)| *n == new), "the newest show");
+            }
+        }
+    }
 }

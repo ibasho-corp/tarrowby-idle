@@ -95,6 +95,10 @@ pub const HOARD: &str = "cheat_hoard";
 // check-text: not player text, a debug channel's id
 pub const SELL_TOOLS: &str = "cheat_sell_tools";
 
+/// Takes away what is worn: a save from before there was any.
+// check-text: not player text, a debug channel's id
+pub const DISARM: &str = "cheat_disarm";
+
 /// Twelve of the food with the most in it.
 // check-text: not player text, a debug channel's id
 pub const FEAST: &str = "cheat_feast";
@@ -116,12 +120,13 @@ pub const FIND_ALL: &str = "cheat_find_all";
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 10] = [
+pub const ALL: [&str; 11] = [
     AWAY_1H,
     KIT_SLICE,
     SKILL_50,
     HOARD,
     SELL_TOOLS,
+    DISARM,
     FEAST,
     RESTED,
     LONG_LIST,
@@ -316,6 +321,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             };
             foods.max().map(grant).into_iter().collect()
         }
+        DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
             let owned = tools.filter(|(item, _)| sim.world.bank.owns(*item));

@@ -655,7 +655,7 @@ pub struct SkillRow {
 }
 
 /// The skills to show: those that have risen or that something in the
-/// content raises (work, a tool, a weapon, a fight), and the parents of
+/// content raises (work, a tool, a weapon, a shield, a fight), and the parents of
 /// those. The rest are names with nothing behind them yet.
 pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
     let content = &sim.content;
@@ -664,10 +664,7 @@ pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
         .items
         .iter()
         .filter_map(|(_, def)| def.tool.as_ref()?.skill);
-    let weapons = content
-        .items
-        .iter()
-        .filter_map(|(_, def)| Some(def.equip.as_ref()?.weapon.as_ref()?.skill));
+    let weapons = content.items.iter().filter_map(|(_, i)| i.fights_with());
     let risen = content
         .skills
         .iter()

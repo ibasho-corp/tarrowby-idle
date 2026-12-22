@@ -219,6 +219,20 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         let line = Rect::new(inside.x, y, inside.w, LINE);
         kit.fact(&view.labels[1], &held.damage, line, Ink::Script);
         y += LINE;
+        let [wear, worn] = &view.wear;
+        match held.in_hand {
+            Some(true) => {
+                kit.text(Face::Body, worn, inside.x, y, Ink::ScriptCoin);
+                y += LINE;
+            }
+            Some(false) => {
+                let at = Rect::new(inside.x, y, inside.w, BUTTON);
+                let hit = (widget::BUTTON, crate::pages::sheet::WEAR);
+                kit.button(wear, at, Press::Main, hit);
+                y += BUTTON + S1;
+            }
+            None => {}
+        }
     }
     if view.rises.is_empty() {
         return;

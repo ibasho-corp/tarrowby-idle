@@ -15,6 +15,11 @@
     crit: "7%", crit_mult: "1.6",
     // A weapon's damage by its effective quality.
     ql_damage: [("0", "0.5"), ("100", "1.5")],
+    // A shield's chance to block a blow that would hit, by the skill with it
+    // (its quality helps as a tool's does): 7% for a new character, 10% at
+    // skill 20, 35% at 90. A block teaches much more than a swing: at first
+    // one comes every few minutes.
+    block: [("0", "6.7%"), ("20", "10%"), ("90", "35%"), ("110", "40%")], block_gain: "3",
     // Flee at 70 wounds; dead for a minute, back with 50; each weapon and
     // worn item takes 10 damage.
     flee_at: "70", death: "1m", death_damage: "10", wounds_after_death: "50",

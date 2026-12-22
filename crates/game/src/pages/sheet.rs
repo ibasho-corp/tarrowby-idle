@@ -2,15 +2,17 @@
 //! pages, whose skills gain from use elsewhere (a weapon's in a fight, a
 //! tool's in the work it does), grouped under the page's tabs. A click
 //! picks a skill, and the sheet beside them ([`SkillDetail`]) tells of it:
-//! its level, what is held for it, and where it rises, a click away. The
+//! its level, what is held for it, and where it rises, a click away; a
+//! weapon or a shield held can be put in hand there (`GearCmd::Wear`). The
 //! character page's skill tree has the same sheet.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::page::PageLayout;
+use rules::gear::{self, GearCmd};
 use rules::ids::{InstanceId, PageId, SkillId};
 use rules::units::Ql;
-use rules::{ActionId, Sim};
+use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -73,7 +75,15 @@ pub struct HeldView {
     pub band: u8,
     /// How worn it is.
     pub damage: String,
+    /// It, for commands.
+    pub instance: Option<InstanceId>,
+    /// For a weapon or a shield, whether it is the one in hand.
+    pub in_hand: Option<bool>,
 }
+
+/// The `BUTTON` item that puts the picked skill's thing in hand: past every
+/// place it rises.
+pub const WEAR: u32 = 1_000;
 
 /// A skill told of on the sheet beside the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -85,6 +95,8 @@ pub struct SkillDetail {
     pub held: Option<HeldView>,
     /// The labels of its quality and its wear.
     pub labels: [String; 2],
+    /// The words of a weapon or a shield not in hand (a button) and in hand.
+    pub wear: [String; 2],
     /// What the best thing held is headed, or that there is none.
     pub held_title: String,
     /// What the places it rises are headed.
@@ -185,6 +197,7 @@ pub fn picked(
         skill: skill_row(sim, skill, 0, text, fmt),
         held: held.map(|id| held_view(sim, id, text, fmt)),
         labels: [text.get("bank.fact.quality"), text.get("bank.fact.damage")],
+        wear: [text.get("sheet.wear"), text.get("sheet.worn")],
         held_title: text.get(title),
         rises_title: text.get("sheet.rises"),
         rises: rises(sim, skill)
@@ -231,8 +244,7 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
             tool.filter(|t| t.skill.is_some_and(|s| all.contains(&s)))
                 .map(|t| t.kind),
         );
-        let weapon = item.equip.as_ref().and_then(|e| e.weapon.as_ref());
-        fights |= weapon.is_some_and(|w| all.contains(&w.skill));
+        fights |= item.fights_with().is_some_and(|s| all.contains(&s));
     }
     let raises = |id: ActionId| {
         let def = content.actions.get(id);
@@ -273,15 +285,14 @@ fn rises_names(sim: &Sim, skill: SkillId, text: &Text<'_>) -> (String, Vec<Strin
     (sim.content.skills.get(skill).id.clone(), names.collect())
 }
 
-/// The best tool or weapon `sim`'s character holds for each skill one
+/// The best tool, weapon or shield `sim`'s character holds for each skill one
 /// raises.
 fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
     let mut best: BTreeMap<SkillId, (Ql, InstanceId)> = BTreeMap::new();
     for (&id, inst) in &sim.world.bank.instances {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
-        let weapon = def.equip.as_ref().and_then(|e| e.weapon.as_ref());
-        let raises = tool.into_iter().chain(weapon.map(|w| w.skill));
+        let raises = tool.into_iter().chain(def.fights_with());
         for skill in raises.collect::<BTreeSet<_>>() {
             let had = best.entry(skill).or_insert((inst.ql, id));
             *had = (*had).max((inst.ql, id));
@@ -297,7 +308,11 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
     let Some(inst) = sim.world.bank.instances.get(&id) else {
         return HeldView::default();
     };
+    let hands = [gear::weapon, gear::shield].map(|of| of(&sim.content, &sim.world));
+    let fights = sim.content.items.get(inst.item).fights_with();
     HeldView {
+        instance: Some(id),
+        in_hand: fights.map(|_| hands.iter().flatten().any(|&(held, _)| held == id)),
         name: item_name(&sim.content, inst.item, text),
         icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
         ql: fmt.ql(inst.ql.0),
@@ -307,11 +322,17 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
 }
 
 /// What the pointer asks of `count` skills and the sheet `detail` beside
-/// them: a skill to be told of, or to go where it rises.
+/// them: a skill to be told of, to go where it rises, or to put what is held
+/// for it in hand.
 pub fn input(count: usize, detail: Option<&SkillDetail>, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(n) = item_of(pointer.clicked, widget::RECIPE).filter(|&n| n < count) {
         let n = u16::try_from(n).unwrap_or(u16::MAX);
         return vec![Intent::Select(SelectRef::Body(n))];
+    }
+    if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(WEAR).ok() {
+        let id = detail.and_then(|d| d.held.as_ref()?.instance);
+        let wear = id.map(|id| Intent::Run(Command::Gear(GearCmd::Wear(id))));
+        return wear.into_iter().collect();
     }
     let to = item_of(pointer.clicked, widget::BUTTON).and_then(|n| detail?.rises.get(n));
     to.map(|(_, _, place)| {

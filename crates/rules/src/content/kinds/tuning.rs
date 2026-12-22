@@ -166,6 +166,9 @@ pub struct RawStart {
     /// Tools (instances): item, quality.
     #[serde(default)]
     pub tools: Vec<(String, Dec<Ql>)>,
+    /// What is worn or held (instances): item, quality.
+    #[serde(default)]
+    pub worn: Vec<(String, Dec<Ql>)>,
     /// Money.
     #[serde(default)]
     pub coins: Option<Dec<Coins>>,
@@ -188,6 +191,8 @@ pub struct StartTuning {
     pub bank: Vec<(ItemId, u32, Ql)>,
     /// Tools (instances): item, quality.
     pub tools: Vec<(ItemId, Ql)>,
+    /// What is worn or held (instances): item, quality.
+    pub worn: Vec<(ItemId, Ql)>,
     /// Money.
     pub coins: Coins,
     /// Stations given, not built.
@@ -219,6 +224,11 @@ pub fn resolve_start(raw: &RawStart, at: &Origin, cx: &mut Cx) -> StartTuning {
             .collect(),
         tools: raw
             .tools
+            .iter()
+            .map(|(i, q)| (cx.item(at, i), q.0))
+            .collect(),
+        worn: raw
+            .worn
             .iter()
             .map(|(i, q)| (cx.item(at, i), q.0))
             .collect(),

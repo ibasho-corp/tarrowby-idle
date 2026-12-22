@@ -113,9 +113,10 @@ Always available from the Shop row in the sidebar.
 quantity box, "all", "all but 1".
 
 **Gives away** a crude tool of each kind that work needs (hatchet, pickaxe,
-hammer, carving knife, saw...), all QL 5, free, worth nothing when sold, and
-shown only to a player with no tool of that kind, so a broken tool never
-strands you. Better tools are made. Decided: 2026-12-22. Source: ticket 0214.
+hammer, carving knife, saw...), a crude sword and a crude shield, all QL 5, free, worth nothing when sold, and
+shown only to a player with nothing of that kind, so a broken tool never
+strands you. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
+(the sword and the shield: ticket 0219).
 Nick's words: "just make them uniform across the board in QL and being free".
 
 **Sells** (at 2× value):

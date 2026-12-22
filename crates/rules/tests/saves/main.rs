@@ -194,6 +194,21 @@ fn the_fixtures_are_the_worlds_they_name() {
     }
 }
 
+/// Ticket 0219: a save from before anything was worn, with nothing in its
+/// `equipped`, loads as it was and fights with what it fought with; it is
+/// given nothing, and a shield it gets later is used at once.
+#[test]
+fn a_save_from_before_gear_fights_as_it_did() {
+    let content = fixtures::tiny();
+    let (sim, _, notes) = load(&content, include_str!("v1_in_combat.ron"));
+    assert!(!notes.stopped);
+    assert!(sim.world.equipped.is_empty());
+    assert_eq!(sim.world.bank.instances.len(), 2, "the hatchet and the saw");
+    let (weapon, _) = rules::combat::weapon(&content, &sim.world).unwrap();
+    assert_eq!(weapon.0, 0);
+    assert_eq!(rules::combat::shield(&content, &sim.world), None);
+}
+
 #[test]
 fn a_save_reads_through_a_value_as_migrations_will() {
     for (name, text, _) in FIXTURES {

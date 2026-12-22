@@ -45,16 +45,18 @@
                 value: "12h 00m",
             ),
         ],
-        weapon_title: "Weapon",
-        weapon: Some((
-            name: "Hatchet",
-            icon: (
-                id: "hatchet",
-                ink: None,
-            ),
-            ql: "20.00",
-            band: 1,
-        )),
+        figure: "you.hatchet",
+        hands: [
+            ("Weapon", (
+                name: "Hatchet",
+                icon: (
+                    id: "hatchet",
+                    ink: None,
+                ),
+                ql: "20.00",
+                band: 1,
+            )),
+        ],
         best_title: "Best skills",
         best: [],
     )),

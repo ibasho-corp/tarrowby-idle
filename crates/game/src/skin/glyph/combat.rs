@@ -38,15 +38,12 @@ const PORTRAIT: i32 = 168;
 /// A fighter's patch's height.
 const FIGHTER_H: i32 = 322;
 /// A line of a side's facts: closer than a page's, to fit by its portrait.
-const FACT: i32 = 22;
+const FACT: i32 = 20;
 /// The spoils' trays, their icons at three times.
 const TRAY: i32 = 56;
 /// The spoils' heading and the last kill's line.
 const SPOILS_TOP: i32 = 46;
-/// The character's picture.
-// check-text: not player text, a portrait's id
-pub const YOU: &str = "you";
-/// The icon that stands in for it.
+/// The icon that stands in for the character's picture.
 // check-text: not player text, an icon id
 pub const YOU_ICON: &str = "page.character";
 /// The place a fight is in.
@@ -481,7 +478,7 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let struck = latest(view, false, FLASH_TICKS.1);
     portrait(
         kit,
-        (YOU, YOU_ICON),
+        (&you.figure, YOU_ICON),
         view.dead.is_some(),
         at,
         jolt(view, true),
@@ -492,11 +489,17 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     if let Some(weapon) = &you.weapon {
         let tray = Rect::new(x, y, 40, 40);
         kit.item(&weapon.icon.id, false, tray, Rim::Common);
-        // Its name in the patch's head, where there is room for a long one.
+        // Its name and its quality in the patch's head, where there is room
+        // for a long one.
         let head = inside.y - S1 + 6;
-        let name = kit.fitted(Face::Note, &weapon.name, inside.w - PORTRAIT / 2);
-        kit.text_right(Face::Note, &name, right, head, Ink::Tan);
-        kit.quality(Face::Body, weapon.band, &weapon.ql, x + 40 + S2, y + 9);
+        let from = right - kit.width(Face::Note, &weapon.ql) - 22;
+        kit.quality(Face::Note, weapon.band, &weapon.ql, from, head);
+        let name = kit.fitted(Face::Note, &weapon.name, from - S2 - at.0 - PORTRAIT / 2);
+        kit.text_right(Face::Note, &name, from - S1, head, Ink::Tan);
+        if let Some(shield) = &you.shield {
+            let tray = Rect::new(x + 40 + S2, y, 40, 40);
+            kit.item(&shield.icon.id, false, tray, Rim::Common);
+        }
     } else {
         let room = Rect::new(x, y, right - x, 40);
         kit.text_wrapped(Face::Note, &you.no_weapon, room, Ink::Danger);

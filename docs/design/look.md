@@ -167,8 +167,8 @@ and the homestead for every page still to come.
 ## The fight, the log, the sheets
 
 - **A fighter** stands whole, in a copper window, before the wood: the
-  character in a hooded cloak with a hatchet and a lamp, each creature as
-  itself. A blow leans in; what it hits goes white for a tenth of a second
+  character in a hooded cloak with a lamp and what is in hand (a sword, an axe
+  or a knife, a shield), each creature as itself. A blow leans in; what it hits goes white for a tenth of a second
   under a bright cut, is knocked back, and its wounds rise. The same figure,
   at home by the shelves, is the character's portrait.
 - **The log** has a line to each thing that happened: its picture, its words

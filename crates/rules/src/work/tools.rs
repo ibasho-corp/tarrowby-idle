@@ -96,6 +96,7 @@ pub(crate) fn wear_out(
         return None;
     }
     world.bank.instances.remove(&instance);
+    world.equipped.retain(|_, worn| *worn != instance);
     sink.push(Event::Broke { item });
     Some(item)
 }

@@ -52,6 +52,8 @@
     "item.shovel_blade.about": "Fit it to a shaft to make a shovel.",
     "item.sickle_blade": "Sickle blade",
     "item.sickle_blade.about": "Fit it to a handle to make a sickle.",
+    "item.shortsword_blade": "Shortsword blade",
+    "item.shortsword_blade.about": "Fit it to a handle to make a shortsword.",
 
     // Tools.
     "item.hatchet": "Hatchet",
@@ -102,6 +104,14 @@
     "item.crude_cooking_pot.about": "A basic pot made from rough clay.",
     "item.crude_quern": "Crude quern",
     "item.crude_quern.about": "A basic hand mill made from two rough stones.",
+    "item.shortsword": "Shortsword",
+    "item.shortsword.about": "A light sword for fighting.",
+    "item.crude_shortsword": "Crude sword",
+    "item.crude_shortsword.about": "A basic sword made from chipped stone and a stick.",
+    "item.wooden_buckler": "Wooden buckler",
+    "item.wooden_buckler.about": "A small shield. It can block a hit completely.",
+    "item.crude_buckler": "Crude shield",
+    "item.crude_buckler.about": "A basic shield made from rough boards and cord.",
     "item.whetstone": "Whetstone",
     "item.whetstone.about": "Sharpens metal tools when you improve them.",
     "item.file": "File",
@@ -131,6 +141,7 @@
     "action.carve_shaft": "Shafts",
     "action.carve_handle": "Handles",
     "action.make_small_crate": "Small crate",
+    "action.make_wooden_buckler": "Wooden buckler",
     "action.improve_wood": "Improve wooden goods",
     "action.smelt_{m}": "{M} lump",
     "action.smith_nails": "Nails",
@@ -141,6 +152,7 @@
     "action.smith_pickaxe_head": "Pickaxe head",
     "action.smith_sickle_blade": "Sickle blade",
     "action.smith_shovel_blade": "Shovel blade",
+    "action.smith_shortsword_blade": "Shortsword blade",
     "action.smith_fishing_spear": "Fishing spear",
     "action.smith_frying_pan": "Frying pan",
     "action.smith_cooking_pot": "Cooking pot",
@@ -151,6 +163,7 @@
     "action.assemble_pickaxe": "Fit a pickaxe",
     "action.assemble_shovel": "Fit a shovel",
     "action.assemble_sickle": "Fit a sickle",
+    "action.assemble_shortsword": "Fit a shortsword",
     "action.improve_metal": "Improve metal goods",
 
     // What a skill's work does to things, for "Mined / hr"; a skill with no
