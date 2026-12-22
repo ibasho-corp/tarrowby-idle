@@ -1,7 +1,7 @@
 #![enable(implicit_some)]
 // What the pacing bots are judged by (`crates/game/examples/balance.rs`):
 //
-//   cargo run --release -p wurmvor-idle --example balance
+//   cargo run --release -p tarrowby-idle --example balance
 //
 // Stand-ins, invented, for the public stand-in content: they say where to
 // look, and a miss fails nothing. `marks`: the median (p50) wall time of a
