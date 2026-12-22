@@ -687,6 +687,11 @@ impl Screen<Data> for Shell {
             let rims = bank::rarity_names(&Text::of(ctx));
             crate::skin::glyph::specimen::paint(skin.as_ref(), &rims, &look, buf);
         }
+        #[cfg(feature = "tools")]
+        if let Some(page) = ctx.debug_view.on().find_map(cheats::motions) {
+            let content = &self.session.sim.content;
+            crate::skin::glyph::specimen::motions(skin.as_ref(), content, page, &look, buf);
+        }
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {

@@ -45,6 +45,8 @@ const EMBERS: [(i32, u64); 5] = [(-7, 0), (5, 13), (-2, 25), (9, 37), (1, 49)];
 pub enum Hour {
     /// Something runs there: all its light.
     Lit,
+    /// The same, and each blow of a tool knocks it aside.
+    Struck,
     /// It can be started.
     Dusk,
     /// It can't be yet: night, its shapes still to be seen.
@@ -54,7 +56,7 @@ pub enum Hour {
 impl Hour {
     const fn light(self) -> u8 {
         match self {
-            Hour::Lit => 255,
+            Hour::Lit | Hour::Struck => 255,
             Hour::Dusk => 218,
             Hour::Night => 104,
         }
@@ -96,7 +98,7 @@ pub fn place(
     let own = skin.art().and_then(|art| art.card(action));
     if let Some(picture) = own.or_else(|| skin.art().and_then(|art| art.scene(page))) {
         let (mut src, zoom) = part(picture, r, n);
-        if hour == Hour::Lit && src.x > i32::try_from(picture.rect.x).unwrap_or(0) {
+        if hour == Hour::Struck && src.x > i32::try_from(picture.rect.x).unwrap_or(0) {
             src.x -= jolt(look.now());
         }
         // What a cut leaves over is under the window's frame.

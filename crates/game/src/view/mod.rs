@@ -13,6 +13,7 @@ pub mod header;
 pub mod overlay;
 pub mod scroll;
 pub mod sidebar;
+pub mod work;
 
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
@@ -117,6 +118,7 @@ macro_rules! empty_views {
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::workbench::WorkbenchView;
+pub use work::Motion;
 
 empty_views! {
     /// The homestead's body.

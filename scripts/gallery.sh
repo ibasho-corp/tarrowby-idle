@@ -37,6 +37,10 @@ guide-done|click_card_0|1
 woodcutting||0.2
 woodcutting-running|click_card_0|9
 kit|look_kit|0.5
+motions-gathering|look_work_0|1
+motions-more|look_work_1|1
+motions-tall|look_work_2|1
+motions-bench|look_work_3|1
 hover-card|look_over_card_1|0.2
 hover-row|look_over_sidebar_3|0.2
 held-button|look_held_header_1|0.2

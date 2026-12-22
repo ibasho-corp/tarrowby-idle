@@ -531,6 +531,10 @@ impl Skin for PictureSkin {
     fn art(&self) -> Option<&Art> {
         self.art.as_ref()
     }
+
+    fn picture_of(&self, id: &str) -> Option<Picture> {
+        self.picture(id)
+    }
 }
 
 #[cfg(test)]

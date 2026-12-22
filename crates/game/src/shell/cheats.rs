@@ -69,6 +69,15 @@ pub const LOOK: &str = "look_";
 // check-text: not player text, a debug channel's id
 pub const LOOK_KIT: &str = "look_kit";
 
+/// The work's motions, all at once: a page of them, 0 to 3.
+// check-text: not player text, a debug channel's id
+pub const LOOK_WORK: &str = "look_work_";
+
+/// The page of motions the channel `id` shows.
+pub fn motions(id: &str) -> Option<usize> {
+    id.strip_prefix(LOOK_WORK)?.parse().ok()
+}
+
 /// The pointer the look channel `id` pretends: what it is over, and
 /// whether it holds it down.
 // check-text: not player text, debug channels' ids

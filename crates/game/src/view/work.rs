@@ -1,0 +1,142 @@
+//! How an action's work looks while it runs, as plain data (ticket 0516):
+//! [`Motion::of`] is the one place that decides it, from the action's tab,
+//! its tool and its station. The skin moves it
+//! ([`crate::skin::glyph::work`]).
+
+use rules::Content;
+use rules::content::kinds::action::ActionDef;
+use serde::Serialize;
+
+/// The motions work is shown by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum Motion {
+    /// The tool swings: work that nothing below fits.
+    #[default]
+    Swing,
+    /// A hatchet at a tree.
+    Fell,
+    /// A pickaxe at rock.
+    Mine,
+    /// A hand picks one of what a walk finds, into a basket.
+    Pick,
+    /// A sickle cuts a plant that a hand holds.
+    Cut,
+    /// A spade goes in, levers, and tosses what it lifts.
+    Dig,
+    /// Bare hands take earth.
+    Grub,
+    /// A bobber dips, and a fish comes up on the line.
+    Rod,
+    /// A spear goes into the water.
+    Spear,
+    /// A trap is hauled up.
+    Trap,
+    /// Bare hands scoop a fish out.
+    Scoop,
+    /// A pan tosses its food.
+    Pan,
+    /// A pot is stirred.
+    Pot,
+    /// Food on a grate is turned with a fork.
+    Roast,
+    /// A loaf on a hot stone is turned with a peel.
+    Bake,
+    /// Fists work a dough.
+    Knead,
+    /// A knife slices on a board.
+    Chop,
+    /// A jug fills what it makes.
+    Pour,
+    /// A churn is worked.
+    Churn,
+    /// A quern turns, and flour sifts out.
+    Mill,
+    /// A saw goes back and forth.
+    Saw,
+    /// A knife draws shavings.
+    Carve,
+    /// A hammer drives nails.
+    Nail,
+    /// A hammer strikes hot metal.
+    Forge,
+    /// Ore melts in a crucible, bellows at the fire.
+    Smelt,
+    /// Parts are knocked together.
+    Fit,
+}
+
+impl Motion {
+    /// Whether it is a tool that swings, each blow jolting its place.
+    pub const fn strikes(self) -> bool {
+        matches!(self, Motion::Swing | Motion::Fell | Motion::Mine)
+    }
+
+    /// The motion of `def`; `armed` if the player has the tool it uses.
+    // check-text: not player text, the content's ids
+    pub fn of(content: &Content, def: &ActionDef, armed: bool) -> Motion {
+        let tool = def.tool.as_ref();
+        let tool = tool.map_or("", |t| content.tool_kinds.name(t.kind));
+        let fire = def.station.is_some();
+        let tab = def.tab.as_deref().unwrap_or("");
+        match (tab, tool) {
+            (_, "felling") => Motion::Fell,
+            (_, "mining") => Motion::Mine,
+            ("botanize", _) if armed => Motion::Cut,
+            ("forage" | "botanize", _) => Motion::Pick,
+            ("dig", _) if armed => Motion::Dig,
+            ("dig", _) => Motion::Grub,
+            (_, "fishing_rod") => Motion::Rod,
+            (_, "fishing_spear") => Motion::Spear,
+            (_, "fish_trap") => Motion::Trap,
+            ("waters", _) => Motion::Scoop,
+            (_, "frying_pan") => Motion::Pan,
+            (_, "cooking_pot") => Motion::Pot,
+            (_, "quern") => Motion::Mill,
+            (_, "saw") => Motion::Saw,
+            ("beverages", _) => Motion::Pour,
+            ("hot_food", "carving_knife") => Motion::Chop,
+            ("baking", _) if fire => Motion::Bake,
+            ("baking", _) => Motion::Knead,
+            ("hot_food" | "dairy", _) if fire => Motion::Roast,
+            ("hot_food", _) => Motion::Chop,
+            ("dairy", _) => Motion::Churn,
+            (_, "carving_knife") => Motion::Carve,
+            (_, "hammer") if fire => Motion::Forge,
+            (_, "hammer") => Motion::Nail,
+            ("smelt", _) => Motion::Smelt,
+            ("improve", _) if fire => Motion::Forge,
+            ("improve", _) => Motion::Carve,
+            ("blacksmithing" | "mill", _) => Motion::Fit,
+            _ => Motion::Swing,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rules::content::{fixtures, kinds::action::ActionKind};
+
+    #[test]
+    fn every_action_of_the_game_has_a_motion_of_its_own() {
+        let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+        for (_, def) in data.own.actions.iter() {
+            for armed in [true, false] {
+                let motion = Motion::of(&data.own, def, armed);
+                assert_ne!(motion, Motion::Swing, "{} ({armed})", def.id);
+            }
+            let gathers = def.kind == ActionKind::Gather;
+            let motion = Motion::of(&data.own, def, true);
+            assert_eq!(motion.outdoors(), gathers, "{}: {motion:?}", def.id);
+        }
+    }
+
+    #[test]
+    fn work_with_no_motion_of_its_own_swings() {
+        let content = fixtures::tiny();
+        let mut def = content.actions.iter().next().unwrap().1.clone();
+        def.tool = None;
+        assert_eq!(Motion::of(&content, &def, true), Motion::Swing);
+    }
+}

@@ -27,6 +27,7 @@ pub mod sidebar;
 pub mod specimen;
 pub mod title;
 pub mod toasts;
+pub mod work;
 pub mod workbench;
 
 use std::collections::BTreeMap;

@@ -23,6 +23,9 @@ pub const CARDS_FILE: &str = "skin/cards.ron";
 /// The fighters' portraits' file, beside it.
 // check-text: not player text, a file's path
 pub const PORTRAITS_FILE: &str = "skin/portraits.ron";
+/// The file of what moves in them and on the workbench, beside it.
+// check-text: not player text, a file's path
+pub const PROPS_FILE: &str = "skin/props.ron";
 /// The scene of a page that has none of its own.
 // check-text: not player text, a scene's id
 pub const HOME: &str = "home";
@@ -198,6 +201,7 @@ pub struct Art {
     scenes: BTreeMap<String, Picture>,
     cards: BTreeMap<String, Picture>,
     portraits: BTreeMap<String, Picture>,
+    props: BTreeMap<String, Picture>,
     title: Option<TitlePlace>,
 }
 
@@ -277,6 +281,7 @@ impl Art {
                 scenes,
                 cards: BTreeMap::new(),
                 portraits: BTreeMap::new(),
+                props: BTreeMap::new(),
                 title: None,
             })
         } else {
@@ -298,6 +303,9 @@ impl Art {
         if let Some(source) = bundle.file(PORTRAITS_FILE) {
             let file = bundle.display_path(PORTRAITS_FILE);
             art.portraits = Self::parse_cards(&file, &source, images)?;
+        }
+        if let Some(source) = bundle.file(PROPS_FILE) {
+            art.props = Self::parse_cards(&bundle.display_path(PROPS_FILE), &source, images)?;
         }
         Ok(Some(art))
     }
@@ -344,6 +352,12 @@ impl Art {
         let you = "you";
         let bare = || self.portraits.get(who.starts_with("you.").then_some(you)?);
         self.portraits.get(who).or_else(bare).copied()
+    }
+
+    /// The prop `name` of the work's motions (`hand.open`, a tool in a pose
+    /// as `item.shovel.45`), if it has one: it is set down by its middle.
+    pub fn prop(&self, name: &str) -> Option<Picture> {
+        self.props.get(name).copied()
     }
 
     /// `piece`'s picture.

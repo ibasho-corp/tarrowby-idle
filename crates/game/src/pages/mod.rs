@@ -50,7 +50,7 @@ use crate::shell::intent::PageRef;
 use crate::shell::state::UiState;
 use crate::skin::ql_band;
 use crate::text::Text;
-use crate::view::{IconRef, Level, StackChip, TabView, ToolChip};
+use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
 /// The kinds of action whose system hasn't landed on the skill pages:
 /// working on an item comes with Improve and Repair (ticket T19).
@@ -141,6 +141,8 @@ pub struct PlanView {
     pub tool_band: u8,
     /// Its familiarity.
     pub familiarity: FamiliarityView,
+    /// How it moves while it runs.
+    pub motion: Motion,
 }
 
 /// The labels of one attempt's numbers, in the player's language.
@@ -547,6 +549,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let level = Level::of(plan.familiarity);
     PlanView {
         chance_ppb,
+        motion: Motion::of(content, def, held.is_some()),
         chance_pct_tenths: u16::try_from(chance_ppb / (CHANCE_SCALE / 1_000)).unwrap_or(1_000),
         chance: fmt.chance(chance_ppb),
         stars: plan.stars,
