@@ -133,7 +133,7 @@
             steps: [act("Confirm"), debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "shop"),
-                Is("/scene/data/header/coins", "30c"),
+                Is("/scene/data/header/coins", "30s"),
                 Is("/scene/data/header/bank/1", "40"),
             ],
         ),

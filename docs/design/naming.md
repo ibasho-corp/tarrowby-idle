@@ -66,7 +66,7 @@ are not.
 |---|---|---|
 | Game and world | Wurm, Wurm Online, Wurm Unlimited, Wurmpedia | `{game}`; never named in the game |
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
-| Their groups | Body, Mind, Soul | **Brawn, Wits, Spirit** |
+| Their groups | Body, Mind, Soul | **Brawn, Craft, Spirit** (and our own sharing: Finesse is in Craft; ticket 0223) |
 | Skill display names | Miscellaneous items, Cartography, Meditating, Dairy food making | **Tools, Mapmaking, Meditation, Dairy** |
 | The weapon, shield and fighting-style skills (the set and its small / medium / large / huge ladder) | Small, Large, Huge axe; Two handed sword; Small, Medium, Large maul; Huge club; Long spear; Butchering knife; Small, Medium, Large wooden and metal shield; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Taunting | **Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Skinning knife; Wooden buckler, Round shield, Tall shield, Iron buckler, Heater shield, Tower shield; Footwork, Onslaught, Guard, Bare hands; Shield blows; Goading** since ticket 0512 (proposed; Nick to confirm, open question Q20). Every skill and its id stay |
 | Rarity moment | "Moment of inspiration" | **Spark** |
@@ -118,7 +118,7 @@ distance, Archaeology could become **Delving**.
 |---|---|
 | **QL** | quality level, 0-100, on every item |
 | **Spark** | a short window in which work can come out rare |
-| **Rested** | stored double skill gain, earned while away past the cap |
+| **Rested** | stored extra skill gain (+50%), earned while away past the cap |
 | **Talent** | +10% gain to one skill: timed from meals, or permanent |
 | **Nourishment** | how well fed you are; a small gain bonus to every skill |
 | **Carbs, Protein, Fat, Vitamins** | the four food values |
@@ -143,7 +143,9 @@ distance, Archaeology could become **Delving**.
 ## 4. How the rule is kept
 
 - A **deny list** of every Wurm and Melvor name above sits with the game's
-  data; loading content that contains one is an error.
+  tests (`crates/game/tests/deny.ron`), never with its files: a test fails
+  if any id or text holds one, or if any shipped file names either game,
+  even in a comment (ticket 0223).
 - Anything taken from Wurmpedia or player spreadsheets (recipe tables, item
   lists) goes **only to the private repository**, renamed. Structure may
   follow a sheet; every name, number and combination is our own.

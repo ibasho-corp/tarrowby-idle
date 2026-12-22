@@ -18,10 +18,10 @@ Melvor Idle is a UX reference only (AGENTS.md rules 13–15, ADR-0002).
    `app.storage` are fixed before any build is handed out (0113, 0007).
 2. The source MMO's proper nouns (deities, kingdoms, servers, moon
    metals, uniques, spells, meditation paths, coined system names) and
-   Melvor's names never ship; `content/deny.ron` makes validation refuse
-   them; our names are Spark, Rested, Talent, Familiarity, Homestead and
+   Melvor's names never ship; a test builds the content refusing the list in
+   `crates/game/tests/deny.ron`; our names are Spark, Rested, Talent, Familiarity, Homestead and
    the renamed characteristics (Might, Endurance, Finesse, Reason,
-   Quickness, Resolve, Attunement; Brawn, Wits, Spirit).
+   Quickness, Resolve, Attunement; Brawn, Craft, Spirit).
 3. Wurmpedia-derived and player-sheet data go to the private repository
    only, through `examples/import.rs`; structure may follow a source,
    every name, number and combination is our own.
@@ -29,11 +29,16 @@ Melvor Idle is a UX reference only (AGENTS.md rules 13–15, ADR-0002).
 ## Consequences
 
 - Renaming the game is a one-line change; a test guards it.
-- Validation needs the deny list in both repositories.
+- The content of both repositories is tested against the one list.
 - The public repository holds only invented stand-in numbers.
 
 - 2026-12-21: Nick chose "Tarrowby Idle"; the id and storage are
   `com.ibasho.tarrowby` and `tarrowby`, final from here (0007, 0113).
+- 2026-12-22 (ticket 0223): the deny list is a test's file, not one of the
+  game's files, so it isn't in the package. A `deny` list in a content file is refused, and a
+  test finds the source game's or Melvor's name in any shipped file,
+  comments too. A credit a data file needs goes in the private
+  repository's `docs/research/sources-of-numbers.md`.
 
 ## Alternatives considered
 

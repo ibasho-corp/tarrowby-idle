@@ -6,8 +6,9 @@
 // "deed" (needed), and plain words the source also uses for one thing of
 // its own (walnut, jackal, venom, courier, genesis, rebirth, the server
 // names that are everyday words, the Melvor tree and metal ladders). The
-// game's title is refused besides, by the game.
-(deny: [
+// game's title is refused besides, by the game. The list stays out of the
+// package: it is a test's (`it/names.rs`), not one of the game's files.
+[
     // The source game and its wiki.
     "Wurm",
     // Deities and demigods.
@@ -46,4 +47,4 @@
     "Herblore", "Mastery Pool", "Mastery Token", "Mastery Guild", "Skillcape", "Welcome Back!",
     "Ancient Relics", "Throne of the Herald", "Atlas of Discovery", "Into the Abyss", "Abyssal level",
     "Alt. Magic", "Passive Pillar", "Completion Log",
-])
+]

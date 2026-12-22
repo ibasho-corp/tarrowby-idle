@@ -22,13 +22,13 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 |---|---|---|---|---|---|
 | `body_strength` | Body strength | **Might** | Brawn | Carry more, take less damage, deal more melee/archery damage (+1% archery dmg per point) | Max hit and damage cap; trip capacity for gathering; lower damage taken |
 | `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | How long away counts (`skills.md` §7) |
-| `body_control` | Body control | **Finesse** | Brawn | Evasion in fights; needed to ride (21) and steal (20.5); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, fine carpentry, fletching) |
-| `mind_logic` | Mind logic | **Reason** | Wits | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
-| `mind_speed` | Mind speed | **Quickness** | Wits | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
+| `body_control` | Body control | **Finesse** | Craft | Evasion in fights; needed to ride (18) and steal (15); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, fine carpentry, fletching) |
+| `mind_logic` | Mind logic | **Reason** | Craft | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
+| `mind_speed` | Mind speed | **Quickness** | Craft | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
 | `soul_strength` | Soul strength | **Resolve** | Spirit | Resists hostile spells; dominate and rebirth casting | Enchant power; prayer success; spell resistance vs. caster creatures |
 | `soul_depth` | Soul depth | **Attunement** | Spirit | Raised mainly by nature and cooking skills; rune attach chance | Favor pool and regen; channeling bonus; nature yields (foraging/botanizing rare finds) |
 
-Groups: Body -> **Brawn**, Mind -> **Wits**, Soul -> **Spirit**. Group values are derived (average), not trained. All start at 10 (our own number, ticket 0512) and rise far slower than skills. The sidebar footer shows them as a compact 3-group block with 3 decimals.
+Groups: Body -> **Brawn**, Mind -> **Craft**, Soul -> **Spirit**. Group values are derived (average), not trained. All start at 10 (our own number, ticket 0512) and rise far slower than skills. The sidebar footer shows them as a compact 3-group block with 3 decimals.
 
 ## 3. Sidebar: groups and pages
 
@@ -63,7 +63,7 @@ Our own group labels and order (not Melvor's Combat / Passive / Non-Combat / Min
 | 25 | Combat | **Siege** | p4 | War machines, Catapults, Trebuchet, Ballista | Late PvE siege-event track: crew war machines vs. raider camps. Tabs: Catapult / Trebuchet / Ballista |
 | 26 | Faith | **Shrine** | p2 | Religion, Prayer, Channeling, Exorcism, Preaching | Pray (daily diminishing faith), sermon, ordain, enchant with favor, cleanse. Tabs: Prayer / Sermons / Channeling / Exorcism |
 | 27 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
-| 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Talents |
+| 28 | Character | **Character** | slice | Brawn, Craft, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Talents |
 | 29 | Character | **Tools** | slice | Tools, Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing | Tool skills (gain whenever a tool is used) and the Repair queue for damaged gear. Tabs: Tool skills / Repair |
 | 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
 
@@ -199,7 +199,7 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | `fighting` | Fighting | Fighting | - | combat | combat | Finesse, Quickness | slice (active) | Fight a large rat; Fight a wild boar; Fight a black wolf; Fight a brown bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
 | `aggressive_fighting` | Aggressive fighting | **Onslaught** | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in aggressive mode (more offence, less defence); Sweep special move [verify] |
 | `normal_fighting` | Normal fighting | **Footwork** | fighting | combat | combat | Finesse, Quickness* | slice (passive) | Fight in normal mode |
-| `defensive_fighting` | Defensive fighting | **Guard** | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in defensive mode (unlocks near weapon skill 50); Parry focus [verify] |
+| `defensive_fighting` | Defensive fighting | **Guard** | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in defensive mode (unlocks at Fighting 15); Parry focus [verify] |
 | `weaponless_fighting` | Weaponless fighting | **Bare hands** | fighting | combat | combat | Might, Finesse* | p3 | Fight bare-handed; Fight with gauntlets [verify] |
 | `shield_bashing` | Shield bashing | **Shield blows** | fighting | combat | combat | - | p3 | Shield bash (stun proc); Bash to interrupt a caster creature. *Note: Wiki table lists no characteristic* |
 | `taunting` | Taunting | **Goading** | fighting | combat | combat | Quickness | p3 | Taunt a creature off your pet; Taunt a pack leader |
@@ -240,7 +240,7 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | `long_bow` | Long bow | Long bow | archery | combat | archery | Finesse* | p3 | Shoot with a long bow; Practise on the archery target |
 | `thievery` | Thievery | Thievery | - | support_tool | thievery | Finesse, Reason* | p3 | Trained through Lockpicking, Stealing, Traps |
 | `lockpicking` | Lockpicking | Lockpicking | thievery | support_tool | thievery | Finesse, Reason | p3 | Pick a found chest's lock; Pick a padlock; Pick a door lock. *Note: Gains only on success (wurm-to-idle.md)* |
-| `stealing` | Stealing | Stealing | thievery | support_tool | thievery | Finesse, Reason* | p3 | Lift a purse at the fair; Steal from a merchant stall; Steal from a raider camp. *Note: Needs 20.5 Body control (wiki); idle: risk of a fine/cooldown* |
+| `stealing` | Stealing | Stealing | thievery | support_tool | thievery | Finesse, Reason* | p3 | Lift a purse at the fair; Steal from a merchant stall; Steal from a raider camp. *Note: Needs 15 Finesse here (theirs: 20.5 Body control, wiki); idle: risk of a fine/cooldown* |
 | `traps` | Traps | Traps | thievery | passive | thievery | Finesse, Reason* | p3 | Set a rope trap; Set a net trap; Set a spike trap; Check the trap line; Disarm a trap. *Note: Idle: passive trap line catches small game on a timer [verify]* |
 | `war_machines` | War machines | War machines | - | combat | siege | Reason | p4 | Trained through Catapults, Trebuchet, Ballista |
 | `catapults` | Catapults | Catapults | war_machines | combat | siege | Reason* | p4 | Load a catapult; Winch a catapult; Fire at a palisade |
@@ -263,7 +263,7 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | Id | Wurm | Ours | Parent | Kind | Page | Chars | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|---|
 | `body` | Body | **Brawn** | - | characteristic | character | - | slice (passive) | Derived: shown as the average of its three characteristics (no direct gain). *Note: Wurm lists Body/Mind/Soul as parent nodes; we derive, not train, them* |
-| `mind` | Mind | **Wits** | - | characteristic | character | - | slice (passive) | Derived: average of Reason and Quickness |
+| `mind` | Mind | **Craft** | - | characteristic | character | - | slice (passive) | Derived: average of Finesse, Reason and Quickness |
 | `soul` | Soul | **Spirit** | - | characteristic | character | - | slice (passive) | Derived: average of Resolve and Attunement |
 | `body_strength` | Body strength | **Might** | body | characteristic | character | Might | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
 | `body_stamina` | Body stamina | **Endurance** | body | characteristic | character | Endurance | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |

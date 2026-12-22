@@ -348,7 +348,7 @@ fn sell_and_buy(p: &mut Player) {
     };
     let offer = shop.offers.iter().position(|o| o.icon.id == "page.bank");
     let price = shop.offers.iter().find(|o| o.icon.id == "page.bank");
-    let price = price.map_or(0, |o| o.iron);
+    let price = price.map_or(0, |o| o.copper);
     let slots = p.sim().world.bank.slots;
     p.click(widget::OFFER, item(offer, "bank slots"));
     p.click(widget::MODAL, u32::from(BUY));

@@ -32,6 +32,19 @@ choice is Nick's, and only matters at the first release.
    `title.name` key, AGENTS.md rule 14): a `00xx` or `08xx` ticket of its
    own if not decided here.
 
+4. **Before any store page or store upload**, in this order (Nick,
+   2026-12-22: the repository goes private before a store release, not
+   earlier):
+   1. Work out what Actions uses on a private repository: the minutes a
+      month's pull requests use now, by runner (Windows and macOS minutes
+      count for more), against what the plan includes, and which free checks
+      a private repository loses (CodeQL, rulesets). Tell Nick the figure.
+   2. Nick makes the game's repository private and updates its description.
+      Both are his settings, never an agent's. Suggested description:
+      "Tarrowby Idle, an idle game about a workshop: gathering, crafting and
+      cooking by lamplight."
+   3. More release steps are in the private repository's `docs/research`.
+
 ## Scope
 
 **In:**
@@ -44,13 +57,16 @@ choice is Nick's, and only matters at the first release.
 
 ## Implementation steps
 
-1. Ask; record; write the setup steps.
+1. Ask; record; write the setup steps, with the steps before a store (above).
 
 Estimated size: about 100 changed lines.
 
 ## Acceptance criteria
 
 - [ ] `docs/design/release.md` records the answers and the setup steps.
+- [ ] Before a store page or upload: what Actions uses is known, Nick has
+      made the repository private and updated its description, and the
+      release steps in the private repository's `docs/research` are done.
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system (this one changes none).
 - [ ] All gates in the `run-gates` skill pass.
 

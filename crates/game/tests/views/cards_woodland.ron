@@ -29,7 +29,7 @@
                 lit: false,
             ),
             plan: (
-                chance_ppb: 536737316,
+                chance_ppb: 536737964,
                 chance_pct_tenths: 536,
                 chance: "53%",
                 stars: 4,
@@ -88,7 +88,7 @@
                 lit: false,
             ),
             plan: (
-                chance_ppb: 416617316,
+                chance_ppb: 416617964,
                 chance_pct_tenths: 416,
                 chance: "41%",
                 stars: 4,

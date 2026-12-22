@@ -1,5 +1,5 @@
 //! Rested (ticket 0306): earned by the time away past the cap by who owns a
-//! bed, it doubles the skill gained, and runs down only while there is
+//! bed, it adds half to the skill gained, and runs down only while there is
 //! something to do and the player doesn't keep it.
 
 use rules::body::BodyCmd;
@@ -76,25 +76,25 @@ fn a_bed_turns_the_time_past_the_cap_into_rested() {
     let mut none = world(None);
     assert_eq!(away(&mut none, 10), Steps(0));
     assert_eq!(left(&none), Steps(0));
-    // The best bed: a minute for ten. The worst nearly three quarters of it.
+    // The best bed: a minute for six. The worst nearly half of it.
     let mut best = world(Some(1_000_000));
-    assert_eq!(away(&mut best, 10), Steps::secs(HOUR));
+    assert_eq!(away(&mut best, 6), Steps::secs(HOUR));
     let mut half = world(Some(500_000));
-    assert_eq!(away(&mut half, 10), Steps::secs(HOUR * 875 / 1_000));
-    // Five hours at most.
-    assert_eq!(away(&mut best, 1_000), Steps::secs(4 * HOUR));
-    assert_eq!(left(&best), Steps::secs(5 * HOUR));
-    assert_eq!(away(&mut best, 10), Steps(0));
+    assert_eq!(away(&mut half, 6), Steps::secs(HOUR * 750 / 1_000));
+    // Eight hours at most.
+    assert_eq!(away(&mut best, 1_000), Steps::secs(7 * HOUR));
+    assert_eq!(left(&best), Steps::secs(8 * HOUR));
+    assert_eq!(away(&mut best, 6), Steps(0));
 }
 
 #[test]
-fn it_doubles_the_skill_gained_and_nothing_else() {
+fn it_adds_half_to_the_skill_gained_and_nothing_else() {
     let mut sim = world(Some(1_000_000));
     let before = sim.plan(birch(&sim), None).unwrap();
-    away(&mut sim, 10);
+    away(&mut sim, 6);
     let rested = sim.plan(birch(&sim), None).unwrap();
-    assert!(rested.gain.0.abs_diff(2 * before.gain.0) <= 1);
-    assert!(rested.pre_tool.0.0.abs_diff(2 * before.pre_tool.0.0) <= 1);
+    assert!(rested.gain.0.abs_diff(before.gain.0 * 3 / 2) <= 1);
+    assert!(rested.pre_tool.0.0.abs_diff(before.pre_tool.0.0 * 3 / 2) <= 1);
     assert_eq!((rested.chance, rested.steps), (before.chance, before.steps));
     assert_eq!(rested.made_per_hour_milli, before.made_per_hour_milli);
 }
@@ -102,7 +102,7 @@ fn it_doubles_the_skill_gained_and_nothing_else() {
 #[test]
 fn it_runs_down_only_at_work_and_not_while_it_is_kept() {
     let mut sim = world(Some(1_000_000));
-    away(&mut sim, 10);
+    away(&mut sim, 6);
     let minutes = |m: u32| Command::Advance { steps: m * 3_600 };
     run(&mut sim, &minutes(30));
     assert_eq!(left(&sim), Steps::secs(HOUR), "idle");
@@ -122,7 +122,7 @@ fn it_runs_down_only_at_work_and_not_while_it_is_kept() {
 #[test]
 fn a_meal_full_of_fat_makes_it_drain_a_fifth_slower() {
     let mut sim = world(Some(1_000_000));
-    away(&mut sim, 10);
+    away(&mut sim, 6);
     let nuts = sim.content.items.find("nuts").unwrap().0;
     let food = StackKey::common(nuts);
     run(&mut sim, &Command::Body(BodyCmd::Eat { food }));
@@ -135,7 +135,7 @@ fn a_meal_full_of_fat_makes_it_drain_a_fifth_slower() {
 fn any_split_of_the_time_drains_it_the_same() {
     let played = |chunk: u32| {
         let mut sim = world(Some(1_000_000));
-        away(&mut sim, 10);
+        away(&mut sim, 6);
         fell(&mut sim);
         for _ in 0..(90 * 3_600 / chunk) {
             run(&mut sim, &Command::Advance { steps: chunk });

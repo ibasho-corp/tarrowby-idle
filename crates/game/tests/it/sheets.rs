@@ -58,7 +58,7 @@ const PAGES: &str = r#"(
         "tab.combat.areas": "Areas", "tab.arms.axes": "Axes",
         "tab.character.characteristics": "Characteristics",
         "tab.character.skill_tree": "Skill tree", "tab.character.knacks": "Knacks",
-        "char_group.brawn": "Brawn", "char_group.wits": "Wits",
+        "char_group.brawn": "Brawn", "char_group.wits": "Craft",
         "prefix.hardy": "Hardy",
     },
 )"#;
@@ -461,8 +461,8 @@ fn the_character_page_shows_the_sets_and_the_tree() {
         panic!("{:?}", view.body);
     };
     let names: Vec<&str> = sets.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Brawn", "Wits"]);
-    assert_eq!(sets[0].chars[0].text, "19.500");
+    assert_eq!(names, ["Brawn", "Craft"]);
+    assert_eq!(sets[0].chars[0].text, "10.000");
     let profile = view.profile.as_ref().expect("the character so far");
     assert_eq!(profile.hands.len(), 1, "a weapon and no shield");
     // Its best skills: highest first, and none it never used.

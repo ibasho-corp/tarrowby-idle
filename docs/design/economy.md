@@ -4,7 +4,13 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
-(On the pantry in §3 and the free tools in §4. The rest is an agent proposal.)
+> "yes"
+
+(2026-12-22, to: "drop the iron coin and use just copper, silver and gold ...
+Prices stay the same, only the names shift up one." §1, ticket 0224.)
+
+(On the pantry in §3 and the free tools in §4 too. The rest is an agent
+proposal.)
 
 ## Summary
 
@@ -16,25 +22,25 @@ QL and rarity set every price.
 
 ## 1. Coins
 
-Wurm's four coins (the metals are generic English):
+**Decided** (Nick, 2026-12-22, ticket 0224): three coins.
 
 | Coin | Worth |
 |---|---|
-| Iron (i) | the smallest |
-| Copper (c) | 100 iron |
+| Copper (c) | the smallest |
 | Silver (s) | 100 copper |
 | Gold (g) | 100 silver |
 
-Prices are written like `1s 20c 5i`. [verify Wurm's ratios]
+Prices are written like `1g 20s 5c`. The iron coin there was before is gone:
+what cost 5 iron costs 5 copper, and so on up.
 
 Income targets [tune]:
 
 | When | Typical income |
 |---|---|
-| First hour | about 10c an hour selling made goods |
-| Day 3 | about 1s an hour |
-| Week 2 | about 10s an hour |
-| Month 2 | 1g a day from contracts and high-QL goods |
+| First hour | about 10s an hour selling made goods |
+| Day 3 | about 1g an hour |
+| Week 2 | about 10g an hour |
+| Month 2 | 100g a day from contracts and high-QL goods |
 
 ## 2. Sale value
 
@@ -50,7 +56,7 @@ price = base value of the item
 | QL factor [tune] | ×0.1 | ×0.2 | ×0.35 | ×0.55 | ×1.0 | ×1.8 | ×2.5 | ×3.5 | ×4.5 | ×6 |
 
 Rarity: rare ×2, supreme ×5, fantastic ×20. Base values are written at QL 50
-(a birch log 2i, an iron lump 15i, a hatchet 1c 20i [tune]).
+(a birch log 2c, an iron lump 15c, a hatchet 1s 20c [tune]).
 
 So **raising QL pays more than making more**: one QL 90 hatchet is worth
 about 10 QL 20 ones. That is pillar 1 in the economy.
@@ -61,7 +67,7 @@ about 10 QL 20 ones. That is pillar 1 in the economy.
 |---|---|
 | Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
 | Start | **64 slots** |
-| Buy more | +8 slots from the Trader, **10c** for the first, ×1.5 each time, up to 25 times (264) |
+| Buy more | +8 slots from the Trader, **10s** for the first, ×1.5 each time, up to 25 times (264) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops, nor does food |

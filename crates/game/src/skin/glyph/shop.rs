@@ -84,14 +84,14 @@ pub fn paint(
         let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
         kit.tabs(named, (x, line.y), right) + S2
     };
-    // What a copper is worth, at the line's end: every price is in the two.
+    // What a silver is worth, at the line's end: most prices are in the two.
     let y = kit.middle(Face::Note, line) + 2;
     let one = crate::fmt::COIN_STEP;
     let (count, is) = (one.to_string(), kit.width(Face::Body, IS));
     let w = kit.width(Face::Body, &count) + is + kit.coins_width(Face::Body, one);
     let rate = right - w - S4 - S1;
     let at = kit.text(Face::Body, &count, rate, y - 1, Ink::Tan) + 3;
-    let at = kit.iron_coin(Face::Body, at, y - 1) + S1;
+    let at = kit.copper_coin(Face::Body, at, y - 1) + S1;
     let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
     kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
     let about = kit.fitted(Face::Note, &view.about, rate - S3 - end);
@@ -192,10 +192,10 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     // reads as an o.
     let y = kit.middle(Face::Body, line);
     let price = if offer.enabled { Ink::Ochre } else { Ink::Ash };
-    let end = if offer.iron == 0 {
+    let end = if offer.copper == 0 {
         kit.text(Face::Body, &offer.price, line.x, y, price)
     } else {
-        kit.coins(Face::Body, offer.iron, (line.x, y), price)
+        kit.coins(Face::Body, offer.copper, (line.x, y), price)
     };
     // Why it can't be bought, or how the price grows, beside it.
     let note = match (&offer.why, &offer.growth) {
@@ -265,7 +265,7 @@ fn picker(
         let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
         let ink = if n == 0 { Ink::Ochre } else { Ink::Tan };
         match fact.coins {
-            Some(iron) => price(kit, &fact.label, iron, line, ink),
+            Some(copper) => price(kit, &fact.label, copper, line, ink),
             None => kit.fact(&fact.label, &fact.value, line, ink),
         }
         y += LINE;

@@ -79,7 +79,7 @@ fn extended() -> Arc<Content> {
             (id: "picking", kind: Main, fail_gain: "0", icon: "skill_picking"),
         ],
         items: [
-            (id: "bow_saw", tags: ["tool"], material: "oak", weight: "1kg", value: "2c",
+            (id: "bow_saw", tags: ["tool"], material: "oak", weight: "1kg", value: "2s",
              icon: "saw", tool: (kind: "saw", skill: "sawing")),
         ],
         actions: [
@@ -122,7 +122,7 @@ fn felling_birch_worked_example() {
     let fell = action(&sim, "fell_birch");
     let plan = sim.plan(fell, None).unwrap();
     // Woodcutting 1, a QL 20 hatchet (tool_bonus 0..100 -> 0..10: +2),
-    // Might 19.5 (char_bonus is 0 below 20), no familiarity.
+    // Might 10 (char_bonus is 0 there), no familiarity.
     assert_eq!(
         plan.parts,
         Parts {
@@ -231,12 +231,12 @@ fn a_completion_gives_the_parent_and_characteristics_their_shares() {
         skill: woodcutting,
         by: Pts(2_155)
     }));
-    // Each characteristic: 1% of it x char_headroom(19.5) 0.805.
+    // Each characteristic: 1% of it x char_headroom(10) 0.9.
     for ch in [CharId(0), CharId(1)] {
-        assert!(events.contains(&Event::CharGained { ch, by: Pts(86) }));
+        assert!(events.contains(&Event::CharGained { ch, by: Pts(97) }));
     }
     assert_eq!(sim.world.skills[usize::from(woodcutting.0)], Pts(1_002_155));
-    assert_eq!(sim.world.chars[0], Pts(19_500_086));
+    assert_eq!(sim.world.chars[0], Pts(10_000_097));
 }
 
 #[test]
@@ -431,13 +431,11 @@ fn reason_id(sim: &Sim) -> CharId {
     }
 }
 
-/// The tiny content whose Reason gives `mods` per point above 20.
+/// The tiny content whose Reason gives `mods` per point above 10.
 fn with_reason(mods: &str) -> Sim {
     let text = TINY.replace(
-        r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
-        &format!(
-            r#"(id: "reason", group: "wits", start: "19.5", base: "20", per_point: [{mods}])"#
-        ),
+        r#"(id: "reason", group: "wits", start: "10", base: "10")"#,
+        &format!(r#"(id: "reason", group: "wits", start: "10", base: "10", per_point: [{mods}])"#),
     );
     assert_ne!(text, TINY);
     let file = ContentFile {
@@ -448,7 +446,7 @@ fn with_reason(mods: &str) -> Sim {
     let mut sim = Sim::new(Arc::new(content), 7);
     let reason = reason_id(&sim);
     // Ten whole points above its base.
-    sim.world.chars[usize::from(reason.0)] = Pts(30_400_000);
+    sim.world.chars[usize::from(reason.0)] = Pts(20_400_000);
     sim
 }
 

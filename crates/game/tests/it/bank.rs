@@ -215,7 +215,7 @@ fn sell_all_in_the_detail_sells_the_slot() {
     h.click(x, y);
     let after = bank(&h);
     assert_eq!(after.slots.len(), before.slots.len() - 1);
-    assert_eq!(Some(coins(&h) - paid), question.iron, "what it said");
+    assert_eq!(Some(coins(&h) - paid), question.copper, "what it said");
     assert!(after.slots.iter().all(|s| s.holding != gone));
     assert!(coins(&h) > paid, "{} > {paid}", coins(&h));
 }
@@ -360,7 +360,7 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     // What only improving takes isn't sold before a thing can be improved.
     let sold = |id: &str| offers.iter().any(|o| o.icon.id == id);
     // Nor a free tool to a player who has one of its kind.
-    assert!(offers.iter().all(|o| o.iron > 0), "{offers:?}");
+    assert!(offers.iter().all(|o| o.copper > 0), "{offers:?}");
     assert!(!sold("item.whetstone") && !sold("item.water_bucket"));
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.coins = rules::units::Coins(0);
@@ -388,7 +388,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     h.steps(1);
     let free = |h: &H| -> Vec<_> {
         let offers = shop(h).offers;
-        offers.into_iter().filter(|o| o.iron == 0).collect()
+        offers.into_iter().filter(|o| o.copper == 0).collect()
     };
     let offers = free(&h);
     let mut icons: Vec<&str> = offers.iter().map(|o| o.icon.id.as_str()).collect();
@@ -413,7 +413,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     );
     assert!(offers.iter().all(|o| o.enabled && o.ql == offers[0].ql));
     for left in (0..offers.len()).rev() {
-        let at = shop(&h).offers.iter().position(|o| o.iron == 0).unwrap();
+        let at = shop(&h).offers.iter().position(|o| o.copper == 0).unwrap();
         let (x, y) = centre(&h, widget::OFFER, at);
         h.click(x, y);
         assert_eq!(shop(&h).pick.expect("the picker").max, 1);
@@ -429,7 +429,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
 fn a_player_with_no_sword_or_shield_is_offered_crude_ones() {
     let mut h = on(&PageRef::Shop);
     let free = |h: &H| -> Vec<String> {
-        let offers = shop(h).offers.into_iter().filter(|o| o.iron == 0);
+        let offers = shop(h).offers.into_iter().filter(|o| o.copper == 0);
         offers.map(|o| o.icon.id).collect()
     };
     assert_eq!(free(&h), [""; 0]);

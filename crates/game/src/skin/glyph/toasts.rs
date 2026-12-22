@@ -42,20 +42,20 @@ fn ink(kind: ToastKind) -> Ink {
     }
 }
 
-/// `+` or `-`, by which way `iron` coins went.
-const fn sign(iron: i64) -> &'static str {
-    if iron < 0 { "-" } else { "+" }
+/// `+` or `-`, by which way `copper` coins went.
+const fn sign(copper: i64) -> &'static str {
+    if copper < 0 { "-" } else { "+" }
 }
 
 /// How wide [`coins`] is.
-fn coins_width(kit: &Kit<'_>, iron: i64) -> i32 {
-    kit.width(Face::Body, sign(iron)) + kit.coins_width(Face::Body, iron.unsigned_abs())
+fn coins_width(kit: &Kit<'_>, copper: i64) -> i32 {
+    kit.width(Face::Body, sign(copper)) + kit.coins_width(Face::Body, copper.unsigned_abs())
 }
 
-/// `iron` coins gained or spent, from `(x, y)`.
-fn coins(kit: &mut Kit<'_>, iron: i64, (x, y): (i32, i32), ink: Ink) {
-    let end = kit.text(Face::Body, sign(iron), x, y, ink);
-    kit.coins(Face::Body, iron.unsigned_abs(), (end, y), ink);
+/// `copper` coins gained or spent, from `(x, y)`.
+fn coins(kit: &mut Kit<'_>, copper: i64, (x, y): (i32, i32), ink: Ink) {
+    let end = kit.text(Face::Body, sign(copper), x, y, ink);
+    kit.coins(Face::Body, copper.unsigned_abs(), (end, y), ink);
 }
 
 /// Paints `toasts` down from the top of `region`, the newest lowest: each
@@ -76,8 +76,8 @@ pub fn paint(
     for (i, toast) in toasts.iter().enumerate().skip(first) {
         let before = ICON + S2;
         let words = kit.fitted(Face::Body, &toast.text, r.w - before - 2 * S3);
-        let long = match toast.iron {
-            Some(iron) => coins_width(&kit, iron),
+        let long = match toast.copper {
+            Some(copper) => coins_width(&kit, copper),
             None => kit.width(Face::Body, &words),
         };
         let w = (long + before + 2 * S3) / 2 * 2;
@@ -100,8 +100,8 @@ pub fn paint(
         let ink = if ending { Ink::Tan } else { ink(toast.kind) };
         let top = kit.middle(Face::Body, at);
         let x = picture.x + before;
-        match toast.iron {
-            Some(iron) => coins(&mut kit, iron, (x, top), ink),
+        match toast.copper {
+            Some(copper) => coins(&mut kit, copper, (x, top), ink),
             None => {
                 kit.text(Face::Body, &words, x, top, ink);
             }
@@ -250,8 +250,8 @@ fn log_line(kit: &mut Kit<'_>, row: &LogRow, r: PxRect) {
     } - S2
         - x;
     let words = kit.fitted(Face::Body, &row.text, room);
-    match row.iron {
-        Some(iron) => coins(kit, iron, (x, y), ink(row.kind)),
+    match row.copper {
+        Some(copper) => coins(kit, copper, (x, y), ink(row.kind)),
         None => {
             kit.text(Face::Body, &words, x, y, ink(row.kind));
         }

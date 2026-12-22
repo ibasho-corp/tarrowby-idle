@@ -109,22 +109,22 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_fresh",
         include_str!("v1_fresh.ron"),
-        0x5261_afd2_01e4_1d78,
+        0xcaf5_1f52_34b6_8306,
     ),
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0xe614_c2a9_8e0d_7e6e,
+        0xcccf_2555_cdb0_e6fa,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0x375d_d977_3d61_7d5f,
+        0xc354_3607_36a5_9810,
     ),
     (
         "v1_in_combat",
         include_str!("v1_in_combat.ron"),
-        0xddf2_ae23_16e2_e3e4,
+        0x196f_57ed_7dc5_7712,
     ),
 ];
 

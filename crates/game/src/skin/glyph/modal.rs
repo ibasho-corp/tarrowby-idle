@@ -110,9 +110,9 @@ pub fn paint(
                 kit.text_center(Face::Body, &line, body, y, Ink::Parchment);
                 y += kit.line_height(Face::Body);
             }
-            if let Some(iron) = confirm.iron {
-                let x = body.x + (body.w - kit.coins_width(Face::Name, iron)) / 2;
-                kit.coins(Face::Name, iron, (x, y + S1), Ink::Ochre);
+            if let Some(copper) = confirm.copper {
+                let x = body.x + (body.w - kit.coins_width(Face::Name, copper)) / 2;
+                kit.coins(Face::Name, copper, (x, y + S1), Ink::Ochre);
             }
         }
         ModalBody::Quantity(quantity) => {
@@ -150,7 +150,9 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         ModalBody::Away(_) => 0,
         ModalBody::Confirm(confirm) => {
             let lines = kit.lines(Face::Body, &confirm.question, w).len();
-            let price = confirm.iron.map_or(0, |_| kit.line_height(Face::Name) + S2);
+            let price = confirm
+                .copper
+                .map_or(0, |_| kit.line_height(Face::Name) + S2);
             i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body) + price
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),

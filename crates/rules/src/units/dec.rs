@@ -1,5 +1,5 @@
 //! How content writes a scaled value (`docs/architecture.md` §5): as text
-//! (`"23.5"`, `"62%"`, `"1/1000"`, `"6s"`, `"18kg"`, `"1c 20i"`) or as a
+//! (`"23.5"`, `"62%"`, `"1/1000"`, `"6s"`, `"18kg"`, `"1s 20c"`) or as a
 //! whole number meaning whole units. A RON float is an error that names
 //! the file and line ("write decimals as text"), and more digits than a
 //! unit's scale holds is an error too: nothing is ever rounded silently.
@@ -161,7 +161,7 @@ impl fmt::Display for DecError {
             }
             DecError::OutOfRange => f.write_str("out of range"),
             DecError::BadSuffix(rest) if rest.is_empty() => {
-                f.write_str("a unit is missing (\"6s\", \"18kg\", \"1c 20i\")")
+                f.write_str("a unit is missing (\"6s\", \"18kg\", \"1s 20c\")")
             }
             DecError::BadSuffix(rest) => write!(f, "can't read \"{rest}\" in a number"),
             DecError::Negative => f.write_str("can't be negative here"),
@@ -316,8 +316,8 @@ pub fn parse_chance(text: &str) -> Result<Chance, DecError> {
 }
 
 /// Reads money as the smallest coin: whole coins with their letter, `g`
-/// (gold), `s` (silver), `c` (copper), `i` (iron), separated by spaces
-/// (`"1s 20c 5i"`), or a bare number of iron (`"120"`).
+/// (gold), `s` (silver), `c` (copper), separated by spaces
+/// (`"1g 20s 5c"`), or a bare number of copper (`"120"`).
 pub fn parse_coins(text: &str) -> Result<Coins, DecError> {
     let mut parts = text.split_whitespace().peekable();
     if parts.peek().is_none() {
@@ -331,10 +331,9 @@ pub fn parse_coins(text: &str) -> Result<Coins, DecError> {
             return Err(DecError::TooManyDigits { max: 0 });
         }
         let per: u128 = match rest {
-            "g" => 1_000_000,
-            "s" => 10_000,
-            "c" => 100,
-            "i" => 1,
+            "g" => 10_000,
+            "s" => 100,
+            "c" => 1,
             "" => {
                 bare += 1;
                 1
@@ -582,13 +581,15 @@ mod tests {
 
     #[test]
     fn coins() {
-        assert_eq!(parse_coins("1s 20c 5i"), Ok(Coins(12_005)));
+        assert_eq!(parse_coins("1g 20s 5c"), Ok(Coins(12_005)));
         assert_eq!(parse_coins("120"), Ok(Coins(120)));
-        assert_eq!(parse_coins("2g"), Ok(Coins(2_000_000)));
-        assert_eq!(parse_coins("1c 50i"), Ok(Coins(150)));
+        assert_eq!(parse_coins("2g"), Ok(Coins(20_000)));
+        assert_eq!(parse_coins("1s 50c"), Ok(Coins(150)));
         assert_eq!(parse_coins(""), Err(DecError::Empty));
         assert_eq!(parse_coins("1.5s"), Err(DecError::TooManyDigits { max: 0 }));
         assert_eq!(parse_coins("3x"), Err(DecError::BadSuffix("x".into())));
+        // There was an iron coin once: a price left in it is refused.
+        assert_eq!(parse_coins("1c 50i"), Err(DecError::BadSuffix("i".into())));
         assert_eq!(
             parse_coins("1s 20"),
             Err(DecError::BadSuffix(String::new()))
@@ -639,7 +640,7 @@ mod tests {
         assert_eq!(dec::<Chance>("\"1/1000\""), Ok(Chance(1_000_000)));
         assert_eq!(dec::<Steps>("\"6s\""), Ok(Steps(360)));
         assert_eq!(dec::<Grams>("\"18kg\""), Ok(Grams(18_000)));
-        assert_eq!(dec::<Coins>("\"1c 20i\""), Ok(Coins(120)));
+        assert_eq!(dec::<Coins>("\"1s 20c\""), Ok(Coins(120)));
         assert_eq!(dec::<Coins>("120"), Ok(Coins(120)));
         let float = dec::<Pts>("23.5").unwrap_err();
         assert!(float.contains("write decimals as text"), "{float}");

@@ -77,8 +77,7 @@ pub enum FightCmd {
 }
 
 /// How the character fights. The slice has Normal only; Aggressive and
-/// Defensive come with ticket T24 (Defensive near weapon skill 50,
-/// Wurmpedia).
+/// Defensive come with ticket T24 (at Fighting 5 and 15).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FightMode {
     /// Balanced: trains Normal fighting.
@@ -256,7 +255,7 @@ pub struct CombatTuning {
     pub base_gain: Pts,
     /// The chance a hit is critical.
     pub crit: Chance,
-    /// A critical hit's damage multiplier (crits against creatures deal 150%, Wurmpedia).
+    /// A critical hit's damage multiplier.
     pub crit_mult: Mult,
     /// A weapon's damage by its effective quality.
     pub ql_damage: Curve<Ql, Mult>,
@@ -301,7 +300,7 @@ impl Default for CombatTuning {
             defense: Pts::points(10),
             base_gain: Pts(30_000),
             crit: Chance(50_000_000),
-            crit_mult: Mult(15_000),
+            crit_mult: Mult(16_000),
             ql_damage: Curve::flat(i64::from(Mult::SCALE)),
             block: Curve::flat(0),
             block_gain: Pts(30_000),

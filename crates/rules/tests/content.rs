@@ -68,7 +68,7 @@ fn every_kind_resolves() {
     let (_, might) = c.chars.find("might").expect("might");
     assert_eq!(
         (might.start, might.base),
-        (Pts(19_500_000), Pts::points(20))
+        (Pts::points(10), Pts::points(10))
     );
     assert_eq!(might.per_point[0].op, Op::Pct(50));
     let (_, page) = c.pages.find("woodland").expect("woodland");
@@ -208,7 +208,7 @@ fn a_curve_that_turns_back_is_refused() {
 
 #[test]
 fn a_tuning_part_twice_is_refused() {
-    let bad = "(\n  tuning: [\n    Start((coins: \"1c\")),\n  ],\n)";
+    let bad = "(\n  tuning: [\n    Start((coins: \"1s\")),\n  ],\n)";
     assert_problem(&errors(bad), 3, "tuning part `Start` again");
 }
 
@@ -226,15 +226,15 @@ fn a_text_key_twice_is_refused() {
 
 #[test]
 fn a_denied_term_or_the_title_is_refused() {
-    let bad = "(\n  deny: [\"Grimvale\"],\n  groups: [\n    (id: \"grimvale_lore\", sort: 2, icon: \"x\"),\n  ],\n  text: {\n    \"group.grimvale_lore\": \"Lore\",\n    \"tip.x\": \"Welcome to Placeholder Quest\",\n  },\n)";
+    let bad = "(\n  groups: [\n    (id: \"grimvale_lore\", sort: 2, icon: \"x\"),\n  ],\n  text: {\n    \"group.grimvale_lore\": \"Lore\",\n    \"tip.x\": \"Welcome to Placeholder Quest\",\n  },\n)";
     let options = BuildOptions {
-        forbidden: vec!["Placeholder Quest".into()],
+        forbidden: vec!["Grimvale".into(), "Placeholder Quest".into()],
         ..BuildOptions::default()
     };
     let errors = with_options(bad, &options).expect_err("denied names");
-    assert_problem(&errors, 4, "denied name `Grimvale`");
-    assert_problem(&errors, 7, "denied name `Grimvale`");
-    assert_problem(&errors, 8, "denied name `Placeholder Quest`");
+    assert_problem(&errors, 3, "denied name `Grimvale`");
+    assert_problem(&errors, 6, "denied name `Grimvale`");
+    assert_problem(&errors, 7, "denied name `Placeholder Quest`");
 }
 
 #[test]
@@ -295,11 +295,11 @@ fn template_rows_expand_per_material() {
 
 #[test]
 fn a_template_problem_names_its_line_and_material() {
-    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"teak\"],\n     weight: \"{m.density}\", value: \"1i\", icon: \"x\"),\n  ],\n)";
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"teak\"],\n     weight: \"{m.density}\", value: \"1c\", icon: \"x\"),\n  ],\n)";
     let found = errors(bad);
     assert_problem(&found, 3, "no material `teak`");
     assert_problem(&found, 3, "`birch` has no `density`");
-    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"oak\"],\n     weight: \"{m.tier}\", value: \"1i\", icon: \"x\"),\n  ],\n)";
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"oak\"],\n     weight: \"{m.tier}\", value: \"1c\", icon: \"x\"),\n  ],\n)";
     assert_problem(&errors(bad), 3, "in the copy for material `birch`");
 }
 
@@ -308,7 +308,7 @@ fn reachability_warns_on_stand_ins_and_refuses_a_private_build() {
     let bad = "(\n  actions: [\n    (id: \"glue\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Tag(tag: \"tool\")], outputs: [(item: \"saw\")]),\n    (id: \"burn\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"plank_oak\")], outputs: [(item: \"hatchet\")]),\n  ],\n  text: {\"action.glue\": \"Glue\", \"action.burn\": \"Burn\"},\n)";
     let built = with(bad).expect("warnings only");
     assert!(built.warnings.is_empty(), "{:#?}", built.warnings);
-    let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"1i\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
+    let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"1c\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
     let built = with(lonely).expect("warnings only");
     assert!(
         built.warnings.iter().all(|w| w.warning),

@@ -47,7 +47,7 @@ gain = base gain of the action
      × chance factor           (best at a 50% success chance; see below)
      × headroom                (shrinks as the skill nears 100)
      × success or failure      (a failure gives half by default; some skills none)
-     × bonuses                 (Rested ×2, Talents +10% each, Nourishment up to +5%,
+     × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +5%,
                                 tired ×0.5, rare work ×2/×5/×50 ...)
 capped at +1.000000 per attempt
 ```
@@ -97,7 +97,7 @@ hours a day**.
 | 90 → 99 | 550 | ~800 | two to three months |
 | 99 → 100 | 400 | ~1,200 | a long-term trophy |
 
-All [tune]. Rested halves the real time for whatever it covers; parents also
+All [tune]. Rested takes a third off the real time for whatever it covers; parents also
 rise from their children, so a parent like Smithing reaches 50 without ever
 being trained directly.
 
@@ -211,18 +211,21 @@ Axes) and the characteristics Might and Endurance.
 Our own names for Wurm's seven body, mind and soul stats (the full Wurm set
 is renamed, see `naming.md`):
 
-| Ours | Group | What it does here (per point above 10.5) [tune] |
+| Ours | Group | What it does here (per point above 10) [tune] |
 |---|---|---|
 | **Might** | Brawn | +0.5% melee and archery damage; +1% carry per gathering trip; −0.3% damage taken |
 | **Endurance** | Brawn | **+15 minutes on the time away that counts** (Nick, 2026-12-21: "probably inc offline idle limit"); maybe also faster healing and longer meals, open |
-| **Finesse** | Brawn | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
-| **Reason** | Wits | +0.2% success chance on making and improving (62% becomes 64% at 10 points); +1 work-order slot at 15, 20, 30 and 40 |
-| **Quickness** | Wits | −0.2% time on every action (−6% at 40); +0.3% swing speed |
+| **Finesse** | Craft | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
+| **Reason** | Craft | +0.2% success chance on making and improving (62% becomes 64% at 10 points); +1 work-order slot at 15, 20, 30 and 40 |
+| **Quickness** | Craft | −0.2% time on every action (−6% at 40); +0.3% swing speed |
 | **Resolve** | Spirit | +0.5% enchant power; +0.3% prayer success; resistance to creature spells |
 | **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and botanizing |
 
+- The groups are ours (ticket 0223): Brawn is Might and Endurance, Craft is
+  Finesse, Reason and Quickness, Spirit is Resolve and Attunement. A skill's
+  help from its characteristic is 0 at 10, +2 at 40 and +5 at 100.
 - All start at **10**, a number of our own (proposed; Nick to confirm, open
-  question Q21). The group values (Brawn, Wits, Spirit) are the
+  question Q21). The group values (Brawn, Craft, Spirit) are the
   averages, shown but never trained.
 - Each skill links to 1-3 characteristics (from Wurmpedia's table where it
   has the row, else our choice). Every gain gives its characteristics **1 to

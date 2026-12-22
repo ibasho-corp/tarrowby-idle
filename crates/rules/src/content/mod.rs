@@ -56,8 +56,8 @@ pub struct ContentFile<'a> {
 /// What a build checks beyond the files themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BuildOptions {
-    /// Words no id or text may hold besides the files' `deny` lists: the
-    /// game's title, which the game passes in (the rules never name it).
+    /// Words no id or text may hold: the game's title, which the game
+    /// passes in (the rules never name it), and what its tests add.
     pub forbidden: Vec<String>,
     /// A build with the private content: what only warns on the public
     /// stand-ins (unreachable items, skills with no action) is an error.

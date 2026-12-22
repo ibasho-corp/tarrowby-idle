@@ -33,10 +33,10 @@
     "hint.tab": "Click to show this part of the page",
     "hint.start": "Click to start. Each try raises its familiarity, {gives}",
     "hint.stop_work": "Click to stop working",
-    "hint.rested": "Rested: double skill gain while you work. Click to save it for later",
+    "hint.rested": "Rested: 50% more skill gain while you work. Click to save it for later",
     "hint.rested_kept": "Rested, saved for later. Click to use it",
     "hint.meal": "Your meal. It only runs down while you work or fight",
-    "hint.coins": "100 iron make a copper, 100 copper a silver, 100 silver a gold",
+    "hint.coins": "100 copper make a silver, 100 silver a gold",
     "hint.source": "Click to go to where you get it",
     "hint.use": "Click to go to where you use it",
     "hint.stop": "Click to stop",
@@ -640,7 +640,7 @@
 
     // Numbers (`fmt.rs`): the decimal mark, the short counts' suffixes
     // (1.2K), the percent sign, the durations' units (1h 05m) and the
-    // coins' (1s 20c 5i: gold, silver, copper, iron).
+    // coins' (1g 20s 5c: gold, silver, copper).
     "fmt.decimal": ".",
     "fmt.thousand": "K",
     "fmt.million": "M",
@@ -654,5 +654,4 @@
     "fmt.gold": "g",
     "fmt.silver": "s",
     "fmt.copper": "c",
-    "fmt.iron": "i",
 }

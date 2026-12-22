@@ -43,8 +43,8 @@ scaled! {
     Steps(u64);
     /// Weight in grams.
     Grams(u32);
-    /// Money in the smallest coin: 100 iron = 1 copper, 100 copper = 1
-    /// silver, 100 silver = 1 gold.
+    /// Money in the smallest coin: 100 copper = 1 silver, 100 silver = 1
+    /// gold.
     Coins(u64);
 }
 

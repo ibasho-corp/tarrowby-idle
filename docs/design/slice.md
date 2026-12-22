@@ -23,7 +23,7 @@ it from end to end.
 | Fight four creatures at the treeline with a sword and a shield, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises; choose the weapon and the shield to fight with | Character, Arms, Tools |
 | Read what happened | Log |
-| Make a bed, and earn double skill gain by being away past the 12 hours | Carpentry, the header |
+| Make a bed, and earn extra skill gain by being away past the 12 hours | Carpentry, the header |
 | Leave: up to 12 hours go on without them, and a report says what came of it | the away report |
 | Set the volumes and the notices, fill the screen, export and import the save | Settings |
 | Save, quit and go on later; the game saves by itself every twenty seconds | Menu, the title |

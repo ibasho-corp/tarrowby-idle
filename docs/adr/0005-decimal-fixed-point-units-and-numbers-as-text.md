@@ -20,7 +20,7 @@ decimal text type for data yet (proposal P6).
    money `Coins`; every product goes through `mul_div` / `apply_mults`
    with one floor.
 2. Content writes decimals, percents, durations, weights and coins as
-   text (`"23.5"`, `"62%"`, `"6s"`, `"1c 20i"`); a RON float is a load
+   text (`"23.5"`, `"62%"`, `"6s"`, `"1s 20c"`); a RON float is a load
    error; every formula is a product of named `Curve`s in `tuning/*.ron`.
 3. Luck is five `SimRng` streams in the state; each event kind draws a
    fixed count of raw `next_u32`s compared in parts per billion, frozen

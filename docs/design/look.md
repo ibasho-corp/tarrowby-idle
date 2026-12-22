@@ -115,8 +115,8 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   waiting, over the painted place at the top right, where no page has anything
   to read. None shows over the away report, which has the same news.
 - **Stop**: beside what runs, on every page.
-- **Coins**: each count beside its own coin (iron, copper, silver, gold,
-  larger the more it is worth, iron with a square hole), never a letter; the hint row says how many
+- **Coins**: each count beside its own coin (copper, silver, gold,
+  larger the more it is worth), never a letter; the hint row says how many
   make the next.
 - **Meters** are good when full, and turn from verdigris to ember to rust as
   they run down. One that nothing in the content can fill is not shown.

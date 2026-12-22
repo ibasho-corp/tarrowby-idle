@@ -1,7 +1,7 @@
 //! Cross-kind checks of the built content (`docs/architecture.md` §11.3
 //! #5-#7): the skill tree's cycles, curves that must not turn back,
-//! reachability (pages with no skill among it), text keys and the deny
-//! list. A row's own shape is checked
+//! reachability (pages with no skill among it), text keys and the
+//! forbidden words. A row's own shape is checked
 //! by its kind's `resolve`. Filled by ticket 0203 and grown by each kind's
 //! ticket: each kind's checks are one call line in [`all`].
 
@@ -201,7 +201,7 @@ fn as_id(term: &str) -> String {
         .collect()
 }
 
-/// No id or text holds a denied term or the title.
+/// No id or text holds a forbidden term (the title, a denied name).
 fn deny(
     content: &Content,
     raws: &Raws,
@@ -209,11 +209,10 @@ fn deny(
     options: &BuildOptions,
     cx: &mut Cx,
 ) {
-    let terms: Vec<&str> = raws
-        .deny
+    let terms: Vec<&str> = options
+        .forbidden
         .iter()
-        .map(|(t, _)| t.as_str())
-        .chain(options.forbidden.iter().map(String::as_str))
+        .map(String::as_str)
         .filter(|t| !t.trim().is_empty())
         .collect();
     for term in terms {

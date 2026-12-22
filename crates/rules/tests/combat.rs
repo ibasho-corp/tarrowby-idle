@@ -109,14 +109,14 @@ fn a_swing_is_a_check_golden() {
     let (mine, _, weapon_skill) =
         swing::character(&sim.content, &sim.world, &foe).expect("a weapon");
     assert_eq!(weapon_skill, skill(&sim, "hatchet"));
-    // hatchet 1 + Fighting 1 / 10 + tool_bonus(QL 20) 2 + char_bonus(19.5) 0
+    // hatchet 1 + Fighting 1 / 10 + tool_bonus(QL 20) 2 + char_bonus(10) 0
     assert_eq!(mine.eff, Pts(3_100_000));
     assert_eq!(mine.defense, Pts::points(3));
     // success(+0.1) = 50% + 48% x 0.1 / 40
     assert_eq!(mine.hit, Chance(501_200_000));
     assert_eq!(mine.crit, Chance(50_000_000));
     assert_eq!(mine.damage, (Ql(20_000), Ql(60_000)));
-    // ql_damage(20) = 0.7; Might below its base: x1; no armour against Slash.
+    // ql_damage(20) = 0.7; Might at its base: x1; no armour against Slash.
     assert_eq!(mine.mults, [Mult(7_000), Mult(10_000), Mult(10_000)]);
     assert_eq!(mine.steps, 180);
     // A hardy rat's defense is 20% higher.
@@ -300,7 +300,7 @@ fn until_not_fighting(sim: &mut Sim) -> Vec<Event> {
 fn shielded(block: &str) -> Arc<Content> {
     let shield = |id: &str| {
         format!(
-            r#"(id: "{id}", tags: ["shield"], weight: "2kg", value: "40i", icon: "{id}",
+            r#"(id: "{id}", tags: ["shield"], weight: "2kg", value: "40c", icon: "{id}",
              equip: (slot: "off_hand", shield: "buckler")),"#
         )
     };
@@ -633,8 +633,8 @@ fn quickness_makes_the_swing_quicker() {
     let base = fighting(7);
     let plain = swing::character_steps(&base.content, &base.world);
     let text = TINY.replace(
-        r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
-        r#"(id: "reason", group: "wits", start: "30", base: "20",
+        r#"(id: "reason", group: "wits", start: "10", base: "10")"#,
+        r#"(id: "reason", group: "wits", start: "20", base: "10",
             per_point: [(target: SwingSpeed, op: Pct("-1%"))])"#,
     );
     assert_ne!(text, TINY);

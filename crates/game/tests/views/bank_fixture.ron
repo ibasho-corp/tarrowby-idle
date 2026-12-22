@@ -112,7 +112,7 @@
     pantry: false,
     used: Some((4, 24)),
     used_text: "4 of 24 slots",
-    value: "46i if sold",
+    value: "46c if sold",
     worth: 46,
     whole: true,
     empty: None,
@@ -141,7 +141,7 @@
             ),
             (
                 label: "Total value",
-                value: "46i",
+                value: "46c",
                 coins: Some(46),
             ),
         ],
@@ -192,7 +192,7 @@
             ),
             (
                 label: "Sells for",
-                value: "16i",
+                value: "16c",
                 coins: Some(16),
             ),
         ],

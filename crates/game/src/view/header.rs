@@ -120,8 +120,8 @@ pub struct HeaderView {
     pub skill: Option<SkillLine>,
     /// The coins, as text.
     pub coins: String,
-    /// The coins, in iron.
-    pub iron: u64,
+    /// The coins, in copper.
+    pub copper: u64,
     /// The bank's slots used and how many there are.
     pub bank: (u16, u16),
     /// The bank's slots, as text.
@@ -169,7 +169,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         icon: IconRef::new(icon),
         skill,
         coins: fmt.coins(world.coins.0),
-        iron: world.coins.0,
+        copper: world.coins.0,
         bank,
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),

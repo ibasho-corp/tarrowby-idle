@@ -1,9 +1,6 @@
 // Improve profiles (shapes only; the improving system is its own ticket's):
 // the steps an item asks for as it is improved, any of them in turn, and
-// how far above its material's quality it can go. After Wurmpedia's
-// Improving page (facts, our words): metal goods take hammer, whetstone,
-// pelt, water and a lump; wooden goods carving knife, file, mallet, pelt
-// and a log. The margin is an invented stand-in.
+// how far above its material's quality it can go. The margin is an invented stand-in.
 (improve: [
     (id: "metal", steps: [Tool("hammer"), Tool("whetstone"), Tool("pelt"), Tool("water"), Material("lump")],
      margin: "10"),

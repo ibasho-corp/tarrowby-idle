@@ -14,9 +14,9 @@ use super::{Content, ContentFile};
 // Stand-in numbers for tests, invented: not the game's balance.
 pub const TINY: &str = r#"(
     chars: [
-        (id: "might", group: "brawn", start: "19.5", base: "20",
+        (id: "might", group: "brawn", start: "10", base: "10",
          per_point: [(target: Damage, op: Pct("0.5%"))]),
-        (id: "reason", group: "wits", start: "19.5", base: "20"),
+        (id: "reason", group: "wits", start: "10", base: "10"),
     ],
     groups: [(id: "gathering", sort: 10, icon: "group_gathering")],
     pages: [
@@ -42,14 +42,14 @@ pub const TINY: &str = r#"(
     ],
     items: [
         (id: "log_{m}", over: ["birch", "oak"], stack: true, tags: ["log"], material: "{m}",
-         weight: "24kg", value: "2i", icon: "log"),
+         weight: "18kg", value: "2c", icon: "log"),
         (id: "plank_{m}", over: ["birch", "oak"], stack: true, tags: ["plank"], material: "{m}",
-         weight: "2kg", value: "1i", icon: "plank"),
-        (id: "hatchet", tags: ["tool"], material: "oak", weight: "1.5kg", value: "1c 20i",
+         weight: "3kg", value: "1c", icon: "plank"),
+        (id: "hatchet", tags: ["tool"], material: "oak", weight: "1.5kg", value: "1s 20c",
          icon: "hatchet", tool: (kind: "felling"),
          equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("2", "6"), kind: Slash,
                  swing: "3s"))),
-        (id: "saw", tags: ["tool"], material: "oak", weight: "1kg", value: "90i", icon: "saw",
+        (id: "saw", tags: ["tool"], material: "oak", weight: "1kg", value: "90c", icon: "saw",
          tool: (kind: "saw"), improve: ("wood", "carpentry")),
     ],
     actions: [
@@ -73,8 +73,8 @@ pub const TINY: &str = r#"(
     ],
     prefixes: [(id: "hardy", weight: 20, mods: [(target: Defense, op: Pct("20%"))], loot_bonus: "1.1")],
     shops: [(id: "trader", offers: [
-        (give: Item(item: "saw", ql: "20"), price: "1c 50i"),
-        (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+        (give: Item(item: "saw", ql: "20"), price: "1s 50c"),
+        (give: BankSlots(8), price: "20s", growth: "150%", limit: 20),
     ])],
     areas: [(id: "edge", foes: [("large_rat", 1)], icon: "area_edge")],
     tuning: [
@@ -87,7 +87,7 @@ pub const TINY: &str = r#"(
             tool_speed: [("0", "1.0"), ("100", "0.8")],
             ql_from_skill: [("0", "1"), ("100", "100")],
             ql_cap_make: [("0", "5"), ("100", "100")],
-            char_bonus: [("20", "0"), ("100", "5")],
+            char_bonus: [("10", "0"), ("100", "5")],
             fam_level: [("0", "0"), ("1000", "100")],
             fam_bonus: [("0", "0"), ("100", "5")],
             fam_speed: [("0", "1.0"), ("100", "0.9")],
@@ -111,10 +111,10 @@ pub const TINY: &str = r#"(
             price_by_ql: [("0", "0.1"), ("50", "1.0"), ("100", "4.0")],
             sell_ratio: "40%",
         )),
-        Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50c")),
+        Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50s")),
         Combat((
             fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10, defense: "30",
-            base_gain: "0.03", crit: "5%", crit_mult: "1.5",
+            base_gain: "0.03", crit: "5%", crit_mult: "1.6",
             ql_damage: [("0", "0.5"), ("100", "1.5")], flee_at: "70", death: "1m",
             death_damage: "10", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
         )),
@@ -140,7 +140,7 @@ pub const TINY: &str = r#"(
 /// (ticket 0211), a saw blade cut from planks and fitted to one.
 pub const PARTS: &str = r#"(
     items: [
-        (id: "saw_blade", tags: ["tool_head"], material: "oak", weight: "500g", value: "30i",
+        (id: "saw_blade", tags: ["tool_head"], material: "oak", weight: "500g", value: "30c",
          icon: "saw_blade"),
     ],
     actions: [
@@ -166,9 +166,9 @@ pub const PARTS: &str = r#"(
 /// rolls twice) and work that finds beside what it makes.
 pub const FINDS: &str = r#"(
     items: [
-        (id: "berry", stack: true, tags: ["bait"], weight: "100g", value: "1i", icon: "berry"),
-        (id: "nut", stack: true, tags: ["bait"], weight: "100g", value: "1i", icon: "nut"),
-        (id: "gem", stack: true, tags: ["bait"], weight: "1g", value: "90i", icon: "gem"),
+        (id: "berry", stack: true, tags: ["bait"], weight: "100g", value: "1c", icon: "berry"),
+        (id: "nut", stack: true, tags: ["bait"], weight: "100g", value: "1c", icon: "nut"),
+        (id: "gem", stack: true, tags: ["bait"], weight: "1g", value: "90c", icon: "gem"),
     ],
     loot: [
         (id: "walk", rolls: 2, entries: [(item: "berry", weight: 3), (item: "nut", weight: 1)]),
@@ -199,13 +199,13 @@ pub fn with_finds() -> Arc<Content> {
 /// A file beside [`TINY`]: foods of one value each, and a stew.
 pub const FOOD: &str = r#"(
     items: [
-        (id: "bread", stack: true, weight: "1kg", value: "9i", icon: "bread", food: (lasts: "30m", carbs: "100%")),
-        (id: "steak", stack: true, weight: "1kg", value: "9i", icon: "steak", food: (lasts: "30m", protein: "100%")),
-        (id: "nuts", stack: true, weight: "1kg", value: "9i", icon: "nuts", food: (lasts: "30m", fat: "100%")),
-        (id: "greens", stack: true, weight: "1kg", value: "9i", icon: "greens", food: (lasts: "30m", vitamins: "100%")),
-        (id: "stew", stack: true, weight: "1kg", value: "9i", icon: "stew",
+        (id: "bread", stack: true, weight: "1kg", value: "9c", icon: "bread", food: (lasts: "30m", carbs: "100%")),
+        (id: "steak", stack: true, weight: "1kg", value: "9c", icon: "steak", food: (lasts: "30m", protein: "100%")),
+        (id: "nuts", stack: true, weight: "1kg", value: "9c", icon: "nuts", food: (lasts: "30m", fat: "100%")),
+        (id: "greens", stack: true, weight: "1kg", value: "9c", icon: "greens", food: (lasts: "30m", vitamins: "100%")),
+        (id: "stew", stack: true, weight: "1kg", value: "9c", icon: "stew",
          food: (lasts: "30m", complexity: 4, carbs: "30%", protein: "40%", vitamins: "30%")),
-        (id: "bed", tags: ["bed"], weight: "9kg", value: "90i", icon: "bed"),
+        (id: "bed", tags: ["bed"], weight: "9kg", value: "90c", icon: "bed"),
     ],
     actions: [
         (id: "sieve_stew", skill: "carpentry", kind: Make, tab: "saw", time: "5s", difficulty: "1",
@@ -235,15 +235,15 @@ pub const PANTRY: &str = r#"(
              icon: "page_kitchen", sort: 20, pantry: true, tabs: [(id: "cook", skills: ["cooking"])])],
     skills: [(id: "cooking", kind: Main, page: "kitchen", icon: "skill_cooking")],
     items: [
-        (id: "stew", stack: true, tags: ["dish"], weight: "1kg", value: "9i", icon: "stew",
+        (id: "stew", stack: true, tags: ["dish"], weight: "1kg", value: "9c", icon: "stew",
          food: (lasts: "30m", complexity: 2, carbs: "30%")),
-        (id: "flour", stack: true, weight: "1kg", value: "2i", icon: "flour"),
-        (id: "salt", stack: true, weight: "1kg", value: "2i", icon: "salt"),
-        (id: "thyme", stack: true, tags: ["herb"], weight: "9g", value: "1i", icon: "thyme"),
-        (id: "nettle", stack: true, tags: ["herb"], weight: "9g", value: "1i", icon: "nettle"),
-        (id: "twig", stack: true, tags: ["wood"], weight: "90g", value: "1i", icon: "twig"),
-        (id: "stone", stack: true, weight: "1kg", value: "1i", icon: "stone"),
-        (id: "quern", tags: ["tool"], weight: "9kg", value: "9i", icon: "quern", tool: (kind: "quern")),
+        (id: "flour", stack: true, weight: "1kg", value: "2c", icon: "flour"),
+        (id: "salt", stack: true, weight: "1kg", value: "2c", icon: "salt"),
+        (id: "thyme", stack: true, tags: ["herb"], weight: "9g", value: "1c", icon: "thyme"),
+        (id: "nettle", stack: true, tags: ["herb"], weight: "9g", value: "1c", icon: "nettle"),
+        (id: "twig", stack: true, tags: ["wood"], weight: "90g", value: "1c", icon: "twig"),
+        (id: "stone", stack: true, weight: "1kg", value: "1c", icon: "stone"),
+        (id: "quern", tags: ["tool"], weight: "9kg", value: "9c", icon: "quern", tool: (kind: "quern")),
     ],
     loot: [(id: "hedge", rolls: 1, entries: [(item: "thyme", weight: 3), (item: "twig", weight: 1)])],
     actions: [
@@ -264,8 +264,8 @@ pub const PANTRY: &str = r#"(
          base_gain: "0.03", inputs: [Item(item: "stone", count: 3)], outputs: [(item: "quern")]),
     ],
     shops: [(id: "grocer", offers: [
-        (give: Item(item: "salt", ql: "20"), price: "1i"),
-        (give: Item(item: "stone", ql: "20"), price: "1i"),
+        (give: Item(item: "salt", ql: "20"), price: "1c"),
+        (give: Item(item: "stone", ql: "20"), price: "1c"),
     ])],
     text: {
         "page.kitchen": "Kitchen", "skill.cooking": "Cooking", "shop.grocer": "Grocer",
@@ -298,24 +298,24 @@ pub const KITCHEN: &str = r#"(
          icon: "page_hearth", sort: 20, tabs: [(id: "food", skills: ["cooking"])]),
     ],
     shops: [(id: "grocer", offers: [
-        (give: Item(item: "pan", ql: "20"), price: "90i"),
-        (give: Item(item: "pot", ql: "20"), price: "90i"),
-        (give: Item(item: "trout", ql: "20"), price: "2i"),
-        (give: Item(item: "onion", ql: "20"), price: "1i"),
-        (give: Item(item: "dill", ql: "20"), price: "1i"),
-        (give: Item(item: "carrot", ql: "20"), price: "1i"),
+        (give: Item(item: "pan", ql: "20"), price: "90c"),
+        (give: Item(item: "pot", ql: "20"), price: "90c"),
+        (give: Item(item: "trout", ql: "20"), price: "2c"),
+        (give: Item(item: "onion", ql: "20"), price: "1c"),
+        (give: Item(item: "dill", ql: "20"), price: "1c"),
+        (give: Item(item: "carrot", ql: "20"), price: "1c"),
     ])],
     skills: [(id: "cooking", kind: Main, page: "hearth", icon: "skill_cooking")],
     items: [
-        (id: "pan", tags: ["tool"], weight: "1kg", value: "90i", icon: "pan", tool: (kind: "pan")),
-        (id: "pot", tags: ["tool"], weight: "1kg", value: "90i", icon: "pot", tool: (kind: "pot")),
-        (id: "trout", stack: true, tags: ["fish"], weight: "1kg", value: "2i", icon: "trout"),
-        (id: "salmon", stack: true, tags: ["fish"], weight: "1kg", value: "9i", icon: "salmon"),
-        (id: "onion", stack: true, tags: ["vegetable"], weight: "1kg", value: "1i", icon: "onion"),
-        (id: "carrot", stack: true, tags: ["vegetable"], weight: "1kg", value: "1i", icon: "carrot"),
-        (id: "sage", stack: true, tags: ["herb"], weight: "1kg", value: "1i", icon: "sage"),
-        (id: "dill", stack: true, tags: ["herb"], weight: "1kg", value: "1i", icon: "dill"),
-        (id: "dish", stack: true, weight: "1kg", value: "9i", icon: "dish"),
+        (id: "pan", tags: ["tool"], weight: "1kg", value: "90c", icon: "pan", tool: (kind: "pan")),
+        (id: "pot", tags: ["tool"], weight: "1kg", value: "90c", icon: "pot", tool: (kind: "pot")),
+        (id: "trout", stack: true, tags: ["fish"], weight: "1kg", value: "2c", icon: "trout"),
+        (id: "salmon", stack: true, tags: ["fish"], weight: "1kg", value: "9c", icon: "salmon"),
+        (id: "onion", stack: true, tags: ["vegetable"], weight: "1kg", value: "1c", icon: "onion"),
+        (id: "carrot", stack: true, tags: ["vegetable"], weight: "1kg", value: "1c", icon: "carrot"),
+        (id: "sage", stack: true, tags: ["herb"], weight: "1kg", value: "1c", icon: "sage"),
+        (id: "dill", stack: true, tags: ["herb"], weight: "1kg", value: "1c", icon: "dill"),
+        (id: "dish", stack: true, weight: "1kg", value: "9c", icon: "dish"),
     ],
     actions: [
         (id: "fry_fish", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "1",

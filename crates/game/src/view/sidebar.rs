@@ -461,13 +461,13 @@ mod tests {
         );
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let text = Text::over(&ctx, &sim.content.text);
-        sim.world.chars = vec![Pts(19_500_000), Pts(20_420_000)];
+        sim.world.chars = vec![Pts(10_000_000), Pts(12_420_000)];
         let lines = char_lines(&sim, &text, ".");
         let got: Vec<(&str, &str)> = lines
             .iter()
             .map(|l| (l.id.as_str(), l.text.as_str()))
             .collect();
-        assert_eq!(got, [("brawn", "19.50"), ("wits", "20.42")]);
+        assert_eq!(got, [("brawn", "10.00"), ("wits", "12.42")]);
     }
 
     #[test]

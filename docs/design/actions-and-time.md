@@ -19,7 +19,7 @@ design question D01.)
 - **Nothing wears the character down**: no stamina, no hunger, no thirst, no
   forced breaks. Good food only adds (`food-and-cooking.md`).
 - Time away is simulated **exactly** up to **12 hours**; beyond that it
-  becomes **Rested** (double skill gain later) if you own a bed.
+  becomes **Rested** (half as much skill gain again, later) if you own a bed.
 
 ## 1. The timer
 
@@ -27,7 +27,7 @@ design question D01.)
 time = base time of the action
      × skill speed      (×1.0 at skill 0, ×0.7 at 100) [tune]
      × tool speed       (×1.0 at QL 0, ×0.7 at QL 100, after damage) [tune]
-     × Quickness        (−0.2% per point above 10.5)
+     × Quickness        (−0.2% per point above 10)
      × station          (a good forge or oven: up to −20%)
      × Familiarity      (up to −10%)
      × enchants, rarity
@@ -120,7 +120,7 @@ eats is a bonus to earn, never an upkeep to pay: `food-and-cooking.md`.
   attempt, swing and tick** you missed, exactly as if the game had been open.
   Same rolls, same results: **away play equals live play**.
 - The simulated time is capped at **12 hours** (D01), and each whole point of
-  Endurance above 10.5 adds **15 minutes**: about 15 h 30 at 25, 19 h at 40
+  Endurance above 10 adds **15 minutes**: about 15 h 30 at 25, 19 h at 40
   [tune; shop and meditation upgrades may raise it too].
 - Catching up is fast: 12 hours of the fastest action is about 20,000
   attempts and takes a few seconds behind a progress bar.
@@ -132,26 +132,29 @@ eats is a bonus to earn, never an upkeep to pay: `food-and-cooking.md`.
 
 ### Beyond the cap: Rested
 
-Our version of Wurm's sleep bonus.
+> "yes"
 
-| What | Proposed (D01) [tune] |
+(Nick, 2026-12-22, to: "+50% skill gain for up to 8 hours, instead of double
+for up to 5.")
+
+The idea came from Wurm's sleep bonus; the numbers are ours since ticket 0224.
+
+| What | Effect and cap decided (above); the rest [tune] |
 |---|---|
-| Earned | **1 minute of Rested per 10 minutes away beyond the cap**, only if you own a **bed** (made at the carpenter's bench until the homestead's projects come) |
-| Bed quality | the worst bed earns 75%; its QL adds up to +25% |
-| Cap | **5 hours** of Rested (Wurmpedia's cap) |
-| Effect | **×2 skill and characteristic gain** while it lasts (Wurmpedia) |
+| Earned | **1 minute of Rested per 6 minutes away beyond the cap** with the best bed, only if you own a **bed** (made at the carpenter's bench until the homestead's projects come) |
+| Bed quality | the worst bed earns 50% of that; its QL makes up the rest |
+| Cap | **8 hours** of Rested |
+| Effect | **+50% skill and characteristic gain** (×1.5) while it lasts |
 | Not affected | faith, favor, items, coins |
-| Drain | one second per second of working time |
-| Freeze | a click on it in the header keeps it for later (Wurm's `/fsleep`), e.g. for a hard improve session near 90 |
+| Drain | one second per second of working time, a fifth slower on a meal full of Fat (`food-and-cooking.md` §3) |
+| Freeze | a click on it in the header keeps it for later, e.g. for a hard improve session near 90 |
 
 Built in ticket 0306. It is credited when the time away has been played, so the
 run itself never spends it.
 
-Example: away 24 hours with a bed → 12 hours simulated, then 12 extra hours →
-72 minutes of Rested.
-
-Wurm earns 1 minute per 24 minutes of sleep; we are more generous because
-the offline cap already does most of the work.
+Example: away 24 hours with a bed of quality 50 → 12 hours simulated, then 12
+extra hours → 90 minutes of Rested. Eight full hours are worth four extra hours
+of gain; five at double were worth five.
 
 ### The away summary
 

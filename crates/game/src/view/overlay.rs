@@ -57,8 +57,8 @@ pub struct ToastView {
     pub icon: IconRef,
     /// Its words.
     pub text: String,
-    /// The iron coins gained or spent, if that is what it is about.
-    pub iron: Option<i64>,
+    /// The copper coins gained or spent, if that is what it is about.
+    pub copper: Option<i64>,
     /// Ticks since it began or last grew.
     pub age: u32,
     /// The ticks it shows for.
@@ -258,8 +258,8 @@ pub struct AwayRow {
 pub struct ConfirmView {
     /// The question.
     pub question: String,
-    /// What it is worth, in iron coins, if it is about a sale.
-    pub iron: Option<u64>,
+    /// What it is worth, in copper coins, if it is about a sale.
+    pub copper: Option<u64>,
 }
 
 /// How many: −10, −1, +1, +10, the most, then OK and Cancel.
@@ -284,8 +284,8 @@ pub struct LogRow {
     pub icon: IconRef,
     /// Its words.
     pub text: String,
-    /// The iron coins gained or spent, if that is what it is about.
-    pub iron: Option<i64>,
+    /// The copper coins gained or spent, if that is what it is about.
+    pub copper: Option<i64>,
     /// The quality of what was gained, and its band.
     pub ql: Option<(String, u8)>,
     /// How long ago, in words.
