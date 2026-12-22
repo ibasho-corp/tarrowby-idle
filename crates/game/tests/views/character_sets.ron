@@ -25,10 +25,6 @@
                 value: "0.0s",
             ),
             (
-                label: "Skill levels",
-                value: "5",
-            ),
-            (
                 label: "Attempts at work",
                 value: "0",
             ),

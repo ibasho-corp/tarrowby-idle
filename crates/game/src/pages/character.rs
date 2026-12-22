@@ -153,7 +153,6 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
         label: text.get(key),
         value,
     };
-    let levels: u64 = world.skills.iter().map(|p| u64::from(p.whole())).sum();
     let stats = &world.stats;
     let mut skills: Vec<(SkillId, Pts)> = sim
         .content
@@ -168,7 +167,6 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
         title: text.get("character.you"),
         facts: vec![
             fact("character.fact.time", fmt.duration_steps(world.now.0)),
-            fact("character.fact.levels", count(levels)),
             fact("character.fact.attempts", count(stats.completions)),
             fact(
                 "character.fact.got",
