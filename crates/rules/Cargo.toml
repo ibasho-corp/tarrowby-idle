@@ -1,6 +1,6 @@
 [package]
 # Not player text: the game's title lives in shuyi.ron alone.
-name = "wurmvor-idle-rules"
+name = "tarrowby-idle-rules"
 description = "The game's rules: pure and deterministic, over Shuyi Engine's TurnRules"
 version.workspace = true
 edition.workspace = true

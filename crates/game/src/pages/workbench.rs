@@ -205,18 +205,19 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
     }
 }
 
-/// How many of the bank's units `input` can take, of any quality.
+/// How many of the bank's units and instances `input` asks for, of any
+/// quality.
 fn held(sim: &Sim, input: &Input) -> u64 {
-    let content = &sim.content;
-    sim.world
-        .bank
-        .stacks
-        .iter()
-        .filter(|(key, _)| match input {
-            Input::Item { item, .. } => key.item == *item,
-            Input::Tag { tag, .. } => content.items.get(key.item).tags.contains(tag),
-        })
+    let (content, bank) = (&sim.content, &sim.world.bank);
+    let fits = |i: rules::ItemId| match input {
+        Input::Item { item, .. } => i == *item,
+        Input::Tag { tag, .. } => content.items.get(i).tags.contains(tag),
+    };
+    let stacks = bank.stacks.iter().filter(|(key, _)| fits(key.item));
+    let instances = bank.instances.values().filter(|i| fits(i.item));
+    stacks
         .map(|(_, s)| s.count)
+        .chain(instances.map(|_| 1))
         .sum()
 }
 
@@ -233,8 +234,8 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                     (*count, &move |i| content.items.get(i).tags.contains(tag))
                 }
             };
-            let take = takes.next_if(|t| fits(t.key.item));
-            let item = take.map(|t| t.key.item).or_else(|| match input {
+            let take = takes.next_if(|t| fits(t.item));
+            let item = take.map(|t| t.item).or_else(|| match input {
                 Input::Item { item, .. } => Some(*item),
                 Input::Tag { tag, .. } => content
                     .items_with_tag
@@ -414,6 +415,30 @@ mod tests {
         sim.world
             .bank
             .put(log, Rarity::Common, u64::from(n), Ql(25 * Ql::SCALE));
+    }
+
+    #[test]
+    fn a_part_that_does_not_stack_shows_as_the_input_it_is() {
+        let mut sim = Sim::new(fixtures::with_parts(), 1);
+        let content = sim.content.clone();
+        let find = |name: &str| content.items.find(name).map(|(i, _)| i).unwrap();
+        for ql in [20, 40] {
+            let ql = Ql(ql * Ql::SCALE);
+            sim.world.grant(&content, find("saw_blade"), 1, ql);
+        }
+        sim.world
+            .grant(&content, find("plank_birch"), 3, Ql(25 * Ql::SCALE));
+        let id = content.actions.find("fit_saw").unwrap().0;
+        let plan = sim.plan(id, None).unwrap();
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &content.text);
+        let fmt = Fmt::of(&ctx);
+        let lines = inputs(&sim, content.actions.get(id), &plan, &text, &fmt);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| !l.missing), "{lines:?}");
+        assert_eq!(lines[0].item.name, "Saw blade");
+        assert_eq!(lines[0].item.ql, "40.00", "the best one");
+        assert_eq!((lines[0].held.as_str(), lines[1].held.as_str()), ("2", "3"));
     }
 
     #[test]

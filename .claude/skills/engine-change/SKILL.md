@@ -139,7 +139,7 @@ one PR's worth or less and no larger than the game ticket itself: §3.
 ## 4. Link the two PRs
 
 - The engine PR's body names the game ticket and the game PR when it
-  exists: `ibasho-corp/wurmvor-idle#N`.
+  exists: `ibasho-corp/tarrowby-idle#N`.
 - The game PR's body names the engine PR, `ibasho-corp/shuyi-engine#N`,
   and says it moves the pin to that PR's merge.
 - **No bare `@word`** in either PR, commit or comment: backticks or no `@`.

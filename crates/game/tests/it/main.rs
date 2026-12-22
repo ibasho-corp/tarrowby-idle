@@ -10,6 +10,7 @@ mod modal;
 mod mouse;
 mod pages;
 mod picture;
+mod recovery;
 mod sheets;
 mod shell;
 
