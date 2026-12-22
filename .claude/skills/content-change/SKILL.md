@@ -27,7 +27,7 @@ holds only what is this game's.
 | `library/` | Bought packs as they came (`--library`), never built |
 
 The private repository is
-[`ibasho-corp/wurmvor-idle-assets`](https://github.com/ibasho-corp/wurmvor-idle-assets).
+[`ibasho-corp/tarrowby-idle-assets`](https://github.com/ibasho-corp/tarrowby-idle-assets).
 
 ## This game's rules
 

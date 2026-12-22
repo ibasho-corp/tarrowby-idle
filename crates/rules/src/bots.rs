@@ -1,1 +1,900 @@
-//! Bots: personas and measures for pacing (`docs/architecture.md` §14). Filled by the bots tickets.
+//! Bots: personas and measures for pacing (`docs/architecture.md` §14).
+//!
+//! A [`Persona`] is a kind of player: when it plays, when it is away, and
+//! what it wants. [`play`] plays one from a seed through the same commands
+//! a player has and answers a [`Report`]: when each thing first happened,
+//! on two clocks (the wall, and the time spent at the screen), what the
+//! time went to, and the longest stretch with nothing new.
+//!
+//! A bot looks up every half minute. Busy, it waits; idle, it picks the
+//! next job, about ten minutes of it. It plans one step at a time: for a
+//! pickaxe it lacks a head, for the head a lump, for the lump some ore, so
+//! it mines. It knows only what a screen shows (plans, prices, the bank).
+//!
+//! Away time is played as `Advance`s up to the offline cap: away equals
+//! live (ADR-0004), and a live sink says when each thing happened.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use shuyi_core::TurnRules;
+
+use crate::bank_cmd::BankCmd;
+use crate::combat::{self, CombatEvent, FightCmd};
+use crate::command::{Command, Holding};
+use crate::content::Content;
+use crate::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use crate::content::kinds::shop::Give;
+use crate::event::{Event, Sink, StopReason};
+use crate::gear;
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::refusal::Refusal;
+use crate::shop::ShopCmd;
+use crate::sim::Sim;
+use crate::state::{Activity, Until};
+use crate::units::{Chance, Coins, Pts, Ql, Steps};
+
+/// How often a bot at the screen looks up.
+const LOOK: u64 = Steps::secs(30).0;
+/// How long a job a bot at the screen picks lasts, at most.
+const TASK: u64 = Steps::secs(600).0;
+/// The most attempts of one job, at the screen: "mine 30 ore".
+const BATCH: u64 = 30;
+/// How often the activity is sampled for the time shares.
+const SLICE: u64 = Steps::secs(10).0;
+/// A tool this damaged is worn: time to get another.
+const WORN: Ql = Ql(60 * Ql::SCALE);
+/// How deep a chain a bot plans (a tool from its ore is five).
+const DEPTH: u8 = 8;
+/// The tool qualities worth a mark.
+const TOOL_QL: [u32; 4] = [20, 40, 60, 80];
+
+/// A kind of player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Persona {
+    /// Its name in reports and targets.
+    pub name: String,
+    /// Its day, from the first launch: seconds at the screen, then seconds
+    /// away, repeated.
+    pub day: Vec<(u64, u64)>,
+    /// What it wants.
+    pub style: Style,
+}
+
+/// What a persona wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// Trains one skill on its best action, and leaves it only for what
+    /// the action needs.
+    Focused(SkillId),
+    /// Makes each finished good in turn, from the raw materials up.
+    Chain,
+    /// Tries whatever is new, then a bit of everything, fights included.
+    Casual,
+}
+
+impl Persona {
+    /// Six hours a day at the screen, on one skill.
+    #[must_use]
+    pub fn focused(name: String, skill: SkillId) -> Persona {
+        Persona {
+            name,
+            day: vec![(4 * 3_600, 8 * 3_600), (2 * 3_600, 10 * 3_600)],
+            style: Style::Focused(skill),
+        }
+    }
+
+    /// Three hours a day at the screen, on crafts.
+    #[must_use]
+    pub fn chain() -> Persona {
+        Persona {
+            name: "chain".to_owned(),
+            day: vec![(2 * 3_600, 10 * 3_600), (3_600, 11 * 3_600)],
+            style: Style::Chain,
+        }
+    }
+
+    /// Four half-hour visits a day, 22 hours away.
+    #[must_use]
+    pub fn casual() -> Persona {
+        let visit = 1_800;
+        Persona {
+            name: "casual".to_owned(),
+            day: vec![
+                (visit, 12_600),
+                (visit, 16_200),
+                (visit, 12_600),
+                (visit, 37_800),
+            ],
+            style: Style::Casual,
+        }
+    }
+}
+
+/// A moment on both clocks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Beat {
+    /// Since the first launch, away time beyond the cap counted.
+    pub wall: Steps,
+    /// Spent at the screen.
+    pub played: Steps,
+}
+
+/// What the time went to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shares {
+    /// Working or fighting.
+    pub busy: u64,
+    /// Catching breath.
+    pub rest: u64,
+    /// Doing nothing (or dead).
+    pub idle: u64,
+}
+
+/// The world as a window ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkpoint {
+    /// When.
+    pub at: Beat,
+    /// Every skill's points.
+    pub skills: Vec<Pts>,
+    /// Money.
+    pub coins: Coins,
+}
+
+/// A stretch with nothing new, measured at the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dull {
+    /// How long, at the screen.
+    pub played: Steps,
+    /// When it began.
+    pub from: Beat,
+    /// The last new thing before it (or `start`).
+    pub after: String,
+    /// The new thing that ended it (or `end`: the window ended first).
+    pub until: String,
+}
+
+/// What one bot's play measured.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// When each thing first happened: `whole` (any whole point),
+    /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
+    /// `tool_ql.<ql>`, `kill`, `kill.<creature>`, `broke.<item>`, `stuck`
+    /// (nothing left it could do).
+    pub firsts: BTreeMap<String, Beat>,
+    /// The new things in order: an action opened, an item first got, a
+    /// creature first killed, a skill's tens, a tool's quality.
+    pub news: Vec<(Beat, String)>,
+    /// Every whole point crossed.
+    pub wholes: Vec<Beat>,
+    /// The time at the screen.
+    pub live: Shares,
+    /// The away time simulated.
+    pub away: Shares,
+    /// How often the activity stopped by itself, by why (a job done as
+    /// planned not counted).
+    pub stops: BTreeMap<&'static str, u32>,
+    /// The world at each window's end.
+    pub checkpoints: Vec<Checkpoint>,
+}
+
+impl Report {
+    /// The longest stretch at the screen with nothing new, of window `i`
+    /// (from the checkpoint before it to its own).
+    #[must_use]
+    pub fn dullest(&self, i: usize) -> Option<Dull> {
+        let to = self.checkpoints.get(i)?.at;
+        let from = i
+            .checked_sub(1)
+            .and_then(|p| self.checkpoints.get(p))
+            .map_or(Beat::default(), |c| c.at);
+        let (mut last, mut name) = (from, "start");
+        let mut worst: Option<Dull> = None;
+        let inside = self
+            .news
+            .iter()
+            .filter(|(b, _)| b.wall > from.wall && b.wall <= to.wall)
+            .map(|(b, n)| (*b, n.as_str()));
+        for (beat, next) in inside.chain([(to, "end")]) {
+            let played = Steps(beat.played.0.saturating_sub(last.played.0));
+            if worst.as_ref().is_none_or(|w| played > w.played) {
+                worst = Some(Dull {
+                    played,
+                    from: last,
+                    after: name.to_owned(),
+                    until: next.to_owned(),
+                });
+            }
+            (last, name) = (beat, next);
+        }
+        worst
+    }
+}
+
+/// The value at `percent` of `sorted` (nearest rank); `None` when empty.
+#[must_use]
+pub fn quantile<T: Copy>(sorted: &[T], percent: usize) -> Option<T> {
+    let rank = (sorted.len() * percent).div_ceil(100).max(1);
+    sorted.get(rank - 1).copied()
+}
+
+/// Plays `persona` on `content` from `seed` until the last of `windows`
+/// (ascending, since the first launch), with a checkpoint at each.
+#[must_use]
+pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Steps]) -> Report {
+    let sim = Sim::new(Arc::clone(content), seed);
+    let locked = content
+        .actions
+        .iter()
+        .filter(|&(a, d)| runs(d.kind) && !d.hidden && !sim.unlocked(a))
+        .map(|(a, _)| a)
+        .collect();
+    let mut log = Log {
+        content: Arc::clone(content),
+        report: Report::default(),
+        made: BTreeMap::new(),
+        now: Beat::default(),
+        clock: Steps::default(),
+        live: true,
+    };
+    for item in content
+        .items
+        .names
+        .ids()
+        .filter(|&i| sim.world.bank.owns(i))
+    {
+        // What a new world starts with is no news.
+        let key = format!("got.{}", content.items.names.name(item));
+        log.report.firsts.insert(key, Beat::default());
+    }
+    let mut bot = Bot {
+        sim,
+        log,
+        style: persona.style,
+        windows: windows.to_vec(),
+        locked,
+        turn: 0,
+        fights: 0,
+        since: Steps::default(),
+    };
+    let legs = persona.day.iter().filter(|(at, away)| at + away > 0);
+    for &(at_screen, away) in legs.cycle() {
+        if bot.over() {
+            break;
+        }
+        bot.visit(Steps::secs(at_screen).0);
+        bot.leave(Steps::secs(away).0);
+    }
+    bot.log.report
+}
+
+/// Whether the rules run actions of `kind` yet.
+fn runs(kind: ActionKind) -> bool {
+    matches!(kind, ActionKind::Gather | ActionKind::Make)
+}
+
+/// Whether the rules run `def` yet and it makes `item`.
+fn gives(def: &ActionDef, item: ItemId) -> bool {
+    runs(def.kind) && def.outputs.iter().any(|o| o.item == item)
+}
+
+/// The sink: turns events into marks, on both clocks.
+struct Log {
+    content: Arc<Content>,
+    report: Report,
+    /// Instances made, by item.
+    made: BTreeMap<ItemId, u32>,
+    /// The time of the events coming in.
+    now: Beat,
+    /// Simulated time at `now`.
+    clock: Steps,
+    /// Whether the bot is at the screen.
+    live: bool,
+}
+
+impl Log {
+    fn mark(&mut self, key: String, news: bool) {
+        if self.report.firsts.contains_key(&key) {
+            return;
+        }
+        if news {
+            self.report.news.push((self.now, key.clone()));
+        }
+        self.report.firsts.insert(key, self.now);
+    }
+
+    fn got(&mut self, item: ItemId) {
+        let key = format!("got.{}", self.content.items.names.name(item));
+        self.mark(key, true);
+    }
+}
+
+impl Sink for Log {
+    fn now(&mut self, now: Steps) {
+        let passed = now.0.saturating_sub(self.clock.0);
+        self.clock = now;
+        self.now.wall = self.now.wall.plus(passed);
+        if self.live {
+            self.now.played = self.now.played.plus(passed);
+        }
+    }
+
+    fn push(&mut self, e: Event) {
+        match e {
+            Event::Whole { skill, level } => {
+                self.report.wholes.push(self.now);
+                self.mark("whole".to_owned(), false);
+                let name = self.content.skills.names.name(skill);
+                self.mark(format!("skill.{name}.{level}"), level.is_multiple_of(10));
+            }
+            Event::Got { key, .. } => self.got(key.item),
+            Event::Bought { item, .. } => self.got(item),
+            Event::Made { item, ql, .. } => {
+                *self.made.entry(item).or_insert(0) += 1;
+                self.got(item);
+                let content = &self.content;
+                // A pelt is a tool too, but a drop: only what an action
+                // makes counts.
+                if content.items.get(item).tool.is_some()
+                    && content.actions.iter().any(|(_, d)| gives(d, item))
+                {
+                    self.mark("made_tool".to_owned(), false);
+                    for at in TOOL_QL.into_iter().filter(|at| ql.0 >= at * Ql::SCALE) {
+                        self.mark(format!("tool_ql.{at}"), true);
+                    }
+                }
+            }
+            Event::Broke { item } => {
+                let key = format!("broke.{}", self.content.items.names.name(item));
+                self.mark(key, false);
+            }
+            Event::Combat(CombatEvent::Killed { creature, .. }) => {
+                self.mark("kill".to_owned(), false);
+                let key = format!("kill.{}", self.content.creatures.names.name(creature));
+                self.mark(key, true);
+            }
+            Event::Stopped { why } => {
+                let why = match why {
+                    StopReason::UntilMet => return,
+                    StopReason::OutOfInputs(_) => "out_of_inputs",
+                    StopReason::NoTool(_) | StopReason::ToolBroke(_) => "tool_broke",
+                    StopReason::BankFull => "bank_full",
+                    StopReason::Died => "died",
+                    StopReason::Rule(_) => "rule",
+                };
+                *self.report.stops.entry(why).or_insert(0) += 1;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A bot at play.
+struct Bot {
+    sim: Sim,
+    log: Log,
+    style: Style,
+    windows: Vec<Steps>,
+    /// Actions not open yet.
+    locked: Vec<ActionId>,
+    /// Jobs picked at the screen so far, the first tries of an action not
+    /// counted.
+    turn: u32,
+    /// Fights picked so far.
+    fights: u32,
+    /// When the present job was picked (simulated time).
+    since: Steps,
+}
+
+impl Bot {
+    /// Whether the last window has ended.
+    fn over(&self) -> bool {
+        self.log.report.checkpoints.len() >= self.windows.len()
+    }
+
+    /// Checkpoints for the windows that have ended.
+    fn check_windows(&mut self) {
+        while let Some(&end) = self.windows.get(self.log.report.checkpoints.len()) {
+            if self.log.now.wall < end {
+                break;
+            }
+            self.log.report.checkpoints.push(Checkpoint {
+                at: self.log.now,
+                skills: self.sim.world.skills.clone(),
+                coins: self.sim.world.coins,
+            });
+        }
+    }
+
+    /// `steps` pass, sampled each `SLICE`.
+    fn pass(&mut self, mut steps: u64) {
+        while steps > 0 && !self.over() {
+            let slice = steps.min(SLICE);
+            steps -= slice;
+            let advance = Command::Advance {
+                steps: Steps(slice).clamp_u32(),
+            };
+            // `Advance` is refused only during an away run: never here.
+            let _ = self.sim.apply_to(&advance, &mut self.log);
+            let shares = if self.log.live {
+                &mut self.log.report.live
+            } else {
+                &mut self.log.report.away
+            };
+            match self.sim.world.activity {
+                Activity::Working(_) | Activity::Fighting(_) => shares.busy += slice,
+                Activity::Resting { .. } => shares.rest += slice,
+                Activity::Idle | Activity::Dead { .. } => shares.idle += slice,
+            }
+            let sim = &self.sim;
+            let (open, locked) = self.locked.iter().partition(|&&a| sim.unlocked(a));
+            self.locked = locked;
+            let open: Vec<ActionId> = open;
+            for action in open {
+                let key = format!("open.{}", self.sim.content.actions.names.name(action));
+                self.log.mark(key, true);
+            }
+            self.check_windows();
+        }
+    }
+
+    /// `steps` at the screen.
+    fn visit(&mut self, mut steps: u64) {
+        self.log.live = true;
+        while steps > 0 && !self.over() {
+            let look = steps.min(LOOK);
+            if self.idle() {
+                self.pick(TASK, BATCH);
+            }
+            self.pass(look);
+            steps -= look;
+        }
+    }
+
+    /// `steps` away: a long job, then as much of it as the cap credits.
+    fn leave(&mut self, steps: u64) {
+        if self.over() {
+            return;
+        }
+        let credited = steps.min(Steps::secs(self.sim.content.tuning.core.offline_cap).0);
+        if !matches!(self.sim.world.activity, Activity::Dead { .. }) {
+            self.pick(credited, u64::MAX);
+        }
+        self.log.live = false;
+        self.pass(credited);
+        if !self.over() {
+            self.log.now.wall = self.log.now.wall.plus(steps - credited);
+            self.check_windows();
+        }
+    }
+
+    /// Whether the bot is free for a job: idle, or long enough in a fight.
+    fn idle(&self) -> bool {
+        match self.sim.world.activity {
+            Activity::Idle => true,
+            Activity::Fighting(_) => self.sim.world.now.0 >= self.since.0 + TASK,
+            _ => false,
+        }
+    }
+
+    /// Picks and starts a job of about `task` steps, at most `batch`
+    /// attempts; selling and buying on the way take no time.
+    fn pick(&mut self, task: u64, batch: u64) {
+        for _ in 0..16 {
+            let Some(command) = self.decide(task, batch) else {
+                self.log.mark("stuck".to_owned(), false);
+                return;
+            };
+            let job = matches!(command, Command::Start { .. } | Command::Fight(_));
+            let routine = batch != u64::MAX && self.untried().is_none();
+            if self.sim.apply_to(&command, &mut self.log).is_err() {
+                return;
+            }
+            if job {
+                self.turn += u32::from(routine);
+                self.fights += u32::from(matches!(command, Command::Fight(_)));
+                self.since = self.sim.world.now;
+                return;
+            }
+        }
+    }
+
+    /// The next command: tidy the bank, replace a worn tool, then what the
+    /// persona wants, then anything at all.
+    fn decide(&self, task: u64, batch: u64) -> Option<Command> {
+        let job = Job { task, batch };
+        self.tidy()
+            .or_else(|| self.upkeep(job))
+            .or_else(|| match self.style {
+                Style::Focused(skill) => self.train(skill, job, 0),
+                _ if batch == u64::MAX => self.train_lowest(ActionKind::Gather, job),
+                Style::Chain => self.next_good(job),
+                Style::Casual => self.bit_of_everything(job),
+            })
+            .or_else(|| self.train_lowest(ActionKind::Gather, job))
+            .or_else(|| self.train_lowest(ActionKind::Make, job))
+            .or_else(|| self.fight())
+    }
+
+    /// Room in the bank: sells all but the best two of each item that
+    /// doesn't stack; short of slots, buys some or sells the biggest stack.
+    fn tidy(&self) -> Option<Command> {
+        let (content, bank) = (&self.sim.content, &self.sim.world.bank);
+        let mut by_item: BTreeMap<ItemId, Vec<(Ql, InstanceId)>> = BTreeMap::new();
+        for (id, i) in &bank.instances {
+            let ql = gear::effective_ql(content, i);
+            by_item.entry(i.item).or_default().push((ql, *id));
+        }
+        let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
+        for owned in by_item.values_mut() {
+            owned.sort_unstable();
+            if owned.len() > 2 {
+                return Some(sale(Holding::Instance(owned[0].1), 1));
+            }
+        }
+        if bank.used() + 3 < bank.slots {
+            return None;
+        }
+        self.buy(|give| matches!(give, Give::BankSlots(_)))
+            .or_else(|| {
+                let (key, stack) = bank.stacks.iter().max_by_key(|(_, s)| s.count)?;
+                Some(sale(Holding::Stack(*key), stack.count))
+            })
+    }
+
+    /// The first offer `wanted` that the bot can pay for.
+    fn buy(&self, wanted: impl Fn(&Give) -> bool) -> Option<Command> {
+        let shops = self.sim.content.shops.iter();
+        shops
+            .flat_map(|(shop, def)| (0u16..).zip(&def.offers).map(move |(n, o)| (shop, n, o)))
+            .filter(|(_, _, offer)| wanted(&offer.give))
+            .map(|(shop, offer, _)| {
+                Command::Shop(ShopCmd::Buy {
+                    shop,
+                    offer,
+                    count: 1,
+                })
+            })
+            .find(|buy| self.sim.check(buy).is_ok())
+    }
+
+    /// Another tool for the first kind whose every one is worn.
+    fn upkeep(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let mut kinds: Vec<ToolKind> = content
+            .actions
+            .iter()
+            .filter(|(a, d)| runs(d.kind) && self.sim.unlocked(*a))
+            .filter_map(|(_, d)| d.tool.as_ref().map(|t| t.kind))
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let job = Job {
+            batch: job.batch.min(BATCH),
+            ..job
+        };
+        kinds.into_iter().find_map(|kind| {
+            let fit = self.sim.world.bank.instances.values().any(|i| {
+                let tool = content.items.get(i.item).tool.as_ref();
+                i.damage < WORN && tool.is_some_and(|t| t.kind == kind)
+            });
+            if fit { None } else { self.tool(kind, job, 0) }
+        })
+    }
+
+    /// A new tool of `kind`: made if something makes one, else bought.
+    fn tool(&self, kind: ToolKind, job: Job, depth: u8) -> Option<Command> {
+        let content = &self.sim.content;
+        let is_kind = |item: ItemId| {
+            let tool = content.items.get(item).tool.as_ref();
+            tool.is_some_and(|t| t.kind == kind)
+        };
+        let made = content
+            .actions
+            .iter()
+            .find(|(_, d)| runs(d.kind) && d.outputs.iter().any(|o| is_kind(o.item)));
+        made.and_then(|(action, _)| self.run(action, 1, job, depth + 1))
+            .or_else(|| self.buy(|give| matches!(give, Give::Item { item, .. } if is_kind(*item))))
+    }
+
+    /// Trains `skill` on its open action with the best gain an hour.
+    fn train(&self, skill: SkillId, job: Job, depth: u8) -> Option<Command> {
+        let actions = self.sim.content.actions_of_skill.get(&skill)?;
+        let mut open: Vec<(Pts, ActionId)> = actions
+            .iter()
+            .filter(|&&a| self.sim.unlocked(a))
+            .filter_map(|&a| Some((self.sim.plan(a, None).ok()?.gain_per_hour, a)))
+            .collect();
+        open.sort_unstable_by(|a, b| b.cmp(a));
+        // The best one it can run or work towards.
+        open.into_iter()
+            .find_map(|(_, a)| self.run(a, u64::MAX, job, depth + 1))
+    }
+
+    /// Trains the lowest skill with an action of `kind`.
+    fn train_lowest(&self, kind: ActionKind, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let mut skills: Vec<(Pts, SkillId)> = content
+            .actions_of_skill
+            .iter()
+            .filter(|(_, all)| all.iter().any(|&a| content.actions.get(a).kind == kind))
+            .map(|(&s, _)| (self.sim.world.skill(s), s))
+            .collect();
+        skills.sort_unstable();
+        skills.into_iter().find_map(|(_, s)| self.train(s, job, 0))
+    }
+
+    /// Makes the finished good made least so far.
+    fn next_good(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let mut goods: Vec<(u32, ActionId)> = content
+            .actions
+            .iter()
+            .filter(|(_, d)| runs(d.kind))
+            .filter_map(|(a, d)| {
+                let good = d
+                    .outputs
+                    .iter()
+                    .find(|o| !content.items.get(o.item).stack)?;
+                Some((self.log.made.get(&good.item).copied().unwrap_or(0), a))
+            })
+            .collect();
+        goods.sort_unstable();
+        goods.into_iter().find_map(|(_, a)| self.run(a, 1, job, 0))
+    }
+
+    /// An action never done that can start now.
+    fn untried(&self) -> Option<ActionId> {
+        let mut actions = self.sim.content.actions.iter();
+        let found = actions.find(|&(a, d)| {
+            !d.hidden
+                && !self.sim.world.familiarity.contains_key(&a)
+                && crate::work::startable(&self.sim, a, None).is_ok()
+        });
+        found.map(|(a, _)| a)
+    }
+
+    /// Something never done; else, in turn, a fight, a good, and the
+    /// lowest gathering and making skills.
+    fn bit_of_everything(&self, job: Job) -> Option<Command> {
+        if let Some(action) = self.untried() {
+            return Some(start(action, 5));
+        }
+        match self.turn % 4 {
+            0 => self.fight(),
+            1 => self.next_good(job),
+            2 => self.train_lowest(ActionKind::Gather, job),
+            _ => self.train_lowest(ActionKind::Make, job),
+        }
+    }
+
+    /// A fight, unwounded: by turns with the weakest creature never beaten
+    /// and with any of the area's.
+    fn fight(&self) -> Option<Command> {
+        let content = &self.sim.content;
+        if self.sim.world.body.wounds >= Ql(10 * Ql::SCALE) {
+            return None;
+        }
+        let beaten = |c| {
+            let key = format!("kill.{}", content.creatures.names.name(c));
+            self.log.report.firsts.contains_key(&key)
+        };
+        let areas = content.areas.iter();
+        let (area, def) = areas
+            .filter(|&(a, _)| combat::engageable(&self.sim, a, None).is_ok())
+            .last()?;
+        let foes = def.foes.iter().map(|&(c, _)| c).filter(|&c| !beaten(c));
+        let next = foes.min_by_key(|&c| content.creatures.get(c).wounds_max);
+        Some(Command::Fight(FightCmd::Engage {
+            area,
+            creature: next.filter(|_| self.fights.is_multiple_of(2)),
+        }))
+    }
+
+    /// The step that gets `want` units of `item`.
+    fn get(&self, item: ItemId, want: u64, job: Job, depth: u8) -> Option<Command> {
+        let content = &self.sim.content;
+        let made = content.actions.iter().find(|(_, d)| gives(d, item));
+        let Some((action, def)) = made else {
+            return self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
+        };
+        let short = want.saturating_sub(self.have(item));
+        let chance = u64::from(self.sim.plan(action, None).ok()?.chance.0).max(1);
+        let each: u64 = def
+            .outputs
+            .iter()
+            .filter(|o| o.item == item)
+            .map(|o| u64::from(o.count.0 + o.count.1))
+            .sum();
+        // Attempts for `short` at the average count and the chance.
+        let one = u64::from(Chance::ONE.0);
+        let attempts = (short * 2 * one).div_ceil(each.max(1) * chance);
+        self.run(action, attempts, job, depth + 1)
+    }
+
+    /// Units (or instances) of `item` in the bank.
+    fn have(&self, item: ItemId) -> u64 {
+        let bank = &self.sim.world.bank;
+        let stacks = bank.stacks.iter().filter(|(k, _)| k.item == item);
+        let instances = bank.instances.values().filter(|i| i.item == item);
+        stacks.map(|(_, s)| s.count).sum::<u64>()
+            + u64::try_from(instances.count()).unwrap_or(u64::MAX)
+    }
+
+    /// The step towards `attempts` of `action`: the skill, the tool or the
+    /// inputs it lacks, else the action itself. It starts once it has
+    /// inputs for half of them, so it doesn't go back for each one.
+    fn run(&self, action: ActionId, attempts: u64, job: Job, depth: u8) -> Option<Command> {
+        if depth > DEPTH {
+            return None;
+        }
+        let content = &self.sim.content;
+        let def = content.actions.get(action);
+        if let Some(req) = self.sim.first_unmet(&def.requires) {
+            return match req {
+                Req::Skill(skill, _) => self.train(*skill, job, depth + 1),
+                _ => None,
+            };
+        }
+        let plan = self.sim.plan(action, None).ok()?;
+        for missing in &plan.missing {
+            if let Refusal::NoTool(kind) = missing {
+                return self.tool(*kind, job, depth + 1);
+            }
+        }
+        let in_task = job.task / u64::from(plan.steps.max(1));
+        let mut attempts = attempts.min(in_task).min(job.batch).max(1);
+        for input in &def.inputs {
+            let (item, each) = match *input {
+                Input::Item { item, count, .. } => (item, u64::from(count)),
+                Input::Tag { tag, count, .. } => (self.tagged(tag)?, u64::from(count)),
+            };
+            let runs = self.have(item) / each.max(1);
+            if runs < attempts.div_ceil(2) {
+                return self.get(item, attempts * each, job, depth + 1);
+            }
+            attempts = attempts.min(runs);
+        }
+        let ready = plan.missing.is_empty();
+        ready.then(|| start(action, u32::try_from(attempts).unwrap_or(u32::MAX)))
+    }
+
+    /// The item of `tag` to use: the one there is most of, else the first.
+    fn tagged(&self, tag: TagId) -> Option<ItemId> {
+        let items = self.sim.content.items_with_tag.get(&tag)?;
+        let most = items.iter().rev().max_by_key(|&&i| self.have(i))?;
+        Some(*most)
+    }
+}
+
+/// How big a job: its length, and its most attempts.
+#[derive(Clone, Copy)]
+struct Job {
+    task: u64,
+    batch: u64,
+}
+
+fn start(action: ActionId, attempts: u32) -> Command {
+    Command::Start {
+        action,
+        target: None,
+        until: Until::Count(attempts),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::fixtures;
+
+    const HOUR: Steps = Steps::secs(3_600);
+    const DAY: Steps = Steps::secs(86_400);
+
+    fn personas(content: &Content) -> Vec<Persona> {
+        let skill = content.skills.names.get("woodcutting").unwrap();
+        vec![
+            Persona::focused("woodcutting".to_owned(), skill),
+            Persona::chain(),
+            Persona::casual(),
+        ]
+    }
+
+    #[test]
+    fn one_seed_plays_one_way_and_every_step_is_counted() {
+        let content = fixtures::tiny();
+        for persona in personas(&content) {
+            let report = play(&content, &persona, 7, &[HOUR, DAY]);
+            assert_eq!(report, play(&content, &persona, 7, &[HOUR, DAY]));
+            let last = &report.checkpoints[1];
+            assert_eq!(report.checkpoints.len(), 2, "{}", persona.name);
+            assert!(last.at.wall >= DAY && last.at.wall.0 < DAY.0 + SLICE);
+            let live = report.live;
+            let at_screen: u64 = persona.day.iter().map(|d| Steps::secs(d.0).0).sum();
+            assert_eq!(live.busy + live.rest + live.idle, at_screen);
+            assert_eq!(last.at.played.0, at_screen);
+        }
+    }
+
+    #[test]
+    fn a_focused_bot_trains_its_skill() {
+        let content = fixtures::tiny();
+        let persona = &personas(&content)[0];
+        let report = play(&content, persona, 1, &[HOUR]);
+        let Style::Focused(skill) = persona.style else {
+            panic!("focused");
+        };
+        let points = report.checkpoints[0].skills[usize::from(skill.0)];
+        assert!(points > content.skills.get(skill).start, "{points:?}");
+        assert!(report.live.busy > report.live.idle * 4, "{report:?}");
+        assert!(report.firsts.contains_key("whole"));
+        // What the world started with is no news.
+        assert!(report.news.iter().all(|(_, n)| n != "got.hatchet"));
+    }
+
+    #[test]
+    fn away_time_beyond_the_cap_moves_only_the_wall() {
+        let content = fixtures::tiny();
+        let cap = content.tuning.core.offline_cap;
+        let persona = Persona {
+            name: "gone".to_owned(),
+            day: vec![(60, cap * 2)],
+            style: Style::Chain,
+        };
+        let end = Steps::secs(60 + cap * 2);
+        let report = play(&content, &persona, 3, &[end]);
+        let away = report.away.busy + report.away.rest + report.away.idle;
+        assert_eq!(away, Steps::secs(cap).0);
+        assert_eq!(report.checkpoints[0].at.wall, end);
+        assert_eq!(report.checkpoints[0].at.played, Steps::secs(60));
+    }
+
+    #[test]
+    fn a_persona_with_no_time_plays_nothing() {
+        let persona = Persona {
+            name: "none".to_owned(),
+            day: vec![(0, 0)],
+            style: Style::Casual,
+        };
+        let report = play(&fixtures::tiny(), &persona, 1, &[HOUR]);
+        assert_eq!(report.checkpoints, []);
+    }
+
+    #[test]
+    fn dullest_is_the_longest_gap_at_the_screen() {
+        let beat = |wall, played| Beat {
+            wall: Steps(wall),
+            played: Steps(played),
+        };
+        let checkpoint = |at| Checkpoint {
+            at,
+            skills: Vec::new(),
+            coins: Coins(0),
+        };
+        let report = Report {
+            news: vec![
+                (beat(10, 10), "a".to_owned()),
+                // Away in between: long on the wall, short at the screen.
+                (beat(500, 15), "b".to_owned()),
+                (beat(530, 45), "c".to_owned()),
+            ],
+            checkpoints: vec![checkpoint(beat(100, 12)), checkpoint(beat(540, 55))],
+            ..Report::default()
+        };
+        let first = report.dullest(0).unwrap();
+        assert_eq!((first.played, first.until.as_str()), (Steps(10), "a"));
+        let second = report.dullest(1).unwrap();
+        assert_eq!(second.played, Steps(30));
+        assert_eq!((second.after.as_str(), second.until.as_str()), ("b", "c"));
+        assert_eq!(report.dullest(2), None);
+    }
+
+    #[test]
+    fn quantiles_are_the_nearest_rank() {
+        let of = |n: u32| (1..=n).collect::<Vec<_>>();
+        let three = |v: &[u32]| [10, 50, 90].map(|q| quantile(v, q));
+        assert_eq!(three(&of(10)), [Some(1), Some(5), Some(9)]);
+        assert_eq!(three(&of(1)), [Some(1); 3]);
+        assert_eq!(three(&[]), [None; 3]);
+    }
+}

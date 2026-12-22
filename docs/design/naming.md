@@ -1,14 +1,21 @@
 # Names: the title, the renames, our words
 
-Status: Proposed by the agent, 2026-12-19; Nick to confirm
+Status: the title is decided (2026-12-21, tickets 0007 and 0113); the rest is
+proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
 > "no it will not be the final title we can brainstorm other titles before
 > launch keep it as a variable to easily change"
 
-(Nick's answer when asked whether to keep "Wurmvor Idle" as the in-game
-title. The rest of this file is an agent proposal.)
+(Nick's answer when asked whether to keep the working title "Wurmvor Idle" as
+the in-game title, 2026-12-19.)
+
+> "we can use Tarrowby Idle and u can swap it all over incl repo name & readme
+> etc"
+
+(Nick, 2026-12-21, having bought `tarrowby.com`. The rest of this file is an
+agent proposal.)
 
 ## 1. The title is one variable
 
@@ -16,15 +23,25 @@ title. The rest of this file is an agent proposal.)
   `app.name`, with the web page title kept equal to it by a test).
 - Every piece of player text writes **`{game}`** instead of the name, and the
   game fills it in. No art, file name, save or text hard-codes it.
-- The working title is **"Wurmvor Idle"**. It **will not ship**: "Wurm" is
+- The title is **"Tarrowby Idle"**, a made-up village name plus the genre; the
+  logo and the title screen's art may say just "Tarrowby". The app id
+  (`com.ibasho.tarrowby`) and the save folder (`tarrowby`) are named after it.
+- The old working title, "Wurmvor Idle", **does not ship**: "Wurm" is
   Code Club AB's trademark, and the name leans on Melvor's.
-- Before the first build anyone else plays, two hidden ids must also be
-  final (the app id and the save folder name), because changing them later
-  orphans saves (D06).
+- The app id and the save folder never change from here: a change orphans
+  players' saves (D06).
 
-### A starting list for the title brainstorm
+### What was checked, 2026-12-21
 
-Not checked for trademarks yet; only a seed for Nick's own ideas.
+No game or app called Tarrowby on Steam, the App Store, Google Play or
+itch.io, and no US trademark with that exact word. "Tarrowby Holdings" has a
+website about investments, outside games. Not checked: trademarks outside the
+US, and similar-sounding ones. A lawyer's search is still worth having before
+the store page is public (ticket 0112).
+
+### The first list for the title brainstorm
+
+Kept as a record; none was chosen.
 
 | Title | Why |
 |---|---|

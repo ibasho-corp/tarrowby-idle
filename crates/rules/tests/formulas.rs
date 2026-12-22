@@ -174,8 +174,16 @@ fn sawing_planks_worked_example() {
     assert_eq!(plan.steps, 226);
     assert_eq!(plan.takes.len(), 1);
     assert_eq!(
-        (plan.takes[0].key, plan.takes[0].count, plan.takes[0].ql),
-        (StackKey::common(log), 1, Ql(300_000))
+        (
+            plan.takes[0].from.clone(),
+            plan.takes[0].count,
+            plan.takes[0].ql
+        ),
+        (
+            rules::work::Source::Stack(StackKey::common(log)),
+            1,
+            Ql(300_000)
+        )
     );
     // Making: the lower of ql_cap_make(3.1) = 7.945 and the logs' 30 plus
     // the saw's term (its +2 read as quality).

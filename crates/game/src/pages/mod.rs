@@ -342,10 +342,10 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         .takes
         .iter()
         .map(|take| {
-            let item = content.items.get(take.key.item);
+            let item = content.items.get(take.item);
             StackChip {
                 icon: IconRef::new(item.icon.clone()),
-                name: item_name(content, take.key.item, text),
+                name: item_name(content, take.item, text),
                 count: fmt.count(i64::from(take.count)),
                 ql: fmt.ql(take.ql.0),
             }
