@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rules::event::StopReason;
 
 use crate::pages::bank::BankUi;
+use crate::pages::bench_list::BenchUi;
 use crate::pages::combat::LootLine;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
@@ -36,7 +37,7 @@ pub struct UiState {
     pub folded: BTreeSet<String>,
     /// Each page's list scrolled by rows.
     pub scrolls: BTreeMap<PageRef, u16>,
-    /// The row or item picked on each page.
+    /// The row or item picked on each sheet of skills.
     pub selection: BTreeMap<PageRef, u16>,
     /// The modal open over the page.
     pub modal: Option<ModalOpen>,
@@ -48,6 +49,8 @@ pub struct UiState {
     pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
     pub bank: BankUi,
+    /// The workbenches' picked recipes and long lists' filters (ticket 0412).
+    pub bench: BenchUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
     /// The last kill and its drops, for the combat page.
@@ -82,6 +85,7 @@ impl UiState {
             toasts: Toasts::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
+            bench: BenchUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),
             notice: None,

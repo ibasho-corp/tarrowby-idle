@@ -16,10 +16,12 @@
 //! the pointer.
 
 pub mod bank;
+pub mod bench_list;
 pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod food;
+pub mod search;
 pub mod settings;
 pub mod sheet;
 pub mod shop;

@@ -28,6 +28,12 @@ const SLICE: u32 = game::session::SLICE_STEPS;
 /// A day, in seconds.
 const DAY: u64 = 86_400;
 
+/// The page with a recipe list as long as the game's will be, and the same
+/// with only what can be made now, and with a search typed.
+const LONG: &str = "click_card_0__sidebar_cooking__tab_0";
+const LONG_CAN_MAKE: &str = "click_card_0__sidebar_cooking__tab_0__button_51";
+const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
+
 /// The median of `runs` timings of `work`, each on its own `make`.
 fn median<T>(runs: usize, make: impl Fn() -> T, work: impl Fn(&mut T)) -> Duration {
     let mut times: Vec<Duration> = (0..runs)
@@ -123,11 +129,20 @@ fn run() -> Result<bool, String> {
         ("a frame, a workbench", "click_card_0__sidebar_smithing"),
         ("a frame, a full bank", "click_card_0__sidebar_bank"),
         ("a frame, a fight", "click_sidebar_combat__creature_1"),
+        ("a frame, 350 recipes", LONG),
+        ("a frame, 350, can make", LONG_CAN_MAKE),
+        ("a frame, 350, a search", LONG_SEARCH),
     ] {
         let mut h: Harness<game::Data> = game::game().harness();
         h.keys("Enter");
         if what.ends_with("bank") {
             h.show_debug("cheat_hoard");
+        }
+        if page.starts_with(LONG) {
+            h.show_debug("cheat_long_list");
+            h.show_debug("cheat_skill_50");
+            h.show_debug("cheat_hoard");
+            h.steps(3);
         }
         h.show_debug(page);
         h.steps(30);

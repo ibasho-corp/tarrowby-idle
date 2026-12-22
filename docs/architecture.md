@@ -1483,8 +1483,9 @@ pub struct CardView { #[serde(skip)] pub id: u16, pub action: String, pub name: 
                       pub active: bool, pub new: bool /* never done yet */ }
 pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView>,
                        pub labels: PlanLabels, pub page: String }
-pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8, pub recipes: Vec<RecipeRow>,
-                           pub selected: u16, pub detail: Option<Box<RecipeDetail>>,
+pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8,
+                           pub count: u16, pub first: u16, pub recipes: Vec<RecipeRow>, // a long list's rows on screen (0412)
+                           pub selected: Option<u16>, pub filters: Option<Box<FiltersView>>, pub detail: Option<Box<RecipeDetail>>,
                            pub labels: PlanLabels, pub takes: String, pub bounds: String }
 pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
                           pub bounds: Vec<BoundView>,   // what sets the quality: skill cap · inputs · tool

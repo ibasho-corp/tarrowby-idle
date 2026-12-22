@@ -155,7 +155,9 @@ and the homestead for every page still to come.
   figures it can't use.
 - **The workbench**: the recipes in a list on the leather, the picked one
   on a sheet of vellum, its pattern, and a patch of leather under it to do
-  it on. Under a short list, what the thing made goes into, a click away. The
+  it on. Under a short list, what the thing made goes into, a click away. A
+  long one has low rows of one line, its filters on straps over it, the one
+  that is on lit, and a menu of them on leather. The
   pattern says what sets the quality, and marks it on a rule
   from nothing to a hundred in the bands' colours.
 
