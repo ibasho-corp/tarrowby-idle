@@ -86,7 +86,7 @@
         ],
         scroll: (
             first: 0,
-            shown: 16,
+            shown: 24,
             of: 6,
         ),
         chars: [

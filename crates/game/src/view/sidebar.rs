@@ -100,8 +100,9 @@ pub enum RowRef {
     Fixed(PageRef),
 }
 
-/// The least and the most a row of the sidebar's list is tall, in pixels.
-pub const ROW_PX: (i32, i32) = (24, 36);
+/// The least and the most a row of the sidebar's list is tall, in pixels:
+/// one height, so many skills show at once (Nick, 2026-12-21).
+pub const ROW_PX: (i32, i32) = (24, 24);
 
 /// The sidebar's parts: the title over a rule, the list, and the
 /// characteristics side by side under another.
@@ -499,10 +500,9 @@ mod tests {
         assert_eq!(parts.list.cells, Rect::new(0, 4, 28, 37));
         assert_eq!(parts.rule.cells.y, 41);
         assert_eq!(parts.footer.cells, Rect::new(0, 42, 28, 3));
-        // 592 pixels: few rows are as tall as they get, more shrink to
-        // fit, and past what fits at the least height the list scrolls.
-        assert_eq!((parts.row_px(12), parts.list_rows(12)), (36, 16));
-        assert_eq!((parts.row_px(20), parts.list_rows(20)), (28, 21));
+        // 592 pixels: a row is as tall however many there are, and past
+        // what fits the list scrolls.
+        assert_eq!((parts.row_px(12), parts.list_rows(12)), (24, 24));
         assert_eq!((parts.row_px(45), parts.list_rows(45)), (24, 24));
     }
 }

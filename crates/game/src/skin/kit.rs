@@ -421,9 +421,6 @@ impl<'a> Kit<'a> {
 
     /// A patch of leather over `r`.
     pub fn patch(&mut self, r: PxRect, kind: Patch) {
-        if kind == Patch::Running {
-            self.glow(r.x + r.w / 2, r.y + r.h / 2, r.w.max(r.h) * 3 / 2, 90);
-        }
         self.fill(
             Rect::new(r.x + S2 / 2, r.y + r.h, r.w - S2 / 2, 4),
             Ink::Shade,
@@ -674,6 +671,32 @@ impl<'a> Kit<'a> {
         self.buf.add_sprite(sprite);
     }
 
+    /// [`Kit::glow`] kept inside `within`: none of it falls outside.
+    pub fn glow_in(&mut self, x: i32, y: i32, size: i32, strength: u8, within: PxRect) {
+        let Some(piece) = self.piece(Piece::Glow) else {
+            return;
+        };
+        let from = PxRect::from(piece.rect);
+        let half = size / 2;
+        let whole = Rect::new(x - half, y - half, size, size);
+        let (left, wide) = clip(whole.x, size, from.w, within.x, within.x + within.w);
+        let (top, tall) = clip(whole.y, size, from.h, within.y, within.y + within.h);
+        if wide <= 0 || tall <= 0 {
+            return;
+        }
+        let part = Rect::new(from.x + left, from.y + top, wide, tall);
+        let dest = Rect::new(
+            whole.x + left * size / from.w,
+            whole.y + top * size / from.h,
+            wide * size / from.w,
+            tall * size / from.h,
+        );
+        let mut sprite = Sprite::new(piece.image, part, dest, self.layer);
+        sprite.blend = Blend::Add;
+        sprite.opacity = strength;
+        self.buf.add_sprite(sprite);
+    }
+
     /// A wash of light over `r`: what the pointer is over.
     pub fn sheen(&mut self, r: PxRect, strength: u8) {
         let Some(p) = self.piece(Piece::White) else {
@@ -695,13 +718,13 @@ impl<'a> Kit<'a> {
     }
 
     /// The lamp, 48 by 88 from `(x, y)`: lit while something runs, its
-    /// light moving with the time.
-    pub fn lamp(&mut self, x: i32, y: i32, lit: bool) {
+    /// light moving with the time and never leaving `within`.
+    pub fn lamp(&mut self, x: i32, y: i32, lit: bool, within: PxRect) {
         if lit {
             let part = u32::from(motion::flicker(self.look.now()));
             let of = |most: u32| u8::try_from(most * part / 100).unwrap_or(u8::MAX);
-            self.glow(x + 24, y + 56, 520, of(80));
-            self.glow(x + 24, y + 56, 190, of(190));
+            self.glow_in(x + 24, y + 56, 520, of(80), within);
+            self.glow_in(x + 24, y + 56, 190, of(190), within);
         }
         let piece = if lit { Piece::LampOn } else { Piece::LampOff };
         if !self.stamp(piece, x, y) {
@@ -883,8 +906,27 @@ fn part(w: i32, done: u64, of: u64) -> i32 {
     i32::try_from(filled / 2 * 2).unwrap_or(w)
 }
 
+/// The cells of a picture `cells` long, drawn `size` long from `at`, that
+/// lie wholly between `low` and `high`: the first, and how many.
+fn clip(at: i32, size: i32, cells: i32, low: i32, high: i32) -> (i32, i32) {
+    if size <= 0 || cells <= 0 {
+        return (0, 0);
+    }
+    let first = ((low - at).max(0) * cells + size - 1) / size;
+    let end = ((high - at).clamp(0, size) * cells) / size;
+    (first, end - first)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_clipped_picture_stays_between_its_bounds() {
+        assert_eq!(super::clip(0, 100, 10, 0, 100), (0, 10), "all of it");
+        assert_eq!(super::clip(0, 100, 10, 15, 100), (2, 8), "cut at its start");
+        assert_eq!(super::clip(-50, 100, 10, 0, 27), (5, 2), "cut at both ends");
+        assert!(super::clip(0, 100, 10, 200, 300).1 <= 0, "outside");
+    }
+
     use super::*;
     use crate::skin::glyph::GlyphSkin;
     use shuyi::prelude::{ConsoleSpec, Rgb};
@@ -972,7 +1014,7 @@ mod tests {
             |kit, r| kit.tag(r, true),
             |kit, r| kit.scene("woodcutting", r),
             |kit, r| kit.bar(r, 1, 2, Tone::Work),
-            |kit, r| kit.lamp(r.x, r.y, true),
+            |kit, r| kit.lamp(r.x, r.y, true, r),
         ];
         for (n, draw) in all.into_iter().enumerate() {
             let buf = painted(None, |kit| draw(kit, r));

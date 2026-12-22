@@ -139,7 +139,8 @@ pub fn head(
         Head::Scene => place.y + S2,
         Head::Plain => place.y - S2,
     };
-    kit.lamp(r.x + LAMP_X, top, lit);
+    // Its light stays in the head: the page under it has its own.
+    kit.lamp(r.x + LAMP_X, top, lit, place);
     let x = r.x + NAME_X;
     let line = kit.line_height(Face::Display);
     let Some(skill) = &view.skill else {

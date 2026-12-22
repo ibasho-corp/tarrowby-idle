@@ -157,9 +157,9 @@ fn every_screen_paints_through_the_skin_of_the_games_files() {
     assert!(framed(&h), "the title's frame");
     click_key(&mut h, "title.new_game");
     assert!(!framed(&h));
-    // The page's icon, at 2x in its sidebar row.
+    // The page's icon, at its own size in its sidebar row.
     let sides: Vec<i32> = of_cell(&h, 2).iter().map(|s| s.dest.w).collect();
-    assert_eq!(sides, [32]);
+    assert_eq!(sides, [16]);
     // The cards' logs, large.
     let logs = of_cell(&h, 1);
     assert_eq!(logs.len(), 3, "a card for each tree");

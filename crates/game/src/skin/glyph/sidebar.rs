@@ -22,7 +22,7 @@ use crate::view::sidebar::{RowKind, SidebarParts, SidebarRow, SidebarView};
 /// The strap's cut edge at its right, stitches and all, and what a row
 /// leaves free at its left.
 const EDGE: i32 = 14;
-/// A row from this tall has its icon twice as large and its skill's line.
+/// A row from this tall has its icon twice as large.
 const TALL: i32 = 32;
 
 /// Paints `view` in `region`.
@@ -119,8 +119,9 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     let x = icon.x + side + S2;
     let mut end = r.x + r.w - S3 + 2;
     // The line under the name takes its foot.
-    let line = tall && row.level.is_some();
-    let y = kit.middle(Face::Body, r) - if line { 3 } else { 0 };
+    let line = row.level.is_some();
+    let lift = i32::from(line) * if tall { 3 } else { 1 };
+    let y = kit.middle(Face::Body, r) - lift;
     if let Some(level) = row.level {
         let ink = if row.current {
             Ink::Ochre
@@ -132,7 +133,8 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
         if line {
             let done = u64::from(level.micro);
             let w = r.x + r.w - 46 - x;
-            kit.line(x, r.y + r.h - 9, w, done, u64::from(Level::SCALE));
+            let low = if tall { 9 } else { 3 };
+            kit.line(x, r.y + r.h - low, w, done, u64::from(Level::SCALE));
         }
     }
     let ink = if row.current {

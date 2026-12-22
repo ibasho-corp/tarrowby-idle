@@ -155,7 +155,7 @@ fn sheets(kit: &mut Kit<'_>, r: Rect) {
     let place = Rect::new(drawer.x, y + 200, 500, 128);
     kit.scene(Ink::Moss.name(), place);
     kit.window(place);
-    kit.lamp(place.x + S3, place.y + S3, true);
-    kit.lamp(drawer.x + 400, y, false);
+    kit.lamp(place.x + S3, place.y + S3, true, place);
+    kit.lamp(drawer.x + 400, y, false, drawer);
     kit.rail(drawer.x, y + 340, 500);
 }

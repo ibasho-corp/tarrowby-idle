@@ -11,8 +11,8 @@ Status: Proposed by the agent, 2026-12-21; Nick to confirm
 ## The idea
 
 The game is a craftsman's workshop at dusk, and **the lamp by the page's
-name is lit while you work**. Start something and warm light falls on the
-bench; stop, and the lamp goes out. Every surface is a material that means
+name is lit while you work**. Start something and it warms the head of the
+page, never the cards under it (Nick, 2026-12-21); stop, and it goes out. Every surface is a material that means
 one thing, and light means one thing.
 
 Three directions were drawn as real frames of the game, then judged side by
@@ -20,7 +20,7 @@ side:
 
 | Direction | Verdict |
 | --------- | ------- |
-| **The workshop by lamplight** (leather, oak, copper, painted dusk scenes) | **Chosen.** The richest to look at, the warmest, and the only one whose every part (jobs, slots, reports) had a material of its own |
+| **The workshop by lamplight** (leather, oak, copper, painted dusk scenes) | **Chosen (Nick, 2026-12-21).** The richest to look at, the warmest, and the only one whose every part (jobs, slots, reports) had a material of its own |
 | Dusk on the claim (dark map sheets over a full-screen homestead) | Lovely land, small cards. **Kept from it:** a painted place for *every* page with the homestead as the default, "only one thing on screen burns", light that spills from the running card |
 | The field book (pale paper, serif type, no frames) | The easiest to read, the least like a game. **Kept from it:** a real type scale, facts as *label at the left, value at the right*, a page's name as the biggest thing on it, two decimals but in the page's head, words instead of abbreviations |
 
@@ -84,8 +84,8 @@ To bake one again: `cargo shuyi text-font files-src/display.ttf <folder>
 
 4, 8, 16, 24. A page's margin 16, between cards 12, inside a patch 22 (past
 the stitches). A button is 32 tall, a line of facts 24, a bar of work 18, a
-meter 12. Click targets are 28 or more tall, but the sidebar's rows, which
-shrink to 24 before its list scrolls.
+meter 12. Click targets are 28 or more tall, but the sidebar's rows: 24, so
+many skills show at once (Nick, 2026-12-21).
 
 ## The kit
 
@@ -117,7 +117,7 @@ the trader's cart, and the homestead for every other page.
 | Over | a wash of light; a card or a slot gets a line of flame too |
 | Held | a button's bevel turns over and its words go down two pixels |
 | Chosen | a lit tag, or a lit tray |
-| Running | bright corners, lit stitches, light behind |
+| Running | bright corners, lit stitches; no light behind |
 | Locked | grey stitches, dim words, the reason in rust |
 
 ## Motion
