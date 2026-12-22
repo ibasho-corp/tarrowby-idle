@@ -43,7 +43,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Actions and time: timers, success chance, Familiarity, work orders, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01) + to file | Proposed, Nick to confirm |
 | Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | to file (00xx) | Proposed, Nick to confirm |
 | Combat: idle auto-combat, fight modes, focus, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04) + to file | Proposed, Nick to confirm |
-| Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Knacks, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | to file (00xx) | Proposed, Nick to confirm |
+| Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | to file (00xx) | Proposed, Nick to confirm |
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
 | The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07), 0010 + to file | Proposed, Nick to confirm; §5 Controls (mouse only) **decided** 2026-12-20 (0010) |
 | The look: materials, palette, letters, light, motion, the kit | [`look.md`](look.md) | 0504 | Proposed, Nick to confirm |

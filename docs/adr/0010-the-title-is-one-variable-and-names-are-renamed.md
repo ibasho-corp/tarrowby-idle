@@ -19,7 +19,7 @@ Melvor Idle is a UX reference only (AGENTS.md rules 13–15, ADR-0002).
 2. The source MMO's proper nouns (deities, kingdoms, servers, moon
    metals, uniques, spells, meditation paths, coined system names) and
    Melvor's names never ship; `content/deny.ron` makes validation refuse
-   them; our names are Spark, Rested, Knack, Familiarity, Homestead and
+   them; our names are Spark, Rested, Talent, Familiarity, Homestead and
    the renamed characteristics (Might, Endurance, Finesse, Reason,
    Quickness, Resolve, Attunement; Brawn, Wits, Spirit).
 3. Wurmpedia-derived and player-sheet data go to the private repository

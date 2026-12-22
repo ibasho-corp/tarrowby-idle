@@ -63,7 +63,7 @@ Our own group labels and order (not Melvor's Combat / Passive / Non-Combat / Min
 | 25 | Combat | **Siege** | p4 | War machines, Catapults, Trebuchet, Ballista | Late PvE siege-event track: crew war machines vs. raider camps. Tabs: Catapult / Trebuchet / Ballista |
 | 26 | Faith | **Shrine** | p2 | Religion, Prayer, Channeling, Exorcism, Preaching | Pray (daily diminishing faith), sermon, ordain, enchant with favor, cleanse. Tabs: Prayer / Sermons / Channeling / Exorcism |
 | 27 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
-| 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Knacks |
+| 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Talents |
 | 29 | Character | **Tools** | slice | Tools, Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing | Tool skills (gain whenever a tool is used) and the Repair queue for damaged gear. Tabs: Tool skills / Repair |
 | 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
 

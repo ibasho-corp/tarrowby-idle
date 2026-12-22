@@ -25,7 +25,7 @@ balance bots measure.
 | Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, whetstone |
 | Coins | 50c |
 | Bank | 64 slots |
-| Knack | one permanent Knack in a random skill |
+| Talent | one permanent Talent in a random skill |
 | Skills | 1.0 everywhere; characteristics 10 |
 
 A small **guide**, a slip of vellum at the foot of the sidebar, suggests the
@@ -67,7 +67,7 @@ Smithing 1.5. [tune]
 |---|---|
 | 15 min | Smith iron nails; sell a batch to the Trader for your first coins |
 | 20 min | **Combat** appears: large rats at the Woodland Edge. Your hatchet is your weapon. First kill gives meat and a pelt |
-| 25 min | **Cooking**: fry the meat. Eating it reveals its **Knack**: "+10% Mining for 5 minutes". The cookbook remembers |
+| 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
 | 35 min | The **Improve** tab opens (Blacksmithing 5). The pickaxe asks for: hammer, whetstone, **pelt** (from the rat), water, a lump. Improve it from 12 to 20 |

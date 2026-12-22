@@ -12,7 +12,7 @@
     sound_title: "Sound",
     volumes: [
         (
-            label: "Everything",
+            label: "Master",
             value: 100,
             of: 100,
             text: "100",
@@ -48,20 +48,20 @@
         ),
     ],
     playing: None,
-    display_title: "Picture",
+    display_title: "Display",
     fullscreen: Some((
-        label: "Fill the screen",
+        label: "Fullscreen",
         on: false,
         state: "Off",
     )),
     credits_title: "Credits",
     credits: (
-        label: "Read them",
+        label: "View credits",
         enabled: true,
         lit: false,
     ),
-    credits_note: "Who made the music, the letters and the pictures",
-    toasts_title: "Notices to show",
+    credits_note: "Who made the music, fonts and art",
+    toasts_title: "Notifications",
     toasts: [
         (
             kind: Got,
@@ -71,7 +71,7 @@
         ),
         (
             kind: Level,
-            label: "Whole levels",
+            label: "Level ups",
             on: true,
             state: "On",
         ),
@@ -95,7 +95,7 @@
         ),
         (
             kind: Stopped,
-            label: "Work that stopped",
+            label: "When work stops",
             on: true,
             state: "On",
         ),

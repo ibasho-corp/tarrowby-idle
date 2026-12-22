@@ -173,10 +173,10 @@ and in look.
 | **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
-| **Kitchen** | container, heat and ingredient slots, Taste and Cook, the cookbook (Knacks shown once eaten) |
+| **Kitchen** | container, heat and ingredient slots, Taste and Cook, the cookbook (Talents shown once eaten) |
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
-| **Character** | characteristics with 3 decimals, the whole skill tree, Knacks, path and deity |
+| **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
 | **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it and a way to where it rises, and what hasn't begun, dim; the Repair queue |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |

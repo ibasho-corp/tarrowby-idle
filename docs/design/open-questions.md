@@ -79,7 +79,7 @@ How it works: to 30 in a day, 50 in three days, 70 in a week, 90 in a month,
 99 in about 800 hours of the best training (about 7 weeks of twice-a-day
 check-ins), 100 a trophy.
 How it would feel here: early skills fly; late ones are long goals helped by
-Rested, Knacks and parents.
+Rested, Talents and parents.
 
 **C. Wurm-slow: like Wurm Online, where 90+ takes a year or more.**
 How it would feel here: true to the source, but very slow for an idle game.
@@ -168,7 +168,7 @@ How it would feel: a discovery game inside Cooking, without guessing blind.
 How it would feel: rewarding, but people will look recipes up.
 
 **C. All listed: like Melvor Idle and Stardew Valley's recipe list.**
-How it would feel: easy; loses the personal Knack hunt.
+How it would feel: easy; loses the personal Talent hunt.
 
 **My recommendation:** A (`food-and-cooking.md` §5).
 
@@ -178,7 +178,7 @@ How it would feel: easy; loses the personal Knack hunt.
 
 **A. Hunger, Nourishment and the larder, never blocking: like Valheim's food
 buffs, eaten for you.** Meals give a small bonus to every skill, four food
-values with their own perks, and Knacks.
+values with their own perks, and Talents.
 How it would feel: Cooking feeds every skill; forgetting food costs a
 little, never stops you.
 

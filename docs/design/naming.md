@@ -71,7 +71,7 @@ are not.
 | The weapon, shield and fighting-style skills (the set and its small / medium / large / huge ladder) | Small, Large, Huge axe; Two handed sword; Small, Medium, Large maul; Huge club; Long spear; Butchering knife; Small, Medium, Large wooden and metal shield; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Taunting | **Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Skinning knife; Wooden buckler, Round shield, Tall shield, Iron buckler, Heater shield, Tower shield; Footwork, Onslaught, Guard, Bare hands; Shield blows; Goading** since ticket 0512 (proposed; Nick to confirm, open question Q20). Every skill and its id stay |
 | Rarity moment | "Moment of inspiration" | **Spark** |
 | Sleep bonus | Sleep bonus | **Rested** |
-| Affinities | Affinity | **Knack** |
+| Affinities | Affinity | **Talent** |
 | Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Carbs, Protein, Fat, Vitamins** (plain words, a set of our own; Nick, 2026-12-21) |
 | Cooking hints | Lore | **Taste** |
 | Achievements | Journal | **Ledger** |
@@ -119,7 +119,7 @@ distance, Archaeology could become **Delving**.
 | **QL** | quality level, 0-100, on every item |
 | **Spark** | a short window in which work can come out rare |
 | **Rested** | stored double skill gain, earned while away past the cap |
-| **Knack** | +10% gain to one skill: timed from meals, or permanent |
+| **Talent** | +10% gain to one skill: timed from meals, or permanent |
 | **Nourishment** | how well fed you are; a small gain bonus to every skill |
 | **Carbs, Protein, Fat, Vitamins** | the four food values |
 | **Familiarity** | per-action skill from repetition, 0-100, never spent |
@@ -170,6 +170,12 @@ labels). Every proposed name here is new and Nick may replace any of them.
   "this is a Claude-ism and I hate it".
 - Not: objects with feelings ("waiting for a shaft"), "the stuff of", a wise
   closing line, two halves that balance, three things in a row for rhythm.
+- The same goes for every other word in the game: the guide, the menus, the
+  reports. A goal is what to do ("Mine iron ore"), its line where to do it.
+  Nick, 2026-12-22, on "Into the hill": "this reads weird should just be mine
+  iron ore or smth".
+- Use the word other idle games use where there is one ("Max offline
+  progress", "Notifications", "Critical hit").
 - One set, one pattern: four tool heads may say the same thing four times.
 - Every fact is true in the game today: a use it doesn't have isn't promised.
 - Other games are read for how short and plain they are; no line is taken or

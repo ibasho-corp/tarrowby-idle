@@ -153,7 +153,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `farm.rs` | plots, `FarmCmd`; `HOOKS` | T21 |
 | `ranch.rs` | pens, animals, traits, breeding; `RanchCmd`; `HOOKS` | T22, T45 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
-| `kitchen.rs` | recipe discovery, cookbook, knacks; `KitchenCmd` | T44 |
+| `kitchen.rs` | recipe discovery, cookbook, talents; `KitchenCmd` | T44 |
 | `settings.rs` | `SettingCmd` (toggles the rules read) | 0204 |
 | `cheat.rs` | `CheatCmd` (`cfg(feature = "cheats")`) | 0204 |
 | `save/mod.rs` | `SaveFile`, `to_text`, `from_text`, `LoadNotes`, `SaveError` | 0207 |
@@ -791,7 +791,7 @@ Fixed counts: a work completion draws **6** (`success, ql, rarity, fail_kind, lo
 swing **4**, a loot roll **2 per roll**, a spark gap **1**, a spawn **2**. The unused ones are
 spare slots so a later content version can add a roll without shifting anything. Golden tests
 freeze the first 200 outputs of each helper on 3 seeds; changing one is a save version change.
-`mix64(world.seed ^ id_hash)` (stateless) picks personal meal knacks.
+`mix64(world.seed ^ id_hash)` (stateless) picks personal meal talents.
 
 ---
 
@@ -858,7 +858,7 @@ gain = base_gain x steps/600                    linear in attempt time (Wurmpedi
      x chance_factor(chance)                    peak at 50% (Wurmpedia)
      x headroom(skill)
      x (success ? 1 : fail_gain)                0 for no-gain-on-fail skills
-     x Mods.mult(Gain(skill))                   Rested x2, knacks, the meal,
+     x Mods.mult(Gain(skill))                   Rested x2, talents, the meal,
                                                 sweet spot x2 when improving, rarity tick
 gain = min(gain, tuning.gain_cap)               1.000000 per attempt (Wurmpedia)
 ```
@@ -984,7 +984,7 @@ pub struct Buffs { pub on: BTreeMap<BuffId, Buff>, pub rested: Steps, pub save_r
 
 There is no stamina, hunger or rest (ticket 0212): a meal only adds. The larder starts the next
 allowed one when a meal ends (synchronously, invariant 3); its nourishment, from QL and complexity,
-gives gain 1.0..1.1, and its four values are `Mods` (`food-and-cooking.md` §3). Meal knacks (ours for Wurm's meal affinities): eating recipe
+gives gain 1.0..1.1, and its four values are `Mods` (`food-and-cooking.md` §3). Meal talents (ours for Wurm's meal affinities): eating recipe
 `r` adds a timed `+10% gain` buff to `skills[mix64(seed ^ r) % trainable]`, shown "???" until eaten.
 Rested (ours for the sleep bonus): x2 gain, drains while working unless `save_rested`.
 
@@ -1622,7 +1622,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Siege | Combat | Cards | war machines, catapults, trebuchet, ballista | M2 (last) |
 | Shrine | Faith | Shrine | religion, prayer, channeling, exorcism, preaching | M2 |
 | Meditation | Faith | Meditation | meditating | M2 |
-| Character | Character | Character | characteristics, skill tree, knacks | M1 (basic), M3 |
+| Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
 | Tools | Character | Sheet | misc items + tool skills, repairing (Repair queue) | M1 (sheet), M2 |
 | Pastimes | Character | Cards | toys, yoyo, puppeteering | M2 (last) |
 | Bank, Shop | fixed | Bank / Shop | | M1 |
@@ -1709,7 +1709,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
   orphans saves [D06].
 - Wurm's proper nouns (deities, kingdoms, servers, moon metals, uniques, spells, meditation paths,
   "Moment of inspiration", "Sleep bonus", "Affinity") never appear; `content/deny.ron` (private and
-  public) lists them and validation refuses them. Ours: Spark, Rested, Knack, Familiarity,
+  public) lists them and validation refuses them. Ours: Spark, Rested, Talent, Familiarity,
   Homestead, Might/Endurance/Finesse, Reason/Quickness, Resolve/Attunement, Brawn/Wits/Spirit.
   Melvor's names and trade dress (Mastery Pool, Township, Astrology, Slayer, "Welcome Back!", its
   card and pill look) are not used.

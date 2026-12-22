@@ -22,7 +22,7 @@
                         ink: None,
                     ),
                     share: "100%",
-                    drops: "Leaves birch log",
+                    drops: "Drops birch log",
                     threat: Some((
                         level: Easy,
                         word: "Easy",
@@ -38,19 +38,19 @@
         ((
             id: "skill.fighting",
             ink: None,
-        ), "Pick a foe and the blows go on by themselves."),
+        ), "Pick a foe to start. You fight automatically."),
         ((
             id: "char.endurance",
             ink: None,
-        ), "You flee before you fall. Wounds heal in time."),
+        ), "You flee before you die. Wounds heal over time."),
         ((
             id: "item.pelt",
             ink: None,
-        ), "What a foe leaves goes straight to the bank."),
+        ), "Loot goes straight to your bank."),
     ],
     wounds_label: "Wounds",
     swing_label: "Swing",
-    slain: "Slain",
+    slain: "Defeated",
     you: (
         title: "You",
         wounds: 0,
@@ -88,8 +88,8 @@
     dead_text: "Recovering from death",
     able: true,
     healing: None,
-    healing_text: ("Ready to fight in", "Wounds heal by themselves. Any other work can go on meanwhile."),
-    idle: "Pick a creature, or Any foe to take on whatever comes",
+    healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
+    idle: "Pick a creature, or click Any foe",
     flee: (
         label: "Flee",
         enabled: false,
@@ -97,11 +97,11 @@
     ),
     loot: None,
     spoils: (
-        title: "Spoils of this fight",
+        title: "Loot from this fight",
         items: [],
-        empty: "What a kill drops is laid out here",
+        empty: "Loot shows up here",
     ),
     blows: [],
-    blows_title: "Blow by blow",
+    blows_title: "Combat log",
     kills: "Kills: 0",
 )

@@ -18,22 +18,22 @@
     ],
     tab: 0,
     profile: Some((
-        title: "You, so far",
+        title: "Your stats",
         facts: [
             (
-                label: "Time in the world",
+                label: "Time played",
                 value: "0.0s",
             ),
             (
-                label: "Attempts at work",
+                label: "Actions done",
                 value: "0",
             ),
             (
-                label: "Things gathered and made",
+                label: "Items gained",
                 value: "0",
             ),
             (
-                label: "Creatures slain",
+                label: "Creatures killed",
                 value: "0",
             ),
             (
@@ -41,11 +41,11 @@
                 value: "0",
             ),
             (
-                label: "Time away that counts",
+                label: "Max offline progress",
                 value: "12h 00m",
             ),
         ],
-        weapon_title: "Fights with",
+        weapon_title: "Weapon",
         weapon: Some((
             name: "Hatchet",
             icon: (
@@ -55,7 +55,7 @@
             ql: "20.00",
             band: 1,
         )),
-        best_title: "Best at",
+        best_title: "Best skills",
         best: [],
     )),
     body: Characteristics([
@@ -72,7 +72,7 @@
                         micro: 500000,
                     ),
                     text: "19.500",
-                    gives: "Harder blows",
+                    gives: "More damage",
                 ),
             ],
         ),

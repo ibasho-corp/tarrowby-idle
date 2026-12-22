@@ -267,9 +267,9 @@
         labels: (
             chance: "Success",
             quality: "Quality",
-            time: "One try",
-            made: "Made in an hour",
-            gain: "Skill in an hour",
+            time: "Time",
+            made: "Items per hour",
+            gain: "Skill per hour",
             new: "New",
         ),
         busy: false,

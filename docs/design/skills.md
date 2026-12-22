@@ -47,7 +47,7 @@ gain = base gain of the action
      × chance factor           (best at a 50% success chance; see below)
      × headroom                (shrinks as the skill nears 100)
      × success or failure      (a failure gives half by default; some skills none)
-     × bonuses                 (Rested ×2, Knacks +10% each, Nourishment up to +5%,
+     × bonuses                 (Rested ×2, Talents +10% each, Nourishment up to +5%,
                                 tired ×0.5, rare work ×2/×5/×50 ...)
 capped at +1.000000 per attempt
 ```
@@ -82,7 +82,7 @@ The headroom curve is the main knob. Nick confirms the **targets**; the
 balance bots tune the curve to hit them.
 
 Hours below = time training **one skill** on its best action, with an
-average tool for the level, average food, no Rested, no Knacks. A player who
+average tool for the level, average food, no Rested, no Talents. A player who
 checks in twice a day with the 12-hour offline cap gets about **16 simulated
 hours a day**.
 
@@ -263,7 +263,7 @@ action: about 9 rows at the start, 30 at the end.
 | Husbandry | Farming (+ Gardening), Ranch (Animal husbandry, Milking, Taming) |
 | Combat | Combat (Fighting and its modes), Arms (31 weapon and shield skills), Archery, Thievery, Siege |
 | Faith | Shrine (Religion, Prayer, Channeling, Exorcism, Preaching), Meditation |
-| Character | Character (characteristics, the skill tree, Knacks), Tools (tool skills, Repairing), Pastimes (Toys) |
+| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills, Repairing), Pastimes (Toys) |
 
 Plus fixed rows: Bank, Shop, Homestead, Log, Almanac, Settings.
 

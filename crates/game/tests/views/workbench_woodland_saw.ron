@@ -54,15 +54,15 @@
         ),
         bounds: [
             (
-                label: "Your skill allows",
+                label: "Skill",
                 ql: "7.95",
             ),
             (
-                label: "Your materials",
+                label: "Material quality",
                 ql: "2.74",
             ),
             (
-                label: "Your tool adds",
+                label: "Tool bonus",
                 ql: "+2.00",
             ),
         ],
@@ -149,12 +149,12 @@
     labels: (
         chance: "Success",
         quality: "Quality",
-        time: "One try",
-        made: "Made in an hour",
-        gain: "Skill in an hour",
+        time: "Time",
+        made: "Items per hour",
+        gain: "Skill per hour",
         new: "New",
     ),
-    takes: "What it takes",
-    bounds: "What sets its quality",
-    uses: "What it goes into",
+    takes: "Needs",
+    bounds: "Quality comes from",
+    uses: "Used for",
 )

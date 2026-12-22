@@ -45,10 +45,10 @@
             ],
         ),
     ],
-    about: "Each rises as you use what it names.",
-    pick: "Click one to see where.",
+    about: "Each skill goes up as you use it.",
+    pick: "Click one to see where to train it.",
     next: [],
-    next_title: "Not begun yet: 0",
+    next_title: "Not started yet: 0",
     held: {
         "hatchet": (
             name: "Hatchet",
@@ -97,8 +97,8 @@
             damage: "0.00",
         )),
         labels: ("Quality", "Damage"),
-        held_title: "In your hands",
-        rises_title: "It rises with",
+        held_title: "You use",
+        rises_title: "Trained by",
         rises: [
             ((
                 id: "page_combat",

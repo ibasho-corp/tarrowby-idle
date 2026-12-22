@@ -26,7 +26,7 @@ skill**:
   **Nourishment**, and four **food values** that each help one thing.
 - The **Larder** eats for you, so a stocked one keeps the bonus going while
   you are away.
-- Each dish gives a timed **Knack**: +10% gain to one skill, a different skill
+- Each dish gives a timed **Talent**: +10% gain to one skill, a different skill
   for each player and each recipe, found by eating it.
 - Recipes are **containers × heat × ingredient groups**. Basic ones are known;
   the rest are **discovered** in the Kitchen with hints.
@@ -39,7 +39,7 @@ skill**:
 - The **Larder** (a tab of the Bank) starts the next meal when one ends. You
   choose which foods are allowed and the order:
   - best Nourishment first (default),
-  - a dish whose Knack matches the skill you're training,
+  - a dish whose Talent matches the skill you're training,
   - cheapest first.
 - An empty Larder says so once, in the away report and the Log. It never
   stops work.
@@ -90,31 +90,31 @@ fighter.
 The header shows a meal as one small icon with the time left, only while one
 lasts. There is no bar to keep full.
 
-## 4. Knacks
+## 4. Talents
 
 Our name for Wurm's affinities.
 
-### Meal Knacks (timed)
+### Meal Talents (timed)
 
-- Every cooked dish gives a **Knack: +10% gain to one skill** for a while.
+- Every cooked dish gives a **Talent: +10% gain to one skill** for a while.
 - **Which skill** is fixed per player and per recipe (from the save's seed),
   so two players' "trout stew" train different skills. Until you eat a dish,
-  its Knack shows **"???"**; after, the cookbook remembers.
+  its Talent shows **"???"**; after, the cookbook remembers.
 - Duration: **5 minutes × complexity × QL ÷ 50, at least 5 minutes** (a QL 50, complexity 4
   stew gives 20 minutes) [tune]. Rare dishes last 10% longer, supreme 40%,
   fantastic 90% (Wurmpedia).
-- Knacks on different skills run side by side. More of the same Knack adds
+- Talents on different skills run side by side. More of the same Talent adds
   time (up to 4 hours a skill), not strength.
 - Finding a dish that trains your main skill, then cooking it at high QL,
   is a long-tail goal that ties Cooking to every other skill.
 
-### Permanent Knacks
+### Permanent Talents
 
-- Every new game starts with **one permanent Knack** (+10%) in a random
+- Every new game starts with **one permanent Talent** (+10%) in a random
   skill (Wurm gives each character one).
 - While a **Spark** is open (`quality.md` §7), every successful attempt also
-  has a small chance to grant a permanent Knack in that skill: **1 in 500**,
-  then 1 in 1,000 with one Knack, 1 in 1,500 with two, and so on (Wurmpedia's
+  has a small chance to grant a permanent Talent in that skill: **1 in 500**,
+  then 1 in 1,000 with one Talent, 1 in 1,500 with two, and so on (Wurmpedia's
   odds). Up to **5 per skill** (+50%). Expect one every few weeks.
 
 ## 5. Recipes and the Kitchen
