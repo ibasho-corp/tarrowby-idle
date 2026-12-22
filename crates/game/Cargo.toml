@@ -1,6 +1,6 @@
 [package]
-name = "wurmvor-idle"
-description = "Wurmvor Idle: a game on Shuyi Engine"
+name = "tarrowby-idle"
+description = "Tarrowby Idle: a game on Shuyi Engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 name = "game"
 
 [[bin]]
-name = "wurmvor-idle"
+name = "tarrowby-idle"
 path = "src/main.rs"
 
 [[example]]
@@ -39,7 +39,7 @@ packed = []
 
 [dependencies]
 # The game's rules: pure and deterministic, over the engine's TurnRules.
-rules = { package = "wurmvor-idle-rules", path = "../rules" }
+rules = { package = "tarrowby-idle-rules", path = "../rules" }
 # The engine: what the game names (`shuyi::prelude`), how it starts, the
 # macroquad backend (the window, input devices, audio and storage) and the
 # modules it turns on.
@@ -72,4 +72,4 @@ ignored = ["shuyi-app", "shuyi-assets", "rules"]
 
 [dev-dependencies]
 # The Harness and the tools, for the tests in tests/.
-"wurmvor-idle" = { path = ".", features = ["tools"] }
+"tarrowby-idle" = { path = ".", features = ["tools"] }

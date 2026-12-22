@@ -10,7 +10,7 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 | **M1 Vertical slice** | Title → shell with a sidebar → Woodcutting, Mining, Carpentry and Smithing (smelt and blacksmithing) with QL, tools with QL and wear → bank and shop → save, load and offline progress with the away card → one combat area (4 creatures) → Character, Arms and Tools sheets. The glyph skin, and the picture skin with the first bought itch.io art (icons, UI frames, creatures); public stand-in content | A player can train the slice's skills for an hour, close the game, come back and see what was earned; the slice's `play.ron` scenarios, bots and bench pass (0601); Nick plays it on the itch playtest page |
 | **M2 All skills** | Every skill of the design at a first depth: the systems every remaining skill needs (modifiers, improve and repair, projects and stations, farm, ranch, faith and meditation, gear and combat v2, body and food, the import tool), then a content pack per sidebar page, then a breadth closure | Every skill in [`design/roster.md`](design/roster.md) has an action (or is a tool or passive skill one uses), every page opens, and a balance bot run reports its pacing (T39) |
 | **M3 Depth** | The long game: rarity sparks, Rested and meal knacks, work orders, tooltips with breakdowns, kitchen discovery, breeding, favor and enchanting, combat v3, the Almanac and Log, bots II and balance, performance on full content, audio | The design's late-game systems are in, and the long-run bot plays a month of game time without a stall |
-| **M4 Release** | A game to sell: the final title (it is a placeholder until then), store pages, Steam and itch, polish | `cargo shuyi verify --complete` passes; Nick signs off on the release build |
+| **M4 Release** | A game to sell: store pages, Steam and itch, polish | `cargo shuyi verify --complete` passes; Nick signs off on the release build |
 
 ## Now
 
@@ -22,7 +22,7 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 - Design questions for Nick, each with the agent's default (work proceeds
   on the defaults): 0002 offline cap and Rested, 0003 screen size, 0004
   priests and improving, 0005 the cost of death, 0006 one character or a
-  household, 0007 app id and a title shortlist, 0008 the art family
+  household, 0007 (done) the title, 0008 the art family
   (**the recommended bundle's sale ends 2026-12-21 02:59 UTC**), 0009 the
   novice curve. More questions wait in
   [`design/open-questions.md`](design/open-questions.md).

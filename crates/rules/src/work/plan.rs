@@ -4,6 +4,9 @@
 //! a card can never promise a chance, a time or a quality the rules don't
 //! roll.
 
+use std::cmp::Reverse;
+
+use crate::bank_cmd;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
@@ -49,7 +52,8 @@ pub struct Plan {
     pub stars: u8,
     /// The tool it uses: the best owned of the kind.
     pub tool: Option<InstanceId>,
-    /// Which stacks the inputs come from, and their quality.
+    /// Which stacks and instances the inputs come from, and their quality:
+    /// one for each input there is enough of, in the inputs' order.
     pub takes: Vec<Take>,
     /// Why it can't run now, in the order a start refuses (empty: it can).
     pub missing: Vec<Refusal>,
@@ -72,15 +76,27 @@ pub struct Plan {
     pub pre_tool: (Pts, Pts),
 }
 
-/// Units an input takes from one stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What one input takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Take {
-    /// The stack.
-    pub key: StackKey,
+    /// The item.
+    pub item: ItemId,
+    /// Where its units come from.
+    pub from: Source,
     /// How many.
     pub count: u32,
-    /// Their average quality.
+    /// Their average quality (an instance's is its effective quality).
     pub ql: Ql,
+}
+
+/// Where an input's units come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// One stack.
+    Stack(StackKey),
+    /// Instances of an item that doesn't stack (a tool's head), one unit
+    /// each, the best first.
+    Instances(Vec<InstanceId>),
 }
 
 impl Sim {
@@ -129,7 +145,9 @@ impl Sim {
         }
         let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
         let mut bank = world.bank.clone();
-        let takes = take_inputs(self, action, def, &mut bank, &mut missing);
+        // The tool in hand and the item worked on are never used up.
+        let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
+        let takes = take_inputs(self, action, def, &kept, &mut bank, &mut missing);
 
         let fam = familiarity::level(core, familiarity::completions(world, action));
         let parts = Parts::of(content, world, def, hand, fam);
@@ -193,39 +211,109 @@ impl Sim {
 }
 
 /// Takes `def`'s inputs from `bank` (a copy), in order: an item input the
-/// highest quality stack holding enough, a tag input the pinned stack
-/// while it qualifies, else the highest quality. A missing input goes to
-/// `missing` (once each).
+/// highest quality stack holding enough (or the best instances, for an
+/// item that doesn't stack), a tag input the pinned stack while it
+/// qualifies, else the highest quality. A missing input goes to `missing`
+/// (once each).
 fn take_inputs(
     sim: &Sim,
     action: ActionId,
     def: &ActionDef,
+    kept: &[InstanceId],
     bank: &mut Bank,
     missing: &mut Vec<Refusal>,
 ) -> Vec<Take> {
     let mut takes = Vec::with_capacity(def.inputs.len());
     for input in &def.inputs {
-        let (picked, count, lacking) = match *input {
+        let (picked, lacking) = match *input {
             Input::Item {
                 item,
                 count,
                 min_ql,
-            } => (bank.pick_item(item, u64::from(count), min_ql), count, item),
+            } => {
+                let picked = if sim.content.items.get(item).stack {
+                    let key = bank.pick_item(item, u64::from(count), min_ql);
+                    key.map(|key| of_stack(bank, key, count))
+                } else {
+                    best_instances(sim, bank, kept, item, count, min_ql)
+                };
+                (picked, item)
+            }
             Input::Tag { tag, count, min_ql } => {
                 let pin = sim.world.settings.pin(action, tag);
-                let picked = bank.pick_tag(&sim.content, tag, u64::from(count), min_ql, pin);
-                (picked, count, item_of_tag(&sim.content, tag))
+                let key = bank.pick_tag(&sim.content, tag, u64::from(count), min_ql, pin);
+                let stack = key.map(|key| of_stack(bank, key, count));
+                let pinned = key.is_some() && key == pin;
+                let tagged = sim.content.items_with_tag.get(&tag);
+                let instances = tagged
+                    .into_iter()
+                    .flatten()
+                    .filter(|&&i| !pinned && !sim.content.items.get(i).stack)
+                    .filter_map(|&i| best_instances(sim, bank, kept, i, count, min_ql));
+                // A stack before instances of the same quality, then the
+                // lowest item.
+                let picked = stack
+                    .into_iter()
+                    .chain(instances)
+                    .reduce(|best, t| if t.ql > best.ql { t } else { best });
+                (picked, item_of_tag(&sim.content, tag))
             }
         };
-        match picked {
-            Some(key) => {
-                let ql = bank.take(key, u64::from(count));
-                takes.push(Take { key, count, ql });
+        let Some(take) = picked else {
+            missing.push(Refusal::NoInputs(lacking));
+            continue;
+        };
+        match &take.from {
+            Source::Stack(key) => {
+                bank.take(*key, u64::from(take.count));
             }
-            None => missing.push(Refusal::NoInputs(lacking)),
+            Source::Instances(ids) => bank.instances.retain(|id, _| !ids.contains(id)),
         }
+        takes.push(take);
     }
     takes
+}
+
+/// `count` units of the stack of `key`, which holds them.
+fn of_stack(bank: &Bank, key: StackKey, count: u32) -> Take {
+    let mut stack = bank.stack(key).copied().unwrap_or_default();
+    Take {
+        item: key.item,
+        from: Source::Stack(key),
+        count,
+        ql: stack.take(u64::from(count)),
+    }
+}
+
+/// The best `count` instances of `item` in `bank` at or above `min_ql`:
+/// the highest effective quality, then the lowest `InstanceId`. Never one
+/// that is `kept`, locked, worn or worked on.
+fn best_instances(
+    sim: &Sim,
+    bank: &Bank,
+    kept: &[InstanceId],
+    item: ItemId,
+    count: u32,
+    min_ql: Option<Ql>,
+) -> Option<Take> {
+    let mut free: Vec<(Reverse<Ql>, InstanceId)> = bank
+        .instances
+        .iter()
+        .filter(|(id, i)| i.item == item && !i.locked && !kept.contains(id))
+        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, **id))
+        .map(|(id, i)| (Reverse(gear::effective_ql(&sim.content, i)), *id))
+        .filter(|(ql, _)| min_ql.is_none_or(|m| ql.0 >= m))
+        .collect();
+    free.sort_unstable();
+    let picked = free.get(..usize::try_from(count).ok()?)?;
+    let sum: u64 = picked.iter().map(|(ql, _)| u64::from(ql.0.0)).sum();
+    let avg = sum.checked_div(u64::from(count)).unwrap_or(0);
+    Some(Take {
+        item,
+        from: Source::Instances(picked.iter().map(|(_, id)| *id).collect()),
+        count,
+        ql: Ql(u32::try_from(avg).unwrap_or(u32::MAX)),
+    })
 }
 
 /// The item a missing tag input names: the tag's first item.
