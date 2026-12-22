@@ -9,8 +9,8 @@
 //! is the recipe's `Sim::plan`.
 //!
 //! A click on a recipe picks it; on the button starts or stops it; on a
-//! tab shows it; the wheel over the list scrolls it (ADR-0011: the pointer
-//! only). Improve and Repair tabs come with their system (ticket T19).
+//! tab shows it (ADR-0011: the pointer only). The shell scrolls the list
+//! ([`crate::shell::scroll`]). Improve and Repair tabs come with their system (ticket T19).
 
 use rules::content::kinds::action::{ActionDef, ActionKind, Input};
 use rules::state::Until;
@@ -112,8 +112,6 @@ pub struct WorkbenchView {
     pub tab: u8,
     /// The tab's recipes.
     pub recipes: Vec<RecipeRow>,
-    /// The list scrolled by rows.
-    pub scroll: u16,
     /// The recipe picked, in `recipes`.
     pub selected: u16,
     /// The picked recipe's detail.
@@ -164,7 +162,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         recipes,
-        scroll: ui.scrolls.get(&ui.page).copied().unwrap_or(0),
         selected: u16::try_from(picked).unwrap_or(u16::MAX),
         detail,
     }
@@ -330,7 +327,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         button: ButtonView {
             label: text.get(if active { "pages.stop" } else { "pages.start" }),
             enabled: active || locked.is_none(),
-            focused: false,
+            lit: true,
         },
         locked,
         progress: run.and_then(|(_, p)| p),
@@ -358,8 +355,7 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
 }
 
 /// What the pointer asks of the Workbench body this frame.
-pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
-    let _ = ui;
+pub fn input(view: &WorkbenchView, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
@@ -371,9 +367,6 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
     }
     if item_of(pointer.clicked, widget::BUTTON).is_some() {
         intents.extend(press(view));
-    }
-    if pointer.wheel != 0 && item_of(pointer.over, widget::RECIPE).is_some() {
-        intents.push(Intent::Scroll(if pointer.wheel > 0 { -1 } else { 1 }));
     }
     intents
 }

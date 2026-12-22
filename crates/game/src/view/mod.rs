@@ -3,18 +3,19 @@
 //! tests read. Nothing here knows how it looks.
 //!
 //! [`ShellView`] is the whole frame: the sidebar ([`sidebar`]), the header
-//! and its active strip ([`header`]), the page, the help row, the toasts,
-//! a modal and where the keys' focus is. Each page's body has its own
+//! and its active strip ([`header`]), the page and its scroll bar, the hint
+//! row, the toasts, a modal and what the pointer is over. Each page's body has its own
 //! variant of [`PageView`], filled by its page ticket (`pages/<page>.rs`);
 //! until then a body is empty. `play.ron` reads these at `/scene/data/...`
 //! through the tools' scene (`stages::tools`).
 
 pub mod header;
 pub mod overlay;
+pub mod scroll;
 pub mod sidebar;
 
 use serde::Serialize;
-use shuyi::prelude::text::{StyledText, TextRole};
+use shuyi::ui::frame::Hit;
 
 pub use crate::pages::bank::BankView;
 pub use crate::pages::character::CharacterView;
@@ -24,6 +25,7 @@ pub use crate::pages::sheet::SheetView;
 pub use crate::pages::shop::ShopView;
 pub use header::HeaderView;
 pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
+pub use scroll::ScrollView;
 pub use sidebar::SidebarView;
 
 /// Everything the shell shows in one frame.
@@ -36,16 +38,18 @@ pub struct ShellView {
     pub header: HeaderView,
     /// The page's body.
     pub page: PageView,
-    /// The keys of what can be done now, keys named from the keymap.
-    pub help: Vec<HelpSpan>,
+    /// The window on the page's list or grid, if it has one.
+    pub scroll: ScrollView,
+    /// What a click does on what the pointer is over, in words.
+    pub hint: String,
     /// The toasts, oldest first.
     pub toasts: Vec<ToastView>,
     /// The gains rising over the work, oldest first.
     pub floaters: Vec<FloaterView>,
     /// The modal over the page, if one is open.
     pub modal: Option<ModalView>,
-    /// Where the keys' focus is.
-    pub focus: FocusView,
+    /// What the pointer is over.
+    pub hover: Option<HoverRef>,
 }
 
 /// A page's body, by its layout. Every kind is declared now; each page
@@ -209,8 +213,8 @@ pub struct ButtonView {
     pub label: String,
     /// Whether it can be pressed.
     pub enabled: bool,
-    /// Whether it has the keys' focus.
-    pub focused: bool,
+    /// Whether it is the one picked, or the one most mean to press.
+    pub lit: bool,
 }
 
 /// A tab of a page.
@@ -225,53 +229,38 @@ pub struct TabView {
     pub current: bool,
 }
 
-/// One run of the help row's words: plain, or a key the player pressed
-/// for an action (named from their keymap, never written in code).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct HelpSpan {
-    /// The words.
-    pub text: String,
-    /// Whether they name a key.
-    pub key: bool,
-}
-
-/// The spans of `line`.
-pub fn help_spans(line: &StyledText) -> Vec<HelpSpan> {
-    line.spans()
-        .iter()
-        .map(|span| HelpSpan {
-            text: span.text.clone(),
-            key: matches!(span.role, Some(TextRole::Key | TextRole::Arrows)),
-        })
-        .collect()
-}
-
-/// The parts of the shell the keys' focus moves between.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub enum FocusRegion {
-    /// The sidebar's rows.
-    Sidebar,
-    /// The page's tabs.
-    Tabs,
-    /// The page's body.
-    #[default]
-    Body,
-    /// The page's detail pane.
-    Detail,
-    /// A modal.
-    Modal,
-}
-
-/// Where the keys' focus is: a region, and the row or item in it.
+/// What the pointer is over: a hit's widget and item
+/// ([`crate::skin::widget`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct FocusView {
-    /// The region.
-    pub region: FocusRegion,
-    /// The row or item in it.
-    pub index: u16,
+pub struct HoverRef {
+    /// The hit's widget key.
+    pub widget: u16,
+    /// The hit's item.
+    pub item: u32,
+}
+
+impl HoverRef {
+    /// What `hit` is of.
+    pub fn of(hit: Hit) -> HoverRef {
+        HoverRef {
+            widget: hit.widget.0,
+            item: hit.item,
+        }
+    }
+
+    /// Whether `hit` is of it.
+    pub fn is(self, hit: &Hit) -> bool {
+        HoverRef::of(*hit) == self
+    }
+}
+
+impl ShellView {
+    /// Whether the page's rows are several cells tall (cards, slots), so
+    /// one is a step of the wheel.
+    pub fn rows_are_tall(&self) -> bool {
+        matches!(self.page, PageView::Cards(_) | PageView::Bank(_))
+    }
 }
 
 #[cfg(test)]

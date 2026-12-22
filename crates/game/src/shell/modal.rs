@@ -20,7 +20,6 @@ use rules::away::AwayReport;
 use rules::ids::ActionId;
 use rules::state::Until;
 use rules::units::Pts;
-use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
@@ -30,8 +29,10 @@ use crate::view::ButtonView;
 use crate::view::overlay::{
     AwayRow, AwaySection, AwayView, CatchingUpView, ConfirmView, ModalBody, ModalView, QuantityView,
 };
+use crate::view::scroll::ScrollView;
 
 use super::intent::{Intent, ModalOpen, PageRef};
+use super::layout::Region;
 use super::state::UiState;
 use super::toasts::{self, Part};
 
@@ -106,14 +107,24 @@ const QUANTITY_MAX: usize = 4;
 const QUANTITY_OK: usize = 5;
 
 /// The modal shown over `sim`'s world: the catch-up bar while an away run
-/// is open, else the one `ui` has open.
-pub fn shown(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Option<ModalView> {
+/// is open, else the one `ui` has open, its lists laid out in `region`
+/// (the most a modal takes).
+pub fn shown(
+    sim: &Sim,
+    ui: &UiState,
+    region: &Region,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<ModalView> {
     if let Some((done, total)) = catching_up(sim) {
         return Some(catching_up_view(done, total, text, fmt));
     }
-    ui.modal
-        .as_ref()
-        .map(|open| build(open, ui.modal_scroll, sim, text, fmt))
+    let mut view = build(ui.modal.as_ref()?, sim, text, fmt);
+    if let ModalBody::Away(away) = &view.body {
+        let shown = crate::skin::glyph::modal::away_rows(away, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, away.lines());
+    }
+    Some(view)
 }
 
 /// The open away run's steps simulated and credited.
@@ -135,6 +146,7 @@ pub fn catching_up_view(done: u64, total: u64, text: &Text<'_>, fmt: &Fmt) -> Mo
         title: text.get("modal.catching_up"),
         close: None,
         buttons: Vec::new(),
+        scroll: ScrollView::default(),
         body: ModalBody::CatchingUp(CatchingUpView { done, total, note }),
     }
 }
@@ -144,27 +156,34 @@ fn button(text: &Text<'_>, key: &str) -> ButtonView {
     ButtonView {
         label: text.get(key),
         enabled: true,
-        focused: false,
+        lit: false,
     }
 }
 
-/// The view of `open`, its lists scrolled by `scroll` rows.
-pub fn build(open: &ModalOpen, scroll: u16, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalView {
+/// `button`, the one most mean to press.
+fn lit(button: ButtonView) -> ButtonView {
+    ButtonView {
+        lit: true,
+        ..button
+    }
+}
+
+/// The view of `open`, its lists at their top.
+pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalView {
     let close = Some(text.get("modal.close"));
     match open {
         ModalOpen::Away(report) => ModalView {
             title: text.get("away.title"),
             close,
-            buttons: vec![button(text, "away.continue")],
-            body: ModalBody::Away(AwayView {
-                scroll,
-                ..away_view(report, sim, text, fmt)
-            }),
+            buttons: vec![lit(button(text, "away.continue"))],
+            scroll: ScrollView::default(),
+            body: ModalBody::Away(away_view(report, sim, text, fmt)),
         },
         ModalOpen::Confirm(open) => ModalView {
             title: open.title.clone(),
             close,
-            buttons: vec![button(text, "modal.yes"), button(text, "modal.no")],
+            buttons: vec![lit(button(text, "modal.yes")), button(text, "modal.no")],
+            scroll: ScrollView::default(),
             body: ModalBody::Confirm(ConfirmView {
                 question: open.question.clone(),
             }),
@@ -186,10 +205,12 @@ pub fn build(open: &ModalOpen, scroll: u16, sim: &Sim, text: &Text<'_>, fmt: &Fm
                 buttons[i].enabled = stepped(open.count, open.max, *step) != open.count;
             }
             buttons[QUANTITY_MAX].enabled = open.count != open.max;
+            buttons[QUANTITY_OK].lit = true;
             ModalView {
                 title: open.title.clone(),
                 close,
                 buttons,
+                scroll: ScrollView::default(),
                 body: ModalBody::Quantity(QuantityView {
                     count: open.count,
                     max: open.max,
@@ -197,30 +218,14 @@ pub fn build(open: &ModalOpen, scroll: u16, sim: &Sim, text: &Text<'_>, fmt: &Fm
                 }),
             }
         }
-        ModalOpen::ItemMenu(holding) => {
-            let item = match holding {
-                rules::command::Holding::Stack(key) => Some(key.item),
-                rules::command::Holding::Instance(id) => {
-                    sim.world.bank.instances.get(id).map(|i| i.item)
-                }
-            };
-            let title = item.map_or_else(String::new, |id| {
-                text.get(&format!("item.{}", sim.content.items.get(id).id))
-            });
-            ModalView {
-                title,
-                close,
-                buttons: vec![button(text, "modal.cancel")],
-                body: ModalBody::ItemMenu,
-            }
-        }
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
             buttons: vec![
-                button(text, "storage_full.open_bank"),
+                lit(button(text, "storage_full.open_bank")),
                 button(text, "modal.cancel"),
             ],
+            scroll: ScrollView::default(),
             body: ModalBody::StorageFull(vec![text.get("storage_full.body")]),
         },
     }
@@ -251,7 +256,6 @@ pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         rested_steps: report.rested_gained.0,
         summary: summary(report, sim, text, fmt),
         sections: sections(report, sim, text, fmt),
-        scroll: 0,
     }
 }
 
@@ -456,16 +460,10 @@ fn count_row(fmt: &Fmt, id: &str, name: String, n: u64) -> AwayRow {
 }
 
 /// What the pointer asks of the modal `view` this frame, before the rest
-/// of the shell sees it: the wheel over it scrolls it; a click on a
-/// button does what it says; a click on its close mark, or outside it
+/// of the shell sees it: a click on a button does what it says; a click on its close mark, or outside it
 /// (the dimmed page, the sidebar, the header), closes it if it closes. A
 /// toast's click is the toast's.
 pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
-    let on_modal = |hit: &Hit| hit.widget == widget::MODAL && hit.item != hit::OUTSIDE;
-    if pointer.wheel != 0 && pointer.over.as_ref().is_some_and(on_modal) {
-        let rows = i16::try_from(-pointer.wheel).unwrap_or(0);
-        ui.modal_scroll = ui.modal_scroll.saturating_add_signed(rows);
-    }
     let Some(hit) = pointer.clicked else {
         return Vec::new();
     };
@@ -519,6 +517,7 @@ mod tests {
     use rules::content::fixtures;
     use rules::state::StackKey;
     use rules::units::Steps;
+    use shuyi::ui::frame::Hit;
     use std::collections::BTreeMap;
 
     /// No intent.

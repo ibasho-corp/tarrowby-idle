@@ -1,17 +1,18 @@
 //! The glyph skin's sidebar painter: its frame, the game's name, the rows
 //! of its window (each a hit, `SIDEBAR`, whose item is the row's index),
-//! marks where more rows are above or below, and the characteristics
-//! under a rule.
+//! its scroll bar when it has more rows, and the characteristics under a
+//! rule.
 //!
 //! A group row is its fold mark and its name in capitals; a page row its
 //! icon, name and lead skill's whole points, with the skill's fraction as
-//! a one-pixel bar along the row's foot. The page shown is in ochre, the
-//! running page has a mark, and the focused row is drawn reversed.
+//! a one-pixel bar along the row's foot. The page shown is in ochre on a
+//! ground of its own, and the running page has a mark.
 
-use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 
 use super::shell::{cols, print_to};
 use crate::shell::layout::Region;
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
 use crate::view::Level;
 use crate::view::sidebar::{RowKind, SidebarParts, SidebarRow, SidebarView};
@@ -22,10 +23,6 @@ const OPEN: &str = "▼";
 const FOLDED: &str = "►";
 /// The mark of the page that is running.
 const RUNNING: &str = "►";
-/// The marks of rows above and below the window.
-const MORE_ABOVE: &str = "▲";
-/// Rows below the window.
-const MORE_BELOW: &str = "▼";
 /// The rule over the footer.
 const RULE: char = '─';
 
@@ -49,8 +46,8 @@ pub fn paint(
         &view.title,
         look.ink(Ink::Ochre),
     );
-    let list = parts.list;
-    let first = usize::from(view.first);
+    let list = super::scroll::paint(Bar::Sidebar, view.scroll, &parts.list, look, buf);
+    let first = usize::from(view.scroll.first);
     let shown = parts.list_rows();
     for (n, row) in view.rows.iter().enumerate().skip(first).take(shown) {
         let offset = i32::try_from(n - first).unwrap_or(0);
@@ -65,13 +62,6 @@ pub fn paint(
             widget::SIDEBAR,
             u32::try_from(n).unwrap_or(u32::MAX),
         );
-    }
-    let right = list.right() - 1;
-    if first > 0 {
-        buf.print_fg(right, list.cells.y, MORE_ABOVE, look.ink(Ink::Dim));
-    }
-    if first + shown < view.rows.len() {
-        buf.print_fg(right, list.bottom() - 1, MORE_BELOW, look.ink(Ink::Dim));
     }
     let rule = parts.rule.cells;
     let line: String =
@@ -91,13 +81,11 @@ pub fn paint(
 // check-text: not a data name, the view's words in the player's language
 fn paint_row(skin: &dyn Skin, row: &SidebarRow, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let (x, y, end) = (r.cells.x, r.cells.y, r.right());
-    if row.focused {
-        buf.fill_rect(
-            r.cells,
-            shuyi::prelude::Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Focus)),
-        );
+    if row.current {
+        let ground = Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Well));
+        buf.fill_rect(r.cells, ground);
     }
-    let ink = |normal: Ink| look.ink(if row.focused { Ink::Ground } else { normal });
+    let ink = |ink: Ink| look.ink(ink);
     match row.kind {
         RowKind::Group => {
             let mark = if row.open == Some(false) {
@@ -112,8 +100,7 @@ fn paint_row(skin: &dyn Skin, row: &SidebarRow, r: &Region, look: &Look, buf: &m
             if row.active {
                 buf.print_fg(x, y, RUNNING, ink(Ink::Ochre));
             }
-            let icon_ink = row.focused.then_some(Ink::Ground);
-            skin.icon(&row.icon.id, icon_ink, x + 1, y, look, buf);
+            skin.icon(&row.icon.id, None, x + 1, y, look, buf);
             let level = row.level.map_or_else(String::new, |l| l.whole.to_string());
             let name_end = end - cols(&level) - 1;
             let name_ink = if row.current { Ink::Ochre } else { Ink::Text };

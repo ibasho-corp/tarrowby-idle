@@ -15,16 +15,10 @@ use rules::state::Until;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::Hit;
 
+use crate::in_the_world as shell;
+
 /// The game in the Harness.
 type H = Harness<game::Data>;
-
-/// A Harness past the title's New game.
-fn shell() -> H {
-    let mut h = game::game().harness();
-    h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "shell"]);
-    h
-}
 
 /// The shell's view in `h`.
 fn view(h: &H) -> ShellView {
@@ -157,11 +151,13 @@ fn a_click_outside_a_modal_closes_it_and_inside_does_not() {
 }
 
 #[test]
-fn continue_closes_the_report() {
-    let (mut h, _) = back_from_an_hour();
-    let (x, y) = centre(hit_of(&h, widget::MODAL, 0));
-    h.click(x, y);
-    assert!(view(&h).modal.is_none());
+fn continue_and_the_close_mark_close_the_report() {
+    for item in [0, hit::CLOSE] {
+        let (mut h, _) = back_from_an_hour();
+        let (x, y) = centre(hit_of(&h, widget::MODAL, item));
+        h.click(x, y);
+        assert!(view(&h).modal.is_none());
+    }
 }
 
 #[test]

@@ -62,8 +62,9 @@ pub enum Ink {
     Text,
     /// Quiet text (the engine's `text_dim`).
     Dim,
-    /// What has the keys' focus (the engine's `focus`).
-    Focus,
+    /// What is lit: the running card's frame, what the pointer is over
+    /// (the engine's `focus`).
+    Lit,
     /// Danger: a wound, a breaking tool (the engine's `warning`).
     Danger,
 }
@@ -89,7 +90,7 @@ impl Ink {
         Ink::Edge,
         Ink::Text,
         Ink::Dim,
-        Ink::Focus,
+        Ink::Lit,
         Ink::Danger,
     ];
 
@@ -125,7 +126,7 @@ impl Ink {
             Ink::Edge => "border",
             Ink::Text => "text",
             Ink::Dim => "text_dim",
-            Ink::Focus => "focus",
+            Ink::Lit => "focus",
             Ink::Danger => "warning",
         }
     }
@@ -199,8 +200,8 @@ pub enum FrameKind {
     Panel,
     /// A card or a slot: quieter than a panel.
     Card,
-    /// What has the keys' focus.
-    Focus,
+    /// What is running: a card, a recipe's detail (`focus` in the files).
+    Active,
     /// A modal over the page: a double edge.
     Modal,
 }
@@ -210,7 +211,7 @@ impl FrameKind {
     pub const ALL: [FrameKind; 4] = [
         FrameKind::Panel,
         FrameKind::Card,
-        FrameKind::Focus,
+        FrameKind::Active,
         FrameKind::Modal,
     ];
 
@@ -220,7 +221,7 @@ impl FrameKind {
         match self {
             FrameKind::Panel => "panel",
             FrameKind::Card => "card",
-            FrameKind::Focus => "focus",
+            FrameKind::Active => "focus",
             FrameKind::Modal => "modal",
         }
     }
@@ -262,6 +263,8 @@ pub mod widget {
     pub const CREATURE: WidgetKey = WidgetKey(10);
     /// The header and its active strip.
     pub const HEADER: WidgetKey = WidgetKey(11);
+    /// A scroll bar's arrows and track (`shell::scroll::item`).
+    pub const SCROLL: WidgetKey = WidgetKey(12);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

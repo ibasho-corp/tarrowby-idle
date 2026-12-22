@@ -4,21 +4,19 @@
 //! at the top right, its body, and its buttons along its foot, each a
 //! `MODAL` hit of its index.
 
-use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 
-use super::shell::{cols, print_to};
+use super::shell::{button, cols, print_to};
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
 use crate::view::ButtonView;
+use crate::view::ScrollView;
 use crate::view::overlay::{AwayView, ModalBody, ModalView};
 
 /// How much the page under a modal keeps of its brightness.
-const DIM: f32 = 0.45;
-/// A button's brackets.
-const OPEN: &str = "[ ";
-/// A button's closing bracket.
-const SHUT: &str = " ]";
+pub const DIM: f32 = 0.45;
 /// Between buttons.
 const GAP: i32 = 2;
 /// A small modal's width.
@@ -42,7 +40,6 @@ pub fn paint(
     let rows = match &view.body {
         ModalBody::Away(_) => modal.cells.h,
         ModalBody::CatchingUp(_) => 7,
-        ModalBody::ItemMenu => 6,
         ModalBody::Confirm(_) | ModalBody::Quantity(_) | ModalBody::StorageFull(_) => 9,
     };
     let width = match &view.body {
@@ -55,20 +52,9 @@ pub fn paint(
     }
     skin.frame(FrameKind::Modal, &boxed, look, buf);
     target(buf, &boxed, widget::MODAL, hit::BOX);
-    let b = boxed.cells;
-    print_to(
-        buf,
-        b.x + 2,
-        b.y,
-        b.x + b.w - 6,
-        &format!(" {} ", view.title),
-        look.ink(Ink::Parchment),
-    );
+    heading(&view.title, &boxed, look, buf);
     if let Some(mark) = &view.close {
-        let x = b.x + b.w - 2 - cols(mark);
-        print_to(buf, x, b.y, b.x + b.w - 1, mark, look.ink(Ink::Ochre));
-        let at = Region::new(Rect::new(x, b.y, cols(mark), 1), boxed.cell);
-        target(buf, &at, widget::MODAL, hit::CLOSE);
+        close_mark(mark, &boxed, look, buf);
     }
     let inner = boxed.inset(1);
     let i = inner.cells;
@@ -80,7 +66,7 @@ pub fn paint(
             let (done, total) = (scale(bar.done, bar.total), scale(bar.total, bar.total));
             skin.bar(at.px(), done, total, Ink::Moss, look, buf);
         }
-        ModalBody::Away(away) => away_body(away, &inner, look, buf),
+        ModalBody::Away(away) => away_body(away, view.scroll, &inner, look, buf),
         ModalBody::Confirm(confirm) => {
             lines(
                 std::slice::from_ref(&confirm.question),
@@ -97,7 +83,6 @@ pub fn paint(
             print_to(buf, mid, i.y + 2, right, &line, look.ink(Ink::Parchment));
         }
         ModalBody::StorageFull(text) => lines(text, x, i.y + 1, right, look, buf),
-        ModalBody::ItemMenu => {}
     }
     buttons(&view.buttons, &boxed, look, buf);
 }
@@ -139,36 +124,66 @@ pub fn wrap(text: &str, width: i32) -> Vec<String> {
     out
 }
 
+/// `title` on the top edge of `boxed`.
+pub fn heading(title: &str, boxed: &Region, look: &Look, buf: &mut GlyphBuffer) {
+    let b = boxed.cells;
+    let right = b.x + b.w - 6;
+    let title = format!(" {title} ");
+    print_to(buf, b.x + 2, b.y, right, &title, look.ink(Ink::Parchment));
+}
+
+/// The close mark `mark` at the right end of `boxed`'s top edge: a button
+/// three cells wide at least, the `MODAL` hit [`hit::CLOSE`].
+pub fn close_mark(mark: &str, boxed: &Region, look: &Look, buf: &mut GlyphBuffer) {
+    let b = boxed.cells;
+    let w = cols(mark) + 2;
+    let r = Region::new(Rect::new(b.x + b.w - 1 - w, b.y, w, 1), boxed.cell);
+    let ground = Cell::new(' ', look.ink(Ink::Ochre), look.ink(Ink::Well));
+    buf.fill_rect(r.cells, ground);
+    print_to(
+        buf,
+        r.cells.x + 1,
+        b.y,
+        r.right(),
+        mark,
+        look.ink(Ink::Ochre),
+    );
+    target(buf, &r, widget::MODAL, hit::CLOSE);
+}
+
 /// The buttons along the foot of `boxed`, centred.
 fn buttons(buttons: &[ButtonView], boxed: &Region, look: &Look, buf: &mut GlyphBuffer) {
     if buttons.is_empty() {
         return;
     }
     let b = boxed.cells;
-    let width = |button: &ButtonView| cols(OPEN) + cols(&button.label) + cols(SHUT);
-    let all: i32 = buttons.iter().map(width).sum::<i32>()
+    let all: i32 = buttons.iter().map(|b| cols(&b.label) + 2).sum::<i32>()
         + GAP * i32::try_from(buttons.len() - 1).unwrap_or(0);
     let mut x = b.x + ((b.w - all) / 2).max(1);
     let y = b.y + b.h - 2;
-    for (i, button) in buttons.iter().enumerate() {
-        let ink = if button.enabled { Ink::Ochre } else { Ink::Dim };
-        let label = format!("{OPEN}{}{SHUT}", button.label);
-        let end = print_to(buf, x, y, b.x + b.w - 1, &label, look.ink(ink));
-        let at = Region::new(Rect::new(x, y, end - x, 1), boxed.cell);
-        target(
-            buf,
-            &at,
-            widget::MODAL,
-            u32::try_from(i).unwrap_or(u32::MAX),
-        );
-        x = end + GAP;
+    for (i, one) in buttons.iter().enumerate() {
+        let item = u32::try_from(i).unwrap_or(hit::BOX);
+        x = button(one, (x, y, b.x + b.w - 1), (widget::MODAL, item), look, buf) + GAP;
     }
+}
+
+/// The rows the away report's lists have in the box `modal` holds: what
+/// its summary leaves above the buttons.
+pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
+    let summary = i32::try_from(view.summary.len()).unwrap_or(0);
+    usize::try_from((modal.cells.h - 6 - summary).max(0)).unwrap_or(0)
 }
 
 /// The away report inside `inner`: its summary, then its lists from the
 /// row it is scrolled to, above the buttons' row.
 // check-text: not a data name, the view's words in the player's language
-fn away_body(view: &AwayView, inner: &Region, look: &Look, buf: &mut GlyphBuffer) {
+fn away_body(
+    view: &AwayView,
+    scroll: ScrollView,
+    inner: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
     let i = inner.cells;
     let (x, right) = (i.x + 1, i.x + i.w - 1);
     let mut y = i.y + 1;
@@ -177,7 +192,7 @@ fn away_body(view: &AwayView, inner: &Region, look: &Look, buf: &mut GlyphBuffer
         y += 1;
     }
     y += 1;
-    let last = i.y + i.h - 2;
+    let foot = i.y + i.h - 2;
     let mut rows: Vec<(&str, &str, &str, Ink)> = Vec::new();
     for section in &view.sections {
         rows.push((&section.title, "", "", Ink::Ochre));
@@ -185,10 +200,10 @@ fn away_body(view: &AwayView, inner: &Region, look: &Look, buf: &mut GlyphBuffer
             rows.push((&row.name, &row.value, &row.note, Ink::Parchment));
         }
     }
-    let room = usize::try_from((last - y).max(0)).unwrap_or(0);
-    let most = rows.len().saturating_sub(room);
-    let first = usize::from(view.scroll).min(most);
-    for ((name, value, note, ink), row) in rows.iter().skip(first).zip(y..last) {
+    let list = Region::new(Rect::new(x, y, right - x, (foot - y).max(0)), inner.cell);
+    let right = super::scroll::paint(Bar::Modal, scroll, &list, look, buf).right();
+    let first = usize::from(scroll.first);
+    for ((name, value, note, ink), row) in rows.iter().skip(first).zip(y..foot) {
         let indent = if *ink == Ink::Ochre { 0 } else { 2 };
         print_to(buf, x + indent, row, x + VALUE_AT - 1, name, look.ink(*ink));
         print_to(buf, x + VALUE_AT, row, right, value, look.ink(Ink::Text));

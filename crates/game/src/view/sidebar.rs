@@ -19,9 +19,10 @@ use rules::units::Pts;
 use serde::Serialize;
 use shuyi::prelude::Rect;
 
+use super::scroll::ScrollView;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
-use crate::shell::intent::PageRef;
+use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::{Region, Size};
 use crate::text::Text;
 
@@ -58,8 +59,6 @@ pub struct SidebarRow {
     pub current: bool,
     /// A page: the running action is on it.
     pub active: bool,
-    /// The keys' focus is on it.
-    pub focused: bool,
 }
 
 /// A characteristics' set at the sidebar's foot.
@@ -84,10 +83,8 @@ pub struct SidebarView {
     pub title: String,
     /// Every row, top to bottom.
     pub rows: Vec<SidebarRow>,
-    /// The first row shown.
-    pub first: u16,
-    /// How many rows its list shows.
-    pub shown: u16,
+    /// The window of them its list shows.
+    pub scroll: ScrollView,
     /// The characteristics' sets.
     pub chars: Vec<CharLine>,
 }
@@ -146,6 +143,16 @@ impl SidebarParts {
     pub fn list_rows(&self) -> usize {
         usize::try_from(self.list.cells.h.max(0)).unwrap_or(0)
     }
+}
+
+/// What a click on row `row` of the sidebar asks for: a page row opens its
+/// page, a group row folds or opens its group.
+pub fn row_intent(view: &SidebarView, row: usize) -> Option<Intent> {
+    let row = view.rows.get(row)?;
+    Some(match row.kind {
+        RowKind::Group => Intent::Fold(row.id.clone()),
+        RowKind::Page | RowKind::Fixed => Intent::Open(PageRef::from_id(&row.id)),
+    })
 }
 
 /// Whether `page` has something to do in `sim`'s world.
@@ -280,17 +287,13 @@ pub fn char_lines(sim: &Sim, text: &Text<'_>, fmt_mark: &str) -> Vec<CharLine> {
 }
 
 /// The sidebar of `sim`'s world: `rows` (from [`rows`]) with their words,
-/// the page shown `page`, the list's window from `first` for `shown` rows,
-/// and the keys' focus on row `focused` if it is in the sidebar.
-#[expect(clippy::too_many_arguments, reason = "the view's inputs, each plain")]
+/// the page shown `page`, and the list's window `scroll`.
 pub fn build(
     sim: &Sim,
     rows: &[RowRef],
     folded: &BTreeSet<String>,
     page: &PageRef,
-    first: usize,
-    shown: usize,
-    focused: Option<usize>,
+    scroll: ScrollView,
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> SidebarView {
@@ -298,51 +301,45 @@ pub fn build(
     let active = active_page(sim);
     let rows = rows
         .iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let mut out = match row {
-                RowRef::Group(id) => {
-                    let group = content.groups.get(*id);
-                    SidebarRow {
-                        kind: RowKind::Group,
-                        id: group.id.clone(),
-                        icon: IconRef::new(group.icon.clone()),
-                        name: text.get(&format!("group.{}", group.id)),
-                        open: Some(!folded.contains(&group.id)),
-                        ..SidebarRow::default()
-                    }
-                }
-                RowRef::Page(id) => {
-                    let def = content.pages.get(*id);
-                    SidebarRow {
-                        kind: RowKind::Page,
-                        id: def.id.clone(),
-                        icon: IconRef::new(def.icon.clone()),
-                        name: text.get(&format!("page.{}", def.id)),
-                        level: lead_level(sim, def),
-                        current: matches!(page, PageRef::Page(p) if *p == def.id),
-                        active: active == Some(*id),
-                        ..SidebarRow::default()
-                    }
-                }
-                RowRef::Fixed(fixed) => SidebarRow {
-                    kind: RowKind::Fixed,
-                    id: fixed.id().to_owned(),
-                    icon: IconRef::new(format!("page.{}", fixed.id())),
-                    name: text.get(&format!("page.{}", fixed.id())),
-                    current: page == fixed,
+        .map(|row| match row {
+            RowRef::Group(id) => {
+                let group = content.groups.get(*id);
+                SidebarRow {
+                    kind: RowKind::Group,
+                    id: group.id.clone(),
+                    icon: IconRef::new(group.icon.clone()),
+                    name: text.get(&format!("group.{}", group.id)),
+                    open: Some(!folded.contains(&group.id)),
                     ..SidebarRow::default()
-                },
-            };
-            out.focused = focused == Some(i);
-            out
+                }
+            }
+            RowRef::Page(id) => {
+                let def = content.pages.get(*id);
+                SidebarRow {
+                    kind: RowKind::Page,
+                    id: def.id.clone(),
+                    icon: IconRef::new(def.icon.clone()),
+                    name: text.get(&format!("page.{}", def.id)),
+                    level: lead_level(sim, def),
+                    current: matches!(page, PageRef::Page(p) if *p == def.id),
+                    active: active == Some(*id),
+                    ..SidebarRow::default()
+                }
+            }
+            RowRef::Fixed(fixed) => SidebarRow {
+                kind: RowKind::Fixed,
+                id: fixed.id().to_owned(),
+                icon: IconRef::new(format!("page.{}", fixed.id())),
+                name: text.get(&format!("page.{}", fixed.id())),
+                current: page == fixed,
+                ..SidebarRow::default()
+            },
         })
         .collect();
     SidebarView {
         title: text.get("title.name"),
         rows,
-        first: u16::try_from(first).unwrap_or(u16::MAX),
-        shown: u16::try_from(shown).unwrap_or(u16::MAX),
+        scroll,
         chars: char_lines(sim, text, fmt.decimal()),
     }
 }
@@ -447,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn the_view_marks_the_page_shown_the_running_one_and_the_focus() {
+    fn the_view_marks_the_page_shown_and_the_running_one() {
         let mut sim = sim();
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let content = sim.content.clone();
@@ -465,12 +462,20 @@ mod tests {
         let folded = BTreeSet::new();
         let all = rows(&sim, &folded);
         let page = PageRef::Page("woodland".to_owned());
-        let view = build(&sim, &all, &folded, &page, 0, 10, Some(1), &text, &fmt);
+        let view = build(
+            &sim,
+            &all,
+            &folded,
+            &page,
+            ScrollView::default(),
+            &text,
+            &fmt,
+        );
         assert_eq!(view.title, ctx.text("title.name"));
         let woodland = &view.rows[1];
         assert_eq!(woodland.name, "Woodland");
-        assert!(woodland.current && woodland.active && woodland.focused);
-        assert!(view.rows[0].open == Some(true) && !view.rows[0].focused);
+        assert!(woodland.current && woodland.active);
+        assert_eq!(view.rows[0].open, Some(true));
         assert_eq!(view.rows[0].name, "Gathering");
         assert_eq!(view.rows[2].kind, RowKind::Fixed);
         assert_eq!(view.rows[2].name, ctx.text("page.bank"));

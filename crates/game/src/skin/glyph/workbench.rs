@@ -1,31 +1,32 @@
 //! The glyph skin's Workbench painter: the tab row, the recipe list down
 //! the left (each row a `RECIPE` hit: its icon, its name, its chance or
-//! why it can't start; the picked row reversed, the running one marked)
+//! why it can't start; the picked row on a
+//! ground of its own, the running one marked)
 //! and the picked recipe's detail in a card frame on the right, the
 //! quality story first, and at its foot the attempt's bar over the
 //! Start / Stop button (a `BUTTON` hit, item 0).
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 
-use super::cards::{TAB_ROWS, dotted, first_row, level_bar, pips_at, tab_row};
-use super::shell::{cols, print_to};
+use super::cards::{TAB_ROWS, dotted, level_bar, pips_at, tab_row};
+use super::scroll::height;
+use super::shell::{button, cols, print_to};
 use crate::pages::workbench::{RecipeDetail, RecipeRow, WorkbenchView};
 use crate::shell::layout::{Region, Size};
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, ql_band, target, widget};
+use crate::view::ScrollView;
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
 /// The mark of the recipe running.
 const RUNNING: &str = "►";
-/// The marks of rows above and below the list's window.
-const MORE_ABOVE: &str = "▲";
-/// Rows below the window.
-const MORE_BELOW: &str = "▼";
 
 /// Paints `view` in the page's inside `region`.
 pub fn paint(
     skin: &dyn Skin,
     view: &WorkbenchView,
+    scroll: ScrollView,
     region: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -39,23 +40,30 @@ pub fn paint(
     let (Some(list), Some(detail)) = (halves.first(), halves.get(2)) else {
         return;
     };
-    paint_list(skin, &view.recipes, view.scroll, list, look, buf);
+    paint_list(skin, &view.recipes, scroll, list, look, buf);
     if let Some(d) = &view.detail {
         paint_detail(skin, d, detail, look, buf);
     }
+}
+
+/// How many recipes the page's inside `region` lists at once, and how
+/// many there are.
+pub fn rows(view: &WorkbenchView, region: &Region) -> (usize, usize) {
+    let tabs = usize::try_from(TAB_ROWS).unwrap_or(0);
+    (height(region).saturating_sub(tabs), view.recipes.len())
 }
 
 /// The recipe rows in `list`, scrolled by `scroll`.
 fn paint_list(
     skin: &dyn Skin,
     rows: &[RecipeRow],
-    scroll: u16,
+    scroll: ScrollView,
     list: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let shown = usize::try_from(list.cells.h.max(0)).unwrap_or(0);
-    let first = first_row(scroll, rows.len(), shown);
+    let list = super::scroll::paint(Bar::Page, scroll, list, look, buf);
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
         let y = list.cells.y + i32::try_from(i - first).unwrap_or(0);
         let r = Region::new(Rect::new(list.cells.x, y, list.cells.w, 1), list.cell);
@@ -67,13 +75,6 @@ fn paint_list(
             u32::try_from(i).unwrap_or(u32::MAX),
         );
     }
-    let right = list.right() - 1;
-    if first > 0 {
-        buf.print_fg(right, list.cells.y, MORE_ABOVE, look.ink(Ink::Dim));
-    }
-    if first + shown < rows.len() {
-        buf.print_fg(right, list.bottom() - 1, MORE_BELOW, look.ink(Ink::Dim));
-    }
 }
 
 /// One recipe row in its one-row region `r`.
@@ -83,21 +84,14 @@ fn paint_row(skin: &dyn Skin, row: &RecipeRow, r: &Region, look: &Look, buf: &mu
     if row.selected {
         buf.fill_rect(
             r.cells,
-            Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Focus)),
+            Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Edge)),
         );
     }
-    let ink = |normal: Ink| look.ink(if row.selected { Ink::Ground } else { normal });
+    let ink = |ink: Ink| look.ink(ink);
     if row.active {
         buf.print_fg(x, y, RUNNING, ink(Ink::Ochre));
     }
-    skin.icon(
-        &row.icon.id,
-        row.selected.then_some(Ink::Ground),
-        x + 1,
-        y,
-        look,
-        buf,
-    );
+    skin.icon(&row.icon.id, None, x + 1, y, look, buf);
     let note_x = (end - cols(&row.note)).max(x + 3);
     let name = if row.locked { Ink::Ash } else { Ink::Text };
     print_to(buf, x + 3, y, note_x - 1, &row.name, ink(name));
@@ -115,7 +109,7 @@ fn paint_detail(
     buf: &mut GlyphBuffer,
 ) {
     let kind = if d.active {
-        FrameKind::Focus
+        FrameKind::Active
     } else {
         FrameKind::Card
     };
@@ -187,13 +181,5 @@ fn paint_detail(
         );
         skin.bar(at, done, of, Ink::Ochre, look, buf);
     }
-    let label = format!("[ {} ]", d.button.label);
-    let ink = if d.button.enabled {
-        Ink::Ochre
-    } else {
-        Ink::Ash
-    };
-    print_to(buf, x, foot, end, &label, look.ink(ink));
-    let button = Region::new(Rect::new(x, foot, cols(&label).min(end - x), 1), inner.cell);
-    target(buf, &button, widget::BUTTON, 0);
+    button(&d.button, (x, foot, end), (widget::BUTTON, 0), look, buf);
 }

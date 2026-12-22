@@ -6,8 +6,8 @@
 //! sight with its reason. Every number is the action's `Sim::plan`.
 //!
 //! A click on a card starts it, or stops it if it is running; a click on
-//! a tab shows it; the wheel over the grid scrolls it (ADR-0011: the
-//! pointer only).
+//! a tab shows it (ADR-0011: the pointer only). The shell scrolls the grid
+//! ([`crate::shell::scroll`]).
 
 use rules::state::Until;
 use rules::{ActionId, Command, Sim};
@@ -58,8 +58,6 @@ pub struct CardsView {
     pub tab: u8,
     /// The tab's cards.
     pub cards: Vec<CardView>,
-    /// The grid scrolled by rows of cards.
-    pub scroll: u16,
 }
 
 /// The card of action `id` in `sim`'s world, or none for an action that
@@ -101,7 +99,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
-        scroll: ui.scrolls.get(&ui.page).copied().unwrap_or(0),
     }
 }
 
@@ -131,17 +128,13 @@ pub fn item_of(hit: Option<Hit>, widget: shuyi::ui::frame::WidgetKey) -> Option<
 }
 
 /// What the pointer asks of the Cards body this frame.
-pub fn input(view: &CardsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
-    let _ = ui;
+pub fn input(view: &CardsView, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
     }
     if let Some(i) = item_of(pointer.clicked, widget::CARD) {
         intents.extend(click(view, i));
-    }
-    if pointer.wheel != 0 && item_of(pointer.over, widget::CARD).is_some() {
-        intents.push(Intent::Scroll(if pointer.wheel > 0 { -1 } else { 1 }));
     }
     intents
 }

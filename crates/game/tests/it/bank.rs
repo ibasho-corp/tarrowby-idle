@@ -1,19 +1,20 @@
 //! The bank and the shop through the Harness (ticket 0406): a click picks
-//! a slot, a right-click opens its item menu, a shift-click sells it
-//! whole; the keys reach the same; the search box filters; the shop's
-//! picker buys. Every check reads the shell's view, its world or its hits,
+//! a slot, a right-click opens its item menu, whose rows act; the search
+//! box filters and its typing reaches nothing else; the shop's picker
+//! buys. Every check reads the shell's view, its world or its hits,
 //! never its cells. Key names here are the Harness's test-script names,
 //! input to a test.
 
 use std::path::Path;
 
 use game::pages::bank::{BankView, SlotMark};
-use game::pages::shop::{BUY, ShopView};
+use game::pages::shop::{BUY, CANCEL, ShopView};
 use game::session::Session;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
+use game::shell::modal::hit;
 use game::skin::widget;
-use game::view::{FocusRegion, PageView};
+use game::view::PageView;
 use rules::Holding;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::WidgetKey;
@@ -23,9 +24,7 @@ type H = Harness<game::Data>;
 
 /// A Harness past the title's New game, on `page`.
 fn on(page: &PageRef) -> H {
-    let mut h = game::game().harness();
-    h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "shell"]);
+    let mut h = crate::in_the_world();
     let rows = shell(&h).view().sidebar.rows.clone();
     let Some(row) = rows.iter().position(|r| r.id == page.id()) else {
         panic!("no sidebar row {page:?}");
@@ -100,30 +99,6 @@ fn a_click_picks_a_slot_and_shows_its_detail() {
 }
 
 #[test]
-fn a_shift_click_sells_the_whole_slot() {
-    let mut h = on(&PageRef::Bank);
-    let before = bank(&h);
-    let n = a_tool(&before);
-    let gone = before.slots[n].holding;
-    let paid = coins(&h);
-    let (x, y) = centre(&h, widget::SLOT, n);
-    h.click_holding(x, y, "Shift");
-    let after = bank(&h);
-    assert_eq!(after.slots.len(), before.slots.len() - 1);
-    assert!(after.slots.iter().all(|s| s.holding != gone));
-    assert!(coins(&h) > paid, "{} > {paid}", coins(&h));
-    // A plain click on the stack of logs picks it and sells nothing.
-    let logs = after
-        .slots
-        .iter()
-        .position(|s| matches!(s.holding, Holding::Stack(_)))
-        .unwrap();
-    let (x, y) = centre(&h, widget::SLOT, logs);
-    h.click(x, y);
-    assert_eq!(bank(&h).slots.len(), after.slots.len());
-}
-
-#[test]
 fn a_right_click_opens_the_item_menu_and_its_rows_act() {
     let mut h = on(&PageRef::Bank);
     let n = a_tool(&bank(&h));
@@ -138,46 +113,74 @@ fn a_right_click_opens_the_item_menu_and_its_rows_act() {
     let view = bank(&h);
     assert!(view.menu.is_none());
     assert!(view.slots[n].has(SlotMark::Locked));
-    // A locked slot doesn't sell, shift-click or not.
+    // A locked slot doesn't sell: its Sell all is spent.
     let held = view.slots.len();
     let (x, y) = centre(&h, widget::SLOT, n);
-    h.click_holding(x, y, "Shift");
-    assert_eq!(bank(&h).slots.len(), held);
-    // A click outside an open menu closes it.
     h.right_click(x, y);
-    assert!(bank(&h).menu.is_some());
-    let (x, y) = centre(&h, widget::TAB, 0);
-    h.click(x, y);
+    let (row_x, row_y) = centre(&h, widget::MODAL, 1);
+    h.click(row_x, row_y);
+    assert_eq!(bank(&h).slots.len(), held);
+    // A click outside an open menu closes it, on something or on nothing,
+    // and so does its close mark.
+    let search = centre(&h, widget::BUTTON, 0);
+    let nothing = (search.0, search.1 + 30 * 16);
+    for close in [
+        |h: &H| centre(h, widget::TAB, 0),
+        |h: &H| centre(h, widget::MODAL, hit::CLOSE as usize),
+    ] {
+        h.right_click(x, y);
+        assert!(bank(&h).menu.is_some());
+        let (x, y) = close(&h);
+        h.click(x, y);
+        assert!(bank(&h).menu.is_none());
+    }
+    h.right_click(x, y);
+    h.click(nothing.0, nothing.1);
     assert!(bank(&h).menu.is_none());
 }
 
 #[test]
-fn the_keys_reach_every_slot_the_menu_and_the_detail() {
+fn sell_all_in_the_detail_sells_the_slot() {
     let mut h = on(&PageRef::Bank);
-    // Back to the page's body from the sidebar.
-    h.keys("Right");
-    assert_eq!(shell(&h).view().focus.region, FocusRegion::Body);
-    let len = bank(&h).slots.len();
-    for i in 0..len {
-        assert!(bank(&h).slots[i].has(SlotMark::Focused), "slot {i}");
-        h.keys("Right");
-    }
-    h.keys("Enter");
-    assert!(bank(&h).slots[len - 1].has(SlotMark::Selected));
-    h.keys("m");
-    assert!(bank(&h).menu.is_some());
-    h.keys("Backspace");
-    assert!(bank(&h).menu.is_none());
-    assert_eq!(
-        h.screens(),
-        ["title", "shell"],
-        "Cancel closed the menu only"
-    );
-    // Sell all from the detail pane: its second button.
+    let before = bank(&h);
+    let n = a_tool(&before);
+    let gone = before.slots[n].holding;
     let paid = coins(&h);
-    h.keys("Tab Down Enter");
-    assert_eq!(bank(&h).slots.len(), len - 1);
-    assert!(coins(&h) > paid);
+    let (x, y) = centre(&h, widget::SLOT, n);
+    h.click(x, y);
+    // The search box is button 0, Sell one 1, Sell all 2.
+    let (x, y) = centre(&h, widget::BUTTON, 2);
+    h.click(x, y);
+    let after = bank(&h);
+    assert_eq!(after.slots.len(), before.slots.len() - 1);
+    assert!(after.slots.iter().all(|s| s.holding != gone));
+    assert!(coins(&h) > paid, "{} > {paid}", coins(&h));
+}
+
+#[test]
+fn typing_in_the_search_box_reaches_nothing_else() {
+    let mut h = on(&PageRef::Bank);
+    let page = shell(&h).view().header.page.clone();
+    let (x, y) = centre(&h, widget::BUTTON, 0);
+    h.click(x, y);
+    // Letters the keymap binds to the engine's moves, a blank and a
+    // delete: all are the box's.
+    h.type_text("wasdzx");
+    assert_eq!(bank(&h).search, "wasdzx");
+    h.keys("Backspace Backspace Backspace Backspace Backspace");
+    h.type_text(" a");
+    assert_eq!(bank(&h).search, "w a");
+    assert!(bank(&h).searching);
+    assert_eq!(h.screens(), ["title", "shell"]);
+    let view = shell(&h).view();
+    assert_eq!(view.header.page, page);
+    assert_eq!(view.header.active, None);
+    assert_eq!(bank(&h).detail, None);
+    // A click elsewhere ends the typing and keeps the search.
+    h.click(x, y + 30 * 16);
+    let view = bank(&h);
+    assert!(!view.searching);
+    assert_eq!(view.search, "w a");
 }
 
 #[test]
@@ -237,14 +240,24 @@ fn the_shops_picker_buys_and_bank_slots_grow_in_price() {
         view.offers[slots_offer].price, price,
         "the next one costs more"
     );
-    // Cancel closes an open picker without buying.
-    let (x, y) = centre(&h, widget::OFFER, 0);
-    h.click(x, y);
-    assert!(shop(&h).pick.is_some());
+    // Cancel, the close mark and a click outside close an open picker
+    // without buying; a click on its box doesn't.
     let left = coins(&h);
-    h.keys("Backspace");
-    assert!(shop(&h).pick.is_none());
-    assert_eq!(coins(&h), left);
+    for close in [usize::from(CANCEL), hit::CLOSE as usize, usize::MAX] {
+        let (x, y) = centre(&h, widget::OFFER, 0);
+        h.click(x, y);
+        let boxed = centre(&h, widget::MODAL, hit::BOX as usize);
+        h.click(boxed.0, boxed.1);
+        assert!(shop(&h).pick.is_some());
+        let (x, y) = if close == usize::MAX {
+            (boxed.0, boxed.1 + 10 * 16)
+        } else {
+            centre(&h, widget::MODAL, close)
+        };
+        h.click(x, y);
+        assert!(shop(&h).pick.is_none(), "{close}");
+        assert_eq!(coins(&h), left);
+    }
 }
 
 /// The golden of the bank of a fixture world: `tests/views/bank_fixture.ron`,

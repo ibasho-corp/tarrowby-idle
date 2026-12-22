@@ -162,16 +162,14 @@ pub fn made() -> Made {
     .clone()
 }
 
-/// Every screen the game can show: the title, its options, the live
-/// world's and its stages'.
+/// Every screen the game can show: the title, the live world's, the
+/// game's menu over it and its stages'.
 fn screens(ctx: &mut Ctx<Data>) -> Vec<Box<dyn Screen<Data>>> {
     let world = session::Session::new_game(ctx.game.own.clone(), title::FIXED_SEED);
     let mut screens: Vec<Box<dyn Screen<Data>>> = vec![
         Box::new(title::Title::default()),
-        Box::new(shuyi::ui::screens::options::OptionsScreen::new(
-            title::option_rows,
-        )),
-        session::open(world),
+        session::open(ctx, world),
+        Box::new(shell::pause::PauseMenu::new(true)),
     ];
     screens.extend(stages::screens(ctx));
     screens

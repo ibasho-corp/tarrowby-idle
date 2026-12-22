@@ -35,15 +35,18 @@ use rules::away::AwayReport;
 use rules::save::{self, LoadNotes, SaveError, SaveMeta};
 use rules::{Command, Content, Event, Refusal, Sim, VecSink};
 
-use shuyi::prelude::Screen;
+use shuyi::prelude::{Ctx, Screen};
 
 use crate::Data;
 use crate::session::ring::RecentLog;
 use crate::session::saves::{SaveHead, Write};
 
-/// The screen that holds `session`'s world: the shell.
-pub fn open(session: Session) -> Box<dyn Screen<Data>> {
-    Box::new(crate::shell::Shell::new(session))
+/// The screen that holds `session`'s world: the shell, its view built, so
+/// the frame that opens it already shows the world.
+pub fn open(ctx: &Ctx<Data>, session: Session) -> Box<dyn Screen<Data>> {
+    let mut shell = crate::shell::Shell::new(session);
+    shell.rebuild(ctx);
+    Box::new(shell)
 }
 
 /// Steps in a second: the rules' clock.

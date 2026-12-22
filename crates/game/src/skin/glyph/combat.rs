@@ -10,11 +10,14 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::{Layer, Overlay};
 
 use super::cell_bar;
-use super::shell::{cols, print_to};
+use super::scroll::height;
+use super::shell::{button, cols, print_to};
 use crate::pages::BarView;
-use crate::pages::combat::{self, AreaRow, CombatView, FightView, YouView};
+use crate::pages::combat::{self, AreaRow, CombatView, FightView, FoeRow, YouView};
 use crate::shell::layout::{Region, Size};
+use crate::shell::scroll::Bar;
 use crate::skin::{Ink, Look, Skin, target, widget};
+use crate::view::ScrollView;
 
 /// The areas' column, in cells.
 const AREAS_COLS: i32 = 46;
@@ -24,15 +27,12 @@ const BAR_COLS: i32 = 24;
 const ACTIVE: &str = "►";
 /// Between the parts of a line.
 const DOT: &str = " · ";
-/// Flee's brackets.
-const OPEN: &str = "[ ";
-/// Flee's closing bracket.
-const CLOSE: &str = " ]";
 
 /// Paints `view` in `body` (the page's inside).
 pub fn paint(
     skin: &dyn Skin,
     view: &CombatView,
+    scroll: ScrollView,
     body: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -41,7 +41,7 @@ pub fn paint(
     let (Some(left), Some(right)) = (parts.first(), parts.get(2)) else {
         return;
     };
-    areas(skin, view, left, look, buf);
+    areas(skin, view, scroll, left, look, buf);
     panel(skin, view, right, look, buf);
 }
 
@@ -50,9 +50,27 @@ fn row(r: &Region, y: i32) -> Region {
     Region::new(Rect::new(r.cells.x, y, r.cells.w, 1), r.cell)
 }
 
-/// The areas and their creatures.
+/// The rows over the areas' list: its heading and a gap.
+const AREAS_TOP: i32 = 2;
+
+/// How many rows of areas and creatures the page's inside `body` shows,
+/// and how many there are, a gap after each area.
+pub fn rows(view: &CombatView, body: &Region) -> (usize, usize) {
+    let top = usize::try_from(AREAS_TOP).unwrap_or(0);
+    let all: usize = view.areas.iter().map(|a| a.foes.len() + 2).sum();
+    (height(body).saturating_sub(top), all.saturating_sub(1))
+}
+
+/// The areas and their creatures, scrolled by `scroll`.
 // check-text: not a data name, the view's words in the player's language
-fn areas(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
+fn areas(
+    skin: &dyn Skin,
+    view: &CombatView,
+    scroll: ScrollView,
+    r: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
     let (x, end) = (r.cells.x, r.right());
     print_to(
         buf,
@@ -62,35 +80,49 @@ fn areas(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut 
         &view.areas_title,
         look.ink(Ink::Parchment),
     );
-    let mut y = r.cells.y + 2;
+    let top = r.cells.y + AREAS_TOP;
+    let list = Rect::new(r.cells.x, top, r.cells.w, (r.bottom() - top).max(0));
+    let list = Region::new(list, r.cell);
+    let r = &super::scroll::paint(Bar::Page, scroll, &list, look, buf);
+    let end = r.right();
+    let shown = |y: i32| (top..r.bottom()).contains(&y);
+    let mut y = top - i32::from(scroll.first);
     for (i, area) in view.areas.iter().enumerate() {
-        if y >= r.bottom() {
-            return;
+        if shown(y) {
+            area_row(skin, area, x, y, end, look, buf);
+            target(buf, &row(r, y), widget::CREATURE, combat::target(i, 0));
         }
-        area_row(skin, area, x, y, end, look, buf);
-        target(buf, &row(r, y), widget::CREATURE, combat::target(i, 0));
         y += 1;
         for (n, foe) in area.foes.iter().enumerate() {
-            if y >= r.bottom() {
-                return;
+            if shown(y) {
+                let open = area.locked.is_none();
+                foe_row(skin, foe, open, (x, y, end), look, buf);
+                target(buf, &row(r, y), widget::CREATURE, combat::target(i, n + 1));
             }
-            if foe.active {
-                buf.print_fg(x + 2, y, ACTIVE, look.ink(Ink::Ochre));
-            }
-            skin.icon(&foe.icon.id, None, x + 4, y, look, buf);
-            let share_at = end - cols(&foe.share);
-            let ink = if area.locked.is_some() {
-                Ink::Dim
-            } else {
-                Ink::Text
-            };
-            print_to(buf, x + 6, y, share_at - 1, &foe.name, look.ink(ink));
-            buf.print_fg(share_at, y, &foe.share, look.ink(Ink::Dim));
-            target(buf, &row(r, y), widget::CREATURE, combat::target(i, n + 1));
             y += 1;
         }
         y += 1;
     }
+}
+
+/// A creature's row under its area, spent when the area isn't `open`.
+// check-text: not a data name, the view's words in the player's language
+fn foe_row(
+    skin: &dyn Skin,
+    foe: &FoeRow,
+    open: bool,
+    (x, y, end): (i32, i32, i32),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    if foe.active {
+        buf.print_fg(x + 2, y, ACTIVE, look.ink(Ink::Ochre));
+    }
+    skin.icon(&foe.icon.id, None, x + 4, y, look, buf);
+    let share_at = end - cols(&foe.share);
+    let ink = if open { Ink::Text } else { Ink::Dim };
+    print_to(buf, x + 6, y, share_at - 1, &foe.name, look.ink(ink));
+    buf.print_fg(share_at, y, &foe.share, look.ink(Ink::Dim));
 }
 
 /// An area's own row: the mark, its icon, its name and why it is locked.
@@ -196,17 +228,10 @@ fn panel(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut 
         print_to(buf, x, y, end, loot, look.ink(Ink::Moss));
     }
     print_to(buf, x, y + 1, end, &view.kills, look.ink(Ink::Dim));
-    let label = format!("{OPEN}{}{CLOSE}", view.flee.label);
-    let ink = if view.flee.enabled {
-        Ink::Ochre
-    } else {
-        Ink::Ash
-    };
     let fy = y + 3;
     if fy < r.bottom() {
-        let right = print_to(buf, x, fy, end, &label, look.ink(ink));
-        let hit = Region::new(Rect::new(x, fy, right - x, 1), cell);
-        target(buf, &hit, widget::BUTTON, combat::FLEE);
+        let hit = (widget::BUTTON, combat::FLEE);
+        button(&view.flee, (x, fy, end), hit, look, buf);
     }
 }
 

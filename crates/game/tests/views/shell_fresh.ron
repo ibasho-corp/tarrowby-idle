@@ -14,7 +14,6 @@
                 open: Some(true),
                 current: false,
                 active: false,
-                focused: false,
             ),
             (
                 kind: Page,
@@ -31,7 +30,6 @@
                 open: None,
                 current: true,
                 active: false,
-                focused: false,
             ),
             (
                 kind: Fixed,
@@ -45,7 +43,6 @@
                 open: None,
                 current: false,
                 active: false,
-                focused: false,
             ),
             (
                 kind: Fixed,
@@ -59,7 +56,6 @@
                 open: None,
                 current: false,
                 active: false,
-                focused: false,
             ),
             (
                 kind: Fixed,
@@ -73,7 +69,6 @@
                 open: None,
                 current: false,
                 active: false,
-                focused: false,
             ),
             (
                 kind: Fixed,
@@ -87,11 +82,13 @@
                 open: None,
                 current: false,
                 active: false,
-                focused: false,
             ),
         ],
-        first: 0,
-        shown: 38,
+        scroll: (
+            first: 0,
+            shown: 38,
+            of: 6,
+        ),
         chars: [
             (
                 id: "brawn",
@@ -155,6 +152,7 @@
                 of: 1,
             ),
         ],
+        menu: "Menu",
     ),
     page: Cards((
         tabs: [
@@ -258,39 +256,15 @@
                 new: true,
             ),
         ],
-        scroll: 0,
     )),
-    help: [
-        (
-            text: "Left",
-            key: true,
-        ),
-        (
-            text: " pages · ",
-            key: false,
-        ),
-        (
-            text: "Tab",
-            key: true,
-        ),
-        (
-            text: " next part · ",
-            key: false,
-        ),
-        (
-            text: "Backspace",
-            key: true,
-        ),
-        (
-            text: " menu",
-            key: false,
-        ),
-    ],
+    scroll: (
+        first: 0,
+        shown: 5,
+        of: 1,
+    ),
+    hint: "",
     toasts: [],
     floaters: [],
     modal: None,
-    focus: (
-        region: Body,
-        index: 0,
-    ),
+    hover: None,
 )

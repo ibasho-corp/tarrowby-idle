@@ -1,5 +1,5 @@
-// Tarrowby Idle's English: every screen's text by key. A `{name}` that is an
-// action's name shows the player's key for it ({Confirm}).
+// Tarrowby Idle's English: every screen's text by key. The game is
+// played with the mouse alone (ADR-0011), so none of it names a key.
 {
     // The keys and layouts the engine names.
     "keys.not_mapped": "! not mapped",
@@ -16,17 +16,38 @@
     "title.continue_note": "{time} played",
     "title.continue_doing": "{time} played · {action}",
     "title.new_game": "New game",
-    "title.options": "Options",
     "title.quit": "Quit",
     "title.load_failed": "The saved game can't be read.",
     "title.replace": "Start a new game? It replaces the saved one.",
-    "title.replace_keys": "{Confirm} yes · {Cancel} no",
-    "title.help": "{Cursor} move · {Confirm} choose",
-    "title.help_quit": "{Cursor} move · {Confirm} choose · {Cancel} leave",
+    "title.replace_yes": "Start anew",
+    "title.replace_no": "Keep the saved one",
 
-    // The live world's screen until the shell lands.
-    "shell.help": "{Left} pages · {NextRegion} next part · {Cancel} menu",
-    "shell.help_sidebar": "{Cursor} move · {Confirm} open · {Right} page · {Cancel} menu",
+    // The live world's screen: its header, and the hint row, which says
+    // what a click does on what the pointer is over.
+    "shell.menu": "Menu",
+    "hint.menu": "Click for the menu: settings, save, leave",
+    "hint.page": "Click to go to {name}",
+    "hint.fold": "Click to fold {name}",
+    "hint.unfold": "Click to unfold {name}",
+    "hint.tab": "Click to show this part of the page",
+    "hint.start": "Click to start",
+    "hint.stop": "Click to stop",
+    "hint.locked": "Not yet: the card says what it needs",
+    "hint.recipe": "Click to see this recipe",
+    "hint.slot": "Click to look at it, right-click for what to do with it",
+    "hint.offer": "Click to choose how many",
+    "hint.fight": "Click to fight here",
+    "hint.toast": "Click to send it away",
+    "hint.scroll": "Drag to scroll, or click an arrow",
+    // The game's menu, opened from the header.
+    "menu.heading": "Menu",
+    "menu.resume": "Resume",
+    "menu.settings": "Settings",
+    "menu.save": "Save now",
+    "menu.title": "Back to the title",
+    "menu.quit": "Quit the game",
+    "menu.saved": "The game is saved",
+    "menu.not_saved": "The game couldn't be saved",
     "shell.bank": "bank {used}/{slots}",
     "shell.idle": "Nothing running: pick something to do",
     "shell.resting": "Catching breath",
@@ -103,7 +124,7 @@
     "log.empty": "Nothing yet.",
 
     // Modals (`shell/modal.rs`): drawn over the page while the world goes on.
-    "modal.close": "[close]",
+    "modal.close": "×",
     "modal.yes": "Yes",
     "modal.no": "No",
     "modal.ok": "OK",
@@ -228,6 +249,12 @@
     "settings.web_note": "This browser keeps the save in its site storage, which it may clear: export a copy now and then",
     "settings.exported": "The save was handed over as a file",
     "settings.asked": "Pick a save file to import",
+    "settings.display": "Picture and sound",
+    "settings.fullscreen": "Fullscreen",
+    "settings.volume": "{value}%",
+    "settings.volume.master": "Volume",
+    "settings.volume.music": "Music",
+    "settings.volume.sound": "Sounds",
     "settings.toasts": "Toasts",
     "settings.toast.got": "Items gained",
     "settings.toast.level": "Whole levels",
@@ -240,7 +267,8 @@
     "settings.on": "On",
     "settings.off": "Off",
 
-    // The engine's options screen (`OptionsScreen`), opened from the title.
+    // The engine's options screen (`OptionsScreen`), which the game no longer opens
+    // (only a key closes it); the engine asks for its words.
     "options.title": "Options",
     "options.row.fullscreen": "Fullscreen",
     "options.row.master_volume": "Volume",
@@ -252,51 +280,37 @@
     "options.message.restored": "Defaults restored",
     "options.message.not_saved": "Couldn't save: the change lasts until you quit",
     "options.question.restore": "Restore every option to its default?",
-    "options.question.answers": "{Confirm} yes / {Cancel} no",
+    "options.question.answers": "Yes / No",
     "options.question.keep": "Keep these changes?",
     "options.leave.keep": "Keep",
     "options.leave.discard": "Discard",
     "options.leave.back": "Back",
-    "options.help.change": "{Cursor} move · {Confirm} change · {Cancel} back",
-    "options.help.volume": "{Cursor} move · {Confirm} type a number · {Cancel} back",
-    "options.help.number_pad": "{Cursor} change · {Confirm} done · {Cancel} cancel",
-    "options.help.open": "{Cursor} move · {Confirm} open · {Cancel} back",
-    "options.help.restore": "{Cursor} move · {Confirm} restore · {Cancel} back",
-    "options.help.none": "{Cursor} move · {Cancel} back",
-    "options.help.question": "{Confirm} yes · {Cancel} no",
-    "options.help.leave": "{Cursor} choose · {Confirm} pick · {Cancel} back",
+    "options.help.change": "Changes at once",
+    "options.help.volume": "From quiet to loud",
+    "options.help.number_pad": "Pick a number",
+    "options.help.open": "Opens another screen",
+    "options.help.restore": "Puts every option back",
+    "options.help.none": "",
+    "options.help.question": "Yes or no?",
+    "options.help.leave": "Pick one",
 
     // The engine's pause menu and end of a run (`shuyi::ui::screens::run`),
-    // for a stage that opens them. Their help lines name the keys for
-    // Confirm and Cancel as {confirm} and {cancel}.
+    // for a stage that opens them. The game opens neither: its menu is its own.
     "pause.title": "Paused",
     "pause.resume": "Resume",
     "pause.quit": "Back to the title",
-    "pause.help": "{confirm} choose · {cancel} resume",
+    "pause.help": "",
     "over.again": "Play again",
     "over.title": "Back to the title",
-    "over.help": "{confirm} choose · {cancel} title",
+    "over.help": "",
 
     // The Key bindings rows: each action's label (`actions.rs`).
     "key_bindings.action.up": "Up",
     "key_bindings.action.down": "Down",
     "key_bindings.action.left": "Left",
     "key_bindings.action.right": "Right",
-    "key_bindings.action.confirm": "Choose, start or stop",
-    "key_bindings.action.cancel": "Back, menu",
-    "key_bindings.action.next_region": "Next part of the screen",
-    "key_bindings.action.prev_region": "Previous part of the screen",
-    "key_bindings.action.next_tab": "Next tab",
-    "key_bindings.action.prev_tab": "Previous tab",
-    "key_bindings.action.toggle": "Start or stop the action",
-    "key_bindings.action.item_menu": "Item menu",
-    "key_bindings.action.bulk": "Whole stack (hold)",
-    "key_bindings.action.search": "Search",
-    "key_bindings.action.go_bank": "Bank",
-    "key_bindings.action.go_shop": "Shop",
-    "key_bindings.action.go_character": "Character",
-    "key_bindings.action.go_combat": "Combat",
-    "key_bindings.action.go_log": "Log",
+    "key_bindings.action.confirm": "Choose",
+    "key_bindings.action.cancel": "Back",
 
     // Numbers (`fmt.rs`): the decimal mark, the short counts' suffixes
     // (1.2K), the percent sign, the durations' units (1h 05m) and the

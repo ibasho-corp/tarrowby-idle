@@ -9,11 +9,13 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use super::scroll::{BAR_COLS, height};
 use super::shell::{cols, print_to};
 use crate::pages::cards::{CardView, CardsView};
 use crate::shell::layout::{Region, Size};
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
-use crate::view::{Level, TabView};
+use crate::view::{Level, ScrollView, TabView};
 
 /// Cards to a row.
 pub const PER_ROW: i32 = 4;
@@ -21,10 +23,6 @@ pub const PER_ROW: i32 = 4;
 pub const CARD_ROWS: i32 = 7;
 /// The tab row and the rule under it.
 pub const TAB_ROWS: i32 = 2;
-/// The marks of rows above and below the grid's window.
-const MORE_ABOVE: &str = "▲";
-/// Rows below the window.
-const MORE_BELOW: &str = "▼";
 /// Between two tabs.
 const TAB_GAP: i32 = 2;
 
@@ -60,16 +58,22 @@ pub fn tab_row(
     }
 }
 
-/// The first row of cards shown, of `rows`, `shown` at a time, scrolled
-/// by `scroll` (kept so the last row is at the foot).
-pub fn first_row(scroll: u16, rows: usize, shown: usize) -> usize {
-    usize::from(scroll).min(rows.saturating_sub(shown))
+/// How many rows of cards the page's inside `region` shows, and how many
+/// there are.
+pub fn rows(view: &CardsView, region: &Region) -> (usize, usize) {
+    let side = |n: i32| usize::try_from(n.max(1)).unwrap_or(1);
+    let room = height(region).saturating_sub(side(TAB_ROWS));
+    (
+        room / side(CARD_ROWS),
+        view.cards.len().div_ceil(side(PER_ROW)),
+    )
 }
 
 /// Paints `view` in the page's inside `region`.
 pub fn paint(
     skin: &dyn Skin,
     view: &CardsView,
+    scroll: ScrollView,
     region: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -80,10 +84,10 @@ pub fn paint(
     };
     tab_row(skin, &view.tabs, tabs, look, buf);
     let per_row = usize::try_from(PER_ROW).unwrap_or(1);
-    let rows = view.cards.len().div_ceil(per_row);
-    let shown = usize::try_from((grid.cells.h / CARD_ROWS).max(0)).unwrap_or(0);
-    let first = first_row(view.scroll, rows, shown);
-    let card_w = (grid.cells.w - (PER_ROW - 1)) / PER_ROW;
+    super::scroll::paint(Bar::Page, scroll, grid, look, buf);
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    // The bar's cells are kept free, so a card is as wide without one.
+    let card_w = (grid.cells.w - BAR_COLS - (PER_ROW - 1)) / PER_ROW;
     for (i, card) in view.cards.iter().enumerate() {
         let row = i / per_row;
         if row < first || row >= first + shown {
@@ -95,13 +99,6 @@ pub fn paint(
         let r = Region::new(Rect::new(x, y, card_w, CARD_ROWS), grid.cell);
         paint_card(skin, card, &r, look, buf);
         target(buf, &r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
-    }
-    let right = grid.right() - 1;
-    if first > 0 {
-        buf.print_fg(right, grid.cells.y, MORE_ABOVE, look.ink(Ink::Dim));
-    }
-    if first + shown < rows {
-        buf.print_fg(right, grid.bottom() - 1, MORE_BELOW, look.ink(Ink::Dim));
     }
 }
 
@@ -163,7 +160,7 @@ pub fn level_bar(
 // check-text: not a data name, the view's words in the player's language
 fn paint_card(skin: &dyn Skin, card: &CardView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let kind = if card.active {
-        FrameKind::Focus
+        FrameKind::Active
     } else {
         FrameKind::Card
     };
@@ -231,14 +228,6 @@ fn paint_card(skin: &dyn Skin, card: &CardView, r: &Region, look: &Look, buf: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_grid_never_scrolls_past_its_last_row() {
-        assert_eq!(first_row(0, 9, 5), 0);
-        assert_eq!(first_row(3, 9, 5), 3);
-        assert_eq!(first_row(9, 9, 5), 4);
-        assert_eq!(first_row(2, 3, 5), 0);
-    }
 
     #[test]
     fn empty_parts_leave_no_dot() {

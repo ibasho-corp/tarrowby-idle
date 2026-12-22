@@ -19,16 +19,10 @@ use rules::content::fixtures;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::WidgetKey;
 
+use crate::in_the_world as shell;
+
 /// The game in the Harness.
 type H = Harness<game::Data>;
-
-/// A Harness past the title's New game.
-fn shell() -> H {
-    let mut h = game::game().harness();
-    h.keys("Enter");
-    assert_eq!(h.screens(), ["title", "shell"]);
-    h
-}
 
 /// The shell's view in `h`.
 fn view(h: &H) -> ShellView {

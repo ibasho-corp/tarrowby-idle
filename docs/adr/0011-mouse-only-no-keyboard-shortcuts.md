@@ -1,6 +1,6 @@
 # ADR-0011: Mouse only: no keyboard shortcuts
 
-- **Status:** Accepted
+- **Status:** Accepted; the clause of decision 1 on the engine's `PauseMenu` superseded by ADR-0012
 - **Date:** 2026-12-20
 - **Related tickets:** 0010, 0408, 0401, 0403, 0404, 0405, 0406, 0407, 0601
 - **Supersedes:** decision 2 of ADR-0009 (the key paths), and nothing else of it

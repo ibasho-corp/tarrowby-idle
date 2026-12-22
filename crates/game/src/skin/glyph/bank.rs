@@ -9,25 +9,25 @@
 //! of its quality band along its foot, a thinner red one under it for
 //! damage; a rarity is a pixel frame in its ink, a lock a pip in the
 //! top-right corner, a new slot a pip in the top-left, the picked slot a
-//! lit ground and the focused one a frame in the focus ink.
+//! lit ground.
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 use shuyi::ui::frame::{Layer, Overlay};
 
+use super::hover::outline;
+use super::modal::close_mark;
 use super::shell::{cols, print_to};
 use crate::pages::bank::{BankLayout, BankView, SEARCH_BOX, SLOT_H, SLOT_W, SlotMark, SlotView};
 use crate::shell::layout::Region;
+use crate::shell::modal::hit;
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
-use crate::view::ButtonView;
+use crate::view::{ButtonView, ScrollView};
 
 /// The item menu's width in cells.
 const MENU_COLS: i32 = 26;
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
-/// The mark of slots below the window.
-const MORE_BELOW: &str = "▼";
-/// The mark of slots above the window.
-const MORE_ABOVE: &str = "▲";
 
 /// The ink of a rarity's frame, `None` for common.
 fn rarity_ink(rarity: u8) -> Option<Ink> {
@@ -39,25 +39,11 @@ fn rarity_ink(rarity: u8) -> Option<Ink> {
     }
 }
 
-/// A one-pixel frame round `r`'s pixels in `ink`.
-fn outline(r: &Region, ink: Ink, look: &Look, buf: &mut GlyphBuffer) {
-    let px = r.px();
-    let color = look.ink(ink);
-    for edge in [
-        Rect::new(px.x, px.y, px.w, 1),
-        Rect::new(px.x, px.y + px.h - 1, px.w, 1),
-        Rect::new(px.x, px.y, 1, px.h),
-        Rect::new(px.x + px.w - 1, px.y, 1, px.h),
-    ] {
-        buf.add_overlay(Overlay::new(edge, color, Layer::Over));
-    }
-}
-
-/// Where `view`'s open item menu goes: beside its slot, inside the grid
+/// Where `view`'s open item menu goes, slot `first` the first shown:
+/// beside its slot, inside the grid
 /// and the detail pane.
-pub fn menu_region(view: &BankView, layout: &BankLayout) -> Option<Region> {
+pub fn menu_region(view: &BankView, first: usize, layout: &BankLayout) -> Option<Region> {
     let menu = view.menu.as_ref()?;
-    let first = usize::from(view.scroll) * usize::from(view.cols);
     let n = usize::from(menu.slot).checked_sub(first)?;
     let slot = layout.slot(i32::try_from(n).ok()?);
     let h = i32::try_from(menu.rows.len()).unwrap_or(0) + 2;
@@ -83,6 +69,7 @@ fn overlaps(a: &Region, b: &Region) -> bool {
 pub fn paint(
     skin: &dyn Skin,
     view: &BankView,
+    scroll: ScrollView,
     layout: &BankLayout,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -100,8 +87,8 @@ pub fn paint(
     );
     let x = (info.x + info.w - cols(&view.value)).max(info.x);
     buf.print_fg(x, info.y, &view.value, look.ink(Ink::Ochre));
-    let menu = menu_region(view, layout);
-    let first = usize::from(view.scroll) * usize::from(view.cols);
+    let first = usize::from(scroll.first) * usize::from(view.cols);
+    let menu = menu_region(view, first, layout);
     let shown = usize::from(view.rows) * usize::from(view.cols);
     for (n, slot) in view.slots.iter().enumerate().skip(first).take(shown) {
         let r = layout.slot(i32::try_from(n - first).unwrap_or(0));
@@ -109,33 +96,19 @@ pub fn paint(
         paint_slot(skin, slot, &r, !under, look, buf);
         target(buf, &r, widget::SLOT, u32::try_from(n).unwrap_or(u32::MAX));
     }
-    if view.slots.len() > first + shown {
-        let g = &layout.grid;
-        buf.print_fg(
-            g.right() - 1,
-            g.bottom() - 1,
-            MORE_BELOW,
-            look.ink(Ink::Dim),
-        );
-    }
-    if view.scroll > 0 {
-        let g = &layout.grid;
-        buf.print_fg(g.right() - 1, g.cells.y, MORE_ABOVE, look.ink(Ink::Dim));
-    }
+    super::scroll::paint(Bar::Page, scroll, &layout.grid, look, buf);
     detail(skin, view, &layout.detail, look, buf);
     if let (Some(menu), Some(r)) = (&view.menu, menu) {
         skin.frame(FrameKind::Modal, &r, look, buf);
+        target(buf, &r, widget::MODAL, hit::BOX);
+        close_mark(&menu.close, &r, look, buf);
         rows(&menu.rows, &r.inset(1), widget::MODAL, 0, look, buf);
     }
 }
 
 /// The search box: its words, a caret while it takes typing.
 fn search(view: &BankView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let ground = if view.searching {
-        Ink::Focus
-    } else {
-        Ink::Well
-    };
+    let ground = if view.searching { Ink::Lit } else { Ink::Well };
     buf.fill_rect(
         r.cells,
         Cell::new(' ', look.ink(Ink::Text), look.ink(ground)),
@@ -233,15 +206,12 @@ fn paint_slot(
         buf.add_overlay(Overlay::new(at, look.ink(Ink::Moss), Layer::Over));
     }
     if let Some(ink) = rarity_ink(slot.rarity) {
-        outline(&cell, ink, look, buf);
-    }
-    if slot.has(SlotMark::Focused) {
-        outline(&cell, Ink::Focus, look, buf);
+        outline(cell.px(), look.ink(ink), buf);
     }
 }
 
-/// Buttons as rows of `r`, each a hit of `widget` from `first`: a focused
-/// one reversed, a disabled one dim.
+/// Buttons as rows of `r`, each a hit of `widget` from `first`, a
+/// disabled one spent.
 fn rows(
     buttons: &[ButtonView],
     r: &Region,
@@ -256,17 +226,7 @@ fn rows(
             break;
         }
         let row = Region::new(Rect::new(r.cells.x, y, r.cells.w, 1), r.cell);
-        let ink = if b.focused {
-            buf.fill_rect(
-                row.cells,
-                Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Focus)),
-            );
-            Ink::Ground
-        } else if b.enabled {
-            Ink::Text
-        } else {
-            Ink::Ash
-        };
+        let ink = if b.enabled { Ink::Text } else { Ink::Ash };
         print_to(
             buf,
             row.cells.x + 1,

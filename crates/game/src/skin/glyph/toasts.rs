@@ -5,9 +5,12 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use super::scroll::height;
 use super::shell::print_to;
 use crate::shell::layout::Region;
+use crate::shell::scroll::Bar;
 use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::view::ScrollView;
 use crate::view::overlay::{FloaterView, LogView, ToastKind, ToastView};
 
 /// The ticks before its end that a toast dims.
@@ -83,11 +86,28 @@ pub fn floaters(
     }
 }
 
-/// Paints the log page's `view` inside `region` (the page's frame).
-pub fn log(view: &LogView, region: &Region, look: &Look, buf: &mut GlyphBuffer) {
+/// The rows over the log's lines: its heading and a gap.
+const LOG_TOP: i32 = 2;
+
+/// How many of the log's lines the page's inside `body` shows, and how
+/// many there are.
+pub fn log_rows(view: &LogView, body: &Region) -> (usize, usize) {
+    let top = usize::try_from(LOG_TOP).unwrap_or(0);
+    (height(body).saturating_sub(top), view.lines.len())
+}
+
+/// Paints the log page's `view` inside `region` (the page's frame), its
+/// lines scrolled by `scroll`.
+pub fn log(
+    view: &LogView,
+    scroll: ScrollView,
+    region: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
     let inner = region.inset(1);
     let r = inner.cells;
-    if r.h < 1 {
+    if r.h <= LOG_TOP {
         return;
     }
     let right = r.x + r.w;
@@ -110,7 +130,11 @@ pub fn log(view: &LogView, region: &Region, look: &Look, buf: &mut GlyphBuffer) 
         );
         return;
     }
-    for (line, y) in view.lines.iter().zip(r.y + 2..r.y + r.h) {
-        print_to(buf, r.x + 1, y, right, line, look.ink(Ink::Text));
+    let list = Rect::new(r.x, r.y + LOG_TOP, r.w, r.h - LOG_TOP);
+    let list = Region::new(list, inner.cell);
+    let list = super::scroll::paint(Bar::Page, scroll, &list, look, buf);
+    let lines = view.lines.iter().skip(usize::from(scroll.first));
+    for (line, y) in lines.zip(list.cells.y..list.bottom()) {
+        print_to(buf, r.x + 1, y, list.right(), line, look.ink(Ink::Text));
     }
 }

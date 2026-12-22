@@ -10,7 +10,10 @@ pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod header;
+pub mod hover;
 pub mod modal;
+pub mod pause;
+pub mod scroll;
 pub mod settings;
 pub mod sheet;
 pub mod shell;
@@ -155,7 +158,7 @@ impl Skin for GlyphSkin {
         let (style, edge) = match kind {
             FrameKind::Panel => (BoxStyle::Single, Ink::Edge),
             FrameKind::Card => (BoxStyle::Single, Ink::Ash),
-            FrameKind::Focus => (BoxStyle::Single, Ink::Focus),
+            FrameKind::Active => (BoxStyle::Single, Ink::Lit),
             FrameKind::Modal => (BoxStyle::Double, Ink::Edge),
         };
         buf.draw_box(r.cells, style, look.ink(edge), ground);
@@ -321,8 +324,8 @@ mod tests {
         skin.frame(FrameKind::Modal, &r, &look, &mut buf);
         assert_eq!(corners(&buf), "╔╗╚╝═║");
         let mut buf = buffer();
-        skin.frame(FrameKind::Focus, &r, &look, &mut buf);
-        assert_eq!(buf.get(1, 1).map(|c| c.fg), Some(look.ink(Ink::Focus)));
+        skin.frame(FrameKind::Active, &r, &look, &mut buf);
+        assert_eq!(buf.get(1, 1).map(|c| c.fg), Some(look.ink(Ink::Lit)));
         let mut buf = buffer();
         let thin = Region::new(Rect::new(0, 0, 5, 1), (8, 16));
         skin.frame(FrameKind::Card, &thin, &look, &mut buf);

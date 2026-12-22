@@ -39,9 +39,7 @@
             ql_band: 1,
             rarity: 0,
             damage: None,
-            marks: [
-                Focused,
-            ],
+            marks: [],
         ),
         (
             holding: Stack((
@@ -106,7 +104,6 @@
     ],
     cols: 14,
     rows: 12,
-    scroll: 0,
     used: (4, 24),
     used_text: "4 of 24 slots",
     value: "sellable for 46i",
@@ -128,22 +125,22 @@
             (
                 label: "Sell one",
                 enabled: true,
-                focused: false,
+                lit: false,
             ),
             (
                 label: "Sell all",
                 enabled: true,
-                focused: false,
+                lit: false,
             ),
             (
                 label: "Sell all of lower QL",
                 enabled: false,
-                focused: false,
+                lit: false,
             ),
             (
                 label: "Lock",
                 enabled: true,
-                focused: false,
+                lit: false,
             ),
         ],
     )),

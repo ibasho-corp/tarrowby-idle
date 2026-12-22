@@ -18,8 +18,8 @@ use shuyi::ui::frame::PxRect;
 pub const SIDEBAR_COLS: i32 = 28;
 /// The header's rows: the page's title line, the active strip, a rule.
 pub const HEADER_ROWS: i32 = 3;
-/// The help row's height.
-pub const HELP_ROWS: i32 = 1;
+/// The hint row's height.
+pub const HINT_ROWS: i32 = 1;
 /// The toasts' box: five toasts and its frame.
 pub const TOAST_COLS: i32 = 36;
 /// The toasts' box's height.
@@ -169,7 +169,7 @@ fn spans(len: i32, sizes: &[Size]) -> Vec<(i32, i32)> {
 
 /// The shell's regions (the diagram of architecture §13.5): the sidebar
 /// down the left, the header across the top of the rest, the page under
-/// it, the help row at the bottom; the toasts in the page's bottom-right
+/// it, the hint row at the bottom; the toasts in the page's bottom-right
 /// corner and a modal in its middle, over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShellLayout {
@@ -180,8 +180,8 @@ pub struct ShellLayout {
     pub sidebar: Region,
     /// The page being shown.
     pub page: Region,
-    /// The keys of what can be done now.
-    pub help: Region,
+    /// What a click does on what the pointer is over.
+    pub hint: Region,
     /// The toasts, over the page's bottom-right corner.
     pub toasts: Region,
     /// A modal, over the page's middle.
@@ -198,8 +198,8 @@ impl ShellLayout {
     pub fn in_region(whole: Region) -> ShellLayout {
         let sidebar_cols = SIDEBAR_COLS.min(whole.cells.w.max(0) / 4);
         let [sidebar, rest] = two(whole.split_cols(&[Size::Cells(sidebar_cols), Size::Fill]));
-        let rows = rest.split_rows(&[Size::Cells(HEADER_ROWS), Size::Fill, Size::Cells(HELP_ROWS)]);
-        let [header, page, help] = three(rows);
+        let rows = rest.split_rows(&[Size::Cells(HEADER_ROWS), Size::Fill, Size::Cells(HINT_ROWS)]);
+        let [header, page, hint] = three(rows);
         let w = TOAST_COLS.min(page.cells.w.saturating_sub(2).max(0));
         let h = TOAST_ROWS.min(page.cells.h);
         let toasts = page.at(Rect::new(
@@ -213,7 +213,7 @@ impl ShellLayout {
             header,
             sidebar,
             page,
-            help,
+            hint,
             toasts,
             modal,
         }
@@ -263,7 +263,7 @@ mod tests {
             assert_eq!(l.sidebar.cells, Rect::new(0, 0, 28, 45));
             assert_eq!(l.header.cells, Rect::new(28, 0, 132, 3));
             assert_eq!(l.page.cells, Rect::new(28, 3, 132, 41));
-            assert_eq!(l.help.cells, Rect::new(28, 44, 132, 1));
+            assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
             assert_eq!(l.toasts.cells, Rect::new(123, 37, 36, 7));
             assert_eq!(l.modal.cells, Rect::new(52, 10, 84, 26));
         }
@@ -294,7 +294,7 @@ mod tests {
             for rows in (3..=90).step_by(5) {
                 let buf = buffer(ConsoleSpec::text(cols, rows));
                 let l = ShellLayout::of(&buf);
-                let tiles = [l.sidebar, l.header, l.page, l.help];
+                let tiles = [l.sidebar, l.header, l.page, l.hint];
                 let area: i32 = tiles.iter().map(|r| r.cells.w * r.cells.h).sum();
                 assert_eq!(area, i32::from(cols) * i32::from(rows), "{cols}x{rows}");
                 for (i, a) in tiles.iter().enumerate() {
