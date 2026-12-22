@@ -2,11 +2,15 @@
 //! instance as a slot of a grid, a search box, tabs by kind of item, and
 //! the picked slot's detail with its sale buttons.
 //!
-//! A slot is 10 × 5 cells: the item's icon, large, its quality and count
-//! under it, and a bar of its quality band under them (a thin damage bar for a damaged
-//! tool, a frame in its rarity's ink). The engine has no slot grid yet
-//! (engine 2354, proposal P10), so the grid is the game's own; the shell
-//! scrolls it by its rows ([`crate::shell::scroll`]).
+//! A slot is 10 × 5 cells: a tray whose rim is the item's rarity, with its
+//! icon, its count, its quality and a line of its damage. Past what is
+//! held come the free slots, then the ones still to buy, boarded over.
+//! The engine has no slot grid yet (engine 2354, proposal P10), so the
+//! grid is the game's own; the shell scrolls it by its rows
+//! ([`crate::shell::scroll`]).
+//!
+//! The sheet beside the grid tells of the picked item, or, with none
+//! picked, of the whole bank.
 //!
 //! A click picks a slot, whose detail has the sale buttons; a right-click
 //! opens its item menu (Sell one, Sell all, Sell all of lower quality,
@@ -24,15 +28,17 @@ use rules::state::Rarity;
 use rules::units::Ql;
 use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
-use shuyi::prelude::{Ctx, FrameInput};
+use shuyi::prelude::{Ctx, FrameInput, Rect};
+use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::widgets::name_entry::{NameBox, NameEvent, NameRules};
 
 use crate::Data;
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
-use crate::shell::layout::{Region, Size};
+use crate::shell::layout::Region;
 use crate::shell::state::UiState;
+use crate::skin::space::{GAP, MARGIN, S1, S2, S3, TAB};
 use crate::skin::{ql_band, widget};
 use crate::stages::Action;
 use crate::text::Text;
@@ -42,10 +48,10 @@ use crate::view::{ButtonView, IconRef};
 pub const SLOT_W: i32 = 10;
 /// A slot's height in cells.
 pub const SLOT_H: i32 = 5;
-/// The detail pane's width in cells.
-pub const DETAIL_COLS: i32 = 40;
-/// The search box's width in cells.
-pub const SEARCH_COLS: i32 = 30;
+/// The width of the sheet beside the grid, in pixels.
+pub const SHEET_W: i32 = 332;
+/// The search box's width in pixels.
+const SEARCH_W: i32 = 200;
 /// The longest search.
 const SEARCH_MAX: usize = 24;
 
@@ -149,6 +155,58 @@ pub enum SlotMark {
     Selected,
 }
 
+/// A line of a sheet: what it says and its value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct Fact {
+    /// What it says.
+    pub label: String,
+    /// Its value.
+    pub value: String,
+    /// Whether it is a price.
+    pub coins: bool,
+}
+
+impl Fact {
+    /// A fact, not a price.
+    pub fn new(label: String, value: String) -> Fact {
+        Fact {
+            label,
+            value,
+            coins: false,
+        }
+    }
+
+    /// A price.
+    pub fn price(label: String, value: String) -> Fact {
+        Fact {
+            label,
+            value,
+            coins: true,
+        }
+    }
+}
+
+/// The whole bank in a few lines: the sheet while nothing is picked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LedgerView {
+    /// Its name.
+    pub name: String,
+    /// What to do to see an item instead.
+    pub about: String,
+    /// Slots used by kind of item, those free, and what it all sells for.
+    pub facts: Vec<Fact>,
+    /// What the quality marks' key is called.
+    pub marks_name: String,
+    /// The least quality of each mark, lowest first.
+    pub marks: Vec<String>,
+    /// What the rarity rims' key is called.
+    pub rims_name: String,
+    /// The name of each rarity, commonest first.
+    pub rims: Vec<String>,
+}
+
 /// The picked slot's detail.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -159,18 +217,19 @@ pub struct ItemDetailView {
     pub about: String,
     /// Its icon.
     pub icon: IconRef,
-    /// How many are held.
-    pub count: String,
+    /// Its rarity: 0 common ... 3 fantastic.
+    pub rarity: u8,
+    /// Its rarity and its kind, in words.
+    pub kind: String,
+    /// What its quality is called.
+    pub ql_label: String,
     /// Its quality, always as a number (colour is never the only cue).
     pub ql: String,
-    /// Its rarity's name.
-    pub rarity: String,
-    /// Its damage, for an instance.
-    pub damage: Option<String>,
-    /// What one sells for.
-    pub each: String,
-    /// What the whole slot sells for.
-    pub all: String,
+    /// Its quality band (0 grey ... 5 gold).
+    pub ql_band: u8,
+    /// How many are held, its damage, what it is of and good for, and
+    /// what it sells for.
+    pub facts: Vec<Fact>,
     /// Why it can't be sold, if it can't.
     pub kept: Option<String>,
     /// Sell one, Sell all, Sell lower quality, Lock or Unlock.
@@ -183,6 +242,8 @@ pub struct ItemDetailView {
 pub struct BankMenuView {
     /// The slot's place among the slots.
     pub slot: u16,
+    /// Its item's name.
+    pub name: String,
     /// Its close mark.
     pub close: String,
     /// Its rows: as the detail's buttons.
@@ -213,6 +274,12 @@ pub struct BankView {
     pub used_text: String,
     /// What everything sellable would sell for, as text.
     pub value: String,
+    /// Whether the grid shows the whole bank: no tab, no search.
+    pub whole: bool,
+    /// What the grid says when the tab and the search keep nothing.
+    pub empty: Option<String>,
+    /// The whole bank in a few lines, for the sheet with nothing picked.
+    pub ledger: LedgerView,
     /// The picked slot's detail.
     pub detail: Option<ItemDetailView>,
     /// An open item menu.
@@ -234,34 +301,53 @@ impl BankView {
     }
 }
 
-/// Where the bank's parts go in the page's region.
+/// Where the bank's parts go in the page's region, in pixels but for the
+/// grid, whose slots and scroll bar are whole cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BankLayout {
-    /// The search box.
-    pub search: Region,
-    /// The tabs, right of it.
-    pub tabs: Region,
-    /// The line of slots used and the value.
-    pub info: Region,
-    /// The grid.
+    /// The whole page.
+    pub page: PxRect,
+    /// The tabs.
+    pub tabs: PxRect,
+    /// The search box, right of them, over the drawer's end.
+    pub search: PxRect,
+    /// The drawer the trays lie in.
+    pub drawer: PxRect,
+    /// The line at the drawer's foot: the slots used and the value.
+    pub foot: PxRect,
+    /// The grid, in the drawer.
     pub grid: Region,
-    /// The detail pane.
-    pub detail: Region,
+    /// The sheet beside it: the picked item, or the whole bank.
+    pub sheet: PxRect,
 }
 
 impl BankLayout {
-    /// The bank in `page` (its frame included).
+    /// The bank in `page`, on the bench.
     pub fn of(page: &Region) -> Self {
-        let inner = page.framed();
-        let rows = inner.split_rows(&[Size::Cells(2), Size::Cells(1), Size::Fill]);
-        let top = rows[0].split_cols(&[Size::Cells(SEARCH_COLS), Size::Cells(2), Size::Fill]);
-        let body = rows[2].split_cols(&[Size::Fill, Size::Cells(1), Size::Cells(DETAIL_COLS)]);
+        let (cw, ch) = page.cell;
+        let p = page.px();
+        let top = p.y + S1;
+        let foot = p.y + p.h - S1;
+        let sheet_w = SHEET_W.min(p.w / 2);
+        let sheet = Rect::new(p.x + p.w - MARGIN - sheet_w, top, sheet_w, foot - top);
+        let x = p.x + MARGIN;
+        let w = (sheet.x - GAP - x).max(0);
+        let drawer = Rect::new(x, top + TAB + 2, w, foot - top - TAB - 2);
+        let search_w = SEARCH_W.min(w);
+        // The trays start on a cell, inside the drawer's frame.
+        let left = (drawer.x + S3) / cw;
+        let first = (drawer.y + GAP) / ch;
+        let right = (drawer.x + drawer.w - S2) / cw;
+        let last = (drawer.y + drawer.h - S3) / ch;
+        let grid = Rect::new(left, first, (right - left).max(0), (last - first).max(0));
         BankLayout {
-            search: top[0],
-            tabs: top[2],
-            info: rows[1],
-            grid: body[0],
-            detail: body[2],
+            page: p,
+            tabs: Rect::new(x, top, w - search_w, TAB),
+            search: Rect::new(x + w - search_w, top, search_w, TAB),
+            drawer,
+            foot: Rect::new(x + S3, foot - 36, (w - 2 * S3).max(0), 24),
+            grid: Region::new(grid, page.cell),
+            sheet,
         }
     }
 
@@ -279,7 +365,7 @@ impl BankLayout {
     pub fn slot(&self, n: i32) -> Region {
         let cols = i32::from(self.cols());
         let g = self.grid.cells;
-        let cells = shuyi::prelude::Rect::new(
+        let cells = Rect::new(
             g.x + (n % cols) * SLOT_W,
             g.y + (n / cols) * SLOT_H,
             SLOT_W,
@@ -357,6 +443,17 @@ fn sellable(sim: &Sim, h: &Held) -> bool {
         }
 }
 
+/// Every rarity, commonest first.
+const RARITIES: [Rarity; 4] = [
+    Rarity::Common,
+    Rarity::Rare,
+    Rarity::Supreme,
+    Rarity::Fantastic,
+];
+
+/// Where each quality band starts, in whole points ([`ql_band`]).
+const BANDS_FROM: [u32; 6] = [0, 20, 40, 60, 80, 95];
+
 /// The rarity's place, 0 common to 3 fantastic.
 fn rarity_rank(r: Rarity) -> u8 {
     match r {
@@ -375,6 +472,17 @@ fn rarity_key(r: Rarity) -> &'static str {
         Rarity::Rare => "bank.rarity.rare",
         Rarity::Supreme => "bank.rarity.supreme",
         Rarity::Fantastic => "bank.rarity.fantastic",
+    }
+}
+
+/// The text key of a kind of item, by its tab ([`tab_of`]).
+// check-text: not player text, text keys
+fn kind_key(def: &ItemDef) -> &'static str {
+    match tab_of(def) {
+        2 => "bank.kind.tool",
+        3 => "bank.kind.gear",
+        4 => "bank.kind.food",
+        _ => "bank.kind.material",
     }
 }
 
@@ -446,6 +554,14 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         None if bank_ui.query.is_empty() => text.get("bank.search_hint"),
         None => bank_ui.query.clone(),
     };
+    let whole = tab == 0 && query.is_empty();
+    let empty = slots.is_empty().then(|| {
+        text.get(if query.is_empty() {
+            "bank.empty"
+        } else {
+            "bank.no_match"
+        })
+    });
     BankView {
         search,
         searching,
@@ -463,8 +579,36 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         used,
         used_text: ctx.text_with("bank.used", &[("used", &used.0), ("slots", &used.1)]),
         value: ctx.text_with("bank.value", &[("coins", &fmt.coins(total))]),
+        whole,
+        empty,
+        ledger: ledger(sim, &all, total, text, fmt),
         detail,
         menu,
+    }
+}
+
+/// The whole bank, `all` of it, worth `total`, in a few lines.
+fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> LedgerView {
+    let kinds = (1u8..).zip(&TABS[1..]).map(|(tab, id)| {
+        let of = all
+            .iter()
+            .filter(|h| tab_of(sim.content.items.get(h.item)) == tab);
+        Fact::new(text.get(&format!("bank.tab.{id}")), of.count().to_string())
+    });
+    let mut facts: Vec<Fact> = kinds.collect();
+    let bank = &sim.world.bank;
+    let free = bank.slots.saturating_sub(bank.used());
+    facts.push(Fact::new(text.get("bank.fact.free"), free.to_string()));
+    let worth = text.get("bank.fact.worth");
+    facts.push(Fact::price(worth, fmt.coins(total)));
+    LedgerView {
+        name: text.get("bank.ledger"),
+        about: text.get("bank.ledger.about"),
+        facts,
+        marks_name: text.get("bank.key.quality"),
+        marks: BANDS_FROM.iter().map(ToString::to_string).collect(),
+        rims_name: text.get("bank.key.rarity"),
+        rims: RARITIES.map(|r| text.get(rarity_key(r))).to_vec(),
     }
 }
 
@@ -525,6 +669,7 @@ fn detail_and_menu(
         let h = all.iter().find(|h| h.holding == holding)?;
         Some(BankMenuView {
             slot: u16::try_from(at).unwrap_or(u16::MAX),
+            name: text.get(&format!("item.{}", sim.content.items.get(h.item).id)),
             close: text.get("modal.close"),
             rows: buttons(sim, h, all, text),
         })
@@ -547,7 +692,7 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellBelow => lower,
                 Do::Lock => true,
             },
-            lit: false,
+            lit: what == Do::SellAll && can_sell,
         })
         .collect()
 }
@@ -557,7 +702,6 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
     let content = &sim.content;
     let def = content.items.get(h.item);
     let ctx = text.ctx();
-    let coins = |n: u64| fmt.coins(sale_value(content, h.item, h.ql, h.damage, n).0);
     let kept = if h.locked {
         Some(text.get("bank.kept_locked"))
     } else if !sellable(sim, h) {
@@ -569,22 +713,71 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
         name: text.get(&format!("item.{}", def.id)),
         about: text.get(&format!("item.{}.about", def.id)),
         icon: IconRef::new(def.icon.clone()),
-        count: ctx.text_with(
-            "bank.count",
-            &[(
-                "count",
-                &fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
-            )],
+        rarity: rarity_rank(h.rarity),
+        kind: ctx.text_with(
+            "bank.kind_line",
+            &[
+                ("rarity", &text.get(rarity_key(h.rarity))),
+                ("kind", &text.get(kind_key(def))),
+            ],
         ),
-        ql: ctx.text_with("bank.ql", &[("ql", &fmt.ql(h.ql.0))]),
-        rarity: text.get(rarity_key(h.rarity)),
-        damage: matches!(h.holding, Holding::Instance(_))
-            .then(|| ctx.text_with("bank.damage", &[("damage", &fmt.ql(h.damage.0))])),
-        each: ctx.text_with("bank.each", &[("coins", &coins(1))]),
-        all: ctx.text_with("bank.all", &[("coins", &coins(h.count))]),
+        ql_label: text.get("bank.fact.quality"),
+        ql: fmt.ql(h.ql.0),
+        ql_band: ql_band(h.ql.0),
+        facts: facts(sim, h, text, fmt),
         kept,
         buttons: buttons(sim, h, all, text),
     }
+}
+
+/// What the sheet says of `h` under its quality: how many or how worn,
+/// what it is of and good for, what it sells for.
+fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    let content = &sim.content;
+    let def = content.items.get(h.item);
+    let coins = |n: u64| fmt.coins(sale_value(content, h.item, h.ql, h.damage, n).0);
+    let skill = |s| text.get(&format!("skill.{}", content.skills.get(s).id));
+    let mut out = Vec::new();
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
+    match h.holding {
+        Holding::Stack(_) => {
+            let count = i64::try_from(h.count).unwrap_or(i64::MAX);
+            say("bank.fact.held", fmt.count(count));
+        }
+        Holding::Instance(_) => say("bank.fact.damage", fmt.ql(h.damage.0)),
+    }
+    if let Some(material) = def.material {
+        let id = &content.materials.get(material).id;
+        say("bank.fact.material", text.get(&format!("material.{id}")));
+    }
+    if let Some(trains) = def.tool.as_ref().and_then(|t| t.skill) {
+        say("bank.fact.trains", skill(trains));
+    }
+    if let Some((_, by)) = &def.improve {
+        say("bank.fact.improve", skill(*by));
+    }
+    if let Some(food) = &def.food {
+        for (key, gives) in [
+            ("bank.fact.fills", food.nutrition),
+            ("bank.fact.heals", food.heal),
+        ] {
+            if gives > Ql::ZERO {
+                say(key, fmt.ql(gives.0));
+            }
+        }
+    }
+    // One of a cheap thing rounds down to no coin at all.
+    let alone = sale_value(content, h.item, h.ql, h.damage, 1).0 == 0 && h.count > 1;
+    let each = if alone {
+        text.get("bank.nothing_alone")
+    } else {
+        coins(1)
+    };
+    out.push(Fact::price(text.get("bank.fact.each"), each));
+    if h.count > 1 {
+        out.push(Fact::price(text.get("bank.fact.all"), coins(h.count)));
+    }
+    out
 }
 
 /// Marks `holding` seen.
@@ -715,5 +908,41 @@ pub fn type_search(ui: &mut UiState, input: &FrameInput<Action>, ctx: &mut Ctx<D
     }
     if ui.bank.query != before {
         ui.scrolls.remove(&ui.page);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::layout::{Head, ShellLayout};
+
+    #[test]
+    fn the_key_names_where_each_band_and_rarity_starts() {
+        for (band, from) in (0u8..).zip(BANDS_FROM) {
+            assert_eq!(ql_band(from * Ql::SCALE), band);
+            assert!(from == 0 || ql_band(from * Ql::SCALE - 1) < band);
+        }
+        for (rank, rarity) in (0u8..).zip(RARITIES) {
+            assert_eq!(rarity_rank(rarity), rank);
+        }
+    }
+
+    #[test]
+    fn the_banks_parts_stay_in_the_page_and_apart() {
+        let whole = Region::new(Rect::new(0, 0, 160, 45), (8, 16));
+        let page = ShellLayout::in_region(whole, Head::Plain).page;
+        let l = BankLayout::of(&page);
+        let p = page.px();
+        for part in [l.tabs, l.search, l.drawer, l.foot, l.sheet] {
+            assert!(part.x >= p.x && part.x + part.w <= p.x + p.w, "{part:?}");
+            assert!(part.y >= p.y && part.y + part.h <= p.y + p.h, "{part:?}");
+        }
+        assert!(l.drawer.x + l.drawer.w < l.sheet.x);
+        assert!(l.tabs.x + l.tabs.w <= l.search.x);
+        assert_eq!((l.cols(), l.rows()), (8, 6));
+        // The last slot is in the drawer, over its foot.
+        let last = l.slot(47).px();
+        assert!(last.x + last.w <= l.drawer.x + l.drawer.w);
+        assert!(last.y + 72 <= l.foot.y, "{last:?} {:?}", l.foot);
     }
 }

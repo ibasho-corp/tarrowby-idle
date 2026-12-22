@@ -78,8 +78,39 @@ pub fn pretended(id: &str) -> Option<(HoverRef, bool)> {
     Some((HoverRef { widget, item }, held))
 }
 
+/// A bank to look at: every item, in every quality band and rarity, one
+/// tool worn down.
+// check-text: not player text, a debug channel's id
+pub const HOARD: &str = "cheat_hoard";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
+pub const ALL: [&str; 4] = [AWAY_1H, KIT_SLICE, SKILL_50, HOARD];
+
+/// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
+/// count and damage going round lists of their own lengths.
+fn hoard(sim: &Sim) -> Vec<Command> {
+    use rules::state::Rarity::{Common, Fantastic, Rare, Supreme};
+    const QL: [u32; 7] = [
+        623_400, 184_200, 447_100, 912_500, 281_900, 968_800, 735_000,
+    ];
+    const RARITY: [rules::state::Rarity; 9] = [
+        Common, Common, Rare, Common, Supreme, Common, Common, Fantastic, Common,
+    ];
+    const COUNT: [u32; 5] = [240, 18, 1_350, 64, 7];
+    let items = sim.content.items.iter();
+    items
+        .enumerate()
+        .map(|(n, (item, def))| {
+            Command::Cheat(CheatCmd::Stock {
+                item,
+                rarity: RARITY[n % RARITY.len()],
+                count: if def.stack { COUNT[n % COUNT.len()] } else { 1 },
+                ql: Ql(QL[n % QL.len()]),
+                damage: Ql(if n % 4 == 0 { 38 * Ql::SCALE } else { 0 }),
+            })
+        })
+        .collect()
+}
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
@@ -158,6 +189,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     let content = &sim.content;
     match id {
         AWAY_1H => vec![Command::Away { seconds: 3_600 }],
+        HOARD => hoard(sim),
         SKILL_50 => content
             .skills
             .iter()
@@ -326,6 +358,15 @@ mod tests {
         let before = session.sim.world.bank.used();
         run(&mut session, KIT_SLICE);
         assert!(session.sim.world.bank.used() > before);
+        let rare = |s: &Session| {
+            let bank = &s.sim.world.bank;
+            let stacks = bank.stacks.keys().map(|k| k.rarity);
+            let mut all = stacks.chain(bank.instances.values().map(|i| i.rarity));
+            all.any(|r| r != rules::state::Rarity::Common)
+        };
+        assert!(!rare(&session));
+        run(&mut session, HOARD);
+        assert!(rare(&session));
         run(&mut session, AWAY_1H);
         assert!(session.sim.world.away.is_some());
         assert_eq!(commands(&session.sim, "all").len(), 0);

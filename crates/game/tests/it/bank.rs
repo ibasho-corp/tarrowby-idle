@@ -260,6 +260,49 @@ fn the_shops_picker_buys_and_bank_slots_grow_in_price() {
     }
 }
 
+#[test]
+fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
+    let mut h = on(&PageRef::Bank);
+    let view = bank(&h);
+    assert!(view.detail.is_none() && view.whole && view.empty.is_none());
+    // A line for each kind of item, then what is free and what it is
+    // worth: the kinds and the free slots are the whole bank.
+    let facts = &view.ledger.facts;
+    let (counts, worth) = facts.split_at(facts.len() - 1);
+    let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
+    assert_eq!(sum, view.used.1);
+    assert!(worth[0].coins);
+    // A tab with nothing in it says so, and no longer shows the whole.
+    let (x, y) = centre(&h, widget::TAB, 4);
+    h.click(x, y);
+    let view = bank(&h);
+    assert!(view.slots.is_empty() && !view.whole);
+    assert!(view.empty.is_some());
+}
+
+#[test]
+fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
+    let mut h = on(&PageRef::Shop);
+    assert!(shop(&h).offers.iter().all(|o| o.enabled && o.why.is_none()));
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.session_mut().sim.world.coins = rules::units::Coins(0);
+    h.steps(1);
+    let view = shop(&h);
+    assert!(view.offers.iter().all(|o| !o.enabled && o.why.is_some()));
+    assert!(view.offers.iter().all(|o| !o.about.is_empty()));
+    let used = shell_used(&h);
+    let (x, y) = centre(&h, widget::OFFER, 0);
+    h.click(x, y);
+    let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
+    h.click(x, y);
+    assert_eq!(shell_used(&h), used);
+}
+
+/// The bank's slots used in `h`.
+fn shell_used(h: &H) -> u16 {
+    shell(h).session().sim.world.bank.used()
+}
+
 /// The golden of the bank of a fixture world: `tests/views/bank_fixture.ron`,
 /// written again with `UPDATE_VIEWS=1`. Built on the rules' tiny content
 /// and the public text, the saw picked, oak planks new.

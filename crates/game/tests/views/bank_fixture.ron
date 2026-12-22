@@ -106,7 +106,61 @@
     rows: 6,
     used: (4, 24),
     used_text: "4 of 24 slots",
-    value: "sellable for 46i",
+    value: "46i if sold",
+    whole: true,
+    empty: None,
+    ledger: (
+        name: "What you keep",
+        about: "Pick an item to read about it.",
+        facts: [
+            (
+                label: "Materials",
+                value: "2",
+                coins: false,
+            ),
+            (
+                label: "Tools",
+                value: "2",
+                coins: false,
+            ),
+            (
+                label: "Gear",
+                value: "0",
+                coins: false,
+            ),
+            (
+                label: "Food",
+                value: "0",
+                coins: false,
+            ),
+            (
+                label: "Free slots",
+                value: "20",
+                coins: false,
+            ),
+            (
+                label: "Worth, if sold",
+                value: "46i",
+                coins: true,
+            ),
+        ],
+        marks_name: "Quality, by its mark",
+        marks: [
+            "0",
+            "20",
+            "40",
+            "60",
+            "80",
+            "95",
+        ],
+        rims_name: "Rarity, by its rim",
+        rims: [
+            "Common",
+            "Rare",
+            "Supreme",
+            "Fantastic",
+        ],
+    ),
     detail: Some((
         name: "Saw",
         about: "Cuts logs to planks.",
@@ -114,12 +168,33 @@
             id: "saw",
             ink: None,
         ),
-        count: "1 held",
-        ql: "QL 20.00",
-        rarity: "Common",
-        damage: Some("damage 0.00"),
-        each: "one sells for 16i",
-        all: "all sell for 16i",
+        rarity: 0,
+        kind: "Common tool",
+        ql_label: "Quality",
+        ql: "20.00",
+        ql_band: 1,
+        facts: [
+            (
+                label: "Damage",
+                value: "0.00",
+                coins: false,
+            ),
+            (
+                label: "Made of",
+                value: "Oak",
+                coins: false,
+            ),
+            (
+                label: "Improved by",
+                value: "Carpentry",
+                coins: false,
+            ),
+            (
+                label: "Sells for",
+                value: "16i",
+                coins: true,
+            ),
+        ],
         kept: None,
         buttons: [
             (
@@ -130,10 +205,10 @@
             (
                 label: "Sell all",
                 enabled: true,
-                lit: false,
+                lit: true,
             ),
             (
-                label: "Sell all of lower QL",
+                label: "Sell worse",
                 enabled: false,
                 lit: false,
             ),

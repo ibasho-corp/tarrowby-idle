@@ -270,7 +270,10 @@ impl ShellView {
     /// Whether the page's rows are several cells tall (cards, slots), so
     /// one is a step of the wheel.
     pub fn rows_are_tall(&self) -> bool {
-        matches!(self.page, PageView::Cards(_) | PageView::Bank(_))
+        matches!(
+            self.page,
+            PageView::Cards(_) | PageView::Bank(_) | PageView::Shop(_)
+        )
     }
 }
 
