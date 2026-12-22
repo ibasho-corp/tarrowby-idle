@@ -155,3 +155,20 @@ distance, Archaeology could become **Delving**.
 the agent's research notes on the source MMO (§16, the rename list) and on Melvor Idle's UX (§5) (the lists of
 what not to copy), [`roster.md`](roster.md) §2 (the characteristic
 labels). Every proposed name here is new and Nick may replace any of them.
+
+## 5. Item descriptions
+
+> "for some of the item descriptions they are obviously AI written"
+
+(Nick, 2026-12-21, after playing the first build. The rules are the agent's.)
+
+- Say what the thing is for, first. A player reads it to decide whether to
+  keep or sell it.
+- Short, plain words, one or two sentences, about 60 characters at most.
+- A joke now and then, in about one item in five, and dry. Never one on each.
+- Not: objects with feelings ("waiting for a shaft"), "the stuff of", a wise
+  closing line, two halves that balance, three things in a row for rhythm.
+- One set, one pattern: four tool heads may say the same thing four times.
+- Every fact is true in the game today: a use it doesn't have isn't promised.
+- Other games are read for how short and plain they are; no line is taken or
+  reworded from one.
