@@ -111,6 +111,26 @@
                 Is("/scene/data/header/bank/0", "7"),
             ],
         ),
+        // Ticket 0507: a click on the woodland's first creature fights it,
+        // its blows are told, and Flee ends the fight.
+        (
+            name: "a click on a creature fights it and the blows are told",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1"), wait(4.0)],
+            expect: [
+                Is("/scene/data/header/page", "combat"),
+                Is("/scene/data/page/Combat/areas/0/foes/0/active", "true"),
+                Has("/scene/data/page/Combat/fight/foe/threat"),
+                Has("/scene/data/page/Combat/blows/0/words"),
+            ],
+        ),
+        (
+            name: "flee ends the fight",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1__button_0"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Combat/fight", "null"),
+                Is("/scene/data/page/Combat/flee/enabled", "false"),
+            ],
+        ),
         // Ticket 0408: the header's Menu button opens the game's menu, and
         // no key does anything in the world.
         (

@@ -10,22 +10,29 @@
 //! (`CREATURE`, `BUTTON`). The slice fights in Normal mode only; modes,
 //! equipment and auto-heal come with ticket T24.
 //!
-//! The world keeps no loot line, so the shell hands each frame's events
-//! to [`note`], which keeps the last kill's drops in [`LootLine`].
+//! The world keeps no history of a fight, so the shell hands each frame's
+//! events to [`note`], which keeps in [`LootLine`] the last kill's drops,
+//! all the fight's, and its latest blows. Every number of a side (how
+//! often it hits, how hard) is the rules' own [`swing::Swing`], and
+//! [`threat`] weighs the two sides' into a word on each creature.
 
-use rules::combat::{self, CombatEvent, FightCmd};
+use std::collections::VecDeque;
+
+use rules::combat::swing::{self, Swing};
+use rules::combat::{self, CombatEvent, FightCmd, Foe};
 use rules::content::kinds::action::Req;
 use rules::ids::{AreaId, CreatureId, ItemId, PrefixId};
 use rules::state::Activity;
-use rules::units::Ql;
+use rules::units::{Ql, apply_mults};
 use rules::{Command, Event, Refusal, Sim};
 use serde::Serialize;
+use shuyi::core::timer::Countdown;
 use shuyi::ui::input::PointerInput;
 
 use super::BarView;
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
-use crate::skin::widget;
+use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
@@ -46,6 +53,64 @@ pub fn untarget(item: u32) -> (usize, usize) {
     (part(item >> 8), part(item & 0xff))
 }
 
+/// How a creature measures up to the character: the wounds a kill of it is
+/// expected to cost, against the wounds at which the character flees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum Threat {
+    /// Under a tenth of them.
+    Easy,
+    /// Under a third.
+    Fair,
+    /// Under all of them.
+    Hard,
+    /// All of them or more: the character flees before it falls.
+    Deadly,
+}
+
+impl Threat {
+    /// The threat of a kill costing `percent` of the flee line.
+    const fn of(percent: u64) -> Threat {
+        match percent {
+            0..10 => Threat::Easy,
+            10..35 => Threat::Fair,
+            35..100 => Threat::Hard,
+            _ => Threat::Deadly,
+        }
+    }
+
+    /// Its word's text key.
+    // check-text: not player text, text keys
+    const fn key(self) -> &'static str {
+        match self {
+            Threat::Easy => "combat.threat.easy",
+            Threat::Fair => "combat.threat.fair",
+            Threat::Hard => "combat.threat.hard",
+            Threat::Deadly => "combat.threat.deadly",
+        }
+    }
+}
+
+/// A creature's threat and its word.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct ThreatView {
+    /// The threat.
+    pub level: Threat,
+    /// Its word.
+    pub word: String,
+}
+
+/// A number of a side of the fight and what it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FactView {
+    /// What it is.
+    pub label: String,
+    /// It.
+    pub value: String,
+}
+
 /// A creature of an area.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -58,8 +123,10 @@ pub struct FoeRow {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
-    /// How often it comes, as a share of the area's (`45%`).
+    /// How often it comes, as a share of the area's (`45% of foes`).
     pub share: String,
+    /// How it measures up; none with no weapon to measure by.
+    pub threat: Option<ThreatView>,
     /// The fight is for this creature alone.
     pub active: bool,
 }
@@ -80,8 +147,24 @@ pub struct AreaRow {
     pub locked: Option<String>,
     /// The fight is in it.
     pub active: bool,
+    /// The fight is in it, for any of its creatures.
+    pub any: bool,
     /// Its creatures.
     pub foes: Vec<FoeRow>,
+}
+
+/// The weapon swung.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct WeaponView {
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its quality, as text.
+    pub ql: String,
+    /// Its quality's band ([`ql_band`]).
+    pub band: u8,
 }
 
 /// The character's side of the panel.
@@ -98,8 +181,13 @@ pub struct YouView {
     pub flee_at: u32,
     /// The wounds as text.
     pub wounds_text: String,
-    /// The weapon swung and its quality, or why there is none.
-    pub weapon: String,
+    /// The weapon swung, if there is one.
+    pub weapon: Option<WeaponView>,
+    /// Why there is none.
+    pub no_weapon: String,
+    /// How often it hits the foe standing and how hard, its swing's
+    /// length, and the wounds it flees at.
+    pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
 }
@@ -112,7 +200,9 @@ pub struct FoeView {
     pub id: String,
     /// Its prefix's id, if it came with one.
     pub prefix: Option<String>,
-    /// Its name, with its prefix.
+    /// The prefix's word.
+    pub prefix_word: Option<String>,
+    /// Its name.
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
@@ -124,6 +214,21 @@ pub struct FoeView {
     pub wounds_text: String,
     /// Its swing.
     pub swing: BarView,
+    /// How its creature measures up.
+    pub threat: Option<ThreatView>,
+    /// How often it hits the character and how hard, and its swing's
+    /// length.
+    pub facts: Vec<FactView>,
+}
+
+/// The foe that fell last, while the next one comes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FallenView {
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
 }
 
 /// The fight, while there is one.
@@ -134,12 +239,62 @@ pub struct FightView {
     pub area: String,
     /// The foe standing.
     pub foe: Option<FoeView>,
+    /// The foe that fell last, while none stands.
+    pub fallen: Option<FallenView>,
     /// The wait for the next foe, while none stands.
     pub next: Option<BarView>,
     /// The wait's words.
     pub next_text: String,
     /// The character is catching breath, the fight held.
     pub resting: bool,
+}
+
+/// One of the fight's latest blows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct BlowView {
+    /// The character's, not the foe's.
+    pub mine: bool,
+    /// It hit.
+    pub hit: bool,
+    /// It hit hard.
+    pub crit: bool,
+    /// The wounds it dealt, in ten-thousandths of a point.
+    pub wounds: u32,
+    /// Its short words, over who it was swung at (`4.18`, `miss`).
+    pub mark: String,
+    /// What happened, in a sentence.
+    pub words: String,
+    /// The ticks since.
+    pub age: u32,
+}
+
+/// An item the fight brought in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SpoilView {
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// How many, over the whole fight.
+    pub count: String,
+    /// How many the last kill added (`+2`), if it did.
+    pub gained: Option<String>,
+    /// The ticks since it last grew.
+    pub age: u32,
+}
+
+/// What the fight brought in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SpoilsView {
+    /// Its heading.
+    pub title: String,
+    /// Everything since the fight began, in the order it first came.
+    pub items: Vec<SpoilView>,
+    /// Nothing has yet: what will be here.
+    pub empty: String,
 }
 
 /// The combat page's body.
@@ -150,6 +305,14 @@ pub struct CombatView {
     pub areas_title: String,
     /// The areas, in the content's order.
     pub areas: Vec<AreaRow>,
+    /// What a click on an area fights: any of its creatures.
+    pub any: String,
+    /// What the wounds' bars measure.
+    pub wounds_label: String,
+    /// What the swings' bars measure.
+    pub swing_label: String,
+    /// What a fallen foe is.
+    pub slain: String,
     /// The character.
     pub you: YouView,
     /// The fight.
@@ -164,11 +327,46 @@ pub struct CombatView {
     pub flee: ButtonView,
     /// The last kill's loot, as text.
     pub loot: Option<String>,
+    /// What the whole fight brought in.
+    pub spoils: SpoilsView,
+    /// The latest blows, newest first.
+    pub blows: Vec<BlowView>,
+    /// The blows' heading.
+    pub blows_title: String,
     /// The kills so far, as text.
     pub kills: String,
 }
 
-/// The last kill and what it dropped, kept by the shell from the events.
+/// The blows [`LootLine`] keeps.
+pub const BLOWS: usize = 8;
+
+/// A blow, as [`LootLine`] keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blow {
+    /// The character's, not the foe's.
+    pub mine: bool,
+    /// What it did.
+    pub blow: swing::Blow,
+    /// The world's time when it was seen, in steps.
+    pub at: u64,
+}
+
+/// An item of the fight's spoils, as [`LootLine`] keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spoil {
+    /// The item.
+    pub item: ItemId,
+    /// How many, over the fight.
+    pub count: u64,
+    /// How many its last kill added.
+    pub gained: u64,
+    /// When that was, in steps.
+    pub at: u64,
+}
+
+/// What the page remembers of the fight, kept by the shell from the
+/// events: the last kill and what it dropped, everything dropped since the
+/// fight began, and the latest blows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LootLine {
     /// The creature killed.
@@ -177,53 +375,104 @@ pub struct LootLine {
     pub prefix: Option<PrefixId>,
     /// What came into the bank: the item, how many and their quality.
     pub items: Vec<(ItemId, u64, Ql)>,
+    /// Everything since the fight began, in the order it first came.
+    pub spoils: Vec<Spoil>,
+    /// The latest blows, newest first, [`BLOWS`] at most.
+    pub blows: VecDeque<Blow>,
     /// Drops after the kill are still coming.
     open: bool,
+    /// The fight is over: the next foe begins another.
+    over: bool,
+}
+
+impl LootLine {
+    /// Adds a drop of the last kill, seen at `now`.
+    fn drop(&mut self, item: ItemId, count: u64, ql: Ql, now: u64) {
+        // Two stacks of one item in one kill are one gain.
+        let again = self.items.iter().any(|&(i, ..)| i == item);
+        self.items.push((item, count, ql));
+        match self.spoils.iter_mut().find(|s| s.item == item) {
+            Some(s) => {
+                s.count = s.count.saturating_add(count);
+                s.gained = if again {
+                    s.gained.saturating_add(count)
+                } else {
+                    count
+                };
+                s.at = now;
+            }
+            None => self.spoils.push(Spoil {
+                item,
+                count,
+                gained: count,
+                at: now,
+            }),
+        }
+    }
+
+    /// Adds a blow seen at `now`.
+    fn blow(&mut self, mine: bool, blow: swing::Blow, now: u64) {
+        self.blows.truncate(BLOWS - 1);
+        self.blows.push_front(Blow {
+            mine,
+            blow,
+            at: now,
+        });
+    }
 }
 
 /// Notes `events` in `line`: a kill starts a new line, the drops right
 /// after it join it, and anything else in a fight closes it. A kill's
 /// drops come in the same `events` as the kill, so the end of them closes
-/// it too: what is bought or gathered later never reads as loot.
+/// it too: what is bought or gathered later never reads as loot. The first
+/// foe after a fight ended starts the spoils and the blows afresh.
 pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
+    let now = sim.world.now.0;
     for event in events {
         match event {
             Event::Combat(CombatEvent::Killed { creature, prefix }) => {
-                *line = LootLine {
-                    creature: Some(*creature),
-                    prefix: *prefix,
-                    items: Vec::new(),
-                    open: true,
-                };
+                line.creature = Some(*creature);
+                line.prefix = *prefix;
+                line.items.clear();
+                line.open = true;
             }
-            Event::Got { key, count, ql } if line.open => line.items.push((key.item, *count, *ql)),
+            Event::Got { key, count, ql } if line.open => line.drop(key.item, *count, *ql, now),
             Event::Made { item, ql, .. } if line.open => {
                 if sim.content.items.get(*item).stack {
                     continue;
                 }
-                line.items.push((*item, 1, *ql));
+                line.drop(*item, 1, *ql, now);
             }
-            Event::Combat(_) => line.open = false,
+            Event::Combat(other) => {
+                line.open = false;
+                match *other {
+                    CombatEvent::Swung { hit, crit, damage } => {
+                        line.blow(true, swing::Blow { hit, crit, damage }, now);
+                    }
+                    CombatEvent::Struck { hit, crit, damage } => {
+                        line.blow(false, swing::Blow { hit, crit, damage }, now);
+                    }
+                    CombatEvent::Spawned { .. } if line.over => *line = LootLine::default(),
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
     line.open = false;
+    line.over |= fight_of(&sim.world.activity).is_none();
 }
 
-/// The name of creature `creature` with `prefix`.
-fn foe_name(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>, text: &Text<'_>) -> String {
-    let content = &sim.content;
-    let name = text.get(&format!("creature.{}", content.creatures.get(creature).id));
-    match prefix {
-        Some(p) => {
-            let prefix = text.get(&format!("prefix.{}", content.prefixes.get(p).id));
-            text.ctx().text_with(
-                "combat.prefixed",
-                &[("prefix", &prefix), ("creature", &name)],
-            )
-        }
-        None => name,
-    }
+/// The name of creature `creature`.
+fn foe_name(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
+    let id = &sim.content.creatures.get(creature).id;
+    text.get(&format!("creature.{id}"))
+}
+
+/// The word of prefix `prefix`, if there is one.
+fn prefix_word(sim: &Sim, prefix: Option<PrefixId>, text: &Text<'_>) -> Option<String> {
+    let id = &sim.content.prefixes.get(prefix?).id;
+    Some(text.get(&format!("prefix.{id}")))
 }
 
 /// Why `req` isn't met, as text.
@@ -270,6 +519,81 @@ fn wounds_text(wounds: Ql, of: Ql, text: &Text<'_>, fmt: &Fmt) -> String {
     )
 }
 
+/// The least and most wounds a hit of `swing` deals, crits aside.
+fn damage(swing: &Swing) -> (u64, u64) {
+    let of = |ql: Ql| apply_mults(u64::from(ql.0), &swing.mults);
+    (of(swing.damage.0), of(swing.damage.1))
+}
+
+/// How `creature` with `prefix` measures up to the character as it is now: the
+/// wounds it is expected to deal while it is being killed, against the
+/// flee line. None with no weapon.
+fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<Threat> {
+    let (content, world) = (&sim.content, &sim.world);
+    let foe = Foe {
+        creature,
+        prefix,
+        wounds: Ql::ZERO,
+        swing: Countdown::new(1),
+    };
+    let (mine, ..) = swing::character(content, world, &foe)?;
+    let its = swing::foe(content, world, &foe);
+    // What a swing is expected to deal; per step once divided by `steps`.
+    let dealt = |s: &Swing| {
+        let (least, most) = damage(s);
+        u128::from(s.hit.0) * u128::from(least + most)
+    };
+    let health = u128::from(content.creatures.get(creature).wounds_max.0);
+    let line = u128::from(content.tuning.combat.flee_at.0);
+    let cost = health * dealt(&its) * u128::from(mine.steps) * 100;
+    let by = (dealt(&mine) * u128::from(its.steps) * line).max(1);
+    Some(Threat::of(u64::try_from(cost / by).unwrap_or(u64::MAX)))
+}
+
+/// The threat of `creature` with `prefix`, and its word.
+fn threat_view(
+    sim: &Sim,
+    creature: CreatureId,
+    prefix: Option<PrefixId>,
+    text: &Text<'_>,
+) -> Option<ThreatView> {
+    let level = threat(sim, creature, prefix)?;
+    let word = text.get(level.key());
+    Some(ThreatView { level, word })
+}
+
+/// The fact labelled by the text key `key`.
+fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
+    FactView {
+        label: text.get(key),
+        value,
+    }
+}
+
+/// How often `swing` hits, how hard, and how long it takes.
+fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
+    let (least, most) = damage(swing);
+    // To a tenth: a range is read at a glance.
+    let tenth = |n: u64| {
+        let mut text = fmt.ql(u32::try_from(n).unwrap_or(u32::MAX));
+        text.pop();
+        text
+    };
+    let (least, most) = (tenth(least), tenth(most));
+    let range = text
+        .ctx()
+        .text_with("combat.range", &[("least", &least), ("most", &most)]);
+    vec![
+        fact("combat.fact.hits", fmt.chance(swing.hit.0), text),
+        fact("combat.fact.deals", range, text),
+        fact(
+            "combat.swing_label",
+            fmt.duration_steps(u64::from(swing.steps)),
+            text,
+        ),
+    ]
+}
+
 /// The areas of `sim`'s content, the one fought in marked.
 fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
     let content = &sim.content;
@@ -289,9 +613,13 @@ fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
                     FoeRow {
                         id: creature.id.clone(),
                         creature: c.0,
-                        name: text.get(&format!("creature.{}", creature.id)),
+                        name: foe_name(sim, c, text),
                         icon: IconRef::new(creature.icon.clone()),
-                        share: fmt.chance(share_ppb(w, weight)),
+                        share: text.ctx().text_with(
+                            "combat.share",
+                            &[("share", &fmt.chance(share_ppb(w, weight)))],
+                        ),
+                        threat: threat_view(sim, c, None, text),
                         active: in_area.is_some_and(|f| f.pick == Some(c)),
                     }
                 })
@@ -305,48 +633,78 @@ fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
                     .first_unmet(&def.requires)
                     .map(|req| req_text(sim, req, text, fmt)),
                 active: in_area.is_some(),
+                any: in_area.is_some_and(|f| f.pick.is_none()),
                 foes,
             }
         })
         .collect()
 }
 
+/// The weapon the character of `sim` swings.
+pub fn weapon_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<WeaponView> {
+    let (instance, ql) = combat::weapon(&sim.content, &sim.world)?;
+    let instance = sim.world.bank.instances.get(&instance)?;
+    let item = sim.content.items.get(instance.item);
+    Some(WeaponView {
+        name: text.get(&format!("item.{}", item.id)),
+        icon: IconRef::new(item.icon.clone()),
+        ql: fmt.ql(ql.0),
+        band: ql_band(ql.0),
+    })
+}
+
 /// The character's side of `sim`'s fight.
 fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let content = &sim.content;
     let world = &sim.world;
-    let weapon = match combat::weapon(content, world) {
-        Some((instance, ql)) => {
-            let item = world.bank.instances.get(&instance).map(|i| i.item);
-            let name = item.map_or_else(String::new, |i| {
-                text.get(&format!("item.{}", content.items.get(i).id))
-            });
-            text.ctx()
-                .text_with("combat.weapon", &[("weapon", &name), ("ql", &fmt.ql(ql.0))])
-        }
-        None => text.get(combat::REFUSED_NO_WEAPON),
-    };
     let standing = fight_of(&world.activity).filter(|(f, _)| f.foe.is_some());
+    let swing = standing.and_then(|(f, _)| swing::character(content, world, f.foe.as_ref()?));
+    let mut facts = if let Some((swing, ..)) = &swing {
+        swing_facts(swing, text, fmt)
+    } else {
+        // How it does depends on the foe: only its length is known.
+        let unknown = || text.get("combat.unknown");
+        let steps = swing::character_steps(content, world);
+        let time = steps.map_or_else(unknown, |s| fmt.duration_steps(u64::from(s)));
+        vec![
+            fact("combat.fact.hits", unknown(), text),
+            fact("combat.fact.deals", unknown(), text),
+            fact("combat.swing_label", time, text),
+        ]
+    };
+    let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
+    facts.push(fact("combat.fact.flees", flee_at, text));
     YouView {
         title: text.get("combat.you"),
         wounds: world.body.wounds.0,
         of: Ql::MAX.0,
         flee_at: content.tuning.combat.flee_at.0,
         wounds_text: wounds_text(world.body.wounds, Ql::MAX, text, fmt),
-        weapon,
+        weapon: weapon_view(sim, text, fmt),
+        no_weapon: text.get(combat::REFUSED_NO_WEAPON),
+        facts,
         swing: standing.map(|(f, _)| BarView::of(f.swing, fmt)),
     }
 }
 
-/// The panel of `fight` in `sim`'s world.
+/// The panel of `fight` in `sim`'s world, `line` what is remembered of it.
 fn fight_view(
     sim: &Sim,
     fight: &combat::Fight,
     resting: bool,
+    line: &LootLine,
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> FightView {
     let content = &sim.content;
+    let fallen = || {
+        let creature = line.creature?;
+        let icon = &content.creatures.get(creature).icon;
+        Some(FallenView {
+            name: foe_name(sim, creature, text),
+            icon: IconRef::new(icon.clone()),
+        })
+    };
     FightView {
         area: text.get(&format!("area.{}", content.areas.get(fight.area).id)),
         foe: fight.foe.as_ref().map(|foe| {
@@ -354,21 +712,83 @@ fn fight_view(
             FoeView {
                 id: def.id.clone(),
                 prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
-                name: foe_name(sim, foe.creature, foe.prefix, text),
+                prefix_word: prefix_word(sim, foe.prefix, text),
+                name: foe_name(sim, foe.creature, text),
                 icon: IconRef::new(def.icon.clone()),
                 wounds: foe.wounds.0,
                 of: def.wounds_max.0,
                 wounds_text: wounds_text(foe.wounds, def.wounds_max, text, fmt),
                 swing: BarView::of(foe.swing, fmt),
+                threat: threat_view(sim, foe.creature, foe.prefix, text),
+                facts: swing_facts(&swing::foe(content, &sim.world, foe), text, fmt),
             }
         }),
+        fallen: fight.foe.is_none().then(fallen).flatten(),
         next: fight.foe.is_none().then(|| BarView::of(fight.between, fmt)),
         next_text: text.get("combat.next"),
         resting,
     }
 }
 
-/// The combat page of `sim`'s world, the last kill's loot `loot`.
+/// The ticks from `at` to `now`.
+fn age(now: u64, at: u64) -> u32 {
+    u32::try_from(now.saturating_sub(at)).unwrap_or(u32::MAX)
+}
+
+/// The latest blows of `line`, in words.
+fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView> {
+    let now = sim.world.now.0;
+    let view = |b: &Blow| {
+        let swing::Blow { hit, crit, damage } = b.blow;
+        // check-text: not player text, text keys
+        let key = match (b.mine, hit, crit) {
+            (true, true, false) => "combat.blow.hit",
+            (true, true, true) => "combat.blow.crit",
+            (true, false, _) => "combat.blow.missed",
+            (false, true, false) => "combat.blow.struck",
+            (false, true, true) => "combat.blow.struck_hard",
+            (false, false, _) => "combat.blow.dodged",
+        };
+        let wounds = fmt.ql(damage.0);
+        BlowView {
+            mine: b.mine,
+            hit,
+            crit,
+            wounds: damage.0,
+            words: text.ctx().text_with(key, &[("wounds", &wounds)]),
+            mark: if hit { wounds } else { text.get("combat.miss") },
+            age: age(now, b.at),
+        }
+    };
+    line.blows.iter().map(view).collect()
+}
+
+/// What the fight of `line` brought in.
+fn spoils(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> SpoilsView {
+    let now = sim.world.now.0;
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let last = |item: ItemId| line.items.iter().any(|&(i, ..)| i == item);
+    let view = |s: &Spoil| {
+        let item = sim.content.items.get(s.item);
+        SpoilView {
+            name: text.get(&format!("item.{}", item.id)),
+            icon: IconRef::new(item.icon.clone()),
+            count: count(s.count),
+            gained: last(s.item).then(|| {
+                let more = count(s.gained);
+                text.ctx().text_with("combat.gained", &[("count", &more)])
+            }),
+            age: age(now, s.at),
+        }
+    };
+    SpoilsView {
+        title: text.get("combat.spoils"),
+        items: line.spoils.iter().map(view).collect(),
+        empty: text.get("combat.spoils_empty"),
+    }
+}
+
+/// The combat page of `sim`'s world, what is remembered of the fight `loot`.
 pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatView {
     let content = &sim.content;
     let world = &sim.world;
@@ -389,8 +809,12 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
     CombatView {
         areas_title: text.get("combat.areas"),
         areas: areas(sim, text, fmt),
+        any: text.get("combat.any"),
+        wounds_label: text.get("combat.wounds_label"),
+        swing_label: text.get("combat.swing_label"),
+        slain: text.get("combat.slain"),
         you: you(sim, text, fmt),
-        fight: fight.map(|(f, resting)| fight_view(sim, f, resting, text, fmt)),
+        fight: fight.map(|(f, resting)| fight_view(sim, f, resting, loot, text, fmt)),
         dead,
         dead_text: text.get("combat.dead"),
         idle,
@@ -399,7 +823,10 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
             enabled: fight.is_some(),
             lit: false,
         },
-        loot: loot_text(sim, loot, text, fmt),
+        loot: loot_text(sim, loot, text),
+        spoils: spoils(sim, loot, text, fmt),
+        blows: blows(sim, loot, text, fmt),
+        blows_title: text.get("combat.blows"),
         kills: text
             .ctx()
             .text_with("combat.kills", &[("kills", &world.stats.kills)]),
@@ -414,28 +841,24 @@ fn share_ppb(weight: u32, of: u64) -> u32 {
     u32::try_from(u64::from(weight) * 1_000_000_000 / of).unwrap_or(u32::MAX)
 }
 
-/// The loot line's words: the kill, then each drop (`3 × Bone QL 20.00`),
+/// The loot line's words: each drop of the last kill (`3x Bone`),
 /// or that it dropped nothing.
-fn loot_text(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
-    let creature = loot.creature?;
+fn loot_text(sim: &Sim, loot: &LootLine, text: &Text<'_>) -> Option<String> {
+    loot.creature?;
     let ctx = text.ctx();
-    let foe = foe_name(sim, creature, loot.prefix, text);
     let drops = if loot.items.is_empty() {
         text.get("combat.loot_nothing")
     } else {
         loot.items
             .iter()
-            .map(|&(item, count, ql)| {
+            .map(|&(item, count, _)| {
                 let name = text.get(&format!("item.{}", sim.content.items.get(item).id));
-                ctx.text_with(
-                    "combat.drop",
-                    &[("count", &count), ("item", &name), ("ql", &fmt.ql(ql.0))],
-                )
+                ctx.text_with("combat.drop", &[("count", &count), ("item", &name)])
             })
             .collect::<Vec<_>>()
             .join(&text.get("combat.drop_sep"))
     };
-    Some(ctx.text_with("combat.loot", &[("foe", &foe), ("drops", &drops)]))
+    Some(ctx.text_with("combat.loot", &[("drops", &drops)]))
 }
 
 /// What a click on the combat page asks for: engage an area or one of its
@@ -476,6 +899,13 @@ mod tests {
         for (row, slot) in [(0, 0), (0, 3), (7, 0), (2, 255)] {
             assert_eq!(untarget(target(row, slot)), (row, slot));
         }
+    }
+
+    #[test]
+    fn a_threat_is_the_share_of_the_flee_line_a_kill_costs() {
+        use Threat::{Deadly, Easy, Fair, Hard};
+        let at = [0, 9, 10, 34, 35, 99, 100, u64::MAX].map(Threat::of);
+        assert_eq!(at, [Easy, Easy, Fair, Fair, Hard, Hard, Deadly, Deadly]);
     }
 
     #[test]

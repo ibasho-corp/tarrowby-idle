@@ -17,6 +17,47 @@
         ),
     ],
     tab: 0,
+    profile: Some((
+        title: "You, so far",
+        facts: [
+            (
+                label: "Time in the world",
+                value: "0.0s",
+            ),
+            (
+                label: "Skill levels",
+                value: "5",
+            ),
+            (
+                label: "Attempts at work",
+                value: "0",
+            ),
+            (
+                label: "Things gathered and made",
+                value: "0",
+            ),
+            (
+                label: "Creatures slain",
+                value: "0",
+            ),
+            (
+                label: "Deaths",
+                value: "0",
+            ),
+        ],
+        weapon_title: "Fights with",
+        weapon: Some((
+            name: "Hatchet",
+            icon: (
+                id: "hatchet",
+                ink: None,
+            ),
+            ql: "20.00",
+            band: 1,
+        )),
+        best_title: "Best at",
+        best: [],
+    )),
     body: Characteristics([
         (
             id: "brawn",
@@ -31,6 +72,7 @@
                         micro: 500000,
                     ),
                     text: "19.500",
+                    gives: Some("Harder blows"),
                 ),
             ],
         ),
@@ -47,6 +89,7 @@
                         micro: 500000,
                     ),
                     text: "19.500",
+                    gives: None,
                 ),
             ],
         ),

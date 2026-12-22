@@ -1,43 +1,96 @@
-//! The combat painter: the areas down the left, each area and each of its
-//! creatures under it with its picture (every one a `CREATURE` hit,
-//! `pages::combat::target`), and the fight panel on the right: the
-//! character and the foe side by side, each a large picture over its
-//! wounds (the character's flee line a mark on the bar) and its swing; in
-//! the foe's place the wait for the next one, or the time left while dead;
-//! then the last kill's loot, the kills, and Flee (a `BUTTON` hit).
+//! The combat painter: down the left the areas, each a strap with its
+//! creatures' straps under it (every one a `CREATURE` hit,
+//! `pages::combat::target`), and at the right the fight: the character and
+//! the foe side by side on a patch each, a large portrait beside what each
+//! can do, over its wounds (the character's flee line a mark on the bar)
+//! and its swing. A blow shows where it lands: who swung leans in, who is
+//! hit is knocked back, its wounds rise over the portrait and the part of
+//! the bar they took stays pale a moment. In the foe's place, the fallen
+//! one while the next comes, the time left while dead, or what to do.
+//! Under them, the fight's spoils in a drawer of trays, and its last blows
+//! in words. Flee is a `BUTTON` hit on the character's patch.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
-use shuyi::ui::frame::{Layer, Overlay};
+use shuyi::ui::frame::PxRect;
 
-use super::cell_bar;
-use super::modal::wrap;
-use super::scroll::height;
-use super::shell::{button, cols, print_to};
 use crate::pages::BarView;
-use crate::pages::combat::{self, AreaRow, CombatView, FoeRow, YouView};
+use crate::pages::combat::{
+    self, AreaRow, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, SpoilView, Threat,
+    ThreatView, YouView,
+};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
+use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, widget};
 use crate::view::ScrollView;
 
 /// The areas' column, in cells.
-const AREAS_COLS: i32 = 46;
-/// A bar's width, in cells.
-const BAR_COLS: i32 = 28;
-/// An area's rows, its icon as tall as them.
-const AREA_ROWS: i32 = 2;
-/// A creature's rows, its icon as tall as them.
-const FOE_ROWS: i32 = 3;
-/// A fighter's picture, in cells: 160 pixels square.
-const PORTRAIT: (i32, i32) = (20, 10);
-/// A fighter's panel's rows: its frame, its name, its picture, a gap, its
-/// four lines and a gap.
-const FIGHTER_ROWS: i32 = 19;
+const AREAS_COLS: i32 = 38;
+/// From one strap of the list to the next, an area's or a creature's: with
+/// larger pictures while they all fit.
+const ROWS: [i32; 2] = [66, 50];
+/// How far a creature's strap is set in under its area's.
+const INSET: i32 = 14;
+/// A fighter's portrait: its tray, the icon in it 160 pixels square.
+const PORTRAIT: i32 = 168;
+/// A fighter's patch's height.
+const FIGHTER_H: i32 = 322;
+/// A line of a side's facts: closer than a page's, to fit by its portrait.
+const FACT: i32 = 22;
+/// The spoils' trays, their icons at three times.
+const TRAY: i32 = 56;
+/// The spoils' heading and the last kill's line.
+const SPOILS_TOP: i32 = 46;
 /// The character's picture.
 // check-text: not player text, an icon id
 const YOU: &str = "page.character";
-/// The mark of what is being fought.
-const ACTIVE: &str = "►";
+/// The picture of no foe.
+// check-text: not player text, an icon id
+const NOBODY: &str = "page.combat";
+/// The ticks a blow's wounds rise over who took them.
+const RISE_TICKS: u32 = 50;
+/// How far they rise.
+const RISE: i32 = 24;
+/// The ticks a swing leans and a hit knocks back.
+const JOLT_TICKS: u32 = 14;
+/// How far.
+const JOLT: i32 = 10;
+/// The ticks the part of a bar a blow took stays pale.
+const FRESH_TICKS: u32 = 30;
+/// The ticks a drop's count rises over its tray, and lights it.
+const GAINED_TICKS: u32 = 90;
+
+/// `n` as a count.
+fn count(n: i32) -> usize {
+    usize::try_from(n).unwrap_or(0)
+}
+
+/// `n` as a place in a list.
+fn place(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX / ROWS[0])
+}
+
+/// How many straps of areas and creatures the page's inside `body` shows,
+/// and how many there are.
+pub fn rows(view: &CombatView, body: &Region) -> (usize, usize) {
+    let all = straps(view);
+    (count(body.px().h / row(all, body.px().h)), all)
+}
+
+/// How many straps the list has.
+fn straps(view: &CombatView) -> usize {
+    view.areas.iter().map(|a| 1 + a.foes.len()).sum()
+}
+
+/// From one of `all` straps to the next in a list `h` tall.
+fn row(all: usize, h: i32) -> i32 {
+    let [large, small] = ROWS;
+    if count(h / large) >= all {
+        large
+    } else {
+        small
+    }
+}
 
 /// Paints `view` in `body` (the page's inside).
 pub fn paint(
@@ -52,271 +105,569 @@ pub fn paint(
     let (Some(left), Some(right)) = (parts.first(), parts.get(2)) else {
         return;
     };
-    areas(skin, view, scroll, left, look, buf);
-    panel(skin, view, right, look, buf);
+    let list = super::scroll::paint(skin, Bar::Page, scroll, left, look, buf);
+    let mut kit = Kit::new(skin, look, buf);
+    areas(&mut kit, view, scroll, list.px());
+    // Clear of the page's stitches.
+    let r = right.px();
+    let r = Rect::new(r.x, r.y + S1, r.w - S2, r.h - S1);
+    let w = (r.w - S3) / 2 / 2 * 2;
+    let mine = Rect::new(r.x, r.y, w, FIGHTER_H);
+    let theirs = Rect::new(r.x + r.w - w, r.y, w, FIGHTER_H);
+    you(&mut kit, view, mine);
+    foe(&mut kit, view, theirs);
+    let y = r.y + FIGHTER_H + GAP;
+    let h = r.y + r.h - y;
+    spoils(&mut kit, view, Rect::new(r.x, y, w, h));
+    blow_by_blow(&mut kit, view, Rect::new(theirs.x, y, w, h));
 }
 
-/// The `h` rows of `r`'s cells from row `y`.
-fn rows_at(r: &Region, y: i32, h: i32) -> Region {
-    Region::new(Rect::new(r.cells.x, y, r.cells.w, h), r.cell)
-}
+// ---- the list
 
-/// `n` as a count.
-fn count(n: i32) -> usize {
-    usize::try_from(n).unwrap_or(0)
-}
-
-/// The rows over the areas' list: its heading and a gap.
-const AREAS_TOP: i32 = 2;
-
-/// How many rows of areas and creatures the page's inside `body` shows,
-/// and how many there are, a gap after each area.
-pub fn rows(view: &CombatView, body: &Region) -> (usize, usize) {
-    let top = count(AREAS_TOP);
-    let rows = |a: &AreaRow| count(AREA_ROWS) + a.foes.len() * count(FOE_ROWS) + 1;
-    let all: usize = view.areas.iter().map(rows).sum();
-    (height(body).saturating_sub(top), all.saturating_sub(1))
-}
-
-/// The areas and their creatures, scrolled by `scroll`.
-// check-text: not a data name, the view's words in the player's language
-fn areas(
-    skin: &dyn Skin,
-    view: &CombatView,
-    scroll: ScrollView,
-    r: &Region,
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    let (x, end) = (r.cells.x, r.right());
-    print_to(
-        buf,
-        x,
-        r.cells.y,
-        end,
-        &view.areas_title,
-        look.ink(Ink::Parchment),
-    );
-    let top = r.cells.y + AREAS_TOP;
-    let list = Rect::new(r.cells.x, top, r.cells.w, (r.bottom() - top).max(0));
-    let list = Region::new(list, r.cell);
-    let r = &super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf);
-    let end = r.right();
-    let shown = |y: i32, h: i32| y >= top && y + h <= r.bottom();
-    let mut y = top - i32::from(scroll.first);
+/// The straps of the areas and their creatures in `r`, from the one
+/// `scroll` starts at.
+fn areas(kit: &mut Kit<'_>, view: &CombatView, scroll: ScrollView, r: PxRect) {
+    let step = row(straps(view), r.h);
+    let (first, shown) = (usize::from(scroll.first), count(r.h / step));
+    let mut n = 0;
+    let mut at = |inset: i32| {
+        let seen = n >= first && n < first + shown;
+        let y = r.y + place(n.saturating_sub(first)) * step;
+        n += 1;
+        seen.then_some(Rect::new(r.x + inset, y, r.w - inset, step - 6))
+    };
     for (i, area) in view.areas.iter().enumerate() {
-        if shown(y, AREA_ROWS) {
-            area_row(skin, area, x, y, end, look, buf);
-            let hit = rows_at(r, y, AREA_ROWS);
-            target(buf, &hit, widget::CREATURE, combat::target(i, 0));
+        if let Some(r) = at(0) {
+            area_strap(kit, area, &view.any, r);
+            kit.buf.hit(r, widget::CREATURE, combat::target(i, 0));
         }
-        y += AREA_ROWS;
         for (n, foe) in area.foes.iter().enumerate() {
-            if shown(y, FOE_ROWS) {
-                let open = area.locked.is_none();
-                foe_row(skin, foe, open, (x, y, end), look, buf);
-                let hit = rows_at(r, y, FOE_ROWS);
-                target(buf, &hit, widget::CREATURE, combat::target(i, n + 1));
+            if let Some(r) = at(INSET) {
+                foe_strap(kit, foe, area.locked.is_none(), r);
+                kit.buf.hit(r, widget::CREATURE, combat::target(i, n + 1));
             }
-            y += FOE_ROWS;
         }
-        y += 1;
     }
 }
 
-/// A creature's row under its area, spent when the area isn't `open`.
+/// An area's strap: its picture, its name, and why it is locked or that a
+/// click fights any of its creatures.
 // check-text: not a data name, the view's words in the player's language
-fn foe_row(
-    skin: &dyn Skin,
-    foe: &FoeRow,
-    open: bool,
-    (x, y, end): (i32, i32, i32),
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    if foe.active {
-        buf.print_fg(x + 2, y + 1, ACTIVE, look.ink(Ink::Ochre));
-    }
-    let spent = (!open).then_some(Ink::Ash);
-    let icon = Rect::new(x + 4, y, 2 * FOE_ROWS, FOE_ROWS);
-    icon_over(skin, &foe.icon.id, spent, icon, look, buf);
-    let (tx, y) = (x + 5 + 2 * FOE_ROWS, y + 1);
-    let share_at = end - cols(&foe.share);
-    let ink = if open { Ink::Text } else { Ink::Dim };
-    print_to(buf, tx, y, share_at - 1, &foe.name, look.ink(ink));
-    buf.print_fg(share_at, y, &foe.share, look.ink(Ink::Dim));
-}
-
-/// An area's own row: the mark, its icon, its name and why it is locked.
-// check-text: not a data name, the view's words in the player's language
-fn area_row(
-    skin: &dyn Skin,
-    area: &AreaRow,
-    x: i32,
-    y: i32,
-    end: i32,
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    if area.active {
-        buf.print_fg(x, y, ACTIVE, look.ink(Ink::Ochre));
-    }
-    let spent = area.locked.is_some().then_some(Ink::Ash);
-    let icon = Rect::new(x + 2, y, 2 * AREA_ROWS, AREA_ROWS);
-    icon_over(skin, &area.icon.id, spent, icon, look, buf);
-    let tx = x + 3 + 2 * AREA_ROWS;
-    let ink = match (area.locked.is_some(), area.active) {
+fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, r: PxRect) {
+    let locked = area.locked.is_some();
+    let side = if r.h > 50 { 48 } else { 32 };
+    let picture = Rect::new(r.x, r.y + (r.h - side) / 2, side, side);
+    kit.icon(&area.icon.id, locked, picture);
+    let x = picture.x + side + S2;
+    let ink = match (locked, area.active) {
         (true, _) => Ink::Dim,
         (false, true) => Ink::Ochre,
         (false, false) => Ink::Parchment,
     };
-    print_to(buf, tx, y, end, &area.name, look.ink(ink));
+    let right = r.x + r.w;
     if let Some(why) = &area.locked {
-        print_to(buf, tx, y + 1, end, why, look.ink(Ink::Danger));
+        let name = kit.fitted(Face::Name, &area.name, right - x);
+        kit.text(Face::Name, &name, x, r.y + r.h / 2 - 25, ink);
+        let why = kit.fitted(Face::Note, why, right - x);
+        kit.text(Face::Note, &why, x, r.y + r.h / 2 + 2, Ink::Danger);
+        return;
+    }
+    let w = kit.button_width(any) + S2;
+    let tag = Rect::new(right - w, r.y + (r.h - 30) / 2, w, 30);
+    kit.tag(tag, area.any);
+    let lit = if area.any { Ink::Ochre } else { Ink::Tan };
+    let y = kit.middle(Face::Action, tag) - 1;
+    kit.text_center(Face::Action, any, tag, y, lit);
+    let name = kit.fitted(Face::Name, &area.name, tag.x - S2 - x);
+    let y = kit.middle(Face::Name, r) - 2;
+    kit.text(Face::Name, &name, x, y, ink);
+}
+
+/// The ink of a threat's word: it is told by the word, never the colour
+/// alone.
+const fn threat_ink(level: Threat) -> Ink {
+    match level {
+        Threat::Easy => Ink::Tan,
+        Threat::Fair => Ink::Parchment,
+        Threat::Hard => Ink::Copper,
+        Threat::Deadly => Ink::Danger,
     }
 }
 
-/// A bar of `bar` at column `x` of row `y`, its time left after it.
-fn timed_bar(
-    skin: &dyn Skin,
-    bar: &BarView,
-    ink: Ink,
-    (x, y, end): (i32, i32, i32),
-    cell: (i32, i32),
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    skin.bar(
-        cell_bar(cell, x, y, BAR_COLS),
-        bar.done,
-        bar.total,
-        ink,
-        look,
-        buf,
-    );
-    print_to(
-        buf,
-        x + BAR_COLS + 1,
-        y,
-        end,
-        &bar.left,
-        look.ink(Ink::Parchment),
-    );
+/// A creature's strap: its picture in a tray, its name, how it measures up
+/// and how often it comes; quiet when its area isn't `open`.
+// check-text: not a data name, the view's words in the player's language
+fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
+    kit.tag(r, foe.active);
+    let side = if r.h > 50 { 56 } else { 40 };
+    let tray = Rect::new(r.x + S1, r.y + (r.h - side) / 2, side, side);
+    let rim = if foe.active { Rim::Picked } else { Rim::Common };
+    kit.item(&foe.icon.id, !open, tray, rim);
+    let x = tray.x + side + S2;
+    let right = r.x + r.w - S3;
+    let y = kit.middle(Face::Note, r);
+    let share = kit.text_right(Face::Note, &foe.share, right, y, Ink::Dim);
+    let ink = match (open, foe.active) {
+        (false, _) => Ink::Dim,
+        (true, true) => Ink::Ochre,
+        (true, false) => Ink::Parchment,
+    };
+    let name = kit.fitted(Face::Body, &foe.name, share - S2 - x);
+    if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
+        kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
+        let ink = threat_ink(threat.level);
+        kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink);
+    } else {
+        let y = kit.middle(Face::Body, r);
+        kit.text(Face::Body, &name, x, y, ink);
+    }
 }
 
-/// A wounds bar of `wounds` of `of` over row `y`, `text` under it.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a bar's place and parts, each plain"
-)]
-fn wounds_bar(
-    skin: &dyn Skin,
-    (wounds, of): (u32, u32),
-    text: &str,
-    (x, y, end): (i32, i32, i32),
-    cell: (i32, i32),
+// ---- the fighters
+
+/// The latest blow of a side, the character's if `mine`, if it is younger
+/// than `ticks`.
+fn latest(view: &CombatView, mine: bool, ticks: u32) -> Option<&BlowView> {
+    let blow = view.blows.iter().find(|b| b.mine == mine)?;
+    (blow.age < ticks).then_some(blow)
+}
+
+/// How far a side's portrait is from its place, towards the other: in as
+/// it swings, back as it is hit.
+fn jolt(view: &CombatView, mine: bool) -> i32 {
+    // There and back over the ticks, sharp first.
+    let push = |blow: &BlowView, far: i32| far - motion::ease_out(blow.age, JOLT_TICKS, far);
+    let lean = latest(view, mine, JOLT_TICKS).map_or(0, |b| push(b, JOLT));
+    let hit = latest(view, !mine, JOLT_TICKS).filter(|b| b.hit);
+    let back = hit.map_or(0, |b| push(b, if b.crit { 2 * JOLT } else { JOLT }));
+    let to = if mine { 1 } else { -1 };
+    // Whole art pixels.
+    to * (lean - back) / 2 * 2
+}
+
+/// A portrait: the picture `icon` large in its tray at `(x, y)`, `off` its
+/// place, dimmed when `spent`.
+fn portrait(kit: &mut Kit<'_>, icon: &str, spent: bool, (x, y): (i32, i32), off: i32) {
+    let tray = Rect::new(x, y, PORTRAIT, PORTRAIT);
+    kit.tray(tray, Rim::Common);
+    let side = PORTRAIT - 8;
+    kit.icon(icon, spent, Rect::new(x + 4 + off, y + 4, side, side));
+}
+
+/// The wounds of `blow` rising over the portrait at `(x, y)`: large when
+/// it hit hard, a quiet word when it missed.
+fn mark(kit: &mut Kit<'_>, blow: Option<&BlowView>, (x, y): (i32, i32)) {
+    let Some(blow) = blow else { return };
+    let (face, ink) = match (blow.hit, blow.crit) {
+        (false, _) => (Face::Name, Ink::Tan),
+        (true, false) => (Face::Head, Ink::Parchment),
+        (true, true) => (Face::Display, Ink::Copper),
+    };
+    let risen = motion::ease_out(blow.age, RISE_TICKS, RISE);
+    let w = kit.width(face, &blow.mark);
+    let left = x + (PORTRAIT - w) / 2;
+    // Up from its foot, over the chin and never the eyes; on a strap, to
+    // read over any face.
+    let h = kit.line_height(face);
+    let top = y + PORTRAIT - h - S1 - risen;
+    kit.tag(Rect::new(left - S3, top, w + 2 * S3, h + S1), false);
+    kit.text_on_scene(face, &blow.mark, left, top, ink);
+}
+
+/// A side's `facts` down from `(x, y)` to `right`; says where they end.
+// check-text: not a data name, the view's words in the player's language
+fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) -> i32 {
+    let mut y = y;
+    for fact in facts {
+        let line = Rect::new(x, y, right - x, FACT);
+        kit.fact(&fact.label, &fact.value, line, Ink::Parchment);
+        y += FACT;
+    }
+    y
+}
+
+/// What a side's wounds are: how many, of how many, as text, and those the
+/// latest blow dealt with its age.
+struct Wounds<'a> {
+    /// How many.
+    now: u32,
+    /// Of how many.
+    of: u32,
+    /// As text.
+    text: &'a str,
+    /// The latest blow on it.
+    fresh: Option<&'a BlowView>,
+    /// Where the character flees.
     flee_at: Option<u32>,
-    look: &Look,
-    buf: &mut GlyphBuffer,
+}
+
+/// The wounds' line and bar under a portrait, from `y`, and the swing's
+/// under them.
+fn bars(
+    kit: &mut Kit<'_>,
+    view: &CombatView,
+    wounds: &Wounds<'_>,
+    swing: Option<(&BarView, Tone)>,
+    r: PxRect,
 ) {
-    let at = cell_bar(cell, x, y, end - x);
-    skin.bar(at, wounds, of, Ink::Danger, look, buf);
-    if let Some(line) = flee_at.filter(|_| of > 0) {
-        let dx = i64::from(at.w) * i64::from(line.min(of)) / i64::from(of);
-        let mark = Rect::new(at.x + i32::try_from(dx).unwrap_or(0), at.y, 1, at.h);
-        buf.add_overlay(Overlay::new(mark, look.ink(Ink::Ochre), Layer::Under));
+    let line = Rect::new(r.x, r.y, r.w, 20);
+    kit.fact(&view.wounds_label, wounds.text, line, Ink::Parchment);
+    let bar = Rect::new(r.x, r.y + 22, r.w, BAR);
+    let (now, of) = (u64::from(wounds.now), u64::from(wounds.of));
+    kit.bar(bar, now, of, Tone::Wound);
+    // From a bar's edge to its groove's inside.
+    let inside = Rect::new(bar.x + 4, bar.y + 4, bar.w - 6, bar.h - 6);
+    let along = |n: u32| {
+        let px = i64::from(inside.w) * i64::from(n.min(wounds.of)) / i64::from(wounds.of.max(1));
+        i32::try_from(px).unwrap_or(0) / 2 * 2
+    };
+    if let Some(blow) = wounds.fresh.filter(|b| b.hit) {
+        // What the blow took closes up on the bar's end.
+        let left = i64::from(FRESH_TICKS - blow.age.min(FRESH_TICKS));
+        let taken = i64::from(blow.wounds) * left / i64::from(FRESH_TICKS);
+        let from = i64::from(wounds.now) - taken;
+        let from = along(u32::try_from(from).unwrap_or(0));
+        let pale = Rect::new(
+            inside.x + from,
+            inside.y,
+            along(wounds.now) - from,
+            inside.h,
+        );
+        kit.fill(pale, Ink::HeatTip);
     }
-    print_to(buf, x, y + 1, end, text, look.ink(Ink::Text));
-}
-
-/// The fight panel: the character and the foe side by side, each a frame
-/// with its picture, and under them the last kill's loot, the kills and
-/// Flee.
-// check-text: not a data name, the view's words in the player's language
-fn panel(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let (x, end) = (r.cells.x, r.right());
-    let parts = r.split_rows(&[Size::Cells(FIGHTER_ROWS), Size::Cells(1), Size::Fill]);
-    let (Some(ring), Some(under)) = (parts.first(), parts.get(2)) else {
+    if let Some(flee) = wounds.flee_at {
+        let x = inside.x + along(flee);
+        kit.fill(Rect::new(x, bar.y - 2, 2, bar.h + 4), Ink::Copper);
+    }
+    let y = bar.y + BAR + S2;
+    let quiet = kit.middle(Face::Note, Rect::new(r.x, y, r.w, BAR));
+    let from = kit.text(Face::Note, &view.swing_label, r.x, quiet, Ink::Dim) + S2;
+    // The time left keeps its room, so the bar doesn't move with it.
+    let room = kit.width(Face::Body, "00.0s");
+    let w = (r.x + r.w - room - S2 - from) / 2 * 2;
+    let at = Rect::new(from, y + 2, w, BAR - 4);
+    let Some((swing, tone)) = swing else {
+        // Its groove stays, so nothing moves as a foe comes.
+        kit.bar(at, 0, 1, Tone::Kept);
         return;
     };
-    let sides = ring.split_cols(&[Size::Fill, Size::Cells(2), Size::Fill]);
-    if let (Some(left), Some(right)) = (sides.first(), sides.get(2)) {
-        you(skin, &view.you, view.dead.is_some(), left, look, buf);
-        foe(skin, view, right, look, buf);
+    kit.bar(at, u64::from(swing.done), u64::from(swing.total), tone);
+    let top = kit.middle(Face::Body, Rect::new(r.x, y, r.w, BAR));
+    kit.text_right(Face::Body, &swing.left, r.x + r.w, top, Ink::Parchment);
+}
+
+/// A fighter's patch over `r` with its name at its head; says where its
+/// portrait goes and what is inside the patch.
+fn fighter(kit: &mut Kit<'_>, name: &str, patch: Patch, r: PxRect) -> ((i32, i32), PxRect) {
+    kit.patch(r, patch);
+    let inside = Rect::new(r.x + PAD, r.y + PAD, r.w - 2 * PAD, r.h - 2 * PAD);
+    let name = kit.fitted(Face::Name, name, inside.w);
+    kit.text(Face::Name, &name, inside.x, inside.y - S1, Ink::Parchment);
+    ((inside.x, inside.y + 30), inside)
+}
+
+/// Where a fighter's bars go, under its portrait at `y`.
+fn under(inside: PxRect, y: i32) -> PxRect {
+    let top = y + PORTRAIT + S1;
+    Rect::new(inside.x, top, inside.w, inside.y + inside.h - top)
+}
+
+/// The character's patch over `r`: its portrait, its weapon and what it
+/// can do, Flee; its wounds and its swing.
+// check-text: not a data name, the view's words in the player's language
+fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    let you: &YouView = &view.you;
+    let fighting = view.fight.is_some();
+    let patch = if fighting {
+        Patch::Running
+    } else {
+        Patch::Rest
+    };
+    let (at, inside) = fighter(kit, &you.title, patch, r);
+    portrait(kit, YOU, view.dead.is_some(), at, jolt(view, true));
+    let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
+    let mut y = at.1;
+    if let Some(weapon) = &you.weapon {
+        let tray = Rect::new(x, y, 40, 40);
+        kit.item(&weapon.icon.id, false, tray, Rim::Common);
+        let from = x + 40 + S2;
+        let name = kit.fitted(Face::Note, &weapon.name, right - from);
+        kit.text(Face::Note, &name, from, y - 1, Ink::Tan);
+        kit.quality(Face::Body, weapon.band, &weapon.ql, from, y + 19);
+    } else {
+        let room = Rect::new(x, y, right - x, 40);
+        kit.text_wrapped(Face::Note, &you.no_weapon, room, Ink::Danger);
     }
-    let y = under.cells.y;
-    if let Some(loot) = &view.loot {
-        print_to(buf, x, y, end, loot, look.ink(Ink::Moss));
-    }
-    print_to(buf, x, y + 1, end, &view.kills, look.ink(Ink::Dim));
-    if y + 3 < r.bottom() {
+    y += 40 + S1;
+    let y = facts(kit, &you.facts, (x, y), right);
+    if view.flee.enabled {
+        let low = (at.1 + PORTRAIT - BUTTON + S1).max(y);
+        let button = Rect::new(x, low, right - x, BUTTON - 4);
         let hit = (widget::BUTTON, combat::FLEE);
-        button(skin, &view.flee, (x, y + 3, end), hit, look, buf);
+        kit.button(&view.flee.label, button, Press::Quiet, hit);
     }
+    let wounds = Wounds {
+        now: you.wounds,
+        of: you.of,
+        text: &you.wounds_text,
+        fresh: latest(view, false, FRESH_TICKS),
+        flee_at: Some(you.flee_at),
+    };
+    let swing = you.swing.as_ref().map(|s| (s, Tone::Work));
+    bars(kit, view, &wounds, swing, under(inside, at.1));
+    mark(kit, latest(view, false, RISE_TICKS), at);
 }
 
-/// A fighter's frame in `r`, `name` over its picture `icon`, dimmed when
-/// `spent`; says where its lines go: their column, first row and end.
-fn fighter(
-    skin: &dyn Skin,
-    (name, icon): (&str, &str),
-    spent: bool,
-    r: &Region,
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) -> (i32, i32, i32) {
-    skin.frame(FrameKind::Card, r, look, buf);
-    let (x, y, end) = (r.cells.x + 2, r.cells.y + 1, r.right() - 2);
-    print_to(buf, x, y, end, name, look.ink(Ink::Parchment));
-    let at = r.cells.x + (r.cells.w - PORTRAIT.0) / 2;
-    let picture = Rect::new(at, y + 1, PORTRAIT.0, PORTRAIT.1);
-    icon_over(skin, icon, spent.then_some(Ink::Ash), picture, look, buf);
-    (x, y + PORTRAIT.1 + 2, end)
-}
-
-/// The character's side in `r`: its wounds, its weapon and its swing.
-// check-text: not a data name, the view's words in the player's language
-fn you(skin: &dyn Skin, you: &YouView, dead: bool, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let (x, y, end) = fighter(skin, (&you.title, YOU), dead, r, look, buf);
-    let wounds = (you.wounds, you.of);
-    let flee = Some(you.flee_at);
-    let text = &you.wounds_text;
-    wounds_bar(skin, wounds, text, (x, y, end), r.cell, flee, look, buf);
-    print_to(buf, x, y + 2, end, &you.weapon, look.ink(Ink::Text));
-    if let Some(swing) = &you.swing {
-        timed_bar(skin, swing, Ink::Ochre, (x, y + 3, end), r.cell, look, buf);
-    }
-}
-
-/// The foe's side in `r`: the foe standing, the wait for the next, the
-/// time left while dead, or what to do when nothing is fought.
-// check-text: not a data name, the view's words in the player's language
-fn foe(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
+/// The foe's patch over `r`: the foe standing; the fallen one while the
+/// next comes; the time left while dead; or what to do.
+fn foe(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let fight = view.fight.as_ref().filter(|_| view.dead.is_none());
-    if let Some((fight, foe)) = fight.and_then(|f| Some((f, f.foe.as_ref()?))) {
-        let head = (foe.name.as_str(), foe.icon.id.as_str());
-        let (x, y, end) = fighter(skin, head, false, r, look, buf);
-        let wounds = (foe.wounds, foe.of);
-        let text = &foe.wounds_text;
-        wounds_bar(skin, wounds, text, (x, y, end), r.cell, None, look, buf);
-        print_to(buf, x, y + 2, end, &fight.area, look.ink(Ink::Dim));
-        let at = (x, y + 3, end);
-        timed_bar(skin, &foe.swing, Ink::Iron, at, r.cell, look, buf);
+    match (fight, fight.and_then(|f| f.foe.as_ref())) {
+        (Some(_), Some(foe)) => standing(kit, view, foe, r),
+        (Some(fight), None) => between(kit, view, fight, r),
+        (None, _) => alone(kit, view, r),
+    }
+}
+
+/// The foe `foe` standing.
+// check-text: not a data name, the view's words in the player's language
+fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
+    let (at, inside) = fighter(kit, &foe.name, Patch::Rest, r);
+    if let Some(prefix) = &foe.prefix_word {
+        let y = inside.y - S1 + 6;
+        kit.text_right(Face::Note, prefix, inside.x + inside.w, y, Ink::Tan);
+    }
+    portrait(kit, &foe.icon.id, false, at, jolt(view, false));
+    let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
+    let mut y = at.1;
+    if let Some(ThreatView { level, word }) = &foe.threat {
+        kit.text(Face::Head, word, x, y - S1, threat_ink(*level));
+    }
+    y += 40 + S1;
+    facts(kit, &foe.facts, (x, y), right);
+    let wounds = Wounds {
+        now: foe.wounds,
+        of: foe.of,
+        text: &foe.wounds_text,
+        fresh: latest(view, true, FRESH_TICKS),
+        flee_at: None,
+    };
+    let swing = Some((&foe.swing, Tone::Flat(Ink::Iron)));
+    bars(kit, view, &wounds, swing, under(inside, at.1));
+    mark(kit, latest(view, true, RISE_TICKS), at);
+}
+
+/// The wait for the next foe of `fight`, the last one fallen.
+// check-text: not a data name, the view's words in the player's language
+fn between(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, r: PxRect) {
+    let fallen = fight.fallen.as_ref();
+    let name = fallen.map_or(fight.area.as_str(), |f| f.name.as_str());
+    let (at, inside) = fighter(kit, name, Patch::Locked, r);
+    let icon = fallen.map_or(NOBODY, |f| f.icon.id.as_str());
+    portrait(kit, icon, true, at, 0);
+    if fallen.is_some() {
+        let x = at.0 + PORTRAIT + GAP;
+        kit.text(Face::Head, &view.slain, x, at.1 - S1, Ink::Tan);
+    }
+    if let Some(next) = &fight.next {
+        waiting(kit, &fight.next_text, next, under(inside, at.1));
+    }
+    mark(kit, latest(view, true, RISE_TICKS), at);
+}
+
+/// `words` over the bar of `wait` in `r`.
+fn waiting(kit: &mut Kit<'_>, words: &str, wait: &BarView, r: PxRect) {
+    kit.text(Face::Body, words, r.x, r.y, Ink::Tan);
+    kit.text_right(Face::Body, &wait.left, r.x + r.w, r.y, Ink::Parchment);
+    let bar = Rect::new(r.x, r.y + LINE, r.w, METER);
+    let tone = Tone::Flat(Ink::Iron);
+    kit.bar(bar, u64::from(wait.done), u64::from(wait.total), tone);
+}
+
+/// No foe: the time left while dead, or what to do.
+// check-text: not a data name, the view's words in the player's language
+fn alone(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    kit.patch(r, Patch::Locked);
+    let inside = Rect::new(r.x + PAD, r.y + PAD, r.w - 2 * PAD, r.h - 2 * PAD);
+    let x = inside.x + (inside.w - PORTRAIT) / 2;
+    let tray = Rect::new(x, inside.y + S2, PORTRAIT, PORTRAIT);
+    kit.tray(tray, Rim::Empty);
+    let icon = Rect::new(tray.x + 36, tray.y + 36, PORTRAIT - 72, PORTRAIT - 72);
+    kit.icon(NOBODY, true, icon);
+    let low = Rect::new(
+        inside.x,
+        tray.y + PORTRAIT + S3,
+        inside.w,
+        inside.y + inside.h - tray.y - PORTRAIT - S3,
+    );
+    if let Some(dead) = &view.dead {
+        waiting(kit, &view.dead_text, dead, low);
         return;
     }
-    skin.frame(FrameKind::Card, r, look, buf);
-    let (words, ink, bar) = match (&view.dead, fight) {
-        (Some(dead), _) => (&view.dead_text, Ink::Danger, Some(dead)),
-        (None, Some(fight)) => (&fight.next_text, Ink::Text, fight.next.as_ref()),
-        (None, None) => (&view.idle, Ink::Dim, None),
-    };
-    let (x, end) = (r.cells.x + 2, r.right() - 2);
-    let mut y = r.cells.y + r.cells.h / 2 - 1;
-    for line in wrap(words, end - x) {
-        print_to(buf, x, y, end, &line, look.ink(ink));
-        y += 1;
+    let mut y = low.y;
+    for line in kit.lines(Face::Body, &view.idle, low.w) {
+        kit.text_center(Face::Body, &line, low, y, Ink::Tan);
+        y += kit.line_height(Face::Body);
     }
-    if let Some(bar) = bar {
-        timed_bar(skin, bar, Ink::Iron, (x, y, end), r.cell, look, buf);
+}
+
+// ---- what came of it
+
+/// The spoils in `r`: the last kill in a line, and everything the fight
+/// brought in, laid out in a drawer.
+// check-text: not a data name, the view's words in the player's language
+fn spoils(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    let right = r.x + r.w;
+    kit.section(&view.spoils.title, r.x, r.y, right);
+    let last = view.loot.as_deref().unwrap_or(&view.spoils.empty);
+    let ink = if view.loot.is_some() {
+        Ink::Parchment
+    } else {
+        Ink::Dim
+    };
+    let last = kit.fitted(Face::Body, last, r.w);
+    kit.text(Face::Body, &last, r.x, r.y + 20, ink);
+    let drawer = Rect::new(r.x, r.y + SPOILS_TOP, r.w, TRAY + 24);
+    kit.drawer(drawer);
+    let step = TRAY + S2;
+    let fit = (drawer.w - 24 + S2) / step;
+    let row = fit * step - S2;
+    let left = drawer.x + (drawer.w - row) / 4 * 2;
+    for n in 0..count(fit) {
+        let at = Rect::new(left + place(n) * step, drawer.y + 12, TRAY, TRAY);
+        match view.spoils.items.get(n) {
+            Some(spoil) => spoil_tray(kit, spoil, at),
+            None => kit.tray(at, Rim::Empty),
+        }
+    }
+}
+
+/// An item of the spoils in its tray over `r`; what the last kill added
+/// rises from it, and it glints.
+fn spoil_tray(kit: &mut Kit<'_>, spoil: &SpoilView, r: PxRect) {
+    let fresh = spoil.age < GAINED_TICKS;
+    // It drops into its tray.
+    let fall = 12 - motion::ease_out(spoil.age, 12, 12);
+    kit.tray(r, Rim::Common);
+    let side = TRAY - 8;
+    let icon = Rect::new(r.x + 4, r.y + 4 - fall / 2 * 2, side, side);
+    kit.icon(&spoil.icon.id, false, icon);
+    let w = kit.width(Face::Body, &spoil.count);
+    let at = (r.x + r.w - w - S1, r.y + r.h - 22);
+    kit.text_on_scene(Face::Body, &spoil.count, at.0, at.1, Ink::Parchment);
+    let Some(gained) = spoil.gained.as_deref().filter(|_| fresh) else {
+        return;
+    };
+    if spoil.age < GAINED_TICKS / 2 {
+        kit.spark(r.x + r.w - S2, r.y + S2);
+    }
+    let up = motion::ease_out(spoil.age, GAINED_TICKS, 26);
+    kit.text_on_scene(Face::Name, gained, r.x + S1, r.y + 2 - up, Ink::Moss);
+}
+
+/// The last blows in words in `r`, newest first and brightest, and the
+/// kills so far.
+// check-text: not a data name, the view's words in the player's language
+fn blow_by_blow(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    let right = r.x + r.w;
+    let kills = kit.width(Face::Note, &view.kills);
+    kit.section(&view.blows_title, r.x, r.y, right - kills - S2);
+    kit.text_right(Face::Note, &view.kills, right, r.y, Ink::Tan);
+    let step = kit.line_height(Face::Body);
+    let fit = count((r.h - 20) / step.max(1));
+    for (n, blow) in view.blows.iter().take(fit).enumerate() {
+        let ink = match (n, blow.mine, blow.crit) {
+            (_, true, true) => Ink::Copper,
+            (0, true, _) => Ink::Parchment,
+            (_, true, _) => Ink::Tan,
+            (0, false, _) if blow.hit => Ink::Danger,
+            _ => Ink::Dim,
+        };
+        let y = r.y + 20 + place(n) * step;
+        kit.text(Face::Body, &blow.words, r.x, y, ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skin::glyph::GlyphSkin;
+    use shuyi::prelude::{Cell, Rgb};
+
+    /// A page of `areas` areas of four creatures each, the last locked.
+    fn page(areas: usize) -> CombatView {
+        let area = |n: usize| AreaRow {
+            locked: (n + 1 == areas).then(String::new),
+            foes: vec![FoeRow::default(); 4],
+            ..AreaRow::default()
+        };
+        CombatView {
+            areas: (0..areas).map(area).collect(),
+            ..CombatView::default()
+        }
+    }
+
+    /// The items of the `CREATURE` hits of `view` scrolled to `first`, and
+    /// its window on the list.
+    fn hits(view: &CombatView, first: u16) -> (Vec<u32>, ScrollView) {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let look = Look::of(&ctx);
+        let black = Rgb::new(0, 0, 0);
+        let spec = crate::CONSOLE.sized(128, 30);
+        let mut buf = GlyphBuffer::with_spec(spec, Cell::new(' ', black, black));
+        let body = Region::whole(&buf);
+        let (shown, of) = rows(view, &body);
+        let scroll = ScrollView::new(first, shown, of);
+        paint(GlyphSkin::game(), view, scroll, &body, &look, &mut buf);
+        buf.seal();
+        let creatures = buf.hits().iter().filter(|h| h.widget == widget::CREATURE);
+        let items = creatures.map(|h| {
+            assert!(h.rect.y >= 0 && h.rect.y + h.rect.h <= 480, "{h:?}");
+            h.item
+        });
+        (items.collect(), scroll)
+    }
+
+    #[test]
+    fn every_area_and_creature_is_reached_by_scrolling() {
+        // One area shows whole, with large pictures.
+        let (items, scroll) = hits(&page(1), 0);
+        assert_eq!(items, [0, 1, 2, 3, 4]);
+        assert!(!scroll.overflows());
+        let view = page(7);
+        let (first, scroll) = hits(&view, 0);
+        assert!(scroll.overflows());
+        assert_eq!(first.len(), usize::from(scroll.shown));
+        let mut seen: Vec<u32> = (0..=scroll.last_first())
+            .flat_map(|at| hits(&view, at).0)
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        let all: Vec<u32> = (0..7)
+            .flat_map(|row| (0..5).map(move |slot| combat::target(row, slot)))
+            .collect();
+        assert_eq!(seen, all);
+    }
+
+    #[test]
+    fn who_swings_leans_in_and_who_is_hit_is_knocked_back() {
+        let blow = |mine, hit, age| BlowView {
+            mine,
+            hit,
+            age,
+            ..BlowView::default()
+        };
+        let view = |blows| CombatView {
+            blows,
+            ..CombatView::default()
+        };
+        let struck = view(vec![blow(true, true, 0)]);
+        assert_eq!((jolt(&struck, true), jolt(&struck, false)), (10, 10));
+        // A miss moves only who swung.
+        let missed = view(vec![blow(false, false, 0)]);
+        assert_eq!((jolt(&missed, true), jolt(&missed, false)), (0, -10));
+        // Both are back in their places once it is over.
+        let over = view(vec![blow(true, true, JOLT_TICKS)]);
+        assert_eq!((jolt(&over, true), jolt(&over, false)), (0, 0));
     }
 }

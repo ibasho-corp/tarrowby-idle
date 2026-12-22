@@ -1,16 +1,20 @@
 //! The character page (architecture §13.9, `docs/design/ui.md` §3): the
-//! characteristics in their sets (Brawn, Wits, Spirit) with three
-//! decimals, and the whole skill tree, each parent with its children under
+//! character so far (its time, its work, its fights and its best skills)
+//! beside the characteristics in their sets (Brawn, Wits, Spirit) with
+//! three decimals and what each helps with, and the whole skill tree, each parent with its children under
 //! it whatever page they are on. Its tabs are the content's; a click on
 //! one shows it (`TAB`). The Knacks tab's body comes with ticket T41:
 //! until then it says it is empty.
 
 use rules::Sim;
+use rules::content::kinds::char::CharDef;
 use rules::ids::SkillId;
+use rules::mods::Target;
 use rules::units::Pts;
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::combat::{FactView, WeaponView, weapon_view};
 use super::{SkillRow, content_tabs, skill_row};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -37,6 +41,8 @@ pub struct CharRow {
     pub level: Level,
     /// The level with three decimals (`20.412`).
     pub text: String,
+    /// What its points help with, if the rules use it yet.
+    pub gives: Option<String>,
 }
 
 /// A set of characteristics.
@@ -52,6 +58,27 @@ pub struct CharGroup {
     /// Its characteristics, in the content's order.
     pub chars: Vec<CharRow>,
 }
+
+/// The character so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct ProfileView {
+    /// Its heading.
+    pub title: String,
+    /// What it has done: its time in the world, what it made and killed.
+    pub facts: Vec<FactView>,
+    /// The weapon in hand's heading.
+    pub weapon_title: String,
+    /// The weapon it would fight with.
+    pub weapon: Option<WeaponView>,
+    /// The best skills' heading.
+    pub best_title: String,
+    /// Its best skills, highest first, [`BEST`] at most; none never used.
+    pub best: Vec<SkillRow>,
+}
+
+/// The best skills shown.
+pub const BEST: usize = 6;
 
 /// What the character page's tab shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -79,6 +106,8 @@ pub struct CharacterView {
     pub tabs: Vec<TabView>,
     /// The tab shown.
     pub tab: u8,
+    /// The character so far, beside the characteristics.
+    pub profile: Option<ProfileView>,
     /// What it shows.
     pub body: CharacterBody,
 }
@@ -87,6 +116,65 @@ pub struct CharacterView {
 pub fn three_decimals(points: Pts, mark: &str) -> String {
     let level = Level::of(points);
     format!("{}{mark}{:03}", level.whole, level.micro / 1_000)
+}
+
+/// What the points of `def` help with, in words: its first modifier's
+/// target.
+// check-text: not player text, text keys
+fn gives(def: &CharDef, text: &Text<'_>) -> Option<String> {
+    let key = match def.per_point.first()?.target {
+        Target::Damage => "character.gives.damage",
+        Target::Defense => "character.gives.defense",
+        Target::StaminaMax => "character.gives.stamina",
+        Target::Chance(_) => "character.gives.chance",
+        Target::Speed(_) => "character.gives.speed",
+        Target::FavorMax => "character.gives.favor",
+        _ => return None,
+    };
+    Some(text.get(key))
+}
+
+/// The character of `sim`'s world so far.
+pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
+    let world = &sim.world;
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let fact = |key: &str, value: String| FactView {
+        label: text.get(key),
+        value,
+    };
+    let levels: u64 = world.skills.iter().map(|p| u64::from(p.whole())).sum();
+    let stats = &world.stats;
+    let mut skills: Vec<(SkillId, Pts)> = sim
+        .content
+        .skills
+        .iter()
+        .map(|(id, _)| (id, world.skill(id)))
+        .filter(|&(_, points)| points > Pts::points(1))
+        .collect();
+    // Highest first; the content's order between equals.
+    skills.sort_by_key(|&(_, points)| std::cmp::Reverse(points.0));
+    ProfileView {
+        title: text.get("character.you"),
+        facts: vec![
+            fact("character.fact.time", fmt.duration_steps(world.now.0)),
+            fact("character.fact.levels", count(levels)),
+            fact("character.fact.attempts", count(stats.completions)),
+            fact(
+                "character.fact.got",
+                count(stats.got.saturating_add(stats.made)),
+            ),
+            fact("character.fact.kills", count(stats.kills)),
+            fact("character.fact.deaths", count(stats.deaths)),
+        ],
+        weapon_title: text.get("character.weapon"),
+        weapon: weapon_view(sim, text, fmt),
+        best_title: text.get("character.best"),
+        best: skills
+            .iter()
+            .take(BEST)
+            .map(|&(skill, _)| skill_row(sim, skill, 0, text, fmt))
+            .collect(),
+    }
 }
 
 /// The characteristics of `sim`'s world, by set (the sets by id, as the
@@ -105,6 +193,7 @@ pub fn characteristics(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<CharGroup> 
             name: text.get(&format!("char.{}", def.id)),
             level: Level::of(points),
             text: three_decimals(points, fmt.decimal()),
+            gives: gives(def, text),
         };
         match groups.iter_mut().find(|(g, _)| g.id == def.group) {
             Some((group, sum)) => {
@@ -170,7 +259,13 @@ pub fn build(sim: &Sim, page: &str, tab: u8, text: &Text<'_>, fmt: &Fmt) -> Char
         Some(SKILL_TREE) => CharacterBody::Tree(tree(sim, text, fmt)),
         _ => CharacterBody::Empty(text.get("character.empty")),
     };
-    CharacterView { tabs, tab, body }
+    let profile = matches!(body, CharacterBody::Characteristics(_));
+    CharacterView {
+        tabs,
+        tab,
+        profile: profile.then(|| profile_view(sim, text, fmt)),
+        body,
+    }
 }
 
 /// What a click on the character page asks for: another tab.

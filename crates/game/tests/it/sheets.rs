@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use game::fmt::Fmt;
 use game::pages::character::{self, CharacterBody};
-use game::pages::combat::{self, LootLine};
+use game::pages::combat::{self, LootLine, Threat};
 use game::pages::{settings, sheet};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
@@ -154,7 +154,12 @@ fn the_combat_page_follows_the_fight() {
     assert_eq!(view.fight, None);
     assert!(!view.flee.enabled);
     assert_eq!(view.you.wounds, 0);
-    assert!(view.you.weapon.contains("Hatchet"), "{}", view.you.weapon);
+    let weapon = view.you.weapon.as_ref().expect("a weapon");
+    assert_eq!(
+        (weapon.name.as_str(), weapon.ql.as_str()),
+        ("Hatchet", "20.00")
+    );
+    assert!(view.areas[0].foes[0].threat.is_some());
     golden("combat_fresh", &view);
 
     let sim = fighting();
@@ -170,7 +175,9 @@ fn the_combat_page_follows_the_fight() {
         (Some(shown), Some(foe)) => {
             assert_eq!(shown.wounds, foe.wounds.0);
             assert_eq!(shown.swing.done, foe.swing.elapsed());
-            assert!(shown.name.contains("Large rat"), "{}", shown.name);
+            assert_eq!(shown.name, "Large rat");
+            assert_eq!(shown.prefix.is_some(), shown.prefix_word.is_some());
+            assert_eq!(shown.facts.len(), 3, "how often, how hard, how fast");
             assert_eq!(
                 view.you.swing.as_ref().map(|s| s.done),
                 Some(rules_fight.swing.elapsed())
@@ -231,8 +238,97 @@ fn the_loot_line_is_the_last_kills_drops() {
     let text = Text::over(&ctx, &sim.content.text);
     let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
     let loot = view.loot.expect("a loot line");
-    assert!(loot.contains("Hardy Large rat"), "{loot}");
     assert!(loot.contains("2x Birch log"), "{loot}");
+}
+
+#[test]
+fn the_spoils_add_up_over_a_fight_and_the_next_one_starts_afresh() {
+    let ctx = ctx();
+    let sim = fighting();
+    let c = &sim.content;
+    let rat = c.creatures.names.get("large_rat").expect("the rat");
+    let log = c.items.names.get("log_birch").expect("a log");
+    let key = StackKey {
+        item: log,
+        rarity: Rarity::Common,
+        tier: 0,
+    };
+    let killed = Event::Combat(CombatEvent::Killed {
+        creature: rat,
+        prefix: None,
+    });
+    let spawned = Event::Combat(CombatEvent::Spawned {
+        creature: rat,
+        prefix: None,
+    });
+    let got = |count| Event::Got {
+        key,
+        count,
+        ql: Ql(200_000),
+    };
+    let swung = |damage| {
+        Event::Combat(CombatEvent::Swung {
+            hit: damage > 0,
+            crit: false,
+            damage: Ql(damage),
+        })
+    };
+    let mut line = LootLine::default();
+    combat::note(
+        &mut line,
+        &sim,
+        &[swung(0), swung(30_000), killed.clone(), got(2), got(1)],
+    );
+    combat::note(&mut line, &sim, &[spawned.clone(), killed, got(4)]);
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let spoils = &view.spoils.items;
+    assert_eq!(spoils.len(), 1, "one tray to an item: {spoils:?}");
+    assert_eq!(spoils[0].count, "7");
+    assert_eq!(spoils[0].gained.as_deref(), Some("+4"), "the last kill's");
+    let marks: Vec<(&str, bool)> = view
+        .blows
+        .iter()
+        .map(|b| (b.mark.as_str(), b.mine))
+        .collect();
+    assert_eq!(marks, [("3.00", true), ("miss", true)], "newest first");
+    for _ in 0..20 {
+        combat::note(&mut line, &sim, &[swung(10_000)]);
+    }
+    assert_eq!(line.blows.len(), combat::BLOWS);
+
+    // The fight over, they stay to be read until the next one's first foe.
+    combat::note(&mut line, &fresh(), &[]);
+    assert_eq!(line.spoils.len(), 1);
+    combat::note(&mut line, &sim, &[spawned]);
+    assert_eq!(line, LootLine::default());
+}
+
+#[test]
+fn stronger_creatures_are_the_greater_threat() {
+    let ctx = ctx();
+    let content = ctx.game.own.clone();
+    let threats = |sim: &Sim| -> Vec<Threat> {
+        let text = Text::over(&ctx, &sim.content.text);
+        let view = combat::build(sim, &LootLine::default(), &text, &Fmt::of(&ctx));
+        let woodland = view.areas.iter().find(|a| a.id == "woodland_edge");
+        let foes = &woodland.expect("the woodland").foes;
+        ["large_rat", "wild_boar", "black_wolf", "brown_bear"]
+            .map(|id| {
+                let foe = foes.iter().find(|f| f.id == id).expect("the creature");
+                foe.threat.as_ref().expect("a weapon to measure by").level
+            })
+            .into()
+    };
+    let mut sim = Sim::new(content, 7);
+    let new = threats(&sim);
+    assert!(new.is_sorted(), "{new:?}");
+    assert!(new[0] < new[3], "{new:?}");
+    // Skill makes every one of them less of a threat.
+    sim.world.skills.fill(rules::units::Pts::points(60));
+    let skilled = threats(&sim);
+    assert!(skilled.iter().zip(&new).all(|(a, b)| a <= b), "{skilled:?}");
+    assert!(skilled[1] < new[1], "{skilled:?} {new:?}");
 }
 
 #[test]
@@ -272,6 +368,13 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     let names: Vec<&str> = sets.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Brawn", "Wits"]);
     assert_eq!(sets[0].chars[0].text, "19.500");
+    let profile = view.profile.as_ref().expect("the character so far");
+    assert!(profile.weapon.is_some());
+    // Its best skills: highest first, and none it never used.
+    let best = &profile.best;
+    assert!(best.len() <= character::BEST);
+    assert!(best.windows(2).all(|w| w[0].level >= w[1].level));
+    assert!(best.iter().all(|s| (s.level.whole, s.level.micro) > (1, 0)));
     golden("character_sets", &view);
 
     let view = character::build(&sim, "character", 1, &text, &fmt);

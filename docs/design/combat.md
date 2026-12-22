@@ -42,7 +42,9 @@ Each swing trains the **weapon's skill** (and its group: a longsword trains
 Longsword and Swords), the **fight mode's skill**, and **Fighting**. Fighting
 grows best against creatures near your own strength; easy kills teach little
 (Wurm). Each creature shows a label against you: **Easy / Fair / Hard /
-Deadly**.
+Deadly**. Starting rule (ticket 0507): the word weighs the wounds a kill is
+expected to cost you, as you are now, against your retreat line: under a
+tenth of it Easy, under 35% Fair, under all of it Hard, else Deadly.
 
 ## 2. Your numbers
 

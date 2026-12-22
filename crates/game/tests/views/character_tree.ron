@@ -17,6 +17,7 @@
         ),
     ],
     tab: 1,
+    profile: None,
     body: Tree([
         (
             id: "fighting",

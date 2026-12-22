@@ -35,7 +35,7 @@
             text: "97%",
         ),
     ],
-    toasts_title: "Toasts",
+    toasts_title: "Notices to show",
     toasts: [
         (
             kind: Got,
