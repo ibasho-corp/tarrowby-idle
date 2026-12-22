@@ -4,6 +4,7 @@
 //! test-script name, pressed to show that it does nothing.
 
 mod bank;
+mod bench;
 mod combat;
 mod look;
 mod modal;

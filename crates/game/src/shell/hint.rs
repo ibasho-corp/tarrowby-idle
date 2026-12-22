@@ -2,8 +2,9 @@
 //! the pointer, in words. It names no key (ADR-0011); over nothing to
 //! click it is empty.
 
+use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
-use crate::pages::workbench;
+use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
@@ -17,6 +18,11 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     };
     let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
+    if let PageView::Workbench(bench) = &view.page
+        && let Some(hint) = long_list(over, bench, text)
+    {
+        return hint;
+    }
     let key = match over {
         HoverRef { widget, item: MENU } if widget == widget::HEADER.0 => "hint.menu",
         HoverRef { widget, item: STOP } if widget == widget::HEADER.0 => "hint.stop_work",
@@ -74,6 +80,12 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
             w if w == widget::BUTTON.0
+                && over.item == CLEAR_SEARCH
+                && matches!(view.page, PageView::Workbench(_) | PageView::Bank(_)) =>
+            {
+                "hint.clear_search"
+            }
+            w if w == widget::BUTTON.0
                 && over.item >= workbench::USES
                 && matches!(view.page, PageView::Workbench(_)) =>
             {
@@ -101,4 +113,30 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
         },
     };
     text.get(key)
+}
+
+/// The hint of what is `over` on a long list of recipes and round it.
+fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
+    use workbench::item::{CAN_MAKE, CLEAR, ORDER, SEARCH, USES};
+    let filters = bench.filters.as_ref()?;
+    if over.widget == widget::RECIPE.0 {
+        // Its rows are too low to say why one can't start.
+        let row = bench.recipe(usize::try_from(over.item).ok()?);
+        let row = row.filter(|row| row.locked)?;
+        let why = &row.note;
+        return Some(text.ctx().text_with("hint.recipe_short", &[("why", why)]));
+    }
+    if over.widget != widget::BUTTON.0 {
+        return None;
+    }
+    // check-text: not player text, text keys
+    Some(text.get(match over.item {
+        SEARCH => "hint.bench_search",
+        CAN_MAKE if filters.can_make.lit => "hint.can_make_off",
+        CAN_MAKE => "hint.can_make",
+        ORDER => "hint.order",
+        USES => "hint.uses",
+        CLEAR => "hint.clear",
+        _ => return None,
+    }))
 }

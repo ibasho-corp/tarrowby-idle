@@ -159,7 +159,7 @@ fn a_click_on_a_tab_shows_it() {
     let after = bench_of(&h);
     assert_eq!(after.tab, 1);
     assert!(after.tabs[1].current);
-    assert_eq!(after.selected, 0);
+    assert_eq!(after.selected, Some(0));
     assert_ne!(after.recipes, before.recipes);
 }
 
@@ -171,7 +171,7 @@ fn a_recipe_is_picked_by_a_click_and_its_button_starts_it() {
     if bench.recipes.len() > 1 {
         click(&mut h, widget::RECIPE, 1);
         let picked = bench_of(&h);
-        assert_eq!(picked.selected, 1);
+        assert_eq!(picked.selected, Some(1));
         assert_eq!(picked.detail.unwrap().action, bench.recipes[1].action);
         click(&mut h, widget::RECIPE, 0);
     }

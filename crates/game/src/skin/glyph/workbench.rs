@@ -6,6 +6,11 @@
 //! `BUTTON` hit, item 0). Each recipe is a `RECIPE` hit: its icon, its
 //! name, its chance or why it can't start, and the best quality it makes;
 //! the picked one on a tag, the running one with its bar.
+//!
+//! A long list (ticket 0412) has a search box beside the tabs, its filters
+//! over it and its count under it, each a `BUTTON` hit
+//! ([`crate::pages::workbench::item`]), and low rows of one line; an open
+//! menu hangs over it, a `MODAL` hit a row.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -13,18 +18,36 @@ use shuyi::ui::frame::PxRect;
 use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live;
 use super::scroll::height;
-use crate::pages::workbench::{InputLine, RecipeDetail, RecipeRow, USES, WorkbenchView};
+use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
+use crate::pages::search::SEARCH_W;
+use crate::pages::workbench::{
+    FiltersView, InputLine, MenuView, RecipeDetail, RecipeRow, USES, WorkbenchView, item,
+};
 use crate::shell::layout::{Region, Size};
+use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
+use crate::skin::space::{BAR, BUTTON, GAP, METER, PAD, S1, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, ql_band, widget};
-use crate::view::{Level, ScrollView};
+use crate::view::{ButtonView, Level, ScrollView};
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
-/// A recipe's rows of cells in a list of `count`: taller while they all fit.
-const fn recipe_rows(count: usize) -> i32 {
-    if count <= 6 { 4 } else { 3 }
+/// The filters' buttons over a long list, as wide as the list together:
+/// what can be made, the order, the kinds of ingredient.
+const FILTERS: [i32; 3] = [84, 120, 136];
+/// Between two of them.
+const BETWEEN: i32 = 6;
+/// An open menu's width, and a row of it.
+const MENU: (i32, i32) = (224, 28);
+/// A recipe's tray in a long list.
+const TINY: i32 = 28;
+
+/// The rows of cells a recipe of `view`'s list takes.
+fn recipe_rows(view: &WorkbenchView) -> i32 {
+    match view.filters {
+        Some(_) => LONG_ROW,
+        None => row_cells(view.recipes.len()),
+    }
 }
 /// The picked recipe's tray.
 const LARGE: i32 = 104;
@@ -39,10 +62,22 @@ const LOWER: i32 = PAD - 2 + LARGE + S3;
 /// A line of what sets the quality.
 const BOUND: i32 = 22;
 
-/// An input's tray and the space under it, for `count` of them.
+/// An input's tray and the space under it, for `count` of them: the sheet
+/// leaves room for the foot under it.
 const fn input_size(count: usize) -> (i32, i32) {
-    if count > 2 { (SMALL, 5) } else { (ROOMY, 12) }
+    match count {
+        0..=2 => (ROOMY, 12),
+        3 => (SMALL, 5),
+        4 => (TWO_LINES, 2),
+        5 => (28, 2),
+        6 => (24, 1),
+        _ => (20, 2),
+    }
 }
+/// The least a tray is with two lines of words beside it.
+const TWO_LINES: i32 = 36;
+/// The least tall a foot is that keeps its lines well apart.
+const FOOT: i32 = 92;
 
 /// How many trays recipe `d`'s sheet has: its inputs and its tool.
 fn trays(d: &RecipeDetail) -> usize {
@@ -83,16 +118,36 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     tab_row(skin, &view.tabs, region, look, buf);
-    let Some((list, detail)) = halves(region) else {
+    let Some((left, detail)) = halves(region) else {
         return;
     };
-    paint_list(skin, &view.recipes, scroll, &list, look, buf);
+    let list = match &view.filters {
+        Some(filters) => {
+            let r = region.px();
+            let at = Rect::new(r.x + r.w - SEARCH_W, r.y - 6, SEARCH_W, TAB);
+            let mut kit = Kit::new(skin, look, buf);
+            let words = (
+                filters.search.as_str(),
+                filters.searching,
+                filters.search_clear.as_deref(),
+            );
+            super::bank::search(&mut kit, words, at, item::SEARCH);
+            paint_filters(&mut kit, filters, left.px());
+            let c = left.cells;
+            let tall = c.h - FILTER_ROWS - COUNT_ROWS;
+            Region::new(Rect::new(c.x, c.y + FILTER_ROWS, c.w, tall), left.cell)
+        }
+        None => left,
+    };
+    paint_list(skin, view, scroll, &list, look, buf);
     if let Some(d) = &view.detail {
-        let tall = recipe_rows(view.recipes.len()) * list.cell.1;
-        let used = tall * i32::try_from(view.recipes.len()).unwrap_or(0);
-        let l = list.px();
-        let rest = Rect::new(l.x, l.y + used + S3, l.w - S2, l.h - used - S4);
-        paint_uses(&mut Kit::new(skin, look, buf), &view.uses, d, rest);
+        if view.filters.is_none() {
+            let tall = recipe_rows(view) * list.cell.1;
+            let used = tall * i32::try_from(view.recipes.len()).unwrap_or(0);
+            let l = list.px();
+            let rest = Rect::new(l.x, l.y + used + S3, l.w - S2, l.h - used - S4);
+            paint_uses(&mut Kit::new(skin, look, buf), &view.uses, d, rest);
+        }
         let r = detail.px();
         let sheet = Rect::new(r.x, r.y + 2, r.w, sheet_height(d) / 2 * 2);
         let top = sheet.y + sheet.h + GAP;
@@ -105,6 +160,90 @@ pub fn paint(
         );
         // After it: the work's light falls on the leather, not on the sheet.
         paint_sheet(skin, view, d, sheet, look, buf);
+    }
+    if let Some(menu) = view.filters.as_ref().and_then(|f| f.menu.as_ref()) {
+        paint_menu(&mut Kit::new(skin, look, buf), menu, left.px());
+    }
+}
+
+/// The filters over a long list in `r`, and its count under it; in its
+/// middle what it says when it is empty.
+fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
+    let mut strap = |button: &ButtonView, (x, w): (i32, i32), item: u32, opens: bool| {
+        let at = Rect::new(r.x + x, r.y, w, MENU.1);
+        kit.tag(at, button.lit);
+        let ink = if button.lit { Ink::Parchment } else { Ink::Tan };
+        let words = Rect::new(at.x, at.y, at.w - if opens { S3 + S1 } else { 0 }, at.h);
+        let label = kit.fitted(Face::Note, &button.label, words.w - S1);
+        let y = kit.middle(Face::Note, at) - 1;
+        kit.text_center(Face::Note, &label, words, y, ink);
+        if opens {
+            let end = Rect::new(at.x + at.w - S4, at.y, S3 + S1, at.h);
+            kit.arrow(end, true, true);
+        }
+        kit.buf.hit(at, widget::BUTTON, item);
+    };
+    strap(&filters.can_make, (0, FILTERS[0]), item::CAN_MAKE, false);
+    // Without an order the kinds come next to the first.
+    let menus = [(&filters.order, item::ORDER), (&filters.uses, item::USES)];
+    let menus = menus
+        .into_iter()
+        .filter_map(|(b, i)| Some((b.as_ref()?, i)));
+    let mut x = FILTERS[0] + BETWEEN;
+    for (button, item) in menus {
+        let w = FILTERS[if item == item::ORDER { 1 } else { 2 }];
+        strap(button, (x, w), item, true);
+        x += w + BETWEEN;
+    }
+    let foot = Rect::new(r.x + S2, r.y + r.h - 18, r.w - S2, 20);
+    let y = kit.middle(Face::Note, foot);
+    kit.text(Face::Note, &filters.count, foot.x, y, Ink::Dim);
+    let Some(clear) = &filters.clear else {
+        return;
+    };
+    if let Some(empty) = &filters.empty {
+        let at = Rect::new(r.x, r.y + 160, r.w, S4);
+        kit.text_center(Face::Name, empty, at, at.y, Ink::Tan);
+        let w = kit.button_width(clear);
+        let at = Rect::new(r.x + (r.w - w) / 4 * 2, at.y + S4 + S3, w, BUTTON);
+        kit.button(clear, at, Press::Quiet, (widget::BUTTON, item::CLEAR));
+    } else {
+        // Underlined, as every word that is a click.
+        let w = kit.width(Face::Note, clear);
+        let at = Rect::new(foot.x + foot.w - w - S2, foot.y, w, foot.h);
+        kit.text(Face::Note, clear, at.x, y, Ink::Tan);
+        kit.fill(Rect::new(at.x, at.y + at.h - 2, w, 1), Ink::Tan);
+        kit.buf.hit(at, widget::BUTTON, item::CLEAR);
+    }
+}
+
+/// The open `menu` over the list in `r`, under its button.
+fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
+    let hits = kit.buf.hits().iter();
+    let under = hits
+        .rev()
+        .find(|h| (h.widget, h.item) == (widget::BUTTON, menu.under));
+    let Some(under) = under.map(|h| h.rect) else {
+        return;
+    };
+    let rows = i32::try_from(menu.rows.len()).unwrap_or(0);
+    // Inside the list where it can be, so it hides none of the sheet.
+    let x = under.x.min(r.x + r.w - MENU.0);
+    // On whole cells, which are what is cleared under it.
+    let tall = (rows * MENU.1 + 2 * GAP + S3 - 1) / S3 * S3;
+    let at = Rect::new(x, under.y + under.h + S1, MENU.0, tall);
+    kit.clear(at);
+    kit.patch(at, Patch::Plain);
+    kit.buf.hit(at, widget::MODAL, hit::BOX);
+    for (n, (item, row)) in (0..).zip((0..).zip(&menu.rows)) {
+        let line = Rect::new(at.x + GAP, at.y + GAP + n * MENU.1, at.w - 2 * GAP, MENU.1);
+        if row.lit {
+            kit.tag(line, true);
+        }
+        let ink = if row.lit { Ink::Parchment } else { Ink::Text };
+        let y = kit.middle(Face::Action, line) - 1;
+        kit.text(Face::Action, &row.label, line.x + GAP, y, ink);
+        kit.buf.hit(line, widget::MODAL, item);
     }
 }
 
@@ -130,18 +269,20 @@ fn paint_uses(kit: &mut Kit<'_>, title: &str, d: &RecipeDetail, r: PxRect) {
 /// How many recipes the page's inside `region` lists at once, and how
 /// many there are.
 pub fn rows(view: &WorkbenchView, region: &Region) -> (usize, usize) {
-    let tabs = usize::try_from(TAB_ROWS).unwrap_or(0);
-    let each = usize::try_from(recipe_rows(view.recipes.len())).unwrap_or(1);
-    (
-        height(region).saturating_sub(tabs) / each,
-        view.recipes.len(),
-    )
+    let round = match view.filters {
+        Some(_) => TAB_ROWS + FILTER_ROWS + COUNT_ROWS,
+        None => TAB_ROWS,
+    };
+    let round = usize::try_from(round).unwrap_or(0);
+    let each = usize::try_from(recipe_rows(view)).unwrap_or(1);
+    let count = usize::from(view.count);
+    (height(region).saturating_sub(round) / each, count)
 }
 
 /// The recipe rows in `list`, scrolled by `scroll`.
 fn paint_list(
     skin: &dyn Skin,
-    rows: &[RecipeRow],
+    view: &WorkbenchView,
     scroll: ScrollView,
     list: &Region,
     look: &Look,
@@ -149,15 +290,85 @@ fn paint_list(
 ) {
     let list = super::scroll::paint(skin, Bar::Page, scroll, list, look, buf);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
-    let tall = recipe_rows(rows.len());
-    for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
+    let tall = recipe_rows(view);
+    let rows = (first..first + shown).filter_map(|i| Some((i, view.recipe(i)?)));
+    for (i, row) in rows {
         let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * tall;
         let cells = Rect::new(list.cells.x, y, list.cells.w, tall);
         let r = Region::new(cells, list.cell).px();
         let r = Rect::new(r.x, r.y + 2, r.w - S2, r.h - 2);
         let item = u32::try_from(i).unwrap_or(u32::MAX);
-        paint_row(skin, row, item, r, look, buf);
+        if view.filters.is_some() {
+            let r = Rect::new(r.x, r.y - 2, r.w, r.h + 2);
+            paint_low_row(&mut Kit::new(skin, look, buf), row, item, r, look);
+        } else {
+            paint_row(skin, row, item, r, look, buf);
+        }
         buf.hit(r, widget::RECIPE, item);
+    }
+}
+
+/// One recipe of a long list over `r`, the list's `item`: its icon, its
+/// name, and at the right how much it has of what the list is ordered by;
+/// before that a padlock and the level it waits for, or how many of its
+/// ingredients are held.
+// check-text: not a data name, the view's words in the player's language
+fn paint_low_row(kit: &mut Kit<'_>, row: &RecipeRow, item: u32, r: PxRect, look: &Look) {
+    if row.selected {
+        kit.tag(r, true);
+    }
+    let down = !row.selected && look.touch(widget::RECIPE, item) == Touch::Down;
+    let r = Rect::new(r.x, r.y + if down { 2 } else { 0 }, r.w, r.h);
+    let tray = Rect::new(r.x + S2, r.y + (r.h - TINY) / 2, TINY, TINY);
+    let rim = match (row.active, row.locked) {
+        (true, _) => Rim::Picked,
+        (false, true) => Rim::Empty,
+        (false, false) => Rim::Common,
+    };
+    kit.item(&row.icon.id, false, tray, rim);
+    let ink = match (row.locked, row.selected) {
+        (_, true) => Ink::Parchment,
+        (true, false) => Ink::Dim,
+        (false, false) => Ink::Text,
+    };
+    let x = tray.x + tray.w + S2;
+    let mut right = r.x + r.w - GAP;
+    let y = kit.middle(Face::Body, r);
+    // Two columns: how much of what the list is ordered by, and left of it
+    // what the recipe waits for.
+    if let Some(much) = &row.much {
+        kit.text_right(Face::Body, much, right, y, ink);
+        right -= kit.width(Face::Body, much).max(kit.width(Face::Body, "00")) + GAP;
+    }
+    let level = row.level.as_ref();
+    if let Some(level) = level.filter(|_| row.much != row.level) {
+        kit.text_right(Face::Body, level, right, y, ink);
+        right -= kit.width(Face::Body, level) + S1;
+    }
+    if level.is_some() {
+        right -= S3;
+        kit.padlock(right, r.y + (r.h - 14) / 2, 1);
+        right -= S2;
+    } else if let Some(held) = &row.held {
+        let y = kit.middle(Face::Note, r);
+        kit.text_right(Face::Note, held, right, y, Ink::Tan);
+        right -= kit.width(Face::Note, held) + S2;
+    }
+    // A long name takes the smaller face before it is cut.
+    let face = if kit.width(Face::Body, &row.name) <= right - x {
+        Face::Body
+    } else {
+        Face::Note
+    };
+    let name = kit.fitted(face, &row.name, right - x);
+    kit.text(face, &name, x, kit.middle(face, r), ink);
+    if let Some((done, of)) = row.progress {
+        let whole = right - x;
+        let part = i64::from(whole) * i64::from(done) / i64::from(of.max(1));
+        let part = i32::try_from(part).unwrap_or(0).min(whole);
+        for (w, ink) in [(whole, Ink::Shade), (part, Ink::Heat2)] {
+            kit.fill(Rect::new(x, r.y + r.h - S1, w, 2), ink);
+        }
     }
 }
 
@@ -278,8 +489,8 @@ fn paint_sheet(
         );
     }
     let x = right - 196;
-    // Their foot on the large figures'.
-    let line = |n: i32| Rect::new(x, r.y + 62 + n * 20, right - x, 20);
+    // Under the line of what it makes, which may run over them.
+    let line = |n: i32| Rect::new(x, r.y + 70 + n * 20, right - x, 20);
     kit.fact(&labels.time, &plan.time, line(0), Ink::Script);
     kit.fact(&labels.made, &plan.made, line(1), Ink::Script);
     kit.fact(&labels.gain, &plan.gain, line(2), Ink::Script);
@@ -289,7 +500,9 @@ fn paint_sheet(
         Rect::new(tray.x, y - S1, right - tray.x, 2),
         Ink::ScriptRule,
     );
-    let half = tray.x + 318;
+    // An input told of in one line is a longer one.
+    let one_line = input_size(trays(d)).0 < TWO_LINES;
+    let half = tray.x + if one_line { 362 } else { 318 };
     paint_takes(&mut kit, view, d, Rect::new(tray.x, y, half - tray.x, 0));
     paint_bounds(
         &mut kit,
@@ -318,7 +531,12 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
     let mut y = r.y + S4 + 1;
     let (side, gap) = input_size(trays(d));
     let x = r.x + side + 10;
-    let words = (side - SMALL) / 2;
+    let one_line = side < TWO_LINES;
+    let words = if one_line {
+        (side - kit.line_height(Face::Body)) / 2
+    } else {
+        (side - SMALL) / 2
+    };
     let right = r.x + r.w;
     let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, from: Want| {
         let missing = from != Want::Held;
@@ -327,7 +545,7 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         let mut end = right;
         if let Some((ql, band)) = ql {
             end -= kit.width(Face::Body, ql) + 22;
-            kit.quality_in(Face::Body, band, ql, (end, y + words + S2), Ink::Script);
+            kit.quality_in(Face::Body, band, ql, (end, y + words), Ink::Script);
         }
         let ink = if missing {
             Ink::ScriptDanger
@@ -337,11 +555,20 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         let name = kit.fitted(Face::Body, name, end - x - S2);
         kit.text(Face::Body, &name, x, y + words, ink);
         let quiet = if missing { ink } else { Ink::ScriptDim };
-        let under = y + words + 19;
-        let end = kit.text(Face::Note, low, x, under, quiet);
+        // Under its name; in one line, right of it, and only of what lacks.
+        let (from_x, under) = if one_line {
+            (right - kit.width(Face::Note, low), y + words + 1)
+        } else {
+            (x, y + words + 19)
+        };
+        let end = if one_line && !missing {
+            right
+        } else {
+            kit.text(Face::Note, low, from_x, under, quiet)
+        };
         if let Want::From(n) = from {
             // Underlined: a click goes where it is made.
-            kit.fill(Rect::new(x, under + 18, end - x, 1), ink);
+            kit.fill(Rect::new(from_x, under + 18, end - from_x, 1), ink);
             let at = Rect::new(r.x, y, end.max(x + 60) - r.x, side);
             kit.buf.hit(at, widget::BUTTON, n);
         }
@@ -429,8 +656,11 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
     let (top, bar) = match &d.food {
         Some(food) => {
             let food = kit.fitted(Face::Note, food, right - x);
-            kit.text(Face::Note, &food, x, top - 14, Ink::Moss);
-            (top + 12, Rect::new(bar.x, bar.y + 10, bar.w, bar.h))
+            // Closer together where the sheet leaves less room.
+            let (up, down) = if r.h < FOOT { (3, 6) } else { (14, 10) };
+            kit.text(Face::Note, &food, x, top - up, Ink::Moss);
+            let top = if r.h < FOOT { top + 15 } else { top + 12 };
+            (top, Rect::new(bar.x, bar.y + down, bar.w, bar.h))
         }
         None => (top, bar),
     };

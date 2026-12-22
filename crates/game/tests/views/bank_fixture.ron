@@ -1,6 +1,7 @@
 (
     search: "search items",
     searching: false,
+    search_clear: None,
     tabs: [
         (
             id: "all",

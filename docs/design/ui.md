@@ -161,6 +161,30 @@ Tabs: **Make / Improve / Repair** on every crafting page. Improve shows the
 item, its next required step as an icon, the sweet-spot marker and the
 target ("until QL 50").
 
+**Long lists** (ticket 0412). A tab with more than 12 recipes gets a way to
+find one; a shorter tab keeps its plain list. Everything is a click but the
+words typed in the search box.
+
+- **Search**, beside the tabs: by the name of the recipe, of an ingredient, or
+  of a kind it takes ("any herb"). Every word typed must be there. A thing's
+  name also finds what takes it as one of a kind: "trout" finds the trout
+  dishes and those that take any fish. A mark at its end clears it alone.
+- **Can make**: only what can be made now, and what is running.
+- **Sort**: by level, or by a food value with the most first, leaving out
+  dishes with none of it. Nourishment is compared at quality 50, since it
+  grows with quality. Shown only where food is made.
+- **All ingredients**: only recipes that take one kind of ingredient, as a
+  kind or by name, from a menu of the eleven the tab uses most.
+- Under the list, how many are listed of how many, and **Clear filters**.
+- A row is one line: icon, name, and at the right what the list is sorted by,
+  the level or the food value. Before it, a lock and the level needed when the
+  skill is too low; else, when ingredients lack, how many are held ("2/3").
+  What can't be made now is dim; the hint row says why.
+- The list opens on what is running, else on the highest recipe that can be
+  made now. The recipe on the sheet stays when a filter leaves it out. Another
+  tab or page forgets the search and the kind; Can make and the order stay. A
+  link to a recipe clears them all and scrolls to it.
+
 The two-column shape is the genre convention; ours differs in content and
 order (QL story first, every input's QL shown, tool and station state shown)
 and in look.
@@ -211,7 +235,8 @@ controls*). Technical shape:
   shows a number's breakdown.
 - **No keyboard shortcuts** for any game action, no help row naming keys,
   no keyboard focus or "walk the screen with the arrows".
-- The keyboard types text: the bank's search and a name box.
+- The keyboard types text: a search box (the bank's, a long recipe list's) and
+  a name box.
 
 *Superseded 2026-12-20 (ticket 0010):* "Mouse first; every click also has
 a keyboard path (and later a controller path)", and the help row naming

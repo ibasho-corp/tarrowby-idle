@@ -30,14 +30,14 @@ use shuyi::ui::storage::Storage;
 use crate::Data;
 use crate::fmt::Fmt;
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, tabs};
+use crate::pages::{Place, combat, page_of, tabs};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
 use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{HoverRef, IconRef, Level, PageView};
 
-use super::intent::{self, PageRef};
+use super::intent::PageRef;
 use super::state::UiState;
 
 /// The items of the note's hits (`widget::GUIDE`).
@@ -484,7 +484,7 @@ fn runs(sim: &Sim, id: &str) -> bool {
 
 /// Goes to where the goal shown is done: its page, its tab, and its recipe
 /// picked, or while that is locked the one that raises its skill.
-pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+pub fn go(ui: &mut UiState, sim: &Sim) {
     let Some(goal) = ui.guide.at.and_then(|at| goals().nth(at)) else {
         return;
     };
@@ -496,25 +496,25 @@ pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
             |short| sim.content.actions.get(short.make).id.clone(),
         ),
     };
-    go_to(ui, sim, text, &place);
+    go_to(ui, sim, &place);
 }
 
-/// Shows `place`: its page, its tab, and on a workbench its recipe picked.
-pub fn go_to(ui: &mut UiState, sim: &Sim, text: &Text<'_>, place: &Place) {
+/// Shows `place`: its page, its tab, and on a workbench its recipe picked,
+/// in a list that leaves nothing out and is scrolled to it.
+pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     let page = PageRef::from_id(&place.page);
     ui.page = page.clone();
+    if page_of(sim, ui).is_some_and(|(_, p)| p.layout == PageLayout::Workbench) {
+        ui.bench.clear();
+    } else {
+        ui.bench.leave();
+    }
     if place.action.is_empty() {
         return;
     }
     ui.tabs.insert(page.clone(), place.tab);
-    ui.selection.remove(&page);
-    let PageView::Workbench(bench) = intent::page_view(&page, text, sim, ui) else {
-        return;
-    };
-    let row = bench.recipes.iter().position(|r| r.action == place.action);
-    if let Some(place) = row.and_then(|i| u16::try_from(i).ok()) {
-        ui.selection.insert(page, place);
-    }
+    let picked = &mut ui.bench.picked;
+    picked.insert((page, place.tab), place.action.clone());
 }
 
 /// What to click next for the goal shown, `rows` the sidebar's and `body`
@@ -568,18 +568,18 @@ pub fn target(
         }
         PageView::Workbench(view) if view.tab != goal.tab => on(widget::TAB, usize::from(goal.tab)),
         PageView::Workbench(view) => {
-            let row = view
-                .recipes
-                .iter()
-                .position(|r| Some(r.action.as_str()) == action)?;
-            let recipe = view.recipes.get(row)?;
-            match (recipe.active, recipe.selected) {
-                (true, _) => None,
-                // What it is made of comes first.
-                (false, true) if recipe.locked => None,
-                (false, true) => on(widget::BUTTON, 0),
-                (false, false) => on(widget::RECIPE, row),
+            let action = action?;
+            if let Some(d) = view.detail.as_ref().filter(|d| d.action == action) {
+                // Picked, whether or not the list shows it. What it is made
+                // of comes first.
+                let ready = !d.active && d.button.enabled;
+                return ready.then(|| on(widget::BUTTON, 0)).flatten();
             }
+            // Not picked and out of sight in a long list, there is nothing
+            // to point at.
+            let row = usize::from(view.place(action)?);
+            let idle = !view.recipe(row)?.active;
+            idle.then(|| on(widget::RECIPE, row)).flatten()
         }
         PageView::Combat(view) if view.fight.is_none() && view.able => on(
             widget::CREATURE,
@@ -647,6 +647,7 @@ pub fn fits(sim: &Sim, goal: &Goal) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shell::intent;
     use rules::content::fixtures;
     use rules::units::Ql;
 
@@ -742,7 +743,7 @@ mod tests {
             let page = intent::page_view(&ui.page, &text, sim, ui);
             target(&ui.guide, sim, &[], "carpentry", &page)
         };
-        go(&mut ui, &sim, &text);
+        go(&mut ui, &sim);
         let on = aim(&ui, &sim).unwrap();
         assert_eq!((on.widget, on.item), (widget::BUTTON.0, 0));
         // The level reached, it asks for the crate itself.

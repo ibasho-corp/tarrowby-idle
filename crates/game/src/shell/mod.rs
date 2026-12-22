@@ -9,7 +9,7 @@
 //! [`intent::Intent`]s; the intents become commands, a page change, a
 //! modal, or (the header's Menu button) a save and the game's menu
 //! ([`pause`]). It reads the pointer alone, never a key (ADR-0011), but
-//! for what is typed in the bank's search box.
+//! for what is typed in a search box.
 //! Time spent under the menu is credited when the shell is back on
 //! top: the wall clock's gap. The view is built again, so the tools'
 //! scene (`play.ron`'s `/scene/data/...`) shows the frame's outcome.
@@ -32,6 +32,7 @@ pub mod toasts;
 
 use std::sync::Arc;
 
+use rules::content::kinds::page::PageLayout;
 use rules::event::StopReason;
 use rules::state::Activity;
 use rules::{Command, Content, Event, Refusal};
@@ -42,7 +43,7 @@ use shuyi::ui::storage::StorageError;
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::settings::{self, Notice};
-use crate::pages::{bank, combat};
+use crate::pages::{bank, bench_list, combat, workbench};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::{Look, widget};
 use crate::sound::{self, Mood, Sounds, phrase};
@@ -164,6 +165,9 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
+        if crate::pages::page_of(sim, ui).is_some_and(|(_, p)| p.layout == PageLayout::Workbench) {
+            bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
+        }
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
         let rows = sidebar::rows(sim, &ui.folded);
@@ -214,6 +218,11 @@ impl Shell {
         ui.held = HoverRef::held(pointer);
         let mut intents = Vec::new();
         if barred {
+            if pointer.pressed {
+                // As a press anywhere on the page does.
+                ui.bench.menu = None;
+                ui.bank.menu = None;
+            }
             return intents;
         }
         if let Some(modal) = &view.modal {
@@ -272,21 +281,19 @@ impl Shell {
                     self.leave_bank();
                     self.ui.page = page;
                     self.ui.bank.menu = None;
-                    self.ui.bank.typing = None;
+                    self.ui.bank.search.typing = None;
+                    self.ui.bench.leave();
                     self.ui.shop.pick = None;
                 }
                 Intent::Guide => {
                     self.leave_bank();
                     let Shell { session, ui, .. } = self;
-                    let text = Text::over(ctx, &session.sim.content.text);
-                    guide::go(ui, &session.sim, &text);
+                    guide::go(ui, &session.sim);
                     ui.bank.menu = None;
                     ui.shop.pick = None;
                 }
                 Intent::Go(place) => {
-                    let Shell { session, ui, .. } = self;
-                    let text = Text::over(ctx, &session.sim.content.text);
-                    guide::go_to(ui, &session.sim, &text, &place);
+                    guide::go_to(&mut self.ui, &self.session.sim, &place);
                 }
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;
@@ -297,6 +304,7 @@ impl Shell {
                     self.ui.selection.remove(&page);
                     self.ui.scrolls.remove(&page);
                     self.ui.tabs.insert(page, tab);
+                    self.ui.bench.leave();
                 }
                 Intent::Select(SelectRef::Body(i) | SelectRef::Detail(i)) => {
                     self.ui.selection.insert(self.ui.page.clone(), i);
@@ -491,6 +499,10 @@ impl Shell {
         let Some(click) = self.script.pop_front() else {
             return Vec::new();
         };
+        if let Some(words) = click.typed() {
+            words.clone_into(&mut self.ui.bench.search.query);
+            return Vec::new();
+        }
         let Some((pointer, other)) = click.pointer(&self.view) else {
             return Vec::new();
         };
@@ -530,8 +542,12 @@ impl Screen<Data> for Shell {
         }
         self.show_frame(ctx, out);
         self.rebuild(ctx);
-        if self.ui.page == intent::PageRef::Bank {
-            bank::type_search(&mut self.ui, input, ctx);
+        let search = match self.view.page {
+            PageView::Bank(_) => &mut self.ui.bank.search,
+            _ => &mut self.ui.bench.search,
+        };
+        if search.type_into(input, ctx) {
+            self.ui.scrolls.remove(&self.ui.page);
         }
         let layout = Self::layout(ctx, Head::of(&self.view.page));
         // The mouse's other buttons come as presses of their own.

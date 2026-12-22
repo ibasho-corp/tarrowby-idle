@@ -21,6 +21,7 @@ use crate::pages::bank::{
     BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, SEARCH_BOX, SlotMark,
     SlotView,
 };
+use crate::pages::search::CLEAR_SEARCH;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BUTTON, LINE, METER, PAD, S1, S2, S3};
@@ -77,7 +78,12 @@ pub fn paint(
     let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
     let tabs = layout.tabs;
     kit.tabs(named, (tabs.x, tabs.y), tabs.x + tabs.w);
-    search(&mut kit, view, layout.search);
+    search(
+        &mut kit,
+        (&view.search, view.searching, view.search_clear.as_deref()),
+        layout.search,
+        SEARCH_BOX,
+    );
     kit.drawer(layout.drawer);
     foot(&mut kit, view, layout.foot);
     let first = usize::from(scroll.first) * usize::from(view.cols);
@@ -119,20 +125,32 @@ pub fn paint(
     }
 }
 
-/// The search box: its words, a caret while it takes typing.
-fn search(kit: &mut Kit<'_>, view: &BankView, at: PxRect) {
-    let (rim, ink) = if view.searching {
+/// The search box over `at`, the `BUTTON` hit `item`: its words, a caret
+/// while it takes typing, and at its end the mark that clears it.
+pub fn search(
+    kit: &mut Kit<'_>,
+    (words, typing, clear): (&str, bool, Option<&str>),
+    at: PxRect,
+    item: u32,
+) {
+    let (rim, ink) = if typing {
         (Rim::Picked, Ink::Parchment)
     } else {
         (Rim::Empty, Ink::Dim)
     };
     kit.tray(at, rim);
-    let caret = if view.searching { CARET } else { "" };
-    let words = format!("{}{caret}", view.search);
-    let words = kit.fitted(Face::Note, &words, at.w - 2 * S3);
+    let caret = if typing { CARET } else { "" };
+    let words = format!("{words}{caret}");
+    let mark = if clear.is_some() { at.h } else { 0 };
+    let words = kit.fitted(Face::Note, &words, at.w - 2 * S3 - mark);
     let y = kit.middle(Face::Note, at);
     kit.text(Face::Note, &words, at.x + S3, y, ink);
-    kit.buf.hit(at, widget::BUTTON, SEARCH_BOX);
+    kit.buf.hit(at, widget::BUTTON, item);
+    if let Some(clear) = clear {
+        let side = at.h - S2;
+        let end = Rect::new(at.x + at.w - side - S1, at.y + S1, side, side);
+        kit.button(clear, end, Press::Quiet, (widget::BUTTON, CLEAR_SEARCH));
+    }
 }
 
 /// The drawer's foot: the slots used and their meter, and the value.

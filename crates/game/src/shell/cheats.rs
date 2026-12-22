@@ -4,10 +4,15 @@
 //! off. They pass time without frames (`play.ron` can't yet: engine 3469,
 //! `engine-notes.md`) and give a world what a scenario needs.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
-use rules::content::kinds::action::Input;
+use rules::content::Content;
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::event::StopReason;
+use rules::ids::Table;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -43,7 +48,8 @@ pub const SKILL_50: &str = "cheat_skill_50";
 /// clicks parted by `__`, played one a frame, each a widget's name and the
 /// item's number: `click_card_0`, `click_sidebar_bank__slot_0`. A sidebar row is named by
 /// its page's id, the header's button is `header_1`, and `right_` before
-/// the widget is a right-click (`click_right_slot_0`).
+/// the widget is a right-click (`click_right_slot_0`). `type_onion` types
+/// into the search box of the workbench shown.
 // check-text: not player text, a debug channel's id
 pub const CLICK: &str = "click_";
 
@@ -97,10 +103,68 @@ pub const FEAST: &str = "cheat_feast";
 // check-text: not player text, a debug channel's id
 pub const RESTED: &str = "cheat_rested";
 
+/// The longest list of recipes the game will have: [`long_list`].
+// check-text: not player text, a debug channel's id
+pub const LONG_LIST: &str = "cheat_long_list";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 7] = [
-    AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS, FEAST, RESTED,
+pub const ALL: [&str; 8] = [
+    AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS, FEAST, RESTED, LONG_LIST,
 ];
+
+/// How many recipes [`long_list`] gives a tab.
+pub const LONG_LIST_OF: usize = 350;
+
+/// `content` with [`LONG_LIST_OF`] recipes on one tab: the one that makes
+/// the most food, or in a content that cooks nothing the most of anything.
+/// Each new recipe is one of the tab's with another's ingredients added,
+/// at a level of its own.
+pub fn long_list(content: &Content) -> Content {
+    let feeds = |def: &ActionDef| {
+        let mut made = def.outputs.iter();
+        made.any(|o| content.items.get(o.item).food.is_some())
+    };
+    let mut tabs: BTreeMap<_, Vec<&ActionDef>> = BTreeMap::new();
+    for (_, def) in content.actions.iter() {
+        if def.kind == ActionKind::Make && !def.hidden {
+            tabs.entry((def.skill, &def.tab)).or_default().push(def);
+        }
+    }
+    let base = tabs.into_values().max_by_key(|defs| {
+        let food = defs.iter().filter(|def| feeds(def)).count();
+        (food, defs.len())
+    });
+    let base = base.unwrap_or_default();
+    let mut long = content.clone();
+    let named = |key: String| content.text.get(&key).cloned().unwrap_or_default();
+    let mut made = Vec::new();
+    for n in base.len()..LONG_LIST_OF {
+        let (own, other) = (base[n % base.len()], base[(n * 5 + 3) % base.len()]);
+        let level = u32::try_from(n * 7 % 95).unwrap_or(0);
+        let mut def = own.clone();
+        def.id = format!("{}_{n}", own.id);
+        def.difficulty = Pts::points(level);
+        def.requires = vec![Req::Skill(own.skill, Pts::points(level))];
+        let added = other.inputs.iter().find(|i| !own.inputs.contains(i));
+        let with = added.map_or_default(|input| match input {
+            Input::Item { item, .. } => named(format!("item.{}", content.items.get(*item).id)),
+            Input::Tag { tag, .. } => named(format!("tag.{}", content.tags.name(*tag))),
+        });
+        def.inputs.extend(added.cloned());
+        let name = named(format!("action.{}", own.id));
+        let name = match with.as_str() {
+            "" => name,
+            with => format!("{name}, {}", with.to_lowercase()),
+        };
+        long.text.insert(format!("action.{}", def.id), name);
+        made.push((def.id.clone(), def));
+    }
+    let actions = content.actions.iter();
+    let actions = actions.map(|(_, def)| (def.id.clone(), def.clone()));
+    long.actions = Table::new(actions.chain(made));
+    long.index();
+    long
+}
 
 /// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
 /// count and damage going round lists of their own lengths.
@@ -153,9 +217,16 @@ pub struct Click {
     item: String,
     /// Whether it is a right-click.
     right: bool,
+    /// Whether `item` is typed in the workbench's search box instead.
+    typed: bool,
 }
 
 impl Click {
+    /// What it types, if it does.
+    pub fn typed(&self) -> Option<&str> {
+        self.typed.then_some(self.item.as_str())
+    }
+
     /// The pointer of the click on `view`, and whether it is another
     /// button's; none for a sidebar row that isn't there.
     pub fn pointer(&self, view: &ShellView) -> Option<(PointerInput, bool)> {
@@ -175,6 +246,10 @@ impl Click {
     }
 }
 
+/// What a step that types is named.
+// check-text: not player text, the click channels' own word
+const TYPE: &str = "type";
+
 /// The clicks of channel `id`, in order (one that names no widget is left
 /// out).
 pub fn clicks(id: &str) -> Vec<Click> {
@@ -184,11 +259,14 @@ pub fn clicks(id: &str) -> Vec<Click> {
         .filter_map(|step| {
             let plain = step.strip_prefix("right_");
             let (name, item) = plain.unwrap_or(step).split_once('_')?;
-            let (_, widget) = WIDGETS.iter().find(|(n, _)| *n == name)?;
+            let typed = name == TYPE;
+            let found = WIDGETS.iter().find(|(n, _)| *n == name);
+            let widget = found.map(|(_, widget)| *widget);
             Some(Click {
-                widget: *widget,
+                widget: widget.or(typed.then_some(widget::BUTTON))?,
                 item: item.to_owned(),
                 right: plain.is_some(),
+                typed,
             })
         })
         .collect()
@@ -377,6 +455,12 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
+    if id == LONG_LIST {
+        // A world that doesn't move stays on its old content.
+        let long = Arc::new(long_list(&session.sim.content));
+        let _ = session.reload(long);
+        return;
+    }
     for command in commands(&session.sim, id) {
         let _ = session.apply(&command);
     }

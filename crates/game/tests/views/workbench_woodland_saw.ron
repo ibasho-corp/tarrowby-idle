@@ -12,6 +12,8 @@
         ),
     ],
     tab: 1,
+    count: 2,
+    first: 0,
     recipes: [
         (
             action: "saw_plank_birch",
@@ -27,6 +29,9 @@
             best: Some(("4.74", 0)),
             toward: None,
             progress: None,
+            level: None,
+            held: None,
+            much: None,
         ),
         (
             action: "saw_plank_oak",
@@ -42,9 +47,13 @@
             best: Some(("7.95", 0)),
             toward: None,
             progress: None,
+            level: None,
+            held: None,
+            much: None,
         ),
     ],
-    selected: 0,
+    selected: Some(0),
+    filters: None,
     detail: Some((
         action: "saw_plank_birch",
         name: "Saw Birch planks",
