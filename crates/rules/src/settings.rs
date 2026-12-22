@@ -24,11 +24,17 @@ pub enum SettingCmd {
         /// A stack of an item with that tag, or `None` to clear.
         stack: Option<StackKey>,
     },
+    /// Keeps Rested for later, or uses it again.
+    KeepRested(bool),
 }
 
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
 pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
+        SettingCmd::KeepRested(on) => {
+            sim.world.buffs.keep_rested = on;
+            Ok(())
+        }
         SettingCmd::Pin { action, tag, stack } => {
             let content = &sim.content;
             if action.0 >= content.actions.len() {

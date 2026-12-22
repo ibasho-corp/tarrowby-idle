@@ -409,7 +409,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         makes,
         food: def.outputs.first().and_then(|o| {
             let food = content.items.get(o.item).food.as_ref()?;
-            Some(super::food::short(content, food, text, fmt))
+            Some(super::food::short(food, text, fmt))
         }),
         uses: uses(sim, def, text),
         button: ButtonView {

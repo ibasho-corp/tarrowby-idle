@@ -103,7 +103,7 @@ fn a_meal_helps_each_part_of_the_work_in_its_own_way() {
 }
 
 #[test]
-fn a_meal_lasts_only_while_there_is_work_and_fat_makes_it_longer() {
+fn a_meal_lasts_only_while_there_is_work() {
     let mut sim = with("bread", 1);
     eat(&mut sim, "bread").unwrap();
     assert_eq!(left(&sim), Some(30 * MINUTE));
@@ -117,10 +117,6 @@ fn a_meal_lasts_only_while_there_is_work_and_fat_makes_it_longer() {
     let bread = item(&sim, "bread");
     assert!(events.contains(&Event::MealOver { item: bread }));
     assert!(matches!(sim.world.activity, Activity::Working(_)));
-    // Half again as long with all the fat there is.
-    let mut sim = with("nuts", 1);
-    eat(&mut sim, "nuts").unwrap();
-    assert_eq!(left(&sim), Some(45 * MINUTE));
 }
 
 #[test]

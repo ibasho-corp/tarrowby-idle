@@ -136,6 +136,7 @@
         stopped: None,
         menu: "Menu",
         meal: None,
+        rested: None,
     ),
     page: Cards((
         tabs: [

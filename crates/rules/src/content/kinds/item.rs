@@ -112,7 +112,7 @@ pub struct EquipDef {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawFood {
-    /// How long a meal of it lasts, before what its fat adds.
+    /// How long a meal of it lasts.
     pub lasts: Dec<Steps>,
     /// How many ingredients went in: 0 for what is eaten as it grows.
     #[serde(default)]
@@ -134,7 +134,7 @@ pub struct RawFood {
 /// An item's food part.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FoodDef {
-    /// How long a meal of it lasts, in steps, before what its fat adds.
+    /// How long a meal of it lasts, in steps.
     pub lasts: u32,
     /// How many ingredients went in: 0 for what is eaten as it grows.
     pub complexity: u8,

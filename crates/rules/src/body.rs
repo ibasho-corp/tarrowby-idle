@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use shuyi_core::timer::Countdown;
 
+use crate::buffs::RestedTuning;
 use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
@@ -108,6 +109,9 @@ pub struct BodyTuning {
     /// What meals give.
     #[serde(default)]
     pub meal: MealTuning,
+    /// How Rested is earned and what it gives.
+    #[serde(default)]
+    pub rested: RestedTuning,
 }
 
 /// How much meals give (`docs/design/food-and-cooking.md` §2, §3).
@@ -128,8 +132,6 @@ pub struct MealTuning {
     pub protein: Dec<Mult>,
     /// The healing full protein adds.
     pub protein_heal: Dec<Mult>,
-    /// How much longer full fat makes the meal last.
-    pub fat: Dec<Mult>,
     /// The chance of success full vitamins add.
     pub vitamins: Dec<Chance>,
 }
@@ -144,7 +146,6 @@ impl Default for MealTuning {
             carbs: Dec(Mult(1_000)),
             protein: Dec(Mult(1_000)),
             protein_heal: Dec(Mult(2_500)),
-            fat: Dec(Mult(5_000)),
             vitamins: Dec(Chance(50_000_000)),
         }
     }
@@ -162,13 +163,6 @@ pub fn nourishment(tuning: &MealTuning, food: &FoodDef, ql: Ql) -> Mult {
     let by_part = u64::from(tuning.by_part.0.0) * u64::from(food.complexity);
     let sum = u64::from(tuning.base.0.0) + by_ql + by_part;
     Mult(u32::try_from(sum).unwrap_or(u32::MAX)).min(Mult::ONE)
-}
-
-/// How long a meal of `food` lasts, in steps.
-#[must_use]
-pub fn lasts(tuning: &MealTuning, food: &FoodDef) -> u32 {
-    let longer = Mult(Mult::SCALE.saturating_add(of(food.fat, tuning.fat.0).0));
-    u32::try_from(longer.apply(u64::from(food.lasts))).unwrap_or(u32::MAX)
 }
 
 /// What a meal of `food` of quality `ql` gives while it lasts.
@@ -208,8 +202,24 @@ pub fn heal_every(content: &Content, world: &World) -> u32 {
     u32::try_from(every).unwrap_or(u32::MAX).max(1)
 }
 
+/// The fat in the meal the character is on: Rested drains slower by it
+/// ([`crate::buffs`]).
+pub(crate) fn meal_fat(content: &Content, world: &World) -> Mult {
+    let meal = world.body.meal.as_ref();
+    let food = meal.and_then(|m| content.items.get(m.item).food.as_ref());
+    food.map_or(Mult::ZERO, |food| food.fat)
+}
+
+/// What the meal and Rested multiply every skill's gain by, one each.
+pub(crate) fn gain_mults(content: &Content, world: &World) -> [Mult; 2] {
+    [
+        more(gives(content, world).gain),
+        crate::buffs::gain(content, world),
+    ]
+}
+
 /// Whether a meal's clock runs: only while the character works or fights.
-const fn busy(world: &World) -> bool {
+pub(crate) const fn busy(world: &World) -> bool {
     matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
 }
 
@@ -229,7 +239,7 @@ fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal>
     world.body.meal = Some(Meal {
         item: key.item,
         ql,
-        left: Countdown::new(lasts(&sim.content.tuning.body.meal, food).max(1)),
+        left: Countdown::new(food.lasts.max(1)),
     });
     sink.push(Event::Ate { item: key.item, ql });
     Ok(())
@@ -288,6 +298,7 @@ impl Default for BodyTuning {
             heal_every: Self::HEAL_EVERY,
             heal_by: Self::HEAL_BY,
             meal: MealTuning::default(),
+            rested: RestedTuning::default(),
         }
     }
 }

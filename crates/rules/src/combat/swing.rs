@@ -273,7 +273,7 @@ fn train(
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
         };
-        let fed = [body::more(body::gives(content, world).gain)];
+        let fed = body::gain_mults(content, world);
         let by = gain::per_attempt(core, &basis, swing.hit, hit, &fed);
         let gains = Gains {
             skill: by,

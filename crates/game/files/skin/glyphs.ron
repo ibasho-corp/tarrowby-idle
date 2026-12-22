@@ -403,4 +403,5 @@
     "item.crude_cooking_pot": ('c', "ochre"),
     "item.quern": ('q', "ochre"),
     "item.crude_quern": ('c', "ochre"),
+    "item.bed": ('b', "bark"),
 }

@@ -63,10 +63,10 @@ pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &F
                 Fact::new(label, gives)
             }
             "food.fat" => {
-                let longer = body::lasts(tuning, food).saturating_sub(food.lasts);
-                let longer = u64::from(longer) * u64::from(Mult::SCALE) / u64::from(food.lasts);
-                let longer = Mult(u32::try_from(longer).unwrap_or(u32::MAX));
-                line(key, much, "food.longer", share(longer, fmt))
+                let slower = content.tuning.body.rested.fat.0;
+                let slower = slower.apply(u64::from(food.fat.0));
+                let slower = Mult(u32::try_from(slower).unwrap_or(u32::MAX));
+                line(key, much, "food.rested", share(slower, fmt))
             }
             _ => line(key, much, "food.chance", fmt.chance(chance.0)),
         });
@@ -75,16 +75,16 @@ pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &F
 }
 
 /// How long a meal of `food` lasts, in whole minutes.
-pub fn lasts(content: &Content, food: &FoodDef, text: &Text<'_>) -> String {
-    let steps = u64::from(body::lasts(&content.tuning.body.meal, food));
+pub fn lasts(food: &FoodDef, text: &Text<'_>) -> String {
+    let steps = u64::from(food.lasts);
     let minutes = steps / (60 * STEPS_PER_SECOND);
     text.ctx().text_with("food.minutes", &[("n", &minutes)])
 }
 
 /// `food` in one line, for a recipe: how long it lasts and its values.
-pub fn short(content: &Content, food: &FoodDef, text: &Text<'_>, fmt: &Fmt) -> String {
+pub fn short(food: &FoodDef, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
-    let time = lasts(content, food, text);
+    let time = lasts(food, text);
     let lasts = ctx.text_with("food.lasts_for", &[("time", &time)]);
     let values = values(food).map(|(key, m)| ctx.text_with(key, &[("n", &share(m, fmt))]));
     let all: Vec<String> = values.chain([lasts]).collect();

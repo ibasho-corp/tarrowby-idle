@@ -205,6 +205,7 @@ pub const FOOD: &str = r#"(
         (id: "greens", stack: true, weight: "1kg", value: "9i", icon: "greens", food: (lasts: "30m", vitamins: "100%")),
         (id: "stew", stack: true, weight: "1kg", value: "9i", icon: "stew",
          food: (lasts: "30m", complexity: 4, carbs: "30%", protein: "40%", vitamins: "30%")),
+        (id: "bed", tags: ["bed"], weight: "9kg", value: "90i", icon: "bed"),
     ],
     actions: [
         (id: "sieve_stew", skill: "carpentry", kind: Make, tab: "saw", time: "5s", difficulty: "1",
@@ -212,6 +213,7 @@ pub const FOOD: &str = r#"(
     ],
     text: {
         "action.sieve_stew": "Sieve a stew",
+        "item.bed": "Bed", "item.bed.about": "A bed.",
         "item.bread": "Bread", "item.bread.about": "Bread.",
         "item.steak": "Steak", "item.steak.about": "Steak.",
         "item.nuts": "Nuts", "item.nuts.about": "Nuts.",

@@ -177,7 +177,7 @@ impl Sim {
                 .fail_gain
                 .unwrap_or(content.skills.get(def.skill).fail_gain),
         };
-        let fed = [body::more(body::gives(content, world).gain)];
+        let fed = body::gain_mults(content, world);
         let gain = gain::per_attempt(core, &basis, unfed, true, &fed);
         let gain_fail = gain::per_attempt(core, &basis, unfed, false, &fed);
         let pre_tool = (

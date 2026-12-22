@@ -1,15 +1,163 @@
-//! Timed buffs and Rested, and their drain (`docs/architecture.md` §10.4).
+//! Rested (`docs/design/actions-and-time.md`, ticket 0306): double skill gain
+//! for a while, earned by the time away past the cap by who owns a bed.
+//! Timed buffs come with their ticket (`docs/architecture.md` §10.4).
 //!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1).
+//! It drains only while the character works or fights, and not while the
+//! player keeps it for later. Nothing fires when it ends: the loop stops at
+//! that step ([`HOOKS`]), and what completes after it gains as usual.
 
 use serde::{Deserialize, Serialize};
 
+use crate::body;
+use crate::content::Content;
+use crate::gear;
+use crate::sim::Sim;
+use crate::state::World;
 use crate::time::Hooks;
+use crate::units::{Dec, Mult, Ql, Steps, mul_div};
 
 /// The buffs on the character, and Rested.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Buffs {}
+pub struct Buffs {
+    /// The Rested left, in ten-thousandths of a step: fat makes a step cost
+    /// less than one. Left out while there is none, so a world without it
+    /// hashes as before it was.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rested: u64,
+    /// Whether the player keeps it for later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_rested: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
+const fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// How Rested is earned and what it gives.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RestedTuning {
+    /// The seconds away past the cap for each second of it, with the best
+    /// bed there can be.
+    pub per_away: u32,
+    /// The share of that the worst bed earns; quality makes up the rest.
+    pub worst_bed: Dec<Mult>,
+    /// The most there can be.
+    pub cap: Dec<Steps>,
+    /// What it multiplies skill gained by.
+    pub gain: Dec<Mult>,
+    /// How much slower it drains on a meal full of fat.
+    pub fat: Dec<Mult>,
+}
+
+impl Default for RestedTuning {
+    fn default() -> RestedTuning {
+        RestedTuning {
+            per_away: 10,
+            worst_bed: Dec(Mult(7_500)),
+            cap: Dec(Steps::secs(5 * 3_600)),
+            gain: Dec(Mult(20_000)),
+            fat: Dec(Mult(2_000)),
+        }
+    }
+}
+
+/// One step of Rested, in the units it is kept in.
+const STEP: u64 = Mult::SCALE as u64;
+
+/// The tag of what the character can sleep in.
+// check-text: not player text, a tag
+const BED: &str = "bed";
+
+impl Buffs {
+    /// Gives `steps` of Rested, past any cap: for the tools.
+    #[cfg(feature = "cheats")]
+    pub(crate) const fn rest(&mut self, steps: Steps) {
+        self.rested = steps.0.saturating_mul(STEP);
+    }
+
+    /// The Rested left as time, rounded up.
+    #[must_use]
+    pub const fn rested_left(&self) -> Steps {
+        Steps(self.rested.div_ceil(STEP))
+    }
+}
+
+/// The quality of the best bed owned, if there is one.
+#[must_use]
+pub fn bed(content: &Content, world: &World) -> Option<Ql> {
+    let tag = content.tags.get(BED)?;
+    let owned = world.bank.instances.values();
+    owned
+        .filter(|i| content.items.get(i.item).tags.contains(&tag))
+        .map(|i| gear::effective_ql(content, i))
+        .max()
+}
+
+/// Credits the Rested `beyond` past the cap gives; says how much came in.
+pub(crate) fn earn(sim: &mut Sim, beyond: Steps) -> Steps {
+    let Some(ql) = bed(&sim.content, &sim.world) else {
+        return Steps(0);
+    };
+    let tuning = &sim.content.tuning.body.rested;
+    let worst = u64::from(tuning.worst_bed.0.0);
+    let better = STEP.saturating_sub(worst) * u64::from(ql.0) / u64::from(Ql::MAX.0);
+    let each = u64::from(tuning.per_away.max(1));
+    // In the units it is kept in: the share is one of them already.
+    let gained = mul_div(beyond.0, worst + better, each);
+    let cap = tuning.cap.0.0.saturating_mul(STEP);
+    let buffs = &mut sim.world.buffs;
+    let before = buffs.rested;
+    buffs.rested = before.saturating_add(gained).min(cap).max(before);
+    Steps((buffs.rested - before) / STEP)
+}
+
+/// What Rested multiplies skill gained by now: one without it, or while it
+/// is kept.
+#[must_use]
+pub fn gain(content: &Content, world: &World) -> Mult {
+    if world.buffs.rested == 0 || world.buffs.keep_rested {
+        return Mult::ONE;
+    }
+    content.tuning.body.rested.gain.0
+}
+
+/// What a step of work costs of it now: less on a meal with fat in it.
+fn cost(sim: &Sim) -> u64 {
+    let fat = body::meal_fat(&sim.content, &sim.world);
+    let less = sim.content.tuning.body.rested.fat.0;
+    let less = less.apply(u64::from(fat.0));
+    STEP.saturating_sub(less).max(1)
+}
+
+/// Whether it drains now.
+const fn drains(world: &World) -> bool {
+    world.buffs.rested > 0 && !world.buffs.keep_rested && body::busy(world)
+}
+
+/// This system's clock in the time loop: Rested running out.
+pub(crate) const HOOKS: Hooks = Hooks {
+    next_due,
+    elapse,
+    fire: |_, _| {},
+};
+
+fn next_due(sim: &Sim) -> u64 {
+    if drains(&sim.world) {
+        sim.world.buffs.rested.div_ceil(cost(sim))
+    } else {
+        u64::MAX
+    }
+}
+
+fn elapse(sim: &mut Sim, n: u64) {
+    if drains(&sim.world) {
+        let spent = cost(sim).saturating_mul(n);
+        let rested = &mut sim.world.buffs.rested;
+        *rested = rested.saturating_sub(spent);
+    }
+}
 
 /// A buff as a content file writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -18,6 +166,3 @@ pub struct RawBuff {}
 /// A buff, built.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BuffDef {}
-
-/// This system's clocks in the time loop: none yet.
-pub(crate) const HOOKS: Hooks = Hooks::IDLE;

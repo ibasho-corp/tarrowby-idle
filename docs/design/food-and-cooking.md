@@ -82,7 +82,7 @@ Each is 0 to 100% from the dish's ingredients, and lasts as long as the meal.
 |---|---|---|
 | **Carbs** | bread, grain, potatoes | every action 10% faster |
 | **Protein** | meat, fish, eggs | +10% damage; wounds heal 25% faster |
-| **Fat** | nuts, olives, rich fish; later butter and cheese | the meal lasts 50% longer. Later also: Rested drains 20% slower, favor regeneration +20% |
+| **Fat** | nuts, olives, rich fish; later butter and cheese | Rested drains 20% slower (built, ticket 0306); favor regeneration +20% (with the Shrine) |
 | **Vitamins** | vegetables, fruit, herbs | +5% success chance |
 
 A varied meal carries all four: a stew of meat, potatoes and carrots has

@@ -27,6 +27,19 @@ pub const COINS: u32 = 3;
 /// The item of the meal, whose slip says what it gives.
 pub const MEAL: u32 = 4;
 
+/// The item of Rested: a click keeps it for later, or uses it again.
+pub const RESTED: u32 = 5;
+
+/// The Rested the character has.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct RestedView {
+    /// How long it still lasts.
+    pub left: String,
+    /// Whether it is kept for later.
+    pub kept: bool,
+}
+
 /// The meal the character is on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -123,6 +136,8 @@ pub struct HeaderView {
     pub menu: String,
     /// The meal the character is on, if any.
     pub meal: Option<MealView>,
+    /// The Rested it has, if any.
+    pub rested: Option<RestedView>,
 }
 
 /// The header of `sim`'s world on page `page`.
@@ -161,6 +176,10 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         stopped: None,
         menu: text.get("shell.menu"),
         meal: meal(sim, text, fmt),
+        rested: (world.buffs.rested > 0).then(|| RestedView {
+            left: fmt.duration_steps(world.buffs.rested_left().0),
+            kept: world.buffs.keep_rested,
+        }),
     }
 }
 

@@ -937,7 +937,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.improve", skill(*by));
     }
     if let Some(food) = &def.food {
-        say("food.lasts", super::food::lasts(content, food, text));
+        say("food.lasts", super::food::lasts(food, text));
         out.extend(super::food::facts(content, food, h.ql, text, fmt));
     }
     out.push(if worthless_alone(sim, h) {

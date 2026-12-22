@@ -12,7 +12,7 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, buffs, rarity clock, projects, farm,
+//! **Later systems.** The queue, rarity clock, projects, farm,
 //! ranch, tracks and kitchen are stubs with nothing to save yet; the body
 //! saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
@@ -31,6 +31,7 @@ use std::borrow::Cow;
 
 use crate::away::{AwayReport, AwayRun};
 use crate::body::{Body, Meal};
+use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
@@ -242,6 +243,9 @@ pub struct WorldDto {
     /// Wounds.
     #[serde(default)]
     pub body: BodyDto,
+    /// Rested (ticket 0306).
+    #[serde(default, skip_serializing_if = "BuffsDto::is_none")]
+    pub buffs: BuffsDto,
     /// The player's toggles.
     pub settings: SettingsDto,
     /// Counters.
@@ -274,6 +278,24 @@ pub struct BodyDto {
     /// The foods it eats by itself, by item id.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub auto_eat: BTreeSet<String>,
+}
+
+/// Rested, saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuffsDto {
+    /// What is left, in ten-thousandths of a step.
+    #[serde(default)]
+    pub rested: u64,
+    /// Whether it is kept for later.
+    #[serde(default)]
+    pub keep_rested: bool,
+}
+
+impl BuffsDto {
+    /// Whether there is nothing to save.
+    const fn is_none(&self) -> bool {
+        self.rested == 0 && !self.keep_rested
+    }
 }
 
 /// A meal, saved.
@@ -692,6 +714,10 @@ impl SavePart for World {
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
             body: self.body.to_dto(content),
+            buffs: BuffsDto {
+                rested: self.buffs.rested,
+                keep_rested: self.buffs.keep_rested,
+            },
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
@@ -747,6 +773,10 @@ impl SavePart for World {
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
         world.body = Body::from_dto(dto.body, load);
+        world.buffs = Buffs {
+            rested: dto.buffs.rested,
+            keep_rested: dto.buffs.keep_rested,
+        };
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;
