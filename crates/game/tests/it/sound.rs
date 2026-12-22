@@ -288,3 +288,10 @@ fn the_credits_open_from_settings_and_a_click_outside_closes_them() {
     click_hit(&mut h, widget::MODAL, hit::CLOSE);
     assert_eq!(h.screens(), ["title", "shell"]);
 }
+
+#[test]
+fn the_game_goes_on_in_silence_behind_other_windows() {
+    let policy = game::game().harness().app().background();
+    assert!(!policy.pause, "the work goes on");
+    assert_eq!(policy.audio, shuyi::ui::settings::BackgroundAudio::Mute);
+}

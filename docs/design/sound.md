@@ -6,12 +6,15 @@ Status: Proposed by the agent, 2026-12-21; Nick to confirm
 
 > "I want it to look beautiful"
 
-(2026-12-21, on the demo. He has said nothing on sound yet: everything below
-is the agent's proposal.)
+(2026-12-21, on the demo.)
+
+> "mute game in bg by default"
+
+(2026-12-22: rule 6. The rest below is the agent's proposal.)
 
 ## The idea
 
-The game runs for hours beside other things, so its sound is a room you can
+The game runs for hours, so its sound is a room you can
 stay in: soft music with no words, wood and steel close by, and a bell when
 something is worth looking up for.
 
@@ -28,6 +31,9 @@ something is worth looking up for.
    the work and the clicks.
 5. **Nothing is lifted.** The effects are a few numbers each, written for
    this game. The music is under open licences, credited in the game.
+6. **Silent behind other windows.** The work goes on, the sound stops until
+   the game is in front again. **Decided** (Nick). A switch for players who
+   want it on comes with settings of the game's own (engine ticket 4162).
 
 ## The music
 

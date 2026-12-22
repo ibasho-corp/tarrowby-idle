@@ -117,6 +117,8 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
         Box::new(title::Title::default())
     })
     .console(CONSOLE)
+    // Work goes on without the window's focus, silent (0514).
+    .background(shuyi::ui::settings::Background::KEEP_RUNNING.muted())
     .screens(screens)
     .modules(|_| shuyi::enabled_modules())
     .on_system(session::system::on_system);
