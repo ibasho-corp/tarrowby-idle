@@ -130,7 +130,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.plan.outputs.version }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
-      CRATE: "wurmvor-idle"
+      CRATE: "tarrowby-idle"
       # A public release on GitHub only when the developer asks for one, or
       # in a private repository, whose releases are private.
       PUBLISH: ${{ vars.PUBLISH_ON_GITHUB == 'true' || github.event.repository.private }}

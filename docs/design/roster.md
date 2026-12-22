@@ -2,7 +2,7 @@
 
 Status: Proposed by the agent, 2026-12-19; Nick to confirm (through the skills design question, [`skills.md`](skills.md)).
 
-The game's title is a placeholder held in one variable (`shuyi.ron`'s `app.name`). The skill data files (ticket 0301, `crates/game/files/content/tree/`) are generated from this roster.
+The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files (ticket 0301, `crates/game/files/content/tree/`) are generated from this roster.
 
 **129 skills + 10 characteristic nodes = 139 ids**, on **30 sidebar pages** in **8 groups**. Source: the Wurmpedia *Skills* tree table and the *Characteristics* skill-to-characteristic table (local dump), the skill pages in the dump, plus general knowledge marked **[verify]**. Skill pages missing from the dump were added to `wurmpedia/wanted.txt`.
 

@@ -1,6 +1,6 @@
 # THE architecture
 
-Working title: held in **one variable**, `shuyi.ron` `app.name` (written into
+Title ("Tarrowby Idle"): held in **one variable**, `shuyi.ron` `app.name` (written into
 `app_info::APP.name` by `cargo shuyi app-info`). This document says "the game".
 No Rust, RON text or test in `crates/rules` names it, and player text writes
 `{game}`.
@@ -30,7 +30,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 
 | # | Decision |
 |---|---|
-| 1 | **Two crates.** `crates/rules` (package `wurmvor-idle-rules`, lib `rules`): pure, fenced, holds units, content schema + validation, state, commands, the action engine, saves' shape, bots. `crates/game`: files, Shell screen, views, skins, the wall clock, storage, tools. Non-shipped tools are `crates/game/examples/*.rs` (`tools` feature). |
+| 1 | **Two crates.** `crates/rules` (package `tarrowby-idle-rules`, lib `rules`): pure, fenced, holds units, content schema + validation, state, commands, the action engine, saves' shape, bots. `crates/game`: files, Shell screen, views, skins, the wall clock, storage, tools. Non-shipped tools are `crates/game/examples/*.rs` (`tools` feature). |
 | 2 | **Rules on the turn path.** `Sim { content: Arc<Content>, world: World }` implements `shuyi_core::turn::TurnRules`. The state changes only through `Command`s. Time is a command. |
 | 3 | **Time unit: engine steps** (60/s). `World.now: Steps(u64)`; per-clock `u32` (`Countdown`, `Every`). Content writes durations as text (`"6s"`, `"12h"`), converted once at load (rounded up, as `steps_from_ms`). |
 | 4 | **One time path.** Live: `Advance { steps }` per frame. Missed or offline: `Away { seconds }` (rules cap it, bank the excess as Rested) then `CatchUp { steps }` slices. All go through one event-to-event `advance_by`. Law: any split of the same span gives the same `state_hash`, and away equals live up to the cap. |
@@ -71,7 +71,7 @@ miniquad = { version = "=<as in Cargo.lock>", default-features = false }
 
 ```toml
 [package]
-name = "wurmvor-idle-rules"      # not player text; the title lives in shuyi.ron
+name = "tarrowby-idle-rules"      # not player text; the title lives in shuyi.ron
 [lib]
 name = "rules"
 [features]
@@ -96,14 +96,14 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
   (bans `HashMap`, `HashSet`, `f32`, `f64`, clocks, env, threads, fs, `rand`).
 - `crates/rules/tests/layers.rs`: verbatim (no screen, device or tool crate under the rules).
 - `crates/rules/AGENTS.md`: the template's, with the grid wording replaced by this file's §7-§14.
-- `shuyi.ron`: `rules: "wurmvor-idle-rules"`; `check_keys.rust` adds `crates/rules/src`;
+- `shuyi.ron`: `rules: "tarrowby-idle-rules"`; `check_keys.rust` adds `crates/rules/src`;
   `check_text` as the grid stage's (`dir: "crates/game/src"`, `max_literals: 0`).
 - In the rules: `usize` never appears in a saved or hashed type; every `Vec` indexed by a dense
   id is sized from `Content` at construction.
 
 ### 1.4 `crates/game` additions
 
-- deps: `rules = { package = "wurmvor-idle-rules", path = "../rules" }`, `miniquad` (clock only),
+- deps: `rules = { package = "tarrowby-idle-rules", path = "../rules" }`, `miniquad` (clock only),
   `serde`, `ron`, `schemars`; `tools` turns on `rules/schema` and `rules/cheats`.
 - `main.rs` calls `game::run()` (which installs the wall clock, §16.2) instead of `run_game(game())`.
 
@@ -811,11 +811,12 @@ pub struct Plan {
     pub made_per_hour_milli: u64,         // expected outputs per hour x1000
     pub stars: u8,                        // 1..=5 from chance_factor x headroom
     pub tool: Option<InstanceId>,         // the best owned tool of the kind
-    pub takes: Vec<Take>,                 // which stacks the inputs come from, and their QL
+    pub takes: Vec<Take>,                 // what each input takes, and its QL
     pub missing: Vec<Refusal>,            // why it can't run (empty: it can)
     pub sweet_spot: bool,                 // improving near 0.77 x skill + 23
 }
-pub struct Take { pub key: StackKey, pub count: u32, pub ql: Ql }
+pub struct Take { pub item: ItemId, pub from: Source, pub count: u32, pub ql: Ql }
+pub enum Source { Stack(StackKey), Instances(Vec<InstanceId>) }   // instances: a tool's head
 ```
 
 Cards and recipe details are built from `Sim::plan`, so a card can never promise a chance the
@@ -929,7 +930,9 @@ impl Bank { pub fn used(&self) -> u16; pub fn has_room_for(&self, key: StackKey)
 ```
 
 Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`), else the
-highest QL (then lowest `ItemId`). A full bank stops gathering with `Stopped { BankFull }`.
+highest QL (then lowest `ItemId`). An input that doesn't stack (a tool's head) takes the instances of
+the highest effective QL, then the lowest `InstanceId`: never one that is locked, worn, worked on or
+the tool in hand; a failure uses up the worst of them first. A full bank stops gathering with `Stopped { BankFull }`.
 
 ### 10.2 Modifiers (`mods.rs`)
 
@@ -1689,8 +1692,8 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 ## 16. Names, the title and sources
 
 - The title is `shuyi.ron` `app.name` (+ `web.title`, kept equal by a test). Text writes `{game}`.
-  `app.id` and `app.storage` (`"wurmvor"`) are not player-facing but must be final before any
-  build is handed out [D06].
+  `app.id` (`com.ibasho.tarrowby`) and `app.storage` (`"tarrowby"`) are final: changing them
+  orphans saves [D06].
 - Wurm's proper nouns (deities, kingdoms, servers, moon metals, uniques, spells, meditation paths,
   "Moment of inspiration", "Sleep bonus", "Affinity") never appear; `content/deny.ron` (private and
   public) lists them and validation refuses them. Ours: Spark, Rested, Knack, Familiarity,
@@ -1711,6 +1714,6 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | D03 | 0004 | Ordination: priests can't improve | strict Wurm rule |
 | D04 | 0005 | Death's cost | gear damage only, coins and items kept |
 | D05 | 0006 | One character or a household | one character per engine profile |
-| D06 | 0007 | Final `app.id`/`storage` and title shortlist | keep placeholders; title stays a variable |
+| D06 | 0007 | Final `app.id`/`storage` and title | decided: `com.ibasho.tarrowby`, `tarrowby`, "Tarrowby Idle" |
 | D07 | 0008 | Art family | Raven Fantasy (itch-art §2 #1) via the picture skin; glyph skin until it lands |
 | D08 | 0009 | Novice curve (`2x - x²/100` below 20) | off |

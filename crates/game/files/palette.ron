@@ -1,4 +1,4 @@
-// Wurmvor Idle's colors by name: the engine's (its screens and widgets draw
+// Tarrowby Idle's colors by name: the engine's (its screens and widgets draw
 // with them), then the game's own roles (`skin::Ink`), which its skins
 // paint with. Earthy and our own: moss, bark, iron, parchment, ash and
 // ochre, and the quality bands, lowest first. A test checks every role is

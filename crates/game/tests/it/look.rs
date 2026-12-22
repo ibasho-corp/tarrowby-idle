@@ -2,7 +2,7 @@
 //! kept as a text snapshot of its cells, colours and rectangles
 //! (`tests/looks/sample_panel.txt`). The only test that reads cells (the
 //! architecture's test plan): a changed glyph, colour or bar fails it,
-//! and `UPDATE_LOOKS=1 cargo test -p wurmvor-idle --test it look` writes
+//! and `UPDATE_LOOKS=1 cargo test -p tarrowby-idle --test it look` writes
 //! it again, to be read before it is kept. It paints from the public
 //! files alone, so the private files never change it.
 
