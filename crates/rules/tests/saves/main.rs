@@ -6,7 +6,7 @@
 //! The fixtures (`v1_*.ron`, read with `include_str!`: the rules read no
 //! files) are unfrozen until the first kept playtest build (ticket 0006):
 //! while they are, a change to a saved shape rewrites them. To write them
-//! again, run `cargo test -p wurmvor-idle-rules --test saves -- --ignored
+//! again, run `cargo test -p tarrowby-idle-rules --test saves -- --ignored
 //! --nocapture print_fixtures`, paste each below its header comment, and
 //! update its hash here and in the header.
 

@@ -5,10 +5,10 @@ type: infra
 milestone: M1 Vertical slice
 model: sonnet-5 / gpt-6.1-terra
 effort: medium
-status: todo
+status: done
 blocked_by: []
 nick_input: none
-completed:
+completed: 2026-12-21
 ---
 
 # 0113 — Neutral crate name, app id and save folder before any build is handed out
@@ -54,9 +54,9 @@ Estimated size: about 80 changed lines.
 
 ## Acceptance criteria
 
-- [ ] `grep -rni wurm` finds no hit in a file that ships or names a shipped file (crates, `shuyi.ron`'s `app` and `web`, the release workflow), only repository URLs and docs.
-- [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system (this one changes none).
-- [ ] All gates in the `run-gates` skill pass.
+- [x] `grep -rni wurm` finds no hit in a file that ships or names a shipped file (crates, `shuyi.ron`'s `app` and `web`, the release workflow), only repository URLs and docs.
+- [x] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system (this one changes none).
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -64,5 +64,17 @@ Estimated size: about 80 changed lines.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket: what was done, deviations,
-follow-up tickets created, notes for Nick.)*
+Nick chose the title while this was open ("we can use Tarrowby Idle and u can
+swap it all over incl repo name & readme etc", 2026-12-21), so the names are
+the title's, not neutral ones: crate and binary `tarrowby-idle`, rules crate
+`tarrowby-idle-rules`, app id `com.ibasho.tarrowby`, save folder `tarrowby`.
+
+Beyond the scope, at Nick's word: the title text, the README, the name in
+`LICENSE` (its terms are unchanged), and the GitHub repositories, now
+`tarrowby-idle` and `tarrowby-idle-assets` (GitHub redirects the old
+addresses). `sonar-project.properties` follows; no SonarCloud project existed.
+
+Left as history: done tickets, the build plan, `engine-notes.md`. The
+`D:/wurmvor-idle` paths in the `engine-change` skill are Nick's folder, which
+keeps its name. Saves made by earlier local runs stay in the old folder and
+aren't read.

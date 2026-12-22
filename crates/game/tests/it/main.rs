@@ -11,6 +11,7 @@ mod mouse;
 mod opening;
 mod pages;
 mod picture;
+mod recovery;
 mod sheets;
 mod shell;
 mod sound;

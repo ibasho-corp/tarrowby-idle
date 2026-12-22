@@ -16,7 +16,7 @@ completed:
 ## Context
 
 The bootstrap (0100) added `sonar-project.properties` (key
-`ibasho-corp_wurmvor-idle`) and a CI `sonar` job that skips without the
+`ibasho-corp_tarrowby-idle`) and a CI `sonar` job that skips without the
 secret. Visions of Shuyi also files SonarCloud's backlog weekly as batched GitHub
 issues labelled `sonar` (`sonar-triage.yml`, `tools/sonar-triage/`: a
 787-line PowerShell script, `policy.jsonc`, a README; anonymous reads of a
@@ -27,7 +27,7 @@ branch with its `sonar-fix` skill.
 
 **Setup** (before this ticket's PR can pass):
 1. At sonarcloud.io, sign in with GitHub, *+ → Analyze new project*, pick
-   `ibasho-corp/wurmvor-idle` in the `ibasho-corp` organization.
+   `ibasho-corp/tarrowby-idle` in the `ibasho-corp` organization.
 2. In the project, *Administration → Analysis Method*: turn *Automatic
    Analysis* off (CI sends the analysis).
 3. *My Account → Security*: generate a token; in GitHub, the repository's
@@ -39,7 +39,7 @@ branch with its `sonar-fix` skill.
 
 **In:**
 - `.github/workflows/sonar-triage.yml` and `tools/sonar-triage/`, copied
-  with the default `ProjectKey` changed to `ibasho-corp_wurmvor-idle`.
+  with the default `ProjectKey` changed to `ibasho-corp_tarrowby-idle`.
 - The `sonar-triage` and `sonar-fix` skills, adapted; the loaders
   regenerated (`scripts/sync-agent-skills.ps1`).
 - AGENTS.md rule 1 and `tickets/README.md`: a `sonar` issue is its own

@@ -308,7 +308,6 @@ small.
 **B. Plain materials (Kindling & Ore, Ironbark, Tallow & Iron).**
 **C. Playful (Lumps & Logs).**
 
-**My recommendation:** keep "Wurmvor Idle" as the working title until the
-first playtest, then brainstorm with this list as a seed (`naming.md` §1).
+**Decided, 2026-12-21:** the title is "Tarrowby Idle" (`naming.md` §1).
 
 **For every question: or describe your own.**
