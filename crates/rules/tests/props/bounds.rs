@@ -31,7 +31,7 @@ fn assert_bounds(sim: &Sim) -> Result<(), TestCaseError> {
         prop_assert!(inst.damage <= Ql::MAX);
     }
     prop_assert!(w.bank.used() <= w.bank.slots.max(w.bank.used()));
-    prop_assert!(w.body.stamina <= Ql::MAX && w.body.hunger <= Ql::MAX);
+    prop_assert!(w.body.wounds <= Ql::MAX);
     Ok(())
 }
 

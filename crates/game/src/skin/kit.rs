@@ -94,11 +94,9 @@ pub enum Press {
 pub enum Tone {
     /// What is running now: molten copper, a hot tip and light.
     Work,
-    /// What stays: skill, familiarity, stamina. Verdigris.
+    /// What stays: skill, familiarity. Verdigris.
     #[default]
     Kept,
-    /// What stays, running low: ember.
-    Low,
     /// Wounds.
     Wound,
     /// One flat ink (a creature's swing).
@@ -109,7 +107,7 @@ impl Tone {
     /// Its four bands, from the top.
     const fn bands(self) -> [Ink; 4] {
         match self {
-            Tone::Work | Tone::Low => [Ink::Heat1, Ink::Heat2, Ink::Heat3, Ink::Heat4],
+            Tone::Work => [Ink::Heat1, Ink::Heat2, Ink::Heat3, Ink::Heat4],
             Tone::Kept => [Ink::Grow1, Ink::Grow2, Ink::Grow3, Ink::Grow4],
             Tone::Wound => [Ink::Wound1, Ink::Wound2, Ink::Wound3, Ink::Wound4],
             Tone::Flat(ink) => [ink; 4],

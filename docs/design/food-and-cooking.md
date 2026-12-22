@@ -1,81 +1,89 @@
 # Food and cooking
 
-Status: Proposed by the agent, 2026-12-19; Nick to confirm
+Status: food only rewards, **decided** 2026-12-21 (ticket 0212); the numbers and
+the rest proposed by the agent, Nick to confirm
 
 ## Nick's words
 
 > "many player made resources are in excel sheets like a data mined cooking
 > recipe one....."
 
-(From the project brief. Nothing below is decided yet.)
+(From the project brief.)
+
+> "right reward for CCFP like Wurm has is a better idea...... stamina, hunger,
+> thirst prob not good"
+
+(Nick, 2026-12-21. CCFP: calories, carbs, fats, proteins.)
 
 ## Summary
 
 In Melvor, cooking feeds combat hit points. Here **cooking feeds every
 skill**:
 
-- **Hunger** makes you eat; the **Larder** eats for you.
-- What you eat sets **Nourishment** (a small gain bonus for every skill) and
-  four **food values** that each help one thing (stamina, regeneration,
-  favor, hunger).
+- **Eating is never needed.** With no food everything works at its normal
+  pace: no hunger, no thirst, no penalty.
+- A meal makes you **Well fed** for a while: a small skill gain bonus by its
+  **Nourishment**, and four **food values** that each help one thing.
+- The **Larder** eats for you, so a stocked one keeps the bonus going while
+  you are away.
 - Each dish gives a timed **Knack**: +10% gain to one skill, a different skill
   for each player and each recipe, found by eating it.
 - Recipes are **containers × heat × ingredient groups**. Basic ones are known;
   the rest are **discovered** in the Kitchen with hints.
 
-## 1. Hunger and the Larder
+## 1. Well fed, and the Larder
 
-- **Fullness** 0-100%, falling **1% per minute of work** (less with Sinew,
-  below). Resting and being away while idle don't make you hungry.
-- The **Larder** (a tab of the Bank) eats for you when fullness drops below
-  **40%** (a setting). You choose which foods are allowed and the order:
+- A meal lasts **45 minutes of work** (30 to 60 by its size) [tune]. It runs
+  down only while you work or fight.
+- When it ends, the bonus ends: back to normal, nothing below it.
+- The **Larder** (a tab of the Bank) starts the next meal when one ends. You
+  choose which foods are allowed and the order:
   - best Nourishment first (default),
   - a dish whose Knack matches the skill you're training,
   - cheapest first.
-- A meal fills **20-60%** by its size: roughly one meal per **45 minutes**
-  of work, ~16 over 12 hours away.
-- Empty larder and 0% fullness: **Hungry**. Stamina regeneration is halved
-  and Nourishment fades. The work never stops.
-- There is **no thirst** (Wurm has one; it adds chores without choices).
-  Drinks are food with their own perks (§6).
+- An empty Larder says so once, in the away report and the Log. It never
+  stops work.
+- Eating by hand replaces the meal you are on, after asking if it has more
+  than a few minutes left.
 
 ## 2. Nourishment
 
-Our name for Wurm's nutrition. A bar from 0 to 100%.
+Our name for Wurm's nutrition: how good the meal you are on is, 0 to 100%.
 
 | Nourishment | Skill gain (every skill) |
 |---|---|
-| 0-20% | ×0.90 |
-| 50% | ×1.00 |
-| 100% | ×1.05 (Wurmpedia: +1% per 10% above 50%) |
-
-Each meal has a Nourishment value:
+| no meal | ×1.00 |
+| 50% | ×1.05 |
+| 100% | ×1.10 [tune] |
 
 ```
 meal Nourishment = 20% + QL × 0.5% + complexity × 3%     (at most 100%)
 ```
 
-Eating moves your bar toward the meal's value, more for a bigger meal. So
-raw berries keep you near 25%; a QL 60 six-ingredient stew holds you near
-68%; a QL 95 feast near 100%. [tune]
+So raw berries give about 25%, a QL 60 six-ingredient stew about 68%, a QL 95
+feast near 100%. [tune]
 
 ## 3. The four food values
 
 Wurm tracks calories, carbs, fats and proteins, combined from ingredients.
-We keep the four, with our own names and idle-friendly effects. Each is a
-bar from 0 to 100% that drains over about 8 hours of work and is filled by
-the dish's ingredients (meat and fish are high in Sinew, bread and grain in
-Staple, cheese, butter and oil in Richness, most cooked food in Vigour).
+We keep the four, with our own names, as four bonuses a meal carries. Each is
+0 to 100% from the dish's ingredients (meat and fish are high in Sinew, bread
+and grain in Staple, cheese, butter and oil in Richness, most cooked food in
+Vigour), and lasts as long as the meal.
 
-| Ours | Wurm's | Effect above 50% (full effect at 100%) [tune] |
+| Ours | Wurm's | Bonus at 100%, less in proportion [tune] |
 |---|---|---|
-| **Vigour** | calories | stamina cost per attempt down, up to −20% |
-| **Staple** | carbs | stamina regeneration up, up to +20% |
-| **Richness** | fats | favor regeneration up to +20%; Rested drains up to 20% slower (Wurmpedia: fats slow sleep-bonus drain) |
-| **Sinew** | proteins | hunger falls up to 25% slower (Wurmpedia: proteins reduce food use) |
+| **Vigour** | calories | every action 10% faster |
+| **Staple** | carbs | +5% success chance |
+| **Richness** | fats | favor regeneration +20%; Rested drains 20% slower |
+| **Sinew** | proteins | +10% damage; wounds heal 25% faster |
 
-A varied, complex meal fills all four. That makes the big mixed dishes worth
-cooking, as in Wurm ("the larger and more varied, the better").
+A varied, complex meal carries all four. That makes the big mixed dishes worth
+cooking, and a plain one still worth eating: bread for a careful smith, meat
+for a fighter.
+
+The header shows a meal as one small icon with the time left, only while one
+lasts. There is no bar to keep full.
 
 ## 4. Knacks
 
@@ -172,7 +180,7 @@ only.
 |---|---|---|
 | Hot food cooking | Hot food | fried, boiled, stewed and roasted dishes |
 | Baking | Baking | bread, pies, cakes; needs an oven (a Masonry project) |
-| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** restores 20 stamina at once; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
+| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** carries Vigour; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
 | Dairy | Dairy | butter, cheese, cream from the Ranch's milk |
 | Milling | Mill | flour from grain, salt from rock salt |
 | Butchering | Butchery page | corpses into meat, hide, fat, bone (`combat.md` §11) |

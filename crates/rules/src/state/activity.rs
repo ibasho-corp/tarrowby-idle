@@ -1,5 +1,5 @@
 //! What the character is doing (`docs/architecture.md` §7.2). Declared by
-//! ticket 0201; ticket 0204 adds working, fighting, resting and dead.
+//! ticket 0201; ticket 0204 adds working, fighting and dead.
 //!
 //! One activity at a time, and it changes only at a firing or a command
 //! (§4.4, invariant 6), so a system's clocks may read it while elapsing.
@@ -21,13 +21,6 @@ pub enum Activity {
     Working(Work),
     /// Fighting in an area (ticket 0208 fills the fight).
     Fighting(Box<combat::Fight>),
-    /// Stamina ran out: catching breath, then back to `then`.
-    Resting {
-        /// Until breath is caught.
-        timer: Countdown,
-        /// What resumes after.
-        then: Box<Activity>,
-    },
     /// Dead: back to idle when the timer runs out.
     Dead {
         /// Until the character is back.

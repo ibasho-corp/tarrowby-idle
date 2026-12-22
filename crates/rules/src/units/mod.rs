@@ -30,7 +30,7 @@ macro_rules! scaled {
 scaled! {
     /// Skill and characteristic points, in millionths: 0..=100.
     Pts(u32);
-    /// Quality, damage, stamina, hunger, nutrition, wounds, faith, favor:
+    /// Quality, damage, nutrition, wounds, faith, favor:
     /// ten-thousandths, 0..=100.
     Ql(u32);
     /// Enchant power: ten-thousandths, may pass 100 (at most 200).

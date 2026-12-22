@@ -137,7 +137,6 @@ fn gives(def: &CharDef, text: &Text<'_>) -> String {
     let key = match first.target {
         Target::Damage => "character.gives.damage",
         Target::Defense => "character.gives.defense",
-        Target::StaminaMax => "character.gives.stamina",
         Target::Chance(_) => "character.gives.chance",
         Target::Speed(_) => "character.gives.speed",
         _ => "character.gives.nothing",

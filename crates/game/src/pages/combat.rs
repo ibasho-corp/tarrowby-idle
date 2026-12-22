@@ -249,8 +249,6 @@ pub struct FightView {
     pub next: Option<BarView>,
     /// The wait's words.
     pub next_text: String,
-    /// The character is catching breath, the fight held.
-    pub resting: bool,
 }
 
 /// One of the fight's latest blows.
@@ -517,11 +515,10 @@ fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> Str
     }
 }
 
-/// The fight `activity` holds, through a rest.
-fn fight_of(activity: &Activity) -> Option<(&combat::Fight, bool)> {
+/// The fight `activity` is, if it is one.
+fn fight_of(activity: &Activity) -> Option<&combat::Fight> {
     match activity {
-        Activity::Fighting(fight) => Some((fight, false)),
-        Activity::Resting { then, .. } => fight_of(then).map(|(f, _)| (f, true)),
+        Activity::Fighting(fight) => Some(fight),
         _ => None,
     }
 }
@@ -612,7 +609,7 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
 /// The areas of `sim`'s content, the one fought in marked.
 fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
     let content = &sim.content;
-    let fight = fight_of(&sim.world.activity).map(|(f, _)| f);
+    let fight = fight_of(&sim.world.activity);
     content
         .areas
         .iter()
@@ -704,8 +701,8 @@ pub fn weapon_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<WeaponView> 
 fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let content = &sim.content;
     let world = &sim.world;
-    let standing = fight_of(&world.activity).filter(|(f, _)| f.foe.is_some());
-    let swing = standing.and_then(|(f, _)| swing::character(content, world, f.foe.as_ref()?));
+    let standing = fight_of(&world.activity).filter(|f| f.foe.is_some());
+    let swing = standing.and_then(|f| swing::character(content, world, f.foe.as_ref()?));
     let mut facts = if let Some((swing, ..)) = &swing {
         swing_facts(swing, text, fmt)
     } else {
@@ -733,7 +730,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         weapon: weapon_view(sim, text, fmt),
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
         facts,
-        swing: standing.map(|(f, _)| BarView::of(f.swing, fmt)),
+        swing: standing.map(|f| BarView::of(f.swing, fmt)),
     }
 }
 
@@ -741,7 +738,6 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
 fn fight_view(
     sim: &Sim,
     fight: &combat::Fight,
-    resting: bool,
     line: &LootLine,
     text: &Text<'_>,
     fmt: &Fmt,
@@ -777,7 +773,6 @@ fn fight_view(
         fallen: fight.foe.is_none().then(fallen).flatten(),
         next: fight.foe.is_none().then(|| BarView::of(fight.between, fmt)),
         next_text: text.get("combat.next"),
-        resting,
     }
 }
 
@@ -871,7 +866,7 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         swing_label: text.get("combat.swing_label"),
         slain: text.get("combat.slain"),
         you: you(sim, text, fmt),
-        fight: fight.map(|(f, resting)| fight_view(sim, f, resting, loot, text, fmt)),
+        fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
         dead,
         dead_text: text.get("combat.dead"),
         able: fight.is_some()

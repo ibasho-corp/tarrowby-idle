@@ -188,7 +188,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
                 icon: action_icon(&sim.content, def),
                 locked: why.is_some(),
                 active: run.is_some_and(|(a, _)| a == *id),
-                progress: run.filter(|(a, _)| a == id).and_then(|(_, p)| p),
+                progress: run.filter(|(a, _)| a == id).map(|(_, p)| p),
                 best: (!def.outputs.is_empty())
                     .then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
                 toward: why.and_then(|r| toward(sim, r)),
@@ -415,7 +415,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             lit: true,
         },
         locked,
-        progress: run.and_then(|(_, p)| p),
+        progress: run.map(|(_, p)| p),
         active,
     }
 }

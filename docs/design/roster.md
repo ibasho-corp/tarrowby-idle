@@ -21,7 +21,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 | Id | Wurm | Ours | Group (ours) | Wurm effect (wiki) | Idle effect (design) |
 |---|---|---|---|---|---|
 | `body_strength` | Body strength | **Might** | Brawn | Carry more, take less damage, deal more melee/archery damage (+1% archery dmg per point) | Max hit and damage cap; trip capacity for gathering; lower damage taken |
-| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | Stamina pool and regen: more completions before a rest |
+| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | Open since stamina went (0212, `skills.md` §7) |
 | `body_control` | Body control | **Finesse** | Brawn | Evasion in fights; needed to ride (21) and steal (20.5); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, fine carpentry, fletching) |
 | `mind_logic` | Mind logic | **Reason** | Wits | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
 | `mind_speed` | Mind speed | **Quickness** | Wits | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
@@ -65,7 +65,7 @@ Our own group labels and order (not Melvor's Combat / Passive / Non-Combat / Min
 | 27 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Knacks |
 | 29 | Character | **Tools** | slice | Tools, Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing | Tool skills (gain whenever a tool is used) and the Repair queue for damaged gear. Tabs: Tool skills / Repair |
-| 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap low-stamina filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
+| 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
 
 Page count by group: Gathering 7, Refining 4, Crafting 5, Kitchen 2, Husbandry 2, Combat 5, Faith 2, Character 3.
 

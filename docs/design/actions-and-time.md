@@ -16,7 +16,8 @@ design question D01.)
 - Each attempt has a **timer**, a **success chance** and a **gain**. All three
   are on the action card before you start.
 - A short **work-order queue** starts the next job when one ends.
-- **Stamina** and **hunger** shape a working rhythm but never stop the game.
+- **Nothing wears the character down**: no stamina, no hunger, no thirst, no
+  forced breaks. Good food only adds (`food-and-cooking.md`).
 - Time away is simulated **exactly** up to **12 hours**; beyond that it
   becomes **Rested** (double skill gain later) if you own a bed.
 
@@ -97,32 +98,19 @@ grows with Mind Logic; ours with Reason).
 - A **loop** toggle repeats the whole list.
 - Orders run the same while you're away.
 
-## 5. Stamina
+## 5. No stamina, no hunger
 
-| What | Proposed [tune] |
-|---|---|
-| Pool | 100 (+1% per Endurance point above 10.5) |
-| Cost per attempt | light work 0.2 (jewelry, cooking), normal 0.4, heavy 0.6 (felling, mining, digging) |
-| Regeneration while working | 2 per minute (+0.5% per Endurance point above 10.5) |
-| **Rest at** (a setting) | 30 by default, adjustable 0-50 |
-| Resting | "Catching breath...": 25 per minute until full, then the action resumes on its own |
-| Below 30 stamina | gain ×0.5 (Wurmpedia) |
-| Rested | stamina regeneration ×3 (Wurmpedia's sleep bonus) |
+> "right reward for CCFP like Wurm has is a better idea...... stamina, hunger,
+> thirst prob not good"
 
-With the defaults, heavy work runs about 17 minutes and rests about 3, so
-**about 85% of the time is working**; light work is about 95%. Endurance,
-good food (Vigour, see `food-and-cooking.md`) and Rested push it up. The
-"rest at" setting is a small choice: rest at 0 to work longer (at half gain
-below 30), or at 30 to never dip into the penalty.
+(Nick, 2026-12-21, after playing the first build. **Decided**, ticket 0212.)
 
-## 6. Hunger
+Work never pauses by itself for a tired or hungry character. The first build
+had a stamina bar: about 14 minutes of felling, then a 2 minute break. It cost
+an eighth of the time and gave the player nothing to choose. What a character
+eats is a bonus to earn, never an upkeep to pay: `food-and-cooking.md`.
 
-Fullness from 0 to 100%, falling **1% per minute of work** [tune]. The
-**Larder** eats your best allowed food when fullness drops below **40%**. A
-meal fills 20-60% depending on its size, so you eat roughly every **45
-minutes** of work (~16 meals over 12 hours away). Hunger never stops the
-game: at 0% you are *Hungry* (stamina regeneration halved, Nourishment fades).
-Details in `food-and-cooking.md`.
+## 6. (Hunger: removed, see 5)
 
 ## 7. Time away
 
@@ -150,7 +138,7 @@ Our version of Wurm's sleep bonus.
 | Earned | **1 minute of Rested per 10 minutes away beyond the cap**, only if you own a **bed** (a homestead project) |
 | Bed quality | a straw bed earns 75%; a better bed's QL adds up to +25% |
 | Cap | **5 hours** of Rested (Wurmpedia's cap) |
-| Effect | **×2 skill and characteristic gain**, **×3 stamina regeneration** while it lasts (Wurmpedia) |
+| Effect | **×2 skill and characteristic gain** while it lasts (Wurmpedia) |
 | Not affected | faith, favor, items, coins |
 | Drain | one second per second of working time |
 | Freeze | a toggle keeps it for later (Wurm's `/fsleep`), e.g. for a hard improve session near 90 |
@@ -194,7 +182,7 @@ These run alongside the main action, live and away:
 
 ## Where this came from
 
-Wurmpedia *Sleep bonus* (5 h cap, ×2 gain, ×3 stamina regeneration, no effect
+Wurmpedia *Sleep bonus* (5 h cap, ×2 gain, no effect
 on faith and favor, freeze), *Skills* (gain linear in time, low-stamina
 penalty), *Characteristics* (Mind Logic and the action queue). Melvor's
 offline cap and "Welcome back" summary as the genre convention we answer.

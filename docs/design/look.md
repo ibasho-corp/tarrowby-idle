@@ -33,7 +33,7 @@ stands.
 
 1. **Light means running or picked.** Flame yellow, glow and the molten bar
    are used for nothing else.
-2. **Verdigris means gained**: skill, familiarity, stamina, a rising gain.
+2. **Verdigris means gained**: skill, familiarity, a rising gain.
 3. **Vellum is for reading**: a report, the picked item. Leather is for
    doing.
 4. Words stand out 4.5 to 1 or more from what they are on. A test holds the

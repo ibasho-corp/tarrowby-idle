@@ -249,11 +249,7 @@ pub fn first_page(sim: &Sim) -> PageRef {
 /// skill, or the combat page while fighting.
 pub fn active_page(sim: &Sim) -> Option<PageId> {
     let content = &sim.content;
-    let mut activity = &sim.world.activity;
-    while let Activity::Resting { then, .. } = activity {
-        activity = then;
-    }
-    match activity {
+    match &sim.world.activity {
         Activity::Working(work) => {
             content
                 .skills

@@ -1,5 +1,0 @@
-// The body: how long a rest from no stamina to full takes. Two minutes: a
-// break in the work, never the end of a visit. Our own number.
-(tuning: [Body((
-    rest: "2m",
-))])

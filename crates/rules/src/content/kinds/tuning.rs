@@ -19,7 +19,7 @@ use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Scaled, Steps};
 pub struct Tuning {
     /// The action engine's curves and constants.
     pub core: CoreTuning,
-    /// Stamina, hunger, nutrition, healing.
+    /// Healing.
     pub body: BodyTuning,
     /// Sparks and rarity tiers.
     pub rarity: RarityTuning,

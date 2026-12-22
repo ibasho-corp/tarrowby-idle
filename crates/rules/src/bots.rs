@@ -125,8 +125,6 @@ pub struct Beat {
 pub struct Shares {
     /// Working or fighting.
     pub busy: u64,
-    /// Catching breath.
-    pub rest: u64,
     /// Doing nothing (or dead).
     pub idle: u64,
 }
@@ -424,7 +422,6 @@ impl Bot {
             };
             match self.sim.world.activity {
                 Activity::Working(_) | Activity::Fighting(_) => shares.busy += slice,
-                Activity::Resting { .. } => shares.rest += slice,
                 Activity::Idle | Activity::Dead { .. } => shares.idle += slice,
             }
             let sim = &self.sim;
@@ -811,7 +808,7 @@ mod tests {
             assert!(last.at.wall >= DAY && last.at.wall.0 < DAY.0 + SLICE);
             let live = report.live;
             let at_screen: u64 = persona.day.iter().map(|d| Steps::secs(d.0).0).sum();
-            assert_eq!(live.busy + live.rest + live.idle, at_screen);
+            assert_eq!(live.busy + live.idle, at_screen);
             assert_eq!(last.at.played.0, at_screen);
         }
     }
@@ -843,7 +840,7 @@ mod tests {
         };
         let end = Steps::secs(60 + cap * 2);
         let report = play(&content, &persona, 3, &[end]);
-        let away = report.away.busy + report.away.rest + report.away.idle;
+        let away = report.away.busy + report.away.idle;
         assert_eq!(away, Steps::secs(cap).0);
         assert_eq!(report.checkpoints[0].at.wall, end);
         assert_eq!(report.checkpoints[0].at.played, Steps::secs(60));

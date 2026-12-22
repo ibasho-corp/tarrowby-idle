@@ -31,7 +31,7 @@ neutral, one dark**. All names are proposals.
 | **Tavra, the Hearth-Keeper** | light | fire, forge, home: Smithing family, Firemaking, Pottery, Cooking | lit stations burn fuel 20% slower |
 | **Sevrine, the Lantern Below** | light | memory, water, lore: Fishing, Mapmaking, Archaeology, Restoration, Alchemy | meal Knacks last 15% longer |
 | **Oskeld, the Green Warden** | neutral | growth, beasts, weather: the Nature family | crops grow and animals mature 10% faster |
-| **Vosk, the Gnawing Dark** | dark | hunger, night, ruin: Butchering, Thievery, combat | each butchered corpse gives one extra unit; hunger falls 10% slower |
+| **Vosk, the Gnawing Dark** | dark | hunger, night, ruin: Butchering, Thievery, combat | each butchered corpse gives one extra unit; meals last 10% longer |
 
 **Alignment** (−100 to +100, starting at 0) is a light number: killing
 hostile creatures and praying to a light deity raise it a little; praying to
@@ -145,7 +145,7 @@ At **Meditation 15** you may choose one of five paths (ours):
 | Path | Theme | Passive bonuses lean toward [tune] | Example titles |
 |---|---|---|---|
 | **The Lantern** | knowledge | Familiarity, skill gain, the Almanac | Seeker, Reader, Scribe ... Keeper of Lamps |
-| **The Mountain** | strength | stamina, Might, carry, mining and felling | Stone-footed, Hauler, Bulwark ... Mountain-heart |
+| **The Mountain** | strength | Might, carry, mining and felling | Stone-footed, Hauler, Bulwark ... Mountain-heart |
 | **Stillwater** | care | healing, Nourishment, crops and animals | Mender, Tender, Shepherd ... Still Pool |
 | **Embers** | fury | combat damage and swing speed | Spark-eyed, Brand, Pyre ... Ember-lord |
 | **The Moth** | strangeness | random boons, more Sparks, odd Knacks | Wanderer, Dreamer, Lamp-chaser ... the Unmoored |
@@ -169,7 +169,7 @@ About **78 days** from the first level to the last (Wurm's ladder takes about
   gain in the path's skills per level). Levels **3, 6, 9 and 12** add an
   **ability** with a cooldown, for example:
   - Lantern 6, *Recall*: reveal the Knack of one uneaten dish (weekly).
-  - Mountain 6, *Second Wind*: refill stamina at once (daily).
+  - Mountain 6, *Second Wind*: the next 10 minutes of work go 10% faster (daily) [tune].
   - Stillwater 6, *Tend*: heal 50 wounds, usable in a fight (hourly).
   - Embers 6, *Flare*: +30% damage for 30 s (hourly).
   - Moth 9, *Flutter*: open a Spark now (weekly).

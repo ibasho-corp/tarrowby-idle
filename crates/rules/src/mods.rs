@@ -53,12 +53,6 @@ pub enum Target<S = Sel> {
     Wear(S),
     /// Forbids a kind of action.
     Blocks(ActionKind),
-    /// Most stamina.
-    StaminaMax,
-    /// Stamina regained.
-    StaminaRegen,
-    /// Hunger.
-    Hunger,
     /// Nutrition.
     Nutrition,
     /// How much away time counts.
@@ -152,9 +146,6 @@ impl<S> Target<S> {
             Target::Double(s) => Target::Double(f(s)?),
             Target::Wear(s) => Target::Wear(f(s)?),
             Target::Blocks(k) => Target::Blocks(k),
-            Target::StaminaMax => Target::StaminaMax,
-            Target::StaminaRegen => Target::StaminaRegen,
-            Target::Hunger => Target::Hunger,
             Target::Nutrition => Target::Nutrition,
             Target::OfflineCap => Target::OfflineCap,
             Target::RarityGap => Target::RarityGap,
@@ -217,7 +208,7 @@ mod tests {
         assert_eq!(pct.resolve(&Target::<Sel>::Damage), Ok(Op::Pct(50)));
         let add = RawOp::Add("0.1".into());
         assert_eq!(add.resolve(&Target::<Sel>::Defense), Ok(Op::Add(100_000)));
-        assert_eq!(add.resolve(&Target::<Sel>::StaminaMax), Ok(Op::Add(1_000)));
+        assert_eq!(add.resolve(&Target::<Sel>::Nutrition), Ok(Op::Add(1_000)));
         let time = RawOp::Add("-1m".into());
         assert_eq!(
             time.resolve(&Target::<Sel>::OfflineCap),

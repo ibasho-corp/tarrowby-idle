@@ -216,6 +216,7 @@
     "char.quickness": ('Q', "copper"),
     "char.resolve": ('V', "copper"),
     "char.attunement": ('A', "copper"),
+    // The private icons still name these two (ticket 0212).
     "meter.stamina": ('■', "moss"),
     "meter.hunger": ('■', "ochre"),
     "meter.rested": ('■', "ql_blue"),

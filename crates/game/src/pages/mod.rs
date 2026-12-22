@@ -296,15 +296,10 @@ pub fn shown_tab(ui: &UiState, count: usize) -> usize {
     usize::from(ui.tab()).min(count.saturating_sub(1))
 }
 
-/// The action being worked now, and how far its attempt is (none while
-/// catching breath before it).
-pub fn running(sim: &Sim) -> Option<(ActionId, Option<(u32, u32)>)> {
+/// The action being worked now, and how far its attempt is.
+pub fn running(sim: &Sim) -> Option<(ActionId, (u32, u32))> {
     match &sim.world.activity {
-        Activity::Working(work) => Some((
-            work.action,
-            Some((work.timer.elapsed(), work.timer.length())),
-        )),
-        Activity::Resting { then, .. } => then.action().map(|a| (a, None)),
+        Activity::Working(work) => Some((work.action, (work.timer.elapsed(), work.timer.length()))),
         _ => None,
     }
 }

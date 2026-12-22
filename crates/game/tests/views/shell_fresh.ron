@@ -133,14 +133,6 @@
         bank_text: "bank 2/24",
         active: None,
         idle: "Nothing running: pick something to do",
-        meters: [
-            (
-                id: "stamina",
-                label: "stamina 100%",
-                value: 1000000,
-                of: 1000000,
-            ),
-        ],
         menu: "Menu",
     ),
     page: Cards((

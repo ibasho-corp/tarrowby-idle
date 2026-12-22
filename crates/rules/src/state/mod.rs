@@ -46,7 +46,7 @@ pub struct World {
     pub activity: Activity,
     /// Work orders after the current one.
     pub queue: queue::Queue,
-    /// Stamina, hunger, nutrition, wounds.
+    /// Wounds.
     pub body: body::Body,
     /// Timed buffs and Rested.
     pub buffs: buffs::Buffs,

@@ -2,7 +2,7 @@
 //! (`docs/design/look.md`, *The shell*).
 //!
 //! The strap is on every page: what runs, its bar of molten copper and
-//! the time left; the meters, the coins and the bank's slots; the Menu
+//! the time left; the coins and the bank's slots; the Menu
 //! button; a copper rail under it. The whole header is one hit, `HEADER`,
 //! and the button another (item [`MENU`]).
 //!
@@ -15,17 +15,13 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use crate::shell::layout::{Head, Region};
 use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Skin, Tone, target, widget};
-use crate::view::header::{self, ActiveStrip, MENU, MeterView, SkillLine};
+use crate::view::header::{self, ActiveStrip, MENU, SkillLine};
 use crate::view::{HeaderView, Level};
 
 /// The rail's height.
 const RAIL: i32 = 16;
 /// The strip's bar.
 const WORK_W: i32 = 200;
-/// A meter's bar, its icon before it, and from one meter to the next.
-const METER_W: (i32, i32, i32) = (84, 32, 132);
-/// From this percent a meter isn't spent yet.
-const LOW_FROM: u64 = header::LOW as u64;
 /// What the coins and the bank's slots keep free, so nothing beside them
 /// moves as they grow.
 const PURSE_W: i32 = 148;
@@ -58,7 +54,7 @@ pub fn paint(
     kit.strap(strap);
     kit.rail(r.x, r.y + r.h - RAIL, r.w);
 
-    // From the right: the button, the bank, the coins, the meters.
+    // From the right: the button, the bank, the coins.
     let w = kit.button_width(&view.menu);
     let button = Rect::new(r.x + r.w - S2 - w, r.y + S2, w, BUTTON);
     kit.button(&view.menu, button, Press::Quiet, (widget::HEADER, MENU));
@@ -73,11 +69,7 @@ pub fn paint(
     let room = PURSE_W.max(coins + S3);
     let purse = Rect::new(right - coins - S1, strap.y + S2, coins + S2, BUTTON);
     kit.buf.hit(purse, widget::HEADER, header::COINS);
-    let meters = i32::try_from(view.meters.len()).unwrap_or(0) * METER_W.2;
-    let start = right - room - meters;
-    for (n, meter) in (0..).zip(&view.meters) {
-        paint_meter(&mut kit, meter, start + n * METER_W.2, strap.y);
-    }
+    let start = right - room;
 
     let x = r.x + S3;
     let room = start - S3 - x;
@@ -124,30 +116,6 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
     if active.spark {
         kit.spark(end + S3, strap.y + strap.h / 2);
     }
-}
-
-/// A meter: its icon, and its label over its bar, from `x`. The bar's
-/// colour is how it stands: green, low, spent.
-fn paint_meter(kit: &mut Kit<'_>, meter: &MeterView, x: i32, top: i32) {
-    let (wide, icon, _) = METER_W;
-    // check-text: not player text, an icon id
-    let id = format!("meter.{}", meter.id);
-    kit.icon(&id, false, Rect::new(x, top + S2, icon, icon));
-    let x = x + icon + 2;
-    kit.text(Face::Note, &meter.label, x, top + 4, Ink::Tan);
-    let bar = Rect::new(x, top + 25, wide, 16);
-    let (value, of) = (u64::from(meter.value), u64::from(meter.of));
-    let tone = match value * 100 / of.max(1) {
-        40.. => Tone::Kept,
-        LOW_FROM..40 => Tone::Low,
-        _ => Tone::Wound,
-    };
-    // check-text: not player text, a meter's id
-    if meter.id == "stamina" {
-        let whole = Rect::new(x - icon, top + S1, icon + wide, 40);
-        kit.buf.hit(whole, widget::HEADER, header::STAMINA);
-    }
-    kit.bar(bar, value, of, tone);
 }
 
 /// Paints the head of the page of `view` in `region`: its scene and the

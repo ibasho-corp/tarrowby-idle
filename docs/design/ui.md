@@ -36,7 +36,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 ```
 ┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12s 40c 7i · bank 54/64 ────── [Menu] ┐
-│ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · stamina ▬▬▬ full ▬▬ rest ▬ │
+│ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · meal 32m · rest ▬        │
 │ ▼ GATHERING  ├──────────────────────────────────────────────────────────────────────┤
 │  Woodcutting 12│ PAGE: header (skill, decimals, gain per hour, parent, characteristic) │
 │  Mining       8│        tabs                                                          │
@@ -57,7 +57,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 | Part | What it shows |
 |---|---|
 | **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 30 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows Bank, Shop, Homestead, Log, Almanac, Settings; the footer shows Brawn, Wits and Spirit |
-| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, stamina, fullness, Rested, favor (for followers), and the next work order |
+| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, the meal's time left, Rested, favor (for followers), and the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
 | **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off |
@@ -169,7 +169,7 @@ and in look.
 
 | Page | Layout |
 |---|---|
-| **Combat** | area picker; your panel (wounds by kind, stamina, focus pips, fight mode, stance, weapon); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
+| **Combat** | area picker; your panel (wounds by kind, focus pips, fight mode, stance, weapon); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
@@ -225,7 +225,7 @@ keys from the player's keymap.
 | Action cards with interval and XP | Cards lead with **success chance, gain pips, QL range**, plus items/h and skill/h |
 | Two-column artisan panel | Workbench detail leads with the **QL story**; Make / Improve / Repair tabs |
 | Mastery level and pool bar | **Familiarity** per action, never spent, no pool, no checkpoints |
-| HP bar, eat food in combat | **Wounds** by kind, healing covers, retreat line; food keeps stamina |
+| HP bar, eat food in combat | **Wounds** by kind, healing covers, retreat line; a meal is a bonus |
 | Slate blue dashboard, rounded cards | Soot and bark sidebar, **parchment** panels, square iron frames |
 | "Welcome Back!" modal | "While you were away" card with *why it stopped* |
 | Modifier list | A breakdown on **every** number |

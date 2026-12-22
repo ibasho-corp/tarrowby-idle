@@ -1,8 +1,8 @@
 //! The action engine's formulas (`docs/architecture.md` §9), each as a
 //! worked example on `fixtures::tiny()` (its stand-in curves are in
 //! `content/fixtures.rs`): effective skill, chance, time, quality, gain and
-//! its shares, the tool pick, wear and breaking, familiarity, stamina and
-//! rest, the fixed six draws, and the plan a card shows being the one a
+//! its shares, the tool pick, wear and breaking, familiarity,
+//! the fixed six draws, and the plan a card shows being the one a
 //! completion rolls.
 
 use std::sync::Arc;
@@ -584,36 +584,4 @@ fn the_card_is_what_the_completion_rolls() {
             }
         }
     }
-}
-
-#[test]
-fn stamina_pays_each_attempt_and_rests_at_zero() {
-    let mut sim = sim();
-    let fell = action(&sim, "fell_birch");
-    let rest = sim.content.tuning.body.rest;
-    assert_eq!(sim.world.body.stamina, Ql::MAX);
-    sim.world.body.stamina = Ql(20_000);
-    let steps = sim.plan(fell, None).unwrap().steps;
-    sim.apply(&start(fell, Until::Forever)).unwrap();
-    sim.apply(&Command::Advance { steps }).unwrap();
-    // 1.5 a felling: 2 -> 0.5.
-    assert_eq!(sim.world.body.stamina, Ql(5_000));
-    assert!(matches!(sim.world.activity, Activity::Working(_)));
-    sim.apply(&Command::Advance { steps }).unwrap();
-    assert_eq!(sim.world.body.stamina, Ql::ZERO);
-    let Activity::Resting { timer, then } = &sim.world.activity else {
-        panic!("not resting: {:?}", sim.world.activity);
-    };
-    assert_eq!(timer.remaining(), rest);
-    assert!(matches!(**then, Activity::Working(ref w) if w.action == fell));
-    let done = sim.world.stats.completions;
-    sim.apply(&Command::Advance { steps: rest }).unwrap();
-    assert_eq!(sim.world.stats.completions, done, "nothing while resting");
-    assert_eq!(sim.world.body.stamina, Ql::MAX);
-    assert!(matches!(sim.world.activity, Activity::Working(ref w) if w.action == fell));
-    // Starting with no stamina rests first.
-    sim.apply(&Command::Stop).unwrap();
-    sim.world.body.stamina = Ql::ZERO;
-    sim.apply(&start(fell, Until::Forever)).unwrap();
-    assert!(matches!(sim.world.activity, Activity::Resting { .. }));
 }

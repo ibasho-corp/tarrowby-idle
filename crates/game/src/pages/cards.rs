@@ -108,7 +108,7 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         },
         new: plan_view.familiarity.done == 0,
         plan: plan_view,
-        progress: run.and_then(|(_, p)| p),
+        progress: run.map(|(_, p)| p),
         active: run.is_some(),
         about: def.outputs.first().map_or_default(|o| {
             let item = &sim.content.items.get(o.item).id;

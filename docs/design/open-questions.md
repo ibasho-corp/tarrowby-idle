@@ -193,6 +193,9 @@ How it would feel: true to Wurm, too much upkeep for an idle game.
 
 **Or describe your own.**
 
+**Decided, 2026-12-21:** none of them. Food only gives a bonus: no hunger, no
+thirst, no stamina (`food-and-cooking.md`, `actions-and-time.md` §5).
+
 ### Q9. How does health work in a fight?
 
 **A. Wounds, first aid and a retreat line: Wurm-shaped.** Damage comes as

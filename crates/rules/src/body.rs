@@ -1,4 +1,4 @@
-//! The body: stamina, hunger, nutrition, rest and wounds healing; eating and the larder.
+//! The body: wounds healing; eating and the larder.
 //!
 //! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
 //! its system's ticket (§2.1). Ticket 0205 adds what the action engine
@@ -27,11 +27,6 @@ pub enum BodyCmd {}
 /// This system's part of the world.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Body {
-    /// Stamina, 0 to 100: each attempt costs its action's `stamina`; at 0
-    /// the character rests until full.
-    pub stamina: Ql,
-    /// Hunger, 0 to 100: each attempt adds its action's `hunger`.
-    pub hunger: Ql,
     /// Wounds, 0 to 100: foes' blows add them, natural healing takes them
     /// away; at 100 the character dies (combat, §10.5).
     pub wounds: Ql,
@@ -41,11 +36,9 @@ pub struct Body {
 }
 
 impl Default for Body {
-    /// A new character: rested and fed.
+    /// A new character: unhurt.
     fn default() -> Body {
         Body {
-            stamina: Ql::MAX,
-            hunger: Ql::ZERO,
             wounds: Ql::ZERO,
             heal: Countdown::default(),
         }
@@ -56,10 +49,6 @@ impl Default for Body {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyTuning {
-    /// How long a rest from 0 stamina to full takes, in steps (content
-    /// writes a duration: `"4m"`).
-    #[serde(default = "BodyTuning::default_rest", deserialize_with = "steps")]
-    pub rest: u32,
     /// How often natural healing heals, in steps (`"15s"`).
     #[serde(default = "BodyTuning::default_heal_every", deserialize_with = "steps")]
     pub heal_every: u32,
@@ -83,20 +72,11 @@ impl BodyTuning {
     fn default_heal_by() -> Ql {
         Self::HEAL_BY
     }
-
-    /// A rest's length when content doesn't say: four minutes (design
-    /// `actions-and-time.md` §5: 25 stamina a minute until full).
-    pub const REST: u32 = 4 * 60 * 60;
-
-    fn default_rest() -> u32 {
-        Self::REST
-    }
 }
 
 impl Default for BodyTuning {
     fn default() -> BodyTuning {
         BodyTuning {
-            rest: Self::REST,
             heal_every: Self::HEAL_EVERY,
             heal_by: Self::HEAL_BY,
         }

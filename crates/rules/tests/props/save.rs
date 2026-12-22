@@ -75,12 +75,8 @@ fn world(
         t.advance(steps / 2);
         t
     };
-    sim.world.activity = match wrap % 3 {
+    sim.world.activity = match wrap % 2 {
         0 => sim.world.activity.clone(),
-        1 => Activity::Resting {
-            timer: clock,
-            then: Box::new(sim.world.activity.clone()),
-        },
         _ => Activity::Dead { timer: clock },
     };
     sim

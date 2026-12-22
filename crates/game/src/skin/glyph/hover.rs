@@ -9,7 +9,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use crate::shell::modal::hit;
 use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
-use crate::view::header::{COINS, STAMINA};
+use crate::view::header::COINS;
 
 /// How strong the wash is.
 const WASH: u8 = 44;
@@ -72,7 +72,7 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
             kit.sheen(found.rect, FAINT);
             kit.outline(found.rect);
         }
-        widget::HEADER if matches!(found.item, 0 | COINS | STAMINA) => {}
+        widget::HEADER if matches!(found.item, 0 | COINS) => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
         _ => kit.sheen(found.rect, WASH),
     }

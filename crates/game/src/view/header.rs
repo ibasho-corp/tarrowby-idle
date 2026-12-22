@@ -1,13 +1,12 @@
 //! The header's view (architecture §13.5): the page's title with its lead
 //! skill to all six decimals, the coins and the bank's slots; then the
 //! active strip, shown on every page: what is running, how far its
-//! current attempt is and the time left, the spark marker, and the
-//! stamina, hunger and Rested meters. The **Menu** button at its right end
+//! current attempt is and the time left, and the spark marker.
+//! The **Menu** button at its right end
 //! opens the game's menu ([`crate::shell::pause`]).
 
 use rules::Sim;
 use rules::state::Activity;
-use rules::units::Ql;
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -23,10 +22,6 @@ pub const MENU: u32 = 1;
 pub const STOP: u32 = 2;
 /// The item of the coins, whose hint says what they are worth.
 pub const COINS: u32 = 3;
-/// The item of the stamina meter, whose hint says what it does.
-pub const STAMINA: u32 = 4;
-/// Below this percent a meter's label says so in a word.
-pub const LOW: u32 = 15;
 
 /// A page's lead skill in the header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -53,8 +48,6 @@ pub enum ActiveKind {
     Working,
     /// A fight.
     Fighting,
-    /// Catching breath before going on.
-    Resting,
     /// Dead, until the timer runs out.
     Dead,
 }
@@ -81,20 +74,6 @@ pub struct ActiveStrip {
     pub spark: bool,
 }
 
-/// A meter of the active strip.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct MeterView {
-    /// Its id (`stamina`, `hunger`).
-    pub id: String,
-    /// Its label, with how full it is (`stamina 84%`, `tired 6%`).
-    pub label: String,
-    /// How full it is, of `of`.
-    pub value: u32,
-    /// What full is.
-    pub of: u32,
-}
-
 /// The header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -119,8 +98,6 @@ pub struct HeaderView {
     pub active: Option<ActiveStrip>,
     /// The strip's words when nothing runs.
     pub idle: String,
-    /// Stamina, and how fed the character is.
-    pub meters: Vec<MeterView>,
     /// The words of the Menu button.
     pub menu: String,
 }
@@ -158,7 +135,6 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
-        meters: meters(sim, text),
         menu: text.get("shell.menu"),
     }
 }
@@ -199,45 +175,12 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             };
             strip(ActiveKind::Fighting, name, timer, fmt)
         }
-        Activity::Resting { timer, .. } => {
-            strip(ActiveKind::Resting, text.get("shell.resting"), *timer, fmt)
-        }
         Activity::Dead { timer } => strip(ActiveKind::Dead, text.get("shell.dead"), *timer, fmt),
     };
     if shown.kind != ActiveKind::Dead {
         shown.stop = Some(text.get("shell.stop"));
     }
     Some(shown)
-}
-
-/// The strip's meters, each good when it is full: stamina; how fed the
-/// character is, once the content has something to eat (until then nothing
-/// a player does could fill it). Rested comes with the buffs (ticket 0441).
-// check-text: not player text, the meters' ids
-fn meters(sim: &Sim, text: &Text<'_>) -> Vec<MeterView> {
-    let body = &sim.world.body;
-    let meter = |id: &str, value: u32, of: u32| {
-        let part = u64::from(value) * 100 / u64::from(of.max(1));
-        let low = if part < LOW.into() { ".low" } else { "" };
-        let key = format!("shell.meter.{id}{low}");
-        MeterView {
-            id: id.to_owned(),
-            label: text.ctx().text_with(&key, &[("value", &part)]),
-            value,
-            of,
-        }
-    };
-    let mut shown = vec![meter("stamina", body.stamina.0, Ql::MAX.0)];
-    if sim
-        .content
-        .items
-        .iter()
-        .any(|(_, item)| item.food.is_some())
-    {
-        let fed = Ql::MAX.0.saturating_sub(body.hunger.0);
-        shown.push(meter("hunger", fed, Ql::MAX.0));
-    }
-    shown
 }
 
 #[cfg(test)]
@@ -271,8 +214,6 @@ mod tests {
         assert_eq!(view.bank, (sim.world.bank.used(), sim.world.bank.slots));
         assert!(view.bank_text.contains(&view.bank.1.to_string()));
         assert_eq!(view.active, None);
-        let ids: Vec<&str> = view.meters.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["stamina"], "nothing in the content to eat");
 
         let bank = build(&sim, &PageRef::Bank, &text, &fmt);
         assert_eq!(bank.skill, None);

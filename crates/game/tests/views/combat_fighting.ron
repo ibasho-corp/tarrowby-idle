@@ -119,7 +119,6 @@
         fallen: None,
         next: None,
         next_text: "The next foe comes in",
-        resting: false,
     )),
     dead: None,
     dead_text: "Recovering from death",

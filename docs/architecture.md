@@ -144,7 +144,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `gear.rs` | `GearCmd` (`Equip`, `Unequip`), slots, derived stats | 0205 (tools), T24 (gear) |
 | `improve.rs` | improve and repair completions, steps, sweet spot | T19 |
-| `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), stamina, hunger, nutrition, rest, wounds healing; `HOOKS` | 0208 (wounds/heal), T25 (food) |
+| `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
 | `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
 | `queue.rs` | `QueueCmd`, work orders | T42 |
@@ -309,11 +309,11 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
 
 **Invariants** (each a review rule; together they give the split law):
 
-1. Nothing changes between events. Every continuous rate (stamina regen, healing, favor regen,
+1. Nothing changes between events. Every continuous rate (healing, favor regen,
    Rested drain, crop growth, fuel burn) is an `Every` that moves its value by one content-sized
    unit per firing; `Every` keeps its remainder.
-2. Costs (stamina, hunger, wear) are paid at completions and swings, not per step.
-3. Thresholds (auto-eat, auto-heal, rest at 0 stamina, auto-flee) are checked synchronously right
+2. Costs (wear) are paid at completions and swings, not per step.
+3. Thresholds (auto-eat, auto-heal, auto-flee) are checked synchronously right
    after the event that changed the value, never as their own clock.
 4. No clock restarts at 0: every action time is clamped to `min_time >= 1` step; validation refuses 0.
 5. An attempt's length is fixed when it starts (a better tool equipped mid-attempt speeds the next).
@@ -346,7 +346,7 @@ impl Pts {
     pub fn add_capped(self, by: Pts) -> Pts;         // never above MAX
     pub fn diff(self, other: Pts) -> i64;            // self - other, micro-points
 }
-/// Quality, damage, stamina, hunger, nutrition, wounds, faith, favor: ten-thousandths, 0..=1_000_000.
+/// Quality, damage, nutrition, wounds, faith, favor: ten-thousandths, 0..=1_000_000.
 pub struct Ql(pub u32);
 impl Ql { pub const SCALE: u32 = 10_000; pub const MAX: Ql = Ql(1_000_000); pub const MIN_MADE: Ql = Ql(10_000);
           pub fn add_capped(self, by: Ql) -> Ql; pub fn sub_floor(self, by: Ql) -> Ql; }
@@ -524,7 +524,7 @@ pub struct ToolDef { pub kind: ToolKind, pub skill: Option<SkillId> /* the tool 
 pub struct EquipDef { pub slot: SlotId, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef> }
 pub struct WeaponDef { pub skill: SkillId, pub damage: (Ql, Ql), pub kind: DmgKind, pub swing: u32 /* steps */ }
 pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult> }
-pub struct FoodDef { pub nutrition: Ql, pub stamina: Ql, pub complexity: u8, pub heal: Ql }
+pub struct FoodDef { pub nutrition: Ql, pub complexity: u8, pub heal: Ql }
 
 pub enum ActionKind { Gather, Make, Improve, Repair, Enchant, Rest, Butcher, Build, Tend, Pray, Meditate, Practice }
 pub struct ActionDef {
@@ -535,7 +535,7 @@ pub struct ActionDef {
     pub inputs: Vec<Input>, pub fail_consumes: Mult, pub outputs: Vec<Output>, pub extra: Option<LootId>,
     pub source_cap: Option<Ql>,                       // a gather node's QL cap
     pub ql_spread: (Mult, Mult),                      // e.g. (0.60, 1.00) of the target
-    pub stamina: Ql, pub hunger: Ql, pub base_gain: Pts /* per 10 s of attempt */, pub fail_gain: Option<Mult>,
+    pub base_gain: Pts /* per 10 s of attempt */, pub fail_gain: Option<Mult>,
     pub rarity: bool, pub never_fails: bool, pub hidden: bool,
     pub effects: Vec<Effect>, pub daily: Option<Daily>, pub wear: Ql, pub icon: Option<String>,
 }
@@ -662,7 +662,6 @@ pub enum Activity {
     Idle,
     Working(Work),
     Fighting(Box<combat::Fight>),
-    Resting { timer: Countdown, then: Box<Activity> },   // stamina ran out: catch breath, then resume
     Dead { timer: Countdown },
 }
 pub struct Work {
@@ -838,7 +837,7 @@ rules don't roll.
 8. Gain (§9.3) for the skill, its parent, its characteristics and the tool skill; `Whole` events.
 9. Familiarity `+1`.
 10. Tool wear (§9.5); a break emits `Broke` and stops unless another tool of the kind is owned.
-11. Stamina and hunger costs; synchronous thresholds (rest at 0 stamina, auto-eat).
+11. The next attempt.
 12. Next attempt: `until` met → `Stopped { UntilMet }` and the queue; else a new
     `Countdown::new(plan.steps)` from a fresh plan.
 
@@ -859,7 +858,7 @@ gain = base_gain x steps/600                    linear in attempt time (Wurmpedi
      x chance_factor(chance)                    peak at 50% (Wurmpedia)
      x headroom(skill)
      x (success ? 1 : fail_gain)                0 for no-gain-on-fail skills
-     x Mods.mult(Gain(skill))                   Rested x2, knacks, nutrition, low stamina x0.5,
+     x Mods.mult(Gain(skill))                   Rested x2, knacks, the meal,
                                                 sweet spot x2 when improving, rarity tick
 gain = min(gain, tuning.gain_cap)               1.000000 per attempt (Wurmpedia)
 ```
@@ -941,7 +940,7 @@ the tool in hand; a failure uses up the worst of them first. A full bank stops g
 ```rust
 pub enum Sel { All, Skill(SkillId), Group(GroupId), Kind(ActionKind) }
 pub enum Target { Effective(Sel), Chance(Sel), Gain(Sel), GainBase(Sel), Speed(Sel), Ql(Sel), Refund(Sel),
-                  Double(Sel), Wear(Sel), Blocks(ActionKind), StaminaMax, StaminaRegen, Hunger, Nutrition,
+                  Double(Sel), Wear(Sel), Blocks(ActionKind), Nutrition,
                   OfflineCap, RarityGap, Damage, Accuracy, Defense, Armour(DmgKind), SwingSpeed, FavorMax, FavorRegen }
 pub enum Op { Add(i64) /* at the target's scale */, Pct(i32) /* 1e-4: 500 = +5% */, Block }
 pub struct Modifier { pub target: Target, pub op: Op }
@@ -977,16 +976,15 @@ above QL 90) and speed; bonus gain tick x(2, 5, 50) [tune]. UI: "Spark" (ours, n
 ### 10.4 Body, food, Rested (`body.rs`, `buffs.rs`)
 
 ```rust
-pub struct Body { pub stamina: Ql, pub hunger: Ql, pub nutrition: Ql, pub wounds: Ql, pub regen: Every, pub heal: Countdown }
-pub struct LarderRules { pub eat_below: Ql /* hunger threshold */, pub allowed: BTreeSet<ItemId> }
+pub struct Body { pub wounds: Ql, pub heal: Countdown, pub meal: Option<Meal> /* with cooking: its food values, its time left */ }
+pub struct LarderRules { pub allowed: BTreeSet<ItemId> }
 pub struct Buff { pub left: Countdown, pub drains: Drain /* Always | WhileWorking */ }
 pub struct Buffs { pub on: BTreeMap<BuffId, Buff>, pub rested: Steps, pub save_rested: bool }
 ```
 
-Completion costs `stamina` and adds `hunger`; stamina 0 → `Resting` then resume; below 30 stamina
-gain x0.5 (Wurmpedia, one revision). Hunger past the larder threshold eats the best allowed food
-synchronously; food sets `nutrition` from QL and complexity; nutrition → gain 0.9..1.05
-(Wurmpedia: +1% per 10% above 50%). Meal knacks (ours for Wurm's meal affinities): eating recipe
+There is no stamina, hunger or rest (ticket 0212): a meal only adds. The larder starts the next
+allowed one when a meal ends (synchronously, invariant 3); its nourishment, from QL and complexity,
+gives gain 1.0..1.1, and its four values are `Mods` (`food-and-cooking.md` §3). Meal knacks (ours for Wurm's meal affinities): eating recipe
 `r` adds a timed `+10% gain` buff to `skills[mix64(seed ^ r) % trainable]`, shown "???" until eaten.
 Rested (ours for the sleep bonus): x2 gain, drains while working unless `save_rested`.
 
@@ -1094,7 +1092,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 // tree/chars.ron  (labels ours: the Wurm set is renamed; roster.md §2)
 (chars: [
     (id: "might",      group: "brawn",  start: "10", base: "10.5", per_point: [(target: Damage, op: Pct("0.5%"))]),
-    (id: "endurance",  group: "brawn",  start: "10", base: "10.5", per_point: [(target: StaminaMax, op: Pct("1%"))]),
+    (id: "endurance",  group: "brawn",  start: "10", base: "10.5", per_point: []),
     (id: "finesse",    group: "brawn",  start: "10", base: "10.5", per_point: [(target: Defense, op: Add("0.1"))]),
     (id: "reason",     group: "wits",   start: "10", base: "10.5", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
     (id: "quickness",  group: "wits",   start: "10", base: "10.5", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
@@ -1158,7 +1156,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
      requires: [Skill("woodcutting", "{m.tier_req}")],
      tool: (kind: "felling", need: Required, wear: "0.02"),
      outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", extra: "woodland_finds",
-     stamina: "1.5", hunger: "0.3", rarity: true),
+     rarity: true),
 ])
 
 // actions/carpentry.ron
@@ -1431,7 +1429,7 @@ impl ShellLayout { pub fn of(buf: &GlyphBuffer) -> ShellLayout; }   // from buf.
 ```
 col 0                 28                                                                    160
 row 0  ┌ SIDEBAR ─────┬ HEADER  icon + name · 43.271654 (dim decimals) · coins · bank 54/80 [Menu]┐
-row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · Spark · stamina ▬▬▬ hunger ▬▬ rested ▬ │
+row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · Spark · meal 32m · rested ▬              │
 row 2  │ ▼ GATHERING  ├────────────────────────────────────────────────────────────────────┤
 row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab row (1), body        │
  ...   │  Mining       4│      Cards: up to 4 tall, else rows of low · Workbench: list | detail    │
@@ -1449,8 +1447,8 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
   can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
-  strip** (visible on every page): action, pixel progress bar, time left, spark marker, stamina,
-  hunger, Rested, favor when a follower; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
+  strip** (visible on every page): action, pixel progress bar, time left, spark marker,
+  the meal, Rested, favor when a follower; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
 - Hint row: what a click does on the hit under the pointer, in words; it names no key (ADR-0011).
   *Superseded 2026-12-20:* "Help row: keys named through `{Action}` spans, never literal."
 - Modals: a centred framed box over the dimmed page area; sidebar and header stay live.

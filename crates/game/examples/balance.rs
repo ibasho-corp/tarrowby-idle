@@ -315,16 +315,11 @@ fn skill_at(report: &Report, window: usize, skill: SkillId) -> Option<Pts> {
 
 /// What the time went to, and why work stopped by itself.
 fn time(out: &mut impl Write, played: &[Played]) -> Result<(), Failure> {
-    writeln!(
-        out,
-        "\n## Time: busy / resting / idle, and stops a day (mean)\n"
-    )?;
+    writeln!(out, "\n## Time: busy / idle, and stops a day (mean)\n")?;
     for p in played {
         let sum = |of: fn(&Report) -> Shares| {
             let all = p.reports.iter().map(of);
-            let s = all.fold([0u64; 3], |a, s| {
-                [a[0] + s.busy, a[1] + s.rest, a[2] + s.idle]
-            });
+            let s = all.fold([0u64; 2], |a, s| [a[0] + s.busy, a[1] + s.idle]);
             let whole = s.iter().sum::<u64>().max(1);
             s.map(|part| format!("{}%", part * 100 / whole)).join(" / ")
         };

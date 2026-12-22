@@ -31,7 +31,7 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
 | Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes, slower wear |
 | Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100), slower wear |
 | Armour | More damage reduction, slower wear |
-| Food | More Nourishment and fullness, longer Knacks |
+| Food | More Nourishment, longer Knacks |
 | Station (forge, oven, loom...) | Bigger station bonus (speed, QL cap), longer fuel |
 | Material | Higher QL of what is made from it; needed to improve high-QL items |
 | Anything | Sale value (see `economy.md`) |
