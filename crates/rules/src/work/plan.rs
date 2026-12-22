@@ -153,14 +153,12 @@ impl Sim {
         let parts = Parts::of(content, world, def, hand, fam);
         let eff = parts.eff();
         let margin = check::margin(eff, def.difficulty);
-        let chance = check::chance(core, margin, def.never_fails);
-        let pre_chance = check::chance(
-            core,
-            check::margin(parts.pre_tool(), def.difficulty),
-            def.never_fails,
-        );
+        let chance = check::chance_of(content, world, def, margin);
+        let pre_margin = check::margin(parts.pre_tool(), def.difficulty);
+        let pre_chance = check::chance_of(content, world, def, pre_margin);
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
-        let steps = tools::steps(core, def, eff, tool_ql, fam);
+        let quick = tools::quickness(content, world, def);
+        let steps = tools::steps(core, def, eff, tool_ql, fam, quick);
         let target_ql = quality::target(core, def, eff, weighted(&takes), tool_ql);
         let spread = quality::spread(core, def, fam);
         let ql = quality::range(target_ql, spread);

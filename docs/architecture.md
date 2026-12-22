@@ -1094,7 +1094,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "might",      group: "brawn",  start: "10", base: "10.5", per_point: [(target: Damage, op: Pct("0.5%"))]),
     (id: "endurance",  group: "brawn",  start: "10", base: "10.5", per_point: [(target: OfflineCap, op: Add("15m"))]),
     (id: "finesse",    group: "brawn",  start: "10", base: "10.5", per_point: [(target: Defense, op: Add("0.1"))]),
-    (id: "reason",     group: "wits",   start: "10", base: "10.5", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
+    (id: "reason",     group: "wits",   start: "10", base: "10.5", per_point: [(target: Chance(Kind(Make)), op: Add("0.002")), (target: Chance(Kind(Improve)), op: Add("0.002"))]),
     (id: "quickness",  group: "wits",   start: "10", base: "10.5", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
     (id: "resolve",    group: "spirit", start: "10", base: "10.5", per_point: []),
     (id: "attunement", group: "spirit", start: "10", base: "10.5", per_point: [(target: FavorMax, op: Pct("1%"))]),

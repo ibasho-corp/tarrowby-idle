@@ -466,3 +466,24 @@ fn a_day_of_combat_for_the_bench() {
     );
     assert!(sim.world.stats.kills > 1_000, "{}", sim.world.stats.kills);
 }
+
+#[test]
+fn quickness_makes_the_swing_quicker() {
+    let base = fighting(7);
+    let plain = swing::character_steps(&base.content, &base.world);
+    let text = TINY.replace(
+        r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
+        r#"(id: "reason", group: "wits", start: "30", base: "20",
+            per_point: [(target: SwingSpeed, op: Pct("-1%"))])"#,
+    );
+    assert_ne!(text, TINY);
+    let file = ContentFile {
+        path: "quick.ron",
+        text: &text,
+    };
+    let content = Content::build(&[file]).unwrap_or_else(|e| panic!("{e:?}"));
+    let quick = Sim::new(Arc::new(content), 7);
+    let swing = swing::character_steps(&quick.content, &quick.world);
+    // Ten points of 1%.
+    assert_eq!(swing, plain.map(|steps| steps * 9 / 10));
+}

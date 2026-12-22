@@ -216,7 +216,7 @@ is renamed, see `naming.md`):
 | **Might** | Brawn | +0.5% melee and archery damage; +1% carry per gathering trip; −0.3% damage taken |
 | **Endurance** | Brawn | **+15 minutes on the time away that counts** (Nick, 2026-12-21: "probably inc offline idle limit"); maybe also faster healing and longer meals, open |
 | **Finesse** | Brawn | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
-| **Reason** | Wits | +0.2% success on making and improving; +1 work-order slot at 15, 20, 30 and 40 |
+| **Reason** | Wits | +0.2% success chance on making and improving (62% becomes 64% at 10 points); +1 work-order slot at 15, 20, 30 and 40 |
 | **Quickness** | Wits | −0.2% time on every action (−6% at 40); +0.3% swing speed |
 | **Resolve** | Spirit | +0.5% enchant power; +0.3% prayer success; resistance to creature spells |
 | **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and botanizing |

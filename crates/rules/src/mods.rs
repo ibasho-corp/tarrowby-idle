@@ -9,7 +9,8 @@
 
 use serde::Deserialize;
 
-use crate::content::kinds::action::ActionKind;
+use crate::content::Content;
+use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::creature::DmgKind;
 use crate::ids::{GroupId, SkillId};
 use crate::sim::Sim;
@@ -28,6 +29,23 @@ pub enum Sel<S = SkillId, G = GroupId> {
     Group(G),
     /// One kind of action.
     Kind(ActionKind),
+}
+
+impl Sel {
+    /// Whether it reaches the action `def`.
+    #[must_use]
+    pub fn reaches(&self, content: &Content, def: &ActionDef) -> bool {
+        match *self {
+            Sel::All => true,
+            Sel::Skill(skill) => skill == def.skill,
+            Sel::Group(group) => content
+                .skills
+                .get(def.skill)
+                .page
+                .is_some_and(|page| content.pages.get(page).group == group),
+            Sel::Kind(kind) => kind == def.kind,
+        }
+    }
 }
 
 /// What a modifier changes.

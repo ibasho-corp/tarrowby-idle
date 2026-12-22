@@ -15,8 +15,8 @@ use rules::work::check::{self, Parts};
 use rules::work::gain::{self, Basis};
 use rules::work::{familiarity, quality, tools};
 use rules::{
-    ActionId, Chance, Command, Event, InstanceId, ItemId, Mult, Pts, Ql, Refusal, Sim, SkillId,
-    StopReason, gear,
+    ActionId, Chance, CharId, Command, Event, InstanceId, ItemId, Mult, Pts, Ql, Refusal, Sim,
+    SkillId, StopReason, gear,
 };
 use shuyi_core::TurnRules;
 use shuyi_core::rng::SimRng;
@@ -232,7 +232,7 @@ fn a_completion_gives_the_parent_and_characteristics_their_shares() {
         by: Pts(2_155)
     }));
     // Each characteristic: 1% of it x char_headroom(19.5) 0.805.
-    for ch in [rules::CharId(0), rules::CharId(1)] {
+    for ch in [CharId(0), CharId(1)] {
         assert!(events.contains(&Event::CharGained { ch, by: Pts(86) }));
     }
     assert_eq!(sim.world.skills[usize::from(woodcutting.0)], Pts(1_002_155));
@@ -424,6 +424,66 @@ fn a_tool_that_only_helps_is_slower_without() {
     assert!(without.chance < with.chance);
 }
 
+fn reason_id(sim: &Sim) -> CharId {
+    match sim.content.chars.find("reason") {
+        Some((id, _)) => id,
+        None => panic!("no reason"),
+    }
+}
+
+/// The tiny content whose Reason gives `mods` per point above 20.
+fn with_reason(mods: &str) -> Sim {
+    let text = TINY.replace(
+        r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
+        &format!(
+            r#"(id: "reason", group: "wits", start: "19.5", base: "20", per_point: [{mods}])"#
+        ),
+    );
+    assert_ne!(text, TINY);
+    let file = ContentFile {
+        path: "tiny.ron",
+        text: &text,
+    };
+    let content = Content::build(&[file]).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut sim = Sim::new(Arc::new(content), 7);
+    let reason = reason_id(&sim);
+    // Ten whole points above its base.
+    sim.world.chars[usize::from(reason.0)] = Pts(30_400_000);
+    sim
+}
+
+#[test]
+fn a_characteristic_makes_the_work_it_reaches_quicker() {
+    let plain = sim();
+    let fell = action(&plain, "fell_birch");
+    let base = plain.plan(fell, None).unwrap();
+    let quick = with_reason(r#"(target: Speed(All), op: Pct("-0.2%"))"#);
+    let steps = quick.plan(fell, None).unwrap().steps;
+    // 2% off, to the step.
+    assert!(steps < base.steps, "{steps} < {}", base.steps);
+    assert!(steps.abs_diff(base.steps * 98 / 100) <= 1);
+    // Another skill's bonus doesn't reach it.
+    let other = with_reason(r#"(target: Speed(Skill("carpentry")), op: Pct("-0.2%"))"#);
+    assert_eq!(other.plan(fell, None).unwrap().steps, base.steps);
+}
+
+#[test]
+fn a_characteristic_raises_the_chance_of_the_work_it_reaches() {
+    let plain = sim();
+    let fell = action(&plain, "fell_birch");
+    let base = plain.plan(fell, None).unwrap();
+    let sure = with_reason(r#"(target: Chance(Kind(Gather)), op: Add("0.002"))"#);
+    // Ten points of 0.2%: 2% more.
+    let chance = sure.plan(fell, None).unwrap().chance;
+    assert_eq!(chance, Chance(base.chance.0 + 20_000_000));
+    // Never past 99%.
+    let sure = with_reason(r#"(target: Chance(All), op: Add("0.9"))"#);
+    assert_eq!(sure.plan(fell, None).unwrap().chance, check::CHANCE_MAX);
+    // Another kind's bonus doesn't reach it.
+    let other = with_reason(r#"(target: Chance(Kind(Make)), op: Add("0.002"))"#);
+    assert_eq!(other.plan(fell, None).unwrap().chance, base.chance);
+}
+
 #[test]
 fn time_speed_and_wear_by_their_curves() {
     let sim = sim();
@@ -432,10 +492,13 @@ fn time_speed_and_wear_by_their_curves() {
     // speed(100) 0.5 x tool_speed(100) 0.8 x fam_speed(100) 0.9: 129.6, but
     // never under the least time of 2.5 s.
     assert_eq!(
-        tools::steps(core, def, Pts::MAX, Ql::MAX, Pts::MAX),
+        tools::steps(core, def, Pts::MAX, Ql::MAX, Pts::MAX, Mult::ONE),
         def.min_time
     );
-    assert_eq!(tools::steps(core, def, Pts::ZERO, Ql::ZERO, Pts::ZERO), 360);
+    assert_eq!(
+        tools::steps(core, def, Pts::ZERO, Ql::ZERO, Pts::ZERO, Mult::ONE),
+        360
+    );
     // wear_by_ql: x2 at QL 0, x0.5 at QL 100.
     assert_eq!(tools::wear(core, Ql(200), Ql::ZERO), Ql(400));
     assert_eq!(tools::wear(core, Ql(200), Ql::MAX), Ql(100));

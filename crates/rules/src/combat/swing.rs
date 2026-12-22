@@ -151,7 +151,7 @@ pub fn character(
             Mult(u32::try_from(might).unwrap_or(u32::MAX)),
             Mult(Mult::SCALE.saturating_sub(armour.0)),
         ],
-        steps: w.swing.max(1),
+        steps: quick(content, world, w.swing),
     };
     Some((swing, instance, w.skill))
 }
@@ -162,7 +162,18 @@ pub fn character_steps(content: &Content, world: &World) -> Option<u32> {
     let (instance, _) = weapon(content, world)?;
     let item = world.bank.instances.get(&instance)?.item;
     let w = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
-    Some(w.swing.max(1))
+    Some(quick(content, world, w.swing))
+}
+
+/// The character's swing of `steps`, as quick as the characteristics make
+/// it (`Target::SwingSpeed`: Quickness); at least 1.
+fn quick(content: &Content, world: &World, steps: u32) -> u32 {
+    let steps = fold(
+        char_mods(content, world),
+        |t| matches!(t, Target::SwingSpeed),
+        i64::from(steps),
+    );
+    u32::try_from(steps).unwrap_or(u32::MAX).max(1)
 }
 
 /// `foe`'s swing against the character.
