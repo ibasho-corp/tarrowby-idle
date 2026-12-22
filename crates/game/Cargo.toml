@@ -19,6 +19,11 @@ path = "src/main.rs"
 name = "tools"
 required-features = ["tools"]
 
+[[example]]
+# How long the heaviest work takes, against its budgets.
+name = "speed"
+required-features = ["tools"]
+
 [lints]
 workspace = true
 

@@ -57,6 +57,9 @@ pub struct ShopTab {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct OfferView {
+    /// Its place among the shop's offers, for the command: what the player
+    /// has no use for yet is left out of the view.
+    pub place: u16,
     /// What it gives, in words.
     pub name: String,
     /// Its words about it.
@@ -302,11 +305,16 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     };
     let offers = (0u16..)
         .zip(defs)
+        .filter(|(_, offer)| match offer.give {
+            Give::Item { item, .. } => super::has_use(content, item),
+            _ => true,
+        })
         .map(|(place, offer)| {
             let bought = sim.world.shops.count(shop, place);
             let given = given(sim, offer, text, fmt);
             let why = why_not(sim, shop, place, text);
             OfferView {
+                place,
                 name: given.name,
                 about: given.about,
                 icon: given.icon,
@@ -388,8 +396,10 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         }
         return Vec::new();
     }
-    if let Some(place) = hit(p.clicked, widget::OFFER) {
-        ui.shop.pick = Some((place, 1));
+    if let Some(row) = hit(p.clicked, widget::OFFER)
+        && let Some(offer) = view.offers.get(usize::from(row))
+    {
+        ui.shop.pick = Some((offer.place, 1));
     }
     match hit(p.clicked, widget::TAB) {
         Some(tab) => vec![Intent::Tab(u8::try_from(tab).unwrap_or(0))],

@@ -49,6 +49,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | The look: materials, palette, letters, light, motion, the kit | [`look.md`](look.md) | 0504 | Proposed, Nick to confirm |
 | The sound: its music by page, its effects, the volumes | [`sound.md`](sound.md) | 0510 | Proposed, Nick to confirm |
 | Progression: the first 10 minutes, first hour, first week, the long arc, the vertical slice | [`progression.md`](progression.md) | 0006 (D05), 0009 (D08) + to file | Proposed, Nick to confirm |
+| The slice: what a player can do in the first demo | [`slice.md`](slice.md) | 0601 | Proposed, Nick to confirm |
 | Names: the title variable, the rename table (Wurm nouns to our own), our system names | [`naming.md`](naming.md) | 0007 (D06) + to file | Proposed, Nick to confirm; §1 The title **decided** 2026-12-21 (0007) |
 | Questions for Nick, each with options from real games and the agent's default | [`open-questions.md`](open-questions.md) | 0002-0009 (D01-D08) + new | Waiting on Nick |
 

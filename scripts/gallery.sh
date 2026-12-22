@@ -46,6 +46,7 @@ mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
+carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30
 smithing|cheat_kit_slice,click_sidebar_smithing|0.2
 smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
@@ -61,9 +62,9 @@ bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 shop|click_sidebar_shop|0.2
 shop-buying|click_sidebar_shop__offer_0|0.2
-shop-slots|click_sidebar_shop__offer_5|0.2
+shop-slots|click_sidebar_shop__offer_1|0.2
 shop-over|click_sidebar_shop,look_over_offer_1|0.2
-shop-broke|click_sidebar_shop__offer_5__modal_3__modal_4|6
+shop-broke|click_sidebar_shop__offer_1__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
 combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32

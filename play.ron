@@ -157,6 +157,53 @@
                 Is("/scene/data/page/Combat/flee/enabled", "false"),
             ],
         ),
+        // Ticket 0601: every page of the slice opens and does its first
+        // thing. The whole slice, played from a new world to the next day by
+        // the mouse, is `crates/game/tests/demo.rs`.
+        (
+            name: "a vein is dug and its ore is in the bank",
+            steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/active/action", "mine_iron"),
+                Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
+        (
+            name: "a log is sawn into planks",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(20.0)],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
+                Is("/scene/data/page/Workbench/detail/active", "true"),
+                Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
+        (
+            name: "the forge says what a lump lacks",
+            steps: [act("Confirm"), debug("click_sidebar_smithing"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/action", "smelt_iron"),
+                Is("/scene/data/page/Workbench/detail/inputs/0/missing", "true"),
+                Is("/scene/data/page/Workbench/detail/button/enabled", "false"),
+            ],
+        ),
+        (
+            name: "work that runs out says why in the header",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],
+            expect: [
+                Is("/scene/data/header/active", "null"),
+                Is("/scene/data/header/stopped", "Stopped: out of Birch log"),
+            ],
+        ),
+        (
+            name: "the arms have their sheet",
+            steps: [act("Confirm"), debug("click_sidebar_arms"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "arms"), Has("/scene/data/page/Sheet/detail/skill/id")],
+        ),
+        (
+            name: "the character has a page",
+            steps: [act("Confirm"), debug("click_sidebar_character"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "character"), Has("/scene/data/page/Character")],
+        ),
         // Ticket 0408: the header's Menu button opens the game's menu, and
         // no key does anything in the world.
         (

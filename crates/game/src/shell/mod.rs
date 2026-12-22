@@ -33,6 +33,7 @@ pub mod toasts;
 use std::sync::Arc;
 
 use rules::event::StopReason;
+use rules::state::Activity;
 use rules::{Command, Content, Event, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
@@ -189,6 +190,13 @@ impl Shell {
             hover: ui.hover,
             held: ui.held,
         };
+        if !matches!(sim.world.activity, Activity::Idle) {
+            ui.stopped = None;
+        }
+        view.header.stopped = ui.stopped.as_ref().map(|why| {
+            let why = toasts::stop_words(why, sim, &text);
+            text.ctx().text_with("toast.stopped", &[("why", &why)])
+        });
         let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
@@ -361,6 +369,9 @@ impl Shell {
     fn show_frame(&mut self, ctx: &Ctx<Data>, out: FrameOut) {
         self.show_events(ctx, &out.events);
         if let Some(report) = out.away_over {
+            if let Some((why, _)) = &report.stopped {
+                self.ui.stopped = Some(why.clone());
+            }
             match modal::after_away(report) {
                 Ok(open) => {
                     self.ui.toasts.clear();
@@ -382,6 +393,11 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
+        for event in events {
+            if let Event::Stopped { why } = event {
+                ui.stopped = Some(why.clone());
+            }
+        }
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
         sounds.events(&sim.content, events);

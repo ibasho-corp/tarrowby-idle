@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rules::event::StopReason;
+
 use crate::pages::bank::BankUi;
 use crate::pages::combat::LootLine;
 use crate::pages::settings::Notice;
@@ -52,6 +54,8 @@ pub struct UiState {
     pub loot: LootLine,
     /// What the settings page said last.
     pub notice: Option<Notice>,
+    /// Why the work stopped by itself, until something runs again.
+    pub stopped: Option<StopReason>,
 }
 
 impl Default for UiState {
@@ -81,6 +85,7 @@ impl UiState {
             shop: ShopUi::default(),
             loot: LootLine::default(),
             notice: None,
+            stopped: None,
         }
     }
 
