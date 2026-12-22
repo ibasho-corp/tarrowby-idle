@@ -77,8 +77,31 @@ fn hit_px(h: &H, widget: WidgetKey, item: u32) -> Option<(i32, i32)> {
     Some((hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2))
 }
 
-/// Clicks the hit of `widget`'s `item`.
+/// Scrolls the sidebar until its row `item` is in sight, by the arrows of
+/// its bar.
+fn show_row(h: &mut H, item: u32) {
+    use game::shell::scroll::{Bar, Part, item as arrow};
+    // The guide's note takes its room of the list on the second frame.
+    h.steps(1);
+    for part in [Part::Down, Part::Up] {
+        for _ in 0..40 {
+            if hit_px(h, widget::SIDEBAR, item).is_some() {
+                return;
+            }
+            let Some((x, y)) = hit_px(h, widget::SCROLL, arrow(Bar::Sidebar, part)) else {
+                return;
+            };
+            h.click(x, y);
+        }
+    }
+}
+
+/// Clicks the hit of `widget`'s `item`; a row of the sidebar is scrolled to
+/// first.
 fn click_hit(h: &mut H, widget: WidgetKey, item: u32) {
+    if widget == widget::SIDEBAR {
+        show_row(h, item);
+    }
     let (x, y) = hit_px(h, widget, item).unwrap_or_else(|| panic!("no hit {widget:?} {item}"));
     h.click(x, y);
 }

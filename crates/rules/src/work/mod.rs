@@ -26,11 +26,14 @@ use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, InstanceId, ItemId};
+use crate::loot;
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
+
+use crate::units::Mult;
 
 use gain::Gains;
 
@@ -175,12 +178,14 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 ///    (floored) on failure.
 /// 6. On success, the outputs: each when `d[4]` hits its chance, its
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
-///    range. (Extra loot and effects come with their systems.)
+///    range; then its `extra` table's finds at the same quality, from
+///    `rng.loot`. (Effects come with their systems.)
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`.
 /// 10. Tool wear; at 100 damage the tool breaks.
-/// 11. Next: `until` met stops; else a fresh plan, which stops work that
+/// 11. Next: `until` met stops; so does a find with no room; else a fresh
+///     plan, which stops work that
 ///     can't go on (a broken tool with no other of its kind says
 ///     `ToolBroke`) or starts the next attempt.
 pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
@@ -217,9 +222,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         }
     }
     // 6.
-    if success {
-        give(&content, world, def, &plan, d, sink);
-    }
+    let room = !success || give(&content, world, def, &plan, d, sink);
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
     // 7. Rarity sparks: ticket T40 (`d[2]` is kept for it).
@@ -246,7 +249,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         _ => None,
     };
     // 11.
-    next(sim, action, broke, sink);
+    next(sim, action, broke, room, sink);
 }
 
 /// Step 5: uses up `n` units of one input. Of instances a failure takes
@@ -276,7 +279,7 @@ fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
 }
 
 /// Step 6: a success's outputs into the bank (the plan checked the room
-/// for each at its most).
+/// for each at its most), then its finds; `false` when a find had no room.
 fn give(
     content: &Content,
     world: &mut World,
@@ -284,7 +287,7 @@ fn give(
     plan: &Plan,
     d: [u32; WORK_DRAWS],
     sink: &mut dyn Sink,
-) {
+) -> bool {
     let ql = quality::roll(plan.target, plan.spread, d[1]);
     for out in &def.outputs {
         if !ppb_hit(d[4], out.chance) {
@@ -314,11 +317,13 @@ fn give(
             }
         }
     }
+    def.extra
+        .is_none_or(|table| loot::roll(content, world, table, (Mult::ONE, ql), sink))
 }
 
-/// Step 11: count the completion; stop when `until` is met or the next
-/// attempt can't run; else start it.
-fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, sink: &mut dyn Sink) {
+/// Step 11: count the completion; stop when `until` is met, a find had no
+/// `room` or the next attempt can't run; else start it.
+fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, room: bool, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
     };
@@ -327,6 +332,9 @@ fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, sink: &mut dyn S
         && work.done >= n
     {
         return halt(sim, StopReason::UntilMet, sink);
+    }
+    if !room {
+        return halt(sim, StopReason::BankFull, sink);
     }
     let target = work.target;
     let Ok(plan) = sim.plan(action, target) else {

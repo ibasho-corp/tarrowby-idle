@@ -44,6 +44,15 @@ woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
 mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
+foraging|click_sidebar_foraging|0.2
+foraging-finds|cheat_skill_50,click_sidebar_foraging,look_over_card_1|0.2
+foraging-plants|cheat_skill_50,click_sidebar_foraging__tab_1|0.2
+foraging-running|click_sidebar_foraging__card_0|3
+digging|click_sidebar_digging|0.2
+digging-running|click_sidebar_digging__card_0|3
+fishing|click_sidebar_fishing|0.2
+fishing-finds|cheat_skill_50,cheat_kit_slice,click_sidebar_fishing,look_over_card_3|0.2
+fishing-running|click_sidebar_fishing__card_0|3
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
 carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30

@@ -8,7 +8,7 @@
 //! (§9.3, `swing.rs`): the character's effective weapon skill against the
 //! foe's defense, the foe's attack against the character's defense. Hits
 //! add wounds; a foe at its `wounds_max` dies, rolls its loot into the bank
-//! (`loot.rs`) and the next one comes after its `respawn` (`spawn.rs`).
+//! (`crate::loot`) and the next one comes after its `respawn` (`spawn.rs`).
 //! The character's wounds heal on the body's clock (`body.rs`).
 //!
 //! Thresholds are checked right after the swing that changed them (§4.4,
@@ -21,7 +21,6 @@
 //! fixed drops, natural healing only; modes, armour, corpses and auto-heal
 //! are ticket T24's, focus and stances T47's.
 
-pub mod loot;
 pub mod spawn;
 pub mod swing;
 
@@ -35,6 +34,7 @@ use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{AreaId, CharId, CreatureId, InstanceId, PrefixId, SkillId};
+use crate::loot;
 use crate::mods::{Modifier, Op, Target};
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
@@ -588,7 +588,8 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
     let bonus = foe
         .prefix
         .map_or(Mult::ONE, |p| content.prefixes.get(p).loot_bonus);
-    if loot::roll(content, world, def.loot, bonus, sink) {
+    let ql = content.tuning.combat.drop_ql;
+    if loot::roll(content, world, def.loot, (bonus, ql), sink) {
         After::On
     } else {
         After::Stop(StopReason::BankFull)

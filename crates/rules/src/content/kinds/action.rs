@@ -5,6 +5,7 @@
 
 use serde::Deserialize;
 
+use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, LootId, ProjectId, SkillId, TagId, ToolKind, TrackId};
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
@@ -310,6 +311,28 @@ pub struct ActionDef {
     pub wear: Ql,
     /// Its own icon id.
     pub icon: Option<String>,
+}
+
+impl ActionDef {
+    /// Every item a success can give: its outputs, then what its `extra`
+    /// table holds.
+    pub fn gives<'a>(&'a self, content: &'a Content) -> impl Iterator<Item = ItemId> + 'a {
+        let finds = self.extra.map(|t| content.loot.get(t));
+        let rows = finds
+            .into_iter()
+            .flat_map(|t| t.always.iter().chain(&t.entries));
+        self.outputs
+            .iter()
+            .map(|o| o.item)
+            .chain(rows.map(|r| r.item))
+    }
+
+    /// Whether what it brings is all in its `extra` table: a walk or a
+    /// cast, which finds one thing or another.
+    #[must_use]
+    pub const fn only_finds(&self) -> bool {
+        self.outputs.is_empty() && self.extra.is_some()
+    }
 }
 
 /// The default spread of quality made: 60% to 100% of the target.

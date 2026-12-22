@@ -1,8 +1,8 @@
-// The slice's tools: the five the smithy assembles (hatchet, pickaxe,
-// hammer, carving knife, saw) and what improving asks for (whetstone, file,
+// The slice's tools: the seven the smithy assembles (hatchet, pickaxe,
+// hammer, carving knife, saw, shovel, sickle), fishing tackle and what improving asks for (whetstone, file,
 // mallet, a bucket of water; the pelt is a creature's drop). Stand-in
 // numbers, invented. The hatchet and the carving knife are weapons too.
-// Each of the five has a crude one, the way out of a broken tool (tickets
+// Each of the seven and the rod has a crude one, the way out of a broken tool (tickets
 // 0211, 0214): the trader gives them away, so they are worth nothing and
 // can't be improved.
 (items: [
@@ -31,6 +31,23 @@
      equip: (slot: "main_hand", weapon: (skill: "carving_knife", damage: ("1", "3"), kind: Pierce, swing: "2s"))),
     (id: "saw", tags: ["tool"], material: "iron", weight: "1.2kg", value: "1c", icon: "item.saw",
      tool: (kind: "saw", skill: "saw"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "saw_blade"),
+    (id: "shovel", tags: ["tool"], material: "iron", weight: "2kg", value: "1c", icon: "item.shovel",
+     tool: (kind: "shovel", skill: "shovel"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "shovel_blade"),
+    (id: "sickle", tags: ["tool"], material: "iron", weight: "600g", value: "90i", icon: "item.sickle",
+     tool: (kind: "sickle", skill: "sickle"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "sickle_blade"),
+    // Tackle: a rod and a trap from the carpenter, a spear from the smith.
+    (id: "fishing_rod", tags: ["tool"], weight: "1.2kg", value: "30i", icon: "item.fishing_rod",
+     tool: (kind: "fishing_rod"), improve: ("wood", "carpentry")),
+    (id: "fish_trap", tags: ["tool"], weight: "2.5kg", value: "40i", icon: "item.fish_trap",
+     tool: (kind: "fish_trap"), improve: ("wood", "carpentry")),
+    (id: "fishing_spear", tags: ["tool"], material: "iron", weight: "1.8kg", value: "90i", icon: "item.fishing_spear",
+     tool: (kind: "fishing_spear"), improve: ("metal", "blacksmithing")),
+    (id: "crude_shovel", tags: ["tool"], material: "rock", weight: "2kg", value: "0", icon: "item.crude_shovel",
+     tool: (kind: "shovel", skill: "shovel")),
+    (id: "crude_sickle", tags: ["tool"], material: "rock", weight: "600g", value: "0", icon: "item.crude_sickle",
+     tool: (kind: "sickle", skill: "sickle")),
+    (id: "crude_fishing_rod", tags: ["tool"], weight: "1kg", value: "0", icon: "item.crude_fishing_rod",
+     tool: (kind: "fishing_rod")),
     (id: "whetstone", tags: ["tool"], material: "rock", weight: "1kg", value: "40i", icon: "item.whetstone",
      tool: (kind: "whetstone")),
     (id: "file", tags: ["tool"], material: "iron", weight: "400g", value: "60i", icon: "item.file",

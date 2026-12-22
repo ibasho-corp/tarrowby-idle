@@ -44,6 +44,7 @@
                 made_per_hour: "340/h",
                 made: "340",
                 takes: [],
+                finds: [],
                 tool: Some((
                     icon: (
                         id: "hatchet",
@@ -100,6 +101,7 @@
                 made_per_hour: "264/h",
                 made: "264",
                 takes: [],
+                finds: [],
                 tool: Some((
                     icon: (
                         id: "hatchet",
@@ -133,6 +135,8 @@
         made: "Items / hr",
         gain: "Skill / hr",
         new: "New",
+        finds: "Drops",
+        uses: "Uses",
     ),
     busy: true,
     page: "woodland",

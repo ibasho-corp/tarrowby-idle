@@ -11,6 +11,7 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId};
+use crate::loot;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Rarity, StackKey};
@@ -191,7 +192,7 @@ impl Sim {
             gain,
             gain_fail,
             gain_per_hour: per_hour(chance, gain, gain_fail, steps),
-            made_per_hour_milli: made_per_hour_milli(def, chance, steps),
+            made_per_hour_milli: made_per_hour_milli(content, def, chance, steps),
             stars: gain::stars(core, chance, parts.skill),
             tool: tool.map(|(id, _)| id),
             takes,
@@ -338,7 +339,9 @@ fn weighted(takes: &[Take]) -> Option<Ql> {
 /// Whether a success's outputs fit in `bank` (after the inputs are
 /// taken): each new stack and each instance takes a slot. Every output
 /// counts at its most, whatever its chance, and a stack in both tiers its
-/// quality range reaches, so a completion never half-applies.
+/// quality range reaches, so a completion never half-applies. Work that
+/// only finds needs room for one of the things it can find: which comes
+/// isn't known, and one with no room stops it then.
 fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bool {
     let mut new_slots = 0u64;
     let mut new_keys: Vec<StackKey> = Vec::new();
@@ -359,7 +362,19 @@ fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bo
             new_slots = new_slots.saturating_add(u64::from(out.count.0.max(out.count.1)));
         }
     }
-    bank.has_room_for_instances(new_slots)
+    let finds = def.extra.filter(|_| def.only_finds());
+    let find_fits = finds.is_none_or(|table| {
+        let table = content.loot.get(table);
+        table.entries.iter().chain(&table.always).any(|row| {
+            let key = StackKey {
+                item: row.item,
+                rarity: Rarity::Common,
+                tier: bank.tier_of(row.item, ql.1),
+            };
+            content.items.get(row.item).stack && bank.stacks.contains_key(&key)
+        }) || bank.has_room_for_instances(1)
+    });
+    bank.has_room_for_instances(new_slots) && find_fits
 }
 
 /// The skill expected per hour: the expected gain of an attempt
@@ -374,8 +389,8 @@ fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) -> Pts {
 
 /// The outputs expected per hour, times 1,000: over every output, the
 /// chance of success times its own chance times its average count, times
-/// attempts per hour.
-fn made_per_hour_milli(def: &ActionDef, chance: Chance, steps: u32) -> u64 {
+/// attempts per hour. Work that only finds counts its finds.
+fn made_per_hour_milli(content: &Content, def: &ActionDef, chance: Chance, steps: u32) -> u64 {
     let one = u128::from(Chance::ONE.0);
     let c = u128::from(chance.0);
     let twice_units: u128 = def
@@ -383,6 +398,11 @@ fn made_per_hour_milli(def: &ActionDef, chance: Chance, steps: u32) -> u64 {
         .iter()
         .map(|o| u128::from(o.chance.0) * (u128::from(o.count.0) + u128::from(o.count.1)))
         .sum();
+    if let (true, Some(table)) = (def.only_finds(), def.extra) {
+        let each = u128::from(loot::average_milli(content.loot.get(table)));
+        let milli = c * each * HOUR / (one * u128::from(steps.max(1)));
+        return u64::try_from(milli).unwrap_or(u64::MAX);
+    }
     let milli = c * twice_units * HOUR * 1_000 / (2 * one * one * u128::from(steps.max(1)));
     u64::try_from(milli).unwrap_or(u64::MAX)
 }

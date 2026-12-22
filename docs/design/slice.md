@@ -1,6 +1,6 @@
 # The slice: what a player can do
 
-Status: Proposed by the agent, 2026-12-21; Nick to confirm at the playtest
+Status: Proposed by the agent, 2026-12-21, with the first new skills (0304) added 2026-12-22; Nick to confirm at the playtest
 
 What the first demo holds (ticket 0601). `crates/game/tests/demo.rs` plays
 it from end to end.
@@ -10,6 +10,9 @@ it from end to end.
 | Follow the guide from the first log to the first fight, or put it away | the note in the sidebar |
 | Fell birch, then pine (Woodcutting 5) and oak (15) | Woodcutting |
 | Dig rock and iron, then tin (Mining 5) and copper (8) | Mining |
+| Forage twelve places and pick thirteen plants | Foraging |
+| Dig fourteen kinds of ground, some with old things in them | Digging |
+| Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
 | Smelt three metals; smith nails and tool heads; fit heads and blades to shafts and handles | Smithing |
 | Saw planks, carve handles and shafts, nail crates together (Carpentry 5) | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |

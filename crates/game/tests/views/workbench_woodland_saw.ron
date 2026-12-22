@@ -92,6 +92,7 @@
                     ql: "2.74",
                 ),
             ],
+            finds: [],
             tool: Some((
                 icon: (
                     id: "saw",
@@ -153,6 +154,8 @@
         made: "Items / hr",
         gain: "Skill / hr",
         new: "New",
+        finds: "Drops",
+        uses: "Uses",
     ),
     takes: "Needs",
     bounds: "Quality comes from",

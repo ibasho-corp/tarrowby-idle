@@ -110,8 +110,8 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         plan: plan_view,
         progress: run.map(|(_, p)| p),
         active: run.is_some(),
-        about: def.outputs.first().map_or_default(|o| {
-            let item = &sim.content.items.get(o.item).id;
+        about: def.gives(&sim.content).next().map_or_default(|item| {
+            let item = &sim.content.items.get(item).id;
             text.get(&format!("item.{item}.about"))
         }),
     })

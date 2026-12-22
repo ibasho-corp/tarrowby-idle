@@ -89,6 +89,8 @@
     "pages.start": "Start",
     "pages.stop": "Stop",
     "pages.new": "New",
+    "pages.finds": "Drops",
+    "pages.uses": "Uses",
     "pages.toward": "{skill} {have} of {need}",
     "bench.ql_skill": "Skill",
     "bench.ql_inputs": "Material quality",
@@ -306,7 +308,7 @@
 
     // The shop (ticket 0406): its offers and the quantity picker.
     "shop.quality": "quality",
-    "shop.about": "Buy more bank slots here. If a tool breaks, take a basic one for free.",
+    "shop.about": "Buy more bank slots here. Basic tools you don't have are free.",
     "shop.bank_slots": "{count} bank slots",
     "shop.bank_slots.about": "Adds more room to your bank.",
     "shop.growth": "Price grows ×{mult}",

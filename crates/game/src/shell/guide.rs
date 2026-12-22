@@ -468,8 +468,8 @@ fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
     let make = open.max_by_key(|&id| {
         let plan = sim.plan(id, None).ok();
         let ready = plan.as_ref().is_some_and(|p| p.missing.is_empty());
-        let made = &sim.content.actions.get(id).outputs;
-        let feeds = made.iter().any(|o| takes(sim, wanted, o.item));
+        let mut made = sim.content.actions.get(id).gives(&sim.content);
+        let feeds = made.any(|item| takes(sim, wanted, item));
         let gain = plan.map(|p| p.gain_per_hour);
         (ready, feeds, gain, std::cmp::Reverse(id))
     })?;
@@ -548,7 +548,7 @@ pub fn target(
     let gives = |item: &str| {
         let (item, _) = sim.content.items.find(item)?;
         let mut all = sim.content.actions.iter();
-        let (_, def) = all.find(|(_, def)| def.outputs.iter().any(|o| o.item == item))?;
+        let (_, def) = all.find(|(_, def)| def.gives(&sim.content).any(|i| i == item))?;
         Some(def.id.as_str())
     };
     let until = short_of(sim, goal).map(|s| sim.content.actions.get(s.make).id.as_str());

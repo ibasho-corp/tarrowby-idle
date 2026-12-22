@@ -58,7 +58,7 @@ fn open(h: &mut H, id: &str) {
         .iter()
         .position(|r| r.id == id)
         .unwrap_or_else(|| panic!("no sidebar row {id}"));
-    click(h, widget::SIDEBAR, row);
+    crate::click_hit(h, widget::SIDEBAR, u32::try_from(row).unwrap_or(u32::MAX));
     assert_eq!(view(h).header.page, id);
 }
 
@@ -261,7 +261,11 @@ fn no_word_of_a_page_is_cut_short() {
         if view(&h).sidebar.rows[row].kind == RowKind::Group {
             continue;
         }
-        click(&mut h, widget::SIDEBAR, row);
+        crate::click_hit(
+            &mut h,
+            widget::SIDEBAR,
+            u32::try_from(row).unwrap_or(u32::MAX),
+        );
         let page = view(&h).header.page;
         for tab in 0..8 {
             if tab > 0 && hit_px(&h, widget::TAB, tab).is_none() {

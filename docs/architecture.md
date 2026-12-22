@@ -148,7 +148,8 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
 | `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
 | `queue.rs` | `QueueCmd`, work orders | T42 |
-| `combat/{mod,swing,spawn,loot}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, drops, prefixes | 0208, T24 |
+| `loot.rs` | a loot table's rolls into the bank: a kill's drops, and what work finds (an action's `extra`) | 0208, 0304 |
+| `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
 | `projects.rs` | stations and assemblies, `ProjectCmd`, fuel clock; `HOOKS` | T20 |
 | `farm.rs` | plots, `FarmCmd`; `HOOKS` | T21 |
 | `ranch.rs` | pens, animals, traits, breeding; `RanchCmd`; `HOOKS` | T22, T45 |

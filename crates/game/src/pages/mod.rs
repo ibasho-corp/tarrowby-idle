@@ -77,6 +77,18 @@ pub struct FamiliarityView {
     pub gives: String,
 }
 
+/// A thing a success may find.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FindView {
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// How likely one success is to bring it (`52%`).
+    pub chance: String,
+}
+
 /// One attempt's numbers, as the player reads them: each from the
 /// action's `Plan`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -113,6 +125,8 @@ pub struct PlanView {
     pub made: String,
     /// The stacks the inputs come from, with their quality.
     pub takes: Vec<StackChip>,
+    /// What a success may find, the surest first.
+    pub finds: Vec<FindView>,
     /// The tool it uses.
     pub tool: Option<ToolChip>,
     /// The tool's quality's band ([`crate::skin::ql_band`]).
@@ -137,6 +151,10 @@ pub struct PlanLabels {
     pub gain: String,
     /// Of what was never done.
     pub new: String,
+    /// Of what it may find.
+    pub finds: String,
+    /// Of what it uses up.
+    pub uses: String,
 }
 
 impl PlanLabels {
@@ -159,6 +177,8 @@ impl PlanLabels {
             made: made.unwrap_or_else(|| text.get("pages.label_made")),
             gain: text.get("pages.label_gain"),
             new: text.get("pages.new"),
+            finds: text.get("pages.finds"),
+            uses: text.get("pages.uses"),
         }
     }
 }
@@ -253,8 +273,8 @@ pub fn source(sim: &Sim, item: ItemId) -> Option<Place> {
             .zip(&tabs)
             .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
         let (tab, action) = all.find(|&(_, action)| {
-            let outputs = &content.actions.get(action).outputs;
-            outputs.iter().any(|o| o.item == item)
+            let mut gives = content.actions.get(action).gives(content);
+            gives.any(|i| i == item)
         })?;
         Some(Place {
             page: page.id.clone(),
@@ -326,15 +346,16 @@ pub fn running(sim: &Sim) -> Option<(ActionId, (u32, u32))> {
     }
 }
 
-/// The icon of `def`: its own, else its first output's, else its skill's.
+/// The icon of `def`: its own, else that of the first thing it gives, else
+/// its skill's.
 pub fn action_icon(content: &Content, def: &ActionDef) -> IconRef {
     let id = def
         .icon
         .clone()
         .or_else(|| {
-            def.outputs
-                .first()
-                .map(|o| content.items.get(o.item).icon.clone())
+            def.gives(content)
+                .next()
+                .map(|item| content.items.get(item).icon.clone())
         })
         .unwrap_or_else(|| content.skills.get(def.skill).icon.clone());
     IconRef::new(id)
@@ -393,7 +414,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ctx = text.ctx();
     let chance_ppb = plan.chance.0;
     let tenths = u64::from(plan.steps) * 10 / STEPS_PER_SECOND;
-    let ql = (!def.outputs.is_empty()).then_some((plan.ql.0.0, plan.ql.1.0));
+    let ql = (!def.outputs.is_empty() || def.only_finds()).then_some((plan.ql.0.0, plan.ql.1.0));
     let ql_text = ql.map_or_else(String::new, |(lo, hi)| {
         let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
         ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
@@ -401,7 +422,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
         format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
     });
-    let (made, made_per_hour) = if def.outputs.is_empty() {
+    let (made, made_per_hour) = if ql.is_none() {
         (String::new(), String::new())
     } else {
         let n = plan.made_per_hour_milli / 1_000;
@@ -423,6 +444,16 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             }
         })
         .collect();
+    let table = def.extra.map(|t| content.loot.get(t));
+    let finds = table.map_or_default(|t| {
+        let odds = rules::loot::odds(t).into_iter();
+        odds.map(|(item, chance)| FindView {
+            icon: IconRef::new(content.items.get(item).icon.clone()),
+            name: item_name(content, item, text),
+            chance: fmt.chance(chance.0),
+        })
+        .collect()
+    });
     let held = plan.tool.and_then(|id| bank.instances.get(&id));
     let tool_band = held.map_or(0, |inst| ql_band(inst.ql.0));
     let tool = held.map(|inst| {
@@ -452,6 +483,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made_per_hour,
         made,
         takes,
+        finds,
         tool,
         tool_band,
         familiarity: FamiliarityView {
