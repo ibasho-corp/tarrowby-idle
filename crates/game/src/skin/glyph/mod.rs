@@ -13,6 +13,7 @@ pub mod credits;
 pub mod guide;
 pub mod header;
 pub mod hover;
+pub mod kitchen;
 pub mod live;
 pub mod modal;
 pub mod pause;

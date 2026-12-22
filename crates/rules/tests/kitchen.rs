@@ -146,6 +146,23 @@ fn of_two_dishes_the_one_that_names_more_comes_first_and_then_the_other() {
 }
 
 #[test]
+fn a_hint_leads_to_what_can_be_had_soonest() {
+    // The shop sells the herb; nothing gives the salmon, which the feast
+    // needs beside a level, so that comes last, whatever the seed.
+    for seed in 0..40 {
+        let mut sim = bare(seed);
+        give(&mut sim, "trout", 1, 20);
+        let hint = taste(&sim, "fry_trout", &["trout"]).hint.unwrap();
+        assert_eq!((hint.supply, hint.far.0), (Supply::Near, Pts::ZERO));
+        let feast = taste(&sim, "feast", &["carrot"]).hint.unwrap();
+        assert_eq!(
+            (feast.action, feast.far.0),
+            (action(&sim, "feast"), Pts::MAX)
+        );
+    }
+}
+
+#[test]
 fn a_hint_names_what_lacks_what_is_at_hand_first() {
     let mut sim = bare(1);
     give(&mut sim, "onion", 1, 20);

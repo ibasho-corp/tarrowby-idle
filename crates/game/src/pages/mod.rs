@@ -21,6 +21,7 @@ pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod food;
+pub mod kitchen;
 pub mod search;
 pub mod settings;
 pub mod sheet;
@@ -36,7 +37,6 @@ use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
-use rules::kitchen;
 use rules::refusal::Refusal;
 use rules::state::Activity;
 use rules::units::Mult;
@@ -191,6 +191,35 @@ impl PlanLabels {
     }
 }
 
+/// What a success of `def` brings when it may find something too: what it
+/// always gives and how many, then each find and its chance. A find of what
+/// it gives anyway is left out: alone, its small chance reads as the work's.
+fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<FindView> {
+    let Some(table) = def.extra.map(|t| content.loot.get(t)) else {
+        return Vec::new();
+    };
+    let view = |item: ItemId, name: String, chance: u32| FindView {
+        icon: IconRef::new(content.items.get(item).icon.clone()),
+        name,
+        chance: fmt.chance(chance),
+    };
+    let given = def.outputs.iter().map(|out| {
+        let name = item_name(content, out.item, text);
+        let count = match out.count {
+            (1, 1) => return view(out.item, name, CHANCE_SCALE),
+            (least, most) if least == most => most.to_string(),
+            (least, most) => format!("{least}-{most}"),
+        };
+        let words = [("count", &count as _), ("item", &name as _)];
+        let name = text.ctx().text_with("pages.count_of", &words);
+        view(out.item, name, CHANCE_SCALE)
+    });
+    let odds = rules::loot::odds(table).into_iter();
+    let more = odds.filter(|(item, _)| def.outputs.iter().all(|out| out.item != *item));
+    let more = more.map(|(item, chance)| view(item, item_name(content, item, text), chance.0));
+    given.chain(more).collect()
+}
+
 /// How far the player's skill is toward the level `refusal` asks for, both
 /// in millionths of a point; none for any other refusal.
 pub fn toward(sim: &Sim, refusal: &Refusal) -> Option<(u32, u32)> {
@@ -232,7 +261,7 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) {
             continue;
         }
-        if !kitchen::knows(content, &sim.world, id) {
+        if !rules::kitchen::knows(content, &sim.world, id) {
             continue;
         }
         let by_name = def
@@ -271,26 +300,16 @@ pub struct Place {
     pub action: String,
 }
 
-/// Where to get one of `items`: the first action that gives one, on the
-/// first page that shows it; else the shop that sells one, else the fights
-/// whose creatures drop one, which name no action.
+/// Where to get one of `items`: the first open action that gives one, on the
+/// first page that shows it; else the shop that sells one; else such an
+/// action that waits for a level; else the fights whose creatures drop one,
+/// which name no action.
 pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     let content = &sim.content;
-    let work = content.pages.iter().find_map(|(_, page)| {
-        let tabs = tabs(sim, page);
-        let mut all = (0u8..)
-            .zip(&tabs)
-            .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
-        let (tab, action) = all.find(|&(_, action)| {
-            let mut gives = content.actions.get(action).gives(content);
-            gives.any(|i| items.contains(&i))
-        })?;
-        Some(Place {
-            page: page.id.clone(),
-            tab,
-            action: content.actions.get(action).id.clone(),
-        })
-    });
+    let work = |open: bool| {
+        let mut pages = content.pages.iter();
+        pages.find_map(|(_, page)| work_on(sim, page, items, open))
+    };
     let whole = |page: &str| Place {
         page: page.to_owned(),
         ..Place::default()
@@ -315,7 +334,27 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
         let fights = pages.find(|(_, page)| page.layout == PageLayout::Combat)?;
         dropped.then(|| whole(&fights.1.id))
     };
-    work.or_else(sold).or_else(dropped)
+    let later = || work(false);
+    work(true).or_else(sold).or_else(later).or_else(dropped)
+}
+
+/// The first action on `page` that gives one of `items`, only an `open` one
+/// if so.
+fn work_on(sim: &Sim, page: &PageDef, items: &[ItemId], open: bool) -> Option<Place> {
+    let content = &sim.content;
+    let tabs = tabs(sim, page);
+    let mut all = (0u8..)
+        .zip(&tabs)
+        .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
+    let (tab, action) = all.find(|&(_, action)| {
+        let mut gives = content.actions.get(action).gives(content);
+        gives.any(|i| items.contains(&i)) && (!open || sim.unlocked(action))
+    })?;
+    Some(Place {
+        page: page.id.clone(),
+        tab,
+        action: content.actions.get(action).id.clone(),
+    })
 }
 
 /// The level of its own skill `def` needs: what a list is ordered by,
@@ -492,16 +531,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             }
         })
         .collect();
-    let table = def.extra.map(|t| content.loot.get(t));
-    let finds = table.map_or_default(|t| {
-        let odds = rules::loot::odds(t).into_iter();
-        odds.map(|(item, chance)| FindView {
-            icon: IconRef::new(content.items.get(item).icon.clone()),
-            name: item_name(content, item, text),
-            chance: fmt.chance(chance.0),
-        })
-        .collect()
-    });
+    let finds = finds(content, def, text, fmt);
     let held = plan.tool.and_then(|id| bank.instances.get(&id));
     let tool_band = held.map_or(0, |inst| ql_band(inst.ql.0));
     let tool = held.map(|inst| {
@@ -768,6 +798,22 @@ mod tests {
     }
 
     #[test]
+    fn digging_worms_says_that_it_brings_worms() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let content = &ctx.game.own;
+        let text = Text::over(&ctx, &content.text);
+        let Some((_, def)) = content.actions.find("dig_worms") else {
+            return;
+        };
+        let all = finds(content, def, &text, &Fmt::of(&ctx));
+        assert_eq!((&*all[0].name, &*all[0].chance), ("1-3 × Worm", "100%"));
+        // The bonus worm is in the same table as the flint.
+        let worms = all.iter().filter(|f| f.name.contains("Worm")).count();
+        assert_eq!(worms, 1, "{all:?}");
+        assert!(all.iter().any(|f| f.name == "Flint"), "{all:?}");
+    }
+
+    #[test]
     fn a_thing_comes_from_work_then_the_shop_then_a_fight() {
         let page = |sim: &Sim, item: &str| {
             let item = sim.content.items.find(item).unwrap().0;
@@ -782,5 +828,16 @@ mod tests {
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let sim = Sim::new(ctx.game.own.clone(), 1);
         assert_eq!(page(&sim, "raw_meat"), place("combat", ""));
+        // What is sold is no reason to wait for the level of a walk.
+        if sim.content.items.find("milk").is_none() {
+            return;
+        }
+        let mut sim = sim;
+        for item in ["milk", "wild_egg"] {
+            assert_eq!(page(&sim, item), place("shop", ""), "{item}");
+        }
+        let (foraging, _) = sim.content.skills.find("foraging").unwrap();
+        sim.world.skills[usize::from(foraging.0)] = rules::Pts::points(17);
+        assert_eq!(page(&sim, "milk").unwrap().0, "foraging");
     }
 }

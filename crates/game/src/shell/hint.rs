@@ -2,6 +2,7 @@
 //! the pointer, in words. It names no key (ADR-0011); over nothing to
 //! click it is empty.
 
+use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
 use crate::pages::workbench::{self, WorkbenchView};
@@ -18,9 +19,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     };
     let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
-    if let PageView::Workbench(bench) = &view.page
-        && let Some(hint) = long_list(over, bench, text)
-    {
+    if let Some(hint) = of_page(over, &view.page, text) {
         return hint;
     }
     let key = match over {
@@ -115,9 +114,56 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     text.get(key)
 }
 
-/// The hint of what is `over` on a long list of recipes and round it.
+/// The hint of what is `over` on `page`, where the page has its own words.
+fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
+    match page {
+        PageView::Workbench(bench) => long_list(over, bench, text),
+        PageView::Kitchen(page) => kitchen(over, page, text),
+        _ => None,
+    }
+}
+
+/// The hint of what is `over` on the Discover tab.
+// check-text: not a data name, the view's words in the player's language
+fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::kitchen::item::{GO, SEARCH, SLOT, VESSEL};
+    let of = |key: &str, tray: &IngredientView| {
+        let ctx = text.ctx();
+        Some(ctx.text_with(key, &[("name", &tray.name), ("count", &tray.count)]))
+    };
+    let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
+    if over.widget == widget::SLOT.0 {
+        let tray = page.trays.get(at(0)?)?;
+        return match (tray.used, tray.dead) {
+            (true, _) => of("hint.take_out", tray),
+            (false, true) => of("hint.add_dead", tray),
+            (false, false) => of("hint.add", tray),
+        };
+    }
+    if over.widget != widget::BUTTON.0 {
+        return None;
+    }
+    if let Some(vessel) = at(VESSEL).and_then(|n| page.vessels.get(n)) {
+        let why = vessel.why.clone();
+        return Some(why.unwrap_or_else(|| text.get("hint.vessel")));
+    }
+    match (over.item, at(SLOT)) {
+        (CLEAR_SEARCH, _) => Some(text.get("hint.clear_search")),
+        (GO, _) => Some(text.get("hint.source")),
+        (SEARCH, _) => Some(text.get("hint.search_ingredients")),
+        (_, Some(n)) if n < page.slots.len() => of("hint.take_out", &page.slots[n]),
+        (_, Some(n)) if n == page.slots.len() => Some(text.get("hint.ghost")),
+        _ => None,
+    }
+}
+
+/// The hint of what is `over` on a list of recipes to find more of, or on a
+/// long one and round it.
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
-    use workbench::item::{CAN_MAKE, CLEAR, ORDER, SEARCH, USES};
+    use workbench::item::{CAN_MAKE, CLEAR, ORDER, SEARCH, TO_FIND, USES};
+    if (over.widget, over.item) == (widget::BUTTON.0, TO_FIND) {
+        return Some(text.get("hint.to_find"));
+    }
     let filters = bench.filters.as_ref()?;
     if over.widget == widget::RECIPE.0 {
         // Its rows are too low to say why one can't start.

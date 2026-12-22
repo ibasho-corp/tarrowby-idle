@@ -84,8 +84,8 @@ pub enum PageView {
     Shrine(ShrineView),
     /// Meditation paths.
     Meditation(MeditationView),
-    /// Cooking.
-    Kitchen(KitchenView),
+    /// Finding recipes (ticket 0413), boxed as the combat page is.
+    Kitchen(Box<KitchenView>),
     /// The character (ticket 0407).
     Character(CharacterView),
     /// The log.
@@ -115,6 +115,7 @@ macro_rules! empty_views {
 }
 
 pub use crate::pages::cards::CardsView;
+pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::workbench::WorkbenchView;
 
 empty_views! {
@@ -128,8 +129,6 @@ empty_views! {
     ShrineView;
     /// The meditation page's body.
     MeditationView;
-    /// The kitchen's body.
-    KitchenView;
     /// The almanac's body.
     AlmanacView;
 }
@@ -274,7 +273,7 @@ impl ShellView {
     pub fn rows_are_tall(&self) -> bool {
         matches!(
             self.page,
-            PageView::Cards(_) | PageView::Bank(_) | PageView::Shop(_)
+            PageView::Cards(_) | PageView::Bank(_) | PageView::Shop(_) | PageView::Kitchen(_)
         )
     }
 }

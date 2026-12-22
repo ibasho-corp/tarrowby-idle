@@ -81,6 +81,9 @@ pub fn paint(
         PageView::Workbench(bench) => {
             super::workbench::paint(skin, bench, view.scroll, &body, look, buf);
         }
+        PageView::Kitchen(page) => {
+            super::kitchen::paint(skin, page, view.scroll, &body, look, buf);
+        }
         PageView::Log(log) => super::toasts::log(skin, log, view.scroll, &layout.page, look, buf),
         PageView::Bank(page) => {
             let parts = BankLayout::of(&layout.page);

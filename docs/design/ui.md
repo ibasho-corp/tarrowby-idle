@@ -186,6 +186,30 @@ words typed in the search box.
   tab or page forgets the search and the kind; Can make and the order stay. A
   link to a recipe clears them all and scrolls to it.
 
+**Discover** (ticket 0413), Cooking's last tab. Finding a recipe is a few
+clicks, and every click says at once what it came to. The rules are
+`food-and-cooking.md` §5.
+
+- **Left:** what the bank and the pantry hold that goes in some dish not found
+  yet, a tray each. With something in the slots, what goes with it comes first, what the
+  hint asks for has a lit line round it, and what leads nowhere is dim and
+  last. The search finds one by name or kind ("herb"), and clears once it is
+  picked.
+- **Right, on vellum:** what to cook in, each with how many dishes there are
+  to find in it, or how many are possible with what is in; six slots with
+  their names; the dish they come to, a question mark until it is learned;
+  and a line on it. The pan or pot nearest a new dish lights by itself until
+  the player picks one.
+- The next empty slot shows what the hint asks for, in grey: a click puts it
+  in. When there is none, the line says where it comes from, a click away.
+- **Under it, on leather:** what one uses and how likely it works, or why not;
+  Clear, and one lit button: Cook, Save recipe (too hard for now), Show recipe
+  (known, or just learned) or Stop.
+- A new dish has no name or picture anywhere, the header included, until it is
+  learned. Then its picture is in its tray, and a toast says "New recipe".
+- The work that a new dish took the place of goes on when the dish is done.
+- Every other tab says how many recipes are still to find, a click away.
+
 The two-column shape is the genre convention; ours differs in content and
 order (QL story first, every input's QL shown, tool and station state shown)
 and in look.
@@ -199,7 +223,7 @@ and in look.
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
-| **Kitchen** | container, heat and ingredient slots, Taste and Cook, the cookbook (Talents shown once eaten) |
+| **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
@@ -237,7 +261,7 @@ controls*). Technical shape:
   shows a number's breakdown.
 - **No keyboard shortcuts** for any game action, no help row naming keys,
   no keyboard focus or "walk the screen with the arrows".
-- The keyboard types text: a search box (the bank's, the pantry's, a long recipe list's) and
+- The keyboard types text: a search box (the bank's, the pantry's, a long recipe list's, Discover's) and
   a name box.
 
 *Superseded 2026-12-20 (ticket 0010):* "Mouse first; every click also has

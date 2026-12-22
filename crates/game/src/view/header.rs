@@ -6,6 +6,7 @@
 //! opens the game's menu ([`crate::shell::pause`]).
 
 use rules::Sim;
+use rules::kitchen;
 use rules::state::Activity;
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -217,7 +218,13 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
         Activity::Idle => return None,
         Activity::Working(work) => {
             let id = &content.actions.get(work.action).id;
-            let name = text.get(&format!("action.{id}"));
+            let known = kitchen::knows(&sim.content, &sim.world, work.action);
+            // A dish cooked to learn it isn't told before it is.
+            let name = if known {
+                text.get(&format!("action.{id}"))
+            } else {
+                text.get("kitchen.unknown")
+            };
             let mut strip = strip(ActiveKind::Working, name, work.timer, fmt);
             strip.action = Some(id.clone());
             strip

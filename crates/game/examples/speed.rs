@@ -35,6 +35,9 @@ const DAY: u64 = 86_400;
 const LONG: &str = "click_card_0__sidebar_cooking__tab_0";
 const LONG_CAN_MAKE: &str = "click_card_0__sidebar_cooking__tab_0__button_51";
 const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
+/// The Discover tab with everything there is in the bank and one ingredient
+/// in.
+const DISCOVER: &str = "click_card_0__sidebar_cooking__tab_5__type_salt__slot_0";
 
 /// The median of `runs` timings of `work`, each on its own `make`.
 fn median<T>(runs: usize, make: impl Fn() -> T, work: impl Fn(&mut T)) -> Duration {
@@ -149,11 +152,16 @@ fn run() -> Result<bool, String> {
         ("a frame, 350 recipes", LONG),
         ("a frame, 350, can make", LONG_CAN_MAKE),
         ("a frame, 350, a search", LONG_SEARCH),
+        ("a frame, finding a dish", DISCOVER),
     ] {
         let mut h: Harness<game::Data> = game::game().harness();
         h.keys("Enter");
         if what.contains("a full") {
             h.show_debug("cheat_hoard");
+        }
+        if page == DISCOVER {
+            h.show_debug("cheat_ingredients");
+            h.steps(1);
         }
         if page.starts_with(LONG) {
             h.show_debug("cheat_long_list");
