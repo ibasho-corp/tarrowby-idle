@@ -811,11 +811,12 @@ pub struct Plan {
     pub made_per_hour_milli: u64,         // expected outputs per hour x1000
     pub stars: u8,                        // 1..=5 from chance_factor x headroom
     pub tool: Option<InstanceId>,         // the best owned tool of the kind
-    pub takes: Vec<Take>,                 // which stacks the inputs come from, and their QL
+    pub takes: Vec<Take>,                 // what each input takes, and its QL
     pub missing: Vec<Refusal>,            // why it can't run (empty: it can)
     pub sweet_spot: bool,                 // improving near 0.77 x skill + 23
 }
-pub struct Take { pub key: StackKey, pub count: u32, pub ql: Ql }
+pub struct Take { pub item: ItemId, pub from: Source, pub count: u32, pub ql: Ql }
+pub enum Source { Stack(StackKey), Instances(Vec<InstanceId>) }   // instances: a tool's head
 ```
 
 Cards and recipe details are built from `Sim::plan`, so a card can never promise a chance the
@@ -929,7 +930,9 @@ impl Bank { pub fn used(&self) -> u16; pub fn has_room_for(&self, key: StackKey)
 ```
 
 Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`), else the
-highest QL (then lowest `ItemId`). A full bank stops gathering with `Stopped { BankFull }`.
+highest QL (then lowest `ItemId`). An input that doesn't stack (a tool's head) takes the instances of
+the highest effective QL, then the lowest `InstanceId`: never one that is locked, worn, worked on or
+the tool in hand; a failure uses up the worst of them first. A full bank stops gathering with `Stopped { BankFull }`.
 
 ### 10.2 Modifiers (`mods.rs`)
 
