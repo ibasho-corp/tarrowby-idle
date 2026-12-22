@@ -101,10 +101,14 @@
         hint: "put the text in crates/game/files/en.ron and ask for it by key",
     ),
 
-    // The game's own license texts (its font's): each goes whole into the
+    // The game's own license texts (its fonts'): each goes whole into the
     // `NOTICES.txt` of every package the engine's tools make, beside the
     // notices of the crates and files they put in.
-    notices: (texts: ["crates/game/files/font/Terminus-LICENSE.txt"]),
+    notices: (texts: [
+        "crates/game/files/font/Terminus-LICENSE.txt",
+        "crates/game/files/fonts/Almendra-LICENSE.txt",
+        "crates/game/files/fonts/Lora-LICENSE.txt",
+    ]),
 
     // `cargo shuyi export <target> --edition <name>`: the game's editions,
     // each built from its own folder of files and its own features, on any

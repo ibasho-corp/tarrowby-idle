@@ -1,19 +1,71 @@
 //! Graphics are a skin (architecture §13.6, ADR-0008): pages build plain
-//! views, and a [`Skin`] paints them. This module holds what every skin
-//! shares: the palette's roles ([`Ink`]), resolved once per frame into a
-//! [`Look`]; the kinds of frame ([`FrameKind`]); the widget keys painters
-//! record their hits with ([`widget`]); and the [`Skin`] trait's
-//! primitives, which [`glyph::GlyphSkin`] paints with the font's glyphs,
-//! pixel rectangles and the palette, and [`picture::PictureSkin`] with
-//! the pictures `files/skin/icons.ron` names, the glyph skin's for the
-//! rest. [`chosen`] picks one from the game's files, and every screen
-//! paints with [`of`] its data's.
+//! views, and a [`Skin`] paints them in the look of `docs/design/look.md`,
+//! the workshop by lamplight.
 //!
-//! Colour is never the only cue: a quality band's colour goes with the
-//! number in the detail, a locked card with its words.
+//! # Painting a page: use these, invent nothing
+//!
+//! A painter opens a [`kit::Kit`] on the skin, the look and the buffer
+//! (`let mut kit = Kit::new(skin, look, buf);`) and draws in console
+//! pixels. Every primitive, in a line:
+//!
+//! - **Letters** ([`Face`]): `Display` 44 a page's name · `Head` 30 a
+//!   modal's or a picked item's name, whole levels · `Name` 22 a card's
+//!   name, a gain · `Action` 18 buttons, tabs · `Body` 17 numbers and
+//!   sentences · `Note` 15 labels, hints.
+//! - [`kit::Kit::text`] / `text_right` / `text_center`: a line, from its
+//!   top; `text_on_scene`: outlined, over a picture; `text_wrapped`: a
+//!   paragraph, says its height; `fitted`: cut to a width with an
+//!   ellipsis; `width`: how wide.
+//! - [`kit::Kit::fact`]: a quiet label at the left, its value at the
+//!   right: every number on a page says what it is.
+//! - [`kit::Kit::section`]: a group's name and a rule to the right edge.
+//! - **Materials**: `bench` oak, under a page · `strap` dark hide, the
+//!   shell · [`kit::Kit::patch`] leather, a thing to start or a panel
+//!   ([`Patch`]: `Plain`, `Rest`, `Running`, `Locked`) · `vellum` what is
+//!   being read · `drawer` a copper frame on dark, holding trays · `window`
+//!   the same frame round a picture · `rail` the shell's copper edge ·
+//!   `rule` a quiet line.
+//! - [`kit::Kit::tray`]: the dark recess every item icon sits in, its rim
+//!   the item's rarity ([`Rim`]: `Common`, `Rare`, `Supreme`,
+//!   `Fantastic`, `Empty`, `Picked`).
+//! - [`kit::Kit::icon`]: an icon, as big as fits; `item`: a tray and the
+//!   icon in it.
+//! - [`kit::Kit::quality`]: the struck hallmark and the number beside it.
+//! - [`kit::Kit::button`] ([`Press`]: `Main`, `Quiet`, `Off`): a button,
+//!   its hit, hover and pressed look; `button_width`: how wide its words
+//!   need. `tag`: a strap, lit or not; `tabs`: a row of them with hits.
+//! - **Bars** ([`Tone`]): `Work` molten, only for what is running now ·
+//!   `Kept` verdigris, for what stays · `Wound` · [`kit::Kit::bar`] in a
+//!   groove, `line` two pixels under a name; `pips` a rating in studs.
+//! - [`kit::Kit::scene`]: a page's painted place; `lamp`, `glow`: light,
+//!   which means *running* or *picked* and nothing else.
+//! - `sheen`, `outline`: what the pointer is over. The shell
+//!   lights every hit by itself: a page only records its hits.
+//! - [`motion`]: `rise`, `fade`, `flicker`, `pulse`, `ease_out`, from ticks
+//!   alone.
+//! - **Space** ([`space`]): `S1` 4, `S2` 8, `S3` 16, `S4` 24; `MARGIN` a
+//!   page's edge, `GAP` between cards, `PAD` inside a patch. Positions are
+//!   even: an art pixel is two console pixels.
+//!
+//! This module holds what every skin shares: the palette's roles
+//! ([`Ink`]), read once a frame into a [`Look`] with the letters
+//! ([`Type`]); the kinds of frame ([`FrameKind`]) of painters that still
+//! draw in cells; the widget keys of hits ([`widget`]); and the [`Skin`]
+//! trait, which [`glyph::GlyphSkin`] paints with glyphs and flat shapes
+//! and [`picture::PictureSkin`] with the pictures of `files/skin/`.
+//! [`chosen`] picks one from the game's files, and every screen paints
+//! with [`of`] its data's.
+//!
+//! Colour is never the only cue: a quality band's colour goes with its
+//! number, a locked card with its words.
 
+pub mod art;
 pub mod glyph;
+pub mod kit;
+pub mod letters;
+pub mod motion;
 pub mod picture;
+pub mod space;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -24,81 +76,139 @@ use shuyi::ui::frame::{Palette, PxRect, WidgetKey};
 
 use crate::Data;
 use crate::shell::layout::Region;
+use crate::view::HoverRef;
+pub use art::{Art, Piece};
 use glyph::GlyphSkin;
+pub use kit::{Kit, Patch, Press, Rim, Tone};
+pub use letters::{Face, Type};
 use picture::PictureSkin;
 
-/// A role of the palette (`files/palette.ron`): what a thing is drawn as,
-/// never a colour written in code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Ink {
-    /// Living green: growth, gathering, a good outcome.
-    Moss,
-    /// Wood brown: frames of crafting, the homestead.
-    Bark,
-    /// Cold grey-blue: metal, tools, smithing.
-    Iron,
-    /// Warm pale: the main text on dark ground.
-    Parchment,
-    /// Burnt grey: what is spent, locked or unknown.
-    Ash,
-    /// Earthy yellow: coins, highlights, the active action.
-    Ochre,
-    /// Quality below 20.
-    QlGrey,
-    /// Quality 20 to 40.
-    QlGreen,
-    /// Quality 40 to 60.
-    QlBlue,
-    /// Quality 60 to 80.
-    QlPurple,
-    /// Quality 80 to 95.
-    QlOrange,
-    /// Quality 95 and over.
-    QlGold,
-    /// The empty part of a bar or a pip: a dark well.
-    Well,
-    /// The screen's ground (the engine's `background`).
-    Ground,
-    /// A panel's inside (the engine's `panel`).
-    Panel,
-    /// A frame's edge (the engine's `border`).
-    Edge,
+/// Declares the palette's roles, each with its name in the palette file.
+macro_rules! inks {
+    ($($(#[$doc:meta])* $role:ident: $name:literal,)*) => {
+        /// A role of the palette (`files/palette.ron`): what a thing is drawn
+        /// as, never a colour written in code. The values and what each is
+        /// for are `docs/design/look.md`'s.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Ink {
+            $($(#[$doc])* $role,)*
+        }
+
+        impl Ink {
+            /// Every role, in order.
+            pub const ALL: [Ink; [$($name),*].len()] = [$(Ink::$role),*];
+
+            /// Its name in the palette file.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Ink::$role => $name,)*
+                }
+            }
+        }
+    };
+}
+
+// check-text: not player text, the palette file's colour names
+inks! {
+    /// Growth, a gain, a good outcome (verdigris).
+    Moss: "moss",
+    /// Wood: crafting, the homestead.
+    Bark: "bark",
+    /// Metal: tools, smithing.
+    Iron: "iron",
+    /// Cream: names and values, the main text on dark.
+    Parchment: "parchment",
+    /// What is spent, locked or unknown.
+    Ash: "ash",
+    /// Flame: what is running or picked, and coins.
+    Ochre: "ochre",
+    /// Quality below 20: pewter.
+    QlGrey: "ql_grey",
+    /// Quality 20 to 40: verdigris.
+    QlGreen: "ql_green",
+    /// Quality 40 to 60: blued steel.
+    QlBlue: "ql_blue",
+    /// Quality 60 to 80: amethyst.
+    QlPurple: "ql_purple",
+    /// Quality 80 to 95: copper.
+    QlOrange: "ql_orange",
+    /// Quality 95 and over: gold.
+    QlGold: "ql_gold",
+    /// The empty part of a bar or a pip: a dark groove.
+    Well: "well",
+    /// The bench under every page (the engine's `background`).
+    Ground: "background",
+    /// Leather: a patch's inside (the engine's `panel`).
+    Panel: "panel",
+    /// A frame's edge, a rule (the engine's `border`).
+    Edge: "border",
     /// Plain text (the engine's `text`).
-    Text,
-    /// Quiet text (the engine's `text_dim`).
-    Dim,
-    /// What is lit: the running card's frame, what the pointer is over
-    /// (the engine's `focus`).
-    Lit,
-    /// Danger: a wound, a breaking tool (the engine's `warning`).
-    Danger,
+    Text: "text",
+    /// Quiet text: labels, hints (the engine's `text_dim`).
+    Dim: "text_dim",
+    /// What is lit: the running card's frame, what the pointer is over (the engine's `focus`).
+    Lit: "focus",
+    /// Rust: blocked, a wound, a breaking tool (the engine's `warning`).
+    Danger: "warning",
+    /// Secondary values and names on dark.
+    Tan: "tan",
+    /// The game's name, a heading in copper.
+    Copper: "copper",
+    /// The shadow under everything: outlines, gaps.
+    Shade: "shade",
+    /// The shell's dark strap: the sidebar and the header.
+    Hide: "hide",
+    /// The strap a chosen row or tab is on.
+    Tag: "tag",
+    /// The pale sheet of what is being read.
+    Vellum: "vellum",
+    /// Text on vellum, and on a copper button.
+    Script: "script",
+    /// Quiet text on vellum.
+    ScriptDim: "script_dim",
+    /// Prices on vellum.
+    ScriptCoin: "script_coin",
+    /// What is wrong, on vellum.
+    ScriptDanger: "script_danger",
+    /// A rule on vellum.
+    ScriptRule: "script_rule",
+    /// The main button's copper face.
+    Button: "button",
+    /// The other buttons' leather face.
+    ButtonQuiet: "button_quiet",
+    /// The face of a button that can't be pressed.
+    ButtonOff: "button_off",
+    /// The light on a main button's letters.
+    Glint: "glint",
+    /// Work's bar: its white-hot end.
+    HeatTip: "heat_tip",
+    /// Work's bar, from its top: the brightest band.
+    Heat1: "heat_1",
+    /// Work's bar, its second band.
+    Heat2: "heat_2",
+    /// Work's bar, its third band.
+    Heat3: "heat_3",
+    /// Work's bar, its foot.
+    Heat4: "heat_4",
+    /// A kept meter, from its top: the brightest band.
+    Grow1: "grow_1",
+    /// A kept meter, its second band.
+    Grow2: "grow_2",
+    /// A kept meter, its third band.
+    Grow3: "grow_3",
+    /// A kept meter, its foot.
+    Grow4: "grow_4",
+    /// A wound's bar, from its top: the brightest band.
+    Wound1: "wound_1",
+    /// A wound's bar, its second band.
+    Wound2: "wound_2",
+    /// A wound's bar, its third band.
+    Wound3: "wound_3",
+    /// A wound's bar, its foot.
+    Wound4: "wound_4",
 }
 
 impl Ink {
-    /// Every role, in order.
-    pub const ALL: [Ink; 20] = [
-        Ink::Moss,
-        Ink::Bark,
-        Ink::Iron,
-        Ink::Parchment,
-        Ink::Ash,
-        Ink::Ochre,
-        Ink::QlGrey,
-        Ink::QlGreen,
-        Ink::QlBlue,
-        Ink::QlPurple,
-        Ink::QlOrange,
-        Ink::QlGold,
-        Ink::Well,
-        Ink::Ground,
-        Ink::Panel,
-        Ink::Edge,
-        Ink::Text,
-        Ink::Dim,
-        Ink::Lit,
-        Ink::Danger,
-    ];
-
     /// The quality bands' inks, lowest first ([`ql_band`]).
     pub const QL_BANDS: [Ink; 6] = [
         Ink::QlGrey,
@@ -108,33 +218,6 @@ impl Ink {
         Ink::QlOrange,
         Ink::QlGold,
     ];
-
-    /// Its name in the palette file.
-    // check-text: not player text, the palette file's colour names
-    pub const fn name(self) -> &'static str {
-        match self {
-            Ink::Moss => "moss",
-            Ink::Bark => "bark",
-            Ink::Iron => "iron",
-            Ink::Parchment => "parchment",
-            Ink::Ash => "ash",
-            Ink::Ochre => "ochre",
-            Ink::QlGrey => "ql_grey",
-            Ink::QlGreen => "ql_green",
-            Ink::QlBlue => "ql_blue",
-            Ink::QlPurple => "ql_purple",
-            Ink::QlOrange => "ql_orange",
-            Ink::QlGold => "ql_gold",
-            Ink::Well => "well",
-            Ink::Ground => "background",
-            Ink::Panel => "panel",
-            Ink::Edge => "border",
-            Ink::Text => "text",
-            Ink::Dim => "text_dim",
-            Ink::Lit => "focus",
-            Ink::Danger => "warning",
-        }
-    }
 
     /// The role named `name` in the palette file, if one is.
     pub fn from_name(name: &str) -> Option<Ink> {
@@ -155,14 +238,20 @@ pub fn ql_band(raw: u32) -> u8 {
     u8::try_from(band).unwrap_or(5)
 }
 
-/// The palette's roles as colours, read once for a frame.
+/// What a frame is painted with: the palette's roles as colours, the
+/// letters ([`Type`]), what the pointer is on, and the time that moves
+/// what moves ([`motion`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
     colors: [Rgb; Ink::ALL.len()],
+    letters: Arc<Type>,
+    pointer: Option<(HoverRef, bool)>,
+    now: u64,
 }
 
 impl Look {
-    /// Every role's colour from `palette`, or the names of those it lacks.
+    /// Every role's colour from `palette`, or the names of those it lacks;
+    /// with no letters but the console's.
     pub fn from_palette(palette: &Palette) -> Result<Look, Vec<&'static str>> {
         let missing: Vec<&'static str> = Ink::ALL
             .iter()
@@ -172,29 +261,87 @@ impl Look {
         if !missing.is_empty() {
             return Err(missing);
         }
-        Ok(Self::lenient(palette))
+        Ok(Self::lenient(palette, Arc::default()))
     }
 
-    /// The game's look: [`from_palette`](Self::from_palette) of its
-    /// palette, a role it lacks drawn in the engine's text colour (a test
-    /// checks the game's palette has every role).
+    /// The game's look: its palette, a role it lacks drawn in the engine's
+    /// text colour (a test checks the game's palette has every role), and
+    /// its letters.
     pub fn of(ctx: &Ctx<Data>) -> Look {
-        Self::lenient(&ctx.palette)
+        Self::lenient(&ctx.palette, chosen_once(&ctx.game).letters)
     }
 
     /// Every role's colour, the engine's text colour for one `palette`
     /// lacks.
-    fn lenient(palette: &Palette) -> Look {
+    fn lenient(palette: &Palette, letters: Arc<Type>) -> Look {
         let text = palette.engine(EngineColor::Text);
         Look {
             colors: Ink::ALL.map(|ink| palette.lookup(ink.name()).unwrap_or(text)),
+            letters,
+            pointer: None,
+            now: 0,
         }
+    }
+
+    /// The same, the pointer over `hover` and holding it down if `held`.
+    #[must_use]
+    pub fn pointed(mut self, hover: Option<HoverRef>, held: bool) -> Look {
+        self.pointer = hover.map(|h| (h, held));
+        self
+    }
+
+    /// The same at `now`, in ticks (60 a second).
+    #[must_use]
+    pub fn at(mut self, now: u64) -> Look {
+        self.now = now;
+        self
     }
 
     /// The colour of `ink`.
     pub fn ink(&self, ink: Ink) -> Rgb {
         self.colors[ink as usize]
     }
+
+    /// The game's letters.
+    pub fn letters(&self) -> &Type {
+        &self.letters
+    }
+
+    /// The time in ticks, for what moves by itself.
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+
+    /// What the pointer is over.
+    pub fn over(&self) -> Option<HoverRef> {
+        self.pointer.map(|(over, _)| over)
+    }
+
+    /// How `widget`'s `item` is touched.
+    pub fn touch(&self, widget: WidgetKey, item: u32) -> Touch {
+        match self.pointer {
+            Some((over, held)) if over.widget == widget.0 && over.item == item => {
+                if held {
+                    Touch::Down
+                } else {
+                    Touch::Over
+                }
+            }
+            _ => Touch::Rest,
+        }
+    }
+}
+
+/// How the pointer touches a thing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Touch {
+    /// It is elsewhere.
+    #[default]
+    Rest,
+    /// It is over it.
+    Over,
+    /// It holds it down.
+    Down,
 }
 
 /// The kinds of frame a skin draws around a region: square, never
@@ -304,6 +451,12 @@ pub trait Skin {
     /// bank slot, a card's corner), in `ink` or its own: a picture at the
     /// largest whole zoom that fits, a glyph in the cell at the middle.
     fn icon_in(&self, id: &str, ink: Option<Ink>, at: PxRect, look: &Look, buf: &mut GlyphBuffer);
+
+    /// The look's own pieces, if the files have them ([`kit::Kit`] draws
+    /// flat shapes in the palette's roles without them).
+    fn art(&self) -> Option<&Art> {
+        None
+    }
 }
 
 /// The skin the game paints with, chosen at start from its files: the
@@ -321,30 +474,46 @@ pub fn chosen(data: &Data) -> Result<Box<dyn Skin + Send + Sync>, Vec<ContentErr
 /// A skin as the screens hold it.
 pub type SharedSkin = Arc<dyn Skin + Send + Sync>;
 
-thread_local! {
-    /// The skin last given by [`of`], with the content it came with: a
-    /// game's data builds its own, so another's (or a reloaded one's)
-    /// chooses again.
-    static LAST: RefCell<Option<(Arc<Content>, SharedSkin)>> = const { RefCell::new(None) };
+/// What the files of one content paint with.
+#[derive(Clone)]
+struct Chosen {
+    skin: SharedSkin,
+    letters: Arc<Type>,
 }
 
-/// The skin of `data`'s files ([`chosen`]), chosen once and kept while its
-/// content is the same. Icon files that don't read (a test of the game's
-/// files names their problems) paint with glyphs.
-pub fn of(data: &Data) -> SharedSkin {
+thread_local! {
+    /// What [`chosen_once`] last gave, with the content it came with: a
+    /// game's data builds its own, so another's (or a reloaded one's)
+    /// chooses again.
+    static LAST: RefCell<Option<(Arc<Content>, Chosen)>> = const { RefCell::new(None) };
+}
+
+/// The skin ([`chosen`]) and the letters of `data`'s files, chosen once
+/// and kept while its content is the same. Icon files that don't read (a
+/// test of the game's files names their problems) paint with glyphs, and
+/// fonts that don't, with the console's.
+fn chosen_once(data: &Data) -> Chosen {
     LAST.with_borrow_mut(|last| {
-        if let Some((content, skin)) = last
+        if let Some((content, chosen)) = last
             && Arc::ptr_eq(content, &data.own)
         {
-            return skin.clone();
+            return chosen.clone();
         }
         let skin: SharedSkin = match chosen(data) {
             Ok(skin) => skin.into(),
             Err(_) => Arc::new(GlyphSkin::game().clone()),
         };
-        *last = Some((data.own.clone(), skin.clone()));
-        skin
+        let letters = Arc::new(Type::load(&data.bundle, &data.images).unwrap_or_default());
+        let chosen = Chosen { skin, letters };
+        *last = Some((data.own.clone(), chosen.clone()));
+        chosen
     })
+}
+
+/// The skin of `data`'s files ([`chosen`]), chosen once and kept while its
+/// content is the same.
+pub fn of(data: &Data) -> SharedSkin {
+    chosen_once(data).skin
 }
 
 /// The icon `id` as big as fits in the `cells` of a console whose cells
@@ -398,11 +567,74 @@ mod tests {
     fn the_games_palette_has_every_role_and_no_two_bands_share_a_colour() {
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let look = Look::from_palette(&ctx.palette).unwrap_or_else(|m| panic!("{m:?}"));
-        assert_eq!(look, Look::of(&ctx));
+        assert!(
+            Ink::ALL
+                .iter()
+                .all(|&i| look.ink(i) == Look::of(&ctx).ink(i))
+        );
         let bands: std::collections::BTreeSet<Rgb> =
             Ink::QL_BANDS.iter().map(|&ink| look.ink(ink)).collect();
         assert_eq!(bands.len(), Ink::QL_BANDS.len());
         assert_ne!(look.ink(Ink::Well), look.ink(Ink::Moss));
+    }
+
+    /// How much `a` stands out from `b`: WCAG's contrast ratio.
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        let light = |c: Rgb| {
+            let part = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+        };
+        let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn words_read_on_every_material_they_are_used_on() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let look = Look::of(&ctx);
+        let dark = [Ink::Ground, Ink::Panel, Ink::Hide, Ink::Well];
+        let words = [
+            Ink::Parchment,
+            Ink::Text,
+            Ink::Tan,
+            Ink::Dim,
+            Ink::Ash,
+            Ink::Copper,
+            Ink::Ochre,
+            Ink::Moss,
+            Ink::Danger,
+            Ink::Iron,
+        ];
+        let bands = Ink::QL_BANDS;
+        let mut pairs: Vec<(Ink, Ink)> = Vec::new();
+        for ground in dark {
+            pairs.extend(words.iter().chain(&bands).map(|&ink| (ink, ground)));
+        }
+        let read = [
+            Ink::Script,
+            Ink::ScriptDim,
+            Ink::ScriptCoin,
+            Ink::ScriptDanger,
+        ];
+        pairs.extend(read.map(|ink| (ink, Ink::Vellum)));
+        pairs.extend([
+            (Ink::Script, Ink::Button),
+            (Ink::Parchment, Ink::ButtonQuiet),
+            (Ink::Ash, Ink::ButtonOff),
+            (Ink::Parchment, Ink::Tag),
+            (Ink::Ochre, Ink::Tag),
+        ]);
+        for (ink, ground) in pairs {
+            let ratio = contrast(look.ink(ink), look.ink(ground));
+            assert!(ratio >= 4.5, "{ink:?} on {ground:?}: {ratio:.1}");
+        }
     }
 
     #[test]

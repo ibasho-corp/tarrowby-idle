@@ -23,6 +23,15 @@ asset of this game (AGENTS.md rules 13–15).
 | Item | Where | Author / source | License | License text |
 | ---- | ----- | --------------- | ------- | ------------ |
 | Terminus Font 4.49.1 (`ter-u16n`), as the font atlas | `crates/game/files/font/`, from `files-src/ter-u16n.bdf` | Dimitar Toshkov Zhekov, <https://terminus-font.sourceforge.net/> | SIL Open Font License 1.1 | [`crates/game/files/font/Terminus-LICENSE.txt`](crates/game/files/font/Terminus-LICENSE.txt) |
+| Almendra Bold 1.004, modified (fewer characters, an arrow added, its reserved name taken out), baked at 44, 30, 22 and 18 pixels | `crates/game/files/fonts/display_*`, from `files-src/display.ttf` | Ana Sanfelippo, <https://fonts.google.com/specimen/Almendra> | SIL Open Font License 1.1 | [`crates/game/files/fonts/Almendra-LICENSE.txt`](crates/game/files/fonts/Almendra-LICENSE.txt) |
+| Lora Bold 1.014, modified the same way, baked at 17 and 15 pixels | `crates/game/files/fonts/body_*`, from `files-src/body.ttf` | Cyreal (Olga Karpushina, Alexei Vanyashin), <http://cyreal.org/> | SIL Open Font License 1.1 | [`crates/game/files/fonts/Lora-LICENSE.txt`](crates/game/files/fonts/Lora-LICENSE.txt) |
+
+Both were made from copies already on the development machine, whose own
+name tables state the version, the authors and the license above. Before a
+release, compare them with the authors' own downloads (ticket 0112).
+
+The look's materials, frames, marks and scenes (`skin/kit.png`,
+`skin/scenes.png`, private) are the game's own: a script draws every pixel.
 
 The menu sounds in `crates/game/files/sfx/` are the template's own
 (`credit: Own` in `audio.ron`), not third-party.

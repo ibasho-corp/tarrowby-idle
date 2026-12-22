@@ -23,3 +23,4 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0010](0010-the-title-is-one-variable-and-names-are-renamed.md) | The title is one variable; the source MMO's and Melvor's names are renamed | Accepted |
 | [0011](0011-mouse-only-no-keyboard-shortcuts.md) | Mouse only: no keyboard shortcuts | Accepted; partly superseded by ADR-0012 (decision 1, the engine's pause menu) |
 | [0012](0012-the-menu-button-opens-the-games-own-menu.md) | The Menu button opens the game's own menu | Accepted |
+| [0013](0013-one-kit-of-primitives-in-pixels.md) | Painters draw with one kit, in pixels | Accepted |

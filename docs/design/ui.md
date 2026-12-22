@@ -65,6 +65,10 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 ## 2. The look
 
+**[`look.md`](look.md) proposes the look the game now has (ticket 0504) and
+replaces the palette and the shapes below**, which stay until Nick confirms
+it. The quality bands' limits and rarity on the frame are the same in both.
+
 ### Palette (proposed)
 
 | Role | Colour | Used for |

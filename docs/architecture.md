@@ -188,7 +188,9 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `view/mod.rs` | `ShellView`, `PageView`, `IconRef`, chips (`StackChip`, `ToolChip`), `Level`, `ButtonView` | 0403 |
 | `view/{header,sidebar}.rs` | header + active strip; sidebar from `Content.groups/pages` | 0403 |
 | `pages/<page>.rs` | one file per page body kind: view struct, `build(&Sim, &UiState, &Text) -> View`, `input(&View, &mut UiState, &FrameInput) -> Vec<Intent>` | each page ticket |
-| `skin/mod.rs` | `Skin` trait, `Ink` roles, `Look` | 0401 |
+| `skin/mod.rs` | `Skin` trait, `Ink` roles, `Look`, the list of the kit's primitives | 0401, 0504 |
+| `skin/kit.rs`, `letters.rs`, `motion.rs`, `space.rs` | `Kit`: every primitive a painter draws with, in pixels (ADR-0013, `design/look.md`) | 0504 |
+| `skin/art.rs` | `Art`: the look's own pieces and scenes from the private `skin/kit.ron` | 0504 |
 | `skin/glyph/mod.rs` | `GlyphSkin` primitives: frames, bars (pixel `Overlay`), pips, icon from `skin/glyphs.ron` | 0401 |
 | `skin/glyph/<page>.rs` | the glyph painter of each page (records hits) | each page ticket |
 | `skin/picture.rs` | `PictureSkin`: sprites by icon id from `skin/icons.ron`, nine-slice frames, glyph fallback | 0501 |

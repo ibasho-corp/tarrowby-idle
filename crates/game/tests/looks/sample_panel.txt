@@ -16,31 +16,29 @@
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
 abccccccccccdcecfcgcccccccccccccccccccccccccccba
-abccccccccccccccccccccchhhhcccccccccccccccccccba
-abiiiiicccccccccccccccdddddddddcccccccccccccccba
+abcccccccccccccccccccccggggcccccccccccccccccccba
+abhhhhhcccccccccccccccdddddddddcccccccccccccccba
 abccccccccccccccccccccccccccccccccccccccccccccba
-abgggggggggggggggjjjjjjjjjjjjjjjbbbbbbbbbbbbbbba
-abgcccccccccccccgjcccccccccccccjbccccccccccccbba
-abgcccccccccccccgjcccccccccccccjbccccccccccccbba
-abgcccccccccccccgjcccccccccccccjbccccccccccccbba
-abgcccccccccccccgjcccccccccccccjbccccccccccccbba
-abgggggggggggggggjjjjjjjjjjjjjjjbbbbbbbbbbbbbbba
+abgggggggggggggggdddddddddddddddbbbbbbbbbbbbbbba
+abgcccccccccccccgdcccccccccccccdbccccccccccccbba
+abgcccccccccccccgdcccccccccccccdbccccccccccccbba
+abgcccccccccccccgdcccccccccccccdbccccccccccccbba
+abgcccccccccccccgdcccccccccccccdbccccccccccccbba
+abgggggggggggggggdddddddddddddddbbbbbbbbbbbbbbba
 abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 --- legend ---
 a = fg:background bg:background
 b = fg:border bg:panel
 c = fg:text bg:panel
-d = fg:ochre bg:panel
+d = fg:highlight bg:panel
 e = fg:ql_gold bg:panel
 f = fg:bark bg:panel
-g = fg:ash bg:panel
-h = fg:text_dim bg:panel
-i = fg:ql_purple bg:panel
-j = fg:focus bg:panel
+g = fg:text_dim bg:panel
+h = fg:ql_purple bg:panel
 --- overlays ---
 under 16,52 160x8  well
-under 16,52 112x8  ochre
+under 16,52 112x8  highlight
 under 112,68 8x8  ql_gold
 under 121,68 8x8  ql_gold
 under 130,68 8x8  ql_gold

@@ -182,9 +182,11 @@ mod tests {
     #[test]
     fn the_files_load() {
         let data = game().data().unwrap_or_else(|e| panic!("{e:?}"));
-        // The public files have no picture: every one is the private
-        // files' (the bought art of the picture skin).
-        for path in data.images.images.keys() {
+        // The public files' only pictures are their letters' pages, under
+        // an open licence: every other is the private files' (the bought
+        // art and the look's own).
+        let letters = |path: &str| path.starts_with("fonts/");
+        for path in data.images.images.keys().filter(|p| !letters(p)) {
             let shown = data.bundle.display_path(path);
             assert!(data.bundle.is_private(&shown), "{shown} is public");
         }

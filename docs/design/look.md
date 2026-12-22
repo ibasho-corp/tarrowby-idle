@@ -1,0 +1,139 @@
+# The look: the workshop by lamplight
+
+Status: Proposed by the agent, 2026-12-21; Nick to confirm
+
+## Nick's words
+
+> "I want it to look beautiful"
+
+(2026-12-21, on the demo. Everything below is the agent's proposal.)
+
+## The idea
+
+The game is a craftsman's workshop at dusk, and **the lamp by the page's
+name is lit while you work**. Start something and warm light falls on the
+bench; stop, and the lamp goes out. Every surface is a material that means
+one thing, and light means one thing.
+
+Three directions were drawn as real frames of the game, then judged side by
+side:
+
+| Direction | Verdict |
+| --------- | ------- |
+| **The workshop by lamplight** (leather, oak, copper, painted dusk scenes) | **Chosen.** The richest to look at, the warmest, and the only one whose every part (jobs, slots, reports) had a material of its own |
+| Dusk on the claim (dark map sheets over a full-screen homestead) | Lovely land, small cards. **Kept from it:** a painted place for *every* page with the homestead as the default, "only one thing on screen burns", light that spills from the running card |
+| The field book (pale paper, serif type, no frames) | The easiest to read, the least like a game. **Kept from it:** a real type scale, facts as *label at the left, value at the right*, a page's name as the biggest thing on it, two decimals but in the page's head, words instead of abbreviations |
+
+It replaces `ui.md`'s §2 palette and frames (soot, bark and parchment
+panels with iron frames). What `ui.md` says about *what* a page shows
+stands.
+
+## Rules
+
+1. **Light means running or picked.** Flame yellow, glow and the molten bar
+   are used for nothing else.
+2. **Verdigris means gained**: skill, familiarity, stamina, a rising gain.
+3. **Vellum is for reading**: a report, the picked item. Leather is for
+   doing.
+4. Words stand out 4.5 to 1 or more from what they are on. A test holds the
+   palette to it (`skin::tests`).
+5. Colour is never the only cue: quality has its number, rarity its word,
+   a locked card its reason.
+6. An art pixel is two console pixels, everywhere but in icons, which are
+   drawn at whole zooms.
+
+## Palette
+
+`crates/game/files/palette.ron` holds the values, `skin::Ink` the roles.
+
+| Group | Roles |
+| ----- | ----- |
+| Words on dark | cream `#f2e2c0` names and values · tan `#ceb08a` second values · faded `#b09474` labels · copper `#f0a868` headings · flame `#ffd07a` running, coins · verdigris `#8cc8ac` gains · rust `#f08a66` blocked |
+| Materials | oak `#22160e` · hide `#1a110b` · leather `#331d13` · tag `#5a3622` · vellum `#dfc89e` |
+| Words on vellum | ink `#2e1c10` · quiet `#5a3c22` · price `#6a3210` · wrong `#7a2410` |
+| Work | `#fff0c0` tip, `#ffdf9a` `#f2a44a` `#d4742c` `#8e411c` |
+| Kept | `#b6e0c8` `#6fae92` `#4b8a70` `#2c5a48` |
+| Wounds | `#ffb08a` `#d8583a` `#a03420` `#5c1c12` |
+| Quality | pewter `#b8b0a4` · verdigris `#8cc8a0` from 20 · blued steel `#92bce8` from 40 · amethyst `#c8a2e6` from 60 · copper `#f09a54` from 80 · gold `#f6d468` from 95 |
+
+**Quality** is a struck hallmark, a small diamond, beside its number.
+**Rarity** is the rim of the item's tray: plain, silver, brass, ember. The
+two are read together and never share a signal.
+
+## Letters
+
+Two families under the SIL Open Font License, baked to hard-edged pixels.
+
+| Face | Size | For |
+| ---- | ---- | --- |
+| Display | 44 | a page's name |
+| Head | 30 | a modal's or a picked item's name, a whole level |
+| Name | 22 | a card's name, what runs, a gain |
+| Action | 18 | buttons, tabs |
+| Body | 17 | every number and sentence |
+| Note | 15 | labels, groups, hints |
+
+Terminus, the console's font, stays only for long tables. Words on dark
+have a shade a pixel under them; words on a scene, an outline.
+
+To bake one again: `cargo shuyi text-font files-src/display.ttf <folder>
+--px 44`, then name its files `display_44*` in
+`crates/game/files/fonts/`.
+
+## Space
+
+4, 8, 16, 24. A page's margin 16, between cards 12, inside a patch 22 (past
+the stitches). A button is 32 tall, a line of facts 24, a bar of work 18, a
+meter 12. Click targets are 28 or more tall, but the sidebar's rows, which
+shrink to 24 before its list scrolls.
+
+## The kit
+
+`crates/game/src/skin/mod.rs` lists every primitive in a line each; a page
+is painted with those and adds none of its own. `bash scripts/gallery.sh
+<folder> kit` draws them all on one picture.
+
+## The shell
+
+- **Sidebar**: a strap of dark hide, stitched down its edge. The page shown
+  is on a leather tag; a stud glows where something runs.
+- **Strap** across the top: what runs with its molten bar and time left;
+  meters, coins, bank, Menu. The same on every page.
+- **Head**: the lamp, the page's name and its skill. A page where something
+  is done shows its painted place behind them; a page of tables or slots
+  keeps the bench, for the room.
+- **Page**: cards lie on the bench; everything else is on one sheet of
+  leather.
+- **Modals**: a question is a leather patch, a report a sheet of vellum.
+- **Toasts**: leather tags at the bottom right, sliding in.
+
+Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
+the trader's cart, and the homestead for every other page.
+
+## States
+
+| State | How it looks |
+| ----- | ------------ |
+| Over | a wash of light; a card or a slot gets a line of flame too |
+| Held | a button's bevel turns over and its words go down two pixels |
+| Chosen | a lit tag, or a lit tray |
+| Running | bright corners, lit stitches, light behind |
+| Locked | grey stitches, dim words, the reason in rust |
+
+## Motion
+
+From the clock alone, so any moment can be drawn and tested: the lamp
+flickers about five times a second between nine tenths and full; a gain
+rises 32 pixels, fast then slow; a toast slides in over 12 ticks; a
+fantastic item's rim breathes.
+
+To come with the pages: the lamp fading in and out, the level struck like a
+stamp with sparks, a bar that cools when an attempt fails, and a setting
+that stills all of it.
+
+## Originality
+
+Every material, frame, mark and scene is drawn by the project's own script
+from noise and shapes; the icons are bought (Clockwork Raven). Nothing was
+traced or sampled. The sidebar of skills and the slot grid are the genre's;
+the lamp, the hallmarks, the vellum and the boarded slots are ours.

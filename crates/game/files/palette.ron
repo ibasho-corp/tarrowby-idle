@@ -1,39 +1,79 @@
-// Wurmvor Idle's colors by name: the engine's (its screens and widgets draw
+// The game's colors by name: the engine's (its screens and widgets draw
 // with them), then the game's own roles (`skin::Ink`), which its skins
-// paint with. Earthy and our own: moss, bark, iron, parchment, ash and
-// ochre, and the quality bands, lowest first. A test checks every role is
-// here and that no two bands share a colour.
+// paint with. The look is the workshop by lamplight
+// (`docs/design/look.md`, which says what each is for and its contrast on
+// each material): hide, leather, oak and copper, with verdigris for what
+// is gained and flame for what is running. A test checks every role is
+// here, that no two quality bands share a colour, and that text reads on
+// the materials it is used on.
 {
     // The engine's.
-    "text": "#e6d8b8",
-    "text_dim": "#8c8070",
-    "panel": "#1d1913",
-    "border": "#6b5a44",
-    "highlight": "#e0a840",
-    "warning": "#d0583a",
-    "focus": "#9cc46a",
-    "background": "#110e0a",
-    "accent": "#7f9f52",
-    "bright": "#fff4dc",
+    "text": "#f2e2c0",
+    "text_dim": "#b09474",
+    "panel": "#331d13",
+    "border": "#5a3e29",
+    "highlight": "#ffd07a",
+    "warning": "#f08a66",
+    "focus": "#ffd07a",
+    "background": "#22160e",
+    "accent": "#8cc8ac",
+    "bright": "#fff0c0",
     // A key's name in a hint ("{Confirm} play"): no `key_bg`, so the
     // cells behind it stay the line's.
-    "key": "#d8b878",
+    "key": "#f0a868",
 
-    // The game's roles.
-    "moss": "#6f8f4a",
-    "bark": "#8a6440",
-    "iron": "#8a96a0",
-    "parchment": "#e6d8b8",
-    "ash": "#6a645c",
-    "ochre": "#d49a3a",
+    // Text on dark.
+    "parchment": "#f2e2c0",
+    "tan": "#ceb08a",
+    "ash": "#b09474",
+    "copper": "#f0a868",
+    "ochre": "#ffd07a",
+    "moss": "#8cc8ac",
+    "bark": "#c8965e",
+    "iron": "#b8b0a4",
+
+    // The materials, flat, for where there is no picture of them.
+    "shade": "#0c0704",
+    "hide": "#1a110b",
+    "tag": "#5a3622",
+    "vellum": "#dfc89e",
     // The empty part of a bar or a pip.
-    "well": "#2a241c",
+    "well": "#160e09",
+
+    // Text on vellum, and on a copper button.
+    "script": "#2e1c10",
+    "script_dim": "#5a3c22",
+    "script_coin": "#6a3210",
+    "script_danger": "#7a2410",
+    "script_rule": "#b0905c",
+
+    // Buttons' faces, and the light on a copper one's letters.
+    "button": "#c27a42",
+    "button_quiet": "#4d301f",
+    "button_off": "#281b13",
+    "glint": "#f6c890",
+
+    // Bars, each four bands from its top: work, molten; what is kept,
+    // verdigris; wounds.
+    "heat_tip": "#fff0c0",
+    "heat_1": "#ffdf9a",
+    "heat_2": "#f2a44a",
+    "heat_3": "#d4742c",
+    "heat_4": "#8e411c",
+    "grow_1": "#b6e0c8",
+    "grow_2": "#6fae92",
+    "grow_3": "#4b8a70",
+    "grow_4": "#2c5a48",
+    "wound_1": "#ffb08a",
+    "wound_2": "#d8583a",
+    "wound_3": "#a03420",
+    "wound_4": "#5c1c12",
 
     // Quality bands: below 20, 20, 40, 60, 80, 95.
-    "ql_grey": "#9a968e",
-    "ql_green": "#6fbf5a",
-    "ql_blue": "#5a96d8",
-    "ql_purple": "#a47ad8",
-    "ql_orange": "#e0863a",
-    "ql_gold": "#f0cc50",
+    "ql_grey": "#b8b0a4",
+    "ql_green": "#8cc8a0",
+    "ql_blue": "#92bce8",
+    "ql_purple": "#c8a2e6",
+    "ql_orange": "#f09a54",
+    "ql_gold": "#f6d468",
 }
