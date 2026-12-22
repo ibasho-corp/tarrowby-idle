@@ -1,0 +1,38 @@
+#![enable(implicit_some)]
+// What the pacing bots are judged by (`crates/game/examples/balance.rs`):
+//
+//   cargo run --release -p wurmvor-idle --example balance
+//
+// Stand-ins, invented, for the public stand-in content: they say where to
+// look, and a miss fails nothing. `marks`: the median (p50) wall time of a
+// persona's mark lies between `from` and `to`. `dull`: the median longest
+// stretch at the screen with nothing new, in the window that ends at
+// `window`, is at most `most`.
+(
+    marks: [
+        // The casual's first hour: docs/design/progression.md §7.
+        (persona: "casual", mark: "whole", to: "3m"),
+        (persona: "casual", mark: "got.lump_iron", to: "10m"),
+        (persona: "casual", mark: "kill", to: "25m"),
+        (persona: "casual", mark: "made_tool", to: "35m"),
+        (persona: "casual", mark: "tool_ql.20", to: "60m"),
+        // One skill, trained alone: docs/design/skills.md, "Pace targets",
+        // from half to twice the hours it says.
+        (persona: "woodcutting", mark: "skill.woodcutting.10", from: "15m", to: "1h"),
+        (persona: "woodcutting", mark: "skill.woodcutting.20", from: "1h", to: "4h"),
+        (persona: "woodcutting", mark: "skill.woodcutting.30", from: "2.5h", to: "10h"),
+        (persona: "woodcutting", mark: "skill.woodcutting.50", from: "10h", to: "40h"),
+        (persona: "woodcutting", mark: "skill.woodcutting.70", from: "27h", to: "110h"),
+        (persona: "mining", mark: "skill.mining.10", from: "15m", to: "1h"),
+        (persona: "mining", mark: "skill.mining.20", from: "1h", to: "4h"),
+        (persona: "mining", mark: "skill.mining.30", from: "2.5h", to: "10h"),
+        (persona: "mining", mark: "skill.mining.50", from: "10h", to: "40h"),
+        (persona: "mining", mark: "skill.mining.70", from: "27h", to: "110h"),
+    ],
+    dull: [
+        (window: "10m", most: "3m"),
+        (window: "1h", most: "10m"),
+        (window: "1d", most: "45m"),
+        (window: "7d", most: "3h"),
+    ],
+)
