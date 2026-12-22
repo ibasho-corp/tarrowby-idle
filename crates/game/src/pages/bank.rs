@@ -2,8 +2,8 @@
 //! instance as a slot of a grid, a search box, tabs by kind of item, and
 //! the picked slot's detail with its sale buttons.
 //!
-//! A slot is 6 × 3 cells: the item's icon and count, its quality, and a
-//! bar of its quality band under them (a thin damage bar for a damaged
+//! A slot is 10 × 5 cells: the item's icon, large, its quality and count
+//! under it, and a bar of its quality band under them (a thin damage bar for a damaged
 //! tool, a frame in its rarity's ink). The engine has no slot grid yet
 //! (engine 2354, proposal P10), so the grid is the game's own; the shell
 //! scrolls it by its rows ([`crate::shell::scroll`]).
@@ -39,9 +39,9 @@ use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
 /// A slot's width in cells.
-pub const SLOT_W: i32 = 6;
+pub const SLOT_W: i32 = 10;
 /// A slot's height in cells.
-pub const SLOT_H: i32 = 3;
+pub const SLOT_H: i32 = 5;
 /// The detail pane's width in cells.
 pub const DETAIL_COLS: i32 = 40;
 /// The search box's width in cells.
@@ -252,7 +252,7 @@ pub struct BankLayout {
 impl BankLayout {
     /// The bank in `page` (its frame included).
     pub fn of(page: &Region) -> Self {
-        let inner = page.inset(1);
+        let inner = page.framed();
         let rows = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
         let top = rows[0].split_cols(&[Size::Cells(SEARCH_COLS), Size::Cells(2), Size::Fill]);
         let body = rows[2].split_cols(&[Size::Fill, Size::Cells(1), Size::Cells(DETAIL_COLS)]);

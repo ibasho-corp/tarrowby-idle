@@ -11,7 +11,8 @@
 //! which only a key closes (ADR-0011): the world's Settings page has what
 //! it had. The question's answers are clicked too.
 //!
-//! It builds a [`TitleView`] (plain data) and paints it with glyphs:
+//! It builds a [`TitleView`] (plain data) and paints it, its name in the
+//! skin's modal frame ([`crate::skin::of`]):
 //! tests of what it shows read the view. Its rows follow the console's
 //! height ([`block_top`]): the box, the subtitle and the menu stay
 //! together in the middle, on a console of 15 rows too.
@@ -24,7 +25,8 @@ use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 use crate::fmt::Fmt;
 use crate::session;
 use crate::session::saves::{self, SaveHead};
-use crate::skin::widget;
+use crate::shell::layout::Region;
+use crate::skin::{self, FrameKind, Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::{Data, clock};
@@ -237,13 +239,10 @@ impl Screen<Data> for Title {
         let top = block_top(buf, menu_h);
         let width = i32::try_from(view.title.chars().count()).unwrap_or(0) + 6;
         let x = (i32::from(buf.width()) - width).max(0) / 2;
-        buf.draw_box(
-            Rect::new(x, top, width, 3),
-            BoxStyle::Double,
-            c(EngineColor::Border),
-            bg,
-        );
-        print_centered(buf, top + 1, &view.title, c(EngineColor::Highlight), bg);
+        let boxed = Region::new(Rect::new(x, top, width, 3), buf.spec().cell_px());
+        skin::of(&ctx.game).frame(FrameKind::Modal, &boxed, &Look::of(ctx), buf);
+        let panel = c(EngineColor::Panel);
+        print_centered(buf, top + 1, &view.title, c(EngineColor::Highlight), panel);
         // The question takes the menu's place: only its answers are there
         // to click.
         if let Some(asking) = &view.asking {

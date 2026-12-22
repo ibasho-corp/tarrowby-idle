@@ -18,7 +18,7 @@ const SET_COLS: i32 = 30;
 /// A column of the tree, in cells, with its gap.
 const TREE_COLS: i32 = 32;
 /// The gap after a tree column.
-const GAP: i32 = 2;
+const GAP: i32 = 1;
 
 /// Paints `view` in `body` (the page's inside).
 pub fn paint(

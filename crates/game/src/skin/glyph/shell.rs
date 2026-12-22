@@ -1,8 +1,8 @@
-//! The glyph skin's painter of the whole shell (architecture §13.5): the
-//! ground, the sidebar ([`super::sidebar`]), the header
-//! ([`super::header`]), the page's frame and its body (its page's
+//! The painter of the whole shell (architecture §13.5), through whichever
+//! skin it is given: the ground, the page's frame and its body (its page's
 //! painter: [`super::cards`], [`super::workbench`], the log in
-//! [`super::toasts`]), the hint row; then over the page the modal ([`super::modal`]), and the floaters and
+//! [`super::toasts`]), the sidebar ([`super::sidebar`]), the header
+//! ([`super::header`]), the hint row; then over the page the modal ([`super::modal`]), and the floaters and
 //! toasts ([`super::toasts`]), which stay live over a modal; and last what
 //! the pointer is over, lit ([`super::hover`]).
 
@@ -69,12 +69,10 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let ground = look.ink(Ink::Ground);
-    buf.fill_rect(buf.bounds(), Cell::new(' ', look.ink(Ink::Text), ground));
-    super::sidebar::paint(skin, &view.sidebar, &layout.sidebar, look, buf);
-    super::header::paint(skin, &view.header, &layout.header, look, buf);
+    let ground = Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Ground));
+    buf.fill_rect(buf.bounds(), ground);
     skin.frame(FrameKind::Panel, &layout.page, look, buf);
-    let body = layout.page.inset(1);
+    let body = layout.page.framed();
     match &view.page {
         PageView::Cards(cards) => super::cards::paint(skin, cards, view.scroll, &body, look, buf),
         PageView::Workbench(bench) => {
@@ -94,6 +92,15 @@ pub fn paint(
         PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}
     }
+    // A modal darkens the page, pictures and all, before the parts that
+    // stay lit are painted beside it.
+    if view.modal.is_some() {
+        buf.fade(super::modal::DIM);
+    }
+    buf.fill_rect(layout.header.cells, ground);
+    buf.fill_rect(layout.hint.cells, ground);
+    super::sidebar::paint(skin, &view.sidebar, &layout.sidebar, look, buf);
+    super::header::paint(skin, &view.header, &layout.header, look, buf);
     let hint = layout.hint.cells;
     let ink = look.ink(Ink::Dim);
     print_to(

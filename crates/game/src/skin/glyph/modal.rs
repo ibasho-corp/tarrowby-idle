@@ -1,7 +1,7 @@
-//! The glyph skin's modal: the page dimmed under it (one `MODAL` hit, the
-//! outside, whose click closes it), a double-edged box sized to its body
-//! in the middle of the page, its title on the top edge and its close mark
-//! at the top right, its body, and its buttons along its foot, each a
+//! The modal's painter: over the page (one `MODAL` hit, the outside, whose
+//! click closes it; [`super::shell`] darkened it by [`DIM`]), a modal's
+//! frame sized to its body in the middle of the page, its title at the top
+//! left and its close mark at the top right, its body, and its buttons along its foot, each a
 //! `MODAL` hit of its index.
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
@@ -35,11 +35,10 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    buf.dim(page.cells, DIM);
     target(buf, page, widget::MODAL, hit::OUTSIDE);
     let rows = match &view.body {
         ModalBody::Away(_) => modal.cells.h,
-        ModalBody::CatchingUp(_) => 7,
+        ModalBody::CatchingUp(_) => 8,
         ModalBody::Confirm(_) | ModalBody::Quantity(_) | ModalBody::StorageFull(_) => 9,
     };
     let width = match &view.body {
@@ -61,8 +60,8 @@ pub fn paint(
     let (x, right) = (i.x + 1, i.x + i.w - 1);
     match &view.body {
         ModalBody::CatchingUp(bar) => {
-            print_to(buf, x, i.y + 1, right, &bar.note, look.ink(Ink::Text));
-            let at = Region::new(Rect::new(x, i.y + 3, right - x, 1), boxed.cell);
+            print_to(buf, x, i.y + 2, right, &bar.note, look.ink(Ink::Text));
+            let at = Region::new(Rect::new(x, i.y + 4, right - x, 1), boxed.cell);
             let (done, total) = (scale(bar.done, bar.total), scale(bar.total, bar.total));
             skin.bar(at.px(), done, total, Ink::Moss, look, buf);
         }
@@ -71,7 +70,7 @@ pub fn paint(
             lines(
                 std::slice::from_ref(&confirm.question),
                 x,
-                i.y + 1,
+                i.y + 2,
                 right,
                 look,
                 buf,
@@ -80,9 +79,9 @@ pub fn paint(
         ModalBody::Quantity(quantity) => {
             let line = format!("{} / {}", quantity.count_text, quantity.max);
             let mid = x + (right - x - cols(&line)) / 2;
-            print_to(buf, mid, i.y + 2, right, &line, look.ink(Ink::Parchment));
+            print_to(buf, mid, i.y + 3, right, &line, look.ink(Ink::Parchment));
         }
-        ModalBody::StorageFull(text) => lines(text, x, i.y + 1, right, look, buf),
+        ModalBody::StorageFull(text) => lines(text, x, i.y + 2, right, look, buf),
     }
     buttons(&view.buttons, &boxed, look, buf);
 }
@@ -124,26 +123,25 @@ pub fn wrap(text: &str, width: i32) -> Vec<String> {
     out
 }
 
-/// `title` on the top edge of `boxed`.
+/// `title` at the top left of `boxed`, inside its frame.
 pub fn heading(title: &str, boxed: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let b = boxed.cells;
     let right = b.x + b.w - 6;
-    let title = format!(" {title} ");
-    print_to(buf, b.x + 2, b.y, right, &title, look.ink(Ink::Parchment));
+    print_to(buf, b.x + 2, b.y + 1, right, title, look.ink(Ink::Ochre));
 }
 
-/// The close mark `mark` at the right end of `boxed`'s top edge: a button
+/// The close mark `mark` at the top right of `boxed`, inside its frame: a button
 /// three cells wide at least, the `MODAL` hit [`hit::CLOSE`].
 pub fn close_mark(mark: &str, boxed: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let b = boxed.cells;
     let w = cols(mark) + 2;
-    let r = Region::new(Rect::new(b.x + b.w - 1 - w, b.y, w, 1), boxed.cell);
+    let r = Region::new(Rect::new(b.x + b.w - 2 - w, b.y + 1, w, 1), boxed.cell);
     let ground = Cell::new(' ', look.ink(Ink::Ochre), look.ink(Ink::Well));
     buf.fill_rect(r.cells, ground);
     print_to(
         buf,
         r.cells.x + 1,
-        b.y,
+        b.y + 1,
         r.right(),
         mark,
         look.ink(Ink::Ochre),
@@ -171,7 +169,7 @@ fn buttons(buttons: &[ButtonView], boxed: &Region, look: &Look, buf: &mut GlyphB
 /// its summary leaves above the buttons.
 pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
     let summary = i32::try_from(view.summary.len()).unwrap_or(0);
-    usize::try_from((modal.cells.h - 6 - summary).max(0)).unwrap_or(0)
+    usize::try_from((modal.cells.h - 7 - summary).max(0)).unwrap_or(0)
 }
 
 /// The away report inside `inner`: its summary, then its lists from the
@@ -186,7 +184,7 @@ fn away_body(
 ) {
     let i = inner.cells;
     let (x, right) = (i.x + 1, i.x + i.w - 1);
-    let mut y = i.y + 1;
+    let mut y = i.y + 2;
     for line in &view.summary {
         print_to(buf, x, y, right, line, look.ink(Ink::Text));
         y += 1;

@@ -7,9 +7,13 @@
 use std::collections::BTreeMap;
 
 use game::shell::layout::Region;
-use game::skin::{FrameKind, Look, Skin, chosen};
+use game::shell::modal::hit;
+use game::skin::{FrameKind, Look, Skin, chosen, widget};
 use shuyi::prelude::{Cell, GlyphBuffer, Layer, Rect, Rgb};
+use shuyi::ui::frame::Sprite;
 use shuyi_cli::prelude::encode_png;
+
+use crate::{click_hit, click_key};
 
 /// A `cols × rows` sheet of `side`-pixel cells, each one solid colour.
 fn sheet(cols: u32, rows: u32, side: u32) -> Vec<u8> {
@@ -47,7 +51,7 @@ fn buffer() -> GlyphBuffer {
 
 /// What `skin` paints for an icon with a picture in the test layer, one
 /// without, and a panel frame: the sprites, in order.
-fn paint(skin: &dyn Skin, look: &Look) -> (Vec<shuyi::ui::frame::Sprite>, GlyphBuffer) {
+fn paint(skin: &dyn Skin, look: &Look) -> (Vec<Sprite>, GlyphBuffer) {
     let mut buf = buffer();
     skin.icon("coins", None, 1, 1, look, &mut buf);
     skin.icon("page.log", None, 4, 1, look, &mut buf);
@@ -123,4 +127,66 @@ fn a_layer_of_art_with_a_bad_icon_file_says_where() {
     assert_eq!(text.len(), 1, "{text:?}");
     assert!(text[0].contains("skin/icons.ron:3: "), "{text:?}");
     assert!(text[0].contains("cell 99 is past the 8 cells"), "{text:?}");
+}
+
+/// Test art for what the first page, its bank and the modals paint.
+const ART: &str = r#"(
+    sheets: { "test": (image: "skin/test/sheet.png", cell: (16, 16)) },
+    icons: { "item.log": Cell("test", 1), "page.woodcutting": Cell("test", 2) },
+    frames: { "modal": (picture: File("skin/test/frame.png"), borders: (4, 4, 4, 4)) },
+)"#;
+
+/// The sprites of cell `cell` of the test sheet's first row in the frame
+/// `h` shows.
+fn of_cell(h: &crate::H, cell: i32) -> Vec<Sprite> {
+    let mut sprites = h.game().buffer().sprites();
+    let src = Rect::new(cell * 16, 0, 16, 16);
+    sprites.retain(|s| s.image.path() == "skin/test/sheet.png" && s.src == src);
+    sprites
+}
+
+#[test]
+fn every_screen_paints_through_the_skin_of_the_games_files() {
+    let mut h = game_with(ART).harness();
+    let framed = |h: &crate::H| {
+        let sprites = h.game().buffer().sprites();
+        sprites
+            .iter()
+            .any(|s| s.image.path() == "skin/test/frame.png")
+    };
+    assert!(framed(&h), "the title's frame");
+    click_key(&mut h, "title.new_game");
+    assert!(!framed(&h));
+    // The page's icon: at 1x in the sidebar, at 2x in the header.
+    let mut sides: Vec<i32> = of_cell(&h, 2).iter().map(|s| s.dest.w).collect();
+    sides.sort_unstable();
+    assert_eq!(sides, [16, 32]);
+    // The cards' logs, large.
+    let logs = of_cell(&h, 1);
+    assert_eq!(logs.len(), 3, "a card for each tree");
+    assert!(logs.iter().all(|s| s.dest.w == 64 && s.dest.h == 64));
+    click_hit(&mut h, widget::HEADER, game::view::header::MENU);
+    assert!(framed(&h), "the menu's frame");
+    // Another game's files give another skin.
+    let h = game_with("()").harness();
+    assert_eq!(h.game().buffer().sprites(), Vec::<Sprite>::new());
+}
+
+#[test]
+fn a_modal_darkens_the_pages_pictures_and_covers_them() {
+    let mut h = game_with(ART).harness();
+    click_key(&mut h, "title.new_game");
+    let lit = of_cell(&h, 2);
+    h.show_debug("show_full");
+    h.steps(1);
+    assert!(of_cell(&h, 1).iter().all(|s| s.brightness < 255));
+    assert_eq!(of_cell(&h, 2), lit, "the sidebar and the header stay lit");
+    let hits = h.game().buffer().hits();
+    let found = hits
+        .iter()
+        .find(|x| x.widget == widget::MODAL && x.item == hit::BOX);
+    let boxed = found.map_or_else(|| panic!("no box"), |x| x.rect);
+    for sprite in of_cell(&h, 1) {
+        assert!(sprite.clip.intersect(&boxed).is_none(), "{sprite:?}");
+    }
 }

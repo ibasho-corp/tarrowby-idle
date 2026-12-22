@@ -119,7 +119,7 @@ impl SidebarParts {
     /// rows.
     pub fn of(region: &Region, footer: usize) -> SidebarParts {
         let footer = i32::try_from(footer).unwrap_or(0);
-        let rows = region.inset(1).split_rows(&[
+        let rows = region.framed().split_rows(&[
             Size::Cells(1),
             Size::Cells(1),
             Size::Fill,
@@ -486,10 +486,10 @@ mod tests {
     fn the_parts_fill_the_sidebar_inside_its_frame() {
         let region = Region::new(Rect::new(0, 0, 28, 45), (6, 12));
         let parts = SidebarParts::of(&region, 3);
-        assert_eq!(parts.title.cells, Rect::new(1, 1, 26, 1));
-        assert_eq!(parts.list.cells, Rect::new(1, 3, 26, 37));
+        assert_eq!(parts.title.cells, Rect::new(2, 1, 24, 1));
+        assert_eq!(parts.list.cells, Rect::new(2, 3, 24, 37));
         assert_eq!(parts.rule.cells.y, 40);
-        assert_eq!(parts.footer.cells, Rect::new(1, 41, 26, 3));
+        assert_eq!(parts.footer.cells, Rect::new(2, 41, 24, 3));
         assert_eq!(parts.list_rows(), 37);
     }
 }

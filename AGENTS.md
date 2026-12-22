@@ -348,6 +348,7 @@ and its workflows' artifacts, are anyone's.
 | `LICENSE`, `THIRD_PARTY_ASSETS.md` | Proprietary source-available license; registry of shipped third-party assets |
 | `.claude/skills/`, `.agents/skills/` | Skills, and their Codex loaders (`scripts/sync-agent-skills.ps1`) |
 | `crates/game/` | The game: its files, screens, look and tools; `crates/rules/` will hold the pure rules |
+| `scripts/gallery.sh` | `bash scripts/gallery.sh <folder>` draws every page and state of the game, to look at (never into this repository) |
 | `shuyi.ron` | The project file of `cargo shuyi <command>` |
 | `private/` | **Git-ignored**: the private repository's checkout (above) |
 

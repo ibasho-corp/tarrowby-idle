@@ -6,7 +6,8 @@
 //! primitives, which [`glyph::GlyphSkin`] paints with the font's glyphs,
 //! pixel rectangles and the palette, and [`picture::PictureSkin`] with
 //! the pictures `files/skin/icons.ron` names, the glyph skin's for the
-//! rest. [`chosen`] picks one at start.
+//! rest. [`chosen`] picks one from the game's files, and every screen
+//! paints with [`of`] its data's.
 //!
 //! Colour is never the only cue: a quality band's colour goes with the
 //! number in the detail, a locked card with its words.
@@ -14,7 +15,11 @@
 pub mod glyph;
 pub mod picture;
 
-use shuyi::prelude::{ContentError, Ctx, EngineColor, GlyphBuffer, Rgb};
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use rules::Content;
+use shuyi::prelude::{ContentError, Ctx, EngineColor, GlyphBuffer, Rect, Rgb};
 use shuyi::ui::frame::{Palette, PxRect, WidgetKey};
 
 use crate::Data;
@@ -311,6 +316,49 @@ pub fn chosen(data: &Data) -> Result<Box<dyn Skin + Send + Sync>, Vec<ContentErr
         Some(picture) => Ok(Box::new(picture)),
         None => Ok(Box::new(glyph)),
     }
+}
+
+/// A skin as the screens hold it.
+pub type SharedSkin = Arc<dyn Skin + Send + Sync>;
+
+thread_local! {
+    /// The skin last given by [`of`], with the content it came with: a
+    /// game's data builds its own, so another's (or a reloaded one's)
+    /// chooses again.
+    static LAST: RefCell<Option<(Arc<Content>, SharedSkin)>> = const { RefCell::new(None) };
+}
+
+/// The skin of `data`'s files ([`chosen`]), chosen once and kept while its
+/// content is the same. Icon files that don't read (a test of the game's
+/// files names their problems) paint with glyphs.
+pub fn of(data: &Data) -> SharedSkin {
+    LAST.with_borrow_mut(|last| {
+        if let Some((content, skin)) = last
+            && Arc::ptr_eq(content, &data.own)
+        {
+            return skin.clone();
+        }
+        let skin: SharedSkin = match chosen(data) {
+            Ok(skin) => skin.into(),
+            Err(_) => Arc::new(GlyphSkin::game().clone()),
+        };
+        *last = Some((data.own.clone(), skin.clone()));
+        skin
+    })
+}
+
+/// The icon `id` as big as fits in the `cells` of a console whose cells
+/// are `cell` pixels ([`Skin::icon_in`]).
+pub fn icon_over(
+    skin: &dyn Skin,
+    id: &str,
+    ink: Option<Ink>,
+    cells: Rect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let at = Region::new(cells, buf.spec().cell_px()).px();
+    skin.icon_in(id, ink, at, look, buf);
 }
 
 /// Records `r` as `widget`'s `item` for the pointer (`buf.hit`): every

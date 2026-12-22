@@ -14,7 +14,8 @@
 //! top: the wall clock's gap. The view is built again, so the tools'
 //! scene (`play.ron`'s `/scene/data/...`) shows the frame's outcome.
 //!
-//! It draws through the glyph skin ([`crate::skin::glyph::shell`]); tests
+//! It draws through the skin of the game's files ([`crate::skin::of`]),
+//! laid out by [`crate::skin::glyph::shell`]; tests
 //! read [`Shell::view`], never its cells.
 
 #[cfg(feature = "tools")]
@@ -40,7 +41,6 @@ use crate::fmt::Fmt;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{bank, combat};
 use crate::session::{FrameOut, Session, saves};
-use crate::skin::glyph::GlyphSkin;
 use crate::skin::{Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
@@ -337,7 +337,13 @@ impl Shell {
             .filter(|id| cheats::ALL.contains(id))
             .map(str::to_owned)
             .collect();
+        let clicking =
+            !self.script.is_empty() || ctx.debug_view.on().any(|id| id.starts_with(cheats::CLICK));
         for id in on {
+            // Time passes once the clicks asked for with it are played.
+            if id == cheats::AWAY_1H && clicking {
+                continue;
+            }
             ctx.debug_view.set(&id, false);
             cheats::run(&mut self.session, &id);
         }
@@ -350,6 +356,18 @@ impl Shell {
         for id in clicks {
             ctx.debug_view.set(&id, false);
             self.script.extend(cheats::clicks(&id));
+        }
+        let shows: Vec<String> = ctx
+            .debug_view
+            .on()
+            .filter(|id| id.starts_with(cheats::SHOW))
+            .map(str::to_owned)
+            .collect();
+        for id in shows {
+            ctx.debug_view.set(&id, false);
+            let Shell { session, ui, .. } = self;
+            let text = Text::over(ctx, &session.sim.content.text);
+            cheats::show(ui, &session.sim, &text, &id);
         }
     }
 
@@ -440,7 +458,8 @@ impl Screen<Data> for Shell {
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
         let look = Look::of(ctx);
         let layout = ShellLayout::of(buf);
-        crate::skin::glyph::shell::paint(GlyphSkin::game(), &self.view, &layout, &look, buf);
+        let skin = crate::skin::of(&ctx.game);
+        crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {

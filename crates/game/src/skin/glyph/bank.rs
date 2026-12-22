@@ -5,9 +5,9 @@
 //! (`BUTTON`, items 1 on), and an open item menu beside its slot (`MODAL`,
 //! one per row).
 //!
-//! A slot is its icon and count, its quality under them, and a pixel bar
-//! of its quality band along its foot, a thinner red one under it for
-//! damage; a rarity is a pixel frame in its ink, a lock a pip in the
+//! A slot is a card frame round its icon, its count over the icon's foot,
+//! its quality under it, and a pixel bar of its quality band along its foot, a thinner red
+//! one under it for damage; a rarity is a pixel frame in its ink, a lock a pip in the
 //! top-right corner, a new slot a pip in the top-left, the picked slot a
 //! lit ground.
 
@@ -21,11 +21,16 @@ use crate::pages::bank::{BankLayout, BankView, SEARCH_BOX, SLOT_H, SLOT_W, SlotM
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
 use crate::view::{ButtonView, ScrollView};
 
 /// The item menu's width in cells.
 const MENU_COLS: i32 = 26;
+/// The rows of the item menu that aren't its buttons: its edges, and the
+/// close mark's.
+const MENU_OTHER_ROWS: i32 = 3;
+/// The picked item's icon, in cells: 96 pixels square.
+const LARGE: (i32, i32) = (12, 6);
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
 
@@ -46,7 +51,7 @@ pub fn menu_region(view: &BankView, first: usize, layout: &BankLayout) -> Option
     let menu = view.menu.as_ref()?;
     let n = usize::from(menu.slot).checked_sub(first)?;
     let slot = layout.slot(i32::try_from(n).ok()?);
-    let h = i32::try_from(menu.rows.len()).unwrap_or(0) + 2;
+    let h = i32::try_from(menu.rows.len()).unwrap_or(0) + MENU_OTHER_ROWS;
     let x = if slot.right() + MENU_COLS <= layout.detail.right() {
         slot.right()
     } else {
@@ -102,7 +107,9 @@ pub fn paint(
         skin.frame(FrameKind::Modal, &r, look, buf);
         target(buf, &r, widget::MODAL, hit::BOX);
         close_mark(&menu.close, &r, look, buf);
-        rows(&menu.rows, &r.inset(1), widget::MODAL, 0, look, buf);
+        let i = r.inset(1).cells;
+        let under = Region::new(Rect::new(i.x, i.y + 1, i.w, i.h - 1), r.cell);
+        rows(&menu.rows, &under, widget::MODAL, 0, look, buf);
     }
 }
 
@@ -165,44 +172,44 @@ fn paint_slot(
     buf: &mut GlyphBuffer,
 ) {
     let inner = Rect::new(r.cells.x, r.cells.y, SLOT_W - 1, SLOT_H);
-    let ground = if slot.has(SlotMark::Selected) {
-        Ink::Edge
+    let cell = Region::new(inner, r.cell);
+    let kind = if slot.has(SlotMark::Selected) {
+        FrameKind::Active
     } else {
-        Ink::Well
+        FrameKind::Card
     };
-    buf.fill_rect(inner, Cell::new(' ', look.ink(Ink::Text), look.ink(ground)));
-    let (x, y, end) = (inner.x, inner.y, inner.x + inner.w);
-    skin.icon(&slot.icon.id, None, x, y, look, buf);
-    let count_x = (end - cols(&slot.count)).max(x + 1);
-    buf.print_fg(count_x, y, &slot.count, look.ink(Ink::Parchment));
-    print_to(
-        buf,
-        x,
-        y + 1,
-        end,
-        &slot.ql,
-        look.ink(Ink::of_ql(slot.ql_raw)),
-    );
+    skin.frame(kind, &cell, look, buf);
+    let (x, y, end) = (inner.x + 1, inner.y + 3, inner.x + inner.w - 1);
+    let px = cell.px();
+    let icon = Rect::new(px.x, px.y + 5, px.w, 3 * r.cell.1);
+    skin.icon_in(&slot.icon.id, None, icon, look, buf);
+    let count_x = (end - cols(&slot.count)).max(x);
+    print_to(buf, x, y, end, &slot.ql, look.ink(Ink::of_ql(slot.ql_raw)));
+    if !slot.count.is_empty() {
+        // Over the icon's foot, on a plate of its own so it reads.
+        let plate = Rect::new(count_x, y - 1, cols(&slot.count), 1);
+        let plate = Region::new(plate, r.cell).px();
+        buf.add_overlay(Overlay::new(plate, look.ink(Ink::Well), Layer::Under));
+        buf.print_fg(count_x, y - 1, &slot.count, look.ink(Ink::Parchment));
+    }
     if !marks {
         return;
     }
-    let cell = Region::new(inner, r.cell);
-    let px = cell.px();
-    let foot = px.y + px.h - r.cell.1 / 2;
-    let bar = Rect::new(px.x + 1, foot - 2, px.w - 2, 3);
+    let foot = px.y + px.h - r.cell.1;
+    let bar = Rect::new(px.x + 8, foot + 1, px.w - 16, 3);
     // The band is the cue (the number is above it): a full bar in its ink.
     skin.bar(bar, 1, 1, Ink::of_ql(slot.ql_raw), look, buf);
     if let Some(damage) = slot.damage {
-        let thin = Rect::new(px.x + 1, foot + 2, px.w - 2, 1);
+        let thin = Rect::new(px.x + 8, foot + 5, px.w - 16, 1);
         skin.bar(thin, u32::from(damage), 100, Ink::Danger, look, buf);
     }
-    let pip = 3;
+    let (pip, edge) = (4, 8);
     if slot.has(SlotMark::Locked) {
-        let at = Rect::new(px.x + px.w - pip - 1, px.y + 1, pip, pip);
+        let at = Rect::new(px.x + px.w - pip - edge, px.y + edge, pip, pip);
         buf.add_overlay(Overlay::new(at, look.ink(Ink::Iron), Layer::Over));
     }
     if slot.has(SlotMark::New) {
-        let at = Rect::new(px.x + 1, px.y + 1, pip, pip);
+        let at = Rect::new(px.x + edge, px.y + edge, pip, pip);
         buf.add_overlay(Overlay::new(at, look.ink(Ink::Moss), Layer::Over));
     }
     if let Some(ink) = rarity_ink(slot.rarity) {
@@ -247,11 +254,13 @@ fn detail(skin: &dyn Skin, view: &BankView, r: &Region, look: &Look, buf: &mut G
     let Some(d) = &view.detail else {
         return;
     };
-    let inner = r.inset(1);
+    let inner = r.framed();
     let (x, end) = (inner.cells.x, inner.right());
     let mut y = inner.cells.y;
-    skin.icon(&d.icon.id, None, x, y, look, buf);
-    print_to(buf, x + 2, y, end, &d.name, look.ink(Ink::Ochre));
+    let icon = Rect::new(x + (end - x - LARGE.0) / 2, y, LARGE.0, LARGE.1);
+    icon_over(skin, &d.icon.id, None, icon, look, buf);
+    y += LARGE.1 + 1;
+    print_to(buf, x, y, end, &d.name, look.ink(Ink::Ochre));
     y += 1;
     print_to(buf, x, y, end, &d.about, look.ink(Ink::Dim));
     y += 2;
