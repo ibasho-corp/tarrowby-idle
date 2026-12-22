@@ -26,17 +26,17 @@
     "item.handle": "Handle",
     "item.handle.about": "A short grip for a carving knife.",
     "item.small_crate": "Small crate",
-    "item.small_crate.about": "Six planks and a few nails. The trader pays well for these.",
+    "item.small_crate.about": "Made from planks and nails. Sells for a good price.",
 
     // Stone and metal goods.
     "item.rock_shard": "Rock shards",
-    "item.rock_shard.about": "Chips from the rock face. Worth next to nothing.",
+    "item.rock_shard.about": "Broken stone from the rock face. Sells for very little.",
     "item.ore_{m}": "{M} ore",
     "item.ore_{m}.about": "{M}, still stuck in the rock. Smelt it into a lump.",
     "item.lump_{m}": "{M} lump",
     "item.lump_{m}.about": "{M}, smelted and ready to work.",
     "item.nails": "Iron nails",
-    "item.nails.about": "Small iron nails. Every crate takes four.",
+    "item.nails.about": "Small iron nails. Used to make crates.",
     "item.hatchet_head": "Hatchet head",
     "item.hatchet_head.about": "Fit it to a shaft to make a hatchet.",
     "item.pickaxe_head": "Pickaxe head",
@@ -48,13 +48,13 @@
 
     // Tools.
     "item.hatchet": "Hatchet",
-    "item.hatchet.about": "For chopping trees. Also works on wolves.",
+    "item.hatchet.about": "For chopping down trees. Can also be used as a weapon.",
     "item.pickaxe": "Pickaxe",
     "item.pickaxe.about": "For mining rock and ore.",
     "item.crude_hatchet": "Crude hatchet",
-    "item.crude_hatchet.about": "A sharp rock tied to a stick. Slow, but it was free.",
+    "item.crude_hatchet.about": "A basic hatchet made from a sharp rock and a stick.",
     "item.crude_pickaxe": "Crude pickaxe",
-    "item.crude_pickaxe.about": "A pointy rock for hitting other rocks.",
+    "item.crude_pickaxe.about": "A basic pickaxe made from a pointed rock and a stick.",
     "item.hammer": "Hammer",
     "item.hammer.about": "For forging, and for nailing crates together.",
     "item.carving_knife": "Carving knife",
@@ -72,15 +72,15 @@
 
     // The woodland's drops.
     "item.raw_meat": "Raw meat",
-    "item.raw_meat.about": "Meat, uncooked. The trader will take it.",
+    "item.raw_meat.about": "Uncooked meat. Can be sold.",
     "item.bone": "Bone",
-    "item.bone.about": "Left over from a fight you won.",
+    "item.bone.about": "Dropped by most animals. Can be sold.",
     "item.pelt": "Pelt",
-    "item.pelt.about": "Good for polishing. Used to improve wood and metal.",
+    "item.pelt.about": "Used to polish wood and metal when you improve them.",
     "item.tusk": "Boar tusk",
-    "item.tusk.about": "Taken from an acorn boar. The trader buys them.",
+    "item.tusk.about": "Dropped by acorn boars. Can be sold.",
     "item.bear_claw": "Bear claw",
-    "item.bear_claw.about": "From a moss bear. Yours are shorter.",
+    "item.bear_claw.about": "Dropped by moss bears. Can be sold.",
 
     // Actions.
     "action.fell_{m}": "{M} tree",

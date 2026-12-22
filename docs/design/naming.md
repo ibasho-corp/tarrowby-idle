@@ -165,7 +165,9 @@ labels). Every proposed name here is new and Nick may replace any of them.
 - Say what the thing is for, first. A player reads it to decide whether to
   keep or sell it.
 - Short, plain words, one or two sentences, about 60 characters at most.
-- A joke now and then, in about one item in five, and dry. Never one on each.
+- No jokes and no asides, above all not a short one tacked on as a second
+  sentence. Nick, 2026-12-21, on "From a moss bear. Yours are shorter.":
+  "this is a Claude-ism and I hate it".
 - Not: objects with feelings ("waiting for a shaft"), "the stuff of", a wise
   closing line, two halves that balance, three things in a row for rhythm.
 - One set, one pattern: four tool heads may say the same thing four times.
