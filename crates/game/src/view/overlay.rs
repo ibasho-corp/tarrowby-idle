@@ -140,6 +140,13 @@ impl AwayView {
         [rows(true), rows(false)]
     }
 
+    /// Whether the things are few enough to stand large: beside a list of
+    /// what was learned at least as long.
+    pub fn haul(&self) -> bool {
+        let [things, learned] = self.columns();
+        !things.is_empty() && things.len() * 2 <= learned.len().max(2)
+    }
+
     /// How many rows its longer column has.
     pub fn lines(&self) -> usize {
         self.columns().iter().map(Vec::len).max().unwrap_or(0)

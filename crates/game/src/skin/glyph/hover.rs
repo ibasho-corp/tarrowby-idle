@@ -9,7 +9,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use crate::shell::modal::hit;
 use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
-use crate::view::header::COINS;
+use crate::view::header::{COINS, STAMINA};
 
 /// How strong the wash is.
 const WASH: u8 = 44;
@@ -20,13 +20,31 @@ const FAINT: u8 = 18;
 const BREATH: u64 = 96;
 
 /// Lights `aim`, what the guide says to click next: a copper line round it
-/// that comes and goes.
+/// that comes and goes, or in a row of the sidebar an arrow.
 pub fn aim(skin: &dyn Skin, aim: HoverRef, look: &Look, buf: &mut GlyphBuffer) {
     let Some(at) = buf.hits().iter().rev().find(|h| aim.is(h)).map(|h| h.rect) else {
         return;
     };
     let lit = 40 + motion::pulse(look.now(), BREATH, 150);
     let mut kit = Kit::new(skin, look, buf).over();
+    if aim.widget == widget::SIDEBAR.0 {
+        // A row has no room for a line round it, which would read as a
+        // second page picked: light in the row, and an arrow that nudges it.
+        kit.sheen(at, u8::try_from(lit / 3).unwrap_or(0));
+        let nudge = motion::pulse(look.now(), BREATH / 2, 2) * 2;
+        let (x, mid) = (at.x + 2 + nudge, at.y + at.h / 2);
+        kit.glow(x + 6, mid, 48, u8::try_from(lit).unwrap_or(u8::MAX));
+        for step in 0..5 {
+            let tall = 12 - 2 * step;
+            let bar = Rect::new(x + 2 * step, mid - tall / 2 - 2, 4, tall + 4);
+            kit.fill(bar, Ink::Shade);
+        }
+        for step in 0..5 {
+            let tall = 10 - 2 * step;
+            kit.fill(Rect::new(x + 2 * step, mid - tall / 2, 2, tall), Ink::Lit);
+        }
+        return;
+    }
     kit.sheen(at, u8::try_from(lit / 4).unwrap_or(0));
     let ink = if lit > 120 { Ink::Lit } else { Ink::Copper };
     let round = Rect::new(at.x - 2, at.y - 2, at.w + 4, at.h + 4);
@@ -54,7 +72,7 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
             kit.sheen(found.rect, FAINT);
             kit.outline(found.rect);
         }
-        widget::HEADER if found.item == 0 || found.item == COINS => {}
+        widget::HEADER if matches!(found.item, 0 | COINS | STAMINA) => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
         _ => kit.sheen(found.rect, WASH),
     }

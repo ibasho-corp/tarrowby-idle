@@ -5,11 +5,11 @@
 // stand-in, which the private overlay's tables replace.
 
 (chars: [
-    (id: "might", group: "brawn", start: "19.5", base: "20", per_point: [(target: Damage, op: Pct("0.5%"))]),
-    (id: "endurance", group: "brawn", start: "19.5", base: "20", per_point: [(target: StaminaMax, op: Pct("1%"))]),
-    (id: "finesse", group: "brawn", start: "19.5", base: "20", per_point: [(target: Defense, op: Add("0.1"))]),
-    (id: "reason", group: "wits", start: "19.5", base: "20", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
-    (id: "quickness", group: "wits", start: "19.5", base: "20", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
-    (id: "resolve", group: "spirit", start: "19.5", base: "20", per_point: []),
-    (id: "attunement", group: "spirit", start: "19.5", base: "20", per_point: [(target: FavorMax, op: Pct("1%"))]),
+    (id: "might", group: "brawn", start: "10", base: "10.5", per_point: [(target: Damage, op: Pct("0.5%"))]),
+    (id: "endurance", group: "brawn", start: "10", base: "10.5", per_point: [(target: StaminaMax, op: Pct("1%"))]),
+    (id: "finesse", group: "brawn", start: "10", base: "10.5", per_point: [(target: Defense, op: Add("0.1"))]),
+    (id: "reason", group: "wits", start: "10", base: "10.5", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
+    (id: "quickness", group: "wits", start: "10", base: "10.5", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
+    (id: "resolve", group: "spirit", start: "10", base: "10.5", per_point: []),
+    (id: "attunement", group: "spirit", start: "10", base: "10.5", per_point: [(target: FavorMax, op: Pct("1%"))]),
 ])

@@ -56,7 +56,7 @@ impl Hour {
         match self {
             Hour::Lit => 255,
             Hour::Dusk => 218,
-            Hour::Night => 128,
+            Hour::Night => 104,
         }
     }
 }

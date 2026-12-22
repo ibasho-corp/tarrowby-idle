@@ -15,9 +15,11 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::combat::{FactView, WeaponView, weapon_view};
-use super::{SkillRow, begun, content_tabs, later, skill_row};
+use super::sheet::{self, SkillDetail, picked};
+use super::{SkillRow, begun, content_tabs, next, skill_row};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
+use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::{Level, TabView};
@@ -110,8 +112,12 @@ pub struct CharacterView {
     pub profile: Option<ProfileView>,
     /// What it shows.
     pub body: CharacterBody,
-    /// What the tree leaves out: the skills nothing raises yet.
-    pub later: Option<String>,
+    /// The first skills the tree leaves out: nothing raises them yet.
+    pub next: Vec<SkillRow>,
+    /// Their heading, which counts them all.
+    pub next_title: String,
+    /// The tree's skill picked.
+    pub detail: Option<SkillDetail>,
 }
 
 /// `points` with three decimals and `mark` between (`20.412`).
@@ -231,7 +237,7 @@ pub fn characteristics(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<CharGroup> 
 /// The skills of `sim`'s content that have begun ([`begun`]) as the tree:
 /// each skill with no parent, in the content's (id) order, each followed by
 /// its children.
-pub fn tree(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<SkillRow> {
+pub fn tree(sim: &Sim) -> Vec<(SkillId, u8)> {
     let content = &sim.content;
     let children = |parent: Option<SkillId>| -> Vec<SkillId> {
         content
@@ -246,7 +252,7 @@ pub fn tree(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<SkillRow> {
     let mut stack: Vec<(SkillId, u8)> = children(None).into_iter().rev().map(|s| (s, 0)).collect();
     while let Some((skill, depth)) = stack.pop() {
         if begun.contains(&skill) {
-            rows.push(skill_row(sim, skill, depth, text, fmt));
+            rows.push((skill, depth));
         }
         // A cycle can't be built (content validation), but a tree never
         // goes deeper than the skills there are.
@@ -261,28 +267,41 @@ pub fn tree(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<SkillRow> {
 
 /// The character page of `sim`'s world, the content page `page` (its id)
 /// on tab `tab`.
-pub fn build(sim: &Sim, page: &str, tab: u8, text: &Text<'_>, fmt: &Fmt) -> CharacterView {
+pub fn build(sim: &Sim, page: &str, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CharacterView {
+    let tab = ui.tab();
+    let tree: Vec<(SkillId, u8)> = tree(sim);
     let tabs = content_tabs(sim, page, tab, text);
     let body = match tabs.get(usize::from(tab)).map(|t| t.id.as_str()) {
         Some(CHARACTERISTICS) => CharacterBody::Characteristics(characteristics(sim, text, fmt)),
-        Some(SKILL_TREE) => CharacterBody::Tree(tree(sim, text, fmt)),
+        Some(SKILL_TREE) => CharacterBody::Tree(
+            tree.iter()
+                .map(|&(skill, depth)| skill_row(sim, skill, depth, text, fmt))
+                .collect(),
+        ),
         _ => CharacterBody::Empty(text.get("character.empty")),
     };
     let profile = matches!(body, CharacterBody::Characteristics(_));
-    let left_out = match &body {
-        CharacterBody::Tree(rows) => usize::from(sim.content.skills.len()) - rows.len(),
-        _ => 0,
+    let treed = matches!(body, CharacterBody::Tree(_));
+    let all = sim.content.skills.iter().map(|(id, _)| id);
+    let (next, next_title) = if treed {
+        next(sim, all, text, fmt)
+    } else {
+        (Vec::new(), String::new())
     };
+    let ids: Vec<SkillId> = tree.iter().map(|&(skill, _)| skill).collect();
     CharacterView {
         tabs,
         tab,
         profile: profile.then(|| profile_view(sim, text, fmt)),
         body,
-        later: later(left_out, text),
+        next,
+        next_title,
+        detail: picked(sim, &ids, 0, ui, text, fmt).filter(|_| treed),
     }
 }
 
-/// What a click on the character page asks for: another tab.
+/// What a click on the character page asks for: another tab, a skill of the
+/// tree, or to go where the one picked rises.
 pub fn input(view: &CharacterView, pointer: &PointerInput) -> Vec<Intent> {
     match pointer.clicked {
         Some(hit) if hit.widget == widget::TAB => match u8::try_from(hit.item) {
@@ -291,7 +310,13 @@ pub fn input(view: &CharacterView, pointer: &PointerInput) -> Vec<Intent> {
             }
             _ => Vec::new(),
         },
-        _ => Vec::new(),
+        _ => {
+            let count = match &view.body {
+                CharacterBody::Tree(rows) => rows.len(),
+                _ => 0,
+            };
+            sheet::input(count, view.detail.as_ref(), pointer)
+        }
     }
 }
 

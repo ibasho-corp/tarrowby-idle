@@ -179,7 +179,13 @@ fn the_hint_says_what_a_click_does_on_what_is_under_the_pointer() {
     let mut h = shell();
     let (x, y) = hit_px(&h, widget::CARD, 0).unwrap();
     h.point(x, y);
-    assert_eq!(view(&h).hint, h.ctx().text("hint.start"));
+    // What a click does, and what trying again and again comes to.
+    let hint = view(&h).hint;
+    let PageView::Cards(cards) = view(&h).page else {
+        panic!("not the cards");
+    };
+    let gives = &cards.cards[0].plan.familiarity.gives;
+    assert!(hint.contains(gives) && !gives.is_empty(), "{hint}");
     h.click(x, y);
     h.steps(1);
     assert_eq!(view(&h).hint, h.ctx().text("hint.stop"));

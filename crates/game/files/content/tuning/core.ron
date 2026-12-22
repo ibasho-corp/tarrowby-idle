@@ -18,7 +18,7 @@
     ql_from_skill: [("0", "1"), ("50", "45"), ("100", "100")],
     ql_cap_make: [("0", "5"), ("50", "50"), ("100", "100")],
     // Effective-skill bonus by a linked characteristic.
-    char_bonus: [("20", "0"), ("50", "2"), ("100", "5")],
+    char_bonus: [("10.5", "0"), ("40.5", "2"), ("100", "5")],
     // Familiarity: its level by completions, and what it gives.
     fam_level: [("0", "0"), ("100", "20"), ("1000", "60"), ("5000", "100")],
     fam_bonus: [("0", "0"), ("100", "5")],
@@ -31,7 +31,7 @@
     tool_skill_divisor: 10,
     tool_skill_share: "50%",
     // A characteristic's gain as it rises.
-    char_headroom: [("0", "1.0"), ("50", "0.3"), ("100", "0")],
+    char_headroom: [("0", "0.867"), ("40.5", "0.3"), ("100", "0")],
     gain_cap: "1.0",
     // Improving: difficulty by the item's quality, the highest quality and
     // one step's quality by effective skill, the sweet spot.

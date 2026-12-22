@@ -26,7 +26,7 @@ balance bots measure.
 | Coins | 50c |
 | Bank | 64 slots |
 | Knack | one permanent Knack in a random skill |
-| Skills | 1.0 everywhere; characteristics 19.5 |
+| Skills | 1.0 everywhere; characteristics 10 |
 
 A small **guide**, a slip of vellum at the foot of the sidebar, suggests the
 next step until the player puts it away. It never blocks anything. A click
@@ -130,7 +130,7 @@ The first playable build proves the core loop end to end.
 | Area | Content |
 |---|---|
 | Skills with actions (8) | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Blacksmithing, Hot food cooking, Fighting |
-| Skills that rise passively (~22) | Smithing, Cooking, Nature, Normal fighting, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, the 7 characteristics |
+| Skills that rise passively (~22) | Smithing, Cooking, Nature, Footwork, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, the 7 characteristics |
 | Pages | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character; Arms and Tools as read-only sheets; Bank, Shop, Log, Settings |
 | Content | 3 trees (birch, pine, oak) in 3 ages; rock and 3 ores (iron, copper, tin); planks, shafts, handles, a crate and a stool; smelting 3 metals, nails, 4 tool heads, 4 assembled tools; metal improving; 12 hot-food recipes; Woodland Edge with 4 creatures (Normal mode, fixed drops); the Trader |
 | Systems | QL everywhere, tool wear and breaking, Familiarity, work orders (3 slots), stamina and resting, hunger and the larder, the save, time away with the summary card |

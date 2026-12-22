@@ -312,4 +312,26 @@ small.
 
 **Decided, 2026-12-21:** the title is "Tarrowby Idle" (`naming.md` §1).
 
+### Q20. What are the arms and the ways of fighting called?
+
+**A. A set of our own: Hand axe, Broadaxe, Greataxe; Bludgeon, Maul, Sledge;
+Footwork, Onslaught, Guard.**
+**B. Sizes: Small, Large and Huge axe; Small, Medium and Large maul (Wurm's
+set).**
+**C. By their steel or their maker, like Diablo's named arms.**
+
+**My recommendation:** A (`naming.md` §2). The game shows A since ticket 0512;
+every skill is still there under its id. Not settled with it: the names of the
+smithing and cooking families (*Blades smithing*, *Hot food cooking*), which
+no page of the demo shows as more than a locked name.
+
+### Q21. Where do the characteristics start?
+
+**A. At 10, a number of our own.**
+**B. At 19.5, Wurm's.**
+**C. At 1, as every skill does.**
+
+**My recommendation:** A. The game does it since ticket 0512, with the curves
+moved by as much, so nothing is faster or slower than it was.
+
 **For every question: or describe your own.**

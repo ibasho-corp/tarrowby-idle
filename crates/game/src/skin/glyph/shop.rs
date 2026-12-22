@@ -15,7 +15,7 @@ use crate::pages::shop::{BUY, OfferView, QuantityPick, ShopView};
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BUTTON, GAP, LINE, MARGIN, PAD, S1, S2, S3, TAB};
+use crate::skin::space::{BUTTON, GAP, LINE, MARGIN, PAD, S1, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Touch, widget};
 use crate::view::ScrollView;
 
@@ -25,6 +25,8 @@ const COLS: usize = 3;
 const CARD_H: i32 = 204;
 /// An offer's tray, its icon at five times its size in it.
 const TRAY: i32 = 96;
+/// Between a hundred of a coin and one of the next.
+const IS: &str = "=";
 /// The picker's size.
 const PICK: (i32, i32) = (520, 288);
 
@@ -82,8 +84,17 @@ pub fn paint(
         let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
         kit.tabs(named, (x, line.y), right) + S2
     };
-    let about = kit.fitted(Face::Note, &view.about, right - end);
+    // What a copper is worth, at the line's end: every price is in the two.
     let y = kit.middle(Face::Note, line) + 2;
+    let one = crate::fmt::COIN_STEP;
+    let (count, is) = (one.to_string(), kit.width(Face::Body, IS));
+    let w = kit.width(Face::Body, &count) + is + kit.coins_width(Face::Body, one);
+    let rate = right - w - S4 - S1;
+    let at = kit.text(Face::Body, &count, rate, y - 1, Ink::Tan) + 3;
+    let at = kit.iron_coin(Face::Body, at, y - 1) + S1;
+    let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
+    kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
+    let about = kit.fitted(Face::Note, &view.about, rate - S3 - end);
     kit.text(Face::Note, &about, end, y, Ink::Tan);
 
     let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(&page.framed()), look, buf);

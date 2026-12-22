@@ -15,20 +15,26 @@
 //! nothing in the world.
 
 use rules::Sim;
+use rules::content::kinds::action::Req;
 use rules::content::kinds::page::PageLayout;
+use rules::ids::{ActionId, SkillId};
+use rules::refusal::Refusal;
 use rules::state::Activity;
+use rules::units::Pts;
 use rules::work::familiarity::completions;
 use shuyi::prelude::Ctx;
 use shuyi::ui::frame::WidgetKey;
 use shuyi::ui::storage::Storage;
 
 use crate::Data;
-use crate::pages::{Place, combat};
+use crate::fmt::Fmt;
+use crate::pages::workbench::takes;
+use crate::pages::{Place, combat, tabs};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
 use crate::view::sidebar::{RowKind, SidebarRow};
-use crate::view::{HoverRef, IconRef, PageView};
+use crate::view::{HoverRef, IconRef, Level, PageView};
 
 use super::intent::{self, PageRef};
 use super::state::UiState;
@@ -341,13 +347,21 @@ impl GuideUi {
         let done = self.done.is_some();
         let (n, of) = progress(sim, goal.mark)?;
         let n = if done { of } else { n.min(of) };
-        let counted = of > 1;
         let ctx = text.ctx();
-        let key = if done {
-            "guide.done".to_owned()
-        } else {
-            // check-text: not player text, a text key
-            format!("guide.{}.how", goal.id)
+        let short = short_of(sim, goal).filter(|_| !done);
+        if let Some(short) = &short {
+            return Some(self.until(sim, goal, short, text));
+        }
+        let counted = of > 1;
+        let elsewhere = match goal.mark {
+            Mark::Did(action, _) => !runs(sim, action),
+            _ => false,
+        };
+        // check-text: not player text, text keys
+        let key = match (done, elsewhere) {
+            (true, _) => "guide.done".to_owned(),
+            (false, true) => format!("guide.{}.again", goal.id),
+            (false, false) => format!("guide.{}.how", goal.id),
         };
         Some(GuideView {
             id: goal.id.to_owned(),
@@ -366,10 +380,82 @@ impl GuideUi {
             target: None,
         })
     }
+
+    /// The note of `goal`, whose recipe waits for a level: what to make
+    /// until then, and how far the skill is.
+    fn until(&self, sim: &Sim, goal: &Goal, short: &Short, text: &Text<'_>) -> GuideView {
+        let ctx = text.ctx();
+        let skill = text.get(&format!("skill.{}", sim.content.skills.get(short.skill).id));
+        let have = sim.world.skill(short.skill);
+        let made = &sim.content.actions.get(short.make).id;
+        let words = Level::of(have).two_decimals(Fmt::of(ctx).decimal());
+        let (level, action) = (short.level.whole(), text.get(&format!("action.{made}")));
+        GuideView {
+            id: goal.id.to_owned(),
+            title: text.get(&format!("guide.{}", goal.id)),
+            how: ctx.text_with(
+                "guide.until",
+                &[("action", &action), ("skill", &skill), ("level", &level)],
+            ),
+            icon: IconRef::new(goal.icon.to_owned()),
+            progress: (have.0.into(), short.level.0.into()),
+            count: ctx.text_with("guide.until_count", &[("have", &words), ("level", &level)]),
+            done: false,
+            age: self.age,
+            close: text.get("modal.close"),
+            target: None,
+        }
+    }
+}
+
+/// A goal's recipe that waits for a level.
+struct Short {
+    /// The skill, and the level it waits for.
+    skill: SkillId,
+    /// The level.
+    level: Pts,
+    /// What raises the skill meanwhile: a recipe of its tab that isn't
+    /// locked. One that can start comes first, then one that makes what the
+    /// goal's takes, then the one that gains the most.
+    make: ActionId,
+}
+
+/// What `goal`'s recipe waits for, when it is a level and there is
+/// something to make until then.
+fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
+    let missing = |id: ActionId| sim.plan(id, None).ok().map(|plan| plan.missing);
+    let (recipe, wanted) = sim.content.actions.find(goal.recipe?)?;
+    let needs = |why: &Refusal| match why {
+        Refusal::Locked(Req::Skill(skill, level)) => Some((*skill, *level)),
+        _ => None,
+    };
+    let (skill, level) = missing(recipe)?.iter().find_map(needs)?;
+    let (_, page) = sim.content.pages.find(goal.page)?;
+    let tabs = tabs(sim, page);
+    let (_, all) = tabs.get(usize::from(goal.tab))?;
+    let open = all.iter().copied().filter(|&id| {
+        let own = sim.content.actions.get(id).skill == skill;
+        own && missing(id).is_some_and(|m| !m.iter().any(|why| needs(why).is_some()))
+    });
+    let make = open.max_by_key(|&id| {
+        let plan = sim.plan(id, None).ok();
+        let ready = plan.as_ref().is_some_and(|p| p.missing.is_empty());
+        let made = &sim.content.actions.get(id).outputs;
+        let feeds = made.iter().any(|o| takes(sim, wanted, o.item));
+        let gain = plan.map(|p| p.gain_per_hour);
+        (ready, feeds, gain, std::cmp::Reverse(id))
+    })?;
+    Some(Short { skill, level, make })
+}
+
+/// Whether the action `id` is what runs.
+fn runs(sim: &Sim, id: &str) -> bool {
+    let now = crate::pages::running(sim).map(|(action, _)| action);
+    now.is_some_and(|action| sim.content.actions.get(action).id == id)
 }
 
 /// Goes to where the goal shown is done: its page, its tab, and its recipe
-/// picked.
+/// picked, or while that is locked the one that raises its skill.
 pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     let Some(goal) = ui.guide.at.and_then(|at| goals().nth(at)) else {
         return;
@@ -377,7 +463,10 @@ pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     let place = Place {
         page: goal.page.to_owned(),
         tab: goal.tab,
-        action: goal.recipe.unwrap_or_default().to_owned(),
+        action: short_of(sim, goal).map_or_else(
+            || goal.recipe.unwrap_or_default().to_owned(),
+            |short| sim.content.actions.get(short.make).id.clone(),
+        ),
     };
     go_to(ui, sim, text, &place);
 }
@@ -434,7 +523,8 @@ pub fn target(
         let (_, def) = all.find(|(_, def)| def.outputs.iter().any(|o| o.item == item))?;
         Some(def.id.as_str())
     };
-    let action = goal.recipe.or(match goal.mark {
+    let until = short_of(sim, goal).map(|s| sim.content.actions.get(s.make).id.as_str());
+    let action = until.or(goal.recipe).or(match goal.mark {
         Mark::Did(action, _) => Some(action),
         Mark::Have(item, ..) => gives(item),
         _ => None,
@@ -457,7 +547,7 @@ pub fn target(
             let recipe = view.recipes.get(row)?;
             match (recipe.active, recipe.selected) {
                 (true, _) => None,
-                // What it needs comes first.
+                // What it is made of comes first.
                 (false, true) if recipe.locked => None,
                 (false, true) => on(widget::BUTTON, 0),
                 (false, false) => on(widget::RECIPE, row),
@@ -590,6 +680,55 @@ mod tests {
         // Ahead of the guide: it follows.
         give(&mut sim, "nails", 8);
         assert_eq!(shown(&mut guide, &sim), "planks");
+    }
+
+    #[test]
+    fn a_goal_whose_recipe_is_locked_says_what_to_make_until_it_opens() {
+        let (ctx, mut sim) = game();
+        let text = Text::of(&ctx);
+        let place = |id: &str| goals().position(|g| g.id == id);
+        let mut ui = UiState::on(PageRef::from_id("carpentry"));
+        ui.guide.at = place("crate");
+        give(&mut sim, "log_birch", 9);
+        let note = ui.guide.view(&sim, &text).unwrap();
+        assert!(note.how.contains("Birch planks"), "{note:?}");
+        assert!(note.how.contains("Carpentry 5"), "{note:?}");
+        assert!(note.progress.0 < note.progress.1);
+        // Its light is on what raises the skill, then on its button.
+        let aim = |ui: &UiState, sim: &Sim| {
+            let page = intent::page_view(&ui.page, &text, sim, ui);
+            target(&ui.guide, sim, &[], "carpentry", &page)
+        };
+        go(&mut ui, &sim, &text);
+        let on = aim(&ui, &sim).unwrap();
+        assert_eq!((on.widget, on.item), (widget::BUTTON.0, 0));
+        // The level reached, it asks for the crate itself.
+        let (skill, _) = sim.content.skills.find("carpentry").unwrap();
+        sim.world.skills[usize::from(skill.0)] = Pts::points(5);
+        let note = ui.guide.view(&sim, &text).unwrap();
+        assert!(note.how.contains("crate"), "{note:?}");
+    }
+
+    #[test]
+    fn work_elsewhere_is_never_said_to_be_the_goals() {
+        let (ctx, mut sim) = game();
+        let text = Text::of(&ctx);
+        let guide = GuideUi {
+            at: goals().position(|g| g.id == "wood"),
+            ..GuideUi::default()
+        };
+        let said = |sim: &mut Sim, id: &str| {
+            let (action, _) = sim.content.actions.find(id).unwrap();
+            let start = rules::Command::Start {
+                action,
+                target: None,
+                until: rules::state::Until::Forever,
+            };
+            sim.apply_to(&start, &mut rules::event::Discard).unwrap();
+            guide.view(sim, &text).unwrap().how
+        };
+        assert_eq!(said(&mut sim, "mine_rock"), text.get("guide.wood.again"));
+        assert_eq!(said(&mut sim, "fell_birch"), text.get("guide.wood.how"));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use shuyi::ui::frame::PxRect;
 use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live;
 use super::scroll::height;
-use crate::pages::workbench::{InputLine, RecipeDetail, RecipeRow, WorkbenchView};
+use crate::pages::workbench::{InputLine, RecipeDetail, RecipeRow, USES, WorkbenchView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
@@ -22,10 +22,10 @@ use crate::view::{Level, ScrollView};
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
-/// A recipe's rows in the list.
-const RECIPE_ROWS: i32 = 3;
-/// The sheet's height.
-const SHEET: i32 = 320;
+/// A recipe's rows of cells in a list of `count`: taller while they all fit.
+const fn recipe_rows(count: usize) -> i32 {
+    if count <= 6 { 4 } else { 3 }
+}
 /// The picked recipe's tray.
 const LARGE: i32 = 104;
 /// A recipe's tray, and an input's when there are many.
@@ -34,6 +34,34 @@ const SMALL: i32 = 40;
 const ROOMY: i32 = 52;
 /// The button.
 const PRESS: (i32, i32) = (148, 44);
+/// Where the sheet's lower half starts, from its top.
+const LOWER: i32 = PAD - 2 + LARGE + S3;
+/// A line of what sets the quality.
+const BOUND: i32 = 22;
+
+/// An input's tray and the space under it, for `count` of them.
+const fn input_size(count: usize) -> (i32, i32) {
+    if count > 2 { (SMALL, 5) } else { (ROOMY, 12) }
+}
+
+/// How many trays recipe `d`'s sheet has: its inputs and its tool.
+fn trays(d: &RecipeDetail) -> usize {
+    d.inputs.len() + usize::from(d.plan.tool.is_some())
+}
+
+/// How tall recipe `d`'s sheet is: it ends at its content.
+fn sheet_height(d: &RecipeDetail) -> i32 {
+    let count = |n: usize| i32::try_from(n).unwrap_or(0);
+    let (side, gap) = input_size(trays(d));
+    let takes = count(trays(d)) * (side + gap) - gap;
+    let rule = if d.plan.ql.is_some() {
+        S3 + METER + S1
+    } else {
+        0
+    };
+    let bounds = count(d.bounds.len()) * BOUND + rule;
+    LOWER + S4 + 1 + takes.max(bounds) + PAD - S1
+}
 
 /// The page's inside `region` under its tabs: the list's part and the
 /// detail's.
@@ -60,8 +88,13 @@ pub fn paint(
     };
     paint_list(skin, &view.recipes, scroll, &list, look, buf);
     if let Some(d) = &view.detail {
+        let tall = recipe_rows(view.recipes.len()) * list.cell.1;
+        let used = tall * i32::try_from(view.recipes.len()).unwrap_or(0);
+        let l = list.px();
+        let rest = Rect::new(l.x, l.y + used + S3, l.w - S2, l.h - used - S4);
+        paint_uses(&mut Kit::new(skin, look, buf), &view.uses, d, rest);
         let r = detail.px();
-        let sheet = Rect::new(r.x, r.y + 2, r.w, SHEET);
+        let sheet = Rect::new(r.x, r.y + 2, r.w, sheet_height(d) / 2 * 2);
         let top = sheet.y + sheet.h + GAP;
         paint_foot(
             skin,
@@ -75,11 +108,30 @@ pub fn paint(
     }
 }
 
+/// What the thing recipe `d` makes goes into, under a short list in what
+/// `r` has left of it: a line each, a `BUTTON` hit from [`USES`] on.
+fn paint_uses(kit: &mut Kit<'_>, title: &str, d: &RecipeDetail, r: PxRect) {
+    const ROW: i32 = 40;
+    let fit = (r.h - S4) / ROW;
+    if d.uses.is_empty() || fit <= 0 {
+        return;
+    }
+    kit.section(title, r.x + S2, r.y, r.x + r.w);
+    for ((n, item), (icon, name, _)) in (0..fit).zip(USES..).zip(&d.uses) {
+        let at = Rect::new(r.x, r.y + S4 + n * ROW, r.w, ROW);
+        kit.icon(&icon.id, false, Rect::new(at.x + S3, at.y + S1, 32, 32));
+        let name = kit.fitted(Face::Body, name, at.w - 80);
+        let y = kit.middle(Face::Body, at);
+        kit.text(Face::Body, &name, at.x + 68, y, Ink::Tan);
+        kit.buf.hit(at, widget::BUTTON, item);
+    }
+}
+
 /// How many recipes the page's inside `region` lists at once, and how
 /// many there are.
 pub fn rows(view: &WorkbenchView, region: &Region) -> (usize, usize) {
     let tabs = usize::try_from(TAB_ROWS).unwrap_or(0);
-    let each = usize::try_from(RECIPE_ROWS).unwrap_or(1);
+    let each = usize::try_from(recipe_rows(view.recipes.len())).unwrap_or(1);
     (
         height(region).saturating_sub(tabs) / each,
         view.recipes.len(),
@@ -97,9 +149,10 @@ fn paint_list(
 ) {
     let list = super::scroll::paint(skin, Bar::Page, scroll, list, look, buf);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    let tall = recipe_rows(rows.len());
     for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
-        let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * RECIPE_ROWS;
-        let cells = Rect::new(list.cells.x, y, list.cells.w, RECIPE_ROWS);
+        let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * tall;
+        let cells = Rect::new(list.cells.x, y, list.cells.w, tall);
         let r = Region::new(cells, list.cell).px();
         let r = Rect::new(r.x, r.y + 2, r.w - S2, r.h - 2);
         let item = u32::try_from(i).unwrap_or(u32::MAX);
@@ -124,7 +177,10 @@ fn paint_row(
     }
     let down = !row.selected && look.touch(widget::RECIPE, item) == Touch::Down;
     let y = r.y + if down { 2 } else { 0 };
-    let tray = Rect::new(r.x + S2, y + 3, SMALL, SMALL);
+    let side = (r.h - 6).min(ROOMY) / 2 * 2;
+    let tray = Rect::new(r.x + S2, y + (r.h - side) / 2, side, side);
+    // Its two lines in the row's middle.
+    let y = y + (r.h - SMALL - 6) / 2;
     let rim = match (row.active, row.locked) {
         (true, _) => Rim::Picked,
         (false, true) => Rim::Empty,
@@ -137,7 +193,7 @@ fn paint_row(
         && !row.locked
     {
         let left = right - kit.width(Face::Body, best) - 22;
-        let line = Rect::new(left, y, right - left, r.h);
+        let line = Rect::new(left, r.y, right - left, r.h);
         kit.quality(Face::Body, *band, best, left, kit.middle(Face::Body, line));
         right = left - S2;
     }
@@ -222,12 +278,13 @@ fn paint_sheet(
         );
     }
     let x = right - 196;
-    let line = |n: i32| Rect::new(x, r.y + 70 + n * 20, right - x, 20);
+    // Their foot on the large figures'.
+    let line = |n: i32| Rect::new(x, r.y + 62 + n * 20, right - x, 20);
     kit.fact(&labels.time, &plan.time, line(0), Ink::Script);
     kit.fact(&labels.made, &plan.made, line(1), Ink::Script);
     kit.fact(&labels.gain, &plan.gain, line(2), Ink::Script);
 
-    let y = tray.y + tray.h + S3;
+    let y = r.y + LOWER;
     kit.fill(
         Rect::new(tray.x, y - S1, right - tray.x, 2),
         Ink::ScriptRule,
@@ -259,8 +316,7 @@ enum Want {
 fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRect) {
     kit.text(Face::Note, &view.takes, r.x, r.y + 2, Ink::ScriptDim);
     let mut y = r.y + S4 + 1;
-    let count = d.inputs.len() + usize::from(d.plan.tool.is_some());
-    let (side, gap) = if count > 2 { (SMALL, 5) } else { (ROOMY, 12) };
+    let (side, gap) = input_size(trays(d));
     let x = r.x + side + 10;
     let words = (side - SMALL) / 2;
     let right = r.x + r.w;
@@ -314,9 +370,9 @@ fn paint_bounds(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: Px
     kit.text(Face::Note, &view.bounds, r.x, r.y + 2, Ink::ScriptDim);
     let mut y = r.y + S4 + 1;
     for bound in &d.bounds {
-        let line = Rect::new(r.x, y, r.w, 22);
+        let line = Rect::new(r.x, y, r.w, BOUND);
         kit.fact(&bound.label, &bound.ql, line, Ink::Script);
-        y += 22;
+        y += BOUND;
     }
     if let Some((low, high)) = d.plan.ql {
         paint_rule(kit, (low, high), Rect::new(r.x, y + S3, r.w, METER));
@@ -390,7 +446,10 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             kit.bar(meter, done.into(), of.into(), Tone::Kept);
         }
     } else {
-        kit.text(Face::Body, &fam.text, x, top, Ink::Dim);
+        let end = kit.text(Face::Body, &fam.text, x, top, Ink::Tan) + GAP;
+        // What it comes to, where there is room to say it.
+        let gives = kit.fitted(Face::Note, &fam.gives, right - end);
+        kit.text(Face::Note, &gives, end, top + 2, Ink::Dim);
         kit.bar(
             meter,
             fam.level.micro.into(),

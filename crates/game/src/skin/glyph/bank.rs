@@ -10,7 +10,8 @@
 //! A slot is a tray: its rim is the item's rarity, and the pick a line of
 //! light round it, so one never hides the other; in it the icon, the count
 //! at its top right and the quality at its foot, a red line under it for
-//! damage; a stud at its top left for what is new, a padlock for a lock.
+//! damage; its top left corner turned down for what is new, a padlock for a
+//! lock.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -88,7 +89,7 @@ pub fn paint(
                 let item = u32::try_from(n).unwrap_or(u32::MAX);
                 kit.buf.hit(at, widget::SLOT, item);
             }
-            None if view.whole && n >= usize::from(view.used.1) => kit.shutter(at.x, at.y),
+            None if n >= usize::from(view.used.1) => kit.shutter(at.x, at.y),
             None => kit.tray(at, Rim::Empty),
         }
     }
@@ -167,12 +168,12 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
             kit.fill(Rect::new(at.x + x, at.y + y, w, h), Ink::Lit);
         }
     }
-    kit.icon(&slot.icon.id, false, Rect::new(at.x + 12, at.y + 4, 48, 48));
-    let band = slot.ql_band;
-    kit.quality(Face::Note, band, &slot.ql, at.x + 4, at.y + 50);
+    // Low and to the left, clear of the count; the band is the mark's alone.
+    kit.icon(&slot.icon.id, false, Rect::new(at.x + 6, at.y + 6, 48, 48));
+    let low = (at.x + 4, at.y + 50);
+    kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
     if !slot.count.is_empty() {
-        let x = at.x + TRAY - 6 - kit.width(Face::Body, &slot.count);
-        kit.text_on_scene(Face::Body, &slot.count, x, at.y + 2, Ink::Parchment);
+        kit.count(&slot.count, at.x + TRAY - 4, at.y + 4);
     }
     if let Some(damage) = slot.damage {
         let whole = TRAY - S2;
@@ -184,7 +185,7 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
         kit.padlock(at.x + 6, at.y + 28, 1);
     }
     if slot.has(SlotMark::New) {
-        kit.new_mark(at.x + 6, at.y + 6);
+        kit.fold(at.x + 4, at.y + 4);
     }
 }
 

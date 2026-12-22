@@ -68,6 +68,21 @@
                 Is("/scene/data/page/Log/rows/0/icon/id", "item.log_birch"),
             ],
         ),
+        // Ticket 0512: a skill's sheet names the page it rises on, and its
+        // button goes there.
+        (
+            name: "a tool's skill says where it rises",
+            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Sheet/detail/skill/id", "pickaxe"),
+                Is("/scene/data/page/Sheet/detail/rises/0/2/page", "mining"),
+            ],
+        ),
+        (
+            name: "and its button goes there",
+            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_2__button_0"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "mining")],
+        ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
         // script can pass time) shows the catch-up bar while it is
         // simulated, ten minutes a frame without a clock, then the report.

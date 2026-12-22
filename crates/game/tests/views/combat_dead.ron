@@ -21,7 +21,8 @@
                         id: "rat",
                         ink: None,
                     ),
-                    share: "met 100%",
+                    share: "100%",
+                    drops: "Leaves birch log",
                     threat: Some((
                         level: Easy,
                         word: "Easy",
@@ -32,6 +33,21 @@
         ),
     ],
     any: "Any foe",
+    share_label: "chance to meet",
+    tips: [
+        ((
+            id: "skill.fighting",
+            ink: None,
+        ), "Pick a foe and the blows go on by themselves."),
+        ((
+            id: "char.endurance",
+            ink: None,
+        ), "You flee before you fall. Wounds heal in time."),
+        ((
+            id: "item.pelt",
+            ink: None,
+        ), "What a foe leaves goes straight to the bank."),
+    ],
     wounds_label: "Wounds",
     swing_label: "Swing",
     slain: "Slain",
@@ -77,7 +93,7 @@
     able: false,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. Any other work can go on meanwhile."),
-    idle: "Pick a creature to fight it, or an area to take on whatever comes",
+    idle: "Pick a creature, or Any foe to take on whatever comes",
     flee: (
         label: "Flee",
         enabled: false,

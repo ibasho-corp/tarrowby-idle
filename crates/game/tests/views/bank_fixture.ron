@@ -116,7 +116,7 @@
     empty: None,
     ledger: (
         name: "What you keep",
-        about: "Pick an item to read about it.",
+        about: "Pick an item to read about it. A green corner is new.",
         facts: [
             (
                 label: "Materials",

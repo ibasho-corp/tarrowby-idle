@@ -94,5 +94,7 @@
             ],
         ),
     ]),
-    later: None,
+    next: [],
+    next_title: "",
+    detail: None,
 )

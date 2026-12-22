@@ -78,6 +78,10 @@ Two families under the SIL Open Font License, baked to hard-edged pixels.
 Terminus, the console's font, stays only for long tables. Words on dark
 have a shade a pixel under them; words on a scene, an outline.
 
+The display face's figures are ours: lining, all one width, drawn from the
+body face's (`files-src/numerals.py`). Its own were old-style, and its 1 a small
+capital I, which read as a letter beside a skill's name.
+
 To bake one again: `cargo shuyi text-font files-src/display.ttf <folder>
 --px 44`, then name its files `display_44*` in
 `crates/game/files/fonts/`.
@@ -107,21 +111,24 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
 - **Page**: cards lie on the bench; everything else is on one sheet of
   leather.
 - **Modals**: a question is a leather patch, a report a sheet of vellum.
-- **Toasts**: tags with a picture and a copper edge, three at most, over the
-  painted place at the top right, where no page has anything to read.
+- **Toasts**: tags with a picture and a copper edge, two at most and the rest
+  waiting, over the painted place at the top right, where no page has anything
+  to read. None shows over the away report, which has the same news.
 - **Stop**: beside what runs, on every page.
 - **Coins**: each count beside its own coin (iron, copper, silver, gold,
-  larger the more it is worth), never a letter; the hint row says how many
+  larger the more it is worth, iron with a square hole), never a letter; the hint row says how many
   make the next.
 - **Meters** are good when full, and turn from verdigris to ember to rust as
   they run down. One that nothing in the content can fill is not shown.
 
 - **Title**: the workshop by its lake at dusk, whole and moving: clouds
   drift, smoke climbs, the fire and the lamp flicker, fireflies come and go.
-  The name is copper struck over the sky; the menu's rows are buttons on the
-  grass.
+  The name is copper struck over the sky; the menu's rows are boards on a
+  lamplit post in the grass.
 - **Guide**: a small slip of vellum pinned to the sidebar, over the
-  characteristics, so it never lies on a page. A goal met glints.
+  characteristics, so it never lies on a page. It points at a sidebar row with
+  an ember arrow inside the row, at anything else with a line round it. While
+  its recipe is locked it asks for what raises the skill. A goal met glints.
 - **Away report**: the lamp first, lit if the work still goes on and out if
   it stopped; then what is on the bench and what is in your hands, a tray to
   each.
@@ -138,14 +145,18 @@ and the homestead for every page still to come.
   by side; then, quieter, what an hour brings; the familiarity, or the molten
   bar; and at its foot the button that starts or stops it.
   Up to four cards stand tall in one row; more go in two rows of low ones.
-- **A running card** is worked: its tool swings in the picture, a blow
+- **The running card** is the one that burns: an ember rim, bright corners,
+  light behind. The others keep their stitches alone, and their Start is
+  copper gone dim until it stops. It is worked: its tool swings in the picture, a blow
   throws chips and shakes the place, embers rise off the bar's hot end.
-- **A locked card** shows its place by night under a padlock, what it would
-  give in full colour, what it needs in large words, and a verdigris bar, with
-  its numbers, for how far the skill is toward it. No figures it can't use.
+- **A locked card** is quiet: its place by night, a small iron lock in its
+  corner, what it would give in full colour and in a sentence, then what it
+  needs just over a verdigris bar for how far the skill is toward it. No
+  figures it can't use.
 - **The workbench**: the recipes in a list on the leather, the picked one
   on a sheet of vellum, its pattern, and a patch of leather under it to do
-  it on. The pattern says what sets the quality, and marks it on a rule
+  it on. Under a short list, what the thing made goes into, a click away. The
+  pattern says what sets the quality, and marks it on a rule
   from nothing to a hundred in the bands' colours.
 
 ## The fight, the log, the sheets
@@ -158,8 +169,16 @@ and the homestead for every page still to come.
 - **The log** has a line to each thing that happened: its picture, its words
   in its kind's colour, a gain's hallmark in a column of its own, how long
   ago; tabs by kind; and what the visit came to on vellum beside it.
-- **Sheets and the tree** show the skills something in the game raises, each
-  a card with the tool held for it, and say how many are still to begin.
+- **Sheets and the tree** show the skills something in the game raises, two
+  to a row, each with where it rises; beside them a sheet of vellum on the one
+  picked, with what is held for it large and a button to each page it rises
+  on; and under them the next few that haven't begun, dim, under a lock.
+- **The list of foes** has their faces, cut from the same figures that fight,
+  with what each leaves. Until the first fight a sheet says how one goes, where
+  its spoils and blows will be.
+- **A slot of the bank** says each thing once: the count on a dark plate at the
+  top right, the quality's number in tan beside its mark, the rarity on the rim;
+  a green corner turned down is new, never on more than half of them.
 - **A sale** is never the lit button. A rare thing, or the only tool of its
   kind, is asked about first, and the answer lit is the one that keeps it.
 

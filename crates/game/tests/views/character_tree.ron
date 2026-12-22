@@ -100,5 +100,38 @@
             page: Some("Woodland"),
         ),
     ]),
-    later: None,
+    next: [],
+    next_title: "Not begun yet: 0",
+    detail: Some((
+        skill: (
+            id: "fighting",
+            name: "Fighting",
+            icon: (
+                id: "skill_fighting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: None,
+        ),
+        held: None,
+        labels: ("Quality", "Damage"),
+        held_title: "Nothing in your hands uses it",
+        rises_title: "It rises with",
+        rises: [
+            ((
+                id: "page_combat",
+                ink: None,
+            ), "Combat", (
+                page: "combat",
+                tab: 0,
+                action: "",
+            )),
+        ],
+    )),
 )

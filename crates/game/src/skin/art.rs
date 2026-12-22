@@ -100,10 +100,10 @@ pieces! {
     TrayLit: "tray_lit",
     /// A rare item's recess.
     TrayRare: "tray_rare",
-    /// A supreme one's.
-    TraySupreme: "tray_supreme",
-    /// A fantastic one's.
-    TrayFantastic: "tray_fantastic",
+    /// A masterwork's.
+    TrayMasterwork: "tray_supreme",
+    /// A fabled one's.
+    TrayFabled: "tray_fantastic",
     /// The boards over a slot not bought yet.
     Shutter: "shutter",
     /// The strap of a chosen row or tab, a nine-slice.

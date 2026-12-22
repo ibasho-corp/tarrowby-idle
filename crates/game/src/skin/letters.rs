@@ -116,6 +116,20 @@ mod tests {
     }
 
     #[test]
+    fn figures_are_all_one_width() {
+        let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+        let letters = Type::load(&data.bundle, &data.images).unwrap_or_else(|e| panic!("{e:?}"));
+        for face in [Face::Display, Face::Head, Face::Name, Face::Action] {
+            // Between two others: a line's own ends are its letters', not
+            // their advance's.
+            let wide = |c: char| letters.width(face, &format!("0{c}0"), 0);
+            for c in '1'..='9' {
+                assert_eq!(wide(c), wide('0'), "{face:?} {c}");
+            }
+        }
+    }
+
+    #[test]
     fn a_look_with_no_font_counts_cells() {
         let none = Type::default();
         // check-text: not player text, test text

@@ -53,7 +53,7 @@ to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL b
             versus the creature's defense
 damage    = weapon damage range
             × weapon QL (×0.5 at QL 0, ×1.5 at QL 100, after damage)
-            × Might (+0.5% per point above 20)
+            × Might (+0.5% per point above 10.5)
             × mode × focus
             × 1.5 on a critical hit (Wurmpedia: PvE crits deal 150%)
             − the creature's armour against that damage kind
@@ -67,9 +67,9 @@ weak zone [tune].
 
 | Mode | Unlocks | Effect [tune] | Trains |
 |---|---|---|---|
-| Normal | from the start | balanced | Normal fighting |
-| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Aggressive fighting |
-| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Defensive fighting |
+| Normal | from the start | balanced | Footwork |
+| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Onslaught |
+| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Guard |
 
 The mode is Melvor's "attack style" choice with Wurm's names and rules. The
 slice has Normal only.
@@ -103,7 +103,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 
 | What | Proposed [tune] |
 |---|---|
-| Health | 100 (+0.3% per Might point above 20) |
+| Health | 100 (+0.3% per Might point above 10.5) |
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |

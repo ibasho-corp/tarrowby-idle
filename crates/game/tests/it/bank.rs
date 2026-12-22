@@ -149,9 +149,12 @@ fn item_name(h: &H, id: &str) -> String {
 #[test]
 fn what_was_new_is_seen_once_the_bank_is_left() {
     let mut h = on(&PageRef::Bank);
-    let shell_mut = h.screen_mut::<Shell>().unwrap();
-    shell_mut.ui_mut().bank.seen = Some(std::collections::BTreeSet::new());
-    h.steps(1);
+    let all = game::pages::bank::holdings(&shell(&h).session().sim);
+    let see = |h: &mut H, seen: std::collections::BTreeSet<rules::Holding>| {
+        let shell_mut = h.screen_mut::<Shell>().unwrap();
+        shell_mut.ui_mut().bank.seen = Some(seen);
+        h.steps(1);
+    };
     let new = |h: &H| {
         bank(h)
             .slots
@@ -159,7 +162,11 @@ fn what_was_new_is_seen_once_the_bank_is_left() {
             .filter(|s| s.has(SlotMark::New))
             .count()
     };
-    assert!(new(&h) > 0);
+    // A mark on everything would mark nothing.
+    see(&mut h, std::collections::BTreeSet::new());
+    assert_eq!(new(&h), 0);
+    see(&mut h, all.into_iter().skip(1).collect());
+    assert_eq!(new(&h), 1);
     let row = |h: &H, id: &str| {
         let rows = &shell(h).view().sidebar.rows;
         rows.iter().position(|r| r.id == id).unwrap()

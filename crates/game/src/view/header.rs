@@ -23,6 +23,10 @@ pub const MENU: u32 = 1;
 pub const STOP: u32 = 2;
 /// The item of the coins, whose hint says what they are worth.
 pub const COINS: u32 = 3;
+/// The item of the stamina meter, whose hint says what it does.
+pub const STAMINA: u32 = 4;
+/// Below this percent a meter's label says so in a word.
+pub const LOW: u32 = 15;
 
 /// A page's lead skill in the header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -83,7 +87,7 @@ pub struct ActiveStrip {
 pub struct MeterView {
     /// Its id (`stamina`, `hunger`).
     pub id: String,
-    /// Its label.
+    /// Its label, with how full it is (`stamina 84%`, `tired 6%`).
     pub label: String,
     /// How full it is, of `of`.
     pub value: u32,
@@ -212,11 +216,16 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
 // check-text: not player text, the meters' ids
 fn meters(sim: &Sim, text: &Text<'_>) -> Vec<MeterView> {
     let body = &sim.world.body;
-    let meter = |id: &str, value: u32, of: u32| MeterView {
-        id: id.to_owned(),
-        label: text.get(&format!("shell.meter.{id}")),
-        value,
-        of,
+    let meter = |id: &str, value: u32, of: u32| {
+        let part = u64::from(value) * 100 / u64::from(of.max(1));
+        let low = if part < LOW.into() { ".low" } else { "" };
+        let key = format!("shell.meter.{id}{low}");
+        MeterView {
+            id: id.to_owned(),
+            label: text.ctx().text_with(&key, &[("value", &part)]),
+            value,
+            of,
+        }
     };
     let mut shown = vec![meter("stamina", body.stamina.0, Ql::MAX.0)];
     if sim

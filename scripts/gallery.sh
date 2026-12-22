@@ -55,6 +55,7 @@ bank-hoard|cheat_hoard,click_sidebar_bank|0.2
 bank-hoard-item|cheat_hoard,click_sidebar_bank__slot_9|0.2
 bank-hoard-tool|cheat_hoard,click_sidebar_bank__slot_19|0.2
 bank-fresh|click_sidebar_bank__slot_1__button_4|0.2
+bank-new|click_sidebar_mining__card_0__sidebar_bank|12
 bank-empty-tab|click_sidebar_bank__tab_4|0.2
 bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2

@@ -6,6 +6,7 @@
 
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::Input;
+use rules::event::StopReason;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -22,7 +23,7 @@ use crate::view::{HoverRef, ShellView};
 use super::intent::ModalOpen;
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
 use super::state::UiState;
-use super::toasts::Part;
+use super::toasts::{Part, stop_icon};
 
 /// An hour away: one `Away` of 3,600 seconds, caught up over the next
 /// frames.
@@ -248,10 +249,9 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
         return;
     };
-    let item = sim.content.items.iter().next();
-    let item = item.map_or_else(String::new, |(_, item)| {
-        text.get(&format!("item.{}", item.id))
-    });
+    let named = |id: &str| sim.content.items.find(id).map(|(_, def)| def);
+    let item = |id: &str| text.get(&format!("item.{id}"));
+    let icon = |id: &str| named(id).map_or_else(String::new, |def| def.icon.clone());
     match id.strip_prefix(SHOW) {
         Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: text.get("title.new_game"),
@@ -269,38 +269,30 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         })),
         Some("full") => ui.open(ModalOpen::StorageFull),
         Some("toasts") => {
-            for part in [
-                Part::Got {
-                    item: item.clone(),
-                    count: 7,
-                    ql_sum: 7 * 312_000,
-                },
-                Part::Level {
-                    skill: text.get("skill.woodcutting"),
-                    level: 20,
-                },
-                Part::Coins(1_250),
-                Part::Rare(1, item.clone()),
-                Part::Broke(item),
+            for (part, id) in [
+                (Part::Rare(1, item("log_birch")), "log_birch"),
+                (Part::Broke(item("hatchet")), "hatchet"),
+                (
+                    Part::Got {
+                        item: item("log_birch"),
+                        count: 7,
+                        ql_sum: 7 * 312_000,
+                    },
+                    "log_birch",
+                ),
             ] {
-                ui.toasts.add(part);
+                ui.toasts.add_with(part, icon(id));
             }
         }
         Some("log") => {
             let content = &sim.content;
-            let named = |id: &str| content.items.find(id).map(|(_, def)| def);
             let got = |id: &str, count: u64, ql: u64| {
-                let icon = named(id).map_or_else(String::new, |def| def.icon.clone());
-                let item = text.get(&format!("item.{id}"));
-                let ql_sum = count * ql;
-                (
-                    Part::Got {
-                        item,
-                        count,
-                        ql_sum,
-                    },
-                    icon,
-                )
+                let part = Part::Got {
+                    item: item(id),
+                    count,
+                    ql_sum: count * ql,
+                };
+                (part, icon(id))
             };
             let level = |id: &str, level| {
                 let skill = content.skills.find(id);
@@ -308,15 +300,13 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
                 let skill = text.get(&format!("skill.{id}"));
                 (Part::Level { skill, level }, icon)
             };
-            let item = |id: &str| text.get(&format!("item.{id}"));
-            let icon = |id: &str| got(id, 0, 0).1;
             for (part, icon) in [
                 got("log_birch", 38, 61_200),
                 level("woodcutting", 5),
                 got("log_pine", 12, 184_000),
                 (
                     Part::Stopped(text.get("stop.bank_full")),
-                    "group.refining".to_owned(),
+                    stop_icon(&StopReason::BankFull).to_owned(),
                 ),
                 (Part::Coins(2_050), "coins".to_owned()),
                 got("ore_iron", 21, 226_000),

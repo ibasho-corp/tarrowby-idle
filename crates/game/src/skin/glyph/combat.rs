@@ -20,15 +20,17 @@ use crate::pages::combat::{
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3};
+use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Press, Rim, Skin, Tone, motion, widget};
 use crate::view::ScrollView;
 
 /// The areas' column, in cells.
 const AREAS_COLS: i32 = 38;
-/// From one strap of the list to the next, an area's or a creature's: with
-/// larger pictures while they all fit.
-const ROWS: [i32; 2] = [66, 50];
+/// From one strap of the list to the next, an area's or a creature's: the
+/// tallest and the lowest. The tallest that shows them all is taken.
+const ROWS: [i32; 2] = [92, 50];
+/// From this tall, a strap has a line more: what a creature leaves.
+const ROOMY: i32 = 76;
 /// How far a creature's strap is set in under its area's.
 const INSET: i32 = 14;
 /// A fighter's portrait: its tray, the icon in it 160 pixels square.
@@ -94,11 +96,7 @@ fn straps(view: &CombatView) -> usize {
 /// From one of `all` straps to the next in a list `h` tall.
 fn row(all: usize, h: i32) -> i32 {
     let [large, small] = ROWS;
-    if count(h / large) >= all {
-        large
-    } else {
-        small
-    }
+    (h / i32::try_from(all.max(1)).unwrap_or(h.max(1)) / 2 * 2).clamp(small, large)
 }
 
 /// Paints `view` in `body` (the page's inside).
@@ -127,6 +125,10 @@ pub fn paint(
     foe(&mut kit, view, theirs);
     let y = r.y + FIGHTER_H + GAP;
     let h = r.y + r.h - y;
+    if !view.tips.is_empty() {
+        tips(&mut kit, view, Rect::new(r.x, y + S1, r.w, h - S3));
+        return;
+    }
     spoils(&mut kit, view, Rect::new(r.x, y, w, h));
     blow_by_blow(&mut kit, view, Rect::new(theirs.x, y, w, h));
 }
@@ -147,8 +149,7 @@ fn areas(kit: &mut Kit<'_>, view: &CombatView, scroll: ScrollView, r: PxRect) {
     };
     for (i, area) in view.areas.iter().enumerate() {
         if let Some(r) = at(0) {
-            area_strap(kit, area, &view.any, view.able, r);
-            kit.buf.hit(r, widget::CREATURE, combat::target(i, 0));
+            area_strap(kit, view, area, combat::target(i, 0), r);
         }
         for (n, foe) in area.foes.iter().enumerate() {
             if let Some(r) = at(INSET) {
@@ -162,11 +163,13 @@ fn areas(kit: &mut Kit<'_>, view: &CombatView, scroll: ScrollView, r: PxRect) {
 /// An area's strap: its picture, its name, and why it is locked or that a
 /// click fights any of its creatures.
 // check-text: not a data name, the view's words in the player's language
-fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, able: bool, r: PxRect) {
+fn area_strap(kit: &mut Kit<'_>, view: &CombatView, area: &AreaRow, hit: u32, r: PxRect) {
+    let (any, able) = (view.any.as_str(), view.able);
     let locked = area.locked.is_some();
-    let side = if r.h > 50 { 48 } else { 32 };
+    let side = if r.h > 50 { 56 } else { 40 };
     let picture = Rect::new(r.x, r.y + (r.h - side) / 2, side, side);
-    kit.icon(&area.icon.id, locked, picture);
+    kit.face(&area.id, &area.icon.id, locked, picture, Rim::Common);
+    kit.buf.hit(r, widget::CREATURE, hit);
     let x = picture.x + side + S2;
     let ink = match (locked, area.active) {
         (true, _) => Ink::Dim,
@@ -181,19 +184,24 @@ fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, able: bool, r: PxRec
         kit.text(Face::Note, &why, x, r.y + r.h / 2 + 2, Ink::Danger);
         return;
     }
-    let w = kit.button_width(any) + S2;
-    let tag = Rect::new(right - w, r.y + (r.h - 30) / 2, w, 30);
-    kit.tag(tag, area.any);
-    let lit = match (able, area.any) {
-        (false, _) => Ink::Dim,
-        (true, true) => Ink::Ochre,
-        (true, false) => Ink::Tan,
-    };
-    let y = kit.middle(Face::Action, tag) - 1;
-    kit.text_center(Face::Action, any, tag, y, lit);
-    let name = kit.fitted(Face::Name, &area.name, tag.x - S2 - x);
+    let w = kit.button_width(any);
+    let button = Rect::new(right - w, r.y + (r.h - BUTTON) / 2, w, BUTTON);
+    if area.any {
+        kit.tag(button, true);
+        let y = kit.middle(Face::Action, button) - 1;
+        kit.text_center(Face::Action, any, button, y, Ink::Ochre);
+    } else {
+        let press = if able { Press::Quiet } else { Press::Off };
+        kit.button(any, button, press, (widget::CREATURE, hit));
+    }
+    let name = kit.fitted(Face::Name, &area.name, button.x - S2 - x);
     let y = kit.middle(Face::Name, r) - 2;
     kit.text(Face::Name, &name, x, y, ink);
+    if r.h >= ROOMY {
+        // Over the creatures' shares.
+        let y = r.y + r.h - kit.line_height(Face::Note) + 2;
+        kit.text_right(Face::Note, &view.share_label, right, y, Ink::Dim);
+    }
 }
 
 /// The ink of a threat's word: it is told by the word, never the colour
@@ -212,21 +220,45 @@ const fn threat_ink(level: Threat) -> Ink {
 // check-text: not a data name, the view's words in the player's language
 fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     kit.tag(r, foe.active);
-    let side = if r.h > 50 { 56 } else { 40 };
-    let tray = Rect::new(r.x + S1, r.y + (r.h - side) / 2, side, side);
+    let side = match r.h {
+        h if h >= ROOMY => 72,
+        h if h > 50 => 56,
+        _ => 40,
+    };
+    let tray = Rect::new(r.x + S1 + 2, r.y + (r.h - side) / 2, side, side);
     let rim = if foe.active { Rim::Picked } else { Rim::Common };
-    kit.item(&foe.icon.id, !open, tray, rim);
+    kit.face(&foe.id, &foe.icon.id, !open, tray, rim);
     let x = tray.x + side + S2;
     let right = r.x + r.w - S3;
-    let y = kit.middle(Face::Note, r);
-    let share = kit.text_right(Face::Note, &foe.share, right, y, Ink::Dim);
+    let roomy = r.h >= ROOMY;
+    let y = if roomy {
+        r.y + S2
+    } else {
+        kit.middle(Face::Note, r)
+    };
+    let share = kit.text_right(Face::Note, &foe.share, right, y, Ink::Tan);
     let ink = match (open, foe.active) {
         (false, _) => Ink::Dim,
         (true, true) => Ink::Ochre,
         (true, false) => Ink::Parchment,
     };
     let name = kit.fitted(Face::Body, &foe.name, share - S2 - x);
-    if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
+    if roomy {
+        // Its name and threat, then what it leaves.
+        kit.text(Face::Body, &name, x, r.y + 7, ink);
+        let mut y = r.y + 27;
+        if let Some(threat) = &foe.threat {
+            let ink = if open {
+                threat_ink(threat.level)
+            } else {
+                Ink::Dim
+            };
+            kit.text(Face::Note, &threat.word, x, y, ink);
+        }
+        y += 19;
+        let room = Rect::new(x, y, right - x, r.y + r.h - 2 - y);
+        kit.text_wrapped(Face::Note, &foe.drops, room, Ink::Dim);
+    } else if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
         let ink = threat_ink(threat.level);
         kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink);
@@ -325,11 +357,14 @@ fn mark(kit: &mut Kit<'_>, blow: Option<&BlowView>, (x, y): (i32, i32)) {
     let risen = motion::ease_out(blow.age, RISE_TICKS, RISE);
     let w = kit.width(face, &blow.mark);
     let left = x + (PORTRAIT - w) / 2;
-    // Up from its foot, over the chin and never the eyes; on a strap, to
-    // read over any face.
+    // Up from the wound, over a soft shade and never a plaque: the blow is
+    // seen as it lands.
     let h = kit.line_height(face);
-    let top = y + PORTRAIT - h - S1 - risen;
-    kit.tag(Rect::new(left - S3, top, w + 2 * S3, h + S1), false);
+    let top = y + PORTRAIT / 2 - h / 2 - risen;
+    kit.scrim((left + w / 2, top + h / 2), w + 2 * S4, h + S3);
+    for (dx, dy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
+        kit.text(face, &blow.mark, left + dx, top + dy, Ink::Shade);
+    }
     kit.text_on_scene(face, &blow.mark, left, top, ink);
 }
 
@@ -457,10 +492,11 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     if let Some(weapon) = &you.weapon {
         let tray = Rect::new(x, y, 40, 40);
         kit.item(&weapon.icon.id, false, tray, Rim::Common);
-        let from = x + 40 + S2;
-        let name = kit.fitted(Face::Note, &weapon.name, right - from);
-        kit.text(Face::Note, &name, from, y - 1, Ink::Tan);
-        kit.quality(Face::Body, weapon.band, &weapon.ql, from, y + 19);
+        // Its name in the patch's head, where there is room for a long one.
+        let head = inside.y - S1 + 6;
+        let name = kit.fitted(Face::Note, &weapon.name, inside.w - PORTRAIT / 2);
+        kit.text_right(Face::Note, &name, right, head, Ink::Tan);
+        kit.quality(Face::Body, weapon.band, &weapon.ql, x + 40 + S2, y + 9);
     } else {
         let room = Rect::new(x, y, right - x, 40);
         kit.text_wrapped(Face::Note, &you.no_weapon, room, Ink::Danger);
@@ -590,6 +626,23 @@ fn alone(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
 
 // ---- what came of it
 
+/// How a fight goes, side by side on a sheet over `r`: until the first one
+/// fills its place with spoils and blows.
+fn tips(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    kit.vellum(r, false);
+    let each = (r.w - 2 * S3) / place(view.tips.len()).max(1);
+    for (n, (icon, words)) in view.tips.iter().enumerate() {
+        let x = r.x + S3 + place(n) * each;
+        let tray = Rect::new(x, r.y + (r.h - TRAY) / 2, TRAY, TRAY);
+        kit.item(&icon.id, false, tray, Rim::Common);
+        let room = each - TRAY - GAP - S2;
+        let line = kit.line_height(Face::Body);
+        let tall = place(kit.lines(Face::Body, words, room).len()) * line;
+        let at = Rect::new(tray.x + TRAY + GAP, r.y + (r.h - tall) / 2, room, r.h);
+        kit.text_wrapped(Face::Body, words, at, Ink::Script);
+    }
+}
+
 /// The spoils in `r`: the last kill in a line, and everything the fight
 /// brought in, laid out in a drawer.
 // check-text: not a data name, the view's words in the player's language
@@ -702,7 +755,10 @@ mod tests {
             assert!(h.rect.y >= 0 && h.rect.y + h.rect.h <= 480, "{h:?}");
             h.item
         });
-        (items.collect(), scroll)
+        // An area is reached by its strap and by the button on it.
+        let mut items: Vec<u32> = items.collect();
+        items.dedup();
+        (items, scroll)
     }
 
     #[test]

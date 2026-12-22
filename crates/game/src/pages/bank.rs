@@ -473,7 +473,7 @@ const RARITIES: [Rarity; 4] = [
 ];
 
 /// Where each quality band starts, in whole points ([`ql_band`]).
-const BANDS_FROM: [u32; 6] = [0, 20, 40, 60, 80, 95];
+pub const BANDS_FROM: [u32; 6] = [0, 20, 40, 60, 80, 95];
 
 /// The rarity's place, 0 common to 3 fantastic.
 fn rarity_rank(r: Rarity) -> u8 {
@@ -485,14 +485,19 @@ fn rarity_rank(r: Rarity) -> u8 {
     }
 }
 
+/// The name of each rarity, commonest first.
+pub fn rarity_names(text: &Text<'_>) -> [String; 4] {
+    RARITIES.map(|r| text.get(rarity_key(r)))
+}
+
 /// The rarity's text key.
 // check-text: not player text, text keys
 fn rarity_key(r: Rarity) -> &'static str {
     match r {
         Rarity::Common => "bank.rarity.common",
         Rarity::Rare => "bank.rarity.rare",
-        Rarity::Supreme => "bank.rarity.supreme",
-        Rarity::Fantastic => "bank.rarity.fantastic",
+        Rarity::Supreme => "bank.rarity.masterwork",
+        Rarity::Fantastic => "bank.rarity.fabled",
     }
 }
 
@@ -564,13 +569,20 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
-    let slots: Vec<SlotView> = kept
+    let mut slots: Vec<SlotView> = kept
         .iter()
         .map(|h| SlotView {
             ask: ask(sim, h, text, fmt),
             ..slot_view(sim, ui, h, fmt)
         })
         .collect();
+    // A mark on everything marks nothing.
+    let new = slots.iter().filter(|s| s.has(SlotMark::New)).count();
+    if new * 2 > all.len() {
+        for slot in &mut slots {
+            slot.marks.retain(|&mark| mark != SlotMark::New);
+        }
+    }
     let (detail, menu) = detail_and_menu(sim, ui, &all, &slots, text, fmt);
     let used = (sim.world.bank.used(), sim.world.bank.slots);
     let ctx = text.ctx();
@@ -641,7 +653,7 @@ fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> Le
         marks_name: text.get("bank.key.quality"),
         marks: BANDS_FROM.iter().map(ToString::to_string).collect(),
         rims_name: text.get("bank.key.rarity"),
-        rims: RARITIES.map(|r| text.get(rarity_key(r))).to_vec(),
+        rims: rarity_names(text).to_vec(),
     }
 }
 
@@ -804,9 +816,11 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
 fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let content = &sim.content;
     let def = content.items.get(h.item);
+    let many = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
     let price = |key: &str, n: u64| {
         let iron = sale_value(content, h.item, h.ql, h.damage, n).0;
-        Fact::price(text.get(key), fmt.coins(iron), iron)
+        let label = text.ctx().text_with(key, &[("count", &many)]);
+        Fact::price(label, fmt.coins(iron), iron)
     };
     let skill = |s| text.get(&format!("skill.{}", content.skills.get(s).id));
     let mut out = Vec::new();
@@ -839,8 +853,10 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         }
     }
     out.push(if worthless_alone(sim, h) {
-        let label = text.get("bank.fact.each");
+        let label = text.get("bank.fact.alone");
         Fact::new(label, text.get("bank.nothing_alone"))
+    } else if h.count > 1 {
+        price("bank.fact.alone", 1)
     } else {
         price("bank.fact.each", 1)
     });

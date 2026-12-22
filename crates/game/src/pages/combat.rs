@@ -123,8 +123,10 @@ pub struct FoeRow {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
-    /// How often it comes, as a share of the area's (`45% of foes`).
+    /// How often it comes, as a share of the area's (`45%`).
     pub share: String,
+    /// What it leaves, in words (`Leaves Raw meat, Bone`).
+    pub drops: String,
     /// How it measures up; none with no weapon to measure by.
     pub threat: Option<ThreatView>,
     /// The fight is for this creature alone.
@@ -309,6 +311,10 @@ pub struct CombatView {
     pub areas: Vec<AreaRow>,
     /// What a click on an area fights: any of its creatures.
     pub any: String,
+    /// What the creatures' shares are.
+    pub share_label: String,
+    /// How a fight goes, a line each with its icon: shown until the first.
+    pub tips: Vec<(IconRef, String)>,
     /// What the wounds' bars measure.
     pub wounds_label: String,
     /// What the swings' bars measure.
@@ -624,9 +630,8 @@ fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
                         creature: c.0,
                         name: foe_name(sim, c, text),
                         icon: IconRef::new(creature.icon.clone()),
-                        share: text
-                            .ctx()
-                            .text_with("combat.share", &[("share", &share_text(w, weight, fmt))]),
+                        share: share_text(w, weight, fmt),
+                        drops: drops_text(sim, c, text),
                         threat: threat_view(sim, c, None, text),
                         active: in_area.is_some_and(|f| f.pick == Some(c)),
                     }
@@ -646,6 +651,40 @@ fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
             }
         })
         .collect()
+}
+
+/// What `creature` may leave, in words: what it always does first.
+fn drops_text(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
+    let content = &sim.content;
+    let loot = content.loot.get(content.creatures.get(creature).loot);
+    let mut items: Vec<ItemId> = Vec::new();
+    for row in loot.always.iter().chain(&loot.entries) {
+        if !items.contains(&row.item) {
+            items.push(row.item);
+        }
+    }
+    let names: Vec<String> = items
+        .iter()
+        .map(|&i| {
+            text.get(&format!("item.{}", content.items.get(i).id))
+                .to_lowercase()
+        })
+        .collect();
+    let names = names.join(&text.get("combat.drop_sep"));
+    text.ctx().text_with("combat.leaves", &[("drops", &names)])
+}
+
+/// How a fight goes, for who has fought none: the icon and the words of
+/// each line.
+// check-text: not player text, icon ids and text keys
+fn tips(text: &Text<'_>) -> Vec<(IconRef, String)> {
+    [
+        ("skill.fighting", "combat.tip.swings"),
+        ("char.endurance", "combat.tip.flees"),
+        ("item.pelt", "combat.tip.spoils"),
+    ]
+    .map(|(icon, key)| (IconRef::new(icon.to_owned()), text.get(key)))
+    .into()
 }
 
 /// The weapon the character of `sim` swings.
@@ -822,6 +861,12 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         areas_title: text.get("combat.areas"),
         areas: areas(sim, text, fmt),
         any: text.get("combat.any"),
+        share_label: text.get("combat.share"),
+        tips: if fight.is_none() && loot.blows.is_empty() && loot.creature.is_none() {
+            tips(text)
+        } else {
+            Vec::new()
+        },
         wounds_label: text.get("combat.wounds_label"),
         swing_label: text.get("combat.swing_label"),
         slain: text.get("combat.slain"),

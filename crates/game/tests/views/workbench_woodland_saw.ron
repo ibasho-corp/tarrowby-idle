@@ -109,6 +109,7 @@
                 ),
                 done: 0,
                 text: "Familiarity 0",
+                gives: "at 100: skill +5, 10% faster",
             ),
         ),
         inputs: [
@@ -131,6 +132,7 @@
         ],
         tool_damage: Some("damage 0"),
         station: None,
+        uses: [],
         makes: [
             "Makes 4 × Birch plank",
         ],
@@ -154,4 +156,5 @@
     ),
     takes: "What it takes",
     bounds: "What sets its quality",
+    uses: "What it goes into",
 )

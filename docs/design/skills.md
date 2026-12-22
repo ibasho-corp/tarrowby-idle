@@ -27,7 +27,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 | What | Rule |
 |---|---|
 | Range | 0.000000 to 100.000000 (6 decimals, like Wurm) |
-| Starting value | 1.000000 for every skill [verify Wurm's start values]; characteristics 19.5 |
+| Starting value | 1.000000 for every skill [verify Wurm's start values]; characteristics 10 (ours, not the source's; ticket 0512) |
 | How it is shown | Sidebar: the whole number large, 2 decimals small (`43.27`). Skill page header and gain pop-ups: all 6 decimals (`43.271654`, `+0.012345`) |
 | Unlocks | Always on a whole number: "Needs Mining 20" means 20.000000 or more |
 | Cap | 100.000000. 99 to 100 is a very long goal, as in Wurm |
@@ -211,23 +211,24 @@ Axes) and the characteristics Might and Endurance.
 Our own names for Wurm's seven body, mind and soul stats (the full Wurm set
 is renamed, see `naming.md`):
 
-| Ours | Group | What it does here (per point above 20) [tune] |
+| Ours | Group | What it does here (per point above 10.5) [tune] |
 |---|---|---|
 | **Might** | Brawn | +0.5% melee and archery damage; +1% carry per gathering trip; −0.3% damage taken |
 | **Endurance** | Brawn | +1% stamina pool; +0.5% stamina regeneration |
 | **Finesse** | Brawn | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
-| **Reason** | Wits | +0.2% success on making and improving; +1 work-order slot at 25, 30, 40 and 50 |
-| **Quickness** | Wits | −0.2% time on every action (−6% at 50); +0.3% swing speed |
+| **Reason** | Wits | +0.2% success on making and improving; +1 work-order slot at 15, 20, 30 and 40 |
+| **Quickness** | Wits | −0.2% time on every action (−6% at 40); +0.3% swing speed |
 | **Resolve** | Spirit | +0.5% enchant power; +0.3% prayer success; resistance to creature spells |
 | **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and botanizing |
 
-- All start at **19.5**. The group values (Brawn, Wits, Spirit) are the
+- All start at **10**, a number of our own (proposed; Nick to confirm, open
+  question Q21). The group values (Brawn, Wits, Spirit) are the
   averages, shown but never trained.
 - Each skill links to 1-3 characteristics (from Wurmpedia's table where it
   has the row, else our choice). Every gain gives its characteristics **1 to
   3%** of the gain, shrinking as the characteristic rises.
-- Pace target [tune]: **25 in the first week**, **35 after two months**,
-  **50 after about a year** of normal play. They never reset: they are the
+- Pace target [tune]: **15 in the first week**, **25 after two months**,
+  **40 after about a year** of normal play. They never reset: they are the
   game's slow meta progression. We add no prestige loop.
 
 ## 8. Familiarity (per action)

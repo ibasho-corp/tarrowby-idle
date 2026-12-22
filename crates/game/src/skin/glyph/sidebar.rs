@@ -156,6 +156,6 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     if row.active {
         let mid = r.y + r.h / 2;
         kit.glow(r.x + 11, mid, 56, 210);
-        kit.new_mark(r.x + 5, mid - 6);
+        kit.stud(r.x + 5, mid - 6);
     }
 }

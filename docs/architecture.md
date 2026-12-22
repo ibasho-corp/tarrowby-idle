@@ -182,7 +182,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `shell/state.rs` | `UiState`: page, tab per page, hover, scrolls, selection, modal, toasts, floaters, log | 0403 |
 | `shell/intent.rs` | `Intent`, routing of intents to commands, page changes, modals | 0403 |
 | ~~`shell/focus.rs`~~ | *Superseded 2026-12-20 (ADR-0011): no keyboard focus; the file is not written (0408 removes it if merged)* | — |
-| `shell/toasts.rs` | toast queue (merge, age by ticks), floaters | 0405 |
+| `shell/toasts.rs` | toast queue (merge, age by ticks, two shown and the rest waiting: 0512), floaters | 0405 |
 | `shell/modal.rs` | modal views and input: Confirm, Quantity, CatchingUp, Away, ItemMenu, StorageFull | 0405 |
 | `shell/tooltip.rs` | hover tooltips from `pointer.over` with `Mods::why` breakdowns | T43 |
 | `view/mod.rs` | `ShellView`, `PageView`, `IconRef`, chips (`StackChip`, `ToolChip`), `Level`, `ButtonView` | 0403 |
@@ -1093,13 +1093,13 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 ```ron
 // tree/chars.ron  (labels ours: the Wurm set is renamed; roster.md §2)
 (chars: [
-    (id: "might",      group: "brawn",  start: "19.5", base: "20", per_point: [(target: Damage, op: Pct("0.5%"))]),
-    (id: "endurance",  group: "brawn",  start: "19.5", base: "20", per_point: [(target: StaminaMax, op: Pct("1%"))]),
-    (id: "finesse",    group: "brawn",  start: "19.5", base: "20", per_point: [(target: Defense, op: Add("0.1"))]),
-    (id: "reason",     group: "wits",   start: "19.5", base: "20", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
-    (id: "quickness",  group: "wits",   start: "19.5", base: "20", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
-    (id: "resolve",    group: "spirit", start: "19.5", base: "20", per_point: []),
-    (id: "attunement", group: "spirit", start: "19.5", base: "20", per_point: [(target: FavorMax, op: Pct("1%"))]),
+    (id: "might",      group: "brawn",  start: "10", base: "10.5", per_point: [(target: Damage, op: Pct("0.5%"))]),
+    (id: "endurance",  group: "brawn",  start: "10", base: "10.5", per_point: [(target: StaminaMax, op: Pct("1%"))]),
+    (id: "finesse",    group: "brawn",  start: "10", base: "10.5", per_point: [(target: Defense, op: Add("0.1"))]),
+    (id: "reason",     group: "wits",   start: "10", base: "10.5", per_point: [(target: Chance(Kind(Improve)), op: Pct("0.2%"))]),
+    (id: "quickness",  group: "wits",   start: "10", base: "10.5", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
+    (id: "resolve",    group: "spirit", start: "10", base: "10.5", per_point: []),
+    (id: "attunement", group: "spirit", start: "10", base: "10.5", per_point: [(target: FavorMax, op: Pct("1%"))]),
 ])
 
 // tree/pages.ron  (roster.md §3: 30 pages in 8 groups)

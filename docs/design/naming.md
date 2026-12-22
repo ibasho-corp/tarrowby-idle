@@ -68,6 +68,7 @@ are not.
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
 | Their groups | Body, Mind, Soul | **Brawn, Wits, Spirit** |
 | Skill display names | Miscellaneous items, Cartography, Meditating, Dairy food making | **Tools, Mapmaking, Meditation, Dairy** |
+| The weapon, shield and fighting-style skills (the set and its small / medium / large / huge ladder) | Small, Large, Huge axe; Two handed sword; Small, Medium, Large maul; Huge club; Long spear; Butchering knife; Small, Medium, Large wooden and metal shield; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Taunting | **Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Skinning knife; Wooden buckler, Round shield, Tall shield, Iron buckler, Heater shield, Tower shield; Footwork, Onslaught, Guard, Bare hands; Shield blows; Goading** since ticket 0512 (proposed; Nick to confirm, open question Q20). Every skill and its id stay |
 | Rarity moment | "Moment of inspiration" | **Spark** |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Knack** |

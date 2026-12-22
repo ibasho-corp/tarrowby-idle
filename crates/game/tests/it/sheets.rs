@@ -118,6 +118,13 @@ fn dead() -> Sim {
     sim
 }
 
+/// The shell's state on tab `tab` of the content page `page`.
+fn on_tab(page: &str, tab: u8) -> UiState {
+    let mut ui = UiState::on(PageRef::from_id(page));
+    ui.tabs.insert(ui.page.clone(), tab);
+    ui
+}
+
 /// The game's context, and English numbers.
 fn ctx() -> shuyi::prelude::Ctx<game::Data> {
     game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
@@ -366,7 +373,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
     sim.world.skills[usize::from(hatchet.0)] = rules::units::Pts(23_456_789);
     let text = Text::over(&ctx, &sim.content.text);
     let (arms, _) = sim.content.pages.find("arms").expect("arms");
-    let view = sheet::build(&sim, arms, &text, &Fmt::of(&ctx));
+    let view = sheet::build(&sim, arms, &on_tab("arms", 0), &text, &Fmt::of(&ctx));
     assert_eq!(view.groups.len(), 2, "the axes, then the untabbed host");
     assert_eq!(view.groups[0].name, "Axes");
     assert_eq!(view.groups[1].id, "");
@@ -386,7 +393,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     let fmt = Fmt::of(&ctx);
     let sim = fresh();
     let text = Text::over(&ctx, &sim.content.text);
-    let view = character::build(&sim, "character", 0, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 0), &text, &fmt);
     assert_eq!(view.tabs.len(), 3);
     assert!(view.tabs[0].current);
     let CharacterBody::Characteristics(sets) = &view.body else {
@@ -404,7 +411,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     assert!(best.iter().all(|s| (s.level.whole, s.level.micro) > (1, 0)));
     golden("character_sets", &view);
 
-    let view = character::build(&sim, "character", 1, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 1), &text, &fmt);
     let CharacterBody::Tree(rows) = &view.body else {
         panic!("{:?}", view.body);
     };
@@ -421,7 +428,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     );
     golden("character_tree", &view);
 
-    let view = character::build(&sim, "character", 2, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 2), &text, &fmt);
     assert!(
         matches!(view.body, CharacterBody::Empty(_)),
         "{:?}",
@@ -578,16 +585,21 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         let content = &h.ctx().game.own;
         let (_, def) = content.pages.find(id).expect("the page");
         let shown: Vec<&str> = view.skill_ids().collect();
-        // Those something raises, and a count of the rest.
+        // Those something raises, a count of the rest and the first of them.
         let begun = game::pages::begun(&the_shell(&h).session().sim);
         for &host in &def.hosts {
             let name = content.skills.get(host).id.as_str();
             assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
         let left = def.hosts.len() - shown.len();
-        let later = view.later.clone().unwrap_or_default();
         assert!(!shown.is_empty() && left > 0, "{id}");
-        assert!(later.contains(&left.to_string()), "{id}: {later}");
+        let title = &view.next_title;
+        assert!(title.contains(&left.to_string()), "{id}: {title}");
+        assert_eq!(view.next.len(), left.min(game::pages::NEXT), "{id}");
+        assert!(view.next.iter().all(|s| !shown.contains(&s.id.as_str())));
+        // Each says where it rises, and the sheet tells of one of them.
+        assert!(view.rises.values().all(|pages| !pages.is_empty()), "{id}");
+        assert!(view.detail.is_some(), "{id}");
         assert!(!view.held.is_empty(), "{id}: what is held for them");
     }
     let id = open_layout(&mut h, PageLayout::Character);
@@ -614,7 +626,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let all = usize::from(h.ctx().game.own.skills.len());
     let begun = game::pages::begun(&the_shell(&h).session().sim);
     assert_eq!(rows.len(), begun.len());
-    assert!(rows.len() < all && view.later.is_some());
+    assert!(rows.len() < all && !view.next.is_empty());
     // A skill that has risen is always one of them.
     h.show_debug("cheat_skill_50");
     h.steps(1);
@@ -624,7 +636,39 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let CharacterBody::Tree(rows) = &view.body else {
         panic!("{:?}", view.body);
     };
-    assert_eq!((rows.len(), view.later), (all, None));
+    assert_eq!((rows.len(), view.next.len()), (all, 0));
+}
+
+#[test]
+fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
+    let mut h = shell();
+    open(&mut h, "tools");
+    let sheet = |h: &H| match the_shell(h).view().page.clone() {
+        PageView::Sheet(view) => view,
+        other => panic!("not a sheet: {other:?}"),
+    };
+    let view = sheet(&h);
+    let saw = view
+        .skill_ids()
+        .position(|id| id == "saw")
+        .expect("the saw");
+    click(&mut h, widget::RECIPE, u32::try_from(saw).unwrap_or(0));
+    let detail = sheet(&h).detail.expect("a skill told of");
+    assert_eq!(detail.skill.id, "saw");
+    assert_eq!(detail.held.expect("a saw is held").name, "Saw");
+    let to: Vec<&str> = detail
+        .rises
+        .iter()
+        .map(|(_, _, place)| place.page.as_str())
+        .collect();
+    assert_eq!(to, ["carpentry"]);
+    click(&mut h, widget::BUTTON, 0);
+    let PageView::Workbench(bench) = the_shell(&h).view().page.clone() else {
+        panic!("not the workbench");
+    };
+    // On a recipe the saw is used for.
+    let detail = bench.detail.expect("a recipe picked");
+    assert_eq!(detail.plan.tool.expect("its tool").name, "Saw");
 }
 
 #[test]

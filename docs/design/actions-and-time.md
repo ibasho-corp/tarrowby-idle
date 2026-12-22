@@ -26,7 +26,7 @@ design question D01.)
 time = base time of the action
      × skill speed      (×1.0 at skill 0, ×0.7 at 100) [tune]
      × tool speed       (×1.0 at QL 0, ×0.7 at QL 100, after damage) [tune]
-     × Quickness        (−0.2% per point above 20)
+     × Quickness        (−0.2% per point above 10.5)
      × station          (a good forge or oven: up to −20%)
      × Familiarity      (up to −10%)
      × enchants, rarity
@@ -101,9 +101,9 @@ grows with Mind Logic; ours with Reason).
 
 | What | Proposed [tune] |
 |---|---|
-| Pool | 100 (+1% per Endurance point above 20) |
+| Pool | 100 (+1% per Endurance point above 10.5) |
 | Cost per attempt | light work 0.2 (jewelry, cooking), normal 0.4, heavy 0.6 (felling, mining, digging) |
-| Regeneration while working | 2 per minute (+0.5% per Endurance point above 20) |
+| Regeneration while working | 2 per minute (+0.5% per Endurance point above 10.5) |
 | **Rest at** (a setting) | 30 by default, adjustable 0-50 |
 | Resting | "Catching breath...": 25 per minute until full, then the action resumes on its own |
 | Below 30 stamina | gain ×0.5 (Wurmpedia) |

@@ -26,8 +26,8 @@
 //!   the same frame round a picture · `rail` the shell's copper edge ·
 //!   `rule` a quiet line.
 //! - [`kit::Kit::tray`]: the dark recess every item icon sits in, its rim
-//!   the item's rarity ([`Rim`]: `Common`, `Rare`, `Supreme`,
-//!   `Fantastic`, `Empty`, `Picked`).
+//!   the item's rarity ([`Rim`]: `Common`, `Rare`, `Masterwork`,
+//!   `Fabled`, `Empty`, `Picked`).
 //! - [`kit::Kit::icon`]: an icon, as big as fits; `item`: a tray and the
 //!   icon in it.
 //! - [`kit::Kit::portrait`]: a fighter before its place; `coins`: a price in

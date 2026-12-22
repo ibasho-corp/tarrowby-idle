@@ -84,8 +84,17 @@ fn follow(h: &mut H, goal: &str) {
             PageView::Workbench(bench) => {
                 let detail = bench.detail.unwrap_or_else(|| panic!("no recipe picked"));
                 let wanted = guide::goals().find(|g| g.id == goal).and_then(|g| g.recipe);
-                assert_eq!(Some(detail.action.as_str()), wanted, "the recipe picked");
-                click_hit(h, widget::BUTTON, 0);
+                // The goal's own, or what raises its skill until it opens.
+                let locked = bench
+                    .recipes
+                    .iter()
+                    .any(|r| Some(r.action.as_str()) == wanted && r.toward.is_some());
+                let own = Some(detail.action.as_str()) == wanted;
+                assert_ne!(own, locked, "the recipe picked for {goal}");
+                // Already at it: its button would stop it.
+                if !detail.active {
+                    click_hit(h, widget::BUTTON, 0);
+                }
             }
             other => panic!("{goal}: {other:?}"),
         },

@@ -56,6 +56,8 @@ pub struct CardView {
     pub active: bool,
     /// Whether it has never been done.
     pub new: bool,
+    /// What it gives, in a sentence.
+    pub about: String,
 }
 
 /// A gathering page's body.
@@ -70,6 +72,8 @@ pub struct CardsView {
     pub cards: Vec<CardView>,
     /// The labels of their numbers.
     pub labels: PlanLabels,
+    /// Whether anything runs, here or on another page.
+    pub busy: bool,
     /// The page's id: whose place a card with no picture of its own shows.
     pub page: String,
 }
@@ -106,6 +110,10 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         plan: plan_view,
         progress: run.and_then(|(_, p)| p),
         active: run.is_some(),
+        about: def.outputs.first().map_or_default(|o| {
+            let item = &sim.content.items.get(o.item).id;
+            text.get(&format!("item.{item}.about"))
+        }),
     })
 }
 
@@ -128,6 +136,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
         labels: PlanLabels::of(text),
+        busy: running(sim).is_some(),
         page: page.id.clone(),
     }
 }

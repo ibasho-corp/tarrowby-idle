@@ -24,6 +24,8 @@ const RAIL: i32 = 16;
 const WORK_W: i32 = 200;
 /// A meter's bar, its icon before it, and from one meter to the next.
 const METER_W: (i32, i32, i32) = (84, 32, 132);
+/// From this percent a meter isn't spent yet.
+const LOW_FROM: u64 = header::LOW as u64;
 /// What the coins and the bank's slots keep free, so nothing beside them
 /// moves as they grow.
 const PURSE_W: i32 = 148;
@@ -33,8 +35,9 @@ const BANK_W: i32 = 116;
 const LAMP_X: i32 = 20;
 /// Where a head's words start.
 const NAME_X: i32 = 88;
-/// A head's bar to the next point.
-const SKILL_W: i32 = 240;
+/// Where a head's bar to the next point ends, from the head's left: the
+/// gains rise past it, whatever the skill's name is.
+pub const SKILL_END: i32 = 432;
 
 /// Paints `view`'s strap in `region`.
 pub fn paint(
@@ -136,9 +139,14 @@ fn paint_meter(kit: &mut Kit<'_>, meter: &MeterView, x: i32, top: i32) {
     let (value, of) = (u64::from(meter.value), u64::from(meter.of));
     let tone = match value * 100 / of.max(1) {
         40.. => Tone::Kept,
-        15..40 => Tone::Low,
+        LOW_FROM..40 => Tone::Low,
         _ => Tone::Wound,
     };
+    // check-text: not player text, a meter's id
+    if meter.id == "stamina" {
+        let whole = Rect::new(x - icon, top + S1, icon + wide, 40);
+        kit.buf.hit(whole, widget::HEADER, header::STAMINA);
+    }
     kit.bar(bar, value, of, tone);
 }
 
@@ -177,13 +185,15 @@ pub fn head(
     };
     let y = place.y + 12;
     kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
-    paint_skill(&mut kit, skill, &view.title, x + 2, y + 58);
+    let end = r.x + SKILL_END;
+    paint_skill(&mut kit, skill, &view.title, (x + 2, y + 58), end);
 }
 
 /// A page's lead skill from `(x, y)`: its name when it isn't the page's,
-/// its whole points large, its decimals, and the way to the next point.
+/// its whole points large, its decimals, and the way to the next point, to
+/// `end`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, x: i32, y: i32) {
+fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, i32), end: i32) {
     let low = y + 13;
     let mut at = x;
     if skill.name != title {
@@ -191,7 +201,8 @@ fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, x: i32, y: i32
     }
     at = kit.text_on_scene(Face::Head, &skill.whole, at, y, Ink::Ochre) + 2;
     at = kit.text_on_scene(Face::Body, &skill.decimals, at, low, Ink::Tan);
-    let bar = Rect::new(at + S3, low + 3, SKILL_W, BAR);
+    let from = (at + S3 + 1) & !1;
+    let bar = Rect::new(from, low + 3, end - from, BAR);
     let done = u64::from(skill.level.micro);
     kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
 }

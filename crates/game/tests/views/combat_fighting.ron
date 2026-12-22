@@ -21,7 +21,8 @@
                         id: "rat",
                         ink: None,
                     ),
-                    share: "met 100%",
+                    share: "100%",
+                    drops: "Leaves birch log",
                     threat: Some((
                         level: Easy,
                         word: "Easy",
@@ -32,6 +33,8 @@
         ),
     ],
     any: "Any foe",
+    share_label: "chance to meet",
+    tips: [],
     wounds_label: "Wounds",
     swing_label: "Swing",
     slain: "Slain",
@@ -123,7 +126,7 @@
     able: true,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. Any other work can go on meanwhile."),
-    idle: "Pick a creature to fight it, or an area to take on whatever comes",
+    idle: "Pick a creature, or Any foe to take on whatever comes",
     flee: (
         label: "Flee",
         enabled: true,

@@ -177,7 +177,7 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Knacks, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills), the Repair queue |
+| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it and a way to where it rises, and what hasn't begun, dim; the Repair queue |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import (no keys: §5) |

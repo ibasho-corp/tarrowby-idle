@@ -33,6 +33,8 @@ const LINE: i32 = 22;
 const ROW: i32 = 48;
 /// A row's tray.
 const TRAY: i32 = 40;
+/// The rows of the other list a large haul's tray takes.
+const HAUL: usize = 2;
 /// What its headline takes, and its lamp's room at the left.
 const HEADLINE: i32 = 32;
 /// The lamp's width and height, and the space after it.
@@ -230,9 +232,13 @@ pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
 
 /// The report's box: as tall as its rows need, `modal` at most.
 fn away_box(view: &AwayView, modal: &Region) -> Region {
-    let rows = i32::try_from(view.lines())
-        .unwrap_or(i32::MAX / ROW)
-        .min(64);
+    let things = view.columns()[0].len();
+    let lines = if view.haul() {
+        view.lines().max(things * HAUL)
+    } else {
+        view.lines()
+    };
+    let rows = i32::try_from(lines).unwrap_or(i32::MAX / ROW).min(64);
     let ch = modal.cell.1.max(1);
     let tall = around(view) + rows * ROW;
     modal.centered(modal.cells.w, (tall + ch - 1) / ch)
@@ -293,12 +299,20 @@ fn away_lists(
     let filled = columns.iter().filter(|rows| !rows.is_empty()).count();
     let w = if filled > 1 { (at.w - S4) / 2 } else { at.w };
     let mut x = at.x;
-    for (rows, head) in columns.iter().zip(&view.heads) {
+    for (n, (rows, head)) in columns.iter().zip(&view.heads).enumerate() {
         if rows.is_empty() {
             continue;
         }
         kit.text(Face::Action, head, x, at.y, Ink::ScriptCoin);
         let mut y = at.y + HEADS;
+        if n == 0 && view.haul() {
+            for row in rows {
+                haul(&mut kit, row, Rect::new(x, y, w, ROW * 2));
+                y += ROW * 2;
+            }
+            x += w + S4;
+            continue;
+        }
         let shown = rows.iter().skip(usize::from(scroll.first));
         for row in shown.take(usize::from(scroll.shown)) {
             away_row(&mut kit, row, Rect::new(x, y, w, ROW));
@@ -306,6 +320,23 @@ fn away_lists(
         }
         x += w + S4;
     }
+}
+
+/// A thing of a short haul over `r`, large: its tray, its count on it, its
+/// name and its quality beside it.
+// check-text: not a data name, the view's words in the player's language
+fn haul(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
+    let side = r.h - S2;
+    let tray = Rect::new(r.x, r.y, side, side);
+    kit.item(&row.icon.id, false, tray, Rim::Common);
+    let x = tray.x + side + S3;
+    let room = r.x + r.w - x;
+    let top = r.y + (side - 80) / 2;
+    kit.text(Face::Display, &row.note, x, top - S2, Ink::Script);
+    let name = kit.fitted(Face::Body, &row.name, room);
+    kit.text(Face::Body, &name, x, top + 42, Ink::Script);
+    let value = kit.fitted(Face::Note, &row.value, room);
+    kit.text(Face::Note, &value, x, top + 62, Ink::ScriptDim);
 }
 
 /// A row of the report over `r`: its icon in a tray, its name and what of

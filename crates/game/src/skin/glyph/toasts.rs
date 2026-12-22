@@ -19,7 +19,7 @@ const FADE_TICKS: u32 = 30;
 /// How far a floater rises over its life, in pixels.
 const RISE: i32 = 32;
 /// Where the floaters rise, from the head's left: past its skill's bar.
-const GAIN_X: i32 = 456;
+const GAIN_X: i32 = super::header::SKILL_END + S4;
 /// From one toast to the next, in pixels.
 const STEP: i32 = 40;
 /// A toast's picture.
@@ -133,9 +133,12 @@ pub fn floaters(
         if stacked > 2 {
             continue;
         }
+        let w = kit.width(Face::Name, &floater.text);
         let risen = motion::rise(floater.age, floater.life, RISE);
         let y = r.y + r.h - 56 - risen - stacked * 24;
-        kit.text_on_scene(Face::Name, &floater.text, r.x + GAIN_X, y, Ink::Moss);
+        let x = r.x + GAIN_X;
+        kit.scrim((x + w / 2, y + 14), w + 2 * PAD, 40);
+        kit.text_on_scene(Face::Name, &floater.text, x, y, Ink::Moss);
     }
 }
 
@@ -205,7 +208,7 @@ pub fn log(
 fn log_line(kit: &mut Kit<'_>, row: &LogRow, r: PxRect) {
     let tray = Rect::new(r.x, r.y + (r.h - ROW.1) / 2, ROW.1, ROW.1);
     let rim = if row.kind == ToastKind::Rare {
-        Rim::Supreme
+        Rim::Masterwork
     } else {
         Rim::Common
     };

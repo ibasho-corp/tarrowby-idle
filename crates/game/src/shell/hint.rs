@@ -3,9 +3,10 @@
 //! click it is empty.
 
 use crate::pages::settings::{self, VolumePart};
+use crate::pages::workbench;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::header::{COINS, MENU, STOP};
+use crate::view::header::{COINS, MENU, STAMINA, STOP};
 use crate::view::sidebar::RowKind;
 use crate::view::{HoverRef, PageView, ShellView};
 
@@ -23,6 +24,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             widget,
             item: COINS,
         } if widget == widget::HEADER.0 => "hint.coins",
+        HoverRef {
+            widget,
+            item: STAMINA,
+        } if widget == widget::HEADER.0 => "hint.stamina",
         HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
             let Some(row) = view.sidebar.rows.get(item) else {
                 return String::new();
@@ -42,11 +47,18 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             match cards.cards.get(item) {
                 Some(card) if card.active => "hint.stop",
                 Some(card) if card.locked.is_some() => "hint.locked",
-                _ => "hint.start",
+                Some(card) => {
+                    let gives = &card.plan.familiarity.gives;
+                    return ctx.text_with("hint.start", &[("gives", gives)]);
+                }
+                None => return String::new(),
             }
         }
         HoverRef { widget, .. } => match widget {
             w if w == widget::TAB.0 => "hint.tab",
+            w if w == widget::RECIPE.0 && !matches!(view.page, PageView::Workbench(_)) => {
+                "hint.skill"
+            }
             w if w == widget::RECIPE.0 => "hint.recipe",
             w if w == widget::SLOT.0 => "hint.slot",
             w if w == widget::OFFER.0 => "hint.offer",
@@ -58,10 +70,21 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
             w if w == widget::BUTTON.0
+                && over.item >= workbench::USES
+                && matches!(view.page, PageView::Workbench(_)) =>
+            {
+                "hint.use"
+            }
+            w if w == widget::BUTTON.0
                 && over.item > 0
                 && matches!(view.page, PageView::Workbench(_)) =>
             {
                 "hint.source"
+            }
+            w if w == widget::BUTTON.0
+                && matches!(view.page, PageView::Sheet(_) | PageView::Character(_)) =>
+            {
+                "hint.rises"
             }
             w if w == widget::BUTTON.0 && matches!(view.page, PageView::Settings(_)) => {
                 match settings::part_of(over.item) {

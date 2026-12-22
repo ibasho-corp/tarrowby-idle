@@ -9,17 +9,19 @@ use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
 use super::combat::{YOU, YOU_ICON};
-use super::sheet::{TILE_H, skill_line, tiles};
+use super::sheet::{TILE_H, halves, skill_line, skill_sheet, tiles, to_come};
 use crate::pages::SkillRow;
 use crate::pages::character::{CharGroup, CharRow, CharacterBody, CharacterView, ProfileView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::space::{GAP, LINE, METER, PAD, S1, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Rim, Skin, Tone};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Rim, Skin, Tone, widget};
 use crate::view::{Level, ScrollView};
 
-/// The tree's columns.
-const TREE: usize = 3;
+/// The tree's columns, beside the picked skill's sheet.
+const TREE: usize = 2;
+/// The best skills in a row.
+const BEST: usize = 3;
 /// A line of the tree.
 const STEP: i32 = 34;
 /// The sheet of the character so far, its width.
@@ -80,11 +82,29 @@ pub fn paint(
             overview(&mut kit, view.profile.as_ref(), sets, rest.px());
         }
         CharacterBody::Tree(rows) => {
-            let list = super::scroll::paint(skin, Bar::Page, scroll, &rest, look, buf);
+            let (cw, _) = rest.cell;
+            let part = Region::new(
+                Rect::new(
+                    rest.cells.x,
+                    rest.cells.y,
+                    halves(rest.px()).0.w / cw,
+                    rest.cells.h,
+                ),
+                rest.cell,
+            );
+            let list = super::scroll::paint(skin, Bar::Page, scroll, &part, look, buf);
             let mut kit = Kit::new(skin, look, buf);
-            tree(&mut kit, rows, scroll, list.px());
-            if let Some(words) = view.later.as_ref().filter(|_| !scroll.overflows()) {
-                later(&mut kit, words, list.px());
+            let r = rest.px();
+            let (_, sheet) = halves(Rect::new(r.x, r.y - S2, r.w - S2, r.h + S2));
+            if let Some((detail, at)) = view.detail.as_ref().zip(sheet) {
+                skill_sheet(&mut kit, detail, at);
+            }
+            let picked = view.detail.as_ref().map(|d| d.skill.id.as_str());
+            let r = list.px();
+            let used = tree(&mut kit, rows, picked, scroll, r);
+            if !scroll.overflows() {
+                let rest = Rect::new(r.x + S2, r.y + used, r.w - S3, r.h - used - S2);
+                to_come(&mut kit, &view.next_title, &view.next, rest);
             }
         }
         CharacterBody::Empty(why) => {
@@ -97,8 +117,15 @@ pub fn paint(
 }
 
 /// The skill tree's `rows` in columns in `r`, from the line `scroll` starts
-/// at.
-fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], scroll: ScrollView, r: PxRect) {
+/// at, the one `picked` on a tag, each a `RECIPE` hit of its place; says
+/// how much of it they take.
+fn tree(
+    kit: &mut Kit<'_>,
+    rows: &[SkillRow],
+    picked: Option<&str>,
+    scroll: ScrollView,
+    r: PxRect,
+) -> i32 {
     let columns = place(TREE);
     // Clear of the page's stitches.
     let r = Rect::new(r.x + S2, r.y, r.w - S2, r.h);
@@ -109,15 +136,15 @@ fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], scroll: ScrollView, r: PxRect) {
         let x = r.x + place(n) * (w + S4);
         for (i, skill) in column.iter().skip(first).take(shown).enumerate() {
             let line = Rect::new(x, r.y + place(i) * STEP, w, STEP);
+            if picked == Some(skill.id.as_str()) {
+                kit.tag(Rect::new(line.x - S1, line.y, line.w + S3, line.h), true);
+            }
             skill_line(kit, skill, line);
+            let item = u32::try_from(n * tall + first + i).unwrap_or(u32::MAX);
+            kit.buf.hit(line, widget::RECIPE, item);
         }
     }
-}
-
-/// What the tree leaves out, in a line at the foot of `r`.
-fn later(kit: &mut Kit<'_>, words: &str, r: PxRect) {
-    let y = r.y + r.h - kit.line_height(Face::Note) - S1;
-    kit.text(Face::Note, words, r.x + S2, y - S1, Ink::Dim);
+    place(tall.min(shown)) * STEP
 }
 
 /// The first tab in `r`: the character so far on its sheet, the sets and
@@ -235,6 +262,6 @@ fn best(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     kit.section(&view.best_title, r.x, r.y, r.x + r.w);
     let top = r.y + S4;
     let rows = usize::try_from((r.y + r.h - top) / TILE_H).unwrap_or(0);
-    let shown = view.best.len().min(rows * TREE);
-    tiles(kit, &view.best[..shown], None, (r.x, top), r.w);
+    let shown = view.best.len().min(rows * BEST);
+    tiles(kit, &view.best[..shown], (r.x, top), r.w);
 }

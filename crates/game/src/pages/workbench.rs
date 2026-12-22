@@ -114,6 +114,9 @@ pub struct RecipeDetail {
     pub tool_damage: Option<String>,
     /// The station it needs, by name.
     pub station: Option<String>,
+    /// The work that takes what it makes, each with its icon and its name: a
+    /// click goes there.
+    pub uses: Vec<(IconRef, String, Place)>,
     /// What a success makes (`3-4 × Birch plank`).
     pub makes: Vec<String>,
     /// Why it can't start, if it can't.
@@ -149,6 +152,8 @@ pub struct WorkbenchView {
     pub takes: String,
     /// What bounds its quality, as a heading.
     pub bounds: String,
+    /// What the thing made goes into, as a heading.
+    pub uses: String,
 }
 
 /// The Workbench body of the page `ui` shows.
@@ -204,6 +209,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         labels: PlanLabels::of(text),
         takes: text.get("bench.takes"),
         bounds: text.get("bench.bounds"),
+        uses: text.get("bench.uses"),
     }
 }
 
@@ -245,9 +251,19 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                     .and_then(|items| items.first().copied()),
             });
             let icon = item.map(|i| IconRef::new(content.items.get(i).icon.clone()));
+            let own = item.map_or_default(|i| item_name(content, i, text));
+            // One that takes any of a kind is named by the kind, as it is
+            // counted.
+            let any = match input {
+                Input::Tag { tag, .. } => {
+                    let key = format!("tag.{}", content.tags.name(*tag));
+                    content.text.contains_key(&key).then(|| text.get(&key))
+                }
+                Input::Item { .. } => None,
+            };
             let chip = StackChip {
                 icon: icon.unwrap_or_default(),
-                name: item.map_or_default(|i| item_name(content, i, text)),
+                name: any.clone().unwrap_or_else(|| own.clone()),
                 count: fmt.count(i64::from(count)),
                 ql: take.map_or_default(|t| fmt.ql(t.ql.0)),
             };
@@ -261,6 +277,9 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                     text.ctx()
                         .text_with("bench.source", &[("held", &held), ("page", &page)])
                 }
+                None if any.is_some() && take.is_some() => text
+                    .ctx()
+                    .text_with("bench.held_any", &[("held", &held), ("item", &own)]),
                 None => text.ctx().text_with("bench.held", &[("held", &held)]),
             };
             InputLine {
@@ -314,6 +333,40 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
     parts
 }
 
+/// Whether `def` takes `item`, by itself or by its kind.
+pub fn takes(sim: &Sim, def: &ActionDef, item: rules::ItemId) -> bool {
+    def.inputs.iter().any(|input| match input {
+        Input::Item { item: own, .. } => *own == item,
+        Input::Tag { tag, .. } => sim.content.items.get(item).tags.contains(tag),
+    })
+}
+
+/// The work that takes what `def` makes, in the pages' order.
+fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Vec<(IconRef, String, Place)> {
+    let content = &sim.content;
+    let mut out = Vec::new();
+    for (_, page) in content.pages.iter() {
+        for (tab, (_, actions)) in (0u8..).zip(super::tabs(sim, page)) {
+            for action in actions.into_iter().map(|a| content.actions.get(a)) {
+                if def.outputs.iter().any(|o| takes(sim, action, o.item)) {
+                    let place = Place {
+                        page: page.id.clone(),
+                        tab,
+                        action: action.id.clone(),
+                    };
+                    let icon = action_icon(content, action);
+                    out.push((icon, action_name(action, text), place));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The `BUTTON` items of what a thing goes into start here, past its
+/// inputs'.
+pub const USES: u32 = 100;
+
 /// The detail of recipe `id`, whose plan is `plan`.
 fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeDetail {
     let content = &sim.content;
@@ -355,6 +408,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             .station
             .map(|p| text.get(&format!("project.{}", content.projects.get(p).id))),
         makes,
+        uses: uses(sim, def, text),
         button: ButtonView {
             label: text.get(if active { "pages.stop" } else { "pages.start" }),
             enabled: active || locked.is_none(),
@@ -386,10 +440,14 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
 }
 
 /// Where the `BUTTON` item `n` of the picked recipe goes: its `n - 1`th
-/// input's source.
+/// input's source, or from [`USES`] on what it goes into.
 pub fn source_of(view: &WorkbenchView, n: usize) -> Option<&Place> {
-    let input = view.detail.as_ref()?.inputs.get(n.checked_sub(1)?)?;
-    input.source.as_ref()
+    let detail = view.detail.as_ref()?;
+    let first = usize::try_from(USES).ok()?;
+    if let Some(n) = n.checked_sub(first) {
+        return detail.uses.get(n).map(|(_, _, place)| place);
+    }
+    detail.inputs.get(n.checked_sub(1)?)?.source.as_ref()
 }
 
 /// What the pointer asks of the Workbench body this frame.
@@ -495,6 +553,43 @@ mod tests {
         assert!(detail.button.enabled);
         assert_eq!(detail.locked, None);
         assert_eq!(press(&view_of(&sim, &saw_tab())).len(), 1);
+    }
+
+    #[test]
+    fn a_line_that_takes_any_of_a_kind_names_and_counts_the_kind() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let mut sim = Sim::new(ctx.game.own.clone(), 1);
+        let content = sim.content.clone();
+        sim.world.bank.stacks.clear();
+        for (id, n) in [("log_birch", 30), ("log_oak", 20)] {
+            let (item, _) = content.items.find(id).unwrap();
+            sim.world.grant(&content, item, n, Ql(20 * Ql::SCALE));
+        }
+        let mut ui = UiState::on(PageRef::Page("carpentry".to_owned()));
+        let view = view_of(&sim, &ui);
+        let at = view.recipes.iter().position(|r| r.action == "carve_shaft");
+        let at = at.and_then(|at| u16::try_from(at).ok()).unwrap();
+        ui.selection.insert(ui.page.clone(), at);
+        let detail = view_of(&sim, &ui).detail.unwrap();
+        let input = &detail.inputs[0];
+        assert_eq!(
+            (input.item.name.as_str(), input.held.as_str()),
+            ("Any log", "50")
+        );
+        assert!(input.held_text.contains(" log"), "{}", input.held_text);
+        // Every kind the game's recipes ask for has its words.
+        for (_, action) in content.actions.iter() {
+            for input in &action.inputs {
+                if let Input::Tag { tag, .. } = input {
+                    let key = format!("tag.{}", content.tags.name(*tag));
+                    assert!(content.text.contains_key(&key), "{key}");
+                }
+            }
+        }
+        // And a thing made says what it goes into, a click away.
+        let view = view_of(&sim, &ui);
+        let to = source_of(&view, usize::try_from(USES).unwrap());
+        assert_eq!(to.unwrap().tab, 1, "a shaft is fitted at the smithy");
     }
 
     #[test]

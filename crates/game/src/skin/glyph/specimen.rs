@@ -5,6 +5,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::WidgetKey;
 
+use crate::pages::bank::BANDS_FROM;
 use crate::skin::space::{BAR, BUTTON, GAP, MARGIN, METER, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone};
 
@@ -15,7 +16,8 @@ const NONE: WidgetKey = WidgetKey(u16::MAX);
 const ICON: &str = "coins";
 
 /// Paints the specimen over all of `buf`.
-pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
+/// The rims are named by `rims`, the game's words for each rarity.
+pub fn paint(skin: &dyn Skin, rims: &[String; 4], look: &Look, buf: &mut GlyphBuffer) {
     let all = buf.pixel_bounds();
     let mut kit = Kit::new(skin, look, buf);
     kit.clear(all);
@@ -23,7 +25,7 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
     let left = Rect::new(MARGIN, MARGIN, 400, all.h - 2 * MARGIN);
     words(&mut kit, left);
     let x = left.x + left.w + S4;
-    things(&mut kit, x);
+    things(&mut kit, rims, x);
     sheets(
         &mut kit,
         Rect::new(x, 352, all.w - x - MARGIN, all.h - MARGIN - 352),
@@ -36,7 +38,15 @@ fn words(kit: &mut Kit<'_>, left: Rect) {
     let (x, right) = (left.x + S4, left.x + left.w - S4);
     let mut y = left.y + S3;
     for face in Face::ALL {
-        kit.text(face, face.id(), x, y, Ink::Parchment);
+        // check-text: not player text, the face's letters
+        // The figures too: they stand on the line, all one width.
+        let sample = if face == Face::Title {
+            "Aa"
+        } else {
+            "Aa 0123456789"
+        };
+        let sample = kit.fitted(face, sample, right - x);
+        kit.text(face, &sample, x, y, Ink::Parchment);
         y += kit.line_height(face);
     }
     y += S2;
@@ -67,9 +77,9 @@ fn words(kit: &mut Kit<'_>, left: Rect) {
     kit.spark(x + 110, y + 6);
     y += S4;
     let mut at = x;
-    for band in 0..6_u8 {
+    for (band, from) in (0u8..).zip(BANDS_FROM) {
         let ink = Ink::QL_BANDS[usize::from(band)];
-        let number = (u32::from(band) * 20).to_string();
+        let number = from.to_string();
         at = kit.quality(Face::Body, band, &number, at, y) + S2;
         kit.fill(Rect::new(at - S2, y, 1, 1), ink);
     }
@@ -78,7 +88,7 @@ fn words(kit: &mut Kit<'_>, left: Rect) {
 }
 
 /// The patches, the trays and the buttons, from `x`.
-fn things(kit: &mut Kit<'_>, x: i32) {
+fn things(kit: &mut Kit<'_>, named: &[String; 4], x: i32) {
     let mut at = x;
     for patch in [Patch::Rest, Patch::Running, Patch::Locked] {
         let r = Rect::new(at, S4, 190, 120);
@@ -92,20 +102,22 @@ fn things(kit: &mut Kit<'_>, x: i32) {
     let rims = [
         Rim::Common,
         Rim::Rare,
-        Rim::Supreme,
-        Rim::Fantastic,
+        Rim::Masterwork,
+        Rim::Fabled,
         Rim::Picked,
         Rim::Empty,
     ];
-    for rim in rims {
+    for (n, rim) in rims.into_iter().enumerate() {
         kit.item(ICON, rim == Rim::Empty, Rect::new(at, y, 72, 72), rim);
-        kit.text(Face::Note, &format!("{rim:?}"), at, y + 74, Ink::Dim);
-        at += 72 + S3;
+        let name = named.get(n).cloned();
+        let name = name.unwrap_or_else(|| format!("{rim:?}"));
+        kit.text(Face::Note, &name, at, y + 74, Ink::Dim);
+        at += 72 + S4;
     }
     kit.shutter(at, y);
     y += 72 + S4 + S3;
     let mut at = x;
-    for (item, press) in (0..).zip([Press::Main, Press::Quiet, Press::Off]) {
+    for (item, press) in (0..).zip([Press::Main, Press::Banked, Press::Quiet, Press::Off]) {
         let name = format!("{press:?}");
         let w = kit.button_width(&name);
         kit.button(&name, Rect::new(at, y, w, BUTTON), press, (NONE, item));

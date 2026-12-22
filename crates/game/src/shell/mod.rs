@@ -362,7 +362,10 @@ impl Shell {
         self.show_events(ctx, &out.events);
         if let Some(report) = out.away_over {
             match modal::after_away(report) {
-                Ok(open) => self.ui.open(open),
+                Ok(open) => {
+                    self.ui.toasts.clear();
+                    self.ui.open(open);
+                }
                 Err(part) => self.ui.toasts.add(part),
             }
         }
@@ -385,7 +388,7 @@ impl Shell {
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
         // A kill's drops are laid out on the page itself.
         if matches!(self.view.page, PageView::Combat(_)) {
-            ui.toasts.shown.retain(|t| t.part.kind() != ToastKind::Got);
+            ui.toasts.drop_kind(ToastKind::Got);
         }
         let full = events.iter().any(|e| {
             matches!(
@@ -493,6 +496,8 @@ impl Screen<Data> for Shell {
         if out.save_now {
             self.save(ctx);
         }
+        self.ui.toasts.hold = matches!(self.ui.modal, Some(ModalOpen::Away(_)))
+            || self.session.sim.world.away.is_some();
         self.ui.toasts.tick(input.ticks());
         let kept = self.ui.guide.kept;
         self.ui.guide.tick(&self.session.sim, input.ticks());
@@ -563,7 +568,8 @@ impl Screen<Data> for Shell {
         crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
         #[cfg(feature = "tools")]
         if ctx.debug_view.is_on(cheats::LOOK_KIT) {
-            crate::skin::glyph::specimen::paint(skin.as_ref(), &look, buf);
+            let rims = bank::rarity_names(&Text::of(ctx));
+            crate::skin::glyph::specimen::paint(skin.as_ref(), &rims, &look, buf);
         }
     }
 

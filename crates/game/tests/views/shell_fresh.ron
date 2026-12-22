@@ -136,7 +136,7 @@
         meters: [
             (
                 id: "stamina",
-                label: "stamina",
+                label: "stamina 100%",
                 value: 1000000,
                 of: 1000000,
             ),
@@ -206,11 +206,13 @@
                         ),
                         done: 0,
                         text: "Familiarity 0",
+                        gives: "at 100: skill +5, 10% faster",
                     ),
                 ),
                 progress: None,
                 active: false,
                 new: true,
+                about: "A felled Birch trunk.",
             ),
             (
                 action: "fell_oak",
@@ -260,11 +262,13 @@
                         ),
                         done: 0,
                         text: "Familiarity 0",
+                        gives: "at 100: skill +5, 10% faster",
                     ),
                 ),
                 progress: None,
                 active: false,
                 new: true,
+                about: "A felled Oak trunk.",
             ),
         ],
         labels: (
@@ -275,6 +279,7 @@
             gain: "Skill in an hour",
             new: "New",
         ),
+        busy: false,
         page: "woodland",
     )),
     scroll: (

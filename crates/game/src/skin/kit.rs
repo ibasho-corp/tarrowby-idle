@@ -24,6 +24,8 @@ use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
 
 /// Console pixels to an art pixel.
 const ZOOM: i32 = 2;
+/// How bright a banked button's copper is, of 255.
+const BANKED: u8 = 118;
 /// What a word cut short ends with.
 const CUT: char = '…';
 
@@ -49,10 +51,10 @@ pub enum Rim {
     Common,
     /// A rare one: silver.
     Rare,
-    /// A supreme one: brass.
-    Supreme,
-    /// A fantastic one: ember.
-    Fantastic,
+    /// A masterwork: brass.
+    Masterwork,
+    /// A fabled one: ember.
+    Fabled,
     /// Nothing in it, or a place to type in.
     Empty,
     /// The one picked: lit.
@@ -60,13 +62,13 @@ pub enum Rim {
 }
 
 impl Rim {
-    /// The rim of rarity `rarity`, 0 common to 3 fantastic.
+    /// The rim of rarity `rarity`, 0 common to 3 fabled.
     pub const fn of_rarity(rarity: u8) -> Rim {
         match rarity {
             0 => Rim::Common,
             1 => Rim::Rare,
-            2 => Rim::Supreme,
-            _ => Rim::Fantastic,
+            2 => Rim::Masterwork,
+            _ => Rim::Fabled,
         }
     }
 }
@@ -79,6 +81,8 @@ pub enum Press {
     /// Leather: the others.
     #[default]
     Quiet,
+    /// Copper gone dim: the same, while something else runs.
+    Banked,
     /// Leather, its words in rust: it takes something away for good.
     Danger,
     /// Flat: it can't be pressed.
@@ -228,6 +232,11 @@ impl<'a> Kit<'a> {
     /// `piece` cut at `border` art pixels and laid round `r`, its middle
     /// filled if `full`; says whether there is one.
     fn slice(&mut self, piece: Piece, r: PxRect, border: u32, full: bool) -> bool {
+        self.lit_slice(piece, r, border, full, u8::MAX)
+    }
+
+    /// [`slice`](Self::slice) at `light` of its brightness, of 255.
+    fn lit_slice(&mut self, piece: Piece, r: PxRect, border: u32, full: bool, light: u8) -> bool {
         let Some(p) = self.piece(piece) else {
             return false;
         };
@@ -240,7 +249,8 @@ impl<'a> Kit<'a> {
             .with_edges(EdgeFill::Tile)
             .with_center(center)
             .with_zoom(2);
-        for part in nine_slice_sprites(&slice, r, self.buf.pixel_bounds(), self.layer) {
+        for mut part in nine_slice_sprites(&slice, r, self.buf.pixel_bounds(), self.layer) {
+            part.brightness = light;
             self.buf.add_sprite(part);
         }
         true
@@ -522,8 +532,8 @@ impl<'a> Kit<'a> {
         let (piece, line) = match rim {
             Rim::Common => (Piece::Tray, Ink::Edge),
             Rim::Rare => (Piece::TrayRare, Ink::Iron),
-            Rim::Supreme => (Piece::TraySupreme, Ink::QlGold),
-            Rim::Fantastic => (Piece::TrayFantastic, Ink::QlOrange),
+            Rim::Masterwork => (Piece::TrayMasterwork, Ink::QlGold),
+            Rim::Fabled => (Piece::TrayFabled, Ink::QlOrange),
             Rim::Empty => (Piece::TrayEmpty, Ink::Panel),
             Rim::Picked => (Piece::TrayLit, Ink::Lit),
         };
@@ -532,7 +542,7 @@ impl<'a> Kit<'a> {
         }
         match rim {
             Rim::Picked => self.glow(r.x + r.w / 2, r.y + r.h / 2, r.w * 7 / 4, 150),
-            Rim::Fantastic => {
+            Rim::Fabled => {
                 let lit = 60 + motion::pulse(self.look.now(), 150, 70);
                 let lit = u8::try_from(lit).unwrap_or(u8::MAX);
                 self.glow(r.x + r.w / 2, r.y + r.h / 2, r.w * 3 / 2, lit);
@@ -608,6 +618,14 @@ impl<'a> Kit<'a> {
         at
     }
 
+    /// An iron coin alone at `x` in a line of `face` from `y`; says where it
+    /// ends.
+    pub fn iron_coin(&mut self, face: Face, x: i32, y: i32) -> i32 {
+        let (_, side, inks) = purse(1)[0];
+        self.coin(x, y + (self.line_height(face) - side) / 2 + 1, side, inks);
+        x + side
+    }
+
     /// How wide [`Kit::coins`] is.
     pub fn coins_width(&self, face: Face, iron: u64) -> i32 {
         let kinds = purse(iron);
@@ -635,13 +653,19 @@ impl<'a> Kit<'a> {
         round(0, Ink::Shade);
         round(2, face);
         let mid = side / 4 * 2;
+        if side < 18 {
+            // Iron: cast with a square hole, never mistaken for copper.
+            self.fill(Rect::new(x + mid - 2, y + mid - 2, 4, 4), Ink::Shade);
+        }
         self.fill(Rect::new(x + 6, y + 2, side - 12, 2), light);
         self.fill(Rect::new(x + 2, y + 6, 2, side - 12), light);
         self.fill(Rect::new(x + 4, y + 4, 2, 2), light);
         self.fill(Rect::new(x + 6, y + side - 4, side - 12, 2), dark);
         self.fill(Rect::new(x + side - 4, y + 6, 2, side - 12), dark);
         self.fill(Rect::new(x + side - 6, y + side - 6, 2, 2), dark);
-        self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
+        if side >= 18 {
+            self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
+        }
     }
 
     /// A small padlock, 14 by 18 from `(x, y)` at `zoom` 1.
@@ -651,8 +675,9 @@ impl<'a> Kit<'a> {
             (4, 2, 6, 2, Ink::Iron),
             (2, 4, 2, 4, Ink::Iron),
             (10, 4, 2, 4, Ink::Iron),
-            (2, 8, 10, 8, Ink::QlGold),
-            (2, 14, 10, 2, Ink::Button),
+            (2, 8, 10, 8, Ink::Dim),
+            (2, 8, 10, 2, Ink::Iron),
+            (2, 14, 10, 2, Ink::Edge),
             (6, 10, 2, 4, Ink::Shade),
         ];
         for (dx, dy, w, h, ink) in parts {
@@ -711,9 +736,45 @@ impl<'a> Kit<'a> {
         at
     }
 
-    /// A stud in the corner of what is new, from `(x, y)`.
-    pub fn new_mark(&mut self, x: i32, y: i32) {
+    /// A lit stud from `(x, y)`: something runs there.
+    pub fn stud(&mut self, x: i32, y: i32) {
         self.pips(x, y, 1, 1);
+    }
+
+    /// A corner turned down at the top left `(x, y)` of what is new.
+    pub fn fold(&mut self, x: i32, y: i32) {
+        for step in 0..8 {
+            let wide = 16 - 2 * step;
+            self.fill(Rect::new(x, y + 2 * step, wide + 2, 2), Ink::Shade);
+            let ink = if step == 0 { Ink::Grow1 } else { Ink::Grow3 };
+            self.fill(Rect::new(x, y + 2 * step, wide, 2), ink);
+        }
+    }
+
+    /// `count` on a dark plate that ends at `right`, from `y`.
+    pub fn count(&mut self, count: &str, right: i32, y: i32) {
+        let w = self.width(Face::Body, count) + S2;
+        let plate = Rect::new(right - w, y, w, 20);
+        self.fill(plate, Ink::Shade);
+        self.text(Face::Body, count, plate.x + 4, y - 2, Ink::Parchment);
+    }
+
+    /// The face of `who` close up before `place`, in a tray over `r`; its
+    /// icon where it has no picture, or while `spent`.
+    pub fn face(&mut self, who: &str, icon: &str, spent: bool, r: PxRect, rim: Rim) {
+        // check-text: not player text, a portrait's id
+        let id = format!("{who}.face");
+        let Some(face) = self.skin.art().and_then(|art| art.portrait(&id)) else {
+            self.item(icon, spent, r, rim);
+            return;
+        };
+        self.tray(r, rim);
+        let inside = Rect::new(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+        let mut sprite = Sprite::new(face.image, PxRect::from(face.rect), inside, self.layer);
+        if spent {
+            sprite.brightness = 110;
+        }
+        self.buf.add_sprite(sprite);
     }
 
     /// A glint at `(x, y)`, its middle: a find.
@@ -781,6 +842,30 @@ impl<'a> Kit<'a> {
         let mut sprite = Sprite::new(p.image, PxRect::from(p.rect), dest, self.layer);
         sprite.blend = Blend::Add;
         sprite.opacity = strength;
+        self.buf.add_sprite(sprite);
+    }
+
+    /// A soft shade `wide` by `tall` round `middle`: words on a picture are
+    /// read over it.
+    pub fn scrim(&mut self, middle: (i32, i32), wide: i32, tall: i32) {
+        let Some(glow) = self.piece(Piece::Glow) else {
+            return;
+        };
+        let dest = Rect::new(middle.0 - wide / 2, middle.1 - tall / 2, wide, tall);
+        let mut sprite = Sprite::new(glow.image, PxRect::from(glow.rect), dest, self.layer);
+        sprite.paint = Paint::Solid(self.look.ink(Ink::Shade));
+        self.buf.add_sprite(sprite);
+    }
+
+    /// Light behind `r`, spilling past its edges: the one card that runs.
+    pub fn halo(&mut self, r: PxRect) {
+        let Some(p) = self.piece(Piece::Glow) else {
+            return;
+        };
+        let (dx, dy) = (r.w / 4, r.h / 6);
+        let dest = Rect::new(r.x - dx, r.y - dy, r.w + 2 * dx, r.h + 2 * dy);
+        let mut sprite = Sprite::new(p.image, PxRect::from(p.rect), dest, self.layer);
+        sprite.blend = Blend::Add;
         self.buf.add_sprite(sprite);
     }
 
@@ -886,7 +971,10 @@ impl<'a> Kit<'a> {
         let held = press != Press::Off && self.look.touch(on, item) == Touch::Down;
         let (piece, face, ink, cast) = match (press, held) {
             (Press::Main, false) => (Piece::Button, Ink::Button, Ink::Script, Cast::Struck),
-            (Press::Main, true) => (Piece::ButtonDown, Ink::Button, Ink::Script, Cast::Flat),
+            (Press::Main | Press::Banked, true) => {
+                (Piece::ButtonDown, Ink::Button, Ink::Script, Cast::Flat)
+            }
+            (Press::Banked, false) => (Piece::Button, Ink::Heat4, Ink::Parchment, Cast::Pressed),
             (Press::Quiet, false) => (
                 Piece::Quiet,
                 Ink::ButtonQuiet,
@@ -907,7 +995,12 @@ impl<'a> Kit<'a> {
             ),
             (Press::Off, _) => (Piece::Off, Ink::ButtonOff, Ink::Ash, Cast::Pressed),
         };
-        if !self.slice(piece, r, 3, true) {
+        let light = if press == Press::Banked && !held {
+            BANKED
+        } else {
+            u8::MAX
+        };
+        if !self.lit_slice(piece, r, 3, true, light) {
             self.flat(r, face, Ink::Edge);
         }
         // A low button's words are smaller: the painters' that lay out in
@@ -1036,7 +1129,7 @@ fn purse(iron: u64) -> Vec<(u64, i32, [Ink; 3])> {
             18,
             [Ink::Glint, Ink::Button, Ink::Heat4],
         ),
-        (iron % STEP, 16, [Ink::Iron, Ink::Dim, Ink::Edge]),
+        (iron % STEP, 16, [Ink::Parchment, Ink::Iron, Ink::Dim]),
     ];
     let mut shown: Vec<_> = kinds.into_iter().filter(|&(n, ..)| n > 0).collect();
     if shown.is_empty() {

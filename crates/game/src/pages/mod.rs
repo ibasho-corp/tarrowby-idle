@@ -30,9 +30,11 @@ use rules::Sim;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Req};
 use rules::content::kinds::page::PageDef;
+use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId};
 use rules::refusal::Refusal;
 use rules::state::Activity;
+use rules::units::Mult;
 use rules::work::familiarity;
 use rules::work::plan::Plan;
 use serde::Serialize;
@@ -59,6 +61,8 @@ pub struct FamiliarityView {
     pub done: u32,
     /// Its words (`Familiarity 3`).
     pub text: String,
+    /// What it comes to give (`at 100: skill +5, 10% faster`).
+    pub gives: String,
 }
 
 /// One attempt's numbers, as the player reads them: each from the
@@ -437,8 +441,20 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             level,
             done,
             text: ctx.text_with("pages.familiarity", &[("level", &level.whole)]),
+            gives: familiarity_gives(&content.tuning.core, text),
         },
     }
+}
+
+/// What a full familiarity gives, by the rules' own curves.
+fn familiarity_gives(core: &CoreTuning, text: &Text<'_>) -> String {
+    let bonus = familiarity::bonus(core, rules::Pts::MAX).whole();
+    let speed = familiarity::speed(core, rules::Pts::MAX);
+    let saved = Mult::SCALE.saturating_sub(speed.0) * 100 / Mult::SCALE;
+    text.ctx().text_with(
+        "pages.familiarity_gives",
+        &[("bonus", &bonus), ("faster", &saved)],
+    )
 }
 
 /// A clock's bar: steps done of its length, and the time left as text.
@@ -524,10 +540,28 @@ pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
     all
 }
 
-/// What is said of the `count` skills left out, if any are.
-pub fn later(count: usize, text: &Text<'_>) -> Option<String> {
-    (count > 0).then(|| text.ctx().text_with("sheet.later", &[("count", &count)]))
+/// The skills of `of` that haven't begun ([`begun`]) and come soonest,
+/// [`NEXT`] at most: a family's name before its members, by the order the
+/// content opens them in; and their heading, which counts them all.
+pub fn next(
+    sim: &Sim,
+    of: impl Iterator<Item = SkillId>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> (Vec<SkillRow>, String) {
+    let begun = begun(sim);
+    let mut all: Vec<SkillId> = of.filter(|skill| !begun.contains(skill)).collect();
+    all.sort_by_key(|&skill| {
+        let def = sim.content.skills.get(skill);
+        (def.parent.is_some(), def.phase)
+    });
+    let title = text.ctx().text_with("sheet.next", &[("count", &all.len())]);
+    let row = |&skill: &SkillId| skill_row(sim, skill, 0, text, fmt);
+    (all.iter().take(NEXT).map(row).collect(), title)
 }
+
+/// The most skills not begun that a page names.
+pub const NEXT: usize = 12;
 
 /// The row of `skill` in `sim`'s world, `depth` deep in the tree.
 pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fmt) -> SkillRow {
