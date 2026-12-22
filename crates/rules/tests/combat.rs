@@ -195,7 +195,7 @@ fn a_loot_roll_golden() {
     let high = u32::MAX;
     // Nothing, then meat (the most of it); the bone from the first roll's
     // count draw (the least of it).
-    let drops = combat::loot::drops(&table, Mult::ONE, drop_ql, &[[low, low], [high, high]]);
+    let drops = rules::loot::drops(&table, Mult::ONE, drop_ql, &[[low, low], [high, high]]);
     let got: Vec<(ItemId, u64, Ql)> = drops.iter().map(|d| (d.item, d.count, d.ql)).collect();
     assert_eq!(
         got,
@@ -204,10 +204,10 @@ fn a_loot_roll_golden() {
     );
     // The middle of the draws: nothing at x1.0 (weights 50:50) ...
     let mid = u32::MAX / 2 - 1_000;
-    let plain = combat::loot::drops(&table, Mult::ONE, drop_ql, &[[mid, 0]]);
+    let plain = rules::loot::drops(&table, Mult::ONE, drop_ql, &[[mid, 0]]);
     assert_eq!(plain.iter().filter(|d| d.item == meat).count(), 0);
     // ... meat with a loot bonus of x1.5 (nothing weighs 33 against 50).
-    let lucky = combat::loot::drops(&table, Mult(15_000), drop_ql, &[[mid, 0]]);
+    let lucky = rules::loot::drops(&table, Mult(15_000), drop_ql, &[[mid, 0]]);
     assert_eq!(lucky.iter().filter(|d| d.item == meat).count(), 1);
 }
 

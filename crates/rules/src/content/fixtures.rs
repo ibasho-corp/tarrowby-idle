@@ -162,6 +162,40 @@ pub const PARTS: &str = r#"(
     },
 )"#;
 
+/// A third file beside [`TINY`]: work that only finds (a walk, whose table
+/// rolls twice) and work that finds beside what it makes.
+pub const FINDS: &str = r#"(
+    items: [
+        (id: "berry", stack: true, tags: ["bait"], weight: "100g", value: "1i", icon: "berry"),
+        (id: "nut", stack: true, tags: ["bait"], weight: "100g", value: "1i", icon: "nut"),
+        (id: "gem", stack: true, tags: ["bait"], weight: "1g", value: "90i", icon: "gem"),
+    ],
+    loot: [
+        (id: "walk", rolls: 2, entries: [(item: "berry", weight: 3), (item: "nut", weight: 1)]),
+        (id: "luck", entries: [], always: [(item: "gem")]),
+    ],
+    actions: [
+        (id: "walk", skill: "woodcutting", kind: Gather, tab: "fell", time: "4s", difficulty: "1",
+         base_gain: "0.05", extra: "walk", never_fails: true),
+        (id: "dig", skill: "woodcutting", kind: Gather, tab: "fell", time: "4s", difficulty: "1",
+         base_gain: "0.05", outputs: [(item: "nut")], extra: "luck", never_fails: true),
+        (id: "cast", skill: "woodcutting", kind: Gather, tab: "fell", time: "4s", difficulty: "1",
+         base_gain: "0.05", inputs: [Tag(tag: "bait", count: 1)], extra: "walk"),
+    ],
+    text: {
+        "item.berry": "Berry", "item.berry.about": "A berry.",
+        "item.nut": "Nut", "item.nut.about": "A nut.",
+        "item.gem": "Gem", "item.gem.about": "A gem.",
+        "action.walk": "Walk", "action.dig": "Dig", "action.cast": "Cast",
+    },
+)"#;
+
+/// The tiny content with [`FINDS`], built.
+#[must_use]
+pub fn with_finds() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("finds.ron", FINDS)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

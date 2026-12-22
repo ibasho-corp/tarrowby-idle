@@ -520,7 +520,7 @@ fn open(h: &mut H, id: &str) {
         .iter()
         .position(|r| r.kind != RowKind::Group && r.id == id)
         .unwrap_or_else(|| panic!("{id} isn't in the sidebar"));
-    click(h, widget::SIDEBAR, u32::try_from(row).unwrap_or(u32::MAX));
+    crate::click_hit(h, widget::SIDEBAR, u32::try_from(row).unwrap_or(u32::MAX));
     assert_eq!(the_shell(h).view().header.page, id);
 }
 

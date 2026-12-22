@@ -28,6 +28,7 @@ use crate::content::kinds::shop::Give;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::loot;
 use crate::refusal::Refusal;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
@@ -273,8 +274,8 @@ fn runs(kind: ActionKind) -> bool {
 }
 
 /// Whether the rules run `def` yet and it makes `item`.
-fn gives(def: &ActionDef, item: ItemId) -> bool {
-    runs(def.kind) && def.outputs.iter().any(|o| o.item == item)
+fn gives(content: &Content, def: &ActionDef, item: ItemId) -> bool {
+    runs(def.kind) && def.gives(content).any(|i| i == item)
 }
 
 /// The sink: turns events into marks, on both clocks.
@@ -335,7 +336,7 @@ impl Sink for Log {
                 // A pelt is a tool too, but a drop: only what an action
                 // makes counts.
                 if content.items.get(item).tool.is_some()
-                    && content.actions.iter().any(|(_, d)| gives(d, item))
+                    && content.actions.iter().any(|(_, d)| gives(content, d, item))
                 {
                     self.mark("made_tool".to_owned(), false);
                     for at in TOOL_QL.into_iter().filter(|at| ql.0 >= at * Ql::SCALE) {
@@ -692,7 +693,12 @@ impl Bot {
     /// The step that gets `want` units of `item`.
     fn get(&self, item: ItemId, want: u64, job: Job, depth: u8) -> Option<Command> {
         let content = &self.sim.content;
-        let made = content.actions.iter().find(|(_, d)| gives(d, item));
+        let made = content
+            .actions
+            .iter()
+            .filter(|(_, d)| gives(content, d, item));
+        // What makes it before what may find it.
+        let made = made.min_by_key(|(a, d)| (!d.outputs.iter().any(|o| o.item == item), *a));
         let Some((action, def)) = made else {
             return self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
         };
@@ -706,7 +712,13 @@ impl Bot {
             .sum();
         // Attempts for `short` at the average count and the chance.
         let one = u64::from(Chance::ONE.0);
-        let attempts = (short * 2 * one).div_ceil(each.max(1) * chance);
+        let table = def.extra.map(|t| content.loot.get(t));
+        let found = table.and_then(|t| loot::odds(t).into_iter().find(|(i, _)| *i == item));
+        let (each, chance) = match found {
+            Some((_, odds)) if each == 0 => (2, chance * u64::from(odds.0) / one),
+            _ => (each, chance),
+        };
+        let attempts = (short * 2 * one).div_ceil(each.max(1) * chance.max(1));
         self.run(action, attempts, job, depth + 1)
     }
 

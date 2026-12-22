@@ -588,8 +588,10 @@ mod tests {
         }
         // And a thing made says what it goes into, a click away.
         let view = view_of(&sim, &ui);
-        let to = source_of(&view, usize::try_from(USES).unwrap());
-        assert_eq!(to.unwrap().tab, 1, "a shaft is fitted at the smithy");
+        let first = usize::try_from(USES).unwrap();
+        let to = (first..).map_while(|n| source_of(&view, n));
+        let smithy = to.filter(|to| to.page == "smithing" && to.tab == 1);
+        assert!(smithy.count() > 0, "a shaft is fitted at the smithy");
     }
 
     #[test]

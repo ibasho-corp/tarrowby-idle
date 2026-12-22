@@ -12,6 +12,7 @@
 pub mod units;
 
 pub mod ids;
+pub mod loot;
 pub mod luck;
 
 pub mod content;

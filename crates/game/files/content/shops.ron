@@ -1,5 +1,5 @@
 // The trader: a crude tool of each kind for nothing, the tools improving
-// asks for, and bank slots. The crude five are the way out of a broken tool:
+// asks for, and bank slots. The crude ones are the way out of a broken tool:
 // with no tool, no weapon and no coins nothing earns, and making a tool
 // needs others. So they cost nothing and sell for nothing, and the shop page
 // shows one only to a player with no tool of its kind. Stand-in prices,
@@ -16,5 +16,8 @@
         (give: Item(item: "crude_pickaxe", ql: "5"), price: "0"),
         (give: Item(item: "crude_hammer", ql: "5"), price: "0"),
         (give: Item(item: "crude_carving_knife", ql: "5"), price: "0"),
+        (give: Item(item: "crude_shovel", ql: "5"), price: "0"),
+        (give: Item(item: "crude_sickle", ql: "5"), price: "0"),
+        (give: Item(item: "crude_fishing_rod", ql: "5"), price: "0"),
     ]),
 ])

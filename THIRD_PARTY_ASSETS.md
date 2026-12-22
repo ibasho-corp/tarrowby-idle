@@ -46,8 +46,9 @@ release, compare them with the authors' own downloads (ticket 0112).
 
 The look's materials, frames, marks, scenes, cards' pictures and fighters
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
-private) and 15 of the icons (logs, boards, rubble, the whetstone, the file,
-the rake, the scythe, the sickle, repairing) are the game's own: scripts draw
+private) and about 110 of the icons (logs, boards, rubble, the whetstone, the file,
+the rake, the scythe, the sickle, repairing, the crude tools, most fish and
+plants) are the game's own: scripts draw
 every pixel.
 
 The sounds in `crates/game/files/sfx/` are the game's own, each a few

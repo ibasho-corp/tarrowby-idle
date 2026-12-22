@@ -30,8 +30,11 @@ fn on(page: &PageRef) -> H {
     let Some(row) = rows.iter().position(|r| r.id == page.id()) else {
         panic!("no sidebar row {page:?}");
     };
-    let (x, y) = centre(&h, widget::SIDEBAR, row);
-    h.click(x, y);
+    crate::click_hit(
+        &mut h,
+        widget::SIDEBAR,
+        u32::try_from(row).unwrap_or(u32::MAX),
+    );
     assert_eq!(shell(&h).view().header.page, page.id());
     h
 }
@@ -172,8 +175,8 @@ fn what_was_new_is_seen_once_the_bank_is_left() {
         rows.iter().position(|r| r.id == id).unwrap()
     };
     for page in ["shop", "bank"] {
-        let (x, y) = centre(&h, widget::SIDEBAR, row(&h, page));
-        h.click(x, y);
+        let row = u32::try_from(row(&h, page)).unwrap();
+        crate::click_hit(&mut h, widget::SIDEBAR, row);
     }
     assert_eq!(new(&h), 0);
 }
@@ -390,14 +393,17 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
         icons,
         [
             "item.crude_carving_knife",
+            "item.crude_fishing_rod",
             "item.crude_hammer",
             "item.crude_hatchet",
             "item.crude_pickaxe",
             "item.crude_saw",
+            "item.crude_shovel",
+            "item.crude_sickle",
         ]
     );
     assert!(offers.iter().all(|o| o.enabled && o.ql == offers[0].ql));
-    for left in (0..5).rev() {
+    for left in (0..offers.len()).rev() {
         let at = shop(&h).offers.iter().position(|o| o.iron == 0).unwrap();
         let (x, y) = centre(&h, widget::OFFER, at);
         h.click(x, y);

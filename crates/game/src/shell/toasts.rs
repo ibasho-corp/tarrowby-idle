@@ -52,6 +52,9 @@ pub const FLOATER_TICKS: u32 = 60;
 pub const MAX_FLOATERS: usize = 6;
 /// The lines the log keeps.
 pub const LOG_LINES: usize = 100;
+/// Among how many of the newest lines what came in finds its own: more
+/// than any place gives kinds of thing.
+const FINDS_AMONG: usize = 8;
 
 /// Something that happened, with its names, as a toast holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -324,11 +327,21 @@ impl Toasts {
     /// the same thing.
     fn log(&mut self, part: &Part, icon: &str) {
         let now = self.now;
-        if let Some(last) = self.log.front_mut()
-            && last.part.merge(part)
-        {
-            last.at = now;
-            return;
+        // Work that finds one thing or another says each once: what came in
+        // joins its line among the newest, if only such lines are newer.
+        let among = if part.kind() == ToastKind::Got {
+            FINDS_AMONG
+        } else {
+            1
+        };
+        for (n, line) in self.log.iter_mut().take(among).enumerate() {
+            if n > 0 && line.part.kind() != ToastKind::Got {
+                break;
+            }
+            if line.part.merge(part) {
+                line.at = now;
+                return;
+            }
         }
         self.log.push_front(Entry {
             part: part.clone(),

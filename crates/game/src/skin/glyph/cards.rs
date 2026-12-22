@@ -9,7 +9,8 @@
 //!
 //! Up to four cards stand tall in one row; more go in rows of low ones
 //! ([`Grid`]). Each card is a `CARD` hit whose item is its index, each tab
-//! a `TAB` hit.
+//! a `TAB` hit. Beside the card under the pointer a slip says what it may
+//! find and what it uses up ([`Slip`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -142,6 +143,99 @@ pub fn paint(
         buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
     }
     tab_row(skin, &view.tabs, region, look, buf);
+    let over = look.over().filter(|over| over.widget == widget::CARD.0);
+    let over = over.and_then(|over| usize::try_from(over.item).ok());
+    if let Some(i) = over
+        && let (Some(card), Some(r)) = (view.cards.get(i), grid.place(i, from))
+    {
+        let slip = Slip::of(card, view);
+        slip.paint(r, region.px(), &mut Kit::new(skin, look, buf));
+    }
+}
+
+/// A thing on a slip: its icon's id, its name, its chance or count.
+type Thing<'a> = (&'a str, &'a str, &'a str);
+
+/// The slip beside a card: headings, each over its things with their icon,
+/// name and chance or count.
+struct Slip<'a> {
+    parts: Vec<(&'a str, Vec<Thing<'a>>)>,
+}
+
+impl<'a> Slip<'a> {
+    /// A slip's width, in whole cells.
+    const W: i32 = 248;
+    /// From its edge to its words.
+    const IN: i32 = PAD + 6;
+    /// A heading's line, and a thing's.
+    const LINE: i32 = 24;
+    const ROW: i32 = 36;
+
+    /// What `card` may find and what it uses up: nothing for work whose
+    /// card says it all.
+    // check-text: not a data name, the view's words in the player's language
+    fn of(card: &'a CardView, view: &'a CardsView) -> Slip<'a> {
+        let finds = card.plan.finds.iter();
+        let finds = finds.map(|f| (f.icon.id.as_str(), f.name.as_str(), f.chance.as_str()));
+        let uses = card.plan.uses.iter();
+        let uses = uses.map(|t| (t.icon.id.as_str(), t.name.as_str(), t.count.as_str()));
+        let parts = [
+            (view.labels.finds.as_str(), finds.collect::<Vec<_>>()),
+            (view.labels.uses.as_str(), uses.collect()),
+        ];
+        let parts = parts.into_iter().filter(|(_, things)| !things.is_empty());
+        Slip {
+            parts: parts.collect(),
+        }
+    }
+
+    /// Its height, in whole cells.
+    fn height(&self) -> i32 {
+        let part =
+            |things: &Vec<_>| Self::LINE + i32::try_from(things.len()).unwrap_or(0) * Self::ROW;
+        let h: i32 = self.parts.iter().map(|(_, things)| part(things)).sum();
+        (h + 2 * PAD + 4 + 15) / 16 * 16
+    }
+
+    /// Where it goes for the card over `card` in `page`: to its right, or
+    /// its left where the right has no room, and never past the page's foot.
+    fn place(&self, card: PxRect, page: PxRect) -> PxRect {
+        let h = self.height();
+        let right = card.x + card.w + S1;
+        let x = if right + Self::W <= page.x + page.w {
+            right
+        } else {
+            card.x - S1 - Self::W
+        };
+        let y = card.y.min(page.y + page.h - h).max(page.y);
+        Rect::new(x / 8 * 8, y / 16 * 16, Self::W, h)
+    }
+
+    fn paint(&self, card: PxRect, page: PxRect, kit: &mut Kit<'_>) {
+        if self.parts.is_empty() {
+            return;
+        }
+        let r = self.place(card, page);
+        kit.clear(r);
+        kit.patch(r, Patch::Rest);
+        let (x, right) = (r.x + Self::IN, r.x + r.w - Self::IN);
+        let mut y = r.y + PAD + 4;
+        for (name, things) in &self.parts {
+            kit.text(Face::Note, name, x, y, Ink::Tan);
+            y += Self::LINE;
+            for (icon, name, value) in things {
+                kit.icon(icon, false, Rect::new(x, y, 32, 32));
+                let line = Rect::new(x, y, right - x, 32);
+                let at = kit.middle(Face::Body, line);
+                kit.text_right(Face::Body, value, right, at, Ink::Parchment);
+                let room = right - x - 40 - kit.width(Face::Body, value) - S2;
+                let name = kit.fitted(Face::Note, name, room);
+                let at = kit.middle(Face::Note, line);
+                kit.text(Face::Note, &name, x + 40, at, Ink::Parchment);
+                y += Self::ROW;
+            }
+        }
+    }
 }
 
 /// How a blow falls on page `page`: a pick's from the right, off stone.

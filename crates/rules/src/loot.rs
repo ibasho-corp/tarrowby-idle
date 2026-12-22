@@ -1,21 +1,22 @@
-//! A kill's loot (`docs/architecture.md` §10.5, §8): fixed drops into the
-//! bank (corpses and butchering are ticket T24's).
+//! What a loot table gives (`docs/architecture.md` §8, §9.2, §10.5): a
+//! kill's drops, and what a walk, a dig or a cast finds (an action's
+//! `extra`), into the bank (corpses and butchering are ticket T24's).
 //!
 //! A table rolls `rolls` times, each drawing exactly
 //! [`LOOT_DRAWS_PER_ROLL`] from `rng.loot`, used or not: `d[0]` picks a row
 //! by weight against the `nothing` weight, `d[1]` its count (and its
 //! quality when the row gives a range). The `always` rows are given on
-//! every kill, their counts from the first roll's `d[1]`. A prefix's
+//! every time, their counts from the first roll's `d[1]`. A prefix's
 //! `loot_bonus` divides the `nothing` weight: a hardy foe (1.1) drops a
 //! little more often, a sickly one (0.9) a little less.
 
-use super::Content;
+use crate::content::Content;
 use crate::content::kinds::loot::{LootDef, LootRow};
 use crate::event::{Event, Sink};
 use crate::ids::{ItemId, LootId};
 use crate::luck::{LOOT_DRAWS_PER_ROLL, draws, pick_weighted, span};
 use crate::state::{Instance, Rarity, World};
-use crate::units::{Mult, Ql, mul_div};
+use crate::units::{Chance, Mult, Ql, mul_div};
 
 /// One drop: an item, how many, at what quality.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,14 +75,62 @@ pub fn drops(
     out
 }
 
-/// Rolls table `loot` with `bonus` and puts its drops in the bank (`Got`
-/// for stacks, `Made` for instances). `false` when a drop had no room: it
-/// is not given, and the fight stops.
+/// What `table` can give, each item once with its chance to come at least
+/// once from all the rolls: the surest first.
+#[must_use]
+pub fn odds(table: &LootDef) -> Vec<(ItemId, Chance)> {
+    let one = u64::from(Chance::ONE.0);
+    let rows = table.entries.iter();
+    let total = rows.fold(u64::from(table.nothing), |sum, r| sum + u64::from(r.weight));
+    let mut out: Vec<(ItemId, Chance)> = Vec::new();
+    for row in table.always.iter().chain(&table.entries) {
+        if out.iter().any(|(item, _)| *item == row.item) {
+            continue;
+        }
+        let always = table.always.iter().any(|r| r.item == row.item);
+        let same = table.entries.iter().filter(|r| r.item == row.item);
+        let weight: u64 = same.map(|r| u64::from(r.weight)).sum();
+        let missed = if always || total == 0 {
+            0
+        } else {
+            (0..table.rolls).fold(one, |left, _| mul_div(left, total - weight, total))
+        };
+        let chance = Chance(u32::try_from(one - missed).unwrap_or(u32::MAX));
+        if always || weight > 0 {
+            out.push((row.item, chance));
+        }
+    }
+    out.sort_by_key(|&(_, chance)| std::cmp::Reverse(chance));
+    out
+}
+
+/// The units `table` gives on average, times 1,000.
+#[must_use]
+pub fn average_milli(table: &LootDef) -> u64 {
+    let units = |r: &LootRow| (u64::from(r.count.0) + u64::from(r.count.1)) * 500;
+    let rows = table.entries.iter();
+    let total = rows.fold(u64::from(table.nothing), |sum, r| sum + u64::from(r.weight));
+    let drawn: u64 = table
+        .entries
+        .iter()
+        .map(|r| units(r) * u64::from(r.weight))
+        .sum();
+    let always: u64 = table.always.iter().map(units).sum();
+    always
+        + (drawn * u64::from(table.rolls))
+            .checked_div(total)
+            .unwrap_or(0)
+}
+
+/// Rolls table `loot` with its bonus and the quality of a row that gives
+/// none, and puts its drops in the bank (`Got` for stacks, `Made` for
+/// instances). `false` when a drop had no room: it is not given, and the
+/// fight or the work stops.
 pub(crate) fn roll(
     content: &Content,
     world: &mut World,
     loot: LootId,
-    bonus: Mult,
+    (bonus, ql): (Mult, Ql),
     sink: &mut dyn Sink,
 ) -> bool {
     let table = content.loot.get(loot);
@@ -89,7 +138,7 @@ pub(crate) fn roll(
         .map(|_| draws::<LOOT_DRAWS_PER_ROLL>(&mut world.rng.loot).0)
         .collect();
     let mut room = true;
-    for drop in drops(table, bonus, content.tuning.combat.drop_ql, &rolls) {
+    for drop in drops(table, bonus, ql, &rolls) {
         if content.items.get(drop.item).stack {
             let key = crate::state::StackKey {
                 item: drop.item,

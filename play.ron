@@ -113,7 +113,7 @@
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "6"),
+                Is("/scene/data/page/Bank/used/0", "9"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
             ],
@@ -122,8 +122,8 @@
             name: "selling from the item menu pays",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "5"),
-                Is("/scene/data/header/bank/0", "5"),
+                Is("/scene/data/page/Bank/used/0", "8"),
+                Is("/scene/data/header/bank/0", "8"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
@@ -178,7 +178,7 @@
             steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "7"),
+                Is("/scene/data/header/bank/0", "10"),
             ],
         ),
         (
@@ -187,7 +187,7 @@
             expect: [
                 Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
                 Is("/scene/data/page/Workbench/detail/active", "true"),
-                Is("/scene/data/header/bank/0", "7"),
+                Is("/scene/data/header/bank/0", "10"),
             ],
         ),
         (

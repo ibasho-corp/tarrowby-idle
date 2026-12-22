@@ -1,5 +1,5 @@
-// What a new world starts with: a few skills ahead of the rest, the five
-// tools the slice's actions need (low quality: the smithy makes better
+// What a new world starts with: a few skills ahead of the rest, the
+// tools its actions need (low quality: the smithy makes better
 // ones), some logs to burn, coins, and the stations the homestead begins
 // with (the forge, the anvil, the campfire; building them is a later
 // phase's). Characteristics start at their own `start`. Stand-in numbers,
@@ -9,7 +9,8 @@
     // each kind crosses one, and something opens: a wood, a vein, the crate.
     skills: [("woodcutting", "4.93"), ("mining", "4.93"), ("carpentry", "4.97"), ("smithing", "2.98"), ("blacksmithing", "2.98")],
     bank: [("log_birch", 10, "10")],
-    tools: [("hatchet", "10"), ("pickaxe", "10"), ("saw", "10"), ("carving_knife", "10"), ("hammer", "10")],
+    tools: [("hatchet", "10"), ("pickaxe", "10"), ("saw", "10"), ("carving_knife", "10"), ("hammer", "10"),
+            ("shovel", "10"), ("sickle", "10"), ("fishing_rod", "10")],
     coins: "50c",
     stations: ["forge", "anvil", "campfire"],
     bank_slots: 32,

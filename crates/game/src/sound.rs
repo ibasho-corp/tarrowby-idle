@@ -357,9 +357,9 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
 fn stroke(kind: &str) -> Phrase {
     match kind {
         "felling" => phrase::CHOP,
-        "mining" => phrase::PICK,
+        "mining" | "shovel" => phrase::PICK,
         "saw" => phrase::SAW,
-        "carving_knife" => phrase::CARVE,
+        "carving_knife" | "sickle" => phrase::CARVE,
         "hammer" => phrase::ANVIL,
         _ => phrase::CRAFT,
     }

@@ -92,6 +92,18 @@
                     ql: "2.74",
                 ),
             ],
+            uses: [
+                (
+                    icon: (
+                        id: "log",
+                        ink: None,
+                    ),
+                    name: "Birch log",
+                    count: "1",
+                    ql: "",
+                ),
+            ],
+            finds: [],
             tool: Some((
                 icon: (
                     id: "saw",
@@ -153,6 +165,8 @@
         made: "Items / hr",
         gain: "Skill / hr",
         new: "New",
+        finds: "Drops",
+        uses: "Uses",
     ),
     takes: "Needs",
     bounds: "Quality comes from",
