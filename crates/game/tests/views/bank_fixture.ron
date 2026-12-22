@@ -14,14 +14,6 @@
             id: "tools",
             label: "Tools",
         ),
-        (
-            id: "gear",
-            label: "Gear",
-        ),
-        (
-            id: "food",
-            label: "Food",
-        ),
     ],
     tab: 0,
     slots: [
@@ -126,16 +118,6 @@
             (
                 label: "Tools",
                 value: "2",
-                coins: None,
-            ),
-            (
-                label: "Gear",
-                value: "0",
-                coins: None,
-            ),
-            (
-                label: "Food",
-                value: "0",
                 coins: None,
             ),
             (

@@ -192,7 +192,11 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     // reads as an o.
     let y = kit.middle(Face::Body, line);
     let price = if offer.enabled { Ink::Ochre } else { Ink::Ash };
-    let end = kit.coins(Face::Body, offer.iron, (line.x, y), price);
+    let end = if offer.iron == 0 {
+        kit.text(Face::Body, &offer.price, line.x, y, price)
+    } else {
+        kit.coins(Face::Body, offer.iron, (line.x, y), price)
+    };
     // Why it can't be bought, or how the price grows, beside it.
     let note = match (&offer.why, &offer.growth) {
         (Some(why), _) => Some((why, Ink::Danger)),
