@@ -69,6 +69,7 @@ long-can-make|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__
 long-order|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_52|0.2
 long-by-protein|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_52__modal_3|0.2
 long-nourishing|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_52__modal_1|0.2
+long-locked-protein|cheat_long_list,click_sidebar_cooking__button_52__modal_3|0.2
 long-kinds|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_53|0.2
 long-one-kind|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_53__modal_2|0.2
 long-search|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__type_onion|0.2
@@ -90,6 +91,7 @@ smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
 bank|cheat_kit_slice,click_sidebar_bank|0.2
 bank-item|cheat_kit_slice,click_sidebar_bank__slot_3|0.2
+bank-search|cheat_hoard,click_sidebar_bank__button_0|0.2
 bank-hoard|cheat_hoard,click_sidebar_bank|0.2
 bank-hoard-item|cheat_hoard,click_sidebar_bank__slot_9|0.2
 bank-hoard-tool|cheat_hoard,click_sidebar_bank__slot_19|0.2

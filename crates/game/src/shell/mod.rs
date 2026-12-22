@@ -218,6 +218,11 @@ impl Shell {
         ui.held = HoverRef::held(pointer);
         let mut intents = Vec::new();
         if barred {
+            if pointer.pressed {
+                // As a press anywhere on the page does.
+                ui.bench.menu = None;
+                ui.bank.menu = None;
+            }
             return intents;
         }
         if let Some(modal) = &view.modal {
@@ -288,7 +293,7 @@ impl Shell {
                     ui.shop.pick = None;
                 }
                 Intent::Go(place) => {
-                    guide::go_to(&mut self.ui, &place);
+                    guide::go_to(&mut self.ui, &self.session.sim, &place);
                 }
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;

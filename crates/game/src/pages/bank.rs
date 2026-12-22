@@ -34,7 +34,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
-use super::search::{SEARCH_W, SearchBox};
+use super::search::{CLEAR_SEARCH, SEARCH_W, SearchBox};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen};
 use crate::shell::layout::Region;
@@ -272,6 +272,8 @@ pub struct BankView {
     pub search: String,
     /// Whether the search box takes typing.
     pub searching: bool,
+    /// The mark that clears the search, while there is one.
+    pub search_clear: Option<String>,
     /// The tabs.
     pub tabs: Vec<BankTab>,
     /// The tab shown.
@@ -649,6 +651,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     BankView {
         search,
         searching,
+        search_clear: bank_ui.search.mark(|| text.get("modal.close")),
         tabs: tabs
             .iter()
             .map(|&tab| TABS[usize::from(tab)])
@@ -1023,13 +1026,15 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     if let Some(tab) = hit(p.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(0)));
     }
-    ui.bank.search.pointer(p, SEARCH_BOX);
+    if ui.bank.search.pointer(p, SEARCH_BOX) {
+        ui.scrolls.remove(&ui.page);
+    }
     match p
         .clicked
         .filter(|h| h.widget == widget::BUTTON)
         .map(|h| h.item)
     {
-        Some(SEARCH_BOX) | None => {}
+        Some(SEARCH_BOX | CLEAR_SEARCH) | None => {}
         Some(n) => intents.extend(press(view, ui, n.saturating_sub(1))),
     }
     intents

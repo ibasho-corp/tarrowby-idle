@@ -32,9 +32,11 @@ use crate::view::{ButtonView, Level, ScrollView};
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
-/// The filters' buttons over a long list: the first's width, a menu's, and
-/// their height.
-const FILTER: (i32, i32, i32) = (88, 124, 28);
+/// The filters' buttons over a long list, as wide as the list together:
+/// what can be made, the order, the kinds of ingredient.
+const FILTERS: [i32; 3] = [84, 120, 136];
+/// Between two of them.
+const BETWEEN: i32 = 6;
 /// An open menu's width, and a row of it.
 const MENU: (i32, i32) = (224, 28);
 /// A recipe's tray in a long list.
@@ -124,7 +126,11 @@ pub fn paint(
             let r = region.px();
             let at = Rect::new(r.x + r.w - SEARCH_W, r.y - 6, SEARCH_W, TAB);
             let mut kit = Kit::new(skin, look, buf);
-            let words = (filters.search.as_str(), filters.searching);
+            let words = (
+                filters.search.as_str(),
+                filters.searching,
+                filters.search_clear.as_deref(),
+            );
             super::bank::search(&mut kit, words, at, item::SEARCH);
             paint_filters(&mut kit, filters, left.px());
             let c = left.cells;
@@ -160,24 +166,15 @@ pub fn paint(
     }
 }
 
-/// The place of the `n`th filter's button over a long list in `r`.
-fn filter_at(n: i32, r: PxRect) -> PxRect {
-    let (first, menu, tall) = FILTER;
-    match n {
-        0 => Rect::new(r.x, r.y, first, tall),
-        _ => Rect::new(r.x + first + S2 + (n - 1) * (menu + S2), r.y, menu, tall),
-    }
-}
-
 /// The filters over a long list in `r`, and its count under it; in its
 /// middle what it says when it is empty.
 fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
-    let mut strap = |button: &ButtonView, n: i32, item: u32, opens: bool| {
-        let at = filter_at(n, r);
+    let mut strap = |button: &ButtonView, (x, w): (i32, i32), item: u32, opens: bool| {
+        let at = Rect::new(r.x + x, r.y, w, MENU.1);
         kit.tag(at, button.lit);
         let ink = if button.lit { Ink::Parchment } else { Ink::Tan };
         let words = Rect::new(at.x, at.y, at.w - if opens { S3 + S1 } else { 0 }, at.h);
-        let label = kit.fitted(Face::Note, &button.label, words.w - S2);
+        let label = kit.fitted(Face::Note, &button.label, words.w - S1);
         let y = kit.middle(Face::Note, at) - 1;
         kit.text_center(Face::Note, &label, words, y, ink);
         if opens {
@@ -186,13 +183,17 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, r: PxRect) {
         }
         kit.buf.hit(at, widget::BUTTON, item);
     };
-    strap(&filters.can_make, 0, item::CAN_MAKE, false);
+    strap(&filters.can_make, (0, FILTERS[0]), item::CAN_MAKE, false);
+    // Without an order the kinds come next to the first.
     let menus = [(&filters.order, item::ORDER), (&filters.uses, item::USES)];
     let menus = menus
         .into_iter()
         .filter_map(|(b, i)| Some((b.as_ref()?, i)));
-    for (n, (button, item)) in (1..).zip(menus) {
-        strap(button, n, item, true);
+    let mut x = FILTERS[0] + BETWEEN;
+    for (button, item) in menus {
+        let w = FILTERS[if item == item::ORDER { 1 } else { 2 }];
+        strap(button, (x, w), item, true);
+        x += w + BETWEEN;
     }
     let foot = Rect::new(r.x + S2, r.y + r.h - 18, r.w - S2, 20);
     let y = kit.middle(Face::Note, foot);
@@ -308,8 +309,9 @@ fn paint_list(
 }
 
 /// One recipe of a long list over `r`, the list's `item`: its icon, its
-/// name, and one value at the right: how much it has of what the list is
-/// ordered by, else the level it waits for, else the best quality it makes.
+/// name, and at the right how much it has of what the list is ordered by;
+/// before that a padlock and the level it waits for, or how many of its
+/// ingredients are held.
 // check-text: not a data name, the view's words in the player's language
 fn paint_low_row(kit: &mut Kit<'_>, row: &RecipeRow, item: u32, r: PxRect, look: &Look) {
     if row.selected {
@@ -332,22 +334,25 @@ fn paint_low_row(kit: &mut Kit<'_>, row: &RecipeRow, item: u32, r: PxRect, look:
     let x = tray.x + tray.w + S2;
     let mut right = r.x + r.w - GAP;
     let y = kit.middle(Face::Body, r);
+    // Two columns: how much of what the list is ordered by, and left of it
+    // what the recipe waits for.
     if let Some(much) = &row.much {
         kit.text_right(Face::Body, much, right, y, ink);
-        right -= kit.width(Face::Body, much) + S2;
-    } else if let Some(level) = &row.level {
+        right -= kit.width(Face::Body, much).max(kit.width(Face::Body, "00")) + GAP;
+    }
+    let level = row.level.as_ref();
+    if let Some(level) = level.filter(|_| row.much != row.level) {
         kit.text_right(Face::Body, level, right, y, ink);
-        right -= kit.width(Face::Body, level) + S3 + S1;
+        right -= kit.width(Face::Body, level) + S1;
+    }
+    if level.is_some() {
+        right -= S3;
         kit.padlock(right, r.y + (r.h - 14) / 2, 1);
         right -= S2;
-    } else if let Some((best, band)) = &row.best {
-        right -= kit.width(Face::Body, best) + 22;
-        if row.locked {
-            kit.quality_in(Face::Body, *band, best, (right, y), ink);
-        } else {
-            kit.quality(Face::Body, *band, best, right, y);
-        }
-        right -= S2;
+    } else if let Some(held) = &row.held {
+        let y = kit.middle(Face::Note, r);
+        kit.text_right(Face::Note, held, right, y, Ink::Tan);
+        right -= kit.width(Face::Note, held) + S2;
     }
     // A long name takes the smaller face before it is cut.
     let face = if kit.width(Face::Body, &row.name) <= right - x {

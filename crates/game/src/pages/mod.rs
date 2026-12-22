@@ -32,7 +32,8 @@ use std::collections::BTreeSet;
 use rules::Sim;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::content::kinds::page::PageDef;
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
@@ -269,25 +270,51 @@ pub struct Place {
     pub action: String,
 }
 
-/// Where `item` is made or gathered: the first action that gives it, on the
-/// first page that shows it.
-pub fn source(sim: &Sim, item: ItemId) -> Option<Place> {
+/// Where to get one of `items`: the first action that gives one, on the
+/// first page that shows it; else the shop that sells one, else the fights
+/// whose creatures drop one, which name no action.
+pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     let content = &sim.content;
-    content.pages.iter().find_map(|(_, page)| {
+    let work = content.pages.iter().find_map(|(_, page)| {
         let tabs = tabs(sim, page);
         let mut all = (0u8..)
             .zip(&tabs)
             .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
         let (tab, action) = all.find(|&(_, action)| {
             let mut gives = content.actions.get(action).gives(content);
-            gives.any(|i| i == item)
+            gives.any(|i| items.contains(&i))
         })?;
         Some(Place {
             page: page.id.clone(),
             tab,
             action: content.actions.get(action).id.clone(),
         })
-    })
+    });
+    let whole = |page: &str| Place {
+        page: page.to_owned(),
+        ..Place::default()
+    };
+    let sold = || {
+        let mut offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+        let sold = |give: &Give| matches!(give, Give::Item { item, .. } if items.contains(item));
+        offers
+            .any(|offer| sold(&offer.give))
+            .then(|| whole(PageRef::Shop.id()))
+    };
+    let dropped = || {
+        let mut tables = content
+            .creatures
+            .iter()
+            .map(|(_, c)| content.loot.get(c.loot));
+        let dropped = tables.any(|table| {
+            let mut rows = table.always.iter().chain(&table.entries);
+            rows.any(|row| items.contains(&row.item))
+        });
+        let mut pages = content.pages.iter();
+        let fights = pages.find(|(_, page)| page.layout == PageLayout::Combat)?;
+        dropped.then(|| whole(&fights.1.id))
+    };
+    work.or_else(sold).or_else(dropped)
 }
 
 /// The level of its own skill `def` needs: what a list is ordered by,
@@ -737,5 +764,22 @@ mod tests {
         assert_eq!(made("mine_iron"), "Mined / hr");
         assert_eq!(made("smith_nails"), "Forged / hr");
         assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
+    }
+
+    #[test]
+    fn a_thing_comes_from_work_then_the_shop_then_a_fight() {
+        let page = |sim: &Sim, item: &str| {
+            let item = sim.content.items.find(item).unwrap().0;
+            source(sim, &[item]).map(|place| (place.page, place.action))
+        };
+        let place = |page: &str, action: &str| Some((page.to_owned(), action.to_owned()));
+        // The rat drops birch logs too, but felling comes first.
+        let sim = Sim::new(fixtures::tiny(), 1);
+        assert_eq!(page(&sim, "log_birch"), place("woodland", "fell_birch"));
+        assert_eq!(page(&sim, "saw"), place("shop", ""));
+        assert_eq!(page(&sim, "hatchet"), None);
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 1);
+        assert_eq!(page(&sim, "raw_meat"), place("combat", ""));
     }
 }

@@ -2,6 +2,7 @@
 //! the pointer, in words. It names no key (ADR-0011); over nothing to
 //! click it is empty.
 
+use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
@@ -78,6 +79,12 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             }
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
+            w if w == widget::BUTTON.0
+                && over.item == CLEAR_SEARCH
+                && matches!(view.page, PageView::Workbench(_) | PageView::Bank(_)) =>
+            {
+                "hint.clear_search"
+            }
             w if w == widget::BUTTON.0
                 && over.item >= workbench::USES
                 && matches!(view.page, PageView::Workbench(_)) =>

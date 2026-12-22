@@ -14,6 +14,8 @@ use crate::stages::Action;
 
 /// The box's width in pixels.
 pub const SEARCH_W: i32 = 200;
+/// The `BUTTON` item of the mark at its end that clears it, on every page.
+pub const CLEAR_SEARCH: u32 = 55;
 /// The longest search.
 const SEARCH_MAX: usize = 24;
 
@@ -36,17 +38,29 @@ impl SearchBox {
         }
     }
 
+    /// Its mark `close`, while there are words to clear.
+    pub fn mark(&self, close: impl FnOnce() -> String) -> Option<String> {
+        let typed = self.typing.as_ref().is_some_and(|t| !t.name().is_empty());
+        (typed || !self.query.is_empty()).then(close)
+    }
+
     /// Reads the pointer, the box the `BUTTON` hit `item`: a click on it
-    /// opens it on the search typed; a press anywhere else ends its typing.
-    pub fn pointer(&mut self, p: &PointerInput, item: u32) {
-        let own = |h: shuyi::ui::frame::Hit| (h.widget, h.item) == (widget::BUTTON, item);
-        if p.pressed && !p.over.is_some_and(own) {
+    /// opens it on the search typed, one on its mark opens it empty; a press
+    /// anywhere else ends its typing. Says whether the search changed.
+    pub fn pointer(&mut self, p: &PointerInput, item: u32) -> bool {
+        let on = |h: shuyi::ui::frame::Hit, item| (h.widget, h.item) == (widget::BUTTON, item);
+        if p.pressed && !p.over.is_some_and(|h| on(h, item)) {
             self.typing = None;
         }
-        if p.clicked.is_some_and(own) {
+        let clear = p.clicked.is_some_and(|h| on(h, CLEAR_SEARCH));
+        if clear {
+            self.query.clear();
+        }
+        if clear || p.clicked.is_some_and(|h| on(h, item)) {
             let rules = NameRules::new(SEARCH_MAX).with_digits(true);
             self.typing = Some(NameBox::new(&self.query, rules));
         }
+        clear
     }
 
     /// Types into it, if it is open, and says whether the search changed:

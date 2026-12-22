@@ -35,7 +35,7 @@ use super::{
 };
 use crate::fmt::Fmt;
 use crate::shell::Shell;
-use crate::shell::intent::Intent;
+use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::Head;
 use crate::shell::state::UiState;
 use crate::skin::glyph::cards::TAB_ROWS;
@@ -71,7 +71,11 @@ pub struct RecipeRow {
     pub progress: Option<(u32, u32)>,
     /// The level it waits for, in a long list, when the skill is too low.
     pub level: Option<String>,
-    /// How much it has of what a long list is ordered by.
+    /// How many of its ingredients are held (`2/3`), in a long list, when
+    /// only some lack.
+    pub held: Option<String>,
+    /// How much it has of what a long list is ordered by: its level, or a
+    /// food value.
     pub much: Option<String>,
 }
 
@@ -93,6 +97,8 @@ pub struct FiltersView {
     pub search: String,
     /// Whether the search box takes typing.
     pub searching: bool,
+    /// The mark that clears the search, while there is one.
+    pub search_clear: Option<String>,
     /// Only what can be made now, lit while on.
     pub can_make: ButtonView,
     /// What the list is ordered by, lit when it isn't the level; none where
@@ -139,7 +145,7 @@ pub struct InputLine {
     pub held_text: String,
     /// Whether the bank has too few.
     pub missing: bool,
-    /// Where it is made, when the bank has too few: a click goes there.
+    /// Where to get it, when the bank has too few: a click goes there.
     pub source: Option<Place>,
 }
 
@@ -272,10 +278,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         let mut row = row(sim, action, &plan, text, &fmt);
         row.selected = Some(action) == picked;
         if long {
-            let much = order.of(content, content.actions.get(action));
-            row.much = much.map(|much| super::food::share(much, &fmt));
-        } else {
-            row.level = None;
+            let def = content.actions.get(action);
+            let much = order.of(content, def);
+            let much = much.map(|much| super::food::share(much, &fmt));
+            row.much = much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string()));
+            long_row(&mut row, def, &plan);
         }
         Some(row)
     });
@@ -315,11 +322,19 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
         toward: why.and_then(|r| toward(sim, r)),
         selected: false,
         note: why.map_or_else(|| fmt.chance(plan.chance.0), |r| refusal_text(sim, r, text)),
-        level: match why {
-            Some(Refusal::Locked(Req::Skill(_, level))) => Some(level.whole().to_string()),
-            _ => None,
-        },
+        level: None,
+        held: None,
         much: None,
+    }
+}
+
+/// Says in the long list's `row` of `def` what it waits for: the level, or
+/// the ingredients.
+fn long_row(row: &mut RecipeRow, def: &ActionDef, plan: &Plan) {
+    if let Some(Refusal::Locked(Req::Skill(_, level))) = plan.missing.first() {
+        row.level = Some(level.whole().to_string());
+    } else if plan.takes.len() < def.inputs.len() {
+        row.held = Some(format!("{}/{}", plan.takes.len(), def.inputs.len()));
     }
 }
 
@@ -352,7 +367,7 @@ fn filters(
                 .collect(),
         },
         BenchMenu::Uses => {
-            let any = button(text.get("bench.any_kind"), ui.uses.is_none());
+            let any = button(text.get("bench.all_kinds"), ui.uses.is_none());
             let each = kinds
                 .iter()
                 .map(|&tag| button(kind(tag), ui.uses == Some(tag)));
@@ -372,16 +387,24 @@ fn filters(
     FiltersView {
         search: ui.search.words(|| text.get("bench.search_hint")),
         searching: ui.search.typing.is_some(),
+        search_clear: ui.search.mark(|| text.get("modal.close")),
         can_make: button(text.get("bench.can_make"), ui.can_make),
-        order: feeds.then(|| button(text.get(order.key()), order != Order::Level)),
+        order: feeds.then(|| {
+            let by = text.get(order.key());
+            match order {
+                // Until one is chosen it says what the button is.
+                Order::Level => button(ctx.text_with("bench.sort", &[("by", &by)]), false),
+                _ => button(by, true),
+            }
+        }),
         uses: (!kinds.is_empty()).then(|| {
-            let label = ui.uses.map_or_else(|| text.get("bench.any_kind"), kind);
+            let label = ui.uses.map_or_else(|| text.get("bench.all_kinds"), kind);
             button(label, ui.uses.is_some())
         }),
         kinds,
         menu,
         count,
-        clear: ui.filters().then(|| text.get("bench.clear")),
+        clear: ui.filters(order).then(|| text.get("bench.clear")),
         empty: (shown == 0).then(|| text.get("bench.no_match")),
     }
 }
@@ -443,7 +466,13 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             let held = fmt.count(i64::try_from(held(sim, input)).unwrap_or(i64::MAX));
             let made = item
                 .filter(|_| take.is_none())
-                .and_then(|item| source(sim, item));
+                .and_then(|item| match input {
+                    Input::Tag { tag, .. } => {
+                        let kind = content.items_with_tag.get(tag);
+                        source(sim, kind.map_or(&[], Vec::as_slice))
+                    }
+                    Input::Item { .. } => source(sim, &[item]),
+                });
             let words = match &made {
                 Some(place) => {
                     let page = text.get(&format!("page.{}", place.page));
@@ -649,7 +678,7 @@ fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
     match menu {
         BenchMenu::Order => ui.bench.order = Order::ALL.get(n).copied().unwrap_or_default(),
         BenchMenu::Uses => {
-            // The first row is any kind.
+            // The first row is every kind.
             ui.bench.uses = n.checked_sub(1).and_then(|n| filters.kinds.get(n).copied());
         }
     }
@@ -657,7 +686,7 @@ fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
 }
 
 /// What the pointer asks of a long list's search and filters. Says whether
-/// it was theirs alone: an open menu takes the click that closes it.
+/// it was theirs alone: an open menu takes the page's click that closes it.
 fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bool {
     if let Some(menu) = ui.bench.menu {
         let row = item_of(pointer.clicked, widget::MODAL);
@@ -670,7 +699,9 @@ fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bo
         }
         return true;
     }
-    ui.bench.search.pointer(pointer, item::SEARCH);
+    if ui.bench.search.pointer(pointer, item::SEARCH) {
+        ui.scrolls.remove(&ui.page);
+    }
     let pressed = pointer.clicked.filter(|hit| hit.widget == widget::BUTTON);
     match pressed.map(|hit| hit.item) {
         Some(item::CAN_MAKE) => {
@@ -696,14 +727,25 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
     }
-    let row = item_of(pointer.clicked, widget::RECIPE);
-    if let Some(row) = row.and_then(|n| view.recipe(n)) {
-        let place = bench_list::place(ui);
-        ui.bench.picked.insert(place, row.action.clone());
+    let action = |hit| Some(view.recipe(item_of(hit, widget::RECIPE)?)?.action.clone());
+    if pointer.pressed {
+        ui.bench.pressed = action(pointer.over);
+    }
+    if item_of(pointer.clicked, widget::RECIPE).is_some() {
+        let pressed = ui.bench.pressed.take();
+        if let Some(picked) = pressed.or_else(|| action(pointer.clicked)) {
+            ui.bench.picked.insert(bench_list::place(ui), picked);
+        }
     }
     match item_of(pointer.clicked, widget::BUTTON) {
         Some(0) => intents.extend(press(view)),
-        Some(n) => intents.extend(source_of(view, n).cloned().map(Intent::Go)),
+        Some(n) => intents.extend(source_of(view, n).map(|place| {
+            if place.action.is_empty() {
+                Intent::Open(PageRef::from_id(&place.page))
+            } else {
+                Intent::Go(place.clone())
+            }
+        })),
         None => {}
     }
     intents
@@ -712,7 +754,6 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::intent::PageRef;
     use rules::content::fixtures;
     use rules::event::Discard;
     use rules::state::Rarity;

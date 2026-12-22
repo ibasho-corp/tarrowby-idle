@@ -3,8 +3,11 @@
 //! recipe the filters left out. The recipes are the tools' long list, on
 //! whatever tab of the game's content it makes long.
 
+use game::pages::bench_list::BenchMenu;
+use game::pages::search::CLEAR_SEARCH;
 use game::pages::workbench::{FiltersView, WorkbenchView, item};
 use game::pages::{Place, tabs};
+use game::shell::scroll::{self, Bar, Part};
 use game::shell::{Shell, guide};
 use game::skin::widget;
 use game::view::PageView;
@@ -28,6 +31,14 @@ fn long_tab(h: &H) -> (String, u8, Vec<String>) {
     assert_eq!(actions.len(), game::shell::cheats::LONG_LIST_OF);
     let id = |a: &rules::ActionId| content.actions.get(*a).id.clone();
     (page, tab, actions.iter().map(id).collect())
+}
+
+/// Follows a link to `place`.
+fn go_to(h: &mut H, place: &Place) {
+    let sim = shell(h).session().sim.clone();
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        guide::go_to(shell.ui_mut(), &sim, place);
+    }
 }
 
 /// The game on the long list.
@@ -136,15 +147,12 @@ fn a_link_shows_a_recipe_the_filters_left_out() {
     click_hit(&mut h, widget::BUTTON, item::SEARCH);
     h.type_text("qqqq");
     let action = ids[180].clone();
-    let shell = h.screen_mut::<Shell>().unwrap();
-    guide::go_to(
-        shell.ui_mut(),
-        &Place {
-            page,
-            tab,
-            action: action.clone(),
-        },
-    );
+    let place = Place {
+        page,
+        tab,
+        action: action.clone(),
+    };
+    go_to(&mut h, &place);
     h.steps(1);
     let view = bench(&h);
     assert_eq!((view.count, view.selected), (350, Some(180)));
@@ -219,4 +227,68 @@ fn the_longest_names_fit_the_row_and_keep_clear_of_the_figures() {
         // In its row and as the sheet's title.
         assert_eq!(words.iter().filter(|run| run.text == name).count(), 2);
     }
+}
+
+#[test]
+fn a_link_to_another_kind_of_page_keeps_the_order_and_can_make() {
+    let mut h = on_the_list();
+    click_hit(&mut h, widget::BUTTON, item::CAN_MAKE);
+    let place = Place {
+        page: "woodcutting".to_owned(),
+        tab: 0,
+        action: "fell_birch".to_owned(),
+    };
+    go_to(&mut h, &place);
+    assert!(shell(&h).ui().bench.can_make);
+}
+
+#[test]
+fn the_mark_clears_the_search_alone_and_a_new_word_can_be_typed() {
+    let mut h = on_the_list();
+    assert!(hit_px(&h, widget::BUTTON, CLEAR_SEARCH).is_none());
+    click_hit(&mut h, widget::BUTTON, item::CAN_MAKE);
+    click_hit(&mut h, widget::BUTTON, item::SEARCH);
+    h.type_text("qqqq");
+    click_hit(&mut h, widget::BUTTON, CLEAR_SEARCH);
+    assert!(filters(&h).search.is_empty() && filters(&h).search_clear.is_none());
+    h.type_text("zz");
+    let now = filters(&h);
+    assert_eq!(now.search, "zz");
+    assert!(now.can_make.lit, "the rest stays");
+}
+
+#[test]
+fn a_press_on_the_scroll_bar_closes_an_open_menu() {
+    let mut h = on_the_list();
+    h.screen_mut::<Shell>().unwrap().ui_mut().bench.menu = Some(BenchMenu::Uses);
+    h.steps(1);
+    assert!(filters(&h).menu.is_some());
+    click_hit(&mut h, widget::SCROLL, scroll::item(Bar::Page, Part::Down));
+    assert!(filters(&h).menu.is_none());
+}
+
+#[test]
+fn the_guide_points_at_start_though_the_picks_row_is_out_of_sight() {
+    let mut h = in_the_world();
+    let live = h.screen_mut::<Shell>().unwrap();
+    let sim = &mut live.session_mut().sim;
+    let content = sim.content.clone();
+    let (lump, _) = content.items.find("lump_iron").unwrap();
+    let ql = content.tuning.combat.drop_ql;
+    sim.world.grant(&content, lump, 5, ql);
+    let nails = guide::goals().position(|g| g.id == "nails");
+    live.ui_mut().guide.at = nails;
+    let place = Place {
+        page: "smithing".to_owned(),
+        tab: 1,
+        action: "smith_nails".to_owned(),
+    };
+    go_to(&mut h, &place);
+    h.screen_mut::<Shell>().unwrap().ui_mut().bench.search.query = "hammer".to_owned();
+    h.steps(1);
+    assert_eq!(bench(&h).selected, None);
+    let note = shell(&h).view().guide.clone().unwrap();
+    assert_eq!(note.id, "nails");
+    let aim = note.target.unwrap();
+    assert_eq!((aim.widget, aim.item), (widget::BUTTON.0, 0));
 }
