@@ -343,7 +343,12 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
 #[test]
 fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     let mut h = on(&PageRef::Shop);
-    assert!(shop(&h).offers.iter().all(|o| o.enabled && o.why.is_none()));
+    let offers = shop(&h).offers;
+    assert!(offers.iter().all(|o| o.enabled && o.why.is_none()));
+    // What only improving takes isn't sold before a thing can be improved.
+    let sold = |id: &str| offers.iter().any(|o| o.icon.id == id);
+    assert!(sold("item.saw") && sold("item.crude_hatchet"));
+    assert!(!sold("item.whetstone") && !sold("item.water_bucket"));
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.coins = rules::units::Coins(0);
     h.steps(1);

@@ -1,7 +1,7 @@
 //! Bounds (`docs/architecture.md` §14): whatever the commands, skills and
 //! characteristics stay at most 100, every quality in the bank stays in
 //! [1, 100], damage at most 100 (debug builds check every overflow), and
-//! stamina and hunger in [0, 100]. A stack's average is exact after
+//! wounds in [0, 100]. A stack's average is exact after
 //! any sequence of puts and takes.
 
 use proptest::prelude::*;

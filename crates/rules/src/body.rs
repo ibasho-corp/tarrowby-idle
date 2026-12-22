@@ -1,8 +1,7 @@
 //! The body: wounds healing; eating and the larder.
 //!
 //! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1). Ticket 0205 adds what the action engine
-//! pays (stamina and hunger, §10.4) and the length of a rest; ticket 0208
+//! its system's ticket (§2.1). Ticket 0208
 //! adds wounds and natural healing (§10.4, §10.5), the body's clock in the
 //! time loop. Regeneration, food and the larder come with ticket T25.
 

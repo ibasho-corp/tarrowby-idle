@@ -76,8 +76,12 @@ pub fn paint(
     if let Some(active) = &view.active {
         strip(&mut kit, active, x, strap, room);
     } else {
-        let idle = kit.fitted(Face::Body, &view.idle, room);
-        kit.text(Face::Body, &idle, x, y, Ink::Dim);
+        let (words, ink) = match &view.stopped {
+            Some(why) => (why, Ink::Danger),
+            None => (&view.idle, Ink::Dim),
+        };
+        let words = kit.fitted(Face::Body, words, room);
+        kit.text(Face::Body, &words, x, y, ink);
     }
 }
 

@@ -60,7 +60,7 @@ pub struct ActiveStrip {
     pub kind: ActiveKind,
     /// The action's id, while working.
     pub action: Option<String>,
-    /// Its words: the action, the foe or the area, resting, dead.
+    /// Its words: the action, the foe or the area, dead.
     pub name: String,
     /// Steps done of the current attempt, swing or wait.
     pub done: u32,
@@ -98,6 +98,9 @@ pub struct HeaderView {
     pub active: Option<ActiveStrip>,
     /// The strip's words when nothing runs.
     pub idle: String,
+    /// Said in their place when the work stopped by itself: why
+    /// (`docs/design/ui.md` §4).
+    pub stopped: Option<String>,
     /// The words of the Menu button.
     pub menu: String,
 }
@@ -135,6 +138,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
+        stopped: None,
         menu: text.get("shell.menu"),
     }
 }

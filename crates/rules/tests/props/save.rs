@@ -26,8 +26,7 @@ fn rarity(n: u8) -> Rarity {
 
 /// A world with every saved part filled from the numbers: work under way,
 /// stacks of each rarity and tier (one locked), a split, a pin, a damaged
-/// instance, familiarity, coins, and the activity wrapped as resting or
-/// dead.
+/// instance, familiarity, coins, and the activity swapped for dead.
 #[expect(clippy::too_many_arguments, reason = "one number per saved part")]
 fn world(
     seed: u64,

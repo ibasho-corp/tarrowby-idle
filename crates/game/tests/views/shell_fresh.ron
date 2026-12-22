@@ -133,6 +133,7 @@
         bank_text: "bank 2/24",
         active: None,
         idle: "Nothing running: pick something to do",
+        stopped: None,
         menu: "Menu",
     ),
     page: Cards((
