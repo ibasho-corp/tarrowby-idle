@@ -352,7 +352,16 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
 fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     let mut h = on(&PageRef::Shop);
     let offers = shop(&h).offers;
-    assert!(offers.iter().all(|o| o.enabled && o.why.is_none()));
+    // Each can be bought but the food whose first dish is still locked, which
+    // names the level it opens at.
+    let why = |id: &str| offers.iter().find(|o| o.icon.id == id).unwrap().why.clone();
+    assert_eq!(why("item.milk"), None);
+    assert_eq!(why("item.fowl").as_deref(), Some("Needs Hot food 10"));
+    assert!(
+        offers
+            .iter()
+            .all(|o| o.why.as_ref().is_none_or(|w| w.starts_with("Needs ")))
+    );
     // What only improving takes isn't sold before a thing can be improved.
     let sold = |id: &str| offers.iter().any(|o| o.icon.id == id);
     // Nor a free tool to a player who has one of its kind.

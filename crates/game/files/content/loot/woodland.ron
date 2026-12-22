@@ -1,14 +1,15 @@
 // What the woodland's creatures drop. Stand-in weights, invented.
 (loot: [
     (id: "small_beast", nothing: 40, entries: [(item: "raw_meat", weight: 40), (item: "bone", weight: 20)]),
-    (id: "boar", nothing: 20,
-     entries: [(item: "raw_meat", weight: 40, count: (1, 2)), (item: "pelt", weight: 15), (item: "tusk", weight: 15)],
+    (id: "boar",
+     entries: [(item: "raw_meat", weight: 40, count: (1, 2)), (item: "pelt", weight: 15), (item: "tusk", weight: 15),
+               (item: "animal_fat", weight: 10), (item: "boar_meat", weight: 10, count: (1, 2))],
      always: [(item: "bone")]),
-    (id: "canine", nothing: 30,
-     entries: [(item: "raw_meat", weight: 40, count: (1, 2)), (item: "pelt", weight: 20)],
+    (id: "canine", nothing: 20,
+     entries: [(item: "raw_meat", weight: 40, count: (1, 2)), (item: "pelt", weight: 20), (item: "animal_fat", weight: 10)],
      always: [(item: "bone")]),
-    (id: "bear", rolls: 2, nothing: 20,
+    (id: "bear", rolls: 2, nothing: 5,
      entries: [(item: "raw_meat", weight: 40, count: (2, 3)), (item: "pelt", weight: 25),
-               (item: "bear_claw", weight: 15)],
+               (item: "bear_claw", weight: 15), (item: "animal_fat", weight: 15, count: (1, 2))],
      always: [(item: "bone", count: (1, 2))]),
 ])

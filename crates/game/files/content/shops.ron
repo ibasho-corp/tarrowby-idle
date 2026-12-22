@@ -22,5 +22,16 @@
         (give: Item(item: "crude_frying_pan", ql: "5"), price: "0"),
         (give: Item(item: "crude_cooking_pot", ql: "5"), price: "0"),
         (give: Item(item: "crude_quern", ql: "5"), price: "0"),
+        // For the kitchen, each from the level its first dish opens at.
+        (give: Item(item: "milk", ql: "40"), price: "4i"),
+        (give: Item(item: "fowl", ql: "40"), price: "13i", requires: [Skill("hot_food_cooking", "10")]),
+        (give: Item(item: "mutton", ql: "40"), price: "16i", requires: [Skill("hot_food_cooking", "15")]),
+        (give: Item(item: "pepper", ql: "40"), price: "20i", requires: [Skill("hot_food_cooking", "20")]),
+        (give: Item(item: "raisin", ql: "40"), price: "16i", requires: [Skill("baking", "22")]),
+        (give: Item(item: "ginger", ql: "40"), price: "23i", requires: [Skill("baking", "25")]),
+        (give: Item(item: "cinnamon", ql: "40"), price: "29i", requires: [Skill("baking", "35")]),
+        (give: Item(item: "sugar", ql: "40"), price: "36i", requires: [Skill("baking", "40")]),
+        (give: Item(item: "lemon", ql: "40"), price: "42i", requires: [Skill("hot_food_cooking", "45")]),
+        (give: Item(item: "wild_egg", ql: "40"), price: "10i", requires: [Skill("baking", "10")]),
     ]),
 ])

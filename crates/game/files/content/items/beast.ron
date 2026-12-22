@@ -6,4 +6,6 @@
     (id: "pelt", tags: ["hide"], weight: "800g", value: "10i", icon: "item.pelt", tool: (kind: "pelt")),
     (id: "tusk", stack: true, tags: ["trophy"], weight: "400g", value: "8i", icon: "item.tusk"),
     (id: "bear_claw", stack: true, tags: ["trophy"], weight: "100g", value: "12i", icon: "item.bear_claw"),
+    (id: "animal_fat", stack: true, tags: ["fat"], weight: "300g", value: "2i", icon: "item.animal_fat"),
+    (id: "boar_meat", stack: true, tags: [], weight: "300g", value: "4i", icon: "item.boar_meat"),
 ])

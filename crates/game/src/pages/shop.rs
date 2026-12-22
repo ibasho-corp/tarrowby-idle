@@ -235,7 +235,7 @@ fn why_not(sim: &Sim, shop: ShopId, place: u16, text: &Text<'_>) -> Option<Strin
     Some(match refusal {
         Refusal::NotEnoughCoins { .. } => text.get("shop.need"),
         Refusal::BankFull => text.get("shop.bank_full"),
-        Refusal::Locked(_) => text.get("shop.locked"),
+        Refusal::Locked(_) => super::refusal_text(sim, &refusal, text),
         Refusal::Rule(key) => text.get(key),
         _ => text.get("shop.unavailable"),
     })
