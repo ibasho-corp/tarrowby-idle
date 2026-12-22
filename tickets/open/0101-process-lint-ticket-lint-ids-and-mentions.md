@@ -34,7 +34,7 @@ None. If Nick prefers to wait for engine 3448, this ticket becomes
 
 **In:**
 - A `crates/xtask` crate that builds without the game (no dependency on
-  `wurmvor-idle` or the engine), `publish = false`, and the `xtask` alias
+  `tarrowby-idle` or the engine), `publish = false`, and the `xtask` alias
   in `.cargo/config.toml` (`run -q -p xtask --`).
 - `cargo xtask ticket-lint [--pr-branch]`: the frontmatter of
   `tickets/README.md` (keys, values, the `model` pairs, four-digit ids

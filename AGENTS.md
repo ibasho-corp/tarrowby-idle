@@ -1,9 +1,9 @@
 # AGENTS.md
 
-How to work on Wurmvor Idle, for people and coding agents alike. Claude
+How to work on Tarrowby Idle, for people and coding agents alike. Claude
 Code reads it through `CLAUDE.md`.
 
-Wurmvor Idle is a game on [Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine),
+Tarrowby Idle is a game on [Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine),
 made with `shuyi new`. This file holds the rules a game on it keeps; the
 skills in `.claude/skills/` hold how to do each task. For the engine
 this game builds with, read:
@@ -13,8 +13,8 @@ this game builds with, read:
 
 **What the game is:** an incremental / idle game built from the skills,
 materials and crafts of a sandbox crafting MMO, with a UI that takes heavy
-inspiration from Melvor Idle without copying it. "Wurmvor Idle" is a
-working title (rule 14). Rust; desktop and web. The process is Visions of
+inspiration from Melvor Idle without copying it. "Tarrowby Idle" is
+its title (rule 14). Rust; desktop and web. The process is Visions of
 Shuyi's, the engine's first game, adapted (ADR-0001).
 
 ## Shared instructions and skills
@@ -125,15 +125,15 @@ alter another harness's settings to make a shared instruction work.
     named in a comment beside the data or in the research notes (in the
     private repository's `docs/`). Never fetch it faster than one page
     every several seconds, and never get around its bot protection.
-14. **Names.** The game's title is a placeholder, held in one place:
+14. **Names.** The game's title is "Tarrowby Idle" (Nick, 2026-12-21; just
+    "Tarrowby" on the logo and the title screen's art), held in one place:
     `shuyi.ron`'s `app` name (with `web.title`, which the page's tab
     shows, and `app_info.rs`, which `cargo shuyi app-info` writes from it)
     and the `title.name` text key in `crates/game/files/en.ron`. Never
-    write it anywhere else in code or player text: ask for the key. Docs
-    and tickets may call the project by its working title. The crate name,
-    app id and save folder (`wurmvor-idle`, `com.ibasho.wurmvor`,
-    `wurmvor`) are placeholders too, changed before any build is handed
-    out (ticket 0113). The MMO's invented proper nouns (gods, kingdoms,
+    write it anywhere else in code or player text: ask for the key. The
+    app id and save folder (`com.ibasho.tarrowby`, `tarrowby`) are final:
+    changing them loses players' saves. Tickets and notes from before
+    2026-12-21 call the game by its old working title. The MMO's invented proper nouns (gods, kingdoms,
     servers, moon metals, unique creatures, spell names) are always
     renamed to originals; generic words (iron, carpentry, a wolf) stay.
     The word "Wurm" never appears in shipped text or asset names.
@@ -278,8 +278,8 @@ The developer is Nick.
 
 ## The private files
 
-Wurmvor Idle's writing, art and sounds are kept in a second, private
-repository, https://github.com/ibasho-corp/wurmvor-idle-assets.git, so they can't be copied from this public
+Tarrowby Idle's writing, art and sounds are kept in a second, private
+repository, https://github.com/ibasho-corp/tarrowby-idle-assets.git, so they can't be copied from this public
 one (`shuyi.ron`'s `private_assets`). **Never put one of them in this
 repository**, not even a copy for a test: a public repository's history,
 and its workflows' artifacts, are anyone's.
@@ -296,7 +296,7 @@ and its workflows' artifacts, are anyone's.
   and a file only there is added. Without the checkout, the game builds
   and runs on its public files. After the first checkout, a build made
   before it is caught by `the_private_files_are_the_checkouts` test,
-  which says to run `cargo clean -p wurmvor-idle`.
+  which says to run `cargo clean -p tarrowby-idle`.
 - A change to them is two pull requests: one in the private repository,
   then one here moving `private.rev` with `cargo shuyi private-assets
   --pin` once the first is merged into its `main`. The
@@ -366,7 +366,7 @@ and its workflows' artifacts, are anyone's.
 - Once per clone, `git config core.hooksPath scripts/git-hooks` (`cargo
   shuyi repos` sets it): its `post-checkout` gives every new worktree an
   NTFS-compressed `target/`. `cargo shuyi doctor` checks it.
-- Git remote: `https://github.com/ibasho-corp/wurmvor-idle` (public).
+- Git remote: `https://github.com/ibasho-corp/tarrowby-idle` (public).
 - **Never write a bare `@word` on GitHub** (PR title or body, commit
   message, comment, release notes): GitHub turns it into a mention of that
   user, and generated release notes then list them as a contributor. Put

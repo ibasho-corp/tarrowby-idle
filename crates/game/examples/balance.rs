@@ -4,7 +4,7 @@
 //! and how that compares with `balance/targets.ron`:
 //!
 //! ```text
-//! cargo run --release -p wurmvor-idle --example balance -- --tries 20 --days 7
+//! cargo run --release -p tarrowby-idle --example balance -- --tries 20 --days 7
 //! ```
 //!
 //! `--over <folder>` lays a folder of files over the game's first, to try a

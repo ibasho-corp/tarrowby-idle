@@ -314,7 +314,7 @@ fn settings_offers_what_the_platform_can_do() {
     let web = PlatformFacts::default()
         .with_file_picker(FilePicker::Opens)
         .with_storage_place(StoragePlace::Browser {
-            prefix: "wurmvor/".to_owned(),
+            prefix: "tarrowby/".to_owned(),
         });
     let view = settings::build(&ui, &text, &web);
     assert!(view.import.is_some());

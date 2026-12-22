@@ -1,11 +1,11 @@
-# Wurmvor Idle
+# Tarrowby Idle
 
 A game on [Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine), made
 with `shuyi new`: a title with the game's name on it, its stages if it
 has any, and every gate and tool wired, ready for the rest.
 
 ```
-cargo run -p wurmvor-idle       # run it
+cargo run -p tarrowby-idle       # run it
 cargo test --workspace       # its tests
 cargo shuyi                  # the engine's tools on it (AGENTS.md)
 cargo shuyi web              # its web page, in dist/web/ (serve it over HTTP)
@@ -133,7 +133,7 @@ crates/game/files/font` adds it if the font has it.
 ## The private files
 
 The game's writing, art and sounds are in a private repository,
-https://github.com/ibasho-corp/wurmvor-idle-assets.git, and never in this one. With access to it:
+https://github.com/ibasho-corp/tarrowby-idle-assets.git, and never in this one. With access to it:
 
 ```
 cargo shuyi private-assets       # check it out into private/, at the commit private.rev names

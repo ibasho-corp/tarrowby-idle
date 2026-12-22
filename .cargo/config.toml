@@ -2,7 +2,7 @@
 # The engine's tools on this game: `cargo shuyi check`, `cargo shuyi run
 # --script "Right Right"`, `cargo shuyi playtest --tries 20`... (`cargo shuyi` alone
 # lists them). They run in the game's own tool program.
-shuyi = "run -q -p wurmvor-idle --example tools --features tools --"
+shuyi = "run -q -p tarrowby-idle --example tools --features tools --"
 
 # On Windows with the GNU toolchain, rustup's own linker lacks import
 # libraries macroquad needs: link with MSYS2's mingw-w64 instead

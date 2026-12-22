@@ -1,4 +1,4 @@
-// Wurmvor Idle's English: every screen's text by key. A `{name}` that is an
+// Tarrowby Idle's English: every screen's text by key. A `{name}` that is an
 // action's name shows the player's key for it ({Confirm}).
 {
     // The keys and layouts the engine names.
@@ -8,7 +8,7 @@
     "layout.arrows": "Arrows",
 
     // The title.
-    "title.name": "Wurmvor Idle",
+    "title.name": "Tarrowby Idle",
     "title.subtitle": "made with Shuyi Engine",
     // Its menu: Continue shows when there is a save, its note under the
     // menu; Quit only where the game can quit.

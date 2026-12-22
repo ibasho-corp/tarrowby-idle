@@ -1,4 +1,4 @@
-# Wurmvor Idle: a game on Shuyi Engine, made with `shuyi new`.
+# Tarrowby Idle: a game on Shuyi Engine, made with `shuyi new`.
 [workspace]
 members = ["crates/*"]
 resolver = "3"
