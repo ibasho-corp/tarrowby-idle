@@ -1,4 +1,4 @@
-// Wurmvor Idle's play guide: what the game is, how it is won and lost, and the
+// Tarrowby Idle's play guide: what the game is, how it is won and lost, and the
 // scenarios `cargo shuyi verify` plays, each in a fresh game, and judges.
 // CI runs it after the tests. Read `cargo shuyi verify --guide` first: it
 // says how to write this file, and lists the controls from
@@ -7,7 +7,7 @@
 // scene's data at `/scene/data/...`, `/frame`, `/events`. Add a scenario
 // for each thing the game must do.
 (
-    about: "TODO: say here, in a sentence or two, what Wurmvor Idle is and how it is played.",
+    about: "TODO: say here, in a sentence or two, what Tarrowby Idle is and how it is played.",
     // What holds once the game is won, and once it is lost: a stage's part
     // adds its own.
     win: [],

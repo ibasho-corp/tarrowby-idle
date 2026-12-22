@@ -1,4 +1,4 @@
-// Wurmvor Idle's English: every screen's text by key. The game is
+// Tarrowby Idle's English: every screen's text by key. The game is
 // played with the mouse alone (ADR-0011), so none of it names a key.
 {
     // The keys and layouts the engine names.
@@ -8,7 +8,7 @@
     "layout.arrows": "Arrows",
 
     // The title.
-    "title.name": "Wurmvor Idle",
+    "title.name": "Tarrowby Idle",
     "title.subtitle": "made with Shuyi Engine",
     // Its menu: Continue shows when there is a save, its note under the
     // menu; Quit only where the game can quit.

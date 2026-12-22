@@ -136,14 +136,50 @@ pub const TINY: &str = r#"(
     },
 )"#;
 
+/// A second file beside [`TINY`]: a tool made of a part that doesn't stack
+/// (ticket 0211), a saw blade cut from planks and fitted to one.
+pub const PARTS: &str = r#"(
+    items: [
+        (id: "saw_blade", tags: ["tool_head"], material: "oak", weight: "500g", value: "30i",
+         icon: "saw_blade"),
+    ],
+    actions: [
+        (id: "cut_saw_blade", skill: "carpentry", kind: Make, tab: "saw", time: "5s",
+         difficulty: "3", base_gain: "0.03", tool: (kind: "saw", need: Required, wear: "0.01"),
+         inputs: [Tag(tag: "plank", count: 2)], outputs: [(item: "saw_blade")]),
+        (id: "fit_saw", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+         difficulty: "3", base_gain: "0.02",
+         inputs: [Item(item: "saw_blade", count: 1), Tag(tag: "plank", count: 1)],
+         outputs: [(item: "saw")]),
+        (id: "melt_blades", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+         difficulty: "20", base_gain: "0.02", fail_consumes: "50%",
+         inputs: [Tag(tag: "tool_head", count: 2)], outputs: [(item: "plank_oak")]),
+    ],
+    text: {
+        "item.saw_blade": "Saw blade", "item.saw_blade.about": "A saw without its frame.",
+        "action.cut_saw_blade": "Cut a saw blade", "action.fit_saw": "Fit a saw",
+        "action.melt_blades": "Break up blades",
+    },
+)"#;
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {
-    let file = ContentFile {
-        path: "tiny.ron",
-        text: TINY,
-    };
-    match Content::build(&[file]) {
+    built(&[("tiny.ron", TINY)])
+}
+
+/// The tiny content with [`PARTS`], built.
+#[must_use]
+pub fn with_parts() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("parts.ron", PARTS)])
+}
+
+fn built(files: &[(&str, &str)]) -> Arc<Content> {
+    let files: Vec<ContentFile<'_>> = files
+        .iter()
+        .map(|&(path, text)| ContentFile { path, text })
+        .collect();
+    match Content::build(&files) {
         Ok(content) => Arc::new(content),
         Err(errors) => panic!("the tiny content doesn't build: {errors:?}"),
     }
