@@ -176,6 +176,9 @@ labels). Every proposed name here is new and Nick may replace any of them.
   iron ore or smth".
 - Use the word other idle games use where there is one ("Max offline
   progress", "Notifications", "Critical hit").
+- A skill's cards count in its own word where there is a plain one: "Mined /
+  hr", "Chopped / hr"; "Items / hr" for the rest. A new skill adds its word
+  (`made.<skill>`).
 - One set, one pattern: four tool heads may say the same thing four times.
 - Every fact is true in the game today: a use it doesn't have isn't promised.
 - Other games are read for how short and plain they are; no line is taken or

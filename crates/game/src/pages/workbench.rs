@@ -206,7 +206,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         recipes,
         selected: u16::try_from(picked).unwrap_or(u16::MAX),
         detail,
-        labels: PlanLabels::of(text),
+        labels: PlanLabels::of(sim, planned.get(picked).map(|(id, _)| *id), text),
         takes: text.get("bench.takes"),
         bounds: text.get("bench.bounds"),
         uses: text.get("bench.uses"),

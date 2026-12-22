@@ -103,6 +103,14 @@
     "action.assemble_pickaxe": "Fit a pickaxe",
     "action.improve_metal": "Improve metal goods",
 
+    // What a skill's work does to things, for "Mined / hr"; a skill with no
+    // word of its own says "Items / hr".
+    "made.woodcutting": "Chopped",
+    "made.mining": "Mined",
+    "made.carpentry": "Crafted",
+    "made.smithing": "Smelted",
+    "made.blacksmithing": "Forged",
+
     // Stations and the trader.
     "project.forge": "Forge",
     "project.anvil": "Anvil",

@@ -140,13 +140,23 @@ pub struct PlanLabels {
 }
 
 impl PlanLabels {
-    /// The labels in `text`'s language.
-    pub fn of(text: &Text<'_>) -> PlanLabels {
+    /// The labels in `text`'s language, for `action`: what an hour of
+    /// it makes is said in its skill's own word where that has one
+    /// (`made.mining`, "Mined").
+    // check-text: not a data name, text keys
+    pub fn of(sim: &Sim, action: Option<ActionId>, text: &Text<'_>) -> PlanLabels {
+        let content = &sim.content;
+        let skill = action.map(|a| &content.skills.get(content.actions.get(a).skill).id);
+        let own = skill.and_then(|id| text.find(&format!("made.{id}")));
+        let made = own.map(|word| {
+            text.ctx()
+                .text_with("pages.label_made_own", &[("made", &word)])
+        });
         PlanLabels {
             chance: text.get("pages.label_chance"),
             quality: text.get("pages.label_quality"),
             time: text.get("pages.label_time"),
-            made: text.get("pages.label_made"),
+            made: made.unwrap_or_else(|| text.get("pages.label_made")),
             gain: text.get("pages.label_gain"),
             new: text.get("pages.new"),
         }
@@ -635,5 +645,20 @@ mod tests {
         ui.tabs.insert(ui.page.clone(), 5);
         assert_eq!(shown_tab(&ui, 2), 1);
         assert_eq!(shown_tab(&ui, 0), 0);
+    }
+
+    #[test]
+    fn an_hours_work_is_said_in_its_skills_word() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let made = |name: &str| {
+            let action = sim.content.actions.find(name).map(|(id, _)| id);
+            assert!(action.is_some(), "{name}");
+            PlanLabels::of(&sim, action, &text).made
+        };
+        assert_eq!(made("mine_iron"), "Mined / hr");
+        assert_eq!(made("smith_nails"), "Forged / hr");
+        assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
     }
 }

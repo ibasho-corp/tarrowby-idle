@@ -84,6 +84,7 @@
     "pages.label_quality": "Quality",
     "pages.label_time": "Time",
     "pages.label_made": "Items / hr",
+    "pages.label_made_own": "{made} / hr",
     "pages.label_gain": "Skill / hr",
     "pages.start": "Start",
     "pages.stop": "Stop",

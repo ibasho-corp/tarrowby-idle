@@ -125,6 +125,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
     let fmt = Fmt::of(text.ctx());
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
+    let first = tabs.get(shown).and_then(|(_, a)| a.first().copied());
     let cards = tabs.get(shown).map_or_default(|(_, actions)| {
         actions
             .iter()
@@ -135,7 +136,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
-        labels: PlanLabels::of(text),
+        labels: PlanLabels::of(sim, first, text),
         busy: running(sim).is_some(),
         page: page.id.clone(),
     }
