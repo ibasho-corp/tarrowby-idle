@@ -89,8 +89,9 @@ food and ingredients their own space, separate from the bank". The game has
 about 700 foods, and the bank opens with 32 slots.
 
 - Food and ingredients are kept in the **pantry**, its own row under Bank. It
-  has **no limit** and takes no bank slot, so a full bank never stops foraging,
-  fishing, cooking or buying food.
+  has **no limit** and takes no bank slot, so food never stops work, a
+  fight or a purchase for want of room. A walk or a cast that also finds things
+  the bank keeps (a branch, a minnow) still stops at the first one with no slot.
 - Everything the bank does with an item works there: search, tabs (dishes,
   drinks, ingredients), sell, lock, Eat, Auto-eat.
 - Which of the two keeps an item is a fixed rule (the agent's), never a choice

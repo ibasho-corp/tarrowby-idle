@@ -419,8 +419,12 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
+        let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
         for event in events {
-            if let Event::Stopped { why } = event {
+            // One dish cooked to learn it: nothing went wrong.
+            if let Event::Stopped { why } = event
+                && !(learned && *why == StopReason::UntilMet)
+            {
                 ui.stopped = Some(why.clone());
             }
         }

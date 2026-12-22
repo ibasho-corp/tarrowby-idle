@@ -60,7 +60,7 @@ pub struct World {
     pub ranch: ranch::Ranch,
     /// Deity, priesthood, meditation.
     pub tracks: tracks::Tracks,
-    /// Discovered recipes and knacks.
+    /// Recipes written down.
     pub kitchen: kitchen::Kitchen,
     /// The player's toggles the rules read.
     pub settings: PlaySettings,

@@ -133,6 +133,8 @@ impl Sink for AwayReport {
             | Event::Damaged { .. }
             | Event::Spark { .. }
             | Event::MealOver { .. }
+            // The cookbook has it.
+            | Event::Learned { .. }
             // Player commands: never while away.
             | Event::Sold { .. }
             | Event::Bought { .. }

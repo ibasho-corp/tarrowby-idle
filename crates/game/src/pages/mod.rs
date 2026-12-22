@@ -36,6 +36,7 @@ use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
+use rules::kitchen;
 use rules::refusal::Refusal;
 use rules::state::Activity;
 use rules::units::Mult;
@@ -216,7 +217,7 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
 /// level needed first (then the easiest, then content order). An
 /// action goes on the tab its content names, else on the first tab of its
 /// skill or its kind; a page with no tabs lists everything on one. A tab
-/// with nothing to list is left out, and so are hidden actions never done
+/// with nothing to list is left out, and so are recipes not found yet
 /// and the kinds whose system hasn't landed.
 pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     let content = &sim.content;
@@ -231,7 +232,7 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) {
             continue;
         }
-        if def.hidden && familiarity::completions(&sim.world, id) == 0 {
+        if !kitchen::knows(content, &sim.world, id) {
             continue;
         }
         let by_name = def

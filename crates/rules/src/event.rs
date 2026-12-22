@@ -23,6 +23,11 @@ pub enum Event {
         /// Whether it succeeded.
         success: bool,
     },
+    /// A recipe became known (ticket 0215).
+    Learned {
+        /// The recipe.
+        action: ActionId,
+    },
     /// A skill gained points.
     Gained {
         /// The skill.

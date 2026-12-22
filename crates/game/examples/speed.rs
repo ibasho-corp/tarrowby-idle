@@ -11,6 +11,7 @@
 //! is the median of a few runs. It fails when one is over its budget, and
 //! only a release build's numbers mean anything.
 
+use std::hint::black_box;
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -19,6 +20,7 @@ use game::session::Session;
 use game::shell::Shell;
 use rules::combat::FightCmd;
 use rules::event::Discard;
+use rules::kitchen::{Larder, taste};
 use rules::state::{Activity, Until};
 use rules::{Command, Refusal, Sim};
 use shuyi::prelude::test::Harness;
@@ -123,6 +125,20 @@ fn run() -> Result<bool, String> {
         ms(600),
     );
 
+    // The slowest first ingredient to taste, every dish still to be found.
+    if let Some(&vessel) = gather.content.kitchen.vessels.first() {
+        let larder = median(9, || (), |()| drop(black_box(Larder::of(&gather))));
+        say("what can be come by", larder, ms(1));
+        let larder = Larder::of(&gather);
+        let items = gather.content.items.iter().map(|(item, _)| item);
+        let taste = |item| {
+            let taste = |(): &mut ()| drop(black_box(taste(&gather, &larder, vessel, &[item])));
+            median(5, || (), taste)
+        };
+        let slowest = items.map(taste).max();
+        say("a taste", slowest.unwrap_or_default(), ms(1));
+    }
+
     // Two seconds of frames of each page, the work running.
     for (what, page) in [
         ("a frame, woodcutting", "click_card_0"),
@@ -161,7 +177,7 @@ fn run() -> Result<bool, String> {
         9,
         || (),
         |()| {
-            std::hint::black_box(full.save_text(None));
+            black_box(full.save_text(None));
         },
     );
     say("a save, a full bank", took, ms(20));

@@ -6,6 +6,7 @@
 mod bank;
 mod bench;
 mod combat;
+mod cookbook;
 mod look;
 mod modal;
 mod mouse;

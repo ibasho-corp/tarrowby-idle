@@ -339,6 +339,23 @@ fn shapes_are_checked() {
 }
 
 #[test]
+fn a_hidden_recipe_is_found_by_its_ingredients() {
+    let row = |rest: &str| {
+        format!(
+            "(actions: [\n(id: \"odd\", skill: \"carpentry\", time: \"4s\", difficulty: \"1\", \
+             base_gain: \"0.03\", hidden: true, {rest})], text: {{\"action.odd\": \"Odd\"}})"
+        )
+    };
+    let log = r#"Item(item: "log_oak")"#;
+    let twice = row(&format!("kind: Make, inputs: [{log}, {log}]"));
+    let built = with(&row(&format!("kind: Make, inputs: [{log}]")));
+    assert_eq!(built.map(|c| c.kitchen.hidden.len()), Ok(1));
+    for bad in [twice, row("kind: Gather")] {
+        assert_problem(&errors(&bad), 2, "is hidden");
+    }
+}
+
+#[test]
 fn items_actions_and_creatures_resolve() {
     let c = tiny();
     assert_eq!(

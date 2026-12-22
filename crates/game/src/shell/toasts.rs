@@ -27,7 +27,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
-use crate::pages::{any_of, tool_name};
+use crate::pages::{action_icon, action_name, any_of, tool_name};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
@@ -76,6 +76,8 @@ pub enum Part {
         /// The level.
         level: u8,
     },
+    /// A recipe was learned: its name.
+    Learned(String),
     /// Money changed, in iron coins.
     Coins(i64),
     /// A tool broke.
@@ -102,7 +104,9 @@ impl Part {
             Part::Broke(_) => "skill.repairing",
             Part::Stopped(_) | Part::MealOver(_) => "page.log",
             Part::Away(_) => "meter.rested",
-            Part::Got { .. } | Part::Level { .. } | Part::Refused(_) => "unknown",
+            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Refused(_) => {
+                "unknown"
+            }
         }
     }
 
@@ -118,7 +122,7 @@ impl Part {
     pub fn kind(&self) -> ToastKind {
         match self {
             Part::Got { .. } => ToastKind::Got,
-            Part::Level { .. } => ToastKind::Level,
+            Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
             Part::Coins(_) => ToastKind::Coins,
             Part::Broke(_) => ToastKind::Broke,
             Part::Rare(..) => ToastKind::Rare,
@@ -221,7 +225,11 @@ impl Tally {
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Broke(_) => &mut self.broke,
-            Part::Stopped(_) | Part::MealOver(_) | Part::Refused(_) | Part::Away(_) => return,
+            Part::Learned(_)
+            | Part::Stopped(_)
+            | Part::MealOver(_)
+            | Part::Refused(_)
+            | Part::Away(_) => return,
         };
         *to = to.saturating_add(1);
     }
@@ -573,9 +581,18 @@ pub fn log_input(view: &LogView, pointer: &PointerInput) -> Vec<Intent> {
 pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)> {
     let content = &sim.content;
     let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
+    let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
+            // The one dish asked for is cooked: what it was is the news.
+            Event::Stopped {
+                why: StopReason::UntilMet,
+            } if learned => None,
+            Event::Learned { action } => Some(Part::Learned(action_name(
+                content.actions.get(*action),
+                text,
+            ))),
             Event::Got { key, count, ql } => Some(Part::Got {
                 item: item(key.item),
                 count: *count,
@@ -610,12 +627,18 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
             _ => None,
         };
+        let dish = match event {
+            Event::Learned { action } => {
+                Some(action_icon(content, content.actions.get(*action)).id)
+            }
+            _ => None,
+        };
         parts.extend(part.map(|part| {
             let own = || match event {
                 Event::Stopped { why } => stop_icon(why).to_owned(),
                 _ => part.icon().to_owned(),
             };
-            let icon = icon.map_or_else(own, Clone::clone);
+            let icon = icon.cloned().or(dish).unwrap_or_else(own);
             (part, icon)
         }));
     }
@@ -715,6 +738,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Level { skill, level } => {
             ctx.text_with("toast.level", &[("skill", skill), ("level", level)])
         }
+        Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
         Part::Coins(delta) => {
             let coins = fmt.coins(delta.unsigned_abs());
             let key = if *delta < 0 {

@@ -159,6 +159,11 @@ How it would feel: a challenge mode for some players, on top of A.
 
 ### Q7. How should cooking recipes be found?
 
+**Answered 2026-12-22: A.** Source: Nick, in chat. Asked "Should I build the
+separate pantry and recipe finding the way I've described?", described as "I'd
+start players with about 10 dishes and let them find the rest by trying
+ingredients, with free hints": "Ok sure". Recorded in `food-and-cooking.md` §5.
+
 **A. Basics known, the rest discovered with hints: like Wurm Online's
 cookbook with its "lore" hints.** About 10 known; the rest found by tasting
 combinations in the Kitchen, with clues.
