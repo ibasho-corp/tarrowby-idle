@@ -17,7 +17,7 @@
         (
             id: "almendra",
             group: Fonts,
-            title: "Almendra Bold 1.004 (modified: fewer characters, an arrow added)",
+            title: "Almendra Bold 1.004 (modified)",
             author: "Ana Sanfelippo",
             source: "https://fonts.google.com/specimen/Almendra",
             license: "OFL-1.1",
@@ -25,7 +25,7 @@
         (
             id: "lora",
             group: Fonts,
-            title: "Lora Bold 1.014 (modified: fewer characters, an arrow added)",
+            title: "Lora Bold 1.014 (modified)",
             author: "Cyreal (Olga Karpushina, Alexei Vanyashin)",
             source: "http://cyreal.org/",
             license: "OFL-1.1",

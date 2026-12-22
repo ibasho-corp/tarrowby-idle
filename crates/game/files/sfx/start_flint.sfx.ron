@@ -1,0 +1,11 @@
+// Work starts: flint on steel, the lamp catching.
+(
+    wave: Noise,
+    hz: 5200,
+    to_hz: 2200,
+    attack_ms: 6,
+    hold_ms: 14,
+    fade_ms: 130,
+    volume: 20,
+    seed: 11,
+)

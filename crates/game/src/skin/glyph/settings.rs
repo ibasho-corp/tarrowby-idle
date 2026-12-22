@@ -1,25 +1,42 @@
-//! The settings painter: at the left the save's patch (Export and Import,
-//! the drop line, the browser's note, what the page said last) and the
-//! picture's and the sound's (the fullscreen switch, each volume's bar
-//! between its two buttons); at the right the toasts', a switch to a kind.
-//! Every button and switch is a `BUTTON` hit.
+//! The settings page's painter: two columns on the page's leather. At the
+//! left the sound, a row for each volume (its switch, its words, its bar
+//! between two buttons), then the picture and the way to the credits; at
+//! the right the save and the toasts, a switch to a row. Every control is
+//! a `BUTTON` hit; a switch's whole row is its hit.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use crate::pages::settings::{
-    EXPORT, FIRST_TOAST, FIRST_VOLUME, FULLSCREEN, IMPORT, SettingsView, VolumeRow,
+    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, SettingsView, VolumePart, VolumeRow,
+    part_item,
 };
 use crate::shell::layout::Region;
-use crate::skin::space::{BUTTON, GAP, METER, PAD, S1, S2, S3};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, widget};
+use crate::skin::space::{BUTTON, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Press, Skin, Tone, widget};
+use crate::view::ButtonView;
 
-/// From one switch or volume to the next.
-const STEP: i32 = 38;
-/// A patch's name and the gap under it.
-const NAME_H: i32 = 40;
-/// A switch's tag: On or Off.
-const SWITCH_W: i32 = 64;
+/// Between the two columns.
+const GUTTER: i32 = 48;
+/// From a volume's top to the next's.
+const VOLUME: i32 = 40;
+/// From a switch's top to the next's, and its height.
+const SWITCH: (i32, i32) = (32, 28);
+/// A switch's mark.
+const MARK: i32 = 68;
+/// The first volume that is a part of the effects (`files/audio.ron`'s
+/// groups): they and the ones after it.
+const FIRST_UNDER: usize = 3;
+/// A volume's words.
+const NAME: i32 = 112;
+/// How far in a volume's words are that is a part of the one over it.
+const UNDER: i32 = 14;
+/// A volume's number.
+const NUMBER: i32 = 36;
+/// A volume's bar's height.
+const BAR: i32 = 18;
+/// A small square button's side.
+const SMALL: i32 = 28;
 /// A volume's buttons: quieter and louder.
 const LESS: &str = "-";
 /// Louder.
@@ -33,144 +50,173 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let mut kit = Kit::new(skin, look, buf);
-    // Clear of the page's stitches.
     let r = body.px();
-    let r = Rect::new(r.x + S2, r.y, r.w - S3, r.h);
-    let w = (r.w - S3) / 2 / 2 * 2;
-    let y = r.y + S2;
-    let save_h = save_tall(&kit, view, w - 2 * PAD);
-    save(&mut kit, view, Rect::new(r.x, y, w, save_h));
-    let rows = view.volumes.len() + usize::from(view.fullscreen.is_some());
-    let low = y + save_h + S3;
-    display(&mut kit, view, Rect::new(r.x, low, w, tall(rows)));
-    let right = Rect::new(r.x + r.w - w, y, w, tall(view.toasts.len()));
-    toasts(&mut kit, view, right);
+    let mut kit = Kit::new(skin, look, buf);
+    let wide = (r.w - GUTTER) * 11 / 20 / 2 * 2;
+    left(&mut kit, view, Rect::new(r.x + S2, r.y + S1, wide, r.h));
+    let x = r.x + S2 + wide + GUTTER;
+    let rest = r.x + r.w - S2 - x;
+    right(&mut kit, view, Rect::new(x, r.y + S1, rest, r.h));
 }
 
-/// `n` as a place in a list.
-fn place(n: usize) -> i32 {
-    i32::try_from(n).unwrap_or(i32::MAX / 1_024)
-}
-
-/// The height of a patch of `rows` switches or volumes.
-fn tall(rows: usize) -> i32 {
-    NAME_H + place(rows) * STEP + 2 * PAD - S2
-}
-
-/// A patch over `r` named `name`; says what is inside it, under its name.
-fn part(kit: &mut Kit<'_>, name: &str, r: PxRect) -> PxRect {
-    kit.patch(r, Patch::Rest);
-    let x = r.x + PAD;
-    kit.text(Face::Name, name, x, r.y + PAD - S1, Ink::Copper);
-    let top = r.y + PAD + NAME_H - S1;
-    Rect::new(x, top, r.w - 2 * PAD, r.y + r.h - PAD - top)
-}
-
-/// The lines under the save's buttons, each with its ink.
-fn notes(view: &SettingsView) -> impl Iterator<Item = (&str, Ink)> {
-    let all = [
-        (&view.notice, Ink::Parchment),
-        (&view.drop_hint, Ink::Tan),
-        (&view.web_note, Ink::Tan),
-    ];
-    all.into_iter()
-        .filter_map(|(line, ink)| Some((line.as_deref()?, ink)))
-}
-
-/// The save's patch's height, its lines `w` wide.
-fn save_tall(kit: &Kit<'_>, view: &SettingsView, w: i32) -> i32 {
-    let step = kit.line_height(Face::Body);
-    let lines: i32 = notes(view)
-        .map(|(line, _)| place(kit.lines(Face::Body, line, w).len()) * step + 2)
-        .sum();
-    NAME_H + BUTTON + S2 + lines + 2 * PAD
-}
-
-/// The save's part over `r`.
-// check-text: not a data name, the view's words in the player's language
-fn save(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
-    let inside = part(kit, &view.save_title, r);
-    let mut x = inside.x;
-    let buttons = [
-        (Some(&view.export), EXPORT, Press::Main),
-        (view.import.as_ref(), IMPORT, Press::Quiet),
-    ];
-    for (button, item, press) in buttons {
-        let Some(button) = button else { continue };
-        let w = kit.button_width(&button.label);
-        let at = Rect::new(x, inside.y, w, BUTTON);
-        kit.button(&button.label, at, press, (widget::BUTTON, item));
-        x += w + GAP;
+/// The sound, the picture and the credits, down `r`.
+fn left(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
+    let mut y = part(kit, &view.sound_title, r, r.y);
+    for (n, row) in view.volumes.iter().enumerate() {
+        volume(kit, row, n, Rect::new(r.x, y, r.w, VOLUME));
+        y += VOLUME;
     }
-    let mut y = inside.y + BUTTON + S2;
-    for (line, ink) in notes(view) {
-        let room = Rect::new(inside.x, y, inside.w, inside.y + inside.h - y);
-        y += kit.text_wrapped(Face::Body, line, room, ink) + 2;
+    if let Some(playing) = &view.playing {
+        let words = kit.fitted(Face::Note, playing, r.w);
+        kit.text(Face::Note, &words, r.x, y, Ink::Tan);
     }
-}
-
-/// The picture's and the sound's part over `r`.
-// check-text: not a data name, the view's words in the player's language
-fn display(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
-    let inside = part(kit, &view.display_title, r);
-    let mut line = Rect::new(inside.x, inside.y, inside.w, STEP);
+    y += S3 + S4;
     if let Some(full) = &view.fullscreen {
-        switch(kit, (&full.label, &full.state), full.on, FULLSCREEN, line);
-        line.y += STEP;
+        y = part(kit, &view.display_title, r, y);
+        let words = (full.label.as_str(), full.state.as_str());
+        switch(kit, words, full.on, FULLSCREEN, (r, y));
+        y += SWITCH.0 + S3;
     }
-    for (item, row) in (FIRST_VOLUME..).step_by(2).zip(&view.volumes) {
-        volume(kit, row, item, line);
-        line.y += STEP;
+    y = part(kit, &view.credits_title, r, y);
+    let end = push(kit, &view.credits, CREDITS, (r.x, y));
+    let note = Rect::new(end + S3, y, r.x + r.w - end - S3, BUTTON);
+    let top = kit.middle(Face::Note, note);
+    let words = kit.fitted(Face::Note, &view.credits_note, note.w);
+    kit.text(Face::Note, &words, note.x, top, Ink::Dim);
+}
+
+/// The save and the toasts, down `r`.
+fn right(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
+    let mut y = part(kit, &view.save_title, r, r.y);
+    let end = push(kit, &view.export, EXPORT, (r.x, y));
+    if let Some(import) = &view.import {
+        push(kit, import, IMPORT, (end + S2, y));
+    }
+    y += BUTTON + S2;
+    for (line, ink) in [
+        (&view.drop_hint, Ink::Dim),
+        (&view.web_note, Ink::Tan),
+        (&view.notice, Ink::Moss),
+    ] {
+        if let Some(line) = line {
+            let room = Rect::new(r.x, y, r.w, r.y + r.h - y);
+            y += kit.text_wrapped(Face::Note, line, room, ink) + S1;
+        }
+    }
+    y = part(kit, &view.toasts_title, r, y + S3 - S1);
+    for (item, kind) in (FIRST_TOAST..).zip(&view.toasts) {
+        if y + SWITCH.1 > r.y + r.h {
+            return;
+        }
+        let words = (kind.label.as_str(), kind.state.as_str());
+        switch(kit, words, kind.on, item, (r, y));
+        y += SWITCH.0;
     }
 }
 
-/// The toasts' part over `r`.
-// check-text: not a data name, the view's words in the player's language
-fn toasts(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
-    let inside = part(kit, &view.toasts_title, r);
-    for (n, kind) in view.toasts.iter().enumerate() {
-        let line = Rect::new(inside.x, inside.y + place(n) * STEP, inside.w, STEP);
-        let item = FIRST_TOAST + u32::try_from(n).unwrap_or(0);
-        switch(kit, (&kind.label, &kind.state), kind.on, item, line);
+/// A part's name and its rule across `r` from `y`; says where what is
+/// under it starts.
+fn part(kit: &mut Kit<'_>, name: &str, r: PxRect, y: i32) -> i32 {
+    let end = kit.text(Face::Name, name, r.x, y, Ink::Copper) + S2;
+    let line = kit.line_height(Face::Name);
+    let rest = (r.x + r.w - end).max(0);
+    kit.rule(end, y + line / 2 / 2 * 2, rest);
+    y + line + S2
+}
+
+/// A button from `(x, y)`, the hit `item`; says where it ends.
+fn push(kit: &mut Kit<'_>, button: &ButtonView, item: u32, (x, y): (i32, i32)) -> i32 {
+    let w = kit.button_width(&button.label);
+    let at = Rect::new(x, y, w, BUTTON);
+    kit.button(&button.label, at, Press::Quiet, (widget::BUTTON, item));
+    x + w
+}
+
+/// A switch's mark over `r`, a tag lit when `on`, saying `state`.
+fn mark(kit: &mut Kit<'_>, r: PxRect, on: bool, state: &str) {
+    kit.tag(r, on);
+    let ink = if on { Ink::Moss } else { Ink::Ash };
+    let top = kit.middle(Face::Note, r) - 1;
+    kit.text_center(Face::Note, state, r, top, ink);
+}
+
+/// A switch across `r` at `y`: its words, and its mark at the right.
+fn switch(
+    kit: &mut Kit<'_>,
+    (label, state): (&str, &str),
+    on: bool,
+    item: u32,
+    (r, y): (PxRect, i32),
+) {
+    let row = Rect::new(r.x, y, r.w, SWITCH.1);
+    let top = kit.middle(Face::Body, row);
+    let words = kit.fitted(Face::Body, label, r.w - MARK - S2);
+    let ink = if on { Ink::Parchment } else { Ink::Dim };
+    kit.text(Face::Body, &words, r.x, top, ink);
+    let at = Rect::new(r.x + r.w - MARK, y, MARK, SWITCH.1);
+    mark(kit, at, on, state);
+    kit.buf.hit(row, widget::BUTTON, item);
+}
+
+/// The volume at `n`, across `r`: its switch, its words, its bar between
+/// its two buttons, a notch of it a hit, and how loud it is.
+fn volume(kit: &mut Kit<'_>, row: &VolumeRow, n: usize, r: PxRect) {
+    let heard = row.value > 0;
+    let hit = |part| (widget::BUTTON, part_item(n, part));
+    let tag = Rect::new(r.x, r.y, MARK, SWITCH.1);
+    mark(kit, tag, heard, &row.state);
+    let (on, item) = hit(VolumePart::Mute);
+    kit.buf.hit(tag, on, item);
+
+    let line = Rect::new(r.x + MARK + S3, r.y, NAME, SMALL);
+    let ink = if heard { Ink::Parchment } else { Ink::Dim };
+    let top = kit.middle(Face::Body, line);
+    let under = if n >= FIRST_UNDER { UNDER } else { 0 };
+    if under > 0 {
+        // A bracket from the one it is a part of: under its words, or from
+        // the bracket before.
+        let mid = r.y + SMALL / 2;
+        let up = if n == FIRST_UNDER {
+            VOLUME - S3 + 2
+        } else {
+            VOLUME
+        };
+        kit.fill(Rect::new(line.x + 2, mid - up, 2, up + 2), Ink::Edge);
+        kit.fill(Rect::new(line.x + 4, mid, UNDER - S2, 2), Ink::Edge);
     }
-}
+    kit.text(Face::Body, &row.label, line.x + under, top, ink);
 
-/// A switch over `r`: its words, and its state on a tag at the right, lit
-/// when `on`; the whole of it the `BUTTON` hit `item`.
-fn switch(kit: &mut Kit<'_>, (label, state): (&str, &str), on: bool, item: u32, r: PxRect) {
-    let tag = Rect::new(r.x + r.w - SWITCH_W, r.y + S1, SWITCH_W, r.h - S2);
-    let y = kit.middle(Face::Body, r);
-    let ink = if on { Ink::Parchment } else { Ink::Tan };
-    let label = kit.fitted(Face::Body, label, tag.x - S2 - r.x);
-    kit.text(Face::Body, &label, r.x, y, ink);
-    kit.tag(tag, on);
-    let y = kit.middle(Face::Action, tag) - 1;
-    let ink = if on { Ink::Ochre } else { Ink::Ash };
-    kit.text_center(Face::Action, state, tag, y, ink);
-    let hit = Rect::new(r.x - S2, r.y + 2, r.w + S2, r.h - S1);
-    kit.buf.hit(hit, widget::BUTTON, item);
-}
+    let x = line.x + NAME;
+    let end = r.x + r.w - NUMBER;
+    let press = |can| if can { Press::Quiet } else { Press::Off };
+    let less = Rect::new(x, r.y, SMALL, SMALL);
+    kit.button(LESS, less, press(heard), hit(VolumePart::Less));
+    let more = Rect::new(end - SMALL, r.y, SMALL, SMALL);
+    let can = row.value < row.of;
+    kit.button(MORE, more, press(can), hit(VolumePart::More));
 
-/// A volume over `r`: its words, its quieter button (`BUTTON` hit `item`),
-/// its bar, its louder button (the next item) and how loud it is.
-fn volume(kit: &mut Kit<'_>, row: &VolumeRow, item: u32, r: PxRect) {
-    let y = kit.middle(Face::Body, r);
-    kit.text(Face::Body, &row.label, r.x, y, Ink::Parchment);
-    let right = r.x + r.w;
-    kit.text_right(Face::Body, &row.text, right, y, Ink::Parchment);
-    let press = |can: bool| if can { Press::Quiet } else { Press::Off };
-    let side = BUTTON - 2;
-    let top = r.y + (r.h - side) / 2;
-    let more = Rect::new(right - 52 - side, top, side, side);
-    let less = Rect::new(r.x + 96, top, side, side);
-    let (value, of) = (row.value, row.of);
-    let hit = (widget::BUTTON, item);
-    kit.button(LESS, less, press(value > 0), hit);
-    let hit = (widget::BUTTON, item + 1);
-    kit.button(MORE, more, press(value < of), hit);
-    let from = less.x + side + S2;
-    let w = (more.x - S2 - from) / 2 * 2;
-    let bar = Rect::new(from, r.y + (r.h - METER) / 2, w, METER);
-    kit.bar(bar, u64::from(value), u64::from(of), Tone::Kept);
+    // A bar whose inside is whole notches, so one ends where a click on it
+    // was.
+    let notches = i32::from(NOTCHES);
+    let room = more.x - S2 - (less.x + SMALL + S2) - 6;
+    let notch = room / notches / 2 * 2;
+    let w = notch * notches + 6;
+    let at = Rect::new(
+        less.x + SMALL + S2 + (room + 6 - w) / 4 * 2,
+        r.y + (SMALL - BAR) / 2,
+        w,
+        BAR,
+    );
+    kit.bar(at, u64::from(row.value), u64::from(row.of), Tone::Kept);
+    for i in 1..NOTCHES {
+        let tick = at.x + 4 + notch * i32::from(i);
+        kit.fill(Rect::new(tick - 2, at.y + 4, 2, BAR - 6), Ink::Shade);
+    }
+    for i in 1..=NOTCHES {
+        let from = at.x + 4 + notch * i32::from(i - 1);
+        let (on, item) = hit(VolumePart::Notch(i));
+        kit.buf.hit(Rect::new(from, r.y, notch, SMALL), on, item);
+    }
+    let top = kit.middle(Face::Body, line);
+    kit.text_right(Face::Body, &row.text, r.x + r.w, top, ink);
 }

@@ -38,11 +38,13 @@ use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::storage::StorageError;
 
+use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{bank, combat};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::{Look, widget};
+use crate::sound::{self, Mood, Sounds, phrase};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::view::sidebar::{self, SidebarParts};
@@ -66,6 +68,8 @@ pub struct Shell {
     own: Arc<Content>,
     /// Why the last save failed, until one works.
     save_failed: Option<StorageError>,
+    /// What is heard.
+    sounds: Sounds,
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
@@ -87,6 +91,7 @@ impl Shell {
             view: ShellView::default(),
             own,
             save_failed: None,
+            sounds: Sounds::default(),
             #[cfg(feature = "tools")]
             script: std::collections::VecDeque::new(),
         }
@@ -220,17 +225,23 @@ impl Shell {
             }
             intents.extend(intent::page_pointer(&view.page, ui, pointer));
         }
+        if let Some(on) = pointer.clicked {
+            self.sounds.click(on, &intents);
+        }
         intents
     }
 
     /// Carries out `intents`: the last of them that pauses saves and
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
-        let mut pause = false;
+        let (mut pause, mut credits) = (false, false);
         for intent in intents {
             match intent {
                 Intent::Run(command) => match self.session.apply(&command) {
-                    Ok(events) => self.show_events(ctx, &events),
+                    Ok(events) => {
+                        self.sounds.ran(&command);
+                        self.show_events(ctx, &events);
+                    }
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
                 Intent::Open(page) => {
@@ -281,25 +292,45 @@ impl Shell {
                     let _ = ctx.change_settings(|s| s.fullscreen = on);
                 }
                 Intent::Volume(group, volume) => {
-                    if let Some((id, _)) = settings::VOLUMES.get(group) {
-                        ctx.preview_volume(id, volume);
-                        let _ = ctx.keep_settings();
-                    }
+                    settings::set_volume(ctx, group, volume);
+                    self.sample(group);
                 }
+                Intent::Mute(group) => {
+                    settings::mute(ctx, group);
+                    self.sample(group);
+                }
+                Intent::Credits => credits = true,
             }
         }
         if pause {
             return self.menu(ctx);
         }
+        if credits {
+            self.let_go();
+            return Transition::Push(Box::new(CreditsScreen::default()));
+        }
         Transition::None
+    }
+
+    /// Lets go of what the pointer was over: another screen covers it.
+    fn let_go(&mut self) {
+        self.ui.hover = None;
+        self.ui.held = false;
+        self.ui.grab = None;
+    }
+
+    /// Plays what says how loud the sound group at `group` of
+    /// [`settings::VOLUMES`] is now.
+    fn sample(&mut self, group: usize) {
+        if let Some((id, _)) = settings::VOLUMES.get(group) {
+            self.sounds.say(sound::sample(id));
+        }
     }
 
     /// Saves, and opens the game's menu, which says how the save went.
     fn menu(&mut self, ctx: &mut Ctx<Data>) -> Transition<Data> {
         self.save(ctx);
-        self.ui.hover = None;
-        self.ui.held = false;
-        self.ui.grab = None;
+        self.let_go();
         Transition::Push(Box::new(PauseMenu::new(self.save_failed.is_none())))
     }
 
@@ -319,10 +350,16 @@ impl Shell {
     /// combat page's loot line; the work stopping on a full
     /// bank opens the bank-full notice, if nothing else is open.
     fn show_events(&mut self, ctx: &Ctx<Data>, events: &[Event]) {
-        let Shell { session, ui, .. } = self;
+        let Shell {
+            session,
+            ui,
+            sounds,
+            ..
+        } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
+        sounds.events(&sim.content, events);
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
         let full = events.iter().any(|e| {
             matches!(
@@ -340,6 +377,7 @@ impl Shell {
     /// Shows why a command was refused: a toast, and for a full bank its
     /// notice.
     fn refused(&mut self, ctx: &Ctx<Data>, refusal: &Refusal) {
+        self.sounds.say(phrase::DENIED);
         let Shell { session, ui, .. } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
@@ -458,6 +496,8 @@ impl Screen<Data> for Shell {
         intents.extend(self.scripted(&layout));
         let transition = self.run(ctx, intents);
         self.rebuild(ctx);
+        self.sounds
+            .frame(ctx, input.ticks(), Mood::of(&self.view.page));
         transition
     }
 

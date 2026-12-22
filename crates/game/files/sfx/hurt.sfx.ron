@@ -1,0 +1,10 @@
+// The foe's blow lands on you: low, close.
+(
+    wave: Noise,
+    hz: 760,
+    to_hz: 150,
+    hold_ms: 26,
+    fade_ms: 140,
+    volume: 44,
+    seed: 27,
+)

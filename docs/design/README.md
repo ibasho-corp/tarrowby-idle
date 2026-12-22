@@ -47,6 +47,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
 | The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07), 0010 + to file | Proposed, Nick to confirm; §5 Controls (mouse only) **decided** 2026-12-20 (0010) |
 | The look: materials, palette, letters, light, motion, the kit | [`look.md`](look.md) | 0504 | Proposed, Nick to confirm |
+| The sound: its music by page, its effects, the volumes | [`sound.md`](sound.md) | 0510 | Proposed, Nick to confirm |
 | Progression: the first 10 minutes, first hour, first week, the long arc, the vertical slice | [`progression.md`](progression.md) | 0006 (D05), 0009 (D08) + to file | Proposed, Nick to confirm |
 | Names: the title variable, the rename table (Wurm nouns to our own), our system names | [`naming.md`](naming.md) | 0007 (D06) + to file | Proposed, Nick to confirm |
 | Questions for Nick, each with options from real games and the agent's default | [`open-questions.md`](open-questions.md) | 0002-0009 (D01-D08) + new | Waiting on Nick |

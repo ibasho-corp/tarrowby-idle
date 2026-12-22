@@ -1,0 +1,11 @@
+// A page turned: vellum, a breath of high noise.
+(
+    wave: Noise,
+    hz: 2600,
+    to_hz: 6400,
+    attack_ms: 22,
+    hold_ms: 6,
+    fade_ms: 70,
+    volume: 15,
+    seed: 3,
+)

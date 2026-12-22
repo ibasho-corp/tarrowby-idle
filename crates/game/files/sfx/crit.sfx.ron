@@ -1,0 +1,9 @@
+// A telling blow: steel rings over it.
+(
+    wave: Sine,
+    hz: 1760,
+    to_hz: 1650,
+    hold_ms: 6,
+    fade_ms: 300,
+    volume: 24,
+)

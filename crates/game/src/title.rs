@@ -196,6 +196,7 @@ impl Screen<Data> for Title {
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
+        crate::sound::title(ctx);
         self.now = self.now.saturating_add(u64::from(input.ticks()));
         self.pointed = input
             .pointer()

@@ -90,8 +90,8 @@ pub enum PageView {
     Character(CharacterView),
     /// The log.
     Log(LogView),
-    /// The settings (ticket 0407).
-    Settings(SettingsView),
+    /// The settings (ticket 0407), boxed as the combat page is.
+    Settings(Box<SettingsView>),
     /// Where things come from and go.
     Almanac(AlmanacView),
 }

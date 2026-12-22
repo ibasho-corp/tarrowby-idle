@@ -129,6 +129,11 @@ pub enum Intent {
     /// How loud a sound group plays: its place in
     /// [`settings::VOLUMES`], and the volume.
     Volume(usize, u8),
+    /// Silence a sound group (its place in [`settings::VOLUMES`]), or
+    /// bring it back as loud as it was.
+    Mute(usize),
+    /// Open the credits ([`crate::credits`]).
+    Credits,
 }
 
 /// The body page `page` shows, by its layout (a fixed page by its kind).
@@ -142,7 +147,9 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
         }
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
-        PageRef::Settings => PageView::Settings(settings::build(ui, text, &text.ctx().platform)),
+        PageRef::Settings => {
+            PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
+        }
         PageRef::Page(id) => {
             let Some((page, def)) = sim.content.pages.find(id) else {
                 return PageView::Cards(cards::build(sim, ui, text));

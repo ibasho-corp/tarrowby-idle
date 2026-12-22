@@ -1,0 +1,9 @@
+// Spoils into the bag: the note over it.
+(
+    wave: Triangle,
+    hz: 587,
+    hold_ms: 60,
+    fade_ms: 200,
+    volume: 24,
+    step: (at_ms: 60, percent: 150),
+)

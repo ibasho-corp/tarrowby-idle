@@ -29,11 +29,13 @@ pub mod actions;
 pub mod app_info;
 pub mod clock;
 pub mod content_files;
+pub mod credits;
 pub mod fmt;
 pub mod pages;
 pub mod session;
 pub mod shell;
 pub mod skin;
+pub mod sound;
 pub mod stages;
 pub mod text;
 pub mod title;
@@ -163,13 +165,14 @@ pub fn made() -> Made {
 }
 
 /// Every screen the game can show: the title, the live world's, the
-/// game's menu over it and its stages'.
+/// game's menu and the credits over it and its stages'.
 fn screens(ctx: &mut Ctx<Data>) -> Vec<Box<dyn Screen<Data>>> {
     let world = session::Session::new_game(ctx.game.own.clone(), title::FIXED_SEED);
     let mut screens: Vec<Box<dyn Screen<Data>>> = vec![
         Box::new(title::Title::default()),
         session::open(ctx, world),
         Box::new(shell::pause::PauseMenu::new(true)),
+        Box::new(credits::CreditsScreen::default()),
     ];
     screens.extend(stages::screens(ctx));
     screens

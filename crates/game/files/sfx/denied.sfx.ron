@@ -1,0 +1,10 @@
+// It can't be done: a dull double knock.
+(
+    wave: Triangle,
+    hz: 165,
+    to_hz: 120,
+    hold_ms: 60,
+    fade_ms: 90,
+    volume: 55,
+    step: (at_ms: 70, percent: 80),
+)

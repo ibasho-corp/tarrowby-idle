@@ -1,4 +1,4 @@
-//! Three things the build needs from outside the code.
+//! Four things the build needs from outside the code.
 //!
 //! The folder of the game's files the program embeds (`src/lib.rs`): `files`,
 //! unless `cargo shuyi export --edition <name>` builds an edition with a
@@ -11,6 +11,12 @@
 //! `private/files/` of the game's folder whenever it is there (a checkout of
 //! the private repository, `cargo shuyi private-assets`), else an empty
 //! folder. An edition with its own content root gets the empty one too.
+//!
+//! The music, which the engine plays from a folder `music/` beside the
+//! game, not from the files it embeds (ADR-0014): the tracks of the private
+//! checkout are copied to `music/` in the game's folder (git-ignored),
+//! where a game run from there, and the web build, find them. An export
+//! takes them from the checkout itself (`shuyi.ron`'s `export`).
 //!
 //! The web shell's JS plugins (storage and controllers) are functions the
 //! page gives the game when it runs, not linked in: on the web the binary
@@ -31,6 +37,9 @@ fn main() {
     println!("cargo:rustc-env=SHUYI_FILES={files}");
     let root = Path::new(&here).join("../..");
     let private = content.is_none().then(|| private_files(&root)).flatten();
+    if let Some(files) = &private {
+        lay_music(&files.join("music"), &root.join("music"));
+    }
     let private = private.unwrap_or_else(no_private_files);
     println!("cargo:rustc-env=SHUYI_PRIVATE_FILES={}", private.display());
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH");
@@ -61,6 +70,43 @@ fn private_files(root: &Path) -> Option<PathBuf> {
         println!("cargo:rerun-if-changed={}", checkout.display());
     }
     None
+}
+
+/// Makes `to` hold the tracks of `from` and no other: a track whose size
+/// and time say it is there already is left. A copy that fails is a warning,
+/// and the game plays without that track.
+fn lay_music(from: &Path, to: &Path) {
+    let tracks = |dir: &Path| -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let ogg = |path: &PathBuf| path.extension().is_some_and(|e| e == "ogg");
+        entries.map(|entry| entry.path()).filter(ogg).collect()
+    };
+    let wanted = tracks(from);
+    for old in tracks(to) {
+        if !wanted.iter().any(|w| w.file_name() == old.file_name()) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    for track in wanted {
+        let Some(name) = track.file_name() else {
+            continue;
+        };
+        let copy = to.join(name);
+        let made = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.len(), meta.modified().ok()?))
+        };
+        let same = made(&track)
+            .zip(made(&copy))
+            .is_some_and(|(new, old)| new.0 == old.0 && new.1 <= old.1);
+        if same {
+            continue;
+        }
+        let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(&track, &copy));
+        if let Err(e) = copied {
+            println!("cargo:warning=music: {}: {e}", copy.display());
+        }
+    }
 }
 
 /// An empty folder of the build's own: a `shuyi::files!` path must exist.

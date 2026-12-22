@@ -1,0 +1,10 @@
+// The hatchet bites (2 of 3).
+(
+    wave: Noise,
+    hz: 1320,
+    to_hz: 210,
+    hold_ms: 10,
+    fade_ms: 95,
+    volume: 46,
+    seed: 2,
+)

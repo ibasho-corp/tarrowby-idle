@@ -11,6 +11,7 @@ use std::sync::Arc;
 use game::fmt::Fmt;
 use game::pages::character::{self, CharacterBody};
 use game::pages::combat::{self, LootLine, Threat};
+use game::pages::settings::VolumePart;
 use game::pages::{settings, sheet};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
@@ -644,11 +645,12 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
         .iter()
         .filter(|hit| hit.widget == widget::BUTTON)
         .count();
-    let sound = 2 * settings::VOLUMES.len();
+    // A volume's switch, its two buttons and its bar's notches.
+    let sound = (3 + usize::from(settings::NOTCHES)) * settings::VOLUMES.len();
     assert_eq!(
         buttons,
-        2 + sound + kinds,
-        "Export, fullscreen, the volumes and the switches, nothing else"
+        3 + sound + kinds,
+        "Export, fullscreen, the credits, the volumes and the switches, nothing else"
     );
     // Fullscreen and the volumes are the engine's own settings, saved.
     assert!(!h.ctx().settings().fullscreen);
@@ -658,9 +660,11 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
     assert!(!h.ctx().settings().fullscreen);
     let (master, _) = settings::VOLUMES[0];
     let loud = h.ctx().volume(master);
-    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME);
+    let less = settings::part_item(0, VolumePart::Less);
+    let more = settings::part_item(0, VolumePart::More);
+    click(&mut h, widget::BUTTON, less);
     let quieter = h.ctx().volume(master);
     assert!(quieter < loud && quieter.is_multiple_of(10), "{quieter}");
-    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME + 1);
+    click(&mut h, widget::BUTTON, more);
     assert_eq!(h.ctx().volume(master), quieter + 10);
 }

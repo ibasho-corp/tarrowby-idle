@@ -1,0 +1,11 @@
+// Spoils into the bag: leather.
+(
+    wave: Noise,
+    hz: 900,
+    to_hz: 320,
+    attack_ms: 8,
+    hold_ms: 20,
+    fade_ms: 130,
+    volume: 32,
+    seed: 21,
+)

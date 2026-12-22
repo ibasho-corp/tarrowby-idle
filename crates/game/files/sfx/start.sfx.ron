@@ -1,0 +1,10 @@
+// Work starts: a warm fifth under the flint.
+(
+    wave: Triangle,
+    hz: 294,
+    attack_ms: 8,
+    hold_ms: 90,
+    fade_ms: 260,
+    volume: 34,
+    step: (at_ms: 95, percent: 150),
+)

@@ -77,6 +77,16 @@
         bin: "wurmvor-idle",
         title: "Wurmvor Idle",
         dist: "dist/web",
+        // The tracks the page fetches, which the build lays there from the
+        // private checkout (`crates/game/build.rs`, ADR-0014).
+        music: "music",
+    ),
+
+    // What each package holds beside the program: the music, which the game
+    // plays from a folder of its own (ADR-0014). A build on the public files
+    // has none.
+    export: (
+        beside: [(path: "private/files/music", name: "music", optional: true)],
     ),
 
     // `cargo shuyi lint`: check-keys, check-text and the rules crate's
@@ -101,13 +111,15 @@
         hint: "put the text in crates/game/files/en.ron and ask for it by key",
     ),
 
-    // The game's own license texts (its fonts'): each goes whole into the
+    // The game's own license texts (its fonts' and its music's): each goes whole into the
     // `NOTICES.txt` of every package the engine's tools make, beside the
     // notices of the crates and files they put in.
     notices: (texts: [
         "crates/game/files/font/Terminus-LICENSE.txt",
         "crates/game/files/fonts/Almendra-LICENSE.txt",
         "crates/game/files/fonts/Lora-LICENSE.txt",
+        // The music's credits and licences, as CC BY asks.
+        "files-src/music/CREDITS.txt",
     ]),
 
     // `cargo shuyi export <target> --edition <name>`: the game's editions,

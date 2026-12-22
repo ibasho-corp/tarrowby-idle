@@ -13,6 +13,7 @@ mod pages;
 mod picture;
 mod sheets;
 mod shell;
+mod sound;
 
 use std::path::Path;
 

@@ -138,6 +138,23 @@
             steps: [act("Confirm"), debug("click_header_1"), wait(0.1)],
             expect: [Is("/top_screen", "pause")],
         ),
+        // Ticket 0510: a volume's switch on the settings page silences it (the
+        // music's, the second row's first part), and the page's button opens
+        // the credits its licences ask for.
+        (
+            name: "a switch in the settings silences the music",
+            steps: [act("Confirm"), debug("click_sidebar_settings__button_80"), wait(0.2)],
+            expect: [
+                Is("/scene/data/header/page", "settings"),
+                Is("/scene/data/page/Settings/volumes/1/value", "0"),
+                Is("/scene/data/page/Settings/volumes/0/value", "100"),
+            ],
+        ),
+        (
+            name: "the settings open the credits",
+            steps: [act("Confirm"), debug("click_sidebar_settings__button_3"), wait(0.2)],
+            expect: [Is("/top_screen", "credits")],
+        ),
         (
             name: "no key does anything in the world",
             steps: [act("Confirm"), act("Cancel"), act("Confirm"), act("Down")],

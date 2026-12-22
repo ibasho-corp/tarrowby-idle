@@ -2,6 +2,7 @@
 //! the pointer, in words. It names no key (ADR-0011); over nothing to
 //! click it is empty.
 
+use crate::pages::settings::{self, VolumePart};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::header::MENU;
@@ -51,6 +52,13 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             }
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
+            w if w == widget::BUTTON.0 && matches!(view.page, PageView::Settings(_)) => {
+                match settings::part_of(over.item) {
+                    Some((_, VolumePart::Mute)) => "hint.mute",
+                    Some(_) => "hint.volume",
+                    None => return String::new(),
+                }
+            }
             _ => return String::new(),
         },
     };

@@ -1,17 +1,143 @@
-// The game's sounds: the cues the engine's menus and cursors play, each a
-// sound effect in `sfx/` written as a few numbers (`.sfx.ron`). Change a
-// file's numbers to change its sound, or name a `.wav` or `.ogg` file in
-// its place. `min_gap_ms` keeps a cursor that moves several cells in one
-// frame to one tick.
+// The game's sounds and music; `src/sound.rs` says when each plays.
+//
+// A sound is a file in `sfx/` written as a few numbers (`.sfx.ron`), the
+// game's own. Change a file's numbers to change its sound; `cargo shuyi sfx
+// <file> --wav <out.wav>` writes it out to listen to.
+//
+// A track is a file of the private repository's `files/music/`, which the
+// build lays in `music/` beside the game (ADR-0014): without that checkout
+// the game plays with no music. A page plays from a pool: `work` (skills),
+// `home` (bank, shop, sheets, the title), `fight` (combat).
+//
+// The volumes a new player starts at are `groups`; Settings has a slider
+// for each (`pages::settings::VOLUMES`). Every ten is 6 dB.
 (
-    music_fade_ms: 500,
+    music_fade_ms: 2000,
+    music_fade_in_ms: 2000,
+    music_overlap: true,
+    max_voices: 24,
+    groups: [
+        (id: "master", volume: 100),
+        (id: "music", volume: 90),
+        (id: "sfx", volume: 100),
+        (id: "work", parent: "sfx", volume: 90),
+        (id: "ui", volume: 90),
+    ],
     sounds: [
-        (id: "ui_move", files: ["sfx/move.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 40),
+        // The shell. The engine's menus play the first four by these names.
+        (id: "ui_move", files: ["sfx/move.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 40),
         (id: "ui_select", files: ["sfx/select.sfx.ron"], volume: 80, credit: Own),
         (id: "ui_cancel", files: ["sfx/cancel.sfx.ron"], volume: 80, credit: Own),
-        (id: "ui_cursor", files: ["sfx/cursor.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 40),
+        (id: "ui_cursor", files: ["sfx/cursor.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 40),
+        (id: "ui_page", files: ["sfx/page.sfx.ron"], volume: 80, credit: Own, group: "ui"),
+        (id: "ui_denied", files: ["sfx/denied.sfx.ron"], volume: 80, credit: Own, group: "ui", min_gap_ms: 150),
+        // Work, in its own group: it is heard every few seconds for hours, so the
+        // player can turn it down alone. No two strokes sound quite the same.
+        (id: "start_flint", files: ["sfx/start_flint.sfx.ron"], volume: 80, credit: Own, group: "work"),
+        (id: "start", files: ["sfx/start.sfx.ron"], volume: 80, credit: Own, group: "work"),
+        (id: "stop", files: ["sfx/stop.sfx.ron"], volume: 75, credit: Own, group: "work"),
+        (id: "chop", files: ["sfx/chop_1.sfx.ron", "sfx/chop_2.sfx.ron", "sfx/chop_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "pick", files: ["sfx/pick_1.sfx.ron", "sfx/pick_2.sfx.ron", "sfx/pick_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "saw", files: ["sfx/saw_1.sfx.ron", "sfx/saw_2.sfx.ron", "sfx/saw_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "carve", files: ["sfx/carve_1.sfx.ron", "sfx/carve_2.sfx.ron", "sfx/carve_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "anvil", files: ["sfx/anvil_1.sfx.ron", "sfx/anvil_2.sfx.ron", "sfx/anvil_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "knock", files: ["sfx/knock.sfx.ron"], volume: 70, credit: Own, volume_min: 55, min_gap_ms: 120, group: "work"),
+        (id: "botched", files: ["sfx/botched.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 300, group: "work"),
+        // What is gained and lost.
+        (id: "bell_low", files: ["sfx/bell_low.sfx.ron"], volume: 85, credit: Own, priority: 220),
+        (id: "bell_mid", files: ["sfx/bell_mid.sfx.ron"], volume: 85, credit: Own, priority: 220),
+        (id: "bell_high", files: ["sfx/bell_high.sfx.ron"], volume: 85, credit: Own, priority: 220),
+        (id: "bell_top", files: ["sfx/bell_top.sfx.ron"], volume: 85, credit: Own, priority: 220),
+        (id: "glint", files: ["sfx/glint.sfx.ron"], volume: 85, credit: Own, priority: 220),
+        (id: "broke", files: ["sfx/broke.sfx.ron"], volume: 85, credit: Own, priority: 200),
+        (id: "coin", files: ["sfx/coin_1.sfx.ron", "sfx/coin_2.sfx.ron", "sfx/coin_3.sfx.ron"], volume: 80, credit: Own, pick: NoRepeat, min_gap_ms: 60),
+        (id: "loot", files: ["sfx/loot.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
+        (id: "loot_note", files: ["sfx/loot_note.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 120),
+        // The fight.
+        (id: "hit", files: ["sfx/hit_1.sfx.ron", "sfx/hit_2.sfx.ron", "sfx/hit_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 80),
+        (id: "crit", files: ["sfx/crit.sfx.ron"], volume: 80, credit: Own),
+        (id: "swish", files: ["sfx/swish.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 80),
+        (id: "hurt", files: ["sfx/hurt.sfx.ron"], volume: 80, credit: Own, volume_min: 65, min_gap_ms: 80),
+        (id: "felled", files: ["sfx/felled.sfx.ron"], volume: 85, credit: Own),
+        (id: "died", files: ["sfx/died.sfx.ron"], volume: 90, credit: Own, priority: 230),
     ],
-    music: [],
-    pools: [],
-    credits: [],
+    music: [
+        (id: "work_snowland", file: "work_snowland.ogg", volume: 100, length_ms: 118587, credit: Credit("snowland")),
+        (id: "work_pleasant_creek", file: "work_pleasant_creek.ogg", volume: 100, length_ms: 101538, credit: Credit("pleasant_creek")),
+        (id: "work_old_tower_inn", file: "work_old_tower_inn.ogg", volume: 100, length_ms: 49951, credit: Credit("old_tower_inn")),
+        (id: "home_kings_feast", file: "home_kings_feast.ogg", volume: 100, length_ms: 80750, credit: Credit("kings_feast")),
+        (id: "home_minstrel_dance", file: "home_minstrel_dance.ogg", volume: 100, length_ms: 56308, credit: Credit("minstrel_dance")),
+        (id: "fight_determined_pursuit", file: "fight_determined_pursuit.ogg", volume: 100, length_ms: 108000, credit: Credit("determined_pursuit")),
+        (id: "fight_epic_departure", file: "fight_epic_departure.ogg", volume: 100, length_ms: 80000, credit: Credit("epic_departure")),
+    ],
+    pools: [
+        (id: "work", music: ["work_snowland", "work_pleasant_creek", "work_old_tower_inn"]),
+        (id: "home", music: ["home_kings_feast", "home_minstrel_dance"]),
+        (id: "fight", music: ["fight_determined_pursuit", "fight_epic_departure"]),
+    ],
+    credits: [
+        (
+            id: "snowland",
+            title: "Snowland Town",
+            author: "Matthew Pablo (www.matthewpablo.com)",
+            source: "https://opengameart.org/content/snowland-town",
+            license: "CC-BY-3.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "pleasant_creek",
+            title: "Pleasant Creek",
+            author: "Matthew Pablo (www.matthewpablo.com)",
+            source: "https://opengameart.org/content/pleasant-creek",
+            license: "CC-BY-3.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "epic_departure",
+            title: "Epic Departure [v2]",
+            author: "Of Far Different Nature (https://fardifferent.carrd.co/)",
+            source: "https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures",
+            license: "CC-BY-4.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "old_tower_inn",
+            title: "Medieval: The Old Tower Inn",
+            author: "RandomMind",
+            source: "https://opengameart.org/content/medieval-the-old-tower-inn",
+            license: "CC0-1.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "kings_feast",
+            title: "Medieval: King's Feast",
+            author: "RandomMind",
+            source: "https://opengameart.org/content/medieval-kings-feast",
+            license: "CC0-1.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "minstrel_dance",
+            title: "Medieval: Minstrel Dance",
+            author: "RandomMind",
+            source: "https://opengameart.org/content/medieval-minstrel-dance",
+            license: "CC0-1.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+        (
+            id: "determined_pursuit",
+            title: "Determined Pursuit (epic orchestra loop)",
+            author: "Emma_MA",
+            source: "https://opengameart.org/content/determined-pursuit-epic-orchestra-loop",
+            license: "CC0-1.0",
+            tags: ["music"],
+            note: "its loop, one loudness with the others, saved as Ogg Vorbis",
+        ),
+    ],
 )

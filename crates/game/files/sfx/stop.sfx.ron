@@ -1,0 +1,10 @@
+// Work stops: the fifth comes down, the lamp out.
+(
+    wave: Triangle,
+    hz: 440,
+    attack_ms: 8,
+    hold_ms: 90,
+    fade_ms: 300,
+    volume: 30,
+    step: (at_ms: 95, percent: 67),
+)

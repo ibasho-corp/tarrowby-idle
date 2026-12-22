@@ -25,8 +25,22 @@ asset of this game (AGENTS.md rules 13–15).
 | Terminus Font 4.49.1 (`ter-u16n`), as the font atlas | `crates/game/files/font/`, from `files-src/ter-u16n.bdf` | Dimitar Toshkov Zhekov, <https://terminus-font.sourceforge.net/> | SIL Open Font License 1.1 | [`crates/game/files/font/Terminus-LICENSE.txt`](crates/game/files/font/Terminus-LICENSE.txt) |
 | Almendra Bold 1.004, modified (fewer characters, an arrow added, its reserved name taken out), baked at 88, 44, 30, 22 and 18 pixels | `crates/game/files/fonts/display_*`, from `files-src/display.ttf` | Ana Sanfelippo, <https://fonts.google.com/specimen/Almendra> | SIL Open Font License 1.1 | [`crates/game/files/fonts/Almendra-LICENSE.txt`](crates/game/files/fonts/Almendra-LICENSE.txt) |
 | Lora Bold 1.014, modified the same way, baked at 17 and 15 pixels | `crates/game/files/fonts/body_*`, from `files-src/body.ttf` | Cyreal (Olga Karpushina, Alexei Vanyashin), <http://cyreal.org/> | SIL Open Font License 1.1 | [`crates/game/files/fonts/Lora-LICENSE.txt`](crates/game/files/fonts/Lora-LICENSE.txt) |
+| *Snowland Town*, a music loop | `music/work_snowland.ogg` (private) | Matthew Pablo, <www.matthewpablo.com>, <https://opengameart.org/content/snowland-town> | CC BY 3.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Pleasant Creek*, a music loop | `music/work_pleasant_creek.ogg` (private) | Matthew Pablo, <www.matthewpablo.com>, <https://opengameart.org/content/pleasant-creek> | CC BY 3.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Epic Departure [v2]*, a music loop | `music/fight_epic_departure.ogg` (private) | Of Far Different Nature, <https://fardifferent.carrd.co/>, <https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures> | CC BY 4.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: The Old Tower Inn*, a music loop | `music/work_old_tower_inn.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-the-old-tower-inn> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: King's Feast*, a music loop | `music/home_kings_feast.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-kings-feast> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: Minstrel Dance*, a music loop | `music/home_minstrel_dance.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-minstrel-dance> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Determined Pursuit (epic orchestra loop)*, a music loop | `music/fight_determined_pursuit.ogg` (private) | Emma_MA, <https://opengameart.org/content/determined-pursuit-epic-orchestra-loop> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 
-Both were made from copies already on the development machine, whose own
+The music is modified: each loop was brought to one loudness with the others
+and saved as Ogg Vorbis (*The Old Tower Inn* and *Epic Departure* also fade
+for 4 ms at each end, where the loop clicked). Each licence was read on its
+page on 2026-12-19; the private repository's `library/<creator>/licences/`
+has the notes. The credit each asks for is on the game's credits screen, from
+`crates/game/files/audio.ron`, and in every package's `NOTICES.txt`.
+
+The two letter faces were made from copies already on the development machine, whose own
 name tables state the version, the authors and the license above. Before a
 release, compare them with the authors' own downloads (ticket 0112).
 
@@ -34,8 +48,8 @@ The look's materials, frames, marks, scenes and cards' pictures
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, private) are the
 game's own: scripts draw every pixel.
 
-The menu sounds in `crates/game/files/sfx/` are the template's own
-(`credit: Own` in `audio.ron`), not third-party.
+The sounds in `crates/game/files/sfx/` are the game's own, each a few
+numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
 
 ## Bought art (files private)
 
@@ -45,5 +59,5 @@ The menu sounds in `crates/game/files/sfx/` are the template's own
 
 The private repository also holds packs the game doesn't use yet (Cyangmou's
 food icons, ByteWright's, Barely Games', unTied Games', ELV Games' and Mega
-Tiles' packs, and free music): each gets its row and its credit in the PR
+Tiles' packs, and more free music): each gets its row and its credit in the PR
 that first ships one of its files.

@@ -1,0 +1,9 @@
+// The hammer's own weight under the anvil's ring, and a plain craft done.
+(
+    wave: Triangle,
+    hz: 240,
+    to_hz: 110,
+    hold_ms: 8,
+    fade_ms: 80,
+    volume: 46,
+)

@@ -73,6 +73,8 @@ character|click_sidebar_character|0.2
 character-skills|click_sidebar_character__tab_1|0.2
 log|click_card_0__sidebar_log|20
 settings|click_sidebar_settings|0.2
+settings-turned|click_sidebar_settings__button_71__button_80__button_102|0.2
+credits|click_sidebar_settings__button_3|0.2
 menu|click_header_1|0.2
 catching-up|cheat_away_1h|0.02
 away-report|click_card_0__sidebar_mining,cheat_away_1h|0.8

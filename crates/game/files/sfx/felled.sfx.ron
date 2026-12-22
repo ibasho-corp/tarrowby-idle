@@ -1,0 +1,9 @@
+// The foe falls.
+(
+    wave: Triangle,
+    hz: 230,
+    to_hz: 70,
+    hold_ms: 30,
+    fade_ms: 280,
+    volume: 54,
+)
