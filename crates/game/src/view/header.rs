@@ -119,6 +119,9 @@ pub struct HeaderView {
     pub active: Option<ActiveStrip>,
     /// The strip's words when nothing runs.
     pub idle: String,
+    /// Said in their place when the work stopped by itself: why
+    /// (`docs/design/ui.md` §4).
+    pub stopped: Option<String>,
     /// Stamina, and how fed the character is.
     pub meters: Vec<MeterView>,
     /// The words of the Menu button.
@@ -158,6 +161,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
+        stopped: None,
         meters: meters(sim, text),
         menu: text.get("shell.menu"),
     }

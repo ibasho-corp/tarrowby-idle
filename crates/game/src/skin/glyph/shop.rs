@@ -125,7 +125,7 @@ pub fn paint(
     if let Some(pick) = &view.pick {
         // The shell paints what stays lit (the sidebar, the header) after.
         kit.buf.fade(DIM);
-        let offer = view.offers.get(usize::from(pick.offer));
+        let offer = view.offers.iter().find(|o| o.place == pick.offer);
         let at = Rect::new(
             px.x + (px.w - PICK.0) / 2,
             px.y + (px.h - PICK.1) / 2,

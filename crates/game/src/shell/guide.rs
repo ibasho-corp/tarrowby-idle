@@ -6,8 +6,9 @@
 //! is an amount of something made, held or won ([`Mark`]). Goals come in
 //! chains; inside one the guide stands after the last goal met, so a
 //! player who ran out of ore is sent for more, and one who went ahead is
-//! never sent back. A chain done is left behind for good: what is used up
-//! later is not asked for again.
+//! never sent back but for what the next goal's recipe is short of. A
+//! chain done is left behind for good: what is used up later is not asked
+//! for again.
 //!
 //! A click on the note goes to the goal's page, its tab and its recipe;
 //! its close mark puts the guide away for this world. That, and the chain
@@ -15,7 +16,7 @@
 //! nothing in the world.
 
 use rules::Sim;
-use rules::content::kinds::action::Req;
+use rules::content::kinds::action::{Input, Req};
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, SkillId};
 use rules::refusal::Refusal;
@@ -290,11 +291,38 @@ pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usi
             .map_or(0, |i| i + 1);
         let next = chain[from..].iter().position(|goal| doable(sim, goal));
         if let Some(i) = next {
-            return Some((n, before + from + i));
+            return Some((n, before + supplied(sim, chain, from + i)));
         }
         before += chain.len();
     }
     None
+}
+
+/// The goal of `chain` to do before the one at `at`: itself, or, for a
+/// player who went ahead of the guide, the one that makes what its recipe
+/// is short of.
+fn supplied(sim: &Sim, chain: &[Goal], at: usize) -> usize {
+    let recipe = chain[at].recipe.and_then(|id| sim.content.actions.find(id));
+    let Some((_, recipe)) = recipe else {
+        return at;
+    };
+    let short = |goal: &Goal| {
+        let Mark::Have(id, ..) = goal.mark else {
+            return false;
+        };
+        let item = sim.content.items.find(id).map(|(item, _)| item);
+        recipe.inputs.iter().any(|input| match input {
+            Input::Item { item: i, count, .. } => {
+                Some(*i) == item && held(sim, id).is_some_and(|n| n < u64::from(*count))
+            }
+            Input::Tag { .. } => false,
+        })
+    };
+    // Each step goes back in the chain, so it ends.
+    match chain[..at].iter().rposition(short) {
+        Some(before) => supplied(sim, chain, before),
+        None => at,
+    }
 }
 
 /// What the shell keeps of the guide.
@@ -680,6 +708,21 @@ mod tests {
         // Ahead of the guide: it follows.
         give(&mut sim, "nails", 8);
         assert_eq!(shown(&mut guide, &sim), "planks");
+    }
+
+    #[test]
+    fn a_player_who_saws_first_is_sent_for_the_nails() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        give(&mut sim, "plank_birch", 12);
+        // No nails, no lump, no ore: from the ore up.
+        assert_eq!(shown(&mut guide, &sim), "ore");
+        give(&mut sim, "ore_iron", 4);
+        assert_eq!(shown(&mut guide, &sim), "lump");
+        give(&mut sim, "lump_iron", 1);
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        give(&mut sim, "nails", 4);
+        assert_eq!(shown(&mut guide, &sim), "crate");
     }
 
     #[test]

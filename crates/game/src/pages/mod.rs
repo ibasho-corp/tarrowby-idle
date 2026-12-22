@@ -51,6 +51,18 @@ use crate::view::{IconRef, Level, StackChip, TabView, ToolChip};
 /// working on an item comes with Improve and Repair (ticket T19).
 const LATER: [ActionKind; 3] = [ActionKind::Improve, ActionKind::Repair, ActionKind::Enchant];
 
+/// Whether the player can do anything with the tool `item` yet: some
+/// action the pages show works with its kind (true for what is no tool).
+pub fn has_use(content: &Content, item: ItemId) -> bool {
+    let Some(tool) = &content.items.get(item).tool else {
+        return true;
+    };
+    content.actions.iter().any(|(_, action)| {
+        let kind = action.tool.as_ref().map(|t| t.kind);
+        kind == Some(tool.kind) && !LATER.contains(&action.kind)
+    })
+}
+
 /// An action's familiarity: its level and the completions behind it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
