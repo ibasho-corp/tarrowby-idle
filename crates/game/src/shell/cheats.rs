@@ -225,7 +225,7 @@ fn hoard(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 11] = [
+const WIDGETS: [(&str, WidgetKey); 12] = [
     ("sidebar", widget::SIDEBAR),
     ("tab", widget::TAB),
     ("card", widget::CARD),
@@ -237,6 +237,7 @@ const WIDGETS: [(&str, WidgetKey); 11] = [
     ("toast", widget::TOAST),
     ("creature", widget::CREATURE),
     ("header", widget::HEADER),
+    ("scroll", widget::SCROLL),
 ];
 
 /// A click of a click channel, not yet played.

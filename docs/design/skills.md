@@ -6,12 +6,22 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 > "p much I want all of the skils etc except in an incremental / idle game"
 
-(Nothing below is decided yet.)
+> "ok so we prob cut SOME"
+
+> "mostly agree, I kinda like paving, exorcism, and preacching, well, what can
+> we turn these 3 into instead"
+
+(Nick, 2026-12-22: the first of these two on the 129 skills, the second on the
+list of cuts and merges below; then "Go ahead" to Roadbuilding, Ghost Hunting
+and Storytelling. Ticket 0222.)
+
+Decided with that: which skills are cut and merged, and the three new ones
+(§5.1). The rest below is the agent's proposal.
 
 ## Summary
 
-- **129 skills** (every Wurm Online skill) plus **7 characteristics**, all
-  present from the first build. Each skill is a **decimal from 0 to 100**,
+- **85 skills** (129 until ticket 0222) plus **7 characteristics**, all
+  present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
   a **50% coin flip**, and more slowly the higher the skill is.
@@ -103,7 +113,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-~130 of them, most rise passively alongside others, and the steps that
+85 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -140,7 +150,7 @@ Proposed ladder shape for every skill:
   10 points** to 90. A few late unlocks at 90-99.
 - Other things that unlock on a skill threshold: a **tab** on a page (e.g.
   the Improve tab at 5 in a crafting skill), a **fight mode** (Defensive at
-  weapon skill 50), a **project** (a bed at Fine carpentry 20), an
+  weapon skill 50), a **project** (a bed at Joinery 20), an
   **enchant** (by Channeling), a **meditation path level**.
 
 Example ladders [tune; tree and ore difficulties are [verify]]:
@@ -164,38 +174,91 @@ Example ladders [tune; tree and ore difficulties are [verify]]:
 
 Every skill has at most one parent. A child's gain also gives its parent
 **20%** of that gain [tune] (tool and gear bonuses don't count toward the
-parent, as in Wurm). The parent then helps every child through effective
-skill (+ parent ÷ 10).
+parent). The parent then helps every child through effective skill (+ parent
+÷ 10).
 
-Main families (full list in the roster):
+A family is one kind of work and its branches. Cooking, Tailoring, Remedies,
+Devotion and Thievery have no work of their own: they rise through their
+branches. Every other skill has work that trains it.
 
 | Parent | Children |
 |---|---|
-| Carpentry | Fine carpentry, Toy making, Ship building, Bowyery, Fletching |
-| Smithing | Blacksmithing, Metallurgy, Weapon smithing (→ Blades, Weapon heads), Armour smithing (→ Chain, Plate, Shield smithing), Jewelry smithing, Locksmithing |
-| Tailoring | Cloth tailoring, Leatherworking |
+| Woodcutting | Forestry |
+| Mining | Prospecting |
+| Foraging | Herb picking |
+| Archaeology | Restoration |
+| Firemaking | Charcoal burning |
 | Masonry | Stone cutting |
-| Cooking | Hot food cooking, Baking, Beverages, Dairy, Butchering |
-| Nature | Farming, Gardening, Forestry, Foraging, Botanizing, Fishing, Animal husbandry, Milking, Animal taming, Papyrusmaking, Meditation |
-| Alchemy | Natural substances |
-| Healing | First aid |
-| Religion | Prayer, Channeling, Exorcism, Preaching |
-| Fighting | Aggressive, Normal and Defensive fighting, Weaponless fighting, Shield bashing, Taunting |
-| Weapon groups | Axes, Swords, Mauls, Clubs, Hammers, Polearms, Knives, Shields (each with its weapons) |
-| Archery | Short bow, Reflex bow, Long bow |
+| Carpentry | Joinery, Boatbuilding |
+| Bowyery | Fletching |
+| Smithing | Blacksmithing, Weaponsmithing, Armoursmithing, Locksmithing |
+| Metallurgy | Jewelry making |
+| Tailoring | Cloth tailoring, Leatherworking |
+| Remedies | Dyes and salves, Healing, First aid |
+| Cooking | Hot food, Baking, Beverages, Dairy, Milling |
+| Farming | Gardening |
+| Livestock | Milking, Taming |
+| Devotion | Prayer, Channeling |
+| Fighting | Onslaught, Footwork, Guard |
+| Shields | Shield blows |
+| Knives | Carving knife, Skinning knife |
 | Thievery | Lockpicking, Stealing, Traps |
-| War machines | Catapults, Trebuchet, Ballista |
-| Toys | Yoyo, Puppeteering |
-| Tools | Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing |
 
-Stand-alone skills (no parent): Woodcutting, Mining, Prospecting, Digging,
-Firemaking, Coal-making, Paving, Pottery, Ropemaking, Thatching, Milling,
-Archaeology (→ Restoration), Climbing, Tracking, Mapmaking.
+Stand-alone skills (no parent, no child): Digging, Fishing, Climbing,
+Tracking, Mapmaking, **Roadbuilding**, Pottery, Ropemaking, Butchering,
+Meditation, Bare hands, Axes, Swords, Hammers, Polearms, Archery, **Ghost
+Hunting**, **Storytelling**, Repairing and the tools' skills (Hammer, Pickaxe,
+Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
+
+### 5.1 What was cut, merged and added (ticket 0222)
+
+Nick's list, 2026-12-22:
+
+| | Skills | Now |
+|---|---|---|
+| Cut | yoyo, puppeteering, toys, toy making | gone, with the Pastimes page |
+| Cut | catapults, trebuchets, ballistas, war machines | gone, with the Siege page |
+| Cut | papyrus making, thatching, taunting | gone |
+| Merged | hatchet, small, large and huge axe | **Axes** |
+| Merged | shortsword, longsword, two-handed sword | **Swords** |
+| Merged | small, medium and large maul, clubs, warhammer | **Hammers** |
+| Merged | staff, long spear, halberd | **Polearms** |
+| Merged | the six kinds of shield | **Shields** |
+| Merged | short, reflex and long bow | **Archery** |
+| Merged | blades and weapon heads; chain, plate and shield smithing | **Weaponsmithing** and **Armoursmithing** |
+| Replaced | paving | **Roadbuilding** |
+| Replaced | exorcism | **Ghost Hunting** |
+| Replaced | preaching | **Storytelling** |
+
+Only the skills are merged: a longsword and a shortsword are still two
+swords, trained as one skill. The agent took two more away with the shape of
+the tree, *Nature* and *Tools*: they had no work of their own and were only
+parents (11 and 9 children).
+
+### 5.2 The three new skills
+
+Each is an active skill with a page of its own. They come after improving and
+repairing, more smithing and more combat areas, in this order; until then their
+pages are hidden, as every page with no work yet is, and the skill tree names
+them first under "Not started yet", each with a sentence.
+
+- **Roadbuilding** (ticket 0227): lay roads from home to the forest, the
+  mine, the coast and so on, with stone, gravel and sand that is dug up. Each
+  finished stretch gives that place a permanent bonus (faster gathering
+  there, better goods at the trader), and a small map fills in.
+- **Ghost Hunting** (ticket 0228): places that are haunted at night. Swords
+  do nothing to spirits, so the player prepares candles, salt, bells and
+  herbs; each kind of ghost has a weakness of its own, and the rewards are
+  found nowhere else. Combat for people who like crafting.
+- **Storytelling** (ticket 0229): gather a crowd by the fire and tell tales.
+  Stories are collected while playing, from ruins, big fights and rare finds;
+  better ones draw more people, and listeners leave gifts and give a small
+  bonus for a while. It is tied to no religion.
 
 ## 6. Tool skills
 
 Tool skills (Hammer, Saw, Pickaxe, Shovel, Rake, Scythe, Sickle, Stone
-chisel, the knives, the weapon skills when a weapon is used as a tool) have
+chisel, the knives, a weapon's skill when it is used as a tool) have
 **no page of their own**. They:
 
 - rise on every action that uses the tool (about **30%** of that action's
@@ -203,8 +266,8 @@ chisel, the knives, the weapon skills when a weapon is used as a tool) have
 - add tool skill ÷ 10 to that action's effective skill,
 - are listed on the **Tools** page and in the tool's tooltip.
 
-Example: felling a tree with a hatchet trains Woodcutting, Hatchet (and so
-Axes) and the characteristics Might and Endurance.
+Example: felling a tree with a hatchet trains Woodcutting, Axes and the
+characteristics Might and Quickness.
 
 ## 7. Characteristics
 
@@ -215,11 +278,11 @@ is renamed, see `naming.md`):
 |---|---|---|
 | **Might** | Brawn | +0.5% melee and archery damage; +1% carry per gathering trip; −0.3% damage taken |
 | **Endurance** | Brawn | **+15 minutes on the time away that counts** (Nick, 2026-12-21: "probably inc offline idle limit"); maybe also faster healing and longer meals, open |
-| **Finesse** | Craft | +0.1 defense in combat; +0.1% success on fine work (jewelry, fine carpentry, fletching) |
+| **Finesse** | Craft | +0.1 defense in combat; +0.1% success on fine work (jewelry, joinery, fletching) |
 | **Reason** | Craft | +0.2% success chance on making and improving (62% becomes 64% at 10 points); +1 work-order slot at 15, 20, 30 and 40 |
 | **Quickness** | Craft | −0.2% time on every action (−6% at 40); +0.3% swing speed |
 | **Resolve** | Spirit | +0.5% enchant power; +0.3% prayer success; resistance to creature spells |
-| **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and botanizing |
+| **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and herb picking |
 
 - The groups are ours (ticket 0223): Brawn is Might and Endurance, Craft is
   Finesse, Reason and Quickness, Spirit is Resolve and Attunement. A skill's
@@ -227,9 +290,10 @@ is renamed, see `naming.md`):
 - All start at **10**, a number of our own (proposed; Nick to confirm, open
   question Q21). The group values (Brawn, Craft, Spirit) are the
   averages, shown but never trained.
-- Each skill links to 1-3 characteristics (from Wurmpedia's table where it
-  has the row, else our choice). Every gain gives its characteristics **1 to
-  3%** of the gain, shrinking as the characteristic rises.
+- Each skill has **one main characteristic (2% of every gain) and one second
+  (1%)**, chosen by what the work is like in this game (ticket 0222; the
+  table is in [`roster.md`](roster.md) §5). The gain shrinks as the
+  characteristic rises.
 - Pace target [tune]: **15 in the first week**, **25 after two months**,
   **40 after about a year** of normal play. They never reset: they are the
   game's slow meta progression. We add no prestige loop.
@@ -253,38 +317,39 @@ At ~5 s an attempt, Familiarity 100 is about 35 hours on one action.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 129 skills fit on **30
-pages in 8 groups**. A page appears once one of its skills has an unlocked
-action: about 9 rows at the start, 30 at the end.
+Child skills are **tabs on their host page**, so 85 skills fit on **31 pages
+in 8 groups**. A page appears once one of its skills has an unlocked action.
 
 | Group | Pages |
 |---|---|
-| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging (+ Botanizing), Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking) |
-| Refining | Firemaking (+ Coal-making), Masonry (+ Stone cutting, Paving), Pottery, Fibrecraft (Ropemaking, Papyrusmaking, Thatching) |
-| Crafting | Carpentry (+ Fine carpentry, Ship building, Toy making), Bowcraft (Bowyery, Fletching), Smithing (+ 11 children), Tailoring (Cloth, Leather), Apothecary (Natural substances, First aid) |
+| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging (+ Herb picking), Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking), **Roadbuilding** |
+| Refining | Firemaking (+ Charcoal burning), Masonry (+ Stone cutting), Pottery, Ropemaking |
+| Crafting | Carpentry (+ Joinery, Boatbuilding), Bowcraft (Bowyery, Fletching), Smithing (Smithing and Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing), Tailoring (Cloth, Leather), Apothecary (Remedies, Dyes and salves, Healing, First aid) |
 | Kitchen | Cooking (Hot food, Baking, Beverages, Dairy, Milling), Butchery |
-| Husbandry | Farming (+ Gardening), Ranch (Animal husbandry, Milking, Taming) |
-| Combat | Combat (Fighting and its modes), Arms (31 weapon and shield skills), Archery, Thievery, Siege |
-| Faith | Shrine (Religion, Prayer, Channeling, Exorcism, Preaching), Meditation |
-| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills, Repairing), Pastimes (Toys) |
+| Husbandry | Farming (+ Gardening), Ranch (Livestock, Milking, Taming) |
+| Combat | Combat (Fighting and its modes), Arms (8 weapon, knife and shield skills), Archery, **Ghost Hunting**, Thievery |
+| Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
+| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills, Repairing), **Storytelling** |
 
 Plus fixed rows: Bank, Shop, Homestead, Log, Almanac, Settings.
 
 ## 10. Release phases
 
-All 139 ids ship in the first build (so saves never break); phases only
-decide which **actions** exist.
+Every id ships in every build; phases only decide which **actions** exist.
+The three new skills come next after what is planned now (§5.2).
 
-| Phase | Active skills | Highlights |
-|---|---|---|
-| Slice | 8 (Woodcutting, Mining, Foraging, Firemaking, Carpentry, Blacksmithing, Hot food cooking, Fighting) | ~22 more rise passively (parents, tools, characteristics) |
-| Homestead | +49 | stations as projects, farm, ranch, faith, meditation, cloth and leather |
-| Breadth | +52 | armour, jewelry, bows, taming, priesthood, ships, exploration, thievery, every weapon |
-| Extras | +8 | siege engines, toys |
+| Phase | Highlights |
+|---|---|
+| Slice | gathering, cooking, carpentry, the forge, the first fights |
+| Next | Roadbuilding, then Ghost Hunting, then Storytelling |
+| Homestead | stations as projects, farm, ranch, faith, meditation, cloth and leather |
+| Breadth | armour, jewelry, bows, taming, priesthood, boats, exploration, thievery, every weapon |
 
 ## Where this came from
 
 Wurmpedia *Skills*, *Characteristics*, *Affinity*, *Sleep bonus* (gain peaks
 near 50%, gain is linear in action time, children feed parents without tool
 bonuses, some skills gain nothing on failure, per-attempt cap) and the
-roster in [`roster.md`](roster.md). Numbers are ours.
+roster in [`roster.md`](roster.md). The list of skills began as the source
+MMO's; ticket 0222 cut, merged and added to it, and set the families and which
+characteristics a skill trains for this game. Numbers are ours.

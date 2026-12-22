@@ -35,6 +35,10 @@ top of them. Nothing here is decided.
 Not fixed by any number: after about the first day nothing opens but a
 skill's next ten. That is content, and the packs of M2 bring it.
 
+Since 0223 (the characteristics' curves), measured again with 0226: Woodcutting
+50 at 8h59m and 70 at 1d01h, Mining 70 at 1d02h, each a little under its
+target's floor (10h, 1d03h, 1d03h).
+
 A rest costs by the attempt, so a faster tool rests more often: a better
 tool gives back part of its speed. Costing by the second would end that;
 it is a rule, not a number.

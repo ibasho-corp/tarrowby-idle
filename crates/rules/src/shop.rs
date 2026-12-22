@@ -2,7 +2,7 @@
 //! bank slots and upgrades, each offer at its content price.
 //!
 //! An offer's price grows by its `growth` with each purchase, floored at
-//! each step (`20c`, `×1.5`: 20c, 30c, 45c, 67c 50i...), and an offer with
+//! each step (`20s`, `×1.5`: 20s, 30s, 45s, 67s 50c...), and an offer with
 //! a `limit` sells that many times in all; an upgrade sells once. Buying
 //! `count` at once costs the sum of the next `count` prices. What was
 //! bought is counted per offer in the world (`Shops`), so prices hold

@@ -82,8 +82,8 @@ impl Motion {
         match (tab, tool) {
             (_, "felling") => Motion::Fell,
             (_, "mining") => Motion::Mine,
-            ("botanize", _) if armed => Motion::Cut,
-            ("forage" | "botanize", _) => Motion::Pick,
+            ("herbs", _) if armed => Motion::Cut,
+            ("forage" | "herbs", _) => Motion::Pick,
             ("dig", _) if armed => Motion::Dig,
             ("dig", _) => Motion::Grub,
             (_, "fishing_rod") => Motion::Rod,

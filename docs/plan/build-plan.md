@@ -10,6 +10,9 @@ blocks: `00xx` design, `01xx` process, `02xx` rules and simulation, `03xx` conte
 `04xx` screens and UI, `05xx` art and audio, `06xx` balance and bots, `07xx` tools, `08xx`
 release).
 
+Ticket 0222 (2026-12-22) cut and merged the skills: 85 instead of 129, on 31 pages. The content packs
+below are written for the new list; what a done ticket says it built is left as it was.
+
 Rules for every ticket: one ticket = one branch = one PR unless a PR below groups two; PR ≤ ~2,000
 changed lines (hard ceiling ~3,000, generated and RON data counted apart); a ticket edits only the
 files it lists, plus one-line appends to the shared files of §3 of `architecture.md`
@@ -110,24 +113,24 @@ the public PR (stand-in parity rows for every new id + the `private.rev` pin mov
 
 | Id | Block | Pack (pages: skills) | Scope | Est. lines (RON) | Depends on | Parallel with |
 |---|---|---|---|---|---|---|
-| T27 | 03xx | Gathering: Woodcutting (woodcutting, forestry), Mining (mining, prospecting), Digging, Fishing, Foraging (foraging, botanizing) | full tree ladders by species and age, vein nodes with caps, prospect actions, waters and fish tables, patches; items and text | 2,000 (2 private PRs if needed) | 0301, T21 (forestry tending) | T28-T38 |
+| T27 | 03xx | Gathering: Woodcutting (woodcutting, forestry), Mining (mining, prospecting), Digging, Fishing, Foraging (foraging, herb_picking) | full tree ladders by species and age, vein nodes with caps, prospect actions, waters and fish tables, patches; items and text | 2,000 (2 private PRs if needed) | 0301, T21 (forestry tending) | T28-T38 |
 | T28 | 03xx | Wayfaring (climbing, tracking, mapmaking), Archaeology (archaeology, restoration) | passive effects as `Mods` sources, survey and map items, fragments and restoration | 1,400 | T19, T18 | T27, T29-T38 |
-| T29 | 03xx | Refining: Firemaking (firemaking, coal-making), Masonry (masonry, stone cutting, paving), Pottery, Fibrecraft (ropemaking, papyrusmaking, thatching) | fuel, charcoal piles, stone stations as projects, kiln firing, rope/string/papyrus/thatch | 2,000 | T20 | T27, T28, T30-T38 |
-| T30 | 03xx | Carpentry (carpentry full, fine carpentry, toy making, ship building), Bowcraft (bowyery, fletching) | wood ladders by material template, furniture, carts and ships as projects, bows and arrows | 2,000 | T19, T20 | T27-T29, T31-T38 |
-| T31 | 03xx | Smithing I (smithing, metallurgy, blacksmithing, weapon smithing, blades, weapon heads) | smelting and alloys (bronze, brass, steel; three original high-tier metals), tool heads, blades, weapon heads, assembly, improve profiles | 2,000 | T19, T20 | T27-T30, T33-T38 |
-| T32 | 03xx | Smithing II (armour smithing, chain, plate, shield smithing, jewelry, locksmithing) | armour pieces with zones and kinds, shields, rings and settings, locks and keys | 1,800 | T31, T24 | T33-T38 |
-| T33 | 03xx | Tailoring (tailoring, cloth, leatherworking), Apothecary (alchemy, natural substances, healing, first aid) | spinning, loom as a station, cloth and leather gear, tanning, dyes, lye, healing covers for auto-heal | 2,000 | T19, T20, T24 | T27-T32, T34-T38 |
+| T29 | 03xx | Refining: Firemaking (firemaking, coal-making), Masonry (masonry, stone cutting), Pottery, Ropemaking | fuel, charcoal piles, stone stations as projects, kiln firing, rope and string | 2,000 | T20 | T27, T28, T30-T38 |
+| T30 | 03xx | Carpentry (carpentry full, joinery, boatbuilding), Bowcraft (bowyery, fletching) | wood ladders by material template, furniture, carts and ships as projects, bows and arrows | 2,000 | T19, T20 | T27-T29, T31-T38 |
+| T31 | 03xx | Smithing I (smithing, metallurgy, blacksmithing, weaponsmithing) | smelting and alloys (bronze, brass, steel; three original high-tier metals), tool heads, blades, weapon heads, assembly, improve profiles | 2,000 | T19, T20 | T27-T30, T33-T38 |
+| T32 | 03xx | Smithing II (armoursmithing, jewelry making, locksmithing) | armour pieces with zones and kinds, shields, rings and settings, locks and keys | 1,800 | T31, T24 | T33-T38 |
+| T33 | 03xx | Tailoring (tailoring, cloth, leatherworking), Apothecary (remedies, dyes and salves, healing, first aid) | spinning, loom as a station, cloth and leather gear, tanning, dyes, lye, healing covers for auto-heal | 2,000 | T19, T20, T24 | T27-T32, T34-T38 |
 | T34 | 03xx | Cooking (cooking, hot food, baking, beverages, dairy, milling), Butchery (butchering) | dishes with nutrition and complexity, containers as tool kinds, mill, corpse products per creature family | 2,000 | T25, T24 | T27-T33, T35-T38 |
-| T35 | 03xx | Farming (farming, gardening), Ranch (animal husbandry, milking, animal taming) | crops and bushes, growth times, species, products, taming actions | 1,800 | T21, T22 | T27-T34, T36-T38 |
-| T36 | 03xx | Arms (31 weapon and shield skills) and the bestiary | practice-dummy actions per weapon group (capped by tuning), weapons per group, ~40 generic creatures in 6 areas with prefixes and loot (Wurm-coined monsters renamed) | 2,000 | T24 | T27-T35, T37, T38 |
-| T37 | 03xx | Archery, Thievery (lockpicking, stealing, traps), Siege (war machines), Pastimes (toys, yoyo, puppeteering) | ranged hunting, found chests and traps (no gain on failed lockpicks), siege engines as projects vs raider camps, toy play building Rested slowly | 1,600 | T24, T20 | T27-T36, T38 |
-| T38 | 03xx | Faith pack: Shrine (religion, prayer, channeling, exorcism, preaching), Meditation | four original deities and domains, prayers and sermons, five original meditation paths with title ladders | 1,400 | T23 | T27-T37 |
+| T35 | 03xx | Farming (farming, gardening), Ranch (livestock, milking, taming) | crops and bushes, growth times, species, products, taming actions | 1,800 | T21, T22 | T27-T34, T36-T38 |
+| T36 | 03xx | Arms (8 weapon, knife and shield skills) and the bestiary | practice-dummy actions per weapon group (capped by tuning), weapons per group, ~40 generic creatures in 6 areas with prefixes and loot (Wurm-coined monsters renamed) | 2,000 | T24 | T27-T35, T37, T38 |
+| T37 | 03xx | Archery, Thievery (lockpicking, stealing, traps) | ranged hunting, found chests and traps (no gain on failed lockpicks) | 1,600 | T24, T20 | T27-T36, T38 |
+| T38 | 03xx | Faith pack: Shrine (devotion, prayer, channeling), Meditation | four original deities and domains, prayers, five original meditation paths with title ladders | 1,400 | T23 | T27-T37 |
 
 ### 3.3 Closure
 
 | Id | Block | Title | Scope | Files touched | Est. lines | Depends on |
 |---|---|---|---|---|---|---|
-| T39 | 06xx | Breadth closure | test: every skill in `tree/skills.ron` has an action, is a tool/passive skill used by one, or is listed `deferred` with a reason; `play.ron` sweep opening all 30 pages; a view golden per page layout; per-family pacing targets in `balance/targets.ron`; reachability promoted to errors on the private build | `crates/rules/tests/coverage.rs`, `play.ron`, `crates/game/tests/views/**`, `balance/targets.ron` | 900 | T27-T38 |
+| T39 | 06xx | Breadth closure | test: every skill in `tree/skills.ron` has an action, is a tool/passive skill used by one, or is listed `deferred` with a reason; `play.ron` sweep opening every page; a view golden per page layout; per-family pacing targets in `balance/targets.ron`; reachability promoted to errors on the private build | `crates/rules/tests/coverage.rs`, `play.ron`, `crates/game/tests/views/**`, `balance/targets.ron` | 900 | T27-T38 |
 
 **Agent waves (M2):** A: T18, T19, T21, T22, T25, T26, T27 · B: T20, T23, T24 · C: T28-T38 as
 their systems land (up to 11 content agents at once, disjoint files) · D: T39.
@@ -146,7 +149,7 @@ their systems land (up to 11 content agents at once, disjoint files) · D: T39.
 | T42 | 02xx | Work orders | `queue.rs`: push/remove/clear, auto-advance on out-of-inputs, chains ("mine, smelt, smith"), queue slots from Reason; header queue strip and a queue panel | `crates/rules/src/queue.rs`, `crates/game/src/{pages/queue.rs,skin/glyph/queue.rs}` | 1,000 | 0205, 0403 | T40, T41, T43-T47 |
 | T43 | 04xx | Tooltips and breakdowns | `shell/tooltip.rs` with `Mods::why`; ItemMenu polish; **Mouse only (0010, ADR-0011):** ~~a 2D grid cursor for the bank; every-hit-has-a-key-path Harness walk~~ | `crates/game/src/shell/tooltip.rs` | 1,100 | T18, 0406 | T40-T42, T44-T47 |
 | T44 | 02xx | Kitchen discovery and cookbook | `kitchen.rs`: containers × heat × ingredient groups → recipe reveal (structure informed by the player sheet, recipes our own), cookbook page | `crates/rules/src/{kitchen.rs,content/kinds/recipe.rs}`, `crates/game/src/{pages/kitchen.rs,skin/glyph/kitchen.rs}` | 1,600 | T25, T34 | T40-T43, T45-T47 |
-| T45 | 02xx | Breeding and traits | `ranch.rs` v2: pairing, pregnancy clock, trait inheritance and new rolls capped by Animal husbandry, trait effects (speed, draft, vigour, hardiness, fertility, negatives) as `Mods` sources | `crates/rules/src/ranch.rs`, `crates/game/src/pages/pens.rs` | 1,500 | T22, T35 | T40-T44, T46 |
+| T45 | 02xx | Breeding and traits | `ranch.rs` v2: pairing, pregnancy clock, trait inheritance and new rolls capped by Livestock, trait effects (speed, draft, vigour, hardiness, fertility, negatives) as `Mods` sources | `crates/rules/src/ranch.rs`, `crates/game/src/pages/pens.rs` | 1,500 | T22, T35 | T40-T44, T46 |
 | T46 | 02xx | Favor and enchanting | favor pool and slowing regen (`Every` with a period re-read from a curve), channeling enchant actions on instances (power, replace if higher), original enchant families | `crates/rules/src/{tracks.rs (favor),improve.rs (enchant kind)}`, `crates/rules/src/content/kinds/enchant.rs`, `crates/game/src/pages/shrine.rs` | 1,500 | T23, T38 | T40-T45, T47 |
 | T47 | 02xx | Combat v3 | focus (a bar over 60 s), stance vs weak zones, special moves at Fighting thresholds, tamed companions fighting alongside, bounty board (our own naming) | `crates/rules/src/combat/**`, `crates/game/src/pages/combat.rs` | 1,800 | T24, T35 | T40-T46 |
 | T48 | 05xx | Picture skin and the first art drop | **Moved to M1** as 0501 (the skin) and 0502 (the first art drop): see §2. M3 keeps only the art of later content, brought by each content ticket | — | — | — | — |

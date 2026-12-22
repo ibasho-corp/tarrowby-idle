@@ -412,6 +412,36 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
     golden("sheet_arms", &view);
 }
 
+/// The skill list is the game's own (ticket 0222): each skill trains one
+/// characteristic most and another half as much, and a skill with no work
+/// yet has a name, a sentence and a page that waits for it.
+#[test]
+fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
+    let mut h = shell();
+    let content = h.ctx().game.own.clone();
+    assert_eq!(content.skills.len(), 85);
+    for (_, skill) in content.skills.iter() {
+        let [(main, most), (second, least)] = skill.chars[..] else {
+            panic!("{}: {:?}", skill.id, skill.chars);
+        };
+        assert_ne!(main, second, "{}", skill.id);
+        assert_eq!(most.0, 2 * least.0, "{}", skill.id);
+        // Its id is the name it shows, so the files hold our names alone.
+        let name = content.text.get(&format!("skill.{}", skill.id));
+        let name = name.map(|name| name.to_lowercase().replace(' ', "_"));
+        assert_eq!(name.as_ref(), Some(&skill.id));
+    }
+    h.steps(1);
+    let rows = the_shell(&h).view().sidebar.rows.clone();
+    for id in ["roadbuilding", "ghost_hunting", "storytelling"] {
+        assert!(content.skills.find(id).is_some(), "{id}");
+        let about = content.text.get(&format!("skill.{id}.about"));
+        assert!(about.is_some_and(|text| text.ends_with('.')), "{id}");
+        assert!(content.pages.find(id).is_some(), "{id}");
+        assert!(rows.iter().all(|row| row.id != id), "{id} has no work yet");
+    }
+}
+
 /// The Arms page tells of the sword in hand and of the shield, and puts
 /// another weapon in hand at a click.
 #[test]
@@ -428,18 +458,18 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
         (detail.skill.id, held.name, held.in_hand)
     };
     let of = |skill: &str, name: &str, on| (skill.to_owned(), name.to_owned(), Some(on));
-    assert_eq!(held(&h), of("shortsword", "Shortsword", true));
+    assert_eq!(held(&h), of("swords", "Shortsword", true));
     let pick = |h: &mut H, skill: &str| {
         let at = arms(h).skill_ids().position(|s| s == skill);
         let at = u32::try_from(at.expect(skill)).expect("a few skills");
         click(h, widget::RECIPE, at);
     };
-    pick(&mut h, "small_wooden_shield");
-    assert_eq!(held(&h), of("small_wooden_shield", "Wooden buckler", true));
-    pick(&mut h, "hatchet");
-    assert_eq!(held(&h), of("hatchet", "Hatchet", false));
+    pick(&mut h, "shields");
+    assert_eq!(held(&h), of("shields", "Wooden buckler", true));
+    pick(&mut h, "axes");
+    assert_eq!(held(&h), of("axes", "Hatchet", false));
     click(&mut h, widget::BUTTON, sheet::WEAR);
-    assert_eq!(held(&h), of("hatchet", "Hatchet", true));
+    assert_eq!(held(&h), of("axes", "Hatchet", true));
     open(&mut h, "combat");
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
         panic!("not the combat page");
@@ -688,6 +718,16 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let begun = game::pages::begun(&the_shell(&h).session().sim);
     assert_eq!(rows.len(), begun.len());
     assert!(rows.len() < all && !view.next.is_empty());
+    // The three skills of our own first, in the order they are built, each
+    // with its sentence; the list scrolls on into them.
+    let told: Vec<&str> = view.next.iter().take(3).map(|s| s.id.as_str()).collect();
+    assert_eq!(told, ["roadbuilding", "ghost_hunting", "storytelling"]);
+    let (told, rest) = view.next.split_at(3);
+    assert!(told.iter().all(|s| s.about.is_some()), "{told:?}");
+    assert!(rest.iter().all(|s| s.about.is_none()), "{rest:?}");
+    let lines = rows.len().div_ceil(2) + 1 + told.len() + rest.len().div_ceil(2);
+    let scroll = the_shell(&h).view().scroll;
+    assert_eq!(usize::from(scroll.of), lines);
     // A skill that has risen is always one of them.
     h.show_debug("cheat_skill_50");
     h.steps(1);

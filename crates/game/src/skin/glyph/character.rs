@@ -9,7 +9,7 @@ use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
 use super::combat::YOU_ICON;
-use super::sheet::{TILE_H, halves, skill_line, skill_sheet, tiles, to_come};
+use super::sheet::{TILE_H, dim_line, halves, heading, skill_line, skill_sheet, tiles};
 use crate::pages::SkillRow;
 use crate::pages::character::{CharGroup, CharRow, CharacterBody, CharacterView, ProfileView};
 use crate::shell::layout::{Region, Size};
@@ -61,7 +61,7 @@ pub fn rows(view: &CharacterView, body: &Region) -> (usize, usize) {
         CharacterBody::Tree(rows) => {
             let h = under_tabs(body).map_or(0, |r| r.px().h);
             let shown = usize::try_from(h / STEP).unwrap_or(0);
-            (shown, rows.len().div_ceil(TREE))
+            (shown, rows.len().div_ceil(TREE) + next_lines(&view.next))
         }
         _ => (0, 0),
     }
@@ -106,11 +106,9 @@ pub fn paint(
             }
             let picked = view.detail.as_ref().map(|d| d.skill.id.as_str());
             let r = list.px();
-            let used = tree(&mut kit, rows, picked, scroll, r);
-            if !scroll.overflows() {
-                let rest = Rect::new(r.x + S2, r.y + used, r.w - S3, r.h - used - S2);
-                to_come(&mut kit, &view.next_title, &view.next, rest);
-            }
+            tree(&mut kit, rows, picked, scroll, r);
+            let after = rows.len().div_ceil(TREE);
+            to_come(&mut kit, &view.next_title, &view.next, after, scroll, r);
         }
         CharacterBody::Empty(why) => {
             let mut kit = Kit::new(skin, look, buf);
@@ -122,19 +120,9 @@ pub fn paint(
 }
 
 /// The skill tree's `rows` in columns in `r`, from the line `scroll` starts
-/// at, the one `picked` on a tag, each a `RECIPE` hit of its place; says
-/// how much of it they take.
-fn tree(
-    kit: &mut Kit<'_>,
-    rows: &[SkillRow],
-    picked: Option<&str>,
-    scroll: ScrollView,
-    r: PxRect,
-) -> i32 {
-    let columns = place(TREE);
-    // Clear of the page's stitches.
-    let r = Rect::new(r.x + S2, r.y, r.w - S2, r.h);
-    let w = (r.w - columns * S4) / columns;
+/// at, the one `picked` on a tag, each a `RECIPE` hit of its place.
+fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], picked: Option<&str>, scroll: ScrollView, r: PxRect) {
+    let (r, w) = tree_columns(r);
     let tall = rows.len().div_ceil(TREE).max(1);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     for (n, column) in rows.chunks(tall).enumerate() {
@@ -149,7 +137,59 @@ fn tree(
             kit.buf.hit(line, widget::RECIPE, item);
         }
     }
-    place(tall.min(shown)) * STEP
+}
+
+/// The tree's part of `r`, clear of the page's stitches, and a column's width.
+fn tree_columns(r: PxRect) -> (PxRect, i32) {
+    let columns = place(TREE);
+    let r = Rect::new(r.x + S2, r.y, r.w - S2, r.h);
+    (r, (r.w - columns * S4) / columns)
+}
+
+/// How many lines the skills still to begin take under the tree: their
+/// heading, one for each that says what it will be, and the rest by columns.
+fn next_lines(next: &[SkillRow]) -> usize {
+    let told = next.iter().filter(|skill| skill.about.is_some()).count();
+    let heading = usize::from(!next.is_empty());
+    heading + told + (next.len() - told).div_ceil(TREE)
+}
+
+/// What is still to begin, `next` under `title`, in `r` from its line
+/// `after`, `scroll` starting at one of its own.
+fn to_come(
+    kit: &mut Kit<'_>,
+    title: &str,
+    next: &[SkillRow],
+    after: usize,
+    scroll: ScrollView,
+    r: PxRect,
+) {
+    if next.is_empty() {
+        return;
+    }
+    let (r, w) = tree_columns(r);
+    let wide = w * place(TREE) + S4;
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    // The place of `line` of these, if it is one of those shown.
+    let top = |line: usize| {
+        let at = (after + line).checked_sub(first)?;
+        (at < shown).then(|| r.y + place(at) * STEP)
+    };
+    if let Some(y) = top(0) {
+        heading(kit, title, Rect::new(r.x, y, wide, STEP));
+    }
+    let (told, rest): (Vec<_>, Vec<_>) = next.iter().partition(|skill| skill.about.is_some());
+    for (n, skill) in told.iter().enumerate() {
+        if let Some(y) = top(1 + n) {
+            dim_line(kit, skill, Rect::new(r.x, y, wide, STEP));
+        }
+    }
+    for (n, skill) in rest.iter().enumerate() {
+        if let Some(y) = top(1 + told.len() + n / TREE) {
+            let x = r.x + place(n % TREE) * (w + S4);
+            dim_line(kit, skill, Rect::new(x, y, w, STEP));
+        }
+    }
 }
 
 /// The first tab in `r`: the character so far on its sheet, the sets and

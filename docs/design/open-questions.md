@@ -72,7 +72,7 @@ the game apart from Melvor at first glance (`skills.md`).
 
 **A. Fast: like Melvor Idle.** A skill to 99 in about 150 hours of play; the
 game's whole skill list in months.
-How it would feel here: quick wins, but 130 skills run out of headroom fast.
+How it would feel here: quick wins, but 85 skills run out of headroom fast.
 
 **B. Medium (two to three months for one skill to 99).**
 How it works: to 30 in a day, 50 in three days, 70 in a week, 90 in a month,
@@ -328,10 +328,10 @@ Footwork, Onslaught, Guard.**
 set).**
 **C. By their steel or their maker, like Diablo's named arms.**
 
-**My recommendation:** A (`naming.md` §2). The game shows A since ticket 0512;
-every skill is still there under its id. Not settled with it: the names of the
-smithing and cooking families (*Blades smithing*, *Hot food cooking*), which
-no page of the demo shows as more than a locked name.
+**Mostly answered, 2026-12-22** (ticket 0222): Nick merged the sizes, so there
+is one skill for each group of weapons and one for shields. A's names stay for
+the weapons themselves (`naming.md` §2), and Footwork, Onslaught and Guard are
+still proposed.
 
 ### Q21. Where do the characteristics start?
 

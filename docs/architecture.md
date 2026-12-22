@@ -614,7 +614,7 @@ pub struct World {
     pub seed: u64,
     pub rng: Rngs,
     pub now: Steps,
-    pub skills: Vec<Pts>,                           // by SkillId; all ~130 from day one
+    pub skills: Vec<Pts>,                           // by SkillId; all of them from day one
     pub chars: Vec<Pts>,                            // by CharId
     pub familiarity: BTreeMap<ActionId, u32>,       // completions; the level is derived
     pub bank: Bank,
@@ -1033,7 +1033,7 @@ takes are as before; a block awards the shield's skill `block_gain`.
 
 Stations/projects (parts are actions; done sets a station with QL as a `Mods` source; fuel as an
 `Every`), farm plots (sow, tend, grow on `Countdown`s, harvest, rot), ranch (pens, care and product
-actions, breeding with traits capped by Animal husbandry), tracks (deity, ordination at 30 faith,
+actions, breeding with traits capped by Livestock), tracks (deity, ordination at 30 faith,
 meditation path levels on real-time cooldowns, renounce penalties), kitchen discovery (containers
 x ingredient groups → recipe reveal). Each has its own `HOOKS` in the `Passive` channel slots of
 `ORDER` and runs in parallel with the main activity: Melvor's "passive" skills fall out of the one
@@ -1064,7 +1064,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: all 139 ids from day one
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 85 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1110,24 +1110,23 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "attunement", group: "spirit", start: "10", base: "10", per_point: [(target: FavorMax, op: Pct("1%"))]),
 ])
 
-// tree/pages.ron  (roster.md §3: 30 pages in 8 groups)
+// tree/pages.ron  (roster.md §3: 31 pages in 8 groups)
 (pages: [
     (id: "woodcutting", group: "gathering", layout: Cards, hosts: ["woodcutting", "forestry"], icon: "page_woodcutting", sort: 10,
      tabs: [(id: "fell", skills: ["woodcutting"]), (id: "grove", skills: ["forestry"])]),
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page_smithing", sort: 140,
-     hosts: ["smithing", "blacksmithing", "metallurgy", "weapon_smithing", "blades_smithing", "weapon_heads_smithing",
-             "armour_smithing", "chain_armour_smithing", "plate_armour_smithing", "shield_smithing", "jewelry_smithing", "locksmithing"],
+     hosts: ["smithing", "blacksmithing", "metallurgy", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
      tabs: [(id: "smelt", skills: ["smithing", "metallurgy"]), (id: "blacksmithing", skills: ["blacksmithing"]),
             (id: "improve", kinds: [Improve, Repair])]),
 ])
 
 // tree/skills.ron  (every roster id; `phase` gates actions, never ids)
 (skills: [
-    (id: "woodcutting", kind: Main, chars: [("might", "2%"), ("endurance", "1%")], page: "woodcutting", icon: "skill_woodcutting", phase: 0),
-    (id: "smithing", kind: Main, chars: [("might", "1%"), ("finesse", "1%")], page: "smithing", icon: "skill_smithing", phase: 0),
-    (id: "blacksmithing", kind: Main, parent: "smithing", parent_share: "20%", chars: [("might", "2%")],
+    (id: "woodcutting", kind: Main, chars: [("might", "2%"), ("quickness", "1%")], page: "woodcutting", icon: "skill_woodcutting", phase: 0),
+    (id: "smithing", kind: Main, chars: [("resolve", "2%"), ("might", "1%")], page: "smithing", icon: "skill_smithing", phase: 0),
+    (id: "blacksmithing", kind: Main, parent: "smithing", parent_share: "20%", chars: [("might", "2%"), ("resolve", "1%")],
      page: "smithing", icon: "skill_blacksmithing", phase: 0),
-    (id: "hatchet", kind: Tool, parent: "axes", chars: [("might", "1%")], page: "arms", icon: "skill_hatchet", phase: 0),
+    (id: "axes", kind: Combat, chars: [("might", "2%"), ("quickness", "1%")], page: "arms", icon: "skill_axes", phase: 0),
     (id: "lockpicking", kind: Main, parent: "thievery", fail_gain: "0", chars: [("finesse", "1%"), ("reason", "1%")],
      page: "thievery", icon: "skill_lockpicking", phase: 3),
 ])
@@ -1153,8 +1152,8 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 // items/tools.ron
 (items: [
     (id: "hatchet", stack: false, tags: ["tool"], material: "iron", weight: "1.5kg", value: "1s 20c", icon: "hatchet",
-     tool: (kind: "felling", skill: "hatchet"), improve: ("metal", "blacksmithing"),
-     equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("3", "7"), kind: Slash, swing: "2.8s"))),
+     tool: (kind: "felling", skill: "axes"), improve: ("metal", "blacksmithing"),
+     equip: (slot: "main_hand", weapon: (skill: "axes", damage: ("3", "7"), kind: Slash, swing: "2.8s"))),
     (id: "hatchet_head", stack: false, tags: ["tool_head"], material: "iron", weight: "1kg", value: "60c",
      icon: "hatchet_head", improve: ("metal", "blacksmithing")),
 ])
@@ -1312,7 +1311,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (130 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (85 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1610,32 +1609,33 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Mining | Gathering | Cards | mining (Veins), prospecting (Prospect) | M1 |
 | Digging | Gathering | Cards | digging | M2 |
 | Fishing | Gathering | Cards | fishing (Waters) | M2 |
-| Foraging | Gathering | Cards | foraging, botanizing | M2 |
+| Foraging | Gathering | Cards | foraging, herb_picking | M2 |
 | Archaeology | Gathering | Cards | archaeology, restoration | M2 |
-| Wayfaring | Gathering | Cards | climbing, tracking, cartography (Mapmaking) | M2 |
-| Firemaking | Refining | Workbench | firemaking, coal_making | M2 |
-| Masonry | Refining | Workbench | masonry, stone_cutting, paving | M2 |
+| Wayfaring | Gathering | Cards | climbing, tracking, mapmaking | M2 |
+| Roadbuilding | Gathering | Cards for now | roadbuilding (ticket 0227) | M2 |
+| Firemaking | Refining | Workbench | firemaking, charcoal_burning | M2 |
+| Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
-| Fibrecraft | Refining | Workbench | ropemaking, papyrusmaking, thatching | M2 |
-| Carpentry | Crafting | Workbench | carpentry, fine_carpentry, ship_building, toy_making | M1 (carpentry) |
+| Fibrecraft (shown as Ropemaking) | Refining | Workbench | ropemaking | M2 |
+| Carpentry | Crafting | Workbench | carpentry, joinery, boatbuilding | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowyery, fletching | M2 |
-| Smithing | Crafting | Workbench | smithing + 11 children (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
+| Smithing | Crafting | Workbench | smithing, metallurgy, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
 | Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
-| Apothecary | Crafting | Workbench | alchemy, natural_substances, healing, first_aid | M2 |
+| Apothecary | Crafting | Workbench | remedies, dyes_and_salves, healing, first_aid | M2 |
 | Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming, gardening | M2 |
-| Ranch | Husbandry | Pens | animal_husbandry, milking, animal_taming | M2 |
-| Combat | Combat | Combat | fighting + modes, weaponless, shield bashing, taunting | M1 (one area) |
-| Arms | Combat | Sheet | 31 weapon and shield skills (practice dummy actions) | M1 (sheet), M2 |
-| Archery | Combat | Cards | archery, short/reflex/long bow | M2 |
+| Ranch | Husbandry | Pens | livestock, milking, taming | M2 |
+| Combat | Combat | Combat | fighting + modes, weaponless, shield bashing | M1 (one area) |
+| Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
+| Archery | Combat | Cards | archery | M2 |
 | Thievery | Combat | Cards | thievery, lockpicking, stealing, traps | M2 |
-| Siege | Combat | Cards | war machines, catapults, trebuchet, ballista | M2 (last) |
-| Shrine | Faith | Shrine | religion, prayer, channeling, exorcism, preaching | M2 |
-| Meditation | Faith | Meditation | meditating | M2 |
+| Ghost Hunting | Combat | Cards for now | ghost_hunting (ticket 0228) | M2 |
+| Shrine | Faith | Shrine | devotion, prayer, channeling | M2 |
+| Meditation | Faith | Meditation | meditation | M2 |
 | Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
-| Tools | Character | Sheet | misc items + tool skills, repairing (Repair queue) | M1 (sheet), M2 |
-| Pastimes | Character | Cards | toys, yoyo, puppeteering | M2 (last) |
+| Tools | Character | Sheet | tool skills, repairing (Repair queue) | M1 (sheet), M2 |
+| Storytelling | Character | Cards for now | storytelling (ticket 0229) | M2 |
 | Bank, Pantry, Shop | fixed | Bank / Bank / Shop | | M1 |
 | Homestead | fixed | Homestead | projects and stations | M2 |
 | Log, Settings | fixed | Log / Settings | | M1 (minimal), M3 |

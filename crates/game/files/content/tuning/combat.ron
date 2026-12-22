@@ -5,7 +5,7 @@
 (tuning: [Combat((
     // Every swing trains the weapon's skill, Normal fighting and, through
     // it, Fighting; Fighting / 10 helps every check.
-    fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10,
+    fighting: "fighting", normal: "footwork", fighting_divisor: 10,
     // The character's defense before Fighting and Finesse: a new character
     // about holds its own against large rats.
     defense: "25",

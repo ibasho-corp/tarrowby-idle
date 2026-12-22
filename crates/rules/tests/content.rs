@@ -249,6 +249,10 @@ fn a_page_with_no_skill_warns_on_stand_ins_and_refuses_a_private_build() {
     };
     let errors = with_options(bad, &strict).expect_err("strict");
     assert_problem(&errors, 3, "page `empty` hosts no skill");
+    // The character page shows every skill, and hosts none.
+    let character = bad.replace("layout: Sheet", "layout: Character");
+    let built = with_options(&character, &strict).expect("a page of them all");
+    assert!(built.warnings.is_empty(), "{:#?}", built.warnings);
 }
 
 #[test]

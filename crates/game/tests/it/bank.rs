@@ -472,10 +472,10 @@ fn the_sheet_of_a_sword_and_a_shield_says_what_they_do() {
         all.collect::<Vec<_>>().join(", ")
     };
     let sword = facts("shortsword");
-    assert!(sword.contains("Trains: Shortsword"), "{sword}");
+    assert!(sword.contains("Trains: Swords"), "{sword}");
     assert!(sword.contains("Deals: 1.2-3.6, Swing: 2.4s"), "{sword}");
     let shield = facts("wooden_buckler");
-    assert!(shield.contains("Trains: Wooden buckler"), "{shield}");
+    assert!(shield.contains("Trains: Shields"), "{shield}");
     assert!(shield.contains("Blocks: 7"), "{shield}");
 }
 

@@ -46,7 +46,7 @@ Test: if a new system ignores QL, ask why.
 
 ### 2. Every skill counts
 
-Wurm has about 130 skills. All of them exist from the first build and all of
+There are 85 skills (ticket 0222). All of them exist in every build and all of
 them can rise. None is a dead entry in a list.
 
 - **Parents and children**: training Blacksmithing also raises Smithing, and
