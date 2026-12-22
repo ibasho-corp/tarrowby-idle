@@ -31,12 +31,11 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
-use crate::units::Ql;
 
 use gain::Gains;
 
 /// The activity's clocks in the time loop: the attempt being worked, the
-/// rest being caught, the time until a dead character is back.
+/// time until a dead character is back.
 pub(crate) const HOOKS: Hooks = Hooks {
     next_due,
     elapse,
@@ -52,7 +51,7 @@ pub const STOPPED_REQUIREMENT: &str = "stopped.requirement_lost";
 fn next_due(sim: &Sim) -> u64 {
     match &sim.world.activity {
         Activity::Working(w) => u64::from(w.timer.remaining()),
-        Activity::Resting { timer, .. } | Activity::Dead { timer } => u64::from(timer.remaining()),
+        Activity::Dead { timer } => u64::from(timer.remaining()),
         Activity::Fighting(fight) => combat::next_due(fight),
         Activity::Idle => u64::MAX,
     }
@@ -66,7 +65,7 @@ fn elapse(sim: &mut Sim, n: u64) {
         Activity::Working(w) => {
             w.timer.advance(n);
         }
-        Activity::Resting { timer, .. } | Activity::Dead { timer } => {
+        Activity::Dead { timer } => {
             timer.advance(n);
         }
         Activity::Fighting(fight) => combat::elapse(fight, n),
@@ -75,17 +74,12 @@ fn elapse(sim: &mut Sim, n: u64) {
 }
 
 /// What ran out: an attempt completes; a fight's swing or spawn fires; a
-/// rest ends with stamina full and resumes what it paused; a dead
-/// character is back, idle.
+/// dead character is back, idle.
 fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
     match std::mem::take(&mut sim.world.activity) {
         working @ Activity::Working(_) => {
             sim.world.activity = working;
             complete(sim, sink);
-        }
-        Activity::Resting { then, .. } => {
-            sim.world.body.stamina = Ql::MAX;
-            sim.world.activity = *then;
         }
         Activity::Dead { .. } | Activity::Idle => {}
         fighting @ Activity::Fighting(_) => {
@@ -116,7 +110,7 @@ pub(crate) fn startable(
 }
 
 /// `Command::Start`: replaces what the character is doing with `action`,
-/// its first attempt started (after a rest, with no stamina left).
+/// its first attempt started.
 /// `Until::Count(0)` starts nothing and stops at once.
 pub(crate) fn start(
     sim: &mut Sim,
@@ -131,7 +125,7 @@ pub(crate) fn start(
         return Ok(());
     }
     let plan = sim.plan(action, target)?;
-    let work = Activity::Working(Work {
+    sim.world.activity = Activity::Working(Work {
         action,
         target,
         timer: Countdown::new(plan.steps),
@@ -139,7 +133,6 @@ pub(crate) fn start(
         done: 0,
         step: None,
     });
-    sim.world.activity = rest_first(&sim.content, &sim.world, work);
     Ok(())
 }
 
@@ -158,19 +151,6 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     sim.world.activity = Activity::Idle;
     sink.push(Event::Stopped { why });
-}
-
-/// `work`, or with no stamina left a rest first and then `work` (the
-/// threshold "rest at 0 stamina", checked right after the cost that
-/// reached it: §4.4, invariant 3).
-fn rest_first(content: &Content, world: &World, work: Activity) -> Activity {
-    if world.body.stamina > Ql::ZERO {
-        return work;
-    }
-    Activity::Resting {
-        timer: Countdown::new(content.tuning.body.rest.max(1)),
-        then: Box::new(work),
-    }
 }
 
 /// Why work stops when its next attempt can't run: a missing tool after
@@ -200,11 +180,9 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`.
 /// 10. Tool wear; at 100 damage the tool breaks.
-/// 11. Stamina and hunger costs.
-/// 12. Next: `until` met stops; else a fresh plan, which stops work that
+/// 11. Next: `until` met stops; else a fresh plan, which stops work that
 ///     can't go on (a broken tool with no other of its kind says
-///     `ToolBroke`) or starts the next attempt, after a rest when stamina
-///     ran out.
+///     `ToolBroke`) or starts the next attempt.
 pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Working(work) = &sim.world.activity else {
         return;
@@ -268,9 +246,6 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         _ => None,
     };
     // 11.
-    world.body.stamina = world.body.stamina.sub_floor(def.stamina);
-    world.body.hunger = world.body.hunger.add_capped(def.hunger);
-    // 12.
     next(sim, action, broke, sink);
 }
 
@@ -341,8 +316,8 @@ fn give(
     }
 }
 
-/// Step 12: count the completion; stop when `until` is met or the next
-/// attempt can't run; else start it, after a rest when stamina ran out.
+/// Step 11: count the completion; stop when `until` is met or the next
+/// attempt can't run; else start it.
 fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
@@ -368,5 +343,5 @@ fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, sink: &mut dyn S
         return;
     };
     work.timer = Countdown::new(plan.steps);
-    sim.world.activity = rest_first(&sim.content, &sim.world, Activity::Working(work));
+    sim.world.activity = Activity::Working(work);
 }

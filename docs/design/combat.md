@@ -42,7 +42,9 @@ Each swing trains the **weapon's skill** (and its group: a longsword trains
 Longsword and Swords), the **fight mode's skill**, and **Fighting**. Fighting
 grows best against creatures near your own strength; easy kills teach little
 (Wurm). Each creature shows a label against you: **Easy / Fair / Hard /
-Deadly**.
+Deadly**. Starting rule (ticket 0507): the word weighs the wounds a kill is
+expected to cost you, as you are now, against your retreat line: under a
+tenth of it Easy, under 35% Fair, under all of it Hard, else Deadly.
 
 ## 2. Your numbers
 
@@ -51,7 +53,7 @@ to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL b
             versus the creature's defense
 damage    = weapon damage range
             × weapon QL (×0.5 at QL 0, ×1.5 at QL 100, after damage)
-            × Might (+0.5% per point above 20)
+            × Might (+0.5% per point above 10.5)
             × mode × focus
             × 1.5 on a critical hit (Wurmpedia: PvE crits deal 150%)
             − the creature's armour against that damage kind
@@ -65,9 +67,9 @@ weak zone [tune].
 
 | Mode | Unlocks | Effect [tune] | Trains |
 |---|---|---|---|
-| Normal | from the start | balanced | Normal fighting |
-| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Aggressive fighting |
-| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Defensive fighting |
+| Normal | from the start | balanced | Footwork |
+| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Onslaught |
+| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Guard |
 
 The mode is Melvor's "attack style" choice with Wurm's names and rules. The
 slice has Normal only.
@@ -101,12 +103,12 @@ Passive moves at Fighting thresholds (our names) [tune]:
 
 | What | Proposed [tune] |
 |---|---|
-| Health | 100 (+0.3% per Might point above 20) |
+| Health | 100 (+0.3% per Might point above 10.5) |
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
 | Retreat line | **70%** wounds by default (a setting): you step back, heal to 20%, and return |
-| Food | does **not** heal (Wurm); it keeps stamina up. Swings cost stamina like heavy work |
+| Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
 Retreating is what makes idle combat safe: a fight you can't win turns into
 a slow loop of fight, retreat, heal, not a death spiral.
@@ -154,7 +156,7 @@ are replaced by our own (`naming.md`). All numbers [tune].
 
 | Area | Fighting band | Creatures (health · defense · damage kind) | Unlock |
 |---|---|---|---|
-| **Woodland Edge** | 1-25 | large rat (20 · 3 · bite), wild boar (45 · 8 · pierce), black wolf (70 · 14 · bite), brown bear (140 · 18 · slash) | start (slice) |
+| **The treeline** | 1-25 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (140 · 18 · slash) | start (slice) |
 | **Old Forest** | 15-35 | wild dog (60 · 15 · bite), black bear (120 · 22 · slash), huge spider (90 · 20 · pierce + venom), mountain lion (110 · 26 · slash) | Fighting 15 |
 | **Fen and Riverbank** | 25-45 | crab (100 · 45 · crush, armoured), anaconda (160 · 30 · crush), crocodile (180 · 34 · bite) | Fighting 25 |
 | **Highland Crags** | 35-60 | goblin (120 · 38 · slash), cave bug (150 · 50 · pierce), troll (260 · 40 · crush), grizzly bear (240 · 44 · slash) | Fighting 35 + Climbing 10 |

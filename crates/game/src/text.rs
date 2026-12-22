@@ -55,6 +55,13 @@ impl<'a> Text<'a> {
     }
 }
 
+impl Text<'_> {
+    /// The content's text for `key`, if it has one.
+    pub fn find(&self, key: &str) -> Option<String> {
+        self.content.get(key).map(|text| fill_game(text))
+    }
+}
+
 /// `key`'s text from `ui` (when the UI has the key) or `content`, with
 /// `{game}` filled.
 pub fn pick(ui: Option<&str>, content: &BTreeMap<String, String>, key: &str) -> String {

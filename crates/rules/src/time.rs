@@ -7,14 +7,12 @@
 //! they give the split law: any split of a span into `Advance`s gives the
 //! same `state_hash` as one `Advance` of the whole):
 //!
-//! 1. Nothing changes between events. Every continuous rate (stamina
-//!    regen, healing, favor, Rested drain, growth, fuel) is an `Every`
+//! 1. Nothing changes between events. Every continuous rate (healing,
+//!    favor, Rested drain, growth, fuel) is an `Every`
 //!    that moves its value by one content-sized unit per firing, keeping
 //!    its remainder.
-//! 2. Costs (stamina, hunger, wear) are paid at completions and swings,
-//!    never per step.
-//! 3. Thresholds (auto-eat, auto-heal, rest at 0 stamina, auto-flee,
-//!    out of inputs) are checked right after the event that changed the
+//! 2. Costs (wear) are paid at completions and swings, never per step.
+//! 3. Thresholds (auto-eat, auto-heal, auto-flee, out of inputs) are checked right after the event that changed the
 //!    value, never as a clock of their own.
 //! 4. No clock restarts at 0: every attempt is at least 1 step, and
 //!    validation refuses a duration of 0. (`advance_by` asserts it.)

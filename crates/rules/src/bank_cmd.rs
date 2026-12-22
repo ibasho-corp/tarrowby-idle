@@ -81,7 +81,6 @@ pub fn in_use(world: &World, id: InstanceId) -> bool {
     fn target(activity: &Activity) -> Option<InstanceId> {
         match activity {
             Activity::Working(work) => work.target,
-            Activity::Resting { then, .. } => target(then),
             _ => None,
         }
     }

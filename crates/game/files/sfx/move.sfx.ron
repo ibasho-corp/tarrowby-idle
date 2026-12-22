@@ -1,10 +1,9 @@
-// The menu's highlight moving (the engine's preset `blip`). A sound effect
-// is a few numbers: `cargo shuyi check` checks them, and the game renders
-// them to a sound as it loads.
+// The menu's highlight moving: a fingertip on wood.
 (
-    wave: Square(duty: 50),
-    hz: 880,
-    hold_ms: 15,
-    fade_ms: 35,
-    volume: 30,
+    wave: Triangle,
+    hz: 620,
+    to_hz: 500,
+    hold_ms: 4,
+    fade_ms: 28,
+    volume: 26,
 )

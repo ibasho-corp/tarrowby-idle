@@ -16,6 +16,7 @@ pub mod sidebar;
 
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
+use shuyi::ui::input::PointerInput;
 
 pub use crate::pages::bank::BankView;
 pub use crate::pages::character::CharacterView;
@@ -24,7 +25,7 @@ pub use crate::pages::settings::SettingsView;
 pub use crate::pages::sheet::SheetView;
 pub use crate::pages::shop::ShopView;
 pub use header::HeaderView;
-pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
+pub use overlay::{FloaterView, GuideView, LogView, ModalBody, ModalView, ToastView};
 pub use scroll::ScrollView;
 pub use sidebar::SidebarView;
 
@@ -46,10 +47,14 @@ pub struct ShellView {
     pub toasts: Vec<ToastView>,
     /// The gains rising over the work, oldest first.
     pub floaters: Vec<FloaterView>,
+    /// The guide's note, while it has something to say.
+    pub guide: Option<GuideView>,
     /// The modal over the page, if one is open.
     pub modal: Option<ModalView>,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
+    /// Whether the pointer holds it down.
+    pub held: bool,
 }
 
 /// A page's body, by its layout. Every kind is declared now; each page
@@ -85,8 +90,8 @@ pub enum PageView {
     Character(CharacterView),
     /// The log.
     Log(LogView),
-    /// The settings (ticket 0407).
-    Settings(SettingsView),
+    /// The settings (ticket 0407), boxed as the combat page is.
+    Settings(Box<SettingsView>),
     /// Where things come from and go.
     Almanac(AlmanacView),
 }
@@ -249,6 +254,14 @@ impl HoverRef {
         }
     }
 
+    /// Whether `pointer` holds down what it is over: its press began there
+    /// and goes on.
+    pub fn held(pointer: &PointerInput) -> bool {
+        let began = pointer.down_at.filter(|_| !pointer.released);
+        let on = began.zip(pointer.over);
+        on.is_some_and(|((x, y), hit)| hit.rect.contains(x, y))
+    }
+
     /// Whether `hit` is of it.
     pub fn is(self, hit: &Hit) -> bool {
         HoverRef::of(*hit) == self
@@ -259,7 +272,10 @@ impl ShellView {
     /// Whether the page's rows are several cells tall (cards, slots), so
     /// one is a step of the wheel.
     pub fn rows_are_tall(&self) -> bool {
-        matches!(self.page, PageView::Cards(_) | PageView::Bank(_))
+        matches!(
+            self.page,
+            PageView::Cards(_) | PageView::Bank(_) | PageView::Shop(_)
+        )
     }
 }
 

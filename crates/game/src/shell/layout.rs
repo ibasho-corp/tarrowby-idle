@@ -13,21 +13,68 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use crate::view::PageView;
+
 /// The sidebar's width in cells, on a console wide enough (a quarter of
 /// the width on a narrower one).
 pub const SIDEBAR_COLS: i32 = 28;
-/// The header's rows: the page's title line, the active strip, a rule.
-pub const HEADER_ROWS: i32 = 3;
+/// The header's rows: the strap with what is running, the meters and the
+/// Menu button, and the copper rail under it.
+pub const HEADER_ROWS: i32 = 4;
 /// The hint row's height.
 pub const HINT_ROWS: i32 = 1;
-/// The toasts' box: five toasts and its frame.
+/// The toasts' column, at the right of the page's head: where a page has
+/// a picture and nothing to read or press.
 pub const TOAST_COLS: i32 = 46;
-/// The toasts' box's height.
-pub const TOAST_ROWS: i32 = 7;
 /// The largest modal, in cells; a smaller page gets a smaller one.
 pub const MODAL_COLS: i32 = 84;
 /// The largest modal's height.
-pub const MODAL_ROWS: i32 = 26;
+pub const MODAL_ROWS: i32 = 34;
+
+/// What stands over a page: its name, and the lamp that is lit while
+/// something runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Head {
+    /// The page's painted place behind its name, a rail under it: a page
+    /// where something is done.
+    #[default]
+    Scene,
+    /// The same, half as tall: a page of tables or slots, which needs the
+    /// room.
+    Plain,
+}
+
+impl Head {
+    /// The head of `page`.
+    pub fn of(page: &PageView) -> Head {
+        match page {
+            PageView::Cards(_)
+            | PageView::Workbench(_)
+            | PageView::Shop(_)
+            | PageView::Combat(_)
+            | PageView::Homestead(_)
+            | PageView::Plots(_)
+            | PageView::Pens(_)
+            | PageView::Shrine(_)
+            | PageView::Meditation(_)
+            | PageView::Kitchen(_) => Head::Scene,
+            PageView::Sheet(_)
+            | PageView::Bank(_)
+            | PageView::Character(_)
+            | PageView::Log(_)
+            | PageView::Settings(_)
+            | PageView::Almanac(_) => Head::Plain,
+        }
+    }
+
+    /// Its rows: a scene's are 128 pixels of picture and its rail.
+    pub const fn rows(self) -> i32 {
+        match self {
+            Head::Scene => 9,
+            Head::Plain => 5,
+        }
+    }
+}
 
 /// One part of a split: a fixed number of cells, or a share of what the
 /// fixed parts leave.
@@ -177,54 +224,58 @@ fn spans(len: i32, sizes: &[Size]) -> Vec<(i32, i32)> {
 }
 
 /// The shell's regions (the diagram of architecture §13.5): the sidebar
-/// down the left, the header across the top of the rest, the page under
-/// it, the hint row at the bottom; the toasts in the page's bottom-right
-/// corner and a modal in its middle, over it.
+/// down the left, the header across the top of the rest, the page's head
+/// and the page under it, the hint row at the bottom; the toasts at
+/// the right of the page's head and a modal in the middle of the page and
+/// its head, over them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShellLayout {
-    /// The page's title line, the active strip and a rule under them.
+    /// What is running, the meters, the coins, the Menu button and a rail.
     pub header: Region,
+    /// The page's name, over its scene or on the bench.
+    pub head: Region,
     /// Down the left, the whole height: the pages by group, and the
     /// characteristics at its foot.
     pub sidebar: Region,
-    /// The page being shown.
+    /// The page being shown, under its head.
     pub page: Region,
     /// What a click does on what the pointer is over.
     pub hint: Region,
-    /// The toasts, over the page's bottom-right corner.
+    /// The toasts, over the right of the page's head.
     pub toasts: Region,
-    /// A modal, over the page's middle.
+    /// A modal, over the middle of what is under the header.
     pub modal: Region,
+    /// What a modal darkens and a click outside it lands on: the page and
+    /// its head.
+    pub under: Region,
 }
 
 impl ShellLayout {
-    /// The regions of a frame the size of `buf`.
-    pub fn of(buf: &GlyphBuffer) -> ShellLayout {
-        Self::in_region(Region::whole(buf))
+    /// The regions of a frame the size of `buf`, the page under `head`.
+    pub fn of(buf: &GlyphBuffer, head: Head) -> ShellLayout {
+        Self::in_region(Region::whole(buf), head)
     }
 
-    /// The regions of `whole`.
-    pub fn in_region(whole: Region) -> ShellLayout {
+    /// The regions of `whole`, the page under `head`.
+    pub fn in_region(whole: Region, head: Head) -> ShellLayout {
         let sidebar_cols = SIDEBAR_COLS.min(whole.cells.w.max(0) / 4);
         let [sidebar, rest] = two(whole.split_cols(&[Size::Cells(sidebar_cols), Size::Fill]));
         let rows = rest.split_rows(&[Size::Cells(HEADER_ROWS), Size::Fill, Size::Cells(HINT_ROWS)]);
-        let [header, page, hint] = three(rows);
-        let w = TOAST_COLS.min(page.cells.w.saturating_sub(2).max(0));
-        let h = TOAST_ROWS.min(page.cells.h);
-        let toasts = page.at(Rect::new(
-            (page.right() - w - 2).max(page.cells.x),
-            (page.bottom() - h - 1).max(page.cells.y),
-            w,
-            h,
-        ));
-        let modal = page.inset(2).centered(MODAL_COLS, MODAL_ROWS);
+        let [header, under, hint] = three(rows);
+        let [head, page] = two(under.split_rows(&[Size::Cells(head.rows()), Size::Fill]));
+        let w = TOAST_COLS.min(head.cells.w.saturating_sub(1).max(0));
+        let left = head.right() - w - 1;
+        let toasts = head.at(Rect::new(left, head.cells.y, w, head.cells.h));
+        let modal = under.inset(2).centered(MODAL_COLS, MODAL_ROWS);
         ShellLayout {
             header,
+            head,
             sidebar,
             page,
             hint,
             toasts,
             modal,
+            under,
         }
     }
 }
@@ -268,24 +319,28 @@ mod tests {
     #[test]
     fn the_shell_on_160_by_45_is_the_diagrams() {
         for spec in [SMALL_CELLS, crate::CONSOLE] {
-            let l = ShellLayout::of(&buffer(spec));
+            let l = ShellLayout::of(&buffer(spec), Head::Scene);
             assert_eq!(l.sidebar.cells, Rect::new(0, 0, 28, 45));
-            assert_eq!(l.header.cells, Rect::new(28, 0, 132, 3));
-            assert_eq!(l.page.cells, Rect::new(28, 3, 132, 41));
+            assert_eq!(l.header.cells, Rect::new(28, 0, 132, 4));
+            assert_eq!(l.head.cells, Rect::new(28, 4, 132, 9));
+            assert_eq!(l.page.cells, Rect::new(28, 13, 132, 31));
             assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
-            assert_eq!(l.toasts.cells, Rect::new(112, 36, 46, 7));
-            assert_eq!(l.modal.cells, Rect::new(52, 10, 84, 26));
+            assert_eq!(l.toasts.cells, Rect::new(113, 4, 46, 9));
+            assert_eq!(l.modal.cells, Rect::new(52, 7, 84, 34));
+            let l = ShellLayout::of(&buffer(spec), Head::Plain);
+            assert_eq!(l.head.cells, Rect::new(28, 4, 132, 5));
+            assert_eq!(l.page.cells, Rect::new(28, 9, 132, 35));
         }
     }
 
     #[test]
     fn pixels_follow_the_cell_size() {
-        let small = ShellLayout::of(&buffer(SMALL_CELLS));
+        let small = ShellLayout::of(&buffer(SMALL_CELLS), Head::Scene);
         assert_eq!(small.sidebar.px(), Rect::new(0, 0, 168, 540));
-        assert_eq!(small.page.px(), Rect::new(168, 36, 792, 492));
-        let large = ShellLayout::of(&buffer(ConsoleSpec::text(160, 45)));
+        assert_eq!(small.page.px(), Rect::new(168, 156, 792, 372));
+        let large = ShellLayout::of(&buffer(ConsoleSpec::text(160, 45)), Head::Scene);
         assert_eq!(large.sidebar.px(), Rect::new(0, 0, 224, 720));
-        assert_eq!(large.page.px(), Rect::new(224, 48, 1056, 656));
+        assert_eq!(large.page.px(), Rect::new(224, 208, 1056, 496));
     }
 
     /// Whether `inner` lies inside `outer`.
@@ -302,8 +357,13 @@ mod tests {
         for cols in (4..=220).step_by(7) {
             for rows in (3..=90).step_by(5) {
                 let buf = buffer(ConsoleSpec::text(cols, rows));
-                let l = ShellLayout::of(&buf);
-                let tiles = [l.sidebar, l.header, l.page, l.hint];
+                let head = if rows % 2 == 0 {
+                    Head::Scene
+                } else {
+                    Head::Plain
+                };
+                let l = ShellLayout::of(&buf, head);
+                let tiles = [l.sidebar, l.header, l.head, l.page, l.hint];
                 let area: i32 = tiles.iter().map(|r| r.cells.w * r.cells.h).sum();
                 assert_eq!(area, i32::from(cols) * i32::from(rows), "{cols}x{rows}");
                 for (i, a) in tiles.iter().enumerate() {
@@ -312,8 +372,8 @@ mod tests {
                         assert!(a.cells.intersect(&b.cells).is_none(), "{a:?} {b:?}");
                     }
                 }
-                assert!(inside(l.toasts.cells, l.page.cells), "{cols}x{rows}");
-                assert!(inside(l.modal.cells, l.page.cells), "{cols}x{rows}");
+                assert!(inside(l.toasts.cells, l.head.cells), "{cols}x{rows}");
+                assert!(inside(l.modal.cells, l.under.cells), "{cols}x{rows}");
             }
         }
     }

@@ -12,7 +12,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 - **Ids are stable from day one.** All ids ship in data in the first build (save safety); `phase` gates which actions exist, not which ids exist.
 - **Parents gain from children** (about 1/5 of the child's gain), never from tool bonuses (wiki rule). A parent that spans several pages (Nature, Tools) lives on the Character page's Skill tree tab and shows in each child page's header.
 - **Characteristics** gain a small share of every linked skill's gain; `primary_char` gets the largest share. Links come from the wiki table where it has the row (`char_source: wiki`), else inferred.
-- **Names**: skill names are generic English and kept (Woodcutting, Fletching and Prayer also exist in Melvor/RuneScape, but they are ordinary words and Wurm's own). Renamed: the 7 characteristics and Body/Mind/Soul (the whole Wurm set), *Miscellaneous items* -> Tools, *Cartography* -> Mapmaking (Melvor frames Cartography as an expansion skill), *Meditating* -> Meditation, *Dairy food making* -> Dairy. All display names live in the lang file.
+- **Names**: skill names are generic English and kept (Woodcutting, Fletching and Prayer also exist in Melvor/RuneScape, but they are ordinary words and Wurm's own). Renamed: the 7 characteristics and Body/Mind/Soul (the whole Wurm set), *Miscellaneous items* -> Tools, *Cartography* -> Mapmaking (Melvor frames Cartography as an expansion skill), *Meditating* -> Meditation, *Dairy food making* -> Dairy. The weapon, shield and fighting-style skills keep their ids and take a set of our own (`naming.md` §2, ticket 0512). All display names live in the lang file.
 - **Content renames inside actions**: no Wurm deities, spells, moon metals, uniques or Wurm-coined monsters appear. Enchants use the placeholder families from wurm-to-idle.md 10.2; the three high-tier metals are original.
 - **Kinds**: gathering, production, improve (upkeep loops: Repairing, Restoration), combat, support_tool (tool skills, knives, healing, thievery), characteristic, passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation, Toys), religion. Every production skill also gets an **Improve** tab; that is a tab, not a kind.
 
@@ -21,14 +21,14 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 | Id | Wurm | Ours | Group (ours) | Wurm effect (wiki) | Idle effect (design) |
 |---|---|---|---|---|---|
 | `body_strength` | Body strength | **Might** | Brawn | Carry more, take less damage, deal more melee/archery damage (+1% archery dmg per point) | Max hit and damage cap; trip capacity for gathering; lower damage taken |
-| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | Stamina pool and regen: more completions before a rest |
+| `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | How long away counts (`skills.md` §7) |
 | `body_control` | Body control | **Finesse** | Brawn | Evasion in fights; needed to ride (21) and steal (20.5); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, fine carpentry, fletching) |
 | `mind_logic` | Mind logic | **Reason** | Wits | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
 | `mind_speed` | Mind speed | **Quickness** | Wits | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
 | `soul_strength` | Soul strength | **Resolve** | Spirit | Resists hostile spells; dominate and rebirth casting | Enchant power; prayer success; spell resistance vs. caster creatures |
 | `soul_depth` | Soul depth | **Attunement** | Spirit | Raised mainly by nature and cooking skills; rune attach chance | Favor pool and regen; channeling bonus; nature yields (foraging/botanizing rare finds) |
 
-Groups: Body -> **Brawn**, Mind -> **Wits**, Soul -> **Spirit**. Group values are derived (average), not trained. All start at 19.5 (wiki) and rise far slower than skills. The sidebar footer shows them as a compact 3-group block with 3 decimals.
+Groups: Body -> **Brawn**, Mind -> **Wits**, Soul -> **Spirit**. Group values are derived (average), not trained. All start at 10 (our own number, ticket 0512) and rise far slower than skills. The sidebar footer shows them as a compact 3-group block with 3 decimals.
 
 ## 3. Sidebar: groups and pages
 
@@ -56,16 +56,16 @@ Our own group labels and order (not Melvor's Combat / Passive / Non-Combat / Min
 | 18 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | 19 | Husbandry | **Farming** | p2 | Farming, Gardening | Field plots on real-time growth; sow, tend, harvest; Garden tab for bushes, trellises, flowers. Tabs: Fields / Garden (Gardening) |
 | 20 | Husbandry | **Ranch** | p2 | Animal husbandry, Milking, Animal taming | Pens of animal instances: groom, feed, breed for traits, shear, milk; tame wild beasts. Tabs: Pens / Breeding / Milking / Taming |
-| 21 | Combat | **Combat** | slice | Fighting, Aggressive fighting, Normal fighting, Defensive fighting, Weaponless fighting, Shield bashing, Taunting | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
-| 22 | Combat | **Arms** | slice | 31 skills: Axes, Hatchet, Small axe, Large axe, Huge axe, Swords, Shortsword, Longsword, Two handed sword, Mauls, Small maul, Medium maul, Large maul, Clubs, Huge club, Hammers, Warhammer, Polearms, Staff, Long spear, Halberd, Knives, Carving knife, Butchering knife, Shields, Small wooden shield, Medium wooden shield, Large wooden shield, Small metal shield, Medium metal shield, Large metal shield | Weapon and shield skill sheet with filters per weapon group; training doll for low levels. Tabs: Axes / Swords / Mauls / Clubs / Hammers / Polearms / Knives / Shields |
+| 21 | Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows, Goading | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
+| 22 | Combat | **Arms** | slice | 31 skills: Axes, Hatchet, Hand axe, Broadaxe, Greataxe, Swords, Shortsword, Longsword, Greatsword, Mauls, Bludgeon, Maul, Sledge, Clubs, Cudgel, Hammers, Warhammer, Polearms, Staff, Pike, Halberd, Knives, Carving knife, Skinning knife, Shields, Wooden buckler, Round shield, Tall shield, Iron buckler, Heater shield, Tower shield | Weapon and shield skill sheet with filters per weapon group; training doll for low levels. Tabs: Axes / Swords / Mauls / Clubs / Hammers / Polearms / Knives / Shields |
 | 23 | Combat | **Archery** | p3 | Archery, Short bow, Reflex bow, Long bow | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
 | 24 | Combat | **Thievery** | p3 | Thievery, Lockpicking, Stealing, Traps | Pick locks on found chests, set traps on paths, lift purses at fairs. Tabs: Locks / Traps / Stealing |
 | 25 | Combat | **Siege** | p4 | War machines, Catapults, Trebuchet, Ballista | Late PvE siege-event track: crew war machines vs. raider camps. Tabs: Catapult / Trebuchet / Ballista |
 | 26 | Faith | **Shrine** | p2 | Religion, Prayer, Channeling, Exorcism, Preaching | Pray (daily diminishing faith), sermon, ordain, enchant with favor, cleanse. Tabs: Prayer / Sermons / Channeling / Exorcism |
 | 27 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
-| 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Knacks |
+| 28 | Character | **Character** | slice | Brawn, Wits, Spirit, Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement, Nature | Characteristics, the full skill tree (incl. cross-page parents), affinities, path, deity. Tabs: Characteristics / Skill tree / Talents |
 | 29 | Character | **Tools** | slice | Tools, Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing | Tool skills (gain whenever a tool is used) and the Repair queue for damaged gear. Tabs: Tool skills / Repair |
-| 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap low-stamina filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
+| 30 | Character | **Pastimes** | p4 | Toys, Yoyo, Puppeteering | Toy play: a cheap filler action that builds Rested slowly. Tabs: Yoyo / Puppets |
 
 Page count by group: Gathering 7, Refining 4, Crafting 5, Kitchen 2, Husbandry 2, Combat 5, Faith 2, Character 3.
 
@@ -84,7 +84,7 @@ Page count by group: Gathering 7, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 | Hot food cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
 | Fighting | combat | 3-4 creatures (large rat, wild boar, black wolf, brown bear), Normal mode, fixed raw drops |
 
-Also gaining in the slice without their own action cards (they must exist and tick for saves and for the 'every number moves' feel): Smithing, Cooking, Nature, Normal fighting, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, and all 7 characteristics.
+Also gaining in the slice without their own action cards (they must exist and tick for saves and for the 'every number moves' feel): Smithing, Cooking, Nature, Footwork, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, and all 7 characteristics.
 
 Slice stations are given, not built: the homestead starts with a campfire, a starter forge and anvil, and a cooking pot, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify] which skill Wurm trains). Weapons in the slice: the hatchet (tool and weapon) and the carving knife; armour is none or cloth from a vendor.
 
@@ -197,43 +197,43 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | Id | Wurm | Ours | Parent | Kind | Page | Chars | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|---|
 | `fighting` | Fighting | Fighting | - | combat | combat | Finesse, Quickness | slice (active) | Fight a large rat; Fight a wild boar; Fight a black wolf; Fight a brown bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
-| `aggressive_fighting` | Aggressive fighting | Aggressive fighting | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in aggressive mode (more offence, less defence); Sweep special move [verify] |
-| `normal_fighting` | Normal fighting | Normal fighting | fighting | combat | combat | Finesse, Quickness* | slice (passive) | Fight in normal mode |
-| `defensive_fighting` | Defensive fighting | Defensive fighting | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in defensive mode (unlocks near weapon skill 50); Parry focus [verify] |
-| `weaponless_fighting` | Weaponless fighting | Weaponless fighting | fighting | combat | combat | Might, Finesse* | p3 | Fight bare-handed; Fight with gauntlets [verify] |
-| `shield_bashing` | Shield bashing | Shield bashing | fighting | combat | combat | - | p3 | Shield bash (stun proc); Bash to interrupt a caster creature. *Note: Wiki table lists no characteristic* |
-| `taunting` | Taunting | Taunting | fighting | combat | combat | Quickness | p3 | Taunt a creature off your pet; Taunt a pack leader |
+| `aggressive_fighting` | Aggressive fighting | **Onslaught** | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in aggressive mode (more offence, less defence); Sweep special move [verify] |
+| `normal_fighting` | Normal fighting | **Footwork** | fighting | combat | combat | Finesse, Quickness* | slice (passive) | Fight in normal mode |
+| `defensive_fighting` | Defensive fighting | **Guard** | fighting | combat | combat | Finesse, Quickness* | p2 | Fight in defensive mode (unlocks near weapon skill 50); Parry focus [verify] |
+| `weaponless_fighting` | Weaponless fighting | **Bare hands** | fighting | combat | combat | Might, Finesse* | p3 | Fight bare-handed; Fight with gauntlets [verify] |
+| `shield_bashing` | Shield bashing | **Shield blows** | fighting | combat | combat | - | p3 | Shield bash (stun proc); Bash to interrupt a caster creature. *Note: Wiki table lists no characteristic* |
+| `taunting` | Taunting | **Goading** | fighting | combat | combat | Quickness | p3 | Taunt a creature off your pet; Taunt a pack leader |
 | `axes` | Axes | Axes | - | combat | arms | Might | slice (passive) | Trained by fighting with any weapon of this group; Spar with a training doll [verify]. *Note: Wiki: axes are the only tool that can chop up felled trees* |
 | `hatchet` | Hatchet | Hatchet | axes | combat | arms | Might* | slice (passive) | Fight with a hatchet; Fell trees with a hatchet (woodcutting tool use) [verify]. *Note: Slice starter tool-weapon: trains on every tree felled and every swing* |
-| `small_axe` | Small Axe | **Small axe** | axes | combat | arms | Might* | p2 | Fight with a small axe |
-| `large_axe` | Large axe | Large axe | axes | combat | arms | Might* | p2 | Fight with a large axe; Fell trees faster with a large axe [verify] |
-| `huge_axe` | Huge axe | Huge axe | axes | combat | arms | Might* | p3 | Fight with a huge axe |
+| `small_axe` | Small Axe | **Hand axe** | axes | combat | arms | Might* | p2 | Fight with a small axe |
+| `large_axe` | Large axe | **Broadaxe** | axes | combat | arms | Might* | p2 | Fight with a large axe; Fell trees faster with a large axe [verify] |
+| `huge_axe` | Huge axe | **Greataxe** | axes | combat | arms | Might* | p3 | Fight with a huge axe |
 | `swords` | Swords | Swords | - | combat | arms | Finesse | p2 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
 | `shortsword` | Shortsword | Shortsword | swords | combat | arms | Finesse* | p2 | Fight with a shortsword |
 | `longsword` | Longsword | Longsword | swords | combat | arms | Finesse* | p2 | Fight with a longsword |
-| `two_handed_sword` | Two handed sword | Two handed sword | swords | combat | arms | Finesse* | p3 | Fight with a two-handed sword |
+| `two_handed_sword` | Two handed sword | **Greatsword** | swords | combat | arms | Finesse* | p3 | Fight with a two-handed sword |
 | `mauls` | Mauls | Mauls | - | combat | arms | Might | p3 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
-| `small_maul` | Small maul | Small maul | mauls | combat | arms | Might* | p3 | Fight with a small maul |
-| `medium_maul` | Medium maul | Medium maul | mauls | combat | arms | Might* | p3 | Fight with a medium maul |
-| `large_maul` | Large maul | Large maul | mauls | combat | arms | Might* | p3 | Fight with a large maul; Crush rock shards to gravel [verify] |
+| `small_maul` | Small maul | **Bludgeon** | mauls | combat | arms | Might* | p3 | Fight with a small maul |
+| `medium_maul` | Medium maul | **Maul** | mauls | combat | arms | Might* | p3 | Fight with a medium maul |
+| `large_maul` | Large maul | **Sledge** | mauls | combat | arms | Might* | p3 | Fight with a large maul; Crush rock shards to gravel [verify] |
 | `clubs` | Clubs | Clubs | - | combat | arms | Might | p3 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
-| `huge_club` | Huge club | Huge club | clubs | combat | arms | Might* | p3 | Fight with a huge club (giant-sized) |
+| `huge_club` | Huge club | **Cudgel** | clubs | combat | arms | Might* | p3 | Fight with a huge club (giant-sized) |
 | `hammers` | Hammers | Hammers | - | combat | arms | Might | p3 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
 | `warhammer` | Warhammer | Warhammer | hammers | combat | arms | Might* | p3 | Fight with a warhammer |
 | `polearms` | Polearms | Polearms | - | combat | arms | Might | p3 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
 | `staff` | Staff | Staff | polearms | combat | arms | Might* | p3 | Fight with a staff |
-| `long_spear` | Long spear | Long spear | polearms | combat | arms | Might* | p3 | Fight with a long spear |
+| `long_spear` | Long spear | **Pike** | polearms | combat | arms | Might* | p3 | Fight with a long spear |
 | `halberd` | Halberd | Halberd | polearms | combat | arms | Might* | p3 | Fight with a halberd |
 | `knives` | Knives | Knives | - | support_tool | arms | Finesse, Reason | slice (passive) | Trained by using carving and butchering knives as tools or weapons |
 | `carving_knife` | Carving knife | Carving knife | knives | support_tool | arms | Reason, Finesse | slice (passive) | Carve shafts and handles (carpentry tool use); Improve wooden items; Make kindling; Fight with a carving knife. *Note: Blade QL caps product QL (wiki)* |
-| `butchering_knife` | Butchering knife | Butchering knife | knives | support_tool | arms | Might, Reason, Attunement | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a butchering knife |
+| `butchering_knife` | Butchering knife | **Skinning knife** | knives | support_tool | arms | Might, Reason, Attunement | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a butchering knife |
 | `shields` | Shields | Shields | - | combat | arms | Finesse, Quickness | p2 | Trained by blocking with any shield |
-| `small_wooden_shield` | Small wooden shield | Small wooden shield | shields | combat | arms | Finesse, Quickness* | p2 | Block with a small wooden shield; Bash with a small wooden shield |
-| `medium_wooden_shield` | Medium wooden shield | Medium wooden shield | shields | combat | arms | Finesse, Quickness* | p2 | Block with a medium wooden shield; Bash with a medium wooden shield |
-| `large_wooden_shield` | Large wooden shield | Large wooden shield | shields | combat | arms | Finesse, Quickness* | p3 | Block with a large wooden shield; Bash with a large wooden shield |
-| `small_metal_shield` | Small metal shield | Small metal shield | shields | combat | arms | Finesse, Quickness* | p3 | Block with a small metal shield; Bash with a small metal shield |
-| `medium_metal_shield` | Medium metal shield | Medium metal shield | shields | combat | arms | Finesse, Quickness* | p3 | Block with a medium metal shield; Bash with a medium metal shield |
-| `large_metal_shield` | Large metal shield | Large metal shield | shields | combat | arms | Finesse, Quickness* | p3 | Block with a large metal shield; Bash with a large metal shield |
+| `small_wooden_shield` | Small wooden shield | **Wooden buckler** | shields | combat | arms | Finesse, Quickness* | p2 | Block with a small wooden shield; Bash with a small wooden shield |
+| `medium_wooden_shield` | Medium wooden shield | **Round shield** | shields | combat | arms | Finesse, Quickness* | p2 | Block with a medium wooden shield; Bash with a medium wooden shield |
+| `large_wooden_shield` | Large wooden shield | **Tall shield** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a large wooden shield; Bash with a large wooden shield |
+| `small_metal_shield` | Small metal shield | **Iron buckler** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a small metal shield; Bash with a small metal shield |
+| `medium_metal_shield` | Medium metal shield | **Heater shield** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a medium metal shield; Bash with a medium metal shield |
+| `large_metal_shield` | Large metal shield | **Tower shield** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a large metal shield; Bash with a large metal shield |
 | `archery` | Archery | Archery | - | combat | archery | Finesse | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee; Recover arrows [verify]. *Note: +1% damage per Body strength point (wiki)* |
 | `short_bow` | Short bow | Short bow | archery | combat | archery | Finesse* | p3 | Shoot with a short bow; Practise on the archery target |
 | `reflex_bow` | Reflex bow | Reflex bow | archery | combat | archery | Finesse* | p3 | Shoot with a reflex bow; Practise on the archery target. *Note: Reflex bow was 'Medium bow' in older versions* |
@@ -265,13 +265,13 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | `body` | Body | **Brawn** | - | characteristic | character | - | slice (passive) | Derived: shown as the average of its three characteristics (no direct gain). *Note: Wurm lists Body/Mind/Soul as parent nodes; we derive, not train, them* |
 | `mind` | Mind | **Wits** | - | characteristic | character | - | slice (passive) | Derived: average of Reason and Quickness |
 | `soul` | Soul | **Spirit** | - | characteristic | character | - | slice (passive) | Derived: average of Resolve and Attunement |
-| `body_strength` | Body strength | **Might** | body | characteristic | character | Might | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `body_stamina` | Body stamina | **Endurance** | body | characteristic | character | Endurance | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `body_control` | Body control | **Finesse** | body | characteristic | character | Finesse | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `mind_logic` | Mind logic | **Reason** | mind | characteristic | character | Reason | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `mind_speed` | Mind speed | **Quickness** | mind | characteristic | character | Quickness | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `soul_strength` | Soul strength | **Resolve** | soul | characteristic | character | Resolve | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
-| `soul_depth` | Soul depth | **Attunement** | soul | characteristic | character | Attunement | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 19.5 like Wurm's 19.5 |
+| `body_strength` | Body strength | **Might** | body | characteristic | character | Might | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `body_stamina` | Body stamina | **Endurance** | body | characteristic | character | Endurance | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `body_control` | Body control | **Finesse** | body | characteristic | character | Finesse | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `mind_logic` | Mind logic | **Reason** | mind | characteristic | character | Reason | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `mind_speed` | Mind speed | **Quickness** | mind | characteristic | character | Quickness | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `soul_strength` | Soul strength | **Resolve** | soul | characteristic | character | Resolve | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
+| `soul_depth` | Soul depth | **Attunement** | soul | characteristic | character | Attunement | slice (passive) | Rises slowly (share of every linked skill's gain); starts at 10, our own number |
 | `nature` | Nature | Nature | - | gathering | character | Attunement* | slice (passive) | Trained through its 11 children (farming, fishing, foraging, forestry, husbandry...). *Note: Parent spans many pages; lives in Character > Skill tree, shown in each child's header* |
 | `misc_items` | Miscellaneous items | **Tools** | - | support_tool | tools | Reason* | slice (passive) | Trained by every tool skill below. *Note: Display renamed for clarity* |
 | `hammer` | Hammer | Hammer | misc_items | support_tool | tools | Might* | slice (passive) | Hammer metal on the anvil (smithing use); Improve a hammered item; Drive nails / pegs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |

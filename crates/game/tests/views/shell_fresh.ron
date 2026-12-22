@@ -86,7 +86,7 @@
         ],
         scroll: (
             first: 0,
-            shown: 38,
+            shown: 24,
             of: 6,
         ),
         chars: [
@@ -128,30 +128,12 @@
             decimals: ".000000",
         )),
         coins: "50c",
+        iron: 5000,
         bank: (2, 24),
         bank_text: "bank 2/24",
         active: None,
         idle: "Nothing running: pick something to do",
-        meters: [
-            (
-                id: "stamina",
-                label: "stamina",
-                value: 1000000,
-                of: 1000000,
-            ),
-            (
-                id: "hunger",
-                label: "hunger",
-                value: 0,
-                of: 1000000,
-            ),
-            (
-                id: "rested",
-                label: "rested",
-                value: 0,
-                of: 1,
-            ),
-        ],
+        stopped: None,
         menu: "Menu",
     ),
     page: Cards((
@@ -177,6 +159,13 @@
                     ink: None,
                 ),
                 locked: None,
+                toward: None,
+                toward_text: "",
+                button: (
+                    label: "Start",
+                    enabled: true,
+                    lit: true,
+                ),
                 plan: (
                     chance_ppb: 536000000,
                     chance_pct_tenths: 536,
@@ -186,9 +175,12 @@
                     seconds_tenths: 56,
                     time: "5.6s",
                     ql: Some((23820, 39700)),
-                    ql_text: "QL 2.38-3.97",
+                    ql_text: "Quality 2.38-3.97",
+                    ql_span: "2.38-3.97",
                     gain_per_hour: "+16.793364/h",
+                    gain: "+16.79",
                     made_per_hour: "340/h",
+                    made: "340",
                     takes: [],
                     tool: Some((
                         icon: (
@@ -199,6 +191,7 @@
                         ql: "20.00",
                         damage: 0,
                     )),
+                    tool_band: 1,
                     familiarity: (
                         level: (
                             whole: 0,
@@ -206,11 +199,13 @@
                         ),
                         done: 0,
                         text: "Familiarity 0",
+                        gives: "at 100: skill +5, 10% faster",
                     ),
                 ),
                 progress: None,
                 active: false,
                 new: true,
+                about: "A felled Birch trunk.",
             ),
             (
                 action: "fell_oak",
@@ -220,6 +215,13 @@
                     ink: None,
                 ),
                 locked: Some("Needs Woodcutting 10"),
+                toward: Some((1000000, 10000000)),
+                toward_text: "Woodcutting 1.00 of 10",
+                button: (
+                    label: "Start",
+                    enabled: false,
+                    lit: false,
+                ),
                 plan: (
                     chance_ppb: 416000000,
                     chance_pct_tenths: 416,
@@ -229,9 +231,12 @@
                     seconds_tenths: 56,
                     time: "5.6s",
                     ql: Some((23820, 39700)),
-                    ql_text: "QL 2.38-3.97",
+                    ql_text: "Quality 2.38-3.97",
+                    ql_span: "2.38-3.97",
                     gain_per_hour: "+15.424941/h",
+                    gain: "+15.42",
                     made_per_hour: "264/h",
+                    made: "264",
                     takes: [],
                     tool: Some((
                         icon: (
@@ -242,6 +247,7 @@
                         ql: "20.00",
                         damage: 0,
                     )),
+                    tool_band: 1,
                     familiarity: (
                         level: (
                             whole: 0,
@@ -249,22 +255,36 @@
                         ),
                         done: 0,
                         text: "Familiarity 0",
+                        gives: "at 100: skill +5, 10% faster",
                     ),
                 ),
                 progress: None,
                 active: false,
                 new: true,
+                about: "A felled Oak trunk.",
             ),
         ],
+        labels: (
+            chance: "Success",
+            quality: "Quality",
+            time: "Time",
+            made: "Items / hr",
+            gain: "Skill / hr",
+            new: "New",
+        ),
+        busy: false,
+        page: "woodland",
     )),
     scroll: (
         first: 0,
-        shown: 4,
+        shown: 1,
         of: 1,
     ),
     hint: "",
     toasts: [],
     floaters: [],
+    guide: None,
     modal: None,
     hover: None,
+    held: false,
 )

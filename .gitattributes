@@ -17,6 +17,8 @@
 Cargo.lock                              linguist-generated
 crates/game/files/font/atlas.ron        linguist-generated
 crates/game/src/app_info.rs             linguist-generated
+# The letters `cargo shuyi text-font` bakes.
+crates/game/files/fonts/*.ron           linguist-generated
 # The view goldens `UPDATE_VIEWS=1 cargo test` writes.
 crates/game/tests/views/*.ron           linguist-generated
 # The font source, the input to `cargo shuyi font-atlas`.

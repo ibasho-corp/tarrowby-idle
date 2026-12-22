@@ -11,6 +11,7 @@
             ),
             locked: None,
             active: true,
+            any: false,
             foes: [
                 (
                     id: "large_rat",
@@ -21,18 +22,56 @@
                         ink: None,
                     ),
                     share: "100%",
+                    drops: "Drops birch log",
+                    threat: Some((
+                        level: Easy,
+                        word: "Easy",
+                    )),
                     active: true,
                 ),
             ],
         ),
     ],
+    any: "Any foe",
+    share_label: "chance to meet",
+    tips: [],
+    wounds_label: "Wounds",
+    swing_label: "Swing",
+    slain: "Defeated",
     you: (
         title: "You",
         wounds: 0,
         of: 1000000,
         flee_at: 700000,
-        wounds_text: "0.00 / 100.00 wounds",
-        weapon: "Hatchet QL 20.00",
+        wounds_text: "0.00 / 100.00",
+        weapon: Some((
+            name: "Hatchet",
+            icon: (
+                id: "hatchet",
+                ink: None,
+            ),
+            ql: "20.00",
+            band: 1,
+        )),
+        no_weapon: "No weapon to fight with",
+        facts: [
+            (
+                label: "Hits",
+                value: "49%",
+            ),
+            (
+                label: "Deals",
+                value: "1.4-4.2",
+            ),
+            (
+                label: "Swing",
+                value: "3.0s",
+            ),
+            (
+                label: "Flees at",
+                value: "70.00",
+            ),
+        ],
         swing: Some((
             done: 120,
             total: 180,
@@ -44,32 +83,61 @@
         foe: Some((
             id: "large_rat",
             prefix: Some("hardy"),
-            name: "Hardy Large rat",
+            prefix_word: Some("Hardy"),
+            name: "Large rat",
             icon: (
                 id: "rat",
                 ink: None,
             ),
             wounds: 0,
             of: 200000,
-            wounds_text: "0.00 / 20.00 wounds",
+            wounds_text: "0.00 / 20.00",
             swing: (
                 done: 120,
                 total: 144,
                 left: "0.4s",
             ),
+            threat: Some((
+                level: Easy,
+                word: "Easy",
+            )),
+            facts: [
+                (
+                    label: "Hits",
+                    value: "18%",
+                ),
+                (
+                    label: "Deals",
+                    value: "0.5-2.0",
+                ),
+                (
+                    label: "Swing",
+                    value: "2.4s",
+                ),
+            ],
         )),
+        fallen: None,
         next: None,
-        next_text: "The next foe comes in",
-        resting: false,
+        next_text: "Next foe coming",
     )),
     dead: None,
     dead_text: "Recovering from death",
-    idle: "Pick an area, or one of its creatures, to fight there",
+    able: true,
+    healing: None,
+    healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
+    idle: "Pick a creature, or click Any foe",
     flee: (
         label: "Flee",
         enabled: true,
         lit: false,
     ),
     loot: None,
+    spoils: (
+        title: "Loot from this fight",
+        items: [],
+        empty: "Loot shows up here",
+    ),
+    blows: [],
+    blows_title: "Combat log",
     kills: "Kills: 0",
 )

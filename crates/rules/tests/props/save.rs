@@ -26,8 +26,7 @@ fn rarity(n: u8) -> Rarity {
 
 /// A world with every saved part filled from the numbers: work under way,
 /// stacks of each rarity and tier (one locked), a split, a pin, a damaged
-/// instance, familiarity, coins, and the activity wrapped as resting or
-/// dead.
+/// instance, familiarity, coins, and the activity swapped for dead.
 #[expect(clippy::too_many_arguments, reason = "one number per saved part")]
 fn world(
     seed: u64,
@@ -75,12 +74,8 @@ fn world(
         t.advance(steps / 2);
         t
     };
-    sim.world.activity = match wrap % 3 {
+    sim.world.activity = match wrap % 2 {
         0 => sim.world.activity.clone(),
-        1 => Activity::Resting {
-            timer: clock,
-            then: Box::new(sim.world.activity.clone()),
-        },
         _ => Activity::Dead { timer: clock },
     };
     sim

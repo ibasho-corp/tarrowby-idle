@@ -14,7 +14,7 @@
 //!
 //! **Later systems.** The queue, buffs, rarity clock, projects, farm,
 //! ranch, tracks and kitchen are stubs with nothing to save yet; the body
-//! saves the stamina and hunger the action engine (ticket 0205) pays and
+//! saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
 //! report.
@@ -239,7 +239,7 @@ pub struct WorldDto {
     pub coins: u64,
     /// What the character is doing.
     pub activity: ActivityDto,
-    /// Stamina and hunger.
+    /// Wounds.
     #[serde(default)]
     pub body: BodyDto,
     /// The player's toggles.
@@ -258,13 +258,10 @@ pub struct WorldDto {
     pub away: Option<AwayDto>,
 }
 
-/// The body, saved: stamina, hunger and wounds in ten-thousandths.
+/// The body, saved: wounds in ten-thousandths. Saves from before ticket
+/// 0212 have `stamina` and `hunger` too, which are read past.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BodyDto {
-    /// Stamina, 0 to 100.
-    pub stamina: u32,
-    /// Hunger, 0 to 100.
-    pub hunger: u32,
     /// Wounds, 0 to 100.
     #[serde(default)]
     pub wounds: u32,
@@ -274,12 +271,10 @@ pub struct BodyDto {
 }
 
 impl Default for BodyDto {
-    /// A new character's: rested and fed.
+    /// A new character's: unhurt.
     fn default() -> BodyDto {
         let body = Body::default();
         BodyDto {
-            stamina: body.stamina.0,
-            hunger: body.hunger.0,
             wounds: body.wounds.0,
             heal: TimerDto::of(body.heal),
         }
@@ -465,13 +460,15 @@ impl TimerDto {
 /// What the character is doing, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityDto {
-    /// `idle`, `working`, `fighting`, `resting` or `dead`.
+    /// `idle`, `working`, `fighting` or `dead`; `resting` in
+    /// saves from before ticket 0212.
     pub kind: String,
     /// Working: the work.
     pub work: Option<WorkDto>,
-    /// Resting, dead: the timer.
+    /// Dead: the timer.
     pub timer: Option<TimerDto>,
-    /// Resting: what resumes after.
+    /// Of an old save's `resting`: what it paused, which goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Box<ActivityDto>>,
     /// Fighting: the fight.
     #[serde(default)]
@@ -883,11 +880,6 @@ impl SavePart for Activity {
                 fight: Some(f.to_dto(content)),
                 ..kind("fighting")
             },
-            Activity::Resting { timer, then } => ActivityDto {
-                timer: Some(TimerDto::of(*timer)),
-                then: Some(Box::new(then.to_dto(content))),
-                ..kind("resting")
-            },
             Activity::Dead { timer } => ActivityDto {
                 timer: Some(TimerDto::of(*timer)),
                 ..kind("dead")
@@ -907,13 +899,10 @@ impl SavePart for Activity {
                 .fight
                 .and_then(|f| Fight::from_dto(f, load))
                 .map(|f| Activity::Fighting(Box::new(f))),
-            "resting" => Some(Activity::Resting {
-                timer,
-                then: Box::new(
-                    dto.then
-                        .map_or(Activity::Idle, |t| Activity::from_dto(*t, load)),
-                ),
-            }),
+            "resting" => Some(
+                dto.then
+                    .map_or(Activity::Idle, |t| Activity::from_dto(*t, load)),
+            ),
             "dead" => Some(Activity::Dead { timer }),
             _ => None,
         };
@@ -1034,8 +1023,6 @@ impl SavePart for Body {
 
     fn to_dto(&self, _content: &Content) -> BodyDto {
         BodyDto {
-            stamina: self.stamina.0,
-            hunger: self.hunger.0,
             wounds: self.wounds.0,
             heal: TimerDto::of(self.heal),
         }
@@ -1043,8 +1030,6 @@ impl SavePart for Body {
 
     fn from_dto(dto: BodyDto, _load: &mut Loader<'_>) -> Body {
         Body {
-            stamina: Ql(dto.stamina).min(Ql::MAX),
-            hunger: Ql(dto.hunger).min(Ql::MAX),
             wounds: Ql(dto.wounds).min(Ql::MAX),
             heal: dto.heal.countdown(),
         }
@@ -1318,14 +1303,11 @@ mod tests {
                 between: timer,
             })),
             Activity::Dead { timer },
-            Activity::Resting {
-                timer,
-                then: Box::new(Activity::Working(Work {
-                    until: Until::Count(4),
-                    step: None,
-                    ..work
-                })),
-            },
+            Activity::Working(Work {
+                until: Until::Count(4),
+                step: None,
+                ..work
+            }),
         ];
         for a in all {
             let mut load = Loader::new(&content);

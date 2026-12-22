@@ -239,12 +239,6 @@ pub struct RawAction {
     /// not written).
     #[serde(default)]
     pub ql_spread: Option<(Dec<Mult>, Dec<Mult>)>,
-    /// Stamina used per attempt.
-    #[serde(default)]
-    pub stamina: Option<Dec<Ql>>,
-    /// Hunger per attempt.
-    #[serde(default)]
-    pub hunger: Option<Dec<Ql>>,
     /// Skill gained per ten seconds of attempt.
     pub base_gain: Dec<Pts>,
     /// The share of gain a failure gives, over the skill's.
@@ -302,10 +296,6 @@ pub struct ActionDef {
     pub source_cap: Option<Ql>,
     /// The spread of quality made, as shares of the target.
     pub ql_spread: (Mult, Mult),
-    /// Stamina used per attempt.
-    pub stamina: Ql,
-    /// Hunger per attempt.
-    pub hunger: Ql,
     /// Skill gained per ten seconds of attempt.
     pub base_gain: Pts,
     /// The share of gain a failure gives, over the skill's.
@@ -403,8 +393,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),
         source_cap: raw.source_cap.map(|q| q.0),
         ql_spread: cx.range(at, "ql_spread", spread),
-        stamina: Cx::or(raw.stamina.as_ref(), Ql::ZERO),
-        hunger: Cx::or(raw.hunger.as_ref(), Ql::ZERO),
         base_gain: raw.base_gain.0,
         fail_gain: raw.fail_gain.map(|m| m.0),
         rarity: raw.rarity,

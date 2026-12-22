@@ -1,0 +1,10 @@
+// A rare find: a glint, high and thin.
+(
+    wave: Sine,
+    hz: 1568,
+    attack_ms: 6,
+    hold_ms: 70,
+    fade_ms: 700,
+    volume: 24,
+    step: (at_ms: 76, percent: 133),
+)

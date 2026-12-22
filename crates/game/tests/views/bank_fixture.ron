@@ -40,6 +40,7 @@
             rarity: 0,
             damage: None,
             marks: [],
+            ask: Some(("This is your only Hatchet. Work that needs one will stop.", (22, 22))),
         ),
         (
             holding: Stack((
@@ -60,6 +61,7 @@
             rarity: 0,
             damage: None,
             marks: [],
+            ask: None,
         ),
         (
             holding: Stack((
@@ -82,6 +84,7 @@
             marks: [
                 New,
             ],
+            ask: None,
         ),
         (
             holding: Instance(1),
@@ -100,13 +103,69 @@
             marks: [
                 Selected,
             ],
+            ask: Some(("This is your only Saw. Work that needs one will stop.", (16, 16))),
         ),
     ],
     cols: 8,
-    rows: 7,
+    rows: 6,
     used: (4, 24),
     used_text: "4 of 24 slots",
-    value: "sellable for 46i",
+    value: "46i if sold",
+    worth: 46,
+    whole: true,
+    empty: None,
+    ledger: (
+        name: "Your items",
+        about: "Pick an item to see its details. A green corner means it\'s new.",
+        facts: [
+            (
+                label: "Materials",
+                value: "2",
+                coins: None,
+            ),
+            (
+                label: "Tools",
+                value: "2",
+                coins: None,
+            ),
+            (
+                label: "Gear",
+                value: "0",
+                coins: None,
+            ),
+            (
+                label: "Food",
+                value: "0",
+                coins: None,
+            ),
+            (
+                label: "Free slots",
+                value: "20",
+                coins: None,
+            ),
+            (
+                label: "Total value",
+                value: "46i",
+                coins: Some(46),
+            ),
+        ],
+        marks_name: "Quality, shown by the gem",
+        marks: [
+            "0",
+            "20",
+            "40",
+            "60",
+            "80",
+            "95",
+        ],
+        rims_name: "Rarity, shown by the border",
+        rims: [
+            "Common",
+            "Rare",
+            "Masterwork",
+            "Fabled",
+        ],
+    ),
     detail: Some((
         name: "Saw",
         about: "Cuts logs to planks.",
@@ -114,12 +173,33 @@
             id: "saw",
             ink: None,
         ),
-        count: "1 held",
-        ql: "QL 20.00",
-        rarity: "Common",
-        damage: Some("damage 0.00"),
-        each: "one sells for 16i",
-        all: "all sell for 16i",
+        rarity: 0,
+        kind: "Common tool",
+        ql_label: "Quality",
+        ql: "20.00",
+        ql_band: 1,
+        facts: [
+            (
+                label: "Damage",
+                value: "0.00",
+                coins: None,
+            ),
+            (
+                label: "Made of",
+                value: "Oak",
+                coins: None,
+            ),
+            (
+                label: "Improved by",
+                value: "Carpentry",
+                coins: None,
+            ),
+            (
+                label: "Sells for",
+                value: "16i",
+                coins: Some(16),
+            ),
+        ],
         kept: None,
         buttons: [
             (
@@ -133,7 +213,7 @@
                 lit: false,
             ),
             (
-                label: "Sell all of lower QL",
+                label: "Sell worse",
                 enabled: false,
                 lit: false,
             ),
@@ -145,4 +225,9 @@
         ],
     )),
     menu: None,
+    ask: (
+        title: "Sell it?",
+        yes: "Sell",
+        no: "Keep it",
+    ),
 )

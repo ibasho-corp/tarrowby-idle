@@ -22,14 +22,14 @@ use rules::state::Until;
 use rules::units::Pts;
 use shuyi::ui::input::PointerInput;
 
-use crate::fmt::Fmt;
+use crate::fmt::{Fmt, QL_SCALE};
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::ButtonView;
 use crate::view::overlay::{
     AwayRow, AwaySection, AwayView, CatchingUpView, ConfirmView, ModalBody, ModalView, QuantityView,
 };
 use crate::view::scroll::ScrollView;
+use crate::view::{ButtonView, IconRef};
 
 use super::intent::{Intent, ModalOpen, PageRef};
 use super::layout::Region;
@@ -38,7 +38,7 @@ use super::toasts::{self, Part};
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 7] = ["skills", "chars", "got", "used", "eaten", "kills", "broke"];
+const SECTIONS: [&str; 7] = ["got", "kills", "used", "eaten", "broke", "skills", "chars"];
 
 /// An away run of at least this many steps (five minutes) shows its
 /// report; a shorter one is a toast.
@@ -95,6 +95,12 @@ pub struct ConfirmOpen {
     pub title: String,
     /// The question.
     pub question: String,
+    /// What it is worth, in iron coins, if it is about a sale.
+    pub iron: Option<u64>,
+    /// The answer that does it.
+    pub yes: String,
+    /// The answer that doesn't, the one most mean to press.
+    pub no: String,
     /// What Yes does.
     pub then: Command,
 }
@@ -182,10 +188,23 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
         ModalOpen::Confirm(open) => ModalView {
             title: open.title.clone(),
             close,
-            buttons: vec![lit(button(text, "modal.yes")), button(text, "modal.no")],
+            // What can't be undone is never the button to press.
+            buttons: vec![
+                ButtonView {
+                    label: open.yes.clone(),
+                    enabled: true,
+                    lit: false,
+                },
+                ButtonView {
+                    label: open.no.clone(),
+                    enabled: true,
+                    lit: true,
+                },
+            ],
             scroll: ScrollView::default(),
             body: ModalBody::Confirm(ConfirmView {
                 question: open.question.clone(),
+                iron: open.iron,
             }),
         },
         ModalOpen::Quantity(open) => {
@@ -254,38 +273,41 @@ pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         away_steps: report.credited.0.saturating_add(report.beyond_cap.0),
         simulated_steps: report.credited.0,
         rested_steps: report.rested_gained.0,
+        headline: headline(report, sim, text),
+        time: fmt.duration_steps(report.credited.0.saturating_add(report.beyond_cap.0)),
+        going: ran(report) && report.stopped.is_none(),
         summary: summary(report, sim, text, fmt),
+        heads: [text.get("away.things"), text.get("away.learned")],
         sections: sections(report, sim, text, fmt),
+    }
+}
+
+/// Whether the report's run opened on a fight: it names no action.
+fn fought(report: &AwayReport) -> bool {
+    report.activity_at_start.is_none() && (!report.kills.is_empty() || report.deaths > 0)
+}
+
+/// Whether anything ran.
+fn ran(report: &AwayReport) -> bool {
+    report.activity_at_start.is_some() || fought(report)
+}
+
+/// What ran.
+fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
+    match report.activity_at_start {
+        Some(action) => {
+            let id = &sim.content.actions.get(action).id;
+            text.get(&format!("action.{id}"))
+        }
+        None if fought(report) => text.get("away.fought"),
+        None => text.get("away.ran_nothing"),
     }
 }
 
 /// The report's lines above its lists.
 fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
-    let content = &sim.content;
     let ctx = text.ctx();
-    let away = report.credited.0.saturating_add(report.beyond_cap.0);
-    let mut summary = vec![ctx.text_with(
-        "away.time",
-        &[
-            ("away", &fmt.duration_steps(away)),
-            ("simulated", &fmt.duration_steps(report.credited.0)),
-        ],
-    )];
-    if report.beyond_cap.0 > 0 {
-        let beyond = fmt.duration_steps(report.beyond_cap.0);
-        summary.push(ctx.text_with("away.beyond", &[("beyond", &beyond)]));
-    }
-    if report.rested_gained.0 > 0 {
-        let rested = fmt.duration_steps(report.rested_gained.0);
-        summary.push(ctx.text_with("away.rested", &[("rested", &rested)]));
-    }
-    summary.push(match report.activity_at_start {
-        Some(action) => {
-            let name = text.get(&format!("action.{}", content.actions.get(action).id));
-            ctx.text_with("away.ran", &[("action", &name)])
-        }
-        None => text.get("away.ran_nothing"),
-    });
+    let mut summary = Vec::new();
     match &report.stopped {
         Some((why, when)) => summary.push(ctx.text_with(
             "away.stopped",
@@ -294,7 +316,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
                 ("why", &toasts::stop_words(why, sim, text)),
             ],
         )),
-        None if report.activity_at_start.is_some() => summary.push(text.get("away.kept_on")),
+        None if ran(report) => summary.push(text.get("away.kept_on")),
         None => {}
     }
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
@@ -303,9 +325,21 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
             "away.attempts",
             &[
                 ("attempts", &count(report.completions)),
-                ("made", &count(report.made)),
+                // Stacked things and single ones alike.
+                (
+                    "made",
+                    &count(report.got.values().map(|(n, _)| n).sum::<u64>() + report.made),
+                ),
             ],
         ));
+    }
+    if report.beyond_cap.0 > 0 {
+        let beyond = fmt.duration_steps(report.beyond_cap.0);
+        summary.push(ctx.text_with("away.beyond", &[("beyond", &beyond)]));
+    }
+    if report.rested_gained.0 > 0 {
+        let rested = fmt.duration_steps(report.rested_gained.0);
+        summary.push(ctx.text_with("away.rested", &[("rested", &rested)]));
     }
     if report.deaths > 0 {
         summary.push(ctx.text_with("away.deaths", &[("deaths", &report.deaths)]));
@@ -339,30 +373,40 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     let content = &sim.content;
     let ctx = text.ctx();
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-    let points = |id: &str, name, moved| points_row(text, fmt, id, name, moved);
-    let counted = |id: &str, name, n| count_row(fmt, id, name, n);
-    let item_name = |id: rules::ids::ItemId| {
+    let counted = |id: &str, icon: &str, name, what: &str, n| {
+        count_row(fmt, (id, icon), name, text.get(what), n)
+    };
+    let item = |id: rules::ids::ItemId| {
         let def = content.items.get(id);
-        (def.id.as_str(), text.get(&format!("item.{}", def.id)))
+        let name = text.get(&format!("item.{}", def.id));
+        (def.id.as_str(), def.icon.as_str(), name)
     };
 
-    let skills = report.skills.iter().map(|(&id, &moved)| {
+    // What rose the most first.
+    let mut moved: Vec<_> = report.skills.iter().collect();
+    moved.sort_by_key(|(_, (before, after))| std::cmp::Reverse(after.0.saturating_sub(before.0)));
+    let skills = moved.into_iter().map(|(&id, &moved)| {
         let def = content.skills.get(id);
-        points(&def.id, text.get(&format!("skill.{}", def.id)), moved)
+        let name = text.get(&format!("skill.{}", def.id));
+        points_row(text, fmt, (&def.id, &def.icon), name, moved)
     });
     let chars = report.chars.iter().map(|(&id, &moved)| {
         let def = content.chars.get(id);
-        points(&def.id, text.get(&format!("char.{}", def.id)), moved)
+        let name = text.get(&format!("char.{}", def.id));
+        // check-text: not player text, an icon's id
+        let icon = format!("char.{}", def.id);
+        points_row(text, fmt, (&def.id, &icon), name, moved)
     });
     let got = report.got.iter().map(|(key, &(n, ql_sum))| {
-        let (id, name) = item_name(key.item);
+        let (id, icon, name) = item(key.item);
         let ql = ql_sum / n.max(1);
         let ql_text = fmt.ql(u32::try_from(ql).unwrap_or(u32::MAX));
         AwayRow {
             id: id.to_owned(),
+            icon: IconRef::new(icon),
             name,
-            value: ctx.text_with("away.count_ql", &[("count", &count(n)), ("ql", &ql_text)]),
-            note: String::new(),
+            value: ctx.text_with("away.ql", &[("ql", &ql_text)]),
+            note: count(n),
             raw: (
                 i64::try_from(n).unwrap_or(i64::MAX),
                 i64::try_from(ql).unwrap_or(i64::MAX),
@@ -370,41 +414,38 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         }
     });
     let used = report.used.iter().map(|(key, &n)| {
-        let (id, name) = item_name(key.item);
-        counted(id, name, n)
+        let (id, icon, name) = item(key.item);
+        counted(id, icon, name, "away.used", n)
     });
-    let eaten = report.eaten.iter().map(|(&item, &n)| {
-        let (id, name) = item_name(item);
-        counted(id, name, u64::from(n))
+    let eaten = report.eaten.iter().map(|(&food, &n)| {
+        let (id, icon, name) = item(food);
+        counted(id, icon, name, "away.eaten", u64::from(n))
     });
     let kills = report.kills.iter().map(|(&creature, &n)| {
         let def = content.creatures.get(creature);
-        counted(
-            &def.id,
-            text.get(&format!("creature.{}", def.id)),
-            u64::from(n),
-        )
+        let name = text.get(&format!("creature.{}", def.id));
+        counted(&def.id, &def.icon, name, "away.killed", u64::from(n))
     });
     let mut broke: Vec<(rules::ids::ItemId, u64)> = Vec::new();
-    for &item in &report.broke {
-        match broke.iter_mut().find(|(i, _)| *i == item) {
+    for &tool in &report.broke {
+        match broke.iter_mut().find(|(i, _)| *i == tool) {
             Some((_, n)) => *n += 1,
-            None => broke.push((item, 1)),
+            None => broke.push((tool, 1)),
         }
     }
-    let broke = broke.into_iter().map(|(item, n)| {
-        let (id, name) = item_name(item);
-        counted(id, name, n)
+    let broke = broke.into_iter().map(|(tool, n)| {
+        let (id, icon, name) = item(tool);
+        counted(id, icon, name, "away.broke", n)
     });
 
     let lists: [Vec<AwayRow>; 7] = [
-        skills.collect(),
-        chars.collect(),
         got.collect(),
+        kills.collect(),
         used.collect(),
         eaten.collect(),
-        kills.collect(),
         broke.collect(),
+        skills.collect(),
+        chars.collect(),
     ];
     SECTIONS
         .iter()
@@ -422,39 +463,36 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
 fn points_row(
     text: &Text<'_>,
     fmt: &Fmt,
-    id: &str,
+    (id, icon): (&str, &str),
     name: String,
     (before, after): (Pts, Pts),
 ) -> AwayRow {
     let ctx = text.ctx();
-    let crossed = after.whole().saturating_sub(before.whole());
+    // Two decimals, as a quality has: a page's head alone shows all six.
+    let short = |p: Pts| fmt.ql(p.0 / (Pts::SCALE / QL_SCALE));
+    let gained = Pts(after.0.saturating_sub(before.0));
     AwayRow {
         id: id.to_owned(),
+        icon: IconRef::new(icon),
         name,
         value: ctx.text_with(
             "away.change",
-            &[
-                ("before", &fmt.skill(i64::from(before.0))),
-                ("after", &fmt.skill(i64::from(after.0))),
-            ],
+            &[("before", &short(before)), ("after", &short(after))],
         ),
-        note: if crossed > 0 {
-            ctx.text_with("away.crossed", &[("levels", &crossed)])
-        } else {
-            String::new()
-        },
+        note: ctx.text_with("away.gained", &[("gained", &short(gained))]),
         raw: (i64::from(before.0), i64::from(after.0)),
     }
 }
 
-/// A row of `n` of something.
-fn count_row(fmt: &Fmt, id: &str, name: String, n: u64) -> AwayRow {
+/// A row of `n` of something, and `what` became of it.
+fn count_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n: u64) -> AwayRow {
     let n = i64::try_from(n).unwrap_or(i64::MAX);
     AwayRow {
         id: id.to_owned(),
+        icon: IconRef::new(icon),
         name,
-        value: fmt.count(n),
-        note: String::new(),
+        value: what,
+        note: fmt.count(n),
         raw: (n, 0),
     }
 }
@@ -558,27 +596,36 @@ mod tests {
         let view = away_view(&report, &sim, &text, &fmt);
         assert_eq!(view.away_steps, 216_000);
         assert_eq!(view.simulated_steps, 216_000);
+        assert!(view.time.contains(&fmt.duration_steps(216_000)), "{view:?}");
+        let ran = text.get("action.fell_birch");
+        assert!(view.headline == ran, "{view:?}");
+        assert!(!view.going, "the hatchet broke");
+        // 400 attempts and the 48 logs they gave (ticket 0409).
         assert!(
-            view.summary[0].contains(&fmt.duration_steps(216_000)),
+            view.summary
+                .iter()
+                .any(|l| l.contains("400") && l.contains("48")),
             "{view:?}"
         );
-        let ran = text.get("action.fell_birch");
-        assert!(view.summary.iter().any(|l| l.contains(&ran)), "{view:?}");
         let ids: Vec<&str> = view.sections.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["skills", "got", "kills", "broke"]);
-        let skill = &view.sections[0].rows[0];
+        assert_eq!(ids, ["got", "kills", "broke", "skills"]);
+        let skill = &view.sections[3].rows[0];
         assert_eq!(skill.raw, (12_004_100, 14_551_200));
-        assert!(skill.value.contains("12.004100"), "{skill:?}");
-        assert!(skill.value.contains("14.551200"), "{skill:?}");
+        assert!(skill.value.contains("12.00"), "{skill:?}");
+        assert!(skill.value.contains("14.55"), "{skill:?}");
         assert_eq!(
             skill.note,
-            ctx.text_with("away.crossed", &[("levels", &2u8)])
+            ctx.text_with("away.gained", &[("gained", &"2.54")])
         );
-        let got = &view.sections[1].rows[0];
+        let got = &view.sections[0].rows[0];
         assert_eq!(got.raw, (48, 234_100));
         assert!(got.value.contains("23.41"), "{got:?}");
-        assert_eq!(view.sections[2].rows[0].raw, (3, 0));
-        assert_eq!(view.sections[3].rows[0].name, text.get("item.hatchet"));
+        let (_, log) = sim.content.items.find("log_birch").unwrap();
+        assert_eq!(got.icon.id, log.icon);
+        assert_eq!(view.sections[1].rows[0].raw, (3, 0));
+        assert_eq!(view.sections[2].rows[0].name, text.get("item.hatchet"));
+        let [things, learned] = view.columns();
+        assert_eq!((things.len(), learned.len(), view.lines()), (3, 1, 3));
     }
 
     #[test]

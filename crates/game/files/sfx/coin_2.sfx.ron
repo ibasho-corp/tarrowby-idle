@@ -1,0 +1,9 @@
+// A coin on the counter (2 of 3).
+(
+    wave: Triangle,
+    hz: 1661,
+    hold_ms: 34,
+    fade_ms: 170,
+    volume: 28,
+    step: (at_ms: 34, percent: 133),
+)

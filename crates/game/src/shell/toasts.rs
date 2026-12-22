@@ -1,11 +1,12 @@
 //! Toasts, floaters and the log (architecture §13.8): what the world's
 //! events look like to the player while they play.
 //!
-//! - **Toasts** in the page's corner: one per thing that happened, the same
+//! - **Toasts** at the right of the page's head: one per thing that happened, the same
 //!   thing again within [`MERGE_TICKS`] growing the toast already shown
-//!   (`+7 birch log QL 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
+//!   (`+7 birch log, quality 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
 //!   for a rare find and a broken tool); at most [`MAX_TOASTS`] show, the
-//!   oldest leaving first. Each [`ToastKind`] can be turned off; the log
+//!   next waiting for one to leave ([`MAX_WAITING`] at most). None shows
+//!   while [`Toasts::hold`] is on, under the away report. Each [`ToastKind`] can be turned off; the log
 //!   keeps every one.
 //! - **Floaters**: each skill gain (`+0.022230`) rises for
 //!   [`FLOATER_TICKS`].
@@ -22,11 +23,16 @@ use std::collections::{BTreeSet, VecDeque};
 use rules::event::{Event, StopReason};
 use rules::state::Rarity;
 use rules::{Refusal, Sim};
+use shuyi::ui::input::PointerInput;
 
-use crate::fmt::Fmt;
+use crate::fmt::{Fmt, STEPS_PER_SECOND};
+use crate::pages::bank::Fact;
+use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::overlay::{FloaterView, LogView, ToastKind, ToastView};
+use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
+use crate::view::{IconRef, TabView};
 
+use super::intent::Intent;
 use super::state::UiState;
 
 /// A part within this many ticks of the toast it matches grows it.
@@ -36,7 +42,10 @@ pub const LIFE_TICKS: u32 = 180;
 /// How long a rare find's or a broken tool's toast shows.
 pub const LONG_LIFE_TICKS: u32 = 600;
 /// The most toasts that show at once.
-pub const MAX_TOASTS: usize = 5;
+pub const MAX_TOASTS: usize = 2;
+/// The most that wait their turn, the oldest forgotten first (the log has
+/// it).
+pub const MAX_WAITING: usize = 4;
 /// How long a floater rises.
 pub const FLOATER_TICKS: u32 = 60;
 /// The most floaters at once.
@@ -78,6 +87,27 @@ pub enum Part {
 }
 
 impl Part {
+    /// The icon of its kind, for one with none of its own.
+    // check-text: not player text, icon ids
+    fn icon(&self) -> &'static str {
+        match self {
+            Part::Coins(_) => "coins",
+            Part::Rare(..) => "spark",
+            Part::Broke(_) => "skill.repairing",
+            Part::Stopped(_) => "page.log",
+            Part::Away(_) => "meter.rested",
+            Part::Got { .. } | Part::Level { .. } | Part::Refused(_) => "unknown",
+        }
+    }
+
+    /// The iron coins it is about, if it is about coins.
+    fn iron(&self) -> Option<i64> {
+        match self {
+            Part::Coins(delta) => Some(*delta),
+            _ => None,
+        }
+    }
+
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
@@ -137,11 +167,80 @@ impl Part {
     }
 }
 
+/// A line of the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// What happened.
+    pub part: Part,
+    /// Its picture's icon id.
+    pub icon: String,
+    /// When it last grew, in ticks of [`Toasts::now`].
+    pub at: u64,
+}
+
+/// What a visit came to so far, for the log page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// Things that came into the bank.
+    pub got: u64,
+    /// Whole levels reached.
+    pub levels: u64,
+    /// Rare finds.
+    pub rare: u64,
+    /// Tools broken.
+    pub broke: u64,
+    /// Iron coins earned.
+    pub earned: u64,
+    /// Iron coins spent.
+    pub spent: u64,
+}
+
+impl Tally {
+    /// Counts `part` in.
+    fn add(&mut self, part: &Part) {
+        let to = match part {
+            Part::Got { count, .. } => {
+                self.got = self.got.saturating_add(*count);
+                return;
+            }
+            Part::Coins(delta) => {
+                let to = if *delta < 0 {
+                    &mut self.spent
+                } else {
+                    &mut self.earned
+                };
+                *to = to.saturating_add(delta.unsigned_abs());
+                return;
+            }
+            Part::Level { .. } => &mut self.levels,
+            Part::Rare(..) => &mut self.rare,
+            Part::Broke(_) => &mut self.broke,
+            Part::Stopped(_) | Part::Refused(_) | Part::Away(_) => return,
+        };
+        *to = to.saturating_add(1);
+    }
+}
+
+/// The log's tabs, in order, and the kinds each keeps.
+// check-text: not player text, the tabs' ids (text keys `log.tab.<id>`)
+pub const LOG_TABS: [(&str, &[ToastKind]); 5] = [
+    ("all", &ToastKind::ALL),
+    ("gains", &[ToastKind::Got, ToastKind::Rare]),
+    ("levels", &[ToastKind::Level]),
+    ("coins", &[ToastKind::Coins]),
+    (
+        "trouble",
+        &[ToastKind::Broke, ToastKind::Stopped, ToastKind::Refused],
+    ),
+];
+
 /// A toast showing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Toast {
     /// What it says.
     pub part: Part,
+    /// Its picture's icon id.
+    pub icon: String,
     /// Ticks since it began or last grew.
     pub age: u32,
 }
@@ -160,47 +259,82 @@ pub struct Floater {
 pub struct Toasts {
     /// The toasts showing, oldest first.
     pub shown: Vec<Toast>,
+    /// Those waiting for one of them to leave, oldest first.
+    pub waiting: VecDeque<Toast>,
+    /// None shows, and none ages: something else has the news.
+    pub hold: bool,
     /// The floaters rising, oldest first.
     pub floaters: Vec<Floater>,
     /// What happened, newest first.
-    pub log: VecDeque<Part>,
+    pub log: VecDeque<Entry>,
+    /// What the visit came to so far.
+    pub tally: Tally,
+    /// The ticks since it opened.
+    pub now: u64,
     /// The kinds turned off.
     pub off: BTreeSet<ToastKind>,
 }
 
 impl Toasts {
     /// Shows `part`: it grows a toast of the same thing within
-    /// [`MERGE_TICKS`], else a new toast joins (the oldest leaving past
-    /// [`MAX_TOASTS`]). The log keeps it, its kind turned off or not.
+    /// [`MERGE_TICKS`], or one still waiting, else a new toast joins, or
+    /// waits past [`MAX_TOASTS`]. The log keeps it, its kind turned off or not.
     pub fn add(&mut self, part: Part) {
-        self.log(&part);
+        let icon = part.icon().to_owned();
+        self.add_with(part, icon);
+    }
+
+    /// [`add`](Self::add) with the icon `icon` as its picture.
+    pub fn add_with(&mut self, part: Part, icon: String) {
+        self.tally.add(&part);
+        self.log(&part, &icon);
         if self.off.contains(&part.kind()) {
             return;
         }
-        if let Some(toast) = self
-            .shown
-            .iter_mut()
-            .rev()
-            .find(|t| t.age < MERGE_TICKS && t.part.same(&part))
-        {
+        let all = self.waiting.iter_mut().rev();
+        let mut all = all.chain(self.shown.iter_mut().rev());
+        if let Some(toast) = all.find(|t| t.age < MERGE_TICKS && t.part.same(&part)) {
             toast.part.merge(&part);
             toast.age = 0;
             return;
         }
-        self.shown.push(Toast { part, age: 0 });
-        if self.shown.len() > MAX_TOASTS {
-            let extra = self.shown.len() - MAX_TOASTS;
-            self.shown.drain(..extra);
+        self.waiting.push_back(Toast { part, icon, age: 0 });
+        self.fill();
+        while self.waiting.len() > MAX_WAITING {
+            self.waiting.pop_front();
         }
+    }
+
+    /// Lets in those waiting while there is room.
+    fn fill(&mut self) {
+        while self.shown.len() < MAX_TOASTS
+            && let Some(next) = self.waiting.pop_front()
+        {
+            self.shown.push(next);
+        }
+    }
+
+    /// Forgets every toast: a report has the same news.
+    pub fn clear(&mut self) {
+        self.shown.clear();
+        self.waiting.clear();
     }
 
     /// Notes `part` in the log, merged into its newest line when they are
     /// the same thing.
-    fn log(&mut self, part: &Part) {
-        if self.log.front_mut().is_some_and(|last| last.merge(part)) {
+    fn log(&mut self, part: &Part, icon: &str) {
+        let now = self.now;
+        if let Some(last) = self.log.front_mut()
+            && last.part.merge(part)
+        {
+            last.at = now;
             return;
         }
-        self.log.push_front(part.clone());
+        self.log.push_front(Entry {
+            part: part.clone(),
+            icon: icon.to_owned(),
+            at: now,
+        });
         self.log.truncate(LOG_LINES);
     }
 
@@ -214,10 +348,20 @@ impl Toasts {
 
     /// Ages every toast and floater by `ticks`; those past their life go.
     pub fn tick(&mut self, ticks: u32) {
-        for toast in &mut self.shown {
-            toast.age = toast.age.saturating_add(ticks);
+        self.now = self.now.saturating_add(u64::from(ticks));
+        if !self.hold {
+            for toast in &mut self.shown {
+                toast.age = toast.age.saturating_add(ticks);
+            }
+            // A long one doesn't keep others waiting.
+            let most = if self.waiting.is_empty() {
+                LONG_LIFE_TICKS
+            } else {
+                LIFE_TICKS
+            };
+            self.shown.retain(|t| t.age < t.part.life().min(most));
+            self.fill();
         }
-        self.shown.retain(|t| t.age < t.part.life());
         for floater in &mut self.floaters {
             floater.age = floater.age.saturating_add(ticks);
         }
@@ -228,7 +372,15 @@ impl Toasts {
     pub fn dismiss(&mut self, index: usize) {
         if index < self.shown.len() {
             self.shown.remove(index);
+            self.fill();
         }
+    }
+
+    /// Takes away every toast of `kind`.
+    pub fn drop_kind(&mut self, kind: ToastKind) {
+        self.shown.retain(|t| t.part.kind() != kind);
+        self.waiting.retain(|t| t.part.kind() != kind);
+        self.fill();
     }
 
     /// Turns toasts of `kind` on or off.
@@ -237,17 +389,19 @@ impl Toasts {
             self.off.remove(&kind);
         } else {
             self.off.insert(kind);
-            self.shown.retain(|t| t.part.kind() != kind);
+            self.drop_kind(kind);
         }
     }
 
     /// The toasts' views.
     pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
-        self.shown
-            .iter()
+        let shown = self.shown.iter().filter(|_| !self.hold);
+        shown
             .map(|t| ToastView {
                 kind: t.part.kind(),
+                icon: IconRef::new(t.icon.clone()),
                 text: words(&t.part, text, fmt),
+                iron: t.part.iron(),
                 age: t.age,
                 life: t.part.life(),
             })
@@ -266,35 +420,141 @@ impl Toasts {
             .collect()
     }
 
-    /// The log's lines, newest first.
-    pub fn log_lines(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
-        self.log.iter().map(|p| words(p, text, fmt)).collect()
+    /// The log's lines of `kinds`, newest first.
+    pub fn log_rows(&self, kinds: &[ToastKind], text: &Text<'_>, fmt: &Fmt) -> Vec<LogRow> {
+        let kept = self.log.iter().filter(|e| kinds.contains(&e.part.kind()));
+        kept.map(|entry| self.log_row(entry, text, fmt)).collect()
+    }
+
+    /// The line of `entry`: a gain's quality stands apart from its words.
+    fn log_row(&self, entry: &Entry, text: &Text<'_>, fmt: &Fmt) -> LogRow {
+        let (words, ql) = match &entry.part {
+            Part::Got {
+                item,
+                count,
+                ql_sum,
+            } => {
+                let ql = u32::try_from(ql_sum / (*count).max(1)).unwrap_or(u32::MAX);
+                let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
+                let said = text
+                    .ctx()
+                    .text_with("log.count", &[("count", &n), ("item", item)]);
+                (said, Some((fmt.ql(ql), ql_band(ql))))
+            }
+            part => (words(part, text, fmt), None),
+        };
+        // To the second, and only once it is a moment old.
+        let secs = self.now.saturating_sub(entry.at) / STEPS_PER_SECOND;
+        let ago = if secs < 5 {
+            text.get("log.now")
+        } else {
+            let time = short_time(secs, fmt);
+            text.ctx().text_with("log.ago", &[("time", &time)])
+        };
+        LogRow {
+            kind: entry.part.kind(),
+            icon: IconRef::new(entry.icon.clone()),
+            text: words,
+            iron: entry.part.iron(),
+            ql,
+            ago,
+        }
     }
 
     /// Shows the toasts and floaters of `events`, from `sim`'s world.
     pub fn events(&mut self, events: &[Event], sim: &Sim, text: &Text<'_>, fmt: &Fmt) {
         for event in events {
-            if let Event::Gained { by, .. } = event {
-                self.float(fmt.gain(i64::from(by.0)));
+            if let Event::Gained { skill, by } = event {
+                let name = &sim.content.skills.get(*skill).id;
+                let skill = text.get(&format!("skill.{name}"));
+                let gain = fmt.gain_small(i64::from(by.0));
+                self.float(
+                    text.ctx()
+                        .text_with("toast.gain", &[("gain", &gain), ("skill", &skill)]),
+                );
             }
         }
-        for part in parts(events, sim, text) {
-            self.add(part);
+        for (part, icon) in parts(events, sim, text) {
+            self.add_with(part, icon);
         }
     }
 }
 
-/// The log page's body: what happened, newest first.
+/// `secs` in its largest unit alone (`42s`, `3m`): how long ago a thing was.
+fn short_time(secs: u64, fmt: &Fmt) -> String {
+    let long = fmt.duration_secs(secs);
+    if secs < 60 {
+        // No tenth of a second.
+        let (whole, unit) = (
+            secs.to_string(),
+            long.trim_start_matches(|c: char| !c.is_alphabetic()),
+        );
+        return format!("{whole}{unit}");
+    }
+    long.split(' ').next().unwrap_or_default().to_owned()
+}
+
+/// The log page's body: what happened, newest first, the tab's kinds; and
+/// what the visit came to.
 pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
+    let fmt = Fmt::of(text.ctx());
+    let toasts = &ui.toasts;
+    let tab = usize::from(ui.tab()).min(LOG_TABS.len() - 1);
+    let tally = &toasts.tally;
+    let count = |key: &str, n: u64| {
+        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        Fact::new(text.get(key), n)
+    };
+    let coins = |key: &str, n: u64| Fact::price(text.get(key), fmt.coins(n), n);
     LogView {
         title: text.get("log.title"),
-        lines: ui.toasts.log_lines(text, &Fmt::of(text.ctx())),
-        empty: text.get("log.empty"),
+        tabs: LOG_TABS
+            .iter()
+            .enumerate()
+            .map(|(n, (id, _))| TabView {
+                id: (*id).to_owned(),
+                label: text.get(&format!("log.tab.{id}")),
+                current: n == tab,
+            })
+            .collect(),
+        rows: toasts.log_rows(LOG_TABS[tab].1, text, &fmt),
+        empty: text.get(if toasts.log.is_empty() {
+            "log.empty"
+        } else {
+            "log.none"
+        }),
+        empty_how: text.get("log.empty_how"),
+        tally_title: text.get("log.tally"),
+        tally: vec![
+            Fact::new(
+                text.get("log.tally.time"),
+                short_time(toasts.now / STEPS_PER_SECOND, &fmt),
+            ),
+            count("log.tally.got", tally.got),
+            count("log.tally.levels", tally.levels),
+            count("log.tally.rare", tally.rare),
+            count("log.tally.broke", tally.broke),
+            coins("log.tally.earned", tally.earned),
+            coins("log.tally.spent", tally.spent),
+        ],
     }
 }
 
-/// The parts of `events` a toast shows, named from `sim`'s content.
-pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<Part> {
+/// What a click on the log page asks for: another tab.
+pub fn log_input(view: &LogView, pointer: &PointerInput) -> Vec<Intent> {
+    pointer
+        .clicked
+        .filter(|hit| hit.widget == widget::TAB)
+        .and_then(|hit| u8::try_from(hit.item).ok())
+        .filter(|&tab| usize::from(tab) < view.tabs.len())
+        .map(Intent::Tab)
+        .into_iter()
+        .collect()
+}
+
+/// The parts of `events` a toast shows, named from `sim`'s content, each
+/// with its picture's icon id.
+pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)> {
     let content = &sim.content;
     let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
     let mut parts = Vec::new();
@@ -320,9 +580,39 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<Part> {
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             _ => None,
         };
-        parts.extend(part);
+        let icon = match event {
+            Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
+            Event::Made { item, .. } | Event::Rarity { item, .. } | Event::Broke { item } => {
+                Some(&content.items.get(*item).icon)
+            }
+            Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
+            // What it stopped for want of.
+            Event::Stopped {
+                why: StopReason::OutOfInputs(item) | StopReason::ToolBroke(item),
+            } => Some(&content.items.get(*item).icon),
+            _ => None,
+        };
+        parts.extend(part.map(|part| {
+            let own = || match event {
+                Event::Stopped { why } => stop_icon(why).to_owned(),
+                _ => part.icon().to_owned(),
+            };
+            let icon = icon.map_or_else(own, Clone::clone);
+            (part, icon)
+        }));
     }
     parts
+}
+
+/// The icon of why the work stopped, for a reason that is about no item.
+// check-text: not player text, icon ids
+pub const fn stop_icon(why: &StopReason) -> &'static str {
+    match why {
+        StopReason::BankFull => "page.bank",
+        StopReason::Died | StopReason::Rule(_) => "group.combat",
+        StopReason::NoTool(_) => "page.tools",
+        _ => "page.log",
+    }
 }
 
 /// A rarity's tier: 0 common, 1 rare, 2 supreme, 3 fantastic.
@@ -411,8 +701,8 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Broke(item) => ctx.text_with("toast.broke", &[("item", item)]),
         Part::Rare(tier, item) => {
             let key = match tier {
-                3 => "toast.fantastic",
-                2 => "toast.supreme",
+                3 => "toast.fabled",
+                2 => "toast.masterwork",
                 _ => "toast.rare",
             };
             ctx.text_with(key, &[("item", item)])
@@ -466,16 +756,40 @@ mod tests {
     }
 
     #[test]
-    fn at_most_five_show_and_the_oldest_leaves_first() {
+    fn two_show_at_once_and_the_rest_wait_their_turn() {
         let mut toasts = Toasts::default();
-        for level in 1..=7 {
+        for level in 1..=9 {
             // check-text: not player text, test names
             toasts.add(Part::Broke(format!("tool {level}")));
         }
-        assert_eq!(toasts.shown.len(), MAX_TOASTS);
+        assert_eq!((toasts.shown.len(), toasts.waiting.len()), (2, MAX_WAITING));
         // check-text: not player text, test names
-        assert_eq!(toasts.shown[0].part, Part::Broke("tool 3".to_owned()));
-        assert_eq!(toasts.log.len(), 7);
+        assert_eq!(toasts.shown[0].part, Part::Broke("tool 1".to_owned()));
+        assert_eq!(toasts.log.len(), 9);
+        // A long one makes room sooner while others wait.
+        toasts.tick(LIFE_TICKS);
+        // check-text: not player text, test names
+        assert_eq!(toasts.shown[1].part, Part::Broke("tool 7".to_owned()));
+        assert_eq!(toasts.waiting.len(), MAX_WAITING - 2);
+        toasts.dismiss(0);
+        assert_eq!(toasts.shown.len(), 2, "the next takes its place");
+    }
+
+    #[test]
+    fn nothing_shows_or_ages_while_a_report_has_the_news() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let views = |t: &Toasts| t.views(&Text::of(&ctx), &Fmt::of(&ctx)).len();
+        let mut toasts = Toasts {
+            hold: true,
+            ..Toasts::default()
+        };
+        toasts.add(log(1, 0));
+        toasts.tick(LONG_LIFE_TICKS);
+        assert_eq!((views(&toasts), toasts.shown.len()), (0, 1));
+        toasts.hold = false;
+        assert_eq!(views(&toasts), 1);
+        toasts.clear();
+        assert_eq!(views(&toasts), 0);
     }
 
     #[test]
@@ -502,7 +816,9 @@ mod tests {
         assert_eq!(toasts.shown.len(), 0);
         toasts.add(Part::Coins(7));
         assert_eq!(toasts.shown.len(), 0);
-        assert_eq!(toasts.log, [Part::Coins(12)]);
+        assert_eq!(toasts.log.len(), 1);
+        assert_eq!(toasts.log[0].part, Part::Coins(12));
+        assert_eq!(toasts.tally.earned, 12);
         toasts.set_on(ToastKind::Coins, true);
         toasts.add(Part::Coins(1));
         assert_eq!(toasts.shown.len(), 1);
@@ -532,9 +848,9 @@ mod tests {
             skill: "Woodcutting".to_owned(),
             level: 3,
         });
-        assert_eq!(toasts.shown.len(), 3);
+        assert_eq!((toasts.shown.len(), toasts.waiting.len()), (2, 1));
         assert_eq!(
-            toasts.shown[2].part,
+            toasts.waiting[0].part,
             Part::Level {
                 // check-text: not player text, test names
                 skill: "Woodcutting".to_owned(),
@@ -573,7 +889,11 @@ mod tests {
         ];
         let mut toasts = Toasts::default();
         toasts.events(&events, &sim, &text, &fmt);
-        assert_eq!(toasts.floater_views()[0].text, "+0.022230");
+        let skill_name = text.get("skill.woodcutting");
+        assert_eq!(
+            toasts.floater_views()[0].text,
+            format!("+0.0222 {skill_name}")
+        );
         let views = toasts.views(&text, &fmt);
         assert_eq!(views.len(), 2, "{views:?}");
         let name = text.get("item.log_birch");
@@ -584,6 +904,16 @@ mod tests {
         assert_eq!(views[0].text, want);
         assert_eq!(views[1].kind, ToastKind::Stopped);
         assert!(views[1].text.contains(&text.get("stop.bank_full")));
-        assert_eq!(toasts.log_lines(&text, &fmt).len(), 2);
+        let rows = toasts.log_rows(&ToastKind::ALL, &text, &fmt);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows[1].text.contains(&name) && !rows[1].text.contains("31.20"));
+        assert_eq!(rows[1].ql, Some(("31.20".to_owned(), 1)));
+        assert_eq!(rows[1].icon.id, sim.content.items.get(birch).icon);
+        assert_eq!(rows[1].ago, text.get("log.now"));
+        toasts.tick(90 * 60);
+        let rows = toasts.log_rows(LOG_TABS[1].1, &text, &fmt);
+        assert_eq!(rows.len(), 1, "the gains' tab: {rows:?}");
+        assert!(rows[0].ago.contains("1m"), "{rows:?}");
+        assert_eq!(toasts.tally.got, 7);
     }
 }

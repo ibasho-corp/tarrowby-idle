@@ -5,6 +5,8 @@
 # The private repository's checkout (`cargo shuyi private-assets`): its
 # files never go in this one.
 /private/
+# The music, which the build copies from it beside the game (ADR-0014).
+/music/
 
 # Test and quality tooling output
 /mutants.out/

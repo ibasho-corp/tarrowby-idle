@@ -109,22 +109,22 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_fresh",
         include_str!("v1_fresh.ron"),
-        0xfed2_5175_60ef_cb69,
+        0x5261_afd2_01e4_1d78,
     ),
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0x5b42_40f2_a75a_8ec3,
+        0xe614_c2a9_8e0d_7e6e,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0xa54c_a386_87f6_2a3e,
+        0x375d_d977_3d61_7d5f,
     ),
     (
         "v1_in_combat",
         include_str!("v1_in_combat.ron"),
-        0xe7a4_432f_d7ea_8745,
+        0xddf2_ae23_16e2_e3e4,
     ),
 ];
 
@@ -170,6 +170,16 @@ fn the_fixtures_load_to_known_hashes() {
             "{name} saves as it was"
         );
     }
+}
+
+#[test]
+fn a_save_that_rested_goes_on_working() {
+    // From before ticket 0212, when stamina ran out and stopped the work.
+    let content = fixtures::tiny();
+    let (sim, _, notes) = load(&content, include_str!("before_0212_resting.ron"));
+    assert!(!notes.stopped, "{notes:?}");
+    assert_eq!(sim.world.activity, mid_gather().world.activity);
+    assert_eq!(sim.world.skills, mid_gather().world.skills);
 }
 
 #[test]

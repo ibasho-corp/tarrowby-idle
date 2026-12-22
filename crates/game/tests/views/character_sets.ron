@@ -17,6 +17,47 @@
         ),
     ],
     tab: 0,
+    profile: Some((
+        title: "Your stats",
+        facts: [
+            (
+                label: "Time played",
+                value: "0.0s",
+            ),
+            (
+                label: "Actions done",
+                value: "0",
+            ),
+            (
+                label: "Items gained",
+                value: "0",
+            ),
+            (
+                label: "Creatures killed",
+                value: "0",
+            ),
+            (
+                label: "Deaths",
+                value: "0",
+            ),
+            (
+                label: "Max offline progress",
+                value: "12h 00m",
+            ),
+        ],
+        weapon_title: "Weapon",
+        weapon: Some((
+            name: "Hatchet",
+            icon: (
+                id: "hatchet",
+                ink: None,
+            ),
+            ql: "20.00",
+            band: 1,
+        )),
+        best_title: "Best skills",
+        best: [],
+    )),
     body: Characteristics([
         (
             id: "brawn",
@@ -31,6 +72,7 @@
                         micro: 500000,
                     ),
                     text: "19.500",
+                    gives: "More damage",
                 ),
             ],
         ),
@@ -47,8 +89,12 @@
                         micro: 500000,
                     ),
                     text: "19.500",
+                    gives: "Nothing yet",
                 ),
             ],
         ),
     ]),
+    next: [],
+    next_title: "",
+    detail: None,
 )

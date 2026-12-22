@@ -1,0 +1,9 @@
+// The pickaxe on stone (3 of 3): a short ring.
+(
+    wave: Triangle,
+    hz: 2349,
+    to_hz: 2255,
+    hold_ms: 3,
+    fade_ms: 130,
+    volume: 24,
+)

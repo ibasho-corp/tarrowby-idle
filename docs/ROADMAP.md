@@ -9,7 +9,7 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 | **M0 Setup** | The repository works like Visions of Shuyi's (ADR-0001): CI, security, tickets, skills, the first design decisions asked | The bootstrap (0100) and its `01xx` follow-ups that M1 needs are done; the first `00xx` decisions are answered |
 | **M1 Vertical slice** | Title → shell with a sidebar → Woodcutting, Mining, Carpentry and Smithing (smelt and blacksmithing) with QL, tools with QL and wear → bank and shop → save, load and offline progress with the away card → one combat area (4 creatures) → Character, Arms and Tools sheets. The glyph skin, and the picture skin with the first bought itch.io art (icons, UI frames, creatures); public stand-in content | A player can train the slice's skills for an hour, close the game, come back and see what was earned; the slice's `play.ron` scenarios, bots and bench pass (0601); Nick plays it on the itch playtest page |
 | **M2 All skills** | Every skill of the design at a first depth: the systems every remaining skill needs (modifiers, improve and repair, projects and stations, farm, ranch, faith and meditation, gear and combat v2, body and food, the import tool), then a content pack per sidebar page, then a breadth closure | Every skill in [`design/roster.md`](design/roster.md) has an action (or is a tool or passive skill one uses), every page opens, and a balance bot run reports its pacing (T39) |
-| **M3 Depth** | The long game: rarity sparks, Rested and meal knacks, work orders, tooltips with breakdowns, kitchen discovery, breeding, favor and enchanting, combat v3, the Almanac and Log, bots II and balance, performance on full content, audio | The design's late-game systems are in, and the long-run bot plays a month of game time without a stall |
+| **M3 Depth** | The long game: rarity sparks, Rested and meal talents, work orders, tooltips with breakdowns, kitchen discovery, breeding, favor and enchanting, combat v3, the Almanac and Log, bots II and balance, performance on full content, audio | The design's late-game systems are in, and the long-run bot plays a month of game time without a stall |
 | **M4 Release** | A game to sell: store pages, Steam and itch, polish | `cargo shuyi verify --complete` passes; Nick signs off on the release build |
 
 ## Now
@@ -62,7 +62,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
   ranch · T36 arms and the bestiary · T37 archery, thievery, siege,
   pastimes · T38 the faith pack.
 - **M2 closure:** T39.
-- **M3:** T40 rarity sparks · T41 Rested, buffs and knacks · T42 work
+- **M3:** T40 rarity sparks · T41 Rested, buffs and talents · T42 work
   orders · T43 tooltips and breakdowns · T44 kitchen discovery · T45
   breeding · T46 favor and enchanting · T47 combat v3 · T49 Almanac, Log,
   Settings · T50 bots II and

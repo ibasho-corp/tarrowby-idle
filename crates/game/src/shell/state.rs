@@ -4,12 +4,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rules::event::StopReason;
+
 use crate::pages::bank::BankUi;
 use crate::pages::combat::LootLine;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 use crate::view::HoverRef;
 
+use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
 use super::scroll::Grab;
 use super::toasts::Toasts;
@@ -23,6 +26,8 @@ pub struct UiState {
     pub tabs: BTreeMap<PageRef, u8>,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
+    /// Whether the pointer holds it down.
+    pub held: bool,
     /// The scroll bar's thumb the pointer holds.
     pub grab: Option<Grab>,
     /// The rows the sidebar is scrolled by.
@@ -39,6 +44,8 @@ pub struct UiState {
     pub modal_scroll: u16,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
+    /// The first steps' guide.
+    pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
     pub bank: BankUi,
     /// The shop's quantity picker (ticket 0406).
@@ -47,6 +54,8 @@ pub struct UiState {
     pub loot: LootLine,
     /// What the settings page said last.
     pub notice: Option<Notice>,
+    /// Why the work stopped by itself, until something runs again.
+    pub stopped: Option<StopReason>,
 }
 
 impl Default for UiState {
@@ -62,6 +71,7 @@ impl UiState {
             page,
             tabs: BTreeMap::new(),
             hover: None,
+            held: false,
             grab: None,
             sidebar_scroll: 0,
             folded: BTreeSet::new(),
@@ -70,10 +80,12 @@ impl UiState {
             modal: None,
             modal_scroll: 0,
             toasts: Toasts::default(),
+            guide: GuideUi::default(),
             bank: BankUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),
             notice: None,
+            stopped: None,
         }
     }
 

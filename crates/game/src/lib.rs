@@ -29,11 +29,13 @@ pub mod actions;
 pub mod app_info;
 pub mod clock;
 pub mod content_files;
+pub mod credits;
 pub mod fmt;
 pub mod pages;
 pub mod session;
 pub mod shell;
 pub mod skin;
+pub mod sound;
 pub mod stages;
 pub mod text;
 pub mod title;
@@ -115,6 +117,8 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
         Box::new(title::Title::default())
     })
     .console(CONSOLE)
+    // Work goes on without the window's focus, silent (0514).
+    .background(shuyi::ui::settings::Background::KEEP_RUNNING.muted())
     .screens(screens)
     .modules(|_| shuyi::enabled_modules())
     .on_system(session::system::on_system);
@@ -163,13 +167,14 @@ pub fn made() -> Made {
 }
 
 /// Every screen the game can show: the title, the live world's, the
-/// game's menu over it and its stages'.
+/// game's menu and the credits over it and its stages'.
 fn screens(ctx: &mut Ctx<Data>) -> Vec<Box<dyn Screen<Data>>> {
     let world = session::Session::new_game(ctx.game.own.clone(), title::FIXED_SEED);
     let mut screens: Vec<Box<dyn Screen<Data>>> = vec![
         Box::new(title::Title::default()),
         session::open(ctx, world),
         Box::new(shell::pause::PauseMenu::new(true)),
+        Box::new(credits::CreditsScreen::default()),
     ];
     screens.extend(stages::screens(ctx));
     screens
@@ -182,9 +187,11 @@ mod tests {
     #[test]
     fn the_files_load() {
         let data = game().data().unwrap_or_else(|e| panic!("{e:?}"));
-        // The public files have no picture: every one is the private
-        // files' (the bought art of the picture skin).
-        for path in data.images.images.keys() {
+        // The public files' only pictures are their letters' pages, under
+        // an open licence: every other is the private files' (the bought
+        // art and the look's own).
+        let letters = |path: &str| path.starts_with("fonts/");
+        for path in data.images.images.keys().filter(|p| !letters(p)) {
             let shown = data.bundle.display_path(path);
             assert!(data.bundle.is_private(&shown), "{shown} is public");
         }

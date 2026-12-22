@@ -115,9 +115,6 @@ pub struct RawFood {
     /// Nutrition it gives.
     #[serde(default)]
     pub nutrition: Option<Dec<Ql>>,
-    /// Stamina it gives.
-    #[serde(default)]
-    pub stamina: Option<Dec<Ql>>,
     /// How many ingredients went in.
     #[serde(default)]
     pub complexity: u8,
@@ -131,8 +128,6 @@ pub struct RawFood {
 pub struct FoodDef {
     /// Nutrition it gives.
     pub nutrition: Ql,
-    /// Stamina it gives.
-    pub stamina: Ql,
     /// How many ingredients went in.
     pub complexity: u8,
     /// Wounds it heals.
@@ -237,7 +232,6 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     });
     let food = raw.food.as_ref().map(|f| FoodDef {
         nutrition: Cx::or(f.nutrition.as_ref(), Ql::ZERO),
-        stamina: Cx::or(f.stamina.as_ref(), Ql::ZERO),
         complexity: f.complexity,
         heal: Cx::or(f.heal.as_ref(), Ql::ZERO),
     });

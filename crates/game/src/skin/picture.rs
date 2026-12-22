@@ -7,6 +7,8 @@
 //! picture, is the glyph skin's. The public `icons.ron` names nothing, so a
 //! build without the private files paints with the glyph skin; the private
 //! copy names the bought art ([`super::chosen`] picks the skin at start).
+//! Where the files have the look's own kit too ([`super::Art`]), frames
+//! and bars are the kit's.
 //!
 //! The icon file, every part optional:
 //!
@@ -45,7 +47,9 @@ use shuyi::prelude::{Bundle, Cell, ContentError, GlyphBuffer, Rect};
 use shuyi::ui::frame::{Layer, Paint, PxRect, Sprite};
 
 use super::glyph::{GLYPHS_FILE, GlyphSkin};
-use super::{FrameKind, ICON_CELLS, Ink, Look, Skin};
+use super::kit::{Kit, Patch, Tone};
+use super::space::METER;
+use super::{Art, FrameKind, ICON_CELLS, Ink, Look, Skin};
 use crate::shell::layout::Region;
 
 /// The icon file's path in the game's files.
@@ -196,6 +200,7 @@ pub struct PictureSkin {
     glyph: GlyphSkin,
     icons: BTreeMap<String, Picture>,
     frames: [Option<NineSlice>; FrameKind::ALL.len()],
+    art: Option<Art>,
 }
 
 impl PictureSkin {
@@ -289,6 +294,7 @@ impl PictureSkin {
                 glyph,
                 icons,
                 frames,
+                art: None,
             })
         } else {
             Err(errors)
@@ -306,13 +312,14 @@ impl PictureSkin {
         let Some(source) = bundle.file(ICONS_FILE) else {
             return Ok(None);
         };
-        let skin = Self::parse(glyph, &bundle.display_path(ICONS_FILE), &source, images)?;
+        let mut skin = Self::parse(glyph, &bundle.display_path(ICONS_FILE), &source, images)?;
+        skin.art = Art::load(bundle, images)?;
         Ok((!skin.is_empty()).then_some(skin))
     }
 
     /// Whether it has no picture at all.
     pub fn is_empty(&self) -> bool {
-        self.icons.is_empty() && self.frames.iter().all(Option::is_none)
+        self.icons.is_empty() && self.frames.iter().all(Option::is_none) && self.art.is_none()
     }
 
     /// The picture of icon `id`, if it has one.
@@ -460,6 +467,17 @@ fn draw(picture: Picture, ink: Option<Ink>, at: PxRect, buf: &mut GlyphBuffer) {
 
 impl Skin for PictureSkin {
     fn frame(&self, kind: FrameKind, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
+        if self.art.is_some() {
+            let mut kit = Kit::new(self, look, buf);
+            kit.clear(r.px());
+            let patch = match kind {
+                FrameKind::Panel => Patch::Plain,
+                FrameKind::Card | FrameKind::Modal => Patch::Rest,
+                FrameKind::Active => Patch::Running,
+            };
+            kit.patch(r.px(), patch);
+            return;
+        }
         match self.slice(kind) {
             Some(slice) if r.cells.w >= 2 && r.cells.h >= 2 => {
                 let ground = look.ink(Ink::Panel);
@@ -471,7 +489,16 @@ impl Skin for PictureSkin {
     }
 
     fn bar(&self, at: PxRect, filled: u32, of: u32, ink: Ink, look: &Look, buf: &mut GlyphBuffer) {
-        self.glyph.bar(at, filled, of, ink, look, buf);
+        // A bar thinner than its groove stays a flat line.
+        if self.art.is_some() && at.h >= 8 {
+            let (done, of) = (u64::from(filled), u64::from(of));
+            // Half a row is all groove: it takes a little more.
+            let more = (METER - at.h).max(0) / 2;
+            let at = Rect::new(at.x, at.y - more, at.w, at.h + 2 * more);
+            Kit::new(self, look, buf).bar(at, done, of, Tone::of(ink));
+        } else {
+            self.glyph.bar(at, filled, of, ink, look, buf);
+        }
     }
 
     fn pips(&self, at: PxRect, lit: u8, of: u8, ink: Ink, look: &Look, buf: &mut GlyphBuffer) {
@@ -499,6 +526,10 @@ impl Skin for PictureSkin {
             Some(picture) => draw(picture, ink, at, buf),
             None => self.glyph.icon_in(id, ink, at, look, buf),
         }
+    }
+
+    fn art(&self) -> Option<&Art> {
+        self.art.as_ref()
     }
 }
 

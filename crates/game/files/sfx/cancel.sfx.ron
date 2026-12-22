@@ -1,9 +1,9 @@
-// Backing out (the engine's preset `cancel`).
+// Backing out: the same peg drawn, lower.
 (
-    wave: Square(duty: 50),
-    hz: 520,
-    to_hz: 330,
-    hold_ms: 60,
-    fade_ms: 60,
-    volume: 35,
+    wave: Triangle,
+    hz: 300,
+    to_hz: 130,
+    hold_ms: 8,
+    fade_ms: 95,
+    volume: 50,
 )

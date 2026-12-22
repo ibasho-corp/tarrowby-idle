@@ -41,6 +41,7 @@ pub fn start(ctx: &mut Ctx<Data>) -> Option<Box<dyn Screen<Data>>> {
     let seed = now.unwrap_or(crate::title::FIXED_SEED);
     let mut session = crate::session::Session::new_game(ctx.game.own.clone(), seed);
     let _ = crate::session::saves::write(&mut ctx.storage, &session.prepare_save(now));
+    crate::shell::guide::Kept::default().write(ctx);
     Some(crate::session::open(ctx, session))
 }
 

@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use game::fmt::Fmt;
 use game::pages::character::{self, CharacterBody};
-use game::pages::combat::{self, LootLine};
+use game::pages::combat::{self, LootLine, Threat};
+use game::pages::settings::VolumePart;
 use game::pages::{settings, sheet};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
@@ -117,6 +118,13 @@ fn dead() -> Sim {
     sim
 }
 
+/// The shell's state on tab `tab` of the content page `page`.
+fn on_tab(page: &str, tab: u8) -> UiState {
+    let mut ui = UiState::on(PageRef::from_id(page));
+    ui.tabs.insert(ui.page.clone(), tab);
+    ui
+}
+
 /// The game's context, and English numbers.
 fn ctx() -> shuyi::prelude::Ctx<game::Data> {
     game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
@@ -154,7 +162,12 @@ fn the_combat_page_follows_the_fight() {
     assert_eq!(view.fight, None);
     assert!(!view.flee.enabled);
     assert_eq!(view.you.wounds, 0);
-    assert!(view.you.weapon.contains("Hatchet"), "{}", view.you.weapon);
+    let weapon = view.you.weapon.as_ref().expect("a weapon");
+    assert_eq!(
+        (weapon.name.as_str(), weapon.ql.as_str()),
+        ("Hatchet", "20.00")
+    );
+    assert!(view.areas[0].foes[0].threat.is_some());
     golden("combat_fresh", &view);
 
     let sim = fighting();
@@ -170,7 +183,9 @@ fn the_combat_page_follows_the_fight() {
         (Some(shown), Some(foe)) => {
             assert_eq!(shown.wounds, foe.wounds.0);
             assert_eq!(shown.swing.done, foe.swing.elapsed());
-            assert!(shown.name.contains("Large rat"), "{}", shown.name);
+            assert_eq!(shown.name, "Large rat");
+            assert_eq!(shown.prefix.is_some(), shown.prefix_word.is_some());
+            assert_eq!(shown.facts.len(), 3, "how often, how hard, how fast");
             assert_eq!(
                 view.you.swing.as_ref().map(|s| s.done),
                 Some(rules_fight.swing.elapsed())
@@ -188,6 +203,32 @@ fn the_combat_page_follows_the_fight() {
     let left = view.dead.clone().expect("dead");
     assert_eq!((left.done, left.total), (0, 3_600));
     golden("combat_dead", &view);
+}
+
+#[test]
+fn too_wounded_to_fight_says_when_the_wounds_have_healed_enough() {
+    let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let mut sim = fresh();
+    let line = sim.content.tuning.combat.flee_at.0;
+    sim.world.body.wounds = Ql(line + 20_600);
+    sim.world.body.heal = Countdown::new(sim.content.tuning.body.heal_every);
+    let text = Text::over(&ctx, &ctx.game.own.text);
+    let build = |sim: &Sim| combat::build(sim, &LootLine::default(), &text, &fmt);
+    let view = build(&sim);
+    assert!(!view.able);
+    let wait = view.healing.expect("a wait");
+    assert!(wait.done < wait.total);
+    // The very step it says, and not the one before.
+    let steps = wait.total - wait.done;
+    let mut discard = rules::event::Discard;
+    let before = Command::Advance { steps: steps - 1 };
+    sim.apply_to(&before, &mut discard).expect("time passes");
+    assert!(!build(&sim).able, "{:?}", sim.world.body);
+    sim.apply_to(&Command::Advance { steps: 1 }, &mut discard)
+        .expect("time passes");
+    let view = build(&sim);
+    assert!(view.able && view.healing.is_none(), "{:?}", sim.world.body);
 }
 
 #[test]
@@ -231,8 +272,97 @@ fn the_loot_line_is_the_last_kills_drops() {
     let text = Text::over(&ctx, &sim.content.text);
     let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
     let loot = view.loot.expect("a loot line");
-    assert!(loot.contains("Hardy Large rat"), "{loot}");
-    assert!(loot.contains("2x Birch log"), "{loot}");
+    assert!(loot.contains("2 × Birch log"), "{loot}");
+}
+
+#[test]
+fn the_spoils_add_up_over_a_fight_and_the_next_one_starts_afresh() {
+    let ctx = ctx();
+    let sim = fighting();
+    let c = &sim.content;
+    let rat = c.creatures.names.get("large_rat").expect("the rat");
+    let log = c.items.names.get("log_birch").expect("a log");
+    let key = StackKey {
+        item: log,
+        rarity: Rarity::Common,
+        tier: 0,
+    };
+    let killed = Event::Combat(CombatEvent::Killed {
+        creature: rat,
+        prefix: None,
+    });
+    let spawned = Event::Combat(CombatEvent::Spawned {
+        creature: rat,
+        prefix: None,
+    });
+    let got = |count| Event::Got {
+        key,
+        count,
+        ql: Ql(200_000),
+    };
+    let swung = |damage| {
+        Event::Combat(CombatEvent::Swung {
+            hit: damage > 0,
+            crit: false,
+            damage: Ql(damage),
+        })
+    };
+    let mut line = LootLine::default();
+    combat::note(
+        &mut line,
+        &sim,
+        &[swung(0), swung(30_000), killed.clone(), got(2), got(1)],
+    );
+    combat::note(&mut line, &sim, &[spawned.clone(), killed, got(4)]);
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let spoils = &view.spoils.items;
+    assert_eq!(spoils.len(), 1, "one tray to an item: {spoils:?}");
+    assert_eq!(spoils[0].count, "7");
+    assert_eq!(spoils[0].gained.as_deref(), Some("+4"), "the last kill's");
+    let marks: Vec<(&str, bool)> = view
+        .blows
+        .iter()
+        .map(|b| (b.mark.as_str(), b.mine))
+        .collect();
+    assert_eq!(marks, [("3.00", true), ("miss", true)], "newest first");
+    for _ in 0..20 {
+        combat::note(&mut line, &sim, &[swung(10_000)]);
+    }
+    assert_eq!(line.blows.len(), combat::BLOWS);
+
+    // The fight over, they stay to be read until the next one's first foe.
+    combat::note(&mut line, &fresh(), &[]);
+    assert_eq!(line.spoils.len(), 1);
+    combat::note(&mut line, &sim, &[spawned]);
+    assert_eq!(line, LootLine::default());
+}
+
+#[test]
+fn stronger_creatures_are_the_greater_threat() {
+    let ctx = ctx();
+    let content = ctx.game.own.clone();
+    let threats = |sim: &Sim| -> Vec<Threat> {
+        let text = Text::over(&ctx, &sim.content.text);
+        let view = combat::build(sim, &LootLine::default(), &text, &Fmt::of(&ctx));
+        let woodland = view.areas.iter().find(|a| a.id == "woodland_edge");
+        let foes = &woodland.expect("the woodland").foes;
+        ["large_rat", "wild_boar", "black_wolf", "brown_bear"]
+            .map(|id| {
+                let foe = foes.iter().find(|f| f.id == id).expect("the creature");
+                foe.threat.as_ref().expect("a weapon to measure by").level
+            })
+            .into()
+    };
+    let mut sim = Sim::new(content, 7);
+    let new = threats(&sim);
+    assert!(new.is_sorted(), "{new:?}");
+    assert!(new[0] < new[3], "{new:?}");
+    // Skill makes every one of them less of a threat.
+    sim.world.skills.fill(rules::units::Pts::points(60));
+    let skilled = threats(&sim);
+    assert!(skilled.iter().zip(&new).all(|(a, b)| a <= b), "{skilled:?}");
+    assert!(skilled[1] < new[1], "{skilled:?} {new:?}");
 }
 
 #[test]
@@ -243,7 +373,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
     sim.world.skills[usize::from(hatchet.0)] = rules::units::Pts(23_456_789);
     let text = Text::over(&ctx, &sim.content.text);
     let (arms, _) = sim.content.pages.find("arms").expect("arms");
-    let view = sheet::build(&sim, arms, &text, &Fmt::of(&ctx));
+    let view = sheet::build(&sim, arms, &on_tab("arms", 0), &text, &Fmt::of(&ctx));
     assert_eq!(view.groups.len(), 2, "the axes, then the untabbed host");
     assert_eq!(view.groups[0].name, "Axes");
     assert_eq!(view.groups[1].id, "");
@@ -263,7 +393,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     let fmt = Fmt::of(&ctx);
     let sim = fresh();
     let text = Text::over(&ctx, &sim.content.text);
-    let view = character::build(&sim, "character", 0, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 0), &text, &fmt);
     assert_eq!(view.tabs.len(), 3);
     assert!(view.tabs[0].current);
     let CharacterBody::Characteristics(sets) = &view.body else {
@@ -272,9 +402,16 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     let names: Vec<&str> = sets.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Brawn", "Wits"]);
     assert_eq!(sets[0].chars[0].text, "19.500");
+    let profile = view.profile.as_ref().expect("the character so far");
+    assert!(profile.weapon.is_some());
+    // Its best skills: highest first, and none it never used.
+    let best = &profile.best;
+    assert!(best.len() <= character::BEST);
+    assert!(best.windows(2).all(|w| w[0].level >= w[1].level));
+    assert!(best.iter().all(|s| (s.level.whole, s.level.micro) > (1, 0)));
     golden("character_sets", &view);
 
-    let view = character::build(&sim, "character", 1, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 1), &text, &fmt);
     let CharacterBody::Tree(rows) = &view.body else {
         panic!("{:?}", view.body);
     };
@@ -291,7 +428,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     );
     golden("character_tree", &view);
 
-    let view = character::build(&sim, "character", 2, &text, &fmt);
+    let view = character::build(&sim, "character", &on_tab("character", 2), &text, &fmt);
     assert!(
         matches!(view.body, CharacterBody::Empty(_)),
         "{:?}",
@@ -448,10 +585,22 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         let content = &h.ctx().game.own;
         let (_, def) = content.pages.find(id).expect("the page");
         let shown: Vec<&str> = view.skill_ids().collect();
+        // Those something raises, a count of the rest and the first of them.
+        let begun = game::pages::begun(&the_shell(&h).session().sim);
         for &host in &def.hosts {
-            let host = &content.skills.get(host).id;
-            assert!(shown.contains(&host.as_str()), "{id}: {host} isn't shown");
+            let name = content.skills.get(host).id.as_str();
+            assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
+        let left = def.hosts.len() - shown.len();
+        assert!(!shown.is_empty() && left > 0, "{id}");
+        let title = &view.next_title;
+        assert!(title.contains(&left.to_string()), "{id}: {title}");
+        assert_eq!(view.next.len(), left.min(game::pages::NEXT), "{id}");
+        assert!(view.next.iter().all(|s| !shown.contains(&s.id.as_str())));
+        // Each says where it rises, and the sheet tells of one of them.
+        assert!(view.rises.values().all(|pages| !pages.is_empty()), "{id}");
+        assert!(view.detail.is_some(), "{id}");
+        assert!(!view.held.is_empty(), "{id}: what is held for them");
     }
     let id = open_layout(&mut h, PageLayout::Character);
     let PageView::Character(view) = the_shell(&h).view().page.clone() else {
@@ -474,7 +623,52 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let CharacterBody::Tree(rows) = &view.body else {
         panic!("{:?}", view.body);
     };
-    assert_eq!(rows.len(), usize::from(h.ctx().game.own.skills.len()));
+    let all = usize::from(h.ctx().game.own.skills.len());
+    let begun = game::pages::begun(&the_shell(&h).session().sim);
+    assert_eq!(rows.len(), begun.len());
+    assert!(rows.len() < all && !view.next.is_empty());
+    // A skill that has risen is always one of them.
+    h.show_debug("cheat_skill_50");
+    h.steps(1);
+    let PageView::Character(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the character page");
+    };
+    let CharacterBody::Tree(rows) = &view.body else {
+        panic!("{:?}", view.body);
+    };
+    assert_eq!((rows.len(), view.next.len()), (all, 0));
+}
+
+#[test]
+fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
+    let mut h = shell();
+    open(&mut h, "tools");
+    let sheet = |h: &H| match the_shell(h).view().page.clone() {
+        PageView::Sheet(view) => view,
+        other => panic!("not a sheet: {other:?}"),
+    };
+    let view = sheet(&h);
+    let saw = view
+        .skill_ids()
+        .position(|id| id == "saw")
+        .expect("the saw");
+    click(&mut h, widget::RECIPE, u32::try_from(saw).unwrap_or(0));
+    let detail = sheet(&h).detail.expect("a skill told of");
+    assert_eq!(detail.skill.id, "saw");
+    assert_eq!(detail.held.expect("a saw is held").name, "Saw");
+    let to: Vec<&str> = detail
+        .rises
+        .iter()
+        .map(|(_, _, place)| place.page.as_str())
+        .collect();
+    assert_eq!(to, ["carpentry"]);
+    click(&mut h, widget::BUTTON, 0);
+    let PageView::Workbench(bench) = the_shell(&h).view().page.clone() else {
+        panic!("not the workbench");
+    };
+    // On a recipe the saw is used for.
+    let detail = bench.detail.expect("a recipe picked");
+    assert_eq!(detail.plan.tool.expect("its tool").name, "Saw");
 }
 
 #[test]
@@ -541,11 +735,12 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
         .iter()
         .filter(|hit| hit.widget == widget::BUTTON)
         .count();
-    let sound = 2 * settings::VOLUMES.len();
+    // A volume's switch, its two buttons and its bar's notches.
+    let sound = (3 + usize::from(settings::NOTCHES)) * settings::VOLUMES.len();
     assert_eq!(
         buttons,
-        2 + sound + kinds,
-        "Export, fullscreen, the volumes and the switches, nothing else"
+        3 + sound + kinds,
+        "Export, fullscreen, the credits, the volumes and the switches, nothing else"
     );
     // Fullscreen and the volumes are the engine's own settings, saved.
     assert!(!h.ctx().settings().fullscreen);
@@ -555,9 +750,11 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
     assert!(!h.ctx().settings().fullscreen);
     let (master, _) = settings::VOLUMES[0];
     let loud = h.ctx().volume(master);
-    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME);
+    let less = settings::part_item(0, VolumePart::Less);
+    let more = settings::part_item(0, VolumePart::More);
+    click(&mut h, widget::BUTTON, less);
     let quieter = h.ctx().volume(master);
     assert!(quieter < loud && quieter.is_multiple_of(10), "{quieter}");
-    click(&mut h, widget::BUTTON, settings::FIRST_VOLUME + 1);
+    click(&mut h, widget::BUTTON, more);
     assert_eq!(h.ctx().volume(master), quieter + 10);
 }

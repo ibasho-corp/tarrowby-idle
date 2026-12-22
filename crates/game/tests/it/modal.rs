@@ -207,5 +207,5 @@ fn work_shows_its_gains_as_toasts_and_floaters_and_the_log_keeps_them() {
     let PageView::Log(log) = view(&h).page else {
         panic!("{:?}", view(&h).page)
     };
-    assert!(!log.lines.is_empty(), "{log:?}");
+    assert!(!log.rows.is_empty(), "{log:?}");
 }

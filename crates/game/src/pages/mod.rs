@@ -24,13 +24,17 @@ pub mod sheet;
 pub mod shop;
 pub mod workbench;
 
+use std::collections::BTreeSet;
+
 use rules::Sim;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Req};
 use rules::content::kinds::page::PageDef;
+use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId};
 use rules::refusal::Refusal;
 use rules::state::Activity;
+use rules::units::Mult;
 use rules::work::familiarity;
 use rules::work::plan::Plan;
 use serde::Serialize;
@@ -39,12 +43,25 @@ use shuyi::core::timer::Countdown;
 use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
 use crate::shell::intent::PageRef;
 use crate::shell::state::UiState;
+use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::{IconRef, Level, StackChip, TabView, ToolChip};
 
 /// The kinds of action whose system hasn't landed on the skill pages:
 /// working on an item comes with Improve and Repair (ticket T19).
 const LATER: [ActionKind; 3] = [ActionKind::Improve, ActionKind::Repair, ActionKind::Enchant];
+
+/// Whether the player can do anything with the tool `item` yet: some
+/// action the pages show works with its kind (true for what is no tool).
+pub fn has_use(content: &Content, item: ItemId) -> bool {
+    let Some(tool) = &content.items.get(item).tool else {
+        return true;
+    };
+    content.actions.iter().any(|(_, action)| {
+        let kind = action.tool.as_ref().map(|t| t.kind);
+        kind == Some(tool.kind) && !LATER.contains(&action.kind)
+    })
+}
 
 /// An action's familiarity: its level and the completions behind it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -56,6 +73,8 @@ pub struct FamiliarityView {
     pub done: u32,
     /// Its words (`Familiarity 3`).
     pub text: String,
+    /// What it comes to give (`at 100: skill +5, 10% faster`).
+    pub gives: String,
 }
 
 /// One attempt's numbers, as the player reads them: each from the
@@ -80,18 +99,90 @@ pub struct PlanView {
     /// The lowest and highest quality a success makes, raw (none for an
     /// action that makes nothing).
     pub ql: Option<(u32, u32)>,
-    /// The quality range as text (`QL 6.00-10.00`), or nothing.
+    /// The quality range as text (`Quality 6.00-10.00`), or nothing.
     pub ql_text: String,
+    /// The same with no unit (`6.00-10.00`), beside its hallmark.
+    pub ql_span: String,
     /// The skill expected per hour (`+0.142000/h`).
     pub gain_per_hour: String,
+    /// The same with two decimals and no unit (`+0.14`), beside a label.
+    pub gain: String,
     /// The outputs expected per hour (`611/h`), or nothing.
     pub made_per_hour: String,
+    /// The same with no unit (`611`), beside a label.
+    pub made: String,
     /// The stacks the inputs come from, with their quality.
     pub takes: Vec<StackChip>,
     /// The tool it uses.
     pub tool: Option<ToolChip>,
+    /// The tool's quality's band ([`crate::skin::ql_band`]).
+    pub tool_band: u8,
     /// Its familiarity.
     pub familiarity: FamiliarityView,
+}
+
+/// The labels of one attempt's numbers, in the player's language.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PlanLabels {
+    /// Of the chance.
+    pub chance: String,
+    /// Of the quality range.
+    pub quality: String,
+    /// Of an attempt's length.
+    pub time: String,
+    /// Of what an hour makes.
+    pub made: String,
+    /// Of the skill an hour gains.
+    pub gain: String,
+    /// Of what was never done.
+    pub new: String,
+}
+
+impl PlanLabels {
+    /// The labels in `text`'s language, for `action`: what an hour of
+    /// it makes is said in its skill's own word where that has one
+    /// (`made.mining`, "Mined").
+    // check-text: not a data name, text keys
+    pub fn of(sim: &Sim, action: Option<ActionId>, text: &Text<'_>) -> PlanLabels {
+        let content = &sim.content;
+        let skill = action.map(|a| &content.skills.get(content.actions.get(a).skill).id);
+        let own = skill.and_then(|id| text.find(&format!("made.{id}")));
+        let made = own.map(|word| {
+            text.ctx()
+                .text_with("pages.label_made_own", &[("made", &word)])
+        });
+        PlanLabels {
+            chance: text.get("pages.label_chance"),
+            quality: text.get("pages.label_quality"),
+            time: text.get("pages.label_time"),
+            made: made.unwrap_or_else(|| text.get("pages.label_made")),
+            gain: text.get("pages.label_gain"),
+            new: text.get("pages.new"),
+        }
+    }
+}
+
+/// How far the player's skill is toward the level `refusal` asks for, both
+/// in millionths of a point; none for any other refusal.
+pub fn toward(sim: &Sim, refusal: &Refusal) -> Option<(u32, u32)> {
+    let Refusal::Locked(Req::Skill(skill, level)) = refusal else {
+        return None;
+    };
+    Some((sim.world.skill(*skill).0, level.0))
+}
+
+/// The same in words: the skill, how far it is and the level asked.
+pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> String {
+    let Refusal::Locked(Req::Skill(skill, level)) = refusal else {
+        return String::new();
+    };
+    let name = text.get(&format!("skill.{}", sim.content.skills.get(*skill).id));
+    let have = Level::of(sim.world.skill(*skill)).two_decimals(fmt.decimal());
+    text.ctx().text_with(
+        "pages.toward",
+        &[("skill", &name), ("have", &have), ("need", &level.whole())],
+    )
 }
 
 /// The tabs a skill page shows and the actions each lists, the lowest
@@ -138,6 +229,39 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         });
     }
     out
+}
+
+/// Where a piece of work is done.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct Place {
+    /// The page's id.
+    pub page: String,
+    /// The tab of the page.
+    pub tab: u8,
+    /// The action's id.
+    pub action: String,
+}
+
+/// Where `item` is made or gathered: the first action that gives it, on the
+/// first page that shows it.
+pub fn source(sim: &Sim, item: ItemId) -> Option<Place> {
+    let content = &sim.content;
+    content.pages.iter().find_map(|(_, page)| {
+        let tabs = tabs(sim, page);
+        let mut all = (0u8..)
+            .zip(&tabs)
+            .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
+        let (tab, action) = all.find(|&(_, action)| {
+            let outputs = &content.actions.get(action).outputs;
+            outputs.iter().any(|o| o.item == item)
+        })?;
+        Some(Place {
+            page: page.id.clone(),
+            tab,
+            action: content.actions.get(action).id.clone(),
+        })
+    })
 }
 
 /// The level of its own skill `def` needs: what a list is ordered by,
@@ -194,15 +318,10 @@ pub fn shown_tab(ui: &UiState, count: usize) -> usize {
     usize::from(ui.tab()).min(count.saturating_sub(1))
 }
 
-/// The action being worked now, and how far its attempt is (none while
-/// catching breath before it).
-pub fn running(sim: &Sim) -> Option<(ActionId, Option<(u32, u32)>)> {
+/// The action being worked now, and how far its attempt is.
+pub fn running(sim: &Sim) -> Option<(ActionId, (u32, u32))> {
     match &sim.world.activity {
-        Activity::Working(work) => Some((
-            work.action,
-            Some((work.timer.elapsed(), work.timer.length())),
-        )),
-        Activity::Resting { then, .. } => then.action().map(|a| (a, None)),
+        Activity::Working(work) => Some((work.action, (work.timer.elapsed(), work.timer.length()))),
         _ => None,
     }
 }
@@ -279,12 +398,16 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
         ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
     });
-    let made = plan.made_per_hour_milli / 1_000;
-    let made_per_hour = if def.outputs.is_empty() {
-        String::new()
+    let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
+        format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
+    });
+    let (made, made_per_hour) = if def.outputs.is_empty() {
+        (String::new(), String::new())
     } else {
-        let n = fmt.count(i64::try_from(made).unwrap_or(i64::MAX));
-        ctx.text_with("pages.per_hour", &[("n", &n)])
+        let n = plan.made_per_hour_milli / 1_000;
+        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
+        (n, words)
     };
     let gain = fmt.gain(i64::from(plan.gain_per_hour.0));
     let takes = plan
@@ -300,18 +423,17 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             }
         })
         .collect();
-    let tool = plan
-        .tool
-        .and_then(|id| bank.instances.get(&id))
-        .map(|inst| {
-            let item = content.items.get(inst.item);
-            ToolChip {
-                icon: IconRef::new(item.icon.clone()),
-                name: item_name(content, inst.item, text),
-                ql: fmt.ql(inst.ql.0),
-                damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
-            }
-        });
+    let held = plan.tool.and_then(|id| bank.instances.get(&id));
+    let tool_band = held.map_or(0, |inst| ql_band(inst.ql.0));
+    let tool = held.map(|inst| {
+        let item = content.items.get(inst.item);
+        ToolChip {
+            icon: IconRef::new(item.icon.clone()),
+            name: item_name(content, inst.item, text),
+            ql: fmt.ql(inst.ql.0),
+            damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
+        }
+    });
     let done = familiarity::completions(&sim.world, plan.action);
     let level = Level::of(plan.familiarity);
     PlanView {
@@ -324,16 +446,32 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         time: fmt.duration_steps(u64::from(plan.steps)),
         ql,
         ql_text,
+        ql_span,
         gain_per_hour: ctx.text_with("pages.gain_per_hour", &[("gain", &gain)]),
+        gain: fmt.gain_short(i64::from(plan.gain_per_hour.0)),
         made_per_hour,
+        made,
         takes,
         tool,
+        tool_band,
         familiarity: FamiliarityView {
             level,
             done,
             text: ctx.text_with("pages.familiarity", &[("level", &level.whole)]),
+            gives: familiarity_gives(&content.tuning.core, text),
         },
     }
+}
+
+/// What a full familiarity gives, by the rules' own curves.
+fn familiarity_gives(core: &CoreTuning, text: &Text<'_>) -> String {
+    let bonus = familiarity::bonus(core, rules::Pts::MAX).whole();
+    let speed = familiarity::speed(core, rules::Pts::MAX);
+    let saved = Mult::SCALE.saturating_sub(speed.0) * 100 / Mult::SCALE;
+    text.ctx().text_with(
+        "pages.familiarity_gives",
+        &[("bonus", &bonus), ("faster", &saved)],
+    )
 }
 
 /// A clock's bar: steps done of its length, and the time left as text.
@@ -380,6 +518,67 @@ pub struct SkillRow {
     /// The name of the page it is on, if it is on one.
     pub page: Option<String>,
 }
+
+/// The skills to show: those that have risen or that something in the
+/// content raises (work, a tool, a weapon, a fight), and the parents of
+/// those. The rest are names with nothing behind them yet.
+pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
+    let content = &sim.content;
+    let fight = &content.tuning.combat;
+    let tools = content
+        .items
+        .iter()
+        .filter_map(|(_, def)| def.tool.as_ref()?.skill);
+    let weapons = content
+        .items
+        .iter()
+        .filter_map(|(_, def)| Some(def.equip.as_ref()?.weapon.as_ref()?.skill));
+    let risen = content
+        .skills
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|&id| sim.world.skill(id) > rules::Pts::points(1));
+    let raised = content
+        .actions
+        .iter()
+        .map(|(_, def)| def.skill)
+        .chain(tools)
+        .chain(weapons)
+        .chain([fight.fighting, fight.normal].into_iter().flatten())
+        .chain(risen);
+    let mut all = BTreeSet::new();
+    for skill in raised {
+        // Up to its root; a parent already in has its own in too.
+        let mut at = Some(skill);
+        while let Some(skill) = at.filter(|&skill| all.insert(skill)) {
+            at = content.skills.get(skill).parent;
+        }
+    }
+    all
+}
+
+/// The skills of `of` that haven't begun ([`begun`]) and come soonest,
+/// [`NEXT`] at most: a family's name before its members, by the order the
+/// content opens them in; and their heading, which counts them all.
+pub fn next(
+    sim: &Sim,
+    of: impl Iterator<Item = SkillId>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> (Vec<SkillRow>, String) {
+    let begun = begun(sim);
+    let mut all: Vec<SkillId> = of.filter(|skill| !begun.contains(skill)).collect();
+    all.sort_by_key(|&skill| {
+        let def = sim.content.skills.get(skill);
+        (def.parent.is_some(), def.phase)
+    });
+    let title = text.ctx().text_with("sheet.next", &[("count", &all.len())]);
+    let row = |&skill: &SkillId| skill_row(sim, skill, 0, text, fmt);
+    (all.iter().take(NEXT).map(row).collect(), title)
+}
+
+/// The most skills not begun that a page names.
+pub const NEXT: usize = 12;
 
 /// The row of `skill` in `sim`'s world, `depth` deep in the tree.
 pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fmt) -> SkillRow {
@@ -446,5 +645,20 @@ mod tests {
         ui.tabs.insert(ui.page.clone(), 5);
         assert_eq!(shown_tab(&ui, 2), 1);
         assert_eq!(shown_tab(&ui, 0), 0);
+    }
+
+    #[test]
+    fn an_hours_work_is_said_in_its_skills_word() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let made = |name: &str| {
+            let action = sim.content.actions.find(name).map(|(id, _)| id);
+            assert!(action.is_some(), "{name}");
+            PlanLabels::of(&sim, action, &text).made
+        };
+        assert_eq!(made("mine_iron"), "Mined / hr");
+        assert_eq!(made("smith_nails"), "Forged / hr");
+        assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
     }
 }

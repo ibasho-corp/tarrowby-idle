@@ -31,7 +31,7 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
 | Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes, slower wear |
 | Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100), slower wear |
 | Armour | More damage reduction, slower wear |
-| Food | More Nourishment and fullness, longer Knacks |
+| Food | More Nourishment, longer Talents |
 | Station (forge, oven, loom...) | Bigger station bonus (speed, QL cap), longer fuel |
 | Material | Higher QL of what is made from it; needed to improve high-QL items |
 | Anything | Sale value (see `economy.md`) |
@@ -126,8 +126,9 @@ crafting page has an **Improve** tab (unlocked at 5 in that skill).
 | Stone | stone chisel, a rock shard [verify] |
 | Clay | hands, water, clay [verify] |
 
-**The sweet spot** (Wurmpedia): skill gain is best when the item's QL is at
-least `0.77 × skill + 23`. At skill 40 that is QL 53.8. Improving at the
+**The sweet spot**: skill gain is best when the item's QL is at least
+`0.65 × skill + 30` (our own numbers, ticket 0509). At skill 40 that is QL
+56. Improving at the
 sweet spot doubles gain. The Improve tab marks items in the sweet spot, so
 players learn "improve things near my level for skill, push to the limit for
 value".
@@ -149,6 +150,9 @@ value".
 
 ## 7. Rarity: rare, supreme, fantastic
 
+*Supreme* and *fantastic* are the ids in the data. The player reads **Rare,
+Masterwork, Fabled** (`naming.md` §2).
+
 Our name for Wurm's "moment of inspiration" is a **Spark**.
 
 - A Spark **opens about once every 3 hours of active work** [tune], at
@@ -164,7 +168,7 @@ Our name for Wurm's "moment of inspiration" is a **Spark**.
 
 | Rarity | Frame | Tool bonus to produced QL [tune] | Other effects | Skill gain on that attempt | Sale value |
 |---|---|---|---|---|---|
-| Rare | silver | +1.5 | +5% speed; food +10% Nourishment and Knack time | ×2 | ×2 |
+| Rare | silver | +1.5 | +5% speed; food +10% Nourishment and Talent time | ×2 | ×2 |
 | Supreme | gold | +3 | +10% speed; food +40% | ×5 | ×5 |
 | Fantastic | ember | +6 | +15% speed; food +90% | ×50 | ×20 |
 
@@ -194,6 +198,6 @@ Proposed station bonuses [tune]:
 ## Where this came from
 
 Wurmpedia *Quality level* (effective QL, the low-QL table, what QL affects),
-*Improving* and *Smithing* (improve tools, sweet spot `0.77 × skill + 23`,
+*Improving* and *Smithing* (improve tools, sweet spot `0.65 × skill + 30`,
 lumps within about 20 QL), *Rarity*, *Cooking* (rare food +10/+40/+90%).
 Numbers not from those pages are ours.

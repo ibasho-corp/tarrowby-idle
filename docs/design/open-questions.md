@@ -79,7 +79,7 @@ How it works: to 30 in a day, 50 in three days, 70 in a week, 90 in a month,
 99 in about 800 hours of the best training (about 7 weeks of twice-a-day
 check-ins), 100 a trophy.
 How it would feel here: early skills fly; late ones are long goals helped by
-Rested, Knacks and parents.
+Rested, Talents and parents.
 
 **C. Wurm-slow: like Wurm Online, where 90+ takes a year or more.**
 How it would feel here: true to the source, but very slow for an idle game.
@@ -168,7 +168,7 @@ How it would feel: a discovery game inside Cooking, without guessing blind.
 How it would feel: rewarding, but people will look recipes up.
 
 **C. All listed: like Melvor Idle and Stardew Valley's recipe list.**
-How it would feel: easy; loses the personal Knack hunt.
+How it would feel: easy; loses the personal Talent hunt.
 
 **My recommendation:** A (`food-and-cooking.md` §5).
 
@@ -178,7 +178,7 @@ How it would feel: easy; loses the personal Knack hunt.
 
 **A. Hunger, Nourishment and the larder, never blocking: like Valheim's food
 buffs, eaten for you.** Meals give a small bonus to every skill, four food
-values with their own perks, and Knacks.
+values with their own perks, and Talents.
 How it would feel: Cooking feeds every skill; forgetting food costs a
 little, never stops you.
 
@@ -192,6 +192,9 @@ How it would feel: true to Wurm, too much upkeep for an idle game.
 **My recommendation:** A (`food-and-cooking.md` §1-4).
 
 **Or describe your own.**
+
+**Decided, 2026-12-21:** none of them. Food only gives a bonus: no hunger, no
+thirst, no stamina (`food-and-cooking.md`, `actions-and-time.md` §5).
 
 ### Q9. How does health work in a fight?
 
@@ -266,7 +269,9 @@ World of Warcraft's talents.**
 **B. Rare, Supreme, Fantastic (Wurm's set).**
 **C. Rare, Epic, Legendary: like World of Warcraft and Diablo.**
 
-**My recommendation:** A (`naming.md` §2).
+**My recommendation:** A (`naming.md` §2). The game shows A since ticket 0511,
+so no build prints another game's set; saying otherwise changes a few lines of
+text.
 
 ### Q15. Do ripe crops rot and does raw food spoil?
 
@@ -309,5 +314,27 @@ small.
 **C. Playful (Lumps & Logs).**
 
 **Decided, 2026-12-21:** the title is "Tarrowby Idle" (`naming.md` §1).
+
+### Q20. What are the arms and the ways of fighting called?
+
+**A. A set of our own: Hand axe, Broadaxe, Greataxe; Bludgeon, Maul, Sledge;
+Footwork, Onslaught, Guard.**
+**B. Sizes: Small, Large and Huge axe; Small, Medium and Large maul (Wurm's
+set).**
+**C. By their steel or their maker, like Diablo's named arms.**
+
+**My recommendation:** A (`naming.md` §2). The game shows A since ticket 0512;
+every skill is still there under its id. Not settled with it: the names of the
+smithing and cooking families (*Blades smithing*, *Hot food cooking*), which
+no page of the demo shows as more than a locked name.
+
+### Q21. Where do the characteristics start?
+
+**A. At 10, a number of our own.**
+**B. At 19.5, Wurm's.**
+**C. At 1, as every skill does.**
+
+**My recommendation:** A. The game does it since ticket 0512, with the curves
+moved by as much, so nothing is faster or slower than it was.
 
 **For every question: or describe your own.**

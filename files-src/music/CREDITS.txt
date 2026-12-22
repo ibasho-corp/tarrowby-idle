@@ -1,0 +1,46 @@
+Music
+=====
+
+The music in the folder `music/` is by the musicians below, each under the
+licence named. Changes: each loop was brought to one loudness with the others
+and saved as Ogg Vorbis; two of them fade for 4 ms at each end. The musicians
+do not endorse this game or its use of their work.
+
+"Snowland Town" by Matthew Pablo, www.matthewpablo.com
+  music/work_snowland.ogg, from
+  https://opengameart.org/content/snowland-town
+  Licensed under CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+
+"Pleasant Creek" by Matthew Pablo, www.matthewpablo.com
+  music/work_pleasant_creek.ogg, from
+  https://opengameart.org/content/pleasant-creek
+  Licensed under CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+
+"Epic Departure [v2]" by Of Far Different Nature, https://fardifferent.carrd.co/
+  music/fight_epic_departure.ogg, from
+  https://opengameart.org/content/essentials-pack-for-fantasy-games-loop-box-3-orchestral-soundtracks-for-rpgs-and-adventures
+  Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+"Medieval: The Old Tower Inn" by RandomMind
+  music/work_old_tower_inn.ogg, from
+  https://opengameart.org/content/medieval-the-old-tower-inn
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Medieval: King's Feast" by RandomMind
+  music/home_kings_feast.ogg, from
+  https://opengameart.org/content/medieval-kings-feast
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Medieval: Minstrel Dance" by RandomMind
+  music/home_minstrel_dance.ogg, from
+  https://opengameart.org/content/medieval-minstrel-dance
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Determined Pursuit (epic orchestra loop)" by Emma_MA
+  music/fight_determined_pursuit.ogg, from
+  https://opengameart.org/content/determined-pursuit-epic-orchestra-loop
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/

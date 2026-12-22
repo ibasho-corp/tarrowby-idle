@@ -68,14 +68,15 @@ are not.
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
 | Their groups | Body, Mind, Soul | **Brawn, Wits, Spirit** |
 | Skill display names | Miscellaneous items, Cartography, Meditating, Dairy food making | **Tools, Mapmaking, Meditation, Dairy** |
+| The weapon, shield and fighting-style skills (the set and its small / medium / large / huge ladder) | Small, Large, Huge axe; Two handed sword; Small, Medium, Large maul; Huge club; Long spear; Butchering knife; Small, Medium, Large wooden and metal shield; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Taunting | **Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Skinning knife; Wooden buckler, Round shield, Tall shield, Iron buckler, Heater shield, Tower shield; Footwork, Onslaught, Guard, Bare hands; Shield blows; Goading** since ticket 0512 (proposed; Nick to confirm, open question Q20). Every skill and its id stay |
 | Rarity moment | "Moment of inspiration" | **Spark** |
 | Sleep bonus | Sleep bonus | **Rested** |
-| Affinities | Affinity | **Knack** |
-| Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Vigour, Staple, Richness, Sinew** |
+| Affinities | Affinity | **Talent** |
+| Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Carbs, Protein, Fat, Vitamins** (plain words, a set of our own; Nick, 2026-12-21) |
 | Cooking hints | Lore | **Taste** |
 | Achievements | Journal | **Ledger** |
 | Settlement | Deed, settlement, village | **Homestead** |
-| Rarity tiers (the set) | rare, supreme, fantastic | working labels for now; proposed display names **Rare, Masterwork, Fabled** (see open questions) |
+| Rarity tiers (the set) | rare, supreme, fantastic | shown as **Rare, Masterwork, Fabled** since ticket 0511 (proposed; Nick to confirm, open question Q14); `supreme` and `fantastic` stay as ids in code and saves |
 | Creature types | fierce, angry, raging, slow, greenish, lurking, sly, hardened, scared, diseased, champion... [verify] | **Young, Hardy, Wary, Frenzied, Sickly, Old, Alpha** |
 | Deities | Fo, Magranon, Vynora, Libila, and the demigods and ascended | **Tavra, Sevrine, Oskeld, Vosk** (no one-to-one mapping: two light, one neutral, one dark) |
 | Divine places and events | Valrei, Altar of Three, Bone Altar, Hunt of the Ancients | none |
@@ -118,9 +119,9 @@ distance, Archaeology could become **Delving**.
 | **QL** | quality level, 0-100, on every item |
 | **Spark** | a short window in which work can come out rare |
 | **Rested** | stored double skill gain, earned while away past the cap |
-| **Knack** | +10% gain to one skill: timed from meals, or permanent |
+| **Talent** | +10% gain to one skill: timed from meals, or permanent |
 | **Nourishment** | how well fed you are; a small gain bonus to every skill |
-| **Vigour, Staple, Richness, Sinew** | the four food values |
+| **Carbs, Protein, Fat, Vitamins** | the four food values |
 | **Familiarity** | per-action skill from repetition, 0-100, never spent |
 | **Work orders** | the action queue |
 | **Homestead** | your base: projects, stations, storage, the notice board |
@@ -154,3 +155,31 @@ distance, Archaeology could become **Delving**.
 the agent's research notes on the source MMO (§16, the rename list) and on Melvor Idle's UX (§5) (the lists of
 what not to copy), [`roster.md`](roster.md) §2 (the characteristic
 labels). Every proposed name here is new and Nick may replace any of them.
+
+## 5. Item descriptions
+
+> "for some of the item descriptions they are obviously AI written"
+
+(Nick, 2026-12-21, after playing the first build. The rules are the agent's.)
+
+- Say what the thing is for, first. A player reads it to decide whether to
+  keep or sell it.
+- Short, plain words, one or two sentences, about 60 characters at most.
+- No jokes and no asides, above all not a short one tacked on as a second
+  sentence. Nick, 2026-12-21, on "From a moss bear. Yours are shorter.":
+  "this is a Claude-ism and I hate it".
+- Not: objects with feelings ("waiting for a shaft"), "the stuff of", a wise
+  closing line, two halves that balance, three things in a row for rhythm.
+- The same goes for every other word in the game: the guide, the menus, the
+  reports. A goal is what to do ("Mine iron ore"), its line where to do it.
+  Nick, 2026-12-22, on "Into the hill": "this reads weird should just be mine
+  iron ore or smth".
+- Use the word other idle games use where there is one ("Max offline
+  progress", "Notifications", "Critical hit").
+- A skill's cards count in its own word where there is a plain one: "Mined /
+  hr", "Chopped / hr"; "Items / hr" for the rest. A new skill adds its word
+  (`made.<skill>`).
+- One set, one pattern: four tool heads may say the same thing four times.
+- Every fact is true in the game today: a use it doesn't have isn't promised.
+- Other games are read for how short and plain they are; no line is taken or
+  reworded from one.

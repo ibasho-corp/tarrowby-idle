@@ -1,0 +1,27 @@
+# The slice: what a player can do
+
+Status: Proposed by the agent, 2026-12-21; Nick to confirm at the playtest
+
+What the first demo holds (ticket 0601). `crates/game/tests/demo.rs` plays
+it from end to end.
+
+| A player can | Where |
+| --- | --- |
+| Follow the guide from the first log to the first fight, or put it away | the note in the sidebar |
+| Fell birch, then pine (Woodcutting 5) and oak (15) | Woodcutting |
+| Dig rock and iron, then tin (Mining 5) and copper (8) | Mining |
+| Smelt three metals; smith nails and tool heads; fit heads to handles and shafts | Smithing |
+| Saw planks, carve handles and shafts, nail crates together (Carpentry 5) | Carpentry |
+| See the quality of everything made, and what sets it | every card and recipe |
+| Search, sort by tab, lock and sell what is held | Bank |
+| Buy tools and more bank slots; take a crude hatchet or pickaxe for nothing when one breaks | Shop |
+| Fight four creatures at the treeline, flee when too hurt, heal, go back | Combat |
+| See every skill, characteristic, arm and tool, and where each rises | Character, Arms, Tools |
+| Read what happened | Log |
+| Leave: up to 12 hours go on without them, and a report says what came of it | the away report |
+| Set the volumes and the notices, fill the screen, export and import the save | Settings |
+| Save, quit and go on later; the game saves by itself every twenty seconds | Menu, the title |
+
+Not in it: improving an item, food, armour, falling in a fight (the
+character flees first), work orders, and every other skill of the
+[roster](roster.md).

@@ -1,0 +1,11 @@
+// You fall: a long note going down.
+(
+    wave: Triangle,
+    hz: 330,
+    to_hz: 98,
+    attack_ms: 20,
+    hold_ms: 200,
+    fade_ms: 1300,
+    volume: 46,
+    vibrato: (hz: 5, percent: 2),
+)

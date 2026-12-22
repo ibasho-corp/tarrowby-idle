@@ -1,16 +1,28 @@
 //! A sheet of passive skills (architecture §13.9): the Arms and Tools
 //! pages, whose skills gain from use elsewhere (a weapon's in a fight, a
-//! tool's in the work it does). Read-only: each hosted skill with its
-//! whole points, its decimals and a bar of its fraction, grouped under
-//! the page's tabs, so every one shows at once with nothing to click.
+//! tool's in the work it does), grouped under the page's tabs. A click
+//! picks a skill, and the sheet beside them ([`SkillDetail`]) tells of it:
+//! its level, what is held for it, and where it rises, a click away. The
+//! character page's skill tree has the same sheet.
 
-use rules::Sim;
-use rules::ids::{PageId, SkillId};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rules::content::kinds::page::PageLayout;
+use rules::ids::{InstanceId, PageId, SkillId};
+use rules::units::Ql;
+use rules::{ActionId, Sim};
 use serde::Serialize;
+use shuyi::ui::input::PointerInput;
 
-use super::{SkillRow, skill_row};
+use super::cards::item_of;
+use super::{Place, SkillRow, begun, item_name, next, skill_row, tabs};
 use crate::fmt::Fmt;
+use crate::shell::intent::{Intent, PageRef, SelectRef};
+use crate::shell::state::UiState;
+use crate::skin::{ql_band, widget};
 use crate::text::Text;
+use crate::view::IconRef;
+use crate::view::sidebar;
 
 /// A group of a sheet: one of the page's tabs and its skills.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -28,8 +40,58 @@ pub struct SheetGroup {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SheetView {
-    /// The groups, in the page's order.
+    /// The groups, in the page's order: those of skills that have begun.
     pub groups: Vec<SheetGroup>,
+    /// How these skills rise.
+    pub about: String,
+    /// What a click on one does.
+    pub pick: String,
+    /// The first of those that haven't begun, and what they are headed.
+    pub next: Vec<SkillRow>,
+    /// Their heading, which counts them all.
+    pub next_title: String,
+    /// The best tool or weapon held for each skill that one raises, by the
+    /// skill's id.
+    pub held: BTreeMap<String, HeldView>,
+    /// The names of the pages each skill rises on, by the skill's id.
+    pub rises: BTreeMap<String, Vec<String>>,
+    /// The skill picked.
+    pub detail: Option<SkillDetail>,
+}
+
+/// A tool or weapon held.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct HeldView {
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its quality, as text.
+    pub ql: String,
+    /// Its quality's band ([`crate::skin::ql_band`]).
+    pub band: u8,
+    /// How worn it is.
+    pub damage: String,
+}
+
+/// A skill told of on the sheet beside the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SkillDetail {
+    /// The skill.
+    pub skill: SkillRow,
+    /// What is held for it.
+    pub held: Option<HeldView>,
+    /// The labels of its quality and its wear.
+    pub labels: [String; 2],
+    /// What the best thing held is headed, or that there is none.
+    pub held_title: String,
+    /// What the places it rises are headed.
+    pub rises_title: String,
+    /// The pages it rises on, each with its icon and its name: a click goes
+    /// there.
+    pub rises: Vec<(IconRef, String, Place)>,
 }
 
 impl SheetView {
@@ -41,32 +103,224 @@ impl SheetView {
     }
 }
 
-/// The sheet of page `page` in `sim`'s world: each tab's skills, then the
-/// hosted skills no tab names.
-pub fn build(sim: &Sim, page: PageId, text: &Text<'_>, fmt: &Fmt) -> SheetView {
+/// The sheet of page `page` in `sim`'s world, looked at as `ui` says: each
+/// tab's skills, then the hosted skills no tab names.
+pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> SheetView {
     let def = sim.content.pages.get(page);
+    let begun = begun(sim);
     let row = |&skill: &SkillId| skill_row(sim, skill, 0, text, fmt);
-    let mut groups: Vec<SheetGroup> = def
-        .tabs
-        .iter()
-        .map(|tab| SheetGroup {
-            id: tab.id.clone(),
-            name: text.get(&format!("tab.{}.{}", def.id, tab.id)),
-            skills: tab.skills.iter().map(row).collect(),
-        })
-        .collect();
-    let rest: Vec<SkillRow> = def
-        .hosts
-        .iter()
-        .filter(|s| !def.tabs.iter().any(|t| t.skills.contains(s)))
-        .map(row)
-        .collect();
-    if !rest.is_empty() {
-        groups.push(SheetGroup {
-            id: String::new(),
-            name: String::new(),
-            skills: rest,
-        });
+    let open = |skill: &&SkillId| begun.contains(skill);
+    let tabbed = def.tabs.iter().map(|tab| {
+        let name = text.get(&format!("tab.{}.{}", def.id, tab.id));
+        (tab.id.clone(), name, tab.skills.clone())
+    });
+    let rest = def.hosts.iter().copied();
+    let rest = rest.filter(|s| !def.tabs.iter().any(|t| t.skills.contains(s)));
+    let rest = (String::new(), String::new(), rest.collect::<Vec<_>>());
+    let mut ids = Vec::new();
+    let mut groups = Vec::new();
+    for (id, name, skills) in tabbed.chain([rest]) {
+        let shown: Vec<SkillId> = skills.iter().filter(open).copied().collect();
+        if !shown.is_empty() {
+            let skills = shown.iter().map(row).collect();
+            groups.push(SheetGroup { id, name, skills });
+            ids.extend(shown);
+        }
     }
-    SheetView { groups }
+    // The weapon in hand's skill until another is picked.
+    let swung = rules::combat::weapon(&sim.content, &sim.world).and_then(|(id, _)| {
+        let item = sim.world.bank.instances.get(&id)?.item;
+        let weapon = sim
+            .content
+            .items
+            .get(item)
+            .equip
+            .as_ref()?
+            .weapon
+            .as_ref()?;
+        ids.iter().position(|&s| s == weapon.skill)
+    });
+    let (next, next_title) = next(sim, def.hosts.iter().copied(), text, fmt);
+    let held = held(sim);
+    SheetView {
+        groups,
+        about: text.get("sheet.about"),
+        pick: text.get("sheet.pick"),
+        next,
+        next_title,
+        rises: ids.iter().map(|&s| rises_names(sim, s, text)).collect(),
+        detail: picked(sim, &ids, swung.unwrap_or(0), ui, text, fmt),
+        held: held
+            .iter()
+            .map(|(&skill, &id)| {
+                let id = held_view(sim, id, text, fmt);
+                (sim.content.skills.get(skill).id.clone(), id)
+            })
+            .collect(),
+    }
+}
+
+/// The skill of `ids` that `ui` has picked on its page, else the one at
+/// `first`, told of.
+pub fn picked(
+    sim: &Sim,
+    ids: &[SkillId],
+    first: usize,
+    ui: &UiState,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<SkillDetail> {
+    let at = ui.selection.get(&ui.page).map_or(first, |&i| i.into());
+    let &skill = ids.get(at).or(ids.first())?;
+    let held = family(sim, skill)
+        .iter()
+        .filter_map(|s| held(sim).get(s).copied())
+        .max_by_key(|id| sim.world.bank.instances.get(id).map(|i| i.ql));
+    let title = if held.is_some() {
+        "sheet.held"
+    } else {
+        "sheet.held_none"
+    };
+    Some(SkillDetail {
+        skill: skill_row(sim, skill, 0, text, fmt),
+        held: held.map(|id| held_view(sim, id, text, fmt)),
+        labels: [text.get("bank.fact.quality"), text.get("bank.fact.damage")],
+        held_title: text.get(title),
+        rises_title: text.get("sheet.rises"),
+        rises: rises(sim, skill)
+            .into_iter()
+            .map(|(page, place)| {
+                let icon = sim.content.pages.get(page).icon.clone();
+                let name = text.get(&format!("page.{}", place.page));
+                (IconRef::new(icon), name, place)
+            })
+            .collect(),
+    })
+}
+
+/// `skill` and every skill under it.
+fn family(sim: &Sim, skill: SkillId) -> Vec<SkillId> {
+    let mut all = vec![skill];
+    let mut at = 0;
+    while let Some(&parent) = all.get(at) {
+        let skills = sim.content.skills.iter();
+        all.extend(
+            skills
+                .filter(|(_, d)| d.parent == Some(parent))
+                .map(|(id, _)| id),
+        );
+        at += 1;
+    }
+    all
+}
+
+/// The pages `skill`, or one under it, rises on, in the sidebar's order,
+/// each with the first work there that raises it: by being its skill, or by
+/// a tool that trains it; a weapon's and the fighter's own rise in a fight.
+fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
+    let content = &sim.content;
+    let all = family(sim, skill);
+    let mut tools = BTreeSet::new();
+    let mut fights = [content.tuning.combat.fighting, content.tuning.combat.normal]
+        .iter()
+        .flatten()
+        .any(|s| all.contains(s));
+    for (_, item) in content.items.iter() {
+        let tool = item.tool.as_ref();
+        tools.extend(
+            tool.filter(|t| t.skill.is_some_and(|s| all.contains(&s)))
+                .map(|t| t.kind),
+        );
+        let weapon = item.equip.as_ref().and_then(|e| e.weapon.as_ref());
+        fights |= weapon.is_some_and(|w| all.contains(&w.skill));
+    }
+    let raises = |id: ActionId| {
+        let def = content.actions.get(id);
+        all.contains(&def.skill) || def.tool.as_ref().is_some_and(|t| tools.contains(&t.kind))
+    };
+    let mut out: Vec<(PageId, Place)> = Vec::new();
+    for (id, page) in content
+        .pages
+        .iter()
+        .filter(|(_, p)| sidebar::visible(sim, p))
+    {
+        let at = match page.layout {
+            PageLayout::Sheet | PageLayout::Character => None,
+            PageLayout::Combat => fights.then(|| (0, String::new())),
+            _ => (0u8..)
+                .zip(tabs(sim, page))
+                .find_map(|(tab, (_, actions))| {
+                    let action = actions.into_iter().find(|&a| raises(a))?;
+                    Some((tab, content.actions.get(action).id.clone()))
+                }),
+        };
+        out.extend(at.map(|(tab, action)| {
+            let page = page.id.clone();
+            (id, Place { page, tab, action })
+        }));
+    }
+    out.sort_by_key(|&(id, _)| {
+        let page = content.pages.get(id);
+        (content.groups.get(page.group).sort, page.sort)
+    });
+    out
+}
+
+/// The id of `skill` and the names of the pages it rises on.
+fn rises_names(sim: &Sim, skill: SkillId, text: &Text<'_>) -> (String, Vec<String>) {
+    let names = rises(sim, skill).into_iter();
+    let names = names.map(|(_, place)| text.get(&format!("page.{}", place.page)));
+    (sim.content.skills.get(skill).id.clone(), names.collect())
+}
+
+/// The best tool or weapon `sim`'s character holds for each skill one
+/// raises.
+fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
+    let mut best: BTreeMap<SkillId, (Ql, InstanceId)> = BTreeMap::new();
+    for (&id, inst) in &sim.world.bank.instances {
+        let def = sim.content.items.get(inst.item);
+        let tool = def.tool.as_ref().and_then(|t| t.skill);
+        let weapon = def.equip.as_ref().and_then(|e| e.weapon.as_ref());
+        let raises = tool.into_iter().chain(weapon.map(|w| w.skill));
+        for skill in raises.collect::<BTreeSet<_>>() {
+            let had = best.entry(skill).or_insert((inst.ql, id));
+            *had = (*had).max((inst.ql, id));
+        }
+    }
+    best.into_iter()
+        .map(|(skill, (_, id))| (skill, id))
+        .collect()
+}
+
+/// The tool or weapon `id` of `sim`'s bank.
+fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView {
+    let Some(inst) = sim.world.bank.instances.get(&id) else {
+        return HeldView::default();
+    };
+    HeldView {
+        name: item_name(&sim.content, inst.item, text),
+        icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
+        ql: fmt.ql(inst.ql.0),
+        band: ql_band(inst.ql.0),
+        damage: fmt.ql(inst.damage.0),
+    }
+}
+
+/// What the pointer asks of `count` skills and the sheet `detail` beside
+/// them: a skill to be told of, or to go where it rises.
+pub fn input(count: usize, detail: Option<&SkillDetail>, pointer: &PointerInput) -> Vec<Intent> {
+    if let Some(n) = item_of(pointer.clicked, widget::RECIPE).filter(|&n| n < count) {
+        let n = u16::try_from(n).unwrap_or(u16::MAX);
+        return vec![Intent::Select(SelectRef::Body(n))];
+    }
+    let to = item_of(pointer.clicked, widget::BUTTON).and_then(|n| detail?.rises.get(n));
+    to.map(|(_, _, place)| {
+        if place.action.is_empty() {
+            Intent::Open(PageRef::from_id(&place.page))
+        } else {
+            Intent::Go(place.clone())
+        }
+    })
+    .into_iter()
+    .collect()
 }

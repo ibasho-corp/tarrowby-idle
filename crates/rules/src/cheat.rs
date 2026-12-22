@@ -7,7 +7,7 @@ use crate::event::{Event, Sink};
 use crate::ids::{ItemId, SkillId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Rarity, StackKey};
+use crate::state::{Instance, Rarity, StackKey};
 use crate::units::{Pts, Ql};
 
 /// What a test or a tool asks for.
@@ -29,6 +29,20 @@ pub enum CheatCmd {
         skill: SkillId,
         /// Its points.
         to: Pts,
+    },
+    /// Puts `count` of `item` in the bank as they are described: their
+    /// rarity and, for instances, their damage, which no grant gives.
+    Stock {
+        /// The item.
+        item: ItemId,
+        /// Their rarity.
+        rarity: Rarity,
+        /// How many.
+        count: u32,
+        /// Their quality.
+        ql: Ql,
+        /// An instance's damage.
+        damage: Ql,
     },
 }
 
@@ -79,6 +93,38 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 return Err(Refusal::Unknown);
             };
             *points = to.min(Pts::MAX);
+            Ok(())
+        }
+        CheatCmd::Stock {
+            item,
+            rarity,
+            count,
+            ql,
+            damage,
+        } => {
+            if item.0 >= sim.content.items.len() {
+                return Err(Refusal::Unknown);
+            }
+            let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
+            let world = &mut sim.world;
+            if sim.content.items.get(item).stack {
+                let tier = world.bank.tier_of(item, ql);
+                if !world.bank.has_room_for(StackKey { item, rarity, tier }) {
+                    return Err(Refusal::BankFull);
+                }
+                world.bank.put(item, rarity, u64::from(count), ql);
+                return Ok(());
+            }
+            if !world.bank.has_room_for_instances(u64::from(count)) {
+                return Err(Refusal::BankFull);
+            }
+            for _ in 0..count {
+                let id = world.new_instance();
+                let mut made = Instance::new(item, ql);
+                made.rarity = rarity;
+                made.damage = damage.min(Ql::MAX);
+                world.bank.instances.insert(id, made);
+            }
             Ok(())
         }
     }

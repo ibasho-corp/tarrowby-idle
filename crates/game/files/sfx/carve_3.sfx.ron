@@ -1,0 +1,11 @@
+// The knife along the grain (3 of 3).
+(
+    wave: Noise,
+    hz: 1750,
+    to_hz: 2700,
+    attack_ms: 25,
+    hold_ms: 15,
+    fade_ms: 60,
+    volume: 22,
+    seed: 12,
+)

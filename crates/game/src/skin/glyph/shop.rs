@@ -1,41 +1,66 @@
-//! The glyph skin's shop painter (ticket 0406): the shops as tabs
-//! (`TAB`), the purse, the offers as rows (`OFFER`, whose item is the
-//! offer's place) with their price, growth and stock, and an open quantity
-//! picker in the page's middle (`MODAL`, one per button) with its close
-//! mark, the page dimmed under it.
+//! The shop's painter (ticket 0508): under the trader's painted cart, the
+//! shops as tabs (`TAB`; one shop is its name alone) and its words; then the
+//! offers as patches of leather on the bench, three to a row (`OFFER`, whose
+//! item is the offer's place), each its tray, its words, its price and a
+//! button; and an open quantity picker in the page's middle, a patch with
+//! the counts as tags and the price against the purse (`MODAL`, one per
+//! button) and its close mark, the page dimmed under it.
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect};
+use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
+use super::bank::{press, price};
 use super::modal::{DIM, close_mark};
-use super::shell::{button, cols, print_to};
-use crate::pages::shop::{OfferView, ShopView};
-use crate::shell::layout::{Region, Size};
+use crate::pages::shop::{BUY, OfferView, QuantityPick, ShopView};
+use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
+use crate::skin::space::{BUTTON, GAP, LINE, MARGIN, PAD, S1, S2, S3, S4, TAB};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Touch, widget};
 use crate::view::ScrollView;
 
-/// The price column's width.
-const PRICE_COLS: i32 = 16;
-/// The growth column's width.
-const GROWTH_COLS: i32 = 14;
-/// The stock column's width.
-const STOCK_COLS: i32 = 10;
-/// An offer's rows: its own, and why it can't be bought.
-const OFFER_ROWS: i32 = 2;
-/// An offer's icon, in cells: 32 pixels square, over both its rows.
-const ICON: (i32, i32) = (4, 2);
-/// The picker's size in cells.
-const PICK: (i32, i32) = (64, 9);
+/// Offers in a row.
+const COLS: usize = 3;
+/// The least an offer's card is tall.
+const CARD_H: i32 = 204;
+/// An offer's tray, its icon at five times its size in it.
+const TRAY: i32 = 96;
+/// Between a hundred of a coin and one of the next.
+const IS: &str = "=";
+/// The picker's size.
+const PICK: (i32, i32) = (520, 288);
 
-/// How many offers `body` (the page's inside) shows, and how many there
-/// are.
-pub fn rows(view: &ShopView, body: &Region) -> (usize, usize) {
-    let list = (body.cells.h - 2) / OFFER_ROWS;
-    (usize::try_from(list.max(0)).unwrap_or(0), view.offers.len())
+/// The offers' part of the page `body` is the inside of: under the line
+/// with the shop's name, in whole cells for the scroll bar.
+fn list_of(body: &Region) -> Region {
+    let (cw, ch) = body.cell;
+    let r = body.cells;
+    // The page's frame is a row and two columns; the cards need none.
+    let page = Rect::new(r.x - 2, r.y - 1, r.w + 4, r.h + 2);
+    let side = MARGIN / cw;
+    let top = (S2 + TAB + ch - 1) / ch;
+    Region::new(
+        Rect::new(
+            page.x + side,
+            page.y + top,
+            (page.w - 2 * side).max(0),
+            (page.h - top - 1).max(0),
+        ),
+        body.cell,
+    )
 }
 
-/// Paints `view` in the page's region `page` (its frame included).
+/// How many rows of offers `body` (the page's inside) shows, and how many
+/// there are.
+pub fn rows(view: &ShopView, body: &Region) -> (usize, usize) {
+    let shown = (list_of(body).px().h + GAP) / (CARD_H + GAP);
+    (
+        usize::try_from(shown.max(1)).unwrap_or(1),
+        view.offers.len().div_ceil(COLS),
+    )
+}
+
+/// Paints `view` in the page's region `page`.
 // check-text: not a data name, the view's words in the player's language
 pub fn paint(
     skin: &dyn Skin,
@@ -45,92 +70,207 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let inner = page.framed();
-    let parts = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
-    let top = parts[0].cells;
-    let mut x = top.x;
-    for (i, tab) in view.tabs.iter().enumerate() {
-        let w = cols(&tab.label) + 2;
-        let cells = Region::new(Rect::new(x, top.y, w, 1), inner.cell);
-        let shown = usize::from(view.tab) == i;
-        let ink = if shown {
-            buf.fill_rect(
-                cells.cells,
-                Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Ochre)),
-            );
-            Ink::Ground
-        } else {
-            Ink::Text
-        };
-        buf.print_fg(x + 1, top.y, &tab.label, look.ink(ink));
-        target(buf, &cells, widget::TAB, u32::try_from(i).unwrap_or(0));
-        x += w + 1;
-    }
-    let coins_x = (top.x + top.w - cols(&view.coins)).max(x);
-    buf.print_fg(coins_x, top.y, &view.coins, look.ink(Ink::Ochre));
-    let list = super::scroll::paint(Bar::Page, scroll, &parts[2], look, buf);
-    let first = usize::from(scroll.first);
-    let shown = usize::from(scroll.shown);
-    for (i, offer) in view.offers.iter().enumerate().skip(first).take(shown) {
-        let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * OFFER_ROWS;
-        let row = Region::new(
-            Rect::new(list.cells.x, y, list.cells.w, OFFER_ROWS),
-            list.cell,
+    let px = page.px();
+    let mut kit = Kit::new(skin, look, buf);
+    // The cards lie on the bench, not on the page's leather.
+    kit.bench(px);
+    let (x, right) = (px.x + MARGIN, px.x + px.w - MARGIN);
+    let line = Rect::new(x, px.y + S1, right - x, TAB);
+    let end = if let [only] = view.tabs.as_slice() {
+        let y = kit.middle(Face::Name, line);
+        kit.text(Face::Name, &only.label, x, y, Ink::Copper) + S3
+    } else {
+        let named = (0..).zip(&view.tabs);
+        let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
+        kit.tabs(named, (x, line.y), right) + S2
+    };
+    // What a copper is worth, at the line's end: every price is in the two.
+    let y = kit.middle(Face::Note, line) + 2;
+    let one = crate::fmt::COIN_STEP;
+    let (count, is) = (one.to_string(), kit.width(Face::Body, IS));
+    let w = kit.width(Face::Body, &count) + is + kit.coins_width(Face::Body, one);
+    let rate = right - w - S4 - S1;
+    let at = kit.text(Face::Body, &count, rate, y - 1, Ink::Tan) + 3;
+    let at = kit.iron_coin(Face::Body, at, y - 1) + S1;
+    let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
+    kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
+    let about = kit.fitted(Face::Note, &view.about, rate - S3 - end);
+    kit.text(Face::Note, &about, end, y, Ink::Tan);
+
+    let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(&page.framed()), look, buf);
+    let at = list.px();
+    let shown = i32::from(scroll.shown).max(1);
+    let cols = i32::try_from(COLS).unwrap_or(1);
+    // The scroll bar's room is a gap too.
+    let w = (at.w - (cols - 1) * GAP) / cols / 2 * 2;
+    let h = ((at.h + GAP) / shown - GAP).clamp(CARD_H, CARD_H + S3) / 2 * 2;
+    let mut kit = Kit::new(skin, look, buf);
+    let first = usize::from(scroll.first) * COLS;
+    let most = usize::try_from(shown).unwrap_or(1) * COLS;
+    for (n, (i, offer)) in (0..).zip(view.offers.iter().enumerate().skip(first).take(most)) {
+        let card = Rect::new(
+            at.x + n % cols * (w + GAP),
+            at.y + n / cols * (h + GAP),
+            w,
+            h,
         );
-        offer_row(skin, offer, &row, look, buf);
-        target(buf, &row, widget::OFFER, u32::try_from(i).unwrap_or(0));
+        offer_card(
+            &mut kit,
+            offer,
+            &view.quality,
+            card,
+            u32::try_from(i).unwrap_or(0),
+        );
     }
     if let Some(pick) = &view.pick {
         // The shell paints what stays lit (the sidebar, the header) after.
-        buf.fade(DIM);
-        let r = page.centered(PICK.0, PICK.1);
-        skin.frame(FrameKind::Modal, &r, look, buf);
-        target(buf, &r, widget::MODAL, hit::BOX);
-        close_mark(&pick.close, &r, look, buf);
-        let inner = r.inset(1);
-        let (x, end) = (inner.cells.x + 1, inner.right());
-        print_to(buf, x, inner.cells.y, end, &pick.name, look.ink(Ink::Ochre));
-        print_to(
-            buf,
-            x,
-            inner.cells.y + 2,
-            end,
-            &pick.total,
-            look.ink(Ink::Text),
+        kit.buf.fade(DIM);
+        let offer = view.offers.iter().find(|o| o.place == pick.offer);
+        let at = Rect::new(
+            px.x + (px.w - PICK.0) / 2,
+            px.y + (px.h - PICK.1) / 2,
+            PICK.0,
+            PICK.1,
         );
-        let mut bx = x;
-        let y = inner.bottom() - 2;
-        for (i, b) in pick.buttons.iter().enumerate() {
-            let item = u32::try_from(i).unwrap_or(hit::BOX);
-            bx = button(b, (bx, y, end), (widget::MODAL, item), look, buf) + 1;
-        }
+        picker(look, &mut kit, pick, offer, at);
     }
 }
 
-/// One offer in its rows `r`: icon, name, then price, growth and stock
-/// right-aligned in their columns; why it can't be bought under it.
+/// An item's tray over `r` with its icon.
+fn tray(kit: &mut Kit<'_>, offer: &OfferView, r: PxRect) {
+    kit.item(&offer.icon.id, !offer.enabled, r, Rim::Common);
+}
+
+/// Offer `item` on its card `r`: its tray, then its name, its quality and
+/// its words beside it; under a rule its price, what limits it or why it
+/// can't be bought, and the button that opens its picker.
 // check-text: not a data name, the view's words in the player's language
-fn offer_row(skin: &dyn Skin, offer: &OfferView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let (x, y, end) = (r.cells.x, r.cells.y, r.right());
-    let spent = (!offer.enabled).then_some(Ink::Ash);
-    let icon = Rect::new(x + 1, y, ICON.0, ICON.1);
-    icon_over(skin, &offer.icon.id, spent, icon, look, buf);
-    let tx = x + ICON.0 + 2;
-    let cols_start = end - PRICE_COLS - GROWTH_COLS - STOCK_COLS;
-    let name_ink = if offer.enabled { Ink::Text } else { Ink::Ash };
-    print_to(buf, tx, y, cols_start - 1, &offer.name, look.ink(name_ink));
-    let right = |buf: &mut GlyphBuffer, at: i32, w: i32, text: &str, ink: Ink| {
-        let tx = (at + w - cols(text) - 1).max(at);
-        print_to(buf, tx, y, at + w, text, look.ink(ink));
+fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, item: u32) {
+    let kind = if offer.enabled {
+        Patch::Rest
+    } else {
+        Patch::Locked
     };
-    right(buf, cols_start, PRICE_COLS, &offer.price, Ink::Ochre);
-    if let Some(growth) = &offer.growth {
-        right(buf, cols_start + PRICE_COLS, GROWTH_COLS, growth, Ink::Dim);
+    kit.patch(r, kind);
+    tray(kit, offer, Rect::new(r.x + PAD, r.y + PAD, TRAY, TRAY));
+    let x = r.x + PAD + TRAY + S3;
+    let w = r.x + r.w - S3 - x;
+    let mut y = r.y + PAD - S1;
+    let ink = if offer.enabled {
+        Ink::Parchment
+    } else {
+        Ink::Ash
+    };
+    let name = kit.fitted(Face::Name, &offer.name, w);
+    kit.text(Face::Name, &name, x, y, ink);
+    y += kit.line_height(Face::Name);
+    if let Some((ql, band)) = &offer.ql {
+        let end = kit.quality(Face::Body, *band, ql, x - 2, y);
+        kit.text(Face::Note, quality, end + S2 - 2, y + 1, Ink::Dim);
+        y += kit.line_height(Face::Body) + 2;
     }
     if let Some(stock) = &offer.stock {
-        right(buf, end - STOCK_COLS, STOCK_COLS, stock, Ink::Dim);
+        kit.text(Face::Note, stock, x, y, Ink::Tan);
+        y += kit.line_height(Face::Note) + S1;
     }
-    if let Some(why) = &offer.why {
-        print_to(buf, tx, y + 1, cols_start - 1, why, look.ink(Ink::Danger));
+    let foot = r.y + r.h - PAD - BUTTON;
+    let words = Rect::new(x, y, w, foot - S3 - y);
+    kit.text_wrapped(Face::Note, &offer.about, words, Ink::Dim);
+
+    kit.rule(r.x + PAD, foot - S3 - 2, r.w - 2 * PAD);
+    let label = kit.button_width(&offer.buy) + S3;
+    let button = Rect::new(r.x + r.w - PAD - label, foot, label, BUTTON);
+    let face = if offer.enabled {
+        Press::Main
+    } else {
+        Press::Off
+    };
+    kit.button(&offer.buy, button, face, (widget::OFFER, item));
+    let left = r.x + PAD;
+    let line = Rect::new(left, foot, 0, BUTTON);
+    // In the body's face: the display one's figures are old ones, whose 0
+    // reads as an o.
+    let y = kit.middle(Face::Body, line);
+    let price = if offer.enabled { Ink::Ochre } else { Ink::Ash };
+    let end = kit.coins(Face::Body, offer.iron, (line.x, y), price);
+    // Why it can't be bought, or how the price grows, beside it.
+    let note = match (&offer.why, &offer.growth) {
+        (Some(why), _) => Some((why, Ink::Danger)),
+        (None, growth) => growth.as_ref().map(|g| (g, Ink::Dim)),
+    };
+    if let Some((note, ink)) = note {
+        let room = button.x - S2 - end - S2;
+        let note = kit.fitted(Face::Note, note, room);
+        let y = kit.middle(Face::Note, line) + 1;
+        kit.text(Face::Note, &note, end + S2, y, ink);
+    }
+    // The card last: the pointer over any of it lights it whole.
+    kit.buf.hit(r, widget::OFFER, item);
+}
+
+/// The quantity picker `pick` over `r`, `offer` what it buys.
+// check-text: not a data name, the view's words in the player's language
+fn picker(
+    look: &Look,
+    kit: &mut Kit<'_>,
+    pick: &QuantityPick,
+    offer: Option<&OfferView>,
+    r: PxRect,
+) {
+    kit.clear(r);
+    kit.patch(r, Patch::Rest);
+    kit.buf.hit(r, widget::MODAL, hit::BOX);
+    close_mark(kit, &pick.close, r);
+    if let Some(offer) = offer {
+        tray(kit, offer, Rect::new(r.x + PAD, r.y + PAD, TRAY, TRAY));
+    }
+    let x = r.x + PAD + TRAY + S3;
+    let mut y = r.y + PAD - S1;
+    let room = r.x + r.w - MARGIN - 44 - x;
+    let name = kit.fitted(Face::Head, &pick.name, room);
+    kit.text(Face::Head, &name, x, y, Ink::Copper);
+    y += kit.line_height(Face::Head);
+    if let Some((ql, band)) = offer.and_then(|o| o.ql.as_ref()) {
+        kit.quality(Face::Body, *band, ql, x - 2, y);
+    }
+    // The counts are a choice: tags, the one picked lit.
+    let (counts, ends) = pick
+        .buttons
+        .split_at(usize::from(BUY).min(pick.buttons.len()));
+    let y = r.y + PAD + TRAY - TAB;
+    let mut at = x;
+    for (item, b) in (0..).zip(counts) {
+        let w = kit.button_width(&b.label);
+        let tag = Rect::new(at, y, w, TAB);
+        kit.tag(tag, b.lit);
+        let ink = match (b.enabled, b.lit) {
+            (false, _) => Ink::Ash,
+            (true, true) => Ink::Parchment,
+            (true, false) => Ink::Tan,
+        };
+        let held = b.enabled && look.touch(widget::MODAL, item) == Touch::Down;
+        let top = kit.middle(Face::Body, tag) - 1 + if held { 2 } else { 0 };
+        kit.text_center(Face::Body, &b.label, tag, top, ink);
+        kit.buf.hit(tag, widget::MODAL, item);
+        at += w + S2;
+    }
+    let mut y = r.y + PAD + TRAY + S3;
+    kit.rule(r.x + PAD, y, r.w - 2 * PAD);
+    y += S2;
+    for (n, fact) in pick.facts.iter().enumerate() {
+        let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
+        let ink = if n == 0 { Ink::Ochre } else { Ink::Tan };
+        match fact.coins {
+            Some(iron) => price(kit, &fact.label, iron, line, ink),
+            None => kit.fact(&fact.label, &fact.value, line, ink),
+        }
+        y += LINE;
+    }
+    let mut right = r.x + r.w - PAD;
+    for (item, b) in (u32::from(BUY)..).zip(ends) {
+        let w = kit.button_width(&b.label).max(TRAY);
+        let button = Rect::new(right - w, r.y + r.h - PAD - BUTTON, w, BUTTON);
+        kit.button(&b.label, button, press(b), (widget::MODAL, item));
+        right -= w + S2;
     }
 }

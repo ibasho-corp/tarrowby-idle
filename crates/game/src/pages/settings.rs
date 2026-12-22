@@ -1,24 +1,29 @@
-//! The settings page, minimal (architecture §12, §13.9): the save goes out
-//! as a file the player keeps (Export) and comes back in from one
-//! (Import, where the platform has a file picker; where a file dropped on
-//! the window is heard, a line says so), each toast kind turned on or off,
-//! and, where the save lives in the browser's site storage, a line that
-//! the browser may clear it; and the picture and the sound: fullscreen
-//! where the game has a window, and each volume louder or quieter, kept in
-//! the engine's settings. Every control is a button (`BUTTON`); there
-//! is no keys row and no way into the engine's Options or Key bindings
-//! screens (the game is mouse only, ADR-0011). The full page is ticket
-//! T49's.
+//! The settings page (architecture §12, §13.9): each sound group's volume
+//! on a bar, louder or quieter by its buttons, by a click on the bar or a
+//! drag along it, and silenced or brought back by its switch, all kept in
+//! the engine's settings; fullscreen where the game has a window; the save
+//! as a file the player keeps (Export), and back in from one (Import,
+//! where the platform has a file picker; where a file dropped on the
+//! window is heard, a line says so), with a line that the browser may
+//! clear it where it lives in the browser's site storage; each toast kind
+//! turned on or off; and the way to the credits ([`crate::credits`]).
+//! Every control is a `BUTTON`; there is no keys row and no way into the
+//! engine's Options or Key bindings screens (the game is mouse only,
+//! ADR-0011).
 
 use serde::Serialize;
-use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX};
+use shuyi::prelude::{Ctx, GameData};
+use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX, UI};
+use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
 use shuyi::ui::settings::MAX_VOLUME;
 
+use crate::Data;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
+use crate::sound::WORK;
 use crate::text::Text;
 use crate::view::ButtonView;
 use crate::view::overlay::ToastKind;
@@ -29,18 +34,65 @@ pub const EXPORT: u32 = 0;
 pub const IMPORT: u32 = 1;
 /// The `BUTTON` item of the fullscreen switch.
 pub const FULLSCREEN: u32 = 2;
-/// The `BUTTON` item of the first volume's quieter button; its louder one
-/// is next, then the next volume's two.
-pub const FIRST_VOLUME: u32 = 8;
+/// The `BUTTON` item of the way to the credits.
+pub const CREDITS: u32 = 3;
+/// The `BUTTON` item of the first volume's first part; its other parts
+/// follow it, and the next volume's are [`VOLUME_PARTS`] on ([`part`]).
+pub const FIRST_VOLUME: u32 = 64;
+/// How far apart two volumes' parts are.
+pub const VOLUME_PARTS: u32 = 16;
 /// The volumes: each sound group's id and its words' text key.
 // check-text: not player text, text keys
-pub const VOLUMES: [(&str, &str); 3] = [
+pub const VOLUMES: [(&str, &str); 5] = [
     (MASTER, "settings.volume.master"),
     (MUSIC, "settings.volume.music"),
     (SFX, "settings.volume.sound"),
+    (WORK, "settings.volume.work"),
+    (UI, "settings.volume.ui"),
 ];
-/// A click moves a volume to the next multiple of this.
+/// A click moves a volume to the next multiple of this, which is what a
+/// notch of its bar is worth.
 const VOLUME_STEP: u8 = 10;
+/// The notches of a volume's bar.
+pub const NOTCHES: u8 = MAX_VOLUME / VOLUME_STEP;
+
+/// A part of a volume's row a click reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumePart {
+    /// Its switch: silent, or as loud as it was.
+    Mute,
+    /// A step quieter.
+    Less,
+    /// A step louder.
+    More,
+    /// A notch of its bar, from 1 to [`NOTCHES`].
+    Notch(u8),
+}
+
+/// The `BUTTON` item of `part` of the volume at `row` of [`VOLUMES`].
+pub fn part_item(row: usize, part: VolumePart) -> u32 {
+    let row = u32::try_from(row).unwrap_or(0) * VOLUME_PARTS + FIRST_VOLUME;
+    row + match part {
+        VolumePart::Mute => 0,
+        VolumePart::Less => 1,
+        VolumePart::More => 2,
+        VolumePart::Notch(n) => 2 + u32::from(n),
+    }
+}
+
+/// The volume's row and part of a `BUTTON` item, if it is one's.
+pub fn part_of(item: u32) -> Option<(usize, VolumePart)> {
+    let at = item.checked_sub(FIRST_VOLUME)?;
+    let row = usize::try_from(at / VOLUME_PARTS).ok()?;
+    let part = match at % VOLUME_PARTS {
+        0 => VolumePart::Mute,
+        1 => VolumePart::Less,
+        2 => VolumePart::More,
+        n => VolumePart::Notch(u8::try_from(n - 2).ok().filter(|n| *n <= NOTCHES)?),
+    };
+    (row < VOLUMES.len()).then_some((row, part))
+}
+
 /// The `BUTTON` item of the first toast kind's switch; the next kinds
 /// follow it.
 pub const FIRST_TOAST: u32 = 16;
@@ -104,6 +156,8 @@ pub struct VolumeRow {
     pub of: u8,
     /// How loud it is, as text.
     pub text: String,
+    /// Its switch's state, as words: heard, or silent.
+    pub state: String,
 }
 
 /// The settings page's body.
@@ -123,12 +177,22 @@ pub struct SettingsView {
     pub web_note: Option<String>,
     /// What the page said last.
     pub notice: Option<String>,
-    /// The picture and sound part's heading.
+    /// The sound part's heading.
+    pub sound_title: String,
+    /// Each volume of [`VOLUMES`].
+    pub volumes: Vec<VolumeRow>,
+    /// The track playing now and who made it, if one is.
+    pub playing: Option<String>,
+    /// The picture part's heading.
     pub display_title: String,
     /// Fullscreen, where the game has a window.
     pub fullscreen: Option<FullscreenSwitch>,
-    /// Each volume of [`VOLUMES`].
-    pub volumes: Vec<VolumeRow>,
+    /// The credits part's heading.
+    pub credits_title: String,
+    /// The way to the credits.
+    pub credits: ButtonView,
+    /// What is in them.
+    pub credits_note: String,
     /// The toasts part's heading.
     pub toasts_title: String,
     /// Each toast kind's switch.
@@ -173,6 +237,11 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
                 value,
                 of: MAX_VOLUME,
                 text: ctx.text_with("settings.volume", &[("value", &value)]),
+                state: text.get(if value > 0 {
+                    "settings.heard"
+                } else {
+                    "settings.muted"
+                }),
             }
         })
         .collect();
@@ -196,35 +265,70 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         web_note: matches!(platform.storage_place, StoragePlace::Browser { .. })
             .then(|| text.get("settings.web_note")),
         notice: ui.notice.map(|n| text.get(n.key())),
+        sound_title: text.get("settings.sound"),
+        volumes,
+        playing: playing(ctx),
         display_title: text.get("settings.display"),
         fullscreen,
-        volumes,
+        credits_title: text.get("settings.credits_title"),
+        credits: button("settings.credits"),
+        credits_note: text.get("settings.credits_note"),
         toasts_title: text.get("settings.toasts"),
         toasts,
     }
 }
 
-/// What the volumes' button `n` asks for: its volume a step quieter, or
-/// louder.
-fn volume(view: &SettingsView, n: u32) -> Vec<Intent> {
-    let group = usize::try_from(n / 2).unwrap_or(usize::MAX);
-    let Some(row) = view.volumes.get(group) else {
-        return Vec::new();
-    };
-    // To the next tenth, whatever it starts from.
-    let to = if n.is_multiple_of(2) {
-        row.value.saturating_sub(1) / VOLUME_STEP * VOLUME_STEP
-    } else {
-        (row.value / VOLUME_STEP + 1).saturating_mul(VOLUME_STEP)
-    };
-    vec![Intent::Volume(group, to.min(row.of))]
+/// The track that sounds now, by its credit; none in silence, for a
+/// player who silenced it, or for a track of our own.
+fn playing(ctx: &Ctx<Data>) -> Option<String> {
+    if ctx.volume(MASTER) == 0 || ctx.volume(MUSIC) == 0 {
+        return None;
+    }
+    let clock = ctx.music_clock.as_ref()?;
+    let manifest = ctx.game.audio_manifest();
+    let id = manifest.music.get(&clock.cue)?.credit.ids().first()?;
+    let credit = manifest.credits.get(id)?;
+    Some(ctx.text_with(
+        "settings.playing",
+        &[("title", &credit.title), ("author", &credit.author)],
+    ))
 }
 
-/// What a click on the settings page asks for.
+/// What `part` of the volume at `row` asks for.
+fn volume(view: &SettingsView, (row, part): (usize, VolumePart)) -> Option<Intent> {
+    let now = view.volumes.get(row)?;
+    // To the next tenth, whatever it starts from.
+    let to = match part {
+        VolumePart::Mute => return Some(Intent::Mute(row)),
+        VolumePart::Less => now.value.saturating_sub(1) / VOLUME_STEP * VOLUME_STEP,
+        VolumePart::More => (now.value / VOLUME_STEP + 1).saturating_mul(VOLUME_STEP),
+        VolumePart::Notch(n) => n.saturating_mul(VOLUME_STEP),
+    };
+    let to = to.min(now.of);
+    (to != now.value).then_some(Intent::Volume(row, to))
+}
+
+/// The notch of a volume's bar the pointer holds, its press begun on the
+/// same bar's height: a drag along the bar.
+fn dragged(pointer: &PointerInput) -> Option<(usize, VolumePart)> {
+    let (_, from) = pointer.down_at?;
+    let on: Hit = pointer.over.filter(|h| h.widget == widget::BUTTON)?;
+    let level = (on.rect.y..on.rect.y + on.rect.h).contains(&from);
+    part_of(on.item).filter(|(_, part)| level && matches!(part, VolumePart::Notch(_)))
+}
+
+/// What the pointer asks of the settings page: a click, or a volume's bar
+/// dragged.
 pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
+    if let Some(notch) = dragged(pointer) {
+        return volume(view, notch).into_iter().collect();
+    }
     let Some(hit) = pointer.clicked.filter(|h| h.widget == widget::BUTTON) else {
         return Vec::new();
     };
+    if let Some(part) = part_of(hit.item) {
+        return volume(view, part).into_iter().collect();
+    }
     match hit.item {
         EXPORT => vec![Intent::Export],
         IMPORT if view.import.is_some() => vec![Intent::Import],
@@ -233,10 +337,68 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
             .iter()
             .map(|switch| Intent::Fullscreen(!switch.on))
             .collect(),
-        item @ FIRST_VOLUME..FIRST_TOAST => volume(view, item - FIRST_VOLUME),
+        CREDITS => vec![Intent::Credits],
         item => item
             .checked_sub(FIRST_TOAST)
             .and_then(|i| view.toasts.get(usize::try_from(i).ok()?))
             .map_or_else(Vec::new, |switch| vec![Intent::SwitchToast(switch.kind)]),
+    }
+}
+
+/// Where the settings keep how loud a silenced `group` was: beside the
+/// volumes, under a name that is no group's, which plays nothing.
+fn before(group: &str) -> String {
+    // check-text: not player text, a setting's key
+    format!("{group}.before_mute")
+}
+
+/// Sets how loud the group at `row` of [`VOLUMES`] plays, and keeps it. A
+/// setting that can't be written holds until the game closes.
+pub fn set_volume(ctx: &mut Ctx<Data>, row: usize, volume: u8) {
+    if let Some((group, _)) = VOLUMES.get(row) {
+        ctx.preview_volume(group, volume);
+        ctx.preview_settings(|s| {
+            s.volumes.remove(&before(group));
+        });
+        let _ = ctx.keep_settings();
+    }
+}
+
+/// Silences the group at `row` of [`VOLUMES`], or brings it back as loud
+/// as it was (as a new player hears it, if the player turned it all the
+/// way down by hand).
+pub fn mute(ctx: &mut Ctx<Data>, row: usize) {
+    let Some((group, _)) = VOLUMES.get(row) else {
+        return;
+    };
+    let now = ctx.volume(group);
+    if now == 0 {
+        let was = ctx.settings().volumes.get(&before(group));
+        let new = ctx.sound_groups().default_volume(group);
+        set_volume(ctx, row, was.or(new).unwrap_or(MAX_VOLUME));
+    } else {
+        ctx.preview_volume(group, 0);
+        ctx.preview_settings(|s| s.volumes.set(&before(group), now));
+        let _ = ctx.keep_settings();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_volumes_parts_round_trip_their_items() {
+        let mut parts = vec![VolumePart::Mute, VolumePart::Less, VolumePart::More];
+        parts.extend((1..=NOTCHES).map(VolumePart::Notch));
+        for row in 0..VOLUMES.len() {
+            for part in &parts {
+                assert_eq!(part_of(part_item(row, *part)), Some((row, *part)));
+            }
+        }
+        for item in [EXPORT, IMPORT, FULLSCREEN, CREDITS, FIRST_TOAST] {
+            assert_eq!(part_of(item), None);
+        }
+        assert_eq!(part_of(part_item(VOLUMES.len(), VolumePart::Mute)), None);
     }
 }

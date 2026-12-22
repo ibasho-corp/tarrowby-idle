@@ -1,93 +1,267 @@
-//! The glyph skin's character painter: the page's tab row (shared with
-//! the skill pages, [`tab_row`]), then the tab's body:
-//! the characteristics' sets side by side, each its name and mean over
-//! its characteristics; or the skill tree in columns, each child indented
-//! under its parent; or why the tab is empty.
+//! The character painter: the page's tabs, then the tab's body: the
+//! character so far on a hung sheet of vellum, beside the
+//! characteristics, a patch of leather to a set, over its best skills; or
+//! the skill tree in columns, each child set in under its parent; or why
+//! the tab is empty.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
-use super::sheet::skill_line;
-use super::shell::{cols, print_to};
-use crate::pages::character::{CharGroup, CharacterBody, CharacterView};
+use super::combat::{YOU, YOU_ICON};
+use super::sheet::{TILE_H, halves, skill_line, skill_sheet, tiles, to_come};
+use crate::pages::SkillRow;
+use crate::pages::character::{CharGroup, CharRow, CharacterBody, CharacterView, ProfileView};
 use crate::shell::layout::{Region, Size};
-use crate::skin::{Ink, Look, Skin};
+use crate::shell::scroll::Bar;
+use crate::skin::space::{GAP, LINE, METER, PAD, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Rim, Skin, Tone, widget};
+use crate::view::{Level, ScrollView};
 
-/// A set of characteristics' width, in cells.
-const SET_COLS: i32 = 30;
-/// A column of the tree, in cells, with its gap.
-const TREE_COLS: i32 = 32;
-/// The gap after a tree column.
-const GAP: i32 = 1;
+/// The tree's columns, beside the picked skill's sheet.
+const TREE: usize = 2;
+/// The best skills in a row.
+const BEST: usize = 3;
+/// A line of the tree.
+const STEP: i32 = 34;
+/// The sheet of the character so far, its width.
+const SHEET_W: i32 = 304;
+/// Its portrait's tray.
+const PORTRAIT: i32 = 168;
+/// A set's patch's height: its name and three characteristics.
+const SET_H: i32 = 256;
+/// A characteristic's height in its set.
+const CHAR_H: i32 = 60;
+/// The place the character is at home in.
+// check-text: not player text, a portrait's id
+const HOME: &str = "place.home";
+/// A characteristic's icon.
+const CHAR_ICON: i32 = 32;
 
-/// Paints `view` in `body` (the page's inside).
+/// `n` as a place in a list.
+fn place(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX / 1_024)
+}
+
+/// The page's inside `body` under its tabs.
+fn under_tabs(body: &Region) -> Option<Region> {
+    let parts = body.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
+    parts.get(1).copied()
+}
+
+/// How many lines of the tree the page's inside `body` shows, and how many
+/// its columns take; the other tabs are all shown.
+pub fn rows(view: &CharacterView, body: &Region) -> (usize, usize) {
+    match &view.body {
+        CharacterBody::Tree(rows) => {
+            let h = under_tabs(body).map_or(0, |r| r.px().h);
+            let shown = usize::try_from(h / STEP).unwrap_or(0);
+            (shown, rows.len().div_ceil(TREE))
+        }
+        _ => (0, 0),
+    }
+}
+
+/// Paints `view` in `body` (the page's inside), its tree scrolled by
+/// `scroll`.
 pub fn paint(
     skin: &dyn Skin,
     view: &CharacterView,
+    scroll: ScrollView,
     body: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let parts = body.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
-    let (Some(tabs), Some(rest)) = (parts.first(), parts.get(1)) else {
+    tab_row(skin, &view.tabs, body, look, buf);
+    let Some(rest) = under_tabs(body) else {
         return;
     };
-    tab_row(skin, &view.tabs, tabs, look, buf);
     match &view.body {
-        CharacterBody::Characteristics(sets) => characteristics(sets, rest, look, buf),
+        CharacterBody::Characteristics(sets) => {
+            let mut kit = Kit::new(skin, look, buf);
+            overview(&mut kit, view.profile.as_ref(), sets, rest.px());
+        }
         CharacterBody::Tree(rows) => {
-            let height = usize::try_from(rest.cells.h.max(1)).unwrap_or(1);
-            for (n, column) in rows.chunks(height).enumerate() {
-                let x = rest.cells.x + i32::try_from(n).unwrap_or(i32::MAX / 2) * TREE_COLS;
-                if x >= rest.right() {
-                    return;
-                }
-                let w = (TREE_COLS - GAP).min(rest.right() - x);
-                for (i, skill) in column.iter().enumerate() {
-                    let y = rest.cells.y + i32::try_from(i).unwrap_or(0);
-                    let r = Region::new(Rect::new(x, y, w, 1), rest.cell);
-                    skill_line(skin, skill, &r, look, buf);
-                }
+            let (cw, _) = rest.cell;
+            let part = Region::new(
+                Rect::new(
+                    rest.cells.x,
+                    rest.cells.y,
+                    halves(rest.px()).0.w / cw,
+                    rest.cells.h,
+                ),
+                rest.cell,
+            );
+            let list = super::scroll::paint(skin, Bar::Page, scroll, &part, look, buf);
+            let mut kit = Kit::new(skin, look, buf);
+            let r = rest.px();
+            let (_, sheet) = halves(Rect::new(r.x, r.y - S2, r.w - S2, r.h + S2));
+            if let Some((detail, at)) = view.detail.as_ref().zip(sheet) {
+                skill_sheet(&mut kit, detail, at);
+            }
+            let picked = view.detail.as_ref().map(|d| d.skill.id.as_str());
+            let r = list.px();
+            let used = tree(&mut kit, rows, picked, scroll, r);
+            if !scroll.overflows() {
+                let rest = Rect::new(r.x + S2, r.y + used, r.w - S3, r.h - used - S2);
+                to_come(&mut kit, &view.next_title, &view.next, rest);
             }
         }
         CharacterBody::Empty(why) => {
-            let r = rest.cells;
-            print_to(buf, r.x, r.y, rest.right(), why, look.ink(Ink::Dim));
+            let mut kit = Kit::new(skin, look, buf);
+            let r = rest.px();
+            let y = r.y + r.h / 3;
+            kit.text_center(Face::Name, why, r, y, Ink::Tan);
         }
     }
 }
 
-/// The sets side by side in `r`.
-// check-text: not a data name, the view's words in the player's language
-fn characteristics(sets: &[CharGroup], r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    for (n, set) in sets.iter().enumerate() {
-        let x = r.cells.x + i32::try_from(n).unwrap_or(i32::MAX / 2) * SET_COLS;
-        if x >= r.right() {
-            return;
-        }
-        let end = (x + SET_COLS - GAP).min(r.right());
-        let y = r.cells.y;
-        print_to(
-            buf,
-            x,
-            y,
-            end,
-            &set.name.to_uppercase(),
-            look.ink(Ink::Parchment),
-        );
-        buf.print_fg(
-            end - cols(&set.mean),
-            y,
-            &set.mean,
-            look.ink(Ink::Parchment),
-        );
-        for (i, ch) in set.chars.iter().enumerate() {
-            let y = y + 2 + i32::try_from(i).unwrap_or(0);
-            if y >= r.bottom() {
-                break;
+/// The skill tree's `rows` in columns in `r`, from the line `scroll` starts
+/// at, the one `picked` on a tag, each a `RECIPE` hit of its place; says
+/// how much of it they take.
+fn tree(
+    kit: &mut Kit<'_>,
+    rows: &[SkillRow],
+    picked: Option<&str>,
+    scroll: ScrollView,
+    r: PxRect,
+) -> i32 {
+    let columns = place(TREE);
+    // Clear of the page's stitches.
+    let r = Rect::new(r.x + S2, r.y, r.w - S2, r.h);
+    let w = (r.w - columns * S4) / columns;
+    let tall = rows.len().div_ceil(TREE).max(1);
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    for (n, column) in rows.chunks(tall).enumerate() {
+        let x = r.x + place(n) * (w + S4);
+        for (i, skill) in column.iter().skip(first).take(shown).enumerate() {
+            let line = Rect::new(x, r.y + place(i) * STEP, w, STEP);
+            if picked == Some(skill.id.as_str()) {
+                kit.tag(Rect::new(line.x - S1, line.y, line.w + S3, line.h), true);
             }
-            print_to(buf, x, y, end, &ch.name, look.ink(Ink::Text));
-            buf.print_fg(end - cols(&ch.text), y, &ch.text, look.ink(Ink::Text));
+            skill_line(kit, skill, line);
+            let item = u32::try_from(n * tall + first + i).unwrap_or(u32::MAX);
+            kit.buf.hit(line, widget::RECIPE, item);
         }
     }
+    place(tall.min(shown)) * STEP
+}
+
+/// The first tab in `r`: the character so far on its sheet, the sets and
+/// the best skills beside it.
+fn overview(kit: &mut Kit<'_>, profile: Option<&ProfileView>, sets: &[CharGroup], r: PxRect) {
+    let side = Rect::new(r.x, r.y + S1, SHEET_W, r.h - S2);
+    let x = r.x + SHEET_W + S3;
+    // Clear of the page's stitches.
+    let w = r.x + r.w - S2 - x;
+    let count = place(sets.len()).max(1);
+    let set_w = (w - (count - 1) * GAP) / count / 2 * 2;
+    for (n, group) in sets.iter().enumerate() {
+        let left = x + place(n) * (set_w + GAP);
+        set(kit, group, Rect::new(left, side.y, set_w, SET_H));
+    }
+    let Some(profile) = profile else { return };
+    so_far(kit, profile, side);
+    let y = side.y + SET_H + S3;
+    let low = Rect::new(x, y, w, side.y + side.h - y);
+    best(kit, profile, low);
+}
+
+/// The character so far, on a sheet of vellum over `r`.
+// check-text: not a data name, the view's words in the player's language
+fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
+    kit.vellum(r, true);
+    let tray = Rect::new(r.x + (r.w - PORTRAIT) / 2, r.y + 34, PORTRAIT, PORTRAIT);
+    kit.portrait(
+        Portrait {
+            id: YOU,
+            place: HOME,
+            icon: YOU_ICON,
+            ..Portrait::default()
+        },
+        tray,
+    );
+    let y = tray.y + PORTRAIT + S1;
+    kit.text_center(Face::Head, &view.title, r, y, Ink::Script);
+    let y = y + kit.line_height(Face::Head) + S1;
+    let inside = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
+    kit.fill(Rect::new(inside.x, y - S1, inside.w, 2), Ink::ScriptRule);
+    for (n, fact) in view.facts.iter().enumerate() {
+        let line = Rect::new(inside.x, y + S1 + place(n) * LINE, inside.w, LINE);
+        kit.fact(&fact.label, &fact.value, line, Ink::Script);
+    }
+    let Some(weapon) = &view.weapon else { return };
+    let y = y + S2 + place(view.facts.len()) * LINE;
+    kit.fill(Rect::new(inside.x, y, inside.w, 2), Ink::ScriptRule);
+    let tray = Rect::new(inside.x, y + S2, 56, 56);
+    kit.item(&weapon.icon.id, false, tray, Rim::Common);
+    let x = tray.x + 56 + GAP;
+    let room = inside.x + inside.w - x;
+    kit.text(
+        Face::Note,
+        &view.weapon_title,
+        x,
+        tray.y - 2,
+        Ink::ScriptDim,
+    );
+    let name = kit.fitted(Face::Body, &weapon.name, room);
+    kit.text(Face::Body, &name, x, tray.y + 15, Ink::Script);
+    let (band, ql) = (weapon.band, &weapon.ql);
+    kit.quality_in(Face::Body, band, ql, (x, tray.y + 35), Ink::Script);
+}
+
+/// A set of characteristics on a patch over `r`.
+// check-text: not a data name, the view's words in the player's language
+fn set(kit: &mut Kit<'_>, set: &CharGroup, r: PxRect) {
+    kit.patch(r, Patch::Rest);
+    let inside = Rect::new(r.x + PAD, r.y + PAD, r.w - 2 * PAD, r.h - 2 * PAD);
+    let right = inside.x + inside.w;
+    let y = inside.y - S1;
+    let mean = kit.text_right(Face::Body, &set.mean, right, y + 6, Ink::Tan);
+    let name = kit.fitted(Face::Name, &set.name, mean - S2 - inside.x);
+    kit.text(Face::Name, &name, inside.x, y, Ink::Copper);
+    for (n, ch) in set.chars.iter().enumerate() {
+        let y = inside.y + 32 + place(n) * CHAR_H;
+        characteristic(kit, ch, Rect::new(inside.x, y, inside.w, CHAR_H));
+    }
+}
+
+/// A characteristic over `r`: its name and level, the way to its next
+/// point, and what its points help with.
+// check-text: not a data name, the view's words in the player's language
+fn characteristic(kit: &mut Kit<'_>, ch: &CharRow, r: PxRect) {
+    let right = r.x + r.w;
+    let level = kit.text_right(Face::Note, &ch.text, right, r.y + 1, Ink::Tan);
+    // check-text: not player text, an icon id
+    let icon = format!("char.{}", ch.id);
+    kit.icon(
+        &icon,
+        false,
+        Rect::new(r.x - S1, r.y + 2, CHAR_ICON, CHAR_ICON),
+    );
+    let x = r.x + CHAR_ICON + 2;
+    let room = level - S1 - x;
+    let faces = [Face::Body, Face::Note].into_iter();
+    let mut faces = faces.filter(|&face| kit.width(face, &ch.name) <= room);
+    let face = faces.next().unwrap_or(Face::Note);
+    let name = kit.fitted(face, &ch.name, room);
+    kit.text(face, &name, x, r.y, Ink::Parchment);
+    let bar = Rect::new(x, r.y + 22, right - x, METER);
+    let done = u64::from(ch.level.micro);
+    kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
+    let gives = kit.fitted(Face::Note, &ch.gives, right - x);
+    kit.text(Face::Note, &gives, x, r.y + 34, Ink::Dim);
+}
+
+/// The best skills in `r`, three to a row.
+// check-text: not a data name, the view's words in the player's language
+fn best(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
+    if view.best.is_empty() {
+        return;
+    }
+    kit.section(&view.best_title, r.x, r.y, r.x + r.w);
+    let top = r.y + S4;
+    let rows = usize::try_from((r.y + r.h - top) / TILE_H).unwrap_or(0);
+    let shown = view.best.len().min(rows * BEST);
+    tiles(kit, &view.best[..shown], (r.x, top), r.w);
 }

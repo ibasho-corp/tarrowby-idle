@@ -11,6 +11,7 @@
             ),
             locked: None,
             active: false,
+            any: false,
             foes: [
                 (
                     id: "large_rat",
@@ -21,29 +22,86 @@
                         ink: None,
                     ),
                     share: "100%",
+                    drops: "Drops birch log",
+                    threat: Some((
+                        level: Easy,
+                        word: "Easy",
+                    )),
                     active: false,
                 ),
             ],
         ),
     ],
+    any: "Any foe",
+    share_label: "chance to meet",
+    tips: [
+        ((
+            id: "skill.fighting",
+            ink: None,
+        ), "Pick a foe to start. You fight automatically."),
+        ((
+            id: "char.endurance",
+            ink: None,
+        ), "You flee before you die. Wounds heal over time."),
+        ((
+            id: "item.pelt",
+            ink: None,
+        ), "Loot goes straight to your bank."),
+    ],
+    wounds_label: "Wounds",
+    swing_label: "Swing",
+    slain: "Defeated",
     you: (
         title: "You",
         wounds: 0,
         of: 1000000,
         flee_at: 700000,
-        wounds_text: "0.00 / 100.00 wounds",
-        weapon: "Hatchet QL 20.00",
+        wounds_text: "0.00 / 100.00",
+        weapon: Some((
+            name: "Hatchet",
+            icon: (
+                id: "hatchet",
+                ink: None,
+            ),
+            ql: "20.00",
+            band: 1,
+        )),
+        no_weapon: "No weapon to fight with",
+        facts: [
+            (
+                label: "Deals",
+                value: "1.4-4.2",
+            ),
+            (
+                label: "Swing",
+                value: "3.0s",
+            ),
+            (
+                label: "Flees at",
+                value: "70.00",
+            ),
+        ],
         swing: None,
     ),
     fight: None,
     dead: None,
     dead_text: "Recovering from death",
-    idle: "Pick an area, or one of its creatures, to fight there",
+    able: true,
+    healing: None,
+    healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
+    idle: "Pick a creature, or click Any foe",
     flee: (
         label: "Flee",
         enabled: false,
         lit: false,
     ),
     loot: None,
+    spoils: (
+        title: "Loot from this fight",
+        items: [],
+        empty: "Loot shows up here",
+    ),
+    blows: [],
+    blows_title: "Combat log",
     kills: "Kills: 0",
 )

@@ -13,7 +13,7 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
-use crate::pages::{bank, cards, character, combat, settings, sheet, shop, workbench};
+use crate::pages::{Place, bank, cards, character, combat, settings, sheet, shop, workbench};
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
 use crate::view::{
@@ -21,6 +21,7 @@ use crate::view::{
     ShrineView,
 };
 
+use super::layout::Head;
 use super::modal::{ConfirmOpen, QuantityOpen};
 use super::state::UiState;
 
@@ -101,6 +102,12 @@ pub enum Intent {
     Run(Command),
     /// Show a page.
     Open(PageRef),
+    /// Show where the guide's goal is done.
+    Guide,
+    /// Show where a piece of work is done, its recipe picked.
+    Go(Place),
+    /// Put the guide away for this world.
+    PutGuideAway,
     /// Show a tab of the page.
     Tab(u8),
     /// Pick a row or item of the page.
@@ -124,6 +131,11 @@ pub enum Intent {
     /// How loud a sound group plays: its place in
     /// [`settings::VOLUMES`], and the volume.
     Volume(usize, u8),
+    /// Silence a sound group (its place in [`settings::VOLUMES`]), or
+    /// bring it back as loud as it was.
+    Mute(usize),
+    /// Open the credits ([`crate::credits`]).
+    Credits,
 }
 
 /// The body page `page` shows, by its layout (a fixed page by its kind).
@@ -132,12 +144,14 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
     let fmt = Fmt::of(text.ctx());
     match page {
         PageRef::Bank => {
-            let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx()).page);
+            let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx(), Head::Plain).page);
             PageView::Bank(Box::new(bank::build(sim, ui, text, &fmt, &layout)))
         }
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
-        PageRef::Settings => PageView::Settings(settings::build(ui, text, &text.ctx().platform)),
+        PageRef::Settings => {
+            PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
+        }
         PageRef::Page(id) => {
             let Some((page, def)) = sim.content.pages.find(id) else {
                 return PageView::Cards(cards::build(sim, ui, text));
@@ -145,7 +159,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
             match def.layout {
                 PageLayout::Cards => PageView::Cards(cards::build(sim, ui, text)),
                 PageLayout::Workbench => PageView::Workbench(workbench::build(sim, ui, text)),
-                PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, text, &fmt)),
+                PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, ui, text, &fmt)),
                 PageLayout::Combat => {
                     PageView::Combat(Box::new(combat::build(sim, &ui.loot, text, &fmt)))
                 }
@@ -155,7 +169,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Meditation => PageView::Meditation(MeditationView::default()),
                 PageLayout::Kitchen => PageView::Kitchen(KitchenView::default()),
                 PageLayout::Character => {
-                    PageView::Character(character::build(sim, id, ui.tab(), text, &fmt))
+                    PageView::Character(character::build(sim, id, ui, text, &fmt))
                 }
             }
         }
@@ -195,7 +209,11 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),
+        PageView::Sheet(view) => {
+            sheet::input(view.skill_ids().count(), view.detail.as_ref(), pointer)
+        }
         PageView::Character(view) => character::input(view, pointer),
+        PageView::Log(view) => super::toasts::log_input(view, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }

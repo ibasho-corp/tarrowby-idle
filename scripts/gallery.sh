@@ -31,35 +31,61 @@ command -v cygpath >/dev/null && out=$(cygpath -m "$out")
 # name | debug channels, comma-separated | seconds to wait (33 at most in
 # one wait: more, parted by spaces)
 shots='
-title||0
+title||2
+guide||0.5
+guide-done|click_card_0|1
 woodcutting||0.2
 woodcutting-running|click_card_0|9
+kit|look_kit|0.5
+hover-card|look_over_card_1|0.2
+hover-row|look_over_sidebar_2|0.2
+held-button|look_held_header_1|0.2
+woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
+mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
+carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30
 smithing|cheat_kit_slice,click_sidebar_smithing|0.2
 smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
 bank|cheat_kit_slice,click_sidebar_bank|0.2
 bank-item|cheat_kit_slice,click_sidebar_bank__slot_3|0.2
+bank-hoard|cheat_hoard,click_sidebar_bank|0.2
+bank-hoard-item|cheat_hoard,click_sidebar_bank__slot_9|0.2
+bank-hoard-tool|cheat_hoard,click_sidebar_bank__slot_19|0.2
+bank-fresh|click_sidebar_bank__slot_1__button_4|0.2
+bank-new|click_sidebar_mining__card_0__sidebar_bank|12
+bank-empty-tab|click_sidebar_bank__tab_4|0.2
+bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 shop|click_sidebar_shop|0.2
 shop-buying|click_sidebar_shop__offer_0|0.2
+shop-slots|click_sidebar_shop__offer_1|0.2
+shop-over|click_sidebar_shop,look_over_offer_1|0.2
+shop-broke|click_sidebar_shop__offer_1__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
 combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
+combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
-arms|cheat_skill_50,click_sidebar_arms|0.2
+arms|click_sidebar_arms|0.2
+arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2
 character-skills|click_sidebar_character__tab_1|0.2
-log|click_card_0__sidebar_log|20
+log|show_log,click_sidebar_log|0.2
+log-trouble|show_log,click_sidebar_log__tab_4|0.2
+log-empty|click_sidebar_log|0.2
 settings|click_sidebar_settings|0.2
+settings-turned|click_sidebar_settings__button_71__button_80__button_102|0.2
+credits|click_sidebar_settings__button_3|0.2
 menu|click_header_1|0.2
 catching-up|cheat_away_1h|0.02
 away-report|click_card_0__sidebar_mining,cheat_away_1h|0.8
 confirm|show_confirm|0.2
+sell-ask|cheat_hoard,click_sidebar_bank__slot_3__button_2|0.2
 quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2
@@ -67,7 +93,7 @@ toasts|show_toasts|0.2
 
 cd "$root"
 # The one build; then the program itself, without cargo's checks each time.
-cargo build -q -p wurmvor-idle --example tools --features tools
+cargo build -q -p tarrowby-idle --example tools --features tools
 tools=target/debug/examples/tools
 known=0
 while IFS='|' read -r name channels wait; do

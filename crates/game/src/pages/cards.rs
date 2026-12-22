@@ -1,5 +1,5 @@
 //! The Cards body (architecture §13.6, design `ui.md` §3): a gathering
-//! page's tabs and a grid of action cards, four to a row. Each card leads
+//! page's tabs and a grid of action cards. Each card leads
 //! with what the player weighs (the chance, the gain pips, the time and
 //! the quality it will make), then what it uses and its familiarity; the
 //! running card shows its attempt's progress. A locked card stays in
@@ -15,13 +15,16 @@ use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
-use super::{PlanView, action_icon, action_name, plan_view, refusal_text, running};
+use super::{
+    PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
+    toward_text,
+};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::{IconRef, TabView};
+use crate::view::{ButtonView, IconRef, TabView};
 
 /// One action card.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -38,6 +41,13 @@ pub struct CardView {
     pub icon: IconRef,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
+    /// How far the player's skill is toward the level it needs, when that
+    /// is why.
+    pub toward: Option<(u32, u32)>,
+    /// The same in words (`Woodcutting 4.93 of 5`).
+    pub toward_text: String,
+    /// Start, or Stop while it runs.
+    pub button: ButtonView,
     /// One attempt's numbers.
     pub plan: PlanView,
     /// The running attempt: steps done of its length.
@@ -46,6 +56,8 @@ pub struct CardView {
     pub active: bool,
     /// Whether it has never been done.
     pub new: bool,
+    /// What it gives, in a sentence.
+    pub about: String,
 }
 
 /// A gathering page's body.
@@ -58,6 +70,12 @@ pub struct CardsView {
     pub tab: u8,
     /// The tab's cards.
     pub cards: Vec<CardView>,
+    /// The labels of their numbers.
+    pub labels: PlanLabels,
+    /// Whether anything runs, here or on another page.
+    pub busy: bool,
+    /// The page's id: whose place a card with no picture of its own shows.
+    pub page: String,
 }
 
 /// The card of action `id` in `sim`'s world, or none for an action that
@@ -74,10 +92,28 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         name: action_name(def, text),
         icon: action_icon(&sim.content, def),
         locked,
+        toward: plan.missing.first().and_then(|r| toward(sim, r)),
+        toward_text: plan
+            .missing
+            .first()
+            .map_or_else(String::new, |r| toward_text(sim, r, text, fmt)),
+        button: ButtonView {
+            label: text.get(if run.is_some() {
+                "pages.stop"
+            } else {
+                "pages.start"
+            }),
+            enabled: run.is_some() || plan.missing.is_empty(),
+            lit: run.is_none() && plan.missing.is_empty(),
+        },
         new: plan_view.familiarity.done == 0,
         plan: plan_view,
-        progress: run.and_then(|(_, p)| p),
+        progress: run.map(|(_, p)| p),
         active: run.is_some(),
+        about: def.outputs.first().map_or_default(|o| {
+            let item = &sim.content.items.get(o.item).id;
+            text.get(&format!("item.{item}.about"))
+        }),
     })
 }
 
@@ -89,6 +125,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
     let fmt = Fmt::of(text.ctx());
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
+    let first = tabs.get(shown).and_then(|(_, a)| a.first().copied());
     let cards = tabs.get(shown).map_or_default(|(_, actions)| {
         actions
             .iter()
@@ -99,6 +136,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
+        labels: PlanLabels::of(sim, first, text),
+        busy: running(sim).is_some(),
+        page: page.id.clone(),
     }
 }
 
@@ -197,6 +237,9 @@ mod tests {
         assert_eq!(oak.action, "fell_oak");
         let why = oak.locked.as_deref().unwrap_or_else(|| panic!("open"));
         assert!(why.contains("Woodcutting") && why.contains("10"), "{why}");
+        let (have, need) = oak.toward.unwrap_or_else(|| panic!("no way to go"));
+        assert_eq!(need, 10_000_000);
+        assert!(have < need, "{have}");
         assert_eq!(click(&view, 1), Vec::new(), "a locked card starts nothing");
     }
 
@@ -213,6 +256,7 @@ mod tests {
         assert_eq!(birch.plan.tool, None);
         let why = birch.locked.as_deref().unwrap_or_else(|| panic!("open"));
         assert!(why.contains("Hatchet"), "{why}");
+        assert_eq!(birch.toward, None, "a tool is no level to reach");
     }
 
     #[test]

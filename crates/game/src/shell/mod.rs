@@ -20,6 +20,7 @@
 
 #[cfg(feature = "tools")]
 pub mod cheats;
+pub mod guide;
 pub mod hint;
 pub mod intent;
 pub mod layout;
@@ -32,24 +33,28 @@ pub mod toasts;
 use std::sync::Arc;
 
 use rules::event::StopReason;
-use rules::{Content, Event, Refusal};
+use rules::state::Activity;
+use rules::{Command, Content, Event, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::storage::StorageError;
 
+use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{bank, combat};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::{Look, widget};
+use crate::sound::{self, Mood, Sounds, phrase};
 use crate::stages::Action;
 use crate::text::Text;
+use crate::view::overlay::ToastKind;
 use crate::view::sidebar::{self, SidebarParts};
-use crate::view::{HoverRef, ScrollView, ShellView, header};
+use crate::view::{HoverRef, PageView, ScrollView, ShellView, header};
 use crate::{Data, clock};
 
 use intent::{Intent, ModalOpen, SelectRef};
-use layout::{Region, ShellLayout};
+use layout::{Head, Region, ShellLayout};
 use pause::{PauseChoice, PauseMenu};
 use state::UiState;
 
@@ -65,6 +70,8 @@ pub struct Shell {
     own: Arc<Content>,
     /// Why the last save failed, until one works.
     save_failed: Option<StorageError>,
+    /// What is heard.
+    sounds: Sounds,
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
@@ -86,6 +93,7 @@ impl Shell {
             view: ShellView::default(),
             own,
             save_failed: None,
+            sounds: Sounds::default(),
             #[cfg(feature = "tools")]
             script: std::collections::VecDeque::new(),
         }
@@ -135,15 +143,17 @@ impl Shell {
     /// Replaces the world with `session`'s (an imported save), on its
     /// first page.
     pub fn replace(&mut self, session: Session) {
+        let kept = self.ui.guide.kept;
         *self = Shell::new(session);
+        self.ui.guide.kept = kept;
     }
 
-    /// The shell's regions on `ctx`'s console.
-    pub fn layout(ctx: &Ctx<Data>) -> ShellLayout {
+    /// The shell's regions on `ctx`'s console, the page under `head`.
+    pub fn layout(ctx: &Ctx<Data>, head: Head) -> ShellLayout {
         let spec = ctx.console;
         let cells = Rect::new(0, 0, i32::from(spec.cols), i32::from(spec.rows));
         let cell = (i32::from(spec.cell_w), i32::from(spec.cell_h));
-        ShellLayout::in_region(Region::new(cells, cell))
+        ShellLayout::in_region(Region::new(cells, cell), head)
     }
 
     /// Builds the view of the world and the player's state now.
@@ -154,13 +164,13 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
-        let layout = Self::layout(ctx);
+        let page = intent::page_view(&ui.page, &text, sim, ui);
+        let layout = Self::layout(ctx, Head::of(&page));
         let rows = sidebar::rows(sim, &ui.folded);
-        let footer = sidebar::char_lines(sim, &text, fmt.decimal()).len();
-        let shown = SidebarParts::of(&layout.sidebar, footer).list_rows();
+        let guide = ui.guide.view(sim, &text);
+        let shown = SidebarParts::of(&layout.sidebar, guide.is_some()).list_rows(rows.len());
         let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = side.first;
-        let page = intent::page_view(&ui.page, &text, sim, ui);
         let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
@@ -175,9 +185,22 @@ impl Shell {
             hint: String::new(),
             toasts: ui.toasts.views(&text, &fmt),
             floaters: ui.toasts.floater_views(),
+            guide,
             modal,
             hover: ui.hover,
+            held: ui.held,
         };
+        if !matches!(sim.world.activity, Activity::Idle) {
+            ui.stopped = None;
+        }
+        view.header.stopped = ui.stopped.as_ref().map(|why| {
+            let why = toasts::stop_words(why, sim, &text);
+            text.ctx().text_with("toast.stopped", &[("why", &why)])
+        });
+        let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
+        if let Some(note) = &mut view.guide {
+            note.target = aim.filter(|_| view.modal.is_none());
+        }
         view.hint = hint::of(view, &text);
     }
 
@@ -188,6 +211,7 @@ impl Shell {
         let Shell { ui, view, .. } = self;
         let barred = scroll::pointer(view, layout, ui, pointer);
         ui.hover = pointer.over.filter(|_| ui.grab.is_none()).map(HoverRef::of);
+        ui.held = HoverRef::held(pointer);
         let mut intents = Vec::new();
         if barred {
             return intents;
@@ -199,8 +223,15 @@ impl Shell {
             let item = usize::try_from(hit.item).unwrap_or(usize::MAX);
             match hit.widget {
                 widget::TOAST => ui.toasts.dismiss(item),
+                widget::GUIDE if hit.item == guide::item::CLOSE => {
+                    intents.push(Intent::PutGuideAway);
+                }
+                widget::GUIDE => intents.push(Intent::Guide),
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
+                widget::HEADER if hit.item == header::STOP => {
+                    intents.push(Intent::Run(Command::Stop));
+                }
                 _ => {}
             }
         }
@@ -210,24 +241,48 @@ impl Shell {
             }
             intents.extend(intent::page_pointer(&view.page, ui, pointer));
         }
+        if let Some(on) = pointer.clicked {
+            self.sounds.click(on, &intents);
+        }
         intents
     }
 
     /// Carries out `intents`: the last of them that pauses saves and
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
-        let mut pause = false;
+        let (mut pause, mut credits) = (false, false);
         for intent in intents {
             match intent {
                 Intent::Run(command) => match self.session.apply(&command) {
-                    Ok(events) => self.show_events(ctx, &events),
+                    Ok(events) => {
+                        self.sounds.ran(&command);
+                        self.show_events(ctx, &events);
+                    }
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
                 Intent::Open(page) => {
+                    self.leave_bank();
                     self.ui.page = page;
                     self.ui.bank.menu = None;
                     self.ui.bank.typing = None;
                     self.ui.shop.pick = None;
+                }
+                Intent::Guide => {
+                    self.leave_bank();
+                    let Shell { session, ui, .. } = self;
+                    let text = Text::over(ctx, &session.sim.content.text);
+                    guide::go(ui, &session.sim, &text);
+                    ui.bank.menu = None;
+                    ui.shop.pick = None;
+                }
+                Intent::Go(place) => {
+                    let Shell { session, ui, .. } = self;
+                    let text = Text::over(ctx, &session.sim.content.text);
+                    guide::go_to(ui, &session.sim, &text, &place);
+                }
+                Intent::PutGuideAway => {
+                    self.ui.guide.kept.away = true;
+                    self.ui.guide.kept.write(ctx);
                 }
                 Intent::Tab(tab) => {
                     let page = self.ui.page.clone();
@@ -260,24 +315,52 @@ impl Shell {
                     let _ = ctx.change_settings(|s| s.fullscreen = on);
                 }
                 Intent::Volume(group, volume) => {
-                    if let Some((id, _)) = settings::VOLUMES.get(group) {
-                        ctx.preview_volume(id, volume);
-                        let _ = ctx.keep_settings();
-                    }
+                    settings::set_volume(ctx, group, volume);
+                    self.sample(group);
                 }
+                Intent::Mute(group) => {
+                    settings::mute(ctx, group);
+                    self.sample(group);
+                }
+                Intent::Credits => credits = true,
             }
         }
         if pause {
             return self.menu(ctx);
         }
+        if credits {
+            self.let_go();
+            return Transition::Push(Box::new(CreditsScreen::default()));
+        }
         Transition::None
+    }
+
+    /// What was in the bank has been seen, once the player looks elsewhere.
+    fn leave_bank(&mut self) {
+        if self.ui.page == intent::PageRef::Bank {
+            bank::seen_all(&mut self.ui, &self.session.sim);
+        }
+    }
+
+    /// Lets go of what the pointer was over: another screen covers it.
+    fn let_go(&mut self) {
+        self.ui.hover = None;
+        self.ui.held = false;
+        self.ui.grab = None;
+    }
+
+    /// Plays what says how loud the sound group at `group` of
+    /// [`settings::VOLUMES`] is now.
+    fn sample(&mut self, group: usize) {
+        if let Some((id, _)) = settings::VOLUMES.get(group) {
+            self.sounds.say(sound::sample(id));
+        }
     }
 
     /// Saves, and opens the game's menu, which says how the save went.
     fn menu(&mut self, ctx: &mut Ctx<Data>) -> Transition<Data> {
         self.save(ctx);
-        self.ui.hover = None;
-        self.ui.grab = None;
+        self.let_go();
         Transition::Push(Box::new(PauseMenu::new(self.save_failed.is_none())))
     }
 
@@ -286,8 +369,14 @@ impl Shell {
     fn show_frame(&mut self, ctx: &Ctx<Data>, out: FrameOut) {
         self.show_events(ctx, &out.events);
         if let Some(report) = out.away_over {
+            if let Some((why, _)) = &report.stopped {
+                self.ui.stopped = Some(why.clone());
+            }
             match modal::after_away(report) {
-                Ok(open) => self.ui.open(open),
+                Ok(open) => {
+                    self.ui.toasts.clear();
+                    self.ui.open(open);
+                }
                 Err(part) => self.ui.toasts.add(part),
             }
         }
@@ -297,11 +386,26 @@ impl Shell {
     /// combat page's loot line; the work stopping on a full
     /// bank opens the bank-full notice, if nothing else is open.
     fn show_events(&mut self, ctx: &Ctx<Data>, events: &[Event]) {
-        let Shell { session, ui, .. } = self;
+        let Shell {
+            session,
+            ui,
+            sounds,
+            ..
+        } = self;
         let sim = &session.sim;
+        for event in events {
+            if let Event::Stopped { why } = event {
+                ui.stopped = Some(why.clone());
+            }
+        }
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
+        sounds.events(&sim.content, events);
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
+        // A kill's drops are laid out on the page itself.
+        if matches!(self.view.page, PageView::Combat(_)) {
+            ui.toasts.drop_kind(ToastKind::Got);
+        }
         let full = events.iter().any(|e| {
             matches!(
                 e,
@@ -318,6 +422,7 @@ impl Shell {
     /// Shows why a command was refused: a toast, and for a full bank its
     /// notice.
     fn refused(&mut self, ctx: &Ctx<Data>, refusal: &Refusal) {
+        self.sounds.say(phrase::DENIED);
         let Shell { session, ui, .. } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
@@ -407,13 +512,20 @@ impl Screen<Data> for Shell {
         if out.save_now {
             self.save(ctx);
         }
+        self.ui.toasts.hold = matches!(self.ui.modal, Some(ModalOpen::Away(_)))
+            || self.session.sim.world.away.is_some();
         self.ui.toasts.tick(input.ticks());
+        let kept = self.ui.guide.kept;
+        self.ui.guide.tick(&self.session.sim, input.ticks());
+        if self.ui.guide.kept != kept {
+            self.ui.guide.kept.write(ctx);
+        }
         self.show_frame(ctx, out);
         self.rebuild(ctx);
         if self.ui.page == intent::PageRef::Bank {
             bank::type_search(&mut self.ui, input, ctx);
         }
-        let layout = Self::layout(ctx);
+        let layout = Self::layout(ctx, Head::of(&self.view.page));
         // The mouse's other buttons come as presses of their own.
         let other = input.pressed_chords().iter().any(|c| c.key.is_mouse());
         #[cfg_attr(
@@ -424,12 +536,15 @@ impl Screen<Data> for Shell {
             self.input(pointer, other, &layout)
         } else {
             self.ui.hover = None;
+            self.ui.held = false;
             Vec::new()
         };
         #[cfg(feature = "tools")]
         intents.extend(self.scripted(&layout));
         let transition = self.run(ctx, intents);
         self.rebuild(ctx);
+        self.sounds
+            .frame(ctx, input.ticks(), Mood::of(&self.view.page));
         transition
     }
 
@@ -456,10 +571,22 @@ impl Screen<Data> for Shell {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
-        let look = Look::of(ctx);
-        let layout = ShellLayout::of(buf);
+        let now = self.session.sim.world.now.0;
+        let (over, held) = (self.view.hover, self.view.held);
+        #[cfg(feature = "tools")]
+        let (over, held) = match ctx.debug_view.on().find_map(cheats::pretended) {
+            Some((over, held)) => (Some(over), held),
+            None => (over, held),
+        };
+        let look = Look::of(ctx).pointed(over, held).at(now);
+        let layout = ShellLayout::of(buf, Head::of(&self.view.page));
         let skin = crate::skin::of(&ctx.game);
         crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
+        #[cfg(feature = "tools")]
+        if ctx.debug_view.is_on(cheats::LOOK_KIT) {
+            let rims = bank::rarity_names(&Text::of(ctx));
+            crate::skin::glyph::specimen::paint(skin.as_ref(), &rims, &look, buf);
+        }
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {

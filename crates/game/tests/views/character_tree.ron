@@ -17,6 +17,7 @@
         ),
     ],
     tab: 1,
+    profile: None,
     body: Tree([
         (
             id: "fighting",
@@ -99,4 +100,38 @@
             page: Some("Woodland"),
         ),
     ]),
+    next: [],
+    next_title: "Not started yet: 0",
+    detail: Some((
+        skill: (
+            id: "fighting",
+            name: "Fighting",
+            icon: (
+                id: "skill_fighting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: None,
+        ),
+        held: None,
+        labels: ("Quality", "Damage"),
+        held_title: "You have nothing that uses it",
+        rises_title: "Trained by",
+        rises: [
+            ((
+                id: "page_combat",
+                ink: None,
+            ), "Combat", (
+                page: "combat",
+                tab: 0,
+                action: "",
+            )),
+        ],
+    )),
 )

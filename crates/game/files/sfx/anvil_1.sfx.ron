@@ -1,0 +1,9 @@
+// The hammer on the anvil (1 of 3): it rings on.
+(
+    wave: Sine,
+    hz: 1175,
+    hold_ms: 6,
+    fade_ms: 420,
+    volume: 28,
+    vibrato: (hz: 11, percent: 1),
+)

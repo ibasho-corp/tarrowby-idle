@@ -1,8 +1,9 @@
-// A cursor's step (the engine's preset `tick`).
+// A cursor's step.
 (
-    wave: Square(duty: 12),
-    hz: 1320,
-    hold_ms: 5,
-    fade_ms: 20,
-    volume: 25,
+    wave: Triangle,
+    hz: 900,
+    to_hz: 760,
+    hold_ms: 2,
+    fade_ms: 16,
+    volume: 20,
 )

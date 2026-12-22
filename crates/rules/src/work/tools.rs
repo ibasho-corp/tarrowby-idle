@@ -5,36 +5,61 @@
 //! and a `Helps` tool's action runs as with a tool of quality 0.
 //!
 //! ```text
-//! steps   = max(min_time, time x speed(eff) x tool_speed(tool QL) x fam_speed)   one floor
+//! steps   = max(min_time, time x speed(eff) x tool_speed(tool QL) x fam_speed
+//!                         x characteristics (Quickness))                         one floor
 //! damage += wear x wear_by_ql(tool QL)                                           (+ Mods, T18)
 //! ```
 //!
 //! Gain is linear in the attempt's steps, so speed raises items per hour,
 //! not skill per hour (Wurm).
 
+use crate::combat;
+use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId};
+use crate::mods::Target;
 use crate::state::World;
 use crate::units::{Mult, Pts, Ql, apply_mults};
 
 /// The length of one attempt of `def`, in steps: its time times the speed
 /// of effective skill `eff`, of a tool of effective quality `tool_ql` (0
-/// without one) and of familiarity `fam_level`, floored once; never below
+/// without one), of familiarity `fam_level` and `quick` (what the
+/// characteristics make of it, [`quickness`]), floored once; never below
 /// its `min_time` or 1 step (§4.4, invariant 4).
 #[must_use]
-pub fn steps(core: &CoreTuning, def: &ActionDef, eff: Pts, tool_ql: Ql, fam_level: Pts) -> u32 {
-    let speeds: [Mult; 3] = [
+pub fn steps(
+    core: &CoreTuning,
+    def: &ActionDef,
+    eff: Pts,
+    tool_ql: Ql,
+    fam_level: Pts,
+    quick: Mult,
+) -> u32 {
+    let speeds: [Mult; 4] = [
         core.speed.at(i64::from(eff.0)),
         core.tool_speed.at(i64::from(tool_ql.0)),
         super::familiarity::speed(core, fam_level),
+        quick,
     ];
     let steps = apply_mults(u64::from(def.time), &speeds);
     u32::try_from(steps)
         .unwrap_or(u32::MAX)
         .max(def.min_time)
         .max(1)
+}
+
+/// What the characteristics multiply `def`'s time by (`Target::Speed`:
+/// Quickness).
+#[must_use]
+pub fn quickness(content: &Content, world: &World, def: &ActionDef) -> Mult {
+    let by = combat::fold(
+        combat::char_mods(content, world),
+        |t| matches!(t, Target::Speed(sel) if sel.reaches(content, def)),
+        i64::from(Mult::SCALE),
+    );
+    Mult(u32::try_from(by).unwrap_or(u32::MAX))
 }
 
 /// The damage one use with wear `wear` does a tool of quality `ql` (its

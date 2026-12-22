@@ -1,0 +1,11 @@
+// A blow that misses: air.
+(
+    wave: Noise,
+    hz: 1300,
+    to_hz: 3600,
+    attack_ms: 35,
+    hold_ms: 6,
+    fade_ms: 60,
+    volume: 13,
+    seed: 26,
+)

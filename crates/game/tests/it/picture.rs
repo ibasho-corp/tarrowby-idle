@@ -132,7 +132,7 @@ fn a_layer_of_art_with_a_bad_icon_file_says_where() {
 /// Test art for what the first page, its bank and the modals paint.
 const ART: &str = r#"(
     sheets: { "test": (image: "skin/test/sheet.png", cell: (16, 16)) },
-    icons: { "item.log": Cell("test", 1), "page.woodcutting": Cell("test", 2) },
+    icons: { "item.log_birch": Cell("test", 1), "page.woodcutting": Cell("test", 2) },
     frames: { "modal": (picture: File("skin/test/frame.png"), borders: (4, 4, 4, 4)) },
 )"#;
 
@@ -148,28 +148,32 @@ fn of_cell(h: &crate::H, cell: i32) -> Vec<Sprite> {
 #[test]
 fn every_screen_paints_through_the_skin_of_the_games_files() {
     let mut h = game_with(ART).harness();
-    let framed = |h: &crate::H| {
-        let sprites = h.game().buffer().sprites();
-        sprites
-            .iter()
-            .any(|s| s.image.path() == "skin/test/frame.png")
-    };
-    assert!(framed(&h), "the title's frame");
+    // The title has a place of its own or none: no icon file changes it.
+    let name = h.ctx().text("title.name");
+    let words = h.game().buffer().texts();
+    assert!(words.iter().any(|run| run.text == name && !run.cut));
     click_key(&mut h, "title.new_game");
-    assert!(!framed(&h));
-    // The page's icon: at 1x in the sidebar, at 2x in the header.
-    let mut sides: Vec<i32> = of_cell(&h, 2).iter().map(|s| s.dest.w).collect();
-    sides.sort_unstable();
-    assert_eq!(sides, [16, 32]);
+    // The page's icon, at its own size in its sidebar row.
+    let sides: Vec<i32> = of_cell(&h, 2).iter().map(|s| s.dest.w).collect();
+    assert_eq!(sides, [16]);
     // The cards' logs, large.
     let logs = of_cell(&h, 1);
-    assert_eq!(logs.len(), 3, "a card for each tree");
+    assert_eq!(logs.len(), 1, "the birch's: each wood has its own");
     assert!(logs.iter().all(|s| s.dest.w == 64 && s.dest.h == 64));
     click_hit(&mut h, widget::HEADER, game::view::header::MENU);
-    assert!(framed(&h), "the menu's frame");
-    // Another game's files give another skin.
-    let h = game_with("()").harness();
-    assert_eq!(h.game().buffer().sprites(), Vec::<Sprite>::new());
+    let heading = h.ctx().text("menu.heading");
+    let words = h.game().buffer().texts();
+    assert!(
+        words.iter().any(|run| run.text == heading && !run.cut),
+        "the menu is over the page: {words:?}"
+    );
+    // Another game's files give another skin: no picture but the letters'.
+    let mut h = game_with("()").harness();
+    click_key(&mut h, "title.new_game");
+    let mut sprites = h.game().buffer().sprites();
+    sprites.retain(|s| s.text.is_none());
+    assert_eq!(sprites, Vec::<Sprite>::new());
+    assert!(!h.game().buffer().texts().is_empty(), "the shell's words");
 }
 
 #[test]

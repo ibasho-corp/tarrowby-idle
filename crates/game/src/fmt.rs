@@ -124,6 +124,19 @@ impl Fmt {
         format!("{sign}{}", self.skill(raw))
     }
 
+    /// A skill gain from raw points, signed, its decimals cut to two
+    /// (`+0.14`): for a list, where the page's head has all six.
+    pub fn gain_short(&self, raw: i64) -> String {
+        let whole = self.gain(raw);
+        whole[..whole.len() - 4].to_owned()
+    }
+
+    /// The same with four decimals (`+0.0222`): a gain as it rises.
+    pub fn gain_small(&self, raw: i64) -> String {
+        let whole = self.gain(raw);
+        whole[..whole.len() - 2].to_owned()
+    }
+
     /// A quality from raw ten-thousandths: two decimals (`71.38`).
     pub fn ql(&self, raw: u32) -> String {
         let whole = raw / QL_SCALE;
@@ -252,6 +265,9 @@ mod tests {
         assert_eq!(f.gain(22_230), "+0.022230");
         assert_eq!(f.gain(0), "+0.000000");
         assert_eq!(f.gain(-22_230), "-0.022230");
+        assert_eq!(f.gain_short(13_748_498), "+13.74");
+        assert_eq!(f.gain_short(-22_230), "-0.02");
+        assert_eq!(f.gain_small(22_230), "+0.0222");
         assert_eq!(f.skill(i64::MAX), "9223372036854.775807");
     }
 

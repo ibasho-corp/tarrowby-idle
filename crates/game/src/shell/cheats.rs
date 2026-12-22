@@ -6,6 +6,7 @@
 
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::Input;
+use rules::event::StopReason;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -16,13 +17,13 @@ use shuyi::ui::input::PointerInput;
 use crate::session::Session;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::ShellView;
 use crate::view::sidebar::RowKind;
+use crate::view::{HoverRef, ShellView};
 
 use super::intent::ModalOpen;
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
 use super::state::UiState;
-use super::toasts::Part;
+use super::toasts::{Part, stop_icon};
 
 /// An hour away: one `Away` of 3,600 seconds, caught up over the next
 /// frames.
@@ -50,8 +51,67 @@ pub const CLICK: &str = "click_";
 // check-text: not player text, a debug channel's id
 pub const SHOW: &str = "show_";
 
+/// What a channel that changes only the picture starts with, on while it
+/// is on: `look_kit` paints the kit's specimen over the frame
+/// ([`crate::skin::glyph::specimen`]); `look_over_card_0` and
+/// `look_held_header_1` paint a widget as if the pointer were over it, or
+/// held it down.
+// check-text: not player text, a debug channel's id
+pub const LOOK: &str = "look_";
+/// The kit's specimen.
+// check-text: not player text, a debug channel's id
+pub const LOOK_KIT: &str = "look_kit";
+
+/// The pointer the look channel `id` pretends: what it is over, and
+/// whether it holds it down.
+// check-text: not player text, debug channels' ids
+pub fn pretended(id: &str) -> Option<(HoverRef, bool)> {
+    let (how, what) = id.strip_prefix(LOOK)?.split_once('_')?;
+    let held = match how {
+        "over" => false,
+        "held" => true,
+        _ => return None,
+    };
+    let (name, item) = what.split_once('_')?;
+    let (_, widget) = WIDGETS.iter().find(|(n, _)| *n == name)?;
+    let item = item.parse().ok()?;
+    let widget = widget.0;
+    Some((HoverRef { widget, item }, held))
+}
+
+/// A bank to look at: every item, in every quality band and rarity, one
+/// tool worn down.
+// check-text: not player text, a debug channel's id
+pub const HOARD: &str = "cheat_hoard";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
+pub const ALL: [&str; 4] = [AWAY_1H, KIT_SLICE, SKILL_50, HOARD];
+
+/// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
+/// count and damage going round lists of their own lengths.
+fn hoard(sim: &Sim) -> Vec<Command> {
+    use rules::state::Rarity::{Common, Fantastic, Rare, Supreme};
+    const QL: [u32; 7] = [
+        623_400, 184_200, 447_100, 912_500, 281_900, 968_800, 735_000,
+    ];
+    const RARITY: [rules::state::Rarity; 9] = [
+        Common, Common, Rare, Common, Supreme, Common, Common, Fantastic, Common,
+    ];
+    const COUNT: [u32; 5] = [240, 18, 1_350, 64, 7];
+    let items = sim.content.items.iter();
+    items
+        .enumerate()
+        .map(|(n, (item, def))| {
+            Command::Cheat(CheatCmd::Stock {
+                item,
+                rarity: RARITY[n % RARITY.len()],
+                count: if def.stack { COUNT[n % COUNT.len()] } else { 1 },
+                ql: Ql(QL[n % QL.len()]),
+                damage: Ql(if n % 4 == 0 { 38 * Ql::SCALE } else { 0 }),
+            })
+        })
+        .collect()
+}
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
@@ -130,6 +190,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     let content = &sim.content;
     match id {
         AWAY_1H => vec![Command::Away { seconds: 3_600 }],
+        HOARD => hoard(sim),
         SKILL_50 => content
             .skills
             .iter()
@@ -181,20 +242,23 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
 
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
-/// notice) or `show_toasts` (one toast of each kind that fits).
+/// notice), `show_toasts` (one toast of each kind that fits) or `show_log`
+/// (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
         return;
     };
-    let item = sim.content.items.iter().next();
-    let item = item.map_or_else(String::new, |(_, item)| {
-        text.get(&format!("item.{}", item.id))
-    });
+    let named = |id: &str| sim.content.items.find(id).map(|(_, def)| def);
+    let item = |id: &str| text.get(&format!("item.{id}"));
+    let icon = |id: &str| named(id).map_or_else(String::new, |def| def.icon.clone());
     match id.strip_prefix(SHOW) {
         Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: text.get("title.new_game"),
             question: text.get("title.replace"),
+            iron: None,
+            yes: text.get("title.replace_yes"),
+            no: text.get("title.replace_no"),
             then: Command::Away { seconds: 0 },
         }))),
         Some("quantity") => ui.open(ModalOpen::Quantity(QuantityOpen {
@@ -205,22 +269,64 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         })),
         Some("full") => ui.open(ModalOpen::StorageFull),
         Some("toasts") => {
-            for part in [
-                Part::Got {
-                    item: item.clone(),
-                    count: 7,
-                    ql_sum: 7 * 312_000,
-                },
-                Part::Level {
-                    skill: text.get("skill.woodcutting"),
-                    level: 20,
-                },
-                Part::Coins(1_250),
-                Part::Rare(1, item.clone()),
-                Part::Broke(item),
+            for (part, id) in [
+                (Part::Rare(1, item("log_birch")), "log_birch"),
+                (Part::Broke(item("hatchet")), "hatchet"),
+                (
+                    Part::Got {
+                        item: item("log_birch"),
+                        count: 7,
+                        ql_sum: 7 * 312_000,
+                    },
+                    "log_birch",
+                ),
             ] {
-                ui.toasts.add(part);
+                ui.toasts.add_with(part, icon(id));
             }
+        }
+        Some("log") => {
+            let content = &sim.content;
+            let got = |id: &str, count: u64, ql: u64| {
+                let part = Part::Got {
+                    item: item(id),
+                    count,
+                    ql_sum: count * ql,
+                };
+                (part, icon(id))
+            };
+            let level = |id: &str, level| {
+                let skill = content.skills.find(id);
+                let icon = skill.map_or_else(String::new, |(_, def)| def.icon.clone());
+                let skill = text.get(&format!("skill.{id}"));
+                (Part::Level { skill, level }, icon)
+            };
+            for (part, icon) in [
+                got("log_birch", 38, 61_200),
+                level("woodcutting", 5),
+                got("log_pine", 12, 184_000),
+                (
+                    Part::Stopped(text.get("stop.bank_full")),
+                    stop_icon(&StopReason::BankFull).to_owned(),
+                ),
+                (Part::Coins(2_050), "coins".to_owned()),
+                got("ore_iron", 21, 226_000),
+                (Part::Rare(1, item("ore_iron")), icon("ore_iron")),
+                level("mining", 6),
+                got("ore_copper", 9, 412_000),
+                got("lump_iron", 7, 238_000),
+                level("smithing", 4),
+                got("nails", 40, 305_000),
+                (Part::Broke(item("pickaxe")), icon("pickaxe")),
+                (Part::Coins(-150), "coins".to_owned()),
+                got("plank_oak", 18, 648_000),
+                (Part::Rare(2, item("small_crate")), icon("small_crate")),
+                got("small_crate", 2, 702_000),
+                level("carpentry", 7),
+            ] {
+                ui.toasts.tick(1_500);
+                ui.toasts.add_with(part, icon);
+            }
+            ui.toasts.tick(700);
         }
         _ => {}
     }
@@ -255,6 +361,13 @@ mod tests {
             ]
         );
         assert_eq!(clicks("cheat_away_1h"), []);
+        let card = HoverRef {
+            widget: widget::CARD.0,
+            item: 2,
+        };
+        assert_eq!(pretended("look_over_card_2"), Some((card, false)));
+        assert_eq!(pretended("look_held_card_2"), Some((card, true)));
+        assert_eq!(pretended(LOOK_KIT), None);
     }
 
     #[test]
@@ -291,6 +404,15 @@ mod tests {
         let before = session.sim.world.bank.used();
         run(&mut session, KIT_SLICE);
         assert!(session.sim.world.bank.used() > before);
+        let rare = |s: &Session| {
+            let bank = &s.sim.world.bank;
+            let stacks = bank.stacks.keys().map(|k| k.rarity);
+            let mut all = stacks.chain(bank.instances.values().map(|i| i.rarity));
+            all.any(|r| r != rules::state::Rarity::Common)
+        };
+        assert!(!rare(&session));
+        run(&mut session, HOARD);
+        assert!(rare(&session));
         run(&mut session, AWAY_1H);
         assert!(session.sim.world.away.is_some());
         assert_eq!(commands(&session.sim, "all").len(), 0);

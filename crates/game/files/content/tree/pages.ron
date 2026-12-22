@@ -199,7 +199,7 @@
      tabs: [
          (id: "characteristics"),
          (id: "skill_tree", skills: ["nature"]),
-         (id: "knacks"),
+         // "knacks" comes with ticket T41, when there are some to show.
      ]),
     (id: "tools", group: "character", layout: Sheet, icon: "page.tools", sort: 290,
      hosts: ["misc_items", "hammer", "pickaxe", "saw", "shovel", "rake", "scythe", "sickle", "stone_chisel", "repairing"],

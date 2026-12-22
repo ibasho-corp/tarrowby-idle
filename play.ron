@@ -7,7 +7,7 @@
 // scene's data at `/scene/data/...`, `/frame`, `/events`. Add a scenario
 // for each thing the game must do.
 (
-    about: "TODO: say here, in a sentence or two, what Tarrowby Idle is and how it is played.",
+    about: "An idle game of slow crafts: fell wood, dig ore, smith and join tools, and fight what comes out of the trees. A click starts a piece of work, which goes on by itself, also while the game is closed; skills, quality and coins rise with it.",
     // What holds once the game is won, and once it is lost: a stage's part
     // adds its own.
     win: [],
@@ -45,6 +45,44 @@
                 Is("/scene/data/page/Cards/cards/0/new", "false"),
             ],
         ),
+        // Ticket 0506: a locked card says how far the skill is toward it, in
+        // millionths of a point.
+        (
+            name: "a locked card says how far its level is",
+            steps: [act("Confirm")],
+            expect: [
+                Is("/scene/data/page/Cards/cards/2/action", "fell_oak"),
+                Is("/scene/data/page/Cards/cards/2/toward/0", "4930000"),
+                Is("/scene/data/page/Cards/cards/2/toward/1", "15000000"),
+                Is("/scene/data/page/Cards/cards/0/toward", "null"),
+            ],
+        ),
+        // Ticket 0511: the log says what happened, a picture and a time to
+        // each line.
+        (
+            name: "work done is a line of the log",
+            steps: [act("Confirm"), debug("click_card_0"), wait(20.0), debug("click_sidebar_log"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/page", "log"),
+                Is("/scene/data/page/Log/rows/0/kind", "Got"),
+                Is("/scene/data/page/Log/rows/0/icon/id", "item.log_birch"),
+            ],
+        ),
+        // Ticket 0512: a skill's sheet names the page it rises on, and its
+        // button goes there.
+        (
+            name: "a tool's skill says where it rises",
+            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Sheet/detail/skill/id", "pickaxe"),
+                Is("/scene/data/page/Sheet/detail/rises/0/2/page", "mining"),
+            ],
+        ),
+        (
+            name: "and its button goes there",
+            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_2__button_0"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "mining")],
+        ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
         // script can pass time) shows the catch-up bar while it is
         // simulated, ten minutes a frame without a clock, then the report.
@@ -69,7 +107,7 @@
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells
-        // the slot.
+        // the slot, once the question about an only tool is answered (0511).
         (
             name: "the bank opens and its item menu sells a slot",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
@@ -82,7 +120,7 @@
         ),
         (
             name: "selling from the item menu pays",
-            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1"), wait(0.2)],
+            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/page/Bank/used/0", "5"),
                 Is("/scene/data/header/bank/0", "5"),
@@ -99,12 +137,96 @@
                 Is("/scene/data/header/bank/0", "7"),
             ],
         ),
+        // Ticket 0507: a click on the woodland's first creature fights it,
+        // its blows are told, and Flee ends the fight.
+        (
+            name: "a click on a creature fights it and the blows are told",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1"), wait(4.0)],
+            expect: [
+                Is("/scene/data/header/page", "combat"),
+                Is("/scene/data/page/Combat/areas/0/foes/0/active", "true"),
+                Has("/scene/data/page/Combat/fight/foe/threat"),
+                Has("/scene/data/page/Combat/blows/0/words"),
+            ],
+        ),
+        (
+            name: "flee ends the fight",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1__button_0"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Combat/fight", "null"),
+                Is("/scene/data/page/Combat/flee/enabled", "false"),
+            ],
+        ),
+        // Ticket 0601: every page of the slice opens and does its first
+        // thing. The whole slice, played from a new world to the next day by
+        // the mouse, is `crates/game/tests/demo.rs`.
+        (
+            name: "a vein is dug and its ore is in the bank",
+            steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/active/action", "mine_iron"),
+                Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
+        (
+            name: "a log is sawn into planks",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(20.0)],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
+                Is("/scene/data/page/Workbench/detail/active", "true"),
+                Is("/scene/data/header/bank/0", "7"),
+            ],
+        ),
+        (
+            name: "the forge says what a lump lacks",
+            steps: [act("Confirm"), debug("click_sidebar_smithing"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/action", "smelt_iron"),
+                Is("/scene/data/page/Workbench/detail/inputs/0/missing", "true"),
+                Is("/scene/data/page/Workbench/detail/button/enabled", "false"),
+            ],
+        ),
+        (
+            name: "work that runs out says why in the header",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],
+            expect: [
+                Is("/scene/data/header/active", "null"),
+                Is("/scene/data/header/stopped", "Stopped: out of Birch log"),
+            ],
+        ),
+        (
+            name: "the arms have their sheet",
+            steps: [act("Confirm"), debug("click_sidebar_arms"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "arms"), Has("/scene/data/page/Sheet/detail/skill/id")],
+        ),
+        (
+            name: "the character has a page",
+            steps: [act("Confirm"), debug("click_sidebar_character"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "character"), Has("/scene/data/page/Character")],
+        ),
         // Ticket 0408: the header's Menu button opens the game's menu, and
         // no key does anything in the world.
         (
             name: "the menu button opens the menu",
             steps: [act("Confirm"), debug("click_header_1"), wait(0.1)],
             expect: [Is("/top_screen", "pause")],
+        ),
+        // Ticket 0510: a volume's switch on the settings page silences it (the
+        // music's, the second row's first part), and the page's button opens
+        // the credits its licences ask for.
+        (
+            name: "a switch in the settings silences the music",
+            steps: [act("Confirm"), debug("click_sidebar_settings__button_80"), wait(0.2)],
+            expect: [
+                Is("/scene/data/header/page", "settings"),
+                Is("/scene/data/page/Settings/volumes/1/value", "0"),
+                Is("/scene/data/page/Settings/volumes/0/value", "100"),
+            ],
+        ),
+        (
+            name: "the settings open the credits",
+            steps: [act("Confirm"), debug("click_sidebar_settings__button_3"), wait(0.2)],
+            expect: [Is("/top_screen", "credits")],
         ),
         (
             name: "no key does anything in the world",
@@ -114,6 +236,22 @@
                 Is("/scene/data/header/page", "woodcutting"),
                 Is("/scene/data/header/active", "null"),
             ],
+        ),
+        // Ticket 0509: a new world's guide says what to do first; starting
+        // work meets it, and a click on the note goes where the next goal
+        // is done.
+        (
+            name: "the guide's first goal is met by starting work",
+            steps: [act("Confirm"), debug("click_card_0"), wait(0.5)],
+            expect: [
+                Is("/scene/data/guide/id", "lamp"),
+                Is("/scene/data/guide/done", "true"),
+            ],
+        ),
+        (
+            name: "the guide goes on to the next goal",
+            steps: [act("Confirm"), debug("click_card_0"), wait(3.0)],
+            expect: [Is("/scene/data/guide/id", "wood"), Is("/scene/data/guide/done", "false")],
         ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the

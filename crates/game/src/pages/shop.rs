@@ -1,5 +1,6 @@
 //! The shop page (architecture §13.6, ticket 0406): each shop of the
-//! content as a tab, its offers as rows with their price, how much it
+//! content as a tab (one shop is no choice: its name stands alone), its
+//! offers as cards with their price, how much it
 //! grows with each purchase and how many are left; a click on an offer
 //! opens its quantity picker (1, 10, 100, the most that can be bought),
 //! which shows the whole price and buys.
@@ -16,10 +17,11 @@ use rules::{Command, ShopId, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::bank::Fact;
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
-use crate::skin::widget;
+use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
@@ -55,12 +57,21 @@ pub struct ShopTab {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct OfferView {
+    /// Its place among the shop's offers, for the command: what the player
+    /// has no use for yet is left out of the view.
+    pub place: u16,
     /// What it gives, in words.
     pub name: String,
+    /// Its words about it.
+    pub about: String,
     /// Its icon.
     pub icon: IconRef,
+    /// An item's quality and its band.
+    pub ql: Option<(String, u8)>,
     /// The next purchase's price.
     pub price: String,
+    /// The same, in iron coins.
+    pub iron: u64,
     /// How much each purchase multiplies the price by, when it grows.
     pub growth: Option<String>,
     /// Bought of its limit, when it has one.
@@ -69,6 +80,8 @@ pub struct OfferView {
     pub enabled: bool,
     /// Why not, if not.
     pub why: Option<String>,
+    /// The words of its button.
+    pub buy: String,
 }
 
 /// The open quantity picker.
@@ -83,8 +96,8 @@ pub struct QuantityPick {
     pub count: u32,
     /// The most that can be bought now.
     pub max: u32,
-    /// The count and its whole price, in words.
-    pub total: String,
+    /// The whole price, what is in the purse, and what stays in it.
+    pub facts: Vec<Fact>,
     /// Its close mark.
     pub close: String,
     /// 1, 10, 100, Max, Buy, Cancel: the count picked and Buy lit.
@@ -99,6 +112,10 @@ pub struct ShopView {
     pub tabs: Vec<ShopTab>,
     /// The shop shown.
     pub tab: u8,
+    /// The words of the shop shown.
+    pub about: String,
+    /// What an item's quality is called.
+    pub quality: String,
     /// Its offers, in order.
     pub offers: Vec<OfferView>,
     /// The purse, as text.
@@ -147,42 +164,53 @@ pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     lo
 }
 
+/// What an offer gives: its name, its words, its icon, and an item's
+/// quality with its band.
+struct Given {
+    name: String,
+    about: String,
+    icon: IconRef,
+    ql: Option<(String, u8)>,
+}
+
 /// What `offer` gives, in words.
-fn give_name(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> (String, IconRef) {
+fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
     let ctx = text.ctx();
     match &offer.give {
         Give::Item { item, ql } => {
             let def = sim.content.items.get(*item);
-            let name = text.get(&format!("item.{}", def.id));
-            (
-                ctx.text_with("shop.item", &[("item", &name), ("ql", &fmt.ql(ql.0))]),
-                IconRef::new(def.icon.clone()),
-            )
+            Given {
+                name: text.get(&format!("item.{}", def.id)),
+                about: text.get(&format!("item.{}.about", def.id)),
+                icon: IconRef::new(def.icon.clone()),
+                ql: Some((fmt.ql(ql.0), ql_band(ql.0))),
+            }
         }
-        Give::BankSlots(n) => (
-            ctx.text_with("shop.bank_slots", &[("count", n)]),
-            IconRef::new(format!("page.{}", crate::shell::intent::PageRef::Bank.id())),
-        ),
-        Give::Upgrade(id) => (
-            text.get(&format!("upgrade.{id}")),
-            IconRef::new(format!("upgrade.{id}")),
-        ),
+        Give::BankSlots(n) => Given {
+            name: ctx.text_with("shop.bank_slots", &[("count", n)]),
+            about: text.get("shop.bank_slots.about"),
+            icon: IconRef::new(format!("page.{}", crate::shell::intent::PageRef::Bank.id())),
+            ql: None,
+        },
+        Give::Upgrade(id) => Given {
+            name: text.get(&format!("upgrade.{id}")),
+            about: String::new(),
+            icon: IconRef::new(format!("upgrade.{id}")),
+            ql: None,
+        },
     }
 }
 
 /// Why `offer` can't be bought once now, if it can't.
-fn why_not(sim: &Sim, shop: ShopId, place: u16, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+fn why_not(sim: &Sim, shop: ShopId, place: u16, text: &Text<'_>) -> Option<String> {
     let cmd = Command::Shop(ShopCmd::Buy {
         shop,
         offer: place,
         count: 1,
     });
     let refusal = shuyi::core::TurnRules::check(sim, &cmd).err()?;
-    let ctx = text.ctx();
     Some(match refusal {
-        Refusal::NotEnoughCoins { need } => {
-            ctx.text_with("shop.need", &[("coins", &fmt.coins(need.0))])
-        }
+        Refusal::NotEnoughCoins { .. } => text.get("shop.need"),
         Refusal::BankFull => text.get("shop.bank_full"),
         Refusal::Locked(_) => text.get("shop.locked"),
         Refusal::Rule(key) => text.get(key),
@@ -190,7 +218,70 @@ fn why_not(sim: &Sim, shop: ShopId, place: u16, text: &Text<'_>, fmt: &Fmt) -> O
     })
 }
 
+/// The open quantity picker on the offers `defs` of `shop`.
+// check-text: not a data name, the view's words in the player's language
+fn picker(
+    sim: &Sim,
+    ui: &UiState,
+    (shop, defs): (ShopId, &[Offer]),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<QuantityPick> {
+    let ctx = text.ctx();
+    let (place, count) = ui.shop.pick?;
+    let offer = defs.get(usize::from(place))?;
+    let max = most(sim, shop, place, offer);
+    let bought = sim.world.shops.count(shop, place);
+    let total = total_price(offer, bought, count);
+    let purse = sim.world.coins.0;
+    let mut buttons: Vec<ButtonView> = COUNTS
+        .iter()
+        .map(|n| ButtonView {
+            label: ctx.text_with("shop.times", &[("count", n)]),
+            enabled: *n <= max,
+            lit: *n == count,
+        })
+        .collect();
+    buttons.push(ButtonView {
+        label: ctx.text_with("shop.max", &[("count", &max)]),
+        enabled: max > 0,
+        lit: max > 0 && max == count && !COUNTS.contains(&max),
+    });
+    buttons.push(ButtonView {
+        label: text.get("shop.buy"),
+        enabled: count >= 1 && count <= max,
+        lit: count >= 1 && count <= max,
+    });
+    buttons.push(ButtonView {
+        label: text.get("shop.cancel"),
+        enabled: true,
+        lit: false,
+    });
+    Some(QuantityPick {
+        offer: place,
+        name: given(sim, offer, text, fmt).name,
+        count,
+        max,
+        facts: vec![
+            Fact::price(
+                ctx.text_with("shop.total", &[("count", &count)]),
+                fmt.coins(total.0),
+                total.0,
+            ),
+            Fact::price(text.get("shop.purse"), fmt.coins(purse), purse),
+            Fact::price(
+                text.get("shop.after"),
+                fmt.coins(purse.saturating_sub(total.0)),
+                purse.saturating_sub(total.0),
+            ),
+        ],
+        close: text.get("modal.close"),
+        buttons,
+    })
+}
+
 /// The shop of `sim`'s world as the player looks at it.
+// check-text: not a data name, the view's words in the player's language
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     let content = &sim.content;
     let shops = content.shops.len();
@@ -214,14 +305,22 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     };
     let offers = (0u16..)
         .zip(defs)
+        .filter(|(_, offer)| match offer.give {
+            Give::Item { item, .. } => super::has_use(content, item),
+            _ => true,
+        })
         .map(|(place, offer)| {
             let bought = sim.world.shops.count(shop, place);
-            let (name, icon) = give_name(sim, offer, text, fmt);
-            let why = why_not(sim, shop, place, text, fmt);
+            let given = given(sim, offer, text, fmt);
+            let why = why_not(sim, shop, place, text);
             OfferView {
-                name,
-                icon,
+                place,
+                name: given.name,
+                about: given.about,
+                icon: given.icon,
+                ql: given.ql,
                 price: fmt.coins(price_at(offer, bought).0),
+                iron: price_at(offer, bought).0,
                 growth: (offer.growth != Mult::ONE).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
                 }),
@@ -230,53 +329,16 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 }),
                 enabled: why.is_none(),
                 why,
+                buy: text.get("shop.buy"),
             }
         })
         .collect();
-    let pick = ui.shop.pick.and_then(|(place, count)| {
-        let offer = defs.get(usize::from(place))?;
-        let max = most(sim, shop, place, offer);
-        let bought = sim.world.shops.count(shop, place);
-        let total = total_price(offer, bought, count);
-        let mut buttons: Vec<ButtonView> = COUNTS
-            .iter()
-            .map(|n| ButtonView {
-                label: ctx.text_with("shop.times", &[("count", n)]),
-                enabled: *n <= max,
-                lit: *n == count,
-            })
-            .collect();
-        buttons.push(ButtonView {
-            label: ctx.text_with("shop.max", &[("count", &max)]),
-            enabled: max > 0,
-            lit: max > 0 && max == count && !COUNTS.contains(&max),
-        });
-        buttons.push(ButtonView {
-            label: text.get("shop.buy"),
-            enabled: count >= 1 && count <= max,
-            lit: count >= 1 && count <= max,
-        });
-        buttons.push(ButtonView {
-            label: text.get("shop.cancel"),
-            enabled: true,
-            lit: false,
-        });
-        Some(QuantityPick {
-            offer: place,
-            name: give_name(sim, offer, text, fmt).0,
-            count,
-            max,
-            total: ctx.text_with(
-                "shop.total",
-                &[("count", &count), ("coins", &fmt.coins(total.0))],
-            ),
-            close: text.get("modal.close"),
-            buttons,
-        })
-    });
+    let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {
         tabs,
         tab,
+        about: text.get("shop.about"),
+        quality: text.get("shop.quality"),
         offers,
         coins: fmt.coins(sim.world.coins.0),
         pick,
@@ -334,8 +396,10 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         }
         return Vec::new();
     }
-    if let Some(place) = hit(p.clicked, widget::OFFER) {
-        ui.shop.pick = Some((place, 1));
+    if let Some(row) = hit(p.clicked, widget::OFFER)
+        && let Some(offer) = view.offers.get(usize::from(row))
+    {
+        ui.shop.pick = Some((offer.place, 1));
     }
     match hit(p.clicked, widget::TAB) {
         Some(tab) => vec![Intent::Tab(u8::try_from(tab).unwrap_or(0))],

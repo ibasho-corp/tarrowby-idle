@@ -440,7 +440,7 @@ pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
 /// combat folds its own few sources: prefixes and characteristics.)
 pub(crate) fn fold<'a>(
     mods: impl Iterator<Item = (&'a Modifier, i64)>,
-    matches: fn(&Target) -> bool,
+    matches: impl Fn(&Target) -> bool,
     base: i64,
 ) -> i64 {
     let (mut add, mut pct) = (0i64, 0i64);

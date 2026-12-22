@@ -5,17 +5,20 @@
 //!        + tool_bonus(tool's effective QL) + char_bonus(primary characteristic)
 //!        + fam_bonus(familiarity level)            (+ Mods, ticket T18)
 //! margin = eff - difficulty                        (millionths of a point)
-//! chance = success(margin), clamped to [1%, 99%]; certain when it never fails
+//! chance = success(margin) + characteristics (Reason), clamped to [1%, 99%];
+//!          certain when it never fails
 //! ```
 //!
 //! The parts are kept apart so a tooltip can list them, and so the gain a
 //! parent, a characteristic and a tool skill get can be worked out without
 //! the tool's help (Wurm: tool bonuses don't carry to the parent).
 
+use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::ids::{InstanceId, SkillId};
+use crate::mods::Target;
 use crate::state::{Bank, World};
 use crate::units::{Chance, Pts, Ql};
 
@@ -140,6 +143,22 @@ pub fn in_hand(content: &Content, bank: &Bank, instance: InstanceId, ql: Ql) -> 
 #[must_use]
 pub fn margin(eff: Pts, difficulty: Pts) -> i64 {
     eff.diff(difficulty)
+}
+
+/// The chance of `def` at `margin` in `world`: [`chance`], with what the
+/// characteristics add (`Target::Chance`: Reason) before the clamp.
+#[must_use]
+pub fn chance_of(content: &Content, world: &World, def: &ActionDef, margin: i64) -> Chance {
+    let base = chance(&content.tuning.core, margin, def.never_fails);
+    if def.never_fails {
+        return base;
+    }
+    let with = combat::fold(
+        combat::char_mods(content, world),
+        |t| matches!(t, Target::Chance(sel) if sel.reaches(content, def)),
+        i64::from(base.0),
+    );
+    Chance(u32::try_from(with).unwrap_or(u32::MAX)).clamp(CHANCE_MIN, CHANCE_MAX)
 }
 
 /// The chance of success at `margin`: `success(margin)` clamped to

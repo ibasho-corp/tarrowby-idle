@@ -13,6 +13,7 @@ use game::shell::intent::PageRef;
 use game::shell::state::UiState;
 use game::skin::widget;
 use game::text::Text;
+use game::view::sidebar::RowKind;
 use game::view::{PageView, ShellView};
 use rules::Sim;
 use rules::content::fixtures;
@@ -249,4 +250,30 @@ fn the_workbench_view_is_its_golden() {
         "workbench_woodland_saw",
         &workbench::build(&sim, &ui, &text),
     );
+}
+
+#[test]
+fn no_word_of_a_page_is_cut_short() {
+    let mut h = shell();
+    h.show_debug("cheat_kit_slice");
+    h.steps(2);
+    for row in 0..view(&h).sidebar.rows.len() {
+        if view(&h).sidebar.rows[row].kind == RowKind::Group {
+            continue;
+        }
+        click(&mut h, widget::SIDEBAR, row);
+        let page = view(&h).header.page;
+        for tab in 0..8 {
+            if tab > 0 && hit_px(&h, widget::TAB, tab).is_none() {
+                break;
+            }
+            if tab > 0 {
+                click(&mut h, widget::TAB, tab);
+            }
+            let words = h.game().buffer().texts();
+            let cut = words.iter().find(|run| run.text.ends_with('…'));
+            let cut = cut.map(|run| run.text.as_str());
+            assert_eq!(cut, None, "{page}, tab {tab}");
+        }
+    }
 }

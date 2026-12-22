@@ -58,7 +58,7 @@ them can rise. None is a dead entry in a list.
 - **Chains**: almost every skill feeds another. Woodcutting feeds Carpentry
   and Firemaking; Firemaking keeps the forge hot for Smithing; Smithing makes
   the tools every gatherer uses; Cooking feeds every skill through
-  Nourishment and Knacks; Butchering turns combat into leather, fat and
+  Nourishment and Talents; Butchering turns combat into leather, fat and
   meat.
 
 Test: for any skill, Nick should be able to ask "why would I train this?"

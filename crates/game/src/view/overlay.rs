@@ -6,8 +6,9 @@
 
 use serde::Serialize;
 
-use super::ButtonView;
 use super::scroll::ScrollView;
+use super::{ButtonView, HoverRef, IconRef, TabView};
+use crate::pages::bank::Fact;
 
 /// What a toast is about: each kind can be turned off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -52,8 +53,12 @@ impl ToastKind {
 pub struct ToastView {
     /// What it is about.
     pub kind: ToastKind,
+    /// Its picture.
+    pub icon: IconRef,
     /// Its words.
     pub text: String,
+    /// The iron coins gained or spent, if that is what it is about.
+    pub iron: Option<i64>,
     /// Ticks since it began or last grew.
     pub age: u32,
     /// The ticks it shows for.
@@ -64,12 +69,38 @@ pub struct ToastView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct FloaterView {
-    /// Its words (`+0.022230`).
+    /// Its words (`+0.0222 Woodcutting`).
     pub text: String,
     /// Ticks since it began.
     pub age: u32,
     /// The ticks it rises for.
     pub life: u32,
+}
+
+/// The guide's note: one small goal, or the one just met.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct GuideView {
+    /// The goal's id.
+    pub id: String,
+    /// What it is.
+    pub title: String,
+    /// How it is done, in a line.
+    pub how: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// How much of it is done, and how much it asks.
+    pub progress: (u64, u64),
+    /// The same in words; empty for a goal of one.
+    pub count: String,
+    /// Whether it was just met.
+    pub done: bool,
+    /// Ticks since the note began to say this.
+    pub age: u32,
+    /// Its close mark.
+    pub close: String,
+    /// What to click next, on the frame: it glows.
+    pub target: Option<HoverRef>,
 }
 
 /// A modal over the page: its frame's parts, and its body by kind.
@@ -91,9 +122,34 @@ pub struct ModalView {
 }
 
 impl AwayView {
-    /// How many lines its lists take: each list its heading and its rows.
+    /// The lists told on the left: what came in, went out, was fought and
+    /// broke. The others, what was learned, are on the right.
+    // check-text: not player text, the lists' ids
+    const THINGS: [&'static str; 5] = ["got", "kills", "used", "eaten", "broke"];
+
+    /// Its rows, those of things and those of what was learned.
+    pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
+        let rows = |things: bool| {
+            let mine = |s: &&AwaySection| Self::THINGS.contains(&s.id.as_str()) == things;
+            self.sections
+                .iter()
+                .filter(mine)
+                .flat_map(|s| &s.rows)
+                .collect()
+        };
+        [rows(true), rows(false)]
+    }
+
+    /// Whether the things are few enough to stand large: beside a list of
+    /// what was learned at least as long.
+    pub fn haul(&self) -> bool {
+        let [things, learned] = self.columns();
+        !things.is_empty() && things.len() * 2 <= learned.len().max(2)
+    }
+
+    /// How many rows its longer column has.
     pub fn lines(&self) -> usize {
-        self.sections.iter().map(|s| 1 + s.rows.len()).sum()
+        self.columns().iter().map(Vec::len).max().unwrap_or(0)
     }
 }
 
@@ -148,10 +204,17 @@ pub struct AwayView {
     pub simulated_steps: u64,
     /// The steps of Rested earned.
     pub rested_steps: u64,
-    /// The lines above the lists: the time away and simulated, what ran
-    /// and when and why it stopped, attempts, Rested, deaths, coins,
-    /// sparks and rare finds.
+    /// What ran.
+    pub headline: String,
+    /// For how long the player was away, in words.
+    pub time: String,
+    /// Whether the work was still going at the end.
+    pub going: bool,
+    /// The lines under it: when and why the work stopped, attempts, time
+    /// past the cap, Rested, deaths, coins, sparks and rare finds.
     pub summary: Vec<String>,
+    /// What stands over the things, and over what was learned.
+    pub heads: [String; 2],
     /// The lists: skills, characteristics, items in and out, food eaten,
     /// kills, tools broken (each only when it has a row).
     pub sections: Vec<AwaySection>,
@@ -176,11 +239,13 @@ pub struct AwaySection {
 pub struct AwayRow {
     /// The skill's, item's or creature's id.
     pub id: String,
+    /// Its icon.
+    pub icon: IconRef,
     /// Its name.
     pub name: String,
-    /// The value, in words: `12.004100 → 14.551200`, `48 · QL 23.41`.
+    /// What of it, in words: `12.00 → 14.55`, `Quality 23.41`, `used`.
     pub value: String,
-    /// A note: the whole points crossed (`+2`), else empty.
+    /// How much: `+2.54`, `48`.
     pub note: String,
     /// The raw numbers: a skill's points before and after; a stack's
     /// count and average quality (raw); a count and 0.
@@ -193,6 +258,8 @@ pub struct AwayRow {
 pub struct ConfirmView {
     /// The question.
     pub question: String,
+    /// What it is worth, in iron coins, if it is about a sale.
+    pub iron: Option<u64>,
 }
 
 /// How many: −10, −1, +1, +10, the most, then OK and Cancel.
@@ -207,14 +274,40 @@ pub struct QuantityView {
     pub count_text: String,
 }
 
+/// A line of the log.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LogRow {
+    /// What it is about.
+    pub kind: ToastKind,
+    /// Its picture.
+    pub icon: IconRef,
+    /// Its words.
+    pub text: String,
+    /// The iron coins gained or spent, if that is what it is about.
+    pub iron: Option<i64>,
+    /// The quality of what was gained, and its band.
+    pub ql: Option<(String, u8)>,
+    /// How long ago, in words.
+    pub ago: String,
+}
+
 /// The log's lines, newest first (the log page's body).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct LogView {
     /// Its heading.
     pub title: String,
-    /// Each line, newest first.
-    pub lines: Vec<String>,
+    /// Its tabs: a kind of line each.
+    pub tabs: Vec<TabView>,
+    /// The tab's lines, newest first.
+    pub rows: Vec<LogRow>,
     /// What it says when it has no line.
     pub empty: String,
+    /// How it gets one.
+    pub empty_how: String,
+    /// The tally's heading.
+    pub tally_title: String,
+    /// What the visit came to so far.
+    pub tally: Vec<Fact>,
 }

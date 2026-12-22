@@ -25,4 +25,5 @@ extend-exclude = [
     "files-src/*.bdf",
     "crates/game/files/font/atlas.ron",
     "crates/game/files/font/Terminus-LICENSE.txt",
+    "crates/game/files/fonts/*",
 ]

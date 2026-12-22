@@ -1,24 +1,31 @@
-//! The glyph skin's sheet painter: the groups in columns, left to right,
-//! each its heading and its skills under it. A skill row is its icon, its
-//! name and its level (the decimals dimmed), with its fraction as a
-//! one-pixel bar along the row's foot. A sheet has nothing to click.
+//! The sheet painter: the groups' names, each with a rule, over their
+//! skills: a few as tiles, each a large picture beside its name, where it
+//! rises, its level and the quality of what is held for it; many, as lines
+//! in columns. Beside them the picked skill's sheet of vellum
+//! ([`skill_sheet`], the skill tree's too), and under them, dim, the first
+//! of those that haven't begun ([`to_come`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
-use super::shell::{cols, print_to};
 use crate::pages::SkillRow;
-use crate::pages::sheet::SheetView;
+use crate::pages::sheet::{HeldView, SheetView, SkillDetail};
 use crate::shell::layout::Region;
-use crate::skin::{Ink, Look, Skin};
+use crate::skin::space::{BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, Tone, widget};
 use crate::view::Level;
 
-/// A column's width, in cells, with its gap.
-const COLUMN: i32 = 42;
-/// The gap after a column.
-const GAP: i32 = 2;
+/// The line heights tried, the tallest that shows every skill taken.
+const STEPS: [i32; 5] = [44, 36, 32, 30, 26];
+/// How far a child is set in under its parent.
+const INDENT: i32 = 14;
 
-/// Where a skill's name starts: past its icon's two cells and a gap.
-const NAME_AT: i32 = 3;
+/// From one row of tiles to the next.
+pub const TILE_H: i32 = 96;
+/// A tile's height, and its tray: its icon at four times.
+const TILE: (i32, i32) = (88, 72);
+/// The height of a group's name over its tiles.
+const NAME_H: i32 = 36;
 
 /// One line of a column: a heading or a skill.
 enum Line<'a> {
@@ -30,7 +37,7 @@ enum Line<'a> {
 
 /// The groups of `view` laid in columns of `height` lines: a group that
 /// doesn't fit in what is left of a column starts the next one (a group
-/// taller than a column runs on into it), a blank line between groups.
+/// taller than a column runs on into it).
 // check-text: not a data name, the view's words in the player's language
 fn columns(view: &SheetView, height: usize) -> Vec<Vec<Line<'_>>> {
     let mut out: Vec<Vec<Line<'_>>> = vec![Vec::new()];
@@ -41,14 +48,8 @@ fn columns(view: &SheetView, height: usize) -> Vec<Vec<Line<'_>>> {
         }
         lines.extend(group.skills.iter().map(Line::Skill));
         let used = out.last().map_or(0, Vec::len);
-        let gap = usize::from(used > 0);
-        if used > 0 && used + gap + lines.len() > height {
+        if used > 0 && used + lines.len() > height {
             out.push(Vec::new());
-        } else if gap > 0
-            && let Some(column) = out.last_mut()
-        {
-            // A blank line between two groups.
-            column.push(Line::Heading(""));
         }
         for line in lines {
             if out.last().map_or(0, Vec::len) >= height {
@@ -62,69 +63,339 @@ fn columns(view: &SheetView, height: usize) -> Vec<Vec<Line<'_>>> {
     out
 }
 
-/// Paints `view` in `body` (the page's inside).
+/// How a sheet's skills are laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Plan {
+    /// Tiles, two to a row, beside the picked skill's sheet.
+    Tiles,
+    /// Lines this tall in two columns, beside it.
+    Beside(i32),
+    /// Lines this tall in three columns: too many to leave it room.
+    Whole(i32),
+}
+
+/// The plan of `view` in a list `h` tall: the largest that shows every
+/// skill.
+fn plan(view: &SheetView, h: i32) -> Plan {
+    if as_tiles(view) <= h {
+        return Plan::Tiles;
+    }
+    let fits = |step: i32, columns_: usize| {
+        let lines = usize::try_from((h / step).max(1)).unwrap_or(1);
+        columns(view, lines).len() <= columns_
+    };
+    if let Some(step) = STEPS.into_iter().find(|&step| fits(step, 2)) {
+        return Plan::Beside(step);
+    }
+    let least = STEPS[STEPS.len() - 1];
+    Plan::Whole(
+        STEPS
+            .into_iter()
+            .find(|&step| fits(step, 3))
+            .unwrap_or(least),
+    )
+}
+
+/// Paints `view` in `body` (the page's inside): its skills, each a `RECIPE`
+/// hit of its place, and beside them the sheet of the one picked.
 // check-text: not a data name, the view's words in the player's language
 pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let height = usize::try_from(body.cells.h.max(1)).unwrap_or(1);
-    for (n, column) in columns(view, height).iter().enumerate() {
-        let x = body.cells.x + i32::try_from(n).unwrap_or(i32::MAX / 2) * COLUMN;
-        if x >= body.right() {
+    let r = body.px();
+    // Clear of the page's stitches.
+    let r = Rect::new(r.x + S2, r.y, r.w - S3, r.h);
+    let mut kit = Kit::new(skin, look, buf);
+    let line = kit.line_height(Face::Note);
+    let plan = plan(view, r.h - line - S1);
+    let whole = matches!(plan, Plan::Whole(_));
+    let (list, sheet) = if whole { (r, None) } else { halves(r) };
+    if let Some((detail, at)) = view.detail.as_ref().zip(sheet) {
+        skill_sheet(&mut kit, detail, at);
+    }
+    let picked = view.detail.as_ref().filter(|_| !whole);
+    let picked = picked.map(|d| d.skill.id.as_str());
+    let end = kit.text(Face::Note, &view.about, list.x, list.y, Ink::Tan);
+    if !whole {
+        kit.text(Face::Note, &view.pick, end + S1, list.y, Ink::Tan);
+    }
+    let r = Rect::new(list.x, list.y + line, list.w, list.h - line - S1);
+    let mut item = 0;
+    let step = match plan {
+        Plan::Tiles => {
+            let mut y = r.y;
+            for group in &view.groups {
+                if !group.name.is_empty() {
+                    heading(&mut kit, &group.name, Rect::new(r.x, y, r.w, NAME_H));
+                    y += NAME_H;
+                }
+                for (n, skill) in (0..).zip(&group.skills) {
+                    let at = cell(n, 2, TILE_H, (r.x, y + S1), r.w);
+                    let notes = Notes {
+                        held: view.held.get(&skill.id),
+                        rises: view.rises.get(&skill.id).map_or(&[][..], Vec::as_slice),
+                        picked: picked == Some(skill.id.as_str()),
+                    };
+                    tile(&mut kit, skill, notes, Rect::new(at.x, at.y, at.w, TILE.0));
+                    kit.buf.hit(at, widget::RECIPE, item);
+                    item += 1;
+                }
+                y += S1 + rows(group.skills.len(), 2) * TILE_H;
+            }
+            let rest = Rect::new(r.x, y, r.w, r.y + r.h - y);
+            to_come(&mut kit, &view.next_title, &view.next, rest);
             return;
         }
-        let end = (x + COLUMN - GAP).min(body.right());
-        for (i, line) in column.iter().enumerate() {
-            let y = body.cells.y + i32::try_from(i).unwrap_or(0);
+        Plan::Beside(step) | Plan::Whole(step) => step,
+    };
+    let across = if whole { 3 } else { 2 };
+    let w = (r.w - (across - 1) * S4) / across;
+    let lines = usize::try_from((r.h / step).max(1)).unwrap_or(1);
+    for (n, column) in (0..across).zip(columns(view, lines)) {
+        let x = r.x + n * (w + S4);
+        for (i, line) in (0..).zip(&column) {
+            let at = Rect::new(x, r.y + i * step, w, step);
             match line {
-                Line::Heading(name) => {
-                    print_to(buf, x, y, end, &name.to_uppercase(), look.ink(Ink::Dim));
-                }
+                Line::Heading(name) => heading(&mut kit, name, at),
                 Line::Skill(skill) => {
-                    let r = Region::new(Rect::new(x, y, end - x, 1), body.cell);
-                    skill_line(skin, skill, &r, look, buf);
+                    if picked == Some(skill.id.as_str()) {
+                        kit.tag(Rect::new(at.x - S1, at.y, at.w + S3, at.h), true);
+                    }
+                    skill_line(&mut kit, skill, at);
+                    if !whole {
+                        kit.buf.hit(at, widget::RECIPE, item);
+                    }
+                    item += 1;
                 }
             }
         }
     }
 }
 
-/// Paints `skill` in its one-row region `r`, indented by its depth: its
-/// icon, name and level, and its fraction along the row's foot.
+/// The width of a picked skill's sheet.
+pub const SHEET_W: i32 = 332;
+
+/// The list's part of `r`, and the sheet's beside it.
+pub fn halves(r: PxRect) -> (PxRect, Option<PxRect>) {
+    let sheet = Rect::new(r.x + r.w - SHEET_W, r.y + S1, SHEET_W, r.h - S2);
+    (Rect::new(r.x, r.y, r.w - SHEET_W - S3, r.h), Some(sheet))
+}
+
+/// The skill `view` tells of on a sheet of vellum over `r`: what is held
+/// for it large, its level, and the pages it rises on, each a `BUTTON` hit
+/// of its place.
 // check-text: not a data name, the view's words in the player's language
-pub fn skill_line(
-    skin: &dyn Skin,
-    skill: &SkillRow,
-    r: &Region,
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    let indent = i32::from(skill.depth);
-    let (x, y, end) = (r.cells.x + indent, r.cells.y, r.right());
-    if x + NAME_AT >= end {
+pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
+    kit.vellum(r, true);
+    let skill = &view.skill;
+    let side = 112;
+    let tray = Rect::new(r.x + (r.w - side) / 2, r.y + 38, side, side);
+    let icon = view.held.as_ref().map_or(&skill.icon, |held| &held.icon);
+    kit.item(&icon.id, false, tray, Rim::Common);
+    let mut y = tray.y + side + S1;
+    let inside = Rect::new(r.x + PAD, 0, r.w - 2 * PAD, LINE);
+    let name = kit.fitted(Face::Head, &skill.name, inside.w);
+    kit.text_center(Face::Head, &name, r, y, Ink::Script);
+    y += kit.line_height(Face::Head) + S1;
+    let level = format!("{}{}", skill.whole, two(skill));
+    kit.text_center(Face::Name, &level, r, y, Ink::ScriptCoin);
+    y += kit.line_height(Face::Name) + S1;
+    let bar = Rect::new(inside.x, y, inside.w, METER);
+    let done = u64::from(skill.level.micro);
+    kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
+    y += METER + S3;
+    let rule = |kit: &mut Kit<'_>, title: &str, y: i32| {
+        kit.fill(Rect::new(inside.x, y, inside.w, 2), Ink::ScriptRule);
+        kit.text(Face::Note, title, inside.x, y + S1, Ink::ScriptCoin);
+        y + S1 + kit.line_height(Face::Note)
+    };
+    y = rule(kit, &view.held_title, y);
+    if let Some(held) = &view.held {
+        let line = Rect::new(inside.x, y, inside.w, LINE);
+        let at = kit.middle(Face::Body, line);
+        let from = line.x + line.w - kit.width(Face::Body, &held.ql) - 22;
+        let name = kit.fitted(Face::Body, &held.name, from - S2 - line.x);
+        kit.text(Face::Body, &name, line.x, at, Ink::Script);
+        kit.quality_in(Face::Body, held.band, &held.ql, (from, at), Ink::Script);
+        y += LINE;
+        let line = Rect::new(inside.x, y, inside.w, LINE);
+        kit.fact(&view.labels[1], &held.damage, line, Ink::Script);
+        y += LINE;
+    }
+    if view.rises.is_empty() {
         return;
     }
-    skin.icon(&skill.icon.id, None, x, y, look, buf);
-    let level_at = end - cols(&skill.whole) - cols(&skill.decimals);
-    print_to(
-        buf,
-        x + NAME_AT,
-        y,
-        level_at - 1,
-        &skill.name,
-        look.ink(Ink::Text),
-    );
-    let at = print_to(
-        buf,
-        level_at,
-        y,
-        end,
-        &skill.whole,
-        look.ink(Ink::Parchment),
-    );
-    print_to(buf, at, y, end, &skill.decimals, look.ink(Ink::Dim));
-    let px = r.px();
-    let from = (x + NAME_AT - r.cells.x) * r.cell.0;
-    let foot = Rect::new(px.x + from, px.y + px.h - 1, (px.w - from).max(0), 1);
-    skin.bar(foot, skill.level.micro, Level::SCALE, Ink::Moss, look, buf);
+    y = rule(kit, &view.rises_title, y + S1) + S1;
+    for (item, (icon, name, _)) in (0..).zip(&view.rises) {
+        let at = Rect::new(inside.x, y, inside.w, BUTTON);
+        if at.y + at.h > r.y + r.h - S2 {
+            break;
+        }
+        kit.button(name, at, Press::Quiet, (widget::BUTTON, item));
+        kit.icon(&icon.id, false, Rect::new(at.x + S2, at.y, BUTTON, BUTTON));
+        y += BUTTON + S1;
+    }
+}
+
+/// What is still to begin, `skills` under `title`, in what `r` has left:
+/// low tiles, dim, as many as fit.
+pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
+    let fit = (r.h - NAME_H - S1) / DIM_H;
+    if skills.is_empty() || fit <= 0 {
+        return;
+    }
+    heading(kit, title, Rect::new(r.x, r.y, r.w, NAME_H));
+    let top = r.y + NAME_H + S1;
+    for (n, skill) in (0..fit * 2).zip(skills) {
+        let at = cell(n, 2, DIM_H, (r.x, top), r.w);
+        let at = Rect::new(at.x, at.y, at.w, DIM_H - S2);
+        kit.tag(at, false);
+        let tray = Rect::new(at.x + S1, at.y + (at.h - 40) / 2, 40, 40);
+        kit.item(&skill.icon.id, true, tray, Rim::Empty);
+        let x = tray.x + 40 + GAP;
+        // check-text: not a data name, the row's words
+        let name = kit.fitted(Face::Body, &skill.name, at.x + at.w - 40 - x);
+        let y = kit.middle(Face::Body, at) - 1;
+        kit.text(Face::Body, &name, x, y, Ink::Dim);
+        kit.padlock(at.x + at.w - 26, at.y + (at.h - 18) / 2, 1);
+    }
+}
+
+/// From one row of what is still to begin to the next.
+const DIM_H: i32 = 56;
+
+/// The place of tile `n` of those `across` to a row, `step` from one row to
+/// the next, from `(x, y)` in a width of `w`.
+fn cell(n: i32, across: i32, step: i32, (x, y): (i32, i32), w: i32) -> PxRect {
+    let wide = (w - (across - 1) * GAP) / across / 2 * 2;
+    let left = x + n % across * (wide + GAP);
+    Rect::new(left, y + n / across * step, wide, step)
+}
+
+/// How tall `view` is laid out in tiles.
+// check-text: not a data name, the view's words in the player's language
+fn as_tiles(view: &SheetView) -> i32 {
+    let tall = |g: &crate::pages::sheet::SheetGroup| {
+        let name = if g.name.is_empty() { 0 } else { NAME_H };
+        name + S1 + rows(g.skills.len(), 2) * TILE_H
+    };
+    view.groups.iter().map(tall).sum()
+}
+
+/// How many rows `n` tiles take, `across` to a row.
+fn rows(n: usize, across: usize) -> i32 {
+    i32::try_from(n.div_ceil(across)).unwrap_or(i32::MAX / 1_024)
+}
+
+/// `skills` as tiles, three to a row `w` wide from `at`.
+pub fn tiles(kit: &mut Kit<'_>, skills: &[SkillRow], at: (i32, i32), w: i32) {
+    for (n, skill) in (0..).zip(skills) {
+        let at = cell(n, 3, TILE_H, at, w);
+        let at = Rect::new(at.x, at.y, at.w, TILE.0);
+        tile(kit, skill, Notes::default(), at);
+    }
+}
+
+/// What a tile says besides its skill.
+#[derive(Clone, Copy, Default)]
+struct Notes<'a> {
+    /// What is held for it.
+    held: Option<&'a HeldView>,
+    /// The names of the pages it rises on.
+    rises: &'a [String],
+    /// It is the one the sheet tells of.
+    picked: bool,
+}
+
+/// The inks of a skill's name and level: quiet when it was never used.
+const fn inks(skill: &SkillRow) -> (Ink, Ink) {
+    if skill.level.whole > 1 || skill.level.micro > 0 {
+        (Ink::Parchment, Ink::Parchment)
+    } else {
+        (Ink::Tan, Ink::Tan)
+    }
+}
+
+/// A skill's two decimals: all six are at the head of its page.
+fn two(skill: &SkillRow) -> String {
+    skill.decimals.chars().take(3).collect()
+}
+
+/// A tile over `r`, a card of its own: `skill`'s picture large, its name
+/// and where it rises, its level and the quality of what is held for it, and
+/// its way to the next point.
+// check-text: not a data name, the view's words in the player's language
+fn tile(kit: &mut Kit<'_>, skill: &SkillRow, notes: Notes<'_>, r: PxRect) {
+    kit.fill(Rect::new(r.x + 2, r.y + r.h, r.w - 2, 3), Ink::Shade);
+    kit.tag(r, notes.picked);
+    let side = TILE.1;
+    let tray = Rect::new(r.x + S2, r.y + (r.h - side) / 2, side, side);
+    kit.item(&skill.icon.id, false, tray, Rim::Common);
+    let x = tray.x + side + S2;
+    let right = r.x + r.w - S2;
+    let (name_ink, level_ink) = inks(skill);
+    // A long name takes the smaller face before it is cut.
+    let face = if kit.width(Face::Body, &skill.name) <= right - x {
+        Face::Body
+    } else {
+        Face::Note
+    };
+    let name = kit.fitted(face, &skill.name, right - x);
+    let end = kit.text(face, &name, x, r.y + S2, name_ink);
+    if let Some((first, more)) = notes.rises.split_first() {
+        // Every page, or the first and how many more.
+        let mut rises = notes.rises.join(" · ");
+        if kit.width(Face::Note, &rises) > right - end - S3 {
+            rises = format!("{first} +{}", more.len());
+        }
+        let rises = kit.fitted(Face::Note, &rises, right - end - S2);
+        kit.text_right(Face::Note, &rises, right, r.y + S2 + 1, Ink::Dim);
+    }
+    let y = r.y + 28;
+    let end = kit.text(Face::Head, &skill.whole, x, y, level_ink);
+    let end = kit.text(Face::Body, &two(skill), end + 2, y + 13, Ink::Tan);
+    if let Some(held) = notes.held {
+        let from = right - kit.width(Face::Body, &held.ql) - 22;
+        if from > end + S2 {
+            kit.quality(Face::Body, held.band, &held.ql, from, y + 13);
+        }
+    }
+    let done = u64::from(skill.level.micro);
+    let bar = Rect::new(x, r.y + r.h - S3 - 2, right - x, 10);
+    kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
+}
+
+/// A group's `name` at the foot of `r`, a rule after it.
+fn heading(kit: &mut Kit<'_>, name: &str, r: PxRect) {
+    let y = r.y + r.h - kit.line_height(Face::Action) - S1;
+    let end = kit.text(Face::Action, name, r.x, y, Ink::Copper) + S2;
+    kit.rule(end, r.y + r.h - S3, (r.x + r.w - end).max(0));
+}
+
+/// Paints `skill` over `r`, set in by its depth: its picture, its name and
+/// its level, and its way to the next one under them.
+// check-text: not a data name, the view's words in the player's language
+pub fn skill_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
+    let x = r.x + i32::from(skill.depth) * INDENT;
+    // Two pixels at least between two trays.
+    let side = if r.h >= 42 { 40 } else { r.h.min(32) - 2 };
+    let picture = Rect::new(x, r.y + (r.h - side) / 2, side, side);
+    if r.h >= 42 {
+        kit.item(&skill.icon.id, false, picture, Rim::Common);
+    } else {
+        // Its icon at twice its size, or once where a line is lower.
+        let icon = Rect::new(x, r.y + (r.h - 32) / 2, 32, 32);
+        kit.icon(&skill.icon.id, false, icon);
+    }
+    let (name_ink, level_ink) = inks(skill);
+    let from = x + side.max(32) + S2;
+    let right = r.x + r.w;
+    let y = kit.middle(Face::Body, r) - 2;
+    let at = kit.text_right(Face::Note, &two(skill), right, y + 2, Ink::Dim);
+    let at = kit.text_right(Face::Body, &skill.whole, at, y, level_ink);
+    let name = kit.fitted(Face::Body, &skill.name, at - S2 - from);
+    kit.text(Face::Body, &name, from, y, name_ink);
+    let done = u64::from(skill.level.micro);
+    let line = r.y + r.h / 2 + 11;
+    kit.line(from, line, right - from, done, u64::from(Level::SCALE));
 }
 
 #[cfg(test)]
@@ -141,12 +412,33 @@ mod tests {
     }
 
     #[test]
+    fn a_sheet_of_every_length_shows_all_its_skills() {
+        // The list's height on the game's console.
+        let h = 460;
+        for (groups, skills) in [(2, 2), (1, 4), (5, 2), (4, 5), (8, 4)] {
+            let view = SheetView {
+                groups: vec![group("g", skills); groups],
+                ..SheetView::default()
+            };
+            let (step, across) = match plan(&view, h) {
+                Plan::Tiles => continue,
+                Plan::Beside(step) => (step, 2),
+                Plan::Whole(step) => (step, 3),
+            };
+            let lines = usize::try_from(h / step).unwrap_or(1);
+            let laid = columns(&view, lines).len();
+            assert!(laid <= across, "{groups} of {skills}: {laid} columns");
+        }
+    }
+
+    #[test]
     fn a_group_that_does_not_fit_starts_the_next_column() {
         let view = SheetView {
             groups: vec![group("a", 2), group("b", 3), group("c", 9)],
+            ..SheetView::default()
         };
-        let heights: Vec<usize> = columns(&view, 8).iter().map(Vec::len).collect();
-        // a (3 lines), a blank, b (4 lines) = 8; c (10 lines) runs on.
-        assert_eq!(heights, [8, 8, 2]);
+        let heights: Vec<usize> = columns(&view, 7).iter().map(Vec::len).collect();
+        // a (3 lines) and b (4 lines) = 7; c (10 lines) runs on.
+        assert_eq!(heights, [7, 7, 3]);
     }
 }

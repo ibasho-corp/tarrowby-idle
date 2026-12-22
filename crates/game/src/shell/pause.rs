@@ -64,6 +64,8 @@ pub struct PauseView {
     pub failed: bool,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
+    /// Whether the pointer holds it down.
+    pub held: bool,
 }
 
 /// The menu's screen.
@@ -72,6 +74,7 @@ pub struct PauseMenu {
     /// Whether the save made as it opened (or by its Save row) worked.
     saved: bool,
     hover: Option<HoverRef>,
+    held: bool,
 }
 
 impl PauseMenu {
@@ -81,7 +84,11 @@ impl PauseMenu {
 
     /// The menu after a save that worked, or didn't.
     pub const fn new(saved: bool) -> Self {
-        PauseMenu { saved, hover: None }
+        PauseMenu {
+            saved,
+            hover: None,
+            held: false,
+        }
     }
 
     /// Its rows on `platform`.
@@ -115,6 +122,7 @@ impl PauseMenu {
             note: ctx.text(note).to_owned(),
             failed: !self.saved,
             hover: self.hover,
+            held: self.held,
         }
     }
 }
@@ -136,6 +144,7 @@ impl Screen<Data> for PauseMenu {
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
         let over = input.pointer().and_then(|p| p.over);
         self.hover = over.map(HoverRef::of);
+        self.held = input.pointer().is_some_and(HoverRef::held);
         let Some(hit) = input
             .pointer()
             .and_then(|p| p.clicked)
@@ -163,7 +172,8 @@ impl Screen<Data> for PauseMenu {
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
         let skin = crate::skin::of(&ctx.game);
-        glyph::paint(skin.as_ref(), &self.view(ctx), &Look::of(ctx), buf);
+        let look = Look::of(ctx).pointed(self.hover, self.held);
+        glyph::paint(skin.as_ref(), &self.view(ctx), &look, buf);
     }
 
     fn as_any(&self) -> Option<&dyn std::any::Any> {

@@ -9,7 +9,8 @@
 
 use serde::Deserialize;
 
-use crate::content::kinds::action::ActionKind;
+use crate::content::Content;
+use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::creature::DmgKind;
 use crate::ids::{GroupId, SkillId};
 use crate::sim::Sim;
@@ -28,6 +29,23 @@ pub enum Sel<S = SkillId, G = GroupId> {
     Group(G),
     /// One kind of action.
     Kind(ActionKind),
+}
+
+impl Sel {
+    /// Whether it reaches the action `def`.
+    #[must_use]
+    pub fn reaches(&self, content: &Content, def: &ActionDef) -> bool {
+        match *self {
+            Sel::All => true,
+            Sel::Skill(skill) => skill == def.skill,
+            Sel::Group(group) => content
+                .skills
+                .get(def.skill)
+                .page
+                .is_some_and(|page| content.pages.get(page).group == group),
+            Sel::Kind(kind) => kind == def.kind,
+        }
+    }
 }
 
 /// What a modifier changes.
@@ -53,12 +71,6 @@ pub enum Target<S = Sel> {
     Wear(S),
     /// Forbids a kind of action.
     Blocks(ActionKind),
-    /// Most stamina.
-    StaminaMax,
-    /// Stamina regained.
-    StaminaRegen,
-    /// Hunger.
-    Hunger,
     /// Nutrition.
     Nutrition,
     /// How much away time counts.
@@ -152,9 +164,6 @@ impl<S> Target<S> {
             Target::Double(s) => Target::Double(f(s)?),
             Target::Wear(s) => Target::Wear(f(s)?),
             Target::Blocks(k) => Target::Blocks(k),
-            Target::StaminaMax => Target::StaminaMax,
-            Target::StaminaRegen => Target::StaminaRegen,
-            Target::Hunger => Target::Hunger,
             Target::Nutrition => Target::Nutrition,
             Target::OfflineCap => Target::OfflineCap,
             Target::RarityGap => Target::RarityGap,
@@ -217,7 +226,7 @@ mod tests {
         assert_eq!(pct.resolve(&Target::<Sel>::Damage), Ok(Op::Pct(50)));
         let add = RawOp::Add("0.1".into());
         assert_eq!(add.resolve(&Target::<Sel>::Defense), Ok(Op::Add(100_000)));
-        assert_eq!(add.resolve(&Target::<Sel>::StaminaMax), Ok(Op::Add(1_000)));
+        assert_eq!(add.resolve(&Target::<Sel>::Nutrition), Ok(Op::Add(1_000)));
         let time = RawOp::Add("-1m".into());
         assert_eq!(
             time.resolve(&Target::<Sel>::OfflineCap),

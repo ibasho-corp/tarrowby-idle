@@ -1,13 +1,12 @@
 //! The header's view (architecture §13.5): the page's title with its lead
 //! skill to all six decimals, the coins and the bank's slots; then the
 //! active strip, shown on every page: what is running, how far its
-//! current attempt is and the time left, the spark marker, and the
-//! stamina, hunger and Rested meters. The **Menu** button at its right end
+//! current attempt is and the time left, and the spark marker.
+//! The **Menu** button at its right end
 //! opens the game's menu ([`crate::shell::pause`]).
 
 use rules::Sim;
 use rules::state::Activity;
-use rules::units::Ql;
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -19,6 +18,10 @@ use crate::text::Text;
 /// The `HEADER` hit's item of the Menu button; the rest of the header is
 /// item 0.
 pub const MENU: u32 = 1;
+/// The item of the Stop button beside what runs.
+pub const STOP: u32 = 2;
+/// The item of the coins, whose hint says what they are worth.
+pub const COINS: u32 = 3;
 
 /// A page's lead skill in the header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -45,8 +48,6 @@ pub enum ActiveKind {
     Working,
     /// A fight.
     Fighting,
-    /// Catching breath before going on.
-    Resting,
     /// Dead, until the timer runs out.
     Dead,
 }
@@ -59,7 +60,7 @@ pub struct ActiveStrip {
     pub kind: ActiveKind,
     /// The action's id, while working.
     pub action: Option<String>,
-    /// Its words: the action, the foe or the area, resting, dead.
+    /// Its words: the action, the foe or the area, dead.
     pub name: String,
     /// Steps done of the current attempt, swing or wait.
     pub done: u32,
@@ -67,22 +68,10 @@ pub struct ActiveStrip {
     pub total: u32,
     /// The time left, as text.
     pub left: String,
+    /// Its Stop button's words; none for what can't be stopped.
+    pub stop: Option<String>,
     /// A spark window is open (ticket 0440 fills it).
     pub spark: bool,
-}
-
-/// A meter of the active strip.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct MeterView {
-    /// Its id (`stamina`, `hunger`, `rested`).
-    pub id: String,
-    /// Its label.
-    pub label: String,
-    /// How full it is, of `of`.
-    pub value: u32,
-    /// What full is.
-    pub of: u32,
 }
 
 /// The header.
@@ -99,6 +88,8 @@ pub struct HeaderView {
     pub skill: Option<SkillLine>,
     /// The coins, as text.
     pub coins: String,
+    /// The coins, in iron.
+    pub iron: u64,
     /// The bank's slots used and how many there are.
     pub bank: (u16, u16),
     /// The bank's slots, as text.
@@ -107,8 +98,9 @@ pub struct HeaderView {
     pub active: Option<ActiveStrip>,
     /// The strip's words when nothing runs.
     pub idle: String,
-    /// Stamina, hunger and Rested.
-    pub meters: Vec<MeterView>,
+    /// Said in their place when the work stopped by itself: why
+    /// (`docs/design/ui.md` §4).
+    pub stopped: Option<String>,
     /// The words of the Menu button.
     pub menu: String,
 }
@@ -141,11 +133,12 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         icon: IconRef::new(icon),
         skill,
         coins: fmt.coins(world.coins.0),
+        iron: world.coins.0,
         bank,
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
-        meters: meters(sim, text),
+        stopped: None,
         menu: text.get("shell.menu"),
     }
 }
@@ -159,6 +152,7 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
         done: timer.elapsed(),
         total: timer.length(),
         left: fmt.duration_steps(u64::from(timer.remaining())),
+        stop: None,
         spark: false,
     }
 }
@@ -166,7 +160,7 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
 /// The active strip of `sim`'s world, if anything runs.
 fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
     let content = &sim.content;
-    Some(match &sim.world.activity {
+    let mut shown = match &sim.world.activity {
         Activity::Idle => return None,
         Activity::Working(work) => {
             let id = &content.actions.get(work.action).id;
@@ -185,29 +179,12 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             };
             strip(ActiveKind::Fighting, name, timer, fmt)
         }
-        Activity::Resting { timer, .. } => {
-            strip(ActiveKind::Resting, text.get("shell.resting"), *timer, fmt)
-        }
         Activity::Dead { timer } => strip(ActiveKind::Dead, text.get("shell.dead"), *timer, fmt),
-    })
-}
-
-/// The strip's meters: stamina and hunger from the body, Rested (none
-/// until the buffs system lands, ticket 0441).
-// check-text: not player text, the meters' ids
-fn meters(sim: &Sim, text: &Text<'_>) -> Vec<MeterView> {
-    let body = &sim.world.body;
-    let meter = |id: &str, value: u32, of: u32| MeterView {
-        id: id.to_owned(),
-        label: text.get(&format!("shell.meter.{id}")),
-        value,
-        of,
     };
-    vec![
-        meter("stamina", body.stamina.0, Ql::MAX.0),
-        meter("hunger", body.hunger.0, Ql::MAX.0),
-        meter("rested", 0, 1),
-    ]
+    if shown.kind != ActiveKind::Dead {
+        shown.stop = Some(text.get("shell.stop"));
+    }
+    Some(shown)
 }
 
 #[cfg(test)]
@@ -241,8 +218,6 @@ mod tests {
         assert_eq!(view.bank, (sim.world.bank.used(), sim.world.bank.slots));
         assert!(view.bank_text.contains(&view.bank.1.to_string()));
         assert_eq!(view.active, None);
-        let ids: Vec<&str> = view.meters.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["stamina", "hunger", "rested"]);
 
         let bank = build(&sim, &PageRef::Bank, &text, &fmt);
         assert_eq!(bank.skill, None);

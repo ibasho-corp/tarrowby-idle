@@ -1,61 +1,84 @@
 //! What the pointer is over, lit (ADR-0011: hover takes the place of a
-//! keyboard's focus): a card or a slot by a line round it, a row, a tab or
-//! a button by a lighter ground. Painted last, from the hits the painters
-//! recorded, so everything a click reaches lights up without its painter
-//! knowing.
+//! keyboard's focus): a card or a slot by a line round it, a row, a tab
+//! or a button by a wash of light. Painted last, from the hits the
+//! painters recorded, so everything a click reaches lights up without its
+//! painter knowing.
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect};
-use shuyi::ui::frame::{Layer, Overlay, PxRect};
+use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
 use crate::shell::modal::hit;
-use crate::skin::{Ink, Look, widget};
+use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
-use crate::view::header::MENU;
+use crate::view::header::COINS;
 
-/// How far a row's ground goes to the frames' colour.
-const LIGHTER: f32 = 0.45;
+/// How strong the wash is.
+const WASH: u8 = 44;
+/// How strong it is inside a line.
+const FAINT: u8 = 18;
 
-/// Lights what `over` names in the frame painted in `buf`.
-pub fn paint(over: Option<HoverRef>, look: &Look, buf: &mut GlyphBuffer) {
-    let Some(over) = over else {
+/// The ticks from one breath of the guide's light to the next.
+const BREATH: u64 = 96;
+
+/// Lights `aim`, what the guide says to click next: a copper line round it
+/// that comes and goes, or in a row of the sidebar an arrow.
+pub fn aim(skin: &dyn Skin, aim: HoverRef, look: &Look, buf: &mut GlyphBuffer) {
+    let Some(at) = buf.hits().iter().rev().find(|h| aim.is(h)).map(|h| h.rect) else {
+        return;
+    };
+    let lit = 40 + motion::pulse(look.now(), BREATH, 150);
+    let mut kit = Kit::new(skin, look, buf).over();
+    if aim.widget == widget::SIDEBAR.0 {
+        // A row has no room for a line round it, which would read as a
+        // second page picked: light in the row, and an arrow that nudges it.
+        kit.sheen(at, u8::try_from(lit / 3).unwrap_or(0));
+        let nudge = motion::pulse(look.now(), BREATH / 2, 2) * 2;
+        let (x, mid) = (at.x + 4 + nudge, at.y + at.h / 2);
+        kit.glow(x + 4, mid, 48, u8::try_from(lit).unwrap_or(u8::MAX));
+        // Each step of it, first with a dark rim on every side, then lit.
+        for (rim, ink) in [(2, Ink::Shade), (0, Ink::Lit)] {
+            for step in 0..4 {
+                let half = 7 - 2 * step;
+                let bar = Rect::new(x + 2 * step, mid - half, 2, 2 * half);
+                kit.fill(grown(bar, rim), ink);
+            }
+        }
+        return;
+    }
+    kit.sheen(at, u8::try_from(lit / 4).unwrap_or(0));
+    let ink = if lit > 120 { Ink::Lit } else { Ink::Copper };
+    let round = Rect::new(at.x - 2, at.y - 2, at.w + 4, at.h + 4);
+    kit.edge(round, ink);
+    kit.glow(
+        at.x,
+        at.y + at.h / 2,
+        72,
+        u8::try_from(lit).unwrap_or(u8::MAX),
+    );
+}
+
+/// `r`, `by` pixels larger on every side.
+fn grown(r: PxRect, by: i32) -> PxRect {
+    Rect::new(r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by)
+}
+
+/// Lights what `look`'s pointer is over in the frame painted in `buf`.
+pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
+    let Some(over) = look.over() else {
         return;
     };
     let found = buf.hits().iter().rev().find(|h| over.is(h)).copied();
     let Some(found) = found else {
         return;
     };
+    let mut kit = Kit::new(skin, look, buf);
     match found.widget {
-        widget::CARD | widget::SLOT => outline(found.rect, look.ink(Ink::Lit), buf),
-        widget::HEADER if found.item != MENU => {}
-        widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
-        _ => lighten(found.rect, look, buf),
-    }
-}
-
-/// A one-pixel line round the pixels `px`.
-pub fn outline(px: PxRect, color: shuyi::prelude::Rgb, buf: &mut GlyphBuffer) {
-    for edge in [
-        Rect::new(px.x, px.y, px.w, 1),
-        Rect::new(px.x, px.y + px.h - 1, px.w, 1),
-        Rect::new(px.x, px.y, 1, px.h),
-        Rect::new(px.x + px.w - 1, px.y, 1, px.h),
-    ] {
-        buf.add_overlay(Overlay::new(edge, color, Layer::Over));
-    }
-}
-
-/// The quiet grounds of the cells under `px`, lighter; a lit one (a tab
-/// shown, a row picked) stays.
-fn lighten(px: PxRect, look: &Look, buf: &mut GlyphBuffer) {
-    let quiet = [Ink::Ground, Ink::Panel, Ink::Well].map(|ink| look.ink(ink));
-    let (cw, ch) = buf.spec().cell_px();
-    for y in px.y / ch..(px.y + px.h) / ch {
-        for x in px.x / cw..(px.x + px.w) / cw {
-            let Some(cell) = buf.get(x, y).filter(|c| quiet.contains(&c.bg)) else {
-                continue;
-            };
-            let bg = cell.bg.lerp(look.ink(Ink::Edge), LIGHTER);
-            buf.set(x, y, Cell { bg, ..*cell });
+        widget::CARD | widget::SLOT => {
+            kit.sheen(found.rect, FAINT);
+            kit.outline(found.rect);
         }
+        widget::HEADER if matches!(found.item, 0 | COINS) => {}
+        widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
+        _ => kit.sheen(found.rect, WASH),
     }
 }

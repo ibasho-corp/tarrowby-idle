@@ -1,0 +1,10 @@
+// A bell of the level chime.
+(
+    wave: Sine,
+    hz: 659,
+    attack_ms: 4,
+    hold_ms: 30,
+    fade_ms: 950,
+    volume: 34,
+    vibrato: (hz: 5, percent: 1),
+)
