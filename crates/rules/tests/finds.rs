@@ -93,17 +93,40 @@ fn work_finds_beside_what_it_makes() {
 }
 
 #[test]
-fn a_find_with_no_room_stops_the_work() {
+fn a_walk_stops_when_a_find_has_no_room_and_a_dig_passes_it_by() {
     let mut sim = Sim::new(with_finds(), 5);
-    // Room for one new thing, and the dig brings two.
+    // Room for one new thing, and each brings two kinds.
     sim.world.bank.slots = sim.world.bank.used() + 1;
-    let events = work(&mut sim, "dig", 9).unwrap();
+    work(&mut sim, "dig", 9).unwrap();
+    assert_eq!((held(&sim, "nut"), held(&sim, "gem")), (9, 0));
+    let events = work(&mut sim, "walk", 99).unwrap();
     assert!(events.contains(&Event::Stopped {
         why: StopReason::BankFull
     }));
-    assert_eq!((held(&sim, "nut"), held(&sim, "gem")), (1, 0));
     // With no room for anything a walk can find, it doesn't start.
     sim.world.bank.stacks.clear();
     sim.world.bank.slots = sim.world.bank.used();
     assert_eq!(work(&mut sim, "walk", 1), Err(Refusal::BankFull));
+}
+
+#[test]
+fn gathering_spends_the_plainest_bait_first() {
+    let mut sim = Sim::new(with_finds(), 5);
+    let content = sim.content.clone();
+    for (name, ql) in [("nut", 200_000), ("berry", 400_000), ("gem", 900_000)] {
+        let id = item(&sim, name);
+        sim.world.grant(&content, id, 1, rules::Ql(ql));
+    }
+    // Two things worth the same, then the dear one, whatever its quality.
+    for left in [(1, 0, 1), (0, 0, 1), (0, 0, 0)] {
+        let before = sim.world.bank.clone();
+        let cast = sim.plan(action(&sim, "cast"), None).unwrap();
+        assert_eq!(cast.takes.len(), 1, "{before:?}");
+        let rules::work::Source::Stack(key) = cast.takes[0].from else {
+            panic!("no stack")
+        };
+        sim.world.bank.take(key, 1);
+        let now = (held(&sim, "berry"), held(&sim, "nut"), held(&sim, "gem"));
+        assert_eq!(now, left);
+    }
 }

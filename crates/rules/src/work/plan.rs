@@ -212,7 +212,7 @@ impl Sim {
 /// Takes `def`'s inputs from `bank` (a copy), in order: an item input the
 /// highest quality stack holding enough (or the best instances, for an
 /// item that doesn't stack), a tag input the pinned stack while it
-/// qualifies, else the highest quality. A missing input goes to `missing`
+/// qualifies, else the highest quality (for gathering, the plainest). A missing input goes to `missing`
 /// (once each).
 fn take_inputs(
     sim: &Sim,
@@ -240,7 +240,13 @@ fn take_inputs(
             }
             Input::Tag { tag, count, min_ql } => {
                 let pin = sim.world.settings.pin(action, tag);
-                let key = bank.pick_tag(&sim.content, tag, u64::from(count), min_ql, pin);
+                // Bait's quality changes nothing: the plainest goes first.
+                let plain = def.kind == ActionKind::Gather && pin.is_none() && min_ql.is_none();
+                let key = if plain {
+                    bank.pick_plainest(&sim.content, tag, u64::from(count))
+                } else {
+                    bank.pick_tag(&sim.content, tag, u64::from(count), min_ql, pin)
+                };
                 let stack = key.map(|key| of_stack(bank, key, count));
                 let pinned = key.is_some() && key == pin;
                 let tagged = sim.content.items_with_tag.get(&tag);

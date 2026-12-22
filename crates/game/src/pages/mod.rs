@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use rules::Sim;
 use rules::content::Content;
-use rules::content::kinds::action::{ActionDef, ActionKind, Req};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::page::PageDef;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId};
@@ -125,6 +125,9 @@ pub struct PlanView {
     pub made: String,
     /// The stacks the inputs come from, with their quality.
     pub takes: Vec<StackChip>,
+    /// What an attempt uses up, held or not, by the words of what it asks
+    /// for (`Any bait`).
+    pub uses: Vec<StackChip>,
     /// What a success may find, the surest first.
     pub finds: Vec<FindView>,
     /// The tool it uses.
@@ -483,6 +486,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made_per_hour,
         made,
         takes,
+        uses: uses(content, def, text, fmt),
         finds,
         tool,
         tool_band,
@@ -493,6 +497,30 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             gives: familiarity_gives(&content.tuning.core, text),
         },
     }
+}
+
+/// What an attempt of `def` asks for and uses up.
+fn uses(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<StackChip> {
+    let chip = |item: Option<ItemId>, name: String, count: u32| StackChip {
+        icon: item.map_or_default(|i| IconRef::new(content.items.get(i).icon.clone())),
+        name,
+        count: fmt.count(i64::from(count)),
+        ql: String::new(),
+    };
+    let inputs = def.inputs.iter();
+    inputs
+        .map(|input| match input {
+            Input::Item { item, count, .. } => {
+                chip(Some(*item), item_name(content, *item, text), *count)
+            }
+            Input::Tag { tag, count, .. } => {
+                let any = content.items_with_tag.get(tag);
+                let first = any.and_then(|items| items.first()).copied();
+                let name = text.get(&format!("tag.{}", content.tags.name(*tag)));
+                chip(first, name, *count)
+            }
+        })
+        .collect()
 }
 
 /// What a full familiarity gives, by the rules' own curves.

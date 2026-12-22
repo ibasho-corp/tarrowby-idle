@@ -177,7 +177,7 @@ impl<'a> Slip<'a> {
     fn of(card: &'a CardView, view: &'a CardsView) -> Slip<'a> {
         let finds = card.plan.finds.iter();
         let finds = finds.map(|f| (f.icon.id.as_str(), f.name.as_str(), f.chance.as_str()));
-        let uses = card.plan.takes.iter();
+        let uses = card.plan.uses.iter();
         let uses = uses.map(|t| (t.icon.id.as_str(), t.name.as_str(), t.count.as_str()));
         let parts = [
             (view.labels.finds.as_str(), finds.collect::<Vec<_>>()),

@@ -259,6 +259,17 @@ impl Bank {
         self.best(count, min_ql, tagged)
     }
 
+    /// The stack a gathering's input of `count` units with `tag` takes from,
+    /// whose quality changes nothing it brings: the item worth least, then
+    /// its lowest quality, then the lowest key.
+    #[must_use]
+    pub fn pick_plainest(&self, content: &Content, tag: TagId, count: u64) -> Option<StackKey> {
+        let held = self.stacks.iter();
+        held.filter(|(key, s)| s.count >= count && content.items.get(key.item).tags.contains(&tag))
+            .min_by_key(|(key, s)| (content.items.get(key.item).value, s.ql(), **key))
+            .map(|(key, _)| *key)
+    }
+
     /// Whether the stack of `key` holds `count` units at or above `min_ql`.
     fn qualifies(&self, key: StackKey, count: u64, min_ql: Option<Ql>) -> bool {
         self.stacks

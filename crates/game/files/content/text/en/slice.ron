@@ -14,7 +14,7 @@
     // What a recipe that takes any of a kind asks for.
     "tag.log": "Any log",
     "tag.plank": "Any plank",
-    "tag.fuel": "Any firewood",
+    "tag.fuel": "Any fuel",
     "tag.bait": "Any bait",
 
     // Wooden goods.
@@ -23,7 +23,7 @@
     "item.plank_{m}": "{M} plank",
     "item.plank_{m}.about": "{M}, sawn flat. Goes into crates.",
     "item.shaft": "Shaft",
-    "item.shaft.about": "The long handle for most tools.",
+    "item.shaft.about": "Used to make larger tools and fishing rods.",
     "item.handle": "Handle",
     "item.handle.about": "A short grip for smaller tools.",
     "item.small_crate": "Small crate",
@@ -71,7 +71,7 @@
     "item.hammer": "Hammer",
     "item.hammer.about": "For forging, and for nailing crates together.",
     "item.carving_knife": "Carving knife",
-    "item.carving_knife.about": "For carving shafts and handles.",
+    "item.carving_knife.about": "For carving wood and making fishing tackle.",
     "item.saw": "Saw",
     "item.saw.about": "For cutting logs into planks.",
     "item.shovel": "Shovel",
@@ -83,9 +83,9 @@
     "item.fish_trap": "Fish trap",
     "item.fish_trap.about": "For catching crayfish and lobsters.",
     "item.fishing_spear": "Fishing spear",
-    "item.fishing_spear.about": "For spearing fish in shallow water.",
+    "item.fishing_spear.about": "For catching flounder and salmon.",
     "item.crude_shovel": "Crude shovel",
-    "item.crude_shovel.about": "A basic shovel made from flat stone and a stick.",
+    "item.crude_shovel.about": "A basic shovel made from a flat stone and a stick.",
     "item.crude_sickle": "Crude sickle",
     "item.crude_sickle.about": "A basic sickle made from chipped stone and a stick.",
     "item.crude_fishing_rod": "Crude fishing rod",

@@ -92,6 +92,17 @@
                     ql: "2.74",
                 ),
             ],
+            uses: [
+                (
+                    icon: (
+                        id: "log",
+                        ink: None,
+                    ),
+                    name: "Birch log",
+                    count: "1",
+                    ql: "",
+                ),
+            ],
             finds: [],
             tool: Some((
                 icon: (

@@ -182,6 +182,7 @@
                     made_per_hour: "340/h",
                     made: "340",
                     takes: [],
+                    uses: [],
                     finds: [],
                     tool: Some((
                         icon: (
@@ -239,6 +240,7 @@
                     made_per_hour: "264/h",
                     made: "264",
                     takes: [],
+                    uses: [],
                     finds: [],
                     tool: Some((
                         icon: (

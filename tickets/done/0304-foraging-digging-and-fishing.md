@@ -42,7 +42,8 @@ cooking, pottery and cloth; new sounds; the rest of the content set.
 ## Acceptance criteria
 
 - [x] A success rolls its table once and puts the finds in the bank at the
-  attempt's quality; a find with no room stops the work.
+  attempt's quality; one with no room stops a walk or a cast, and is passed by
+  when it is only beside what a dig brings.
 - [x] A card's hourly count and its slip come from the same table.
 - [x] Nothing asks for a thing that can't be had by then.
 - [x] A player with an old save can take the new crude tools for nothing.

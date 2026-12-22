@@ -184,7 +184,8 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`.
 /// 10. Tool wear; at 100 damage the tool breaks.
-/// 11. Next: `until` met stops; so does a find with no room; else a fresh
+/// 11. Next: `until` met stops; so does work that only finds, with no
+///     room for one; else a fresh
 ///     plan, which stops work that
 ///     can't go on (a broken tool with no other of its kind says
 ///     `ToolBroke`) or starts the next attempt.
@@ -279,7 +280,8 @@ fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
 }
 
 /// Step 6: a success's outputs into the bank (the plan checked the room
-/// for each at its most), then its finds; `false` when a find had no room.
+/// for each at its most), then its finds; `false` when work that
+/// only finds had no room for one.
 fn give(
     content: &Content,
     world: &mut World,
@@ -317,8 +319,11 @@ fn give(
             }
         }
     }
-    def.extra
-        .is_none_or(|table| loot::roll(content, world, table, (Mult::ONE, ql), sink))
+    // Beside what it makes, a find with no room is passed by.
+    let room = def
+        .extra
+        .is_none_or(|table| loot::roll(content, world, table, (Mult::ONE, ql), sink));
+    room || !def.only_finds()
 }
 
 /// Step 11: count the completion; stop when `until` is met, a find had no
