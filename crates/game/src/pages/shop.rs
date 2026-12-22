@@ -67,6 +67,8 @@ pub struct OfferView {
     pub ql: Option<(String, u8)>,
     /// The next purchase's price.
     pub price: String,
+    /// The same, in iron coins.
+    pub iron: u64,
     /// How much each purchase multiplies the price by, when it grows.
     pub growth: Option<String>,
     /// Bought of its limit, when it has one.
@@ -261,11 +263,13 @@ fn picker(
             Fact::price(
                 ctx.text_with("shop.total", &[("count", &count)]),
                 fmt.coins(total.0),
+                total.0,
             ),
-            Fact::price(text.get("shop.purse"), fmt.coins(purse)),
+            Fact::price(text.get("shop.purse"), fmt.coins(purse), purse),
             Fact::price(
                 text.get("shop.after"),
                 fmt.coins(purse.saturating_sub(total.0)),
+                purse.saturating_sub(total.0),
             ),
         ],
         close: text.get("modal.close"),
@@ -308,6 +312,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 icon: given.icon,
                 ql: given.ql,
                 price: fmt.coins(price_at(offer, bought).0),
+                iron: price_at(offer, bought).0,
                 growth: (offer.growth != Mult::ONE).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
                 }),

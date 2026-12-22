@@ -13,7 +13,8 @@ Status: Proposed by the agent, 2026-12-21; Nick to confirm
 The game is a craftsman's workshop at dusk, and **the lamp by the page's
 name is lit while you work**. Start something and it warms the head of the
 page, never the cards under it (Nick, 2026-12-21); stop, and it goes out. Every surface is a material that means
-one thing, and light means one thing.
+one thing, and light means one thing: *this one*. It runs, it is picked, or
+(breathing) it is what the guide says to click next.
 
 Three directions were drawn as real frames of the game, then judged side by
 side:
@@ -100,13 +101,20 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   is on a leather tag; a stud glows where something runs.
 - **Strap** across the top: what runs with its molten bar and time left;
   meters, coins, bank, Menu. The same on every page.
-- **Head**: the lamp, the page's name and its skill. A page where something
-  is done shows its painted place behind them; a page of tables or slots
-  keeps the bench, for the room.
+- **Head**: the lamp, the page's name and its painted place. Where something
+  is done it is tall and has the page's skill; over tables and slots it is a
+  low room, half as tall, with the name alone.
 - **Page**: cards lie on the bench; everything else is on one sheet of
   leather.
 - **Modals**: a question is a leather patch, a report a sheet of vellum.
-- **Toasts**: leather tags at the bottom right, sliding in.
+- **Toasts**: tags with a picture and a copper edge, three at most, over the
+  painted place at the top right, where no page has anything to read.
+- **Stop**: beside what runs, on every page.
+- **Coins**: each count beside its own coin (iron, copper, silver, gold,
+  larger the more it is worth), never a letter; the hint row says how many
+  make the next.
+- **Meters** are good when full, and turn from verdigris to ember to rust as
+  they run down. One that nothing in the content can fill is not shown.
 
 - **Title**: the workshop by its lake at dusk, whole and moving: clouds
   drift, smoke climbs, the fire and the lamp flicker, fireflies come and go.
@@ -119,22 +127,41 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   each.
 
 Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
-the trader's cart, and the homestead for every other page.
+the trader's cart; the storeroom (bank), the parlour (character), the tool
+wall, the rack of arms, the writing desk (log), the lamp bench (settings);
+and the homestead for every page still to come.
 
 ## The skill pages
 
 - **A card** is a place in a copper window with what it gives in a tray at
-  its corner. Under it the chance and the quality stand large, side by
-  side; then the facts; at its foot the familiarity, or the molten bar.
+  its corner. Under it the chance, the quality and the time stand large, side
+  by side; then, quieter, what an hour brings; the familiarity, or the molten
+  bar; and at its foot the button that starts or stops it.
   Up to four cards stand tall in one row; more go in two rows of low ones.
 - **A running card** is worked: its tool swings in the picture, a blow
   throws chips and shakes the place, embers rise off the bar's hot end.
-- **A locked card** shows its place by night and what it would give in
-  full colour, with a verdigris bar for how far the skill is toward it.
+- **A locked card** shows its place by night under a padlock, what it would
+  give in full colour, what it needs in large words, and a verdigris bar, with
+  its numbers, for how far the skill is toward it. No figures it can't use.
 - **The workbench**: the recipes in a list on the leather, the picked one
   on a sheet of vellum, its pattern, and a patch of leather under it to do
   it on. The pattern says what sets the quality, and marks it on a rule
   from nothing to a hundred in the bands' colours.
+
+## The fight, the log, the sheets
+
+- **A fighter** stands whole, in a copper window, before the wood: the
+  character in a hooded cloak with a hatchet and a lamp, each creature as
+  itself. A blow leans in; what it hits goes white for a tenth of a second
+  under a bright cut, is knocked back, and its wounds rise. The same figure,
+  at home by the shelves, is the character's portrait.
+- **The log** has a line to each thing that happened: its picture, its words
+  in its kind's colour, a gain's hallmark in a column of its own, how long
+  ago; tabs by kind; and what the visit came to on vellum beside it.
+- **Sheets and the tree** show the skills something in the game raises, each
+  a card with the tool held for it, and say how many are still to begin.
+- **A sale** is never the lit button. A rare thing, or the only tool of its
+  kind, is asked about first, and the answer lit is the one that keeps it.
 
 ## States
 
@@ -160,7 +187,9 @@ that stills all of it.
 
 ## Originality
 
-Every material, frame, mark and scene is drawn by the project's own script
-from noise and shapes; the icons are bought (Clockwork Raven). Nothing was
+Every material, frame, mark, scene and figure is drawn by the project's own
+scripts from noise and shapes; the icons are bought (Clockwork Raven), but
+for the logs, boards, stones and a few tools, which are drawn or recoloured
+so that each wood and metal looks like itself. Nothing was
 traced or sampled. The sidebar of skills and the slot grid are the genre's;
 the lamp, the hallmarks, the vellum and the boarded slots are ours.

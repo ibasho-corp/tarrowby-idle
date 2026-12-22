@@ -132,7 +132,7 @@ fn a_layer_of_art_with_a_bad_icon_file_says_where() {
 /// Test art for what the first page, its bank and the modals paint.
 const ART: &str = r#"(
     sheets: { "test": (image: "skin/test/sheet.png", cell: (16, 16)) },
-    icons: { "item.log": Cell("test", 1), "page.woodcutting": Cell("test", 2) },
+    icons: { "item.log_birch": Cell("test", 1), "page.woodcutting": Cell("test", 2) },
     frames: { "modal": (picture: File("skin/test/frame.png"), borders: (4, 4, 4, 4)) },
 )"#;
 
@@ -158,7 +158,7 @@ fn every_screen_paints_through_the_skin_of_the_games_files() {
     assert_eq!(sides, [16]);
     // The cards' logs, large.
     let logs = of_cell(&h, 1);
-    assert_eq!(logs.len(), 3, "a card for each tree");
+    assert_eq!(logs.len(), 1, "the birch's: each wood has its own");
     assert!(logs.iter().all(|s| s.dest.w == 64 && s.dest.h == 64));
     click_hit(&mut h, widget::HEADER, game::view::header::MENU);
     let heading = h.ctx().text("menu.heading");

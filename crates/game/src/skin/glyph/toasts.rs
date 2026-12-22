@@ -1,19 +1,18 @@
 //! The painters of the toasts, the floaters and the log page: the toasts
-//! leather tags stacked up from the bottom of their corner, each its own
+//! leather tags down the right of the page's head, each its own
 //! `TOAST` hit, their ink by kind and quiet as they end; the floaters, a
-//! gain each, rising over the page's place; and the log's lines down the
-//! log page.
+//! gain each, rising over the page's place; and the log page, its lines
+//! beside what the visit came to.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
-use super::scroll::height;
-use super::shell::print_to;
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{PAD, S2};
-use crate::skin::{Face, Ink, Kit, Look, Skin, motion, widget};
+use crate::skin::space::{GAP, PAD, S1, S2, S3, S4, TAB};
+use crate::skin::{Face, Ink, Kit, Look, Rim, Skin, motion, widget};
 use crate::view::ScrollView;
-use crate::view::overlay::{FloaterView, LogView, ToastKind, ToastView};
+use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
 
 /// The ticks before its end that a toast dims.
 const FADE_TICKS: u32 = 30;
@@ -21,8 +20,10 @@ const FADE_TICKS: u32 = 30;
 const RISE: i32 = 32;
 /// Where the floaters rise, from the head's left: past its skill's bar.
 const GAIN_X: i32 = 456;
-/// From one toast to the next, in pixels: two rows.
-const STEP: i32 = 32;
+/// From one toast to the next, in pixels.
+const STEP: i32 = 40;
+/// A toast's picture.
+const ICON: i32 = 32;
 /// How far a toast slides in from, and the ticks it takes.
 const SLIDE: i32 = 32;
 /// The ticks a toast slides for.
@@ -39,8 +40,25 @@ fn ink(kind: ToastKind) -> Ink {
     }
 }
 
-/// Paints `toasts` up from the foot of `region`, the newest lowest: each
-/// a tag as wide as its words against the region's right edge.
+/// `+` or `-`, by which way `iron` coins went.
+const fn sign(iron: i64) -> &'static str {
+    if iron < 0 { "-" } else { "+" }
+}
+
+/// How wide [`coins`] is.
+fn coins_width(kit: &Kit<'_>, iron: i64) -> i32 {
+    kit.width(Face::Body, sign(iron)) + kit.coins_width(Face::Body, iron.unsigned_abs())
+}
+
+/// `iron` coins gained or spent, from `(x, y)`.
+fn coins(kit: &mut Kit<'_>, iron: i64, (x, y): (i32, i32), ink: Ink) {
+    let end = kit.text(Face::Body, sign(iron), x, y, ink);
+    kit.coins(Face::Body, iron.unsigned_abs(), (end, y), ink);
+}
+
+/// Paints `toasts` down from the top of `region`, the newest lowest: each
+/// as wide as its words against the region's right edge, its picture before
+/// them, a copper line round it so it stands off what it lies on.
 pub fn paint(
     skin: &dyn Skin,
     toasts: &[ToastView],
@@ -51,22 +69,41 @@ pub fn paint(
     let r = region.px();
     let shown = usize::try_from(r.h / STEP).unwrap_or(0).min(toasts.len());
     let first = toasts.len() - shown;
-    let mut kit = Kit::new(skin, look, buf).over();
-    let mut y = r.y + r.h - STEP * i32::try_from(shown).unwrap_or(0);
+    let mut kit = Kit::new(skin, look, buf);
+    let mut y = r.y + S1;
     for (i, toast) in toasts.iter().enumerate().skip(first) {
-        let words = kit.fitted(Face::Body, &toast.text, r.w - 2 * PAD);
-        let w = kit.width(Face::Body, &words) / 2 * 2 + 2 * PAD;
+        let before = ICON + S2;
+        let words = kit.fitted(Face::Body, &toast.text, r.w - before - 2 * S3);
+        let long = match toast.iron {
+            Some(iron) => coins_width(&kit, iron),
+            None => kit.width(Face::Body, &words),
+        };
+        let w = (long + before + 2 * S3) / 2 * 2;
         // It comes in from the right, and goes quiet as it ends.
         let slid = SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE);
-        let at = Rect::new(r.x + r.w - w + slid, y, w, STEP - 2);
-        kit.tag(at, true);
-        if toast.kind == ToastKind::Rare {
-            kit.spark(at.x + S2, at.y + at.h / 2);
-        }
+        let at = Rect::new(r.x + r.w - w + slid, y, w, STEP - S1);
+        kit.fill(Rect::new(at.x + 4, at.y + 4, at.w, at.h), Ink::Shade);
+        kit.fill(at, Ink::Panel);
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
+        kit.edge(at, if ending { Ink::Edge } else { Ink::Copper });
+        kit.edge(
+            Rect::new(at.x + 2, at.y + 2, at.w - 4, at.h - 4),
+            Ink::Shade,
+        );
+        let picture = Rect::new(at.x + S2, at.y + (at.h - ICON) / 2, ICON, ICON);
+        kit.icon(&toast.icon.id, false, picture);
+        if toast.kind == ToastKind::Rare {
+            kit.spark(picture.x + ICON, picture.y + S1);
+        }
         let ink = if ending { Ink::Tan } else { ink(toast.kind) };
         let top = kit.middle(Face::Body, at);
-        kit.text(Face::Body, &words, at.x + PAD, top, ink);
+        let x = picture.x + before;
+        match toast.iron {
+            Some(iron) => coins(&mut kit, iron, (x, top), ink),
+            None => {
+                kit.text(Face::Body, &words, x, top, ink);
+            }
+        }
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::TOAST, item);
         y += STEP;
@@ -102,56 +139,121 @@ pub fn floaters(
     }
 }
 
-/// The rows over the log's lines: its heading and a gap.
-const LOG_TOP: i32 = 2;
+/// A line of the log, its picture's tray, and the sheet beside the list.
+const ROW: (i32, i32, i32) = (46, 40, 284);
 
-/// How many of the log's lines the page's inside `body` shows, and how
-/// many there are.
-pub fn log_rows(view: &LogView, body: &Region) -> (usize, usize) {
-    let top = usize::try_from(LOG_TOP).unwrap_or(0);
-    (height(body).saturating_sub(top), view.lines.len())
+/// The log's parts in the page `page`: its tabs' line, its list (whole
+/// cells, for its scroll bar) and the tally's sheet.
+fn log_parts(page: &Region) -> (PxRect, Region, PxRect) {
+    let r = page.px();
+    let inside = Rect::new(r.x + S4, r.y + S3, r.w - 2 * S4, r.h - 2 * S3);
+    let (cw, ch) = page.cell;
+    let sheet = Rect::new(inside.x + inside.w - ROW.2, inside.y, ROW.2, inside.h - S1);
+    let tabs = Rect::new(inside.x, inside.y, sheet.x - S3 - inside.x, TAB);
+    let top = (inside.y + TAB + S2 + ch - 1) / ch;
+    let left = inside.x / cw;
+    let cells = Rect::new(
+        left,
+        top,
+        ((sheet.x - S3) / cw - left).max(0),
+        ((inside.y + inside.h) / ch - top).max(0),
+    );
+    (tabs, Region::new(cells, page.cell), sheet)
 }
 
-/// Paints the log page's `view` inside `region` (the page's frame), its
-/// lines scrolled by `scroll`.
+/// How many of the log's lines the page `page` shows, and how many there
+/// are.
+pub fn log_rows(view: &LogView, page: &Region) -> (usize, usize) {
+    let (_, list, _) = log_parts(page);
+    let shown = usize::try_from(list.px().h / ROW.0).unwrap_or(0);
+    (shown, view.rows.len())
+}
+
+/// Paints the log page's `view` in `page`: its tabs, its lines from the one
+/// `scroll` starts at, and what the visit came to on a sheet beside them.
 pub fn log(
     skin: &dyn Skin,
     view: &LogView,
     scroll: ScrollView,
-    region: &Region,
+    page: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let inner = region.framed();
-    let r = inner.cells;
-    if r.h <= LOG_TOP {
+    let (tabs, list, sheet) = log_parts(page);
+    let mut kit = Kit::new(skin, look, buf);
+    let named = view.tabs.iter().map(|t| (t.label.as_str(), t.current));
+    let end = kit.tabs(named, (tabs.x, tabs.y), tabs.x + tabs.w) + S2;
+    let y = kit.middle(Face::Note, tabs);
+    let right = tabs.x + tabs.w;
+    let title = kit.fitted(Face::Note, &view.title, right - end);
+    kit.text_right(Face::Note, &title, right, y, Ink::Dim);
+    tally(&mut kit, view, sheet);
+    if view.rows.is_empty() {
+        nothing(&mut kit, view, list.px());
         return;
     }
+    let r = super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf).px();
+    let mut kit = Kit::new(skin, look, buf);
+    let rows = view.rows.iter().skip(usize::from(scroll.first));
+    for (n, row) in (0..).zip(rows.take(usize::from(scroll.shown))) {
+        let at = Rect::new(r.x, r.y + n * ROW.0, r.w - S2, ROW.0);
+        log_line(&mut kit, row, at);
+    }
+}
+
+/// A line of the log over `r`.
+fn log_line(kit: &mut Kit<'_>, row: &LogRow, r: PxRect) {
+    let tray = Rect::new(r.x, r.y + (r.h - ROW.1) / 2, ROW.1, ROW.1);
+    let rim = if row.kind == ToastKind::Rare {
+        Rim::Supreme
+    } else {
+        Rim::Common
+    };
+    kit.item(&row.icon.id, false, tray, rim);
+    let x = tray.x + ROW.1 + GAP;
     let right = r.x + r.w;
-    print_to(
-        buf,
-        r.x + 1,
-        r.y,
-        right,
-        &view.title,
-        look.ink(Ink::Parchment),
-    );
-    if view.lines.is_empty() {
-        print_to(
-            buf,
-            r.x + 1,
-            r.y + 2,
-            right,
-            &view.empty,
-            look.ink(Ink::Dim),
-        );
-        return;
+    let y = kit.middle(Face::Note, r);
+    kit.text_right(Face::Note, &row.ago, right, y, Ink::Dim);
+    // The quality in a column of its own, so the eye runs down it.
+    let struck = right - 190;
+    let y = kit.middle(Face::Body, r);
+    if let Some((ql, band)) = &row.ql {
+        kit.quality(Face::Body, *band, ql, struck, y);
     }
-    let list = Rect::new(r.x, r.y + LOG_TOP, r.w, r.h - LOG_TOP);
-    let list = Region::new(list, inner.cell);
-    let list = super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf);
-    let lines = view.lines.iter().skip(usize::from(scroll.first));
-    for (line, y) in lines.zip(list.cells.y..list.bottom()) {
-        print_to(buf, r.x + 1, y, list.right(), line, look.ink(Ink::Text));
+    let room = if row.ql.is_some() {
+        struck
+    } else {
+        right - 100
+    } - S2
+        - x;
+    let words = kit.fitted(Face::Body, &row.text, room);
+    match row.iron {
+        Some(iron) => coins(kit, iron, (x, y), ink(row.kind)),
+        None => {
+            kit.text(Face::Body, &words, x, y, ink(row.kind));
+        }
     }
+    kit.fill(Rect::new(x, r.y + r.h - 1, right - x, 1), Ink::Edge);
+}
+
+/// The log with no line, in `r`: the lamp unlit, and how to light it.
+fn nothing(kit: &mut Kit<'_>, view: &LogView, r: PxRect) {
+    let y = r.y + r.h / 2 - 90;
+    kit.lamp(r.x + r.w / 2 - 24, y, false, r);
+    kit.text_center(Face::Head, &view.empty, r, y + 96, Ink::Tan);
+    kit.text_center(Face::Body, &view.empty_how, r, y + 134, Ink::Dim);
+}
+
+/// What the visit came to, on the hung sheet `r`.
+fn tally(kit: &mut Kit<'_>, view: &LogView, r: PxRect) {
+    // check-text: not player text, an icon id
+    const BOOK: &str = "page.log";
+    kit.vellum(r, true);
+    let tray = Rect::new(r.x + (r.w - 88) / 2, r.y + 38, 88, 88);
+    kit.item(BOOK, false, tray, Rim::Common);
+    let y = tray.y + tray.h + S2;
+    kit.text_center(Face::Head, &view.tally_title, r, y, Ink::Script);
+    let y = y + kit.line_height(Face::Head) + S1;
+    kit.fill(Rect::new(r.x + PAD, y, r.w - 2 * PAD, 2), Ink::ScriptRule);
+    super::bank::facts(kit, &view.tally, r, y + S2, r.y + r.h - PAD);
 }

@@ -75,7 +75,7 @@ are not.
 | Cooking hints | Lore | **Taste** |
 | Achievements | Journal | **Ledger** |
 | Settlement | Deed, settlement, village | **Homestead** |
-| Rarity tiers (the set) | rare, supreme, fantastic | working labels for now; proposed display names **Rare, Masterwork, Fabled** (see open questions) |
+| Rarity tiers (the set) | rare, supreme, fantastic | shown as **Rare, Masterwork, Fabled** since ticket 0511 (proposed; Nick to confirm, open question Q14); `supreme` and `fantastic` stay as ids in code and saves |
 | Creature types | fierce, angry, raging, slow, greenish, lurking, sly, hardened, scared, diseased, champion... [verify] | **Young, Hardy, Wary, Frenzied, Sickly, Old, Alpha** |
 | Deities | Fo, Magranon, Vynora, Libila, and the demigods and ascended | **Tavra, Sevrine, Oskeld, Vosk** (no one-to-one mapping: two light, one neutral, one dark) |
 | Divine places and events | Valrei, Altar of Three, Bone Altar, Hunt of the Ancients | none |

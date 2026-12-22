@@ -13,7 +13,7 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
-use crate::pages::{bank, cards, character, combat, settings, sheet, shop, workbench};
+use crate::pages::{Place, bank, cards, character, combat, settings, sheet, shop, workbench};
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
 use crate::view::{
@@ -104,6 +104,8 @@ pub enum Intent {
     Open(PageRef),
     /// Show where the guide's goal is done.
     Guide,
+    /// Show where a piece of work is done, its recipe picked.
+    Go(Place),
     /// Put the guide away for this world.
     PutGuideAway,
     /// Show a tab of the page.
@@ -208,6 +210,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),
         PageView::Character(view) => character::input(view, pointer),
+        PageView::Log(view) => super::toasts::log_input(view, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }

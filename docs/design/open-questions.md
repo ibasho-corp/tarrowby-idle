@@ -266,7 +266,9 @@ World of Warcraft's talents.**
 **B. Rare, Supreme, Fantastic (Wurm's set).**
 **C. Rare, Epic, Legendary: like World of Warcraft and Diablo.**
 
-**My recommendation:** A (`naming.md` §2).
+**My recommendation:** A (`naming.md` §2). The game shows A since ticket 0511,
+so no build prints another game's set; saying otherwise changes a few lines of
+text.
 
 ### Q15. Do ripe crops rot and does raw food spoil?
 

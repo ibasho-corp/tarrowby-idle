@@ -8,7 +8,7 @@
 //! toasts ([`super::toasts`]), which stay live over a modal; and last what
 //! the pointer is over, lit ([`super::hover`]).
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect, Rgb};
+use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankLayout;
@@ -17,24 +17,9 @@ use crate::skin::space::S3;
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin};
 use crate::view::{ButtonView, PageView, ShellView};
 
-/// `text` cut to `cols` characters.
-pub fn fit(text: &str, cols: i32) -> String {
-    text.chars()
-        .take(usize::try_from(cols.max(0)).unwrap_or(0))
-        .collect()
-}
-
 /// How many cells `text` takes: one a character in this font.
 pub fn cols(text: &str) -> i32 {
     i32::try_from(text.chars().count()).unwrap_or(i32::MAX)
-}
-
-/// Prints `text` at `(x, y)` in `ink`, no further than the column `right`
-/// (exclusive); says the column after it.
-pub fn print_to(buf: &mut GlyphBuffer, x: i32, y: i32, right: i32, text: &str, ink: Rgb) -> i32 {
-    let text = fit(text, right - x);
-    buf.print_fg(x, y, &text, ink);
-    x + cols(&text)
 }
 
 /// Paints `button` in the row `y` from the column `x`, a hit of
@@ -133,6 +118,9 @@ pub fn paint(
         super::toasts::floaters(skin, &view.floaters, &layout.head, look, buf);
     }
     super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
+    if let Some(aim) = view.guide.as_ref().and_then(|note| note.target) {
+        super::hover::aim(skin, aim, look, buf);
+    }
     super::hover::paint(skin, look, buf);
 }
 
@@ -141,10 +129,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_is_cut_to_its_room() {
-        assert_eq!(fit("Woodcutting", 4), "Wood");
-        assert_eq!(fit("Mining", 10), "Mining");
-        assert_eq!(fit("Mining", -1), "");
+    fn a_word_takes_a_cell_a_character() {
         assert_eq!(cols("·▼x"), 3);
     }
 }

@@ -23,10 +23,9 @@ pub const SIDEBAR_COLS: i32 = 28;
 pub const HEADER_ROWS: i32 = 4;
 /// The hint row's height.
 pub const HINT_ROWS: i32 = 1;
-/// The toasts' column: five toasts, each two rows tall.
+/// The toasts' column, at the right of the page's head: where a page has
+/// a picture and nothing to read or press.
 pub const TOAST_COLS: i32 = 46;
-/// The toasts' column's height.
-pub const TOAST_ROWS: i32 = 10;
 /// The largest modal, in cells; a smaller page gets a smaller one.
 pub const MODAL_COLS: i32 = 84;
 /// The largest modal's height.
@@ -40,7 +39,7 @@ pub enum Head {
     /// where something is done.
     #[default]
     Scene,
-    /// Its name on the bench: a page of tables or slots, which needs the
+    /// The same, half as tall: a page of tables or slots, which needs the
     /// room.
     Plain,
 }
@@ -226,8 +225,8 @@ fn spans(len: i32, sizes: &[Size]) -> Vec<(i32, i32)> {
 
 /// The shell's regions (the diagram of architecture §13.5): the sidebar
 /// down the left, the header across the top of the rest, the page's head
-/// and the page under it, the hint row at the bottom; the toasts in the
-/// page's bottom-right corner and a modal in the middle of the page and
+/// and the page under it, the hint row at the bottom; the toasts at
+/// the right of the page's head and a modal in the middle of the page and
 /// its head, over them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShellLayout {
@@ -242,7 +241,7 @@ pub struct ShellLayout {
     pub page: Region,
     /// What a click does on what the pointer is over.
     pub hint: Region,
-    /// The toasts, over the page's bottom-right corner.
+    /// The toasts, over the right of the page's head.
     pub toasts: Region,
     /// A modal, over the middle of what is under the header.
     pub modal: Region,
@@ -264,14 +263,9 @@ impl ShellLayout {
         let rows = rest.split_rows(&[Size::Cells(HEADER_ROWS), Size::Fill, Size::Cells(HINT_ROWS)]);
         let [header, under, hint] = three(rows);
         let [head, page] = two(under.split_rows(&[Size::Cells(head.rows()), Size::Fill]));
-        let w = TOAST_COLS.min(page.cells.w.saturating_sub(2).max(0));
-        let h = TOAST_ROWS.min(page.cells.h.max(0));
-        let toasts = page.at(Rect::new(
-            (page.right() - w - 2).max(page.cells.x),
-            (page.bottom() - h - 1).max(page.cells.y),
-            w,
-            h,
-        ));
+        let w = TOAST_COLS.min(head.cells.w.saturating_sub(1).max(0));
+        let left = head.right() - w - 1;
+        let toasts = head.at(Rect::new(left, head.cells.y, w, head.cells.h));
         let modal = under.inset(2).centered(MODAL_COLS, MODAL_ROWS);
         ShellLayout {
             header,
@@ -331,7 +325,7 @@ mod tests {
             assert_eq!(l.head.cells, Rect::new(28, 4, 132, 9));
             assert_eq!(l.page.cells, Rect::new(28, 13, 132, 31));
             assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
-            assert_eq!(l.toasts.cells, Rect::new(112, 33, 46, 10));
+            assert_eq!(l.toasts.cells, Rect::new(113, 4, 46, 9));
             assert_eq!(l.modal.cells, Rect::new(52, 7, 84, 34));
             let l = ShellLayout::of(&buffer(spec), Head::Plain);
             assert_eq!(l.head.cells, Rect::new(28, 4, 132, 5));
@@ -378,7 +372,7 @@ mod tests {
                         assert!(a.cells.intersect(&b.cells).is_none(), "{a:?} {b:?}");
                     }
                 }
-                assert!(inside(l.toasts.cells, l.page.cells), "{cols}x{rows}");
+                assert!(inside(l.toasts.cells, l.head.cells), "{cols}x{rows}");
                 assert!(inside(l.modal.cells, l.under.cells), "{cols}x{rows}");
             }
         }

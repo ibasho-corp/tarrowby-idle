@@ -14,7 +14,8 @@ use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::shell::modal::hit;
 use game::skin::widget;
-use game::view::PageView;
+use game::text::Text;
+use game::view::{ModalBody, PageView};
 use rules::Holding;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::WidgetKey;
@@ -139,6 +140,37 @@ fn a_right_click_opens_the_item_menu_and_its_rows_act() {
     assert!(bank(&h).menu.is_none());
 }
 
+/// The name of item `id`.
+fn item_name(h: &H, id: &str) -> String {
+    let ctx = h.ctx();
+    Text::over(ctx, &ctx.game.own.text).get(&format!("item.{id}"))
+}
+
+#[test]
+fn what_was_new_is_seen_once_the_bank_is_left() {
+    let mut h = on(&PageRef::Bank);
+    let shell_mut = h.screen_mut::<Shell>().unwrap();
+    shell_mut.ui_mut().bank.seen = Some(std::collections::BTreeSet::new());
+    h.steps(1);
+    let new = |h: &H| {
+        bank(h)
+            .slots
+            .iter()
+            .filter(|s| s.has(SlotMark::New))
+            .count()
+    };
+    assert!(new(&h) > 0);
+    let row = |h: &H, id: &str| {
+        let rows = &shell(h).view().sidebar.rows;
+        rows.iter().position(|r| r.id == id).unwrap()
+    };
+    for page in ["shop", "bank"] {
+        let (x, y) = centre(&h, widget::SIDEBAR, row(&h, page));
+        h.click(x, y);
+    }
+    assert_eq!(new(&h), 0);
+}
+
 #[test]
 fn sell_all_in_the_detail_sells_the_slot() {
     let mut h = on(&PageRef::Bank);
@@ -149,10 +181,31 @@ fn sell_all_in_the_detail_sells_the_slot() {
     let (x, y) = centre(&h, widget::SLOT, n);
     h.click(x, y);
     // The search box is button 0, Sell one 1, Sell all 2.
-    let (x, y) = centre(&h, widget::BUTTON, 2);
+    let (sell_x, sell_y) = centre(&h, widget::BUTTON, 2);
+    h.click(sell_x, sell_y);
+    // It is the only tool of its kind: the game asks first, and to keep it
+    // is the answer to press.
+    let asked = shell(&h).view().modal.clone().expect("a question");
+    let ModalBody::Confirm(question) = &asked.body else {
+        panic!("{asked:?}")
+    };
+    assert!(
+        question
+            .question
+            .contains(&item_name(&h, &before.slots[n].item))
+    );
+    let lit: Vec<bool> = asked.buttons.iter().map(|b| b.lit).collect();
+    assert_eq!(lit, [false, true]);
+    let (x, y) = centre(&h, widget::MODAL, 1);
+    h.click(x, y);
+    assert_eq!(coins(&h), paid);
+    assert_eq!(bank(&h).slots.len(), before.slots.len());
+    h.click(sell_x, sell_y);
+    let (x, y) = centre(&h, widget::MODAL, 0);
     h.click(x, y);
     let after = bank(&h);
     assert_eq!(after.slots.len(), before.slots.len() - 1);
+    assert_eq!(Some(coins(&h) - paid), question.iron, "what it said");
     assert!(after.slots.iter().all(|s| s.holding != gone));
     assert!(coins(&h) > paid, "{} > {paid}", coins(&h));
 }
@@ -271,7 +324,7 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     let (counts, worth) = facts.split_at(facts.len() - 1);
     let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
     assert_eq!(sum, view.used.1);
-    assert!(worth[0].coins);
+    assert!(worth[0].coins.is_some());
     // A tab with nothing in it says so, and no longer shows the whole.
     let (x, y) = centre(&h, widget::TAB, 4);
     h.click(x, y);
@@ -288,7 +341,10 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     shell.session_mut().sim.world.coins = rules::units::Coins(0);
     h.steps(1);
     let view = shop(&h);
-    assert!(view.offers.iter().all(|o| !o.enabled && o.why.is_some()));
+    // What costs nothing can always be had: a crude tool is no dead end.
+    let dear = view.offers.iter().filter(|o| o.iron > 0);
+    assert!(dear.clone().count() > 0);
+    assert!(dear.clone().all(|o| !o.enabled && o.why.is_some()));
     assert!(view.offers.iter().all(|o| !o.about.is_empty()));
     let used = shell_used(&h);
     let (x, y) = centre(&h, widget::OFFER, 0);

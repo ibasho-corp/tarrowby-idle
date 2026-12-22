@@ -23,8 +23,8 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::{
-    PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text, running,
-    toward,
+    Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text,
+    running, source, toward,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, SelectRef};
@@ -86,6 +86,8 @@ pub struct InputLine {
     pub held_text: String,
     /// Whether the bank has too few.
     pub missing: bool,
+    /// Where it is made, when the bank has too few: a click goes there.
+    pub source: Option<Place>,
 }
 
 /// The recipe picked, quality first.
@@ -250,13 +252,24 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                 ql: take.map_or_default(|t| fmt.ql(t.ql.0)),
             };
             let held = fmt.count(i64::try_from(held(sim, input)).unwrap_or(i64::MAX));
-            let words = text.ctx().text_with("bench.held", &[("held", &held)]);
+            let made = item
+                .filter(|_| take.is_none())
+                .and_then(|item| source(sim, item));
+            let words = match &made {
+                Some(place) => {
+                    let page = text.get(&format!("page.{}", place.page));
+                    text.ctx()
+                        .text_with("bench.source", &[("held", &held), ("page", &page)])
+                }
+                None => text.ctx().text_with("bench.held", &[("held", &held)]),
+            };
             InputLine {
                 held_text: words,
                 item: chip,
                 band: take.map_or(0, |t| ql_band(t.ql.0)),
                 held,
                 missing: take.is_none(),
+                source: made,
             }
         })
         .collect()
@@ -372,6 +385,13 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
     }
 }
 
+/// Where the `BUTTON` item `n` of the picked recipe goes: its `n - 1`th
+/// input's source.
+pub fn source_of(view: &WorkbenchView, n: usize) -> Option<&Place> {
+    let input = view.detail.as_ref()?.inputs.get(n.checked_sub(1)?)?;
+    input.source.as_ref()
+}
+
 /// What the pointer asks of the Workbench body this frame.
 pub fn input(view: &WorkbenchView, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
@@ -383,8 +403,10 @@ pub fn input(view: &WorkbenchView, pointer: &PointerInput) -> Vec<Intent> {
             u16::try_from(row).unwrap_or(u16::MAX),
         )));
     }
-    if item_of(pointer.clicked, widget::BUTTON).is_some() {
-        intents.extend(press(view));
+    match item_of(pointer.clicked, widget::BUTTON) {
+        Some(0) => intents.extend(press(view)),
+        Some(n) => intents.extend(source_of(view, n).cloned().map(Intent::Go)),
+        None => {}
     }
     intents
 }

@@ -22,6 +22,12 @@
             ),
             locked: None,
             toward: None,
+            toward_text: "",
+            button: (
+                label: "Stop",
+                enabled: true,
+                lit: false,
+            ),
             plan: (
                 chance_ppb: 536737316,
                 chance_pct_tenths: 536,
@@ -70,6 +76,12 @@
             ),
             locked: Some("Needs Woodcutting 10"),
             toward: Some((1052843, 10000000)),
+            toward_text: "Woodcutting 1.05 of 10",
+            button: (
+                label: "Start",
+                enabled: false,
+                lit: false,
+            ),
             plan: (
                 chance_ppb: 416617316,
                 chance_pct_tenths: 416,
@@ -116,6 +128,7 @@
         time: "One try",
         made: "Made in an hour",
         gain: "Skill in an hour",
+        new: "New",
     ),
     page: "woodland",
 )

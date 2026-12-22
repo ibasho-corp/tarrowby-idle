@@ -20,6 +20,9 @@ pub const KIT_FILE: &str = "skin/kit.ron";
 /// The cards' pictures' file, beside it.
 // check-text: not player text, a file's path
 pub const CARDS_FILE: &str = "skin/cards.ron";
+/// The fighters' portraits' file, beside it.
+// check-text: not player text, a file's path
+pub const PORTRAITS_FILE: &str = "skin/portraits.ron";
 /// The scene of a page that has none of its own.
 // check-text: not player text, a scene's id
 pub const HOME: &str = "home";
@@ -194,6 +197,7 @@ pub struct Art {
     pieces: Vec<Picture>,
     scenes: BTreeMap<String, Picture>,
     cards: BTreeMap<String, Picture>,
+    portraits: BTreeMap<String, Picture>,
     title: Option<TitlePlace>,
 }
 
@@ -272,6 +276,7 @@ impl Art {
                 pieces,
                 scenes,
                 cards: BTreeMap::new(),
+                portraits: BTreeMap::new(),
                 title: None,
             })
         } else {
@@ -289,6 +294,10 @@ impl Art {
         art.title = TitlePlace::load(bundle, images)?;
         if let Some(source) = bundle.file(CARDS_FILE) {
             art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
+        }
+        if let Some(source) = bundle.file(PORTRAITS_FILE) {
+            let file = bundle.display_path(PORTRAITS_FILE);
+            art.portraits = Self::parse_cards(&file, &source, images)?;
         }
         Ok(Some(art))
     }
@@ -325,6 +334,12 @@ impl Art {
     /// The picture of action `action`'s card, if it has one.
     pub fn card(&self, action: &str) -> Option<Picture> {
         self.cards.get(action).copied()
+    }
+
+    /// The portrait of `who`: a creature by its id, `you`, or the place
+    /// behind one (`place.wild`), if it has one.
+    pub fn portrait(&self, who: &str) -> Option<Picture> {
+        self.portraits.get(who).copied()
     }
 
     /// `piece`'s picture.
@@ -424,6 +439,9 @@ mod tests {
         let art = Art::load(&data.bundle, &data.images).unwrap_or_else(|e| panic!("{e:?}"));
         if let Some(art) = art {
             assert!(art.scene("woodcutting").is_some());
+            for who in data.own.creatures.iter().map(|(_, c)| c.id.as_str()) {
+                assert!(art.portrait(who).is_some(), "{who} has no portrait");
+            }
         }
     }
 }

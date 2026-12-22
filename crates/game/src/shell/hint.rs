@@ -5,7 +5,7 @@
 use crate::pages::settings::{self, VolumePart};
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::header::MENU;
+use crate::view::header::{COINS, MENU, STOP};
 use crate::view::sidebar::RowKind;
 use crate::view::{HoverRef, PageView, ShellView};
 
@@ -18,6 +18,11 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let key = match over {
         HoverRef { widget, item: MENU } if widget == widget::HEADER.0 => "hint.menu",
+        HoverRef { widget, item: STOP } if widget == widget::HEADER.0 => "hint.stop_work",
+        HoverRef {
+            widget,
+            item: COINS,
+        } if widget == widget::HEADER.0 => "hint.coins",
         HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
             let Some(row) = view.sidebar.rows.get(item) else {
                 return String::new();
@@ -52,6 +57,12 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             }
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
+            w if w == widget::BUTTON.0
+                && over.item > 0
+                && matches!(view.page, PageView::Workbench(_)) =>
+            {
+                "hint.source"
+            }
             w if w == widget::BUTTON.0 && matches!(view.page, PageView::Settings(_)) => {
                 match settings::part_of(over.item) {
                     Some((_, VolumePart::Mute)) => "hint.mute",

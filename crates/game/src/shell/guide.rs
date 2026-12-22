@@ -19,12 +19,16 @@ use rules::content::kinds::page::PageLayout;
 use rules::state::Activity;
 use rules::work::familiarity::completions;
 use shuyi::prelude::Ctx;
+use shuyi::ui::frame::WidgetKey;
 use shuyi::ui::storage::Storage;
 
 use crate::Data;
+use crate::pages::{Place, combat};
+use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
-use crate::view::{IconRef, PageView};
+use crate::view::sidebar::{RowKind, SidebarRow};
+use crate::view::{HoverRef, IconRef, PageView};
 
 use super::intent::{self, PageRef};
 use super::state::UiState;
@@ -117,14 +121,19 @@ pub const CHAINS: [&[Goal]; 7] = [
         goal(
             "wood",
             "woodcutting",
-            "item.log",
+            "item.log_birch",
             Mark::Did("fell_birch", 6),
         ),
-        goal("ore", "mining", "item.ore", Mark::Have("ore_iron", 4, 1)),
+        goal(
+            "ore",
+            "mining",
+            "item.ore_iron",
+            Mark::Have("ore_iron", 4, 1),
+        ),
         craft(
             "lump",
             ("smithing", 0, "smelt_iron"),
-            "item.lump",
+            "item.lump_iron",
             Mark::Have("lump_iron", 1, 1),
         ),
         craft(
@@ -136,7 +145,7 @@ pub const CHAINS: [&[Goal]; 7] = [
         craft(
             "planks",
             ("carpentry", 0, "saw_plank_birch"),
-            "item.plank",
+            "item.plank_birch",
             Mark::Have("plank_birch", 6, 6),
         ),
         craft(
@@ -157,15 +166,15 @@ pub const CHAINS: [&[Goal]; 7] = [
     &[goal(
         "pine",
         "woodcutting",
-        "item.log",
+        "item.log_pine",
         Mark::Have("log_pine", 6, 1),
     )],
     &[
-        goal("tin", "mining", "item.ore", Mark::Have("ore_tin", 4, 1)),
+        goal("tin", "mining", "item.ore_tin", Mark::Have("ore_tin", 4, 1)),
         craft(
             "tin_lump",
             ("smithing", 0, "smelt_tin"),
-            "item.lump",
+            "item.lump_tin",
             Mark::Have("lump_tin", 1, 1),
         ),
     ],
@@ -179,7 +188,7 @@ pub const CHAINS: [&[Goal]; 7] = [
         craft(
             "again_lump",
             ("smithing", 0, "smelt_iron"),
-            "item.lump",
+            "item.lump_iron",
             Mark::Have("lump_iron", 1, 1),
         ),
         craft(
@@ -354,6 +363,7 @@ impl GuideUi {
             done,
             age: self.age,
             close: text.get("modal.close"),
+            target: None,
         })
     }
 }
@@ -364,22 +374,100 @@ pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     let Some(goal) = ui.guide.at.and_then(|at| goals().nth(at)) else {
         return;
     };
-    let page = PageRef::from_id(goal.page);
+    let place = Place {
+        page: goal.page.to_owned(),
+        tab: goal.tab,
+        action: goal.recipe.unwrap_or_default().to_owned(),
+    };
+    go_to(ui, sim, text, &place);
+}
+
+/// Shows `place`: its page, its tab, and on a workbench its recipe picked.
+pub fn go_to(ui: &mut UiState, sim: &Sim, text: &Text<'_>, place: &Place) {
+    let page = PageRef::from_id(&place.page);
     ui.page = page.clone();
-    if goal.recipe.is_none() {
+    if place.action.is_empty() {
         return;
     }
-    ui.tabs.insert(page.clone(), goal.tab);
+    ui.tabs.insert(page.clone(), place.tab);
     ui.selection.remove(&page);
     let PageView::Workbench(bench) = intent::page_view(&page, text, sim, ui) else {
         return;
     };
-    let place = bench
-        .recipes
-        .iter()
-        .position(|r| Some(r.action.as_str()) == goal.recipe);
-    if let Some(place) = place.and_then(|i| u16::try_from(i).ok()) {
+    let row = bench.recipes.iter().position(|r| r.action == place.action);
+    if let Some(place) = row.and_then(|i| u16::try_from(i).ok()) {
         ui.selection.insert(page, place);
+    }
+}
+
+/// What to click next for the goal shown, `rows` the sidebar's and `body`
+/// the page shown, `page` its id: the goal's page, then its tab, then its
+/// card, its recipe or its creature; none once it is under way.
+pub fn target(
+    guide: &GuideUi,
+    sim: &Sim,
+    rows: &[SidebarRow],
+    page: &str,
+    body: &PageView,
+) -> Option<HoverRef> {
+    let goal = guide
+        .at
+        .filter(|_| guide.done.is_none() && !guide.kept.away);
+    let goal = goals().nth(goal?)?;
+    let on = |widget: WidgetKey, n: usize| {
+        let item = u32::try_from(n).ok()?;
+        Some(HoverRef {
+            widget: widget.0,
+            item,
+        })
+    };
+    if goal.page != page {
+        let row = rows
+            .iter()
+            .position(|r| r.id == goal.page && r.kind != RowKind::Group);
+        return on(widget::SIDEBAR, row?);
+    }
+    // The action that does it: named, or the one that gives what it wants.
+    let gives = |item: &str| {
+        let (item, _) = sim.content.items.find(item)?;
+        let mut all = sim.content.actions.iter();
+        let (_, def) = all.find(|(_, def)| def.outputs.iter().any(|o| o.item == item))?;
+        Some(def.id.as_str())
+    };
+    let action = goal.recipe.or(match goal.mark {
+        Mark::Did(action, _) => Some(action),
+        Mark::Have(item, ..) => gives(item),
+        _ => None,
+    });
+    match body {
+        PageView::Cards(view) => {
+            let card = match action {
+                Some(action) => view.cards.iter().position(|c| c.action == action)?,
+                None => 0,
+            };
+            let idle = view.cards.get(card).is_some_and(|c| !c.active);
+            idle.then(|| on(widget::CARD, card)).flatten()
+        }
+        PageView::Workbench(view) if view.tab != goal.tab => on(widget::TAB, usize::from(goal.tab)),
+        PageView::Workbench(view) => {
+            let row = view
+                .recipes
+                .iter()
+                .position(|r| Some(r.action.as_str()) == action)?;
+            let recipe = view.recipes.get(row)?;
+            match (recipe.active, recipe.selected) {
+                (true, _) => None,
+                // What it needs comes first.
+                (false, true) if recipe.locked => None,
+                (false, true) => on(widget::BUTTON, 0),
+                (false, false) => on(widget::RECIPE, row),
+            }
+        }
+        PageView::Combat(view) if view.fight.is_none() && view.able => on(
+            widget::CREATURE,
+            usize::try_from(combat::target(0, 1)).ok()?,
+        ),
+        _ => None,
     }
 }
 

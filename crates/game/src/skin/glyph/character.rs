@@ -8,13 +8,14 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
+use super::combat::{YOU, YOU_ICON};
 use super::sheet::{TILE_H, skill_line, tiles};
 use crate::pages::SkillRow;
 use crate::pages::character::{CharGroup, CharRow, CharacterBody, CharacterView, ProfileView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::space::{GAP, LINE, METER, PAD, S1, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Rim, Skin, Tone};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Rim, Skin, Tone};
 use crate::view::{Level, ScrollView};
 
 /// The tree's columns.
@@ -29,9 +30,11 @@ const PORTRAIT: i32 = 168;
 const SET_H: i32 = 256;
 /// A characteristic's height in its set.
 const CHAR_H: i32 = 60;
-/// The character's picture.
-// check-text: not player text, an icon id
-const YOU: &str = "page.character";
+/// The place the character is at home in.
+// check-text: not player text, a portrait's id
+const HOME: &str = "place.home";
+/// A characteristic's icon.
+const CHAR_ICON: i32 = 32;
 
 /// `n` as a place in a list.
 fn place(n: usize) -> i32 {
@@ -80,6 +83,9 @@ pub fn paint(
             let list = super::scroll::paint(skin, Bar::Page, scroll, &rest, look, buf);
             let mut kit = Kit::new(skin, look, buf);
             tree(&mut kit, rows, scroll, list.px());
+            if let Some(words) = view.later.as_ref().filter(|_| !scroll.overflows()) {
+                later(&mut kit, words, list.px());
+            }
         }
         CharacterBody::Empty(why) => {
             let mut kit = Kit::new(skin, look, buf);
@@ -94,6 +100,8 @@ pub fn paint(
 /// at.
 fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], scroll: ScrollView, r: PxRect) {
     let columns = place(TREE);
+    // Clear of the page's stitches.
+    let r = Rect::new(r.x + S2, r.y, r.w - S2, r.h);
     let w = (r.w - columns * S4) / columns;
     let tall = rows.len().div_ceil(TREE).max(1);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
@@ -104,6 +112,12 @@ fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], scroll: ScrollView, r: PxRect) {
             skill_line(kit, skill, line);
         }
     }
+}
+
+/// What the tree leaves out, in a line at the foot of `r`.
+fn later(kit: &mut Kit<'_>, words: &str, r: PxRect) {
+    let y = r.y + r.h - kit.line_height(Face::Note) - S1;
+    kit.text(Face::Note, words, r.x + S2, y - S1, Ink::Dim);
 }
 
 /// The first tab in `r`: the character so far on its sheet, the sets and
@@ -131,7 +145,15 @@ fn overview(kit: &mut Kit<'_>, profile: Option<&ProfileView>, sets: &[CharGroup]
 fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     kit.vellum(r, true);
     let tray = Rect::new(r.x + (r.w - PORTRAIT) / 2, r.y + 34, PORTRAIT, PORTRAIT);
-    kit.item(YOU, false, tray, Rim::Common);
+    kit.portrait(
+        Portrait {
+            id: YOU,
+            place: HOME,
+            icon: YOU_ICON,
+            ..Portrait::default()
+        },
+        tray,
+    );
     let y = tray.y + PORTRAIT + S1;
     kit.text_center(Face::Head, &view.title, r, y, Ink::Script);
     let y = y + kit.line_height(Face::Head) + S1;
@@ -182,16 +204,26 @@ fn set(kit: &mut Kit<'_>, set: &CharGroup, r: PxRect) {
 // check-text: not a data name, the view's words in the player's language
 fn characteristic(kit: &mut Kit<'_>, ch: &CharRow, r: PxRect) {
     let right = r.x + r.w;
-    let level = kit.text_right(Face::Body, &ch.text, right, r.y, Ink::Parchment);
-    let name = kit.fitted(Face::Body, &ch.name, level - S2 - r.x);
-    kit.text(Face::Body, &name, r.x, r.y, Ink::Parchment);
-    let bar = Rect::new(r.x, r.y + 22, r.w, METER);
+    let level = kit.text_right(Face::Note, &ch.text, right, r.y + 1, Ink::Tan);
+    // check-text: not player text, an icon id
+    let icon = format!("char.{}", ch.id);
+    kit.icon(
+        &icon,
+        false,
+        Rect::new(r.x - S1, r.y + 2, CHAR_ICON, CHAR_ICON),
+    );
+    let x = r.x + CHAR_ICON + 2;
+    let room = level - S1 - x;
+    let faces = [Face::Body, Face::Note].into_iter();
+    let mut faces = faces.filter(|&face| kit.width(face, &ch.name) <= room);
+    let face = faces.next().unwrap_or(Face::Note);
+    let name = kit.fitted(face, &ch.name, room);
+    kit.text(face, &name, x, r.y, Ink::Parchment);
+    let bar = Rect::new(x, r.y + 22, right - x, METER);
     let done = u64::from(ch.level.micro);
     kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
-    if let Some(gives) = &ch.gives {
-        let gives = kit.fitted(Face::Note, gives, r.w);
-        kit.text(Face::Note, &gives, r.x, r.y + 34, Ink::Dim);
-    }
+    let gives = kit.fitted(Face::Note, &ch.gives, right - x);
+    kit.text(Face::Note, &gives, x, r.y + 34, Ink::Dim);
 }
 
 /// The best skills in `r`, three to a row.
@@ -204,5 +236,5 @@ fn best(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     let top = r.y + S4;
     let rows = usize::try_from((r.y + r.h - top) / TILE_H).unwrap_or(0);
     let shown = view.best.len().min(rows * TREE);
-    tiles(kit, &view.best[..shown], (r.x, top), r.w);
+    tiles(kit, &view.best[..shown], None, (r.x, top), r.w);
 }

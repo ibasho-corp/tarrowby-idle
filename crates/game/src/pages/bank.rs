@@ -35,8 +35,9 @@ use shuyi::ui::widgets::name_entry::{NameBox, NameEvent, NameRules};
 
 use crate::Data;
 use crate::fmt::Fmt;
-use crate::shell::intent::Intent;
+use crate::shell::intent::{Intent, ModalOpen};
 use crate::shell::layout::Region;
+use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
 use crate::skin::space::{GAP, MARGIN, S1, S2, S3, TAB};
 use crate::skin::{ql_band, widget};
@@ -134,6 +135,10 @@ pub struct SlotView {
     pub damage: Option<u8>,
     /// Its marks, in [`SlotMark`]'s order.
     pub marks: Vec<SlotMark>,
+    /// What is asked before the whole of it is sold: a rare thing, or the
+    /// last tool of its kind; and what one
+    /// and all of it sell for.
+    pub ask: Option<(String, [u64; 2])>,
 }
 
 impl SlotView {
@@ -163,8 +168,8 @@ pub struct Fact {
     pub label: String,
     /// Its value.
     pub value: String,
-    /// Whether it is a price.
-    pub coins: bool,
+    /// The price it is, in iron coins, if it is one.
+    pub coins: Option<u64>,
 }
 
 impl Fact {
@@ -173,16 +178,16 @@ impl Fact {
         Fact {
             label,
             value,
-            coins: false,
+            coins: None,
         }
     }
 
-    /// A price.
-    pub fn price(label: String, value: String) -> Fact {
+    /// A price of `iron` coins.
+    pub fn price(label: String, value: String, iron: u64) -> Fact {
         Fact {
             label,
             value,
-            coins: true,
+            coins: Some(iron),
         }
     }
 }
@@ -274,6 +279,8 @@ pub struct BankView {
     pub used_text: String,
     /// What everything sellable would sell for, as text.
     pub value: String,
+    /// The same, in iron coins.
+    pub worth: u64,
     /// Whether the grid shows the whole bank: no tab, no search.
     pub whole: bool,
     /// What the grid says when the tab and the search keep nothing.
@@ -284,6 +291,20 @@ pub struct BankView {
     pub detail: Option<ItemDetailView>,
     /// An open item menu.
     pub menu: Option<BankMenuView>,
+    /// The words round the question before a sale.
+    pub ask: SaleWords,
+}
+
+/// The words round the question before a sale ([`SlotView::ask`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SaleWords {
+    /// Its title.
+    pub title: String,
+    /// The answer that sells.
+    pub yes: String,
+    /// The answer that keeps.
+    pub no: String,
 }
 
 impl BankView {
@@ -543,7 +564,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
-    let slots: Vec<SlotView> = kept.iter().map(|h| slot_view(sim, ui, h, fmt)).collect();
+    let slots: Vec<SlotView> = kept
+        .iter()
+        .map(|h| SlotView {
+            ask: ask(sim, h, text, fmt),
+            ..slot_view(sim, ui, h, fmt)
+        })
+        .collect();
     let (detail, menu) = detail_and_menu(sim, ui, &all, &slots, text, fmt);
     let used = (sim.world.bank.used(), sim.world.bank.slots);
     let ctx = text.ctx();
@@ -579,11 +606,17 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         used,
         used_text: ctx.text_with("bank.used", &[("used", &used.0), ("slots", &used.1)]),
         value: ctx.text_with("bank.value", &[("coins", &fmt.coins(total))]),
+        worth: total,
         whole,
         empty,
         ledger: ledger(sim, &all, total, text, fmt),
         detail,
         menu,
+        ask: SaleWords {
+            title: text.get("bank.sell_title"),
+            yes: text.get("bank.sell_yes"),
+            no: text.get("bank.sell_no"),
+        },
     }
 }
 
@@ -600,7 +633,7 @@ fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> Le
     let free = bank.slots.saturating_sub(bank.used());
     facts.push(Fact::new(text.get("bank.fact.free"), free.to_string()));
     let worth = text.get("bank.fact.worth");
-    facts.push(Fact::price(worth, fmt.coins(total)));
+    facts.push(Fact::price(worth, fmt.coins(total), total));
     LedgerView {
         name: text.get("bank.ledger"),
         about: text.get("bank.ledger.about"),
@@ -647,7 +680,36 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         .into_iter()
         .filter_map(|(mark, on)| on.then_some(mark))
         .collect(),
+        ask: None,
     }
+}
+
+/// What to ask before `h` is sold, if it should be: selling can't be
+/// undone, and a rare find or the only tool of its kind is a real loss.
+fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<(String, [u64; 2])> {
+    let content = &sim.content;
+    let def = content.items.get(h.item);
+    let kind = |item: ItemId| content.items.get(item).tool.as_ref().map(|t| t.kind);
+    let last = def.tool.is_some() && {
+        let same = sim.world.bank.instances.values();
+        same.filter(|i| kind(i.item) == kind(h.item)).count() <= 1
+    };
+    if h.rarity == Rarity::Common && !last {
+        return None;
+    }
+    let item = text.get(&format!("item.{}", def.id));
+    let iron = [1, h.count].map(|n| sale_value(content, h.item, h.ql, h.damage, n).0);
+    let ctx = text.ctx();
+    if h.rarity == Rarity::Common {
+        return Some((ctx.text_with("bank.sell_last", &[("item", &item)]), iron));
+    }
+    let rarity = text.get(rarity_key(h.rarity)).to_lowercase();
+    let ql = fmt.ql(h.ql.0);
+    let question = ctx.text_with(
+        "bank.sell_question",
+        &[("item", &item), ("rarity", &rarity), ("ql", &ql)],
+    );
+    Some((question, iron))
 }
 
 /// The picked slot's detail and the open item menu.
@@ -677,6 +739,11 @@ fn detail_and_menu(
     (detail, menu)
 }
 
+/// Whether one of `h` rounds down to no coin at all.
+fn worthless_alone(sim: &Sim, h: &Held) -> bool {
+    h.count > 1 && sale_value(&sim.content, h.item, h.ql, h.damage, 1).0 == 0
+}
+
 /// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock.
 fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView> {
     let can_sell = sellable(sim, h);
@@ -688,11 +755,13 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
         .map(|&what| ButtonView {
             label: text.get(do_key(what, h.locked)),
             enabled: match what {
-                Do::SellOne | Do::SellAll => can_sell,
+                Do::SellOne => can_sell && !worthless_alone(sim, h),
+                Do::SellAll => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock => true,
             },
-            lit: what == Do::SellAll && can_sell,
+            // None is the one to press: a sale can't be undone.
+            lit: false,
         })
         .collect()
 }
@@ -735,7 +804,10 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
 fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let content = &sim.content;
     let def = content.items.get(h.item);
-    let coins = |n: u64| fmt.coins(sale_value(content, h.item, h.ql, h.damage, n).0);
+    let price = |key: &str, n: u64| {
+        let iron = sale_value(content, h.item, h.ql, h.damage, n).0;
+        Fact::price(text.get(key), fmt.coins(iron), iron)
+    };
     let skill = |s| text.get(&format!("skill.{}", content.skills.get(s).id));
     let mut out = Vec::new();
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
@@ -766,18 +838,21 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             }
         }
     }
-    // One of a cheap thing rounds down to no coin at all.
-    let alone = sale_value(content, h.item, h.ql, h.damage, 1).0 == 0 && h.count > 1;
-    let each = if alone {
-        text.get("bank.nothing_alone")
+    out.push(if worthless_alone(sim, h) {
+        let label = text.get("bank.fact.each");
+        Fact::new(label, text.get("bank.nothing_alone"))
     } else {
-        coins(1)
-    };
-    out.push(Fact::price(text.get("bank.fact.each"), each));
+        price("bank.fact.each", 1)
+    });
     if h.count > 1 {
-        out.push(Fact::price(text.get("bank.fact.all"), coins(h.count)));
+        out.push(price("bank.fact.all", h.count));
     }
     out
+}
+
+/// Marks all of `sim`'s bank seen: the player has been there and left.
+pub fn seen_all(ui: &mut UiState, sim: &Sim) {
+    ui.bank.seen = Some(holdings(sim));
 }
 
 /// Marks `holding` seen.
@@ -797,10 +872,25 @@ fn open_search(ui: &mut UiState) {
 
 /// What `what` asks of slot `n`, as intents.
 fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
-    view.slot(n)
-        .map(|slot| Intent::Run(command(what, slot)))
-        .into_iter()
-        .collect()
+    let Some(slot) = view.slot(n) else {
+        return Vec::new();
+    };
+    let command = command(what, slot);
+    let asked = slot
+        .ask
+        .as_ref()
+        .filter(|_| matches!(what, Do::SellOne | Do::SellAll));
+    vec![match asked {
+        Some((question, iron)) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
+            title: view.ask.title.clone(),
+            question: question.clone(),
+            iron: Some(iron[usize::from(what == Do::SellAll)]),
+            yes: view.ask.yes.clone(),
+            no: view.ask.no.clone(),
+            then: command,
+        }))),
+        None => Intent::Run(command),
+    }]
 }
 
 /// What the pointer asks of the bank this frame.

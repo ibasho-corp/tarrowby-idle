@@ -44,9 +44,11 @@ The two letter faces were made from copies already on the development machine, w
 name tables state the version, the authors and the license above. Before a
 release, compare them with the authors' own downloads (ticket 0112).
 
-The look's materials, frames, marks, scenes and cards' pictures
-(`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, private) are the
-game's own: scripts draw every pixel.
+The look's materials, frames, marks, scenes, cards' pictures and fighters
+(`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
+private) and 15 of the icons (logs, boards, rubble, the whetstone, the file,
+the rake, the scythe, the sickle, repairing) are the game's own: scripts draw
+every pixel.
 
 The sounds in `crates/game/files/sfx/` are the game's own, each a few
 numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
@@ -55,7 +57,7 @@ numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
 
 | Pack | Seller | Store license | Bought | AI-assisted | Used for |
 | ---- | ------ | ------------- | ------ | ----------- | -------- |
-| *Raven Fantasy Icons - Full Collection*, the itch.io sale <https://itch.io/s/87674/raven-fantasy-icons-full-collection> (47 products: the icon packs and the two UI kits, *Raven Fantasy - PixelArt Menu, GUI, HUD - Classic* and *Raven Fantasy - PixelArt Menu, GUI, HUD and UI Kit - Starter Set*) | Clockwork Raven (Caio Carlos), <https://clockworkraven.itch.io/> | Clockwork Raven General Licence v1.2: commercial use in any number of products; attribution not required (credited as "Clockwork Raven - Additional Art Assets" in `crates/game/files/credits.ron`); modification allowed; the files may not be redistributed, sold or shared as assets; no NFTs; no training AI on them | 2026-12-19 | Not stated by the store | The picture skin (ticket 0502): 207 icons, 16 × 16, cut into the private `files/skin/icons.png`, and the four frame kinds' nine-slices into `files/skin/frames.png`. Modified: four item icons are a tool with its handle cut away (the hatchet, pickaxe and hammer heads, the carving knife's blade), and `item.nails` is a spike drawn twice; the rest are as bought |
+| *Raven Fantasy Icons - Full Collection*, the itch.io sale <https://itch.io/s/87674/raven-fantasy-icons-full-collection> (47 products: the icon packs and the two UI kits, *Raven Fantasy - PixelArt Menu, GUI, HUD - Classic* and *Raven Fantasy - PixelArt Menu, GUI, HUD and UI Kit - Starter Set*) | Clockwork Raven (Caio Carlos), <https://clockworkraven.itch.io/> | Clockwork Raven General Licence v1.2: commercial use in any number of products; attribution not required (credited as "Clockwork Raven - Additional Art Assets" in `crates/game/files/credits.ron`); modification allowed; the files may not be redistributed, sold or shared as assets; no NFTs; no training AI on them | 2026-12-19 | Not stated by the store | The picture skin (tickets 0502 and 0511): 216 icons, 16 × 16, cut into the private `files/skin/icons.png`, and the four frame kinds' nine-slices into `files/skin/frames.png`. Modified: four item icons are a tool with its handle cut away (the hatchet, pickaxe and hammer heads, the carving knife's blade), `item.nails` is a spike drawn twice, the ores and lumps of iron, tin and copper are one shape each in colours of our own, and the crude hatchet and pickaxe have stone for steel; the rest are as bought |
 
 The private repository also holds packs the game doesn't use yet (Cyangmou's
 food icons, ByteWright's, Barely Games', unTied Games', ELV Games' and Mega

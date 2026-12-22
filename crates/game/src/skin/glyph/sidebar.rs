@@ -7,7 +7,7 @@
 //! A group row is its fold mark, its name and a rule; a page row its icon,
 //! its name and its lead skill's whole points, the skill's fraction in a
 //! line under the name. The page shown is on a stitched tag; the page
-//! where something runs has a glowing stud at its edge.
+//! where something runs has a glowing stud before its icon.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -22,6 +22,8 @@ use crate::view::{GuideView, Level};
 /// The strap's cut edge at its right, stitches and all, and what a row
 /// leaves free at its left.
 const EDGE: i32 = 14;
+/// What a page's row keeps at its left for the light of what runs there.
+const LAMP: i32 = 18;
 /// A row from this tall has its icon twice as large.
 const TALL: i32 = 32;
 
@@ -121,9 +123,9 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     }
     let tall = r.h >= TALL;
     let side = if tall { 32 } else { 16 };
-    let icon = Rect::new(r.x + 6, r.y + (r.h - side) / 2, side, side);
+    let icon = Rect::new(r.x + LAMP, r.y + (r.h - side) / 2, side, side);
     kit.icon(&row.icon.id, false, icon);
-    let x = icon.x + side + S2;
+    let x = icon.x + side + 6;
     let mut end = r.x + r.w - S3 + 2;
     // The line under the name takes its foot.
     let line = row.level.is_some();
@@ -153,7 +155,7 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     kit.text(Face::Body, &name, x, y, ink);
     if row.active {
         let mid = r.y + r.h / 2;
-        kit.glow(r.x, mid, 64, 200);
-        kit.new_mark(r.x - 6, mid - 6);
+        kit.glow(r.x + 11, mid, 56, 210);
+        kit.new_mark(r.x + 5, mid - 6);
     }
 }

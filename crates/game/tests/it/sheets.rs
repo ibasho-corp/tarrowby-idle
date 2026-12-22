@@ -199,6 +199,32 @@ fn the_combat_page_follows_the_fight() {
 }
 
 #[test]
+fn too_wounded_to_fight_says_when_the_wounds_have_healed_enough() {
+    let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let mut sim = fresh();
+    let line = sim.content.tuning.combat.flee_at.0;
+    sim.world.body.wounds = Ql(line + 20_600);
+    sim.world.body.heal = Countdown::new(sim.content.tuning.body.heal_every);
+    let text = Text::over(&ctx, &ctx.game.own.text);
+    let build = |sim: &Sim| combat::build(sim, &LootLine::default(), &text, &fmt);
+    let view = build(&sim);
+    assert!(!view.able);
+    let wait = view.healing.expect("a wait");
+    assert!(wait.done < wait.total);
+    // The very step it says, and not the one before.
+    let steps = wait.total - wait.done;
+    let mut discard = rules::event::Discard;
+    let before = Command::Advance { steps: steps - 1 };
+    sim.apply_to(&before, &mut discard).expect("time passes");
+    assert!(!build(&sim).able, "{:?}", sim.world.body);
+    sim.apply_to(&Command::Advance { steps: 1 }, &mut discard)
+        .expect("time passes");
+    let view = build(&sim);
+    assert!(view.able && view.healing.is_none(), "{:?}", sim.world.body);
+}
+
+#[test]
 fn the_loot_line_is_the_last_kills_drops() {
     let ctx = ctx();
     let sim = fresh();
@@ -552,10 +578,17 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         let content = &h.ctx().game.own;
         let (_, def) = content.pages.find(id).expect("the page");
         let shown: Vec<&str> = view.skill_ids().collect();
+        // Those something raises, and a count of the rest.
+        let begun = game::pages::begun(&the_shell(&h).session().sim);
         for &host in &def.hosts {
-            let host = &content.skills.get(host).id;
-            assert!(shown.contains(&host.as_str()), "{id}: {host} isn't shown");
+            let name = content.skills.get(host).id.as_str();
+            assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
+        let left = def.hosts.len() - shown.len();
+        let later = view.later.clone().unwrap_or_default();
+        assert!(!shown.is_empty() && left > 0, "{id}");
+        assert!(later.contains(&left.to_string()), "{id}: {later}");
+        assert!(!view.held.is_empty(), "{id}: what is held for them");
     }
     let id = open_layout(&mut h, PageLayout::Character);
     let PageView::Character(view) = the_shell(&h).view().page.clone() else {
@@ -578,7 +611,20 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let CharacterBody::Tree(rows) = &view.body else {
         panic!("{:?}", view.body);
     };
-    assert_eq!(rows.len(), usize::from(h.ctx().game.own.skills.len()));
+    let all = usize::from(h.ctx().game.own.skills.len());
+    let begun = game::pages::begun(&the_shell(&h).session().sim);
+    assert_eq!(rows.len(), begun.len());
+    assert!(rows.len() < all && view.later.is_some());
+    // A skill that has risen is always one of them.
+    h.show_debug("cheat_skill_50");
+    h.steps(1);
+    let PageView::Character(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the character page");
+    };
+    let CharacterBody::Tree(rows) = &view.body else {
+        panic!("{:?}", view.body);
+    };
+    assert_eq!((rows.len(), view.later), (all, None));
 }
 
 #[test]

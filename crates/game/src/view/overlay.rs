@@ -7,7 +7,8 @@
 use serde::Serialize;
 
 use super::scroll::ScrollView;
-use super::{ButtonView, IconRef};
+use super::{ButtonView, HoverRef, IconRef, TabView};
+use crate::pages::bank::Fact;
 
 /// What a toast is about: each kind can be turned off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -52,8 +53,12 @@ impl ToastKind {
 pub struct ToastView {
     /// What it is about.
     pub kind: ToastKind,
+    /// Its picture.
+    pub icon: IconRef,
     /// Its words.
     pub text: String,
+    /// The iron coins gained or spent, if that is what it is about.
+    pub iron: Option<i64>,
     /// Ticks since it began or last grew.
     pub age: u32,
     /// The ticks it shows for.
@@ -64,7 +69,7 @@ pub struct ToastView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct FloaterView {
-    /// Its words (`+0.022230`).
+    /// Its words (`+0.0222 Woodcutting`).
     pub text: String,
     /// Ticks since it began.
     pub age: u32,
@@ -94,6 +99,8 @@ pub struct GuideView {
     pub age: u32,
     /// Its close mark.
     pub close: String,
+    /// What to click next, on the frame: it glows.
+    pub target: Option<HoverRef>,
 }
 
 /// A modal over the page: its frame's parts, and its body by kind.
@@ -244,6 +251,8 @@ pub struct AwayRow {
 pub struct ConfirmView {
     /// The question.
     pub question: String,
+    /// What it is worth, in iron coins, if it is about a sale.
+    pub iron: Option<u64>,
 }
 
 /// How many: −10, −1, +1, +10, the most, then OK and Cancel.
@@ -258,14 +267,40 @@ pub struct QuantityView {
     pub count_text: String,
 }
 
+/// A line of the log.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LogRow {
+    /// What it is about.
+    pub kind: ToastKind,
+    /// Its picture.
+    pub icon: IconRef,
+    /// Its words.
+    pub text: String,
+    /// The iron coins gained or spent, if that is what it is about.
+    pub iron: Option<i64>,
+    /// The quality of what was gained, and its band.
+    pub ql: Option<(String, u8)>,
+    /// How long ago, in words.
+    pub ago: String,
+}
+
 /// The log's lines, newest first (the log page's body).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct LogView {
     /// Its heading.
     pub title: String,
-    /// Each line, newest first.
-    pub lines: Vec<String>,
+    /// Its tabs: a kind of line each.
+    pub tabs: Vec<TabView>,
+    /// The tab's lines, newest first.
+    pub rows: Vec<LogRow>,
     /// What it says when it has no line.
     pub empty: String,
+    /// How it gets one.
+    pub empty_how: String,
+    /// The tally's heading.
+    pub tally_title: String,
+    /// What the visit came to so far.
+    pub tally: Vec<Fact>,
 }

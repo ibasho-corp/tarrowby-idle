@@ -40,6 +40,7 @@
             rarity: 0,
             damage: None,
             marks: [],
+            ask: Some(("Your only Hatchet. Work that needs one stops without it.", (22, 22))),
         ),
         (
             holding: Stack((
@@ -60,6 +61,7 @@
             rarity: 0,
             damage: None,
             marks: [],
+            ask: None,
         ),
         (
             holding: Stack((
@@ -82,6 +84,7 @@
             marks: [
                 New,
             ],
+            ask: None,
         ),
         (
             holding: Instance(1),
@@ -100,6 +103,7 @@
             marks: [
                 Selected,
             ],
+            ask: Some(("Your only Saw. Work that needs one stops without it.", (16, 16))),
         ),
     ],
     cols: 8,
@@ -107,6 +111,7 @@
     used: (4, 24),
     used_text: "4 of 24 slots",
     value: "46i if sold",
+    worth: 46,
     whole: true,
     empty: None,
     ledger: (
@@ -116,32 +121,32 @@
             (
                 label: "Materials",
                 value: "2",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Tools",
                 value: "2",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Gear",
                 value: "0",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Food",
                 value: "0",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Free slots",
                 value: "20",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Worth, if sold",
                 value: "46i",
-                coins: true,
+                coins: Some(46),
             ),
         ],
         marks_name: "Quality, by its mark",
@@ -157,8 +162,8 @@
         rims: [
             "Common",
             "Rare",
-            "Supreme",
-            "Fantastic",
+            "Masterwork",
+            "Fabled",
         ],
     ),
     detail: Some((
@@ -177,22 +182,22 @@
             (
                 label: "Damage",
                 value: "0.00",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Made of",
                 value: "Oak",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Improved by",
                 value: "Carpentry",
-                coins: false,
+                coins: None,
             ),
             (
                 label: "Sells for",
                 value: "16i",
-                coins: true,
+                coins: Some(16),
             ),
         ],
         kept: None,
@@ -205,7 +210,7 @@
             (
                 label: "Sell all",
                 enabled: true,
-                lit: true,
+                lit: false,
             ),
             (
                 label: "Sell worse",
@@ -220,4 +225,9 @@
         ],
     )),
     menu: None,
+    ask: (
+        title: "Sell it?",
+        yes: "Sell",
+        no: "Keep it",
+    ),
 )

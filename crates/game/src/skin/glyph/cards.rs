@@ -2,10 +2,10 @@
 //! with the workbench, [`tab_row`]) and its cards on the bench. A card is a
 //! patch of leather with a picture of the place in a copper window: its
 //! name and what it gives in a tray, the chance and the quality large, then
-//! an attempt's facts, and at its foot the familiarity, or the molten bar
-//! while it runs, its tool swinging in the picture. A locked card shows its
-//! place by night, what it would give in full colour, why it is locked, and
-//! how far the skill is toward it.
+//! what an hour of it brings, the familiarity, or the molten bar while it
+//! runs, its tool swinging in the picture, and its Start or Stop button. A
+//! locked card shows its place by night under a padlock, what it would give
+//! in full colour, why it is locked, and how far the skill is toward it.
 //!
 //! Up to four cards stand tall in one row; more go in rows of low ones
 //! ([`Grid`]). Each card is a `CARD` hit whose item is its index, each tab
@@ -19,8 +19,8 @@ use super::scroll::BAR_COLS;
 use crate::pages::cards::{CardView, CardsView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, GAP, METER, S1, S2, S3};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Rim, Skin, Tone, ql_band, widget};
+use crate::skin::space::{BAR, BUTTON, GAP, METER, S1, S2, S3};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, ql_band, widget};
 use crate::view::{Level, ScrollView, TabView};
 
 /// The tabs' rows.
@@ -212,7 +212,7 @@ impl CardPainter<'_> {
         self.kit().item(&card.icon.id, false, tray, rim);
     }
 
-    /// The card's name in `face` over `width` from `(x, y)`, and a stud
+    /// The card's name in `face` over `width` from `(x, y)`, and a word
     /// after it when it is new.
     // check-text: not a data name, the view's words in the player's language
     fn name(&mut self, face: Face, (x, y): (i32, i32), width: i32) {
@@ -222,12 +222,13 @@ impl CardPainter<'_> {
         } else {
             Ink::Parchment
         };
+        let new = &self.view.labels.new;
         let mut kit = self.kit();
         let name = kit.fitted(face, &card.name, width);
         let end = kit.text(face, &name, x, y, ink);
         if card.new && card.locked.is_none() {
-            let y = y + kit.line_height(face) / 2 - S1;
-            kit.new_mark(end + S2, y);
+            let y = y + (kit.line_height(face) - kit.line_height(Face::Note)) / 2 + 1;
+            kit.text(Face::Note, new, end + S2, y, Ink::Moss);
         }
     }
 
@@ -277,57 +278,110 @@ impl CardPainter<'_> {
         }
     }
 
-    /// The card standing tall over `r`.
+    /// The card standing tall over `r`: at a glance whether it works, how
+    /// good it comes out and how long it takes; what an hour brings, quieter;
+    /// and its button. A locked one shows only what it is and what it needs.
     // check-text: not a data name, the view's words in the player's language
     fn tall(&mut self, r: PxRect) {
         let (card, labels) = (self.card, &self.view.labels);
+        if card.locked.is_some() {
+            self.tall_locked(r);
+            return;
+        }
         let plan = &card.plan;
         let (x, w) = (r.x + PAD, r.w - 2 * PAD);
         let right = x + w;
-        let at = Rect::new(x, r.y + PAD, w, 188);
+        let at = Rect::new(x, r.y + PAD, w, 172);
         let tray = Rect::new(right - 76, at.y + at.h - 44, 72, 72);
         self.ground(r, at, tray);
-        let y = at.y + at.h + S2;
+        let y = at.y + at.h + S1;
         self.name(Face::Name, (x + 2, y), w - tray.w - S3 - S2);
 
-        // At a glance: whether it works, and how good it comes out.
-        let y = y + 32;
-        let past = if w > 260 { 112 } else { 78 };
-        let (chance, ink) = (self.ink(Ink::Parchment), self.ink(Ink::Parchment));
+        let y = y + 34;
+        let past = if w > 260 { 104 } else { 68 };
         let mut kit = self.kit();
-        kit.text(Face::Note, &labels.chance, x + 2, y, Ink::Dim);
-        kit.text(Face::Head, &plan.chance, x + 2, y + 16, chance);
+        kit.text(Face::Note, &labels.chance, x + 2, y, Ink::Tan);
+        kit.text(Face::Head, &plan.chance, x + 2, y + 16, Ink::Parchment);
         let middle = y + 16 + kit.line_height(Face::Head) / 2;
+        let time = kit.width(Face::Name, &plan.time);
+        kit.text_right(Face::Note, &labels.time, right - 2, y, Ink::Tan);
+        let low = middle - kit.line_height(Face::Name) / 2;
+        kit.text(
+            Face::Name,
+            &plan.time,
+            right - 2 - time,
+            low,
+            Ink::Parchment,
+        );
         if plan.ql.is_some() {
-            kit.text(Face::Note, &labels.quality, x + past, y, Ink::Dim);
-            let faces = [Face::Name, Face::Action, Face::Body];
-            self.quality(&faces, x + past, middle, w - past);
+            kit.text(Face::Note, &labels.quality, x + past, y, Ink::Tan);
+            let faces = [Face::Name, Face::Action, Face::Body, Face::Note];
+            self.quality(&faces, x + past, middle, w - past - time - S2);
         }
 
-        // An attempt's facts.
-        let y = r.y + 298;
-        let line = |n: i32| Rect::new(x + 2, y + n * 21, w - 4, 21);
-        let gain = self.ink(Ink::Moss);
+        // What an hour of it brings, and what it is done with.
+        let y = y + 58;
+        let line = |n: i32| Rect::new(x + 2, y + n * 20, w - 4, 20);
         let mut kit = self.kit();
         kit.rule(x, y - 6, w);
-        kit.fact(&labels.time, &plan.time, line(0), ink);
         if !plan.made.is_empty() {
-            kit.fact(&labels.made, &plan.made, line(1), ink);
+            kit.fact(&labels.made, &plan.made, line(0), Ink::Tan);
         }
-        kit.fact(&labels.gain, &plan.gain, line(2), gain);
-        if w > 260 {
-            let end = kit.width(Face::Note, &labels.gain) + x + S3;
-            kit.pips(end, line(2).y + 5, plan.stars, PIPS);
+        kit.fact(&labels.gain, &plan.gain, line(1), Ink::Moss);
+        if let Some(tool) = &plan.tool {
+            uses(&mut kit, (&tool.name, &tool.ql), plan.tool_band, line(2));
         }
-        let r3 = line(3);
-        if let Some(why) = &card.locked {
-            let y = kit.middle(Face::Body, r3);
-            let why = kit.fitted(Face::Body, why, r3.w);
-            kit.text(Face::Body, &why, r3.x, y, Ink::Danger);
-        } else if let Some(tool) = &plan.tool {
-            uses(&mut kit, (&tool.name, &tool.ql), plan.tool_band, r3);
-        }
-        self.foot(Rect::new(x, r.y + r.h - PAD - BAR, w, BAR));
+        let button = Rect::new(x, r.y + r.h - PAD - BUTTON, w, BUTTON);
+        self.foot(Rect::new(x, button.y - S1 - BAR, w, BAR));
+        self.press(button);
+    }
+
+    /// The button of the card over `r`: the card is one hit with it.
+    fn press(&mut self, r: PxRect) {
+        let button = &self.card.button;
+        let press = match (button.enabled, button.lit) {
+            (false, _) => Press::Off,
+            (true, true) => Press::Main,
+            (true, false) => Press::Quiet,
+        };
+        let item = u32::try_from(self.n).unwrap_or(u32::MAX);
+        self.kit()
+            .button(&button.label, r, press, (widget::CARD, item));
+    }
+
+    /// A locked card standing tall over `r`: its place by night under a
+    /// padlock, its name, what it needs and how far that is.
+    // check-text: not a data name, the view's words in the player's language
+    fn tall_locked(&mut self, r: PxRect) {
+        let card = self.card;
+        let (x, w) = (r.x + PAD, r.w - 2 * PAD);
+        let at = Rect::new(x, r.y + PAD, w, 200);
+        let tray = Rect::new(x + w - 76, at.y + at.h - 44, 72, 72);
+        self.ground(r, at, tray);
+        let mut kit = self.kit();
+        let (cx, cy) = (at.x + at.w / 2, at.y + at.h / 2);
+        kit.padlock(cx - 21, cy - 34, 3);
+        let y = at.y + at.h + S2;
+        self.name(Face::Name, (x + 2, y), w - tray.w - S3 - S2);
+        let Some(why) = &card.locked else { return };
+        let mut kit = self.kit();
+        let y = y + 52;
+        kit.rule(x, y - S2, w);
+        let whole = Rect::new(x, y, w, 0);
+        let face = [Face::Head, Face::Name, Face::Action]
+            .into_iter()
+            .find(|&face| kit.width(face, why) <= w)
+            .unwrap_or(Face::Body);
+        let line = kit.fitted(face, why, w);
+        kit.text_center(face, &line, whole, y + S1, Ink::Copper);
+        let Some((done, of)) = card.toward else {
+            return;
+        };
+        let foot = r.y + r.h - PAD;
+        let words = kit.fitted(Face::Note, &card.toward_text, w);
+        kit.text_center(Face::Note, &words, whole, foot - 46, Ink::Tan);
+        let bar = Rect::new(x, foot - BAR, w, BAR);
+        kit.bar(bar, u64::from(done), u64::from(of), Tone::Kept);
     }
 
     /// The card low over `r`, one of two rows.
@@ -362,9 +416,6 @@ impl CardPainter<'_> {
         self.foot(Rect::new(x, r.y + r.h - PAD - BAR, w, BAR));
     }
 }
-
-/// The gain pips: as many as a card shows.
-pub const PIPS: u8 = 5;
 
 /// A line saying what is used, its `(name, quality)`, the quality with its
 /// hallmark at the right.

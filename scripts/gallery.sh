@@ -66,12 +66,16 @@ shop-broke|click_sidebar_shop__offer_5__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
 combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
+combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
-arms|cheat_skill_50,click_sidebar_arms|0.2
+arms|click_sidebar_arms|0.2
+arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2
 character-skills|click_sidebar_character__tab_1|0.2
-log|click_card_0__sidebar_log|20
+log|show_log,click_sidebar_log|0.2
+log-trouble|show_log,click_sidebar_log__tab_4|0.2
+log-empty|click_sidebar_log|0.2
 settings|click_sidebar_settings|0.2
 settings-turned|click_sidebar_settings__button_71__button_80__button_102|0.2
 credits|click_sidebar_settings__button_3|0.2
@@ -79,6 +83,7 @@ menu|click_header_1|0.2
 catching-up|cheat_away_1h|0.02
 away-report|click_card_0__sidebar_mining,cheat_away_1h|0.8
 confirm|show_confirm|0.2
+sell-ask|cheat_hoard,click_sidebar_bank__slot_3__button_2|0.2
 quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2
@@ -86,7 +91,7 @@ toasts|show_toasts|0.2
 
 cd "$root"
 # The one build; then the program itself, without cargo's checks each time.
-cargo build -q -p wurmvor-idle --example tools --features tools
+cargo build -q -p tarrowby-idle --example tools --features tools
 tools=target/debug/examples/tools
 known=0
 while IFS='|' read -r name channels wait; do

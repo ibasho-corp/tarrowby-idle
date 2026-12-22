@@ -150,6 +150,9 @@ value".
 
 ## 7. Rarity: rare, supreme, fantastic
 
+*Supreme* and *fantastic* are the ids in the data. The player reads **Rare,
+Masterwork, Fabled** (`naming.md` §2).
+
 Our name for Wurm's "moment of inspiration" is a **Spark**.
 
 - A Spark **opens about once every 3 hours of active work** [tune], at

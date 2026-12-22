@@ -7,7 +7,7 @@
 // scene's data at `/scene/data/...`, `/frame`, `/events`. Add a scenario
 // for each thing the game must do.
 (
-    about: "TODO: say here, in a sentence or two, what Tarrowby Idle is and how it is played.",
+    about: "An idle game of slow crafts: fell wood, dig ore, smith and join tools, and fight what comes out of the trees. A click starts a piece of work, which goes on by itself, also while the game is closed; skills, quality and coins rise with it.",
     // What holds once the game is won, and once it is lost: a stage's part
     // adds its own.
     win: [],
@@ -57,6 +57,17 @@
                 Is("/scene/data/page/Cards/cards/0/toward", "null"),
             ],
         ),
+        // Ticket 0511: the log says what happened, a picture and a time to
+        // each line.
+        (
+            name: "work done is a line of the log",
+            steps: [act("Confirm"), debug("click_card_0"), wait(20.0), debug("click_sidebar_log"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/page", "log"),
+                Is("/scene/data/page/Log/rows/0/kind", "Got"),
+                Is("/scene/data/page/Log/rows/0/icon/id", "item.log_birch"),
+            ],
+        ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
         // script can pass time) shows the catch-up bar while it is
         // simulated, ten minutes a frame without a clock, then the report.
@@ -81,7 +92,7 @@
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells
-        // the slot.
+        // the slot, once the question about an only tool is answered (0511).
         (
             name: "the bank opens and its item menu sells a slot",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
@@ -94,7 +105,7 @@
         ),
         (
             name: "selling from the item menu pays",
-            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1"), wait(0.2)],
+            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/page/Bank/used/0", "5"),
                 Is("/scene/data/header/bank/0", "5"),

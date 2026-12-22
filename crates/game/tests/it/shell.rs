@@ -13,8 +13,9 @@ use game::shell::modal::hit;
 use game::shell::pause::{PauseChoice, PauseMenu};
 use game::skin::widget;
 use game::view::header::MENU;
+use game::view::overlay::ToastKind;
 use game::view::sidebar::RowKind;
-use game::view::{PageView, ShellView};
+use game::view::{HoverRef, PageView, ShellView};
 
 use crate::{H, choose_in_menu, click_hit, hit_px, in_the_world as shell};
 
@@ -197,6 +198,72 @@ fn a_click_channel_plays_its_clicks_one_a_frame() {
         panic!("not the bank");
     };
     assert_eq!(bank.menu.map(|m| m.slot), Some(0));
+}
+
+#[test]
+fn the_headers_stop_ends_the_work_from_any_page() {
+    let mut h = shell();
+    h.show_debug("click_card_0__sidebar_bank");
+    h.steps(2);
+    let strip = view(&h).header.active.expect("work");
+    assert_eq!(strip.stop.as_deref(), Some(h.ctx().text("shell.stop")));
+    assert_eq!(view(&h).header.page, "bank");
+    h.show_debug("click_header_2");
+    h.steps(2);
+    assert_eq!(view(&h).header.active, None);
+}
+
+#[test]
+fn the_guide_lights_the_way_page_then_card() {
+    let mut h = shell();
+    h.steps(1);
+    let target = |h: &H| view(h).guide.and_then(|note| note.target);
+    let on = |widget: shuyi::ui::frame::WidgetKey, item| {
+        let widget = widget.0;
+        Some(HoverRef { widget, item })
+    };
+    assert_eq!(target(&h), on(widget::CARD, 0));
+    h.show_debug("click_sidebar_bank");
+    h.steps(2);
+    let rows = view(&h).sidebar.rows;
+    let row = rows.iter().position(|r| r.id == "woodcutting").unwrap();
+    assert_eq!(target(&h), on(widget::SIDEBAR, u32::try_from(row).unwrap()));
+    let lit = h.game().buffer().hits().to_vec();
+    assert!(
+        lit.iter().any(|hit| target(&h).unwrap().is(hit)),
+        "it is there"
+    );
+}
+
+#[test]
+fn a_missing_material_leads_to_where_it_is_made() {
+    let mut h = shell();
+    h.show_debug("click_sidebar_smithing__recipe_2");
+    h.steps(3);
+    let PageView::Workbench(bench) = view(&h).page else {
+        panic!("no bench")
+    };
+    let inputs = bench.detail.expect("a recipe").inputs;
+    let at = inputs.iter().position(|i| i.source.is_some()).unwrap();
+    let place = inputs[at].source.clone().unwrap();
+    assert!(inputs[at].missing);
+    h.show_debug(&format!("click_button_{}", at + 1));
+    h.steps(2);
+    assert_eq!(view(&h).header.page, place.page);
+}
+
+#[test]
+fn the_log_keeps_a_visit_by_kind() {
+    let mut h = shell();
+    h.show_debug("show_log");
+    h.show_debug("click_sidebar_log__tab_2");
+    h.steps(3);
+    let PageView::Log(log) = view(&h).page else {
+        panic!("no log")
+    };
+    assert_ne!(log.rows, []);
+    assert!(log.rows.iter().all(|r| r.kind == ToastKind::Level));
+    assert!(log.tabs[2].current && log.tally.len() > 5);
 }
 
 #[test]

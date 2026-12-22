@@ -24,6 +24,8 @@ pub mod sheet;
 pub mod shop;
 pub mod workbench;
 
+use std::collections::BTreeSet;
+
 use rules::Sim;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Req};
@@ -117,6 +119,8 @@ pub struct PlanLabels {
     pub made: String,
     /// Of the skill an hour gains.
     pub gain: String,
+    /// Of what was never done.
+    pub new: String,
 }
 
 impl PlanLabels {
@@ -128,6 +132,7 @@ impl PlanLabels {
             time: text.get("pages.label_time"),
             made: text.get("pages.label_made"),
             gain: text.get("pages.label_gain"),
+            new: text.get("pages.new"),
         }
     }
 }
@@ -139,6 +144,19 @@ pub fn toward(sim: &Sim, refusal: &Refusal) -> Option<(u32, u32)> {
         return None;
     };
     Some((sim.world.skill(*skill).0, level.0))
+}
+
+/// The same in words: the skill, how far it is and the level asked.
+pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> String {
+    let Refusal::Locked(Req::Skill(skill, level)) = refusal else {
+        return String::new();
+    };
+    let name = text.get(&format!("skill.{}", sim.content.skills.get(*skill).id));
+    let have = Level::of(sim.world.skill(*skill)).two_decimals(fmt.decimal());
+    text.ctx().text_with(
+        "pages.toward",
+        &[("skill", &name), ("have", &have), ("need", &level.whole())],
+    )
 }
 
 /// The tabs a skill page shows and the actions each lists, the lowest
@@ -185,6 +203,39 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         });
     }
     out
+}
+
+/// Where a piece of work is done.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct Place {
+    /// The page's id.
+    pub page: String,
+    /// The tab of the page.
+    pub tab: u8,
+    /// The action's id.
+    pub action: String,
+}
+
+/// Where `item` is made or gathered: the first action that gives it, on the
+/// first page that shows it.
+pub fn source(sim: &Sim, item: ItemId) -> Option<Place> {
+    let content = &sim.content;
+    content.pages.iter().find_map(|(_, page)| {
+        let tabs = tabs(sim, page);
+        let mut all = (0u8..)
+            .zip(&tabs)
+            .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
+        let (tab, action) = all.find(|&(_, action)| {
+            let outputs = &content.actions.get(action).outputs;
+            outputs.iter().any(|o| o.item == item)
+        })?;
+        Some(Place {
+            page: page.id.clone(),
+            tab,
+            action: content.actions.get(action).id.clone(),
+        })
+    })
 }
 
 /// The level of its own skill `def` needs: what a list is ordered by,
@@ -433,6 +484,49 @@ pub struct SkillRow {
     pub depth: u8,
     /// The name of the page it is on, if it is on one.
     pub page: Option<String>,
+}
+
+/// The skills to show: those that have risen or that something in the
+/// content raises (work, a tool, a weapon, a fight), and the parents of
+/// those. The rest are names with nothing behind them yet.
+pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
+    let content = &sim.content;
+    let fight = &content.tuning.combat;
+    let tools = content
+        .items
+        .iter()
+        .filter_map(|(_, def)| def.tool.as_ref()?.skill);
+    let weapons = content
+        .items
+        .iter()
+        .filter_map(|(_, def)| Some(def.equip.as_ref()?.weapon.as_ref()?.skill));
+    let risen = content
+        .skills
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|&id| sim.world.skill(id) > rules::Pts::points(1));
+    let raised = content
+        .actions
+        .iter()
+        .map(|(_, def)| def.skill)
+        .chain(tools)
+        .chain(weapons)
+        .chain([fight.fighting, fight.normal].into_iter().flatten())
+        .chain(risen);
+    let mut all = BTreeSet::new();
+    for skill in raised {
+        // Up to its root; a parent already in has its own in too.
+        let mut at = Some(skill);
+        while let Some(skill) = at.filter(|&skill| all.insert(skill)) {
+            at = content.skills.get(skill).parent;
+        }
+    }
+    all
+}
+
+/// What is said of the `count` skills left out, if any are.
+pub fn later(count: usize, text: &Text<'_>) -> Option<String> {
+    (count > 0).then(|| text.ctx().text_with("sheet.later", &[("count", &count)]))
 }
 
 /// The row of `skill` in `sim`'s world, `depth` deep in the tree.

@@ -241,7 +241,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
 
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
-/// notice) or `show_toasts` (one toast of each kind that fits).
+/// notice), `show_toasts` (one toast of each kind that fits) or `show_log`
+/// (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
@@ -255,6 +256,9 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: text.get("title.new_game"),
             question: text.get("title.replace"),
+            iron: None,
+            yes: text.get("title.replace_yes"),
+            no: text.get("title.replace_no"),
             then: Command::Away { seconds: 0 },
         }))),
         Some("quantity") => ui.open(ModalOpen::Quantity(QuantityOpen {
@@ -281,6 +285,58 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
             ] {
                 ui.toasts.add(part);
             }
+        }
+        Some("log") => {
+            let content = &sim.content;
+            let named = |id: &str| content.items.find(id).map(|(_, def)| def);
+            let got = |id: &str, count: u64, ql: u64| {
+                let icon = named(id).map_or_else(String::new, |def| def.icon.clone());
+                let item = text.get(&format!("item.{id}"));
+                let ql_sum = count * ql;
+                (
+                    Part::Got {
+                        item,
+                        count,
+                        ql_sum,
+                    },
+                    icon,
+                )
+            };
+            let level = |id: &str, level| {
+                let skill = content.skills.find(id);
+                let icon = skill.map_or_else(String::new, |(_, def)| def.icon.clone());
+                let skill = text.get(&format!("skill.{id}"));
+                (Part::Level { skill, level }, icon)
+            };
+            let item = |id: &str| text.get(&format!("item.{id}"));
+            let icon = |id: &str| got(id, 0, 0).1;
+            for (part, icon) in [
+                got("log_birch", 38, 61_200),
+                level("woodcutting", 5),
+                got("log_pine", 12, 184_000),
+                (
+                    Part::Stopped(text.get("stop.bank_full")),
+                    "group.refining".to_owned(),
+                ),
+                (Part::Coins(2_050), "coins".to_owned()),
+                got("ore_iron", 21, 226_000),
+                (Part::Rare(1, item("ore_iron")), icon("ore_iron")),
+                level("mining", 6),
+                got("ore_copper", 9, 412_000),
+                got("lump_iron", 7, 238_000),
+                level("smithing", 4),
+                got("nails", 40, 305_000),
+                (Part::Broke(item("pickaxe")), icon("pickaxe")),
+                (Part::Coins(-150), "coins".to_owned()),
+                got("plank_oak", 18, 648_000),
+                (Part::Rare(2, item("small_crate")), icon("small_crate")),
+                got("small_crate", 2, 702_000),
+                level("carpentry", 7),
+            ] {
+                ui.toasts.tick(1_500);
+                ui.toasts.add_with(part, icon);
+            }
+            ui.toasts.tick(700);
         }
         _ => {}
     }

@@ -21,8 +21,10 @@ use crate::view::{ButtonView, ScrollView};
 pub const DIM: f32 = 0.45;
 /// A modal's title and the space under it.
 pub const TITLE: i32 = 64;
-/// A small modal's size in cells.
-const SMALL: (i32, i32) = (66, 13);
+/// A small modal's width in cells.
+const SMALL: i32 = 66;
+/// The picture beside a small modal's words.
+const PICTURE: i32 = 72;
 /// What a modal's buttons take at its foot.
 const FOOT: i32 = BUTTON + PAD + S2;
 /// A line of the away report's summary.
@@ -49,9 +51,18 @@ pub fn paint(
 ) {
     target(buf, under, widget::MODAL, hit::OUTSIDE);
     let report = matches!(view.body, ModalBody::Away(_));
-    let boxed = match &view.body {
-        ModalBody::Away(away) => away_box(away, modal),
-        _ => modal.centered(SMALL.0, SMALL.1),
+    let boxed = if let ModalBody::Away(away) = &view.body {
+        away_box(away, modal)
+    } else {
+        let kit = Kit::new(skin, look, buf);
+        let ch = modal.cell.1.max(1);
+        let tall = TITLE + small_height(&kit, &view.body, SMALL * modal.cell.0) + FOOT;
+        let tall = if view.buttons.is_empty() {
+            tall - BUTTON
+        } else {
+            tall
+        };
+        modal.centered(SMALL, (tall + ch - 1) / ch)
     };
     let r = boxed.px();
     if r.w < 8 * S3 || r.h < TITLE + FOOT {
@@ -78,8 +89,13 @@ pub fn paint(
     );
     match &view.body {
         ModalBody::CatchingUp(bar) => {
-            let h = kit.text_wrapped(Face::Body, &bar.note, body, Ink::Parchment);
-            let at = Rect::new(body.x, body.y + h + S3, body.w, BAR);
+            // The lamp kept burning: that is what is being caught up.
+            kit.lamp(body.x, body.y - S2, true, r);
+            let x = body.x + LAMP.0;
+            let w = body.x + body.w - x;
+            let words = Rect::new(x, body.y + S2, w, body.h);
+            let h = kit.text_wrapped(Face::Body, &bar.note, words, Ink::Parchment);
+            let at = Rect::new(x, words.y + h + S2, w, BAR);
             kit.bar(at, bar.done, bar.total, Tone::Work);
         }
         ModalBody::Away(away) => {
@@ -87,7 +103,15 @@ pub fn paint(
             away_lists(skin, away, view.scroll, &list, look, buf);
         }
         ModalBody::Confirm(confirm) => {
-            kit.text_wrapped(Face::Body, &confirm.question, body, Ink::Parchment);
+            let mut y = body.y;
+            for line in kit.lines(Face::Body, &confirm.question, body.w) {
+                kit.text_center(Face::Body, &line, body, y, Ink::Parchment);
+                y += kit.line_height(Face::Body);
+            }
+            if let Some(iron) = confirm.iron {
+                let x = body.x + (body.w - kit.coins_width(Face::Name, iron)) / 2;
+                kit.coins(Face::Name, iron, (x, y + S1), Ink::Ochre);
+            }
         }
         ModalBody::Quantity(quantity) => {
             let most = format!("/ {}", quantity.max);
@@ -98,14 +122,38 @@ pub fn paint(
             kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
         }
         ModalBody::StorageFull(lines) => {
-            let mut at = body;
+            let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
+            kit.item(CHEST, false, tray, Rim::Common);
+            let left = PICTURE + S3;
+            let mut at = Rect::new(body.x + left, body.y + S2, body.w - left, body.h);
             for line in lines {
                 let h = kit.text_wrapped(Face::Body, line, at, Ink::Parchment);
                 at = Rect::new(at.x, at.y + h, at.w, at.h - h);
             }
         }
     }
-    buttons(&mut Kit::new(skin, look, buf), &view.buttons, r);
+    let gone = matches!(view.body, ModalBody::Confirm(_));
+    buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
+}
+
+/// The icon of a full bank.
+// check-text: not player text, an icon id
+const CHEST: &str = "page.bank";
+
+/// What the body of a small modal `w` wide takes, so its box fits it.
+fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
+    let w = w - 2 * (PAD + S2);
+    match body {
+        ModalBody::CatchingUp(_) => LAMP.1,
+        ModalBody::Away(_) => 0,
+        ModalBody::Confirm(confirm) => {
+            let lines = kit.lines(Face::Body, &confirm.question, w).len();
+            let price = confirm.iron.map_or(0, |_| kit.line_height(Face::Name) + S2);
+            i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body) + price
+        }
+        ModalBody::Quantity(_) => kit.line_height(Face::Display),
+        ModalBody::StorageFull(_) => PICTURE,
+    }
 }
 
 /// `text` broken at spaces into lines of at most `width` characters.
@@ -140,8 +188,9 @@ pub fn close_mark(kit: &mut Kit<'_>, mark: &str, r: PxRect) {
     kit.button(mark, at, Press::Quiet, (widget::MODAL, hit::CLOSE));
 }
 
-/// The buttons along the foot of `r`, centred.
-fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], r: PxRect) {
+/// The buttons along the foot of `r`, centred; the first of a question
+/// takes something away for good, and says so in rust (`gone`).
+fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], gone: bool, r: PxRect) {
     let widths: Vec<i32> = buttons.iter().map(|b| kit.button_width(&b.label)).collect();
     let gaps = i32::try_from(buttons.len().saturating_sub(1)).unwrap_or(0);
     let all = widths.iter().sum::<i32>() + gaps * S2;
@@ -151,6 +200,7 @@ fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], r: PxRect) {
         let press = match (one.enabled, one.lit) {
             (false, _) => Press::Off,
             (true, true) => Press::Main,
+            (true, false) if gone && item == 0 => Press::Danger,
             (true, false) => Press::Quiet,
         };
         let at = Rect::new(x, y, w, BUTTON);

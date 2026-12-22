@@ -17,13 +17,14 @@ use shuyi::ui::input::PointerInput;
 
 use super::{
     PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
+    toward_text,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::{IconRef, TabView};
+use crate::view::{ButtonView, IconRef, TabView};
 
 /// One action card.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -43,6 +44,10 @@ pub struct CardView {
     /// How far the player's skill is toward the level it needs, when that
     /// is why.
     pub toward: Option<(u32, u32)>,
+    /// The same in words (`Woodcutting 4.93 of 5`).
+    pub toward_text: String,
+    /// Start, or Stop while it runs.
+    pub button: ButtonView,
     /// One attempt's numbers.
     pub plan: PlanView,
     /// The running attempt: steps done of its length.
@@ -84,6 +89,19 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         icon: action_icon(&sim.content, def),
         locked,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
+        toward_text: plan
+            .missing
+            .first()
+            .map_or_else(String::new, |r| toward_text(sim, r, text, fmt)),
+        button: ButtonView {
+            label: text.get(if run.is_some() {
+                "pages.stop"
+            } else {
+                "pages.start"
+            }),
+            enabled: run.is_some() || plan.missing.is_empty(),
+            lit: run.is_none() && plan.missing.is_empty(),
+        },
         new: plan_view.familiarity.done == 0,
         plan: plan_view,
         progress: run.and_then(|(_, p)| p),

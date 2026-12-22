@@ -45,4 +45,23 @@
             ],
         ),
     ],
+    about: "These rise as you work and fight with what they name.",
+    later: None,
+    held: {
+        "hatchet": (
+            name: "Hatchet",
+            ql: "20.00",
+            band: 1,
+        ),
+    },
+    hand_title: "In your hand",
+    hand: Some((
+        name: "Hatchet",
+        icon: (
+            id: "hatchet",
+            ink: None,
+        ),
+        ql: "20.00",
+        band: 1,
+    )),
 )

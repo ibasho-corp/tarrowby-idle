@@ -15,7 +15,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::combat::{FactView, WeaponView, weapon_view};
-use super::{SkillRow, content_tabs, skill_row};
+use super::{SkillRow, begun, content_tabs, later, skill_row};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::skin::widget;
@@ -41,8 +41,8 @@ pub struct CharRow {
     pub level: Level,
     /// The level with three decimals (`20.412`).
     pub text: String,
-    /// What its points help with, if the rules use it yet.
-    pub gives: Option<String>,
+    /// What its points help with, or that nothing uses them yet.
+    pub gives: String,
 }
 
 /// A set of characteristics.
@@ -110,6 +110,8 @@ pub struct CharacterView {
     pub profile: Option<ProfileView>,
     /// What it shows.
     pub body: CharacterBody,
+    /// What the tree leaves out: the skills nothing raises yet.
+    pub later: Option<String>,
 }
 
 /// `points` with three decimals and `mark` between (`20.412`).
@@ -121,17 +123,20 @@ pub fn three_decimals(points: Pts, mark: &str) -> String {
 /// What the points of `def` help with, in words: its first modifier's
 /// target.
 // check-text: not player text, text keys
-fn gives(def: &CharDef, text: &Text<'_>) -> Option<String> {
-    let key = match def.per_point.first()?.target {
+fn gives(def: &CharDef, text: &Text<'_>) -> String {
+    // Nothing uses favor until there are shrines to ask it of.
+    let Some(first) = def.per_point.first() else {
+        return text.get("character.gives.nothing");
+    };
+    let key = match first.target {
         Target::Damage => "character.gives.damage",
         Target::Defense => "character.gives.defense",
         Target::StaminaMax => "character.gives.stamina",
         Target::Chance(_) => "character.gives.chance",
         Target::Speed(_) => "character.gives.speed",
-        Target::FavorMax => "character.gives.favor",
-        _ => return None,
+        _ => "character.gives.nothing",
     };
-    Some(text.get(key))
+    text.get(key)
 }
 
 /// The character of `sim`'s world so far.
@@ -223,8 +228,9 @@ pub fn characteristics(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<CharGroup> 
         .collect()
 }
 
-/// Every skill of `sim`'s content as the tree: each skill with no parent,
-/// in the content's (id) order, each followed by its children.
+/// The skills of `sim`'s content that have begun ([`begun`]) as the tree:
+/// each skill with no parent, in the content's (id) order, each followed by
+/// its children.
 pub fn tree(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<SkillRow> {
     let content = &sim.content;
     let children = |parent: Option<SkillId>| -> Vec<SkillId> {
@@ -235,10 +241,13 @@ pub fn tree(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<SkillRow> {
             .map(|(id, _)| id)
             .collect()
     };
+    let begun = begun(sim);
     let mut rows = Vec::new();
     let mut stack: Vec<(SkillId, u8)> = children(None).into_iter().rev().map(|s| (s, 0)).collect();
     while let Some((skill, depth)) = stack.pop() {
-        rows.push(skill_row(sim, skill, depth, text, fmt));
+        if begun.contains(&skill) {
+            rows.push(skill_row(sim, skill, depth, text, fmt));
+        }
         // A cycle can't be built (content validation), but a tree never
         // goes deeper than the skills there are.
         if rows.len() > usize::from(content.skills.len()) {
@@ -260,11 +269,16 @@ pub fn build(sim: &Sim, page: &str, tab: u8, text: &Text<'_>, fmt: &Fmt) -> Char
         _ => CharacterBody::Empty(text.get("character.empty")),
     };
     let profile = matches!(body, CharacterBody::Characteristics(_));
+    let left_out = match &body {
+        CharacterBody::Tree(rows) => usize::from(sim.content.skills.len()) - rows.len(),
+        _ => 0,
+    };
     CharacterView {
         tabs,
         tab,
         profile: profile.then(|| profile_view(sim, text, fmt)),
         body,
+        later: later(left_out, text),
     }
 }
 

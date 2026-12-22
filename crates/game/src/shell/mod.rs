@@ -33,7 +33,7 @@ pub mod toasts;
 use std::sync::Arc;
 
 use rules::event::StopReason;
-use rules::{Content, Event, Refusal};
+use rules::{Command, Content, Event, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::storage::StorageError;
@@ -47,8 +47,9 @@ use crate::skin::{Look, widget};
 use crate::sound::{self, Mood, Sounds, phrase};
 use crate::stages::Action;
 use crate::text::Text;
+use crate::view::overlay::ToastKind;
 use crate::view::sidebar::{self, SidebarParts};
-use crate::view::{HoverRef, ScrollView, ShellView, header};
+use crate::view::{HoverRef, PageView, ScrollView, ShellView, header};
 use crate::{Data, clock};
 
 use intent::{Intent, ModalOpen, SelectRef};
@@ -188,6 +189,10 @@ impl Shell {
             hover: ui.hover,
             held: ui.held,
         };
+        let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
+        if let Some(note) = &mut view.guide {
+            note.target = aim.filter(|_| view.modal.is_none());
+        }
         view.hint = hint::of(view, &text);
     }
 
@@ -216,6 +221,9 @@ impl Shell {
                 widget::GUIDE => intents.push(Intent::Guide),
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
+                widget::HEADER if hit.item == header::STOP => {
+                    intents.push(Intent::Run(Command::Stop));
+                }
                 _ => {}
             }
         }
@@ -245,17 +253,24 @@ impl Shell {
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
                 Intent::Open(page) => {
+                    self.leave_bank();
                     self.ui.page = page;
                     self.ui.bank.menu = None;
                     self.ui.bank.typing = None;
                     self.ui.shop.pick = None;
                 }
                 Intent::Guide => {
+                    self.leave_bank();
                     let Shell { session, ui, .. } = self;
                     let text = Text::over(ctx, &session.sim.content.text);
                     guide::go(ui, &session.sim, &text);
                     ui.bank.menu = None;
                     ui.shop.pick = None;
+                }
+                Intent::Go(place) => {
+                    let Shell { session, ui, .. } = self;
+                    let text = Text::over(ctx, &session.sim.content.text);
+                    guide::go_to(ui, &session.sim, &text, &place);
                 }
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;
@@ -312,6 +327,13 @@ impl Shell {
         Transition::None
     }
 
+    /// What was in the bank has been seen, once the player looks elsewhere.
+    fn leave_bank(&mut self) {
+        if self.ui.page == intent::PageRef::Bank {
+            bank::seen_all(&mut self.ui, &self.session.sim);
+        }
+    }
+
     /// Lets go of what the pointer was over: another screen covers it.
     fn let_go(&mut self) {
         self.ui.hover = None;
@@ -361,6 +383,10 @@ impl Shell {
         combat::note(&mut ui.loot, sim, events);
         sounds.events(&sim.content, events);
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
+        // A kill's drops are laid out on the page itself.
+        if matches!(self.view.page, PageView::Combat(_)) {
+            ui.toasts.shown.retain(|t| t.part.kind() != ToastKind::Got);
+        }
         let full = events.iter().any(|e| {
             matches!(
                 e,

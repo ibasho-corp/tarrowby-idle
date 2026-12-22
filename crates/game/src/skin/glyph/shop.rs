@@ -9,7 +9,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::bank::press;
+use super::bank::{press, price};
 use super::modal::{DIM, close_mark};
 use crate::pages::shop::{BUY, OfferView, QuantityPick, ShopView};
 use crate::shell::layout::Region;
@@ -25,11 +25,6 @@ const COLS: usize = 3;
 const CARD_H: i32 = 204;
 /// An offer's tray, its icon at five times its size in it.
 const TRAY: i32 = 96;
-/// The coins' icon.
-// check-text: not player text, an icon's id
-const COINS: &str = "coins";
-/// The coins' icon's side.
-const COIN: i32 = 32;
 /// The picker's size.
 const PICK: (i32, i32) = (520, 288);
 
@@ -167,10 +162,10 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
         kit.text(Face::Note, stock, x, y, Ink::Tan);
         y += kit.line_height(Face::Note) + S1;
     }
-    let words = Rect::new(x, y, w, r.y + PAD + TRAY + S2 - y);
+    let foot = r.y + r.h - PAD - BUTTON;
+    let words = Rect::new(x, y, w, foot - S3 - y);
     kit.text_wrapped(Face::Note, &offer.about, words, Ink::Dim);
 
-    let foot = r.y + r.h - PAD - BUTTON;
     kit.rule(r.x + PAD, foot - S3 - 2, r.w - 2 * PAD);
     let label = kit.button_width(&offer.buy) + S3;
     let button = Rect::new(r.x + r.w - PAD - label, foot, label, BUTTON);
@@ -181,14 +176,12 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     };
     kit.button(&offer.buy, button, face, (widget::OFFER, item));
     let left = r.x + PAD;
-    let coin = Rect::new(left - S1, foot, COIN, COIN);
-    kit.icon(COINS, !offer.enabled, coin);
-    let line = Rect::new(left + COIN, foot, 0, BUTTON);
+    let line = Rect::new(left, foot, 0, BUTTON);
     // In the body's face: the display one's figures are old ones, whose 0
     // reads as an o.
     let y = kit.middle(Face::Body, line);
     let price = if offer.enabled { Ink::Ochre } else { Ink::Ash };
-    let end = kit.text(Face::Body, &offer.price, line.x, y, price);
+    let end = kit.coins(Face::Body, offer.iron, (line.x, y), price);
     // Why it can't be bought, or how the price grows, beside it.
     let note = match (&offer.why, &offer.growth) {
         (Some(why), _) => Some((why, Ink::Danger)),
@@ -256,7 +249,10 @@ fn picker(
     for (n, fact) in pick.facts.iter().enumerate() {
         let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
         let ink = if n == 0 { Ink::Ochre } else { Ink::Tan };
-        kit.fact(&fact.label, &fact.value, line, ink);
+        match fact.coins {
+            Some(iron) => price(kit, &fact.label, iron, line, ink),
+            None => kit.fact(&fact.label, &fact.value, line, ink),
+        }
         y += LINE;
     }
     let mut right = r.x + r.w - PAD;

@@ -40,10 +40,6 @@ use super::toasts::{self, Part};
 // check-text: not player text, the lists' ids
 const SECTIONS: [&str; 7] = ["got", "kills", "used", "eaten", "broke", "skills", "chars"];
 
-/// The icon of a characteristic: the character's.
-// check-text: not player text, an icon's id
-const CHAR_ICON: &str = "page.character";
-
 /// An away run of at least this many steps (five minutes) shows its
 /// report; a shorter one is a toast.
 pub const AWAY_CARD_STEPS: u64 = 5 * 60 * 60;
@@ -99,6 +95,12 @@ pub struct ConfirmOpen {
     pub title: String,
     /// The question.
     pub question: String,
+    /// What it is worth, in iron coins, if it is about a sale.
+    pub iron: Option<u64>,
+    /// The answer that does it.
+    pub yes: String,
+    /// The answer that doesn't, the one most mean to press.
+    pub no: String,
     /// What Yes does.
     pub then: Command,
 }
@@ -186,10 +188,23 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
         ModalOpen::Confirm(open) => ModalView {
             title: open.title.clone(),
             close,
-            buttons: vec![lit(button(text, "modal.yes")), button(text, "modal.no")],
+            // What can't be undone is never the button to press.
+            buttons: vec![
+                ButtonView {
+                    label: open.yes.clone(),
+                    enabled: true,
+                    lit: false,
+                },
+                ButtonView {
+                    label: open.no.clone(),
+                    enabled: true,
+                    lit: true,
+                },
+            ],
             scroll: ScrollView::default(),
             body: ModalBody::Confirm(ConfirmView {
                 question: open.question.clone(),
+                iron: open.iron,
             }),
         },
         ModalOpen::Quantity(open) => {
@@ -378,7 +393,9 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     let chars = report.chars.iter().map(|(&id, &moved)| {
         let def = content.chars.get(id);
         let name = text.get(&format!("char.{}", def.id));
-        points_row(text, fmt, (&def.id, CHAR_ICON), name, moved)
+        // check-text: not player text, an icon's id
+        let icon = format!("char.{}", def.id);
+        points_row(text, fmt, (&def.id, &icon), name, moved)
     });
     let got = report.got.iter().map(|(key, &(n, ql_sum))| {
         let (id, icon, name) = item(key.item);

@@ -28,7 +28,7 @@ const FULL: (i32, i32) = (1024, 640);
 /// name's top, and the menu's.
 const NAME_AT: (i32, i32) = (400, 36);
 /// The menu's middle from the left, and its foot from the console's.
-const MENU_AT: (i32, i32) = (456, 40);
+const MENU_AT: (i32, i32) = (400, 40);
 /// A menu row's size, and from one to the next.
 const ROW: (i32, i32, i32) = (264, 38, 46);
 /// How far the name's copper stands off the sky, in pixels.
@@ -256,7 +256,7 @@ fn question(kit: &mut Kit<'_>, view: &TitleView, r: PxRect) {
         let press = if answer.focused {
             Press::Main
         } else {
-            Press::Quiet
+            Press::Danger
         };
         let on: (WidgetKey, u32) = (widget::MODAL, item);
         kit.button(&answer.label, at, press, on);

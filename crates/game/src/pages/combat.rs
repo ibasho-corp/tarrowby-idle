@@ -225,6 +225,8 @@ pub struct FoeView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct FallenView {
+    /// Its creature's id.
+    pub id: String,
     /// Its name.
     pub name: String,
     /// Its icon.
@@ -321,6 +323,13 @@ pub struct CombatView {
     pub dead: Option<BarView>,
     /// Dead's words.
     pub dead_text: String,
+    /// Whether a fight can begin: not dead, armed, and not too wounded.
+    pub able: bool,
+    /// While too wounded to fight: the time until the wounds have healed
+    /// enough.
+    pub healing: Option<BarView>,
+    /// Its words, and how it comes about.
+    pub healing_text: [String; 2],
     /// Nothing is fought: what to do.
     pub idle: String,
     /// Flee: pressable while fighting.
@@ -615,10 +624,9 @@ fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
                         creature: c.0,
                         name: foe_name(sim, c, text),
                         icon: IconRef::new(creature.icon.clone()),
-                        share: text.ctx().text_with(
-                            "combat.share",
-                            &[("share", &fmt.chance(share_ppb(w, weight)))],
-                        ),
+                        share: text
+                            .ctx()
+                            .text_with("combat.share", &[("share", &share_text(w, weight, fmt))]),
                         threat: threat_view(sim, c, None, text),
                         active: in_area.is_some_and(|f| f.pick == Some(c)),
                     }
@@ -662,15 +670,18 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let mut facts = if let Some((swing, ..)) = &swing {
         swing_facts(swing, text, fmt)
     } else {
-        // How it does depends on the foe: only its length is known.
-        let unknown = || text.get("combat.unknown");
-        let steps = swing::character_steps(content, world);
-        let time = steps.map_or_else(unknown, |s| fmt.duration_steps(u64::from(s)));
-        vec![
-            fact("combat.fact.hits", unknown(), text),
-            fact("combat.fact.deals", unknown(), text),
-            fact("combat.swing_label", time, text),
-        ]
+        // How often it hits depends on the foe; how hard and how fast it
+        // swings are read against the first there is.
+        let first = content.creatures.iter().next().map(|(creature, _)| Foe {
+            creature,
+            prefix: None,
+            wounds: Ql::ZERO,
+            swing: Countdown::new(1),
+        });
+        let swing = first.and_then(|foe| swing::character(content, world, &foe));
+        let mut known = swing.map_or_else(Vec::new, |(s, ..)| swing_facts(&s, text, fmt));
+        known.drain(..known.len().min(1));
+        known
     };
     let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
     facts.push(fact("combat.fact.flees", flee_at, text));
@@ -699,10 +710,11 @@ fn fight_view(
     let content = &sim.content;
     let fallen = || {
         let creature = line.creature?;
-        let icon = &content.creatures.get(creature).icon;
+        let def = content.creatures.get(creature);
         Some(FallenView {
+            id: def.id.clone(),
             name: foe_name(sim, creature, text),
-            icon: IconRef::new(icon.clone()),
+            icon: IconRef::new(def.icon.clone()),
         })
     };
     FightView {
@@ -817,6 +829,14 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         fight: fight.map(|(f, resting)| fight_view(sim, f, resting, loot, text, fmt)),
         dead,
         dead_text: text.get("combat.dead"),
+        able: fight.is_some()
+            || content
+                .areas
+                .iter()
+                .next()
+                .is_some_and(|(area, _)| combat::engageable(sim, area, None).is_ok()),
+        healing: healing(sim, fmt).filter(|_| fight.is_none()),
+        healing_text: [text.get("combat.healing"), text.get("combat.healing_how")],
         idle,
         flee: ButtonView {
             label: text.get("combat.flee"),
@@ -831,6 +851,37 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
             .ctx()
             .text_with("combat.kills", &[("kills", &world.stats.kills)]),
     }
+}
+
+/// The time until natural healing brings the wounds under the flee line,
+/// while they are over it.
+fn healing(sim: &Sim, fmt: &Fmt) -> Option<BarView> {
+    let (body, tuning) = (&sim.world.body, &sim.content.tuning);
+    let (line, by) = (tuning.combat.flee_at.0, tuning.body.heal_by.0.max(1));
+    let over = body.wounds.0.checked_sub(line)?;
+    // Under the line, not on it.
+    let heals = over / by + 1;
+    let whole = tuning.body.heal_every;
+    let left = body
+        .heal
+        .remaining()
+        .saturating_add((heals - 1).saturating_mul(whole));
+    let most = (Ql::MAX.0.saturating_sub(line) / by + 1).saturating_mul(whole);
+    let of = most.max(left);
+    Some(BarView {
+        done: of - left,
+        total: of,
+        left: fmt.duration_steps(u64::from(left)),
+    })
+}
+
+/// `weight` of `of` in whole percent, and its sign.
+fn share_text(weight: u32, of: u64, fmt: &Fmt) -> String {
+    // At least ten percent's words: whole ones alone.
+    let ppb = share_ppb(weight, of);
+    let whole = (ppb + 5_000_000) / 10_000_000;
+    let sign = fmt.chance(0);
+    format!("{whole}{}", sign.trim_start_matches('0'))
 }
 
 /// `weight` of `of` in parts per billion.

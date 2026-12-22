@@ -30,8 +30,10 @@
 //!   `Fantastic`, `Empty`, `Picked`).
 //! - [`kit::Kit::icon`]: an icon, as big as fits; `item`: a tray and the
 //!   icon in it.
+//! - [`kit::Kit::portrait`]: a fighter before its place; `coins`: a price in
+//!   coins; `padlock`: what is locked.
 //! - [`kit::Kit::quality`]: the struck hallmark and the number beside it.
-//! - [`kit::Kit::button`] ([`Press`]: `Main`, `Quiet`, `Off`): a button,
+//! - [`kit::Kit::button`] ([`Press`]: `Main`, `Quiet`, `Danger`, `Off`): a button,
 //!   its hit, hover and pressed look; `button_width`: how wide its words
 //!   need. `tag`: a strap, lit or not; `tabs`: a row of them with hits.
 //! - **Bars** ([`Tone`]): `Work` molten, only for what is running now ·
@@ -80,7 +82,7 @@ use crate::shell::layout::Region;
 use crate::view::HoverRef;
 pub use art::{Art, Piece};
 use glyph::GlyphSkin;
-pub use kit::{Kit, Patch, Press, Rim, Tone};
+pub use kit::{Kit, Patch, Portrait, Press, Rim, Tone};
 pub use letters::{Face, Type};
 use picture::PictureSkin;
 

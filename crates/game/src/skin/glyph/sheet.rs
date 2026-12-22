@@ -4,14 +4,17 @@
 //! columns. A skill's level has two decimals and its way to the next one
 //! under it; one never used is quiet. A sheet has nothing to click.
 
+use std::collections::BTreeMap;
+
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use crate::pages::SkillRow;
-use crate::pages::sheet::SheetView;
+use crate::pages::combat::WeaponView;
+use crate::pages::sheet::{HeldView, SheetView};
 use crate::shell::layout::Region;
 use crate::skin::space::{GAP, S1, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Rim, Skin};
+use crate::skin::{Face, Ink, Kit, Look, Rim, Skin, Tone};
 use crate::view::Level;
 
 /// The columns.
@@ -22,9 +25,9 @@ const STEPS: [i32; 4] = [44, 36, 32, 30];
 const INDENT: i32 = 14;
 
 /// From one row of tiles to the next.
-pub const TILE_H: i32 = 82;
-/// A tile's tray: its icon at four times.
-const TILE: i32 = 72;
+pub const TILE_H: i32 = 96;
+/// A tile's height, and its tray: its icon at four times.
+const TILE: (i32, i32) = (88, 72);
 /// The height of a group's name over its tiles.
 const NAME_H: i32 = 36;
 
@@ -68,16 +71,33 @@ fn columns(view: &SheetView, height: usize) -> Vec<Vec<Line<'_>>> {
 // check-text: not a data name, the view's words in the player's language
 pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let r = body.px();
-    let r = Rect::new(r.x, r.y, r.w - S1, r.h);
+    // Clear of the page's stitches.
+    let r = Rect::new(r.x + S2, r.y + S1, r.w - S3 - S1, r.h - S3);
+    let mut kit = Kit::new(skin, look, buf);
+    let line = kit.line_height(Face::Note);
+    kit.text(Face::Note, &view.about, r.x, r.y, Ink::Tan);
+    if let Some(later) = &view.later {
+        kit.text(Face::Note, later, r.x, r.y + r.h - line, Ink::Dim);
+    }
+    let r = Rect::new(r.x, r.y + line, r.w, r.h - 2 * line - S1);
     if as_tiles(view) <= r.h {
-        let mut kit = Kit::new(skin, look, buf);
         let mut y = r.y;
         for group in &view.groups {
             if !group.name.is_empty() {
                 heading(&mut kit, &group.name, Rect::new(r.x, y, r.w, NAME_H));
                 y += NAME_H;
             }
-            y = tiles(&mut kit, &group.skills, (r.x, y + S1), r.w);
+            y = tiles(
+                &mut kit,
+                &group.skills,
+                Some(&view.held),
+                (r.x, y + S1),
+                r.w,
+            );
+        }
+        if let Some(hand) = &view.hand {
+            let wide = (r.w - (COLUMNS - 1) * GAP) / COLUMNS;
+            in_hand(&mut kit, view, hand, Rect::new(r.x, y + S3, wide, HAND_H));
         }
         return;
     }
@@ -87,7 +107,6 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
     let least = STEPS[STEPS.len() - 1];
     let step = STEPS.into_iter().find(fits).unwrap_or(least);
     let w = (r.w - (COLUMNS - 1) * S4) / COLUMNS;
-    let mut kit = Kit::new(skin, look, buf);
     let laid = columns(view, lines(step));
     for (n, column) in laid.iter().take(most).enumerate() {
         let x = r.x + i32::try_from(n).unwrap_or(0) * (w + S4);
@@ -98,7 +117,33 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
                 Line::Skill(skill) => skill_line(&mut kit, skill, Rect::new(x, y, w, step)),
             }
         }
+        // The weapon in hand under the last column, where it leaves room.
+        let used = i32::try_from(column.len()).unwrap_or(0) * step + S4;
+        let ends = n + 1 == laid.len().min(most);
+        if let Some(hand) = view.hand.as_ref().filter(|_| ends && r.h - used >= HAND_H) {
+            let at = Rect::new(x, r.y + r.h - HAND_H - S2, w, HAND_H);
+            in_hand(&mut kit, view, hand, at);
+        }
     }
+}
+
+/// How tall the weapon in hand's sheet is.
+const HAND_H: i32 = 116;
+
+/// The weapon in hand on a sheet of vellum over `r`.
+// check-text: not a data name, the view's words in the player's language
+fn in_hand(kit: &mut Kit<'_>, view: &SheetView, hand: &WeaponView, r: PxRect) {
+    kit.vellum(r, false);
+    let side = r.h - 2 * S3;
+    let tray = Rect::new(r.x + S3, r.y + S3, side, side);
+    kit.item(&hand.icon.id, false, tray, Rim::Common);
+    let x = tray.x + side + S3;
+    let room = r.x + r.w - S3 - x;
+    kit.text(Face::Note, &view.hand_title, x, r.y + S3, Ink::ScriptDim);
+    let name = kit.fitted(Face::Head, &hand.name, room);
+    kit.text(Face::Head, &name, x, r.y + S3 + 18, Ink::Script);
+    let at = (x, r.y + S3 + 56);
+    kit.quality_in(Face::Body, hand.band, &hand.ql, at, Ink::Script);
 }
 
 /// How tall `view` is laid out in tiles.
@@ -108,7 +153,8 @@ fn as_tiles(view: &SheetView) -> i32 {
         let name = if g.name.is_empty() { 0 } else { NAME_H };
         name + S1 + rows(g.skills.len()) * TILE_H
     };
-    view.groups.iter().map(tall).sum()
+    let hand = if view.hand.is_some() { HAND_H + S3 } else { 0 };
+    view.groups.iter().map(tall).sum::<i32>() + hand
 }
 
 /// How many rows `n` tiles take.
@@ -117,14 +163,21 @@ fn rows(n: usize) -> i32 {
     i32::try_from(n.div_ceil(columns)).unwrap_or(i32::MAX / 1_024)
 }
 
-/// `skills` as tiles, three to a row `w` wide from `(x, y)`; says where
-/// they end.
-pub fn tiles(kit: &mut Kit<'_>, skills: &[SkillRow], (x, y): (i32, i32), w: i32) -> i32 {
+/// `skills` as tiles, three to a row `w` wide from `(x, y)`, each with what
+/// is `held` for it; says where they end.
+pub fn tiles(
+    kit: &mut Kit<'_>,
+    skills: &[SkillRow],
+    held: Option<&BTreeMap<String, HeldView>>,
+    (x, y): (i32, i32),
+    w: i32,
+) -> i32 {
     let wide = (w - (COLUMNS - 1) * GAP) / COLUMNS;
     for (n, skill) in (0..).zip(skills) {
         let left = x + n % COLUMNS * (wide + GAP);
         let top = y + n / COLUMNS * TILE_H;
-        tile(kit, skill, Rect::new(left, top, wide, TILE));
+        let held = held.and_then(|held| held.get(&skill.id));
+        tile(kit, skill, held, Rect::new(left, top, wide, TILE.0));
     }
     y + rows(skills.len()) * TILE_H
 }
@@ -134,7 +187,7 @@ const fn inks(skill: &SkillRow) -> (Ink, Ink) {
     if skill.level.whole > 1 || skill.level.micro > 0 {
         (Ink::Parchment, Ink::Parchment)
     } else {
-        (Ink::Dim, Ink::Tan)
+        (Ink::Tan, Ink::Tan)
     }
 }
 
@@ -143,21 +196,33 @@ fn two(skill: &SkillRow) -> String {
     skill.decimals.chars().take(3).collect()
 }
 
-/// A tile over `r`: `skill`'s picture large, its name, its level, and its
-/// way to the next one.
+/// A tile over `r`, a card of its own: `skill`'s picture large, its name,
+/// its level, what is `held` for it, and its way to the next point.
 // check-text: not a data name, the view's words in the player's language
-fn tile(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
-    let tray = Rect::new(r.x, r.y, r.h, r.h);
+fn tile(kit: &mut Kit<'_>, skill: &SkillRow, held: Option<&HeldView>, r: PxRect) {
+    kit.fill(Rect::new(r.x + 2, r.y + r.h, r.w - 2, 3), Ink::Shade);
+    kit.tag(r, false);
+    let side = TILE.1;
+    let tray = Rect::new(r.x + S2, r.y + (r.h - side) / 2, side, side);
     kit.item(&skill.icon.id, false, tray, Rim::Common);
-    let x = r.x + r.h + GAP;
-    let room = r.x + r.w - x;
+    let x = tray.x + side + GAP;
+    let right = r.x + r.w - GAP;
     let (name_ink, level_ink) = inks(skill);
-    let name = kit.fitted(Face::Body, &skill.name, room);
-    kit.text(Face::Body, &name, x, r.y + 2, name_ink);
-    let end = kit.text(Face::Head, &skill.whole, x, r.y + 22, level_ink);
-    kit.text(Face::Body, &two(skill), end + 2, r.y + 35, Ink::Dim);
+    let name = kit.fitted(Face::Body, &skill.name, right - x);
+    kit.text(Face::Body, &name, x, r.y + S2, name_ink);
+    let y = r.y + 28;
+    let end = kit.text(Face::Head, &skill.whole, x, y, level_ink);
+    let end = kit.text(Face::Body, &two(skill), end + 2, y + 13, Ink::Tan);
+    if let Some(held) = held {
+        let ql = kit.width(Face::Body, &held.ql) + 22;
+        let from = right - ql;
+        kit.quality(Face::Body, held.band, &held.ql, from, y + 13);
+        let name = kit.fitted(Face::Note, &held.name, from - S2 - end - S2);
+        kit.text_right(Face::Note, &name, from - S2, y + 15, Ink::Dim);
+    }
     let done = u64::from(skill.level.micro);
-    kit.line(x, r.y + r.h - S1, room, done, u64::from(Level::SCALE));
+    let bar = Rect::new(x, r.y + r.h - S3 - 2, right - x, 10);
+    kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
 }
 
 /// A group's `name` at the foot of `r`, a rule after it.
@@ -212,6 +277,7 @@ mod tests {
     fn a_group_that_does_not_fit_starts_the_next_column() {
         let view = SheetView {
             groups: vec![group("a", 2), group("b", 3), group("c", 9)],
+            ..SheetView::default()
         };
         let heights: Vec<usize> = columns(&view, 7).iter().map(Vec::len).collect();
         // a (3 lines) and b (4 lines) = 7; c (10 lines) runs on.

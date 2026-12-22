@@ -24,7 +24,7 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
         PageView::Shop(view) => super::shop::rows(view, &body),
         PageView::Combat(view) => super::combat::rows(view, &body),
         PageView::Character(view) => super::character::rows(view, &body),
-        PageView::Log(view) => super::toasts::log_rows(view, &body),
+        PageView::Log(view) => super::toasts::log_rows(view, &layout.page),
         _ => (0, 0),
     };
     ScrollView::new(at, shown, of)

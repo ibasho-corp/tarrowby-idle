@@ -21,7 +21,7 @@
                         id: "rat",
                         ink: None,
                     ),
-                    share: "100% of foes",
+                    share: "met 100%",
                     threat: Some((
                         level: Easy,
                         word: "Easy",
@@ -31,7 +31,7 @@
             ],
         ),
     ],
-    any: "Any",
+    any: "Any foe",
     wounds_label: "Wounds",
     swing_label: "Swing",
     slain: "Slain",
@@ -53,12 +53,8 @@
         no_weapon: "No weapon to fight with",
         facts: [
             (
-                label: "Hits",
-                value: "-",
-            ),
-            (
                 label: "Deals",
-                value: "-",
+                value: "1.4-4.2",
             ),
             (
                 label: "Swing",
@@ -78,6 +74,9 @@
         left: "1m 00s",
     )),
     dead_text: "Recovering from death",
+    able: false,
+    healing: None,
+    healing_text: ("Ready to fight in", "Wounds heal by themselves. Any other work can go on meanwhile."),
     idle: "Pick a creature to fight it, or an area to take on whatever comes",
     flee: (
         label: "Flee",

@@ -10,7 +10,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::cards::{PIPS, TAB_ROWS, tab_row, tip};
+use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live;
 use super::scroll::height;
 use crate::pages::workbench::{InputLine, RecipeDetail, RecipeRow, WorkbenchView};
@@ -154,7 +154,12 @@ fn paint_row(
         kit.bar(bar, done.into(), of.into(), Tone::Work);
         return;
     }
-    let ink = if row.locked { Ink::Danger } else { Ink::Tan };
+    // Only the picked one's want is a warning: a list of them reads as one.
+    let ink = match (row.locked, row.selected) {
+        (true, true) => Ink::Danger,
+        (true, false) => Ink::Dim,
+        (false, _) => Ink::Tan,
+    };
     let note = kit.fitted(Face::Note, &row.note, right - x);
     let end = kit.text(Face::Note, &note, x, low, ink);
     if let Some((done, of)) = row.toward {
@@ -237,6 +242,17 @@ fn paint_sheet(
     );
 }
 
+/// Whether an input is there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Want {
+    /// The bank has enough.
+    Held,
+    /// It has too few, and nothing makes it yet.
+    Missing,
+    /// It has too few: the `BUTTON` item that goes where it is made.
+    From(u32),
+}
+
 /// What the recipe takes and the tool it uses, from the top of `r`: each
 /// in its tray, what is missing in an empty one.
 // check-text: not a data name, the view's words in the player's language
@@ -248,7 +264,8 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
     let x = r.x + side + 10;
     let words = (side - SMALL) / 2;
     let right = r.x + r.w;
-    let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, missing: bool| {
+    let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, from: Want| {
+        let missing = from != Want::Held;
         let rim = if missing { Rim::Empty } else { Rim::Common };
         kit.item(icon, missing, Rect::new(r.x, y, side, side), rim);
         let mut end = right;
@@ -264,18 +281,30 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         let name = kit.fitted(Face::Body, name, end - x - S2);
         kit.text(Face::Body, &name, x, y + words, ink);
         let quiet = if missing { ink } else { Ink::ScriptDim };
-        kit.text(Face::Note, low, x, y + words + 19, quiet);
+        let under = y + words + 19;
+        let end = kit.text(Face::Note, low, x, under, quiet);
+        if let Want::From(n) = from {
+            // Underlined: a click goes where it is made.
+            kit.fill(Rect::new(x, under + 18, end - x, 1), ink);
+            let at = Rect::new(r.x, y, end.max(x + 60) - r.x, side);
+            kit.buf.hit(at, widget::BUTTON, n);
+        }
         y += side + gap;
     };
-    for input in &d.inputs {
+    for (n, input) in (1..).zip(&d.inputs) {
         let InputLine { item, band, .. } = input;
         let name = format!("{} × {}", item.count, item.name);
         let ql = (!input.missing).then_some((item.ql.as_str(), *band));
-        line(&item.icon.id, &name, ql, &input.held_text, input.missing);
+        let want = match (input.missing, &input.source) {
+            (false, _) => Want::Held,
+            (true, None) => Want::Missing,
+            (true, Some(_)) => Want::From(n),
+        };
+        line(&item.icon.id, &name, ql, &input.held_text, want);
     }
     if let (Some(tool), Some(damage)) = (&d.plan.tool, &d.tool_damage) {
         let ql = Some((tool.ql.as_str(), d.plan.tool_band));
-        line(&tool.icon.id, &tool.name, ql, damage, false);
+        line(&tool.icon.id, &tool.name, ql, damage, Want::Held);
     }
 }
 
@@ -362,7 +391,6 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         }
     } else {
         kit.text(Face::Body, &fam.text, x, top, Ink::Dim);
-        kit.pips(right - 14 * i32::from(PIPS), top + 5, d.plan.stars, PIPS);
         kit.bar(
             meter,
             fam.level.micro.into(),

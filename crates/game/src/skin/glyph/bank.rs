@@ -140,7 +140,12 @@ fn foot(kit: &mut Kit<'_>, view: &BankView, r: PxRect) {
     let (used, of) = view.used;
     let tone = if used >= of { Tone::Wound } else { Tone::Kept };
     kit.bar(bar, used.into(), of.into(), tone);
-    kit.text_right(Face::Note, &view.value, r.x + r.w, y, Ink::Ochre);
+    let x = r.x + r.w - kit.coins_width(Face::Body, view.worth);
+    let at = kit.middle(Face::Body, r);
+    kit.coins(Face::Body, view.worth, (x, at), Ink::Ochre);
+    if let Some(worth) = view.ledger.facts.last() {
+        kit.text_right(Face::Note, &worth.label, x - S2, y, Ink::Dim);
+    }
 }
 
 /// Between the slots used and their meter.
@@ -176,21 +181,11 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
         kit.fill(Rect::new(at.x + S1, at.y + 66, w, 2), Ink::Danger);
     }
     if slot.has(SlotMark::Locked) {
-        padlock(kit, at.x + 6, at.y + 28);
+        kit.padlock(at.x + 6, at.y + 28, 1);
     }
     if slot.has(SlotMark::New) {
         kit.new_mark(at.x + 6, at.y + 6);
     }
-}
-
-/// A small padlock, 14 by 18 from `(x, y)`.
-fn padlock(kit: &mut Kit<'_>, x: i32, y: i32) {
-    kit.fill(Rect::new(x, y, 14, 18), Ink::Shade);
-    kit.fill(Rect::new(x + 4, y + 2, 6, 2), Ink::Iron);
-    kit.fill(Rect::new(x + 2, y + 4, 2, 4), Ink::Iron);
-    kit.fill(Rect::new(x + 10, y + 4, 2, 4), Ink::Iron);
-    kit.fill(Rect::new(x + 2, y + 8, 10, 8), Ink::QlGold);
-    kit.fill(Rect::new(x + 6, y + 10, 2, 4), Ink::Shade);
 }
 
 /// The top of a sheet over `r`: a tray with `icon` in it, a name in the
@@ -227,19 +222,25 @@ fn sheet_head(
     y + S2
 }
 
+/// A price: `label` quiet at `r`'s left, `iron` coins at its right.
+pub fn price(kit: &mut Kit<'_>, label: &str, iron: u64, r: PxRect, ink: Ink) {
+    kit.fact(label, "", r, ink);
+    let x = r.x + r.w - kit.coins_width(Face::Body, iron);
+    let y = kit.middle(Face::Body, r);
+    kit.coins(Face::Body, iron, (x, y), ink);
+}
+
 /// `facts` a line each from `y`, no further than `foot`.
 pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) -> i32 {
     let count = i32::try_from(facts.len()).unwrap_or(1).max(1);
     let step = ((foot - y) / count).min(LINE);
     let mut y = y;
     for fact in facts {
-        let ink = if fact.coins {
-            Ink::ScriptCoin
-        } else {
-            Ink::Script
-        };
         let at = Rect::new(r.x + PAD, y, r.w - 2 * PAD, step);
-        kit.fact(&fact.label, &fact.value, at, ink);
+        match fact.coins {
+            Some(iron) => price(kit, &fact.label, iron, at, Ink::ScriptCoin),
+            None => kit.fact(&fact.label, &fact.value, at, Ink::Script),
+        }
         y += step;
     }
     y

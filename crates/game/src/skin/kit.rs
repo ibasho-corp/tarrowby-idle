@@ -79,6 +79,8 @@ pub enum Press {
     /// Leather: the others.
     #[default]
     Quiet,
+    /// Leather, its words in rust: it takes something away for good.
+    Danger,
     /// Flat: it can't be pressed.
     Off,
 }
@@ -91,6 +93,8 @@ pub enum Tone {
     /// What stays: skill, familiarity, stamina. Verdigris.
     #[default]
     Kept,
+    /// What stays, running low: ember.
+    Low,
     /// Wounds.
     Wound,
     /// One flat ink (a creature's swing).
@@ -101,7 +105,7 @@ impl Tone {
     /// Its four bands, from the top.
     const fn bands(self) -> [Ink; 4] {
         match self {
-            Tone::Work => [Ink::Heat1, Ink::Heat2, Ink::Heat3, Ink::Heat4],
+            Tone::Work | Tone::Low => [Ink::Heat1, Ink::Heat2, Ink::Heat3, Ink::Heat4],
             Tone::Kept => [Ink::Grow1, Ink::Grow2, Ink::Grow3, Ink::Grow4],
             Tone::Wound => [Ink::Wound1, Ink::Wound2, Ink::Wound3, Ink::Wound4],
             Tone::Flat(ink) => [ink; 4],
@@ -246,6 +250,11 @@ impl<'a> Kit<'a> {
     fn flat(&mut self, r: PxRect, face: Ink, edge: Ink) {
         self.fill(r, face);
         self.frame_line(r, edge, 2);
+    }
+
+    /// A line two pixels thick just inside `r`.
+    pub fn edge(&mut self, r: PxRect, ink: Ink) {
+        self.frame_line(r, ink, 2);
     }
 
     /// A line `w` thick just inside `r`.
@@ -581,6 +590,110 @@ impl<'a> Kit<'a> {
         self.text(face, text, x + 22, y, ink)
     }
 
+    /// `iron` coins from `x` in the line `r`'s middle, each kind's count and
+    /// its coin: gold, silver, copper, iron, bigger the more it is worth.
+    /// None of any is no iron. Says where they end.
+    pub fn coins(&mut self, face: Face, iron: u64, (x, y): (i32, i32), ink: Ink) -> i32 {
+        let mut at = x;
+        let line = self.line_height(face);
+        for (n, (count, side, coin)) in purse(iron).into_iter().enumerate() {
+            if n > 0 {
+                at += S2;
+            }
+            at = self.text(face, &count.to_string(), at, y, ink) + 3;
+            let top = y + (line - side) / 2 + 1;
+            self.coin(at, top, side, coin);
+            at += side;
+        }
+        at
+    }
+
+    /// How wide [`Kit::coins`] is.
+    pub fn coins_width(&self, face: Face, iron: u64) -> i32 {
+        let kinds = purse(iron);
+        let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
+        let each = |&(count, side, _): &(u64, i32, [Ink; 3])| {
+            self.width(face, &count.to_string()) + 3 + side
+        };
+        kinds.iter().map(each).sum::<i32>() + gaps * S2
+    }
+
+    /// A coin `side` across from `(x, y)`, its inks light to dark: round, on
+    /// the art's pixels, with a lit edge and a shaded one.
+    fn coin(&mut self, x: i32, y: i32, side: i32, [light, face, dark]: [Ink; 3]) {
+        let mut round = |inset: i32, ink: Ink| {
+            let (at, to) = (inset, side - inset);
+            for (cut, from, end) in [(4, at, at + 2), (2, at + 2, at + 4), (0, at + 4, to - 4)] {
+                let w = to - at - 2 * cut;
+                self.fill(Rect::new(x + at + cut, y + from, w, end - from), ink);
+            }
+            for (cut, from) in [(2, to - 4), (4, to - 2)] {
+                let w = to - at - 2 * cut;
+                self.fill(Rect::new(x + at + cut, y + from, w, 2), ink);
+            }
+        };
+        round(0, Ink::Shade);
+        round(2, face);
+        let mid = side / 4 * 2;
+        self.fill(Rect::new(x + 6, y + 2, side - 12, 2), light);
+        self.fill(Rect::new(x + 2, y + 6, 2, side - 12), light);
+        self.fill(Rect::new(x + 4, y + 4, 2, 2), light);
+        self.fill(Rect::new(x + 6, y + side - 4, side - 12, 2), dark);
+        self.fill(Rect::new(x + side - 4, y + 6, 2, side - 12), dark);
+        self.fill(Rect::new(x + side - 6, y + side - 6, 2, 2), dark);
+        self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
+    }
+
+    /// A small padlock, 14 by 18 from `(x, y)` at `zoom` 1.
+    pub fn padlock(&mut self, x: i32, y: i32, zoom: i32) {
+        let parts = [
+            (0, 0, 14, 18, Ink::Shade),
+            (4, 2, 6, 2, Ink::Iron),
+            (2, 4, 2, 4, Ink::Iron),
+            (10, 4, 2, 4, Ink::Iron),
+            (2, 8, 10, 8, Ink::QlGold),
+            (2, 14, 10, 2, Ink::Button),
+            (6, 10, 2, 4, Ink::Shade),
+        ];
+        for (dx, dy, w, h, ink) in parts {
+            let at = Rect::new(x + dx * zoom, y + dy * zoom, w * zoom, h * zoom);
+            self.fill(at, ink);
+        }
+    }
+
+    /// The portrait of `who` before `place` in a copper window over `r`:
+    /// `off` its own place, white for a blow that lands if `struck`, grey
+    /// when `spent`. Without its picture, the icon `icon` in a tray.
+    pub fn portrait(&mut self, who: Portrait<'_>, r: PxRect) {
+        let art = self.skin.art();
+        let behind = art.and_then(|art| art.portrait(who.place));
+        let figure = art.and_then(|art| art.portrait(who.id));
+        let Some(behind) = behind else {
+            self.item(who.icon, who.spent, r, Rim::Common);
+            return;
+        };
+        let inside = Rect::new(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+        let from = PxRect::from(behind.rect);
+        let mut sprite = Sprite::new(behind.image, from, inside, self.layer);
+        sprite.brightness = if who.spent { 130 } else { 255 };
+        self.buf.add_sprite(sprite);
+        if let Some(figure) = figure {
+            let from = PxRect::from(figure.rect);
+            let at = Rect::new(inside.x + who.off, inside.y, inside.w, inside.h);
+            let mut sprite = Sprite::new(figure.image, from, at, self.layer);
+            // What a lunge takes past the window's edge is cut.
+            sprite.clip = inside;
+            if who.spent {
+                sprite.brightness = 90;
+            }
+            if who.struck {
+                sprite.paint = Paint::Solid(self.look.ink(Ink::HeatTip));
+            }
+            self.buf.add_sprite(sprite);
+        }
+        self.window(r);
+    }
+
     /// `lit` of `of` studs from `(x, y)`, 14 apart; says where they end.
     pub fn pips(&mut self, x: i32, y: i32, lit: u8, of: u8) -> i32 {
         let mut at = x;
@@ -741,6 +854,13 @@ impl<'a> Kit<'a> {
             self.fill(r, Ink::Hide);
             return;
         };
+        // Its foot matters more than its sky.
+        let mut p = p;
+        let shown = u32::try_from(r.h / ZOOM).unwrap_or(0);
+        if p.rect.h > shown {
+            p.rect.y += p.rect.h - shown;
+            p.rect.h = shown;
+        }
         for tile in tiled_sprites(p, r, (r.x, r.y), 2, self.layer) {
             self.buf.add_sprite(tile);
         }
@@ -777,6 +897,12 @@ impl<'a> Kit<'a> {
                 Piece::QuietDown,
                 Ink::ButtonQuiet,
                 Ink::Parchment,
+                Cast::Pressed,
+            ),
+            (Press::Danger, held) => (
+                if held { Piece::QuietDown } else { Piece::Quiet },
+                Ink::ButtonQuiet,
+                Ink::Danger,
                 Cast::Pressed,
             ),
             (Press::Off, _) => (Piece::Off, Ink::ButtonOff, Ink::Ash, Cast::Pressed),
@@ -873,6 +999,52 @@ impl<'a> Kit<'a> {
     }
 }
 
+/// Who a portrait is of, and how it stands ([`Kit::portrait`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Portrait<'a> {
+    /// Its picture's id: a creature's, or `you`.
+    pub id: &'a str,
+    /// The place behind it.
+    pub place: &'a str,
+    /// The icon that stands in for it.
+    pub icon: &'a str,
+    /// How far it is from its place.
+    pub off: i32,
+    /// A blow lands on it now.
+    pub struck: bool,
+    /// It is down, or gone.
+    pub spent: bool,
+}
+
+/// `iron` coins by kind, the largest first: how many, how wide its coin is
+/// and its inks; one iron's when there is none.
+fn purse(iron: u64) -> Vec<(u64, i32, [Ink; 3])> {
+    const STEP: u64 = crate::fmt::COIN_STEP;
+    let kinds = [
+        (
+            iron / (STEP * STEP * STEP),
+            20,
+            [Ink::HeatTip, Ink::QlGold, Ink::Button],
+        ),
+        (
+            iron / (STEP * STEP) % STEP,
+            18,
+            [Ink::HeatTip, Ink::QlBlue, Ink::Edge],
+        ),
+        (
+            iron / STEP % STEP,
+            18,
+            [Ink::Glint, Ink::Button, Ink::Heat4],
+        ),
+        (iron % STEP, 16, [Ink::Iron, Ink::Dim, Ink::Edge]),
+    ];
+    let mut shown: Vec<_> = kinds.into_iter().filter(|&(n, ..)| n > 0).collect();
+    if shown.is_empty() {
+        shown.push(kinds[3]);
+    }
+    shown
+}
+
 /// Whether `ink` is one of vellum's.
 const fn on_vellum(ink: Ink) -> bool {
     matches!(
@@ -944,6 +1116,18 @@ mod tests {
         paint(&mut kit);
         buf.seal();
         buf
+    }
+
+    #[test]
+    fn a_purse_counts_each_coin_the_largest_first() {
+        let counts = |iron| purse(iron).iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(counts(0), [0]);
+        assert_eq!(counts(1_32_57), [1, 32, 57]);
+        assert_eq!(counts(5_00), [5]);
+        painted(None, |kit| {
+            let end = kit.coins(Face::Body, 1_32_57, (16, 16), Ink::Ochre);
+            assert_eq!(end - 16, kit.coins_width(Face::Body, 1_32_57));
+        });
     }
 
     #[test]

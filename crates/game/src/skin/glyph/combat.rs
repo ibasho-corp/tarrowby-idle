@@ -21,7 +21,7 @@ use crate::pages::combat::{
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, widget};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Press, Rim, Skin, Tone, motion, widget};
 use crate::view::ScrollView;
 
 /// The areas' column, in cells.
@@ -42,8 +42,17 @@ const TRAY: i32 = 56;
 /// The spoils' heading and the last kill's line.
 const SPOILS_TOP: i32 = 46;
 /// The character's picture.
+// check-text: not player text, a portrait's id
+pub const YOU: &str = "you";
+/// The icon that stands in for it.
 // check-text: not player text, an icon id
-const YOU: &str = "page.character";
+pub const YOU_ICON: &str = "page.character";
+/// The place a fight is in.
+// check-text: not player text, a portrait's id
+const WILD: &str = "place.wild";
+/// The ticks a figure is white as a blow lands on it, and those the blow's
+/// cut shows for.
+const FLASH_TICKS: (u32, u32) = (6, 16);
 /// The picture of no foe.
 // check-text: not player text, an icon id
 const NOBODY: &str = "page.combat";
@@ -138,12 +147,12 @@ fn areas(kit: &mut Kit<'_>, view: &CombatView, scroll: ScrollView, r: PxRect) {
     };
     for (i, area) in view.areas.iter().enumerate() {
         if let Some(r) = at(0) {
-            area_strap(kit, area, &view.any, r);
+            area_strap(kit, area, &view.any, view.able, r);
             kit.buf.hit(r, widget::CREATURE, combat::target(i, 0));
         }
         for (n, foe) in area.foes.iter().enumerate() {
             if let Some(r) = at(INSET) {
-                foe_strap(kit, foe, area.locked.is_none(), r);
+                foe_strap(kit, foe, area.locked.is_none() && view.able, r);
                 kit.buf.hit(r, widget::CREATURE, combat::target(i, n + 1));
             }
         }
@@ -153,7 +162,7 @@ fn areas(kit: &mut Kit<'_>, view: &CombatView, scroll: ScrollView, r: PxRect) {
 /// An area's strap: its picture, its name, and why it is locked or that a
 /// click fights any of its creatures.
 // check-text: not a data name, the view's words in the player's language
-fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, r: PxRect) {
+fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, able: bool, r: PxRect) {
     let locked = area.locked.is_some();
     let side = if r.h > 50 { 48 } else { 32 };
     let picture = Rect::new(r.x, r.y + (r.h - side) / 2, side, side);
@@ -175,7 +184,11 @@ fn area_strap(kit: &mut Kit<'_>, area: &AreaRow, any: &str, r: PxRect) {
     let w = kit.button_width(any) + S2;
     let tag = Rect::new(right - w, r.y + (r.h - 30) / 2, w, 30);
     kit.tag(tag, area.any);
-    let lit = if area.any { Ink::Ochre } else { Ink::Tan };
+    let lit = match (able, area.any) {
+        (false, _) => Ink::Dim,
+        (true, true) => Ink::Ochre,
+        (true, false) => Ink::Tan,
+    };
     let y = kit.middle(Face::Action, tag) - 1;
     kit.text_center(Face::Action, any, tag, y, lit);
     let name = kit.fitted(Face::Name, &area.name, tag.x - S2 - x);
@@ -245,13 +258,59 @@ fn jolt(view: &CombatView, mine: bool) -> i32 {
     to * (lean - back) / 2 * 2
 }
 
-/// A portrait: the picture `icon` large in its tray at `(x, y)`, `off` its
-/// place, dimmed when `spent`.
-fn portrait(kit: &mut Kit<'_>, icon: &str, spent: bool, (x, y): (i32, i32), off: i32) {
-    let tray = Rect::new(x, y, PORTRAIT, PORTRAIT);
-    kit.tray(tray, Rim::Common);
-    let side = PORTRAIT - 8;
-    kit.icon(icon, spent, Rect::new(x + 4 + off, y + 4, side, side));
+/// The portrait of `id` (`icon` stands in for it) at `(x, y)` before the
+/// wood, `off` its place, dimmed when `spent`; white as `blow` lands on it,
+/// its cut across it.
+fn portrait(
+    kit: &mut Kit<'_>,
+    (id, icon): (&str, &str),
+    spent: bool,
+    (x, y): (i32, i32),
+    off: i32,
+    blow: Option<&BlowView>,
+) {
+    let r = Rect::new(x, y, PORTRAIT, PORTRAIT);
+    let hit = blow.filter(|b| b.hit);
+    kit.portrait(
+        Portrait {
+            id,
+            place: WILD,
+            icon,
+            off,
+            struck: hit.is_some_and(|b| b.age < FLASH_TICKS.0),
+            spent,
+        },
+        r,
+    );
+    if let Some(blow) = hit.filter(|b| b.age < FLASH_TICKS.1) {
+        cut(kit, blow, r);
+    }
+}
+
+/// The cut of `blow` across the portrait `r`: a bright stroke that runs
+/// down it and thins out, two when it hit hard.
+fn cut(kit: &mut Kit<'_>, blow: &BlowView, r: PxRect) {
+    let whole = 44;
+    let to = motion::ease_out(blow.age, FLASH_TICKS.1 / 2, whole);
+    let from = motion::ease_out(blow.age.saturating_sub(5), FLASH_TICKS.1, whole);
+    let way = if blow.mine { 1 } else { -1 };
+    let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+    for stroke in 0..if blow.crit { 2 } else { 1 } {
+        for step in from..to {
+            // It bows, and is thickest in its middle.
+            let curve = (step - whole / 2) * (step - whole / 2) / 40;
+            let thick = (6 - (step - whole / 2).abs() / 4).max(2) / 2 * 2;
+            let x = cx + way * ((step - whole / 2) * 2 - curve) + stroke * 18;
+            let y = cy + (step - whole / 2) * 2 - stroke * 10;
+            let at = Rect::new(x / 2 * 2, y / 2 * 2, thick + 2, thick);
+            let ink = if step % 5 == 0 {
+                Ink::Heat1
+            } else {
+                Ink::HeatTip
+            };
+            kit.fill(at, ink);
+        }
+    }
 }
 
 /// The wounds of `blow` rising over the portrait at `(x, y)`: large when
@@ -384,7 +443,15 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         Patch::Rest
     };
     let (at, inside) = fighter(kit, &you.title, patch, r);
-    portrait(kit, YOU, view.dead.is_some(), at, jolt(view, true));
+    let struck = latest(view, false, FLASH_TICKS.1);
+    portrait(
+        kit,
+        (YOU, YOU_ICON),
+        view.dead.is_some(),
+        at,
+        jolt(view, true),
+        struck,
+    );
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
     if let Some(weapon) = &you.weapon {
@@ -437,7 +504,9 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
         let y = inside.y - S1 + 6;
         kit.text_right(Face::Note, prefix, inside.x + inside.w, y, Ink::Tan);
     }
-    portrait(kit, &foe.icon.id, false, at, jolt(view, false));
+    let struck = latest(view, true, FLASH_TICKS.1);
+    let who = (foe.id.as_str(), foe.icon.id.as_str());
+    portrait(kit, who, false, at, jolt(view, false), struck);
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
     if let Some(ThreatView { level, word }) = &foe.threat {
@@ -463,8 +532,9 @@ fn between(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, r: PxRect) {
     let fallen = fight.fallen.as_ref();
     let name = fallen.map_or(fight.area.as_str(), |f| f.name.as_str());
     let (at, inside) = fighter(kit, name, Patch::Locked, r);
-    let icon = fallen.map_or(NOBODY, |f| f.icon.id.as_str());
-    portrait(kit, icon, true, at, 0);
+    let who = fallen.map_or(("", NOBODY), |f| (f.id.as_str(), f.icon.id.as_str()));
+    let struck = latest(view, true, FLASH_TICKS.1);
+    portrait(kit, who, true, at, 0, struck);
     if fallen.is_some() {
         let x = at.0 + PORTRAIT + GAP;
         kit.text(Face::Head, &view.slain, x, at.1 - S1, Ink::Tan);
@@ -491,9 +561,7 @@ fn alone(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let inside = Rect::new(r.x + PAD, r.y + PAD, r.w - 2 * PAD, r.h - 2 * PAD);
     let x = inside.x + (inside.w - PORTRAIT) / 2;
     let tray = Rect::new(x, inside.y + S2, PORTRAIT, PORTRAIT);
-    kit.tray(tray, Rim::Empty);
-    let icon = Rect::new(tray.x + 36, tray.y + 36, PORTRAIT - 72, PORTRAIT - 72);
-    kit.icon(NOBODY, true, icon);
+    portrait(kit, ("", NOBODY), false, (tray.x, tray.y), 0, None);
     let low = Rect::new(
         inside.x,
         tray.y + PORTRAIT + S3,
@@ -505,6 +573,15 @@ fn alone(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         return;
     }
     let mut y = low.y;
+    if let Some(wait) = &view.healing {
+        let [words, how] = &view.healing_text;
+        kit.text_center(Face::Name, &view.idle, inside, y - S2, Ink::Danger);
+        let r = Rect::new(inside.x, y + 20, inside.w, 0);
+        waiting(kit, words, wait, r);
+        let under = Rect::new(inside.x, r.y + LINE + METER + S1, inside.w, 40);
+        kit.text_wrapped(Face::Note, how, under, Ink::Dim);
+        return;
+    }
     for line in kit.lines(Face::Body, &view.idle, low.w) {
         kit.text_center(Face::Body, &line, low, y, Ink::Tan);
         y += kit.line_height(Face::Body);
