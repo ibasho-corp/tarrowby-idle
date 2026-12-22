@@ -34,6 +34,11 @@ shots='
 title||0
 woodcutting||0.2
 woodcutting-running|click_card_0|9
+kit|look_kit|0.5
+hover-card|look_over_card_1|0.2
+hover-row|look_over_sidebar_2|0.2
+held-button|look_held_header_1|0.2
+woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
 mining-running|click_sidebar_mining__card_0|3
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2

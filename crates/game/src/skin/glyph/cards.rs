@@ -10,11 +10,11 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 
 use super::scroll::{BAR_COLS, height};
-use super::shell::{cols, print_to};
+use super::shell::print_to;
 use crate::pages::cards::{CardView, CardsView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
+use crate::skin::{FrameKind, Ink, Kit, Look, Skin, icon_over, target, widget};
 use crate::view::{Level, ScrollView, TabView};
 
 /// Cards to a row.
@@ -23,13 +23,10 @@ pub const PER_ROW: i32 = 3;
 pub const CARD_ROWS: i32 = 9;
 /// A card's icon, in cells: 64 pixels square.
 const ICON: (i32, i32) = (8, 4);
-/// The tab row and the rule under it.
+/// The tabs' rows.
 pub const TAB_ROWS: i32 = 2;
-/// Between two tabs.
-const TAB_GAP: i32 = 2;
 
-/// Paints the tabs in the top row of `region` and a rule under them:
-/// the tab shown in ochre, underlined; each a `TAB` hit.
+/// Paints the tabs over `region` (two rows), each a `TAB` hit.
 pub fn tab_row(
     skin: &dyn Skin,
     tabs: &[TabView],
@@ -37,27 +34,9 @@ pub fn tab_row(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let (y, end) = (region.cells.y, region.right());
-    let rule: String =
-        std::iter::repeat_n('─', usize::try_from(region.cells.w.max(0)).unwrap_or(0)).collect();
-    buf.print_fg(region.cells.x, y + 1, &rule, look.ink(Ink::Edge));
-    let mut x = region.cells.x + 1;
-    for (i, tab) in tabs.iter().enumerate() {
-        let w = cols(&tab.label).min(end - x);
-        if w <= 0 {
-            break;
-        }
-        let r = Region::new(Rect::new(x, y, w, 1), region.cell);
-        let ink = if tab.current { Ink::Ochre } else { Ink::Dim };
-        print_to(buf, x, y, end, &tab.label, look.ink(ink));
-        if tab.current {
-            let px = r.px();
-            let under = Rect::new(px.x, px.y + px.h - 2, px.w, 2);
-            skin.bar(under, 1, 1, Ink::Ochre, look, buf);
-        }
-        target(buf, &r, widget::TAB, u32::try_from(i).unwrap_or(u32::MAX));
-        x += w + TAB_GAP;
-    }
+    let r = region.px();
+    let named = tabs.iter().map(|tab| (tab.label.as_str(), tab.current));
+    Kit::new(skin, look, buf).tabs(named, (r.x, r.y - 6), r.x + r.w);
 }
 
 /// How many rows of cards the page's inside `region` shows, and how many
@@ -86,7 +65,7 @@ pub fn paint(
     };
     tab_row(skin, &view.tabs, tabs, look, buf);
     let per_row = usize::try_from(PER_ROW).unwrap_or(1);
-    super::scroll::paint(Bar::Page, scroll, grid, look, buf);
+    super::scroll::paint(skin, Bar::Page, scroll, grid, look, buf);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     // The bar's cells are kept free, so a card is as wide without one.
     let card_w = (grid.cells.w - BAR_COLS - (PER_ROW - 1)) / PER_ROW;

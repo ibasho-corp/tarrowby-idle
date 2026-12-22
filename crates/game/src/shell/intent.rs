@@ -21,6 +21,7 @@ use crate::view::{
     ShrineView,
 };
 
+use super::layout::Head;
 use super::modal::{ConfirmOpen, QuantityOpen};
 use super::state::UiState;
 
@@ -132,7 +133,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
     let fmt = Fmt::of(text.ctx());
     match page {
         PageRef::Bank => {
-            let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx()).page);
+            let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx(), Head::Plain).page);
             PageView::Bank(Box::new(bank::build(sim, ui, text, &fmt, &layout)))
         }
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),

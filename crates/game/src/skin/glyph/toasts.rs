@@ -1,7 +1,8 @@
-//! The glyph skin's toasts, floaters and log page: the toasts stacked up
-//! from the bottom of their corner in a quiet frame, each its own
-//! `TOAST` hit, their ink by kind and dim as they end; the floaters rising
-//! above them; and the log's lines down the log page.
+//! The painters of the toasts, the floaters and the log page: the toasts
+//! leather tags stacked up from the bottom of their corner, each its own
+//! `TOAST` hit, their ink by kind and quiet as they end; the floaters, a
+//! gain each, rising over the page's place; and the log's lines down the
+//! log page.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
@@ -9,14 +10,23 @@ use super::scroll::height;
 use super::shell::print_to;
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::skin::space::{PAD, S2};
+use crate::skin::{Face, Ink, Kit, Look, Skin, motion, widget};
 use crate::view::ScrollView;
 use crate::view::overlay::{FloaterView, LogView, ToastKind, ToastView};
 
 /// The ticks before its end that a toast dims.
 const FADE_TICKS: u32 = 30;
-/// The rows a floater rises over its life.
-const RISE_ROWS: u32 = 4;
+/// How far a floater rises over its life, in pixels.
+const RISE: i32 = 32;
+/// Where the floaters rise, from the head's left: past its skill's bar.
+const GAIN_X: i32 = 456;
+/// From one toast to the next, in pixels: two rows.
+const STEP: i32 = 32;
+/// How far a toast slides in from, and the ticks it takes.
+const SLIDE: i32 = 32;
+/// The ticks a toast slides for.
+const SLIDE_TICKS: u32 = 12;
 
 /// The ink of a toast of `kind`.
 fn ink(kind: ToastKind) -> Ink {
@@ -29,7 +39,8 @@ fn ink(kind: ToastKind) -> Ink {
     }
 }
 
-/// Paints `toasts` at the foot of `region`, the newest lowest.
+/// Paints `toasts` up from the foot of `region`, the newest lowest: each
+/// a tag as wide as its words against the region's right edge.
 pub fn paint(
     skin: &dyn Skin,
     toasts: &[ToastView],
@@ -37,52 +48,57 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let r = region.cells;
-    let shown = usize::try_from((r.h - 2).max(0))
-        .unwrap_or(0)
-        .min(toasts.len());
-    if shown == 0 || r.w < 4 {
-        return;
-    }
-    let rows = i32::try_from(shown).unwrap_or(0);
-    let frame = Region::new(
-        Rect::new(r.x, r.y + r.h - rows - 2, r.w, rows + 2),
-        region.cell,
-    );
-    skin.frame(FrameKind::Card, &frame, look, buf);
+    let r = region.px();
+    let shown = usize::try_from(r.h / STEP).unwrap_or(0).min(toasts.len());
     let first = toasts.len() - shown;
-    for (row, (i, toast)) in toasts.iter().enumerate().skip(first).enumerate() {
-        let y = frame.cells.y + 1 + i32::try_from(row).unwrap_or(0);
+    let mut kit = Kit::new(skin, look, buf).over();
+    let mut y = r.y + r.h - STEP * i32::try_from(shown).unwrap_or(0);
+    for (i, toast) in toasts.iter().enumerate().skip(first) {
+        let words = kit.fitted(Face::Body, &toast.text, r.w - 2 * PAD);
+        let w = kit.width(Face::Body, &words) / 2 * 2 + 2 * PAD;
+        // It comes in from the right, and goes quiet as it ends.
+        let slid = SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE);
+        let at = Rect::new(r.x + r.w - w + slid, y, w, STEP - 2);
+        kit.tag(at, true);
+        if toast.kind == ToastKind::Rare {
+            kit.spark(at.x + S2, at.y + at.h / 2);
+        }
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
-        let color = look.ink(if ending { Ink::Dim } else { ink(toast.kind) });
-        print_to(buf, r.x + 2, y, r.x + r.w - 2, &toast.text, color);
-        let line = Region::new(Rect::new(r.x, y, r.w, 1), region.cell);
-        target(
-            buf,
-            &line,
-            widget::TOAST,
-            u32::try_from(i).unwrap_or(u32::MAX),
-        );
+        let ink = if ending { Ink::Tan } else { ink(toast.kind) };
+        let top = kit.middle(Face::Body, at);
+        kit.text(Face::Body, &words, at.x + PAD, top, ink);
+        let item = u32::try_from(i).unwrap_or(u32::MAX);
+        kit.buf.hit(at, widget::TOAST, item);
+        y += STEP;
     }
 }
 
-/// Paints `floaters` rising from the row above `below`, inside `page`.
+/// Paints `floaters` rising through the head `head`, over the page's
+/// place: those of one moment one over the other, three at most.
 pub fn floaters(
+    skin: &dyn Skin,
     floaters: &[FloaterView],
-    page: &Region,
-    below: &Region,
+    head: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let p = page.cells;
-    let x = below.cells.x + 1;
+    let r = head.px();
+    let mut kit = Kit::new(skin, look, buf).over();
+    let mut stacked = 0;
+    let mut last = None;
     for floater in floaters {
-        let risen = floater.age.saturating_mul(RISE_ROWS) / floater.life.max(1);
-        let y = below.cells.y - 1 - i32::try_from(risen).unwrap_or(0);
-        if y <= p.y || y >= p.y + p.h {
+        stacked = if last == Some(floater.age) {
+            stacked + 1
+        } else {
+            0
+        };
+        last = Some(floater.age);
+        if stacked > 2 {
             continue;
         }
-        print_to(buf, x, y, p.x + p.w - 1, &floater.text, look.ink(Ink::Moss));
+        let risen = motion::rise(floater.age, floater.life, RISE);
+        let y = r.y + r.h - 56 - risen - stacked * 24;
+        kit.text_on_scene(Face::Name, &floater.text, r.x + GAIN_X, y, Ink::Moss);
     }
 }
 
@@ -99,6 +115,7 @@ pub fn log_rows(view: &LogView, body: &Region) -> (usize, usize) {
 /// Paints the log page's `view` inside `region` (the page's frame), its
 /// lines scrolled by `scroll`.
 pub fn log(
+    skin: &dyn Skin,
     view: &LogView,
     scroll: ScrollView,
     region: &Region,
@@ -132,7 +149,7 @@ pub fn log(
     }
     let list = Rect::new(r.x, r.y + LOG_TOP, r.w, r.h - LOG_TOP);
     let list = Region::new(list, inner.cell);
-    let list = super::scroll::paint(Bar::Page, scroll, &list, look, buf);
+    let list = super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf);
     let lines = view.lines.iter().skip(usize::from(scroll.first));
     for (line, y) in lines.zip(list.cells.y..list.bottom()) {
         print_to(buf, r.x + 1, y, list.right(), line, look.ink(Ink::Text));

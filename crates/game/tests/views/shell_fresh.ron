@@ -86,7 +86,7 @@
         ],
         scroll: (
             first: 0,
-            shown: 38,
+            shown: 16,
             of: 6,
         ),
         chars: [
@@ -259,7 +259,7 @@
     )),
     scroll: (
         first: 0,
-        shown: 4,
+        shown: 3,
         of: 1,
     ),
     hint: "",
@@ -267,4 +267,5 @@
     floaters: [],
     modal: None,
     hover: None,
+    held: false,
 )

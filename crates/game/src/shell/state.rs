@@ -23,6 +23,8 @@ pub struct UiState {
     pub tabs: BTreeMap<PageRef, u8>,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
+    /// Whether the pointer holds it down.
+    pub held: bool,
     /// The scroll bar's thumb the pointer holds.
     pub grab: Option<Grab>,
     /// The rows the sidebar is scrolled by.
@@ -62,6 +64,7 @@ impl UiState {
             page,
             tabs: BTreeMap::new(),
             hover: None,
+            held: false,
             grab: None,
             sidebar_scroll: 0,
             folded: BTreeSet::new(),

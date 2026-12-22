@@ -103,7 +103,7 @@
         ),
     ],
     cols: 8,
-    rows: 7,
+    rows: 6,
     used: (4, 24),
     used_text: "4 of 24 slots",
     value: "sellable for 46i",

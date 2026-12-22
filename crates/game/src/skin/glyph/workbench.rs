@@ -72,7 +72,7 @@ fn paint_list(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let list = super::scroll::paint(Bar::Page, scroll, list, look, buf);
+    let list = super::scroll::paint(skin, Bar::Page, scroll, list, look, buf);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
         let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * RECIPE_ROWS;
@@ -213,5 +213,12 @@ fn paint_detail(
         );
         skin.bar(at, done, of, Ink::Ochre, look, buf);
     }
-    button(&d.button, (x, foot, end), (widget::BUTTON, 0), look, buf);
+    button(
+        skin,
+        &d.button,
+        (x, foot, end),
+        (widget::BUTTON, 0),
+        look,
+        buf,
+    );
 }

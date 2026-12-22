@@ -4,7 +4,7 @@
 //! picker in the page's middle (`MODAL`, one per button) with its close
 //! mark, the page dimmed under it.
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect};
+use shuyi::prelude::{GlyphBuffer, Rect};
 
 use super::modal::{DIM, close_mark};
 use super::shell::{button, cols, print_to};
@@ -12,7 +12,7 @@ use crate::pages::shop::{OfferView, ShopView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
+use crate::skin::{FrameKind, Ink, Kit, Look, Skin, icon_over, target, widget};
 use crate::view::ScrollView;
 
 /// The price column's width.
@@ -46,29 +46,16 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     let inner = page.framed();
-    let parts = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
+    let parts = inner.split_rows(&[Size::Cells(2), Size::Cells(1), Size::Fill]);
     let top = parts[0].cells;
-    let mut x = top.x;
-    for (i, tab) in view.tabs.iter().enumerate() {
-        let w = cols(&tab.label) + 2;
-        let cells = Region::new(Rect::new(x, top.y, w, 1), inner.cell);
-        let shown = usize::from(view.tab) == i;
-        let ink = if shown {
-            buf.fill_rect(
-                cells.cells,
-                Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Ochre)),
-            );
-            Ink::Ground
-        } else {
-            Ink::Text
-        };
-        buf.print_fg(x + 1, top.y, &tab.label, look.ink(ink));
-        target(buf, &cells, widget::TAB, u32::try_from(i).unwrap_or(0));
-        x += w + 1;
-    }
+    let px = parts[0].px();
+    let named = (0..).zip(&view.tabs);
+    let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
+    let mut kit = Kit::new(skin, look, buf);
+    let x = kit.tabs(named, (px.x, px.y - 2), px.x + px.w) / inner.cell.0;
     let coins_x = (top.x + top.w - cols(&view.coins)).max(x);
     buf.print_fg(coins_x, top.y, &view.coins, look.ink(Ink::Ochre));
-    let list = super::scroll::paint(Bar::Page, scroll, &parts[2], look, buf);
+    let list = super::scroll::paint(skin, Bar::Page, scroll, &parts[2], look, buf);
     let first = usize::from(scroll.first);
     let shown = usize::from(scroll.shown);
     for (i, offer) in view.offers.iter().enumerate().skip(first).take(shown) {
@@ -86,7 +73,7 @@ pub fn paint(
         let r = page.centered(PICK.0, PICK.1);
         skin.frame(FrameKind::Modal, &r, look, buf);
         target(buf, &r, widget::MODAL, hit::BOX);
-        close_mark(&pick.close, &r, look, buf);
+        close_mark(&mut Kit::new(skin, look, buf), &pick.close, r.px());
         let inner = r.inset(1);
         let (x, end) = (inner.cells.x + 1, inner.right());
         print_to(buf, x, inner.cells.y, end, &pick.name, look.ink(Ink::Ochre));
@@ -102,7 +89,7 @@ pub fn paint(
         let y = inner.bottom() - 2;
         for (i, b) in pick.buttons.iter().enumerate() {
             let item = u32::try_from(i).unwrap_or(hit::BOX);
-            bx = button(b, (bx, y, end), (widget::MODAL, item), look, buf) + 1;
+            bx = button(skin, b, (bx, y, end), (widget::MODAL, item), look, buf) + 1;
         }
     }
 }

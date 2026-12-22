@@ -38,9 +38,9 @@ pub fn paint(
     print_to(buf, x, y, end, &view.save_title, look.ink(Ink::Parchment));
     y += 2;
     let hit = |item| (widget::BUTTON, item);
-    let after = button(&view.export, (x, y, end), hit(EXPORT), look, buf);
+    let after = button(skin, &view.export, (x, y, end), hit(EXPORT), look, buf);
     if let Some(import) = &view.import {
-        button(import, (after + GAP, y, end), hit(IMPORT), look, buf);
+        button(skin, import, (after + GAP, y, end), hit(IMPORT), look, buf);
     }
     y += 1;
     for (line, ink) in [
@@ -122,12 +122,19 @@ fn volume(
     };
     let less = mark(LESS, row.value > 0);
     let at = x + LABEL_COLS;
-    let at = button(&less, (at, y, end), (widget::BUTTON, item), look, buf) + 1;
+    let at = button(skin, &less, (at, y, end), (widget::BUTTON, item), look, buf) + 1;
     let bar = cell_bar(buf.spec().cell_px(), at, y, BAR_COLS);
     let (value, of) = (u32::from(row.value), u32::from(row.of));
     skin.bar(bar, value, of, Ink::Moss, look, buf);
     let more = mark(MORE, row.value < row.of);
     let at = at + BAR_COLS + 1;
-    let at = button(&more, (at, y, end), (widget::BUTTON, item + 1), look, buf);
+    let at = button(
+        skin,
+        &more,
+        (at, y, end),
+        (widget::BUTTON, item + 1),
+        look,
+        buf,
+    );
     print_to(buf, at + 1, y, end, &row.text, look.ink(Ink::Parchment));
 }

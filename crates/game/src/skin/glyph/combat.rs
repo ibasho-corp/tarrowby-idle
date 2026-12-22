@@ -100,7 +100,7 @@ fn areas(
     let top = r.cells.y + AREAS_TOP;
     let list = Rect::new(r.cells.x, top, r.cells.w, (r.bottom() - top).max(0));
     let list = Region::new(list, r.cell);
-    let r = &super::scroll::paint(Bar::Page, scroll, &list, look, buf);
+    let r = &super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf);
     let end = r.right();
     let shown = |y: i32, h: i32| y >= top && y + h <= r.bottom();
     let mut y = top - i32::from(scroll.first);
@@ -251,7 +251,7 @@ fn panel(skin: &dyn Skin, view: &CombatView, r: &Region, look: &Look, buf: &mut 
     print_to(buf, x, y + 1, end, &view.kills, look.ink(Ink::Dim));
     if y + 3 < r.bottom() {
         let hit = (widget::BUTTON, combat::FLEE);
-        button(&view.flee, (x, y + 3, end), hit, look, buf);
+        button(skin, &view.flee, (x, y + 3, end), hit, look, buf);
     }
 }
 

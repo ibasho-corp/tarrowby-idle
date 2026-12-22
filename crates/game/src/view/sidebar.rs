@@ -100,8 +100,11 @@ pub enum RowRef {
     Fixed(PageRef),
 }
 
-/// The sidebar's parts inside its frame: the title row, the list, and the
-/// footer of `footer` characteristic rows under a rule.
+/// The least and the most a row of the sidebar's list is tall, in pixels.
+pub const ROW_PX: (i32, i32) = (24, 36);
+
+/// The sidebar's parts: the title over a rule, the list, and the
+/// characteristics side by side under another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SidebarParts {
     /// The game's name.
@@ -115,16 +118,14 @@ pub struct SidebarParts {
 }
 
 impl SidebarParts {
-    /// The parts of the sidebar `region`, with `footer` characteristic
-    /// rows.
-    pub fn of(region: &Region, footer: usize) -> SidebarParts {
-        let footer = i32::try_from(footer).unwrap_or(0);
-        let rows = region.framed().split_rows(&[
-            Size::Cells(1),
+    /// The parts of the sidebar `region`.
+    pub fn of(region: &Region) -> SidebarParts {
+        let rows = region.split_rows(&[
+            Size::Cells(3),
             Size::Cells(1),
             Size::Fill,
             Size::Cells(1),
-            Size::Cells(footer),
+            Size::Cells(3),
         ]);
         let get = |i: usize| {
             rows.get(i)
@@ -139,9 +140,17 @@ impl SidebarParts {
         }
     }
 
-    /// How many rows the list shows.
-    pub fn list_rows(&self) -> usize {
-        usize::try_from(self.list.cells.h.max(0)).unwrap_or(0)
+    /// How tall a row of the list is, of `rows`, in pixels: as tall as
+    /// lets them all show, between [`ROW_PX`]'s bounds.
+    pub fn row_px(&self, rows: usize) -> i32 {
+        let rows = i32::try_from(rows).unwrap_or(i32::MAX).max(1);
+        let fits = self.list.px().h / rows / 2 * 2;
+        fits.clamp(ROW_PX.0, ROW_PX.1)
+    }
+
+    /// How many of its `rows` the list shows.
+    pub fn list_rows(&self, rows: usize) -> usize {
+        usize::try_from(self.list.px().h / self.row_px(rows)).unwrap_or(0)
     }
 }
 
@@ -483,13 +492,17 @@ mod tests {
     }
 
     #[test]
-    fn the_parts_fill_the_sidebar_inside_its_frame() {
-        let region = Region::new(Rect::new(0, 0, 28, 45), (6, 12));
-        let parts = SidebarParts::of(&region, 3);
-        assert_eq!(parts.title.cells, Rect::new(2, 1, 24, 1));
-        assert_eq!(parts.list.cells, Rect::new(2, 3, 24, 37));
-        assert_eq!(parts.rule.cells.y, 40);
-        assert_eq!(parts.footer.cells, Rect::new(2, 41, 24, 3));
-        assert_eq!(parts.list_rows(), 37);
+    fn the_parts_fill_the_sidebar_and_its_rows_fit_the_list() {
+        let region = Region::new(Rect::new(0, 0, 28, 45), (8, 16));
+        let parts = SidebarParts::of(&region);
+        assert_eq!(parts.title.cells, Rect::new(0, 0, 28, 3));
+        assert_eq!(parts.list.cells, Rect::new(0, 4, 28, 37));
+        assert_eq!(parts.rule.cells.y, 41);
+        assert_eq!(parts.footer.cells, Rect::new(0, 42, 28, 3));
+        // 592 pixels: few rows are as tall as they get, more shrink to
+        // fit, and past what fits at the least height the list scrolls.
+        assert_eq!((parts.row_px(12), parts.list_rows(12)), (36, 16));
+        assert_eq!((parts.row_px(20), parts.list_rows(20)), (28, 21));
+        assert_eq!((parts.row_px(45), parts.list_rows(45)), (24, 24));
     }
 }

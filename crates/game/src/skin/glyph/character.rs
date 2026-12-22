@@ -7,23 +7,43 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 
 use super::cards::{TAB_ROWS, tab_row};
+use super::scroll::height;
 use super::sheet::skill_line;
 use super::shell::{cols, print_to};
 use crate::pages::character::{CharGroup, CharacterBody, CharacterView};
 use crate::shell::layout::{Region, Size};
+use crate::shell::scroll::Bar;
 use crate::skin::{Ink, Look, Skin};
+use crate::view::ScrollView;
 
 /// A set of characteristics' width, in cells.
 const SET_COLS: i32 = 30;
+/// The tree's columns.
+const TREE: usize = 3;
 /// A column of the tree, in cells, with its gap.
-const TREE_COLS: i32 = 32;
+const TREE_COLS: i32 = 41;
 /// The gap after a tree column.
 const GAP: i32 = 1;
 
-/// Paints `view` in `body` (the page's inside).
+/// How many rows of the tree the page's inside `body` shows, and how many
+/// its columns take; the other tabs are all shown.
+pub fn rows(view: &CharacterView, body: &Region) -> (usize, usize) {
+    match &view.body {
+        CharacterBody::Tree(rows) => {
+            let tabs = usize::try_from(TAB_ROWS).unwrap_or(0);
+            let shown = height(body).saturating_sub(tabs);
+            (shown, rows.len().div_ceil(TREE))
+        }
+        _ => (0, 0),
+    }
+}
+
+/// Paints `view` in `body` (the page's inside), its tree scrolled by
+/// `scroll`.
 pub fn paint(
     skin: &dyn Skin,
     view: &CharacterView,
+    scroll: ScrollView,
     body: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -36,14 +56,16 @@ pub fn paint(
     match &view.body {
         CharacterBody::Characteristics(sets) => characteristics(sets, rest, look, buf),
         CharacterBody::Tree(rows) => {
-            let height = usize::try_from(rest.cells.h.max(1)).unwrap_or(1);
-            for (n, column) in rows.chunks(height).enumerate() {
+            super::scroll::paint(skin, Bar::Page, scroll, rest, look, buf);
+            let tall = rows.len().div_ceil(TREE).max(1);
+            let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+            for (n, column) in rows.chunks(tall).enumerate() {
                 let x = rest.cells.x + i32::try_from(n).unwrap_or(i32::MAX / 2) * TREE_COLS;
                 if x >= rest.right() {
                     return;
                 }
                 let w = (TREE_COLS - GAP).min(rest.right() - x);
-                for (i, skill) in column.iter().enumerate() {
+                for (i, skill) in column.iter().skip(first).take(shown).enumerate() {
                     let y = rest.cells.y + i32::try_from(i).unwrap_or(0);
                     let r = Region::new(Rect::new(x, y, w, 1), rest.cell);
                     skill_line(skin, skill, &r, look, buf);

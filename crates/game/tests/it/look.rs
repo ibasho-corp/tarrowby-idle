@@ -135,3 +135,33 @@ fn the_sample_panel_looks_as_kept() {
          and read it:\n{snapshot}"
     );
 }
+
+/// Every page and its words fit: no run of letters in the shell is cut or
+/// past the frame, on every page of the sidebar.
+#[test]
+fn no_word_of_the_shell_is_cut_on_any_page() {
+    let mut h = crate::in_the_world();
+    let rows = |h: &crate::H| {
+        let shell = h.screen::<game::shell::Shell>();
+        shell.map_or(0, |s| s.view().sidebar.rows.len())
+    };
+    for row in 0..rows(&h) {
+        let item = u32::try_from(row).unwrap_or_else(|e| panic!("{e}"));
+        // A group's row folds: only the pages are opened.
+        let shell = h.screen::<game::shell::Shell>();
+        let kind = shell.map(|s| s.view().sidebar.rows[row].kind);
+        if kind == Some(game::view::sidebar::RowKind::Group) {
+            continue;
+        }
+        crate::click_hit(&mut h, game::skin::widget::SIDEBAR, item);
+        h.leave_pointer();
+        let buf = h.game().buffer();
+        let frame = buf.pixel_bounds();
+        assert!(!buf.texts().is_empty(), "row {row}");
+        for run in buf.texts() {
+            assert!(!run.cut, "row {row}: {:?} is cut", run.text);
+            let right = run.rect.x + run.rect.w;
+            assert!(right <= frame.w, "row {row}: {:?}", run.text);
+        }
+    }
+}

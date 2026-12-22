@@ -253,7 +253,7 @@ impl BankLayout {
     /// The bank in `page` (its frame included).
     pub fn of(page: &Region) -> Self {
         let inner = page.framed();
-        let rows = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
+        let rows = inner.split_rows(&[Size::Cells(2), Size::Cells(1), Size::Fill]);
         let top = rows[0].split_cols(&[Size::Cells(SEARCH_COLS), Size::Cells(2), Size::Fill]);
         let body = rows[2].split_cols(&[Size::Fill, Size::Cells(1), Size::Cells(DETAIL_COLS)]);
         BankLayout {

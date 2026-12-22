@@ -16,6 +16,7 @@ pub mod sidebar;
 
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
+use shuyi::ui::input::PointerInput;
 
 pub use crate::pages::bank::BankView;
 pub use crate::pages::character::CharacterView;
@@ -50,6 +51,8 @@ pub struct ShellView {
     pub modal: Option<ModalView>,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
+    /// Whether the pointer holds it down.
+    pub held: bool,
 }
 
 /// A page's body, by its layout. Every kind is declared now; each page
@@ -247,6 +250,14 @@ impl HoverRef {
             widget: hit.widget.0,
             item: hit.item,
         }
+    }
+
+    /// Whether `pointer` holds down what it is over: its press began there
+    /// and goes on.
+    pub fn held(pointer: &PointerInput) -> bool {
+        let began = pointer.down_at.filter(|_| !pointer.released);
+        let on = began.zip(pointer.over);
+        on.is_some_and(|((x, y), hit)| hit.rect.contains(x, y))
     }
 
     /// Whether `hit` is of it.

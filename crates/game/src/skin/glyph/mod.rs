@@ -19,6 +19,8 @@ pub mod sheet;
 pub mod shell;
 pub mod shop;
 pub mod sidebar;
+#[cfg(feature = "tools")]
+pub mod specimen;
 pub mod toasts;
 pub mod workbench;
 

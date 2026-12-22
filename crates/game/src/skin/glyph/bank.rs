@@ -5,23 +5,21 @@
 //! (`BUTTON`, items 1 on), and an open item menu beside its slot (`MODAL`,
 //! one per row).
 //!
-//! A slot is a card frame round its icon, its count over the icon's foot,
-//! its quality under it, and a pixel bar of its quality band along its foot, a thinner red
-//! one under it for damage; a rarity is a pixel frame in its ink, a lock a pip in the
-//! top-right corner, a new slot a pip in the top-left, the picked slot a
-//! lit ground.
+//! A slot is a tray: its rim is the item's rarity or, lit, the pick; in it
+//! the icon, the count at its top right and the quality at its foot, a red
+//! line under it for damage; a stud at its top left for what is new, a
+//! small plate for a lock.
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect};
-use shuyi::ui::frame::{Layer, Overlay};
+use shuyi::prelude::{GlyphBuffer, Rect};
 
-use super::hover::outline;
 use super::modal::close_mark;
 use super::shell::{cols, print_to};
-use crate::pages::bank::{BankLayout, BankView, SEARCH_BOX, SLOT_H, SLOT_W, SlotMark, SlotView};
+use crate::pages::bank::{BankLayout, BankView, SEARCH_BOX, SlotMark, SlotView};
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
+use crate::skin::space::{S2, S3, TAB};
+use crate::skin::{Face, FrameKind, Ink, Kit, Look, Rim, Skin, icon_over, target, widget};
 use crate::view::{ButtonView, ScrollView};
 
 /// The item menu's width in cells.
@@ -33,16 +31,6 @@ const MENU_OTHER_ROWS: i32 = 3;
 const LARGE: (i32, i32) = (12, 6);
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
-
-/// The ink of a rarity's frame, `None` for common.
-fn rarity_ink(rarity: u8) -> Option<Ink> {
-    match rarity {
-        0 => None,
-        1 => Some(Ink::QlBlue),
-        2 => Some(Ink::QlPurple),
-        _ => Some(Ink::QlGold),
-    }
-}
 
 /// Where `view`'s open item menu goes, slot `first` the first shown:
 /// beside its slot, inside the grid
@@ -79,8 +67,12 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    search(view, &layout.search, look, buf);
-    tabs(view, &layout.tabs, look, buf);
+    let mut kit = Kit::new(skin, look, buf);
+    search(&mut kit, view, &layout.search);
+    let tabs = layout.tabs.px();
+    let named = (0..).zip(&view.tabs);
+    let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
+    kit.tabs(named, (tabs.x, tabs.y - 2), tabs.x + tabs.w);
     let info = layout.info.cells;
     print_to(
         buf,
@@ -98,15 +90,18 @@ pub fn paint(
     for (n, slot) in view.slots.iter().enumerate().skip(first).take(shown) {
         let r = layout.slot(i32::try_from(n - first).unwrap_or(0));
         let under = menu.as_ref().is_some_and(|m| overlaps(m, &r));
-        paint_slot(skin, slot, &r, !under, look, buf);
-        target(buf, &r, widget::SLOT, u32::try_from(n).unwrap_or(u32::MAX));
+        let mut kit = Kit::new(skin, look, buf);
+        paint_slot(&mut kit, slot, &r, !under);
+        let px = r.px();
+        let item = u32::try_from(n).unwrap_or(u32::MAX);
+        buf.hit(Rect::new(px.x, px.y, 72, 72), widget::SLOT, item);
     }
-    super::scroll::paint(Bar::Page, scroll, &layout.grid, look, buf);
+    super::scroll::paint(skin, Bar::Page, scroll, &layout.grid, look, buf);
     detail(skin, view, &layout.detail, look, buf);
     if let (Some(menu), Some(r)) = (&view.menu, menu) {
         skin.frame(FrameKind::Modal, &r, look, buf);
         target(buf, &r, widget::MODAL, hit::BOX);
-        close_mark(&menu.close, &r, look, buf);
+        close_mark(&mut Kit::new(skin, look, buf), &menu.close, r.px());
         let i = r.inset(1).cells;
         let under = Region::new(Rect::new(i.x, i.y + 1, i.w, i.h - 1), r.cell);
         rows(&menu.rows, &under, widget::MODAL, 0, look, buf);
@@ -114,106 +109,55 @@ pub fn paint(
 }
 
 /// The search box: its words, a caret while it takes typing.
-fn search(view: &BankView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let ground = if view.searching { Ink::Lit } else { Ink::Well };
-    buf.fill_rect(
-        r.cells,
-        Cell::new(' ', look.ink(Ink::Text), look.ink(ground)),
-    );
-    let ink = if view.searching {
-        Ink::Ground
+fn search(kit: &mut Kit<'_>, view: &BankView, r: &Region) {
+    let px = r.px();
+    let at = Rect::new(px.x, px.y - 2, px.w, TAB);
+    let (rim, ink) = if view.searching {
+        (Rim::Picked, Ink::Parchment)
     } else {
-        Ink::Dim
+        (Rim::Empty, Ink::Dim)
     };
-    let end = print_to(
-        buf,
-        r.cells.x + 1,
-        r.cells.y,
-        r.right(),
-        &view.search,
-        look.ink(ink),
-    );
-    if view.searching {
-        buf.print_fg(end, r.cells.y, CARET, look.ink(Ink::Ground));
-    }
-    target(buf, r, widget::BUTTON, SEARCH_BOX);
+    kit.tray(at, rim);
+    let caret = if view.searching { CARET } else { "" };
+    let words = format!("{}{caret}", view.search);
+    let words = kit.fitted(Face::Note, &words, at.w - 2 * S3);
+    let y = kit.middle(Face::Note, at);
+    kit.text(Face::Note, &words, at.x + S3, y, ink);
+    kit.buf.hit(at, widget::BUTTON, SEARCH_BOX);
 }
 
-/// The tabs left to right, the shown one lit.
-fn tabs(view: &BankView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let mut x = r.cells.x;
-    for (i, tab) in view.tabs.iter().enumerate() {
-        let w = cols(&tab.label) + 2;
-        if x + w > r.right() {
-            break;
-        }
-        let cells = Region::new(Rect::new(x, r.cells.y, w, 1), r.cell);
-        let shown = usize::from(view.tab) == i;
-        if shown {
-            buf.fill_rect(
-                cells.cells,
-                Cell::new(' ', look.ink(Ink::Ground), look.ink(Ink::Ochre)),
-            );
-        }
-        let ink = if shown { Ink::Ground } else { Ink::Text };
-        buf.print_fg(x + 1, r.cells.y, &tab.label, look.ink(ink));
-        target(buf, &cells, widget::TAB, u32::try_from(i).unwrap_or(0));
-        x += w + 1;
-    }
-}
-
-/// One slot in `r`; its pixel marks only when `marks` (not under a menu).
-fn paint_slot(
-    skin: &dyn Skin,
-    slot: &SlotView,
-    r: &Region,
-    marks: bool,
-    look: &Look,
-    buf: &mut GlyphBuffer,
-) {
-    let inner = Rect::new(r.cells.x, r.cells.y, SLOT_W - 1, SLOT_H);
-    let cell = Region::new(inner, r.cell);
-    let kind = if slot.has(SlotMark::Selected) {
-        FrameKind::Active
+/// One slot in `r`: its tray, its rim the item's rarity, the icon, the
+/// count over its top and the quality along its foot; its marks only when
+/// `marks` (not under a menu).
+fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, r: &Region, marks: bool) {
+    let px = r.px();
+    let at = Rect::new(px.x, px.y, 72, 72);
+    let rim = if slot.has(SlotMark::Selected) {
+        Rim::Picked
     } else {
-        FrameKind::Card
+        Rim::of_rarity(slot.rarity)
     };
-    skin.frame(kind, &cell, look, buf);
-    let (x, y, end) = (inner.x + 1, inner.y + 3, inner.x + inner.w - 1);
-    let px = cell.px();
-    let icon = Rect::new(px.x, px.y + 5, px.w, 3 * r.cell.1);
-    skin.icon_in(&slot.icon.id, None, icon, look, buf);
-    let count_x = (end - cols(&slot.count)).max(x);
-    print_to(buf, x, y, end, &slot.ql, look.ink(Ink::of_ql(slot.ql_raw)));
+    kit.tray(at, rim);
+    kit.icon(&slot.icon.id, false, Rect::new(at.x + 12, at.y + 2, 48, 48));
+    let band = slot.ql_band;
+    kit.quality(Face::Note, band, &slot.ql, at.x + 4, at.y + 50);
     if !slot.count.is_empty() {
-        // Over the icon's foot, on a plate of its own so it reads.
-        let plate = Rect::new(count_x, y - 1, cols(&slot.count), 1);
-        let plate = Region::new(plate, r.cell).px();
-        buf.add_overlay(Overlay::new(plate, look.ink(Ink::Well), Layer::Under));
-        buf.print_fg(count_x, y - 1, &slot.count, look.ink(Ink::Parchment));
+        let x = at.x + 66 - kit.width(Face::Body, &slot.count);
+        kit.text_on_scene(Face::Body, &slot.count, x, at.y + 2, Ink::Parchment);
     }
     if !marks {
         return;
     }
-    let foot = px.y + px.h - r.cell.1;
-    let bar = Rect::new(px.x + 8, foot + 1, px.w - 16, 3);
-    // The band is the cue (the number is above it): a full bar in its ink.
-    skin.bar(bar, 1, 1, Ink::of_ql(slot.ql_raw), look, buf);
     if let Some(damage) = slot.damage {
-        let thin = Rect::new(px.x + 8, foot + 5, px.w - 16, 1);
-        skin.bar(thin, u32::from(damage), 100, Ink::Danger, look, buf);
+        let w = (at.w - S3) * i32::from(damage).min(100) / 100;
+        kit.fill(Rect::new(at.x + S2, at.y + 68, w, 2), Ink::Danger);
     }
-    let (pip, edge) = (4, 8);
     if slot.has(SlotMark::Locked) {
-        let at = Rect::new(px.x + px.w - pip - edge, px.y + edge, pip, pip);
-        buf.add_overlay(Overlay::new(at, look.ink(Ink::Iron), Layer::Over));
+        kit.fill(Rect::new(at.x + 6, at.y + 34, 8, 8), Ink::Shade);
+        kit.fill(Rect::new(at.x + 7, at.y + 35, 6, 6), Ink::Iron);
     }
     if slot.has(SlotMark::New) {
-        let at = Rect::new(px.x + edge, px.y + edge, pip, pip);
-        buf.add_overlay(Overlay::new(at, look.ink(Ink::Moss), Layer::Over));
-    }
-    if let Some(ink) = rarity_ink(slot.rarity) {
-        outline(cell.px(), look.ink(ink), buf);
+        kit.new_mark(at.x + 6, at.y + 6);
     }
 }
 

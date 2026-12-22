@@ -16,8 +16,8 @@ use shuyi::ui::input::PointerInput;
 use crate::session::Session;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::ShellView;
 use crate::view::sidebar::RowKind;
+use crate::view::{HoverRef, ShellView};
 
 use super::intent::ModalOpen;
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
@@ -49,6 +49,34 @@ pub const CLICK: &str = "click_";
 /// picture of it (`scripts/gallery.sh`), playing nothing: [`show`].
 // check-text: not player text, a debug channel's id
 pub const SHOW: &str = "show_";
+
+/// What a channel that changes only the picture starts with, on while it
+/// is on: `look_kit` paints the kit's specimen over the frame
+/// ([`crate::skin::glyph::specimen`]); `look_over_card_0` and
+/// `look_held_header_1` paint a widget as if the pointer were over it, or
+/// held it down.
+// check-text: not player text, a debug channel's id
+pub const LOOK: &str = "look_";
+/// The kit's specimen.
+// check-text: not player text, a debug channel's id
+pub const LOOK_KIT: &str = "look_kit";
+
+/// The pointer the look channel `id` pretends: what it is over, and
+/// whether it holds it down.
+// check-text: not player text, debug channels' ids
+pub fn pretended(id: &str) -> Option<(HoverRef, bool)> {
+    let (how, what) = id.strip_prefix(LOOK)?.split_once('_')?;
+    let held = match how {
+        "over" => false,
+        "held" => true,
+        _ => return None,
+    };
+    let (name, item) = what.split_once('_')?;
+    let (_, widget) = WIDGETS.iter().find(|(n, _)| *n == name)?;
+    let item = item.parse().ok()?;
+    let widget = widget.0;
+    Some((HoverRef { widget, item }, held))
+}
 
 /// Every cheat channel's id.
 pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
@@ -255,6 +283,13 @@ mod tests {
             ]
         );
         assert_eq!(clicks("cheat_away_1h"), []);
+        let card = HoverRef {
+            widget: widget::CARD.0,
+            item: 2,
+        };
+        assert_eq!(pretended("look_over_card_2"), Some((card, false)));
+        assert_eq!(pretended("look_held_card_2"), Some((card, true)));
+        assert_eq!(pretended(LOOK_KIT), None);
     }
 
     #[test]

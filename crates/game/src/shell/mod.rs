@@ -49,7 +49,7 @@ use crate::view::{HoverRef, ScrollView, ShellView, header};
 use crate::{Data, clock};
 
 use intent::{Intent, ModalOpen, SelectRef};
-use layout::{Region, ShellLayout};
+use layout::{Head, Region, ShellLayout};
 use pause::{PauseChoice, PauseMenu};
 use state::UiState;
 
@@ -138,12 +138,12 @@ impl Shell {
         *self = Shell::new(session);
     }
 
-    /// The shell's regions on `ctx`'s console.
-    pub fn layout(ctx: &Ctx<Data>) -> ShellLayout {
+    /// The shell's regions on `ctx`'s console, the page under `head`.
+    pub fn layout(ctx: &Ctx<Data>, head: Head) -> ShellLayout {
         let spec = ctx.console;
         let cells = Rect::new(0, 0, i32::from(spec.cols), i32::from(spec.rows));
         let cell = (i32::from(spec.cell_w), i32::from(spec.cell_h));
-        ShellLayout::in_region(Region::new(cells, cell))
+        ShellLayout::in_region(Region::new(cells, cell), head)
     }
 
     /// Builds the view of the world and the player's state now.
@@ -154,13 +154,12 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
-        let layout = Self::layout(ctx);
+        let page = intent::page_view(&ui.page, &text, sim, ui);
+        let layout = Self::layout(ctx, Head::of(&page));
         let rows = sidebar::rows(sim, &ui.folded);
-        let footer = sidebar::char_lines(sim, &text, fmt.decimal()).len();
-        let shown = SidebarParts::of(&layout.sidebar, footer).list_rows();
+        let shown = SidebarParts::of(&layout.sidebar).list_rows(rows.len());
         let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = side.first;
-        let page = intent::page_view(&ui.page, &text, sim, ui);
         let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
@@ -177,6 +176,7 @@ impl Shell {
             floaters: ui.toasts.floater_views(),
             modal,
             hover: ui.hover,
+            held: ui.held,
         };
         view.hint = hint::of(view, &text);
     }
@@ -188,6 +188,7 @@ impl Shell {
         let Shell { ui, view, .. } = self;
         let barred = scroll::pointer(view, layout, ui, pointer);
         ui.hover = pointer.over.filter(|_| ui.grab.is_none()).map(HoverRef::of);
+        ui.held = HoverRef::held(pointer);
         let mut intents = Vec::new();
         if barred {
             return intents;
@@ -277,6 +278,7 @@ impl Shell {
     fn menu(&mut self, ctx: &mut Ctx<Data>) -> Transition<Data> {
         self.save(ctx);
         self.ui.hover = None;
+        self.ui.held = false;
         self.ui.grab = None;
         Transition::Push(Box::new(PauseMenu::new(self.save_failed.is_none())))
     }
@@ -413,7 +415,7 @@ impl Screen<Data> for Shell {
         if self.ui.page == intent::PageRef::Bank {
             bank::type_search(&mut self.ui, input, ctx);
         }
-        let layout = Self::layout(ctx);
+        let layout = Self::layout(ctx, Head::of(&self.view.page));
         // The mouse's other buttons come as presses of their own.
         let other = input.pressed_chords().iter().any(|c| c.key.is_mouse());
         #[cfg_attr(
@@ -424,6 +426,7 @@ impl Screen<Data> for Shell {
             self.input(pointer, other, &layout)
         } else {
             self.ui.hover = None;
+            self.ui.held = false;
             Vec::new()
         };
         #[cfg(feature = "tools")]
@@ -456,10 +459,21 @@ impl Screen<Data> for Shell {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
-        let look = Look::of(ctx);
-        let layout = ShellLayout::of(buf);
+        let now = self.session.sim.world.now.0;
+        let (over, held) = (self.view.hover, self.view.held);
+        #[cfg(feature = "tools")]
+        let (over, held) = match ctx.debug_view.on().find_map(cheats::pretended) {
+            Some((over, held)) => (Some(over), held),
+            None => (over, held),
+        };
+        let look = Look::of(ctx).pointed(over, held).at(now);
+        let layout = ShellLayout::of(buf, Head::of(&self.view.page));
         let skin = crate::skin::of(&ctx.game);
         crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
+        #[cfg(feature = "tools")]
+        if ctx.debug_view.is_on(cheats::LOOK_KIT) {
+            crate::skin::glyph::specimen::paint(skin.as_ref(), &look, buf);
+        }
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {
