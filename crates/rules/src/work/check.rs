@@ -13,6 +13,7 @@
 //! parent, a characteristic and a tool skill get can be worked out without
 //! the tool's help (Wurm: tool bonuses don't carry to the parent).
 
+use crate::body;
 use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
@@ -159,6 +160,18 @@ pub fn chance_of(content: &Content, world: &World, def: &ActionDef, margin: i64)
         i64::from(base.0),
     );
     Chance(u32::try_from(with).unwrap_or(u32::MAX)).clamp(CHANCE_MIN, CHANCE_MAX)
+}
+
+/// `chance` with what the meal adds, up to [`CHANCE_MAX`]. Skill is gained
+/// as at the chance without it: most is gained near even odds, and a meal
+/// never costs any.
+#[must_use]
+pub fn fed(content: &Content, world: &World, def: &ActionDef, chance: Chance) -> Chance {
+    if def.never_fails {
+        return chance;
+    }
+    let more = body::gives(content, world).chance;
+    Chance(chance.0.saturating_add(more.0)).clamp(CHANCE_MIN, CHANCE_MAX)
 }
 
 /// The chance of success at `margin`: `success(margin)` clamped to

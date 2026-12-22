@@ -6,7 +6,7 @@ use crate::pages::settings::{self, VolumePart};
 use crate::pages::workbench;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::header::{COINS, MENU, STOP};
+use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
 use crate::view::sidebar::RowKind;
 use crate::view::{HoverRef, PageView, ShellView};
 
@@ -24,6 +24,14 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             widget,
             item: COINS,
         } if widget == widget::HEADER.0 => "hint.coins",
+        HoverRef { widget, item: MEAL } if widget == widget::HEADER.0 => "hint.meal",
+        HoverRef {
+            widget,
+            item: RESTED,
+        } if widget == widget::HEADER.0 => match &view.header.rested {
+            Some(rested) if rested.kept => "hint.rested_kept",
+            _ => "hint.rested",
+        },
         HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
             let Some(row) = view.sidebar.rows.get(item) else {
                 return String::new();

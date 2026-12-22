@@ -12,7 +12,7 @@
 //!             characteristics' Defense modifiers (Finesse)
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
-//!           x ql_damage(weapon's effective QL) x Might x (1 - the foe's armour)
+//!           x ql_damage(weapon's effective QL) x Might x the meal x (1 - the foe's armour)
 //!           (the foe's: x its prefix's Damage modifiers)
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
@@ -25,6 +25,7 @@
 //! the numbers the rules roll.
 
 use super::{Fight, Foe, char_mods, fold, weapon};
+use crate::body;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, SkillId};
@@ -137,7 +138,7 @@ pub fn character(
     let might = fold(
         char_mods(content, world),
         |t| matches!(t, Target::Damage),
-        i64::from(Mult::SCALE),
+        i64::from(body::more(body::gives(content, world).damage).0),
     );
     let armour = creature.armour.get(&w.kind).copied().unwrap_or(Mult::ZERO);
     let swing = Swing {
@@ -272,7 +273,8 @@ fn train(
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
         };
-        let by = gain::per_attempt(core, &basis, swing.hit, hit, &[]);
+        let fed = body::gain_mults(content, world);
+        let by = gain::per_attempt(core, &basis, swing.hit, hit, &fed);
         let gains = Gains {
             skill: by,
             pre_tool: by,

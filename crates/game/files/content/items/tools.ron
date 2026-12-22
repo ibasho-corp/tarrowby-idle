@@ -2,7 +2,7 @@
 // hammer, carving knife, saw, shovel, sickle), fishing tackle and what improving asks for (whetstone, file,
 // mallet, a bucket of water; the pelt is a creature's drop). Stand-in
 // numbers, invented. The hatchet and the carving knife are weapons too.
-// Each of the seven and the rod has a crude one, the way out of a broken tool (tickets
+// Each of the seven, the rod and the kitchen's three has a crude one, the way out of a broken tool (tickets
 // 0211, 0214): the trader gives them away, so they are worth nothing and
 // can't be improved.
 (items: [
@@ -48,6 +48,20 @@
      tool: (kind: "sickle", skill: "sickle")),
     (id: "crude_fishing_rod", tags: ["tool"], weight: "1kg", value: "0", icon: "item.crude_fishing_rod",
      tool: (kind: "fishing_rod")),
+    // The kitchen's: the pan and the pot from the smith, the quern cut at the
+    // mill.
+    (id: "frying_pan", tags: ["tool"], material: "iron", weight: "1.5kg", value: "80i", icon: "item.frying_pan",
+     tool: (kind: "frying_pan"), improve: ("metal", "blacksmithing")),
+    (id: "cooking_pot", tags: ["tool"], material: "iron", weight: "3kg", value: "1c 10i", icon: "item.cooking_pot",
+     tool: (kind: "cooking_pot"), improve: ("metal", "blacksmithing")),
+    (id: "quern", tags: ["tool"], material: "rock", weight: "20kg", value: "60i", icon: "item.quern",
+     tool: (kind: "quern")),
+    (id: "crude_frying_pan", tags: ["tool"], material: "rock", weight: "2kg", value: "0", icon: "item.crude_frying_pan",
+     tool: (kind: "frying_pan")),
+    (id: "crude_cooking_pot", tags: ["tool"], weight: "3kg", value: "0", icon: "item.crude_cooking_pot",
+     tool: (kind: "cooking_pot")),
+    (id: "crude_quern", tags: ["tool"], material: "rock", weight: "18kg", value: "0", icon: "item.crude_quern",
+     tool: (kind: "quern")),
     (id: "whetstone", tags: ["tool"], material: "rock", weight: "1kg", value: "40i", icon: "item.whetstone",
      tool: (kind: "whetstone")),
     (id: "file", tags: ["tool"], material: "iron", weight: "400g", value: "60i", icon: "item.file",

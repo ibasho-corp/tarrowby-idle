@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, CharId, CreatureId, ItemId, SkillId};
@@ -131,6 +132,7 @@ impl Sink for AwayReport {
             | Event::Improved { .. }
             | Event::Damaged { .. }
             | Event::Spark { .. }
+            | Event::MealOver { .. }
             // Player commands: never while away.
             | Event::Sold { .. }
             | Event::Bought { .. }
@@ -202,22 +204,14 @@ pub fn cap_seconds(sim: &Sim) -> u64 {
     u64::try_from(steps).unwrap_or(0) / Steps::secs(1).0
 }
 
-/// The Rested that `beyond` seconds past the cap give, and its credit.
-/// The hook of the Rested system (ticket T41: a bed owned, its rate and
-/// cap from tuning); until then, none.
-fn credit_rested(_sim: &mut Sim, _beyond: u64) -> Steps {
-    Steps(0)
-}
-
 /// `Command::Away`: opens a run of `seconds` up to the cap, the time past
-/// it credited to Rested. Simulates nothing.
+/// it noted for Rested. Simulates nothing.
 pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     if sim.world.away.is_some() {
         return Err(Refusal::CatchingUp);
     }
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
-    let rested_gained = credit_rested(sim, beyond);
     let (total, beyond_cap) = (Steps::secs(credited), Steps::secs(beyond));
     sim.world.away = Some(AwayRun {
         total,
@@ -226,7 +220,6 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
         report: AwayReport {
             credited: total,
             beyond_cap,
-            rested_gained,
             activity_at_start: sim.world.activity.action(),
             from: sim.world.now,
             at: sim.world.now,
@@ -250,6 +243,8 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
         run.left = Steps(run.left.0 - n);
     }
     if run.left.0 == 0 {
+        // The time past the cap comes last: the run doesn't use it up.
+        run.report.rested_gained = buffs::earn(sim, run.beyond_cap);
         sink.push(Event::AwayOver(Box::new(run.report)));
     } else {
         sim.world.away = Some(run);

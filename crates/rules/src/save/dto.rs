@@ -12,7 +12,7 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, buffs, rarity clock, projects, farm,
+//! **Later systems.** The queue, rarity clock, projects, farm,
 //! ranch, tracks and kitchen are stubs with nothing to save yet; the body
 //! saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
@@ -30,7 +30,8 @@ use shuyi_core::timer::Countdown;
 use std::borrow::Cow;
 
 use crate::away::{AwayReport, AwayRun};
-use crate::body::Body;
+use crate::body::{Body, Meal};
+use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
@@ -242,6 +243,9 @@ pub struct WorldDto {
     /// Wounds.
     #[serde(default)]
     pub body: BodyDto,
+    /// Rested (ticket 0306).
+    #[serde(default, skip_serializing_if = "BuffsDto::is_none")]
+    pub buffs: BuffsDto,
     /// The player's toggles.
     pub settings: SettingsDto,
     /// Counters.
@@ -260,7 +264,7 @@ pub struct WorldDto {
 
 /// The body, saved: wounds in ten-thousandths. Saves from before ticket
 /// 0212 have `stamina` and `hunger` too, which are read past.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BodyDto {
     /// Wounds, 0 to 100.
     #[serde(default)]
@@ -268,6 +272,41 @@ pub struct BodyDto {
     /// Natural healing's clock.
     #[serde(default)]
     pub heal: TimerDto,
+    /// The meal the character is on (ticket 0305).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meal: Option<MealDto>,
+    /// The foods it eats by itself, by item id.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub auto_eat: BTreeSet<String>,
+}
+
+/// Rested, saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuffsDto {
+    /// What is left, in ten-thousandths of a step.
+    #[serde(default)]
+    pub rested: u64,
+    /// Whether it is kept for later.
+    #[serde(default)]
+    pub keep_rested: bool,
+}
+
+impl BuffsDto {
+    /// Whether there is nothing to save.
+    const fn is_none(&self) -> bool {
+        self.rested == 0 && !self.keep_rested
+    }
+}
+
+/// A meal, saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MealDto {
+    /// The food's id.
+    pub item: String,
+    /// Its quality, in ten-thousandths.
+    pub ql: u32,
+    /// How long it still lasts.
+    pub left: TimerDto,
 }
 
 impl Default for BodyDto {
@@ -277,6 +316,8 @@ impl Default for BodyDto {
         BodyDto {
             wounds: body.wounds.0,
             heal: TimerDto::of(body.heal),
+            meal: None,
+            auto_eat: BTreeSet::new(),
         }
     }
 }
@@ -341,10 +382,10 @@ pub struct ReportDto {
 /// Why an activity stopped, and when, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopDto {
-    /// `out_of_inputs`, `no_tool`, `tool_broke`, `until_met`, `bank_full`,
+    /// `out_of_inputs`, `out_of_any`, `no_tool`, `tool_broke`, `until_met`, `bank_full`,
     /// `died` or `rule`.
     pub kind: String,
-    /// The item id, the tool kind's id or the rule's text key; empty for
+    /// The item id, the tag, the tool kind's id or the rule's text key; empty for
     /// the others.
     pub id: String,
     /// Steps from the run's start.
@@ -673,6 +714,10 @@ impl SavePart for World {
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
             body: self.body.to_dto(content),
+            buffs: BuffsDto {
+                rested: self.buffs.rested,
+                keep_rested: self.buffs.keep_rested,
+            },
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
@@ -728,6 +773,10 @@ impl SavePart for World {
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
         world.body = Body::from_dto(dto.body, load);
+        world.buffs = Buffs {
+            rested: dto.buffs.rested,
+            keep_rested: dto.buffs.keep_rested,
+        };
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;
@@ -1021,15 +1070,33 @@ impl SavePart for PlaySettings {
 impl SavePart for Body {
     type Dto = BodyDto;
 
-    fn to_dto(&self, _content: &Content) -> BodyDto {
+    fn to_dto(&self, content: &Content) -> BodyDto {
+        let id = |item: ItemId| content.items.get(item).id.clone();
         BodyDto {
             wounds: self.wounds.0,
             heal: TimerDto::of(self.heal),
+            meal: self.meal.as_ref().map(|meal| MealDto {
+                item: id(meal.item),
+                ql: meal.ql.0,
+                left: TimerDto::of(meal.left),
+            }),
+            auto_eat: self.auto_eat.iter().map(|&item| id(item)).collect(),
         }
     }
 
-    fn from_dto(dto: BodyDto, _load: &mut Loader<'_>) -> Body {
+    /// A meal of a food this content lacks is over.
+    fn from_dto(dto: BodyDto, load: &mut Loader<'_>) -> Body {
+        let meal = dto.meal.and_then(|meal| {
+            Some(Meal {
+                item: load.item(&meal.item)?,
+                ql: Ql(meal.ql).min(Ql::MAX),
+                left: meal.left.countdown(),
+            })
+        });
+        let auto_eat = dto.auto_eat.iter().filter_map(|id| load.item(id));
         Body {
+            auto_eat: auto_eat.collect(),
+            meal,
             wounds: Ql(dto.wounds).min(Ql::MAX),
             heal: dto.heal.countdown(),
         }
@@ -1084,6 +1151,7 @@ impl SavePart for AwayReport {
             stopped: self.stopped.as_ref().map(|(why, at)| {
                 let (kind, id) = match why {
                     StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
+                    StopReason::OutOfAny(t) => ("out_of_any", content.tags.name(*t).to_owned()),
                     StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
                     StopReason::ToolBroke(i) => ("tool_broke", item(*i)),
                     StopReason::UntilMet => ("until_met", String::new()),
@@ -1147,6 +1215,7 @@ impl SavePart for AwayReport {
         report.stopped = dto.stopped.and_then(|s| {
             let why = match s.kind.as_str() {
                 "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
+                "out_of_any" => StopReason::OutOfAny(load.content.tags.get(&s.id)?),
                 "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
                 "tool_broke" => StopReason::ToolBroke(load.item(&s.id)?),
                 "until_met" => StopReason::UntilMet,

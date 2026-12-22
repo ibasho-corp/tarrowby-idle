@@ -89,8 +89,18 @@ pub const HOARD: &str = "cheat_hoard";
 // check-text: not player text, a debug channel's id
 pub const SELL_TOOLS: &str = "cheat_sell_tools";
 
+/// Twelve of the food with the most in it.
+// check-text: not player text, a debug channel's id
+pub const FEAST: &str = "cheat_feast";
+
+/// Two hours of Rested.
+// check-text: not player text, a debug channel's id
+pub const RESTED: &str = "cheat_rested";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 5] = [AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS];
+pub const ALL: [&str; 7] = [
+    AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS, FEAST, RESTED,
+];
 
 /// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
 /// count and damage going round lists of their own lengths.
@@ -196,6 +206,21 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     match id {
         AWAY_1H => vec![Command::Away { seconds: 3_600 }],
         HOARD => hoard(sim),
+        RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
+        FEAST => {
+            let foods = content.items.iter().filter_map(|(item, def)| {
+                let food = def.food.as_ref()?;
+                Some((food.complexity, food.lasts, item))
+            });
+            let grant = |(_, _, item): (u8, u32, rules::ids::ItemId)| {
+                Command::Cheat(CheatCmd::Grant {
+                    item,
+                    count: 12,
+                    ql: KIT_QL,
+                })
+            };
+            foods.max().map(grant).into_iter().collect()
+        }
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
             let owned = tools.filter(|(item, _)| sim.world.bank.owns(*item));

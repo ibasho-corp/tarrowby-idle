@@ -112,26 +112,40 @@ pub struct EquipDef {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawFood {
-    /// Nutrition it gives.
-    #[serde(default)]
-    pub nutrition: Option<Dec<Ql>>,
-    /// How many ingredients went in.
+    /// How long a meal of it lasts.
+    pub lasts: Dec<Steps>,
+    /// How many ingredients went in: 0 for what is eaten as it grows.
     #[serde(default)]
     pub complexity: u8,
-    /// Wounds it heals.
+    /// Its carbs, 0 to 100%.
     #[serde(default)]
-    pub heal: Option<Dec<Ql>>,
+    pub carbs: Option<Dec<Mult>>,
+    /// Its protein.
+    #[serde(default)]
+    pub protein: Option<Dec<Mult>>,
+    /// Its fat.
+    #[serde(default)]
+    pub fat: Option<Dec<Mult>>,
+    /// Its vitamins.
+    #[serde(default)]
+    pub vitamins: Option<Dec<Mult>>,
 }
 
 /// An item's food part.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FoodDef {
-    /// Nutrition it gives.
-    pub nutrition: Ql,
-    /// How many ingredients went in.
+    /// How long a meal of it lasts, in steps.
+    pub lasts: u32,
+    /// How many ingredients went in: 0 for what is eaten as it grows.
     pub complexity: u8,
-    /// Wounds it heals.
-    pub heal: Ql,
+    /// Its carbs, a share of a full one's.
+    pub carbs: Mult,
+    /// Its protein.
+    pub protein: Mult,
+    /// Its fat.
+    pub fat: Mult,
+    /// Its vitamins.
+    pub vitamins: Mult,
 }
 
 /// An item as a content file writes it.
@@ -230,11 +244,18 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             reduce: a.reduce.iter().map(|(k, m)| (*k, m.0)).collect(),
         }),
     });
+    let share = |m: &Option<Dec<Mult>>| Cx::or(m.as_ref(), Mult::ZERO).min(Mult::ONE);
     let food = raw.food.as_ref().map(|f| FoodDef {
-        nutrition: Cx::or(f.nutrition.as_ref(), Ql::ZERO),
+        lasts: f.lasts.0.clamp_u32().max(1),
         complexity: f.complexity,
-        heal: Cx::or(f.heal.as_ref(), Ql::ZERO),
+        carbs: share(&f.carbs),
+        protein: share(&f.protein),
+        fat: share(&f.fat),
+        vitamins: share(&f.vitamins),
     });
+    if food.is_some() && !raw.stack {
+        cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
+    }
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,

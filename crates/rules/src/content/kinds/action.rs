@@ -327,6 +327,15 @@ impl ActionDef {
             .chain(rows.map(|r| r.item))
     }
 
+    /// Whether an attempt uses up `item`, by itself or as one of a kind.
+    #[must_use]
+    pub fn uses_up(&self, content: &Content, item: ItemId) -> bool {
+        self.inputs.iter().any(|input| match input {
+            Input::Item { item: own, .. } => *own == item,
+            Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
+        })
+    }
+
     /// Whether what it brings is all in its `extra` table: a walk or a
     /// cast, which finds one thing or another.
     #[must_use]

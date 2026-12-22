@@ -229,6 +229,14 @@ impl Shell {
                 widget::GUIDE => intents.push(Intent::Guide),
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
+                widget::HEADER if hit.item == header::RESTED => {
+                    let kept = view.header.rested.as_ref().is_some_and(|r| r.kept);
+                    let keep = rules::settings::SettingCmd::KeepRested(!kept);
+                    intents.push(Intent::Run(Command::Setting(keep)));
+                }
+                widget::HEADER if hit.item == header::MEAL => {
+                    intents.push(Intent::Open(intent::PageRef::Bank));
+                }
                 widget::HEADER if hit.item == header::STOP => {
                     intents.push(Intent::Run(Command::Stop));
                 }

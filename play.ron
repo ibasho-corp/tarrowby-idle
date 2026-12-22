@@ -25,7 +25,7 @@
             expect: [
                 Is("/top_screen", "shell"),
                 Is("/scene/data/header/page", "woodcutting"),
-                Is("/scene/data/sidebar/rows/0/kind", "Group"),
+                Is("/scene/data/sidebar/rows/0/kind", "Fixed"),
             ],
         ),
         // Ticket 0404: a click on Woodcutting's first card starts it, the
@@ -113,7 +113,7 @@
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "9"),
+                Is("/scene/data/page/Bank/used/0", "12"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
             ],
@@ -122,8 +122,8 @@
             name: "selling from the item menu pays",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "8"),
-                Is("/scene/data/header/bank/0", "8"),
+                Is("/scene/data/page/Bank/used/0", "11"),
+                Is("/scene/data/header/bank/0", "11"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
@@ -178,7 +178,7 @@
             steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "10"),
+                Is("/scene/data/header/bank/0", "13"),
             ],
         ),
         (
@@ -187,7 +187,7 @@
             expect: [
                 Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
                 Is("/scene/data/page/Workbench/detail/active", "true"),
-                Is("/scene/data/header/bank/0", "10"),
+                Is("/scene/data/header/bank/0", "13"),
             ],
         ),
         (

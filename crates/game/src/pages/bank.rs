@@ -23,9 +23,10 @@
 use std::collections::BTreeSet;
 
 use rules::bank_cmd::{BankCmd, in_use, sale_value};
+use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::content::kinds::item::ItemDef;
-use rules::state::Rarity;
+use rules::state::{Rarity, StackKey};
 use rules::units::Ql;
 use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
@@ -77,11 +78,22 @@ pub enum Do {
     SellBelow,
     /// Locks it, or unlocks it.
     Lock,
+    /// Eats one, for food.
+    Eat,
+    /// Lets the character eat it by itself, or stops it, for food.
+    AutoEat,
 }
 
 impl Do {
-    /// Every one, in order.
-    pub const ALL: [Do; 4] = [Do::SellOne, Do::SellAll, Do::SellBelow, Do::Lock];
+    /// Every one, in order; the last two only for food.
+    pub const ALL: [Do; 6] = [
+        Do::SellOne,
+        Do::SellAll,
+        Do::SellBelow,
+        Do::Lock,
+        Do::Eat,
+        Do::AutoEat,
+    ];
 }
 
 /// The bank page's own state in the shell.
@@ -140,6 +152,10 @@ pub struct SlotView {
     /// last tool of its kind; and what one
     /// and all of it sell for.
     pub ask: Option<(String, [u64; 2])>,
+    /// Whether the character eats it by itself, for food.
+    pub auto_eat: Option<bool>,
+    /// What is asked before it is eaten: another meal isn't over yet.
+    pub eat_ask: Option<String>,
 }
 
 impl SlotView {
@@ -306,6 +322,12 @@ pub struct SaleWords {
     pub yes: String,
     /// The answer that keeps.
     pub no: String,
+    /// The title before a meal is replaced ([`SlotView::eat_ask`]).
+    pub eat: String,
+    /// The answer that eats.
+    pub eat_yes: String,
+    /// The answer that doesn't.
+    pub eat_no: String,
 }
 
 impl BankView {
@@ -526,8 +548,11 @@ fn kind_key(def: &ItemDef) -> &'static str {
 
 /// The text key of a detail button or menu row; Lock's says which way.
 // check-text: not player text, text keys
-fn do_key(what: Do, locked: bool) -> &'static str {
+fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
     match what {
+        Do::Eat => "bank.eat",
+        Do::AutoEat if auto_eat => "bank.auto_eat_off",
+        Do::AutoEat => "bank.auto_eat_on",
         Do::SellOne => "bank.sell_one",
         Do::SellAll => "bank.sell_all",
         Do::SellBelow => "bank.sell_below",
@@ -539,7 +564,21 @@ fn do_key(what: Do, locked: bool) -> &'static str {
 /// The command `what` asks for of `slot`.
 pub fn command(what: Do, slot: &SlotView) -> Command {
     let holding = slot.holding;
-    Command::Bank(match what {
+    let bank = match what {
+        Do::Eat => {
+            let food = match holding {
+                Holding::Stack(key) => key,
+                // Food stacks: the rules refuse a stack that isn't there.
+                Holding::Instance(_) => StackKey::common(slot.item_id),
+            };
+            return Command::Body(BodyCmd::Eat { food });
+        }
+        Do::AutoEat => {
+            return Command::Body(BodyCmd::AutoEat {
+                item: slot.item_id,
+                on: slot.auto_eat == Some(false),
+            });
+        }
         Do::SellOne => BankCmd::Sell {
             what: holding,
             count: 1,
@@ -556,7 +595,8 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
             what: holding,
             on: !slot.has(SlotMark::Locked),
         },
-    })
+    };
+    Command::Bank(bank)
 }
 
 /// The bank of `sim`'s world as the player looks at it, laid out by
@@ -588,6 +628,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         .iter()
         .map(|h| SlotView {
             ask: ask(sim, h, text, fmt),
+            auto_eat: auto_eat(sim, h.item),
+            eat_ask: eat_ask(sim, h, text, fmt),
             ..slot_view(sim, ui, h, fmt)
         })
         .collect();
@@ -644,6 +686,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
             title: text.get("bank.sell_title"),
             yes: text.get("bank.sell_yes"),
             no: text.get("bank.sell_no"),
+            eat: text.get("bank.eat_title"),
+            eat_yes: text.get("bank.eat"),
+            eat_no: text.get("bank.eat_no"),
         },
     }
 }
@@ -711,7 +756,33 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         .filter_map(|(mark, on)| on.then_some(mark))
         .collect(),
         ask: None,
+        auto_eat: None,
+        eat_ask: None,
     }
+}
+
+/// Whether the character eats `item` by itself; none for what is no food.
+fn auto_eat(sim: &Sim, item: ItemId) -> Option<bool> {
+    let food = sim.content.items.get(item).food.is_some();
+    food.then(|| sim.world.body.auto_eat.contains(&item))
+}
+
+/// The time a meal has left from which eating another asks first.
+const MUCH_LEFT: u32 = 3 * 60 * 60;
+
+/// What to ask before `h` is eaten, if it should be: a new meal takes the
+/// place of the one there is.
+fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    sim.content.items.get(h.item).food.as_ref()?;
+    let meal = sim.world.body.meal.as_ref()?;
+    let left = meal.left.remaining();
+    (left > MUCH_LEFT).then(|| {
+        let now = &sim.content.items.get(meal.item).id;
+        let now = text.get(&format!("item.{now}"));
+        let left = fmt.duration_steps(u64::from(left));
+        let words = text.ctx();
+        words.text_with("bank.eat_question", &[("item", &now), ("left", &left)])
+    })
 }
 
 /// What to ask before `h` is sold, if it should be: selling can't be
@@ -774,24 +845,27 @@ fn worthless_alone(sim: &Sim, h: &Held) -> bool {
     h.count > 1 && sale_value(&sim.content, h.item, h.ql, h.damage, 1).0 == 0
 }
 
-/// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock.
+/// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock; for
+/// food Eat and Auto-eat.
 fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView> {
     let can_sell = sellable(sim, h);
     let lower = all
         .iter()
         .any(|o| o.item == h.item && o.ql < h.ql && sellable(sim, o));
+    let food = auto_eat(sim, h.item);
     Do::ALL
         .iter()
+        .filter(|what| food.is_some() || !matches!(what, Do::Eat | Do::AutoEat))
         .map(|&what| ButtonView {
-            label: text.get(do_key(what, h.locked)),
+            label: text.get(do_key(what, h.locked, food == Some(true))),
             enabled: match what {
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
                 Do::SellAll => can_sell,
                 Do::SellBelow => lower,
-                Do::Lock => true,
+                Do::Lock | Do::Eat | Do::AutoEat => true,
             },
-            // None is the one to press: a sale can't be undone.
-            lit: false,
+            // No sale is the one to press: it can't be undone.
+            lit: what == Do::Eat,
         })
         .collect()
 }
@@ -844,6 +918,8 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let mut out = Vec::new();
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     match h.holding {
+        // A food's sheet is full: its price for all says how many.
+        Holding::Stack(_) if def.food.is_some() && h.count > 1 => {}
         Holding::Stack(_) => {
             let count = i64::try_from(h.count).unwrap_or(i64::MAX);
             say("bank.fact.held", fmt.count(count));
@@ -861,14 +937,8 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.improve", skill(*by));
     }
     if let Some(food) = &def.food {
-        for (key, gives) in [
-            ("bank.fact.fills", food.nutrition),
-            ("bank.fact.heals", food.heal),
-        ] {
-            if gives > Ql::ZERO {
-                say(key, fmt.ql(gives.0));
-            }
-        }
+        say("food.lasts", super::food::lasts(food, text));
+        out.extend(super::food::facts(content, food, h.ql, text, fmt));
     }
     out.push(if worthless_alone(sim, h) {
         let label = text.get("bank.fact.alone");
@@ -910,6 +980,16 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
         return Vec::new();
     };
     let command = command(what, slot);
+    if let (Do::Eat, Some(question)) = (what, &slot.eat_ask) {
+        return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
+            title: view.ask.eat.clone(),
+            question: question.clone(),
+            iron: None,
+            yes: view.ask.eat_yes.clone(),
+            no: view.ask.eat_no.clone(),
+            then: command,
+        })))];
+    }
     let asked = slot
         .ask
         .as_ref()

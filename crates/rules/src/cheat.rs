@@ -8,7 +8,7 @@ use crate::ids::{ItemId, SkillId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Instance, Rarity, StackKey};
-use crate::units::{Pts, Ql};
+use crate::units::{Pts, Ql, Steps};
 
 /// What a test or a tool asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +30,8 @@ pub enum CheatCmd {
         /// Its points.
         to: Pts,
     },
+    /// Gives this much Rested.
+    Rested(Steps),
     /// Puts `count` of `item` in the bank as they are described: their
     /// rarity and, for instances, their damage, which no grant gives.
     Stock {
@@ -93,6 +95,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 return Err(Refusal::Unknown);
             };
             *points = to.min(Pts::MAX);
+            Ok(())
+        }
+        CheatCmd::Rested(steps) => {
+            sim.world.buffs.rest(steps);
             Ok(())
         }
         CheatCmd::Stock {

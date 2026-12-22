@@ -33,7 +33,9 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
     let view = view(&h);
     let content = &h.ctx().game.own;
     let rows = &view.sidebar.rows;
-    assert_eq!(rows[0].kind, RowKind::Group);
+    // The bank and the shop, then the groups.
+    assert_eq!(rows[1].id, "shop");
+    assert_eq!(rows[2].kind, RowKind::Group);
     let pages: Vec<&str> = rows
         .iter()
         .filter(|r| r.kind == RowKind::Page)
@@ -81,11 +83,14 @@ fn clicking_a_sidebar_row_opens_its_page() {
 fn a_click_on_a_group_folds_it() {
     let mut h = shell();
     let before = view(&h).sidebar.rows.len();
-    click_hit(&mut h, widget::SIDEBAR, 0);
+    let group = view(&h).sidebar.rows;
+    let group = group.iter().position(|r| r.kind == RowKind::Group).unwrap();
+    let item = u32::try_from(group).unwrap();
+    click_hit(&mut h, widget::SIDEBAR, item);
     let folded = view(&h);
-    assert_eq!(folded.sidebar.rows[0].open, Some(false));
+    assert_eq!(folded.sidebar.rows[group].open, Some(false));
     assert!(folded.sidebar.rows.len() < before);
-    click_hit(&mut h, widget::SIDEBAR, 0);
+    click_hit(&mut h, widget::SIDEBAR, item);
     assert_eq!(view(&h).sidebar.rows.len(), before);
 }
 

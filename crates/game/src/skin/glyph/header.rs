@@ -14,7 +14,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 
 use crate::shell::layout::{Head, Region};
 use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Press, Skin, Tone, target, widget};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, target, widget};
 use crate::view::header::{self, ActiveStrip, MENU, SkillLine};
 use crate::view::{HeaderView, Level};
 
@@ -27,6 +27,11 @@ const WORK_W: i32 = 200;
 const PURSE_W: i32 = 148;
 /// The same for the bank's.
 const BANK_W: i32 = 116;
+/// The same for the meal: its picture and the time it lasts.
+const MEAL_W: i32 = 96;
+/// Rested's icon.
+// check-text: not player text, an icon's id
+const MOON: &str = "meter.rested";
 /// The lamp's place in a head, and where the name starts past it.
 const LAMP_X: i32 = 20;
 /// Where a head's words start.
@@ -69,7 +74,25 @@ pub fn paint(
     let room = PURSE_W.max(coins + S3);
     let purse = Rect::new(right - coins - S1, strap.y + S2, coins + S2, BUTTON);
     kit.buf.hit(purse, widget::HEADER, header::COINS);
-    let start = right - room;
+    let mut start = right - room;
+    if let Some(rested) = &view.rested {
+        let w = MEAL_W.max(kit.width(Face::Body, &rested.left) + 44);
+        let at = Rect::new((start - w) / 2 * 2, strap.y + S2, w, BUTTON);
+        let icon = Rect::new(at.x + 2, at.y, 32, 32);
+        kit.icon(MOON, rested.kept, icon);
+        let ink = if rested.kept { Ink::Dim } else { Ink::Moss };
+        kit.text(Face::Body, &rested.left, at.x + 38, y, ink);
+        kit.buf.hit(at, widget::HEADER, header::RESTED);
+        start = at.x;
+    }
+    if let Some(meal) = &view.meal {
+        let w = MEAL_W.max(kit.width(Face::Body, &meal.left) + 44);
+        let at = Rect::new((start - w) / 2 * 2, strap.y + S2, w, BUTTON);
+        kit.icon(&meal.icon.id, false, Rect::new(at.x + 2, at.y, 32, 32));
+        kit.text(Face::Body, &meal.left, at.x + 38, y, Ink::Moss);
+        kit.buf.hit(at, widget::HEADER, header::MEAL);
+        start = at.x;
+    }
 
     let x = r.x + S3;
     let room = start - S3 - x;
@@ -85,9 +108,51 @@ pub fn paint(
     }
 }
 
+/// The slip under the meal while the pointer is on it: what it gives. Over
+/// everything else, as it hangs over the page.
+// check-text: not a data name, the view's words in the player's language
+pub fn meal_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
+    const W: i32 = 320;
+    const LINE: i32 = 24;
+    let on = look
+        .over()
+        .is_some_and(|o| o.widget == widget::HEADER.0 && o.item == header::MEAL);
+    let hits = buf.hits().iter();
+    let at = hits.filter(|h| h.widget == widget::HEADER && h.item == header::MEAL);
+    let (true, Some(meal), Some(at)) = (on, &view.meal, at.map(|h| h.rect).next_back()) else {
+        return;
+    };
+    let lines = i32::try_from(meal.facts.len()).unwrap_or(0);
+    let tall = (S3 + 32 + lines * LINE + S3 + 15) / 16 * 16;
+    let r = Rect::new(
+        (at.x + at.w - W) / 8 * 8,
+        (at.y + at.h + S4) / 16 * 16,
+        W,
+        tall,
+    );
+    let mut kit = Kit::new(skin, look, buf);
+    kit.clear(r);
+    kit.patch(r, Patch::Rest);
+    let (x, w) = (r.x + S3 + 2, r.w - 2 * S3 - 4);
+    let name = kit.fitted(Face::Name, &meal.name, w);
+    kit.text(Face::Name, &name, x, r.y + S3 - 2, Ink::Copper);
+    let mut y = r.y + S3 + 30;
+    for fact in &meal.facts {
+        kit.fact(
+            &fact.label,
+            &fact.value,
+            Rect::new(x, y, w, LINE),
+            Ink::Parchment,
+        );
+        y += LINE;
+    }
+}
+
 /// What runs: its name, its bar, the time left, its Stop button, the spark.
 // check-text: not a data name, the view's words in the player's language
 fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32) {
+    // Its bar gives way where the meal and Rested take the room.
+    let bar_w = WORK_W.min(room / 3).max(80) / 2 * 2;
     // The time left keeps its room, so the button doesn't move with it.
     let time = kit
         .width(Face::Body, &active.left)
@@ -97,7 +162,7 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
         .as_deref()
         .map_or(0, |s| kit.button_width(s) + S2);
     let left = time + 2 * S2 + stop;
-    let name = kit.fitted(Face::Name, &active.name, room - WORK_W - left - S4);
+    let name = kit.fitted(Face::Name, &active.name, room - bar_w - left - S4);
     let end = kit.text(
         Face::Name,
         &name,
@@ -105,7 +170,7 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
         kit.middle(Face::Name, strap),
         Ink::Parchment,
     );
-    let bar = Rect::new(end + S3, strap.y + (strap.h - BAR) / 2, WORK_W, BAR);
+    let bar = Rect::new(end + S3, strap.y + (strap.h - BAR) / 2, bar_w, BAR);
     let (done, of) = (u64::from(active.done), u64::from(active.total));
     kit.bar(bar, done, of, Tone::Work);
     let y = kit.middle(Face::Body, strap);

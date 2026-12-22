@@ -1,27 +1,70 @@
-//! The body: wounds healing; eating and the larder.
+//! The body: wounds healing (`docs/architecture.md` §10.4, §10.5); meals
+//! and what they give (`docs/design/food-and-cooking.md`, ticket 0305).
 //!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1). Ticket 0208
-//! adds wounds and natural healing (§10.4, §10.5), the body's clock in the
-//! time loop. Regeneration, food and the larder come with ticket T25.
+//! Eating is never needed: no meal is the normal pace. A meal's clock runs
+//! only while the character works or fights. When it ends, or there is
+//! none, the best of the foods the player lets it eat by itself is next
+//! ([`top_up`], checked after what can change it, never as a clock).
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use shuyi_core::timer::Countdown;
 
+use crate::buffs::RestedTuning;
 use crate::content::Content;
-use crate::event::Sink;
+use crate::content::kinds::item::FoodDef;
+use crate::event::{Event, Sink};
+use crate::ids::ItemId;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::{Activity, Stack, StackKey, World};
 use crate::time::Hooks;
-use crate::units::{Dec, Ql, Steps};
+use crate::units::{Chance, Dec, Mult, Ql, Steps};
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// What the player asks of this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BodyCmd {}
+pub enum BodyCmd {
+    /// Eats one of a stack now, in place of the meal there is.
+    Eat {
+        /// The stack.
+        food: StackKey,
+    },
+    /// Lets the character eat an item by itself when it has no meal, or
+    /// stops it.
+    AutoEat {
+        /// The food.
+        item: ItemId,
+        /// Whether it may.
+        on: bool,
+    },
+}
+
+/// The meal the character is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Meal {
+    /// What was eaten.
+    pub item: ItemId,
+    /// Its quality.
+    pub ql: Ql,
+    /// How long it still lasts.
+    pub left: Countdown,
+}
+
+/// What a meal gives, each a share: 1,000 is a tenth.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gives {
+    /// More skill gained, by every skill.
+    pub gain: Mult,
+    /// Less time for every attempt.
+    pub speed: Mult,
+    /// More chance of success.
+    pub chance: Chance,
+    /// More damage dealt.
+    pub damage: Mult,
+    /// Faster healing of wounds.
+    pub heal: Mult,
+}
 
 /// This system's part of the world.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +75,13 @@ pub struct Body {
     /// Natural healing's clock: runs only while there are wounds, and
     /// heals `BodyTuning::heal_by` each time it runs out.
     pub heal: Countdown,
+    /// The meal it is on. Left out while there is none, so a world that
+    /// never ate hashes as before meals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meal: Option<Meal>,
+    /// The foods it may eat by itself.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub auto_eat: BTreeSet<ItemId>,
 }
 
 impl Default for Body {
@@ -40,6 +90,8 @@ impl Default for Body {
         Body {
             wounds: Ql::ZERO,
             heal: Countdown::default(),
+            meal: None,
+            auto_eat: BTreeSet::new(),
         }
     }
 }
@@ -54,6 +106,173 @@ pub struct BodyTuning {
     /// The wounds natural healing takes away each time (`"1"`).
     #[serde(default = "BodyTuning::default_heal_by", deserialize_with = "ql")]
     pub heal_by: Ql,
+    /// What meals give.
+    #[serde(default)]
+    pub meal: MealTuning,
+    /// How Rested is earned and what it gives.
+    #[serde(default)]
+    pub rested: RestedTuning,
+}
+
+/// How much meals give (`docs/design/food-and-cooking.md` §2, §3).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MealTuning {
+    /// The nourishment of any food.
+    pub base: Dec<Mult>,
+    /// What each point of quality adds to it.
+    pub by_ql: Dec<Mult>,
+    /// What each ingredient adds to it.
+    pub by_part: Dec<Mult>,
+    /// The skill gain full nourishment adds.
+    pub gain: Dec<Mult>,
+    /// The time full carbs take off an attempt.
+    pub carbs: Dec<Mult>,
+    /// The damage full protein adds.
+    pub protein: Dec<Mult>,
+    /// The healing full protein adds.
+    pub protein_heal: Dec<Mult>,
+    /// The chance of success full vitamins add.
+    pub vitamins: Dec<Chance>,
+}
+
+impl Default for MealTuning {
+    fn default() -> MealTuning {
+        MealTuning {
+            base: Dec(Mult(2_000)),
+            by_ql: Dec(Mult(50)),
+            by_part: Dec(Mult(300)),
+            gain: Dec(Mult(1_000)),
+            carbs: Dec(Mult(1_000)),
+            protein: Dec(Mult(1_000)),
+            protein_heal: Dec(Mult(2_500)),
+            vitamins: Dec(Chance(50_000_000)),
+        }
+    }
+}
+
+/// `part` of `whole`, both shares.
+fn of(part: Mult, whole: Mult) -> Mult {
+    Mult(u32::try_from(part.apply(u64::from(whole.0))).unwrap_or(u32::MAX))
+}
+
+/// How nourishing `food` of quality `ql` is, up to 1.
+#[must_use]
+pub fn nourishment(tuning: &MealTuning, food: &FoodDef, ql: Ql) -> Mult {
+    let by_ql = u64::from(tuning.by_ql.0.0) * u64::from(ql.0) / u64::from(Ql::SCALE);
+    let by_part = u64::from(tuning.by_part.0.0) * u64::from(food.complexity);
+    let sum = u64::from(tuning.base.0.0) + by_ql + by_part;
+    Mult(u32::try_from(sum).unwrap_or(u32::MAX)).min(Mult::ONE)
+}
+
+/// What a meal of `food` of quality `ql` gives while it lasts.
+#[must_use]
+pub fn gives_of(tuning: &MealTuning, food: &FoodDef, ql: Ql) -> Gives {
+    let chance = food.vitamins.apply(u64::from(tuning.vitamins.0.0));
+    Gives {
+        gain: of(nourishment(tuning, food, ql), tuning.gain.0),
+        speed: of(food.carbs, tuning.carbs.0),
+        chance: Chance(u32::try_from(chance).unwrap_or(u32::MAX)),
+        damage: of(food.protein, tuning.protein.0),
+        heal: of(food.protein, tuning.protein_heal.0),
+    }
+}
+
+/// What the meal the character is on gives: nothing without one.
+#[must_use]
+pub fn gives(content: &Content, world: &World) -> Gives {
+    let Some(meal) = &world.body.meal else {
+        return Gives::default();
+    };
+    let food = content.items.get(meal.item).food.as_ref();
+    food.map_or_default(|food| gives_of(&content.tuning.body.meal, food, meal.ql))
+}
+
+/// One and `m` more, as a multiplier.
+pub(crate) const fn more(m: Mult) -> Mult {
+    Mult(Mult::SCALE.saturating_add(m.0))
+}
+
+/// The steps between two healings, with what the meal gives.
+#[must_use]
+pub fn heal_every(content: &Content, world: &World) -> u32 {
+    let every = u64::from(content.tuning.body.heal_every);
+    let faster = u64::from(more(gives(content, world).heal).0);
+    let every = every * u64::from(Mult::SCALE) / faster;
+    u32::try_from(every).unwrap_or(u32::MAX).max(1)
+}
+
+/// The fat in the meal the character is on: Rested drains slower by it
+/// ([`crate::buffs`]).
+pub(crate) fn meal_fat(content: &Content, world: &World) -> Mult {
+    let meal = world.body.meal.as_ref();
+    let food = meal.and_then(|m| content.items.get(m.item).food.as_ref());
+    food.map_or(Mult::ZERO, |food| food.fat)
+}
+
+/// What the meal and Rested multiply every skill's gain by, one each.
+pub(crate) fn gain_mults(content: &Content, world: &World) -> [Mult; 2] {
+    [
+        more(gives(content, world).gain),
+        crate::buffs::gain(content, world),
+    ]
+}
+
+/// Whether a meal's clock runs: only while the character works or fights.
+pub(crate) const fn busy(world: &World) -> bool {
+    matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
+}
+
+/// Eats one of the stack of `key`: it is the meal now.
+fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    if key.item.0 >= sim.content.items.len() {
+        return Err(Refusal::Unknown);
+    }
+    let Some(food) = &sim.content.items.get(key.item).food else {
+        return Err(Refusal::Unknown);
+    };
+    let world = &mut sim.world;
+    let Some(ql) = world.bank.stack(key).filter(|s| s.count > 0).map(Stack::ql) else {
+        return Err(Refusal::NoInputs(key.item));
+    };
+    world.bank.take(key, 1);
+    world.body.meal = Some(Meal {
+        item: key.item,
+        ql,
+        left: Countdown::new(food.lasts.max(1)),
+    });
+    sink.push(Event::Ate { item: key.item, ql });
+    Ok(())
+}
+
+/// With no meal and something to do, eats the most nourishing food the
+/// player lets it (then the lowest key), but what the work uses up.
+pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
+    let world = &sim.world;
+    if world.body.meal.is_some() || world.body.auto_eat.is_empty() || !busy(world) {
+        return;
+    }
+    // Never what the work itself uses up.
+    let work = world.activity.action().map(|a| sim.content.actions.get(a));
+    let used = |item| work.is_some_and(|def| def.uses_up(&sim.content, item));
+    let tuning = &sim.content.tuning.body.meal;
+    let mut best: Option<(Mult, StackKey)> = None;
+    for (key, stack) in &world.bank.stacks {
+        if stack.count == 0 || !world.body.auto_eat.contains(&key.item) || used(key.item) {
+            continue;
+        }
+        let Some(food) = &sim.content.items.get(key.item).food else {
+            continue;
+        };
+        let nourishing = nourishment(tuning, food, stack.ql());
+        if best.is_none_or(|(most, _)| nourishing > most) {
+            best = Some((nourishing, *key));
+        }
+    }
+    if let Some((_, key)) = best {
+        // Held and food: never refused.
+        let _ = eat(sim, key, sink);
+    }
 }
 
 impl BodyTuning {
@@ -78,6 +297,8 @@ impl Default for BodyTuning {
         BodyTuning {
             heal_every: Self::HEAL_EVERY,
             heal_by: Self::HEAL_BY,
+            meal: MealTuning::default(),
+            rested: RestedTuning::default(),
         }
     }
 }
@@ -92,58 +313,92 @@ fn ql<'de, D: Deserializer<'de>>(d: D) -> Result<Ql, D::Error> {
     Dec::<Ql>::deserialize(d).map(|q| q.0)
 }
 
-/// The body's clock in the time loop: natural healing, while there are
-/// wounds.
+/// The body's clocks in the time loop: natural healing, while there are
+/// wounds, and the meal, while there is something to do.
 pub(crate) const HOOKS: Hooks = Hooks {
     next_due,
     elapse,
     fire,
 };
 
-/// Steps until natural healing next heals; never without wounds.
+/// Steps until natural healing next heals (never without wounds) or the
+/// meal ends (never while idle).
 fn next_due(sim: &Sim) -> u64 {
     let body = &sim.world.body;
-    if body.wounds == Ql::ZERO {
-        return u64::MAX;
-    }
-    u64::from(body.heal.remaining())
+    let heal = if body.wounds == Ql::ZERO {
+        u64::MAX
+    } else {
+        u64::from(body.heal.remaining())
+    };
+    let meal = body.meal.as_ref().filter(|_| busy(&sim.world));
+    heal.min(meal.map_or(u64::MAX, |m| u64::from(m.left.remaining())))
 }
 
 /// Moves natural healing's clock `n` steps (it runs only with wounds:
 /// wounds change only at a firing or a command, so they are constant
-/// inside a span).
+/// inside a span), and the meal's (only while the character is busy).
 fn elapse(sim: &mut Sim, n: u64) {
+    let n = u32::try_from(n).unwrap_or(u32::MAX);
+    let busy = busy(&sim.world);
     let body = &mut sim.world.body;
     if body.wounds > Ql::ZERO {
-        body.heal.advance(u32::try_from(n).unwrap_or(u32::MAX));
+        body.heal.advance(n);
+    }
+    if let Some(meal) = body.meal.as_mut().filter(|_| busy) {
+        meal.left.advance(n);
     }
 }
 
-/// Natural healing heals `heal_by`, and runs again while wounds are left.
-fn fire(sim: &mut Sim, _sink: &mut dyn Sink) {
-    let tuning = &sim.content.tuning.body;
+/// A meal that has run out ends, and the next is eaten; else natural
+/// healing heals `heal_by`, and runs again while wounds are left.
+fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
+    if sim.world.body.meal.as_ref().is_some_and(|m| m.left.ready()) {
+        let ended = sim.world.body.meal.take();
+        top_up(sim, sink);
+        if let (Some(meal), None) = (ended, &sim.world.body.meal) {
+            sink.push(Event::MealOver { item: meal.item });
+        }
+        return;
+    }
+    let every = heal_every(&sim.content, &sim.world);
+    let by = sim.content.tuning.body.heal_by;
     let body = &mut sim.world.body;
-    body.wounds = body.wounds.sub_floor(tuning.heal_by);
+    body.wounds = body.wounds.sub_floor(by);
     if body.wounds > Ql::ZERO {
-        body.heal = Countdown::new(tuning.heal_every.max(1));
+        body.heal = Countdown::new(every);
     }
 }
 
 /// Adds `by` wounds (at most 100). Natural healing's clock starts when it
 /// isn't running, so a first wound heals a whole period later.
-pub(crate) fn wound(content: &Content, world: &mut crate::state::World, by: Ql) {
+pub(crate) fn wound(content: &Content, world: &mut World, by: Ql) {
+    let every = heal_every(content, world);
     let body = &mut world.body;
     if by == Ql::ZERO {
         return;
     }
     body.wounds = body.wounds.add_capped(by);
     if body.heal.ready() {
-        body.heal = Countdown::new(content.tuning.body.heal_every.max(1));
+        body.heal = Countdown::new(every);
     }
 }
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here; its ticket refuses with `Refusal::NotYet` until it lands.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &BodyCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// Applies `cmd`.
+pub(crate) fn apply(sim: &mut Sim, cmd: &BodyCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    match *cmd {
+        BodyCmd::Eat { food } => eat(sim, food, sink),
+        BodyCmd::AutoEat { item, on } => {
+            let content = &sim.content;
+            if item.0 >= content.items.len() || content.items.get(item).food.is_none() {
+                return Err(Refusal::Unknown);
+            }
+            if on {
+                sim.world.body.auto_eat.insert(item);
+                top_up(sim, sink);
+            } else {
+                sim.world.body.auto_eat.remove(&item);
+            }
+            Ok(())
+        }
+    }
 }

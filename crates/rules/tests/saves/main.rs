@@ -433,6 +433,10 @@ fn a_maxed_save_stays_under_512_kb() {
             BTreeMap::from([(0, u32::MAX), (1, u32::MAX)]),
         )]),
         next_instance: u32::MAX,
+        buffs: rules::save::dto::BuffsDto {
+            rested: u64::MAX,
+            keep_rested: true,
+        },
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),
     };

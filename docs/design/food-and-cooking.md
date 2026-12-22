@@ -1,7 +1,9 @@
 # Food and cooking
 
 Status: food only rewards, **decided** 2026-12-21 (ticket 0212); the numbers and
-the rest proposed by the agent, Nick to confirm
+the rest proposed by the agent, Nick to confirm. Built so far (ticket 0305):
+meals, Nourishment, the food values, auto-eat, and every dish of Hot food,
+Baking and the Mill known from the start. Not yet: Talents, discovery, ovens.
 
 ## Nick's words
 
@@ -36,13 +38,14 @@ skill**:
 - A meal lasts **45 minutes of work** (30 to 60 by its size) [tune]. It runs
   down only while you work or fight.
 - When it ends, the bonus ends: back to normal, nothing below it.
-- The **Larder** (a tab of the Bank) starts the next meal when one ends. You
-  choose which foods are allowed and the order:
+- **Auto-eat** starts the next meal when one ends: a switch on each food in the
+  Bank (it takes the place of the Larder tab proposed first). Of the foods
+  switched on, the most nourishing goes first. Later you choose the order:
   - best Nourishment first (default),
   - a dish whose Talent matches the skill you're training,
   - cheapest first.
-- An empty Larder says so once, in the away report and the Log. It never
-  stops work.
+- With nothing left to eat, the Log says the meal is over. It never stops
+  work.
 - Eating by hand replaces the meal you are on, after asking if it has more
   than a few minutes left.
 
@@ -79,13 +82,16 @@ Each is 0 to 100% from the dish's ingredients, and lasts as long as the meal.
 |---|---|---|
 | **Carbs** | bread, grain, potatoes | every action 10% faster |
 | **Protein** | meat, fish, eggs | +10% damage; wounds heal 25% faster |
-| **Fat** | butter, cheese, oil | Rested drains 20% slower; favor regeneration +20% |
+| **Fat** | nuts, olives, rich fish; later butter and cheese | Rested drains 20% slower (built, ticket 0306); favor regeneration +20% (with the Shrine) |
 | **Vitamins** | vegetables, fruit, herbs | +5% success chance |
 
 A varied meal carries all four: a stew of meat, potatoes and carrots has
 three, and butter makes the fourth. That makes the big mixed dishes worth
 cooking, and a plain one still worth eating: bread to work faster, meat for a
 fighter.
+
+The extra chance from Vitamins never lowers skill gain: most skill is gained
+near even odds, so gain is counted at the chance without the meal (ticket 0305).
 
 The header shows a meal as one small icon with the time left, only while one
 lasts. There is no bar to keep full.

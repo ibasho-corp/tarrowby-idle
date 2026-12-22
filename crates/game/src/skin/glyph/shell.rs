@@ -122,6 +122,9 @@ pub fn paint(
         super::hover::aim(skin, aim, look, buf);
     }
     super::hover::paint(skin, look, buf);
+    if view.modal.is_none() {
+        super::header::meal_slip(skin, &view.header, look, buf);
+    }
 }
 
 #[cfg(test)]

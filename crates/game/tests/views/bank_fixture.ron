@@ -33,6 +33,8 @@
             damage: None,
             marks: [],
             ask: Some(("This is your only Hatchet. Work that needs one will stop.", (22, 22))),
+            auto_eat: None,
+            eat_ask: None,
         ),
         (
             holding: Stack((
@@ -54,6 +56,8 @@
             damage: None,
             marks: [],
             ask: None,
+            auto_eat: None,
+            eat_ask: None,
         ),
         (
             holding: Stack((
@@ -77,6 +81,8 @@
                 New,
             ],
             ask: None,
+            auto_eat: None,
+            eat_ask: None,
         ),
         (
             holding: Instance(1),
@@ -96,6 +102,8 @@
                 Selected,
             ],
             ask: Some(("This is your only Saw. Work that needs one will stop.", (16, 16))),
+            auto_eat: None,
+            eat_ask: None,
         ),
     ],
     cols: 8,
@@ -211,5 +219,8 @@
         title: "Sell it?",
         yes: "Sell",
         no: "Keep it",
+        eat: "Eat it now?",
+        eat_yes: "Eat",
+        eat_no: "Not now",
     ),
 )

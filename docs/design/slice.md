@@ -13,6 +13,8 @@ it from end to end.
 | Forage twelve places and pick thirteen plants | Foraging |
 | Dig fourteen kinds of ground, some with old things in them | Digging |
 | Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
+| Cook seventeen hot dishes, mill eight flours and bake thirteen breads, pies and cakes | Cooking |
+| Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Bank, Food |
 | Smelt three metals; smith nails and tool heads; fit heads and blades to shafts and handles | Smithing |
 | Saw planks, carve handles and shafts, nail crates together (Carpentry 5) | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |
@@ -21,10 +23,11 @@ it from end to end.
 | Fight four creatures at the treeline, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises | Character, Arms, Tools |
 | Read what happened | Log |
+| Make a bed, and earn double skill gain by being away past the 12 hours | Carpentry, the header |
 | Leave: up to 12 hours go on without them, and a report says what came of it | the away report |
 | Set the volumes and the notices, fill the screen, export and import the save | Settings |
 | Save, quit and go on later; the game saves by itself every twenty seconds | Menu, the title |
 
-Not in it: improving an item, food, armour, falling in a fight (the
+Not in it: improving an item, armour, falling in a fight (the
 character flees first), work orders, and every other skill of the
 [roster](roster.md).

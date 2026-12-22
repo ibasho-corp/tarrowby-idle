@@ -136,13 +136,16 @@ Our version of Wurm's sleep bonus.
 
 | What | Proposed (D01) [tune] |
 |---|---|
-| Earned | **1 minute of Rested per 10 minutes away beyond the cap**, only if you own a **bed** (a homestead project) |
-| Bed quality | a straw bed earns 75%; a better bed's QL adds up to +25% |
+| Earned | **1 minute of Rested per 10 minutes away beyond the cap**, only if you own a **bed** (made at the carpenter's bench until the homestead's projects come) |
+| Bed quality | the worst bed earns 75%; its QL adds up to +25% |
 | Cap | **5 hours** of Rested (Wurmpedia's cap) |
 | Effect | **×2 skill and characteristic gain** while it lasts (Wurmpedia) |
 | Not affected | faith, favor, items, coins |
 | Drain | one second per second of working time |
-| Freeze | a toggle keeps it for later (Wurm's `/fsleep`), e.g. for a hard improve session near 90 |
+| Freeze | a click on it in the header keeps it for later (Wurm's `/fsleep`), e.g. for a hard improve session near 90 |
+
+Built in ticket 0306. It is credited when the time away has been played, so the
+run itself never spends it.
 
 Example: away 24 hours with a bed → 12 hours simulated, then 12 extra hours →
 72 minutes of Rested.

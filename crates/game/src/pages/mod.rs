@@ -19,6 +19,7 @@ pub mod bank;
 pub mod cards;
 pub mod character;
 pub mod combat;
+pub mod food;
 pub mod settings;
 pub mod sheet;
 pub mod shop;
@@ -31,7 +32,7 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::page::PageDef;
 use rules::content::kinds::tuning::CoreTuning;
-use rules::ids::{ActionId, ItemId, PageId, SkillId};
+use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
 use rules::state::Activity;
 use rules::units::Mult;
@@ -369,6 +370,20 @@ pub fn item_name(content: &Content, item: ItemId, text: &Text<'_>) -> String {
     text.get(&format!("item.{}", content.items.get(item).id))
 }
 
+/// The name of a tool of `kind`: the first item that is one.
+pub fn tool_name(content: &Content, kind: ToolKind, text: &Text<'_>) -> String {
+    let mut items = content.items.iter();
+    items
+        .find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind))
+        .map_or_default(|(item, _)| item_name(content, item, text))
+}
+
+/// Any of what `tag` is on, in words within a line (`any vegetable`).
+pub fn any_of(content: &Content, tag: TagId, text: &Text<'_>) -> String {
+    text.get(&format!("tag.{}", content.tags.name(tag)))
+        .to_lowercase()
+}
+
 /// The name of an action.
 pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
     text.get(&format!("action.{}", def.id))
@@ -394,16 +409,16 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             ctx.text_with("pages.needs", &[("what", &name)])
         }
         Refusal::NoTool(kind) => {
-            let tool = content
-                .items
-                .iter()
-                .find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == *kind))
-                .map_or_default(|(item, _)| item_name(content, item, text));
+            let tool = tool_name(content, *kind, text);
             ctx.text_with("pages.needs_tool", &[("tool", &tool)])
         }
         Refusal::NoInputs(item) => {
             let name = item_name(content, *item, text);
             ctx.text_with("pages.out_of", &[("what", &name)])
+        }
+        Refusal::NoneOf(tag) => {
+            let any = any_of(content, *tag, text);
+            ctx.text_with("pages.needs", &[("what", &any)])
         }
         Refusal::BankFull => text.get("pages.bank_full"),
         _ => text.get("pages.cannot"),

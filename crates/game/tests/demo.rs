@@ -16,6 +16,7 @@ use game::session::saves;
 use game::shell::Shell;
 use game::shell::modal::hit;
 use game::shell::pause::{PauseChoice, PauseMenu};
+use game::shell::scroll::{Bar, Part, item as arrow};
 use game::skin::widget;
 use game::title::Title;
 use game::view::header::{MENU, STOP};
@@ -134,8 +135,20 @@ impl Player {
     fn open(&mut self, page: &str) {
         let rows = &self.view().sidebar.rows;
         let is = |r: &game::view::sidebar::SidebarRow| r.id == page && r.kind != RowKind::Group;
-        let row = rows.iter().position(is);
-        self.click(widget::SIDEBAR, item(row, page));
+        let row = item(rows.iter().position(is), page);
+        // Under the guide's note the list scrolls.
+        for part in [Part::Down, Part::Up] {
+            for _ in 0..40 {
+                let hits = self.h.game().buffer().hits();
+                let seen = |on, i| hits.iter().any(|h| h.widget == on && h.item == i);
+                let arrow = arrow(Bar::Sidebar, part);
+                if seen(widget::SIDEBAR, row) || !seen(widget::SCROLL, arrow) {
+                    break;
+                }
+                self.click(widget::SCROLL, arrow);
+            }
+        }
+        self.click(widget::SIDEBAR, row);
         assert_eq!(self.view().header.page, page);
     }
 

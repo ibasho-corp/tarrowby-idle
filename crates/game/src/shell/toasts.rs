@@ -27,6 +27,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
+use crate::pages::{any_of, tool_name};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
@@ -83,6 +84,8 @@ pub enum Part {
     Rare(u8, String),
     /// The work stopped by itself: why, in words.
     Stopped(String),
+    /// A meal is over and nothing is next: what it was.
+    MealOver(String),
     /// A command was refused: why, in words.
     Refused(String),
     /// A short time away was caught up: its steps.
@@ -97,7 +100,7 @@ impl Part {
             Part::Coins(_) => "coins",
             Part::Rare(..) => "spark",
             Part::Broke(_) => "skill.repairing",
-            Part::Stopped(_) => "page.log",
+            Part::Stopped(_) | Part::MealOver(_) => "page.log",
             Part::Away(_) => "meter.rested",
             Part::Got { .. } | Part::Level { .. } | Part::Refused(_) => "unknown",
         }
@@ -119,7 +122,7 @@ impl Part {
             Part::Coins(_) => ToastKind::Coins,
             Part::Broke(_) => ToastKind::Broke,
             Part::Rare(..) => ToastKind::Rare,
-            Part::Stopped(_) => ToastKind::Stopped,
+            Part::Stopped(_) | Part::MealOver(_) => ToastKind::Stopped,
             Part::Refused(_) => ToastKind::Refused,
             Part::Away(_) => ToastKind::Away,
         }
@@ -218,7 +221,7 @@ impl Tally {
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Broke(_) => &mut self.broke,
-            Part::Stopped(_) | Part::Refused(_) | Part::Away(_) => return,
+            Part::Stopped(_) | Part::MealOver(_) | Part::Refused(_) | Part::Away(_) => return,
         };
         *to = to.saturating_add(1);
     }
@@ -589,20 +592,22 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             }),
             Event::Coins { delta } => Some(Part::Coins(*delta)),
             Event::Broke { item: id } => Some(Part::Broke(item(*id))),
+            Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             _ => None,
         };
         let icon = match event {
             Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
-            Event::Made { item, .. } | Event::Rarity { item, .. } | Event::Broke { item } => {
-                Some(&content.items.get(*item).icon)
-            }
-            Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
+            Event::Made { item, .. }
+            | Event::Rarity { item, .. }
+            | Event::Broke { item }
+            | Event::MealOver { item }
             // What it stopped for want of.
-            Event::Stopped {
+            | Event::Stopped {
                 why: StopReason::OutOfInputs(item) | StopReason::ToolBroke(item),
             } => Some(&content.items.get(*item).icon),
+            Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
             _ => None,
         };
         parts.extend(part.map(|part| {
@@ -645,8 +650,12 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
     let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
     match why {
         StopReason::OutOfInputs(id) => ctx.text_with("stop.out_of", &[("item", &item(*id))]),
+        StopReason::OutOfAny(tag) => {
+            let any = any_of(content, *tag, text);
+            ctx.text_with("stop.needs", &[("item", &any)])
+        }
         StopReason::NoTool(kind) => {
-            let tool = text.get(&format!("tool.{}", content.tool_kinds.name(*kind)));
+            let tool = tool_name(content, *kind, text);
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
         }
         StopReason::ToolBroke(id) => ctx.text_with("stop.tool_broke", &[("item", &item(*id))]),
@@ -663,12 +672,16 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
     let ctx = text.ctx();
     match refusal {
         Refusal::NoTool(kind) => {
-            let tool = text.get(&format!("tool.{}", content.tool_kinds.name(*kind)));
+            let tool = tool_name(content, *kind, text);
             ctx.text_with("refused.no_tool", &[("tool", &tool)])
         }
         Refusal::NoInputs(id) => {
             let item = text.get(&format!("item.{}", content.items.get(*id).id));
             ctx.text_with("refused.no_inputs", &[("item", &item)])
+        }
+        Refusal::NoneOf(tag) => {
+            let any = any_of(content, *tag, text);
+            ctx.text_with("refused.no_inputs", &[("item", &any)])
         }
         Refusal::Unknown => text.get("refused.unknown"),
         Refusal::Locked(_) => text.get("refused.locked"),
@@ -720,6 +733,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             };
             ctx.text_with(key, &[("item", item)])
         }
+        Part::MealOver(item) => ctx.text_with("toast.meal_over", &[("item", item)]),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
         Part::Away(steps) => ctx.text_with("toast.away", &[("time", &fmt.duration_steps(*steps))]),

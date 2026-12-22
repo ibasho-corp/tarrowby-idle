@@ -901,7 +901,7 @@ fn healing(sim: &Sim, fmt: &Fmt) -> Option<BarView> {
     let over = body.wounds.0.checked_sub(line)?;
     // Under the line, not on it.
     let heals = over / by + 1;
-    let whole = tuning.body.heal_every;
+    let whole = rules::body::heal_every(&sim.content, &sim.world);
     let left = body
         .heal
         .remaining()
