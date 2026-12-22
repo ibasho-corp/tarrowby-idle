@@ -1,4 +1,4 @@
-// Carpentry: saw logs to planks, carve shafts and handles, nail a crate,
+// Carpentry: saw logs to planks, carve shafts and handles, nail a crate and a shield,
 // improve wooden goods. Stand-in numbers, invented.
 (actions: [
     (id: "saw_plank_{m}", over: ["birch", "pine", "oak"], skill: "carpentry", kind: Make, tab: "carpentry",
@@ -18,6 +18,11 @@
      requires: [Skill("carpentry", "5")], tool: (kind: "hammer", need: Required, wear: "0.02"),
      inputs: [Tag(tag: "plank", count: 6), Item(item: "nails", count: 4)],
      outputs: [(item: "small_crate", count: (1, 1))], rarity: true),
+    (id: "make_wooden_buckler", skill: "carpentry", kind: Make, tab: "carpentry",
+     time: "12s", min_time: "4s", difficulty: "8", base_gain: "0.05",
+     requires: [Skill("carpentry", "6")], tool: (kind: "hammer", need: Required, wear: "0.02"),
+     inputs: [Tag(tag: "plank", count: 3), Item(item: "nails", count: 2), Item(item: "handle", count: 1)],
+     outputs: [(item: "wooden_buckler", count: (1, 1))], rarity: true),
     (id: "improve_wood", skill: "carpentry", kind: Improve, tab: "improve",
      time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.1", rarity: true),
 ])

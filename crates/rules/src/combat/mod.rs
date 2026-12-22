@@ -9,6 +9,7 @@
 //! foe's defense, the foe's attack against the character's defense. Hits
 //! add wounds; a foe at its `wounds_max` dies, rolls its loot into the bank
 //! (`crate::loot`) and the next one comes after its `respawn` (`spawn.rs`).
+//! A shield in the off hand may block a blow that would have hit.
 //! The character's wounds heal on the body's clock (`body.rs`).
 //!
 //! Thresholds are checked right after the swing that changed them (§4.4,
@@ -34,6 +35,7 @@ use crate::body;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
+pub use crate::gear::{shield, weapon};
 use crate::ids::{AreaId, CharId, CreatureId, InstanceId, PrefixId, SkillId};
 use crate::loot;
 use crate::mods::{Modifier, Op, Target};
@@ -161,6 +163,8 @@ pub enum CombatEvent {
         hit: bool,
         /// Whether the hit was critical.
         crit: bool,
+        /// Whether it would have hit, but the shield took it all.
+        blocked: bool,
         /// The wounds it dealt.
         damage: Ql,
     },
@@ -210,6 +214,13 @@ pub struct RawCombat {
     /// A weapon's damage by its effective quality.
     #[serde(default)]
     pub ql_damage: Option<Curve<Ql, Mult>>,
+    /// The chance a shield blocks a blow that hits, by the effective skill
+    /// with it (none if not written).
+    #[serde(default)]
+    pub block: Option<Curve<Pts, Chance>>,
+    /// A block's gain per ten seconds of the blow's swing time.
+    #[serde(default)]
+    pub block_gain: Option<Dec<Pts>>,
     /// The wounds at which the character flees.
     #[serde(default)]
     pub flee_at: Option<Dec<Ql>>,
@@ -249,6 +260,12 @@ pub struct CombatTuning {
     pub crit_mult: Mult,
     /// A weapon's damage by its effective quality.
     pub ql_damage: Curve<Ql, Mult>,
+    /// The chance a shield blocks a blow that hits, by the effective skill
+    /// with it.
+    pub block: Curve<Pts, Chance>,
+    /// A block's gain per ten seconds of the blow's swing time: more than a
+    /// swing's, as blocks are few.
+    pub block_gain: Pts,
     /// The wounds at which the character flees (above 0).
     pub flee_at: Ql,
     /// How long a dead character is out, in steps (at least 1).
@@ -286,6 +303,8 @@ impl Default for CombatTuning {
             crit: Chance(50_000_000),
             crit_mult: Mult(15_000),
             ql_damage: Curve::flat(i64::from(Mult::SCALE)),
+            block: Curve::flat(0),
+            block_gain: Pts(30_000),
             flee_at: Self::FLEE_AT,
             death: Self::DEATH,
             death_damage: Ql(10 * Ql::SCALE),
@@ -320,6 +339,8 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
         crit: Cx::or(raw.crit.as_ref(), d.crit),
         crit_mult,
         ql_damage: raw.ql_damage.clone().unwrap_or(d.ql_damage),
+        block: raw.block.clone().unwrap_or(d.block),
+        block_gain: Cx::or(raw.block_gain.as_ref(), d.block_gain),
         flee_at,
         death: raw
             .death
@@ -401,38 +422,6 @@ fn engage(
     sim.world.activity = Activity::Fighting(Box::new(fight));
     body::top_up(sim, sink);
     Ok(())
-}
-
-/// The weapon the character swings: the main-hand instance if it is a
-/// weapon, else of the owned, unbroken weapons the highest effective
-/// quality, then the lowest `InstanceId` (as tools are picked, §9.5).
-/// Says the instance and its effective quality.
-#[must_use]
-pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
-    let usable = |id: &InstanceId| {
-        let inst = world.bank.instances.get(id)?;
-        let def = content.items.get(inst.item);
-        let is_weapon = def.equip.as_ref().is_some_and(|e| e.weapon.is_some());
-        (is_weapon && inst.damage < Ql::MAX).then(|| crate::gear::effective_ql(content, inst))
-    };
-    let held = content
-        .slots
-        .get("main_hand")
-        .and_then(|slot| world.equipped.get(&slot));
-    if let Some(id) = held
-        && let Some(ql) = usable(id)
-    {
-        return Some((*id, ql));
-    }
-    let mut best: Option<(InstanceId, Ql)> = None;
-    for id in world.bank.instances.keys() {
-        if let Some(ql) = usable(id)
-            && best.is_none_or(|(_, b)| ql > b)
-        {
-            best = Some((*id, ql));
-        }
-    }
-    best
 }
 
 /// `base` with `mods` applied for the targets `matches` accepts, each
@@ -601,14 +590,13 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
 }
 
 /// The character died (D04): out for the tuning's `death`, back with
-/// `wounds_after_death`; the weapon and every worn item take
+/// `wounds_after_death`; the weapon, the shield and every worn item take
 /// `death_damage` (one at 100 breaks); coins, items and skill are kept.
 fn die(content: &Content, world: &mut World, creature: CreatureId, sink: &mut dyn Sink) {
     let tuning = &content.tuning.combat;
     let mut hit: Vec<InstanceId> = world.equipped.values().copied().collect();
-    if let Some((w, _)) = weapon(content, world) {
-        hit.push(w);
-    }
+    let hands = [weapon(content, world), shield(content, world)];
+    hit.extend(hands.into_iter().flatten().map(|(id, _)| id));
     hit.sort_unstable();
     hit.dedup();
     for id in hit {

@@ -143,7 +143,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
-| `gear.rs` | `GearCmd` (`Equip`, `Unequip`), slots, derived stats | 0205 (tools), T24 (gear) |
+| `gear.rs` | `GearCmd` (`Wear`), slots, derived stats | 0205 (tools), 0219 (hands), T24 (armour) |
 | `improve.rs` | improve and repair completions, steps, sweet spot | T19 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
@@ -523,7 +523,7 @@ pub struct ItemDef {
     pub keeps_rarity_of: Option<ItemId>,  // a head or blade's rarity carries to the finished tool
 }
 pub struct ToolDef { pub kind: ToolKind, pub skill: Option<SkillId> /* the tool skill */ }
-pub struct EquipDef { pub slot: SlotId, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef> }
+pub struct EquipDef { pub slot: SlotId, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef>, pub shield: Option<SkillId> }
 pub struct WeaponDef { pub skill: SkillId, pub damage: (Ql, Ql), pub kind: DmgKind, pub swing: u32 /* steps */ }
 pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult> }
 pub struct FoodDef { pub nutrition: Ql, pub complexity: u8, pub heal: Ql }
@@ -689,7 +689,7 @@ pub enum Command {
     Start { action: ActionId, target: Option<InstanceId>, until: Until },
     Stop,
     Bank(bank_cmd::BankCmd),     // Sell { what: Holding, count: u64 }, SellBelow { item: Option<ItemId>, below: Ql }, Lock { what, on }, Split { item, below: Option<Ql> }
-    Gear(gear::GearCmd),         // Equip { instance, slot }, Unequip { slot }
+    Gear(gear::GearCmd),         // Wear(instance), in its item's slot
     Shop(shop::ShopCmd),         // Buy { shop, offer: u16, count: u32 }
     Body(body::BodyCmd),         // Eat { item: ItemId, count: u32 }, SetLarder(LarderRules)
     Queue(queue::QueueCmd),      // Push(Order), Remove(u8), Clear
@@ -1023,6 +1023,11 @@ skills a swing trains are named in `tuning/combat.ron` (`fighting`, `normal`). A
 prefix `loot_bonus` divides the `nothing` weight; `always` rows take their count from the first
 roll's count draw. `combat::swing::{character, foe}` are the numbers the combat page shows.
 `combat::bench_fight` is the bench's day of combat.
+
+As built in 0219: `gear::{weapon, shield}` say what each hand uses (what is worn in `main_hand` or
+`off_hand`, else the best owned). The foe's swing carries the shield's `block` chance
+(`tuning.combat.block` by the effective skill with it) and takes it from `d[3]`, so the draws a swing
+takes are as before; a block awards the shield's skill `block_gain`.
 
 ### 10.6 Passive systems
 

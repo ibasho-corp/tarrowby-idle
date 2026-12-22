@@ -99,7 +99,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             .bank
             .iter()
             .map(|b| b.0)
-            .chain(start.tools.iter().map(|t| t.0)),
+            .chain(start.tools.iter().chain(&start.worn).map(|t| t.0)),
     );
     for (id, a) in content.actions.iter() {
         let at = &raws.actions[usize::from(id.0)].at;

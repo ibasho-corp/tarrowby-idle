@@ -206,13 +206,12 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
 }
 
 /// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
-/// free one to a player who has a tool of its kind.
+/// free tool, weapon or shield to a player who has one of its kind.
 fn shown(sim: &Sim, offer: &Offer) -> bool {
     let Give::Item { item, .. } = offer.give else {
         return true;
     };
-    let items = &sim.content.items;
-    let kind = |item| items.get(item).tool.as_ref().map(|t| t.kind);
+    let kind = |item| rules::gear::kind(&sim.content, item);
     let spare = is_free(offer)
         && kind(item).is_some()
         && (sim.world.bank.instances.values()).any(|i| kind(i.item) == kind(item));
@@ -357,7 +356,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
             }
         })
         .collect();
-    // The free tools together, before what costs something.
+    // The free things together, before what costs something.
     offers.sort_by_key(|o| o.iron > 0);
     let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {

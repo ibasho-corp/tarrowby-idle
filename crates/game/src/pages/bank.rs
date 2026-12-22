@@ -29,9 +29,11 @@ use std::collections::BTreeSet;
 
 use rules::bank_cmd::{BankCmd, in_use, sale_value};
 use rules::body::BodyCmd;
+use rules::combat::swing::block_with;
 use rules::content::Content;
+use rules::gear::effective_ql;
 use rules::state::{Rarity, StackKey};
-use rules::units::Ql;
+use rules::units::{Ql, apply_mults};
 use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
 use shuyi::prelude::Rect;
@@ -976,8 +978,28 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         let id = &content.materials.get(material).id;
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
-    if let Some(trains) = def.tool.as_ref().and_then(|t| t.skill) {
+    let tool = def.tool.as_ref().and_then(|t| t.skill);
+    if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
+    }
+    if let (Some(equip), Holding::Instance(id)) = (&def.equip, h.holding) {
+        let bank = &sim.world.bank;
+        let ql = bank
+            .instances
+            .get(&id)
+            .map_or(h.ql, |i| effective_ql(content, i));
+        if let Some(weapon) = &equip.weapon {
+            let by = [content.tuning.combat.ql_damage.at(i64::from(ql.0))];
+            let of = |ql: Ql| apply_mults(u64::from(ql.0), &by);
+            let deals = (of(weapon.damage.0), of(weapon.damage.1));
+            say("combat.fact.deals", super::combat::range(deals, text, fmt));
+            let swing = fmt.duration_steps(u64::from(weapon.swing));
+            say("combat.swing_label", swing);
+        }
+        if let Some(with) = equip.shield {
+            let chance = block_with(content, &sim.world, with, ql);
+            say("combat.fact.blocks", fmt.chance(chance.0));
+        }
     }
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));

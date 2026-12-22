@@ -339,9 +339,9 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
     assert_eq!(sum, view.used.unwrap().1);
     assert!(worth[0].coins.is_some());
-    // No tab for a kind of item the game has none of yet.
+    // A tab for each kind of item the game has.
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(tabs, ["all", "materials", "tools"]);
+    assert_eq!(tabs, ["all", "materials", "tools", "gear"]);
     // A tab with nothing in it says so, and no longer shows the whole.
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.bank.instances.clear();
@@ -377,8 +377,8 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     assert_eq!(shell_used(&h), used);
 }
 
-/// With no coins, the trader gives one crude tool of each kind the player
-/// has none of, all alike, and stops offering it once it is taken.
+/// With no coins, the trader gives one crude tool of each kind, a crude
+/// sword and a crude shield to a player who has none of its kind, all alike, and stops offering it once it is taken.
 #[test]
 fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     let mut h = on(&PageRef::Shop);
@@ -396,6 +396,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     assert_eq!(
         icons,
         [
+            "item.crude_buckler",
             "item.crude_carving_knife",
             "item.crude_cooking_pot",
             "item.crude_fishing_rod",
@@ -405,6 +406,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
             "item.crude_pickaxe",
             "item.crude_quern",
             "item.crude_saw",
+            "item.crude_shortsword",
             "item.crude_shovel",
             "item.crude_sickle",
         ]
@@ -419,6 +421,62 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
         h.click(x, y);
         assert_eq!(free(&h).len(), left);
     }
+}
+
+/// A save from before the sword and the shield is offered both for nothing,
+/// and nothing else; a new player neither.
+#[test]
+fn a_player_with_no_sword_or_shield_is_offered_crude_ones() {
+    let mut h = on(&PageRef::Shop);
+    let free = |h: &H| -> Vec<String> {
+        let offers = shop(h).offers.into_iter().filter(|o| o.iron == 0);
+        offers.map(|o| o.icon.id).collect()
+    };
+    assert_eq!(free(&h), [""; 0]);
+    let world = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim.world;
+    for worn in std::mem::take(&mut world.equipped).into_values() {
+        world.bank.instances.remove(&worn);
+    }
+    h.steps(1);
+    assert_eq!(free(&h), ["item.crude_shortsword", "item.crude_buckler"]);
+    // Taken, each is in hand at once.
+    for left in [1, 0] {
+        let (x, y) = centre(&h, widget::OFFER, 0);
+        h.click(x, y);
+        let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
+        h.click(x, y);
+        assert_eq!(free(&h).len(), left);
+    }
+    assert_eq!(
+        game::pages::combat::figure(&shell(&h).session().sim),
+        "you.swords.shield"
+    );
+    let bought = shell(&h).session().sim.world.equipped.len();
+    assert_eq!(bought, 2);
+}
+
+/// The sheet of a sword says how it fights, and a shield's how often it
+/// blocks.
+#[test]
+fn the_sheet_of_a_sword_and_a_shield_says_what_they_do() {
+    let mut h = on(&PageRef::Bank);
+    let mut facts = |item: &str| {
+        let slots = bank(&h).slots;
+        let at = slots.iter().position(|s| s.item == item).unwrap();
+        let (x, y) = centre(&h, widget::SLOT, at);
+        h.click(x, y);
+        let detail = bank(&h).detail.unwrap();
+        assert!(detail.kept.is_some(), "worn: not sold");
+        let all = detail.facts.into_iter();
+        let all = all.map(|f| format!("{}: {}", f.label, f.value));
+        all.collect::<Vec<_>>().join(", ")
+    };
+    let sword = facts("shortsword");
+    assert!(sword.contains("Trains: Shortsword"), "{sword}");
+    assert!(sword.contains("Deals: 1.2-3.6, Swing: 2.4s"), "{sword}");
+    let shield = facts("wooden_buckler");
+    assert!(shield.contains("Trains: Wooden buckler"), "{shield}");
+    assert!(shield.contains("Blocks: 7"), "{shield}");
 }
 
 /// Eat eats one and its meal shows in the header; another asks first while

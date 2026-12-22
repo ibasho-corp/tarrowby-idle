@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::Content;
 use crate::content::kinds::shop::{Give, Offer};
 use crate::event::{Event, Sink};
-use crate::ids::ShopId;
+use crate::ids::{InstanceId, ShopId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey, World};
@@ -162,7 +162,9 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
     world.coins = Coins(world.coins.0 - need.0);
     match &def.give {
         Give::Item { item, ql } => {
+            let first = InstanceId(world.next_instance);
             world.grant(&content, *item, count, *ql);
+            crate::gear::take_up(&content, world, first);
             sink.push(Event::Bought {
                 item: *item,
                 count: u64::from(count),

@@ -1,7 +1,8 @@
 // The slice's tools: the seven the smithy assembles (hatchet, pickaxe,
 // hammer, carving knife, saw, shovel, sickle), fishing tackle and what improving asks for (whetstone, file,
 // mallet, a bucket of water; the pelt is a creature's drop). Stand-in
-// numbers, invented. The hatchet and the carving knife are weapons too.
+// numbers, invented. The hatchet and the carving knife are weapons too; the
+// sword and the shield (ticket 0219) are no tools, and have crude ones too.
 // Each of the seven, the rod and the kitchen's three has a crude one, the way out of a broken tool (tickets
 // 0211, 0214): the trader gives them away, so they are worth nothing and
 // can't be improved.
@@ -62,6 +63,17 @@
      tool: (kind: "cooking_pot")),
     (id: "crude_quern", tags: ["tool"], material: "rock", weight: "18kg", value: "0", icon: "item.crude_quern",
      tool: (kind: "quern")),
+    // To fight with: the sword from the smith, the shield from the carpenter.
+    (id: "shortsword", tags: ["weapon"], material: "iron", weight: "1.6kg", value: "1c 20i", icon: "item.shortsword",
+     improve: ("metal", "blacksmithing"), keeps_rarity_of: "shortsword_blade",
+     equip: (slot: "main_hand", weapon: (skill: "shortsword", damage: ("2", "6"), kind: Slash, swing: "2.4s"))),
+    (id: "crude_shortsword", tags: ["weapon"], material: "rock", weight: "1.8kg", value: "0",
+     icon: "item.crude_shortsword",
+     equip: (slot: "main_hand", weapon: (skill: "shortsword", damage: ("1", "5"), kind: Slash, swing: "2.4s"))),
+    (id: "wooden_buckler", tags: ["shield"], weight: "2kg", value: "40i", icon: "item.wooden_buckler",
+     improve: ("wood", "carpentry"), equip: (slot: "off_hand", shield: "small_wooden_shield")),
+    (id: "crude_buckler", tags: ["shield"], weight: "2.5kg", value: "0", icon: "item.crude_buckler",
+     equip: (slot: "off_hand", shield: "small_wooden_shield")),
     (id: "whetstone", tags: ["tool"], material: "rock", weight: "1kg", value: "40i", icon: "item.whetstone",
      tool: (kind: "whetstone")),
     (id: "file", tags: ["tool"], material: "iron", weight: "400g", value: "60i", icon: "item.file",

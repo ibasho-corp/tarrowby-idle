@@ -113,7 +113,7 @@ impl World {
 
     /// A new world on `content`, made with `seed`: every skill and
     /// characteristic at its own start (or the start part's), and the
-    /// start part's bank, tools and coins. The start part's stations need
+    /// start part's bank, tools, worn gear and coins. The start part's stations need
     /// no state: until the projects system lands, a station is built when
     /// the start part gives it (`Sim::has_station`).
     #[must_use]
@@ -138,6 +138,13 @@ impl World {
         }
         for &(item, ql) in &start.tools {
             world.grant(content, item, 1, ql);
+        }
+        for &(item, ql) in &start.worn {
+            let id = InstanceId(world.next_instance);
+            world.grant(content, item, 1, ql);
+            if let Some(equip) = &content.items.get(item).equip {
+                world.equipped.insert(equip.slot, id);
+            }
         }
         world.coins = start.coins;
         world

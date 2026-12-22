@@ -121,6 +121,8 @@ smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
 bank|cheat_kit_slice,click_sidebar_bank|0.2
 bank-item|cheat_kit_slice,click_sidebar_bank__slot_3|0.2
+bank-sword|click_sidebar_bank__tab_3__slot_0|0.2
+bank-shield|click_sidebar_bank__tab_3__slot_1|0.2
 bank-search|cheat_hoard,click_sidebar_bank__button_0|0.2
 bank-hoard|cheat_hoard,click_sidebar_bank|0.2
 bank-hoard-item|cheat_hoard,click_sidebar_bank__slot_9|0.2
@@ -132,16 +134,21 @@ bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 shop|click_sidebar_shop|0.2
 shop-buying|click_sidebar_shop__offer_0|0.2
-shop-free|cheat_sell_tools,click_sidebar_shop|0.2
+shop-free|cheat_sell_tools,cheat_disarm,click_sidebar_shop|0.2
+shop-disarmed|cheat_disarm,click_sidebar_shop|0.2
 shop-free-taking|cheat_sell_tools,click_sidebar_shop__offer_0|0.2
 shop-over|click_sidebar_shop,look_over_offer_0|0.2
 shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
+combat-blocked|cheat_skill_50,click_sidebar_combat__creature_0|3.2
+combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
 combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
 arms|click_sidebar_arms|0.2
+arms-shield|click_sidebar_arms__recipe_7|0.2
+arms-change|click_sidebar_arms__recipe_1|0.2
 arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2

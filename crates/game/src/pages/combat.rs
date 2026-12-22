@@ -21,9 +21,9 @@ use std::collections::VecDeque;
 use rules::combat::swing::{self, Swing};
 use rules::combat::{self, CombatEvent, FightCmd, Foe};
 use rules::content::kinds::action::Req;
-use rules::ids::{AreaId, CreatureId, ItemId, PrefixId};
+use rules::ids::{AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::state::Activity;
-use rules::units::{Ql, apply_mults};
+use rules::units::{Chance, Ql, apply_mults};
 use rules::{Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -155,7 +155,7 @@ pub struct AreaRow {
     pub foes: Vec<FoeRow>,
 }
 
-/// The weapon swung.
+/// The weapon swung, or the shield held.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct WeaponView {
@@ -187,8 +187,12 @@ pub struct YouView {
     pub weapon: Option<WeaponView>,
     /// Why there is none.
     pub no_weapon: String,
+    /// The shield it blocks with, if there is one.
+    pub shield: Option<WeaponView>,
+    /// Its picture's id, by what it holds ([`figure`]).
+    pub figure: String,
     /// How often it hits the foe standing and how hard, its swing's
-    /// length, and the wounds it flees at.
+    /// length, how often it blocks, and the wounds it flees at.
     pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
@@ -460,10 +464,27 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 line.open = false;
                 match *other {
                     CombatEvent::Swung { hit, crit, damage } => {
-                        line.blow(true, swing::Blow { hit, crit, damage }, now);
+                        let blow = swing::Blow {
+                            hit,
+                            crit,
+                            blocked: false,
+                            damage,
+                        };
+                        line.blow(true, blow, now);
                     }
-                    CombatEvent::Struck { hit, crit, damage } => {
-                        line.blow(false, swing::Blow { hit, crit, damage }, now);
+                    CombatEvent::Struck {
+                        hit,
+                        crit,
+                        blocked,
+                        damage,
+                    } => {
+                        let blow = swing::Blow {
+                            hit,
+                            crit,
+                            blocked,
+                            damage,
+                        };
+                        line.blow(false, blow, now);
                     }
                     CombatEvent::Spawned { .. } if line.over => *line = LootLine::default(),
                     _ => {}
@@ -553,7 +574,9 @@ fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<T
     // What a swing is expected to deal; per step once divided by `steps`.
     let dealt = |s: &Swing| {
         let (least, most) = damage(s);
-        u128::from(s.hit.0) * u128::from(least + most)
+        let through = Chance::ONE.0.saturating_sub(s.block.0);
+        let hits = u64::from(s.hit.0) * u64::from(through) / u64::from(Chance::ONE.0);
+        u128::from(hits) * u128::from(least + most)
     };
     let health = u128::from(content.creatures.get(creature).wounds_max.0);
     let line = u128::from(content.tuning.combat.flee_at.0);
@@ -582,9 +605,8 @@ fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
     }
 }
 
-/// How often `swing` hits, how hard, and how long it takes.
-fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
-    let (least, most) = damage(swing);
+/// The wounds from `least` to `most`, in words.
+pub fn range((least, most): (u64, u64), text: &Text<'_>, fmt: &Fmt) -> String {
     // To a tenth: a range is read at a glance.
     let tenth = |n: u64| {
         let mut text = fmt.ql(u32::try_from(n).unwrap_or(u32::MAX));
@@ -592,9 +614,13 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
         text
     };
     let (least, most) = (tenth(least), tenth(most));
-    let range = text
-        .ctx()
-        .text_with("combat.range", &[("least", &least), ("most", &most)]);
+    text.ctx()
+        .text_with("combat.range", &[("least", &least), ("most", &most)])
+}
+
+/// How often `swing` hits, how hard, and how long it takes.
+fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
+    let range = range(damage(swing), text, fmt);
     vec![
         fact("combat.fact.hits", fmt.chance(swing.hit.0), text),
         fact("combat.fact.deals", range, text),
@@ -686,7 +712,45 @@ fn tips(text: &Text<'_>) -> Vec<(IconRef, String)> {
 
 /// The weapon the character of `sim` swings.
 pub fn weapon_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<WeaponView> {
-    let (instance, ql) = combat::weapon(&sim.content, &sim.world)?;
+    let held = combat::weapon(&sim.content, &sim.world)?;
+    in_hand(sim, held, text, fmt)
+}
+
+/// The shield the character of `sim` blocks with.
+pub fn shield_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<WeaponView> {
+    let held = combat::shield(&sim.content, &sim.world)?;
+    in_hand(sim, held, text, fmt)
+}
+
+/// The id of the picture of the character of `sim`: `you`, then the group
+/// of its weapon's skill, then whether it holds a shield
+/// (`you.swords.shield`). The skin shows an empty hand for what it has no
+/// picture of.
+// check-text: not player text, a portrait's id
+pub fn figure(sim: &Sim) -> String {
+    let content = &sim.content;
+    let mut id = "you".to_owned();
+    let weapon = combat::weapon(content, &sim.world).and_then(|(id, _)| {
+        let item = sim.world.bank.instances.get(&id)?.item;
+        let weapon = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
+        Some(rules::gear::group(content, weapon.skill))
+    });
+    if let Some(group) = weapon {
+        id = format!("{id}.{}", content.skills.get(group).id);
+    }
+    if combat::shield(content, &sim.world).is_some() {
+        id += ".shield";
+    }
+    id
+}
+
+/// The owned `instance` of effective quality `ql`, in a hand.
+fn in_hand(
+    sim: &Sim,
+    (instance, ql): (InstanceId, Ql),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<WeaponView> {
     let instance = sim.world.bank.instances.get(&instance)?;
     let item = sim.content.items.get(instance.item);
     Some(WeaponView {
@@ -719,6 +783,9 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         known.drain(..known.len().min(1));
         known
     };
+    if let Some((_, chance)) = swing::block(content, world) {
+        facts.push(fact("combat.fact.blocks", fmt.chance(chance.0), text));
+    }
     let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
     facts.push(fact("combat.fact.flees", flee_at, text));
     YouView {
@@ -729,6 +796,8 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         wounds_text: wounds_text(world.body.wounds, Ql::MAX, text, fmt),
         weapon: weapon_view(sim, text, fmt),
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
+        shield: shield_view(sim, text, fmt),
+        figure: figure(sim),
         facts,
         swing: standing.map(|f| BarView::of(f.swing, fmt)),
     }
@@ -785,9 +854,15 @@ fn age(now: u64, at: u64) -> u32 {
 fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView> {
     let now = sim.world.now.0;
     let view = |b: &Blow| {
-        let swing::Blow { hit, crit, damage } = b.blow;
+        let swing::Blow {
+            hit,
+            crit,
+            blocked,
+            damage,
+        } = b.blow;
         // check-text: not player text, text keys
         let key = match (b.mine, hit, crit) {
+            _ if blocked => "combat.blow.blocked",
             (true, true, false) => "combat.blow.hit",
             (true, true, true) => "combat.blow.crit",
             (true, false, _) => "combat.blow.missed",
@@ -802,7 +877,11 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
             crit,
             wounds: damage.0,
             words: text.ctx().text_with(key, &[("wounds", &wounds)]),
-            mark: if hit { wounds } else { text.get("combat.miss") },
+            mark: match (hit, blocked) {
+                (true, _) => wounds,
+                (false, true) => text.get("combat.block"),
+                (false, false) => text.get("combat.miss"),
+            },
             age: age(now, b.at),
         }
     };

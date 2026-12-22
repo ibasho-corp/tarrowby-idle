@@ -339,6 +339,31 @@ fn the_spoils_add_up_over_a_fight_and_the_next_one_starts_afresh() {
 }
 
 #[test]
+fn a_block_is_told_as_one() {
+    let ctx = ctx();
+    let sim = fighting();
+    let struck = |blocked| {
+        Event::Combat(CombatEvent::Struck {
+            hit: false,
+            crit: false,
+            blocked,
+            damage: Ql(0),
+        })
+    };
+    let mut line = LootLine::default();
+    combat::note(&mut line, &sim, &[struck(false), struck(true)]);
+    let text = Text::over(&ctx, &sim.content.text);
+    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let blows: Vec<(&str, &str)> = view
+        .blows
+        .iter()
+        .map(|b| (b.mark.as_str(), b.words.as_str()))
+        .collect();
+    let want = [("block", "You block its hit"), ("miss", "It misses you")];
+    assert_eq!(blows, want, "newest first");
+}
+
+#[test]
 fn stronger_creatures_are_the_greater_threat() {
     let ctx = ctx();
     let content = ctx.game.own.clone();
@@ -387,6 +412,42 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
     golden("sheet_arms", &view);
 }
 
+/// The Arms page tells of the sword in hand and of the shield, and puts
+/// another weapon in hand at a click.
+#[test]
+fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
+    let mut h = shell();
+    open(&mut h, "arms");
+    let arms = |h: &H| match the_shell(h).view().page.clone() {
+        PageView::Sheet(view) => view,
+        other => panic!("{other:?}"),
+    };
+    let held = |h: &H| {
+        let detail = arms(h).detail.expect("a skill told of");
+        let held = detail.held.expect("something held for it");
+        (detail.skill.id, held.name, held.in_hand)
+    };
+    let of = |skill: &str, name: &str, on| (skill.to_owned(), name.to_owned(), Some(on));
+    assert_eq!(held(&h), of("shortsword", "Shortsword", true));
+    let pick = |h: &mut H, skill: &str| {
+        let at = arms(h).skill_ids().position(|s| s == skill);
+        let at = u32::try_from(at.expect(skill)).expect("a few skills");
+        click(h, widget::RECIPE, at);
+    };
+    pick(&mut h, "small_wooden_shield");
+    assert_eq!(held(&h), of("small_wooden_shield", "Wooden buckler", true));
+    pick(&mut h, "hatchet");
+    assert_eq!(held(&h), of("hatchet", "Hatchet", false));
+    click(&mut h, widget::BUTTON, sheet::WEAR);
+    assert_eq!(held(&h), of("hatchet", "Hatchet", true));
+    open(&mut h, "combat");
+    let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the combat page");
+    };
+    assert_eq!(view.you.weapon.expect("a weapon").name, "Hatchet");
+    assert_eq!(view.you.figure, "you.axes.shield");
+}
+
 #[test]
 fn the_character_page_shows_the_sets_and_the_tree() {
     let ctx = ctx();
@@ -403,7 +464,7 @@ fn the_character_page_shows_the_sets_and_the_tree() {
     assert_eq!(names, ["Brawn", "Wits"]);
     assert_eq!(sets[0].chars[0].text, "19.500");
     let profile = view.profile.as_ref().expect("the character so far");
-    assert!(profile.weapon.is_some());
+    assert_eq!(profile.hands.len(), 1, "a weapon and no shield");
     // Its best skills: highest first, and none it never used.
     let best = &profile.best;
     assert!(best.len() <= character::BEST);

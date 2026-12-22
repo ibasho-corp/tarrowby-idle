@@ -1,10 +1,12 @@
 //! Combat on the game's own content (ticket 0208): the woodland edge,
-//! fought with the starting hatchet, kills rats, trains the hatchet,
-//! Normal fighting and Fighting, and fills the bank with drops.
+//! fought with the starting sword and shield, kills rats, trains the sword,
+//! Normal fighting and Fighting, and fills the bank with drops; how likely a
+//! new character is to win against each of its creatures (ticket 0219).
 
 use rules::combat::{CombatEvent, FightCmd};
+use rules::gear::GearCmd;
 use rules::state::Activity;
-use rules::{Command, Event, Sim, Sink};
+use rules::{Command, Event, Ql, Sim, Sink};
 
 /// Counts the kills of one creature.
 struct Kills(rules::CreatureId, u32);
@@ -20,7 +22,7 @@ impl Sink for Kills {
 }
 
 #[test]
-fn the_woodland_edge_fought_with_a_hatchet_kills_rats_trains_and_drops() {
+fn the_woodland_edge_fought_with_a_sword_kills_rats_trains_and_drops() {
     let content = game::stages::own(&game::game().bundle()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut sim = Sim::new(content, 7);
     let c = &sim.content;
@@ -30,14 +32,14 @@ fn the_woodland_edge_fought_with_a_hatchet_kills_rats_trains_and_drops() {
         .get("woodland_edge")
         .expect("the woodland edge");
     let rat = c.creatures.names.get("large_rat").expect("the large rat");
-    let skills: Vec<_> = ["hatchet", "normal_fighting", "fighting"]
+    let skills: Vec<_> = ["shortsword", "normal_fighting", "fighting"]
         .map(|s| c.skills.names.get(s).expect("a combat skill"))
         .into();
     let stacks = sim.world.bank.stacks.len();
     let before = sim.world.clone();
     let (weapon, _) = rules::combat::weapon(c, &sim.world).expect("a weapon");
-    let hatchet = c.items.names.get("hatchet").expect("the hatchet");
-    assert_eq!(sim.world.bank.instances[&weapon].item, hatchet);
+    let sword = c.items.names.get("shortsword").expect("the sword");
+    assert_eq!(sim.world.bank.instances[&weapon].item, sword);
     let mut kills = Kills(rat, 0);
     sim.apply_to(
         &Command::Fight(FightCmd::Engage {
@@ -61,4 +63,83 @@ fn the_woodland_edge_fought_with_a_hatchet_kills_rats_trains_and_drops() {
     }
     assert!(sim.world.bank.stacks.len() > stacks, "no drops");
     assert_eq!(sim.world.coins, before.coins);
+}
+
+/// What a new character fights with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum With {
+    /// One of the tools, and no shield: as before ticket 0219.
+    Tool(&'static str),
+    /// The sword and the shield it starts with.
+    Start,
+}
+
+/// Of a hundred fresh characters with `with` who fight one `creature`
+/// unwounded, how many kill it before they flee, and the wounds it leaves
+/// them on average.
+fn wins(creature: &str, with: With) -> (u32, u32) {
+    let content = game::stages::own(&game::game().bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let foe = content.creatures.names.get(creature);
+    let foe = foe.unwrap_or_else(|| panic!("no {creature}"));
+    let area = content.areas.names.get("woodland_edge");
+    let area = area.unwrap_or_else(|| panic!("no woodland"));
+    let run = |sim: &mut Sim, command: Command, sink: &mut dyn Sink| {
+        sim.apply_to(&command, sink)
+            .unwrap_or_else(|why| panic!("{command:?}: {why:?}"));
+    };
+    let fight = |seed: u64| {
+        let mut sim = Sim::new(content.clone(), seed);
+        if let With::Tool(tool) = with {
+            let worn = std::mem::take(&mut sim.world.equipped);
+            sim.world
+                .bank
+                .instances
+                .retain(|id, _| !worn.values().any(|w| w == id));
+            let item = content.items.names.get(tool);
+            let mut all = sim.world.bank.instances.iter();
+            let owned = all.find(|(_, i)| Some(i.item) == item);
+            let (&id, _) = owned.unwrap_or_else(|| panic!("no {tool}"));
+            let wear = Command::Gear(GearCmd::Wear(id));
+            run(&mut sim, wear, &mut rules::event::Discard);
+        }
+        let mut kills = Kills(foe, 0);
+        let engage = Command::Fight(FightCmd::Engage {
+            area,
+            creature: Some(foe),
+        });
+        run(&mut sim, engage, &mut kills);
+        while kills.1 == 0 && matches!(sim.world.activity, Activity::Fighting(_)) {
+            run(&mut sim, Command::Advance { steps: 30 }, &mut kills);
+        }
+        (u32::from(kills.1 > 0), sim.world.body.wounds.0 / Ql::SCALE)
+    };
+    let all: Vec<(u32, u32)> = (0..100).map(fight).collect();
+    let won = all.iter().map(|&(won, _)| won).sum();
+    (
+        won,
+        all.iter().map(|&(_, wounds)| wounds).sum::<u32>() / 100,
+    )
+}
+
+#[test]
+fn a_new_character_is_safer_with_the_sword_and_the_shield_but_not_safe() {
+    let foes = ["large_rat", "wild_boar", "black_wolf", "brown_bear"];
+    let with = |with| foes.map(|foe| wins(foe, with));
+    let [knife, hatchet, start] = [
+        With::Tool("carving_knife"),
+        With::Tool("hatchet"),
+        With::Start,
+    ]
+    .map(with);
+    let [rat, boar, wolf, last] = start;
+    assert!(rat.0 == 100 && rat.1 <= 2, "a rat is easy: {rat:?}");
+    // The boar falls, but takes a fifth or so of what the character has
+    // before it flees: not three in a row.
+    assert!(boar.0 >= 95 && (12..=25).contains(&boar.1), "{boar:?}");
+    assert!(boar.1 < hatchet[1].1 && boar.1 < knife[1].1);
+    assert!(wolf.0 < 25 && last.0 == 0, "{start:?}");
+    for before in [knife, hatchet] {
+        let safer = start.iter().zip(&before).all(|(now, then)| now.0 >= then.0);
+        assert!(safer, "{start:?} against {before:?}");
+    }
 }

@@ -121,6 +121,7 @@
         ),
         held: None,
         labels: ("Quality", "Damage"),
+        wear: ("Use in fights", "Used in fights"),
         held_title: "You have nothing that uses it",
         rises_title: "Trained by",
         rises: [

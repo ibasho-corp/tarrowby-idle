@@ -336,10 +336,14 @@ impl Art {
         self.cards.get(action).copied()
     }
 
-    /// The portrait of `who`: a creature by its id, `you`, or the place
-    /// behind one (`place.wild`), if it has one.
+    /// The portrait of `who`: a creature by its id, `you` with what it
+    /// holds after dots (`you.swords.shield`; with nothing where that has no
+    /// picture), or the place behind one (`place.wild`), if it has one.
     pub fn portrait(&self, who: &str) -> Option<Picture> {
-        self.portraits.get(who).copied()
+        // check-text: not player text, a portrait's id
+        let you = "you";
+        let bare = || self.portraits.get(who.starts_with("you.").then_some(you)?);
+        self.portraits.get(who).or_else(bare).copied()
     }
 
     /// `piece`'s picture.
@@ -442,6 +446,18 @@ mod tests {
             for who in data.own.creatures.iter().map(|(_, c)| c.id.as_str()) {
                 assert!(art.portrait(who).is_some(), "{who} has no portrait");
             }
+            // The character is shown with what it holds, and never with what
+            // it doesn't.
+            let sim = rules::Sim::new(data.own.clone(), 1);
+            let starts = crate::pages::combat::figure(&sim);
+            assert_eq!(starts, "you.swords.shield");
+            let holds = ["you.swords", "you.axes", "you.knives"];
+            let with = holds.map(|id| format!("{id}.shield"));
+            let ids = holds.iter().copied().chain(with.iter().map(String::as_str));
+            for id in ids.chain(["you"]) {
+                assert!(art.portraits.contains_key(id), "{id} has no portrait");
+            }
+            assert_eq!(art.portrait("you.clubs"), art.portrait("you"));
         }
     }
 }

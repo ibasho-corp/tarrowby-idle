@@ -59,6 +59,8 @@
             ql: "20.00",
             band: 1,
             damage: "0.00",
+            instance: Some(0),
+            in_hand: Some(true),
         ),
     },
     rises: {
@@ -95,8 +97,11 @@
             ql: "20.00",
             band: 1,
             damage: "0.00",
+            instance: Some(0),
+            in_hand: Some(true),
         )),
         labels: ("Quality", "Damage"),
+        wear: ("Use in fights", "Used in fights"),
         held_title: "You use",
         rises_title: "Trained by",
         rises: [

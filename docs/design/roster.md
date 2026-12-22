@@ -86,7 +86,7 @@ Page count by group: Gathering 7, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 
 Also gaining in the slice without their own action cards (they must exist and tick for saves and for the 'every number moves' feel): Smithing, Cooking, Nature, Footwork, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, and all 7 characteristics.
 
-Slice stations are given, not built: the homestead starts with a campfire, a starter forge and anvil, and a cooking pot, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify] which skill Wurm trains). Weapons in the slice: the hatchet (tool and weapon) and the carving knife; armour is none or cloth from a vendor.
+Slice stations are given, not built: the homestead starts with a campfire, a starter forge and anvil, and a cooking pot, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify] which skill Wurm trains). Weapons in the slice: the shortsword a new player holds, the hatchet and the carving knife (tools and weapons), and a wooden buckler to block with (ticket 0219, which brought Swords, Shortsword, Shields and Small wooden shield forward from the Homestead phase); armour is none or cloth from a vendor.
 
 Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character (plus Arms and Tools as read-only sheets).
 
@@ -208,8 +208,8 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | `small_axe` | Small Axe | **Hand axe** | axes | combat | arms | Might* | p2 | Fight with a small axe |
 | `large_axe` | Large axe | **Broadaxe** | axes | combat | arms | Might* | p2 | Fight with a large axe; Fell trees faster with a large axe [verify] |
 | `huge_axe` | Huge axe | **Greataxe** | axes | combat | arms | Might* | p3 | Fight with a huge axe |
-| `swords` | Swords | Swords | - | combat | arms | Finesse | p2 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
-| `shortsword` | Shortsword | Shortsword | swords | combat | arms | Finesse* | p2 | Fight with a shortsword |
+| `swords` | Swords | Swords | - | combat | arms | Finesse | slice (passive) | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
+| `shortsword` | Shortsword | Shortsword | swords | combat | arms | Finesse* | slice (passive) | Fight with a shortsword |
 | `longsword` | Longsword | Longsword | swords | combat | arms | Finesse* | p2 | Fight with a longsword |
 | `two_handed_sword` | Two handed sword | **Greatsword** | swords | combat | arms | Finesse* | p3 | Fight with a two-handed sword |
 | `mauls` | Mauls | Mauls | - | combat | arms | Might | p3 | Trained by fighting with any weapon of this group; Spar with a training doll [verify] |
@@ -227,8 +227,8 @@ Columns: id, Wurm name, our display name, parent (Wurm tree), kind, page, linked
 | `knives` | Knives | Knives | - | support_tool | arms | Finesse, Reason | slice (passive) | Trained by using carving and butchering knives as tools or weapons |
 | `carving_knife` | Carving knife | Carving knife | knives | support_tool | arms | Reason, Finesse | slice (passive) | Carve shafts and handles (carpentry tool use); Improve wooden items; Make kindling; Fight with a carving knife. *Note: Blade QL caps product QL (wiki)* |
 | `butchering_knife` | Butchering knife | **Skinning knife** | knives | support_tool | arms | Might, Reason, Attunement | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a butchering knife |
-| `shields` | Shields | Shields | - | combat | arms | Finesse, Quickness | p2 | Trained by blocking with any shield |
-| `small_wooden_shield` | Small wooden shield | **Wooden buckler** | shields | combat | arms | Finesse, Quickness* | p2 | Block with a small wooden shield; Bash with a small wooden shield |
+| `shields` | Shields | Shields | - | combat | arms | Finesse, Quickness | slice (passive) | Trained by blocking with any shield |
+| `small_wooden_shield` | Small wooden shield | **Wooden buckler** | shields | combat | arms | Finesse, Quickness* | slice (passive) | Block with a small wooden shield; Bash with a small wooden shield |
 | `medium_wooden_shield` | Medium wooden shield | **Round shield** | shields | combat | arms | Finesse, Quickness* | p2 | Block with a medium wooden shield; Bash with a medium wooden shield |
 | `large_wooden_shield` | Large wooden shield | **Tall shield** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a large wooden shield; Bash with a large wooden shield |
 | `small_metal_shield` | Small metal shield | **Iron buckler** | shields | combat | arms | Finesse, Quickness* | p3 | Block with a small metal shield; Bash with a small metal shield |

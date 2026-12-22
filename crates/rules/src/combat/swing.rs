@@ -10,6 +10,9 @@
 //!   eff     = its creature's attack, with its prefix's Accuracy modifiers
 //!   defense = tuning defense + Fighting / fighting_divisor, with the
 //!             characteristics' Defense modifiers (Finesse)
+//! block     = block(shield skill + its parent / parent_divisor
+//!                   + tool_bonus(shield's effective QL) + char_bonus)
+//!             of the foe's blows that hit, dealing nothing
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
 //!           x ql_damage(weapon's effective QL) x Might x the meal x (1 - the foe's armour)
@@ -18,13 +21,14 @@
 //! ```
 //!
 //! A swing draws exactly [`SWING_DRAWS`] from `rng.combat`, used or not:
-//! `d[0]` hit, `d[1]` damage, `d[2]` crit, `d[3]` spare. The character's
+//! `d[0]` hit, `d[1]` damage, `d[2]` crit, `d[3]` block. The character's
 //! swing trains the weapon's skill and Normal fighting (and through their
 //! parents Fighting and the weapon's group) by the actions' gain formula,
-//! a miss as a failed attempt. [`Swing`] is what the combat page shows:
+//! a miss as a failed attempt; a block trains the shield's skill (and its
+//! group). [`Swing`] is what the combat page shows:
 //! the numbers the rules roll.
 
-use super::{Fight, Foe, char_mods, fold, weapon};
+use super::{Fight, Foe, char_mods, fold, shield, weapon};
 use crate::body;
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -47,6 +51,8 @@ pub struct Swing {
     pub defense: Pts,
     /// The chance it hits.
     pub hit: Chance,
+    /// The chance the other side's shield blocks a hit.
+    pub block: Chance,
     /// The chance a hit is critical.
     pub crit: Chance,
     /// The least and most base damage, before `mults`.
@@ -64,22 +70,27 @@ pub struct Blow {
     pub hit: bool,
     /// Whether the hit was critical.
     pub crit: bool,
-    /// The wounds it dealt (0 on a miss).
+    /// Whether it would have hit, but a shield took it all.
+    pub blocked: bool,
+    /// The wounds it dealt (0 on a miss or a block).
     pub damage: Ql,
 }
 
 impl Swing {
     /// The blow the draws `d` give: `d[0]` against the hit chance, `d[1]`
-    /// the base damage, `d[2]` against the crit chance (a miss is never
-    /// critical).
+    /// the base damage, `d[2]` against the crit chance, `d[3]` against the
+    /// block chance (a miss or a blocked blow is never critical).
     #[must_use]
     pub fn roll(&self, crit_mult: Mult, d: [u32; SWING_DRAWS]) -> Blow {
-        let hit = ppb_hit(d[0], self.hit);
+        let lands = ppb_hit(d[0], self.hit);
+        let blocked = lands && ppb_hit(d[3], self.block);
+        let hit = lands && !blocked;
         let crit = hit && ppb_hit(d[2], self.crit);
         if !hit {
             return Blow {
                 hit,
                 crit,
+                blocked,
                 damage: Ql::ZERO,
             };
         }
@@ -92,6 +103,7 @@ impl Swing {
         Blow {
             hit,
             crit,
+            blocked,
             damage: Ql(u32::try_from(damage).unwrap_or(u32::MAX)),
         }
     }
@@ -110,23 +122,8 @@ pub fn character(
     let w = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
     let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
-    let skill_def = content.skills.get(w.skill);
-    let divided = |s: Option<SkillId>, by: u32| {
-        s.map_or(0, |s| world.skill(s).0.checked_div(by).unwrap_or(0))
-    };
-    let char_bonus = skill_def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
-        core.char_bonus
-            .at(i64::from(super::char_points(world, ch).0))
-    });
-    let eff = [
-        world.skill(w.skill).0,
-        divided(skill_def.parent, core.parent_divisor),
-        divided(tuning.fighting, tuning.fighting_divisor),
-        tool_bonus(core, ql).0,
-        char_bonus.0,
-    ]
-    .iter()
-    .fold(0u32, |a, p| a.saturating_add(*p));
+    let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
+    let eff = with(content, world, w.skill, ql).0.saturating_add(fighting);
     let creature = content.creatures.get(foe.creature);
     let prefix = prefix_mods(content, foe);
     let defense = fold(
@@ -145,6 +142,7 @@ pub fn character(
         eff: Pts(eff),
         defense,
         hit: chance(core, margin(Pts(eff), defense), false),
+        block: Chance::ZERO,
         crit: tuning.crit,
         damage: w.damage,
         mults: vec![
@@ -155,6 +153,47 @@ pub fn character(
         steps: quick(content, world, w.swing),
     };
     Some((swing, instance, w.skill))
+}
+
+/// `s`'s points divided by `by`; 0 with no skill.
+fn divided(world: &World, s: Option<SkillId>, by: u32) -> u32 {
+    s.map_or(0, |s| world.skill(s).0.checked_div(by).unwrap_or(0))
+}
+
+/// The character's effective skill `skill` with a thing of effective
+/// quality `ql` in hand: its parent's, the quality's and its first
+/// characteristic's help in.
+fn with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Pts {
+    let core = &content.tuning.core;
+    let def = content.skills.get(skill);
+    let char_bonus = def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
+        core.char_bonus
+            .at(i64::from(super::char_points(world, ch).0))
+    });
+    let parent = divided(world, def.parent, core.parent_divisor);
+    let parts = [parent, tool_bonus(core, ql).0, char_bonus.0];
+    Pts(parts
+        .iter()
+        .fold(world.skill(skill).0, |a, p| a.saturating_add(*p)))
+}
+
+/// The skill the character blocks with and the chance it blocks a blow that
+/// hits; `None` with no shield.
+#[must_use]
+pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
+    let (instance, ql) = shield(content, world)?;
+    let item = world.bank.instances.get(&instance)?.item;
+    let skill = content.items.get(item).equip.as_ref()?.shield?;
+    Some((skill, block_with(content, world, skill, ql)))
+}
+
+/// The chance the character blocks a blow that hits with a shield of
+/// effective quality `ql` that asks for `skill`.
+#[must_use]
+pub fn block_with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Chance {
+    let eff = with(content, world, skill, ql);
+    let chance = content.tuning.combat.block.at(i64::from(eff.0));
+    chance.min(Chance::ONE)
 }
 
 /// The length of the character's next swing; `None` with no weapon.
@@ -190,13 +229,7 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         i64::from(creature.attack.0),
     );
     let eff = Pts(u32::try_from(eff).unwrap_or(u32::MAX));
-    let fighting = tuning.fighting.map_or(0, |s| {
-        world
-            .skill(s)
-            .0
-            .checked_div(tuning.fighting_divisor)
-            .unwrap_or(0)
-    });
+    let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
     let defense = fold(
         char_mods(content, world),
         |t| matches!(t, Target::Defense),
@@ -212,6 +245,7 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         eff,
         defense,
         hit: chance(core, margin(eff, defense), false),
+        block: block(content, world).map_or(Chance::ZERO, |(_, chance)| chance),
         crit: tuning.crit,
         damage: creature.damage,
         mults: vec![Mult(u32::try_from(damage).unwrap_or(u32::MAX))],
@@ -264,7 +298,6 @@ fn train(
     hit: bool,
     sink: &mut dyn Sink,
 ) {
-    let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     for skill in std::iter::once(weapon_skill).chain(tuning.normal) {
         let basis = Basis {
@@ -273,18 +306,30 @@ fn train(
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
         };
-        let fed = body::gain_mults(content, world);
-        let by = gain::per_attempt(core, &basis, swing.hit, hit, &fed);
-        let gains = Gains {
-            skill: by,
-            pre_tool: by,
-        };
-        gain::award(content, world, skill, None, gains, sink);
+        raise(content, world, (skill, &basis), (swing.hit, hit), sink);
     }
 }
 
-/// The foe swings at the character: the blow's wounds on the body, and
-/// the foe's next swing started. The caller checks the thresholds.
+/// Raises `skill` by an attempt on `basis` at `chance`, a success or not.
+fn raise(
+    content: &Content,
+    world: &mut World,
+    (skill, basis): (SkillId, &Basis),
+    (chance, success): (Chance, bool),
+    sink: &mut dyn Sink,
+) {
+    let fed = body::gain_mults(content, world);
+    let by = gain::per_attempt(&content.tuning.core, basis, chance, success, &fed);
+    let gains = Gains {
+        skill: by,
+        pre_tool: by,
+    };
+    gain::award(content, world, skill, None, gains, sink);
+}
+
+/// The foe swings at the character: the blow's wounds on the body, or the
+/// gain of a block, and the foe's next swing started. The caller checks the
+/// thresholds.
 pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) {
     let Some(f) = fight.foe.as_mut() else {
         return;
@@ -296,8 +341,18 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
     sink.push(Event::Combat(CombatEvent::Struck {
         hit: blow.hit,
         crit: blow.crit,
+        blocked: blow.blocked,
         damage: blow.damage,
     }));
+    if let Some((skill, chance)) = block(content, world).filter(|_| blow.blocked) {
+        let basis = Basis {
+            base_gain: content.tuning.combat.block_gain,
+            steps: swing.steps,
+            skill: world.skill(skill),
+            fail_gain: Mult::ZERO,
+        };
+        raise(content, world, (skill, &basis), (chance, true), sink);
+    }
     crate::body::wound(content, world, blow.damage);
 }
 
@@ -306,11 +361,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_miss_deals_nothing_and_is_never_critical() {
-        let swing = Swing {
+    fn a_miss_or_a_block_deals_nothing_and_is_never_critical() {
+        let mut swing = Swing {
             eff: Pts::ZERO,
             defense: Pts::ZERO,
             hit: Chance(500_000_000),
+            block: Chance::ZERO,
             crit: Chance::ONE,
             damage: (Ql(10_000), Ql(30_000)),
             mults: vec![Mult::ONE],
@@ -322,6 +378,7 @@ mod tests {
             Blow {
                 hit: false,
                 crit: false,
+                blocked: false,
                 damage: Ql::ZERO
             }
         );
@@ -332,11 +389,26 @@ mod tests {
             Blow {
                 hit: true,
                 crit: true,
+                blocked: false,
                 damage: Ql(15_000)
             }
         );
         // d[1] = u32::MAX is the most.
         let most = swing.roll(Mult(15_000), [0, u32::MAX, 0, 0]);
         assert_eq!(most.damage, Ql(45_000));
+        // d[3] = 0 blocks what would have hit, and no miss.
+        swing.block = Chance(100_000_000);
+        let blocked = swing.roll(Mult(15_000), [0, 0, 0, 0]);
+        assert_eq!(
+            blocked,
+            Blow {
+                hit: false,
+                crit: false,
+                blocked: true,
+                damage: Ql::ZERO
+            }
+        );
+        assert!(!swing.roll(Mult(15_000), [u32::MAX, 0, 0, 0]).blocked);
+        assert!(swing.roll(Mult(15_000), [0, 0, 0, u32::MAX]).hit);
     }
 }

@@ -4,8 +4,14 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
-(None yet. This file is an agent proposal. The cost of death is design
-question D04.)
+> "prob should have a piece of gear to start like a basic 1h sword & shield"
+
+(2026-12-22, on a picture of the Combat page where a new player fights with a
+carving knife. Ticket 0219: §9, *What a new player holds*. The numbers are the
+agent's.)
+
+The rest of this file is an agent proposal. The cost of death is design
+question D04.
 
 ## Summary
 
@@ -144,9 +150,37 @@ Wurm's armour table]:
 | Chain | 15% | 35% | 25% | 30% | 5% | 5% | −5% |
 | Plate | 35% | 40% | 30% | 40% | 10% | 5% | −10% |
 
+### What a new player holds
+
+**Decided** (Nick, 2026-12-22, ticket 0219): a one-handed sword and a wooden
+shield, both in hand from the start, QL 10 like the starting tools.
+
+| Thing | Damage | Swing | Damage a second | Skill |
+|---|---|---|---|---|
+| Carving knife | 1-3 | 2.0 s | 1.0 | Carving knife |
+| Hatchet | 2-6 | 3.0 s | 1.3 | Hatchet |
+| **Shortsword** | 2-6 | 2.4 s | 1.7 | Shortsword |
+| Crude sword | 1-5 | 2.4 s | 1.3 | Shortsword |
+
+(Before quality, which all four share: ×0.6 at QL 10.) [tune]
+
+- What is in hand is used, and isn't sold while it is. With nothing in a hand,
+  the best thing owned for it is used, as tools are. The Arms page puts
+  another weapon or shield in hand: "Use in fights".
+- A player from before there was a sword loses nothing and is given nothing
+  unasked: the Trader gives a crude sword and a crude shield (QL 5) for nothing
+  to who has none, and each goes in hand if that hand is empty.
+- The sword is made in Smithing (Blacksmithing 6: a blade, then a handle), the
+  shield in Carpentry (6: planks, nails, a handle).
+- A two-handed weapon will take the shield off; there is none yet.
+- The picture of the character shows what is in hand, and never what isn't.
+
 Shields: a chance to **block** a blow completely, from the shield's skill and
-QL (about 10% at skill 20, 35% at 90 [tune]); Shield bashing adds a small
-stun chance. Gear wears with use and needs repair and improving, which ties
+QL (about 10% at skill 20, 35% at 90 [tune]; built in ticket 0219: 7% for a new
+player, the skill helped by the shield's QL as a tool's is). Only a block
+trains the shield's skill, and it teaches much, as blocks are few. In the
+slice a shield does nothing else: its skill isn't in your defense yet. Shield
+bashing adds a small stun chance. Gear wears with use and needs repair and improving, which ties
 fighters into Smithing, Tailoring and Repairing.
 
 ## 10. Areas and creatures

@@ -67,6 +67,8 @@
             band: 1,
         )),
         no_weapon: "No weapon to fight with",
+        shield: None,
+        figure: "you.hatchet",
         facts: [
             (
                 label: "Deals",

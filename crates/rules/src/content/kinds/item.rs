@@ -93,6 +93,9 @@ pub struct RawEquip {
     /// Its armour part.
     #[serde(default)]
     pub armour: Option<RawArmour>,
+    /// For a shield, the skill that blocks with it.
+    #[serde(default)]
+    pub shield: Option<String>,
 }
 
 /// An item's equipment part.
@@ -106,6 +109,8 @@ pub struct EquipDef {
     pub weapon: Option<WeaponDef>,
     /// Its armour part.
     pub armour: Option<ArmourDef>,
+    /// For a shield, the skill that blocks with it.
+    pub shield: Option<SkillId>,
 }
 
 /// An item's food part as content writes it.
@@ -224,6 +229,15 @@ pub struct ItemDef {
     pub keeps_rarity_of: Option<ItemId>,
 }
 
+impl ItemDef {
+    /// The skill a fight with it raises: a weapon's, or a shield's.
+    #[must_use]
+    pub fn fights_with(&self) -> Option<SkillId> {
+        let equip = self.equip.as_ref()?;
+        equip.weapon.as_ref().map(|w| w.skill).or(equip.shield)
+    }
+}
+
 /// Builds `raw`.
 pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     let tool = raw.tool.as_ref().map(|t| ToolDef {
@@ -243,6 +257,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             zone: a.zone,
             reduce: a.reduce.iter().map(|(k, m)| (*k, m.0)).collect(),
         }),
+        shield: cx.opt(at, e.shield.as_ref(), Cx::skill),
     });
     let share = |m: &Option<Dec<Mult>>| Cx::or(m.as_ref(), Mult::ZERO).min(Mult::ONE);
     let food = raw.food.as_ref().map(|f| FoodDef {

@@ -2,7 +2,8 @@
 //! kills its creatures, trains the weapon's skill, Normal fighting and
 //! Fighting, and fills the bank; swings as checks (goldens); the draws
 //! each event takes; the flee line and death; natural healing; refusals;
-//! a day of combat for the bench.
+//! a day of combat for the bench. Ticket 0219: shields block, and what is
+//! worn is used.
 
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use rules::combat::{self, CombatEvent, FightCmd, swing};
 use rules::content::fixtures::{TINY, tiny};
 use rules::content::kinds::loot::{LootDef, LootRow};
 use rules::content::{Content, ContentFile};
+use rules::gear::GearCmd;
 use rules::state::{Activity, StackKey};
 use rules::{
     AreaId, Chance, Command, CreatureId, Event, ItemId, Mult, Pts, Ql, Refusal, Sim, Sink, SkillId,
@@ -142,7 +144,9 @@ fn the_first_blows_of_seed_7_are_frozen() {
         .into_iter()
         .map(|c| match c {
             CombatEvent::Swung { hit, crit, damage } => format!("me {hit} {crit} {}", damage.0),
-            CombatEvent::Struck { hit, crit, damage } => {
+            CombatEvent::Struck {
+                hit, crit, damage, ..
+            } => {
                 format!("it {hit} {crit} {}", damage.0)
             }
             other => format!("{other:?}"),
@@ -289,6 +293,163 @@ fn until_not_fighting(sim: &mut Sim) -> Vec<Event> {
         }
     }
     panic!("still fighting after an hour");
+}
+
+/// The tiny content with shields: a good one worn from the start, whose
+/// chance to block is `block` at skill 0 and all of it at 100.
+fn shielded(block: &str) -> Arc<Content> {
+    let shield = |id: &str| {
+        format!(
+            r#"(id: "{id}", tags: ["shield"], weight: "2kg", value: "40i", icon: "{id}",
+             equip: (slot: "off_hand", shield: "buckler")),"#
+        )
+    };
+    let text = TINY
+        .replace(
+            r#"        (id: "saw", tags: ["tool"],"#,
+            &format!(
+                "{}{}        (id: \"saw\", tags: [\"tool\"],",
+                shield("buckler"),
+                shield("board")
+            ),
+        )
+        .replace(
+            r#"        (id: "fighting", kind: Combat,"#,
+            r#"        (id: "shields", kind: Combat, icon: "s"),
+        (id: "buckler", kind: Combat, parent: "shields", parent_share: "20%", icon: "b"),
+        (id: "fighting", kind: Combat,"#,
+        )
+        .replace(
+            r#"("saw", "20")], coins"#,
+            r#"("saw", "20"), ("board", "30")], worn: [("buckler", "20")], coins"#,
+        )
+        .replace(
+            r#"flee_at: "70""#,
+            &format!(
+                r#"flee_at: "70", block: [("0", "{block}"), ("100", "100%")], block_gain: "1""#
+            ),
+        )
+        .replace(
+            r#""item.log_{m}": "#,
+            r#""skill.shields": "Shields", "skill.buckler": "Buckler", "item.buckler": "Buckler",
+        "item.buckler.about": "A shield.", "item.board": "Board", "item.board.about": "A board.",
+        "item.log_{m}": "#,
+        );
+    let file = ContentFile {
+        path: "shielded.ron",
+        text: &text,
+    };
+    Arc::new(Content::build(&[file]).unwrap_or_else(|e| panic!("{e:?}")))
+}
+
+#[test]
+fn a_shield_blocks_by_its_skill_and_quality_golden() {
+    let mut sim = Sim::new(shielded("0%"), 7);
+    let buckler = skill(&sim, "buckler");
+    // buckler 1 + Shields 1 / 10 + tool_bonus(QL 20) 2
+    let block = |sim: &Sim| swing::block(&sim.content, &sim.world);
+    assert_eq!(block(&sim), Some((buckler, Chance(31_000_000))));
+    sim.world.skills[usize::from(buckler.0)] = Pts::points(50);
+    assert_eq!(block(&sim), Some((buckler, Chance(521_000_000))));
+    // Worn out, it helps less; gone, the other shield takes its place.
+    let (worn, _) = combat::shield(&sim.content, &sim.world).expect("a shield");
+    let held = sim
+        .world
+        .bank
+        .instances
+        .get_mut(&worn)
+        .expect("it is owned");
+    held.damage = Ql(50 * Ql::SCALE);
+    assert_eq!(block(&sim), Some((buckler, Chance(511_000_000))));
+    sim.world.bank.instances.remove(&worn);
+    assert_eq!(block(&sim), Some((buckler, Chance(531_000_000))));
+    // With none, nothing is blocked.
+    let bare = Sim::new(tiny(), 7);
+    assert_eq!(block(&bare), None);
+}
+
+#[test]
+fn a_block_takes_the_whole_blow_and_trains_the_shields_skill() {
+    // Everything that would hit is blocked.
+    let mut sim = Sim::new(shielded("100%"), 7);
+    sim.apply(&engage(None)).expect("engage");
+    let before = sim.world.clone();
+    let events = advance(&mut sim, 10 * 60 * 60);
+    let struck = combat_events(&events).into_iter().filter_map(|c| match *c {
+        CombatEvent::Struck {
+            hit,
+            blocked,
+            damage,
+            ..
+        } => Some((hit, blocked, damage)),
+        _ => None,
+    });
+    let blows: Vec<(bool, bool, Ql)> = struck.collect();
+    assert!(
+        blows
+            .iter()
+            .all(|&(hit, _, wounds)| !hit && wounds == Ql::ZERO)
+    );
+    assert!(blows.iter().any(|&(_, blocked, _)| blocked));
+    assert!(blows.iter().any(|&(_, blocked, _)| !blocked), "a miss");
+    assert_eq!(sim.world.body.wounds, Ql::ZERO);
+    for name in ["buckler", "shields"] {
+        let s = skill(&sim, name);
+        assert!(sim.world.skill(s) > before.skill(s), "{name} didn't rise");
+    }
+
+    // The same blows fall with no shield, and only then teach it nothing:
+    // a block draws no luck of its own.
+    let mut bare = Sim::new(shielded("100%"), 7);
+    let shields = [("buckler"), ("board")].map(|n| bare.content.items.names.get(n));
+    let bank = &mut bare.world.bank.instances;
+    bank.retain(|_, i| !shields.contains(&Some(i.item)));
+    bare.apply(&engage(None)).expect("engage");
+    let events = advance(&mut bare, 10 * 60 * 60);
+    let hits = combat_events(&events)
+        .into_iter()
+        .filter(|c| matches!(c, CombatEvent::Struck { hit: true, .. }))
+        .count();
+    assert_eq!(hits, blows.iter().filter(|b| b.1).count());
+    assert_eq!(bare.world.rng, sim.world.rng);
+}
+
+#[test]
+fn what_is_worn_is_used_and_kept() {
+    let mut sim = Sim::new(shielded("0%"), 5);
+    let wear = |id| Command::Gear(GearCmd::Wear(id));
+    let owned = |sim: &Sim, name: &str| {
+        let item = sim.content.items.names.get(name);
+        let mut all = sim.world.bank.instances.iter();
+        *all.find(|(_, i)| Some(i.item) == item).expect(name).0
+    };
+    let (buckler, board, saw) = (
+        owned(&sim, "buckler"),
+        owned(&sim, "board"),
+        owned(&sim, "saw"),
+    );
+    let in_use = |sim: &Sim| combat::shield(&sim.content, &sim.world).map(|(id, _)| id);
+    // Worn from the start, though a better one is owned.
+    assert_eq!(in_use(&sim), Some(buckler));
+    let sell = |id| {
+        Command::Bank(rules::bank_cmd::BankCmd::Sell {
+            what: rules::Holding::Instance(id),
+            count: 1,
+        })
+    };
+    assert!(sim.check(&sell(buckler)).is_err(), "what is worn is kept");
+    let hash = sim.hash();
+    let unknown = wear(rules::ids::InstanceId(900));
+    assert_eq!(sim.apply(&unknown), Err(Refusal::Unknown));
+    let no_gear = Err(Refusal::Rule(rules::gear::REFUSED_NOT_WORN));
+    assert_eq!(sim.apply(&wear(saw)), no_gear);
+    assert_eq!(sim.hash(), hash);
+    sim.apply(&wear(board)).expect("worn");
+    assert_eq!(in_use(&sim), Some(board));
+    assert_eq!(sim.check(&sell(buckler)), Ok(()));
+    // The weapon in the other hand is the hatchet still.
+    let (weapon, _) = combat::weapon(&sim.content, &sim.world).expect("a weapon");
+    assert_eq!(weapon, owned(&sim, "hatchet"));
 }
 
 #[test]

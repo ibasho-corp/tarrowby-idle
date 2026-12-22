@@ -30,6 +30,8 @@ pub enum CheatCmd {
         /// Its points.
         to: Pts,
     },
+    /// Takes away what is worn: a world from before there was any.
+    Disarm,
     /// Gives this much Rested.
     Rested(Steps),
     /// Puts `count` of `item` in the bank as they are described: their
@@ -98,6 +100,12 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 return Err(Refusal::Unknown);
             };
             *points = to.min(Pts::MAX);
+            Ok(())
+        }
+        CheatCmd::Disarm => {
+            for id in std::mem::take(&mut sim.world.equipped).into_values() {
+                sim.world.bank.instances.remove(&id);
+            }
             Ok(())
         }
         CheatCmd::Rested(steps) => {

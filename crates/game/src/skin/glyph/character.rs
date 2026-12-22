@@ -8,7 +8,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
-use super::combat::{YOU, YOU_ICON};
+use super::combat::YOU_ICON;
 use super::sheet::{TILE_H, halves, skill_line, skill_sheet, tiles, to_come};
 use crate::pages::SkillRow;
 use crate::pages::character::{CharGroup, CharRow, CharacterBody, CharacterView, ProfileView};
@@ -35,6 +35,11 @@ const CHAR_H: i32 = 60;
 /// The place the character is at home in.
 // check-text: not player text, a portrait's id
 const HOME: &str = "place.home";
+/// The tray of a thing in hand.
+const HAND: i32 = 40;
+/// A line of what the character has done: closer than a page's, to leave
+/// room for both hands.
+const DONE: i32 = 22;
 /// A characteristic's icon.
 const CHAR_ICON: i32 = 32;
 
@@ -174,7 +179,7 @@ fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     let tray = Rect::new(r.x + (r.w - PORTRAIT) / 2, r.y + 34, PORTRAIT, PORTRAIT);
     kit.portrait(
         Portrait {
-            id: YOU,
+            id: &view.figure,
             place: HOME,
             icon: YOU_ICON,
             ..Portrait::default()
@@ -187,27 +192,26 @@ fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     let inside = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
     kit.fill(Rect::new(inside.x, y - S1, inside.w, 2), Ink::ScriptRule);
     for (n, fact) in view.facts.iter().enumerate() {
-        let line = Rect::new(inside.x, y + S1 + place(n) * LINE, inside.w, LINE);
+        let line = Rect::new(inside.x, y + S1 + place(n) * DONE, inside.w, DONE);
         kit.fact(&fact.label, &fact.value, line, Ink::Script);
     }
-    let Some(weapon) = &view.weapon else { return };
-    let y = y + S2 + place(view.facts.len()) * LINE;
+    if view.hands.is_empty() {
+        return;
+    }
+    let y = y + S2 + place(view.facts.len()) * DONE;
     kit.fill(Rect::new(inside.x, y, inside.w, 2), Ink::ScriptRule);
-    let tray = Rect::new(inside.x, y + S2, 56, 56);
-    kit.item(&weapon.icon.id, false, tray, Rim::Common);
-    let x = tray.x + 56 + GAP;
-    let room = inside.x + inside.w - x;
-    kit.text(
-        Face::Note,
-        &view.weapon_title,
-        x,
-        tray.y - 2,
-        Ink::ScriptDim,
-    );
-    let name = kit.fitted(Face::Body, &weapon.name, room);
-    kit.text(Face::Body, &name, x, tray.y + 15, Ink::Script);
-    let (band, ql) = (weapon.band, &weapon.ql);
-    kit.quality_in(Face::Body, band, ql, (x, tray.y + 35), Ink::Script);
+    for (n, (title, held)) in view.hands.iter().enumerate() {
+        let tray = Rect::new(inside.x, y + S1 + place(n) * (HAND + 2), HAND, HAND);
+        kit.item(&held.icon.id, false, tray, Rim::Common);
+        let x = tray.x + HAND + GAP;
+        let right = inside.x + inside.w;
+        kit.text(Face::Note, title, x, tray.y - 1, Ink::ScriptDim);
+        let from = right - kit.width(Face::Body, &held.ql) - 22;
+        let at = (from, tray.y + 17);
+        kit.quality_in(Face::Body, held.band, &held.ql, at, Ink::Script);
+        let name = kit.fitted(Face::Body, &held.name, from - S1 - x);
+        kit.text(Face::Body, &name, x, tray.y + 17, Ink::Script);
+    }
 }
 
 /// A set of characteristics on a patch over `r`.
