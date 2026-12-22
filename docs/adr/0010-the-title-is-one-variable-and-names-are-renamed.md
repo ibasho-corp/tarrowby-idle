@@ -32,6 +32,9 @@ Melvor Idle is a UX reference only (AGENTS.md rules 13–15, ADR-0002).
 - Validation needs the deny list in both repositories.
 - The public repository holds only invented stand-in numbers.
 
+- 2026-12-21: Nick chose "Tarrowby Idle"; the id and storage are
+  `com.ibasho.tarrowby` and `tarrowby`, final from here (0007, 0113).
+
 ## Alternatives considered
 
 - **The title as a constant in Rust** — leaks into code and text.
