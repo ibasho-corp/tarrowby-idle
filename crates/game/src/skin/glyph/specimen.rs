@@ -2,9 +2,14 @@
 //! [`crate::skin::Kit`] on one frame, named, for whoever paints a page to
 //! see what there is (`bash scripts/gallery.sh <folder> kit`).
 
+use std::collections::BTreeMap;
+
+use rules::Content;
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::WidgetKey;
 
+use super::live::{self, Hour};
+use super::work::{self, Work};
 use crate::pages::bank::BANDS_FROM;
 use crate::skin::space::{BAR, BUTTON, GAP, MARGIN, METER, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone};
@@ -30,6 +35,54 @@ pub fn paint(skin: &dyn Skin, rims: &[String; 4], look: &Look, buf: &mut GlyphBu
         &mut kit,
         Rect::new(x, 352, all.w - x - MARGIN, all.h - MARGIN - 352),
     );
+}
+
+/// Paints page `page` of the work's motions over all of `buf`: what each
+/// gathering card shows (0 and 1), one of each such motion in a tall card's
+/// window (2), and three recipes of each motion at the bench (3).
+pub fn motions(
+    skin: &dyn Skin,
+    content: &Content,
+    page: usize,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let all = buf.pixel_bounds();
+    let mut kit = Kit::new(skin, look, buf);
+    kit.clear(all);
+    kit.bench(all);
+    let outdoors = page < 3;
+    let mut seen = BTreeMap::new();
+    let mut works = Vec::new();
+    for (_, def) in content.actions.iter() {
+        let work = Work::shown(content, def, seen.len() % 2 == 1);
+        let times = seen.entry(format!("{:?}", work.motion)).or_insert(0);
+        *times += 1;
+        let most = [usize::MAX, usize::MAX, 1, 3][page.min(3)];
+        if work.motion.outdoors() == outdoors && *times <= most {
+            works.push((def, work));
+        }
+    }
+    let (w, h, across) = match page {
+        0 | 1 => (218, 84, 5),
+        2 => (304, 172, 4),
+        _ => (104, 104, 11),
+    };
+    let from = if page == 1 { 40 } else { 0 };
+    for (n, (def, work)) in works.iter().skip(from).take(55).enumerate() {
+        let step = |n: usize, by: i32| 8 + i32::try_from(n).unwrap_or(0) * (by + 4);
+        let r = Rect::new(step(n % across, w), step(n / across, h), w, h);
+        if r.y + h > all.h {
+            break;
+        }
+        if outdoors {
+            let place = (def.id.as_str(), Ink::Moss.name(), 0);
+            live::place(skin, place, r, Hour::Lit, look, buf);
+        } else {
+            Kit::new(skin, look, buf).tray(r, Rim::Picked);
+        }
+        work::paint(skin, work, r, look, buf);
+    }
 }
 
 /// The letters, the inks, the bars and the marks, on a patch over `left`.

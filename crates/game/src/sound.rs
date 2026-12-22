@@ -29,6 +29,7 @@ use crate::shell::intent::Intent;
 use crate::shell::modal::hit;
 use crate::skin::widget;
 use crate::view::PageView;
+use crate::view::work::Motion;
 
 /// The sound group of work's own sounds, in `files/audio.ron`.
 // check-text: not player text, a sound group's id
@@ -57,13 +58,25 @@ pub mod phrase {
     /// Felling.
     pub const CHOP: Phrase = &[(0, "chop"), (17, "chop")];
     /// Mining.
-    pub const PICK: Phrase = &[(0, "pick"), (0, "knock"), (15, "pick")];
+    pub const PICK: Phrase = &[(0, "pick"), (24, "pick")];
+    /// Digging.
+    pub const DIG: Phrase = &[(0, "dig"), (26, "dig")];
+    /// A hand among leaves.
+    pub const RUSTLE: Phrase = &[(0, "rustle"), (14, "rustle")];
+    /// Something out of the water.
+    pub const SPLASH: Phrase = &[(0, "splash")];
+    /// A pan or a pot.
+    pub const PAN: Phrase = &[(0, "pan")];
+    /// Dough and other soft work.
+    pub const DOUGH: Phrase = &[(0, "dough"), (18, "dough")];
+    /// The quern.
+    pub const GRIND: Phrase = &[(0, "grind"), (26, "grind")];
     /// Sawing.
     pub const SAW: Phrase = &[(0, "saw"), (15, "saw"), (30, "saw")];
     /// Carving.
     pub const CARVE: Phrase = &[(0, "carve"), (11, "carve")];
     /// Smithing, and every work of a hammer.
-    pub const ANVIL: Phrase = &[(0, "anvil"), (0, "knock"), (13, "anvil")];
+    pub const ANVIL: Phrase = &[(0, "anvil"), (19, "anvil")];
     /// Any other craft.
     pub const CRAFT: Phrase = &[(0, "knock")];
     /// An attempt failed.
@@ -90,7 +103,7 @@ pub mod phrase {
     /// A blow, yours or the foe's, misses.
     pub const MISS: Phrase = &[(0, "swish")];
     /// Your shield takes the foe's blow.
-    pub const BLOCK: Phrase = &[(0, "knock"), (2, "swish")];
+    pub const BLOCK: Phrase = &[(0, "block")];
     /// The foe's blow lands.
     pub const HURT: Phrase = &[(0, "hurt")];
     /// The foe falls.
@@ -99,9 +112,10 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 25] = [
-        CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED,
-        LEVEL, RARE, BROKE, COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
+    pub const ALL: [Phrase; 31] = [
+        DIG, RUSTLE, SPLASH, PAN, DOUGH, GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP,
+        PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE, BROKE, COIN, LOOT, HIT, CRIT, MISS,
+        BLOCK, HURT, FELLED, DIED,
     ];
 }
 
@@ -324,8 +338,7 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
     Some(match event {
         Event::Completed { success: false, .. } => phrase::BOTCHED,
         Event::Completed { action, .. } => {
-            let tool = content.actions.get(*action).tool.as_ref();
-            stroke(tool.map_or("", |t| content.tool_kinds.name(t.kind)))
+            stroke(Motion::of(content, content.actions.get(*action), true))
         }
         Event::Improved { .. } => phrase::ANVIL,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
@@ -355,15 +368,20 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
     })
 }
 
-/// The sound of a tool of kind `kind` at work.
-// check-text: not player text, the content's kinds of tool
-fn stroke(kind: &str) -> Phrase {
-    match kind {
-        "felling" => phrase::CHOP,
-        "mining" | "shovel" => phrase::PICK,
-        "saw" => phrase::SAW,
-        "carving_knife" | "sickle" => phrase::CARVE,
-        "hammer" => phrase::ANVIL,
-        _ => phrase::CRAFT,
+/// The sound of work that moves like `motion`: what is seen is heard.
+const fn stroke(motion: Motion) -> Phrase {
+    match motion {
+        Motion::Fell => phrase::CHOP,
+        Motion::Mine => phrase::PICK,
+        Motion::Pick => phrase::RUSTLE,
+        Motion::Cut | Motion::Carve | Motion::Chop => phrase::CARVE,
+        Motion::Dig | Motion::Grub => phrase::DIG,
+        Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop | Motion::Pour => phrase::SPLASH,
+        Motion::Pan | Motion::Pot | Motion::Roast => phrase::PAN,
+        Motion::Bake | Motion::Knead | Motion::Churn => phrase::DOUGH,
+        Motion::Mill => phrase::GRIND,
+        Motion::Saw => phrase::SAW,
+        Motion::Nail | Motion::Forge | Motion::Smelt => phrase::ANVIL,
+        Motion::Fit | Motion::Swing => phrase::CRAFT,
     }
 }

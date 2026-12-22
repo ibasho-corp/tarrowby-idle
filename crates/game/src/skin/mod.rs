@@ -74,6 +74,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use rules::Content;
+use shuyi::assets::image::Picture;
 use shuyi::prelude::{ContentError, Ctx, EngineColor, GlyphBuffer, Rect, Rgb};
 use shuyi::ui::frame::{Palette, PxRect, WidgetKey};
 
@@ -460,6 +461,11 @@ pub trait Skin {
     /// The look's own pieces, if the files have them ([`kit::Kit`] draws
     /// flat shapes in the palette's roles without them).
     fn art(&self) -> Option<&Art> {
+        None
+    }
+
+    /// The picture of icon `id`, if it has one.
+    fn picture_of(&self, _id: &str) -> Option<Picture> {
         None
     }
 }

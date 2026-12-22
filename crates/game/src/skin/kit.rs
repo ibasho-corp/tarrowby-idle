@@ -855,6 +855,28 @@ impl<'a> Kit<'a> {
         self.buf.add_sprite(sprite);
     }
 
+    /// The part `src` of `picture` over `dest`, mirrored if `flip`, none of
+    /// it outside `within`.
+    pub fn picture(
+        &mut self,
+        picture: Picture,
+        src: PxRect,
+        dest: PxRect,
+        within: PxRect,
+        flip: bool,
+    ) {
+        let mut sprite = Sprite::new(picture.image, src, dest, self.layer);
+        let (x, y) = (dest.x.max(within.x), dest.y.max(within.y));
+        let right = (dest.x + dest.w).min(within.x + within.w);
+        let foot = (dest.y + dest.h).min(within.y + within.h);
+        if right <= x || foot <= y {
+            return;
+        }
+        sprite.clip = Rect::new(x, y, right - x, foot - y);
+        sprite.flip_x = flip;
+        self.buf.add_sprite(sprite);
+    }
+
     /// Light behind `r`, spilling past its edges: the one card that runs.
     pub fn halo(&mut self, r: PxRect) {
         let Some(p) = self.piece(Piece::Glow) else {

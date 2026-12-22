@@ -132,6 +132,7 @@
                 text: "Familiarity 0",
                 gives: "at 100: skill +5, 10% faster",
             ),
+            motion: Saw,
         ),
         inputs: [
             (

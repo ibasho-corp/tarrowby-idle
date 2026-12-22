@@ -1,7 +1,8 @@
 // The game's sounds and music; `src/sound.rs` says when each plays.
 //
-// A sound is a file in `sfx/` written as a few numbers (`.sfx.ron`), the
-// game's own. Change a file's numbers to change its sound; `cargo shuyi sfx
+// Work and blows are recordings (`.ogg`), mixed by `files-src/sfx/make.py`.
+// Any other sound is a file in `sfx/` written as a few numbers (`.sfx.ron`),
+// the game's own. Change a file's numbers to change its sound; `cargo shuyi sfx
 // <file> --wav <out.wav>` writes it out to listen to.
 //
 // A track is a file of the private repository's `files/music/`, which the
@@ -36,13 +37,19 @@
         (id: "start_flint", files: ["sfx/start_flint.sfx.ron"], volume: 80, credit: Own, group: "work"),
         (id: "start", files: ["sfx/start.sfx.ron"], volume: 80, credit: Own, group: "work"),
         (id: "stop", files: ["sfx/stop.sfx.ron"], volume: 75, credit: Own, group: "work"),
-        (id: "chop", files: ["sfx/chop_1.sfx.ron", "sfx/chop_2.sfx.ron", "sfx/chop_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
-        (id: "pick", files: ["sfx/pick_1.sfx.ron", "sfx/pick_2.sfx.ron", "sfx/pick_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
-        (id: "saw", files: ["sfx/saw_1.sfx.ron", "sfx/saw_2.sfx.ron", "sfx/saw_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
-        (id: "carve", files: ["sfx/carve_1.sfx.ron", "sfx/carve_2.sfx.ron", "sfx/carve_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
-        (id: "anvil", files: ["sfx/anvil_1.sfx.ron", "sfx/anvil_2.sfx.ron", "sfx/anvil_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
-        (id: "knock", files: ["sfx/knock.sfx.ron"], volume: 70, credit: Own, volume_min: 55, min_gap_ms: 120, group: "work"),
-        (id: "botched", files: ["sfx/botched.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 300, group: "work"),
+        (id: "chop", files: ["sfx/chop_1.ogg", "sfx/chop_2.ogg", "sfx/chop_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "pick", files: ["sfx/pick_1.ogg", "sfx/pick_2.ogg", "sfx/pick_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "saw", files: ["sfx/saw_1.ogg", "sfx/saw_2.ogg", "sfx/saw_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "carve", files: ["sfx/carve_1.ogg", "sfx/carve_2.ogg", "sfx/carve_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "anvil", files: ["sfx/anvil_1.ogg", "sfx/anvil_2.ogg", "sfx/anvil_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "dig", files: ["sfx/dig_1.ogg", "sfx/dig_2.ogg", "sfx/dig_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "rustle", files: ["sfx/rustle_1.ogg", "sfx/rustle_2.ogg", "sfx/rustle_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "pan", files: ["sfx/pan_1.ogg", "sfx/pan_2.ogg", "sfx/pan_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "dough", files: ["sfx/dough_1.ogg", "sfx/dough_2.ogg", "sfx/dough_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "grind", files: ["sfx/grind_1.ogg", "sfx/grind_2.ogg", "sfx/grind_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "splash", files: ["sfx/splash_1.ogg", "sfx/splash_2.ogg", "sfx/splash_3.ogg"], volume: 80, credit: Own, volume_min: 60, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "knock", files: ["sfx/knock.ogg"], volume: 70, credit: Credit("kenney"), volume_min: 55, min_gap_ms: 120, group: "work"),
+        (id: "botched", files: ["sfx/botched.ogg"], volume: 70, credit: Credit("kenney"), min_gap_ms: 300, group: "work"),
         // What is gained and lost.
         (id: "bell_low", files: ["sfx/bell_low.sfx.ron"], volume: 85, credit: Own, priority: 220),
         (id: "bell_mid", files: ["sfx/bell_mid.sfx.ron"], volume: 85, credit: Own, priority: 220),
@@ -54,7 +61,8 @@
         (id: "loot", files: ["sfx/loot.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
         (id: "loot_note", files: ["sfx/loot_note.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 120),
         // The fight.
-        (id: "hit", files: ["sfx/hit_1.sfx.ron", "sfx/hit_2.sfx.ron", "sfx/hit_3.sfx.ron"], volume: 85, credit: Own, volume_min: 65, pick: NoRepeat, min_gap_ms: 80),
+        (id: "hit", files: ["sfx/hit_1.ogg", "sfx/hit_2.ogg", "sfx/hit_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 80),
+        (id: "block", files: ["sfx/block.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, min_gap_ms: 80),
         (id: "crit", files: ["sfx/crit.sfx.ron"], volume: 80, credit: Own),
         (id: "swish", files: ["sfx/swish.sfx.ron"], volume: 70, credit: Own, min_gap_ms: 80),
         (id: "hurt", files: ["sfx/hurt.sfx.ron"], volume: 80, credit: Own, volume_min: 65, min_gap_ms: 80),
@@ -76,6 +84,15 @@
         (id: "fight", music: ["fight_determined_pursuit", "fight_epic_departure"]),
     ],
     credits: [
+        (
+            id: "kenney",
+            title: "Impact Sounds and RPG Audio",
+            author: "Kenney (kenney.nl)",
+            source: "https://kenney.nl/assets/impact-sounds",
+            license: "CC0-1.0",
+            tags: ["sound"],
+            note: "cut, mixed and set to one loudness",
+        ),
         (
             id: "snowland",
             title: "Snowland Town",

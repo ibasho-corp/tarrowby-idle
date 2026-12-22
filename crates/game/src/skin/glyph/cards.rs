@@ -3,7 +3,7 @@
 //! patch of leather with a picture of the place in a copper window: its
 //! name and what it gives in a tray, the chance and the quality large, then
 //! what an hour of it brings, the familiarity, or the molten bar while it
-//! runs, its tool swinging in the picture, and its Start or Stop button. A
+//! runs, its work going on in the picture, and its Start or Stop button. A
 //! locked card shows its place by night under a padlock, what it would give
 //! in full colour, why it is locked, and how far the skill is toward it.
 //!
@@ -15,8 +15,9 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::live::{self, Hour, Swing};
+use super::live::{self, Hour};
 use super::scroll::BAR_COLS;
+use super::work::{self, Work};
 use crate::pages::cards::{CardView, CardsView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
@@ -238,16 +239,6 @@ impl<'a> Slip<'a> {
     }
 }
 
-/// How a blow falls on page `page`: a pick's from the right, off stone.
-// check-text: not player text, a page's id
-fn swing(page: &str) -> Swing {
-    let stone = page == "mining";
-    Swing {
-        chip: if stone { Ink::Iron } else { Ink::Vellum },
-        from_right: stone,
-    }
-}
-
 /// One card being painted.
 struct CardPainter<'a> {
     skin: &'a dyn Skin,
@@ -278,6 +269,7 @@ impl CardPainter<'_> {
     fn ground(&mut self, r: PxRect, at: PxRect, tray: PxRect) {
         let (card, look) = (self.card, self.look);
         let (patch, hour) = match (card.active, card.locked.is_some()) {
+            (true, _) if card.plan.motion.strikes() => (Patch::Running, Hour::Struck),
             (true, _) => (Patch::Running, Hour::Lit),
             (false, false) => (Patch::Plain, Hour::Dusk),
             (false, true) => (Patch::Locked, Hour::Night),
@@ -293,17 +285,8 @@ impl CardPainter<'_> {
         let what = (card.action.as_str(), self.view.page.as_str(), self.n);
         live::place(self.skin, what, at, hour, look, self.buf);
         if card.active && card.progress.is_some() {
-            let tool = card.plan.tool.as_ref().map(|t| t.icon.id.as_str());
-            let mark = (at.x + at.w / 2 - S1, at.y + at.h * 2 / 3);
-            live::strike(
-                self.skin,
-                tool,
-                mark,
-                at,
-                swing(&self.view.page),
-                look,
-                self.buf,
-            );
+            let work = Work::of(&card.plan, &card.icon.id);
+            work::paint(self.skin, &work, at, look, self.buf);
         }
         let rim = if card.active {
             Rim::Picked

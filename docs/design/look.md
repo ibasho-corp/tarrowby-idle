@@ -202,8 +202,31 @@ and the homestead for every page still to come.
 From the clock alone, so any moment can be drawn and tested: the lamp
 flickers about five times a second between nine tenths and full; a gain
 rises 32 pixels, fast then slow; a toast slides in over 12 ticks; a
-fantastic item's rim breathes; a tool falls every 54 ticks, raised slowly and
-brought down in six.
+fantastic item's rim breathes; a hatchet or a pickaxe falls every 54 ticks,
+raised slowly and brought down in six.
+
+**Each work moves like itself** (0516). What runs shows its work as a small
+scene of 1 to 2 seconds: in a card's picture, or in a recipe's tray in place of
+what it makes. `Motion::of` (`view/work.rs`) picks it from the action's tab,
+tool and station; `skin/glyph/work` moves it. Work that fits none swings.
+
+- A hand in a blue sleeve picks one of the walk's own finds, a different one
+  each time, tugs it out of the leaves and drops it in a basket; with a sickle,
+  one hand holds the plant and the other cuts it.
+- A spade goes in blade first, is pushed again, levered back, and tosses what
+  is dug. Bare hands take it out of the hole.
+- A bobber dips and a fish comes up; a spear thrusts; a trap is hauled up; a
+  cupped hand scoops.
+- A pan tosses, a pot is stirred, food on a grate is turned with a fork, a loaf
+  on a stone with a peel; fists knead, a knife slices, a jug pours, a churn
+  churns, a quern sifts flour.
+- A saw goes through a board, a knife draws shavings, a hammer drives nails or
+  strikes sparks, ore melts in a crucible, parts are knocked together.
+
+A tool's working end meets the work: those that turn are drawn for the hand, a
+picture an angle, in iron and in stone. Only a swing jolts the place. Nothing
+leaves its window. `bash scripts/gallery.sh <folder> motions-gathering
+motions-more motions-tall motions-bench` shows them all.
 
 To come with the pages: the lamp fading in and out, the level struck like a
 stamp with sparks, a bar that cools when an attempt fails, and a setting

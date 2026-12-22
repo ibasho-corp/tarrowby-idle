@@ -32,6 +32,7 @@ asset of this game (AGENTS.md rules 13–15).
 | *Medieval: King's Feast*, a music loop | `music/home_kings_feast.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-kings-feast> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 | *Medieval: Minstrel Dance*, a music loop | `music/home_minstrel_dance.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-minstrel-dance> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 | *Determined Pursuit (epic orchestra loop)*, a music loop | `music/fight_determined_pursuit.ogg` (private) | Emma_MA, <https://opengameart.org/content/determined-pursuit-epic-orchestra-loop> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Impact Sounds* and *RPG Audio*, parts of them cut and mixed by `files-src/sfx/make.py` | `crates/game/files/sfx/*.ogg` (all but `splash_*`, which are ours) | Kenney, <https://kenney.nl/assets/impact-sounds>, <https://kenney.nl/assets/rpg-audio> | CC0 1.0 | [`files-src/sfx/LICENSE.txt`](files-src/sfx/LICENSE.txt) |
 
 The music is modified: each loop was brought to one loudness with the others
 and saved as Ogg Vorbis (*The Old Tower Inn* and *Epic Departure* also fade
@@ -46,13 +47,13 @@ release, compare them with the authors' own downloads (ticket 0112).
 
 The look's materials, frames, marks, scenes, cards' pictures and fighters
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
-private) and about 110 of the icons (logs, boards, rubble, the whetstone, the file,
+`skin/props.png`, private) and about 110 of the icons (logs, boards, rubble, the whetstone, the file,
 the rake, the scythe, the sickle, repairing, the crude tools, most fish and
 plants) are the game's own: scripts draw
 every pixel.
 
-The sounds in `crates/game/files/sfx/` are the game's own, each a few
-numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
+The `.sfx.ron` sounds in `crates/game/files/sfx/` are the game's own, each a
+few numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
 
 ## Bought art (files private)
 

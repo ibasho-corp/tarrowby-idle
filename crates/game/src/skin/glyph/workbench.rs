@@ -18,6 +18,7 @@ use shuyi::ui::frame::PxRect;
 use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live;
 use super::scroll::height;
+use super::work::{self, Work};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
@@ -469,15 +470,13 @@ fn paint_sheet(
     kit.vellum(r, false);
     let tray = Rect::new(r.x + PAD, r.y + PAD - 2, LARGE, LARGE);
     let rim = if d.active { Rim::Picked } else { Rim::Common };
-    kit.item(&d.icon.id, false, tray, rim);
     if d.active && d.progress.is_some() {
-        let tool = plan.tool.as_ref().map(|t| t.icon.id.as_str());
-        let mark = (tray.x + tray.w / 2, tray.y + tray.h / 2);
-        let how = live::Swing {
-            chip: Ink::Heat1,
-            from_right: false,
-        };
-        live::strike(skin, tool, mark, tray, how, look, buf);
+        // The work itself, in the place of what it makes.
+        kit.tray(tray, rim);
+        let work = Work::of(plan, &d.icon.id);
+        work::paint(skin, &work, tray, look, buf);
+    } else {
+        kit.item(&d.icon.id, false, tray, rim);
     }
     let mut kit = Kit::new(skin, look, buf);
     let x = tray.x + tray.w + S3 + 2;
