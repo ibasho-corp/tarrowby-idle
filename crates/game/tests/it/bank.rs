@@ -288,7 +288,11 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     shell.session_mut().sim.world.coins = rules::units::Coins(0);
     h.steps(1);
     let view = shop(&h);
-    assert!(view.offers.iter().all(|o| !o.enabled && o.why.is_some()));
+    // What costs nothing can always be had: a crude tool is no dead end.
+    let free = |price: &str| !price.contains(|c| matches!(c, '1'..='9'));
+    let dear = view.offers.iter().filter(|o| !free(&o.price));
+    assert!(dear.clone().count() > 0);
+    assert!(dear.clone().all(|o| !o.enabled && o.why.is_some()));
     assert!(view.offers.iter().all(|o| !o.about.is_empty()));
     let used = shell_used(&h);
     let (x, y) = centre(&h, widget::OFFER, 0);
