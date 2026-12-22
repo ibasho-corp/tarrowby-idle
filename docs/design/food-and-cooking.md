@@ -2,8 +2,9 @@
 
 Status: food only rewards, **decided** 2026-12-21 (ticket 0212); the numbers and
 the rest proposed by the agent, Nick to confirm. Built so far (ticket 0305):
-meals, Nourishment, the food values, auto-eat, and every dish of Hot food,
-Baking and the Mill known from the start. Not yet: Talents, discovery, ovens.
+meals, Nourishment, the food values, auto-eat, 688 recipes on five tabs, and
+finding them (§5, **decided** 2026-12-22, tickets 0215 and 0413). Not yet:
+Talents, ovens.
 
 ## Nick's words
 
@@ -30,8 +31,8 @@ skill**:
   you are away.
 - Each dish gives a timed **Talent**: +10% gain to one skill, a different skill
   for each player and each recipe, found by eating it.
-- Recipes are **containers × heat × ingredient groups**. Basic ones are known;
-  the rest are **discovered** in the Kitchen with hints.
+- Recipes are **containers × heat × ingredient groups**. About ten dishes are
+  known; the rest are **found** by trying ingredients, with free hints.
 
 ## 1. Well fed, and the Larder
 
@@ -138,37 +139,54 @@ The dish's QL comes from the Cooking child skill, the ingredients' QL and
 the container's QL. Complexity counts the ingredients and the steps behind
 them (flour that was milled, meat that was minced).
 
-### Known and discovered
+### Known and found
 
-- A **starter cookbook** of about **10 basic recipes** is known to everyone
-  (Wurm marks these green).
-- The rest are **discovered** on the Kitchen page: pick a container and heat,
-  put ingredients in the slots (up to 6), and **Taste** (free, instant):
-  - "This would make *a meat stew* when cooked." (a known recipe)
-  - "This may well work when cooked." (a new recipe: Cook it to learn it)
-  - "Try adding any spice." (part of a recipe)
-  - "This might work in a different container."
-  - "Nothing comes of this."
-  Hints point each player at their own random recipe for those ingredients
-  (Wurm's "lore").
-- **Recipe scraps** drop from some creatures, contracts and the travelling
+**Decided** 2026-12-22 (open question Q7, option A). Asked "Should I build the
+separate pantry and recipe finding the way I've described?", described as "I'd
+start players with about 10 dishes and let them find the rest by trying
+ingredients, with free hints", Nick said:
+
+> "Ok sure"
+
+The numbers and the details below are the agent's.
+
+- **Known from the start:** ten dishes (Fried meat, Berry mash, Fried fish,
+  Fried mushrooms, Baked potato, Vegetable soup, Meat stew, Barley flatbread,
+  Oatcakes, Onion bread), the whole Mill, and the 52 goods other dishes are
+  made from (butter, dough, stock, rye bread), since those are steps and not finds. The
+  other 608 are to find.
+- **Finding one:** on Cooking's Discover tab, pick what to cook in (a cooking
+  pot, a frying pan, the campfire alone, no fire) and put in up to six
+  ingredients. How many of each isn't asked. A line says at once, for nothing,
+  what they come to:
+  - a new dish: Cook makes one, and it is learned when done, **burned or not**;
+  - a new dish that needs a higher level: it can be saved for later, free;
+  - a dish already known, by its name;
+  - part of a new dish: what to add ("Try adding any herb");
+  - nothing here, but something in another pot; or nothing at all.
+- **Hints** lead to one dish and stay with it as they are followed. They go
+  first to dishes whose level is met and whose ingredients are at hand, then to
+  those whose ingredients can be had now, and among those each player has an
+  order of their own (Wurm's "lore"). Followed on, they lead from any
+  ingredient to every dish it goes in.
+- What is chosen is what goes in: the trout, not the better salmon. A dish
+  cooked to learn it is used up, or burned, as any other.
+- A dish cooked before there was anything to find stays known.
+- A learned recipe is a normal one on its tab.
+- Later: **recipe scraps** from some creatures, contracts and the travelling
   merchant.
-- A learned recipe becomes a normal repeatable card on its Cooking tab.
 
 ### How many
 
-| Phase | Recipes [tune] |
-|---|---|
-| Slice | 12 (Hot food cooking only) |
-| Homestead | about 80 (baking, milling, butchery, dairy basics) |
-| Full game | about 250 |
+688 (tickets 0305, 0307 and 0308): Hot food 349, Baking 188, Beverages 86,
+Dairy 42, the Mill 23.
 
 The datamined Wurm cooking sheet can guide the **structure** (which
 containers, which groups, how complexity works). Every recipe name, number
 and combination is our own; the sheet's data goes to the private repository
 only.
 
-### Slice recipes (proposed names)
+### Slice recipes (the names proposed first)
 
 | Dish | Container, heat | Ingredients |
 |---|---|---|

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::content::{Content, ContentFile, fixtures};
-use rules::save::dto::{BankDto, InstanceDto, StackDto, WorldDto};
+use rules::save::dto::{BankDto, InstanceDto, KitchenDto, StackDto, WorldDto};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
@@ -368,6 +368,7 @@ fn a_maxed_save_stays_under_512_kb() {
     // A late save (architecture §12): 130 skills, 500 stacks, 100
     // instances, 300 familiarity rows, with ids as long as real ones.
     let world = WorldDto {
+        kitchen: KitchenDto::default(),
         seed: u64::MAX,
         rng: rules::luck::Rngs::new(u64::MAX),
         now: u64::MAX / 3,

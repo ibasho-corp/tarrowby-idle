@@ -27,6 +27,7 @@ use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, InstanceId, ItemId};
+use crate::kitchen;
 use crate::loot;
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
 use crate::refusal::Refusal;
@@ -103,6 +104,14 @@ pub(crate) fn startable(
     if action.0 >= sim.content.actions.len() {
         return Err(Refusal::Unknown);
     }
+    if !kitchen::knows(&sim.content, &sim.world, action) {
+        return Err(Refusal::Rule(kitchen::NOT_LEARNED));
+    }
+    ready(sim, action, target)
+}
+
+/// [`startable`], known or not: a dish is cooked once to learn it.
+fn ready(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
@@ -124,6 +133,18 @@ pub(crate) fn start(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     startable(sim, action, target)?;
+    begin(sim, action, target, until, sink)
+}
+
+/// [`start`] of an action the player needn't know.
+pub(crate) fn begin(
+    sim: &mut Sim,
+    action: ActionId,
+    target: Option<InstanceId>,
+    until: Until,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
+    ready(sim, action, target)?;
     if until == Until::Count(0) {
         halt(sim, StopReason::UntilMet, sink);
         return Ok(());
@@ -160,7 +181,8 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
 
 /// Why work stops when its next attempt can't run: a missing tool after
 /// a break says the tool broke.
-fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
+#[must_use]
+pub fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
     match *refusal {
         Refusal::NoTool(kind) => broke.map_or(StopReason::NoTool(kind), StopReason::ToolBroke),
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
@@ -173,7 +195,8 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 /// One completion of the action being worked, in §9.2's fixed order:
 ///
 /// 1. Plan the attempt that just ended (tool and takes as they are now).
-/// 2. Inputs, tool and room present? If not, stop before any draw.
+/// 2. Inputs, tool and room present, and what was chosen for a dish not known
+///    yet? If not, stop before any draw.
 /// 3. Draw the completion's fixed six from `rng.work` (`success`, `ql`,
 ///    `rarity`, `fail_kind`, `output`, `count`), used or not.
 /// 4. Success: never fails, or `d[0]` hits the plan's chance.
@@ -185,7 +208,7 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 ///    `rng.loot`. (Effects come with their systems.)
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
-/// 9. Familiarity `+1`.
+/// 9. Familiarity `+1`; a recipe not known until now is learned.
 /// 10. Tool wear; at 100 damage the tool breaks.
 /// 11. Next: `until` met stops; so does work that only finds, with no
 ///     room for one; else a fresh
@@ -207,6 +230,9 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     // 2.
     if let Some(refusal) = plan.missing.first() {
         return halt(sim, stop_of(refusal, None), sink);
+    }
+    if let Some(item) = kitchen::chosen_gone(sim, &plan) {
+        return halt(sim, StopReason::OutOfInputs(item), sink);
     }
     // 3.
     let d = draws::<WORK_DRAWS>(&mut sim.world.rng.work).0;
@@ -258,7 +284,11 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     };
     gain::award(&content, world, def.skill, plan.tool_skill, gains, sink);
     // 9.
+    let new = !kitchen::knows(&content, world, action);
     familiarity::add(world, action);
+    if new {
+        kitchen::learned(world, action, sink);
+    }
     // 10.
     let broke = match (plan.tool, &def.tool) {
         (Some(tool), Some(used)) => {

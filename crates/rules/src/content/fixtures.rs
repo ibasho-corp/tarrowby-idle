@@ -289,6 +289,86 @@ pub fn with_pantry() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("pantry.ron", PANTRY)])
 }
 
+/// A file beside [`TINY`]: a kitchen with recipes to find (ticket 0215). Two
+/// make the same of an onion and a herb, two overlap on a trout and a herb,
+/// and the feast is for later.
+pub const KITCHEN: &str = r#"(
+    pages: [
+        (id: "hearth", group: "gathering", layout: Kitchen, hosts: ["cooking"],
+         icon: "page_hearth", sort: 20, tabs: [(id: "food", skills: ["cooking"])]),
+    ],
+    shops: [(id: "grocer", offers: [
+        (give: Item(item: "pan", ql: "20"), price: "90i"),
+        (give: Item(item: "pot", ql: "20"), price: "90i"),
+        (give: Item(item: "trout", ql: "20"), price: "2i"),
+        (give: Item(item: "onion", ql: "20"), price: "1i"),
+        (give: Item(item: "dill", ql: "20"), price: "1i"),
+        (give: Item(item: "carrot", ql: "20"), price: "1i"),
+    ])],
+    skills: [(id: "cooking", kind: Main, page: "hearth", icon: "skill_cooking")],
+    items: [
+        (id: "pan", tags: ["tool"], weight: "1kg", value: "90i", icon: "pan", tool: (kind: "pan")),
+        (id: "pot", tags: ["tool"], weight: "1kg", value: "90i", icon: "pot", tool: (kind: "pot")),
+        (id: "trout", stack: true, tags: ["fish"], weight: "1kg", value: "2i", icon: "trout"),
+        (id: "salmon", stack: true, tags: ["fish"], weight: "1kg", value: "9i", icon: "salmon"),
+        (id: "onion", stack: true, tags: ["vegetable"], weight: "1kg", value: "1i", icon: "onion"),
+        (id: "carrot", stack: true, tags: ["vegetable"], weight: "1kg", value: "1i", icon: "carrot"),
+        (id: "sage", stack: true, tags: ["herb"], weight: "1kg", value: "1i", icon: "sage"),
+        (id: "dill", stack: true, tags: ["herb"], weight: "1kg", value: "1i", icon: "dill"),
+        (id: "dish", stack: true, weight: "1kg", value: "9i", icon: "dish"),
+    ],
+    actions: [
+        (id: "fry_fish", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "1",
+         base_gain: "0.05", tool: (kind: "pan"), inputs: [Tag(tag: "fish")],
+         outputs: [(item: "dish")]),
+        (id: "fry_trout", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "2",
+         base_gain: "0.05", tool: (kind: "pan"), fail_consumes: "50%", hidden: true,
+         inputs: [Item(item: "trout"), Tag(tag: "herb")], outputs: [(item: "dish")]),
+        (id: "herb_fish", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "1",
+         base_gain: "0.05", tool: (kind: "pan"), hidden: true, fail_consumes: "50%",
+         inputs: [Tag(tag: "fish", count: 2), Tag(tag: "herb", count: 2)],
+         outputs: [(item: "dish")]),
+        (id: "onion_soup", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "3",
+         base_gain: "0.05", tool: (kind: "pot"), hidden: true,
+         inputs: [Item(item: "onion"), Tag(tag: "herb")], outputs: [(item: "dish")]),
+        (id: "onion_tea", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "1",
+         base_gain: "0.05", tool: (kind: "pot"), hidden: true,
+         inputs: [Item(item: "onion"), Tag(tag: "herb")], outputs: [(item: "dish")]),
+        (id: "root_soup", skill: "cooking", kind: Make, tab: "food", time: "5s", difficulty: "2",
+         base_gain: "0.05", tool: (kind: "pot"), hidden: true,
+         inputs: [Tag(tag: "vegetable"), Item(item: "onion")], outputs: [(item: "dish")]),
+        (id: "feast", skill: "cooking", kind: Make, tab: "food", time: "9s", difficulty: "40",
+         base_gain: "0.05", requires: [Skill("cooking", "40")], tool: (kind: "pan"), hidden: true,
+         inputs: [Tag(tag: "fish"), Tag(tag: "vegetable"), Item(item: "salmon"),
+                  Item(item: "carrot")], outputs: [(item: "dish", count: (3, 3))]),
+        (id: "salad", skill: "cooking", kind: Make, tab: "food", time: "3s", difficulty: "1",
+         base_gain: "0.05", never_fails: true, hidden: true,
+         inputs: [Tag(tag: "vegetable"), Tag(tag: "herb"), Item(item: "carrot")],
+         outputs: [(item: "dish")]),
+    ],
+    text: {
+        "page.hearth": "Hearth", "skill.cooking": "Cooking",
+        "item.pan": "Pan", "item.pan.about": "Fries.", "item.pot": "Pot", "item.pot.about": "Boils.",
+        "item.trout": "Trout", "item.trout.about": "A trout.",
+        "item.salmon": "Salmon", "item.salmon.about": "A salmon.",
+        "item.onion": "Onion", "item.onion.about": "An onion.",
+        "item.carrot": "Carrot", "item.carrot.about": "A carrot.",
+        "item.sage": "Sage", "item.sage.about": "Sage.", "item.dill": "Dill", "item.dill.about": "Dill.",
+        "item.dish": "Dish", "item.dish.about": "A dish.",
+        "shop.grocer": "Grocer", "tag.fish": "Any fish", "tag.herb": "Any herb", "tag.vegetable": "Any vegetable",
+        "action.fry_fish": "Fried fish", "action.fry_trout": "Trout with herbs",
+        "action.herb_fish": "Fish with herbs", "action.onion_soup": "Onion soup",
+        "action.onion_tea": "Onion tea", "action.root_soup": "Root soup",
+        "action.feast": "Great feast", "action.salad": "Garden salad",
+    },
+)"#;
+
+/// The tiny content with [`KITCHEN`], built.
+#[must_use]
+pub fn with_kitchen() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("kitchen.ron", KITCHEN)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

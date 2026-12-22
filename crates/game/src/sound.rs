@@ -326,7 +326,7 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
             stroke(tool.map_or("", |t| content.tool_kinds.name(t.kind)))
         }
         Event::Improved { .. } => phrase::ANVIL,
-        Event::Whole { .. } => phrase::LEVEL,
+        Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
         Event::Broke { .. } => phrase::BROKE,
         Event::Coins { .. } => phrase::COIN,

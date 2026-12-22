@@ -251,7 +251,7 @@ pub struct RawAction {
     /// Whether it always succeeds.
     #[serde(default)]
     pub never_fails: bool,
-    /// Whether it is hidden until found.
+    /// Whether it is hidden until found (`crate::kitchen`).
     #[serde(default)]
     pub hidden: bool,
     /// Damage its target item takes per attempt.
@@ -372,6 +372,21 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
                 raw.id
             ),
         );
+    }
+    if raw.hidden {
+        let twice = (1..raw.inputs.len()).any(|n| raw.inputs[n..].contains(&raw.inputs[n - 1]));
+        let most = crate::kitchen::SLOTS;
+        if raw.kind != ActionKind::Make || raw.inputs.len() > most || twice {
+            cx.error(
+                at,
+                Some("hidden"),
+                format!(
+                    "action `{}` is hidden, so it is found by its ingredients: \
+                     it must be a `Make` of at most {most} different inputs",
+                    raw.id
+                ),
+            );
+        }
     }
     let inputs = raw
         .inputs

@@ -172,7 +172,7 @@ impl TurnRules for Sim {
     }
 
     /// In a fixed order: `Stop` (when there is something to stop); `Start`
-    /// of each shown action that can start now, other than the one being
+    /// of each known action that can start now, other than the one being
     /// worked; `Engage` of each area the character can fight in now (any
     /// of its creatures); `Advance` of ten minutes; selling half of each
     /// unlocked stack of two or more. While an away run is open, only
@@ -188,8 +188,8 @@ impl TurnRules for Sim {
             legal.push(Command::Stop);
         }
         let working = self.world.activity.action();
-        for (action, def) in self.content.actions.iter() {
-            if def.hidden || working == Some(action) {
+        for action in self.content.actions.names.ids() {
+            if working == Some(action) {
                 continue;
             }
             if work::startable(self, action, None).is_ok() {

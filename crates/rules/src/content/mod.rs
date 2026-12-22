@@ -146,6 +146,8 @@ pub struct Content {
     /// Whether the pantry keeps each item, by its id's place
     /// ([`Content::in_pantry`]).
     pantry: Vec<bool>,
+    /// The recipes to find.
+    pub kitchen: crate::kitchen::Book,
     /// A mix of every file's path and text.
     pub fingerprint: u64,
     /// What only warns on a build of the public stand-ins.
@@ -264,6 +266,7 @@ impl Content {
             }
         }
         self.pantry = pantry::of(self);
+        self.kitchen = crate::kitchen::Book::of(self);
     }
 
     /// Whether the pantry keeps `item`, which then takes no slot of the

@@ -13,8 +13,7 @@
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
 //! **Later systems.** The queue, rarity clock, projects, farm,
-//! ranch, tracks and kitchen are stubs with nothing to save yet; the body
-//! saves
+//! ranch and tracks are stubs with nothing to save yet; the body saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
 //! report.
@@ -246,6 +245,9 @@ pub struct WorldDto {
     /// Rested (ticket 0306).
     #[serde(default, skip_serializing_if = "BuffsDto::is_none")]
     pub buffs: BuffsDto,
+    /// What the kitchen has written down (ticket 0215).
+    #[serde(default, skip_serializing_if = "KitchenDto::is_empty")]
+    pub kitchen: KitchenDto,
     /// The player's toggles.
     pub settings: SettingsDto,
     /// Counters.
@@ -260,6 +262,21 @@ pub struct WorldDto {
     /// The open away run, if any.
     #[serde(default)]
     pub away: Option<AwayDto>,
+}
+
+/// The kitchen, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitchenDto {
+    /// The recipes known without having been cooked, by action id.
+    pub learned: BTreeSet<String>,
+}
+
+impl KitchenDto {
+    /// Whether nothing is written down.
+    fn is_empty(&self) -> bool {
+        self.learned.is_empty()
+    }
 }
 
 /// The body, saved: wounds in ten-thousandths. Saves from before ticket
@@ -627,6 +644,10 @@ impl WorldDto {
             "skill" => into(&mut self.skills),
             "char" => into(&mut self.chars),
             "familiarity" => into(&mut self.familiarity),
+            "learned" => {
+                self.kitchen.learned.insert(id.to_owned());
+                true
+            }
             "split" => into(&mut self.bank.splits),
             "equipped" => into(&mut self.equipped),
             "stack" => ron::from_str::<StackDto>(text).is_ok_and(|s| {
@@ -718,6 +739,14 @@ impl SavePart for World {
                 rested: self.buffs.rested,
                 keep_rested: self.buffs.keep_rested,
             },
+            kitchen: KitchenDto {
+                learned: self
+                    .kitchen
+                    .learned
+                    .iter()
+                    .map(|a| content.actions.names.name(*a).to_owned())
+                    .collect(),
+            },
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
@@ -777,6 +806,14 @@ impl SavePart for World {
             rested: dto.buffs.rested,
             keep_rested: dto.buffs.keep_rested,
         };
+        for name in dto.kitchen.learned {
+            match load.action(&name) {
+                Some(id) => {
+                    world.kitchen.learned.insert(id);
+                }
+                None => load.orphan(format!("learned:{name}"), &true),
+            }
+        }
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;

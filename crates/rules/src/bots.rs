@@ -11,6 +11,11 @@
 //! pickaxe it lacks a head, for the head a lump, for the lump some ore, so
 //! it mines. It knows only what a screen shows (plans, prices, the bank).
 //!
+//! A recipe it doesn't know is like one it does: the kitchen's hints lead to
+//! any of them for nothing, so it gets what one takes and cooks it once
+//! ([`Bot::cook`]); from then on it starts it. It leaves for the night on
+//! something it knows, which goes on.
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
@@ -28,6 +33,7 @@ use crate::content::kinds::shop::Give;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::refusal::Refusal;
 use crate::shop::ShopCmd;
@@ -160,7 +166,7 @@ pub struct Report {
     /// When each thing first happened: `whole` (any whole point),
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
     /// `tool_ql.<ql>`, `kill`, `kill.<creature>`, `broke.<item>`, `stuck`
-    /// (nothing left it could do).
+    /// (nothing left it could do), `learned.<action>`.
     pub firsts: BTreeMap<String, Beat>,
     /// The new things in order: an action opened, an item first got, a
     /// creature first killed, a skill's tens, a tool's quality.
@@ -344,6 +350,10 @@ impl Sink for Log {
                     }
                 }
             }
+            Event::Learned { action } => {
+                let key = format!("learned.{}", self.content.actions.names.name(action));
+                self.mark(key, true);
+            }
             Event::Broke { item } => {
                 let key = format!("broke.{}", self.content.items.names.name(item));
                 self.mark(key, false);
@@ -484,7 +494,10 @@ impl Bot {
                 self.log.mark("stuck".to_owned(), false);
                 return;
             };
-            let job = matches!(command, Command::Start { .. } | Command::Fight(_));
+            let job = matches!(
+                command,
+                Command::Start { .. } | Command::Fight(_) | Command::Kitchen(_)
+            );
             let routine = batch != u64::MAX && self.untried().is_none();
             if self.sim.apply_to(&command, &mut self.log).is_err() {
                 return;
@@ -648,25 +661,80 @@ impl Bot {
     /// An action never done that can start now.
     fn untried(&self) -> Option<ActionId> {
         let mut actions = self.sim.content.actions.iter();
-        let found = actions.find(|&(a, d)| {
-            !d.hidden
-                && !self.sim.world.familiarity.contains_key(&a)
+        let found = actions.find(|&(a, _)| {
+            !self.sim.world.familiarity.contains_key(&a)
                 && crate::work::startable(&self.sim, a, None).is_ok()
         });
         found.map(|(a, _)| a)
     }
 
-    /// Something never done; else, in turn, a fight, a good, and the
-    /// lowest gathering and making skills.
+    /// The first dish not known yet that it has the level and everything for.
+    fn new_dish(&self) -> Option<Command> {
+        let content = &self.sim.content;
+        let mut unknown = content.kitchen.hidden.iter().copied();
+        unknown.find_map(|a| {
+            let open = !kitchen::knows(content, &self.sim.world, a) && self.sim.unlocked(a);
+            let cook = self.cook(a).filter(|_| open)?;
+            self.sim.check(&cook).is_ok().then_some(cook)
+        })
+    }
+
+    /// The step towards the easiest dish not known yet: what it takes, then
+    /// itself.
+    fn seek_dish(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let unknown = content.kitchen.hidden.iter().copied();
+        let unknown = unknown
+            .filter(|&a| !kitchen::knows(content, &self.sim.world, a) && self.sim.unlocked(a));
+        let mut unknown: Vec<ActionId> = unknown.collect();
+        unknown.sort_by_key(|&a| (content.actions.get(a).difficulty, a));
+        unknown.into_iter().find_map(|a| self.run(a, 1, job, 0))
+    }
+
+    /// Cooks one of `action` to learn it, with what the bot holds of what it
+    /// takes; none while something lacks.
+    fn cook(&self, action: ActionId) -> Option<Command> {
+        let content = &self.sim.content;
+        let def = content.actions.get(action);
+        let named = |i: &Input| match i {
+            Input::Item { item, .. } => Some(*item),
+            Input::Tag { .. } => None,
+        };
+        let mut items: Vec<ItemId> = def.inputs.iter().filter_map(named).collect();
+        for input in &def.inputs {
+            match *input {
+                Input::Item { item, count, .. } if self.have(item) < count.into() => return None,
+                Input::Item { .. } => {}
+                Input::Tag { tag, count, .. } => {
+                    let of = content.items_with_tag.get(&tag)?.iter();
+                    let of = of.filter(|&i| !items.contains(i) && self.have(*i) >= count.into());
+                    let most = *of.max_by_key(|&&i| self.have(i))?;
+                    items.push(most);
+                }
+            }
+        }
+        let vessel = Vessel::of(def);
+        Some(Command::Kitchen(KitchenCmd::Cook { vessel, items }))
+    }
+
+    /// Something never done or never cooked; else, in turn, a fight, a
+    /// good, and the lowest gathering and making skills, or a dish to find.
     fn bit_of_everything(&self, job: Job) -> Option<Command> {
         if let Some(action) = self.untried() {
             return Some(start(action, 5));
+        }
+        if let Some(cook) = self.new_dish() {
+            return Some(cook);
         }
         match self.turn % 4 {
             0 => self.fight(),
             1 => self.next_good(job),
             2 => self.train_lowest(ActionKind::Gather, job),
-            _ => self.train_lowest(ActionKind::Make, job),
+            _ => {
+                let seek = self.turn % 8 == 3;
+                let dish = seek.then(|| self.seek_dish(job)).flatten();
+                dish.or_else(|| self.train_lowest(ActionKind::Make, job))
+            }
         }
     }
 
@@ -743,6 +811,11 @@ impl Bot {
         }
         let content = &self.sim.content;
         let def = content.actions.get(action);
+        let known = kitchen::knows(content, &self.sim.world, action);
+        if !known && job.batch == u64::MAX {
+            // It is cooked once, and the bot is about to leave.
+            return None;
+        }
         if let Some(req) = self.sim.first_unmet(&def.requires) {
             return match req {
                 Req::Skill(skill, _) => self.train(*skill, job, depth + 1),
@@ -757,10 +830,24 @@ impl Bot {
         }
         let in_task = job.task / u64::from(plan.steps.max(1));
         let mut attempts = attempts.min(in_task).min(job.batch).max(1);
+        // What a new dish names isn't one of its kinds too ([`Bot::cook`]).
+        let mut used: Vec<ItemId> = Vec::new();
+        if !known {
+            used.extend(def.inputs.iter().filter_map(|i| match i {
+                Input::Item { item, .. } => Some(*item),
+                Input::Tag { .. } => None,
+            }));
+        }
         for input in &def.inputs {
             let (item, each) = match *input {
                 Input::Item { item, count, .. } => (item, u64::from(count)),
-                Input::Tag { tag, count, .. } => (self.tagged(tag)?, u64::from(count)),
+                Input::Tag { tag, count, .. } => {
+                    let item = self.tagged(tag, &used)?;
+                    if !known {
+                        used.push(item);
+                    }
+                    (item, u64::from(count))
+                }
             };
             let runs = self.have(item) / each.max(1);
             if runs < attempts.div_ceil(2) {
@@ -769,13 +856,18 @@ impl Bot {
             attempts = attempts.min(runs);
         }
         let ready = plan.missing.is_empty();
+        if !known {
+            return self.cook(action).filter(|_| ready);
+        }
         ready.then(|| start(action, u32::try_from(attempts).unwrap_or(u32::MAX)))
     }
 
-    /// The item of `tag` to use: the one there is most of, else the first.
-    fn tagged(&self, tag: TagId) -> Option<ItemId> {
+    /// The item of `tag` to use, none of `but`: the one there is most of, else
+    /// the first.
+    fn tagged(&self, tag: TagId, but: &[ItemId]) -> Option<ItemId> {
         let items = self.sim.content.items_with_tag.get(&tag)?;
-        let most = items.iter().rev().max_by_key(|&&i| self.have(i))?;
+        let items = items.iter().rev().filter(|i| !but.contains(i));
+        let most = items.max_by_key(|&&i| self.have(i))?;
         Some(*most)
     }
 }
@@ -812,6 +904,53 @@ mod tests {
         ]
     }
 
+    /// A bot in `sim`'s world that has done nothing yet.
+    fn at_screen(sim: Sim) -> Bot {
+        let content = Arc::clone(&sim.content);
+        Bot {
+            sim,
+            log: Log {
+                content,
+                report: Report::default(),
+                made: BTreeMap::new(),
+                now: Beat::default(),
+                clock: Steps::default(),
+                live: true,
+            },
+            style: Style::Chain,
+            windows: Vec::new(),
+            locked: Vec::new(),
+            turn: 0,
+            fights: 0,
+            since: Steps::default(),
+        }
+    }
+
+    #[test]
+    fn a_bot_gets_another_for_a_dish_that_names_one_of_the_kind() {
+        let content = fixtures::with_kitchen();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        // An onion and any vegetable: what it holds most of is onions, and the
+        // shop sells the carrot.
+        for (name, n) in [("pot", 1), ("onion", 9)] {
+            let item = content.items.names.get(name).unwrap();
+            sim.world.grant(&content, item, n, Ql(200_000));
+        }
+        let soup = content.actions.names.get("root_soup").unwrap();
+        let mut bot = at_screen(sim);
+        let job = Job {
+            task: TASK,
+            batch: BATCH,
+        };
+        for _ in 0..2 {
+            let next = bot.run(soup, 1, job, 0).unwrap();
+            bot.sim.apply_to(&next, &mut bot.log).unwrap();
+        }
+        let look = Command::Advance { steps: 1_800 };
+        bot.sim.apply_to(&look, &mut bot.log).unwrap();
+        assert!(kitchen::knows(&content, &bot.sim.world, soup));
+    }
+
     #[test]
     fn a_bot_short_of_slots_never_sells_food_for_room() {
         let content = fixtures::with_pantry();
@@ -825,23 +964,7 @@ mod tests {
         let twig = hold("twig", 5);
         sim.world.bank.slots = sim.world.bank.used(&content);
         sim.world.coins = crate::Coins(0);
-        let bot = Bot {
-            sim,
-            log: Log {
-                content: Arc::clone(&content),
-                report: Report::default(),
-                made: BTreeMap::new(),
-                now: Beat::default(),
-                clock: Steps::default(),
-                live: true,
-            },
-            style: Style::Chain,
-            windows: Vec::new(),
-            locked: Vec::new(),
-            turn: 0,
-            fights: 0,
-            since: Steps::default(),
-        };
+        let bot = at_screen(sim);
         let Some(Command::Bank(BankCmd::Sell { what, .. })) = bot.tidy() else {
             panic!("a full bank sells something");
         };
@@ -878,6 +1001,19 @@ mod tests {
         assert!(report.firsts.contains_key("whole"));
         // What the world started with is no news.
         assert!(report.news.iter().all(|(_, n)| n != "got.hatchet"));
+    }
+
+    #[test]
+    fn a_bot_buys_what_a_dish_takes_and_cooks_it_to_learn_it() {
+        let content = fixtures::with_kitchen();
+        let report = play(&content, &Persona::casual(), 2, &[DAY]);
+        let learned = |(_, n): &&(Beat, String)| n.starts_with("learned.");
+        let learned = report.news.iter().filter(learned).count();
+        assert!(learned >= 3, "{:?}", report.news);
+        assert!(report.live.busy > report.live.idle);
+        // Nights go by on something known, as they do with no kitchen.
+        let tiny = play(&fixtures::tiny(), &Persona::casual(), 2, &[DAY]);
+        assert!(report.away.busy >= tiny.away.busy);
     }
 
     #[test]

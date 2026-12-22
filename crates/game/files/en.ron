@@ -185,6 +185,7 @@
     "toast.got": "+{count} {item}, quality {ql}",
     "toast.gain": "{gain} {skill}",
     "toast.level": "{skill} reached {level}",
+    "toast.learned": "New recipe: {dish}",
     "toast.coins_got": "+{coins}",
     "toast.coins_spent": "-{coins}",
     "toast.broke": "Your {item} broke",
@@ -394,6 +395,10 @@
     "refused.in_use": "It is in use",
     "refused.sold_out": "Sold out",
     "refused.no_count": "Pick how many",
+    // Why the kitchen refused.
+    "refused.no_new_dish": "these don't make a new dish",
+    "refused.cook_it": "you can cook this one now",
+    "refused.not_learned": "you haven't found this recipe yet",
 
     // The combat page (ticket 0407): the areas, the fight panel, the loot
     // line; why an area or a fight can't start.
