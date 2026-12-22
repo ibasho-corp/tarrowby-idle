@@ -1,12 +1,21 @@
-//! No dead end (ticket 0211): on the game's own content, a player with no
-//! tool, no coins and an empty bank gets going again, all the way to a
-//! hammer made from ore and logs.
+//! No dead end (tickets 0211, 0214): on the game's own content, a player
+//! with no tool, no coins and an empty bank gets going again, all the way to
+//! a hammer and a saw made from ore and logs.
 
 use rules::bank_cmd::BankCmd;
 use rules::event::Discard;
 use rules::shop::ShopCmd;
 use rules::state::{Activity, Until};
 use rules::{Coins, Command, ItemId, Ql, Sim};
+
+/// The trader's free tools.
+const CRUDE: [&str; 5] = [
+    "crude_hatchet",
+    "crude_pickaxe",
+    "crude_hammer",
+    "crude_carving_knife",
+    "crude_saw",
+];
 
 /// A new world of `seed` with everything the player owns gone.
 fn stripped(seed: u64) -> Sim {
@@ -41,7 +50,7 @@ fn buy(sim: &mut Sim, name: &str) -> bool {
 /// Works `name` up to `count` times (rests included) until it stops,
 /// taking another crude tool when one breaks.
 fn work(sim: &mut Sim, name: &str, count: u32) {
-    for tool in ["crude_hatchet", "crude_pickaxe"] {
+    for tool in CRUDE {
         assert!(sim.world.bank.owns(item(sim, tool)) || buy(sim, tool));
     }
     let action = sim.content.actions.names.get(name);
@@ -74,48 +83,30 @@ fn a_player_with_no_tools_and_no_coins_recovers() {
     for seed in 0..12 {
         let mut sim = stripped(seed);
         let began = sim.world.now.0;
-        // Ore and logs to lumps, sold (six hours or so), until the trader's hammer and
-        // knife are paid for.
-        while !(sim.world.bank.owns(item(&sim, "hammer")) || buy(&mut sim, "hammer"))
-            || !(sim.world.bank.owns(item(&sim, "carving_knife")) || buy(&mut sim, "carving_knife"))
-        {
-            work(&mut sim, "mine_iron", 20);
-            work(&mut sim, "fell_birch", 20);
-            sell(&mut sim, "lump_iron");
-            if sim.world.bank.owns(item(&sim, "ore_iron")) {
-                work(&mut sim, "smelt_iron", 20);
-            }
-            sell(&mut sim, "lump_iron");
-            let hours = (sim.world.now.0 - began) / (3_600 * 60);
-            assert!(
-                hours < 12,
-                "seed {seed}: {:?} after half a day",
-                sim.world.coins
-            );
-        }
-        // Then a hammer of its own, from the ground up.
-        let hammers = |sim: &Sim| {
-            let hammer = item(sim, "hammer");
-            let all = sim.world.bank.instances.values();
-            all.filter(|i| i.item == hammer).count()
-        };
-        let bought = hammers(&sim);
-        while hammers(&sim) == bought {
-            work(&mut sim, "mine_iron", 20);
-            work(&mut sim, "fell_birch", 20);
-            for action in [
-                "smelt_iron",
-                "smith_hammer_head",
-                "carve_shaft",
-                "assemble_hammer",
-            ] {
-                let id = sim.content.actions.names.get(action).expect("an action");
-                if sim.plan(id, None).is_ok_and(|p| p.missing.is_empty()) {
-                    work(&mut sim, action, 4);
+        for tool in ["hammer", "saw"] {
+            while !sim.world.bank.owns(item(&sim, tool)) {
+                work(&mut sim, "mine_iron", 20);
+                work(&mut sim, "fell_birch", 20);
+                let (head, part, fit) = match tool {
+                    "hammer" => ("smith_hammer_head", "carve_shaft", "assemble_hammer"),
+                    _ => ("smith_saw_blade", "carve_handle", "assemble_saw"),
+                };
+                // Nails until the smith knows how to make a blade.
+                for action in ["smelt_iron", head, "smith_nails", part, fit] {
+                    let id = sim.content.actions.names.get(action).expect("an action");
+                    let open = sim.unlocked(id);
+                    if action == "smith_nails"
+                        && sim.unlocked(sim.content.actions.names.get(head).expect("a head"))
+                    {
+                        continue;
+                    }
+                    if open && sim.plan(id, None).is_ok_and(|p| p.missing.is_empty()) {
+                        work(&mut sim, action, 4);
+                    }
                 }
+                let hours = (sim.world.now.0 - began) / (3_600 * 60);
+                assert!(hours < 14, "seed {seed}: no {tool} after {hours} h");
             }
-            let hours = (sim.world.now.0 - began) / (3_600 * 60);
-            assert!(hours < 14, "seed {seed}: no hammer after {hours} h");
         }
     }
 }
@@ -123,7 +114,7 @@ fn a_player_with_no_tools_and_no_coins_recovers() {
 #[test]
 fn the_free_tools_are_no_way_to_make_money() {
     let mut sim = stripped(1);
-    for tool in ["crude_hatchet", "crude_pickaxe"] {
+    for tool in CRUDE {
         assert!(buy(&mut sim, tool));
         sell(&mut sim, tool);
         assert!(!sim.world.bank.owns(item(&sim, tool)));

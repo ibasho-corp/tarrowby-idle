@@ -23,6 +23,7 @@
 use std::collections::BTreeSet;
 
 use rules::bank_cmd::{BankCmd, in_use, sale_value};
+use rules::content::Content;
 use rules::content::kinds::item::ItemDef;
 use rules::state::Rarity;
 use rules::units::Ql;
@@ -501,6 +502,17 @@ fn rarity_key(r: Rarity) -> &'static str {
     }
 }
 
+/// The tabs the bank shows, by their places in [`TABS`]: a kind the game
+/// has no item of yet gets none.
+fn shown_tabs(content: &Content) -> Vec<u8> {
+    let has = |tab| tab == 0 || content.items.iter().any(|(_, def)| tab_of(def) == tab);
+    (0u8..)
+        .zip(TABS)
+        .map(|(tab, _)| tab)
+        .filter(|&tab| has(tab))
+        .collect()
+}
+
 /// The text key of a kind of item, by its tab ([`tab_of`]).
 // check-text: not player text, text keys
 fn kind_key(def: &ItemDef) -> &'static str {
@@ -552,7 +564,10 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankLayout) -> BankView {
     let content = &sim.content;
     let bank_ui = &ui.bank;
-    let tab = ui.tab().min(u8::try_from(TABS.len() - 1).unwrap_or(0));
+    let tabs = shown_tabs(content);
+    // The tab picked is a place among those shown; its kind is in `TABS`.
+    let tab = ui.tab().min(u8::try_from(tabs.len() - 1).unwrap_or(0));
+    let kind = tabs[usize::from(tab)];
     let query = bank_ui.query.to_lowercase();
     let name_of = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
     let all = held(sim);
@@ -565,7 +580,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         .iter()
         .filter(|h| {
             let def = content.items.get(h.item);
-            (tab == 0 || tab_of(def) == tab)
+            (kind == 0 || tab_of(def) == kind)
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
@@ -604,10 +619,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     BankView {
         search,
         searching,
-        tabs: TABS
+        tabs: tabs
             .iter()
+            .map(|&tab| TABS[usize::from(tab)])
             .map(|id| BankTab {
-                id: (*id).to_owned(),
+                id: id.to_owned(),
                 label: text.get(&format!("bank.tab.{id}")),
             })
             .collect(),
@@ -634,7 +650,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
 
 /// The whole bank, `all` of it, worth `total`, in a few lines.
 fn ledger(sim: &Sim, all: &[Held], total: u64, text: &Text<'_>, fmt: &Fmt) -> LedgerView {
-    let kinds = (1u8..).zip(&TABS[1..]).map(|(tab, id)| {
+    let tabs = shown_tabs(&sim.content);
+    let kinds = tabs.iter().filter(|&&tab| tab != 0).map(|&tab| {
+        let id = TABS[usize::from(tab)];
         let of = all
             .iter()
             .filter(|h| tab_of(sim.content.items.get(h.item)) == tab);

@@ -68,7 +68,7 @@ pub struct OfferView {
     pub icon: IconRef,
     /// An item's quality and its band.
     pub ql: Option<(String, u8)>,
-    /// The next purchase's price.
+    /// The next purchase's price, or that it is free.
     pub price: String,
     /// The same, in iron coins.
     pub iron: u64,
@@ -116,7 +116,7 @@ pub struct ShopView {
     pub about: String,
     /// What an item's quality is called.
     pub quality: String,
-    /// Its offers, in order.
+    /// Its offers, the free ones first.
     pub offers: Vec<OfferView>,
     /// The purse, as text.
     pub coins: String,
@@ -137,7 +137,8 @@ fn mult_text(m: Mult, fmt: &Fmt) -> String {
     }
 }
 
-/// The most of `offer` the world can buy now, at most [`MOST`].
+/// The most of `offer` the world can buy now, at most [`MOST`]; one of what
+/// is free.
 pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     let world = &sim.world;
     let bought = world.shops.count(shop, place);
@@ -147,6 +148,9 @@ pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     {
         let free = world.bank.slots.saturating_sub(world.bank.used());
         hi = hi.min(u32::from(free));
+    }
+    if is_free(offer) {
+        hi = hi.min(1);
     }
     if !fits(&sim.content, world, offer, 1) {
         return 0;
@@ -199,6 +203,25 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
             ql: None,
         },
     }
+}
+
+/// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
+/// free one to a player who has a tool of its kind.
+fn shown(sim: &Sim, offer: &Offer) -> bool {
+    let Give::Item { item, .. } = offer.give else {
+        return true;
+    };
+    let items = &sim.content.items;
+    let kind = |item| items.get(item).tool.as_ref().map(|t| t.kind);
+    let spare = is_free(offer)
+        && kind(item).is_some()
+        && (sim.world.bank.instances.values()).any(|i| kind(i.item) == kind(item));
+    super::has_use(&sim.content, item) && !spare
+}
+
+/// Whether `offer` costs nothing.
+fn is_free(offer: &Offer) -> bool {
+    price_at(offer, 0).0 == 0
 }
 
 /// Why `offer` can't be bought once now, if it can't.
@@ -303,12 +326,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     } else {
         &content.shops.get(shop).offers
     };
-    let offers = (0u16..)
+    let mut offers: Vec<OfferView> = (0u16..)
         .zip(defs)
-        .filter(|(_, offer)| match offer.give {
-            Give::Item { item, .. } => super::has_use(content, item),
-            _ => true,
-        })
+        .filter(|(_, offer)| shown(sim, offer))
         .map(|(place, offer)| {
             let bought = sim.world.shops.count(shop, place);
             let given = given(sim, offer, text, fmt);
@@ -319,7 +339,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 about: given.about,
                 icon: given.icon,
                 ql: given.ql,
-                price: fmt.coins(price_at(offer, bought).0),
+                price: if is_free(offer) {
+                    text.get("shop.free")
+                } else {
+                    fmt.coins(price_at(offer, bought).0)
+                },
                 iron: price_at(offer, bought).0,
                 growth: (offer.growth != Mult::ONE).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
@@ -333,6 +357,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
             }
         })
         .collect();
+    // The free tools together, before what costs something.
+    offers.sort_by_key(|o| o.iron > 0);
     let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {
         tabs,

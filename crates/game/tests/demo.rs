@@ -311,7 +311,7 @@ fn make_a_hammer_and_a_crate(p: &mut Player) {
     assert_eq!((&header.active, &header.stopped), (&None, &None));
 }
 
-/// Sells the crates and buys a saw.
+/// Sells the crates and buys bank slots.
 fn sell_and_buy(p: &mut Player) {
     p.open("bank");
     let slot_of = |p: &Player, id: &str| {
@@ -333,11 +333,14 @@ fn sell_and_buy(p: &mut Player) {
     let PageView::Shop(shop) = &p.view().page else {
         panic!("not the shop")
     };
-    let offer = shop.offers.iter().position(|o| o.icon.id == "item.saw");
-    p.click(widget::OFFER, item(offer, "saw"));
+    let offer = shop.offers.iter().position(|o| o.icon.id == "page.bank");
+    let price = shop.offers.iter().find(|o| o.icon.id == "page.bank");
+    let price = price.map_or(0, |o| o.iron);
+    let slots = p.sim().world.bank.slots;
+    p.click(widget::OFFER, item(offer, "bank slots"));
     p.click(widget::MODAL, u32::from(BUY));
-    assert_eq!(p.held("saw"), 2);
-    assert_eq!(p.coins(), sold - 150);
+    assert_eq!(p.sim().world.bank.slots, slots + 8);
+    assert_eq!(p.coins(), sold - price);
 }
 
 /// Kills a rat, flees from the bear at the flee line, and falls to it when

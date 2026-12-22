@@ -1,9 +1,10 @@
-// The slice's tools: the four the smithy assembles (hatchet, pickaxe,
-// hammer, carving knife), the saw, and what improving asks for (whetstone,
-// file, mallet, a bucket of water; the pelt is a creature's drop). Stand-in
+// The slice's tools: the five the smithy assembles (hatchet, pickaxe,
+// hammer, carving knife, saw) and what improving asks for (whetstone, file,
+// mallet, a bucket of water; the pelt is a creature's drop). Stand-in
 // numbers, invented. The hatchet and the carving knife are weapons too.
-// The crude pair is the way out of a broken tool (ticket 0211): the trader
-// gives them away, so they are worth nothing and can't be improved.
+// Each of the five has a crude one, the way out of a broken tool (tickets
+// 0211, 0214): the trader gives them away, so they are worth nothing and
+// can't be improved.
 (items: [
     (id: "hatchet", tags: ["tool"], material: "iron", weight: "2kg", value: "1c 20i", icon: "item.hatchet",
      tool: (kind: "felling", skill: "hatchet"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "hatchet_head",
@@ -15,6 +16,13 @@
      equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("1", "4"), kind: Slash, swing: "3s"))),
     (id: "crude_pickaxe", tags: ["tool"], material: "rock", weight: "2kg", value: "0", icon: "item.crude_pickaxe",
      tool: (kind: "mining", skill: "pickaxe")),
+    (id: "crude_hammer", tags: ["tool"], material: "rock", weight: "1.5kg", value: "0", icon: "item.crude_hammer",
+     tool: (kind: "hammer", skill: "hammer")),
+    (id: "crude_carving_knife", tags: ["tool"], material: "rock", weight: "400g", value: "0",
+     icon: "item.crude_carving_knife", tool: (kind: "carving_knife", skill: "carving_knife"),
+     equip: (slot: "main_hand", weapon: (skill: "carving_knife", damage: ("1", "2"), kind: Pierce, swing: "2s"))),
+    (id: "crude_saw", tags: ["tool"], material: "rock", weight: "1.2kg", value: "0", icon: "item.crude_saw",
+     tool: (kind: "saw", skill: "saw")),
     (id: "hammer", tags: ["tool"], material: "iron", weight: "1.2kg", value: "90i", icon: "item.hammer",
      tool: (kind: "hammer", skill: "hammer"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "hammer_head"),
     (id: "carving_knife", tags: ["tool"], material: "iron", weight: "400g", value: "80i", icon: "item.carving_knife",
@@ -22,7 +30,7 @@
      keeps_rarity_of: "carving_knife_blade",
      equip: (slot: "main_hand", weapon: (skill: "carving_knife", damage: ("1", "3"), kind: Pierce, swing: "2s"))),
     (id: "saw", tags: ["tool"], material: "iron", weight: "1.2kg", value: "1c", icon: "item.saw",
-     tool: (kind: "saw", skill: "saw"), improve: ("metal", "blacksmithing")),
+     tool: (kind: "saw", skill: "saw"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "saw_blade"),
     (id: "whetstone", tags: ["tool"], material: "rock", weight: "1kg", value: "40i", icon: "item.whetstone",
      tool: (kind: "whetstone")),
     (id: "file", tags: ["tool"], material: "iron", weight: "400g", value: "60i", icon: "item.file",

@@ -332,8 +332,13 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
     assert_eq!(sum, view.used.1);
     assert!(worth[0].coins.is_some());
+    // No tab for a kind of item the game has none of yet.
+    let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(tabs, ["all", "materials", "tools"]);
     // A tab with nothing in it says so, and no longer shows the whole.
-    let (x, y) = centre(&h, widget::TAB, 4);
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.session_mut().sim.world.bank.instances.clear();
+    let (x, y) = centre(&h, widget::TAB, 2);
     h.click(x, y);
     let view = bank(&h);
     assert!(view.slots.is_empty() && !view.whole);
@@ -347,16 +352,15 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     assert!(offers.iter().all(|o| o.enabled && o.why.is_none()));
     // What only improving takes isn't sold before a thing can be improved.
     let sold = |id: &str| offers.iter().any(|o| o.icon.id == id);
-    assert!(sold("item.saw") && sold("item.crude_hatchet"));
+    // Nor a free tool to a player who has one of its kind.
+    assert!(offers.iter().all(|o| o.iron > 0), "{offers:?}");
     assert!(!sold("item.whetstone") && !sold("item.water_bucket"));
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.coins = rules::units::Coins(0);
     h.steps(1);
     let view = shop(&h);
-    // What costs nothing can always be had: a crude tool is no dead end.
-    let dear = view.offers.iter().filter(|o| o.iron > 0);
-    assert!(dear.clone().count() > 0);
-    assert!(dear.clone().all(|o| !o.enabled && o.why.is_some()));
+    assert!(view.offers.iter().any(|o| o.stock.is_some()));
+    assert!(view.offers.iter().all(|o| !o.enabled && o.why.is_some()));
     assert!(view.offers.iter().all(|o| !o.about.is_empty()));
     let used = shell_used(&h);
     let (x, y) = centre(&h, widget::OFFER, 0);
@@ -364,6 +368,44 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
     h.click(x, y);
     assert_eq!(shell_used(&h), used);
+}
+
+/// With no coins, the trader gives one crude tool of each kind the player
+/// has none of, all alike, and stops offering it once it is taken.
+#[test]
+fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
+    let mut h = on(&PageRef::Shop);
+    let world = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim.world;
+    world.bank.instances.clear();
+    world.coins = rules::units::Coins(0);
+    h.steps(1);
+    let free = |h: &H| -> Vec<_> {
+        let offers = shop(h).offers;
+        offers.into_iter().filter(|o| o.iron == 0).collect()
+    };
+    let offers = free(&h);
+    let mut icons: Vec<&str> = offers.iter().map(|o| o.icon.id.as_str()).collect();
+    icons.sort_unstable();
+    assert_eq!(
+        icons,
+        [
+            "item.crude_carving_knife",
+            "item.crude_hammer",
+            "item.crude_hatchet",
+            "item.crude_pickaxe",
+            "item.crude_saw",
+        ]
+    );
+    assert!(offers.iter().all(|o| o.enabled && o.ql == offers[0].ql));
+    for left in (0..5).rev() {
+        let at = shop(&h).offers.iter().position(|o| o.iron == 0).unwrap();
+        let (x, y) = centre(&h, widget::OFFER, at);
+        h.click(x, y);
+        assert_eq!(shop(&h).pick.expect("the picker").max, 1);
+        let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
+        h.click(x, y);
+        assert_eq!(free(&h).len(), left);
+    }
 }
 
 /// The bank's slots used in `h`.

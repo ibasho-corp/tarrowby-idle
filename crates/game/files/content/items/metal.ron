@@ -1,7 +1,7 @@
 // The slice's stone and metal goods: rock shards, ore and lumps of each
-// metal (templates), nails, and the four tool heads the smithy makes.
+// metal (templates), nails, and the five tool heads the smithy makes.
 // Stand-in numbers, invented. Facts from Wurmpedia's Ore, Metal lump,
-// Hatchet head, Pickaxe head, Hammer head and Carving knife blade pages, in
+// Hatchet head, Pickaxe head, Hammer head, Carving knife blade and Saw pages, in
 // our words (a head is improved with hammer, whetstone, pelt, water and a
 // lump of its metal).
 (items: [
@@ -20,4 +20,6 @@
      icon: "item.hammer_head", improve: ("metal", "blacksmithing")),
     (id: "carving_knife_blade", tags: ["tool_head"], material: "iron", weight: "300g", value: "30i",
      icon: "item.carving_knife_blade", improve: ("metal", "blacksmithing")),
+    (id: "saw_blade", tags: ["tool_head"], material: "iron", weight: "800g", value: "35i",
+     icon: "item.saw_blade", improve: ("metal", "blacksmithing")),
 ])

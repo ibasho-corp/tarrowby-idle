@@ -127,14 +127,27 @@
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
-        // fifth button) buys one saw.
+        // fifth button) buys one lot of bank slots.
         (
             name: "the shop buys one of an offer",
             steps: [act("Confirm"), debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "shop"),
-                Is("/scene/data/header/coins", "48c 50i"),
-                Is("/scene/data/header/bank/0", "7"),
+                Is("/scene/data/header/coins", "30c"),
+                Is("/scene/data/header/bank/1", "40"),
+            ],
+        ),
+        // Ticket 0214: with no tools left (one stack of logs is), the first
+        // offer is a crude one, and it is taken for nothing.
+        (
+            name: "a player with no tools takes one for nothing",
+            steps: [
+                act("Confirm"), debug("cheat_sell_tools"), wait(0.2),
+                debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/header/page", "shop"),
+                Is("/scene/data/header/bank/0", "2"),
             ],
         ),
         // Ticket 0507: a click on the woodland's first creature fights it,

@@ -4,6 +4,7 @@
 //! off. They pass time without frames (`play.ron` can't yet: engine 3469,
 //! `engine-notes.md`) and give a world what a scenario needs.
 
+use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::Input;
 use rules::event::StopReason;
@@ -84,8 +85,12 @@ pub fn pretended(id: &str) -> Option<(HoverRef, bool)> {
 // check-text: not player text, a debug channel's id
 pub const HOARD: &str = "cheat_hoard";
 
+/// Sells every tool: what the shop gives a player with none.
+// check-text: not player text, a debug channel's id
+pub const SELL_TOOLS: &str = "cheat_sell_tools";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 4] = [AWAY_1H, KIT_SLICE, SKILL_50, HOARD];
+pub const ALL: [&str; 5] = [AWAY_1H, KIT_SLICE, SKILL_50, HOARD, SELL_TOOLS];
 
 /// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
 /// count and damage going round lists of their own lengths.
@@ -191,6 +196,18 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     match id {
         AWAY_1H => vec![Command::Away { seconds: 3_600 }],
         HOARD => hoard(sim),
+        SELL_TOOLS => {
+            let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
+            let owned = tools.filter(|(item, _)| sim.world.bank.owns(*item));
+            owned
+                .map(|(item, _)| {
+                    Command::Bank(BankCmd::SellBelow {
+                        item: Some(item),
+                        below: Ql::MAX,
+                    })
+                })
+                .collect()
+        }
         SKILL_50 => content
             .skills
             .iter()
@@ -402,6 +419,8 @@ mod tests {
                 .all(|&p| p == Pts::points(50))
         );
         let before = session.sim.world.bank.used();
+        run(&mut session, SELL_TOOLS);
+        assert_eq!(session.sim.world.bank.instances.len(), 0);
         run(&mut session, KIT_SLICE);
         assert!(session.sim.world.bank.used() > before);
         let rare = |s: &Session| {

@@ -10,11 +10,11 @@ it from end to end.
 | Follow the guide from the first log to the first fight, or put it away | the note in the sidebar |
 | Fell birch, then pine (Woodcutting 5) and oak (15) | Woodcutting |
 | Dig rock and iron, then tin (Mining 5) and copper (8) | Mining |
-| Smelt three metals; smith nails and tool heads; fit heads to handles and shafts | Smithing |
+| Smelt three metals; smith nails and tool heads; fit heads and blades to shafts and handles | Smithing |
 | Saw planks, carve handles and shafts, nail crates together (Carpentry 5) | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |
 | Search, sort by tab, lock and sell what is held | Bank |
-| Buy tools and more bank slots; take a crude hatchet or pickaxe for nothing when one breaks | Shop |
+| Buy more bank slots; take a crude tool for nothing when they have none of its kind | Shop |
 | Fight four creatures at the treeline, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises | Character, Arms, Tools |
 | Read what happened | Log |

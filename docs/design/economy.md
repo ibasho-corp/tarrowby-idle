@@ -88,11 +88,17 @@ Always available from the Shop row in the sidebar.
 **Buys**: anything not locked, at the full price above. Bulk sell with a
 quantity box, "all", "all but 1".
 
+**Gives away** a crude tool of each kind that work needs (hatchet, pickaxe,
+hammer, carving knife, saw...), all QL 5, free, worth nothing when sold, and
+shown only to a player with no tool of that kind, so a broken tool never
+strands you. Better tools are made. Decided: 2026-12-22. Source: ticket 0214.
+Nick's words: "just make them uniform across the board in QL and being free".
+
 **Sells** (at 2× value):
 
 | Stock | Notes |
 |---|---|
-| Starter tools at QL 20 | hatchet, saw, pickaxe, hammer, whetstone, carving knife, file, mallet, shovel, rake, sickle, needle, scissors... so a broken tool never strands you |
+| What improving uses | whetstone, file, mallet, a bucket of water |
 | Basic supplies | salt, string, nails (until you make your own), seeds for the first crops |
 | Bank slots | as above |
 | Plain gear | cloth hood, cloth shirt (the slice has no armour crafting) |
