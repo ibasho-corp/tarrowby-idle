@@ -1,0 +1,212 @@
+//! Parts that don't stack as an action's inputs (ticket 0211): a tool's
+//! head is an instance in the bank, and assembling takes it: which one,
+//! which it never takes, and what its quality does to the tool.
+
+use rules::bank_cmd::BankCmd;
+use rules::command::Holding;
+use rules::content::fixtures::with_parts;
+use rules::state::{Rarity, StackKey, Until};
+use rules::work::Source;
+
+use rules::{ActionId, Command, Event, InstanceId, ItemId, Ql, Refusal, Sim};
+use shuyi_core::TurnRules;
+
+fn item(sim: &Sim, name: &str) -> ItemId {
+    match sim.content.items.find(name) {
+        Some((id, _)) => id,
+        None => panic!("no item {name}"),
+    }
+}
+
+fn fit(sim: &Sim) -> ActionId {
+    match sim.content.actions.find("fit_saw") {
+        Some((id, _)) => id,
+        None => panic!("no action fit_saw"),
+    }
+}
+
+/// A world with `planks` planks and a blade of each quality in `blades`.
+fn world(planks: u64, blades: &[u32]) -> (Sim, Vec<InstanceId>) {
+    let mut sim = Sim::new(with_parts(), 7);
+    let (plank, blade) = (item(&sim, "plank_birch"), item(&sim, "saw_blade"));
+    sim.world
+        .bank
+        .put(plank, Rarity::Common, planks, Ql(300_000));
+    let content = sim.content.clone();
+    let ids = blades
+        .iter()
+        .map(|&ql| {
+            let id = InstanceId(sim.world.next_instance);
+            sim.world.grant(&content, blade, 1, Ql(ql));
+            id
+        })
+        .collect();
+    (sim, ids)
+}
+
+/// Fits saws until one attempt has ended.
+fn fit_once(sim: &mut Sim) -> Result<Vec<Event>, Refusal> {
+    let action = fit(sim);
+    let steps = sim.plan(action, None)?.steps;
+    sim.apply(&Command::Start {
+        action,
+        target: None,
+        until: Until::Count(1),
+    })?;
+    sim.apply(&Command::Advance { steps })
+}
+
+#[test]
+fn a_head_and_a_shaft_make_a_tool_and_both_are_gone() {
+    let (mut sim, _) = world(1, &[300_000]);
+    let saw = item(&sim, "saw");
+    let blade = item(&sim, "saw_blade");
+    let plank = StackKey::common(item(&sim, "plank_birch"));
+    let events = fit_once(&mut sim).unwrap();
+    for key in [StackKey::common(blade), plank] {
+        assert!(
+            events.contains(&Event::Used { key, count: 1 }),
+            "{events:?}"
+        );
+    }
+    assert!(!sim.world.bank.owns(blade));
+    assert_eq!(sim.world.bank.count(plank), 0);
+    let made = |e: &Event| matches!(e, Event::Made { item, .. } if *item == saw);
+    let success = events.contains(&Event::Completed {
+        action: fit(&sim),
+        success: true,
+    });
+    assert_eq!(events.iter().any(made), success);
+}
+
+/// The blade the plan would use, and its quality.
+fn picked(sim: &Sim) -> Option<(Vec<InstanceId>, Ql)> {
+    let blade = item(sim, "saw_blade");
+    let plan = sim.plan(fit(sim), None).ok()?;
+    let take = plan.takes.into_iter().find(|t| t.item == blade)?;
+    match take.from {
+        Source::Instances(ids) => Some((ids, take.ql)),
+        Source::Stack(key) => panic!("a blade in a stack: {key:?}"),
+    }
+}
+
+#[test]
+fn the_best_blade_goes_and_never_a_locked_or_worn_one() {
+    let (mut sim, ids) = world(9, &[200_000, 500_000, 400_000, 400_000, 300_000]);
+    assert_eq!(picked(&sim), Some((vec![ids[1]], Ql(500_000))));
+    // Damage counts: a battered QL 50 blade is worse than a sound QL 40.
+    if let Some(blade) = sim.world.bank.instances.get_mut(&ids[1]) {
+        blade.damage = Ql(500_000);
+    }
+    assert_eq!(
+        picked(&sim),
+        Some((vec![ids[2]], Ql(400_000))),
+        "of two alike, the older"
+    );
+    let lock = |id| {
+        Command::Bank(BankCmd::Lock {
+            what: Holding::Instance(id),
+            on: true,
+        })
+    };
+    sim.apply(&lock(ids[2])).unwrap();
+    assert_eq!(picked(&sim), Some((vec![ids[3]], Ql(400_000))));
+    let slot = sim.content.slots.ids().next().unwrap();
+    sim.world.equipped.insert(slot, ids[3]);
+    assert_eq!(picked(&sim), Some((vec![ids[4]], Ql(300_000))));
+    // The one it is told to work on stays too.
+    let plan = sim.plan(fit(&sim), Some(ids[4])).unwrap();
+    assert!(
+        plan.takes
+            .iter()
+            .all(|t| t.from != Source::Instances(vec![ids[4]]))
+    );
+    for id in [ids[0], ids[1], ids[4]] {
+        sim.apply(&lock(id)).unwrap();
+    }
+    let hash = sim.hash();
+    let refused = fit_once(&mut sim);
+    assert_eq!(refused, Err(Refusal::NoInputs(item(&sim, "saw_blade"))));
+    assert_eq!(sim.hash(), hash);
+}
+
+#[test]
+fn a_better_blade_makes_a_better_saw() {
+    let at = |ql: u32| {
+        let (mut sim, _) = world(1, &[ql]);
+        // Skilled enough that the inputs decide, not the skill.
+        let (carpentry, _) = sim.content.skills.find("carpentry").unwrap();
+        sim.world.skills[usize::from(carpentry.0)] = rules::Pts(90_000_000);
+        sim.plan(fit(&sim), None).unwrap().target
+    };
+    // The plank is QL 30: the average of the two, unit for unit.
+    assert_eq!(at(300_000), Ql(300_000));
+    assert_eq!(at(700_000), Ql(500_000));
+}
+
+#[test]
+fn a_full_bank_has_room_for_the_tool_its_blade_becomes() {
+    let (mut sim, _) = world(9, &[300_000]);
+    sim.world.bank.slots = sim.world.bank.used();
+    assert_eq!(sim.plan(fit(&sim), None).unwrap().missing, []);
+}
+
+#[test]
+fn work_stops_when_the_blades_run_out() {
+    let (mut sim, _) = world(9, &[300_000, 200_000]);
+    let blade = item(&sim, "saw_blade");
+    let action = fit(&sim);
+    sim.apply(&Command::Start {
+        action,
+        target: None,
+        until: Until::Forever,
+    })
+    .unwrap();
+    let events = sim.apply(&Command::Advance { steps: 10_000 }).unwrap();
+    assert_eq!(sim.world.stats.completions, 2);
+    let used = Event::Used {
+        key: StackKey::common(blade),
+        count: 2,
+    };
+    assert!(events.contains(&used), "{events:?}");
+    let why = rules::StopReason::OutOfInputs(blade);
+    assert_eq!(events.last(), Some(&Event::Stopped { why }));
+}
+
+#[test]
+fn a_failure_uses_up_its_share_the_worst_first() {
+    let (sim, ids) = world(0, &[200_000, 500_000, 400_000]);
+    let (action, _) = sim.content.actions.find("melt_blades").unwrap();
+    let plan = sim.plan(action, None).unwrap();
+    assert_eq!(plan.takes[0].from, Source::Instances(vec![ids[1], ids[2]]));
+    assert_eq!(plan.takes[0].ql, Ql(450_000), "their average");
+    let mut seen = [false; 2];
+    for seed in 0..40 {
+        let (mut sim, _) = world(0, &[200_000, 500_000, 400_000]);
+        sim.world.rng = Sim::new(with_parts(), seed).world.rng;
+        sim.apply(&Command::Start {
+            action,
+            target: None,
+            until: Until::Count(1),
+        })
+        .unwrap();
+        let events = sim.apply(&Command::Advance { steps: plan.steps }).unwrap();
+        let success = events.contains(&Event::Completed {
+            action,
+            success: true,
+        });
+        let left: Vec<_> = ids
+            .iter()
+            .filter(|&id| sim.world.bank.instances.contains_key(id))
+            .collect();
+        // Both on success; one of the two, the QL 40, on a failure.
+        let want = if success {
+            vec![&ids[0]]
+        } else {
+            vec![&ids[0], &ids[1]]
+        };
+        assert_eq!(left, want, "{events:?}");
+        seen[usize::from(success)] = true;
+    }
+    assert_eq!(seen, [true; 2], "both happened");
+}

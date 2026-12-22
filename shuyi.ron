@@ -1,4 +1,4 @@
-// Wurmvor Idle's project file: what `cargo shuyi <command>` (the engine's
+// Tarrowby Idle's project file: what `cargo shuyi <command>` (the engine's
 // tools) builds and runs here. Paths are from this folder.
 (
     command: "cargo shuyi",
@@ -9,11 +9,11 @@
     // each change here.
     app: (
         // The name players see.
-        name: "Wurmvor Idle",
+        name: "Tarrowby Idle",
         // Its reverse-DNS id, unique to the game: the folder its saves are
         // kept in follows it. Set your own (`io.github.<you>.<game>`)
         // before you hand out a build, and never change it after.
-        id: "com.ibasho.wurmvor",
+        id: "com.ibasho.tarrowby",
         // Its version, semver; without it, the crate's (`Cargo.toml`).
         // version: "0.1.0",
         // A number that only grows from one build handed out to the next.
@@ -33,13 +33,13 @@
         // icon_sizes: { 16: "art/icon-16.png", 32: "art/icon-32.png" },
         // The name of the folder its saves are kept in, in place of
         // the id.
-        storage: "wurmvor",
+        storage: "tarrowby",
     ),
 
     // The game's tool program, for the commands that run the game:
     // frame-png, lang-status, font-atlas, check, run, scene, replay,
     // playtest, import.
-    game: (package: "wurmvor-idle", example: "tools", features: ["tools"]),
+    game: (package: "tarrowby-idle", example: "tools", features: ["tools"]),
 
     // The folder of the game's files, which `cargo shuyi run --watch` lays
     // over the embedded ones.
@@ -73,16 +73,16 @@
     // players). `crates/game/build.rs` gives the binary the link argument
     // the page's JS plugins need.
     web: (
-        package: "wurmvor-idle",
-        bin: "wurmvor-idle",
-        title: "Wurmvor Idle",
+        package: "tarrowby-idle",
+        bin: "tarrowby-idle",
+        title: "Tarrowby Idle",
         dist: "dist/web",
     ),
 
     // `cargo shuyi lint`: check-keys, check-text and the rules crate's
     // fence (clippy's bans in crates/rules/clippy.toml, and no screen or
     // device crate under it), each finding with its file and line.
-    rules: "wurmvor-idle-rules",
+    rules: "tarrowby-idle-rules",
 
     // `cargo shuyi check-keys`: no key named in the game's code or text.
     check_keys: (
@@ -129,7 +129,7 @@
     //     "full": (default_features: true, content: "crates/game/files"),
     // },
 
-    // `cargo shuyi private-assets`: the files Wurmvor Idle may not hand out (its
+    // `cargo shuyi private-assets`: the files Tarrowby Idle may not hand out (its
     // writing, art and sounds), kept in a second repository so they can't be
     // copied from the public code. It checks them out into `private/`
     // (git-ignored) at the commit `private.rev` names; `--pin` writes that
@@ -137,7 +137,7 @@
     // `private/files/` over `crates/game/files/` whenever the checkout is
     // there; without it the game builds and runs on its public files.
     private_assets: (
-        url: "https://github.com/ibasho-corp/wurmvor-idle-assets.git",
+        url: "https://github.com/ibasho-corp/tarrowby-idle-assets.git",
         checkout: "private",
         pin_file: "private.rev",
         // `files/`, laid over the game's files, and `docs/`, the story and
@@ -145,7 +145,7 @@
         folders: ["files", "docs"],
         // The bought packs as they came, which `--library` brings too.
         library: "library",
-        no_access: "https://github.com/ibasho-corp/wurmvor-idle-assets.git is the private repository of Wurmvor Idle's files: without access to it, the game builds and runs on its public files (crates/game/files/). Ask its owner for access, or sign in to git as someone who has it.",
+        no_access: "https://github.com/ibasho-corp/tarrowby-idle-assets.git is the private repository of Tarrowby Idle's files: without access to it, the game builds and runs on its public files (crates/game/files/). Ask its owner for access, or sign in to git as someone who has it.",
         // `cargo shuyi check-leaks`, which CI runs: no tracked file quotes a
         // line of the private scripts or a row of the private maps, and no
         // job that checks them out caches `target/` or uploads an artifact

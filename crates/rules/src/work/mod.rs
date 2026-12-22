@@ -14,7 +14,7 @@ pub mod plan;
 pub mod quality;
 pub mod tools;
 
-pub use plan::{Plan, Take};
+pub use plan::{Plan, Source, Take};
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ use crate::ids::{ActionId, InstanceId, ItemId};
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Instance, Rarity, Until, Work, World};
+use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 use crate::units::Ql;
 
@@ -235,11 +235,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
             def.fail_consumes.apply(count)
         };
         if n > 0 {
-            world.bank.take(take.key, n);
-            sink.push(Event::Used {
-                key: take.key,
-                count: n,
-            });
+            use_up(world, &take.from, n, sink);
         }
     }
     // 6.
@@ -276,6 +272,32 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     world.body.hunger = world.body.hunger.add_capped(def.hunger);
     // 12.
     next(sim, action, broke, sink);
+}
+
+/// Step 5: uses up `n` units of one input. Of instances a failure takes
+/// the worst: they are picked best first.
+fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
+    match from {
+        Source::Stack(key) => {
+            world.bank.take(*key, n);
+            sink.push(Event::Used {
+                key: *key,
+                count: n,
+            });
+        }
+        Source::Instances(ids) => {
+            let n = usize::try_from(n).unwrap_or(usize::MAX);
+            for id in ids.iter().rev().take(n) {
+                if let Some(instance) = world.bank.instances.remove(id) {
+                    let key = StackKey {
+                        rarity: instance.rarity,
+                        ..StackKey::common(instance.item)
+                    };
+                    sink.push(Event::Used { key, count: 1 });
+                }
+            }
+        }
+    }
 }
 
 /// Step 6: a success's outputs into the bank (the plan checked the room

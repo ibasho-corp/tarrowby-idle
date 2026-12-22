@@ -17,7 +17,7 @@ rules at once, so their files must not collide.
 
 ## Decision
 
-1. `crates/rules` (package `wurmvor-idle-rules`, lib `rules`) holds every
+1. `crates/rules` (package `tarrowby-idle-rules`, lib `rules`) holds every
    rule. It depends on `shuyi-core` and `shuyi-assets` only, under the
    grid template's `clippy.toml` and `tests/layers.rs` copied by hand,
    and is named in `shuyi.ron`'s `rules:`.
