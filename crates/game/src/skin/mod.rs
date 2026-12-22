@@ -8,7 +8,7 @@
 //! (`let mut kit = Kit::new(skin, look, buf);`) and draws in console
 //! pixels. Every primitive, in a line:
 //!
-//! - **Letters** ([`Face`]): `Display` 44 a page's name · `Head` 30 a
+//! - **Letters** ([`Face`]): `Title` 88 the game's name · `Display` 44 a page's name · `Head` 30 a
 //!   modal's or a picked item's name, whole levels · `Name` 22 a card's
 //!   name, a gain · `Action` 18 buttons, tabs · `Body` 17 numbers and
 //!   sentences · `Note` 15 labels, hints.
@@ -65,6 +65,7 @@ pub mod kit;
 pub mod letters;
 pub mod motion;
 pub mod picture;
+pub mod place;
 pub mod space;
 
 use std::cell::RefCell;
@@ -417,6 +418,8 @@ pub mod widget {
     pub const HEADER: WidgetKey = WidgetKey(11);
     /// A scroll bar's arrows and track (`shell::scroll::item`).
     pub const SCROLL: WidgetKey = WidgetKey(12);
+    /// The guide's note (`shell::guide::item`).
+    pub const GUIDE: WidgetKey = WidgetKey(13);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

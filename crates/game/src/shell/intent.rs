@@ -102,6 +102,10 @@ pub enum Intent {
     Run(Command),
     /// Show a page.
     Open(PageRef),
+    /// Show where the guide's goal is done.
+    Guide,
+    /// Put the guide away for this world.
+    PutGuideAway,
     /// Show a tab of the page.
     Tab(u8),
     /// Pick a row or item of the page.

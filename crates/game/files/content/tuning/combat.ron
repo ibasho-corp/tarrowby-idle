@@ -11,8 +11,8 @@
     defense: "25",
     // A swing's gain per ten seconds of swing time.
     base_gain: "0.03",
-    // Crits: 5% of hits, 150% damage (PvE crits, Wurmpedia "Fighting").
-    crit: "5%", crit_mult: "1.5",
+    // Crits: about one hit in fourteen, three fifths harder.
+    crit: "7%", crit_mult: "1.6",
     // A weapon's damage by its effective quality.
     ql_damage: [("0", "0.5"), ("100", "1.5")],
     // Flee at 70 wounds; dead for a minute, back with 50; each weapon and

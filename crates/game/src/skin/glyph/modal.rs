@@ -12,9 +12,9 @@ use super::shell::cols;
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, BUTTON, PAD, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, target, widget};
-use crate::view::overlay::{AwayView, ModalBody, ModalView};
+use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, target, widget};
+use crate::view::overlay::{AwayRow, AwayView, ModalBody, ModalView};
 use crate::view::{ButtonView, ScrollView};
 
 /// How much the page under a modal keeps of its brightness.
@@ -25,12 +25,18 @@ pub const TITLE: i32 = 64;
 const SMALL: (i32, i32) = (66, 13);
 /// What a modal's buttons take at its foot.
 const FOOT: i32 = BUTTON + PAD + S2;
-/// A line of the away report.
+/// A line of the away report's summary.
 const LINE: i32 = 22;
-/// Where an away row's value starts, from the report's words' left.
-const VALUE_AT: i32 = 230;
-/// Where an away row's note ends, from the same.
-const NOTE_AT: i32 = 600;
+/// A row of its lists: a tray, a name and what of it.
+const ROW: i32 = 48;
+/// A row's tray.
+const TRAY: i32 = 40;
+/// What its headline takes, and its lamp's room at the left.
+const HEADLINE: i32 = 32;
+/// The lamp's width and height, and the space after it.
+const LAMP: (i32, i32) = (48 + S3, 88);
+/// What the columns' heads take.
+const HEADS: i32 = 28;
 
 /// Paints `view` over `under`, in the box `modal` holds at most.
 pub fn paint(
@@ -43,10 +49,9 @@ pub fn paint(
 ) {
     target(buf, under, widget::MODAL, hit::OUTSIDE);
     let report = matches!(view.body, ModalBody::Away(_));
-    let boxed = if report {
-        *modal
-    } else {
-        modal.centered(SMALL.0, SMALL.1)
+    let boxed = match &view.body {
+        ModalBody::Away(away) => away_box(away, modal),
+        _ => modal.centered(SMALL.0, SMALL.1),
     };
     let r = boxed.px();
     if r.w < 8 * S3 || r.h < TITLE + FOOT {
@@ -78,7 +83,7 @@ pub fn paint(
             kit.bar(at, bar.done, bar.total, Tone::Work);
         }
         ModalBody::Away(away) => {
-            let list = away_summary(&mut kit, away, body);
+            let list = away_summary(&mut kit, away, body, r);
             away_lists(skin, away, view.scroll, &list, look, buf);
         }
         ModalBody::Confirm(confirm) => {
@@ -154,45 +159,76 @@ fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], r: PxRect) {
     }
 }
 
-/// How many cells of a report's box `modal` its lists take, from the row
-/// under its summary to its buttons.
-fn list_rows(view: &AwayView, modal: &Region) -> i32 {
-    let ch = modal.cell.1.max(1);
-    let summary = i32::try_from(view.summary.len()).unwrap_or(0) * LINE;
-    ((modal.px().h - TITLE - summary - S3 - FOOT) / ch).max(0)
+/// What the away report's summary takes: its headline and lines, beside
+/// the lamp.
+fn summary_height(view: &AwayView) -> i32 {
+    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+    (HEADLINE + lines * LINE).max(LAMP.1)
 }
 
-/// The lines the away report's lists show in the box `modal` holds: what
+/// What it takes but for its rows.
+fn around(view: &AwayView) -> i32 {
+    let heads = if view.lines() == 0 { 0 } else { HEADS };
+    TITLE + summary_height(view) + S3 + heads + FOOT
+}
+
+/// The rows the away report's lists show in the box `modal` holds: what
 /// its summary leaves above the buttons.
 pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
-    usize::try_from(list_rows(view, modal) * modal.cell.1 / LINE).unwrap_or(0)
+    usize::try_from(((modal.px().h - around(view)) / ROW).max(0)).unwrap_or(0)
 }
 
-/// The away report's summary at the top of `body` and a rule under it;
-/// says the cells left for its lists.
-fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect) -> Region {
-    let mut y = body.y - S2;
+/// The report's box: as tall as its rows need, `modal` at most.
+fn away_box(view: &AwayView, modal: &Region) -> Region {
+    let rows = i32::try_from(view.lines())
+        .unwrap_or(i32::MAX / ROW)
+        .min(64);
+    let ch = modal.cell.1.max(1);
+    let tall = around(view) + rows * ROW;
+    modal.centered(modal.cells.w, (tall + ch - 1) / ch)
+}
+
+/// The away report's top in `body`: the lamp, lit if the work goes on, the
+/// headline and the lines under it, and a rule, its light kept on the
+/// `sheet`; says the cells left for its lists.
+fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect) -> Region {
+    let top = body.y - S2;
+    let tall = summary_height(view);
+    kit.lamp(body.x, top + (tall - LAMP.1) / 2, view.going, sheet);
+    let x = body.x + LAMP.0;
+    let room = body.w - LAMP.0;
+    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+    let mut y = top + (tall - HEADLINE - lines * LINE) / 2;
+    let time = kit.width(Face::Body, &view.time);
+    let line = kit.fitted(Face::Name, &view.headline, room - time - S3);
+    let end = kit.text(Face::Name, &line, x, y, Ink::Script);
+    let base = y + (kit.line_height(Face::Name) - kit.line_height(Face::Body)) / 2 + 2;
+    kit.text(Face::Body, &view.time, end + GAP, base, Ink::ScriptCoin);
+    y += HEADLINE;
     for line in &view.summary {
-        let line = kit.fitted(Face::Body, line, body.w);
-        kit.text_center(Face::Body, &line, body, y, Ink::ScriptDim);
+        let line = kit.fitted(Face::Body, line, room);
+        kit.text(Face::Body, &line, x, y, Ink::ScriptDim);
         y += LINE;
     }
-    kit.fill(Rect::new(body.x, y + 6, body.w, 2), Ink::ScriptRule);
+    let y = top + tall + S2;
+    if view.lines() > 0 {
+        kit.fill(Rect::new(body.x, y, body.w, 2), Ink::ScriptRule);
+    }
     let (cw, ch) = kit.buf.spec().cell_px();
-    let top = (y + S3 + ch - 1) / ch;
-    let foot = (body.y + body.h) / ch;
     let left = body.x / cw;
+    let from = y + S2;
+    let foot = body.y + body.h;
     let cells = Rect::new(
         left,
-        top,
+        from / ch,
         (body.x + body.w) / cw - left,
-        (foot - top).max(0),
+        ((foot - from + ch - 1) / ch).max(0),
     );
     Region::new(cells, (cw, ch))
 }
 
-/// The away report's lists in `list`, from the line they are scrolled to.
-// check-text: not a data name, the view's words in the player's language
+/// The away report's two columns in `list`, from the row they are scrolled
+/// to: the things, and what was learned; one alone takes the whole width.
 fn away_lists(
     skin: &dyn Skin,
     view: &AwayView,
@@ -203,28 +239,45 @@ fn away_lists(
 ) {
     let at = super::scroll::paint(skin, Bar::Modal, scroll, list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
-    let lines = view.sections.iter().flat_map(|section| {
-        let rows = section.rows.iter().map(Some);
-        std::iter::once((section, None)).chain(rows.map(move |row| (section, row)))
-    });
-    let shown = usize::from(scroll.shown);
-    let mut y = at.y;
-    for (section, row) in lines.skip(usize::from(scroll.first)).take(shown) {
-        match row {
-            None => {
-                kit.text(Face::Action, &section.title, at.x, y, Ink::ScriptCoin);
-            }
-            Some(row) => {
-                let name = kit.fitted(Face::Body, &row.name, VALUE_AT - 2 * S3);
-                kit.text(Face::Body, &name, at.x + S3, y, Ink::Script);
-                let value = kit.fitted(Face::Body, &row.value, NOTE_AT - VALUE_AT - 60);
-                kit.text(Face::Body, &value, at.x + VALUE_AT, y, Ink::ScriptDim);
-                let right = (at.x + NOTE_AT).min(at.x + at.w);
-                kit.text_right(Face::Action, &row.note, right, y - 1, Ink::ScriptCoin);
-            }
+    let columns = view.columns();
+    let filled = columns.iter().filter(|rows| !rows.is_empty()).count();
+    let w = if filled > 1 { (at.w - S4) / 2 } else { at.w };
+    let mut x = at.x;
+    for (rows, head) in columns.iter().zip(&view.heads) {
+        if rows.is_empty() {
+            continue;
         }
-        y += LINE;
+        kit.text(Face::Action, head, x, at.y, Ink::ScriptCoin);
+        let mut y = at.y + HEADS;
+        let shown = rows.iter().skip(usize::from(scroll.first));
+        for row in shown.take(usize::from(scroll.shown)) {
+            away_row(&mut kit, row, Rect::new(x, y, w, ROW));
+            y += ROW;
+        }
+        x += w + S4;
     }
+}
+
+/// A row of the report over `r`: its icon in a tray, its name and what of
+/// it, and how much at its right.
+// check-text: not a data name, the view's words in the player's language
+fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
+    kit.item(
+        &row.icon.id,
+        false,
+        Rect::new(r.x, r.y, TRAY, TRAY),
+        Rim::Common,
+    );
+    let right = r.x + r.w - S2;
+    let much = kit.width(Face::Body, &row.note);
+    kit.text(Face::Body, &row.note, right - much, r.y + S2, Ink::Script);
+    let x = r.x + TRAY + S2 + S1;
+    let room = right - much - S2 - x;
+    let name = kit.fitted(Face::Body, &row.name, room);
+    kit.text(Face::Body, &name, x, r.y, Ink::Script);
+    let value = kit.fitted(Face::Note, &row.value, room);
+    let y = r.y + kit.line_height(Face::Body) - 2;
+    kit.text(Face::Note, &value, x, y, Ink::ScriptDim);
 }
 
 #[cfg(test)]

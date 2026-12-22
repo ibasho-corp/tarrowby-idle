@@ -148,15 +148,11 @@ fn of_cell(h: &crate::H, cell: i32) -> Vec<Sprite> {
 #[test]
 fn every_screen_paints_through_the_skin_of_the_games_files() {
     let mut h = game_with(ART).harness();
-    let framed = |h: &crate::H| {
-        let sprites = h.game().buffer().sprites();
-        sprites
-            .iter()
-            .any(|s| s.image.path() == "skin/test/frame.png")
-    };
-    assert!(framed(&h), "the title's frame");
+    // The title has a place of its own or none: no icon file changes it.
+    let name = h.ctx().text("title.name");
+    let words = h.game().buffer().texts();
+    assert!(words.iter().any(|run| run.text == name && !run.cut));
     click_key(&mut h, "title.new_game");
-    assert!(!framed(&h));
     // The page's icon, at its own size in its sidebar row.
     let sides: Vec<i32> = of_cell(&h, 2).iter().map(|s| s.dest.w).collect();
     assert_eq!(sides, [16]);

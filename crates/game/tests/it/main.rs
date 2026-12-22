@@ -8,6 +8,7 @@ mod combat;
 mod look;
 mod modal;
 mod mouse;
+mod opening;
 mod pages;
 mod picture;
 mod sheets;
@@ -43,7 +44,17 @@ type H = Harness<game::Data>;
 /// Clicks the title's (or its question's) row of the text key `key`.
 fn click_key(h: &mut H, key: &'static str) {
     let words = h.ctx().text(key).to_owned();
-    h.click_text(&words);
+    let view = title_view(h);
+    let (on, rows): (WidgetKey, Vec<String>) = match view.asking {
+        Some(asking) => (
+            asking.widget,
+            asking.answers.into_iter().map(|a| a.label).collect(),
+        ),
+        None => (view.menu.widget, view.labels),
+    };
+    let row = rows.iter().position(|label| *label == words);
+    let row = row.unwrap_or_else(|| panic!("no row {words:?}: {rows:?}"));
+    click_hit(h, on, u32::try_from(row).unwrap_or(u32::MAX));
 }
 
 /// A Harness past a click on the title's New game.
@@ -114,40 +125,70 @@ fn the_title_shows_the_games_name_and_a_click_on_quit_leaves() {
     assert!(h.quit_requested());
 }
 
-/// The title drawn on a console of `cols × rows`, and the row each of its
-/// lines is on (the name, the subtitle, each row of the menu),
-/// `None` for a line the buffer doesn't show whole.
-fn title_rows(cols: u16, rows: u16) -> Vec<Option<i32>> {
+/// The title drawn on a console of `cols × rows`, and what it says there:
+/// each of its lines (the name, the line under it, each row of the menu)
+/// and whether it is drawn whole, inside the console and in no other's
+/// way.
+fn title_lines(cols: u16, rows: u16) -> Vec<(String, bool)> {
     let h = game::game().harness();
     let ctx = h.ctx();
     let view = title_view(&h);
     let black = Rgb::new(0, 0, 0);
     let mut buf = GlyphBuffer::new(cols, rows, Cell::new(' ', black, black));
     Title::default().draw(ctx, &mut buf);
-    let row_text = |y: i32| -> String {
-        (0..i32::from(cols))
-            .filter_map(|x| buf.get(x, y))
-            .map(|cell| cell.glyph)
-            .collect()
-    };
+    let whole = buf.pixel_bounds();
     let mut lines = vec![view.title.clone(), view.subtitle.clone()];
-    lines.extend(view.menu.items.iter().map(|i| ctx.label(&i.label)));
+    lines.extend(view.labels);
+    let place = |line: &String| buf.texts().iter().find(|run| run.text == *line);
     lines
         .iter()
-        .map(|line| (0..i32::from(rows)).find(|&y| row_text(y).contains(line.as_str())))
+        .map(|line| {
+            let shown = place(line).is_some_and(|run| {
+                let r = run.rect;
+                let inside = r.x >= whole.x
+                    && r.y >= whole.y
+                    && r.x + r.w <= whole.x + whole.w
+                    && r.y + r.h <= whole.y + whole.h;
+                let clear = lines
+                    .iter()
+                    .filter(|other| *other != line)
+                    .filter_map(place)
+                    .all(|other| other.rect.intersect(&r).is_none_or(|over| over.h <= 40));
+                inside && !run.cut && clear
+            });
+            (line.clone(), shown)
+        })
         .collect()
 }
 
 #[test]
-fn the_title_keeps_its_rows_on_the_default_console() {
-    // The box, the subtitle, the menu's two rows in its box.
-    assert_eq!(title_rows(48, 24), [Some(7), Some(10), Some(13), Some(14)]);
+fn every_line_of_the_title_is_whole_on_its_console_and_on_smaller_ones() {
+    let own = (game::CONSOLE.cols, game::CONSOLE.rows);
+    for (cols, rows) in [own, (100, 40), (50, 15)] {
+        let lines = title_lines(cols, rows);
+        assert_eq!(lines.len(), 4);
+        assert!(lines.iter().all(|(_, ok)| *ok), "{cols}x{rows}: {lines:?}");
+    }
 }
 
 #[test]
-fn every_line_of_the_title_is_inside_a_console_of_15_rows() {
-    let rows = title_rows(50, 15);
-    assert!(rows.iter().all(Option::is_some), "{rows:?}");
+fn the_title_moves_with_the_time_and_only_where_it_has_its_place() {
+    let mut h = game::game().harness();
+    let skin = game::skin::of(&h.ctx().game);
+    let painted = skin.art().and_then(|art| art.title()).is_some();
+    let pictures = |h: &H| -> Vec<(i32, i32)> {
+        let sprites = h.game().buffer().sprites();
+        let of_place = sprites
+            .iter()
+            .filter(|s| s.image.path() == "skin/title.png");
+        of_place.map(|s| (s.src.x, s.dest.x)).collect()
+    };
+    let before = pictures(&h);
+    h.steps(60);
+    let after = pictures(&h);
+    assert_eq!(before.is_empty(), !painted);
+    assert_eq!(after.is_empty(), !painted);
+    assert_eq!(before != after, painted, "the clouds drift");
 }
 
 #[test]

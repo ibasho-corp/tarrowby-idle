@@ -2,8 +2,9 @@
 //! `docs/design/look.md`), through whichever skin it is given: the bench,
 //! the page's head ([`super::header::head`]) and its body (its page's
 //! painter: [`super::cards`], [`super::workbench`], the log in
-//! [`super::toasts`]), the sidebar ([`super::sidebar`]), the header
-//! ([`super::header`]), the hint row; then over the page the modal ([`super::modal`]), and the floaters and
+//! [`super::toasts`]), the sidebar ([`super::sidebar`]) with the guide's
+//! note ([`super::guide`]), the header ([`super::header`]), the hint row;
+//! then over the page the modal ([`super::modal`]), and the floaters and
 //! toasts ([`super::toasts`]), which stay live over a modal; and last what
 //! the pointer is over, lit ([`super::hover`]).
 
@@ -116,7 +117,8 @@ pub fn paint(
     if view.modal.is_some() {
         buf.fade(super::modal::DIM);
     }
-    super::sidebar::paint(skin, &view.sidebar, &layout.sidebar, look, buf);
+    let guide = view.guide.as_ref();
+    super::sidebar::paint(skin, &view.sidebar, guide, &layout.sidebar, look, buf);
     super::header::paint(skin, &view.header, &layout.header, look, buf);
     let mut kit = Kit::new(skin, look, buf);
     let hint = layout.hint.px();
@@ -126,7 +128,10 @@ pub fn paint(
     if let Some(modal) = &view.modal {
         super::modal::paint(skin, modal, &layout.under, &layout.modal, look, buf);
     }
-    super::toasts::floaters(skin, &view.floaters, &layout.head, look, buf);
+    // They rise where a tall modal's title is.
+    if view.modal.is_none() {
+        super::toasts::floaters(skin, &view.floaters, &layout.head, look, buf);
+    }
     super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
     super::hover::paint(skin, look, buf);
 }

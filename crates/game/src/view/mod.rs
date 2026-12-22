@@ -25,7 +25,7 @@ pub use crate::pages::settings::SettingsView;
 pub use crate::pages::sheet::SheetView;
 pub use crate::pages::shop::ShopView;
 pub use header::HeaderView;
-pub use overlay::{FloaterView, LogView, ModalBody, ModalView, ToastView};
+pub use overlay::{FloaterView, GuideView, LogView, ModalBody, ModalView, ToastView};
 pub use scroll::ScrollView;
 pub use sidebar::SidebarView;
 
@@ -47,6 +47,8 @@ pub struct ShellView {
     pub toasts: Vec<ToastView>,
     /// The gains rising over the work, oldest first.
     pub floaters: Vec<FloaterView>,
+    /// The guide's note, while it has something to say.
+    pub guide: Option<GuideView>,
     /// The modal over the page, if one is open.
     pub modal: Option<ModalView>,
     /// What the pointer is over.

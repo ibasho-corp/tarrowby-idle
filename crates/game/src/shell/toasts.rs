@@ -3,7 +3,7 @@
 //!
 //! - **Toasts** in the page's corner: one per thing that happened, the same
 //!   thing again within [`MERGE_TICKS`] growing the toast already shown
-//!   (`+7 birch log QL 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
+//!   (`+7 birch log, quality 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
 //!   for a rare find and a broken tool); at most [`MAX_TOASTS`] show, the
 //!   oldest leaving first. Each [`ToastKind`] can be turned off; the log
 //!   keeps every one.

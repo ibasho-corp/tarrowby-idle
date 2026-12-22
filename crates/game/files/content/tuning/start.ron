@@ -5,7 +5,9 @@
 // phase's). Characteristics start at their own `start`. Stand-in numbers,
 // invented.
 (tuning: [Start((
-    skills: [("woodcutting", "5"), ("mining", "5"), ("carpentry", "3"), ("smithing", "3"), ("blacksmithing", "3")],
+    // Each a few attempts short of a whole number, so the first work of
+    // each kind crosses one, and something opens: a wood, a vein, the crate.
+    skills: [("woodcutting", "4.93"), ("mining", "4.93"), ("carpentry", "4.97"), ("smithing", "2.98"), ("blacksmithing", "2.98")],
     bank: [("log_birch", 10, "10")],
     tools: [("hatchet", "10"), ("pickaxe", "10"), ("saw", "10"), ("carving_knife", "10"), ("hammer", "10")],
     coins: "50c",

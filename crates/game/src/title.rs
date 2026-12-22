@@ -1,5 +1,5 @@
 //! The title, the game's first screen (architecture §13.8): the game's
-//! name in a box, a line under it and a menu of rows to click.
+//! name, a line under it and a menu of rows to click.
 //!
 //! The menu: **Continue** when a save exists, its note saying how long
 //! the world has been played and what it was doing ([`SaveHead`]); **New
@@ -11,24 +11,22 @@
 //! which only a key closes (ADR-0011): the world's Settings page has what
 //! it had. The question's answers are clicked too.
 //!
-//! It builds a [`TitleView`] (plain data) and paints it, its name in the
-//! skin's modal frame ([`crate::skin::of`]):
-//! tests of what it shows read the view. Its rows follow the console's
-//! height ([`block_top`]): the box, the subtitle and the menu stay
-//! together in the middle, on a console of 15 rows too.
+//! It builds a [`TitleView`] (plain data), which
+//! [`crate::skin::glyph::title`] paints over the title's painted place;
+//! tests of what it shows read the view.
 
 use shuyi::prelude::*;
-use shuyi::ui::widgets::ask::{self, AskView};
-use shuyi::ui::widgets::menu::{self, MenuView};
+use shuyi::ui::widgets::ask::AskView;
+use shuyi::ui::widgets::menu::MenuView;
 use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 
 use crate::fmt::Fmt;
 use crate::session;
 use crate::session::saves::{self, SaveHead};
-use crate::shell::layout::Region;
-use crate::skin::{self, FrameKind, Look, widget};
+use crate::skin::{self, Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
+use crate::view::HoverRef;
 use crate::{Data, clock};
 
 /// The seed of a new game where there is no clock (the tools, the
@@ -53,23 +51,17 @@ pub struct TitleView {
     pub title: String,
     /// The line under it.
     pub subtitle: String,
+    /// What it is made with, in the corner.
+    pub made_with: String,
     /// The menu.
     pub menu: MenuView,
+    /// Its rows' words, in order.
+    pub labels: Vec<String>,
     /// A line under the menu: why Continue failed, if it did.
     pub message: Option<String>,
     /// The question over the title, while it is open (New game over a
     /// save).
     pub asking: Option<AskView<bool>>,
-}
-
-/// The menu's top row, counted from the box's top row.
-pub const MENU: i32 = 6;
-
-/// The box's top row for a menu `menu_rows` tall: the block (the box,
-/// the subtitle and the menu) centred in the console's height, so a short
-/// console keeps it all.
-pub fn block_top(buf: &GlyphBuffer, menu_rows: i32) -> i32 {
-    ((i32::from(buf.height()) - MENU - menu_rows - 1) / 2).max(0)
 }
 
 /// The title screen.
@@ -82,6 +74,10 @@ pub struct Title {
     message: Option<&'static str>,
     /// The question open over the title.
     asking: Option<Ask<bool>>,
+    /// Ticks since it opened: what moves the place behind it.
+    now: u64,
+    /// What the pointer is over, and whether it holds it down.
+    pointed: Option<(HoverRef, bool)>,
 }
 
 impl Title {
@@ -117,6 +113,8 @@ impl Title {
         TitleView {
             title: ctx.text("title.name").to_owned(),
             subtitle: ctx.text("title.subtitle").to_owned(),
+            made_with: ctx.text("title.made_with").to_owned(),
+            labels: menu.items.iter().map(|i| ctx.label(&i.label)).collect(),
             menu,
             message: self.message.map(|key| ctx.text(key).to_owned()),
             asking: self.asking.as_ref().map(|ask| ask.view(ctx)),
@@ -162,7 +160,7 @@ impl Title {
 /// The Continue row's note: the time played, and the action being
 /// worked if any.
 fn continue_note(ctx: &Ctx<Data>, head: &SaveHead) -> String {
-    let time = Fmt::of(ctx).duration_steps(head.played_steps);
+    let time = Fmt::of(ctx).duration_secs(head.played_steps / session::STEPS_PER_SECOND);
     match &head.doing {
         Some(action) => {
             // check-text: not player text, a content text key
@@ -198,6 +196,10 @@ impl Screen<Data> for Title {
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
+        self.now = self.now.saturating_add(u64::from(input.ticks()));
+        self.pointed = input
+            .pointer()
+            .and_then(|p| Some((HoverRef::of(p.over?), HoverRef::held(p))));
         let menu = self.menu.get_or_insert_with(|| Self::menu(ctx));
         if let Some(asking) = &mut self.asking {
             let mut answer = asking.point(input.pointer(), &mut ctx.audio);
@@ -231,31 +233,12 @@ impl Screen<Data> for Title {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
-        let c = |e| ctx.palette.engine(e);
-        let bg = c(EngineColor::Background);
-        buf.fill_rect(buf.bounds(), Cell::new(' ', bg, bg));
-        let view = self.view(ctx);
-        let (menu_w, menu_h) = menu::glyph::size(ctx, &view.menu);
-        let top = block_top(buf, menu_h);
-        let width = i32::try_from(view.title.chars().count()).unwrap_or(0) + 6;
-        let x = (i32::from(buf.width()) - width).max(0) / 2;
-        let boxed = Region::new(Rect::new(x, top, width, 3), buf.spec().cell_px());
-        skin::of(&ctx.game).frame(FrameKind::Modal, &boxed, &Look::of(ctx), buf);
-        let panel = c(EngineColor::Panel);
-        print_centered(buf, top + 1, &view.title, c(EngineColor::Highlight), panel);
-        // The question takes the menu's place: only its answers are there
-        // to click.
-        if let Some(asking) = &view.asking {
-            ask::glyph::paint_in(ctx, asking, buf);
-            return;
-        }
-        print_centered(buf, top + 4, &view.subtitle, c(EngineColor::TextDim), bg);
-        let menu_x = (i32::from(buf.width()) - menu_w).max(0) / 2;
-        menu::glyph::paint(ctx, &view.menu, buf, menu_x, top + MENU);
-        if let Some(message) = &view.message {
-            let y = top + MENU + menu_h;
-            print_centered(buf, y, message, c(EngineColor::Warning), bg);
-        }
+        let held = self.pointed.is_some_and(|(_, held)| held);
+        let look = Look::of(ctx)
+            .pointed(self.pointed.map(|(over, _)| over), held)
+            .at(self.now);
+        let skin = skin::of(&ctx.game);
+        skin::glyph::title::paint(skin.as_ref(), &self.view(ctx), &look, buf);
     }
 
     fn as_any(&self) -> Option<&dyn std::any::Any> {

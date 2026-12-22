@@ -20,6 +20,7 @@
 
 #[cfg(feature = "tools")]
 pub mod cheats;
+pub mod guide;
 pub mod hint;
 pub mod intent;
 pub mod layout;
@@ -135,7 +136,9 @@ impl Shell {
     /// Replaces the world with `session`'s (an imported save), on its
     /// first page.
     pub fn replace(&mut self, session: Session) {
+        let kept = self.ui.guide.kept;
         *self = Shell::new(session);
+        self.ui.guide.kept = kept;
     }
 
     /// The shell's regions on `ctx`'s console, the page under `head`.
@@ -157,7 +160,8 @@ impl Shell {
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
         let rows = sidebar::rows(sim, &ui.folded);
-        let shown = SidebarParts::of(&layout.sidebar).list_rows(rows.len());
+        let guide = ui.guide.view(sim, &text);
+        let shown = SidebarParts::of(&layout.sidebar, guide.is_some()).list_rows(rows.len());
         let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = side.first;
         let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
@@ -174,6 +178,7 @@ impl Shell {
             hint: String::new(),
             toasts: ui.toasts.views(&text, &fmt),
             floaters: ui.toasts.floater_views(),
+            guide,
             modal,
             hover: ui.hover,
             held: ui.held,
@@ -200,6 +205,10 @@ impl Shell {
             let item = usize::try_from(hit.item).unwrap_or(usize::MAX);
             match hit.widget {
                 widget::TOAST => ui.toasts.dismiss(item),
+                widget::GUIDE if hit.item == guide::item::CLOSE => {
+                    intents.push(Intent::PutGuideAway);
+                }
+                widget::GUIDE => intents.push(Intent::Guide),
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
                 _ => {}
@@ -229,6 +238,17 @@ impl Shell {
                     self.ui.bank.menu = None;
                     self.ui.bank.typing = None;
                     self.ui.shop.pick = None;
+                }
+                Intent::Guide => {
+                    let Shell { session, ui, .. } = self;
+                    let text = Text::over(ctx, &session.sim.content.text);
+                    guide::go(ui, &session.sim, &text);
+                    ui.bank.menu = None;
+                    ui.shop.pick = None;
+                }
+                Intent::PutGuideAway => {
+                    self.ui.guide.kept.away = true;
+                    self.ui.guide.kept.write(ctx);
                 }
                 Intent::Tab(tab) => {
                     let page = self.ui.page.clone();
@@ -410,6 +430,11 @@ impl Screen<Data> for Shell {
             self.save(ctx);
         }
         self.ui.toasts.tick(input.ticks());
+        let kept = self.ui.guide.kept;
+        self.ui.guide.tick(&self.session.sim, input.ticks());
+        if self.ui.guide.kept != kept {
+            self.ui.guide.kept.write(ctx);
+        }
         self.show_frame(ctx, out);
         self.rebuild(ctx);
         if self.ui.page == intent::PageRef::Bank {

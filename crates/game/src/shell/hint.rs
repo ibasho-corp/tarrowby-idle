@@ -46,6 +46,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             w if w == widget::OFFER.0 => "hint.offer",
             w if w == widget::CREATURE.0 => "hint.fight",
             w if w == widget::TOAST.0 => "hint.toast",
+            w if w == widget::GUIDE.0 && over.item == super::guide::item::CLOSE => {
+                "hint.guide_away"
+            }
+            w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
             _ => return String::new(),
         },

@@ -30,7 +30,7 @@ pub const TOAST_ROWS: i32 = 10;
 /// The largest modal, in cells; a smaller page gets a smaller one.
 pub const MODAL_COLS: i32 = 84;
 /// The largest modal's height.
-pub const MODAL_ROWS: i32 = 26;
+pub const MODAL_ROWS: i32 = 34;
 
 /// What stands over a page: its name, and the lamp that is lit while
 /// something runs.
@@ -332,7 +332,7 @@ mod tests {
             assert_eq!(l.page.cells, Rect::new(28, 13, 132, 31));
             assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
             assert_eq!(l.toasts.cells, Rect::new(112, 33, 46, 10));
-            assert_eq!(l.modal.cells, Rect::new(52, 11, 84, 26));
+            assert_eq!(l.modal.cells, Rect::new(52, 7, 84, 34));
             let l = ShellLayout::of(&buffer(spec), Head::Plain);
             assert_eq!(l.head.cells, Rect::new(28, 4, 132, 5));
             assert_eq!(l.page.cells, Rect::new(28, 9, 132, 35));

@@ -31,7 +31,9 @@ command -v cygpath >/dev/null && out=$(cygpath -m "$out")
 # name | debug channels, comma-separated | seconds to wait (33 at most in
 # one wait: more, parted by spaces)
 shots='
-title||0
+title||2
+guide||0.5
+guide-done|click_card_0|1
 woodcutting||0.2
 woodcutting-running|click_card_0|9
 kit|look_kit|0.5

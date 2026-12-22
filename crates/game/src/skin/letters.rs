@@ -1,5 +1,5 @@
 //! The letters the game is set in ([`Face`]): two open families baked to
-//! hard-edged pixels at six sizes (`files/fonts/`, from `files-src/` by
+//! hard-edged pixels at seven sizes (`files/fonts/`, from `files-src/` by
 //! `cargo shuyi text-font`; `docs/design/look.md`, *Letters*). A look
 //! with none (a test's) prints in the console's cells instead.
 
@@ -12,6 +12,8 @@ use shuyi::ui::frame::text::{TextStyle, layout};
 /// A size and family of letters, by what it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
+    /// 88: the game's name, on its title.
+    Title,
     /// 44: a page's name.
     Display,
     /// 30: a modal's or a picked item's name, a whole level.
@@ -28,7 +30,8 @@ pub enum Face {
 
 impl Face {
     /// Every face, largest first.
-    pub const ALL: [Face; 6] = [
+    pub const ALL: [Face; 7] = [
+        Face::Title,
         Face::Display,
         Face::Head,
         Face::Name,
@@ -41,6 +44,7 @@ impl Face {
     // check-text: not player text, the fonts' files
     pub const fn id(self) -> &'static str {
         match self {
+            Face::Title => "fonts/display_88",
             Face::Display => "fonts/display_44",
             Face::Head => "fonts/display_30",
             Face::Name => "fonts/display_22",

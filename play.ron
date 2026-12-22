@@ -52,7 +52,7 @@
             steps: [act("Confirm")],
             expect: [
                 Is("/scene/data/page/Cards/cards/2/action", "fell_oak"),
-                Is("/scene/data/page/Cards/cards/2/toward/0", "5000000"),
+                Is("/scene/data/page/Cards/cards/2/toward/0", "4930000"),
                 Is("/scene/data/page/Cards/cards/2/toward/1", "15000000"),
                 Is("/scene/data/page/Cards/cards/0/toward", "null"),
             ],
@@ -146,6 +146,22 @@
                 Is("/scene/data/header/page", "woodcutting"),
                 Is("/scene/data/header/active", "null"),
             ],
+        ),
+        // Ticket 0509: a new world's guide says what to do first; starting
+        // work meets it, and a click on the note goes where the next goal
+        // is done.
+        (
+            name: "the guide's first goal is met by starting work",
+            steps: [act("Confirm"), debug("click_card_0"), wait(0.5)],
+            expect: [
+                Is("/scene/data/guide/id", "lamp"),
+                Is("/scene/data/guide/done", "true"),
+            ],
+        ),
+        (
+            name: "the guide goes on to the next goal",
+            steps: [act("Confirm"), debug("click_card_0"), wait(3.0)],
+            expect: [Is("/scene/data/guide/id", "wood"), Is("/scene/data/guide/done", "false")],
         ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the

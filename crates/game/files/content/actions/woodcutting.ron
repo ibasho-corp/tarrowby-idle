@@ -3,7 +3,7 @@
     (id: "fell_{m}", over: ["birch", "pine", "oak"], skill: "woodcutting", kind: Gather, tab: "fell",
      time: "{m.fell_time}", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
      requires: [Skill("woodcutting", "{m.tier_req}")],
-     tool: (kind: "felling", need: Required, wear: "0.02"),
-     outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", stamina: "1.5", hunger: "0.3",
+     tool: (kind: "felling", need: Required, wear: "0.008"),
+     outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", stamina: "0.6", hunger: "0.3",
      rarity: true),
 ])

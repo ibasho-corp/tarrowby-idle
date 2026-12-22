@@ -60,7 +60,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 | **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, stamina, fullness, Rested, favor (for followers), and the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
-| **Toasts** | bottom-right, merged ("+7 birch log, QL 31.2" rather than seven toasts), each kind can be turned off |
+| **Toasts** | bottom-right, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off |
 | **Modals** | a framed box over the dimmed page; the sidebar, header and the game itself keep running |
 
 ## 2. The look

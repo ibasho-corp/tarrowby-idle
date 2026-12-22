@@ -28,8 +28,23 @@ balance bots measure.
 | Knack | one permanent Knack in a random skill |
 | Skills | 1.0 everywhere; characteristics 19.5 |
 
-A one-line **guide** at the top of the page suggests the next step until
-the player dismisses it. It never blocks anything.
+A small **guide**, a slip of vellum at the foot of the sidebar, suggests the
+next step until the player puts it away. It never blocks anything. A click
+on it goes to where the step is done (ticket 0509). Its steps, each read
+from what the world has done:
+
+| Chain | Steps |
+|---|---|
+| A crate, from the tree to the coin | light the lamp (start any work) · 6 birches · 4 iron ore · an iron lump · nails · 6 planks · a small crate · sell it |
+| Room | the first extra bank slots |
+| A fight | the first kill |
+| What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
+| Away | leave work running and close the game |
+
+A step whose goods ran out is asked again; a chain done is not. The first
+skills start a few attempts short of a whole number, so the first work of
+each kind crosses one and opens something. A test plays the first ten
+minutes by the guide and finds something new in every one of them.
 
 ## 2. The first ten minutes
 

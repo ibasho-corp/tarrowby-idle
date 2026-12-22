@@ -594,7 +594,7 @@ pub struct CoreTuning {
     pub parent_divisor: u32, pub tool_skill_divisor: u32, pub tool_skill_share: Mult, pub char_headroom: Curve<Pts, Mult>,
     pub gain_cap: Pts,                      // Wurmpedia: one attempt gains at most 1.00
     pub improve_difficulty: Curve<Ql, Pts>, pub improve_cap: Curve<Pts, Ql>, pub improve_step: Curve<Pts, Ql>,
-    pub sweet_spot: (u32, Pts),             // item QL >= skill * 77/100 + 23 (Wurmpedia) -> gain x sweet_mult
+    pub sweet_spot: (u32, Pts),             // item QL >= skill * 65/100 + 30 -> gain x sweet_mult
     pub sweet_mult: Mult, pub fail_damage: Ql, pub crit_fail: Chance, pub crit_loss: Ql,
     pub offline_cap: u64 /* seconds */, pub price_by_ql: Curve<Ql, Mult>, pub sell_ratio: Mult,
 }
@@ -815,7 +815,7 @@ pub struct Plan {
     pub tool: Option<InstanceId>,         // the best owned tool of the kind
     pub takes: Vec<Take>,                 // which stacks the inputs come from, and their QL
     pub missing: Vec<Refusal>,            // why it can't run (empty: it can)
-    pub sweet_spot: bool,                 // improving near 0.77 x skill + 23
+    pub sweet_spot: bool,                 // improving near 0.65 x skill + 30
 }
 pub struct Take { pub key: StackKey, pub count: u32, pub ql: Ql }
 ```
@@ -898,7 +898,7 @@ A new item starts below its potential on purpose; improving raises it.
   `cap = improve_cap(eff) + tool term`; success: `ql += improve_step(eff) x (cap - ql) / cap`, next
   step drawn from the profile with `d[3]`; failure: `damage += fail_damage`, and a critical failure
   (`d[3] < crit_fail`) loses `crit_loss` QL.
-- Sweet spot (Wurmpedia): `item QL >= skill x 77/100 + 23` → gain x `sweet_mult`.
+- Sweet spot: `item QL >= skill x 65/100 + 30` → gain x `sweet_mult`.
 - Rarity passes from a rare material on improve with `tuning.rarity.inherit` (1/100).
 
 ### 9.7 Familiarity (our per-action proficiency)
@@ -1219,7 +1219,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     success:       [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],
     chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
     headroom:      [("0", "1.0"), ("50", "0.5"), ("70", "0.25"), ("90", "0.06"), ("99", "0.01"), ("100", "0")],
-    gain_cap: "1.0", sweet_spot: (77, "23"), sweet_mult: "2.0", offline_cap: "12h",
+    gain_cap: "1.0", sweet_spot: (65, "30"), sweet_mult: "2.0", offline_cap: "12h",
     // ... every CoreTuning field
 ))])
 

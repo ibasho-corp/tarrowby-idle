@@ -104,14 +104,22 @@ pub enum RowRef {
 /// one height, so many skills show at once (Nick, 2026-12-21).
 pub const ROW_PX: (i32, i32) = (24, 24);
 
-/// The sidebar's parts: the title over a rule, the list, and the
-/// characteristics side by side under another.
+/// The rows of cells the guide's note takes of the sidebar.
+const GUIDE_ROWS: i32 = 10;
+/// The fewest rows of a sidebar with room for the note over its list.
+const GUIDED_FROM: i32 = 36;
+
+/// The sidebar's parts: the title over a rule, the list, the guide's note
+/// while there is one, and the characteristics side by side under another
+/// rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SidebarParts {
     /// The game's name.
     pub title: Region,
     /// The rows.
     pub list: Region,
+    /// The guide's note; no cells without one.
+    pub guide: Region,
     /// The rule over the footer.
     pub rule: Region,
     /// The characteristics.
@@ -119,12 +127,15 @@ pub struct SidebarParts {
 }
 
 impl SidebarParts {
-    /// The parts of the sidebar `region`.
-    pub fn of(region: &Region) -> SidebarParts {
+    /// The parts of the sidebar `region`, with the guide's note when
+    /// `guided`: over the characteristics, where it lies on no page.
+    pub fn of(region: &Region, guided: bool) -> SidebarParts {
+        let guided = guided && region.cells.h >= GUIDED_FROM;
         let rows = region.split_rows(&[
             Size::Cells(3),
             Size::Cells(1),
             Size::Fill,
+            Size::Cells(if guided { GUIDE_ROWS } else { 0 }),
             Size::Cells(1),
             Size::Cells(3),
         ]);
@@ -136,8 +147,9 @@ impl SidebarParts {
         SidebarParts {
             title: get(0),
             list: get(2),
-            rule: get(3),
-            footer: get(4),
+            guide: get(3),
+            rule: get(4),
+            footer: get(5),
         }
     }
 
@@ -495,7 +507,7 @@ mod tests {
     #[test]
     fn the_parts_fill_the_sidebar_and_its_rows_fit_the_list() {
         let region = Region::new(Rect::new(0, 0, 28, 45), (8, 16));
-        let parts = SidebarParts::of(&region);
+        let parts = SidebarParts::of(&region, false);
         assert_eq!(parts.title.cells, Rect::new(0, 0, 28, 3));
         assert_eq!(parts.list.cells, Rect::new(0, 4, 28, 37));
         assert_eq!(parts.rule.cells.y, 41);
@@ -504,5 +516,12 @@ mod tests {
         // what fits the list scrolls.
         assert_eq!((parts.row_px(12), parts.list_rows(12)), (24, 24));
         assert_eq!((parts.row_px(45), parts.list_rows(45)), (24, 24));
+        assert!(parts.guide.is_empty());
+        // The guide's note takes the list's foot, and leaves room for every
+        // row of the slice.
+        let guided = SidebarParts::of(&region, true);
+        assert_eq!(guided.guide.cells, Rect::new(0, 31, 28, 10));
+        assert_eq!(guided.footer, parts.footer);
+        assert_eq!(guided.list_rows(17), 18);
     }
 }

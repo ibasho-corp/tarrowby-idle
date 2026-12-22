@@ -66,6 +66,7 @@ Two families under the SIL Open Font License, baked to hard-edged pixels.
 
 | Face | Size | For |
 | ---- | ---- | --- |
+| Title | 88 | the game's name, on its title |
 | Display | 44 | a page's name |
 | Head | 30 | a modal's or a picked item's name, a whole level |
 | Name | 22 | a card's name, what runs, a gain |
@@ -106,6 +107,16 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   leather.
 - **Modals**: a question is a leather patch, a report a sheet of vellum.
 - **Toasts**: leather tags at the bottom right, sliding in.
+
+- **Title**: the workshop by its lake at dusk, whole and moving: clouds
+  drift, smoke climbs, the fire and the lamp flicker, fireflies come and go.
+  The name is copper struck over the sky; the menu's rows are buttons on the
+  grass.
+- **Guide**: a small slip of vellum pinned to the sidebar, over the
+  characteristics, so it never lies on a page. A goal met glints.
+- **Away report**: the lamp first, lit if the work still goes on and out if
+  it stopped; then what is on the bench and what is in your hands, a tray to
+  each.
 
 Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
 the trader's cart, and the homestead for every other page.

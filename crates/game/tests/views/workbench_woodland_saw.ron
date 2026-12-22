@@ -75,7 +75,7 @@
             seconds_tenths: 37,
             time: "3.7s",
             ql: Some((28463, 47439)),
-            ql_text: "QL 2.84-4.74",
+            ql_text: "Quality 2.84-4.74",
             ql_span: "2.84-4.74",
             gain_per_hour: "+10.669061/h",
             gain: "+10.66",

@@ -10,6 +10,7 @@ use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 use crate::view::HoverRef;
 
+use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
 use super::scroll::Grab;
 use super::toasts::Toasts;
@@ -41,6 +42,8 @@ pub struct UiState {
     pub modal_scroll: u16,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
+    /// The first steps' guide.
+    pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
     pub bank: BankUi,
     /// The shop's quantity picker (ticket 0406).
@@ -73,6 +76,7 @@ impl UiState {
             modal: None,
             modal_scroll: 0,
             toasts: Toasts::default(),
+            guide: GuideUi::default(),
             bank: BankUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),

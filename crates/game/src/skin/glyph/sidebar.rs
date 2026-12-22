@@ -1,8 +1,8 @@
 //! The painter of the sidebar, a strap of dark hide down the left
 //! (`docs/design/look.md`, *The shell*): the game's name, the rows of its
 //! window (each a hit, `SIDEBAR`, whose item is the row's index), its
-//! scroll bar when it has more, and the characteristics side by side at
-//! its foot.
+//! scroll bar when it has more, the guide's note ([`super::guide`]) while
+//! there is one, and the characteristics side by side at its foot.
 //!
 //! A group row is its fold mark, its name and a rule; a page row its icon,
 //! its name and its lead skill's whole points, the skill's fraction in a
@@ -16,8 +16,8 @@ use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Skin, widget};
-use crate::view::Level;
 use crate::view::sidebar::{RowKind, SidebarParts, SidebarRow, SidebarView};
+use crate::view::{GuideView, Level};
 
 /// The strap's cut edge at its right, stitches and all, and what a row
 /// leaves free at its left.
@@ -30,12 +30,13 @@ const TALL: i32 = 32;
 pub fn paint(
     skin: &dyn Skin,
     view: &SidebarView,
+    guide: Option<&GuideView>,
     region: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
     let r = region.px();
-    let parts = SidebarParts::of(region);
+    let parts = SidebarParts::of(region, guide.is_some());
     let mut kit = Kit::new(skin, look, buf);
     kit.clear(r);
     kit.strap(r);
@@ -77,6 +78,12 @@ pub fn paint(
         y += step;
     }
 
+    if let Some(guide) = guide {
+        let r = parts.guide.px();
+        let r = Rect::new(inside.x, r.y, inside.w, r.h);
+        super::guide::paint(skin, guide, r, look, buf);
+    }
+    let mut kit = Kit::new(skin, look, buf);
     let foot = parts.footer.px();
     kit.rule(inside.x + S1, foot.y - S2, inside.w - S2);
     let sets = i32::try_from(view.chars.len()).unwrap_or(1).max(1);

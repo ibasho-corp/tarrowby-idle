@@ -1,0 +1,562 @@
+//! The guide: one small goal at a time for a player who has just begun
+//! (`docs/design/progression.md` §1): "a one-line guide suggests the next
+//! step until the player dismisses it. It never blocks anything."
+//!
+//! What has been done is read from the world, never kept beside it: a goal
+//! is an amount of something made, held or won ([`Mark`]). Goals come in
+//! chains; inside one the guide stands after the last goal met, so a
+//! player who ran out of ore is sent for more, and one who went ahead is
+//! never sent back. A chain done is left behind for good: what is used up
+//! later is not asked for again.
+//!
+//! A click on the note goes to the goal's page, its tab and its recipe;
+//! its close mark puts the guide away for this world. That, and the chain
+//! reached, are kept beside the save and not in it ([`Kept`]): they change
+//! nothing in the world.
+
+use rules::Sim;
+use rules::content::kinds::page::PageLayout;
+use rules::state::Activity;
+use rules::work::familiarity::completions;
+use shuyi::prelude::Ctx;
+use shuyi::ui::storage::Storage;
+
+use crate::Data;
+use crate::text::Text;
+use crate::view::overlay::GuideView;
+use crate::view::{IconRef, PageView};
+
+use super::intent::{self, PageRef};
+use super::state::UiState;
+
+/// The items of the note's hits (`widget::GUIDE`).
+pub mod item {
+    /// The note: go to the goal's page.
+    pub const GO: u32 = 0;
+    /// Its close mark.
+    pub const CLOSE: u32 = 1;
+}
+
+/// The ticks a goal met stays on the note before the next one: a second
+/// and three quarters.
+pub const DONE_TICKS: u32 = 105;
+
+/// What a goal asks of the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// Any work begun.
+    Begun,
+    /// This many attempts at an action, by its id.
+    Did(&'static str, u32),
+    /// This many of an item held, by its id; and the fewest the next goal
+    /// can go on with, once it is reached.
+    Have(&'static str, u32, u32),
+    /// A thing made by this action, and none of the item left: it is sold.
+    Sold(&'static str, &'static str),
+    /// More bank slots than a new world's.
+    Slots,
+    /// This many foes killed.
+    Kills(u32),
+    /// Never met: the guide's last word, until it is put away.
+    Last,
+}
+
+/// A goal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Goal {
+    /// Its id: its words are `guide.<id>` and `guide.<id>.how`.
+    pub id: &'static str,
+    /// The page it is done on, by its id.
+    pub page: &'static str,
+    /// The tab of the page.
+    pub tab: u8,
+    /// The recipe to have picked on a workbench, by its action's id.
+    pub recipe: Option<&'static str>,
+    /// Its icon.
+    pub icon: &'static str,
+    /// What it asks.
+    pub mark: Mark,
+}
+
+/// A goal on a page of cards or a fixed page.
+const fn goal(id: &'static str, page: &'static str, icon: &'static str, mark: Mark) -> Goal {
+    Goal {
+        id,
+        page,
+        tab: 0,
+        recipe: None,
+        icon,
+        mark,
+    }
+}
+
+/// A goal made on a workbench: `recipe` on `page`'s tab `tab`.
+const fn craft(
+    id: &'static str,
+    (page, tab, recipe): (&'static str, u8, &'static str),
+    icon: &'static str,
+    mark: Mark,
+) -> Goal {
+    Goal {
+        id,
+        page,
+        tab,
+        recipe: Some(recipe),
+        icon,
+        mark,
+    }
+}
+
+/// The chains, in order: a first crate from the tree to the trader; more
+/// room in the bank; a first fight; the wood, the vein and the blade the
+/// first levels opened; and leaving work running.
+// check-text: not player text, ids of goals, pages, actions and items
+pub const CHAINS: [&[Goal]; 7] = [
+    &[
+        goal("lamp", "woodcutting", "item.hatchet", Mark::Begun),
+        goal(
+            "wood",
+            "woodcutting",
+            "item.log",
+            Mark::Did("fell_birch", 6),
+        ),
+        goal("ore", "mining", "item.ore", Mark::Have("ore_iron", 4, 1)),
+        craft(
+            "lump",
+            ("smithing", 0, "smelt_iron"),
+            "item.lump",
+            Mark::Have("lump_iron", 1, 1),
+        ),
+        craft(
+            "nails",
+            ("smithing", 1, "smith_nails"),
+            "item.nails",
+            Mark::Have("nails", 4, 4),
+        ),
+        craft(
+            "planks",
+            ("carpentry", 0, "saw_plank_birch"),
+            "item.plank",
+            Mark::Have("plank_birch", 6, 6),
+        ),
+        craft(
+            "crate",
+            ("carpentry", 0, "make_small_crate"),
+            "item.small_crate",
+            Mark::Have("small_crate", 1, 1),
+        ),
+        goal(
+            "sell",
+            "bank",
+            "coins",
+            Mark::Sold("make_small_crate", "small_crate"),
+        ),
+    ],
+    &[goal("slots", "shop", "page.bank", Mark::Slots)],
+    &[goal("fight", "combat", "group.combat", Mark::Kills(1))],
+    &[goal(
+        "pine",
+        "woodcutting",
+        "item.log",
+        Mark::Have("log_pine", 6, 1),
+    )],
+    &[
+        goal("tin", "mining", "item.ore", Mark::Have("ore_tin", 4, 1)),
+        craft(
+            "tin_lump",
+            ("smithing", 0, "smelt_tin"),
+            "item.lump",
+            Mark::Have("lump_tin", 1, 1),
+        ),
+    ],
+    &[
+        goal(
+            "again",
+            "mining",
+            "item.pickaxe",
+            Mark::Have("ore_iron", 5, 1),
+        ),
+        craft(
+            "again_lump",
+            ("smithing", 0, "smelt_iron"),
+            "item.lump",
+            Mark::Have("lump_iron", 1, 1),
+        ),
+        craft(
+            "blade",
+            ("smithing", 1, "smith_carving_knife_blade"),
+            "item.carving_knife_blade",
+            Mark::Have("carving_knife_blade", 1, 1),
+        ),
+    ],
+    &[goal("leave", "woodcutting", "page.homestead", Mark::Last)],
+];
+
+/// Every goal, in order.
+pub fn goals() -> impl Iterator<Item = &'static Goal> {
+    CHAINS.iter().flat_map(|chain| chain.iter())
+}
+
+/// How many of `id` the world holds, stacked or not.
+fn held(sim: &Sim, id: &str) -> Option<u64> {
+    let (item, _) = sim.content.items.find(id)?;
+    let bank = &sim.world.bank;
+    let stacked: u64 = bank
+        .stacks
+        .iter()
+        .filter(|(key, _)| key.item == item)
+        .map(|(_, stack)| stack.count)
+        .sum();
+    let single = bank.instances.values().filter(|i| i.item == item).count();
+    Some(stacked.saturating_add(u64::try_from(single).unwrap_or(0)))
+}
+
+/// How much of `mark` the world has, and how much it asks; `None` when the
+/// content doesn't have what it names (a goal that can't be done).
+pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
+    let world = &sim.world;
+    let did = |id: &str| {
+        let (action, _) = sim.content.actions.find(id)?;
+        Some(u64::from(completions(world, action)))
+    };
+    Some(match mark {
+        Mark::Begun => {
+            let idle = matches!(world.activity, Activity::Idle);
+            (u64::from(!idle || world.stats.completions > 0), 1)
+        }
+        Mark::Did(action, n) => (did(action)?, u64::from(n)),
+        Mark::Have(item, n, _) => (held(sim, item)?, u64::from(n)),
+        Mark::Sold(action, item) => {
+            let sold = did(action)? > 0 && world.stats.made > 0 && held(sim, item)? == 0;
+            (u64::from(sold), 1)
+        }
+        Mark::Slots => (
+            u64::from(world.bank.slots > sim.content.tuning.start.bank_slots),
+            1,
+        ),
+        Mark::Kills(n) => (world.stats.kills, u64::from(n)),
+        Mark::Last => (0, 0),
+    })
+}
+
+/// Whether `goal` is met, or can't be done with this content; `past` it,
+/// whether there is still enough of it to go on.
+fn met(sim: &Sim, goal: &Goal, past: bool) -> bool {
+    match (goal.mark, progress(sim, goal.mark)) {
+        (Mark::Last, _) => false,
+        (Mark::Have(_, _, least), Some((n, _))) if past => n >= u64::from(least),
+        (_, Some((n, of))) => n >= of,
+        (_, None) => true,
+    }
+}
+
+/// Whether the content has the page and everything `goal` names.
+fn doable(sim: &Sim, goal: &Goal) -> bool {
+    let page = match PageRef::from_id(goal.page) {
+        PageRef::Page(id) => sim.content.pages.find(&id).is_some(),
+        _ => true,
+    };
+    page && progress(sim, goal.mark).is_some()
+}
+
+/// The goal `sim`'s world is at from chain `first` on, `at` the one shown
+/// before: its chain, and its place in [`goals`].
+pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usize)> {
+    let mut before: usize = CHAINS.iter().take(first).map(|chain| chain.len()).sum();
+    for (n, chain) in CHAINS.iter().enumerate().skip(first) {
+        // Past the last one met: what a later one took is not asked again.
+        let from = chain
+            .iter()
+            .enumerate()
+            .rposition(|(i, goal)| {
+                let past = at.is_some_and(|at| before + i < at);
+                doable(sim, goal) && met(sim, goal, past)
+            })
+            .map_or(0, |i| i + 1);
+        let next = chain[from..].iter().position(|goal| doable(sim, goal));
+        if let Some(i) = next {
+            return Some((n, before + from + i));
+        }
+        before += chain.len();
+    }
+    None
+}
+
+/// What the shell keeps of the guide.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GuideUi {
+    /// What outlives the screen.
+    pub kept: Kept,
+    /// The goal shown, by its place in [`goals`].
+    pub at: Option<usize>,
+    /// The ticks it has been shown for.
+    pub age: u32,
+    /// The goal just met, shown a moment longer.
+    pub done: Option<usize>,
+}
+
+impl GuideUi {
+    /// `ticks` pass over `sim`'s world: a goal met is shown as done, then
+    /// the next one comes in.
+    pub fn tick(&mut self, sim: &Sim, ticks: u32) {
+        self.age = self.age.saturating_add(ticks);
+        if self.done.is_some() {
+            if self.age < DONE_TICKS {
+                return;
+            }
+            self.done = None;
+            self.age = 0;
+        }
+        let now = current(sim, self.kept.chain, self.at).map(|(chain, at)| {
+            self.kept.chain = chain;
+            at
+        });
+        if now == self.at {
+            return;
+        }
+        // Only the first look, or going forward from a goal still met, is
+        // news; being sent back for more is not.
+        let forward = self.at.zip(now).filter(|(was, now)| now > was);
+        self.done = forward.map(|(was, _)| was);
+        self.at = now;
+        self.age = 0;
+    }
+
+    /// The note, unless it was put away or there is nothing left to say.
+    pub fn view(&self, sim: &Sim, text: &Text<'_>) -> Option<GuideView> {
+        if self.kept.away {
+            return None;
+        }
+        let at = self.done.or(self.at)?;
+        let goal = goals().nth(at)?;
+        let done = self.done.is_some();
+        let (n, of) = progress(sim, goal.mark)?;
+        let n = if done { of } else { n.min(of) };
+        let counted = of > 1;
+        let ctx = text.ctx();
+        let key = if done {
+            "guide.done".to_owned()
+        } else {
+            // check-text: not player text, a text key
+            format!("guide.{}.how", goal.id)
+        };
+        Some(GuideView {
+            id: goal.id.to_owned(),
+            title: text.get(&format!("guide.{}", goal.id)),
+            how: text.get(&key),
+            icon: IconRef::new(goal.icon.to_owned()),
+            progress: (n, of),
+            count: if counted {
+                ctx.text_with("guide.count", &[("n", &n), ("of", &of)])
+            } else {
+                String::new()
+            },
+            done,
+            age: self.age,
+            close: text.get("modal.close"),
+        })
+    }
+}
+
+/// Goes to where the goal shown is done: its page, its tab, and its recipe
+/// picked.
+pub fn go(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+    let Some(goal) = ui.guide.at.and_then(|at| goals().nth(at)) else {
+        return;
+    };
+    let page = PageRef::from_id(goal.page);
+    ui.page = page.clone();
+    if goal.recipe.is_none() {
+        return;
+    }
+    ui.tabs.insert(page.clone(), goal.tab);
+    ui.selection.remove(&page);
+    let PageView::Workbench(bench) = intent::page_view(&page, text, sim, ui) else {
+        return;
+    };
+    let place = bench
+        .recipes
+        .iter()
+        .position(|r| Some(r.action.as_str()) == goal.recipe);
+    if let Some(place) = place.and_then(|i| u16::try_from(i).ok()) {
+        ui.selection.insert(page, place);
+    }
+}
+
+/// What the storage keeps of the guide for the world saved there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// Whether the player put it away.
+    pub away: bool,
+    /// The chain it reached, by its place in [`CHAINS`].
+    pub chain: usize,
+}
+
+impl Kept {
+    /// Where the storage keeps it.
+    // check-text: not player text, a storage key
+    const KEY: &str = "guide";
+    /// What is written after the chain when it is put away.
+    // check-text: not player text, a stored word
+    const AWAY: &str = " away";
+
+    /// What `ctx`'s storage keeps; the start, for nothing or for what
+    /// doesn't read.
+    pub fn read(ctx: &Ctx<Data>) -> Kept {
+        let text = ctx.storage.read(Self::KEY).ok().flatten();
+        let text = text.unwrap_or_default();
+        let (chain, away) = match text.strip_suffix(Self::AWAY) {
+            Some(chain) => (chain, true),
+            None => (text.as_str(), false),
+        };
+        Kept {
+            away,
+            chain: chain.parse().unwrap_or(0),
+        }
+    }
+
+    /// Keeps it in `ctx`'s storage. A write that fails costs a goal shown
+    /// again the next time, no more.
+    pub fn write(self, ctx: &mut Ctx<Data>) {
+        let away = if self.away { Self::AWAY } else { "" };
+        let text = format!("{}{away}", self.chain);
+        let _ = ctx.storage.write(Self::KEY, &text);
+    }
+}
+
+/// Whether the content's pages a goal names are laid out as it says (a
+/// workbench for a recipe): the game's files are checked by it.
+pub fn fits(sim: &Sim, goal: &Goal) -> bool {
+    let bench = match PageRef::from_id(goal.page) {
+        PageRef::Page(id) => sim
+            .content
+            .pages
+            .find(&id)
+            .is_some_and(|(_, p)| p.layout == PageLayout::Workbench),
+        _ => false,
+    };
+    doable(sim, goal) && goal.recipe.is_some() == bench
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rules::content::fixtures;
+    use rules::units::Ql;
+
+    /// The game, and a new world on its content.
+    fn game() -> (Ctx<Data>, Sim) {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 1);
+        (ctx, sim)
+    }
+
+    /// Puts `n` of `id` in the bank.
+    fn give(sim: &mut Sim, id: &str, n: u32) {
+        let content = sim.content.clone();
+        let (item, _) = content.items.find(id).unwrap_or_else(|| panic!("{id}"));
+        let ql = content.tuning.combat.drop_ql.max(Ql::MIN_MADE);
+        sim.world.grant(&content, item, n, ql);
+    }
+
+    /// The id of the goal `guide` shows in `sim`'s world.
+    fn shown(guide: &mut GuideUi, sim: &Sim) -> &'static str {
+        guide.done = None;
+        guide.tick(sim, 1);
+        guide.at.and_then(|at| goals().nth(at)).map_or("", |g| g.id)
+    }
+
+    #[test]
+    fn every_goal_can_be_done_in_the_game_and_has_its_words() {
+        let (ctx, sim) = game();
+        let text = Text::over(&ctx, &sim.content.text);
+        for goal in goals() {
+            assert!(fits(&sim, goal), "{goal:?}");
+            for key in [
+                format!("guide.{}", goal.id),
+                format!("guide.{}.how", goal.id),
+            ] {
+                assert!(!text.get(&key).is_empty(), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_goal_asks_again_only_for_what_ran_out() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        assert_eq!(shown(&mut guide, &sim), "lamp");
+        sim.world.stats.completions = 6;
+        let (fell, _) = sim.content.actions.find("fell_birch").unwrap();
+        sim.world.familiarity.insert(fell, 6);
+        assert_eq!(shown(&mut guide, &sim), "ore");
+        give(&mut sim, "ore_iron", 4);
+        assert_eq!(shown(&mut guide, &sim), "lump");
+        // Some of it used: enough to go on with. All of it: back for more.
+        let (ore, _) = sim.content.items.find("ore_iron").unwrap();
+        let key = rules::state::StackKey::common(ore);
+        sim.world.bank.take(key, 3);
+        assert_eq!(shown(&mut guide, &sim), "lump");
+        sim.world.bank.take(key, 1);
+        assert_eq!(shown(&mut guide, &sim), "ore");
+        // Ahead of the guide: it follows.
+        give(&mut sim, "nails", 8);
+        assert_eq!(shown(&mut guide, &sim), "planks");
+    }
+
+    #[test]
+    fn a_chain_done_is_never_asked_for_again() {
+        let (ctx, mut sim) = game();
+        let mut guide = GuideUi::default();
+        guide.kept.chain = CHAINS.len() - 1;
+        assert_eq!(shown(&mut guide, &sim), "leave");
+        give(&mut sim, "small_crate", 1);
+        assert_eq!(shown(&mut guide, &sim), "leave");
+        let text = Text::over(&ctx, &sim.content.text);
+        assert!(guide.view(&sim, &text).is_some());
+        guide.kept.away = true;
+        assert!(guide.view(&sim, &text).is_none(), "put away");
+    }
+
+    #[test]
+    fn a_goal_met_is_shown_done_and_then_the_next() {
+        let (ctx, mut sim) = game();
+        let text = Text::over(&ctx, &sim.content.text);
+        let mut guide = GuideUi::default();
+        guide.tick(&sim, 1);
+        sim.world.stats.completions = 1;
+        guide.tick(&sim, 1);
+        let view = guide.view(&sim, &text).unwrap();
+        assert!(view.done && view.id == "lamp", "{view:?}");
+        guide.tick(&sim, DONE_TICKS);
+        let view = guide.view(&sim, &text).unwrap();
+        assert!(!view.done && view.id == "wood", "{view:?}");
+        assert_eq!(view.progress, (0, 6));
+        assert!(view.count.contains('6'), "{view:?}");
+    }
+
+    #[test]
+    fn what_is_kept_reads_back() {
+        let (mut ctx, _) = game();
+        assert_eq!(Kept::read(&ctx), Kept::default());
+        for kept in [(false, 0), (true, 3), (false, 5)] {
+            let kept = Kept {
+                away: kept.0,
+                chain: kept.1,
+            };
+            kept.write(&mut ctx);
+            assert_eq!(Kept::read(&ctx), kept);
+        }
+        ctx.storage.write(Kept::KEY, "nonsense").unwrap();
+        assert_eq!(Kept::read(&ctx), Kept::default());
+    }
+
+    #[test]
+    fn goals_a_content_lacks_are_passed_over() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let first = current(&sim, 0, None).and_then(|(_, at)| goals().nth(at));
+        // It has none of the first chain's pages: the first goal on a page
+        // every world has.
+        assert_eq!(first.map(|g| g.id), Some("slots"));
+    }
+}

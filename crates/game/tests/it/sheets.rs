@@ -238,7 +238,7 @@ fn the_loot_line_is_the_last_kills_drops() {
     let text = Text::over(&ctx, &sim.content.text);
     let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
     let loot = view.loot.expect("a loot line");
-    assert!(loot.contains("2x Birch log"), "{loot}");
+    assert!(loot.contains("2 × Birch log"), "{loot}");
 }
 
 #[test]

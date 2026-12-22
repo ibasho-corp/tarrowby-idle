@@ -1,0 +1,221 @@
+//! The first ten minutes, played by the guide alone (ticket 0509): a
+//! player who clicks the guide's note, then what lights up on the page it
+//! opens, gets from a new world to the end of the guide, and something
+//! new happens in every one of the minutes. Every step is a click.
+
+use game::shell::Shell;
+use game::shell::guide::{self, item};
+use game::shell::layout::Head;
+use game::skin::widget;
+use game::view::sidebar::RowKind;
+use game::view::{PageView, ShellView};
+use rules::Sim;
+use shuyi::prelude::test::Harness;
+
+use crate::{click_hit, hit_px, in_the_world};
+
+/// The game in the Harness.
+type H = Harness<game::Data>;
+
+/// Ticks in a second.
+const SECOND: u32 = 60;
+
+/// The shell in `h`.
+fn shell(h: &H) -> &Shell {
+    h.screen::<Shell>()
+        .unwrap_or_else(|| panic!("no shell: {:?}", h.screens()))
+}
+
+/// The view shown in `h`.
+fn view(h: &H) -> ShellView {
+    shell(h).view().clone()
+}
+
+/// The world in `h`.
+fn sim(h: &H) -> &Sim {
+    &shell(h).session().sim
+}
+
+/// The place of the first of `rows` that `is`, as a hit's item.
+fn place<T>(rows: &[T], is: impl Fn(&T) -> bool) -> u32 {
+    let at = rows.iter().position(is);
+    let at = at.unwrap_or_else(|| panic!("no such row"));
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+/// Goes where the guide says, and does what lights up there.
+fn follow(h: &mut H, goal: &str) {
+    click_hit(h, widget::GUIDE, item::GO);
+    match goal {
+        "sell" => {
+            let PageView::Bank(bank) = view(h).page else {
+                panic!("not the bank")
+            };
+            let slot = place(&bank.slots, |s| s.icon.id == "item.small_crate");
+            let (x, y) = hit_px(h, widget::SLOT, slot).unwrap_or_else(|| panic!("no slot"));
+            h.right_click(x, y);
+            // Its Sell all.
+            click_hit(h, widget::MODAL, 1);
+        }
+        "slots" => {
+            let PageView::Shop(shop) = view(h).page else {
+                panic!("not the shop")
+            };
+            let offer = place(&shop.offers, |o| o.icon.id == "page.bank");
+            click_hit(h, widget::OFFER, offer);
+            // The picker's Buy.
+            click_hit(h, widget::MODAL, 4);
+        }
+        "fight" => click_hit(h, widget::CREATURE, game::pages::combat::target(0, 1)),
+        _ => match view(h).page {
+            PageView::Cards(cards) => {
+                let action = match goal {
+                    "ore" | "again" => "mine_iron",
+                    "tin" => "mine_tin",
+                    // The wood the first levels opened.
+                    "pine" | "leave" => "fell_pine",
+                    _ => "fell_birch",
+                };
+                let card = place(&cards.cards, |c| c.action == action);
+                if !cards.cards[card as usize].active {
+                    click_hit(h, widget::CARD, card);
+                }
+            }
+            PageView::Workbench(bench) => {
+                let detail = bench.detail.unwrap_or_else(|| panic!("no recipe picked"));
+                let wanted = guide::goals().find(|g| g.id == goal).and_then(|g| g.recipe);
+                assert_eq!(Some(detail.action.as_str()), wanted, "the recipe picked");
+                click_hit(h, widget::BUTTON, 0);
+            }
+            other => panic!("{goal}: {other:?}"),
+        },
+    }
+}
+
+/// A second goes by: all but its last frame played straight into the
+/// world and the guide, which is all this test reads of them.
+fn pass_a_second(h: &mut H) {
+    let shell = h
+        .screen_mut::<Shell>()
+        .unwrap_or_else(|| panic!("no shell"));
+    let ticks = SECOND - 1;
+    shell.session_mut().frame(ticks, None);
+    let sim = shell.session().sim.clone();
+    shell.ui_mut().guide.tick(&sim, ticks);
+    h.steps(1);
+}
+
+/// The whole points of every skill, summed.
+fn wholes(sim: &Sim) -> u32 {
+    sim.world.skills.iter().map(|p| u32::from(p.whole())).sum()
+}
+
+#[test]
+fn ten_minutes_by_the_guide_bring_something_every_minute() {
+    let mut h = in_the_world();
+    let mut said: Vec<String> = Vec::new();
+    let mut diary: Vec<String> = Vec::new();
+    let mut news = [0_u32; 10];
+    let mut before = (wholes(sim(&h)), sim(&h).world.stats.kills);
+    let mut told: Option<(String, u32)> = None;
+    for second in 0..600_u32 {
+        let minute = second as usize / 60;
+        let running = view(&h).header.active.is_some();
+        let guide = view(&h).guide.filter(|g| !g.done);
+        if let Some(goal) = guide {
+            let new = told.as_ref().is_none_or(|(id, _)| *id != goal.id);
+            if new {
+                diary.push(format!("{second}s {}", goal.id));
+                news[minute] += 1;
+                if !said.contains(&goal.id) {
+                    said.push(goal.id.clone());
+                }
+                told = Some((goal.id.clone(), second));
+            }
+            // A player reads it for three seconds; and starts again what
+            // stopped by itself.
+            let since = told.as_ref().map_or(0, |(_, at)| second - at);
+            if since == 3 || (since > 3 && !running) {
+                follow(&mut h, &goal.id);
+            }
+        }
+        pass_a_second(&mut h);
+        let now = (wholes(sim(&h)), sim(&h).world.stats.kills);
+        if now.0 > before.0 {
+            diary.push(format!("{second}s +{} whole", now.0 - before.0));
+            news[minute] += now.0 - before.0;
+        }
+        if now.1 > before.1 {
+            diary.push(format!("{second}s a kill"));
+            news[minute] += 1;
+        }
+        before = now;
+    }
+    let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
+    assert_eq!(said, all, "the goals come in order: {diary:#?}");
+    assert!(
+        news.iter().all(|&n| n > 0),
+        "a minute with nothing: {news:?} {diary:#?}"
+    );
+}
+
+#[test]
+fn the_note_goes_where_its_goal_is_done_and_can_be_put_away() {
+    let mut h = in_the_world();
+    // Nothing is made yet, but for nails: planks come next.
+    let shell = h
+        .screen_mut::<Shell>()
+        .unwrap_or_else(|| panic!("no shell"));
+    let sim = &mut shell.session_mut().sim;
+    let content = sim.content.clone();
+    let (nails, _) = content.items.find("nails").unwrap();
+    let ql = content.tuning.combat.drop_ql;
+    sim.world.grant(&content, nails, 8, ql);
+    h.steps(guide::DONE_TICKS + 2);
+    let note = view(&h).guide.unwrap_or_else(|| panic!("no note"));
+    assert_eq!((note.id.as_str(), note.done), ("planks", false));
+    click_hit(&mut h, widget::GUIDE, item::GO);
+    let shown = view(&h);
+    assert_eq!(shown.header.page, "carpentry");
+    let PageView::Workbench(bench) = shown.page else {
+        panic!("{:?}", shown.page)
+    };
+    let picked = bench.detail.map(|d| d.action);
+    assert_eq!(picked.as_deref(), Some("saw_plank_birch"));
+    // Put away, it stays away when the world is opened again.
+    click_hit(&mut h, widget::GUIDE, item::CLOSE);
+    assert!(view(&h).guide.is_none());
+    crate::choose_in_menu(&mut h, game::shell::pause::PauseChoice::Title);
+    crate::click_key(&mut h, "title.continue");
+    h.steps(2);
+    assert!(view(&h).guide.is_none());
+    // A new world has its own.
+    crate::choose_in_menu(&mut h, game::shell::pause::PauseChoice::Title);
+    crate::click_key(&mut h, "title.new_game");
+    crate::click_key(&mut h, "title.replace_yes");
+    h.steps(2);
+    let note = view(&h).guide.unwrap_or_else(|| panic!("no note"));
+    assert_eq!(note.id, "lamp");
+}
+
+#[test]
+fn the_note_is_in_the_sidebar_on_every_page_and_over_none() {
+    let mut h = in_the_world();
+    let layout = Shell::layout(h.ctx(), Head::Scene);
+    for page in ["bank", "character", "log", "smithing"] {
+        let rows = view(&h).sidebar.rows;
+        click_hit(
+            &mut h,
+            widget::SIDEBAR,
+            place(&rows, |r| r.id == page && r.kind != RowKind::Group),
+        );
+        assert!(view(&h).guide.is_some(), "{page}");
+        let hits = h.game().buffer().hits().iter();
+        let notes: Vec<_> = hits.filter(|hit| hit.widget == widget::GUIDE).collect();
+        assert_eq!(notes.len(), 2, "{page}: the note and its close mark");
+        let edge = layout.sidebar.px().w;
+        for note in notes {
+            assert!(note.rect.x + note.rect.w <= edge, "{page}");
+        }
+    }
+}

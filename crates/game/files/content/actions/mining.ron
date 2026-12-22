@@ -3,13 +3,13 @@
 (actions: [
     (id: "mine_rock", skill: "mining", kind: Gather, tab: "veins",
      time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.04",
-     tool: (kind: "mining", need: Required, wear: "0.02"),
-     outputs: [(item: "rock_shard", count: (1, 2))], source_cap: "40", stamina: "2", hunger: "0.4",
+     tool: (kind: "mining", need: Required, wear: "0.008"),
+     outputs: [(item: "rock_shard", count: (1, 2))], source_cap: "40", stamina: "0.6", hunger: "0.4",
      rarity: true),
     (id: "mine_{m}", over: ["iron", "tin", "copper"], skill: "mining", kind: Gather, tab: "veins",
      time: "{m.mine_time}", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
      requires: [Skill("mining", "{m.tier_req}")],
-     tool: (kind: "mining", need: Required, wear: "0.02"),
-     outputs: [(item: "ore_{m}", count: (1, 1))], source_cap: "40", stamina: "2", hunger: "0.4",
+     tool: (kind: "mining", need: Required, wear: "0.008"),
+     outputs: [(item: "ore_{m}", count: (1, 1))], source_cap: "40", stamina: "0.6", hunger: "0.4",
      rarity: true),
 ])

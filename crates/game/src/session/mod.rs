@@ -45,6 +45,7 @@ use crate::session::saves::{SaveHead, Write};
 /// the frame that opens it already shows the world.
 pub fn open(ctx: &Ctx<Data>, session: Session) -> Box<dyn Screen<Data>> {
     let mut shell = crate::shell::Shell::new(session);
+    shell.ui_mut().guide.kept = crate::shell::guide::Kept::read(ctx);
     shell.rebuild(ctx);
     Box::new(shell)
 }

@@ -126,8 +126,9 @@ crafting page has an **Improve** tab (unlocked at 5 in that skill).
 | Stone | stone chisel, a rock shard [verify] |
 | Clay | hands, water, clay [verify] |
 
-**The sweet spot** (Wurmpedia): skill gain is best when the item's QL is at
-least `0.77 × skill + 23`. At skill 40 that is QL 53.8. Improving at the
+**The sweet spot**: skill gain is best when the item's QL is at least
+`0.65 × skill + 30` (our own numbers, ticket 0509). At skill 40 that is QL
+56. Improving at the
 sweet spot doubles gain. The Improve tab marks items in the sweet spot, so
 players learn "improve things near my level for skill, push to the limit for
 value".
@@ -194,6 +195,6 @@ Proposed station bonuses [tune]:
 ## Where this came from
 
 Wurmpedia *Quality level* (effective QL, the low-QL table, what QL affects),
-*Improving* and *Smithing* (improve tools, sweet spot `0.77 × skill + 23`,
+*Improving* and *Smithing* (improve tools, sweet spot `0.65 × skill + 30`,
 lumps within about 20 QL), *Rarity*, *Cooking* (rare food +10/+40/+90%).
 Numbers not from those pages are ours.

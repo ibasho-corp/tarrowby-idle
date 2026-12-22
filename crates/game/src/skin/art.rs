@@ -12,6 +12,8 @@ use shuyi::assets::image::{ImageRect, ImageTable, Picture};
 use shuyi::assets::parse_ron;
 use shuyi::prelude::{Bundle, ContentError};
 
+use super::place::TitlePlace;
+
 /// The kit file's path in the game's files.
 // check-text: not player text, a file's path
 pub const KIT_FILE: &str = "skin/kit.ron";
@@ -192,6 +194,7 @@ pub struct Art {
     pieces: Vec<Picture>,
     scenes: BTreeMap<String, Picture>,
     cards: BTreeMap<String, Picture>,
+    title: Option<TitlePlace>,
 }
 
 /// `place` on `sheet` of `images`, if both are there.
@@ -269,6 +272,7 @@ impl Art {
                 pieces,
                 scenes,
                 cards: BTreeMap::new(),
+                title: None,
             })
         } else {
             Err(errors)
@@ -276,12 +280,13 @@ impl Art {
     }
 
     /// The pictures of the game's kit file ([`KIT_FILE`]), or `None`
-    /// without one.
+    /// without one; with them the title's place, if it has its own file.
     pub fn load(bundle: &Bundle, images: &ImageTable) -> Result<Option<Art>, Vec<ContentError>> {
         let Some(source) = bundle.file(KIT_FILE) else {
             return Ok(None);
         };
         let mut art = Self::parse(&bundle.display_path(KIT_FILE), &source, images)?;
+        art.title = TitlePlace::load(bundle, images)?;
         if let Some(source) = bundle.file(CARDS_FILE) {
             art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
         }
@@ -325,6 +330,11 @@ impl Art {
     /// `piece`'s picture.
     pub fn piece(&self, piece: Piece) -> Option<Picture> {
         self.pieces.get(piece as usize).copied()
+    }
+
+    /// The title's painted place, if the files have it.
+    pub fn title(&self) -> Option<&TitlePlace> {
+        self.title.as_ref()
     }
 
     /// The painted place of page `page`: its own, or [`HOME`]'s.

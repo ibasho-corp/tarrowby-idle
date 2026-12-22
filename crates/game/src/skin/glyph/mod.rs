@@ -9,6 +9,7 @@ pub mod bank;
 pub mod cards;
 pub mod character;
 pub mod combat;
+pub mod guide;
 pub mod header;
 pub mod hover;
 pub mod live;
@@ -22,6 +23,7 @@ pub mod shop;
 pub mod sidebar;
 #[cfg(feature = "tools")]
 pub mod specimen;
+pub mod title;
 pub mod toasts;
 pub mod workbench;
 

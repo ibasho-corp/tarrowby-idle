@@ -5,10 +5,10 @@ type: bug
 milestone: M1 Vertical slice
 model: sonnet-5 / gpt-6.1-terra
 effort: low
-status: todo
+status: done
 blocked_by: ["0405"]
 nick_input: none
-completed:
+completed: 2026-12-21
 ---
 
 # 0409 — The away report says 0 made for a run that gathered
@@ -44,9 +44,9 @@ Estimated size: about 60 changed lines.
 
 ## Acceptance criteria
 
-- [ ] A gathering run never says 0 made when items came in.
-- [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
-- [ ] All gates in the `run-gates` skill pass.
+- [x] A gathering run never says 0 made when items came in.
+- [x] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -54,4 +54,8 @@ Estimated size: about 60 changed lines.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+Done with 0509, which rebuilt the report: the line sums the units got and
+the instances made. The unit test is
+`the_away_view_says_what_the_report_holds`. GDD: no system change.
+
+Nothing for the playtest: a count that was wrong is right.

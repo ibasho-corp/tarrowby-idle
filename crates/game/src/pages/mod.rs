@@ -81,7 +81,7 @@ pub struct PlanView {
     /// The lowest and highest quality a success makes, raw (none for an
     /// action that makes nothing).
     pub ql: Option<(u32, u32)>,
-    /// The quality range as text (`QL 6.00-10.00`), or nothing.
+    /// The quality range as text (`Quality 6.00-10.00`), or nothing.
     pub ql_text: String,
     /// The same with no unit (`6.00-10.00`), beside its hallmark.
     pub ql_span: String,

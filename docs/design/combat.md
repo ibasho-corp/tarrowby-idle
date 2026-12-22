@@ -156,7 +156,7 @@ are replaced by our own (`naming.md`). All numbers [tune].
 
 | Area | Fighting band | Creatures (health · defense · damage kind) | Unlock |
 |---|---|---|---|
-| **Woodland Edge** | 1-25 | large rat (20 · 3 · bite), wild boar (45 · 8 · pierce), black wolf (70 · 14 · bite), brown bear (140 · 18 · slash) | start (slice) |
+| **The dusk eaves** | 1-25 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (140 · 18 · slash) | start (slice) |
 | **Old Forest** | 15-35 | wild dog (60 · 15 · bite), black bear (120 · 22 · slash), huge spider (90 · 20 · pierce + venom), mountain lion (110 · 26 · slash) | Fighting 15 |
 | **Fen and Riverbank** | 25-45 | crab (100 · 45 · crush, armoured), anaconda (160 · 30 · crush), crocodile (180 · 34 · bite) | Fighting 25 |
 | **Highland Crags** | 35-60 | goblin (120 · 38 · slash), cave bug (150 · 50 · pierce), troll (260 · 40 · crush), grizzly bear (240 · 44 · slash) | Fighting 35 + Climbing 10 |
