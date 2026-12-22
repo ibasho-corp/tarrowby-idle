@@ -205,7 +205,7 @@ pub fn page_item_menu(page: &PageView, ui: &mut UiState, over: Option<Hit>) -> b
 pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     match page {
         PageView::Cards(view) => cards::input(view, pointer),
-        PageView::Workbench(view) => workbench::input(view, pointer),
+        PageView::Workbench(view) => workbench::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),

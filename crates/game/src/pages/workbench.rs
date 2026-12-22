@@ -11,8 +11,14 @@
 //! A click on a recipe picks it; on the button starts or stops it; on a
 //! tab shows it (ADR-0011: the pointer only). The shell scrolls the list
 //! ([`crate::shell::scroll`]). Improve and Repair tabs come with their system (ticket T19).
+//!
+//! A tab with many recipes has a search and filters over its list
+//! ([`super::bench_list`], ticket 0412), and only the rows on screen are
+//! planned and in the view.
 
-use rules::content::kinds::action::{ActionDef, ActionKind, Input};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::ids::TagId;
+use rules::refusal::Refusal;
 use rules::state::Until;
 use rules::units::Ql;
 use rules::work::plan::Plan;
@@ -21,17 +27,21 @@ use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
 use super::{
     Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text,
     running, source, toward,
 };
 use crate::fmt::Fmt;
-use crate::shell::intent::{Intent, SelectRef};
+use crate::shell::Shell;
+use crate::shell::intent::Intent;
+use crate::shell::layout::Head;
 use crate::shell::state::UiState;
+use crate::skin::glyph::cards::TAB_ROWS;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef, StackChip, TabView};
+use crate::view::{ButtonView, IconRef, ScrollView, StackChip, TabView};
 
 /// A recipe in the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -59,6 +69,49 @@ pub struct RecipeRow {
     pub toward: Option<(u32, u32)>,
     /// The running attempt: steps done of its length.
     pub progress: Option<(u32, u32)>,
+    /// The level it waits for, in a long list, when the skill is too low.
+    pub level: Option<String>,
+    /// How much it has of what a long list is ordered by.
+    pub much: Option<String>,
+}
+
+/// The menu open over a long list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct MenuView {
+    /// The `BUTTON` item it hangs under.
+    pub under: u32,
+    /// Its rows, the one chosen lit.
+    pub rows: Vec<ButtonView>,
+}
+
+/// What stands round a long list: its search, its filters, its count.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FiltersView {
+    /// The search box's words: the search, or its hint.
+    pub search: String,
+    /// Whether the search box takes typing.
+    pub searching: bool,
+    /// Only what can be made now, lit while on.
+    pub can_make: ButtonView,
+    /// What the list is ordered by, lit when it isn't the level; none where
+    /// there is nothing else to order by.
+    pub order: Option<ButtonView>,
+    /// The kind of ingredient the recipes take, lit when one is chosen;
+    /// none where they take no kinds.
+    pub uses: Option<ButtonView>,
+    /// The kinds it offers, in its menu's order.
+    #[serde(skip)]
+    pub kinds: Vec<TagId>,
+    /// The menu open.
+    pub menu: Option<MenuView>,
+    /// How many recipes are listed of how many.
+    pub count: String,
+    /// What lists them all again, while something may be left out.
+    pub clear: Option<String>,
+    /// What the list says when it is empty.
+    pub empty: Option<String>,
 }
 
 /// One of what bounds a quality: its label and its quality.
@@ -117,7 +170,8 @@ pub struct RecipeDetail {
     /// The work that takes what it makes, each with its icon and its name: a
     /// click goes there.
     pub uses: Vec<(IconRef, String, Place)>,
-    /// What a success makes (`3-4 × Birch plank`).
+    /// What a success makes (`Makes 3-4 × Birch plank`, or only how many of
+    /// what has the recipe's own name).
     pub makes: Vec<String>,
     /// What a meal of it is, in a line, for a dish.
     pub food: Option<String>,
@@ -142,10 +196,16 @@ pub struct WorkbenchView {
     pub tabs: Vec<TabView>,
     /// The tab shown.
     pub tab: u8,
-    /// The tab's recipes.
+    /// How many recipes the list has.
+    pub count: u16,
+    /// The place in the list of the first of `recipes`.
+    pub first: u16,
+    /// The list's recipes; of a long one, those on screen.
     pub recipes: Vec<RecipeRow>,
-    /// The recipe picked, in `recipes`.
-    pub selected: u16,
+    /// The place in the list of the recipe picked, unless it is left out.
+    pub selected: Option<u16>,
+    /// A long list's search and filters.
+    pub filters: Option<Box<FiltersView>>,
     /// The picked recipe's detail.
     pub detail: Option<Box<RecipeDetail>>,
     /// The labels of its numbers.
@@ -158,60 +218,171 @@ pub struct WorkbenchView {
     pub uses: String,
 }
 
+impl WorkbenchView {
+    /// The place in the list of `action`'s recipe, if it is in the view.
+    pub fn place(&self, action: &str) -> Option<u16> {
+        let at = self.recipes.iter().position(|r| r.action == action)?;
+        self.first.checked_add(u16::try_from(at).ok()?)
+    }
+
+    /// The recipe at `place` in the list, if it is in the view.
+    pub fn recipe(&self, place: usize) -> Option<&RecipeRow> {
+        self.recipes
+            .get(place.checked_sub(usize::from(self.first))?)
+    }
+}
+
+/// The rows of cells a page on `text`'s console has under its tabs.
+pub fn list_cells(text: &Text<'_>) -> i32 {
+    let body = Shell::layout(text.ctx(), Head::Scene).page.framed();
+    (body.cells.h - TAB_ROWS).max(0)
+}
+
 /// The Workbench body of the page `ui` shows.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
     let Some((_, page)) = super::page_of(sim, ui) else {
         return WorkbenchView::default();
     };
     let fmt = Fmt::of(text.ctx());
+    let content = &sim.content;
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
-    let planned: Vec<(ActionId, Plan)> = tabs.get(shown).map_or_default(|(_, actions)| {
-        actions
-            .iter()
-            .filter_map(|&a| sim.plan(a, None).ok().map(|p| (a, p)))
-            .collect()
+    let actions: &[ActionId] = tabs.get(shown).map_or(&[], |(_, actions)| actions);
+    let kept = bench_list::kept(sim, actions, &ui.bench, text);
+    let id = |action: ActionId| &content.actions.get(action).id;
+    let picked = ui.bench.picked.get(&bench_list::place(ui));
+    let picked = actions.iter().copied().find(|&a| Some(id(a)) == picked);
+    let picked = picked.or_else(|| actions.first().copied());
+    let selected = kept.iter().position(|&a| Some(a) == picked);
+    let small = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+
+    let long = actions.len() > LONG;
+    let order = bench_list::order(content, actions, &ui.bench);
+    let window = if long {
+        let shown = bench_list::shown_at_once(actions.len(), list_cells(text));
+        let scroll = ScrollView::new(ui.scroll(), shown, kept.len());
+        let first = usize::from(scroll.first);
+        first..(first + shown).min(kept.len())
+    } else {
+        0..kept.len()
+    };
+    let first = small(window.start);
+    let recipes = kept[window].iter().filter_map(|&action| {
+        let plan = sim.plan(action, None).ok()?;
+        let mut row = row(sim, action, &plan, text, &fmt);
+        row.selected = Some(action) == picked;
+        if long {
+            let much = order.of(content, content.actions.get(action));
+            row.much = much.map(|much| super::food::share(much, &fmt));
+        } else {
+            row.level = None;
+        }
+        Some(row)
     });
-    let picked = ui
-        .selection
-        .get(&ui.page)
-        .map_or(0, |&i| usize::from(i))
-        .min(planned.len().saturating_sub(1));
-    let run = running(sim);
-    let recipes = planned
-        .iter()
-        .enumerate()
-        .map(|(i, (id, plan))| {
-            let def = sim.content.actions.get(*id);
-            let why = plan.missing.first();
-            RecipeRow {
-                action: def.id.clone(),
-                name: action_name(def, text),
-                icon: action_icon(&sim.content, def),
-                locked: why.is_some(),
-                active: run.is_some_and(|(a, _)| a == *id),
-                progress: run.filter(|(a, _)| a == id).map(|(_, p)| p),
-                best: (!def.outputs.is_empty())
-                    .then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
-                toward: why.and_then(|r| toward(sim, r)),
-                selected: i == picked,
-                note: why.map_or_else(|| fmt.chance(plan.chance.0), |r| refusal_text(sim, r, text)),
-            }
-        })
-        .collect();
-    let detail = planned
-        .get(picked)
-        .map(|(id, plan)| Box::new(detail(sim, *id, plan, text, &fmt)));
+    let detail = picked.and_then(|id| {
+        let plan = sim.plan(id, None).ok()?;
+        Some(Box::new(detail(sim, id, &plan, text, &fmt)))
+    });
     WorkbenchView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
-        recipes,
-        selected: u16::try_from(picked).unwrap_or(u16::MAX),
+        count: small(kept.len()),
+        first,
+        recipes: recipes.collect(),
+        selected: selected.map(small),
+        filters: long.then(|| Box::new(filters(sim, actions, kept.len(), &ui.bench, text, &fmt))),
         detail,
-        labels: PlanLabels::of(sim, planned.get(picked).map(|(id, _)| *id), text),
+        labels: PlanLabels::of(sim, picked, text),
         takes: text.get("bench.takes"),
         bounds: text.get("bench.bounds"),
         uses: text.get("bench.uses"),
+    }
+}
+
+/// The row of recipe `id`, whose plan is `plan`.
+fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeRow {
+    let def = sim.content.actions.get(id);
+    let run = running(sim).filter(|(a, _)| *a == id);
+    let why = plan.missing.first();
+    RecipeRow {
+        action: def.id.clone(),
+        name: action_name(def, text),
+        icon: action_icon(&sim.content, def),
+        locked: why.is_some(),
+        active: run.is_some(),
+        progress: run.map(|(_, p)| p),
+        best: (!def.outputs.is_empty()).then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
+        toward: why.and_then(|r| toward(sim, r)),
+        selected: false,
+        note: why.map_or_else(|| fmt.chance(plan.chance.0), |r| refusal_text(sim, r, text)),
+        level: match why {
+            Some(Refusal::Locked(Req::Skill(_, level))) => Some(level.whole().to_string()),
+            _ => None,
+        },
+        much: None,
+    }
+}
+
+/// What stands round the long list of a tab's `actions`, `shown` of them
+/// listed as `ui` asks.
+fn filters(
+    sim: &Sim,
+    actions: &[ActionId],
+    shown: usize,
+    ui: &BenchUi,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> FiltersView {
+    let content = &sim.content;
+    let button = |label: String, lit: bool| ButtonView {
+        label,
+        enabled: true,
+        lit,
+    };
+    let kinds = bench_list::kinds(content, actions);
+    let kind = |tag| text.get(&format!("tag.{}", content.tags.name(tag)));
+    let order = bench_list::order(content, actions, ui);
+    let feeds = bench_list::feeds(content, actions);
+    let menu = ui.menu.map(|menu| match menu {
+        BenchMenu::Order => MenuView {
+            under: item::ORDER,
+            rows: Order::ALL
+                .iter()
+                .map(|&o| button(text.get(o.key()), o == order))
+                .collect(),
+        },
+        BenchMenu::Uses => {
+            let any = button(text.get("bench.any_kind"), ui.uses.is_none());
+            let each = kinds
+                .iter()
+                .map(|&tag| button(kind(tag), ui.uses == Some(tag)));
+            MenuView {
+                under: item::USES,
+                rows: std::iter::once(any).chain(each).collect(),
+            }
+        }
+    });
+    let ctx = text.ctx();
+    let mut count = ctx.text_with("bench.count", &[("shown", &shown), ("all", &actions.len())]);
+    if order == Order::Nourishment {
+        // The better the dish, the more nourishing: they are compared alike.
+        let ql = fmt.count(i64::from(bench_list::FAIR.0 / Ql::SCALE));
+        count = ctx.text_with("bench.count_at", &[("count", &count), ("ql", &ql)]);
+    }
+    FiltersView {
+        search: ui.search.words(|| text.get("bench.search_hint")),
+        searching: ui.search.typing.is_some(),
+        can_make: button(text.get("bench.can_make"), ui.can_make),
+        order: feeds.then(|| button(text.get(order.key()), order != Order::Level)),
+        uses: (!kinds.is_empty()).then(|| {
+            let label = ui.uses.map_or_else(|| text.get("bench.any_kind"), kind);
+            button(label, ui.uses.is_some())
+        }),
+        kinds,
+        menu,
+        count,
+        clear: ui.filters().then(|| text.get("bench.clear")),
+        empty: (shown == 0).then(|| text.get("bench.no_match")),
     }
 }
 
@@ -374,6 +545,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     let run = running(sim).filter(|(a, _)| *a == id);
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
     let plan_view = plan_view(sim, def, plan, text, fmt);
+    let own_name = action_name(def, text);
     let makes = def
         .outputs
         .iter()
@@ -385,6 +557,10 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
                 format!("{lo}-{hi}")
             };
             let name = item_name(content, o.item, text);
+            if name == own_name {
+                // The sheet's title has said it.
+                return ctx.text_with("bench.makes_own", &[("count", &count)]);
+            }
             ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
         })
         .collect();
@@ -396,7 +572,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     RecipeDetail {
         id: id.0,
         action: def.id.clone(),
-        name: action_name(def, text),
+        name: own_name,
         icon: action_icon(content, def),
         bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
@@ -453,16 +629,77 @@ pub fn source_of(view: &WorkbenchView, n: usize) -> Option<&Place> {
     detail.inputs.get(n.checked_sub(1)?)?.source.as_ref()
 }
 
+/// The `BUTTON` items round a long list; the detail's inputs are below
+/// them and [`USES`] above.
+pub mod item {
+    /// The search box.
+    pub const SEARCH: u32 = 50;
+    /// Only what can be made now.
+    pub const CAN_MAKE: u32 = 51;
+    /// The order's menu.
+    pub const ORDER: u32 = 52;
+    /// The menu of kinds of ingredient.
+    pub const USES: u32 = 53;
+    /// Everything again.
+    pub const CLEAR: u32 = 54;
+}
+
+/// Does what row `n` of the open `menu` says.
+fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
+    match menu {
+        BenchMenu::Order => ui.bench.order = Order::ALL.get(n).copied().unwrap_or_default(),
+        BenchMenu::Uses => {
+            // The first row is any kind.
+            ui.bench.uses = n.checked_sub(1).and_then(|n| filters.kinds.get(n).copied());
+        }
+    }
+    ui.scrolls.remove(&ui.page);
+}
+
+/// What the pointer asks of a long list's search and filters. Says whether
+/// it was theirs alone: an open menu takes the click that closes it.
+fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bool {
+    if let Some(menu) = ui.bench.menu {
+        let row = item_of(pointer.clicked, widget::MODAL);
+        let rows = filters.menu.as_ref().map_or(0, |menu| menu.rows.len());
+        if let Some(n) = row.filter(|&n| n < rows) {
+            choose(filters, ui, menu, n);
+        }
+        if pointer.clicked.is_some() || pointer.released {
+            ui.bench.menu = None;
+        }
+        return true;
+    }
+    ui.bench.search.pointer(pointer, item::SEARCH);
+    let pressed = pointer.clicked.filter(|hit| hit.widget == widget::BUTTON);
+    match pressed.map(|hit| hit.item) {
+        Some(item::CAN_MAKE) => {
+            ui.bench.can_make = !ui.bench.can_make;
+            ui.scrolls.remove(&ui.page);
+        }
+        Some(item::ORDER) => ui.bench.menu = Some(BenchMenu::Order),
+        Some(item::USES) => ui.bench.menu = Some(BenchMenu::Uses),
+        Some(item::CLEAR) => ui.bench.clear(),
+        _ => return false,
+    }
+    true
+}
+
 /// What the pointer asks of the Workbench body this frame.
-pub fn input(view: &WorkbenchView, pointer: &PointerInput) -> Vec<Intent> {
+pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
+    if let Some(filters) = &view.filters
+        && filter(filters, ui, pointer)
+    {
+        return intents;
+    }
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
     }
-    if let Some(row) = item_of(pointer.clicked, widget::RECIPE) {
-        intents.push(Intent::Select(SelectRef::Body(
-            u16::try_from(row).unwrap_or(u16::MAX),
-        )));
+    let row = item_of(pointer.clicked, widget::RECIPE);
+    if let Some(row) = row.and_then(|n| view.recipe(n)) {
+        let place = bench_list::place(ui);
+        ui.bench.picked.insert(place, row.action.clone());
     }
     match item_of(pointer.clicked, widget::BUTTON) {
         Some(0) => intents.extend(press(view)),
@@ -485,6 +722,12 @@ mod tests {
         let mut ui = UiState::on(PageRef::Page("woodland".to_owned()));
         ui.tabs.insert(ui.page.clone(), 1);
         ui
+    }
+
+    /// Picks `action` on the tab `ui` shows.
+    fn pick(ui: &mut UiState, action: &str) {
+        let place = bench_list::place(ui);
+        ui.bench.picked.insert(place, action.to_owned());
     }
 
     fn view_of(sim: &Sim, ui: &UiState) -> WorkbenchView {
@@ -570,9 +813,8 @@ mod tests {
         }
         let mut ui = UiState::on(PageRef::Page("carpentry".to_owned()));
         let view = view_of(&sim, &ui);
-        let at = view.recipes.iter().position(|r| r.action == "carve_shaft");
-        let at = at.and_then(|at| u16::try_from(at).ok()).unwrap();
-        ui.selection.insert(ui.page.clone(), at);
+        assert!(view.place("carve_shaft").is_some());
+        pick(&mut ui, "carve_shaft");
         let detail = view_of(&sim, &ui).detail.unwrap();
         let input = &detail.inputs[0];
         assert_eq!(
@@ -601,9 +843,9 @@ mod tests {
     fn a_recipe_short_of_inputs_names_them_and_cant_start() {
         let sim = Sim::new(fixtures::tiny(), 1);
         let mut ui = saw_tab();
-        ui.selection.insert(ui.page.clone(), 1);
+        pick(&mut ui, "saw_plank_oak");
         let view = view_of(&sim, &ui);
-        assert_eq!(view.selected, 1);
+        assert_eq!(view.selected, Some(1));
         let detail = view.detail.clone().unwrap();
         assert_eq!(detail.action, "saw_plank_oak");
         assert!(detail.inputs[0].missing);
@@ -636,11 +878,11 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_past_the_list_picks_its_last() {
+    fn a_pick_the_tab_does_not_have_shows_its_first() {
         let sim = Sim::new(fixtures::tiny(), 1);
         let mut ui = saw_tab();
-        ui.selection.insert(ui.page.clone(), 40);
-        assert_eq!(view_of(&sim, &ui).selected, 1);
+        pick(&mut ui, "fell_birch");
+        assert_eq!(view_of(&sim, &ui).selected, Some(0));
         assert_eq!(view_of(&sim, &UiState::default()), WorkbenchView::default());
     }
 }

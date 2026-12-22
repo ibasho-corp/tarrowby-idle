@@ -77,7 +77,12 @@ pub fn paint(
     let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
     let tabs = layout.tabs;
     kit.tabs(named, (tabs.x, tabs.y), tabs.x + tabs.w);
-    search(&mut kit, view, layout.search);
+    search(
+        &mut kit,
+        (&view.search, view.searching),
+        layout.search,
+        SEARCH_BOX,
+    );
     kit.drawer(layout.drawer);
     foot(&mut kit, view, layout.foot);
     let first = usize::from(scroll.first) * usize::from(view.cols);
@@ -119,20 +124,21 @@ pub fn paint(
     }
 }
 
-/// The search box: its words, a caret while it takes typing.
-fn search(kit: &mut Kit<'_>, view: &BankView, at: PxRect) {
-    let (rim, ink) = if view.searching {
+/// The search box over `at`, the `BUTTON` hit `item`: its words, a caret
+/// while it takes typing.
+pub fn search(kit: &mut Kit<'_>, (words, typing): (&str, bool), at: PxRect, item: u32) {
+    let (rim, ink) = if typing {
         (Rim::Picked, Ink::Parchment)
     } else {
         (Rim::Empty, Ink::Dim)
     };
     kit.tray(at, rim);
-    let caret = if view.searching { CARET } else { "" };
-    let words = format!("{}{caret}", view.search);
+    let caret = if typing { CARET } else { "" };
+    let words = format!("{words}{caret}");
     let words = kit.fitted(Face::Note, &words, at.w - 2 * S3);
     let y = kit.middle(Face::Note, at);
     kit.text(Face::Note, &words, at.x + S3, y, ink);
-    kit.buf.hit(at, widget::BUTTON, SEARCH_BOX);
+    kit.buf.hit(at, widget::BUTTON, item);
 }
 
 /// The drawer's foot: the slots used and their meter, and the value.

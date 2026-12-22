@@ -12,7 +12,7 @@ use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
 use crate::text::Text;
 
 /// A share in words (`5.4%`).
-fn share(m: Mult, fmt: &Fmt) -> String {
+pub fn share(m: Mult, fmt: &Fmt) -> String {
     fmt.chance(m.0.saturating_mul(CHANCE_SCALE / Mult::SCALE))
 }
 

@@ -30,12 +30,11 @@ use rules::state::{Rarity, StackKey};
 use rules::units::Ql;
 use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
-use shuyi::prelude::{Ctx, FrameInput, Rect};
+use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
-use shuyi::ui::widgets::name_entry::{NameBox, NameEvent, NameRules};
 
-use crate::Data;
+use super::search::{SEARCH_W, SearchBox};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen};
 use crate::shell::layout::Region;
@@ -43,7 +42,6 @@ use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
 use crate::skin::space::{GAP, MARGIN, S1, S2, S3, TAB};
 use crate::skin::{ql_band, widget};
-use crate::stages::Action;
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
@@ -53,10 +51,6 @@ pub const SLOT_W: i32 = 10;
 pub const SLOT_H: i32 = 5;
 /// The width of the sheet beside the grid, in pixels.
 pub const SHEET_W: i32 = 332;
-/// The search box's width in pixels.
-const SEARCH_W: i32 = 200;
-/// The longest search.
-const SEARCH_MAX: usize = 24;
 
 /// The tabs' ids, in order: everything, then by the kind of item.
 // check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
@@ -99,10 +93,8 @@ impl Do {
 /// The bank page's own state in the shell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BankUi {
-    /// The search typed.
-    pub query: String,
-    /// The search box, while it takes typing.
-    pub typing: Option<NameBox>,
+    /// The search box.
+    pub search: SearchBox,
     /// The slot picked.
     pub picked: Option<Holding>,
     /// The slot whose item menu is open.
@@ -608,7 +600,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     // The tab picked is a place among those shown; its kind is in `TABS`.
     let tab = ui.tab().min(u8::try_from(tabs.len() - 1).unwrap_or(0));
     let kind = tabs[usize::from(tab)];
-    let query = bank_ui.query.to_lowercase();
+    let query = bank_ui.search.query.to_lowercase();
     let name_of = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
     let all = held(sim);
     let total: u64 = all
@@ -644,12 +636,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let used = (sim.world.bank.used(), sim.world.bank.slots);
     let ctx = text.ctx();
     let cols = layout.cols();
-    let searching = bank_ui.typing.is_some();
-    let search = match &bank_ui.typing {
-        Some(typing) => typing.name().to_owned(),
-        None if bank_ui.query.is_empty() => text.get("bank.search_hint"),
-        None => bank_ui.query.clone(),
-    };
+    let searching = bank_ui.search.typing.is_some();
+    let search = bank_ui.search.words(|| text.get("bank.search_hint"));
     let whole = tab == 0 && query.is_empty();
     let empty = slots.is_empty().then(|| {
         text.get(if query.is_empty() {
@@ -966,14 +954,6 @@ fn see(ui: &mut UiState, holding: Holding) {
     }
 }
 
-/// Opens the search box on the search typed.
-fn open_search(ui: &mut UiState) {
-    ui.bank.typing = Some(NameBox::new(
-        &ui.bank.query,
-        NameRules::new(SEARCH_MAX).with_digits(true),
-    ));
-}
-
 /// What `what` asks of slot `n`, as intents.
 fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
     let Some(slot) = view.slot(n) else {
@@ -1043,22 +1023,14 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     if let Some(tab) = hit(p.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(0)));
     }
-    // A click anywhere but on the search box ends its typing: what was
-    // typed stays the search.
-    if p.pressed
-        && p.over
-            .is_none_or(|h| (h.widget, h.item) != (widget::BUTTON, SEARCH_BOX))
-    {
-        ui.bank.typing = None;
-    }
+    ui.bank.search.pointer(p, SEARCH_BOX);
     match p
         .clicked
         .filter(|h| h.widget == widget::BUTTON)
         .map(|h| h.item)
     {
-        Some(SEARCH_BOX) => open_search(ui),
+        Some(SEARCH_BOX) | None => {}
         Some(n) => intents.extend(press(view, ui, n.saturating_sub(1))),
-        None => {}
     }
     intents
 }
@@ -1089,29 +1061,6 @@ pub fn menu_at(view: &BankView, ui: &mut UiState, n: u16) {
     if let Some(slot) = view.slot(n) {
         see(ui, slot.holding);
         ui.bank.menu = Some(slot.holding);
-    }
-}
-
-/// Types into the search box, if it is open: `Done` keeps the search, the
-/// box's cancel clears it.
-pub fn type_search(ui: &mut UiState, input: &FrameInput<Action>, ctx: &mut Ctx<Data>) {
-    let Some(typing) = &mut ui.bank.typing else {
-        return;
-    };
-    let before = ui.bank.query.clone();
-    match typing.handle(input, ctx) {
-        NameEvent::Open => ui.bank.query = typing.name().to_owned(),
-        NameEvent::Done => {
-            ui.bank.query = typing.name().to_owned();
-            ui.bank.typing = None;
-        }
-        NameEvent::Cancel => {
-            ui.bank.query.clear();
-            ui.bank.typing = None;
-        }
-    }
-    if ui.bank.query != before {
-        ui.scrolls.remove(&ui.page);
     }
 }
 
