@@ -148,6 +148,7 @@
         makes: [
             "Makes 4 × Birch plank",
         ],
+        food: None,
         locked: None,
         toward: None,
         button: (

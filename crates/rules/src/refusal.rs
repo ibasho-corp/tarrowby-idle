@@ -2,7 +2,7 @@
 //! command changes nothing.
 
 use crate::content::kinds::action::Req;
-use crate::ids::{ItemId, ProjectId, ToolKind};
+use crate::ids::{ItemId, ProjectId, TagId, ToolKind};
 use crate::units::Coins;
 
 /// Why a command was refused.
@@ -16,6 +16,8 @@ pub enum Refusal {
     NoTool(ToolKind),
     /// An input is missing.
     NoInputs(ItemId),
+    /// An input that takes any of a kind is missing.
+    NoneOf(TagId),
     /// The station isn't built.
     NoStation(ProjectId),
     /// The action needs an item to work on.

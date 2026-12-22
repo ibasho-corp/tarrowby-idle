@@ -3,6 +3,32 @@
         title: "title.name",
         rows: [
             (
+                kind: Fixed,
+                id: "bank",
+                icon: (
+                    id: "page.bank",
+                    ink: None,
+                ),
+                name: "Bank",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+            ),
+            (
+                kind: Fixed,
+                id: "shop",
+                icon: (
+                    id: "page.shop",
+                    ink: None,
+                ),
+                name: "Shop",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+            ),
+            (
                 kind: Group,
                 id: "gathering",
                 icon: (
@@ -29,32 +55,6 @@
                 )),
                 open: None,
                 current: true,
-                active: false,
-            ),
-            (
-                kind: Fixed,
-                id: "bank",
-                icon: (
-                    id: "page.bank",
-                    ink: None,
-                ),
-                name: "Bank",
-                level: None,
-                open: None,
-                current: false,
-                active: false,
-            ),
-            (
-                kind: Fixed,
-                id: "shop",
-                icon: (
-                    id: "page.shop",
-                    ink: None,
-                ),
-                name: "Shop",
-                level: None,
-                open: None,
-                current: false,
                 active: false,
             ),
             (
@@ -135,6 +135,7 @@
         idle: "Nothing running: pick something to do",
         stopped: None,
         menu: "Menu",
+        meal: None,
     ),
     page: Cards((
         tabs: [

@@ -196,6 +196,36 @@ pub fn with_finds() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("finds.ron", FINDS)])
 }
 
+/// A file beside [`TINY`]: foods of one value each, and a stew.
+pub const FOOD: &str = r#"(
+    items: [
+        (id: "bread", stack: true, weight: "1kg", value: "9i", icon: "bread", food: (lasts: "30m", carbs: "100%")),
+        (id: "steak", stack: true, weight: "1kg", value: "9i", icon: "steak", food: (lasts: "30m", protein: "100%")),
+        (id: "nuts", stack: true, weight: "1kg", value: "9i", icon: "nuts", food: (lasts: "30m", fat: "100%")),
+        (id: "greens", stack: true, weight: "1kg", value: "9i", icon: "greens", food: (lasts: "30m", vitamins: "100%")),
+        (id: "stew", stack: true, weight: "1kg", value: "9i", icon: "stew",
+         food: (lasts: "30m", complexity: 4, carbs: "30%", protein: "40%", vitamins: "30%")),
+    ],
+    actions: [
+        (id: "sieve_stew", skill: "carpentry", kind: Make, tab: "saw", time: "5s", difficulty: "1",
+         base_gain: "0.03", inputs: [Item(item: "stew", count: 2)], outputs: [(item: "greens")]),
+    ],
+    text: {
+        "action.sieve_stew": "Sieve a stew",
+        "item.bread": "Bread", "item.bread.about": "Bread.",
+        "item.steak": "Steak", "item.steak.about": "Steak.",
+        "item.nuts": "Nuts", "item.nuts.about": "Nuts.",
+        "item.greens": "Greens", "item.greens.about": "Greens.",
+        "item.stew": "Stew", "item.stew.about": "Stew.",
+    },
+)"#;
+
+/// The tiny content with [`FOOD`], built.
+#[must_use]
+pub fn with_food() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("food.ron", FOOD)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

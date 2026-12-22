@@ -131,6 +131,7 @@ impl Sink for AwayReport {
             | Event::Improved { .. }
             | Event::Damaged { .. }
             | Event::Spark { .. }
+            | Event::MealOver { .. }
             // Player commands: never while away.
             | Event::Sold { .. }
             | Event::Bought { .. }

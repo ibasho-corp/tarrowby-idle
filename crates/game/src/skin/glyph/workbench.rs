@@ -425,6 +425,15 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         r.y + r.h / 2 - 28,
         Rect::new(x, r.y + r.h / 2 + 6, right - x, BAR),
     );
+    // What a meal of it is, over how it goes.
+    let (top, bar) = match &d.food {
+        Some(food) => {
+            let food = kit.fitted(Face::Note, food, right - x);
+            kit.text(Face::Note, &food, x, top - 14, Ink::Moss);
+            (top + 12, Rect::new(bar.x, bar.y + 10, bar.w, bar.h))
+        }
+        None => (top, bar),
+    };
     let fam = &d.plan.familiarity;
     let meter = Rect::new(bar.x, bar.y + 2, bar.w, METER);
     if d.active {
@@ -439,6 +448,7 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         let why = kit.fitted(Face::Action, why, right - x);
         let y = match d.toward {
             Some(_) => top,
+            None if d.food.is_some() => top,
             None => kit.middle(Face::Action, r),
         };
         kit.text(Face::Action, &why, x, y, Ink::Danger);

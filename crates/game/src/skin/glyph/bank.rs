@@ -35,6 +35,8 @@ const MENU_W: i32 = 272;
 const MENU_HEAD: i32 = 48;
 /// The picked item's tray, its icon at six times its size in it.
 const LARGE: i32 = 112;
+/// A food's: at four times its size.
+const SMALL: i32 = 72;
 /// The icon on the whole bank's sheet.
 // check-text: not player text, an icon's id
 const CHEST: &str = "page.bank";
@@ -196,11 +198,12 @@ fn sheet_head(
     icon: (&str, Rim),
     (name, line, about): (&str, &str, &str),
     r: PxRect,
+    side: i32,
 ) -> i32 {
-    let tray = Rect::new(r.x + (r.w - LARGE) / 2, r.y + 38, LARGE, LARGE);
+    let tray = Rect::new(r.x + (r.w - side) / 2, r.y + 38, side, side);
     kit.item(icon.0, false, tray, icon.1);
     let w = r.w - 2 * PAD;
-    let mut y = tray.y + LARGE + S1;
+    let mut y = tray.y + side + S1;
     // A long name takes the smaller face before it is cut.
     let face = if kit.width(Face::Head, name) <= w {
         Face::Head
@@ -251,7 +254,18 @@ pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) ->
 // check-text: not a data name, the view's words in the player's language
 fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let icon = (picked.icon.id.as_str(), Rim::of_rarity(picked.rarity));
-    let y = sheet_head(kit, icon, (&picked.name, &picked.kind, &picked.about), r);
+    // Food says more, and has more buttons: its picture gives way.
+    let side = if picked.buttons.len() > 4 {
+        SMALL
+    } else {
+        LARGE
+    };
+    let words = (
+        picked.name.as_str(),
+        picked.kind.as_str(),
+        picked.about.as_str(),
+    );
+    let y = sheet_head(kit, icon, words, r, side);
     // The quality first, struck beside its number.
     let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
     let at = kit.middle(Face::Note, line);
@@ -259,18 +273,19 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let x = line.x + line.w - kit.width(Face::Body, &picked.ql) - 22;
     let at = kit.middle(Face::Body, line);
     kit.quality_in(Face::Body, picked.ql_band, &picked.ql, (x, at), Ink::Script);
-    let buttons = r.y + r.h - 2 * BUTTON - S2 - S3;
+    let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
+    let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
     let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 };
     facts(kit, &picked.facts, r, y + LINE, foot);
     if let Some(kept) = &picked.kept {
         kit.text_center(Face::Note, kept, r, foot + S1, Ink::ScriptDanger);
     }
-    // Two by two.
+    // Two by two, the third pair first: eating is what food is for.
     let w = (r.w - 2 * PAD - S2) / 4 * 2;
     for (i, b) in (0..).zip(&picked.buttons) {
         let at = Rect::new(
             r.x + PAD + (i % 2) * (w + S2),
-            buttons + (i / 2) * (BUTTON + S2),
+            buttons + (i / 2 + rows - 2) % rows * (BUTTON + S2),
             w,
             BUTTON,
         );
@@ -283,7 +298,7 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
 // check-text: not a data name, the view's words in the player's language
 fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
     let words = (view.name.as_str(), "", view.about.as_str());
-    let y = sheet_head(kit, (CHEST, Rim::Common), words, r);
+    let y = sheet_head(kit, (CHEST, Rim::Common), words, r, LARGE);
     let y = facts(kit, &view.facts, r, y, r.y + r.h - KEY_H) + S2;
     key(kit, view, r, y);
 }

@@ -202,8 +202,7 @@ fn work_shows_its_gains_as_toasts_and_floaters_and_the_log_keeps_them() {
         .enumerate()
         .find(|(_, r)| r.id == "log")
         .unwrap();
-    let (x, y) = centre(hit_of(&h, widget::SIDEBAR, u32::try_from(i).unwrap()));
-    h.click(x, y);
+    crate::click_hit(&mut h, widget::SIDEBAR, u32::try_from(i).unwrap());
     let PageView::Log(log) = view(&h).page else {
         panic!("{:?}", view(&h).page)
     };

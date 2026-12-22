@@ -30,6 +30,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
+use crate::body;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
@@ -398,6 +399,7 @@ fn engage(
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     sim.world.activity = Activity::Fighting(Box::new(fight));
+    body::top_up(sim, sink);
     Ok(())
 }
 
@@ -536,6 +538,8 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         }
         After::Died(creature) => die(&content, &mut sim.world, creature, sink),
     }
+    // A drop that may be eaten, if there was no meal.
+    body::top_up(sim, sink);
 }
 
 /// One firing of the fight's clocks.
@@ -624,7 +628,7 @@ fn die(content: &Content, world: &mut World, creature: CreatureId, sink: &mut dy
         }
     }
     world.body.wounds = Ql::ZERO;
-    crate::body::wound(content, world, tuning.wounds_after_death);
+    body::wound(content, world, tuning.wounds_after_death);
     world.stats.deaths = world.stats.deaths.saturating_add(1);
     sink.push(Event::Combat(CombatEvent::Died { creature }));
     sink.push(Event::Stopped {

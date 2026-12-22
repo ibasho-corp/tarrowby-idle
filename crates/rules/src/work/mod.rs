@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use shuyi_core::timer::Countdown;
 
+use crate::body;
 use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
@@ -33,7 +34,7 @@ use crate::sim::Sim;
 use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 
-use crate::units::Mult;
+use crate::units::{Mult, Pts, mul_div};
 
 use gain::Gains;
 
@@ -136,6 +137,7 @@ pub(crate) fn start(
         done: 0,
         step: None,
     });
+    body::top_up(sim, sink);
     Ok(())
 }
 
@@ -162,6 +164,7 @@ fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
     match *refusal {
         Refusal::NoTool(kind) => broke.map_or(StopReason::NoTool(kind), StopReason::ToolBroke),
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
+        Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
         Refusal::BankFull => StopReason::BankFull,
         _ => StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
     }
@@ -193,7 +196,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Working(work) = &sim.world.activity else {
         return;
     };
-    let (action, target) = (work.action, work.target);
+    let (action, target, length) = (work.action, work.target, work.timer.length());
     let content = Arc::clone(&sim.content);
     let def = content.actions.get(action);
     // 1. (Start refused an id the plan refuses: never here.)
@@ -239,6 +242,20 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
             pre_tool: plan.pre_tool.1,
         }
     };
+    // A meal eaten or ended since it started changed the next attempt's
+    // length, not this one's: skill is gained for the time it took.
+    let for_its_time = |p: Pts| {
+        let by = mul_div(
+            u64::from(p.0),
+            u64::from(length),
+            u64::from(plan.steps.max(1)),
+        );
+        Pts(u32::try_from(by).unwrap_or(u32::MAX))
+    };
+    let gains = Gains {
+        skill: for_its_time(gains.skill),
+        pre_tool: for_its_time(gains.pre_tool),
+    };
     gain::award(&content, world, def.skill, plan.tool_skill, gains, sink);
     // 9.
     familiarity::add(world, action);
@@ -249,6 +266,8 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         }
         _ => None,
     };
+    // A meal cooked, if there was none.
+    body::top_up(sim, sink);
     // 11.
     next(sim, action, broke, room, sink);
 }

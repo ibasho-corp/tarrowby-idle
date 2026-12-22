@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
-use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, ToolKind};
+use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
 use crate::state::{ImproveStep, Rarity, StackKey};
 use crate::units::{Pts, Ql, Steps};
 use crate::{combat, farm, projects, ranch, tracks};
@@ -109,6 +109,11 @@ pub enum Event {
         /// Its quality.
         ql: Ql,
     },
+    /// A meal ended, and nothing was there to eat next.
+    MealOver {
+        /// What it was.
+        item: ItemId,
+    },
     /// The activity stopped by itself.
     Stopped {
         /// Why.
@@ -157,6 +162,8 @@ pub enum Event {
 pub enum StopReason {
     /// An input ran out.
     OutOfInputs(ItemId),
+    /// An input that takes any of a kind ran out.
+    OutOfAny(TagId),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
     /// The tool broke and no other of its kind is owned.

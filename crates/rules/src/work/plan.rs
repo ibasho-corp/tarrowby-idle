@@ -7,10 +7,11 @@
 use std::cmp::Reverse;
 
 use crate::bank_cmd;
+use crate::body;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
-use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId};
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::loot;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -154,7 +155,8 @@ impl Sim {
         let parts = Parts::of(content, world, def, hand, fam);
         let eff = parts.eff();
         let margin = check::margin(eff, def.difficulty);
-        let chance = check::chance_of(content, world, def, margin);
+        let unfed = check::chance_of(content, world, def, margin);
+        let chance = check::fed(content, world, def, unfed);
         let pre_margin = check::margin(parts.pre_tool(), def.difficulty);
         let pre_chance = check::chance_of(content, world, def, pre_margin);
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
@@ -175,11 +177,12 @@ impl Sim {
                 .fail_gain
                 .unwrap_or(content.skills.get(def.skill).fail_gain),
         };
-        let gain = gain::per_attempt(core, &basis, chance, true, &[]);
-        let gain_fail = gain::per_attempt(core, &basis, chance, false, &[]);
+        let fed = [body::more(body::gives(content, world).gain)];
+        let gain = gain::per_attempt(core, &basis, unfed, true, &fed);
+        let gain_fail = gain::per_attempt(core, &basis, unfed, false, &fed);
         let pre_tool = (
-            gain::per_attempt(core, &basis, pre_chance, true, &[]),
-            gain::per_attempt(core, &basis, pre_chance, false, &[]),
+            gain::per_attempt(core, &basis, pre_chance, true, &fed),
+            gain::per_attempt(core, &basis, pre_chance, false, &fed),
         );
         Ok(Plan {
             action,
@@ -193,7 +196,7 @@ impl Sim {
             gain_fail,
             gain_per_hour: per_hour(chance, gain, gain_fail, steps),
             made_per_hour_milli: made_per_hour_milli(content, def, chance, steps),
-            stars: gain::stars(core, chance, parts.skill),
+            stars: gain::stars(core, unfed, parts.skill),
             tool: tool.map(|(id, _)| id),
             takes,
             missing,
@@ -236,7 +239,7 @@ fn take_inputs(
                 } else {
                     best_instances(sim, bank, kept, item, count, min_ql)
                 };
-                (picked, item)
+                (picked, Refusal::NoInputs(item))
             }
             Input::Tag { tag, count, min_ql } => {
                 let pin = sim.world.settings.pin(action, tag);
@@ -261,11 +264,11 @@ fn take_inputs(
                     .into_iter()
                     .chain(instances)
                     .reduce(|best, t| if t.ql > best.ql { t } else { best });
-                (picked, item_of_tag(&sim.content, tag))
+                (picked, Refusal::NoneOf(tag))
             }
         };
         let Some(take) = picked else {
-            missing.push(Refusal::NoInputs(lacking));
+            missing.push(lacking);
             continue;
         };
         match &take.from {
@@ -319,16 +322,6 @@ fn best_instances(
         count,
         ql: Ql(u32::try_from(avg).unwrap_or(u32::MAX)),
     })
-}
-
-/// The item a missing tag input names: the tag's first item.
-fn item_of_tag(content: &Content, tag: TagId) -> ItemId {
-    content
-        .items_with_tag
-        .get(&tag)
-        .and_then(|items| items.first())
-        .copied()
-        .unwrap_or(ItemId(0))
 }
 
 /// The weighted average quality of `takes`, floored; none without inputs.

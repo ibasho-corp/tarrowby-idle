@@ -1,5 +1,6 @@
 //! The sidebar's view (architecture §13.5): the game's name, the content's
-//! groups as folding headers with their pages under them, the fixed pages,
+//! groups as folding headers with their pages under them, the fixed pages
+//! (the bank and the shop over them, the rest under),
 //! and the characteristics' sets at its foot.
 //!
 //! A page shows once it has something to do: a page of actions once a
@@ -208,8 +209,13 @@ fn pages_of(sim: &Sim, group: GroupId) -> Vec<PageId> {
     pages.into_iter().map(|(_, _, id)| id).collect()
 }
 
-/// The sidebar's rows: each group with a page showing, its pages under it
-/// unless it is in `folded`, then the fixed pages.
+/// How many of the fixed pages stand over the groups: the bank and the shop,
+/// which every page's work comes back to, never scrolled away at first.
+const ON_TOP: usize = 2;
+
+/// The sidebar's rows: the bank and the shop; each group with a page
+/// showing, its pages under it unless it is in `folded`; then the other
+/// fixed pages.
 pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
     let mut groups: Vec<(u16, &str, GroupId)> = sim
         .content
@@ -218,7 +224,8 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
         .map(|(id, g)| (g.sort, g.id.as_str(), id))
         .collect();
     groups.sort_unstable();
-    let mut rows = Vec::new();
+    let mut fixed = PageRef::FIXED.into_iter().map(RowRef::Fixed);
+    let mut rows: Vec<RowRef> = fixed.by_ref().take(ON_TOP).collect();
     for (_, name, group) in groups {
         let pages = pages_of(sim, group);
         if pages.is_empty() {
@@ -229,7 +236,7 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
             rows.extend(pages.into_iter().map(RowRef::Page));
         }
     }
-    rows.extend(PageRef::FIXED.into_iter().map(RowRef::Fixed));
+    rows.extend(fixed);
     rows
 }
 
@@ -394,10 +401,10 @@ mod tests {
         assert_eq!(
             ids(&sim, &all),
             [
-                "group gathering",
-                "page woodland",
                 "fixed bank",
                 "fixed shop",
+                "group gathering",
+                "page woodland",
                 "fixed log",
                 "fixed settings"
             ]
@@ -425,7 +432,7 @@ mod tests {
         // Raising the skill unlocks them again.
         let woodcutting = skill(&sim, "woodcutting");
         sim.world.skills[woodcutting] = Pts::points(90);
-        assert_eq!(ids(&sim, &rows(&sim, &BTreeSet::new()))[1], "page woodland");
+        assert_eq!(ids(&sim, &rows(&sim, &BTreeSet::new()))[3], "page woodland");
     }
 
     #[test]
@@ -433,7 +440,7 @@ mod tests {
         let sim = sim();
         let folded = BTreeSet::from(["gathering".to_owned()]);
         let rows = rows(&sim, &folded);
-        assert_eq!(ids(&sim, &rows)[..2], ["group gathering", "fixed bank"]);
+        assert_eq!(ids(&sim, &rows)[2..4], ["group gathering", "fixed log"]);
     }
 
     #[test]
@@ -490,13 +497,13 @@ mod tests {
             &fmt,
         );
         assert_eq!(view.title, ctx.text("title.name"));
-        let woodland = &view.rows[1];
+        assert_eq!(view.rows[0].kind, RowKind::Fixed);
+        assert_eq!(view.rows[0].name, ctx.text("page.bank"));
+        let woodland = &view.rows[3];
         assert_eq!(woodland.name, "Woodland");
         assert!(woodland.current && woodland.active);
-        assert_eq!(view.rows[0].open, Some(true));
-        assert_eq!(view.rows[0].name, "Gathering");
-        assert_eq!(view.rows[2].kind, RowKind::Fixed);
-        assert_eq!(view.rows[2].name, ctx.text("page.bank"));
+        assert_eq!(view.rows[2].open, Some(true));
+        assert_eq!(view.rows[2].name, "Gathering");
         assert_eq!(view.chars.len(), 2);
     }
 

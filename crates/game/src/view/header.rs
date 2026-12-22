@@ -12,6 +12,8 @@ use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
+use crate::pages::bank::Fact;
+use crate::pages::food;
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -22,6 +24,22 @@ pub const MENU: u32 = 1;
 pub const STOP: u32 = 2;
 /// The item of the coins, whose hint says what they are worth.
 pub const COINS: u32 = 3;
+/// The item of the meal, whose slip says what it gives.
+pub const MEAL: u32 = 4;
+
+/// The meal the character is on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct MealView {
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// How long it still lasts.
+    pub left: String,
+    /// What it gives, a line each.
+    pub facts: Vec<Fact>,
+}
 
 /// A page's lead skill in the header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -103,6 +121,8 @@ pub struct HeaderView {
     pub stopped: Option<String>,
     /// The words of the Menu button.
     pub menu: String,
+    /// The meal the character is on, if any.
+    pub meal: Option<MealView>,
 }
 
 /// The header of `sim`'s world on page `page`.
@@ -140,7 +160,21 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         idle: text.get("shell.idle"),
         stopped: None,
         menu: text.get("shell.menu"),
+        meal: meal(sim, text, fmt),
     }
+}
+
+/// The meal of `sim`'s character, if it is on one.
+fn meal(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<MealView> {
+    let meal = sim.world.body.meal.as_ref()?;
+    let def = sim.content.items.get(meal.item);
+    let food = def.food.as_ref()?;
+    Some(MealView {
+        icon: IconRef::new(def.icon.clone()),
+        name: text.get(&format!("item.{}", def.id)),
+        left: fmt.duration_steps(u64::from(meal.left.remaining())),
+        facts: food::facts(&sim.content, food, meal.ql, text, fmt),
+    })
 }
 
 /// The strip of what `timer` has done and has left.

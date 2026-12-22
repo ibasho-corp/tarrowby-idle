@@ -356,7 +356,7 @@ impl Sink for Log {
             Event::Stopped { why } => {
                 let why = match why {
                     StopReason::UntilMet => return,
-                    StopReason::OutOfInputs(_) => "out_of_inputs",
+                    StopReason::OutOfInputs(_) | StopReason::OutOfAny(_) => "out_of_inputs",
                     StopReason::NoTool(_) | StopReason::ToolBroke(_) => "tool_broke",
                     StopReason::BankFull => "bank_full",
                     StopReason::Died => "died",

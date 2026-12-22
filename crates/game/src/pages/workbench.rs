@@ -119,6 +119,8 @@ pub struct RecipeDetail {
     pub uses: Vec<(IconRef, String, Place)>,
     /// What a success makes (`3-4 × Birch plank`).
     pub makes: Vec<String>,
+    /// What a meal of it is, in a line, for a dish.
+    pub food: Option<String>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
     /// How far the player's skill is toward the level it needs, when that
@@ -335,10 +337,7 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
 
 /// Whether `def` takes `item`, by itself or by its kind.
 pub fn takes(sim: &Sim, def: &ActionDef, item: rules::ItemId) -> bool {
-    def.inputs.iter().any(|input| match input {
-        Input::Item { item: own, .. } => *own == item,
-        Input::Tag { tag, .. } => sim.content.items.get(item).tags.contains(tag),
-    })
+    def.uses_up(&sim.content, item)
 }
 
 /// The work that takes what `def` makes, in the pages' order.
@@ -408,6 +407,10 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             .station
             .map(|p| text.get(&format!("project.{}", content.projects.get(p).id))),
         makes,
+        food: def.outputs.first().and_then(|o| {
+            let food = content.items.get(o.item).food.as_ref()?;
+            Some(super::food::short(content, food, text, fmt))
+        }),
         uses: uses(sim, def, text),
         button: ButtonView {
             label: text.get(if active { "pages.stop" } else { "pages.start" }),

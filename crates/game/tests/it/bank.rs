@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use game::pages::bank::{BankView, SlotMark};
+use game::pages::bank::{BankView, Do, SlotMark};
 use game::pages::shop::{BUY, CANCEL, ShopView};
 use game::session::Session;
 use game::shell::Shell;
@@ -337,7 +337,7 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     assert!(worth[0].coins.is_some());
     // No tab for a kind of item the game has none of yet.
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(tabs, ["all", "materials", "tools"]);
+    assert_eq!(tabs, ["all", "materials", "tools", "food"]);
     // A tab with nothing in it says so, and no longer shows the whole.
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.session_mut().sim.world.bank.instances.clear();
@@ -393,10 +393,13 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
         icons,
         [
             "item.crude_carving_knife",
+            "item.crude_cooking_pot",
             "item.crude_fishing_rod",
+            "item.crude_frying_pan",
             "item.crude_hammer",
             "item.crude_hatchet",
             "item.crude_pickaxe",
+            "item.crude_quern",
             "item.crude_saw",
             "item.crude_shovel",
             "item.crude_sickle",
@@ -411,6 +414,50 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
         let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
         h.click(x, y);
         assert_eq!(free(&h).len(), left);
+    }
+}
+
+/// Eat eats one and its meal shows in the header; another asks first while
+/// much of it is left; Auto-eat turns on and off.
+#[test]
+fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
+    let mut h = on(&PageRef::Bank);
+    let session = h.screen_mut::<Shell>().unwrap().session_mut();
+    let content = session.sim.content.clone();
+    let stew = content.items.find("meat_stew").unwrap().0;
+    session
+        .sim
+        .world
+        .grant(&content, stew, 3, rules::Ql(500_000));
+    h.steps(1);
+    let at = |h: &H| {
+        let slots = bank(h).slots;
+        slots.iter().position(|s| s.item == "meat_stew").unwrap()
+    };
+    let press = |h: &mut H, what: Do| {
+        let n = Do::ALL.iter().position(|d| *d == what).unwrap();
+        let (x, y) = centre(h, widget::BUTTON, 1 + n);
+        h.click(x, y);
+    };
+    let (x, y) = centre(&h, widget::SLOT, at(&h));
+    h.click(x, y);
+    assert_eq!(bank(&h).detail.unwrap().buttons.len(), 6);
+    assert!(shell(&h).view().header.meal.is_none());
+    press(&mut h, Do::Eat);
+    let meal = shell(&h).view().header.meal.clone().expect("a meal");
+    assert!(meal.name.contains("stew") && !meal.facts.is_empty());
+    assert_eq!(bank(&h).slots[at(&h)].count, "2");
+    // A second one asks, and nothing is eaten until it is answered.
+    press(&mut h, Do::Eat);
+    assert!(shell(&h).view().modal.is_some());
+    assert_eq!(bank(&h).slots[at(&h)].count, "2");
+
+    let shell_ = h.screen_mut::<Shell>().unwrap();
+    shell_.ui_mut().modal = None;
+    h.steps(1);
+    for on in [true, false] {
+        press(&mut h, Do::AutoEat);
+        assert_eq!(bank(&h).slots[at(&h)].auto_eat, Some(on));
     }
 }
 

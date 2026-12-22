@@ -1400,7 +1400,7 @@ impl Screen<Data> for Shell {
 `stages::tools()` adds `.with_scene::<Shell, ShellView>("idle shell", |s| (String::new(), s.view.clone()))`
 so `play.ron` reads `/scene/data/...`. Cheat channels (tools builds only), read through
 `ctx.debug_view.on()` (explicit ids only, never `all`): `cheat_away_1h`, `cheat_kit_slice`
-(grants the slice's tools and inputs), `cheat_skill_50`, `cheat_sell_tools`; and `click_<widget>_<item>` (clicks parted by
+(grants the slice's tools and inputs), `cheat_skill_50`, `cheat_sell_tools`, `cheat_feast`; and `click_<widget>_<item>` (clicks parted by
 `__`, one a frame: `click_sidebar_bank__right_slot_0`), until scripts can click (engine 3472).
 
 ### 13.5 Console and layout
