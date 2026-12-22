@@ -15,8 +15,14 @@ use shuyi::ui::input::PointerInput;
 
 use crate::session::Session;
 use crate::skin::widget;
+use crate::text::Text;
 use crate::view::ShellView;
 use crate::view::sidebar::RowKind;
+
+use super::intent::ModalOpen;
+use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
+use super::state::UiState;
+use super::toasts::Part;
 
 /// An hour away: one `Away` of 3,600 seconds, caught up over the next
 /// frames.
@@ -38,6 +44,11 @@ pub const SKILL_50: &str = "cheat_skill_50";
 /// the widget is a right-click (`click_right_slot_0`).
 // check-text: not player text, a debug channel's id
 pub const CLICK: &str = "click_";
+
+/// What a channel that opens something over the page starts with, for a
+/// picture of it (`scripts/gallery.sh`), playing nothing: [`show`].
+// check-text: not player text, a debug channel's id
+pub const SHOW: &str = "show_";
 
 /// Every cheat channel's id.
 pub const ALL: [&str; 3] = [AWAY_1H, KIT_SLICE, SKILL_50];
@@ -168,6 +179,53 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     }
 }
 
+/// Opens over the page what the channel `id` names, on the first action of
+/// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
+/// notice) or `show_toasts` (one toast of each kind that fits).
+// check-text: not player text, debug channels' ids and text keys
+pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
+    let Some((action, def)) = sim.content.actions.iter().next() else {
+        return;
+    };
+    let item = sim.content.items.iter().next();
+    let item = item.map_or_else(String::new, |(_, item)| {
+        text.get(&format!("item.{}", item.id))
+    });
+    match id.strip_prefix(SHOW) {
+        Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
+            title: text.get("title.new_game"),
+            question: text.get("title.replace"),
+            then: Command::Away { seconds: 0 },
+        }))),
+        Some("quantity") => ui.open(ModalOpen::Quantity(QuantityOpen {
+            title: text.get(&format!("action.{}", def.id)),
+            count: 25,
+            max: 100,
+            then: QuantityFor::Start(action),
+        })),
+        Some("full") => ui.open(ModalOpen::StorageFull),
+        Some("toasts") => {
+            for part in [
+                Part::Got {
+                    item: item.clone(),
+                    count: 7,
+                    ql_sum: 7 * 312_000,
+                },
+                Part::Level {
+                    skill: text.get("skill.woodcutting"),
+                    level: 20,
+                },
+                Part::Coins(1_250),
+                Part::Rare(1, item.clone()),
+                Part::Broke(item),
+            ] {
+                ui.toasts.add(part);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
@@ -197,6 +255,25 @@ mod tests {
             ]
         );
         assert_eq!(clicks("cheat_away_1h"), []);
+    }
+
+    #[test]
+    fn a_show_channel_opens_what_it_names_and_changes_no_world() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let session = Session::new_game(ctx.game.own.clone(), 5);
+        let (sim, before) = (&session.sim, session.sim.hash());
+        let text = Text::over(&ctx, &sim.content.text);
+        let mut ui = UiState::default();
+        show(&mut ui, sim, &text, "show_toasts");
+        assert_eq!(ui.toasts.shown.len(), super::super::toasts::MAX_TOASTS);
+        assert!(ui.modal.is_none());
+        show(&mut ui, sim, &text, "show_quantity");
+        assert!(matches!(ui.modal, Some(ModalOpen::Quantity(_))));
+        show(&mut ui, sim, &text, "show_confirm");
+        assert!(matches!(ui.modal, Some(ModalOpen::Confirm(_))));
+        show(&mut ui, sim, &text, "show_full");
+        assert_eq!(ui.modal, Some(ModalOpen::StorageFull));
+        assert_eq!(sim.hash(), before);
     }
 
     #[test]

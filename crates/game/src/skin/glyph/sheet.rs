@@ -17,6 +17,9 @@ const COLUMN: i32 = 42;
 /// The gap after a column.
 const GAP: i32 = 2;
 
+/// Where a skill's name starts: past its icon's two cells and a gap.
+const NAME_AT: i32 = 3;
+
 /// One line of a column: a heading or a skill.
 enum Line<'a> {
     /// A group's name.
@@ -96,14 +99,14 @@ pub fn skill_line(
 ) {
     let indent = i32::from(skill.depth);
     let (x, y, end) = (r.cells.x + indent, r.cells.y, r.right());
-    if x + 2 >= end {
+    if x + NAME_AT >= end {
         return;
     }
     skin.icon(&skill.icon.id, None, x, y, look, buf);
     let level_at = end - cols(&skill.whole) - cols(&skill.decimals);
     print_to(
         buf,
-        x + 2,
+        x + NAME_AT,
         y,
         level_at - 1,
         &skill.name,
@@ -119,7 +122,7 @@ pub fn skill_line(
     );
     print_to(buf, at, y, end, &skill.decimals, look.ink(Ink::Dim));
     let px = r.px();
-    let from = (x + 2 - r.cells.x) * r.cell.0;
+    let from = (x + NAME_AT - r.cells.x) * r.cell.0;
     let foot = Rect::new(px.x + from, px.y + px.h - 1, (px.w - from).max(0), 1);
     skin.bar(foot, skill.level.micro, Level::SCALE, Ink::Moss, look, buf);
 }

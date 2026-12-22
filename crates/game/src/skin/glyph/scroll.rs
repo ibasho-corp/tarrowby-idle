@@ -24,7 +24,7 @@ const ARROW_PX: i32 = 5;
 /// The window on `page`'s list or grid from row `at`, the page laid out by
 /// `layout`; a page with no list is all shown.
 pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
-    let body = layout.page.inset(1);
+    let body = layout.page.framed();
     let (shown, of) = match page {
         PageView::Cards(view) => super::cards::rows(view, &body),
         PageView::Workbench(view) => super::workbench::rows(view, &body),

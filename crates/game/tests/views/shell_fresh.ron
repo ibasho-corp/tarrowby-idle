@@ -259,7 +259,7 @@
     )),
     scroll: (
         first: 0,
-        shown: 5,
+        shown: 4,
         of: 1,
     ),
     hint: "",

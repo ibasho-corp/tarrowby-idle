@@ -12,7 +12,7 @@ use crate::pages::shop::{OfferView, ShopView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
 use crate::view::ScrollView;
 
 /// The price column's width.
@@ -23,6 +23,8 @@ const GROWTH_COLS: i32 = 14;
 const STOCK_COLS: i32 = 10;
 /// An offer's rows: its own, and why it can't be bought.
 const OFFER_ROWS: i32 = 2;
+/// An offer's icon, in cells: 32 pixels square, over both its rows.
+const ICON: (i32, i32) = (4, 2);
 /// The picker's size in cells.
 const PICK: (i32, i32) = (64, 9);
 
@@ -43,7 +45,7 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let inner = page.inset(1);
+    let inner = page.framed();
     let parts = inner.split_rows(&[Size::Cells(1), Size::Cells(1), Size::Fill]);
     let top = parts[0].cells;
     let mut x = top.x;
@@ -71,12 +73,16 @@ pub fn paint(
     let shown = usize::from(scroll.shown);
     for (i, offer) in view.offers.iter().enumerate().skip(first).take(shown) {
         let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * OFFER_ROWS;
-        let row = Region::new(Rect::new(list.cells.x, y, list.cells.w, 1), list.cell);
+        let row = Region::new(
+            Rect::new(list.cells.x, y, list.cells.w, OFFER_ROWS),
+            list.cell,
+        );
         offer_row(skin, offer, &row, look, buf);
         target(buf, &row, widget::OFFER, u32::try_from(i).unwrap_or(0));
     }
     if let Some(pick) = &view.pick {
-        buf.dim(page.cells, DIM);
+        // The shell paints what stays lit (the sidebar, the header) after.
+        buf.fade(DIM);
         let r = page.centered(PICK.0, PICK.1);
         skin.frame(FrameKind::Modal, &r, look, buf);
         target(buf, &r, widget::MODAL, hit::BOX);
@@ -101,22 +107,18 @@ pub fn paint(
     }
 }
 
-/// One offer in its row `r`: icon, name, then price, growth and stock
+/// One offer in its rows `r`: icon, name, then price, growth and stock
 /// right-aligned in their columns; why it can't be bought under it.
 // check-text: not a data name, the view's words in the player's language
 fn offer_row(skin: &dyn Skin, offer: &OfferView, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let (x, y, end) = (r.cells.x, r.cells.y, r.right());
-    skin.icon(&offer.icon.id, None, x + 1, y, look, buf);
+    let spent = (!offer.enabled).then_some(Ink::Ash);
+    let icon = Rect::new(x + 1, y, ICON.0, ICON.1);
+    icon_over(skin, &offer.icon.id, spent, icon, look, buf);
+    let tx = x + ICON.0 + 2;
     let cols_start = end - PRICE_COLS - GROWTH_COLS - STOCK_COLS;
     let name_ink = if offer.enabled { Ink::Text } else { Ink::Ash };
-    print_to(
-        buf,
-        x + 3,
-        y,
-        cols_start - 1,
-        &offer.name,
-        look.ink(name_ink),
-    );
+    print_to(buf, tx, y, cols_start - 1, &offer.name, look.ink(name_ink));
     let right = |buf: &mut GlyphBuffer, at: i32, w: i32, text: &str, ink: Ink| {
         let tx = (at + w - cols(text) - 1).max(at);
         print_to(buf, tx, y, at + w, text, look.ink(ink));
@@ -129,13 +131,6 @@ fn offer_row(skin: &dyn Skin, offer: &OfferView, r: &Region, look: &Look, buf: &
         right(buf, end - STOCK_COLS, STOCK_COLS, stock, Ink::Dim);
     }
     if let Some(why) = &offer.why {
-        print_to(
-            buf,
-            x + 3,
-            y + 1,
-            cols_start - 1,
-            why,
-            look.ink(Ink::Danger),
-        );
+        print_to(buf, tx, y + 1, cols_start - 1, why, look.ink(Ink::Danger));
     }
 }

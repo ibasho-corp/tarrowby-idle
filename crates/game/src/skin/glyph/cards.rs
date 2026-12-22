@@ -1,9 +1,9 @@
 //! The glyph skin's Cards painter: the page's tab row (shared with the
-//! workbench, [`tab_row`]) and its grid of cards, four to a row, each a
-//! square card frame (the running card's in the focus ink) with its name
-//! on the top edge. Inside: the icon, the chance and the gain pips; the
-//! time and the quality range; the skill and items per hour; the tool or
-//! the inputs (or, on a locked card, why); and the familiarity with its
+//! workbench, [`tab_row`]) and its grid of cards, three to a row, each a
+//! square card frame (the running card's in the focus ink). Inside: its
+//! name; its icon, large, and beside it the chance and the gain pips, the
+//! time and the quality range, the skill and the items per hour; the tool
+//! or the inputs (or, on a locked card, why); and the familiarity with its
 //! bar, or on the running card its attempt's bar. Each card is a `CARD` hit whose item is
 //! its index, each tab a `TAB` hit.
 
@@ -14,13 +14,15 @@ use super::shell::{cols, print_to};
 use crate::pages::cards::{CardView, CardsView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
+use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, target, widget};
 use crate::view::{Level, ScrollView, TabView};
 
 /// Cards to a row.
-pub const PER_ROW: i32 = 4;
+pub const PER_ROW: i32 = 3;
 /// A card's height in cells, its frame included.
-pub const CARD_ROWS: i32 = 7;
+pub const CARD_ROWS: i32 = 9;
+/// A card's icon, in cells: 64 pixels square.
+const ICON: (i32, i32) = (8, 4);
 /// The tab row and the rule under it.
 pub const TAB_ROWS: i32 = 2;
 /// Between two tabs.
@@ -165,62 +167,59 @@ fn paint_card(skin: &dyn Skin, card: &CardView, r: &Region, look: &Look, buf: &m
         FrameKind::Card
     };
     skin.frame(kind, r, look, buf);
-    let (x, y, end) = (r.cells.x + 2, r.cells.y, r.right() - 2);
+    let (x, y, end) = (r.cells.x + 2, r.cells.y + 1, r.right() - 2);
     let name_ink = if card.locked.is_some() {
         Ink::Ash
     } else {
         Ink::Parchment
     };
-    print_to(
-        buf,
-        x,
-        y,
-        end,
-        &format!(" {} ", card.name),
-        look.ink(name_ink),
-    );
+    print_to(buf, x, y, end - 2, &card.name, look.ink(name_ink));
     if card.new && card.locked.is_none() {
         buf.print_fg(end - 1, y, "*", look.ink(Ink::Ochre));
     }
     let plan = &card.plan;
-    skin.icon(&card.icon.id, None, x, y + 1, look, buf);
-    let after = print_to(buf, x + 2, y + 1, end, &plan.chance, look.ink(Ink::Moss));
+    let spent = card.locked.is_some().then_some(Ink::Ash);
+    let icon = Rect::new(x, y + 1, ICON.0, ICON.1);
+    icon_over(skin, &card.icon.id, spent, icon, look, buf);
+    let tx = x + ICON.0 + 1;
+    let after = print_to(buf, tx, y + 1, end, &plan.chance, look.ink(Ink::Moss));
     pips_at(skin, plan.stars, after + 1, y + 1, r.cell, look, buf);
     let (cw, ch) = r.cell;
     print_to(
         buf,
-        x,
+        tx,
         y + 2,
         end,
         &dotted(&[&plan.time, &plan.ql_text]),
         look.ink(Ink::Text),
     );
-    let rates = dotted(&[&plan.gain_per_hour, &plan.made_per_hour]);
-    print_to(buf, x, y + 3, end, &rates, look.ink(Ink::Dim));
+    for (row, rate) in (y + 3..).zip([&plan.gain_per_hour, &plan.made_per_hour]) {
+        print_to(buf, tx, row, end, rate, look.ink(Ink::Dim));
+    }
     if let Some(why) = &card.locked {
-        print_to(buf, x, y + 4, end, why, look.ink(Ink::Danger));
+        print_to(buf, x, y + 5, end, why, look.ink(Ink::Danger));
     } else if let Some(tool) = &plan.tool {
-        skin.icon(&tool.icon.id, None, x, y + 4, look, buf);
+        skin.icon(&tool.icon.id, None, x, y + 5, look, buf);
         print_to(
             buf,
-            x + 2,
-            y + 4,
+            x + 3,
+            y + 5,
             end,
             &format!("{} {}", tool.name, tool.ql),
             look.ink(Ink::Iron),
         );
     } else if let Some(take) = plan.takes.first() {
-        skin.icon(&take.icon.id, None, x, y + 4, look, buf);
+        skin.icon(&take.icon.id, None, x, y + 5, look, buf);
         let words = format!("{} {} {}", take.count, take.name, take.ql);
-        print_to(buf, x + 2, y + 4, end, &words, look.ink(Ink::Text));
+        print_to(buf, x + 3, y + 5, end, &words, look.ink(Ink::Text));
     }
     if let Some((done, of)) = card.progress {
-        let at = Rect::new(x * cw, (y + 5) * ch + ch / 4, (end - x).max(0) * cw, ch / 2);
+        let at = Rect::new(x * cw, (y + 6) * ch + ch / 4, (end - x).max(0) * cw, ch / 2);
         skin.bar(at, done, of, Ink::Ochre, look, buf);
     } else {
         let fam = &plan.familiarity;
-        let after = print_to(buf, x, y + 5, end, &fam.text, look.ink(Ink::Dim));
-        let cells = Rect::new(after + 1, y + 5, end - after - 1, 1);
+        let after = print_to(buf, x, y + 6, end, &fam.text, look.ink(Ink::Dim));
+        let cells = Rect::new(after + 1, y + 6, end - after - 1, 1);
         level_bar(skin, fam.level, cells, r, look, buf);
     }
 }

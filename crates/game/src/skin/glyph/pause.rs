@@ -17,9 +17,9 @@ use crate::skin::{FrameKind, Ink, Look, Skin, target, widget};
 const DARKER: f32 = 0.35;
 /// The box's width in cells.
 const COLS: i32 = 36;
-/// The rows of the box that aren't the menu's: its edges, a gap over the
+/// The rows of the box that aren't the menu's: its edges, its title, a gap over the
 /// rows, the note and a gap under it.
-const OTHER_ROWS: i32 = 5;
+const OTHER_ROWS: i32 = 6;
 
 /// Paints `view` over `buf`.
 // check-text: not a data name, the view's words in the player's language
@@ -37,7 +37,7 @@ pub fn paint(skin: &dyn Skin, view: &PauseView, look: &Look, buf: &mut GlyphBuff
     heading(&view.title, &boxed, look, buf);
     close_mark(&view.close, &boxed, look, buf);
     let inner = boxed.inset(1).cells;
-    let mut y = inner.y + 1;
+    let mut y = inner.y + 2;
     for (i, (_, label)) in view.rows.iter().enumerate() {
         let r = Region::new(Rect::new(inner.x + 3, y, inner.w - 6, 1), boxed.cell);
         let ground = Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Well));
