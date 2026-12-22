@@ -110,6 +110,21 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
 Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
 the trader's cart, and the homestead for every other page.
 
+## The skill pages
+
+- **A card** is a place in a copper window with what it gives in a tray at
+  its corner. Under it the chance and the quality stand large, side by
+  side; then the facts; at its foot the familiarity, or the molten bar.
+  Up to four cards stand tall in one row; more go in two rows of low ones.
+- **A running card** is worked: its tool swings in the picture, a blow
+  throws chips and shakes the place, embers rise off the bar's hot end.
+- **A locked card** shows its place by night and what it would give in
+  full colour, with a verdigris bar for how far the skill is toward it.
+- **The workbench**: the recipes in a list on the leather, the picked one
+  on a sheet of vellum, its pattern, and a patch of leather under it to do
+  it on. The pattern says what sets the quality, and marks it on a rule
+  from nothing to a hundred in the bands' colours.
+
 ## States
 
 | State | How it looks |
@@ -118,14 +133,15 @@ the trader's cart, and the homestead for every other page.
 | Held | a button's bevel turns over and its words go down two pixels |
 | Chosen | a lit tag, or a lit tray |
 | Running | bright corners, lit stitches; no light behind |
-| Locked | grey stitches, dim words, the reason in rust |
+| Locked | grey stitches, dim words, the reason in rust; a card's place by night |
 
 ## Motion
 
 From the clock alone, so any moment can be drawn and tested: the lamp
 flickers about five times a second between nine tenths and full; a gain
 rises 32 pixels, fast then slow; a toast slides in over 12 ticks; a
-fantastic item's rim breathes.
+fantastic item's rim breathes; a tool falls every 54 ticks, raised slowly and
+brought down in six.
 
 To come with the pages: the lamp fading in and out, the level struck like a
 stamp with sparks, a bar that cools when an attempt fails, and a setting

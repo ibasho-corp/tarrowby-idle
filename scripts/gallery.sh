@@ -40,6 +40,7 @@ hover-row|look_over_sidebar_2|0.2
 held-button|look_held_header_1|0.2
 woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
+mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3

@@ -45,6 +45,18 @@
                 Is("/scene/data/page/Cards/cards/0/new", "false"),
             ],
         ),
+        // Ticket 0506: a locked card says how far the skill is toward it, in
+        // millionths of a point.
+        (
+            name: "a locked card says how far its level is",
+            steps: [act("Confirm")],
+            expect: [
+                Is("/scene/data/page/Cards/cards/2/action", "fell_oak"),
+                Is("/scene/data/page/Cards/cards/2/toward/0", "5000000"),
+                Is("/scene/data/page/Cards/cards/2/toward/1", "15000000"),
+                Is("/scene/data/page/Cards/cards/0/toward", "null"),
+            ],
+        ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
         // script can pass time) shows the catch-up bar while it is
         // simulated, ten minutes a frame without a clock, then the report.

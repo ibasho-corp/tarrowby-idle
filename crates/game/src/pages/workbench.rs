@@ -22,11 +22,14 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::{PlanView, action_icon, action_name, item_name, plan_view, refusal_text, running};
+use super::{
+    PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text, running,
+    toward,
+};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, SelectRef};
 use crate::shell::state::UiState;
-use crate::skin::widget;
+use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef, StackChip, TabView};
 
@@ -48,6 +51,24 @@ pub struct RecipeRow {
     pub selected: bool,
     /// Its chance, or why it can't start.
     pub note: String,
+    /// The best quality it makes now, and its band (none for a recipe that
+    /// makes nothing).
+    pub best: Option<(String, u8)>,
+    /// How far the player's skill is toward the level it needs, when that
+    /// is why.
+    pub toward: Option<(u32, u32)>,
+    /// The running attempt: steps done of its length.
+    pub progress: Option<(u32, u32)>,
+}
+
+/// One of what bounds a quality: its label and its quality.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct BoundView {
+    /// What it is (`Your skill allows`).
+    pub label: String,
+    /// Its quality.
+    pub ql: String,
 }
 
 /// An input of the recipe picked.
@@ -57,10 +78,12 @@ pub struct InputLine {
     /// The item, how many an attempt takes and the quality it will use
     /// (none when the bank has too few).
     pub item: StackChip,
+    /// The quality's band.
+    pub band: u8,
     /// How many the bank holds.
     pub held: String,
-    /// The line's words (`1 × Birch log · QL 10.00 · 10 in bank`).
-    pub text: String,
+    /// The same in words (`10 in bank`).
+    pub held_text: String,
     /// Whether the bank has too few.
     pub missing: bool,
 }
@@ -78,22 +101,24 @@ pub struct RecipeDetail {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
-    /// The quality a success makes (`Expected QL 6.00-10.00`).
-    pub ql_story: String,
-    /// What bounds it: the skill, the inputs, the tool, the source.
-    pub ql_why: String,
+    /// What bounds the quality a success makes: the skill, the inputs, the
+    /// tool, the source.
+    pub bounds: Vec<BoundView>,
     /// One attempt's numbers.
     pub plan: PlanView,
     /// Each input, in order.
     pub inputs: Vec<InputLine>,
-    /// The tool's line: its name, quality and damage.
-    pub tool: Option<String>,
+    /// The tool's damage in words.
+    pub tool_damage: Option<String>,
     /// The station it needs, by name.
     pub station: Option<String>,
     /// What a success makes (`3-4 × Birch plank`).
     pub makes: Vec<String>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
+    /// How far the player's skill is toward the level it needs, when that
+    /// is why.
+    pub toward: Option<(u32, u32)>,
     /// Start, or Stop while it runs.
     pub button: ButtonView,
     /// The running attempt: steps done of its length.
@@ -116,6 +141,12 @@ pub struct WorkbenchView {
     pub selected: u16,
     /// The picked recipe's detail.
     pub detail: Option<Box<RecipeDetail>>,
+    /// The labels of its numbers.
+    pub labels: PlanLabels,
+    /// What it takes, as a heading.
+    pub takes: String,
+    /// What bounds its quality, as a heading.
+    pub bounds: String,
 }
 
 /// The Workbench body of the page `ui` shows.
@@ -150,6 +181,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
                 icon: action_icon(&sim.content, def),
                 locked: why.is_some(),
                 active: run.is_some_and(|(a, _)| a == *id),
+                progress: run.filter(|(a, _)| a == id).and_then(|(_, p)| p),
+                best: (!def.outputs.is_empty())
+                    .then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
+                toward: why.and_then(|r| toward(sim, r)),
                 selected: i == picked,
                 note: why.map_or_else(|| fmt.chance(plan.chance.0), |r| refusal_text(sim, r, text)),
             }
@@ -164,6 +199,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         recipes,
         selected: u16::try_from(picked).unwrap_or(u16::MAX),
         detail,
+        labels: PlanLabels::of(text),
+        takes: text.get("bench.takes"),
+        bounds: text.get("bench.bounds"),
     }
 }
 
@@ -211,24 +249,11 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                 ql: take.map_or_default(|t| fmt.ql(t.ql.0)),
             };
             let held = fmt.count(i64::try_from(held(sim, input)).unwrap_or(i64::MAX));
-            let key = if take.is_some() {
-                "bench.input"
-            } else {
-                "bench.input_missing"
-            };
-            let words = text.ctx().text_with(
-                key,
-                &[
-                    ("count", &chip.count),
-                    // check-text: not a data name, the item's words from its text key
-                    ("item", &chip.name),
-                    ("ql", &chip.ql),
-                    ("held", &held),
-                ],
-            );
+            let words = text.ctx().text_with("bench.held", &[("held", &held)]);
             InputLine {
-                text: words,
+                held_text: words,
                 item: chip,
+                band: take.map_or(0, |t| ql_band(t.ql.0)),
                 held,
                 missing: take.is_none(),
             }
@@ -239,11 +264,13 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
 /// What bounds the quality `plan` aims at: what the skill allows, then
 /// the inputs and the tool's term (making) or the source's cap
 /// (gathering).
-fn ql_why(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> String {
+fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Vec<BoundView> {
     let core = &sim.content.tuning.core;
-    let ctx = text.ctx();
     let eff = i64::from(plan.eff.0);
-    let part = |key: &str, ql: Ql| ctx.text_with(key, &[("ql", &fmt.ql(ql.0))]);
+    let part = |key: &str, ql: Ql| BoundView {
+        label: text.get(key),
+        ql: fmt.ql(ql.0),
+    };
     let mut parts = Vec::new();
     if def.kind == ActionKind::Make {
         parts.push(part("bench.ql_skill", core.ql_cap_make.at(eff)));
@@ -260,10 +287,9 @@ fn ql_why(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             ));
         }
         if plan.tool.is_some() {
-            parts.push(part(
-                "bench.ql_tool",
-                quality::tool_term(core, plan.tool_ql),
-            ));
+            let mut tool = part("bench.ql_tool", quality::tool_term(core, plan.tool_ql));
+            tool.ql.insert(0, '+');
+            parts.push(tool);
         }
     } else {
         parts.push(part("bench.ql_skill", core.ql_from_skill.at(eff)));
@@ -271,7 +297,7 @@ fn ql_why(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             parts.push(part("bench.ql_source", cap));
         }
     }
-    parts.join(" · ")
+    parts
 }
 
 /// The detail of recipe `id`, whose plan is `plan`.
@@ -282,10 +308,6 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     let run = running(sim).filter(|(a, _)| *a == id);
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
     let plan_view = plan_view(sim, def, plan, text, fmt);
-    let ql_story = plan_view.ql.map_or_else(String::new, |(lo, hi)| {
-        let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
-        ctx.text_with("bench.ql_story", &[("lo", &lo), ("hi", &hi)])
-    });
     let makes = def
         .outputs
         .iter()
@@ -300,25 +322,21 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
         })
         .collect();
-    let tool = plan_view.tool.as_ref().map(|t| {
-        let damage = t.damage;
-        ctx.text_with(
-            "bench.tool",
-            // check-text: not a data name, the tool's words from its text key
-            &[("tool", &t.name), ("ql", &t.ql), ("damage", &damage)],
-        )
-    });
+    let tool_damage = plan_view
+        .tool
+        .as_ref()
+        .map(|t| ctx.text_with("bench.damage", &[("damage", &t.damage)]));
     let active = run.is_some();
     RecipeDetail {
         id: id.0,
         action: def.id.clone(),
         name: action_name(def, text),
         icon: action_icon(content, def),
-        ql_story,
-        ql_why: ql_why(sim, def, plan, text, fmt),
+        bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
         plan: plan_view,
-        tool,
+        tool_damage,
+        toward: plan.missing.first().and_then(|r| toward(sim, r)),
         station: def
             .station
             .map(|p| text.get(&format!("project.{}", content.projects.get(p).id))),
@@ -414,16 +432,17 @@ mod tests {
         assert_eq!(detail.plan.ql, Some((plan.ql.0.0, plan.ql.1.0)));
         assert_eq!(detail.plan.chance_ppb, plan.chance.0);
         assert_eq!(detail.plan.steps, plan.steps);
-        assert!(
-            detail.ql_story.contains(&detail.plan.ql_text[3..]),
-            "{detail:?}"
-        );
-        assert!(detail.ql_why.contains("25.00"), "{}", detail.ql_why);
+        assert!(detail.plan.ql_text.ends_with(&detail.plan.ql_span));
+        assert_eq!(detail.bounds.len(), 3, "{:?}", detail.bounds);
+        assert_eq!(detail.bounds[1].ql, "25.00", "the inputs' quality");
+        assert!(detail.bounds[2].ql.starts_with('+'), "the tool adds");
         assert_eq!(detail.inputs.len(), 1);
         let input = &detail.inputs[0];
         assert_eq!(input.item.name, "Birch log");
         assert_eq!(input.item.ql, "25.00");
         assert_eq!(input.held, "7");
+        assert_eq!(input.held_text, "7 in bank");
+        assert_eq!(input.band, 1, "25 is in the second band");
         assert!(!input.missing);
         assert_eq!(detail.makes, ["Makes 4 × Birch plank"]);
         assert!(detail.button.enabled);

@@ -121,8 +121,8 @@ same signal.
 
 ### Cards (gathering and other one-click skills)
 
-A grid of action cards, 3 to a row (4 until ticket 0503 drew their
-pictures large). Each card:
+A grid of action cards: up to four in one row, tall; more in rows of four,
+low (ticket 0506; how they look is [`look.md`](look.md)'s). Each card:
 
 ```
 ┌ Old oak ──────────── 35 ┐
@@ -133,7 +133,8 @@ pictures large). Each card:
 └──────────────────────────┘
 ```
 
-- Locked cards stay visible in vellum with "Needs Woodcutting 35".
+- Locked cards stay visible, with "Needs Woodcutting 35" and how far the
+  skill is toward it.
 - The running card has an ember frame and its own progress bar; a click
   starts or stops it.
 - Tabs across the top for child skills (Fell / Grove on Woodcutting).

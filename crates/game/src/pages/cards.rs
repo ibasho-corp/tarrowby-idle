@@ -1,5 +1,5 @@
 //! The Cards body (architecture §13.6, design `ui.md` §3): a gathering
-//! page's tabs and a grid of action cards, four to a row. Each card leads
+//! page's tabs and a grid of action cards. Each card leads
 //! with what the player weighs (the chance, the gain pips, the time and
 //! the quality it will make), then what it uses and its familiarity; the
 //! running card shows its attempt's progress. A locked card stays in
@@ -15,7 +15,9 @@ use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
-use super::{PlanView, action_icon, action_name, plan_view, refusal_text, running};
+use super::{
+    PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
+};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -38,6 +40,9 @@ pub struct CardView {
     pub icon: IconRef,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
+    /// How far the player's skill is toward the level it needs, when that
+    /// is why.
+    pub toward: Option<(u32, u32)>,
     /// One attempt's numbers.
     pub plan: PlanView,
     /// The running attempt: steps done of its length.
@@ -58,6 +63,10 @@ pub struct CardsView {
     pub tab: u8,
     /// The tab's cards.
     pub cards: Vec<CardView>,
+    /// The labels of their numbers.
+    pub labels: PlanLabels,
+    /// The page's id: whose place a card with no picture of its own shows.
+    pub page: String,
 }
 
 /// The card of action `id` in `sim`'s world, or none for an action that
@@ -74,6 +83,7 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         name: action_name(def, text),
         icon: action_icon(&sim.content, def),
         locked,
+        toward: plan.missing.first().and_then(|r| toward(sim, r)),
         new: plan_view.familiarity.done == 0,
         plan: plan_view,
         progress: run.and_then(|(_, p)| p),
@@ -99,6 +109,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
+        labels: PlanLabels::of(text),
+        page: page.id.clone(),
     }
 }
 
@@ -197,6 +209,9 @@ mod tests {
         assert_eq!(oak.action, "fell_oak");
         let why = oak.locked.as_deref().unwrap_or_else(|| panic!("open"));
         assert!(why.contains("Woodcutting") && why.contains("10"), "{why}");
+        let (have, need) = oak.toward.unwrap_or_else(|| panic!("no way to go"));
+        assert_eq!(need, 10_000_000);
+        assert!(have < need, "{have}");
         assert_eq!(click(&view, 1), Vec::new(), "a locked card starts nothing");
     }
 
@@ -213,6 +228,7 @@ mod tests {
         assert_eq!(birch.plan.tool, None);
         let why = birch.locked.as_deref().unwrap_or_else(|| panic!("open"));
         assert!(why.contains("Hatchet"), "{why}");
+        assert_eq!(birch.toward, None, "a tool is no level to reach");
     }
 
     #[test]

@@ -1,32 +1,49 @@
-//! The glyph skin's Workbench painter: the tab row, the recipe list down
-//! the left (each row a `RECIPE` hit two cells high: its icon, its name,
-//! and under it its chance or why it can't start; the picked row on a
-//! ground of its own, the running one marked)
-//! and the picked recipe's detail in a card frame on the right, the
-//! quality story first, and at its foot the attempt's bar over the
-//! Start / Stop button (a `BUTTON` hit, item 0).
+//! The Workbench painter (`docs/design/look.md`): the tab row, the recipes
+//! down the left, and the picked one on a sheet of vellum, its pattern:
+//! what it makes in a tray, the chance and the quality large, what it
+//! takes and what sets its quality. Under the sheet a patch of leather to
+//! do it on: the bar of work, or why it can't be done, and the button (a
+//! `BUTTON` hit, item 0). Each recipe is a `RECIPE` hit: its icon, its
+//! name, its chance or why it can't start, and the best quality it makes;
+//! the picked one on a tag, the running one with its bar.
 
-use shuyi::prelude::{Cell, GlyphBuffer, Rect};
+use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
-use super::cards::{TAB_ROWS, dotted, level_bar, pips_at, tab_row};
+use super::cards::{PIPS, TAB_ROWS, tab_row, tip};
+use super::live;
 use super::scroll::height;
-use super::shell::{button, print_to};
-use crate::pages::workbench::{RecipeDetail, RecipeRow, WorkbenchView};
+use crate::pages::workbench::{InputLine, RecipeDetail, RecipeRow, WorkbenchView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::{FrameKind, Ink, Look, Skin, icon_over, ql_band, target, widget};
-use crate::view::ScrollView;
+use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, ql_band, widget};
+use crate::view::{Level, ScrollView};
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
 /// A recipe's rows in the list.
-const RECIPE_ROWS: i32 = 2;
-/// An icon two rows high, in cells: 32 pixels square.
-const SMALL: (i32, i32) = (4, 2);
-/// The picked recipe's icon, in cells: 96 pixels square.
-const LARGE: (i32, i32) = (12, 6);
-/// The mark of the recipe running.
-const RUNNING: &str = "►";
+const RECIPE_ROWS: i32 = 3;
+/// The sheet's height.
+const SHEET: i32 = 320;
+/// The picked recipe's tray.
+const LARGE: i32 = 104;
+/// A recipe's tray, and an input's when there are many.
+const SMALL: i32 = 40;
+/// An input's tray when there are few.
+const ROOMY: i32 = 52;
+/// The button.
+const PRESS: (i32, i32) = (148, 44);
+
+/// The page's inside `region` under its tabs: the list's part and the
+/// detail's.
+fn halves(region: &Region) -> Option<(Region, Region)> {
+    let parts = region.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
+    let halves = parts
+        .get(1)?
+        .split_cols(&[Size::Cells(LIST_COLS), Size::Cells(1), Size::Fill]);
+    Some((*halves.first()?, *halves.get(2)?))
+}
 
 /// Paints `view` in the page's inside `region`.
 pub fn paint(
@@ -37,18 +54,24 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let parts = region.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
-    let (Some(tabs), Some(body)) = (parts.first(), parts.get(1)) else {
+    tab_row(skin, &view.tabs, region, look, buf);
+    let Some((list, detail)) = halves(region) else {
         return;
     };
-    tab_row(skin, &view.tabs, tabs, look, buf);
-    let halves = body.split_cols(&[Size::Cells(LIST_COLS), Size::Cells(1), Size::Fill]);
-    let (Some(list), Some(detail)) = (halves.first(), halves.get(2)) else {
-        return;
-    };
-    paint_list(skin, &view.recipes, scroll, list, look, buf);
+    paint_list(skin, &view.recipes, scroll, &list, look, buf);
     if let Some(d) = &view.detail {
-        paint_detail(skin, d, detail, look, buf);
+        let r = detail.px();
+        let sheet = Rect::new(r.x, r.y + 2, r.w, SHEET);
+        let top = sheet.y + sheet.h + GAP;
+        paint_foot(
+            skin,
+            d,
+            Rect::new(r.x, top, r.w, r.y + r.h - top),
+            look,
+            buf,
+        );
+        // After it: the work's light falls on the leather, not on the sheet.
+        paint_sheet(skin, view, d, sheet, look, buf);
     }
 }
 
@@ -77,148 +100,274 @@ fn paint_list(
     for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
         let y = list.cells.y + i32::try_from(i - first).unwrap_or(0) * RECIPE_ROWS;
         let cells = Rect::new(list.cells.x, y, list.cells.w, RECIPE_ROWS);
-        let r = Region::new(cells, list.cell);
-        paint_row(skin, row, &r, look, buf);
-        target(
-            buf,
-            &r,
-            widget::RECIPE,
-            u32::try_from(i).unwrap_or(u32::MAX),
-        );
+        let r = Region::new(cells, list.cell).px();
+        let r = Rect::new(r.x, r.y + 2, r.w - S2, r.h - 2);
+        let item = u32::try_from(i).unwrap_or(u32::MAX);
+        paint_row(skin, row, item, r, look, buf);
+        buf.hit(r, widget::RECIPE, item);
     }
 }
 
-/// One recipe in its region `r`.
+/// One recipe over `r`, the list's `item`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_row(skin: &dyn Skin, row: &RecipeRow, r: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let (x, y, end) = (r.cells.x, r.cells.y, r.right() - 1);
-    if row.selected {
-        buf.fill_rect(
-            r.cells,
-            Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Well)),
-        );
-    }
-    let ink = |ink: Ink| look.ink(ink);
-    if row.active {
-        buf.print_fg(x, y, RUNNING, ink(Ink::Ochre));
-    }
-    let spent = row.locked.then_some(Ink::Ash);
-    let icon = Rect::new(x + 1, y, SMALL.0, SMALL.1);
-    icon_over(skin, &row.icon.id, spent, icon, look, buf);
-    let tx = x + SMALL.0 + 2;
-    let name = match (row.locked, row.selected) {
-        (true, _) => Ink::Ash,
-        (false, true) => Ink::Ochre,
-        (false, false) => Ink::Text,
-    };
-    print_to(buf, tx, y, end, &row.name, ink(name));
-    let note = if row.locked { Ink::Danger } else { Ink::Moss };
-    print_to(buf, tx, y + 1, end, &row.note, ink(note));
-}
-
-/// The detail of the picked recipe in `region`.
-// check-text: not a data name, the view's words in the player's language
-fn paint_detail(
+fn paint_row(
     skin: &dyn Skin,
-    d: &RecipeDetail,
-    region: &Region,
+    row: &RecipeRow,
+    item: u32,
+    r: PxRect,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let kind = if d.active {
-        FrameKind::Active
-    } else {
-        FrameKind::Card
+    let mut kit = Kit::new(skin, look, buf);
+    if row.selected {
+        kit.tag(r, true);
+    }
+    let down = !row.selected && look.touch(widget::RECIPE, item) == Touch::Down;
+    let y = r.y + if down { 2 } else { 0 };
+    let tray = Rect::new(r.x + S2, y + 3, SMALL, SMALL);
+    let rim = match (row.active, row.locked) {
+        (true, _) => Rim::Picked,
+        (false, true) => Rim::Empty,
+        (false, false) => Rim::Common,
     };
-    skin.frame(kind, region, look, buf);
-    let inner = region.inset(1);
-    let (left, end) = (inner.cells.x + 1, inner.right() - 1);
-    let top = inner.cells.y;
-    // The large icon, and the quality story beside it.
-    let x = left + LARGE.0 + 2;
-    let mut y = top;
-    let line = |buf: &mut GlyphBuffer, y: &mut i32, text: &str, ink: Ink| {
-        print_to(buf, x, *y, end, text, look.ink(ink));
-        *y += 1;
+    kit.item(&row.icon.id, false, tray, rim);
+    let x = tray.x + tray.w + 10;
+    let mut right = r.x + r.w - S3;
+    if let Some((best, band)) = &row.best
+        && !row.locked
+    {
+        let left = right - kit.width(Face::Body, best) - 22;
+        let line = Rect::new(left, y, right - left, r.h);
+        kit.quality(Face::Body, *band, best, left, kit.middle(Face::Body, line));
+        right = left - S2;
+    }
+    let ink = match (row.locked, row.selected) {
+        (_, true) => Ink::Parchment,
+        (true, false) => Ink::Dim,
+        (false, false) => Ink::Text,
     };
-    let spent = d.locked.is_some().then_some(Ink::Ash);
-    let icon = Rect::new(left, top, LARGE.0, LARGE.1);
-    icon_over(skin, &d.icon.id, spent, icon, look, buf);
-    print_to(buf, x, y, end, &d.name, look.ink(Ink::Parchment));
-    y += 2;
-    let band = d
-        .plan
-        .ql
-        .map_or(Ink::Text, |(_, hi)| Ink::QL_BANDS[usize::from(ql_band(hi))]);
-    line(buf, &mut y, &d.ql_story, band);
-    line(buf, &mut y, &d.ql_why, Ink::Dim);
+    let name = kit.fitted(Face::Action, &row.name, right - x);
+    kit.text(Face::Action, &name, x, y + 2, ink);
+    let low = y + 24;
+    if let Some((done, of)) = row.progress {
+        let bar = Rect::new(x, low + 4, (right - x).min(150), METER);
+        kit.bar(bar, done.into(), of.into(), Tone::Work);
+        return;
+    }
+    let ink = if row.locked { Ink::Danger } else { Ink::Tan };
+    let note = kit.fitted(Face::Note, &row.note, right - x);
+    let end = kit.text(Face::Note, &note, x, low, ink);
+    if let Some((done, of)) = row.toward {
+        let left = end + S2;
+        kit.line(left, low + 10, right - left, done.into(), of.into());
+    }
+}
+
+/// The picked recipe `d`'s pattern over the sheet `r`.
+// check-text: not a data name, the view's words in the player's language
+fn paint_sheet(
+    skin: &dyn Skin,
+    view: &WorkbenchView,
+    d: &RecipeDetail,
+    r: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
     let plan = &d.plan;
-    let after = print_to(buf, x, y, end, &plan.chance, look.ink(Ink::Moss));
-    let (cw, ch) = inner.cell;
-    let rest_x = pips_at(skin, plan.stars, after + 1, y, inner.cell, look, buf) + 1;
-    let rest = dotted(&[&plan.time, &plan.familiarity.text]);
-    let fam_end = print_to(buf, rest_x, y, end, &rest, look.ink(Ink::Text));
-    let cells = Rect::new(fam_end + 1, y, 8.min(end - fam_end - 1), 1);
-    level_bar(skin, plan.familiarity.level, cells, &inner, look, buf);
-    y += 1;
-    line(
-        buf,
-        &mut y,
-        &dotted(&[&plan.gain_per_hour, &plan.made_per_hour]),
-        Ink::Dim,
-    );
-    // What it takes, uses and makes, under the icon.
-    let x = left;
-    let tx = x + SMALL.0 + 1;
-    y = top + LARGE.1 + 1;
-    for input in &d.inputs {
-        let ink = if input.missing {
-            Ink::Danger
-        } else {
-            Ink::Text
+    let mut kit = Kit::new(skin, look, buf);
+    kit.vellum(r, false);
+    let tray = Rect::new(r.x + PAD, r.y + PAD - 2, LARGE, LARGE);
+    let rim = if d.active { Rim::Picked } else { Rim::Common };
+    kit.item(&d.icon.id, false, tray, rim);
+    if d.active && d.progress.is_some() {
+        let tool = plan.tool.as_ref().map(|t| t.icon.id.as_str());
+        let mark = (tray.x + tray.w / 2, tray.y + tray.h / 2);
+        let how = live::Swing {
+            chip: Ink::Heat1,
+            from_right: false,
         };
-        let icon = Rect::new(x, y, SMALL.0, SMALL.1);
-        let spent = input.missing.then_some(Ink::Ash);
-        icon_over(skin, &input.item.icon.id, spent, icon, look, buf);
-        print_to(buf, tx, y, end, &input.text, look.ink(ink));
-        y += SMALL.1;
+        live::strike(skin, tool, mark, tray, how, look, buf);
     }
-    if let (Some(tool), Some(words)) = (&plan.tool, &d.tool) {
-        let icon = Rect::new(x, y, SMALL.0, SMALL.1);
-        icon_over(skin, &tool.icon.id, None, icon, look, buf);
-        print_to(buf, tx, y, end, words, look.ink(Ink::Iron));
-        y += SMALL.1;
-    }
-    y += 1;
-    let line = |buf: &mut GlyphBuffer, y: &mut i32, text: &str, ink: Ink| {
-        print_to(buf, x, *y, end, text, look.ink(ink));
-        *y += 1;
-    };
-    if let Some(station) = &d.station {
-        line(buf, &mut y, station, Ink::Bark);
-    }
-    for makes in &d.makes {
-        line(buf, &mut y, makes, Ink::Parchment);
-    }
-    if let Some(why) = &d.locked {
-        line(buf, &mut y, why, Ink::Danger);
-    }
-    let foot = inner.bottom() - 1;
-    if let Some((done, of)) = d.progress {
-        let at = Rect::new(
-            x * cw,
-            (foot - 1) * ch + ch / 4,
-            (end - x).max(0) * cw,
-            ch / 2,
+    let mut kit = Kit::new(skin, look, buf);
+    let x = tray.x + tray.w + S3 + 2;
+    let right = r.x + r.w - PAD;
+    let name = kit.fitted(Face::Head, &d.name, right - x);
+    kit.text(Face::Head, &name, x, r.y + 12, Ink::Script);
+    let makes: Vec<&str> = d.makes.iter().map(String::as_str).collect();
+    let makes = makes.into_iter().chain(d.station.as_deref());
+    let makes = makes.collect::<Vec<_>>().join(" · ");
+    let makes = kit.fitted(Face::Body, &makes, right - x);
+    kit.text(Face::Body, &makes, x, r.y + 46, Ink::ScriptDim);
+
+    // At a glance: whether it works, how good it comes out; its facts.
+    let labels = &view.labels;
+    let y = r.y + 76;
+    kit.text(Face::Note, &labels.chance, x, y, Ink::ScriptDim);
+    kit.text(Face::Head, &plan.chance, x, y + 14, Ink::Script);
+    if let Some((_, best)) = plan.ql {
+        let x = x + 92;
+        kit.text(Face::Note, &labels.quality, x, y, Ink::ScriptDim);
+        let y = y + 14 + (kit.line_height(Face::Head) - kit.line_height(Face::Name)) / 2;
+        kit.quality_in(
+            Face::Name,
+            ql_band(best),
+            &plan.ql_span,
+            (x, y),
+            Ink::Script,
         );
-        skin.bar(at, done, of, Ink::Ochre, look, buf);
     }
-    button(
-        skin,
-        &d.button,
-        (x, foot, end),
-        (widget::BUTTON, 0),
-        look,
-        buf,
+    let x = right - 196;
+    let line = |n: i32| Rect::new(x, r.y + 70 + n * 20, right - x, 20);
+    kit.fact(&labels.time, &plan.time, line(0), Ink::Script);
+    kit.fact(&labels.made, &plan.made, line(1), Ink::Script);
+    kit.fact(&labels.gain, &plan.gain, line(2), Ink::Script);
+
+    let y = tray.y + tray.h + S3;
+    kit.fill(
+        Rect::new(tray.x, y - S1, right - tray.x, 2),
+        Ink::ScriptRule,
     );
+    let half = tray.x + 318;
+    paint_takes(&mut kit, view, d, Rect::new(tray.x, y, half - tray.x, 0));
+    paint_bounds(
+        &mut kit,
+        view,
+        d,
+        Rect::new(half + S4, y, right - half - S4, 0),
+    );
+}
+
+/// What the recipe takes and the tool it uses, from the top of `r`: each
+/// in its tray, what is missing in an empty one.
+// check-text: not a data name, the view's words in the player's language
+fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRect) {
+    kit.text(Face::Note, &view.takes, r.x, r.y + 2, Ink::ScriptDim);
+    let mut y = r.y + S4 + 1;
+    let count = d.inputs.len() + usize::from(d.plan.tool.is_some());
+    let (side, gap) = if count > 2 { (SMALL, 5) } else { (ROOMY, 12) };
+    let x = r.x + side + 10;
+    let words = (side - SMALL) / 2;
+    let right = r.x + r.w;
+    let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, missing: bool| {
+        let rim = if missing { Rim::Empty } else { Rim::Common };
+        kit.item(icon, missing, Rect::new(r.x, y, side, side), rim);
+        let mut end = right;
+        if let Some((ql, band)) = ql {
+            end -= kit.width(Face::Body, ql) + 22;
+            kit.quality_in(Face::Body, band, ql, (end, y + words + S2), Ink::Script);
+        }
+        let ink = if missing {
+            Ink::ScriptDanger
+        } else {
+            Ink::Script
+        };
+        let name = kit.fitted(Face::Body, name, end - x - S2);
+        kit.text(Face::Body, &name, x, y + words, ink);
+        let quiet = if missing { ink } else { Ink::ScriptDim };
+        kit.text(Face::Note, low, x, y + words + 19, quiet);
+        y += side + gap;
+    };
+    for input in &d.inputs {
+        let InputLine { item, band, .. } = input;
+        let name = format!("{} × {}", item.count, item.name);
+        let ql = (!input.missing).then_some((item.ql.as_str(), *band));
+        line(&item.icon.id, &name, ql, &input.held_text, input.missing);
+    }
+    if let (Some(tool), Some(damage)) = (&d.plan.tool, &d.tool_damage) {
+        let ql = Some((tool.ql.as_str(), d.plan.tool_band));
+        line(&tool.icon.id, &tool.name, ql, damage, false);
+    }
+}
+
+/// What sets the recipe's quality, from the top of `r`, and the quality on
+/// a rule from nothing to a hundred.
+fn paint_bounds(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRect) {
+    kit.text(Face::Note, &view.bounds, r.x, r.y + 2, Ink::ScriptDim);
+    let mut y = r.y + S4 + 1;
+    for bound in &d.bounds {
+        let line = Rect::new(r.x, y, r.w, 22);
+        kit.fact(&bound.label, &bound.ql, line, Ink::Script);
+        y += 22;
+    }
+    if let Some((low, high)) = d.plan.ql {
+        paint_rule(kit, (low, high), Rect::new(r.x, y + S3, r.w, METER));
+    }
+}
+
+/// The quality `low` to `high` on a rule over `r`: each band a stretch in
+/// its own ink, a copper mark over what a success makes.
+fn paint_rule(kit: &mut Kit<'_>, (low, high): (u32, u32), r: PxRect) {
+    const BANDS: [i32; 7] = [0, 20, 40, 60, 80, 95, 100];
+    let at = |hundredths: i32| r.x + r.w * hundredths / 10_000;
+    kit.fill(r, Ink::Shade);
+    for (n, ink) in Ink::QL_BANDS.into_iter().enumerate() {
+        let (from, to) = (at(BANDS[n] * 100), at(BANDS[n + 1] * 100));
+        kit.fill(Rect::new(from + 2, r.y + 2, to - from - 2, r.h - 4), ink);
+    }
+    let of = |raw: u32| at(i32::try_from(raw / 100).unwrap_or(0));
+    let (from, to) = (of(low), of(high).max(of(low) + S2));
+    let mark = Rect::new(from, r.y - S1, to - from, r.h + 2 * S1);
+    kit.fill(mark, Ink::Script);
+    let inside = Rect::new(mark.x + 2, mark.y + 2, mark.w - 4, mark.h - 4);
+    kit.fill(inside, Ink::Heat2);
+}
+
+/// Where the recipe is worked, over `r`: its bar while it runs, else how
+/// familiar it is, or why it can't start; and the button.
+// check-text: not a data name, the view's words in the player's language
+fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &mut GlyphBuffer) {
+    let mut kit = Kit::new(skin, look, buf);
+    let patch = match (d.active, d.locked.is_some()) {
+        (true, _) => Patch::Running,
+        (false, false) => Patch::Rest,
+        (false, true) => Patch::Locked,
+    };
+    kit.patch(r, patch);
+    let button = Rect::new(
+        r.x + r.w - PAD - PRESS.0,
+        r.y + (r.h - PRESS.1) / 2,
+        PRESS.0,
+        PRESS.1,
+    );
+    let press = match (d.button.enabled, d.active) {
+        (false, _) => Press::Off,
+        (true, true) => Press::Quiet,
+        (true, false) => Press::Main,
+    };
+    kit.button(&d.button.label, button, press, (widget::BUTTON, 0));
+    let (x, right) = (r.x + PAD, button.x - S4);
+    let (top, bar) = (
+        r.y + r.h / 2 - 28,
+        Rect::new(x, r.y + r.h / 2 + 6, right - x, BAR),
+    );
+    let fam = &d.plan.familiarity;
+    let meter = Rect::new(bar.x, bar.y + 2, bar.w, METER);
+    if d.active {
+        kit.text(Face::Body, &fam.text, x, top, Ink::Dim);
+        kit.text_right(Face::Body, &d.plan.time, right, top, Ink::Tan);
+        let (done, of) = d.progress.unwrap_or((0, 1));
+        kit.bar(bar, done.into(), of.into(), Tone::Work);
+        if let Some(tip) = tip(bar, done, of) {
+            live::embers(skin, tip, look, buf);
+        }
+    } else if let Some(why) = &d.locked {
+        let why = kit.fitted(Face::Action, why, right - x);
+        let y = match d.toward {
+            Some(_) => top,
+            None => kit.middle(Face::Action, r),
+        };
+        kit.text(Face::Action, &why, x, y, Ink::Danger);
+        if let Some((done, of)) = d.toward {
+            kit.bar(meter, done.into(), of.into(), Tone::Kept);
+        }
+    } else {
+        kit.text(Face::Body, &fam.text, x, top, Ink::Dim);
+        kit.pips(right - 14 * i32::from(PIPS), top + 5, d.plan.stars, PIPS);
+        kit.bar(
+            meter,
+            fam.level.micro.into(),
+            Level::SCALE.into(),
+            Tone::Kept,
+        );
+    }
 }

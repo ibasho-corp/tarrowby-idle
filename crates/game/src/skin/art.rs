@@ -15,6 +15,9 @@ use shuyi::prelude::{Bundle, ContentError};
 /// The kit file's path in the game's files.
 // check-text: not player text, a file's path
 pub const KIT_FILE: &str = "skin/kit.ron";
+/// The cards' pictures' file, beside it.
+// check-text: not player text, a file's path
+pub const CARDS_FILE: &str = "skin/cards.ron";
 /// The scene of a page that has none of its own.
 // check-text: not player text, a scene's id
 pub const HOME: &str = "home";
@@ -175,11 +178,32 @@ struct KitFile {
     scenes: BTreeMap<String, Place>,
 }
 
+/// The cards' file as written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CardsFile {
+    sheet: String,
+    pictures: BTreeMap<String, Place>,
+}
+
 /// The look's own pictures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Art {
     pieces: Vec<Picture>,
     scenes: BTreeMap<String, Picture>,
+    cards: BTreeMap<String, Picture>,
+}
+
+/// `place` on `sheet` of `images`, if both are there.
+fn cut(images: &ImageTable, sheet: &str, (x, y, w, h): Place) -> Option<Picture> {
+    let image = images.id(sheet)?;
+    let size = images.info(image)?;
+    let fits = w > 0
+        && h > 0
+        && x.checked_add(w).is_some_and(|r| r <= size.width)
+        && y.checked_add(h).is_some_and(|b| b <= size.height);
+    let rect = ImageRect { x, y, w, h };
+    fits.then_some(Picture { image, rect })
 }
 
 impl Art {
@@ -241,7 +265,11 @@ impl Art {
             errors.push(ContentError::new(file, why));
         }
         if errors.is_empty() {
-            Ok(Art { pieces, scenes })
+            Ok(Art {
+                pieces,
+                scenes,
+                cards: BTreeMap::new(),
+            })
         } else {
             Err(errors)
         }
@@ -250,10 +278,48 @@ impl Art {
     /// The pictures of the game's kit file ([`KIT_FILE`]), or `None`
     /// without one.
     pub fn load(bundle: &Bundle, images: &ImageTable) -> Result<Option<Art>, Vec<ContentError>> {
-        match bundle.file(KIT_FILE) {
-            Some(source) => Self::parse(&bundle.display_path(KIT_FILE), &source, images).map(Some),
-            None => Ok(None),
+        let Some(source) = bundle.file(KIT_FILE) else {
+            return Ok(None);
+        };
+        let mut art = Self::parse(&bundle.display_path(KIT_FILE), &source, images)?;
+        if let Some(source) = bundle.file(CARDS_FILE) {
+            art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
         }
+        Ok(Some(art))
+    }
+
+    /// The cards' pictures of `source` (shown as `file` in its errors), by
+    /// their action's id. Every picture that is off its sheet is a problem.
+    // check-text: not player text, a file's errors for its author
+    fn parse_cards(
+        file: &str,
+        source: &str,
+        images: &ImageTable,
+    ) -> Result<BTreeMap<String, Picture>, Vec<ContentError>> {
+        let raw: CardsFile = parse_ron(file, source).map_err(|e| vec![e])?;
+        let mut cards = BTreeMap::new();
+        let mut errors = Vec::new();
+        for (id, place) in raw.pictures {
+            match cut(images, &raw.sheet, place) {
+                Some(picture) => {
+                    cards.insert(id, picture);
+                }
+                None => errors.push(ContentError::new(
+                    file,
+                    format!("\"{id}\": {place:?} is not on {}", raw.sheet),
+                )),
+            }
+        }
+        if errors.is_empty() {
+            Ok(cards)
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// The picture of action `action`'s card, if it has one.
+    pub fn card(&self, action: &str) -> Option<Picture> {
+        self.cards.get(action).copied()
     }
 
     /// `piece`'s picture.
@@ -326,6 +392,20 @@ mod tests {
         }
         let lost = source(&[], "", "\"home\": (0, 0, 8, 8)").replace("scenes.png", "gone.png");
         assert!(errors(&lost).contains("no picture skin/gone.png"));
+    }
+
+    #[test]
+    fn a_cards_picture_is_by_its_action_and_must_be_on_its_sheet() {
+        let read = |place: &str| {
+            let source =
+                format!("(sheet: \"skin/kit.png\", pictures: {{ \"fell_birch\": {place} }})");
+            Art::parse_cards("cards.ron", &source, &images())
+        };
+        let cards = read("(8, 0, 16, 16)").unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(cards.get("fell_birch").map(|p| p.rect.x), Some(8));
+        let errors = read("(60, 0, 16, 16)").err().unwrap_or_default();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].to_string().contains("fell_birch"), "{errors:?}");
     }
 
     #[test]

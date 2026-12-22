@@ -30,8 +30,9 @@ Both were made from copies already on the development machine, whose own
 name tables state the version, the authors and the license above. Before a
 release, compare them with the authors' own downloads (ticket 0112).
 
-The look's materials, frames, marks and scenes (`skin/kit.png`,
-`skin/scenes.png`, private) are the game's own: a script draws every pixel.
+The look's materials, frames, marks, scenes and cards' pictures
+(`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, private) are the
+game's own: scripts draw every pixel.
 
 The menu sounds in `crates/game/files/sfx/` are the template's own
 (`credit: Own` in `audio.ron`), not third-party.

@@ -11,6 +11,7 @@ pub mod character;
 pub mod combat;
 pub mod header;
 pub mod hover;
+pub mod live;
 pub mod modal;
 pub mod pause;
 pub mod scroll;

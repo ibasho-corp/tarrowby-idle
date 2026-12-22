@@ -39,6 +39,7 @@ use shuyi::core::timer::Countdown;
 use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
 use crate::shell::intent::PageRef;
 use crate::shell::state::UiState;
+use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::{IconRef, Level, StackChip, TabView, ToolChip};
 
@@ -82,16 +83,62 @@ pub struct PlanView {
     pub ql: Option<(u32, u32)>,
     /// The quality range as text (`QL 6.00-10.00`), or nothing.
     pub ql_text: String,
+    /// The same with no unit (`6.00-10.00`), beside its hallmark.
+    pub ql_span: String,
     /// The skill expected per hour (`+0.142000/h`).
     pub gain_per_hour: String,
+    /// The same with two decimals and no unit (`+0.14`), beside a label.
+    pub gain: String,
     /// The outputs expected per hour (`611/h`), or nothing.
     pub made_per_hour: String,
+    /// The same with no unit (`611`), beside a label.
+    pub made: String,
     /// The stacks the inputs come from, with their quality.
     pub takes: Vec<StackChip>,
     /// The tool it uses.
     pub tool: Option<ToolChip>,
+    /// The tool's quality's band ([`crate::skin::ql_band`]).
+    pub tool_band: u8,
     /// Its familiarity.
     pub familiarity: FamiliarityView,
+}
+
+/// The labels of one attempt's numbers, in the player's language.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PlanLabels {
+    /// Of the chance.
+    pub chance: String,
+    /// Of the quality range.
+    pub quality: String,
+    /// Of an attempt's length.
+    pub time: String,
+    /// Of what an hour makes.
+    pub made: String,
+    /// Of the skill an hour gains.
+    pub gain: String,
+}
+
+impl PlanLabels {
+    /// The labels in `text`'s language.
+    pub fn of(text: &Text<'_>) -> PlanLabels {
+        PlanLabels {
+            chance: text.get("pages.label_chance"),
+            quality: text.get("pages.label_quality"),
+            time: text.get("pages.label_time"),
+            made: text.get("pages.label_made"),
+            gain: text.get("pages.label_gain"),
+        }
+    }
+}
+
+/// How far the player's skill is toward the level `refusal` asks for, both
+/// in millionths of a point; none for any other refusal.
+pub fn toward(sim: &Sim, refusal: &Refusal) -> Option<(u32, u32)> {
+    let Refusal::Locked(Req::Skill(skill, level)) = refusal else {
+        return None;
+    };
+    Some((sim.world.skill(*skill).0, level.0))
 }
 
 /// The tabs a skill page shows and the actions each lists, the lowest
@@ -279,12 +326,16 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
         ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
     });
-    let made = plan.made_per_hour_milli / 1_000;
-    let made_per_hour = if def.outputs.is_empty() {
-        String::new()
+    let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
+        format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
+    });
+    let (made, made_per_hour) = if def.outputs.is_empty() {
+        (String::new(), String::new())
     } else {
-        let n = fmt.count(i64::try_from(made).unwrap_or(i64::MAX));
-        ctx.text_with("pages.per_hour", &[("n", &n)])
+        let n = plan.made_per_hour_milli / 1_000;
+        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
+        (n, words)
     };
     let gain = fmt.gain(i64::from(plan.gain_per_hour.0));
     let takes = plan
@@ -300,18 +351,17 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             }
         })
         .collect();
-    let tool = plan
-        .tool
-        .and_then(|id| bank.instances.get(&id))
-        .map(|inst| {
-            let item = content.items.get(inst.item);
-            ToolChip {
-                icon: IconRef::new(item.icon.clone()),
-                name: item_name(content, inst.item, text),
-                ql: fmt.ql(inst.ql.0),
-                damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
-            }
-        });
+    let held = plan.tool.and_then(|id| bank.instances.get(&id));
+    let tool_band = held.map_or(0, |inst| ql_band(inst.ql.0));
+    let tool = held.map(|inst| {
+        let item = content.items.get(inst.item);
+        ToolChip {
+            icon: IconRef::new(item.icon.clone()),
+            name: item_name(content, inst.item, text),
+            ql: fmt.ql(inst.ql.0),
+            damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
+        }
+    });
     let done = familiarity::completions(&sim.world, plan.action);
     let level = Level::of(plan.familiarity);
     PlanView {
@@ -324,10 +374,14 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         time: fmt.duration_steps(u64::from(plan.steps)),
         ql,
         ql_text,
+        ql_span,
         gain_per_hour: ctx.text_with("pages.gain_per_hour", &[("gain", &gain)]),
+        gain: fmt.gain_short(i64::from(plan.gain_per_hour.0)),
         made_per_hour,
+        made,
         takes,
         tool,
+        tool_band,
         familiarity: FamiliarityView {
             level,
             done,

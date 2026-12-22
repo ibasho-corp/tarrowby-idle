@@ -1431,7 +1431,7 @@ row 0  ┌ SIDEBAR ─────┬ HEADER  icon + name · 43.271654 (dim deci
 row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · Spark · stamina ▬▬▬ hunger ▬▬ rested ▬ │
 row 2  │ ▼ GATHERING  ├────────────────────────────────────────────────────────────────────┤
 row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab row (1), body        │
- ...   │  Mining       4│      Cards: 4 x 32x7-cell cards per row · Workbench: list | detail    │
+ ...   │  Mining       4│      Cards: up to 4 tall, else rows of low · Workbench: list | detail    │
        │ ▼ CRAFTING   │                                                  ┌ toasts ──────────┐ │
 row 40 │ Bank · Shop  │                                                  │ +7 birch log 31.2│ │
 row 41 │ Brawn  20.41 │                                                  └──────────────────┘ │
@@ -1470,18 +1470,24 @@ pub struct Level { pub whole: u8, pub micro: u32 }
 // pages/mod.rs: one attempt's numbers, each from Sim::plan (0404), shared by cards and recipe details
 pub struct PlanView { pub chance_ppb: u32, pub chance_pct_tenths: u16, pub chance: String, pub stars: u8,
                       pub steps: u32, pub seconds_tenths: u32, pub time: String, pub ql: Option<(u32, u32)>,
-                      pub ql_text: String, pub gain_per_hour: String, pub made_per_hour: String,
-                      pub takes: Vec<StackChip>, pub tool: Option<ToolChip>, pub familiarity: FamiliarityView }
+                      pub ql_text: String, pub ql_span: String, pub gain_per_hour: String, pub gain: String,
+                      pub made_per_hour: String, pub made: String, pub takes: Vec<StackChip>,
+                      pub tool: Option<ToolChip>, pub tool_band: u8, pub familiarity: FamiliarityView }
+pub struct PlanLabels { pub chance: String, pub quality: String, pub time: String, pub made: String, pub gain: String }
 pub struct FamiliarityView { pub level: Level, pub done: u32, pub text: String }
 pub struct CardView { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
-                      pub locked: Option<String>, pub plan: PlanView, pub progress: Option<(u32, u32)>,
+                      pub locked: Option<String>, pub toward: Option<(u32, u32)> /* the skill, and what it needs */,
+                      pub plan: PlanView, pub progress: Option<(u32, u32)>,
                       pub active: bool, pub new: bool /* never done yet */ }
-pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView> }
+pub struct CardsView { pub tabs: Vec<TabView>, pub tab: u8, pub cards: Vec<CardView>,
+                       pub labels: PlanLabels, pub page: String }
 pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8, pub recipes: Vec<RecipeRow>,
-                           pub selected: u16, pub detail: Option<Box<RecipeDetail>> }
+                           pub selected: u16, pub detail: Option<Box<RecipeDetail>>,
+                           pub labels: PlanLabels, pub takes: String, pub bounds: String }
 pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
-                          pub ql_story: String, pub ql_why: String,   // leads: QL range, then skill cap · inputs · tool
-                          pub plan: PlanView, pub inputs: Vec<InputLine>, pub tool: Option<String>,
+                          pub bounds: Vec<BoundView>,   // what sets the quality: skill cap · inputs · tool
+                          pub plan: PlanView, pub inputs: Vec<InputLine>, pub tool_damage: Option<String>,
+                          pub toward: Option<(u32, u32)>,
                           pub station: Option<String>, pub makes: Vec<String>, pub locked: Option<String>,
                           pub button: ButtonView /* Start/Stop under the bar */, pub progress: Option<(u32, u32)>,
                           pub active: bool }
@@ -1527,8 +1533,9 @@ pub struct PictureSkin { glyph: GlyphSkin, icons: BTreeMap<String, (ImageId, PxR
   pool bar, no Requires/Produces/Grants triptych.
 - **The skin of a screen** is `skin::of(&ctx.game)` (0503): `skin::chosen` of the data's files, kept while its
   content is the same. The painters (`skin/glyph/*.rs`) lay a view out for either skin; where there is room
-  they ask `icon_over`, which gives a picture its largest whole zoom (a card 64 pixels, a bank slot 48, a
-  recipe or a shop's offer 32, a picked item 96, a fighter 160). `Region::framed` is what a frame leaves
+  they ask `icon_over`, which gives a picture its largest whole zoom (a bank slot 48, a shop's offer 32, a
+  picked item 96, a fighter 160). A card's place is `Art::card` of its action (`skin/cards.ron`, private), else
+  a stretch of its page's band; what moves on it is `skin/glyph/live.rs`. `Region::framed` is what a frame leaves
   free. A modal darkens the page with `GlyphBuffer::fade`, pictures too, before the sidebar and the header
   are painted. `scripts/gallery.sh <folder>` draws every page and state to look at.
 - Painters record every hit: `buf.hit(px, WidgetKey(K), item)` with
