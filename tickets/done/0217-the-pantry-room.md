@@ -59,6 +59,10 @@ own. If the content gives an ingredient a second use, it can move to the bank.
 Also fixed: with a bank over full, work that needed no new slot was refused;
 and a search marked everything new when all of the bank was.
 
+A pantry holds hundreds of stacks, which made Can make on 350 recipes take
+11.7 ms a frame: a plan now copies only the stacks its inputs can take, and it
+takes 2.6 ms.
+
 `page.pantry` has a glyph; its picture and its painted place (the bank's
 storeroom) are rows of the private skin.
 

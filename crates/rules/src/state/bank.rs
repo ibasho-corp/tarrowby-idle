@@ -171,17 +171,11 @@ impl Bank {
         self.slots.saturating_sub(self.used(content))
     }
 
-    /// Whether units of `key` need no slot of their own: its stack is kept
-    /// already, or the pantry keeps it.
-    #[must_use]
-    pub fn needs_no_slot(&self, content: &Content, key: StackKey) -> bool {
-        content.in_pantry(key.item) || self.stacks.contains_key(&key)
-    }
-
-    /// Whether units of `key` fit: they need no slot, or one is free.
+    /// Whether units of `key` fit: the pantry keeps them, their stack is
+    /// kept already, or a slot is free.
     #[must_use]
     pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool {
-        self.needs_no_slot(content, key) || self.free(content) > 0
+        content.in_pantry(key.item) || self.stacks.contains_key(&key) || self.free(content) > 0
     }
 
     /// Whether `n` more instances fit. None always do, even in a bank over
@@ -195,6 +189,17 @@ impl Bank {
     #[must_use]
     pub fn stack(&self, key: StackKey) -> Option<&Stack> {
         self.stacks.get(&key)
+    }
+
+    /// The stacks of `item`, of every rarity and tier.
+    pub fn stacks_of(&self, item: ItemId) -> impl Iterator<Item = (StackKey, Stack)> + '_ {
+        let last = StackKey {
+            item,
+            rarity: Rarity::Fantastic,
+            tier: u8::MAX,
+        };
+        let stacks = self.stacks.range(StackKey::common(item)..=last);
+        stacks.map(|(key, stack)| (*key, *stack))
     }
 
     /// How many units of `key` the bank holds.

@@ -275,6 +275,24 @@ fn a_cheat_gives_food_to_a_full_bank_and_nothing_else() {
 }
 
 #[test]
+fn the_last_of_an_input_gives_its_slot_to_what_it_becomes() {
+    let mut sim = sim();
+    let (saw, log) = (action(&sim, "saw_plank_birch"), item(&sim, "log_birch"));
+    let content = sim.content.clone();
+    sim.world.bank.stacks.clear();
+    sim.world.grant(&content, log, 1, Ql(100_000));
+    sim.world.bank.slots = sim.world.bank.used(&content);
+    assert_eq!(sim.check(&start(saw)), Ok(()));
+    // Not while it is locked, which keeps its slot, nor while one is left.
+    let key = StackKey::common(log);
+    sim.world.bank.stacks.get_mut(&key).unwrap().locked = true;
+    assert_eq!(sim.check(&start(saw)), Err(Refusal::BankFull));
+    sim.world.bank.stacks.get_mut(&key).unwrap().locked = false;
+    sim.world.grant(&content, log, 1, Ql(100_000));
+    assert_eq!(sim.check(&start(saw)), Err(Refusal::BankFull));
+}
+
+#[test]
 fn starting_checks_requirements_tools_and_ids() {
     let mut sim = sim();
     let oak = action(&sim, "fell_oak");

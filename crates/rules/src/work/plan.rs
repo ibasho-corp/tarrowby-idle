@@ -5,6 +5,7 @@
 //! roll.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 use crate::bank_cmd;
 use crate::body;
@@ -146,7 +147,7 @@ impl Sim {
             missing.push(Refusal::NoTool(u.kind));
         }
         let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
-        let mut bank = world.bank.clone();
+        let mut bank = in_reach(content, &world.bank, def);
         // The tool in hand and the item worked on are never used up.
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
         let takes = take_inputs(self, action, def, &kept, &mut bank, &mut missing);
@@ -165,7 +166,7 @@ impl Sim {
         let target_ql = quality::target(core, def, eff, weighted(&takes), tool_ql);
         let spread = quality::spread(core, def, fam);
         let ql = quality::range(target_ql, spread);
-        if !has_room(content, &bank, def, ql) {
+        if !has_room(content, &world.bank, &takes, def, ql) {
             missing.push(Refusal::BankFull);
         }
 
@@ -209,6 +210,21 @@ impl Sim {
             spread,
             pre_tool,
         })
+    }
+}
+
+/// A copy of what `def`'s inputs can take from `bank`: a pantry holds
+/// hundreds of stacks, and a long list plans hundreds of recipes a frame.
+fn in_reach(content: &Content, bank: &Bank, def: &ActionDef) -> Bank {
+    let items = def.inputs.iter().flat_map(|input| match input {
+        Input::Item { item, .. } => std::slice::from_ref(item),
+        Input::Tag { tag, .. } => content.items_with_tag.get(tag).map_or(&[][..], |i| i),
+    });
+    Bank {
+        stacks: items.flat_map(|&item| bank.stacks_of(item)).collect(),
+        instances: bank.instances.clone(),
+        splits: BTreeMap::new(),
+        slots: bank.slots,
     }
 }
 
@@ -335,13 +351,29 @@ fn weighted(takes: &[Take]) -> Option<Ql> {
         .map(|q| Ql(u32::try_from(q).unwrap_or(u32::MAX)))
 }
 
-/// Whether a success's outputs fit in `bank` (after the inputs are
-/// taken): each new stack and each instance takes a slot. Every output
+/// Whether a success's outputs fit in `bank` once `takes` are out of it: each new stack and each instance takes a slot. Every output
 /// counts at its most, whatever its chance, and a stack in both tiers its
 /// quality range reaches, so a completion never half-applies. Work that
 /// only finds needs room for one of the things it can find: which comes
 /// isn't known, and one with no room stops it then.
-fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bool {
+fn has_room(content: &Content, bank: &Bank, takes: &[Take], def: &ActionDef, ql: (Ql, Ql)) -> bool {
+    // The slots the inputs free: stacks used up whole, and instances.
+    let mut spent: BTreeMap<StackKey, u64> = BTreeMap::new();
+    let mut freed = 0u64;
+    for take in takes {
+        match &take.from {
+            Source::Stack(key) => *spent.entry(*key).or_default() += u64::from(take.count),
+            Source::Instances(ids) => freed += ids.len() as u64,
+        }
+    }
+    spent.retain(|key, n| bank.stack(*key).is_some_and(|s| s.count <= *n && !s.locked));
+    let slotted = spent.keys().filter(|key| !content.in_pantry(key.item));
+    freed += slotted.count() as u64;
+    let no_slot = |key: StackKey| {
+        let kept = bank.stacks.contains_key(&key) && !spent.contains_key(&key);
+        kept || content.in_pantry(key.item)
+    };
+    let fits = |n: u64| n <= freed || bank.has_room_for_instances(content, n - freed);
     let mut new_slots = 0u64;
     let mut new_keys: Vec<StackKey> = Vec::new();
     for out in &def.outputs {
@@ -352,7 +384,7 @@ fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bo
                     rarity: Rarity::Common,
                     tier: bank.tier_of(out.item, q),
                 };
-                if !bank.needs_no_slot(content, key) && !new_keys.contains(&key) {
+                if !no_slot(key) && !new_keys.contains(&key) {
                     new_keys.push(key);
                     new_slots += 1;
                 }
@@ -370,10 +402,10 @@ fn has_room(content: &Content, bank: &Bank, def: &ActionDef, ql: (Ql, Ql)) -> bo
                 rarity: Rarity::Common,
                 tier: bank.tier_of(row.item, ql.1),
             };
-            content.items.get(row.item).stack && bank.needs_no_slot(content, key)
-        }) || bank.has_room_for_instances(content, 1)
+            content.items.get(row.item).stack && no_slot(key)
+        }) || fits(1)
     });
-    bank.has_room_for_instances(content, new_slots) && find_fits
+    fits(new_slots) && find_fits
 }
 
 /// The skill expected per hour: the expected gain of an attempt
