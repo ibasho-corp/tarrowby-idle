@@ -108,7 +108,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
 | Retreat line | **70%** wounds by default (a setting): you step back, heal to 20%, and return |
-| Food | does **not** heal at once (Wurm); a meal high in Sinew adds damage and heals wounds faster (`food-and-cooking.md`) |
+| Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
 Retreating is what makes idle combat safe: a fight you can't win turns into
 a slow loop of fight, retreat, heal, not a death spiral.

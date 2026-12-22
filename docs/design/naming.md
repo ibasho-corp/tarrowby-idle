@@ -72,7 +72,7 @@ are not.
 | Rarity moment | "Moment of inspiration" | **Spark** |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Knack** |
-| Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Vigour, Staple, Richness, Sinew** |
+| Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Carbs, Protein, Fat, Vitamins** (plain words, a set of our own; Nick, 2026-12-21) |
 | Cooking hints | Lore | **Taste** |
 | Achievements | Journal | **Ledger** |
 | Settlement | Deed, settlement, village | **Homestead** |
@@ -121,7 +121,7 @@ distance, Archaeology could become **Delving**.
 | **Rested** | stored double skill gain, earned while away past the cap |
 | **Knack** | +10% gain to one skill: timed from meals, or permanent |
 | **Nourishment** | how well fed you are; a small gain bonus to every skill |
-| **Vigour, Staple, Richness, Sinew** | the four food values |
+| **Carbs, Protein, Fat, Vitamins** | the four food values |
 | **Familiarity** | per-action skill from repetition, 0-100, never spent |
 | **Work orders** | the action queue |
 | **Homestead** | your base: projects, stations, storage, the notice board |

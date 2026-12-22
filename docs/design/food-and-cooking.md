@@ -65,22 +65,27 @@ feast near 100%. [tune]
 
 ## 3. The four food values
 
-Wurm tracks calories, carbs, fats and proteins, combined from ingredients.
-We keep the four, with our own names, as four bonuses a meal carries. Each is
-0 to 100% from the dish's ingredients (meat and fish are high in Sinew, bread
-and grain in Staple, cheese, butter and oil in Richness, most cooked food in
-Vigour), and lasts as long as the meal.
+> "is copying names here a sin? they are real macros" · "Switch to those"
 
-| Ours | Wurm's | Bonus at 100%, less in proportion [tune] |
+(Nick, 2026-12-21, on Carbs, Protein, Fat and Vitamins. **Decided.**)
+
+The names are plain nutrition words, so nobody needs them explained. Vitamins
+take the place of Wurm's calories, which are only the sum of the other three,
+and give vegetables, fruit and herbs a use of their own.
+
+Each is 0 to 100% from the dish's ingredients, and lasts as long as the meal.
+
+| Food value | Comes from | Bonus at 100%, less in proportion [tune] |
 |---|---|---|
-| **Vigour** | calories | every action 10% faster |
-| **Staple** | carbs | +5% success chance |
-| **Richness** | fats | favor regeneration +20%; Rested drains 20% slower |
-| **Sinew** | proteins | +10% damage; wounds heal 25% faster |
+| **Carbs** | bread, grain, potatoes | every action 10% faster |
+| **Protein** | meat, fish, eggs | +10% damage; wounds heal 25% faster |
+| **Fat** | butter, cheese, oil | Rested drains 20% slower; favor regeneration +20% |
+| **Vitamins** | vegetables, fruit, herbs | +5% success chance |
 
-A varied, complex meal carries all four. That makes the big mixed dishes worth
-cooking, and a plain one still worth eating: bread for a careful smith, meat
-for a fighter.
+A varied meal carries all four: a stew of meat, potatoes and carrots has
+three, and butter makes the fourth. That makes the big mixed dishes worth
+cooking, and a plain one still worth eating: bread to work faster, meat for a
+fighter.
 
 The header shows a meal as one small icon with the time left, only while one
 lasts. There is no bar to keep full.
@@ -180,7 +185,7 @@ only.
 |---|---|---|
 | Hot food cooking | Hot food | fried, boiled, stewed and roasted dishes |
 | Baking | Baking | bread, pies, cakes; needs an oven (a Masonry project) |
-| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** carries Vigour; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
+| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** carries Carbs; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
 | Dairy | Dairy | butter, cheese, cream from the Ranch's milk |
 | Milling | Mill | flour from grain, salt from rock salt |
 | Butchering | Butchery page | corpses into meat, hide, fat, bone (`combat.md` §11) |

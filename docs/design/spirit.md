@@ -84,7 +84,7 @@ gives **1 hour of Rested** (a nod to Wurm's rite spells). [tune]
 |---|---|
 | Pool | up to your faith (+1% per Attunement point above 10.5) |
 | Regeneration | slows as it fills: 0-30% of the pool in about 1 hour, 30-60% in about 3 hours (Wurmpedia: three times as long), 60-100% in about 6 hours. Empty to full ≈ 10 hours, one casting session per check-in |
-| Helped by | Richness (food), Attunement, an altar |
+| Helped by | Fat (food), Attunement, an altar |
 
 ## 5. Enchants
 
