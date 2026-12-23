@@ -42,3 +42,5 @@ shell's notices.
 ## Completion notes
 
 - `crates/game/tests/it/saving.rs` plays each case through the screens.
+- A first save that fails (a full disk) is asked for again whole: it never reads as
+  another window's game, and the game it replaces still becomes the previous save.

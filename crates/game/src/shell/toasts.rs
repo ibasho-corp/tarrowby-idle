@@ -946,7 +946,9 @@ fn away_parts(
         && !(report.learned.is_some() && *why == StopReason::UntilMet)
     {
         let icon = match why {
-            StopReason::OutOfInputs(item) => content.items.get(*item).icon.clone(),
+            StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => {
+                content.items.get(*item).icon.clone()
+            }
             why => stop_icon(why).to_owned(),
         };
         parts.push((Part::Stopped(stop_words(why, sim, text)), icon));
@@ -990,7 +992,9 @@ fn opened_by(sim: &Sim, skill: SkillId, level: u8, text: &Text<'_>) -> Vec<Strin
 // check-text: not player text, icon ids
 pub fn refusal_icon(why: &Refusal, sim: &Sim) -> String {
     let own = match why {
-        Refusal::NoInputs(item) => return sim.content.items.get(*item).icon.clone(),
+        Refusal::NoInputs(item) | Refusal::NoInputsIn(item, _) => {
+            return sim.content.items.get(*item).icon.clone();
+        }
         Refusal::BankFull => "page.bank",
         Refusal::NoTool(_) => "page.tools",
         Refusal::NotEnoughCoins { .. } => "coins",
@@ -1055,6 +1059,8 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
     let lacks = match why {
         StopReason::OutOfInputs(id) => Some(Refusal::NoInputs(*id)),
         StopReason::OutOfAny(tag) => Some(Refusal::NoneOf(*tag)),
+        StopReason::OutOfInputsIn(id, band) => Some(Refusal::NoInputsIn(*id, *band)),
+        StopReason::OutOfAnyIn(tag, band) => Some(Refusal::NoneIn(*tag, *band)),
         _ => None,
     };
     if let Some(item) = lacks.and_then(|lacks| locked_away(sim, &lacks)) {
