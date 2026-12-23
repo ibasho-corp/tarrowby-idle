@@ -130,7 +130,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `content/fixtures.rs` | `fixtures::tiny() -> Arc<Content>` built in code (2 skills, 6 items, 4 actions, 1 creature): rules tests never read files | 0203 (grown by system tickets, append-only) |
 | `state/mod.rs` | `World` (saved, hashed), `PlaySettings`, `Stats` | 0201 (stub fields), 0204 |
 | `state/bank.rs` | `Bank`, `StackKey`, `Stack`, `Instance`, `Rarity`, take/put rules | 0204 |
-| `state/activity.rs` | `Activity`, `Work`, `Until`, `ImproveStep` | 0204 |
+| `state/activity.rs` | `Activity`, `Work`, `Until`, `ImproveStep` | 0204, 0220 |
 | `command.rs` | `Command` (top level, all variants declared in 0201) | 0201 |
 | `event.rs` | `Event`, `StopReason`, `Sink`, `VecSink` | 0201, 0204 |
 | `refusal.rs` | `Refusal` | 0201 |
@@ -144,7 +144,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `gear.rs` | `GearCmd` (`Wear`), slots, derived stats | 0205 (tools), 0219 (hands), T24 (armour) |
-| `improve.rs` | back to the best: keeping gear up as the character works; upgrading | 0231, 0220 |
+| `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
 | `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
@@ -621,6 +621,7 @@ pub struct World {
     pub equipped: BTreeMap<SlotId, InstanceId>,
     pub coins: Coins,
     pub activity: Activity,
+    pub back: Activity,                             // what bringing a thing back to its best goes back to; left out of hash and save while idle
     pub queue: queue::Queue,
     pub body: body::Body,
     pub buffs: buffs::Buffs,
@@ -672,7 +673,7 @@ pub struct Work {
     pub timer: Countdown,                // this attempt; its length fixed when it started
     pub until: Until,
     pub done: u32,
-    pub step: Option<ImproveStep>,       // improving: what the item asks for next
+    pub step: Option<ImproveStep>,       // improving: what this attempt uses
     pub upkeep: u32,                     // steps at its front spent keeping up its tool
 }
 pub enum Until { Forever, Count(u32), QlAtLeast(Ql) }
@@ -723,7 +724,7 @@ pub enum Event {
     Got { key: StackKey, count: u64, ql: Ql },
     Made { instance: InstanceId, item: ItemId, ql: Ql },
     Used { key: StackKey, count: u64 },
-    Improved { instance: InstanceId, ql: Ql, next: Option<ImproveStep> },
+    Improved { instance: InstanceId, item: ItemId, from: Ql, ql: Ql, clean: bool },   // a pass ended
     Restored { instance: InstanceId, item: ItemId, ql: Ql },   // up to its best
     CantRestore { item: ItemId, tag: TagId },
     Spark { open: bool },
@@ -817,6 +818,7 @@ pub struct Plan {
     pub tool: Option<InstanceId>,         // the best owned tool of the kind
     pub takes: Vec<Take>,                 // what each input takes, and its QL
     pub missing: Vec<Refusal>,            // why it can't run (empty: it can)
+    pub upgrade: Option<UpgradePlan>,     // the step of a pass, the limit, the part it adds
     pub restore: Option<RestorePlan>,     // a worn thing: the quality it is brought back to
 }
 pub struct Take { pub item: ItemId, pub from: Source, pub count: u32, pub ql: Ql }
@@ -835,7 +837,8 @@ rules don't roll.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
 5. Consume inputs (all on success; on failure `fail_consumes` of them, floored).
 6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), `extra` loot from `rng.loot`;
-   effects (buff, project part, faith…).
+   effects (buff, project part, faith…). An upgrade works on its item instead,
+   success or not (`improve::apply`, §9.6).
 7. Rarity: an open spark and `rarity: true` → tier from `d[2]` (§10.3), the window closes.
 8. Gain (§9.3) for the skill, its parent, its characteristics and the tool skill; `Whole` events.
 9. Familiarity `+1`.
@@ -895,15 +898,33 @@ A new item starts below its potential on purpose; upgrading raises it.
   Gain is linear in steps, so speed raises items per hour, not gain per hour (Wurm).
 ### 9.6 Improving
 
-- **Back to its best**: while `ql < best` an attempt is a `RestorePlan`: one unit of the
+- **Back to its best first**: while `ql < best` an attempt is a `RestorePlan`: one unit of the
   profile's `restore` (the plainest), `restore_time` at any skill, up to `restore_by` quality, no
   requirement asked, no failure, no familiarity; its gain is scaled by what it brings back. Every
-  tool, weapon and shield has a profile.
+  tool, weapon and shield has a profile; one with no steps does only this. With nothing to do it with,
+  a thing that lost less than `upkeep_from` is upgraded from where it is, unless the work goes `until`
+  its best or less: then it lacks the material (`Sim::plan_until`).
+- Work `until` its best or less (`improve::catches_up`) keeps what it took the place of in
+  `World.back` and goes back to it when it is over (`work::again`: the work from a fresh attempt, the
+  fight from a new foe), live, away and after a save alike. Then nothing is `Stopped`; short of
+  material it says `CantRestore`. `Stop` or any other start forgets it.
 - As the character works (`improve::upkeep`, off by `PlaySettings.no_upkeep`): a tool or a thing
   fought with that lost `upkeep_from` gets one unit's worth back before the next attempt, or between
   two foes, and the time goes on the front of it (`Work.upkeep`). `CantRestore` is said once, as the
   loss passes the line.
-- Raising a thing past its best, by the profile's steps, is ticket 0220's.
+- Start: `Start { action: improve_<profile>, target: Some(instance), until: QlAtLeast(q) | Forever }`;
+  refused when `Mods.blocks(Improve)` (an ordained priest, `Refusal::Rule("refused.priest_cannot_improve")`) [D03].
+- A **pass** is the profile's steps in order; `Instance.pass` keeps how far it is, whether a step
+  missed and what the good ones set aside, so a stopped pass resumes. `Tool(kind)` uses the best
+  owned tool and wears it; `Material(tag)` uses 1 unit (the pinned stack, else the best), hit or miss.
+- `base = Parts::pre_tool()`; `limit = upgrade_limit(base)`; `Q` the item's quality; `q` the tool's or the
+  material's:
+  `chance = chance_of(eff - upgrade_difficulty(Q) - material.improve_difficulty)`;
+  `part = upgrade_gain(Q) x upgrade_room(limit - Q) x upgrade_help(q - Q) / steps`, one floor.
+- At the pass's end `Q = min(limit, Q + parts)`, the parts `x clean_bonus` with no miss, never below
+  `Q`; `Improved` is said. `QlAtLeast` is met, or the limit reached (`stopped.at_limit`), only there;
+  `Forever` goes on at the limit, which the gain raises.
+- `improve::forecast` says the way back, the passes, time, materials and what runs out, by expected values.
 
 ### 9.7 Familiarity (our per-action proficiency)
 
@@ -1047,11 +1068,11 @@ pub struct AwayRun { pub total: Steps, pub left: Steps, pub beyond_cap: Steps, p
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AwayReport {
     pub credited: Steps, pub beyond_cap: Steps, pub rested_gained: Steps,
-    pub activity_at_start: Option<ActionId>,
+    pub activity_at_start: Option<ActionId>,        // of work that only restores a thing, what it goes back to
     pub stopped: Option<(StopReason, Steps /* when, from the start */)>,
     pub skills: BTreeMap<SkillId, (Pts, Pts)>, pub chars: BTreeMap<CharId, (Pts, Pts)>,
     pub got: BTreeMap<StackKey, (u64, u64 /* ql_sum */)>, pub used: BTreeMap<StackKey, u64>,
-    pub completions: u64, pub made: u64, pub restored: BTreeMap<InstanceId, Ql>, pub eaten: BTreeMap<ItemId, u32>,
+    pub completions: u64, pub made: u64, pub upgraded: BTreeMap<InstanceId, (Ql, Ql)>, pub restored: BTreeMap<InstanceId, Ql>, pub eaten: BTreeMap<ItemId, u32>,
     pub kills: BTreeMap<CreatureId, u32>, pub deaths: u32, pub rarities: [u32; 3], pub coins: i64,
     pub from: Steps /* World.now at Away */, pub at: Steps /* the latest events' time (Sink::now) */,
 }

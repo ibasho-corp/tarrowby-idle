@@ -71,7 +71,8 @@ pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins 
     Coins(apply_mults(base, &[by_ql, core.sell_ratio]))
 }
 
-/// Whether instance `id` is worn, or the item the activity works on.
+/// Whether instance `id` is worn, or the item the activity works on, or the
+/// one catching up goes back to.
 #[must_use]
 pub fn in_use(world: &World, id: InstanceId) -> bool {
     fn target(activity: &Activity) -> Option<InstanceId> {
@@ -80,7 +81,8 @@ pub fn in_use(world: &World, id: InstanceId) -> bool {
             _ => None,
         }
     }
-    world.equipped.values().any(|&worn| worn == id) || target(&world.activity) == Some(id)
+    let worked = [&world.activity, &world.back].map(target);
+    world.equipped.values().any(|&worn| worn == id) || worked.contains(&Some(id))
 }
 
 /// Applies `cmd`. An id this world doesn't hold is `Unknown`; selling

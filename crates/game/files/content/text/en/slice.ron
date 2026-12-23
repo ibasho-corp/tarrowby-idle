@@ -18,10 +18,15 @@
     "tag.bait": "Any bait",
     "tag.lump": "Any lump",
     "tag.stone": "Any stone",
+    "tag.grease": "Any fat or oil",
+    "tag.grit": "Any grit",
     // The same in a count of it.
     "tag.plank.some": "planks",
+    "tag.fuel.some": "fuel",
     "tag.lump.some": "lumps",
     "tag.stone.some": "stones",
+    "tag.grease.some": "fat or oil",
+    "tag.grit.some": "grit",
 
     // Wooden goods.
     "item.log_{m}": "{M} log",
@@ -119,13 +124,15 @@
     "item.crude_buckler": "Crude shield",
     "item.crude_buckler.about": "A basic shield made from rough boards and cord.",
     "item.whetstone": "Whetstone",
-    "item.whetstone.about": "Sharpens metal tools when you improve them.",
+    "item.whetstone.about": "An old sharpening stone. Can be sold.",
     "item.file": "File",
-    "item.file.about": "Smooths wood when you improve it.",
+    "item.file.about": "Shapes metal when you upgrade it.",
+    "item.crude_file": "Crude file",
+    "item.crude_file.about": "A basic file made from a rough stone.",
     "item.mallet": "Mallet",
-    "item.mallet.about": "Knocks loose joints tight when you improve wood.",
+    "item.mallet.about": "An old wooden hammer. Can be sold.",
     "item.water_bucket": "Bucket of water",
-    "item.water_bucket.about": "Cools hot metal when you improve it.",
+    "item.water_bucket.about": "An old bucket. Can be sold.",
 
     // The woodland's drops.
     "item.raw_meat": "Raw meat",
@@ -133,7 +140,7 @@
     "item.bone": "Bone",
     "item.bone.about": "Dropped by most animals. Used for stock and broth.",
     "item.pelt": "Pelt",
-    "item.pelt.about": "Used to polish wood and metal when you improve them.",
+    "item.pelt.about": "Dropped by large animals. Can be sold.",
     "item.tusk": "Boar tusk",
     "item.tusk.about": "Dropped by acorn boars. Can be sold.",
     "item.bear_claw": "Bear claw",
@@ -148,7 +155,7 @@
     "action.carve_handle": "Handles",
     "action.make_small_crate": "Small crate",
     "action.make_wooden_buckler": "Wooden buckler",
-    "action.improve_wood": "Improve wooden goods",
+    "action.improve_wood": "Upgrade wooden goods",
     "action.smelt_{m}": "{M} lump",
     "action.smith_nails": "Nails",
     "action.smith_hammer_head": "Hammer head",
@@ -170,7 +177,8 @@
     "action.assemble_shovel": "Fit a shovel",
     "action.assemble_sickle": "Fit a sickle",
     "action.assemble_shortsword": "Fit a shortsword",
-    "action.improve_metal": "Improve metal goods",
+    "action.improve_metal": "Upgrade metal goods",
+    "action.smith_file": "File",
 
     // The steps of upgrading a thing.
     "step.heat": "Heat",

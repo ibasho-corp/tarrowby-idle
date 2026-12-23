@@ -1,6 +1,6 @@
 ---
 id: "0603"
-title: "Tune the slice's pace: a way out of a broken tool, the first hour, rests"
+title: "Tune the slice's pace: a way out with no tool, the first hour, rests"
 type: tuning
 milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
@@ -11,7 +11,7 @@ nick_input: decision
 completed:
 ---
 
-# 0603 — Tune the slice's pace: a way out of a broken tool, the first hour, rests
+# 0603 — Tune the slice's pace: a way out with no tool, the first hour, rests
 
 ## Context
 
@@ -25,7 +25,7 @@ top of them. Nothing here is decided.
 |---|---|---|---|
 | Trader sells the four basic tools, QL 10 (since 0211 it sells the hammer and the knife at these prices, and gives a crude hatchet and pickaxe, QL 5, for nothing) | none | hatchet, pickaxe 1s 50c; hammer 1s 20c; carving knife 1s | a focused woodcutter or miner no longer locks: idle at the screen 67% → 8% |
 | `stamina` a felling, a mining attempt | 1.5, 2 | 0.6 (the design's "heavy") | miner's rest at the screen 47% → 23% |
-| `wear` of felling and mining | 0.02 | 0.008 | casual's idle while away 46% → 24% |
+| `wear` of felling and mining (gone since ticket 0231: nothing breaks) | 0.02 | 0.008 | casual's idle while away 46% → 24% |
 | Starting skills | 5, 5, 3, 3, 3 | 5.7, 5.7, 3.7, 3.7, 3.7 | with the four rows below, the casual's first whole point 11m34s → 4m07s |
 | `headroom` | 1.0 at 0, 0.5 at 50, 0.25 at 70, 0.06 at 90 | 1.4 at 0, 1.0 at 10, 0.7 at 20, 0.35 at 50, 0.13 at 70, 0.03 at 90 | woodcutting 10 in 17 min, 50 in 12h, 70 in 43h; 89 after a week |
 | Body `rest` | 4m | 2m | counted in the rows around it |
@@ -38,6 +38,19 @@ skill's next ten. That is content, and the packs of M2 bring it.
 Since 0223 (the characteristics' curves), measured again with 0226: Woodcutting
 50 at 8h59m and 70 at 1d01h, Mining 70 at 1d02h, each a little under its
 target's floor (10h, 1d03h, 1d03h).
+
+Seen in review of 0231, over 1,000 weeks of the casual bot, and not fixed:
+
+- With 3 free slots or fewer and no coins for more, `tidy` in `bots.rs` sells
+  the biggest stack, which can be the ore just mined for a tool; the bot mines
+  it again, for days (seeds 294, 601 and 804). Leaving out what it got last
+  still left 2 weeks stuck in 1,000.
+- Only the chain bot upgrades, so the casual's `tool_ql.20` can't come from
+  upgrading: give the casual a turn at it, or read that target as not measured.
+- Gear is kept up once 1 quality is lost. That is a tenth of a quality 10 tool,
+  so the switch does little for a new gatherer: a share of the quality would
+  help weak tools. It is Nick's to decide.
+- Ten tries can't measure a p90: use hundreds.
 
 A rest costs by the attempt, so a faster tool rests more often: a better
 tool gives back part of its speed. Costing by the second would end that;

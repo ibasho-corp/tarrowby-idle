@@ -187,7 +187,7 @@ fn the_away_report_says_what_was_brought_back() {
         panic!("{modal:?}")
     };
     let first = &away.sections[0];
-    assert_eq!((&*first.id, &*first.title), ("restored", "Restored"));
+    assert_eq!((&*first.id, &*first.title), ("upgraded", "Upgraded"));
     let row = &first.rows[0];
     assert_eq!((&*row.name, &*row.value), ("Hatchet", "Worn, brought back"));
 }

@@ -68,5 +68,5 @@ masonry.
 
 - [x] Wear as lost quality, the best quality, the switch that keeps gear up at
   work and in fights, the end of damage, breaking and Repairing.
-- [ ] The way back by hand, as the first part of an upgrade (with 0220).
+- [x] The way back by hand, as the first part of an upgrade (with 0220).
 - [ ] Its page (with 0221).

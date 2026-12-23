@@ -65,8 +65,54 @@ impl<'a> Work<'a> {
     }
 }
 
+impl<'a> Work<'a> {
+    /// Work on the thing of icon `thing`, by `motion`, with a tool or some
+    /// of a material.
+    pub fn on(
+        motion: Motion,
+        tool: Option<&'a str>,
+        stuff: Option<&'a str>,
+        thing: &'a str,
+    ) -> Work<'a> {
+        Work {
+            motion,
+            tool,
+            brings: vec![thing],
+            takes: stuff.into_iter().chain([thing]).collect(),
+            makes: thing,
+        }
+    }
+}
+
 #[cfg(any(test, feature = "tools"))]
 impl<'a> Work<'a> {
+    /// Each step of `profile` over the thing of icon `thing`, with the first
+    /// thing there is to do it with.
+    pub fn steps(
+        content: &'a rules::Content,
+        profile: &'a rules::content::kinds::improve::ImproveDef,
+        thing: &'a str,
+    ) -> Vec<Self> {
+        use rules::state::ImproveStep::{Material, Tool};
+        let first = |step| {
+            let mut items = content.items.iter();
+            let one = items.find(|(_, d)| match step {
+                Tool(kind) => d.tool.as_ref().is_some_and(|t| t.kind == kind),
+                Material(tag) => d.tags.contains(&tag),
+            });
+            one.map(|(_, d)| d.icon.as_str())
+        };
+        let steps = profile.steps.iter();
+        let work = steps.map(|step| {
+            let motion = Motion::of_step(&step.id);
+            match step.uses {
+                Tool(_) => Work::on(motion, first(step.uses), None, thing),
+                Material(_) => Work::on(motion, None, first(step.uses), thing),
+            }
+        });
+        work.collect()
+    }
+
     /// The work of `def` with everything it could take and bring, held in
     /// the first tool of its kind there is, or the `last`.
     pub fn shown(
@@ -321,6 +367,10 @@ impl Motion {
             Motion::Forge => (90, bench::forge),
             Motion::Smelt => (90, bench::smelt),
             Motion::Fit => (100, bench::fit),
+            Motion::Heat => (90, bench::heat),
+            Motion::File => (80, bench::file),
+            Motion::Quench => (108, bench::quench),
+            Motion::Rub => (96, bench::rub),
         }
     }
 

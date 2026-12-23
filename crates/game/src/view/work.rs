@@ -64,12 +64,35 @@ pub enum Motion {
     Smelt,
     /// Parts are knocked together.
     Fit,
+    /// A thing lies in the coals, bellows at the fire.
+    Heat,
+    /// A file goes back and forth over a thing.
+    File,
+    /// A hot thing goes down into a tub, and it steams.
+    Quench,
+    /// A hand rubs a thing with a cloth.
+    Rub,
 }
 
 impl Motion {
     /// Whether it is a tool that swings, each blow jolting its place.
     pub const fn strikes(self) -> bool {
         matches!(self, Motion::Swing | Motion::Fell | Motion::Mine)
+    }
+
+    /// The motion of the step `id` of an upgrade.
+    // check-text: not player text, the content's ids
+    pub fn of_step(id: &str) -> Motion {
+        match id {
+            "heat" | "temper" => Motion::Heat,
+            "file" => Motion::File,
+            "quench" => Motion::Quench,
+            "polish" | "sand" | "oil" => Motion::Rub,
+            "trim" => Motion::Saw,
+            "pin" => Motion::Nail,
+            // `patch`, and the steps of a trade still to come.
+            _ => Motion::Fit,
+        }
     }
 
     /// The motion of `def`; `armed` if the player has the tool it uses.
@@ -116,7 +139,8 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rules::content::{fixtures, kinds::action::ActionKind};
+    use rules::content::fixtures;
+    use rules::content::kinds::action::ActionKind;
 
     #[test]
     fn every_action_of_the_game_has_a_motion_of_its_own() {

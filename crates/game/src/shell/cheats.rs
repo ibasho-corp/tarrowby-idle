@@ -70,7 +70,7 @@ pub const LOOK: &str = "look_";
 // check-text: not player text, a debug channel's id
 pub const LOOK_KIT: &str = "look_kit";
 
-/// The work's motions, all at once: a page of them, 0 to 3.
+/// The work's motions, all at once: a page of them, 0 to 4.
 // check-text: not player text, a debug channel's id
 pub const LOOK_WORK: &str = "look_work_";
 
@@ -116,11 +116,13 @@ pub const FEAST: &str = "cheat_feast";
 /// Two hours of Rested.
 // check-text: not player text, a debug channel's id
 pub const RESTED: &str = "cheat_rested";
-
 /// Plenty of what upgrades take.
 // check-text: not player text, a debug channel's id
 pub const GOODS: &str = "cheat_goods";
-/// Worn things to bring back to their best.
+/// Skill for the first upgrades, and too little of what they take.
+// check-text: not player text, a debug channel's id
+pub const LOW: &str = "cheat_low";
+/// Worn things to bring back to their best and upgrade.
 // check-text: not player text, a debug channel's id
 pub const WORN: &str = "cheat_worn";
 
@@ -137,9 +139,10 @@ pub const FIND_ALL: &str = "cheat_find_all";
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 13] = [
+pub const ALL: [&str; 14] = [
     GOODS,
     WORN,
+    LOW,
     AWAY_1H,
     KIT_SLICE,
     SKILL_50,
@@ -342,6 +345,28 @@ fn goods(sim: &Sim) -> Vec<Command> {
     items.into_iter().map(grant).collect()
 }
 
+/// What [`LOW`] does.
+// check-text: not player text, skills' and items' ids
+fn low(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+
+    let skill = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
+    let raised = ["smithing", "blacksmithing", "carpentry"]
+        .into_iter()
+        .filter_map(skill);
+    let raised = raised.map(|skill| {
+        let to = Pts::points(8);
+        Command::Cheat(CheatCmd::SetSkill { skill, to })
+    });
+    let few = [("animal_fat", 3), ("rock_shard", 9)].into_iter();
+    let few = few.filter_map(|(id, count)| {
+        let (item, _) = content.items.find(id)?;
+        let ql = KIT_QL;
+        Some(Command::Cheat(CheatCmd::Grant { item, count, ql }))
+    });
+    raised.chain(few).collect()
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
 fn worn(sim: &Sim) -> Vec<Command> {
@@ -388,6 +413,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             foods.max().map(grant).into_iter().collect()
         }
         GOODS => goods(sim),
+        LOW => low(sim),
         WORN => worn(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {

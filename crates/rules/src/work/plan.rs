@@ -13,11 +13,11 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
-use crate::improve::RestorePlan;
+use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::loot;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, Rarity, StackKey};
+use crate::state::{Bank, Rarity, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps};
 
 use super::check::{self, Parts, ToolInHand};
@@ -61,6 +61,8 @@ pub struct Plan {
     pub takes: Vec<Take>,
     /// Why it can't run now, in the order a start refuses (empty: it can).
     pub missing: Vec<Refusal>,
+    /// The upgrade step this attempt is, when it works on an item's quality.
+    pub upgrade: Option<UpgradePlan>,
     /// What this attempt brings back, when its item is worn.
     pub restore: Option<RestorePlan>,
     /// The effective skill's parts, for the breakdown.
@@ -106,9 +108,20 @@ pub enum Source {
 impl Sim {
     /// The plan of one attempt of `action` now (`target` for the actions
     /// that work on an item). Refuses an id this content doesn't have
-    /// (`Unknown`) and the kinds whose system hasn't landed (`NotYet`);
+    /// (`Unknown`) and the kind whose system hasn't landed (`NotYet`);
     /// every other reason it can't run is in `missing`.
     pub fn plan(&self, action: ActionId, target: Option<InstanceId>) -> Result<Plan, Refusal> {
+        self.plan_until(action, target, Until::Forever)
+    }
+
+    /// [`plan`](Self::plan) for work that goes on `until` then: one that goes
+    /// no further than a thing's best never upgrades it.
+    pub fn plan_until(
+        &self,
+        action: ActionId,
+        target: Option<InstanceId>,
+        until: Until,
+    ) -> Result<Plan, Refusal> {
         if action.0 >= self.content.actions.len() {
             return Err(Refusal::Unknown);
         }
@@ -116,9 +129,13 @@ impl Sim {
         let world = &self.world;
         let core = &content.tuning.core;
         let def = content.actions.get(action);
-        if matches!(def.kind, ActionKind::Improve | ActionKind::Enchant) {
-            // Working on an item comes with its system (ticket T19).
-            return Err(Refusal::NotYet);
+        match def.kind {
+            ActionKind::Improve => {
+                return Ok(improve::plan(self, action, def, target, until));
+            }
+            // Its system's ticket.
+            ActionKind::Enchant => return Err(Refusal::NotYet),
+            _ => {}
         }
         let mut missing = Vec::new();
         if let Some(t) = target
@@ -126,14 +143,7 @@ impl Sim {
         {
             missing.push(Refusal::NoTarget);
         }
-        if let Some(req) = self.first_unmet(&def.requires) {
-            missing.push(Refusal::Locked(req.clone()));
-        }
-        if let Some(p) = def.station
-            && !self.has_station(p)
-        {
-            missing.push(Refusal::NoStation(p));
-        }
+        missing.extend(self.barred(def));
         let tool = def
             .tool
             .as_ref()
@@ -167,6 +177,17 @@ impl Sim {
             spread,
             ..plan
         })
+    }
+
+    /// The requirements and the station `def` lacks.
+    pub(crate) fn barred(&self, def: &ActionDef) -> Vec<Refusal> {
+        let locked = self.first_unmet(&def.requires);
+        let station = def.station.filter(|&p| !self.has_station(p));
+        locked
+            .map(|req| Refusal::Locked(req.clone()))
+            .into_iter()
+            .chain(station.map(Refusal::NoStation))
+            .collect()
     }
 }
 
@@ -233,6 +254,7 @@ pub(crate) fn attempt(
         tool: hand.map(|t| t.instance),
         takes: Vec::new(),
         missing: Vec::new(),
+        upgrade: None,
         restore: None,
         parts,
         tool_ql: hand.map_or(Ql::ZERO, |t| t.ql),

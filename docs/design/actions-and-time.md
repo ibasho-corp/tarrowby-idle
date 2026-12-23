@@ -26,7 +26,7 @@ design question D01.)
 ```
 time = base time of the action
      × skill speed      (×1.0 at skill 0, ×0.7 at 100) [tune]
-     × tool speed       (×1.0 at QL 0, ×0.7 at QL 100, after damage) [tune]
+     × tool speed       (×1.0 at QL 0, ×0.7 at QL 100) [tune]
      × Quickness        (−0.2% per point above 10)
      × station          (a good forge or oven: up to −20%)
      × Familiarity      (up to −10%)
@@ -43,7 +43,7 @@ Typical numbers [tune]:
 | Saw planks from a log | 4 s | 1.5 s |
 | Smelt a lump | 8 s | 3 s |
 | Smith a hatchet head | 12 s | 4 s |
-| An improve step | 5 s | 2 s |
+| An upgrade step | 16 s | 6 s |
 | Cook a stew | 10 s | 4 s |
 | A combat swing | 2-3 s | weapon's own |
 | Meditate | 2 min | 2 min |
@@ -56,7 +56,7 @@ action gives the **same skill per hour** and **more items per hour**.
 
 The action compares your **effective skill** (`skills.md` §3) with the
 action's **difficulty** (which can depend on the material: oak is harder than
-birch, and on the item's QL when improving). The difference sets the chance:
+birch, and on the item's QL when upgrading). The difference sets the chance:
 
 | Effective skill − difficulty | −40 | −20 | −10 | 0 | +10 | +20 | +40 |
 |---|---|---|---|---|---|---|---|
@@ -69,7 +69,8 @@ assembling a head onto a shaft, never fail). [tune]
 
 - Gathering: nothing gathered; the tool still wears.
 - Making: **half** of each input is used up (rounded down), nothing made.
-- Improving: a little damage; 1 in 10 failures also loses some QL.
+- Upgrading: the material is used and the pass is worth less; the item
+  never loses QL.
 - Combat: a miss.
 
 The card shows the live chance, so "is this worth it?" is always answerable.
@@ -89,8 +90,8 @@ grows with Mind Logic; ours with Reason).
 - **3 order slots** at the start, **+1 at Reason 25, 30, 40 and 50** (7
   max).
 - An order is an action plus an end: **a count** ("make 20 planks"), **a
-  QL** ("improve until QL 40"), or **until inputs run out**.
-- When an order ends or can't continue (out of logs, tool broke, bank full),
+  QL** ("upgrade until QL 40"), or **until inputs run out**.
+- When an order ends or can't continue (out of logs, no tool, bank full),
   the next order starts. If none is left, the character idles and the header
   says why.
 - **Chains** are just orders in a row: "mine 50 iron, smelt it all, smith

@@ -22,7 +22,8 @@ use std::sync::Arc;
 use shuyi_core::timer::Countdown;
 
 use crate::body;
-use crate::combat;
+use crate::combat::{self, FightCmd};
+use crate::command::Command;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::event::{Event, Sink, StopReason};
@@ -97,11 +98,13 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
 }
 
 /// Whether `action` can be started now (`target` for the actions that
-/// work on an item), changing nothing: the first of its plan's `missing`.
+/// work on an item) to go on `until` then, changing nothing: the first of its
+/// plan's `missing`.
 pub(crate) fn startable(
     sim: &Sim,
     action: ActionId,
     target: Option<InstanceId>,
+    until: Until,
 ) -> Result<(), Refusal> {
     if action.0 >= sim.content.actions.len() {
         return Err(Refusal::Unknown);
@@ -109,24 +112,65 @@ pub(crate) fn startable(
     if !kitchen::knows(&sim.content, &sim.world, action) {
         return Err(Refusal::Rule(kitchen::NOT_LEARNED));
     }
-    ready(sim, action, target)
+    ready(sim, action, target, until)
 }
 
 /// [`startable`], known or not: a dish is cooked once to learn it.
-fn ready(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Result<(), Refusal> {
+fn ready(
+    sim: &Sim,
+    action: ActionId,
+    target: Option<InstanceId>,
+    until: Until,
+) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
-    let plan = sim.plan(action, target)?;
+    let plan = sim.plan_until(action, target, until)?;
     match plan.missing.into_iter().next() {
         Some(refusal) => Err(refusal),
         None => Ok(()),
     }
 }
 
+/// Whether `activity` only brings a worn thing back to its best, which goes
+/// back to what it took the place of.
+pub(crate) fn catches_up(world: &World, activity: &Activity) -> bool {
+    matches!(activity, Activity::Working(work) if improve::catches_up(world, work))
+}
+
+/// The command that goes on with `activity`, for what is left of it: its work
+/// from a fresh attempt, its fight from a new foe. None for a dish being
+/// learned, which is done once, and for what is no work.
+#[must_use]
+pub fn again(sim: &Sim, activity: &Activity) -> Option<Command> {
+    match activity {
+        Activity::Working(work) => {
+            let until = match work.until {
+                Until::Count(n) => Until::Count(n.saturating_sub(work.done)),
+                until => until,
+            };
+            let (action, target) = (work.action, work.target);
+            let start = Command::Start {
+                action,
+                target,
+                until,
+            };
+            kitchen::knows(&sim.content, &sim.world, action).then_some(start)
+        }
+        Activity::Fighting(fight) => Some(Command::Fight(FightCmd::Engage {
+            area: fight.area,
+            creature: fight.pick,
+        })),
+        Activity::Idle | Activity::Dead { .. } => None,
+    }
+}
+
 /// `Command::Start`: replaces what the character is doing with `action`,
 /// its first attempt started.
-/// `Until::Count(0)` starts nothing and stops at once.
+/// `Until::Count(0)`, or a quality the target has already, starts nothing
+/// and stops at once. Work that only brings a thing back to its best goes back
+/// to what it took the place of when it is over; one asked for during another,
+/// to what the first did.
 pub(crate) fn start(
     sim: &mut Sim,
     action: ActionId,
@@ -134,7 +178,7 @@ pub(crate) fn start(
     until: Until,
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
-    startable(sim, action, target)?;
+    startable(sim, action, target, until)?;
     begin(sim, action, target, until, sink)
 }
 
@@ -146,40 +190,84 @@ pub(crate) fn begin(
     until: Until,
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
-    ready(sim, action, target)?;
-    if until == Until::Count(0) {
+    ready(sim, action, target, until)?;
+    let there = |q| {
+        let item = target.and_then(|t| sim.world.bank.instances.get(&t));
+        item.is_some_and(|i| i.ql >= q)
+    };
+    if until == Until::Count(0) || matches!(until, Until::QlAtLeast(q) if there(q)) {
+        sim.world.back = Activity::Idle;
         halt(sim, StopReason::UntilMet, sink);
         return Ok(());
     }
-    let plan = sim.plan(action, target)?;
-    sim.world.activity = Activity::Working(Work {
+    let plan = sim.plan_until(action, target, until)?;
+    let work = Work {
         action,
         target,
         timer: Countdown::new(plan.steps),
         until,
         done: 0,
-        step: None,
+        step: plan.upgrade.map(|u| u.uses),
         upkeep: 0,
-    });
+    };
+    let back = std::mem::take(&mut sim.world.back);
+    if improve::catches_up(&sim.world, &work) {
+        let was = std::mem::take(&mut sim.world.activity);
+        sim.world.back = if catches_up(&sim.world, &was) {
+            back
+        } else if again(sim, &was).is_some() {
+            was
+        } else {
+            Activity::Idle
+        };
+    }
+    sim.world.activity = Activity::Working(work);
     body::top_up(sim, sink);
     Ok(())
 }
 
-/// `Command::Stop`: back to idle (already idle: nothing to do). A dead
+/// `Command::Stop`: back to idle, a catching up too (already idle: nothing to do). A dead
 /// character can't stop being dead.
 pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
     sim.world.activity = Activity::Idle;
+    sim.world.back = Activity::Idle;
     Ok(())
 }
 
-/// The activity stops by itself, for `why`. The work queue's next order
-/// starts here once it lands (ticket T42); until then, idle.
+/// The activity stops by itself, for `why`. A catching up goes back to what
+/// it took the place of, and nothing has stopped then: one that ran out of
+/// material says so. The work queue's next order starts here once it lands
+/// (ticket T42); until then, idle.
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
-    sim.world.activity = Activity::Idle;
-    sink.push(Event::Stopped { why });
+    let back = std::mem::take(&mut sim.world.back);
+    let was = std::mem::take(&mut sim.world.activity);
+    let gone = match again(sim, &back) {
+        None => Some(why),
+        Some(command) => {
+            if let (StopReason::OutOfAny(tag), Activity::Working(work)) = (why, &was)
+                && let Some(held) = work.target.and_then(|t| sim.world.bank.instances.get(&t))
+            {
+                let item = held.item;
+                sink.push(Event::CantRestore { item, tag });
+            }
+            let on = match command {
+                Command::Start {
+                    action,
+                    target,
+                    until,
+                } => begin(sim, action, target, until, sink),
+                Command::Fight(fight) => combat::apply(sim, &fight, sink),
+                _ => Ok(()),
+            };
+            on.err().map(|why| stop_of(&why))
+        }
+    };
+    if let Some(why) = gone {
+        sink.push(Event::Stopped { why });
+    }
 }
 
 /// Why work stops when its next attempt can't run.
@@ -190,6 +278,12 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
         Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
         Refusal::BankFull => StopReason::BankFull,
+        Refusal::Rule(combat::REFUSED_NO_WEAPON) => {
+            StopReason::Rule(Cow::Borrowed(combat::STOPPED_NO_WEAPON))
+        }
+        Refusal::Rule(improve::REFUSED_AT_LIMIT) => improve::at_limit(),
+        // As good as it was, and nothing makes it better.
+        Refusal::Rule(improve::REFUSED_NOT_UPGRADABLE) => StopReason::UntilMet,
         _ => StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
     }
 }
@@ -201,13 +295,14 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
 ///    yet? If not, stop before any draw.
 /// 3. Draw the completion's fixed six from `rng.work` (`success`, `ql`,
 ///    `rarity`, `fail_kind`, `output`, `count`), used or not.
-/// 4. Success: never fails, or `d[0]` hits the plan's chance.
+/// 4. Success: never fails (nor does bringing a thing back to its best), or `d[0]` hits the plan's chance.
 /// 5. Consume the inputs: all on success, `fail_consumes` of each
 ///    (floored) on failure.
 /// 6. On success, the outputs: each when `d[4]` hits its chance, its
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
 ///    range; then its `extra` table's finds at the same quality, from
-///    `rng.loot`. (Effects come with their systems.)
+///    `rng.loot`. An upgrade works on its item instead
+///    (`improve::apply`), a miss too.
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`; a recipe not known until now is learned.
@@ -219,13 +314,13 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Working(work) = &sim.world.activity else {
         return;
     };
-    let (action, target) = (work.action, work.target);
+    let (action, target, until) = (work.action, work.target, work.until);
     // Keeping its tool up, at its front, taught its own skill.
     let length = work.timer.length().saturating_sub(work.upkeep);
     let content = Arc::clone(&sim.content);
     let def = content.actions.get(action);
     // 1. (Start refused an id the plan refuses: never here.)
-    let Ok(plan) = sim.plan(action, target) else {
+    let Ok(plan) = sim.plan_until(action, target, until) else {
         sim.world.activity = Activity::Idle;
         return;
     };
@@ -239,7 +334,8 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     // 3.
     let d = draws::<WORK_DRAWS>(&mut sim.world.rng.work).0;
     // 4.
-    let success = def.never_fails || ppb_hit(d[0], plan.chance);
+    let restores = plan.restore.is_some();
+    let success = def.never_fails || restores || ppb_hit(d[0], plan.chance);
     let world = &mut sim.world;
     // 5.
     for take in &plan.takes {
@@ -254,7 +350,12 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         }
     }
     // 6.
-    let room = !success || give(&content, world, def, &plan, d, sink);
+    let stop = if plan.upgrade.is_some() || restores {
+        improve::apply(&content, world, &plan, (target, until), success, sink)
+    } else {
+        let room = !success || give(&content, world, def, &plan, d, sink);
+        (!room).then_some(StopReason::BankFull)
+    };
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
     // 7. Rarity sparks: ticket T40 (`d[2]` is kept for it).
@@ -287,7 +388,9 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     gain::award(&content, world, def.skill, plan.tool_skill, gains, sink);
     // 9.
     let new = !kitchen::knows(&content, world, action);
-    familiarity::add(world, action);
+    if !restores {
+        familiarity::add(world, action);
+    }
     if new {
         kitchen::learned(world, action, sink);
     }
@@ -298,7 +401,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     // A meal cooked, if there was none.
     body::top_up(sim, sink);
     // 11.
-    next(sim, &plan, room, sink);
+    next(sim, &plan, stop, sink);
 }
 
 /// Step 5: uses up `n` units of one input. Of instances a failure takes
@@ -374,10 +477,10 @@ fn give(
     room || !def.only_finds()
 }
 
-/// Step 11: count the completion; stop when `until` is met, a find had no
-/// `room` or the next attempt can't run; else start it, after keeping up the
-/// tool of `was`, the attempt that ended.
-fn next(sim: &mut Sim, was: &Plan, room: bool, sink: &mut dyn Sink) {
+/// Step 11: count the completion; stop when `until` is met, for `stop` or
+/// when the next attempt can't run; else start it, after keeping up the tool
+/// of `was`, the attempt that ended.
+fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
     };
@@ -387,12 +490,12 @@ fn next(sim: &mut Sim, was: &Plan, room: bool, sink: &mut dyn Sink) {
     {
         return halt(sim, StopReason::UntilMet, sink);
     }
-    if !room {
-        return halt(sim, StopReason::BankFull, sink);
+    if let Some(why) = stop {
+        return halt(sim, why, sink);
     }
-    let target = work.target;
+    let (target, until) = (work.target, work.until);
     let upkeep = improve::upkeep(sim, was.tool, sink);
-    let Ok(plan) = sim.plan(was.action, target) else {
+    let Ok(plan) = sim.plan_until(was.action, target, until) else {
         return halt(
             sim,
             StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
@@ -406,6 +509,7 @@ fn next(sim: &mut Sim, was: &Plan, room: bool, sink: &mut dyn Sink) {
         return;
     };
     work.timer = Countdown::new(plan.steps.saturating_add(upkeep));
+    work.step = plan.upgrade.map(|u| u.uses);
     work.upkeep = upkeep;
     sim.world.activity = Activity::Working(work);
 }

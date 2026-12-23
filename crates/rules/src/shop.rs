@@ -188,9 +188,12 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
         .entry(offer)
         .or_insert(0);
     *n = n.saturating_add(count);
-    sink.push(Event::Coins {
-        delta: i64::try_from(need.0).map_or(i64::MIN, |paid| -paid),
-    });
+    // What is free moves no coins.
+    if need.0 > 0 {
+        sink.push(Event::Coins {
+            delta: i64::try_from(need.0).map_or(i64::MIN, |paid| -paid),
+        });
+    }
     Ok(())
 }
 
@@ -260,6 +263,19 @@ mod tests {
         assert_eq!(sim.world.coins, Coins(coins.0 - 300));
         assert_eq!(sim.world.bank.used(&sim.content), used + 2);
         assert_eq!(sim.world.shops.count(ShopId(0), 0), 2);
+    }
+
+    #[test]
+    fn what_is_free_moves_no_coins() {
+        let mut sim = Sim::new(fixtures::with_upgrade(), 5);
+        let shop = sim.content.shops.find("giver").unwrap().0;
+        let buy = ShopCmd::Buy {
+            shop,
+            offer: 0,
+            count: 1,
+        };
+        let events = sim.apply(&crate::Command::Shop(buy)).unwrap();
+        assert!(matches!(events.as_slice(), [Event::Bought { .. }]));
     }
 
     #[test]

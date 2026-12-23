@@ -39,7 +39,7 @@ use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
-use rules::state::{Activity, Instance};
+use rules::state::{Activity, ImproveStep, Instance};
 use rules::units::Mult;
 use rules::work::familiarity;
 use rules::work::plan::Plan;
@@ -58,11 +58,16 @@ use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 const LATER: [ActionKind; 2] = [ActionKind::Improve, ActionKind::Enchant];
 
 /// Whether the player can do anything with the tool `item` yet: some
-/// action the pages show works with its kind (true for what is no tool).
+/// action the pages show works with its kind, or some step of an upgrade
+/// does (true for what is no tool).
 pub fn has_use(content: &Content, item: ItemId) -> bool {
     let Some(tool) = &content.items.get(item).tool else {
         return true;
     };
+    let mut steps = content.improve.iter().flat_map(|(_, p)| &p.steps);
+    if steps.any(|step| step.uses == ImproveStep::Tool(tool.kind)) {
+        return true;
+    }
     content.actions.iter().any(|(_, action)| {
         let kind = action.tool.as_ref().map(|t| t.kind);
         kind == Some(tool.kind) && !LATER.contains(&action.kind)

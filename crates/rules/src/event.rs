@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
-use crate::state::{ImproveStep, Rarity, StackKey};
+use crate::state::{Rarity, StackKey};
 use crate::units::{Pts, Ql, Steps};
 use crate::{combat, farm, projects, ranch, tracks};
 
@@ -74,14 +74,18 @@ pub enum Event {
         /// How many.
         count: u64,
     },
-    /// An instance was improved.
+    /// An upgrade pass over an instance ended.
     Improved {
         /// The instance.
         instance: InstanceId,
-        /// Its new quality.
+        /// Its item.
+        item: ItemId,
+        /// Its quality before.
+        from: Ql,
+        /// Its quality now (the same, if every step missed).
         ql: Ql,
-        /// What it asks for next.
-        next: Option<ImproveStep>,
+        /// Whether no step missed.
+        clean: bool,
     },
     /// A worn instance got quality back, up to its best.
     Restored {

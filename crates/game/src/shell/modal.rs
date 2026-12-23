@@ -17,9 +17,10 @@
 use rules::Command;
 use rules::Sim;
 use rules::away::AwayReport;
+use rules::content::kinds::action::ActionKind;
 use rules::ids::ActionId;
 use rules::state::Until;
-use rules::units::Pts;
+use rules::units::{Pts, Ql};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
@@ -39,7 +40,7 @@ use super::toasts::{self, Part};
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
 const SECTIONS: [&str; 7] = [
-    "restored", "got", "kills", "used", "eaten", "skills", "chars",
+    "upgraded", "got", "kills", "used", "eaten", "skills", "chars",
 ];
 
 /// An away run of at least this many steps (five minutes) shows its
@@ -323,8 +324,16 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     }
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
     if report.completions > 0 {
+        let on_things = report.activity_at_start.is_some_and(|action| {
+            let kind = sim.content.actions.get(action).kind;
+            kind == ActionKind::Improve
+        });
         summary.push(ctx.text_with(
-            "away.attempts",
+            if on_things {
+                "away.steps"
+            } else {
+                "away.attempts"
+            },
             &[
                 ("attempts", &count(report.completions)),
                 // Stacked things and single ones alike.
@@ -429,7 +438,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         counted(&def.id, &def.icon, name, "away.killed", u64::from(n))
     });
     let lists: [Vec<AwayRow>; 7] = [
-        restored_rows(report, sim, text, fmt),
+        upgraded_rows(report, sim, text, fmt),
         got.collect(),
         kills.collect(),
         used.collect(),
@@ -449,9 +458,26 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         .collect()
 }
 
-/// A row of each thing brought back towards its best that is still there.
-fn restored_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+/// A row of each thing brought back towards its best, then of each upgraded,
+/// that is still there.
+fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
     let ctx = text.ctx();
+    let row = |(id, &(from, to)): (_, &(Ql, Ql))| {
+        let item = sim.world.bank.instances.get(id)?.item;
+        let def = sim.content.items.get(item);
+        let [before, after] = [from, to].map(|ql| fmt.ql(ql.0));
+        let words = [("before", &before as _), ("after", &after as _)];
+        let gained = fmt.ql(to.0.saturating_sub(from.0));
+        Some(AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: text.get(&format!("item.{}", def.id)),
+            value: ctx.text_with("away.change", &words),
+            note: ctx.text_with("away.gained", &[("gained", &gained)]),
+            raw: (i64::from(from.0), i64::from(to.0)),
+        })
+    };
+    // Before what it was raised to from there.
     let restored = report.restored.iter().filter_map(|(id, back)| {
         let item = sim.world.bank.instances.get(id)?.item;
         let def = sim.content.items.get(item);
@@ -464,7 +490,9 @@ fn restored_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             raw: (0, i64::from(back.0)),
         })
     });
-    restored.collect()
+    let restored: Vec<_> = restored.collect();
+    let upgraded = report.upgraded.iter().filter_map(row);
+    restored.into_iter().chain(upgraded).collect()
 }
 
 /// A row of a skill or characteristic that moved `before` to `after`.

@@ -1,6 +1,9 @@
-//! What wear comes to with the game's own content (ticket 0231): how little a
-//! night's use takes, and that everything worn can be brought back.
+//! What wear and upgrading come to with the game's own content (tickets
+//! 0220 and 0231): how little a night's use takes, that everything worn can be
+//! brought back, how long a tool's upgrade takes, that it earns little, and
+//! that all it takes can be had without a fight.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::combat::FightCmd;
@@ -8,8 +11,10 @@ use rules::content::kinds::action::Input;
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
-use rules::{Command, Content, InstanceId, Pts, Ql, Sim, improve};
+use rules::{Coins, Command, Content, Event, InstanceId, Pts, Ql, Sim, bank_cmd, improve};
 use shuyi::core::TurnRules;
+
+const HOUR: u64 = 3_600 * 60;
 
 fn content() -> Arc<Content> {
     match game::content_files::build(&game::game().bundle()) {
@@ -68,18 +73,114 @@ fn at(
     (sim, thing)
 }
 
-/// Every tool, weapon and shield, the crude ones too, has a craft that brings
-/// it back to its best, with something to be had without a fight.
+/// The passes and minutes that upgrading `id` from one quality to another
+/// takes, and the skill it teaches: the mean of a few seeds.
+fn upgrade(
+    content: &Arc<Content>,
+    (skill, goods): (u32, u32),
+    id: &str,
+    (from, to): (u32, u32),
+) -> (u64, u64, u64) {
+    const SEEDS: u64 = 4;
+    let (item, _) = there(content.items.find(id));
+    let action = there(improve::action_for(content, item));
+    let trained = content.actions.get(action).skill;
+    let (mut passes, mut steps, mut taught) = (0, 0, 0);
+    for seed in 0..SEEDS {
+        let (mut sim, thing) = at(content, seed, (skill, goods), id, from);
+        done(sim.apply(&Command::Start {
+            action,
+            target: Some(thing),
+            until: Until::QlAtLeast(ql(to)),
+        }));
+        while !matches!(sim.world.activity, Activity::Idle) {
+            let events = done(sim.apply(&Command::Advance { steps: 600 }));
+            let ended = events
+                .iter()
+                .filter(|e| matches!(e, Event::Improved { .. }));
+            passes += ended.count() as u64;
+            assert!(
+                sim.world.now.0 < 40 * HOUR,
+                "{id} {from} to {to} at {skill}"
+            );
+        }
+        assert!(sim.world.bank.instances[&thing].ql >= ql(to));
+        steps += sim.world.now.0;
+        taught += u64::from(sim.world.skill(trained).0 - Pts::points(skill).0);
+    }
+    (passes / SEEDS, steps / SEEDS / (HOUR / 60), taught / SEEDS)
+}
+
+/// The table of `docs/design/quality.md` §5: within a fifth of it.
+#[test]
+fn upgrading_takes_the_time_the_design_says() {
+    let content = content();
+    let near = |got: u64, want: u64, what: &str| {
+        assert!(got.abs_diff(want) * 5 <= want, "{what}: {got}, not {want}");
+    };
+    for (skill, goods, span, passes, minutes, tenths) in [
+        (15, 15, (10, 30), 16, 21, 48),
+        (35, 35, (30, 50), 33, 35, 48),
+        (55, 55, (50, 70), 103, 90, 66),
+        (80, 80, (70, 90), 271, 181, 38),
+        // Poor goods, and better ones.
+        (35, 12, (30, 50), 43, 46, 60),
+        (35, 48, (30, 50), 29, 31, 44),
+    ] {
+        let what = format!("{span:?} at {skill} with {goods}");
+        let got = upgrade(&content, (skill, goods), "hatchet", span);
+        near(got.0, passes, &what);
+        near(got.1, minutes, &what);
+        near(got.2 / 100_000, tenths, &what);
+    }
+}
+
+#[test]
+fn upgrading_pays_a_fifth_of_making_nails_at_most() {
+    let content = content();
+    // The dearest thing each trade upgrades.
+    let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
+    for (item, def) in content.items.iter() {
+        if let Some(action) = improve::action_for(&content, item) {
+            let profile = improve::profile(&content, content.actions.get(action), item);
+            if profile.is_none_or(|p| p.steps.is_empty()) {
+                continue;
+            }
+            let best = dearest.entry(action).or_insert((def.value, &def.id));
+            *best = (*best).max((def.value, &def.id));
+        }
+    }
+    assert_eq!(dearest.len(), 2);
+    let nails = content.actions.names.get("smith_nails").expect("nails");
+    let sold = |id: &str, q: u32, n| {
+        let (item, _) = content.items.find(id).expect(id);
+        bank_cmd::sale_value(&content, item, ql(q), n).0
+    };
+    for skill in [5, 15, 35, 55, 80, 95] {
+        let (sim, _) = at(&content, 1, (skill, skill), "hatchet", 10);
+        let hourly = sim.plan(nails, None).expect("a plan").made_per_hour_milli / 1_000;
+        let making = sold("nails", skill, hourly);
+        for (&action, (_, id)) in &dearest {
+            let most = improve::limit(&content, &sim.world, action).0 / Ql::SCALE - 1;
+            for from in (10..most).step_by(20) {
+                let to = (from + 20).min(most);
+                let (_, minutes, _) = upgrade(&content, (skill, skill), id, (from, to));
+                let more = sold(id, to, 1) - sold(id, from, 1);
+                let hourly = more * 60 / minutes.max(1);
+                assert!(
+                    hourly * 5 <= making,
+                    "{id} at {skill}: {hourly}, nails {making}"
+                );
+            }
+        }
+    }
+}
+
+/// Every tool, weapon and shield, the crude ones too, can be brought back
+/// to its best by a trade's Upgrade tab, whatever its skill is.
 #[test]
 fn everything_that_wears_can_be_brought_back() {
     let content = content();
-    let made = content.actions.iter().flat_map(|(_, d)| d.gives(&content));
-    let sold = content.shops.iter().flat_map(|(_, s)| &s.offers);
-    let sold = sold.filter_map(|o| match o.give {
-        Give::Item { item, .. } => Some(item),
-        _ => None,
-    });
-    let had: Vec<_> = made.chain(sold).collect();
     let mut n = 0;
     for (item, def) in content.items.iter() {
         if def.tool.is_none() && def.equip.is_none() {
@@ -87,10 +188,18 @@ fn everything_that_wears_can_be_brought_back() {
             continue;
         }
         n += 1;
-        assert!(improve::action_for(&content, item).is_some(), "{}", def.id);
-        let tag = there(improve::restores(&content, item));
-        let fits = |item: &rules::ItemId| content.items.get(*item).tags.contains(&tag);
-        assert!(had.iter().any(fits), "{}", def.id);
+        let (mut sim, thing) = at(&content, 1, (1, 20), &def.id, 30);
+        there(sim.world.bank.instances.get_mut(&thing)).ql = ql(22);
+        let action = there(improve::action_for(&content, item));
+        done(sim.apply(&Command::Start {
+            action,
+            target: Some(thing),
+            until: Until::QlAtLeast(ql(30)),
+        }));
+        // Eight points: two units, six seconds each.
+        done(sim.apply(&Command::Advance { steps: 12 * 60 }));
+        assert_eq!(sim.world.bank.instances[&thing].ql, ql(30), "{}", def.id);
+        assert!(matches!(sim.world.activity, Activity::Idle));
     }
     assert!(n > 25, "{n}");
 }
@@ -183,6 +292,31 @@ fn stock(sim: &mut Sim, action: rules::ActionId, goods: u32) {
             bank.put(item, Rarity::Common, 9_000_000, ql(goods));
         } else {
             sim.world.grant(&content, item, 9_000, ql(goods));
+        }
+    }
+}
+
+#[test]
+fn all_that_upgrading_takes_can_be_had_without_a_fight() {
+    let content = content();
+    let made = content.actions.iter().flat_map(|(_, d)| d.gives(&content));
+    let sold = content.shops.iter().flat_map(|(_, s)| &s.offers);
+    let sold = sold.filter_map(|o| match o.give {
+        Give::Item { item, .. } => Some(item),
+        _ => None,
+    });
+    let had: Vec<_> = made.chain(sold).collect();
+    for (_, profile) in content.improve.iter() {
+        let steps = profile.steps.iter().map(|s| s.uses);
+        for uses in steps.chain([ImproveStep::Material(profile.restore)]) {
+            let fits = |item: &rules::ItemId| {
+                let def = content.items.get(*item);
+                match uses {
+                    ImproveStep::Material(tag) => def.tags.contains(&tag),
+                    ImproveStep::Tool(kind) => def.tool.as_ref().is_some_and(|t| t.kind == kind),
+                }
+            };
+            assert!(had.iter().any(fits), "{}: {uses:?}", profile.id);
         }
     }
 }

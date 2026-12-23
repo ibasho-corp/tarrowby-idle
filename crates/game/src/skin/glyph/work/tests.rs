@@ -4,8 +4,8 @@ use super::*;
 use crate::view::HoverRef;
 use shuyi::prelude::{Cell, ConsoleSpec, Rgb};
 
-/// Runs `check` on the work of one action of each motion in the game's
-/// content, by both the first and the last tool it can be done with.
+/// Runs `check` on the work of one action, and of one step of an upgrade, of
+/// each motion in the game's content, by both the first and the last tool it can be done with.
 fn each_motion(mut check: impl FnMut(&Work<'_>)) {
     let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
     let mut seen = Vec::new();
@@ -14,6 +14,14 @@ fn each_motion(mut check: impl FnMut(&Work<'_>)) {
             let work = Work::shown(&data.own, def, last);
             if !seen.contains(&(work.motion, last)) {
                 seen.push((work.motion, last));
+                check(&work);
+            }
+        }
+    }
+    for (_, profile) in data.own.improve.iter() {
+        for work in Work::steps(&data.own, profile, "item.hatchet") {
+            if !seen.contains(&(work.motion, true)) || work.tool.is_some() {
+                seen.push((work.motion, true));
                 check(&work);
             }
         }

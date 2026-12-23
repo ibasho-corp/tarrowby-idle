@@ -14,7 +14,7 @@ use shuyi_core::hash::{StateHash, state_hash};
 
 use crate::command::Command;
 use crate::content::Content;
-use crate::content::kinds::action::Req;
+use crate::content::kinds::action::{ActionKind, Req};
 use crate::event::{Discard, Event, Sink, VecSink};
 use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
@@ -173,7 +173,7 @@ impl TurnRules for Sim {
 
     /// In a fixed order: `Stop` (when there is something to stop); `Start`
     /// of each known action that can start now, other than the one being
-    /// worked; `Engage` of each area the character can fight in now (any
+    /// worked, then of upgrading each thing that can be; `Engage` of each area the character can fight in now (any
     /// of its creatures); `Advance` of ten minutes; selling half of each
     /// unlocked stack of two or more. While an away run is open, only
     /// `CatchUp`.
@@ -192,12 +192,26 @@ impl TurnRules for Sim {
             if working == Some(action) {
                 continue;
             }
-            if work::startable(self, action, None).is_ok() {
+            if work::startable(self, action, None, Until::Forever).is_ok() {
                 legal.push(Command::Start {
                     action,
                     target: None,
                     until: Until::Forever,
                 });
+            }
+        }
+        for (action, def) in self.content.actions.iter() {
+            if def.kind != ActionKind::Improve || working == Some(action) {
+                continue;
+            }
+            for &id in self.world.bank.instances.keys() {
+                if work::startable(self, action, Some(id), Until::Forever).is_ok() {
+                    legal.push(Command::Start {
+                        action,
+                        target: Some(id),
+                        until: Until::Forever,
+                    });
+                }
             }
         }
         for area in self.content.areas.names.ids() {

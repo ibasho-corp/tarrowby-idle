@@ -81,6 +81,9 @@ pub enum Part {
     Learned(String),
     /// Money changed, in copper coins.
     Coins(i64),
+    /// A thing was upgraded: its name, its quality before and now, and
+    /// whether no step of the last pass missed.
+    Upgraded(String, (u32, u32), bool),
     /// A worn thing got quality back: its name and its quality now.
     Restored(String, u32),
     /// A thing in use is worn, and there is nothing to bring it back with:
@@ -105,7 +108,7 @@ impl Part {
         match self {
             Part::Coins(_) => "coins",
             Part::Rare(..) => "spark",
-            Part::Restored(..) | Part::CantRestore(..) => "page.tools",
+            Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
             Part::Stopped(_) | Part::MealOver(_) => "page.log",
             Part::Away(_) => "meter.rested",
             Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Refused(_) => {
@@ -125,7 +128,7 @@ impl Part {
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
-            Part::Got { .. } | Part::Restored(..) => ToastKind::Got,
+            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
             Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
             Part::Coins(_) => ToastKind::Coins,
             Part::Rare(..) => ToastKind::Rare,
@@ -150,6 +153,10 @@ impl Part {
             (Part::Got { item, .. }, Part::Got { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_)) => true,
+            // One that goes on from where the other ended.
+            (Part::Upgraded(a, (_, to), _), Part::Upgraded(b, (from, _), _)) => {
+                a == b && to == from
+            }
             (Part::Restored(a, _), Part::Restored(b, _)) => a == b,
             _ => false,
         }
@@ -175,6 +182,9 @@ impl Part {
             }
             (Part::Level { level, .. }, Part::Level { level: l, .. }) => *level = (*level).max(*l),
             (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
+            (Part::Upgraded(_, (_, to), clean), Part::Upgraded(_, (_, now), c)) => {
+                (*to, *clean) = (*now, *c);
+            }
             (Part::Restored(_, ql), Part::Restored(_, now)) => *ql = *now,
             _ => {}
         }
@@ -228,6 +238,7 @@ impl Tally {
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Learned(_)
+            | Part::Upgraded(..)
             | Part::Restored(..)
             | Part::CantRestore(..)
             | Part::Stopped(_)
@@ -585,13 +596,24 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     let content = &sim.content;
     let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
     let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
+    // A thing brought back to its best, as asked: that is said already.
+    let restored = events.iter().any(|e| matches!(e, Event::Restored { .. }));
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
             // The one dish asked for is cooked: what it was is the news.
             Event::Stopped {
                 why: StopReason::UntilMet,
-            } if learned => None,
+            } if learned || restored => None,
+            // Every step missed: nothing came of it.
+            Event::Improved { from, ql, .. } if from == ql => None,
+            Event::Improved {
+                item: id,
+                from,
+                ql,
+                clean,
+                ..
+            } => Some(Part::Upgraded(item(*id), (from.0, ql.0), *clean)),
             Event::Restored { item: id, ql, .. } => Some(Part::Restored(item(*id), ql.0)),
             Event::CantRestore { item: id, tag } => {
                 Some(Part::CantRestore(item(*id), stuff(content, *tag, text)))
@@ -624,6 +646,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
             Event::Made { item, .. }
             | Event::Rarity { item, .. }
+            | Event::Improved { item, .. }
             | Event::Restored { item, .. }
             | Event::CantRestore { item, .. }
             | Event::MealOver { item }
@@ -753,6 +776,14 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 "toast.coins_got"
             };
             ctx.text_with(key, &[("coins", &coins)])
+        }
+        Part::Upgraded(item, (_, ql), clean) => {
+            let key = if *clean {
+                "toast.upgraded_clean"
+            } else {
+                "toast.upgraded"
+            };
+            ctx.text_with(key, &[("item", item), ("ql", &fmt.ql(*ql))])
         }
         Part::Restored(item, ql) => {
             ctx.text_with("toast.restored", &[("item", item), ("ql", &fmt.ql(*ql))])
@@ -897,16 +928,16 @@ mod tests {
             skill: name("Blacksmithing"),
             level,
         };
-        let knife = |ql| Part::Restored(name("knife"), ql);
+        let knife = |from, to| Part::Upgraded(name("knife"), (from, to), false);
         let mut toasts = Toasts::default();
-        for part in [knife(2), level(9), knife(3), log(1, 0), knife(4)] {
+        for part in [knife(1, 2), level(9), knife(2, 3), log(1, 0), knife(3, 4)] {
             toasts.add(part);
             toasts.tick(10);
         }
         // The first is told of before the level; the last joins its line
         // over the logs, and is the newest.
         let parts: Vec<Part> = toasts.log.iter().map(|e| e.part.clone()).collect();
-        assert_eq!(parts, [knife(4), log(1, 0), level(9), knife(2)]);
+        assert_eq!(parts, [knife(2, 4), log(1, 0), level(9), knife(1, 2)]);
         assert!(toasts.log.iter().is_sorted_by(|a, b| a.at >= b.at));
     }
 

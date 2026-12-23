@@ -51,6 +51,9 @@ pub fn motions(
     let mut kit = Kit::new(skin, look, buf);
     kit.clear(all);
     kit.bench(all);
+    if page == STEPS {
+        return steps(skin, content, look, buf);
+    }
     let outdoors = page < 3;
     let mut seen = BTreeMap::new();
     let mut works = Vec::new();
@@ -82,6 +85,29 @@ pub fn motions(
             Kit::new(skin, look, buf).tray(r, Rim::Picked);
         }
         work::paint(skin, work, r, look, buf);
+    }
+}
+
+/// The page of the upgrades' steps.
+const STEPS: usize = 4;
+
+/// Every step of every upgrade, in rows by the profile, on a few of the
+/// things it is for.
+fn steps(skin: &dyn Skin, content: &Content, look: &Look, buf: &mut GlyphBuffer) {
+    let mut y = 8;
+    for (id, profile) in content.improve.iter() {
+        let mine = content.items.iter();
+        let mine = mine.filter(|(_, d)| d.improve.is_some_and(|(p, _)| p == id));
+        for (_, thing) in mine.step_by(4).take(3) {
+            let mut x = 8;
+            for work in Work::steps(content, profile, &thing.icon) {
+                let r = Rect::new(x, y, 104, 104);
+                Kit::new(skin, look, buf).tray(r, Rim::Picked);
+                work::paint(skin, &work, r, look, buf);
+                x += 108;
+            }
+            y += if x > 8 { 108 } else { 0 };
+        }
     }
 }
 

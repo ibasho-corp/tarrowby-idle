@@ -55,8 +55,9 @@ more, then gives way to the next of its mood.
 | A click · a page or tab · closing · can't be done | a peg knocked home · the same with a breath of vellum · the peg drawn · a dull double knock |
 | Work starts · stops | flint and a rising fifth, as the lamp is lit · the fifth coming down |
 | An attempt succeeds · fails | its tool's stroke · a dull scrape |
+| An upgrade's step · a pass that made it better | bellows and crackling, a rasp's three strokes, a splash and a hiss, a cloth's three strokes, or the tool's own · a glint |
 | A whole level | four bells going up |
-| A rare find · a tool breaks | two glints · a crack |
+| A rare find | two glints |
 | Coins move · spoils of a fight | two coins on the counter · leather and a note |
 | In a fight | your blow, a telling blow, a miss, the foe's blow, the foe's fall, yours |
 

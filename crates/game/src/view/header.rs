@@ -5,9 +5,10 @@
 //! The **Menu** button at its right end
 //! opens the game's menu ([`crate::shell::pause`]).
 
-use rules::Sim;
+use rules::content::kinds::action::ActionKind;
 use rules::kitchen;
 use rules::state::{Activity, Work};
+use rules::{InstanceId, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -211,16 +212,36 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
     }
 }
 
-/// The words of `work` that stops a moment to bring its tool back to its
-/// best; none for any other.
+/// The words of `work` that upgrades a thing, or that stops a moment to
+/// bring its tool back to its best; none for any other.
 fn on_thing(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
-    if work.timer.elapsed() >= work.upkeep {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let name = |id: InstanceId| {
+        let held = sim.world.bank.instances.get(&id)?;
+        Some(item_name(content, held.item, text))
+    };
+    let upgrades = content.actions.get(work.action).kind == ActionKind::Improve;
+    if work.timer.elapsed() < work.upkeep {
+        if upgrades {
+            // The step to come uses something else than the one that wore it.
+            return Some(text.get("shell.restoring_tool"));
+        }
+        let plan = sim.plan(work.action, work.target).ok()?;
+        let item = name(plan.tool?)?;
+        return Some(ctx.text_with("shell.restoring", &[("item", &item)]));
+    }
+    if !upgrades {
         return None;
     }
-    let tool = sim.plan(work.action, work.target).ok()?.tool?;
-    let held = sim.world.bank.instances.get(&tool)?;
-    let item = item_name(&sim.content, held.item, text);
-    Some(text.ctx().text_with("shell.restoring", &[("item", &item)]))
+    let item = name(work.target?)?;
+    // check-text: not player text, text keys
+    let key = if work.step.is_none() {
+        "shell.restoring"
+    } else {
+        "shell.upgrading"
+    };
+    Some(ctx.text_with(key, &[("item", &item)]))
 }
 
 /// The active strip of `sim`'s world, if anything runs.

@@ -23,6 +23,7 @@ use crate::sim::Sim;
 use crate::state::{Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
+use crate::work;
 
 /// An open away run: what is credited, what is left to simulate, and what
 /// has happened so far.
@@ -51,7 +52,8 @@ pub struct AwayReport {
     pub beyond_cap: Steps,
     /// The Rested the time past the cap gave.
     pub rested_gained: Steps,
-    /// The action being worked when the run opened.
+    /// The action being worked when the run opened; for work that only brought
+    /// a thing back to its best, the one it goes back to.
     pub activity_at_start: Option<ActionId>,
     /// Why the activity last stopped by itself, and when (steps from the
     /// run's start).
@@ -69,6 +71,9 @@ pub struct AwayReport {
     pub used: BTreeMap<StackKey, u64>,
     /// Instances made.
     pub made: u64,
+    /// Each instance upgraded: its quality before and after.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub upgraded: BTreeMap<InstanceId, (Ql, Ql)>,
     /// The quality each worn instance got back, summed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<InstanceId, Ql>,
@@ -102,6 +107,10 @@ impl Sink for AwayReport {
                 *n = n.saturating_add(count);
             }
             Event::Made { .. } => self.made = self.made.saturating_add(1),
+            Event::Improved { from, ql, .. } if from == ql => {}
+            Event::Improved { instance, from, ql, .. } => {
+                self.upgraded.entry(instance).or_insert((from, ql)).1 = ql;
+            }
             Event::Restored { instance, from, ql, .. } => {
                 let back = self.restored.entry(instance).or_default();
                 *back = Ql(back.0.saturating_add(ql.sub_floor(from).0));
@@ -133,7 +142,6 @@ impl Sink for AwayReport {
             Event::Gained { .. }
             | Event::CharGained { .. }
             | Event::Whole { .. }
-            | Event::Improved { .. }
             | Event::CantRestore { .. }
             | Event::Spark { .. }
             | Event::MealOver { .. }
@@ -218,6 +226,10 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     }
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
+    let world = &sim.world;
+    let brief = work::catches_up(world, &world.activity) && !world.back.is_idle();
+    let doing = if brief { &world.back } else { &world.activity };
+    let activity_at_start = doing.action();
     let (total, beyond_cap) = (Steps::secs(credited), Steps::secs(beyond));
     sim.world.away = Some(AwayRun {
         total,
@@ -226,7 +238,7 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
         report: AwayReport {
             credited: total,
             beyond_cap,
-            activity_at_start: sim.world.activity.action(),
+            activity_at_start,
             from: sim.world.now,
             at: sim.world.now,
             ..AwayReport::default()

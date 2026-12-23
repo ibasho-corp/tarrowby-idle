@@ -359,7 +359,9 @@ impl Shell {
     }
 
     /// Has the world do `command`. A dish cooked to learn it keeps in mind
-    /// the work it takes the place of; anything else done instead forgets it.
+    /// the work it takes the place of; anything else done instead forgets it. (Bringing
+    /// a thing back to its best goes back by the rules, also while the game is
+    /// closed.)
     fn apply(&mut self, command: &Command) -> Result<Vec<Event>, Refusal> {
         let was = kitchen::again(&self.session.sim);
         let events = self.session.apply(command)?;
@@ -475,9 +477,10 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
-        let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
+        let once = |e: &Event| matches!(e, Event::Learned { .. } | Event::Restored { .. });
+        let learned = events.iter().any(once);
         for event in events {
-            // One dish cooked to learn it: nothing went wrong.
+            // One dish cooked to learn it, or a thing back at its best: nothing went wrong.
             if let Event::Stopped { why } = event
                 && !(learned && *why == StopReason::UntilMet)
             {
@@ -491,7 +494,7 @@ impl Shell {
         }
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
-        sounds.events(&sim.content, events);
+        sounds.events(sim, events);
         ui.toasts.events(events, sim, &text, &Fmt::of(ctx));
         // A kill's drops are laid out on the page itself.
         if matches!(self.view.page, PageView::Combat(_)) {

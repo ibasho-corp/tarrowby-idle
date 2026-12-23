@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::content::{Content, ContentFile, fixtures};
-use rules::save::dto::{BankDto, InstanceDto, KitchenDto, StackDto, WorldDto};
+use rules::save::dto::{BankDto, InstanceDto, KitchenDto, PassDto, StackDto, WorldDto};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
@@ -408,6 +408,7 @@ fn a_maxed_save_stays_under_512_kb() {
     // instances, 300 familiarity rows, with ids as long as real ones.
     let world = WorldDto {
         kitchen: KitchenDto::default(),
+        back: None,
         seed: u64::MAX,
         rng: rules::luck::Rngs::new(u64::MAX),
         now: u64::MAX / 3,
@@ -443,6 +444,11 @@ fn a_maxed_save_stays_under_512_kb() {
                         .map(|e| (format!("enchant_{e}_blessing_of_storms"), 2_000_000))
                         .collect(),
                     locked: true,
+                    pass: Some(PassDto {
+                        at: 4,
+                        missed: true,
+                        gained: 40_000,
+                    }),
                 })
                 .collect(),
             splits: (0..125)

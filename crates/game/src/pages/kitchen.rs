@@ -12,7 +12,6 @@ use std::collections::BTreeSet;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::kitchen::{self, Hint, KitchenCmd, Larder, SLOTS, Tasted, Vessel};
-use rules::state::{Activity, Until};
 use rules::{ActionId, Command, ItemId, Refusal, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -328,23 +327,13 @@ fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
     }
 }
 
-/// The command that goes on with the work of `sim`'s world; none for a dish
-/// being learned, which is done once.
+/// The command that goes on with the work or the fight of `sim`'s world, or
+/// with what catching up took the place of; none for a dish being learned, which
+/// is done once.
 pub fn again(sim: &Sim) -> Option<Command> {
-    let Activity::Working(work) = &sim.world.activity else {
-        return None;
-    };
-    let until = match work.until {
-        Until::Count(n) => Until::Count(n.saturating_sub(work.done)),
-        until => until,
-    };
-    let (action, target) = (work.action, work.target);
-    let start = Command::Start {
-        action,
-        target,
-        until,
-    };
-    kitchen::knows(&sim.content, &sim.world, action).then_some(start)
+    let world = &sim.world;
+    let back = rules::work::again(sim, &world.back);
+    back.or_else(|| rules::work::again(sim, &world.activity))
 }
 
 /// Before the page is built: what has run out leaves its slot.

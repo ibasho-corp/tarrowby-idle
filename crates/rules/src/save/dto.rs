@@ -40,10 +40,11 @@ use crate::ids::{
 use crate::luck::Rngs;
 use crate::state::activity::is_zero;
 use crate::state::{
-    Activity, Bank, ImproveStep, Instance, PlaySettings, Rarity, Stack, StackKey, Stats, Until,
-    Work, World,
+    Activity, Bank, ImproveStep, Instance, Pass, PlaySettings, Rarity, Stack, StackKey, Stats,
+    Until, Work, World,
 };
 use crate::units::{Coins, Power, Pts, Ql, Steps};
+use crate::work;
 
 use super::LoadNotes;
 
@@ -240,6 +241,9 @@ pub struct WorldDto {
     pub coins: u64,
     /// What the character is doing.
     pub activity: ActivityDto,
+    /// What a catching up goes back to (ticket 0220; left out while nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<ActivityDto>,
     /// Wounds.
     #[serde(default)]
     pub body: BodyDto,
@@ -379,6 +383,9 @@ pub struct ReportDto {
     pub used: Vec<CountDto>,
     /// Instances made.
     pub made: u64,
+    /// Each instance upgraded, by its number: its quality before and after.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub upgraded: BTreeMap<u32, MovedDto>,
     /// The quality each worn instance got back, by its number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<u32, u32>,
@@ -411,7 +418,8 @@ pub struct StopDto {
     pub at: u64,
 }
 
-/// Points before and after, in millionths, saved.
+/// Points (in millionths) or a quality (in ten-thousandths) before and
+/// after, saved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedDto {
     /// Before.
@@ -495,6 +503,20 @@ pub struct InstanceDto {
     pub enchants: BTreeMap<String, u32>,
     /// Locked.
     pub locked: bool,
+    /// The upgrade pass under way on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<PassDto>,
+}
+
+/// An upgrade pass part way, saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PassDto {
+    /// The steps done.
+    pub at: u8,
+    /// Whether one of them missed.
+    pub missed: bool,
+    /// The quality its good steps add, in ten-thousandths.
+    pub gained: u32,
 }
 
 /// A timer, saved: its length and what is left, in steps.
@@ -556,14 +578,14 @@ pub struct WorkDto {
     pub ql_at_least: Option<u32>,
     /// Completions since it started.
     pub done: u32,
-    /// Improving: what the item asks for next.
+    /// Improving: what this attempt uses.
     pub step: Option<StepDto>,
     /// The steps at the front of this attempt spent keeping up its tool.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub upkeep: u32,
 }
 
-/// What an item being improved asks for next, saved.
+/// What an improving attempt uses, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepDto {
     /// `tool` or `material`.
@@ -748,6 +770,7 @@ impl SavePart for World {
                 .collect(),
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
+            back: (!self.back.is_idle()).then(|| self.back.to_dto(content)),
             body: self.body.to_dto(content),
             buffs: BuffsDto {
                 rested: self.buffs.rested,
@@ -815,6 +838,11 @@ impl SavePart for World {
         }
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
+        let back = dto.back.map(|back| Activity::from_dto(back, load));
+        // Only a catching up goes back to anything.
+        if work::catches_up(&world, &world.activity) {
+            world.back = back.unwrap_or_default();
+        }
         world.body = Body::from_dto(dto.body, load);
         world.buffs = Buffs {
             rested: dto.buffs.rested,
@@ -895,6 +923,11 @@ impl SavePart for Bank {
                         .map(|(e, p)| (content.enchants.names.name(*e).to_owned(), p.0))
                         .collect(),
                     locked: i.locked,
+                    pass: (!i.pass.is_none()).then_some(PassDto {
+                        at: i.pass.at,
+                        missed: i.pass.missed,
+                        gained: i.pass.gained.0,
+                    }),
                 })
                 .collect(),
             splits: self.splits.iter().map(|(i, q)| (item(*i), q.0)).collect(),
@@ -945,6 +978,10 @@ impl SavePart for Bank {
                     None => load.orphan(format!("enchant:{}:{name}", i.id), &power),
                 }
             }
+            // A pass past its profile's last step starts over.
+            let steps = load.content.items.get(item).improve;
+            let steps = steps.map_or(0, |(p, _)| load.content.improve.get(p).steps.len());
+            let pass = i.pass.filter(|p| usize::from(p.at) < steps);
             let id = InstanceId(i.id);
             let ql = Ql(i.ql).min(Ql::MAX);
             bank.instances.insert(
@@ -957,6 +994,11 @@ impl SavePart for Bank {
                     rarity,
                     enchants,
                     locked: i.locked,
+                    pass: pass.map_or(Pass::default(), |p| Pass {
+                        at: p.at,
+                        missed: p.missed,
+                        gained: Ql(p.gained).min(Ql::MAX),
+                    }),
                 },
             );
             load.instances.insert(id);
@@ -1245,6 +1287,17 @@ impl SavePart for AwayReport {
                 .collect(),
             used: self.used.iter().map(|(key, n)| count(key, *n, 0)).collect(),
             made: self.made,
+            upgraded: self
+                .upgraded
+                .iter()
+                .map(|(id, (from, ql))| {
+                    let moved = MovedDto {
+                        before: from.0,
+                        after: ql.0,
+                    };
+                    (id.0, moved)
+                })
+                .collect(),
             restored: self.restored.iter().map(|(id, ql)| (id.0, ql.0)).collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
             kills: self
@@ -1317,6 +1370,11 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(c.count);
             }
         }
+        report.upgraded = dto
+            .upgraded
+            .into_iter()
+            .map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))))
+            .collect();
         let restored = dto.restored.into_iter();
         report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
         for (name, n) in dto.eaten {
