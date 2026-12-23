@@ -83,6 +83,8 @@ dense_id! {
     BuffId,
     /// A creature prefix.
     PrefixId,
+    /// A treasure casket.
+    CasketId,
 }
 
 /// An item instance (a tool, weapon, armour piece, corpse), numbered from

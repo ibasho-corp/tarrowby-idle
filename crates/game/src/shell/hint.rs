@@ -158,6 +158,14 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
+            let mine = over.item == crate::pages::veins::item::MINE;
+            Some(text.get(if mine { "hint.mine_veins" } else { "hint.look" }))
+        }
+        PageView::Treasure(_) if over.widget == widget::BUTTON.0 => {
+            let go = over.item == crate::pages::treasure::item::GO;
+            Some(text.get(if go { "hint.trail" } else { "hint.open_casket" }))
+        }
         PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::BUTTON.0 => {
             match over.item {
                 UPKEEP => Some(text.get("hint.upkeep")),

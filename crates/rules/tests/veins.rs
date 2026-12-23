@@ -1,0 +1,485 @@
+//! The rock face and its veins, searches for one ore, treasure caskets and
+//! the trails their maps start (tickets 0385 to 0389).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use rules::bank_cmd::BankCmd;
+use rules::caskets::{self, Trail};
+use rules::content::fixtures::TINY;
+use rules::content::{Content, ContentFile};
+use rules::event::{Discard, StopReason};
+use rules::settings::SettingCmd;
+use rules::state::{Activity, Until};
+use rules::units::{Chance, Pts, Ql};
+use rules::veins::{self, Vein, VeinEvent};
+use rules::{ActionId, CasketId, Command, Event, Refusal, Sim, VecSink, save, work};
+use shuyi_core::TurnRules;
+use shuyi_core::made::{ContentHash, Made};
+
+/// A face with two ores, a search for the harder one, digging and its caskets.
+const ROCK: &str = r#"(
+    items: [
+        (id: "stone", stack: true, weight: "1kg", value: "1c", icon: "stone"),
+        (id: "iron", stack: true, weight: "1kg", value: "2c", icon: "iron"),
+        (id: "tin", stack: true, weight: "1kg", value: "2c", icon: "tin"),
+        (id: "mud", stack: true, weight: "1kg", value: "1c", icon: "mud"),
+        (id: "gem", stack: true, weight: "1g", value: "9c", icon: "gem"),
+        (id: "crown", weight: "1kg", value: "9s", icon: "crown"),
+    ],
+    pages: [(id: "pit", group: "gathering", layout: Cards, icon: "pit", sort: 20,
+             hosts: ["mining", "prospecting", "digging"])],
+    skills: [
+        (id: "mining", kind: Main, page: "pit", icon: "mining"),
+        (id: "prospecting", kind: Main, page: "pit", icon: "prospecting"),
+        (id: "digging", kind: Main, page: "pit", icon: "digging"),
+    ],
+    actions: [
+        (id: "face", skill: "mining", kind: Gather, time: "5s", difficulty: "0", base_gain: "0.05",
+         never_fails: true, outputs: [(item: "stone")],
+         face: (chance: "6%", creep: "1%", first: "10%", first_creep: "3%")),
+        (id: "mine_iron", skill: "mining", kind: Gather, time: "5s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, outputs: [(item: "iron")], source_cap: "40",
+         vein: (of: "face", ease: "100%", size: ("10", "14"))),
+        (id: "mine_tin", skill: "mining", kind: Gather, time: "5s", difficulty: "5",
+         base_gain: "0.05", never_fails: true, outputs: [(item: "tin")], source_cap: "40",
+         requires: [Skill("mining", "5")], vein: (of: "face", ease: "50%", size: ("20", "28"))),
+        (id: "seek_tin", skill: "prospecting", kind: Prospect, time: "30s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, seeks: "mine_tin",
+         requires: [Skill("mining", "5")]),
+        (id: "dig", skill: "digging", kind: Gather, time: "5s", difficulty: "0", base_gain: "0.05",
+         never_fails: true, outputs: [(item: "mud")]),
+        (id: "dig_deep", skill: "digging", kind: Gather, time: "5s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, outputs: [(item: "mud")],
+         requires: [Skill("digging", "20")]),
+    ],
+    loot: [
+        (id: "small", entries: [(item: "gem", weight: 1)]),
+        (id: "big", entries: [(item: "crown", weight: 1)], always: [(item: "gem")]),
+    ],
+    caskets: [
+        (id: "wooden", icon: "box", from: ("digging", "0"), every: "10m", coins: ("10c", "20c"),
+         loot: "small", map: "50%", steps: (2, 3), ends: "silver"),
+        (id: "silver", icon: "box", from: ("digging", "20"), every: "10m", coins: ("1s", "2s"),
+         loot: "big"),
+    ],
+    text: {
+        "page.pit": "Pit", "skill.mining": "Mining", "skill.prospecting": "Prospecting",
+        "skill.digging": "Digging",
+        "item.stone": "Stone", "item.stone.about": "Stone.", "item.iron": "Iron", "item.iron.about": "Iron.",
+        "item.tin": "Tin", "item.tin.about": "Tin.", "item.mud": "Mud", "item.mud.about": "Mud.",
+        "item.gem": "Gem", "item.gem.about": "A gem.", "item.crown": "Crown", "item.crown.about": "A crown.",
+        "action.face": "Rock face", "action.mine_iron": "Iron vein", "action.mine_tin": "Tin vein",
+        "action.seek_tin": "Tin", "action.dig": "Dig", "action.dig_deep": "Dig deep",
+        "casket.wooden": "Wooden casket", "casket.silver": "Silver casket",
+    },
+)"#;
+
+fn content() -> Arc<Content> {
+    let files = [("tiny.ron", TINY), ("rock.ron", ROCK)];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:?}")))
+}
+
+fn sim(seed: u64) -> Sim {
+    Sim::new(content(), seed)
+}
+
+fn action(sim: &Sim, name: &str) -> ActionId {
+    let id = sim.content.actions.names.get(name);
+    id.unwrap_or_else(|| panic!("no {name}"))
+}
+
+fn casket(sim: &Sim, name: &str) -> CasketId {
+    let id = sim.content.caskets.names.get(name);
+    id.unwrap_or_else(|| panic!("no {name}"))
+}
+
+fn level(sim: &mut Sim, skill: &str, points: u32) {
+    let id = sim.content.skills.names.get(skill);
+    let id = id.unwrap_or_else(|| panic!("no {skill}"));
+    sim.world.skills[usize::from(id.0)] = Pts::points(points);
+}
+
+fn held(sim: &Sim, item: &str) -> u64 {
+    let id = sim.content.items.names.get(item);
+    let id = id.unwrap_or_else(|| panic!("no {item}"));
+    sim.world.bank.stacks_of(id).map(|(_, s)| s.count).sum()
+}
+
+fn start(sim: &mut Sim, name: &str, until: Until) -> Result<(), Refusal> {
+    let command = Command::Start {
+        action: action(sim, name),
+        target: None,
+        until,
+    };
+    sim.apply_to(&command, &mut Discard)
+}
+
+fn advance(sim: &mut Sim, seconds: u32) -> Vec<Event> {
+    let mut sink = VecSink::default();
+    sim.apply_to(
+        &Command::Advance {
+            steps: seconds * 60,
+        },
+        &mut sink,
+    )
+    .unwrap_or_else(|why| panic!("time stopped: {why:?}"));
+    sink.events
+}
+
+fn vein(left: u32) -> Vein {
+    Vein {
+        cap: Ql(40 * Ql::SCALE),
+        left,
+        size: left,
+    }
+}
+
+fn working(sim: &Sim) -> String {
+    let Activity::Working(work) = &sim.world.activity else {
+        return "idle".to_owned();
+    };
+    sim.content.actions.names.name(work.action).to_owned()
+}
+
+#[test]
+fn ore_comes_only_from_a_vein_that_was_found() {
+    let mut sim = sim(1);
+    let refused = start(&mut sim, "mine_iron", Until::Forever);
+    assert_eq!(refused, Err(Refusal::Rule(veins::REFUSED_NO_VEIN)));
+    let iron = action(&sim, "mine_iron");
+    sim.world.veins.open.insert(iron, vein(5));
+    assert_eq!(start(&mut sim, "mine_iron", Until::Forever), Ok(()));
+    sim.world.veins.leave = true;
+    advance(&mut sim, 600);
+    assert_eq!(held(&sim, "iron"), 5, "no more than the vein had");
+}
+
+#[test]
+fn no_newcomer_waits_over_two_minutes_for_iron() {
+    let mut longest = 0;
+    let mut sum = 0;
+    for seed in 0..400 {
+        let mut sim = sim(seed);
+        start(&mut sim, "face", Until::Forever).unwrap();
+        let iron = action(&sim, "mine_iron");
+        let mut seconds = 0;
+        while !sim.world.veins.found.contains_key(&iron) {
+            advance(&mut sim, 5);
+            seconds += 5;
+        }
+        longest = longest.max(seconds);
+        sum += seconds;
+    }
+    assert!(longest <= 120, "{longest}");
+    assert!((20..=45).contains(&(sum / 400)), "{}", sum / 400);
+}
+
+#[test]
+fn a_vein_found_is_mined_out_then_the_rock_goes_on() {
+    let mut sim = sim(3);
+    start(&mut sim, "face", Until::Forever).unwrap();
+    let mut found = 0;
+    let mut dry = 0;
+    let mut seen = BTreeMap::new();
+    for _ in 0..720 {
+        for e in advance(&mut sim, 5) {
+            match e {
+                Event::Vein(VeinEvent::Found { .. }) => found += 1,
+                Event::Vein(VeinEvent::Dry { .. }) => dry += 1,
+                Event::Stopped { why } => panic!("stopped: {why:?}"),
+                _ => {}
+            }
+        }
+        *seen.entry(working(&sim)).or_insert(0) += 1;
+    }
+    assert!(found > 5 && found - dry <= 1, "{found} found, {dry} dry");
+    assert!(seen.len() >= 2 && !seen.contains_key("idle"), "{seen:?}");
+    assert!(held(&sim, "stone") > 0 && held(&sim, "iron") > 100);
+}
+
+#[test]
+fn left_alone_a_vein_waits_and_is_not_found_again() {
+    let mut sim = sim(4);
+    let off = Command::Setting(SettingCmd::MineVeins(false));
+    sim.apply_to(&off, &mut Discard).unwrap();
+    start(&mut sim, "face", Until::Forever).unwrap();
+    advance(&mut sim, 1_200);
+    let (iron, face) = (action(&sim, "mine_iron"), action(&sim, "face"));
+    assert_eq!(working(&sim), "face");
+    assert_eq!(held(&sim, "iron"), 0);
+    assert_eq!(sim.world.veins.found[&iron], 1);
+    // Tin may be found too once its level is reached; then nothing is left to find.
+    level(&mut sim, "mining", 5);
+    advance(&mut sim, 3_600);
+    assert_eq!(sim.world.veins.open.len(), 2);
+    assert_eq!(veins::odds(&sim, face, Ql::ZERO).chance, Chance::ZERO);
+    // Mined by hand, it goes on at the rock at its end.
+    start(&mut sim, "mine_iron", Until::Forever).unwrap();
+    advance(&mut sim, 300);
+    assert_eq!(working(&sim), "face");
+}
+
+#[test]
+fn only_the_ores_looked_for_are_found() {
+    let mut sim = sim(5);
+    level(&mut sim, "mining", 10);
+    let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+    let skip = Command::Setting(SettingCmd::Look {
+        action: iron,
+        on: false,
+    });
+    sim.apply_to(&skip, &mut Discard).unwrap();
+    start(&mut sim, "face", Until::Forever).unwrap();
+    advance(&mut sim, 7_200);
+    assert_eq!(held(&sim, "iron"), 0);
+    assert!(held(&sim, "tin") > 100);
+    assert!(sim.world.veins.found[&tin] > 3);
+    let face = action(&sim, "face");
+    let wrong = Command::Setting(SettingCmd::Look {
+        action: face,
+        on: false,
+    });
+    assert_eq!(sim.check(&wrong), Err(Refusal::Unknown));
+}
+
+#[test]
+fn the_chance_rises_with_skill_tool_and_every_miss() {
+    let mut sim = sim(6);
+    let (face, iron) = (action(&sim, "face"), action(&sim, "mine_iron"));
+    let chance = |sim: &Sim, ql: u32| veins::odds(sim, face, Ql(ql * Ql::SCALE)).chance;
+    assert_eq!(chance(&sim, 50), Chance(100_000_000), "the first one: 10%");
+    sim.world.veins.turns = 2;
+    assert_eq!(chance(&sim, 50), Chance(160_000_000));
+    sim.world.veins.turns = 0;
+    sim.world.veins.found.insert(iron, 1);
+    let mut last = chance(&sim, 0);
+    let mut more = |now: Chance| {
+        assert!(now > last, "{now:?} after {last:?}");
+        last = now;
+    };
+    more(chance(&sim, 50));
+    level(&mut sim, "mining", 4);
+    more(chance(&sim, 50));
+    level(&mut sim, "prospecting", 30);
+    more(chance(&sim, 50));
+    sim.world.veins.turns = 5;
+    more(chance(&sim, 50));
+    // The rows add up to the whole, and the harder ore is found less, but for
+    // its first vein.
+    level(&mut sim, "mining", 5);
+    let tin = action(&sim, "mine_tin");
+    sim.world.veins.turns = 0;
+    let odds = veins::odds(&sim, face, Ql::ZERO);
+    assert!(odds.rows[0].1 < odds.rows[1].1);
+    sim.world.veins.found.insert(tin, 1);
+    sim.world.veins.turns = 0;
+    let odds = veins::odds(&sim, face, Ql::ZERO);
+    let sum: u32 = odds.rows.iter().map(|(_, c)| c.0).sum();
+    assert_eq!(odds.chance.0, sum);
+    assert!(odds.rows[0].1 > odds.rows[1].1);
+}
+
+#[test]
+fn veins_grow_with_every_one_found() {
+    let mut sizes = Vec::new();
+    for before in [0, 5, 20, 200] {
+        let mut sim = sim(7);
+        level(&mut sim, "mining", 5);
+        let tin = action(&sim, "mine_tin");
+        sim.world.veins.found.insert(tin, before);
+        start(&mut sim, "seek_tin", Until::Count(1)).unwrap();
+        advance(&mut sim, 31);
+        sizes.push(sim.world.veins.open[&tin].size);
+    }
+    assert!(sizes[0] < sizes[1] && sizes[1] < sizes[2], "{sizes:?}");
+    assert_eq!(sizes[2], sizes[3], "they stop growing");
+}
+
+#[test]
+fn a_search_finds_its_ore_mines_it_and_searches_again() {
+    let mut sim = sim(8);
+    level(&mut sim, "mining", 5);
+    start(&mut sim, "seek_tin", Until::Forever).unwrap();
+    advance(&mut sim, 3_600);
+    let tin = action(&sim, "mine_tin");
+    assert!(sim.world.veins.found[&tin] > 3);
+    assert!(held(&sim, "tin") > 60 && held(&sim, "iron") == 0);
+    assert_ne!(working(&sim), "idle");
+}
+
+#[test]
+fn work_from_before_veins_goes_on_at_the_rock() {
+    // As an old save has it: mining iron, with no vein anywhere.
+    let mut sim = sim(9);
+    let iron = action(&sim, "mine_iron");
+    sim.world.veins.open.insert(iron, vein(3));
+    start(&mut sim, "mine_iron", Until::Forever).unwrap();
+    sim.world.veins.open.clear();
+    advance(&mut sim, 6);
+    assert_eq!(working(&sim), "face");
+}
+
+#[test]
+fn a_count_of_ore_stops_when_it_is_done() {
+    let mut sim = sim(10);
+    let iron = action(&sim, "mine_iron");
+    sim.world.veins.open.insert(iron, vein(30));
+    start(&mut sim, "mine_iron", Until::Count(3)).unwrap();
+    advance(&mut sim, 60);
+    assert_eq!(working(&sim), "idle");
+    assert!(held(&sim, "iron") >= 3);
+    // More than there is: it stops too, and says why.
+    start(&mut sim, "mine_iron", Until::Count(90)).unwrap();
+    let events = advance(&mut sim, 600);
+    let why = StopReason::Rule(work::STOPPED_VEIN_EMPTY.into());
+    assert!(events.contains(&Event::Stopped { why }));
+    assert_eq!(working(&sim), "idle");
+}
+
+/// Whatever the slices, away and live give the same world.
+#[test]
+fn away_and_live_are_the_same() {
+    for name in ["face", "dig", "seek_tin"] {
+        let mut live = sim(11);
+        level(&mut live, "mining", 5);
+        start(&mut live, name, Until::Forever).unwrap();
+        let mut away = live.clone();
+        for seconds in [7, 1, 3_000, 92, 10_000, 700] {
+            advance(&mut live, seconds);
+        }
+        away.apply_to(&Command::Away { seconds: 13_800 }, &mut Discard)
+            .unwrap();
+        let mut sink = VecSink::default();
+        while away.world.away.is_some() {
+            away.apply_to(&Command::CatchUp { steps: 54_321 }, &mut sink)
+                .unwrap();
+        }
+        assert_eq!(live.hash(), away.hash(), "{name}");
+        let Some(Event::AwayOver(report)) = sink.events.pop() else {
+            panic!("no report")
+        };
+        if name == "dig" {
+            let found: u32 = report.caskets.values().sum();
+            assert!(found > 5, "{found}");
+        } else {
+            let (found, ore) = report
+                .veins
+                .values()
+                .fold((0, 0), |s, v| (s.0 + v.0, s.1 + v.1));
+            assert!(found > 5, "{found}");
+            assert_eq!(ore, held(&away, "iron") + held(&away, "tin"));
+        }
+    }
+}
+
+#[test]
+fn a_faster_spade_finds_as_many_caskets_an_hour() {
+    let sim = sim(12);
+    let id = casket(&sim, "wooden");
+    let slow = caskets::chance(&sim.content, id, 600);
+    let fast = caskets::chance(&sim.content, id, 300);
+    assert_eq!(slow.0, 2 * fast.0);
+    let deep = sim.content.actions.get(action(&sim, "dig_deep"));
+    let found = caskets::from_work(&sim.content, deep);
+    assert_eq!(found, Some(casket(&sim, "silver")));
+    let rock = sim.content.actions.get(action(&sim, "face"));
+    assert_eq!(caskets::from_work(&sim.content, rock), None);
+}
+
+fn open(sim: &mut Sim, id: CasketId) -> Result<Vec<Event>, Refusal> {
+    let mut sink = VecSink::default();
+    sim.apply_to(&Command::Bank(BankCmd::Open(id)), &mut sink)?;
+    Ok(sink.events)
+}
+
+#[test]
+fn an_opened_casket_pays_and_a_full_bank_keeps_it_shut() {
+    let mut sim = sim(13);
+    let silver = casket(&sim, "silver");
+    assert_eq!(open(&mut sim, silver), Err(Refusal::Unknown));
+    sim.world.veins.caskets.held.insert(silver, 2);
+    let before = sim.world.coins.0;
+    open(&mut sim, silver).unwrap();
+    assert!((100..=200).contains(&(sim.world.coins.0 - before)));
+    assert_eq!(held(&sim, "gem"), 1);
+    let crown = sim.content.items.names.get("crown").unwrap();
+    assert!(sim.world.bank.owns(crown));
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    assert_eq!(open(&mut sim, silver), Err(Refusal::BankFull));
+    assert_eq!(
+        sim.world.veins.caskets.held[&silver], 1,
+        "it is still there"
+    );
+}
+
+/// A world on the trail of a wooden casket's map.
+fn on_a_trail(seed: u64) -> (Sim, Trail) {
+    let mut sim = sim(seed);
+    let wooden = casket(&sim, "wooden");
+    sim.world.veins.caskets.held.insert(wooden, 99);
+    while sim.world.veins.caskets.trail.is_none() {
+        let done = open(&mut sim, wooden);
+        done.unwrap_or_else(|why| panic!("shut: {why:?}"));
+    }
+    let trail = sim.world.veins.caskets.trail.clone();
+    (sim, trail.unwrap_or_else(|| panic!("no trail")))
+}
+
+#[test]
+fn a_trail_is_work_the_player_can_do_and_ends_in_a_better_casket() {
+    for seed in 0..30 {
+        let (mut sim, trail) = on_a_trail(seed);
+        assert!((2..=3).contains(&trail.steps.len()), "{trail:?}");
+        let last = trail.steps.last().unwrap();
+        assert_eq!(last.action, action(&sim, "dig"));
+        let silver = casket(&sim, "silver");
+        for step in &trail.steps {
+            assert!(sim.unlocked(step.action));
+            let name = sim.content.actions.names.name(step.action).to_owned();
+            start(&mut sim, &name, Until::Count(200)).unwrap();
+            advance(&mut sim, 1_300);
+        }
+        assert_eq!(sim.world.veins.caskets.trail, None, "{trail:?}");
+        assert_eq!(sim.world.veins.caskets.held[&silver], 1);
+    }
+}
+
+#[test]
+fn other_work_neither_counts_nor_is_held_up_and_a_second_map_waits() {
+    let (mut sim, trail) = on_a_trail(2);
+    let first = trail.steps[0].action;
+    let other = if first == action(&sim, "face") {
+        "fell_birch"
+    } else {
+        "face"
+    };
+    start(&mut sim, other, Until::Forever).unwrap();
+    advance(&mut sim, 900);
+    assert_eq!(sim.world.veins.caskets.trail, Some(trail));
+    let wooden = casket(&sim, "wooden");
+    while sim.world.veins.caskets.maps.is_empty() {
+        open(&mut sim, wooden).unwrap();
+    }
+    assert_eq!(sim.world.veins.caskets.maps[&wooden], 1);
+}
+
+#[test]
+fn a_save_keeps_veins_caskets_and_the_trail() {
+    let (mut sim, _) = on_a_trail(5);
+    level(&mut sim, "mining", 5);
+    let off = Command::Setting(SettingCmd::MineVeins(false));
+    sim.apply_to(&off, &mut Discard).unwrap();
+    start(&mut sim, "face", Until::Forever).unwrap();
+    advance(&mut sim, 900);
+    let tin = action(&sim, "mine_tin");
+    sim.world.veins.skip.insert(tin);
+    assert!(!sim.world.veins.open.is_empty());
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let (back, _, notes) = save::from_text(content(), &text).unwrap();
+    assert_eq!(notes, save::LoadNotes::default());
+    assert_eq!(back.world.veins, sim.world.veins);
+    assert_eq!(back.hash(), sim.hash());
+}

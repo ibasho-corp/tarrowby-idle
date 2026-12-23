@@ -184,11 +184,11 @@
         // thing. The whole slice, played from a new world to the next day by
         // the mouse, is `crates/game/tests/demo.rs`.
         (
-            name: "a vein is dug and its ore is in the bank",
-            steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
+            name: "the rock face uncovers iron and its ore is in the bank",
+            steps: [act("Confirm"), debug("click_sidebar_mining__card_0"), wait(30.0), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "16"),
+                Is("/scene/data/header/bank/0", "17"),
             ],
         ),
         (

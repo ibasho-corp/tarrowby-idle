@@ -9,6 +9,7 @@ use serde::Deserialize;
 use super::kinds::action::RawAction;
 use super::kinds::animal::RawSpecies;
 use super::kinds::area::RawArea;
+use super::kinds::casket::RawCasket;
 use super::kinds::char::RawChar;
 use super::kinds::creature::{RawCreature, RawPrefix};
 use super::kinds::crop::RawCrop;
@@ -70,6 +71,8 @@ pub struct Pack {
     pub enchants: Option<Vec<RawEnchant>>,
     /// Buffs.
     pub buffs: Option<Vec<RawBuff>>,
+    /// Treasure caskets.
+    pub caskets: Option<Vec<RawCasket>>,
     /// Tuning parts.
     pub tuning: Option<Vec<RawTuning>>,
     /// Renamed ids, so old saves still load.

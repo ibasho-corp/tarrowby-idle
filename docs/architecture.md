@@ -145,6 +145,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `gear.rs` | `GearCmd` (`Wear`), slots, derived stats | 0205 (tools), 0219 (hands), T24 (armour) |
 | `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
+| `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
 | `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
@@ -852,6 +853,15 @@ while the character does something else (a cut between two fights).
 11. The next attempt.
 12. Next attempt: `until` met → `Stopped { UntilMet }` and the queue; else the tool is kept up
     if it is due (`improve::upkeep`), and a new `Countdown::new(plan.steps + upkeep)` from a fresh plan.
+
+**Veins and caskets** (tickets 0385 to 0389). An action with a `face` is a rock face:
+its attempt's `d[4]`, which its certain output leaves unused, is read against
+`veins::odds`, and a hit opens a vein in `World.veins`. Ore (an action with a `vein`)
+is refused with none open. The next attempt at the face starts the vein as an errand
+(`Until::Due`), so `World.back` holds the rock; a vein mined by hand goes on at its
+face when it is empty. A `Prospect` (`seeks`) opens a vein with each success. A success
+of a casket's skill (`caskets::worked`) draws from `rng.world` at a chance of the
+attempt's length over the casket's `every`, and counts for the trail's step.
 
 ### 9.3 Effective skill, chance and gain
 
@@ -1664,8 +1674,8 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Page | Group | Layout | Hosts (tabs) | First in |
 |---|---|---|---|---|
 | Woodcutting | Gathering | Cards | woodcutting (Fell), forestry (Grove) | M1 |
-| Mining | Gathering | Cards | mining (Veins), prospecting (Prospect) | M1 |
-| Digging | Gathering | Cards | digging | M2 |
+| Mining | Gathering | Cards, Rock on Veins | mining (Veins), prospecting (Prospect) | M1 |
+| Digging | Gathering | Cards, Treasure on its tab | digging | M2 |
 | Fishing | Gathering | Cards | fishing (Waters) | M2 |
 | Foraging | Gathering | Cards | foraging, herb_picking | M2 |
 | Archaeology | Gathering | Cards | archaeology, restoration | M2 |

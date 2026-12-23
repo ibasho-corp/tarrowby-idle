@@ -20,6 +20,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Pick, Rarity, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
+use crate::veins::{self, Vein};
 
 use super::check::{self, Parts, ToolInHand};
 use super::gain::{self, Basis};
@@ -83,6 +84,8 @@ pub struct Plan {
     pub double: Chance,
     /// The chance a success of a `Make` uses nothing up (`Target::Refund`).
     pub refund: Chance,
+    /// The vein it is mined from.
+    pub vein: Option<Vein>,
     /// What a success and a failure gain without the tool's help: the
     /// parent, characteristics and tool skill take their shares of it.
     pub pre_tool: (Pts, Pts),
@@ -167,6 +170,16 @@ impl Sim {
         {
             missing.push(Refusal::NoTool(u.kind));
         }
+        let vein = veins::at(world, action);
+        if def.vein.is_some() && vein.is_none() {
+            missing.push(Refusal::Rule(veins::REFUSED_NO_VEIN));
+        }
+        if def
+            .seeks
+            .is_some_and(|mine| veins::at(world, mine).is_some())
+        {
+            missing.push(Refusal::Rule(veins::REFUSED_OPEN));
+        }
         let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
         let mut bank = in_reach(content, &world.bank, inputs);
         // The tool in hand and the item worked on are never used up.
@@ -176,7 +189,13 @@ impl Sim {
 
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
         let plan = attempt(self, action, hand, def.difficulty, Pace::Tool(tool_ql));
-        let aim = quality::target(core, def, plan.eff, weighted(&takes), tool_ql);
+        let aim = match vein {
+            Some(v) => core.ql_from_skill.at(i64::from(plan.eff.0)).min(v.cap),
+            None => quality::target(core, def, plan.eff, weighted(&takes), tool_ql),
+        };
+        let second = vein.map_or(0, |_| veins::second(content, world).0);
+        let most = Chance::ONE.0 / 2;
+        let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
         let ql = quality::range(aim, spread);
         if !has_room(content, &world.bank, &takes, def, ql) {
@@ -186,13 +205,15 @@ impl Sim {
             ql,
             made_per_hour_milli: {
                 let made = made_per_hour_milli(content, def, plan.chance, plan.steps);
-                let more = mul_div(made, plan.double.0.into(), Chance::ONE.0.into());
+                let more = mul_div(made, double.0.into(), Chance::ONE.0.into());
                 made.saturating_add(more)
             },
             takes,
             missing,
             target: aim,
             spread,
+            double,
+            vein,
             ..plan
         })
     }
@@ -303,6 +324,7 @@ pub(crate) fn attempt(
             ),
             _ => Chance::ZERO,
         },
+        vein: None,
         pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }

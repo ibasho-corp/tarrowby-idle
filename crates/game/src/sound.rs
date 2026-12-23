@@ -20,6 +20,7 @@ use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
 use rules::state::{Activity, Rarity};
+use rules::veins::VeinEvent;
 use rules::{Command, Sim, improve};
 use shuyi::prelude::{Ctx, GameData};
 use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX};
@@ -66,6 +67,8 @@ pub mod phrase {
     pub const CHOP: Phrase = &[(0, "chop"), (17, "chop")];
     /// Mining.
     pub const PICK: Phrase = &[(0, "pick"), (24, "pick")];
+    /// Rock breaks open on a vein: two hard blows, stone falling, a glint.
+    pub const VEIN: Phrase = &[(0, "pick"), (8, "pick"), (14, "grind"), (24, "glint")];
     /// Digging.
     pub const DIG: Phrase = &[(0, "dig"), (26, "dig")];
     /// A hand among leaves.
@@ -193,6 +196,7 @@ impl Mood {
             | PageView::Upgrade(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
+            | PageView::Treasure(_)
             | PageView::Kitchen(_) => Mood::Work,
             _ => Mood::Home,
         }
@@ -470,6 +474,9 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         }
         Event::Improved { from, ql, .. } if ql > from => phrase::BETTER,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
+        Event::Vein(VeinEvent::Found { .. }) => phrase::VEIN,
+        Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,
+        Event::Vein(VeinEvent::Casket { .. } | VeinEvent::Map { .. }) => phrase::RARE,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
         Event::Coins { .. } => phrase::COIN,
         Event::Stopped { why } => match why {

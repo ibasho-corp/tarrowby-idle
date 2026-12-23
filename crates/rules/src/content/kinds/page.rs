@@ -54,6 +54,10 @@ pub enum PageLayout {
     Kitchen,
     /// The character.
     Character,
+    /// The rock face and its veins.
+    Rock,
+    /// Treasure caskets and the trail.
+    Treasure,
 }
 
 /// A page's tab as a content file writes it.

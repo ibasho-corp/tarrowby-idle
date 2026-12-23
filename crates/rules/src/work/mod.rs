@@ -42,6 +42,7 @@ use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 
 use crate::units::{Mult, Pts, mul_div};
+use crate::{caskets, veins};
 
 use gain::Gains;
 
@@ -58,6 +59,8 @@ pub const REFUSED_NOTHING_DUE: &str = "refused.nothing_due";
 /// The text key of a stop because a requirement, station or target the
 /// action needs went away while it ran.
 pub const STOPPED_REQUIREMENT: &str = "stopped.requirement_lost";
+/// The text key of a stop because the vein had less than was asked for.
+pub const STOPPED_VEIN_EMPTY: &str = "stopped.vein_empty";
 
 /// Steps until the activity's timer runs out (0: now); never for idle.
 /// A fight's clocks are the combat system's (`combat::next_due`).
@@ -170,9 +173,10 @@ fn back_now(sim: &Sim) -> Activity {
 
 /// Whether one attempt of an errand of this kind is all of it. Building goes
 /// on until the project is finished, and a round of plots or animals while
-/// its plan finds something due ([`REFUSED_NOTHING_DUE`] ends it).
-const fn one_is_all(kind: ActionKind) -> bool {
-    !matches!(kind, ActionKind::Build | ActionKind::Tend)
+/// its plan finds something due ([`REFUSED_NOTHING_DUE`] ends it), as mining
+/// does while its vein has ore.
+const fn one_is_all(def: &ActionDef) -> bool {
+    !matches!(def.kind, ActionKind::Build | ActionKind::Tend) && def.vein.is_none()
 }
 
 /// The command that goes on with `activity`, for what is left of it: its work
@@ -275,13 +279,14 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
 /// The activity stops by itself, for `why`. An errand goes back to what it
 /// took the place of, and nothing has stopped then; what kept a thing from its
 /// best, or a dish from being cooked, is still said. The work queue's next order starts here once it lands
-/// (ticket T42); until then, idle.
+/// (ticket T42); until then, idle. Mining with nothing to go back to goes on at
+/// the rock face when its vein is gone (`crate::veins`).
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
     combat::leave(&content, &mut sim.world);
     let back = std::mem::take(&mut sim.world.back);
     let was = std::mem::take(&mut sim.world.activity);
-    let gone = match again(sim, &back) {
+    let mut gone = match again(sim, &back) {
         None => Some(why),
         Some(command) => {
             let target = match &was {
@@ -309,6 +314,17 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
             on.err().map(|why| stop_of(&why))
         }
     };
+    if let (Some(StopReason::UntilMet), Activity::Working(work)) = (&gone, &was)
+        && let Some(face) = veins::face_of(sim, work.action)
+    {
+        match work.until {
+            Until::Count(n) if work.done >= n => {}
+            // So many were asked for, and there are no more.
+            Until::Count(_) => gone = Some(StopReason::Rule(Cow::Borrowed(STOPPED_VEIN_EMPTY))),
+            _ if begin(sim, face, None, Until::Forever, sink).is_ok() => return,
+            _ => {}
+        }
+    }
     if let Some(why) = gone {
         sink.push(Event::Stopped { why });
     }
@@ -331,7 +347,11 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         // As good as it was, and nothing makes it better.
         // An errand with nothing left to do, a project with no piece left.
         Refusal::Rule(
-            improve::REFUSED_NOT_UPGRADABLE | REFUSED_NOTHING_DUE | projects::REFUSED_BUILT,
+            improve::REFUSED_NOT_UPGRADABLE
+            | REFUSED_NOTHING_DUE
+            | projects::REFUSED_BUILT
+            | veins::REFUSED_NO_VEIN
+            | veins::REFUSED_OPEN,
         ) => StopReason::UntilMet,
         _ => StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
     }
@@ -401,6 +421,8 @@ pub(crate) struct Once {
 ///    `extra` table's finds at the same quality, from `rng.loot`. A `Build`
 ///    of a project sets a piece of it instead, and an upgrade works on its
 ///    item (`improve::apply`), a miss too.
+///    An attempt at a rock face may uncover a vein, a search finds one
+///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`, except for bringing a thing back to its best; a recipe
@@ -461,6 +483,11 @@ pub(crate) fn once(
         let room = !success || give(&content, world, def, &plan, d, sink);
         (!room).then_some(StopReason::BankFull)
     };
+    veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
+    if success {
+        caskets::worked(sim, action, length, sink);
+    }
+    let world = &mut sim.world;
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
     // 7. Rarity sparks: ticket T40 (`d[2]` is kept for it).
@@ -554,7 +581,11 @@ fn give(
             continue;
         }
         if content.items.get(out.item).stack {
-            let n = if double { n.saturating_mul(2) } else { n };
+            let mut n = if double { n.saturating_mul(2) } else { n };
+            if let Some(vein) = plan.vein {
+                n = n.min(vein.left.into());
+                veins::taken(world, plan.action, u32::try_from(n).unwrap_or(1), sink);
+            }
             let key = world.bank.put(out.item, Rarity::Common, n, ql);
             world.stats.got = world.stats.got.saturating_add(n);
             records::got(world, out.item, n, ql);
@@ -605,11 +636,16 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     if let Some(why) = stop {
         return halt(sim, why, sink);
     }
-    let kind = sim.content.actions.get(was.action).kind;
-    if work.until == Until::Due && one_is_all(kind) {
+    if work.until == Until::Due && one_is_all(sim.content.actions.get(was.action)) {
         return halt(sim, StopReason::UntilMet, sink);
     }
     let (target, until) = (work.target, work.until);
+    // A vein found is mined, then this goes on.
+    if let Some(vein) = veins::turn_to(sim, was.action)
+        && begin(sim, vein, None, Until::Due, sink).is_ok()
+    {
+        return;
+    }
     let upkeep = improve::upkeep(sim, was.tool, sink);
     let Ok(plan) = sim.plan_until(was.action, target, until) else {
         return halt(

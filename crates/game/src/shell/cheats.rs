@@ -145,9 +145,18 @@ pub const INGREDIENTS: &str = "cheat_ingredients";
 // check-text: not player text, a debug channel's id
 pub const MIXED: &str = "cheat_mixed";
 
+/// Opens veins, partly mined.
+// check-text: not player text, a debug channel's id
+pub const VEINS: &str = "cheat_veins";
+/// Caskets to open, and a trail to follow.
+// check-text: not player text, a debug channel's id
+pub const TREASURE: &str = "cheat_treasure";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 16] = [
+pub const ALL: [&str; 18] = [
     MIXED,
+    VEINS,
+    TREASURE,
     GOODS,
     WORN,
     LOW,
@@ -454,6 +463,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         MIXED => mixed(sim),
         LOW => low(sim),
         WORN => worn(sim),
+        VEINS => vec![Command::Cheat(CheatCmd::Veins)],
+        TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());

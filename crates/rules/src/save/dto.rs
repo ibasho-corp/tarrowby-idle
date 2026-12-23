@@ -477,6 +477,15 @@ pub struct ReportDto {
     pub rarities: Vec<u32>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
+    /// The veins found and the ore taken, by the id of the action that mines it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub veins: BTreeMap<String, (u32, u64)>,
+    /// The caskets found, by casket id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caskets: BTreeMap<String, u32>,
+    /// The steps of trails done.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub trail_steps: u32,
     /// `World.now` when the run opened.
     pub from: u64,
     /// The time of the latest events.
@@ -810,7 +819,10 @@ impl WorldDto {
                 self.records.kills.entry(id.to_owned()).or_insert(n);
                 true
             }),
-            _ => projects::adopt(&mut self.projects, kind, id, text),
+            _ => {
+                veins::adopt(&mut self.veins, kind, id, text)
+                    || projects::adopt(&mut self.projects, kind, id, text)
+            }
         }
     }
 
@@ -1400,6 +1412,65 @@ impl SavePart for AwayRun {
     }
 }
 
+/// Why a run stopped and when, saved.
+fn stop_dto(why: &StopReason, at: Steps, content: &Content) -> StopDto {
+    let item = |id: ItemId| content.items.names.name(id).to_owned();
+    let (kind, id) = match why {
+        StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
+        StopReason::OutOfAny(t) => ("out_of_any", content.tags.name(*t).to_owned()),
+        StopReason::OutOfInputsIn(i, band) => {
+            ("out_of_inputs_in", format!("{}:{}", band.0, item(*i)))
+        }
+        StopReason::OutOfAnyIn(t, band) => {
+            let tag = content.tags.name(*t);
+            ("out_of_any_in", format!("{}:{tag}", band.0))
+        }
+        StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
+        StopReason::UntilMet => ("until_met", String::new()),
+        StopReason::BankFull => ("bank_full", String::new()),
+        StopReason::Died => ("died", String::new()),
+        StopReason::Rule(key) => ("rule", key.to_string()),
+    };
+    StopDto {
+        kind: kind.to_owned(),
+        id,
+        at: at.0,
+    }
+}
+
+/// Why a run stopped and when, back; none for a reason this build lacks.
+fn stop_back(s: StopDto, load: &mut Loader<'_>) -> Option<(StopReason, Steps)> {
+    let why = match s.kind.as_str() {
+        "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
+        "out_of_any" => StopReason::OutOfAny(load.content.tags.get(&s.id)?),
+        "out_of_inputs_in" => {
+            let (band, id) = banded(&s.id)?;
+            StopReason::OutOfInputsIn(load.item(id)?, band)
+        }
+        "out_of_any_in" => {
+            let (band, id) = banded(&s.id)?;
+            StopReason::OutOfAnyIn(load.content.tags.get(id)?, band)
+        }
+        "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
+        "until_met" => StopReason::UntilMet,
+        "bank_full" => StopReason::BankFull,
+        "died" => StopReason::Died,
+        "rule" => StopReason::Rule(Cow::Owned(s.id)),
+        _ => return None,
+    };
+    Some((why, Steps(s.at)))
+}
+
+/// The rows of `saved` whose name `find` knows.
+fn known<K: Ord, V>(
+    saved: impl IntoIterator<Item = (String, V)>,
+    mut find: impl FnMut(&str) -> Option<K>,
+) -> BTreeMap<K, V> {
+    let rows = saved.into_iter();
+    rows.filter_map(|(name, row)| Some((find(&name)?, row)))
+        .collect()
+}
+
 impl SavePart for AwayReport {
     type Dto = ReportDto;
 
@@ -1416,43 +1487,21 @@ impl SavePart for AwayReport {
             before: before.0,
             after: after.0,
         };
+        let action = |a: ActionId| content.actions.names.name(a).to_owned();
         ReportDto {
             credited: self.credited.0,
             beyond_cap: self.beyond_cap.0,
             rested_gained: self.rested_gained.0,
-            activity_at_start: self
-                .activity_at_start
-                .map(|a| content.actions.names.name(a).to_owned()),
+            activity_at_start: self.activity_at_start.map(action),
             fighting_at_start: self.fighting_at_start,
             foe_at_start: self
                 .foe_at_start
                 .map(|c| content.creatures.names.name(c).to_owned()),
-            learned: self
-                .learned
-                .map(|a| content.actions.names.name(a).to_owned()),
-            stopped: self.stopped.as_ref().map(|(why, at)| {
-                let (kind, id) = match why {
-                    StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
-                    StopReason::OutOfAny(t) => ("out_of_any", content.tags.name(*t).to_owned()),
-                    StopReason::OutOfInputsIn(i, band) => {
-                        ("out_of_inputs_in", format!("{}:{}", band.0, item(*i)))
-                    }
-                    StopReason::OutOfAnyIn(t, band) => {
-                        let tag = content.tags.name(*t);
-                        ("out_of_any_in", format!("{}:{tag}", band.0))
-                    }
-                    StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
-                    StopReason::UntilMet => ("until_met", String::new()),
-                    StopReason::BankFull => ("bank_full", String::new()),
-                    StopReason::Died => ("died", String::new()),
-                    StopReason::Rule(key) => ("rule", key.to_string()),
-                };
-                StopDto {
-                    kind: kind.to_owned(),
-                    id,
-                    at: at.0,
-                }
-            }),
+            learned: self.learned.map(action),
+            stopped: self
+                .stopped
+                .as_ref()
+                .map(|(why, at)| stop_dto(why, *at, content)),
             completions: self.completions,
             skills: self
                 .skills
@@ -1498,6 +1547,17 @@ impl SavePart for AwayReport {
             deaths: self.deaths,
             rarities: self.rarities.to_vec(),
             coins: self.coins,
+            veins: self
+                .veins
+                .iter()
+                .map(|(a, row)| (content.actions.names.name(*a).to_owned(), *row))
+                .collect(),
+            caskets: self
+                .caskets
+                .iter()
+                .map(|(c, n)| (content.caskets.names.name(*c).to_owned(), *n))
+                .collect(),
+            trail_steps: self.trail_steps,
             from: self.from.0,
             at: self.at.0,
         }
@@ -1517,31 +1577,12 @@ impl SavePart for AwayReport {
             made: dto.made,
             deaths: dto.deaths,
             coins: dto.coins,
+            trail_steps: dto.trail_steps,
             from: Steps(dto.from),
             at: Steps(dto.at),
             ..AwayReport::default()
         };
-        report.stopped = dto.stopped.and_then(|s| {
-            let why = match s.kind.as_str() {
-                "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
-                "out_of_any" => StopReason::OutOfAny(load.content.tags.get(&s.id)?),
-                "out_of_inputs_in" => {
-                    let (band, id) = banded(&s.id)?;
-                    StopReason::OutOfInputsIn(load.item(id)?, band)
-                }
-                "out_of_any_in" => {
-                    let (band, id) = banded(&s.id)?;
-                    StopReason::OutOfAnyIn(load.content.tags.get(id)?, band)
-                }
-                "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
-                "until_met" => StopReason::UntilMet,
-                "bank_full" => StopReason::BankFull,
-                "died" => StopReason::Died,
-                "rule" => StopReason::Rule(Cow::Owned(s.id)),
-                _ => return None,
-            };
-            Some((why, Steps(s.at)))
-        });
+        report.stopped = dto.stopped.and_then(|s| stop_back(s, load));
         for (name, m) in dto.skills {
             if let Some(id) = load.skill(&name) {
                 report.skills.insert(id, (Pts(m.before), Pts(m.after)));
@@ -1590,6 +1631,8 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
+        report.veins = known(dto.veins, |name| load.action(name));
+        report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
         for (name, n) in dto.kills {
             if let Some(c) = load.creature(&name) {
                 let have = report.kills.entry(c).or_default();

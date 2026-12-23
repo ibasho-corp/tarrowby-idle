@@ -28,7 +28,9 @@ pub mod sidebar;
 pub mod specimen;
 pub mod title;
 pub mod toasts;
+pub mod treasure;
 pub mod upgrade;
+pub mod veins;
 pub mod work;
 pub mod workbench;
 

@@ -13,9 +13,9 @@
     (id: "rock", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
      vars: {"tier_req": "0", "mine_time": "5s"}),
     (id: "iron", class: Metal, tier: 1, difficulty: "2", improve_difficulty: "0", value: "1.0", ink: "iron",
-     vars: {"tier_req": "1", "mine_time": "7s"}),
+     vars: {"tier_req": "1", "mine_time": "7s", "ease": "100%", "least": "10", "most": "12"}),
     (id: "tin", class: Metal, tier: 1, difficulty: "8", improve_difficulty: "2", value: "1.1", ink: "ql_grey",
-     vars: {"tier_req": "5", "mine_time": "7s"}),
+     vars: {"tier_req": "5", "mine_time": "7s", "ease": "90%", "least": "6", "most": "7"}),
     (id: "copper", class: Metal, tier: 1, difficulty: "10", improve_difficulty: "3", value: "1.2", ink: "ochre",
-     vars: {"tier_req": "8", "mine_time": "8s"}),
+     vars: {"tier_req": "8", "mine_time": "8s", "ease": "85%", "least": "8", "most": "10"}),
 ])

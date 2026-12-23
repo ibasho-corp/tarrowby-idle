@@ -58,6 +58,7 @@ impl Head {
             | PageView::Pens(_)
             | PageView::Shrine(_)
             | PageView::Meditation(_)
+            | PageView::Treasure(_)
             | PageView::Kitchen(_) => Head::Scene,
             PageView::Sheet(_)
             | PageView::Bank(_)

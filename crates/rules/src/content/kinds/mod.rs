@@ -5,6 +5,7 @@
 pub mod action;
 pub mod animal;
 pub mod area;
+pub mod casket;
 pub mod char;
 pub mod creature;
 pub mod crop;

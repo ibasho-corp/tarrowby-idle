@@ -16,13 +16,14 @@ use serde::{Deserialize, Serialize};
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
-use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, SkillId, TagId};
+use crate::ids::{ActionId, CasketId, CharId, CreatureId, InstanceId, ItemId, SkillId, TagId};
 use crate::mods::{self, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
+use crate::veins::VeinEvent;
 use crate::work;
 
 /// An open away run: what is credited, what is left to simulate, and what
@@ -104,10 +105,27 @@ pub struct AwayReport {
     pub rarities: [u32; 3],
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
+    /// The veins found and the ore taken, by the action that mines it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub veins: BTreeMap<ActionId, (u32, u64)>,
+    /// The caskets found.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caskets: BTreeMap<CasketId, u32>,
+    /// The steps of trails done.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trail_steps: u32,
     /// `World.now` when the run opened.
     pub from: Steps,
     /// The time of the latest events, from the time loop.
     pub at: Steps,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Sink for AwayReport {
@@ -161,6 +179,21 @@ impl Sink for AwayReport {
                 *n = n.saturating_add(1);
             }
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
+            Event::Vein(VeinEvent::Found { action, .. }) => {
+                let row = self.veins.entry(action).or_default();
+                row.0 = row.0.saturating_add(1);
+            }
+            Event::Vein(VeinEvent::Taken { action, count }) => {
+                let row = self.veins.entry(action).or_default();
+                row.1 = row.1.saturating_add(count.into());
+            }
+            Event::Vein(VeinEvent::Casket { casket, .. }) => {
+                let n = self.caskets.entry(casket).or_default();
+                *n = n.saturating_add(1);
+            }
+            Event::Vein(VeinEvent::Step { .. }) => {
+                self.trail_steps = self.trail_steps.saturating_add(1);
+            }
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
             }
@@ -178,6 +211,7 @@ impl Sink for AwayReport {
             | Event::Farm(_)
             | Event::Ranch(_)
             | Event::Track(_)
+            | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Map { .. })
             | Event::AwayOver(_) => {}
         }
     }

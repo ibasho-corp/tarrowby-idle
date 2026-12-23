@@ -1,15 +1,19 @@
-// Mining: rock for shards, each metal's vein for its ore. Stand-in numbers,
-// invented.
+// Mining: the rock face gives stone, and each success may uncover a vein
+// (`face`: the chance, what each attempt without a find adds, and both until the
+// first iron). Each metal is mined from its veins (`vein`: how easily it is found
+// beside iron, and how much ore the first one holds). Stand-in numbers, invented.
 (actions: [
     (id: "mine_rock", skill: "mining", kind: Gather, tab: "veins",
-     time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.04",
+     time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.034",
      tool: (kind: "mining", need: Required),
+     face: (chance: "8%", creep: "0.3%", first: "10%", first_creep: "3%"),
      outputs: [(item: "rock_shard", count: (1, 2))], source_cap: "40",
      rarity: true),
     (id: "mine_{m}", over: ["iron", "tin", "copper"], skill: "mining", kind: Gather, tab: "veins",
-     time: "{m.mine_time}", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
+     time: "{m.mine_time}", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.0425",
      requires: [Skill("mining", "{m.tier_req}")],
      tool: (kind: "mining", need: Required),
+     vein: (of: "mine_rock", ease: "{m.ease}", size: ("{m.least}", "{m.most}")),
      outputs: [(item: "ore_{m}", count: (1, 1))], source_cap: "40",
      rarity: true),
 ])

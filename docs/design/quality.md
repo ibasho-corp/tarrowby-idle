@@ -64,12 +64,12 @@ result = somewhere between 60% and 100% of target (seeded roll),
 ```
 
 - **Nodes have caps**: a young birch caps at 20, a mature one at 40, an old
-  one at 60, a very old one at 80 [tune]. Ore veins roll a
-  cap when found: *poor* 10-30, *common* 25-50, *rich* 50-80, *mother lode*
-  80-99. **Prospecting** reveals a vein's cap and size before you commit.
-- Veins hold a quantity (e.g. 2,000-8,000 ore [tune]). When one runs dry, a
-  new vein of that ore is found with a fresh cap roll, so prospecting for a
-  rich vein is a small recurring goal.
+  one at 60, a very old one at 80 [tune]. A vein's cap is its ore's own
+  (iron 40, up to 85 for the last star metal), and half a point more for each
+  level of Prospecting; one searched for has 5 more [tune].
+- **Veins are found** (decided 2026-12-23). Mining is work at a rock face: it
+  always gives stone, and each success may uncover a vein of an ore the player's
+  level reaches. How they work is in [`progression.md`](progression.md) §8.
 - Effective skill sets the other limit: at Mining 30 you can't pull QL 80
   ore out of a mother lode yet.
 

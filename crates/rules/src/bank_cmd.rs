@@ -12,10 +12,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::caskets;
 use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
-use crate::ids::{InstanceId, ItemId};
+use crate::ids::{CasketId, InstanceId, ItemId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Lot, Pick, Rarity, StackKey, World};
@@ -69,6 +70,8 @@ pub enum BankCmd {
         /// The quality line, or `None` to clear it.
         below: Option<Ql>,
     },
+    /// Opens one treasure casket (`crate::caskets`).
+    Open(CasketId),
 }
 
 /// What `count` units of `item` at quality `ql` sell for: the item's value ×
@@ -151,6 +154,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
             }
             Ok(())
         }
+        BankCmd::Open(casket) => caskets::open(sim, casket, sink),
         BankCmd::Split { item, below } => {
             if item.0 >= sim.content.items.len() || !sim.content.items.get(item).stack {
                 return Err(Refusal::Unknown);

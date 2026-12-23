@@ -7,7 +7,8 @@ use serde::Deserialize;
 
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
-use crate::ids::{ItemId, LootId, ProjectId, SkillId, TagId, ToolKind, TrackId};
+use crate::content::kinds::casket::{RawVein, VeinDef, resolve_vein};
+use crate::ids::{ActionId, ItemId, LootId, ProjectId, SkillId, TagId, ToolKind, TrackId};
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
 
 /// What an action does.
@@ -39,6 +40,8 @@ pub enum ActionKind {
     /// Goes on by itself for hours in a station's room, beside whatever the
     /// character does: put in by a load, never started (`crate::projects`).
     Burn,
+    /// Looks for a vein of what another action mines (`crate::veins`).
+    Prospect,
 }
 
 /// A requirement as content writes it: `Skill("woodcutting", "5")`.
@@ -184,6 +187,44 @@ pub struct Output {
     pub chance: Chance,
 }
 
+/// What a rock face uncovers, as content writes it (`crate::veins`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawFace {
+    /// The chance of a vein at each success, before any help.
+    pub chance: Dec<Chance>,
+    /// What each attempt without one adds.
+    pub creep: Dec<Chance>,
+    /// The chance until the first vein of the easiest ore.
+    pub first: Dec<Chance>,
+    /// What each attempt without one adds until then.
+    pub first_creep: Dec<Chance>,
+}
+
+impl RawFace {
+    const fn built(&self) -> FaceDef {
+        FaceDef {
+            chance: self.chance.0,
+            creep: self.creep.0,
+            first: self.first.0,
+            first_creep: self.first_creep.0,
+        }
+    }
+}
+
+/// What a rock face uncovers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaceDef {
+    /// The chance of a vein at each success, before any help.
+    pub chance: Chance,
+    /// What each attempt without one adds.
+    pub creep: Chance,
+    /// The chance until the first vein of the easiest ore.
+    pub first: Chance,
+    /// What each attempt without one adds until then.
+    pub first_creep: Chance,
+}
+
 /// An action as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -258,6 +299,15 @@ pub struct RawAction {
     /// is the project's, piece by piece, and a miss uses nothing.
     #[serde(default)]
     pub project: Option<String>,
+    /// For a rock face: what it uncovers.
+    #[serde(default)]
+    pub face: Option<RawFace>,
+    /// For ore: the veins it is mined from.
+    #[serde(default)]
+    pub vein: Option<RawVein>,
+    /// For a `Prospect`: the action that mines what it looks for.
+    #[serde(default)]
+    pub seeks: Option<String>,
 }
 
 /// An action, built and resolved to dense ids.
@@ -309,6 +359,12 @@ pub struct ActionDef {
     pub icon: Option<String>,
     /// For a `Build`: the project it sets pieces of.
     pub project: Option<ProjectId>,
+    /// For a rock face: what it uncovers.
+    pub face: Option<FaceDef>,
+    /// For ore: the veins it is mined from.
+    pub vein: Option<VeinDef>,
+    /// For a `Prospect`: the action that mines what it looks for.
+    pub seeks: Option<ActionId>,
 }
 
 impl ActionDef {
@@ -399,6 +455,32 @@ fn check_hidden(raw: &RawAction, at: &Origin, cx: &mut Cx) {
     }
 }
 
+/// A `Build` alone sets pieces of a project, and a `Prospect` alone has something
+/// it `seeks`.
+fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
+    if raw.project.is_some() && (raw.kind != ActionKind::Build || !raw.inputs.is_empty()) {
+        cx.error(
+            at,
+            Some("project"),
+            format!(
+                "action `{}` sets pieces of a project: it must be a `Build` with no \
+                 `inputs`, which are the project's",
+                raw.id
+            ),
+        );
+    }
+    if raw.seeks.is_some() != (raw.kind == ActionKind::Prospect) {
+        cx.error(
+            at,
+            Some("seeks"),
+            format!(
+                "action `{}`: a `Prospect`, and nothing else, `seeks`",
+                raw.id
+            ),
+        );
+    }
+}
+
 /// Builds `raw`; checks its times, counts and that a `Make` consumes
 /// something.
 pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
@@ -437,17 +519,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         need: t.need,
     });
     let spread = raw.ql_spread.map_or(QL_SPREAD, |(a, b)| (a.0, b.0));
-    if raw.project.is_some() && (raw.kind != ActionKind::Build || !raw.inputs.is_empty()) {
-        cx.error(
-            at,
-            Some("project"),
-            format!(
-                "action `{}` sets pieces of a project: it must be a `Build` with no \
-                 `inputs`, which are the project's",
-                raw.id
-            ),
-        );
-    }
     if raw.kind == ActionKind::Burn && (raw.station.is_none() || raw.inputs.is_empty()) {
         cx.error(
             at,
@@ -458,6 +529,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
             ),
         );
     }
+    check_kind(raw, at, cx);
     let lost = match raw.kind {
         _ if raw.project.is_some() => Mult::ZERO,
         ActionKind::Make => Mult(Mult::SCALE / 2),
@@ -487,5 +559,8 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         hidden: raw.hidden,
         icon: raw.icon.clone(),
         project: cx.opt(at, raw.project.as_ref(), Cx::project),
+        face: raw.face.as_ref().map(RawFace::built),
+        vein: raw.vein.as_ref().map(|v| resolve_vein(v, at, cx)),
+        seeks: cx.opt(at, raw.seeks.as_ref(), Cx::action),
     }
 }

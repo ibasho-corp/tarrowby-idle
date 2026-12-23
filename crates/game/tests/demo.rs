@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 
 use game::clock::{self, FixedClock, WallClock};
 use game::pages::bank::BankView;
+use game::pages::cards::CardView;
 use game::pages::shop::BUY;
 use game::pages::workbench::RecipeDetail;
 use game::session::saves;
@@ -159,6 +160,11 @@ impl Player {
             panic!("{page} has no cards")
         };
         let card = cards.cards.iter().position(|c| c.action == action);
+        // A vein found at the rock is mined by itself.
+        let mines = |c: &CardView| c.active && c.action.starts_with("mine_");
+        if action == "mine_rock" && cards.cards.iter().any(mines) {
+            return;
+        }
         // A click on the one running would stop it.
         if !cards.cards[some(card, action)].active {
             self.click(widget::CARD, item(card, action));
@@ -236,7 +242,7 @@ enum From {
 /// Where each thing of the slice's first chain comes from.
 const SOURCES: [(&str, From); 9] = [
     ("log_birch", From::Card("woodcutting", "fell_birch")),
-    ("ore_iron", From::Card("mining", "mine_iron")),
+    ("ore_iron", From::Card("mining", "mine_rock")),
     ("lump_iron", From::Bench("smithing", 0, "smelt_iron")),
     ("nails", From::Bench("smithing", 1, "smith_nails")),
     (
@@ -286,8 +292,12 @@ fn get(p: &mut Player, id: &str, count: u64) {
         let said = said.unwrap_or_else(|| panic!("{id}: stopped, and nothing says why"));
         let missing = SOURCES.iter().find(|(item, _)| {
             let name = &p.sim().content.text[&format!("item.{item}")];
-            // A crate takes any plank: birch will do.
-            let any = *item == "plank_birch" && said.contains("plank");
+            // Some recipes take any plank, or any log or fuel.
+            let any = match *item {
+                "plank_birch" => said.contains("plank"),
+                "log_birch" => said.contains("log") || said.contains("fuel"),
+                _ => false,
+            };
             any || said.contains(&name.to_lowercase())
         });
         let (missing, _) = missing.unwrap_or_else(|| panic!("{id}: {said}"));

@@ -48,6 +48,16 @@ woodcutting-gain|click_card_0|5.6
 mining|click_sidebar_mining|0.2
 mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
+mining-veins|cheat_skill_50,cheat_veins,click_sidebar_mining|0.2
+mining-vein|cheat_skill_50,cheat_veins,click_sidebar_mining__card_1|2
+mining-off|cheat_skill_50,cheat_veins,click_sidebar_mining__button_90__button_103__card_0|2
+mining-found|click_sidebar_mining__card_0|16.15
+mining-away|cheat_skill_50,cheat_veins,click_sidebar_mining__card_0,cheat_away_1h|0.8
+prospect|cheat_skill_50,cheat_veins,click_sidebar_mining__tab_1|0.2
+prospect-fresh|click_sidebar_mining__tab_1|0.2
+treasure|cheat_skill_50,cheat_treasure,click_sidebar_digging__tab_1|0.2
+treasure-opened|cheat_skill_50,cheat_treasure,click_sidebar_digging__tab_1__button_12|0.6
+treasure-empty|click_sidebar_digging__tab_1|0.2
 foraging|click_sidebar_foraging|0.2
 foraging-finds|cheat_skill_50,click_sidebar_foraging,look_over_card_1|0.2
 foraging-plants|cheat_skill_50,click_sidebar_foraging__tab_1|0.2

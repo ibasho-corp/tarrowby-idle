@@ -24,18 +24,19 @@ use std::collections::BTreeMap;
 use shuyi_assets::fnv::Hasher;
 
 use crate::ids::{
-    ActionId, AreaId, BuffId, CharId, CreatureId, CropId, EnchantId, GroupId, ImproveId, ItemId,
-    LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId, SlotId,
-    SpeciesId, Table, TagId, ToolKind, TrackId,
+    ActionId, AreaId, BuffId, CasketId, CharId, CreatureId, CropId, EnchantId, GroupId, ImproveId,
+    ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId,
+    SlotId, SpeciesId, Table, TagId, ToolKind, TrackId,
 };
 use cx::{Cx, Origin, Row};
 use kinds::tuning::RawTuning;
 pub use kinds::tuning::Tuning;
 use kinds::{
-    action::ActionDef, animal::SpeciesDef, area::AreaDef, char::CharDef, creature::CreatureDef,
-    creature::PrefixDef, crop::CropDef, improve::ImproveDef, item::EnchantDef, item::ItemDef,
-    loot::LootDef, material::MaterialDef, page::GroupDef, page::PageDef, project::ProjectDef,
-    recipe::RecipeDef, shop::ShopDef, skill::SkillDef, track::TrackDef,
+    action::ActionDef, animal::SpeciesDef, area::AreaDef, casket::CasketDef, char::CharDef,
+    creature::CreatureDef, creature::PrefixDef, crop::CropDef, improve::ImproveDef,
+    item::EnchantDef, item::ItemDef, loot::LootDef, material::MaterialDef, page::GroupDef,
+    page::PageDef, project::ProjectDef, recipe::RecipeDef, shop::ShopDef, skill::SkillDef,
+    track::TrackDef,
 };
 pub use pack::{Pack, RenameKind};
 /// A problem in a content file, with its file and line.
@@ -121,6 +122,8 @@ pub struct Content {
     pub projects: Table<ProjectId, ProjectDef>,
     /// Tracks.
     pub tracks: Table<TrackId, TrackDef>,
+    /// Treasure caskets.
+    pub caskets: Table<CasketId, CasketDef>,
     /// Crops (their ticket fills them).
     pub crops: Table<CropId, CropDef>,
     /// Animal species (their ticket fills them).
@@ -224,6 +227,7 @@ impl Content {
             tracks: table(&raws.tracks, &mut cx, |r, _, _| TrackDef {
                 id: r.id.clone(),
             }),
+            caskets: table(&raws.caskets, &mut cx, kinds::casket::resolve),
             text,
             fingerprint: fingerprint(files),
             ..Content::default()

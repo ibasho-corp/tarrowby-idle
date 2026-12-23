@@ -97,6 +97,8 @@ pub enum PageView {
     Settings(Box<SettingsView>),
     /// Where things come from and go.
     Almanac(AlmanacView),
+    /// Treasure caskets and the trail (ticket 0388), boxed as the combat page is.
+    Treasure(Box<TreasureView>),
 }
 
 impl Default for PageView {
@@ -119,7 +121,8 @@ macro_rules! empty_views {
 
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::kitchen::KitchenView;
-pub use crate::pages::upgrade::UpgradeView;
+pub use crate::pages::treasure::TreasureView;
+use crate::pages::upgrade::UpgradeView;
 pub use crate::pages::workbench::WorkbenchView;
 pub use work::Motion;
 

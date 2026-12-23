@@ -55,6 +55,8 @@ pub const DONE_TICKS: u32 = 105;
 /// What a goal asks of the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
+    /// A vein of what the action mines was found, or its ore had before.
+    Vein(&'static str, &'static str),
     /// This work begun, or done before.
     Begun(&'static str),
     /// This many attempts at an action, by its id.
@@ -136,6 +138,12 @@ pub const CHAINS: [&[Goal]; 8] = [
             "woodcutting",
             "item.log_birch",
             Mark::Did("fell_birch", 6),
+        ),
+        goal(
+            "vein",
+            "mining",
+            "item.pickaxe",
+            Mark::Vein("mine_iron", "ore_iron"),
         ),
         goal(
             "ore",
@@ -278,6 +286,11 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
     Some(match mark {
         Mark::Begun(action) => (u64::from(runs(sim, action) || did(action)? > 0), 1),
         Mark::Did(action, n) => (did(action)?, u64::from(n)),
+        Mark::Vein(action, ore) => {
+            let (id, _) = sim.content.actions.find(action)?;
+            let found = world.veins.found.contains_key(&id) || did(action)? > 0;
+            (u64::from(found || held(sim, ore)? > 0), 1)
+        }
         Mark::Have(item, n, _) => (held(sim, item)?, u64::from(n)),
         Mark::Sold(action, item) => {
             let sold = did(action)? > 0 && world.stats.made > 0 && held(sim, item)? == 0;
@@ -320,7 +333,7 @@ fn work_of<'a>(sim: &'a Sim, goal: &Goal) -> Option<&'a str> {
     };
     match (goal.recipe, goal.mark) {
         (Some(recipe), _) => named(recipe),
-        (None, Mark::Did(action, _)) => named(action),
+        (None, Mark::Did(action, _) | Mark::Vein(action, _)) => named(action),
         (None, Mark::Have(item, ..)) => gives(item),
         _ => None,
     }
@@ -664,7 +677,12 @@ pub fn target(
     match body {
         PageView::Cards(view) => {
             let card = match action {
-                Some(action) => view.cards.iter().position(|c| c.action == action)?,
+                Some(action) => {
+                    // Ore with no open vein starts at the rock.
+                    let (id, _) = sim.content.actions.find(action)?;
+                    let id = crate::pages::veins::starts_at(sim, id);
+                    view.cards.iter().position(|c| c.id == id.0)?
+                }
                 None => 0,
             };
             let idle = view.cards.get(card).is_some_and(|c| !c.active);
@@ -835,6 +853,9 @@ mod tests {
         sim.world.stats.completions = 6;
         let (fell, _) = sim.content.actions.find("fell_birch").unwrap();
         sim.world.familiarity.insert(fell, 6);
+        assert_eq!(shown(&mut guide, &sim), "vein");
+        let (mine, _) = sim.content.actions.find("mine_iron").unwrap();
+        sim.world.veins.found.insert(mine, 1);
         assert_eq!(shown(&mut guide, &sim), "ore");
         give(&mut sim, "ore_iron", 4);
         assert_eq!(shown(&mut guide, &sim), "lump");

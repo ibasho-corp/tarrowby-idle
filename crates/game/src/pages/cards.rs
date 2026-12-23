@@ -9,12 +9,14 @@
 //! a tab shows it (ADR-0011: the pointer only). The shell scrolls the grid
 //! ([`crate::shell::scroll`]).
 
+use rules::content::kinds::page::PageLayout;
 use rules::state::Until;
 use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
+use super::veins::{self, RockView};
 use super::{
     PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
     toward_text,
@@ -76,6 +78,9 @@ pub struct CardsView {
     pub busy: bool,
     /// The page's id: whose place a card with no picture of its own shows.
     pub page: String,
+    /// The rock face, on the tab of its veins: its rows in place of the grid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rock: Option<Box<RockView>>,
 }
 
 /// The card of action `id` in `sim`'s world, or none for an action that
@@ -126,13 +131,17 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
     let first = tabs.get(shown).and_then(|(_, a)| a.first().copied());
-    let cards = tabs.get(shown).map_or_default(|(_, actions)| {
+    let cards: Vec<CardView> = tabs.get(shown).map_or_default(|(_, actions)| {
         actions
             .iter()
             .filter_map(|&a| card(sim, a, text, &fmt))
             .collect()
     });
+    let rock = (super::layout(sim, ui) == Some(PageLayout::Rock))
+        .then(|| veins::build(sim, &cards, text, &fmt))
+        .flatten();
     CardsView {
+        rock: rock.map(Box::new),
         tabs: super::tab_views(page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
@@ -175,6 +184,10 @@ pub fn input(view: &CardsView, pointer: &PointerInput) -> Vec<Intent> {
     }
     if let Some(i) = item_of(pointer.clicked, widget::CARD) {
         intents.extend(click(view, i));
+    }
+    if let (Some(rock), Some(n)) = (&view.rock, item_of(pointer.clicked, widget::BUTTON)) {
+        let n = u32::try_from(n).unwrap_or(u32::MAX);
+        intents.extend(veins::pressed(rock, n));
     }
     intents
 }

@@ -9,6 +9,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Instance, Rarity, StackKey};
 use crate::units::{Pts, Ql, Steps};
+use crate::{caskets, veins};
 
 /// What a test or a tool asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,11 @@ pub enum CheatCmd {
         /// The best an instance was, if that is above `ql`.
         best: Ql,
     },
+    /// Opens a vein of the first ores, each partly mined, as if some were found
+    /// before.
+    Veins,
+    /// Gives two of each casket that work turns up, and follows a map.
+    Treasure,
 }
 
 /// Applies `cmd`: an id this content doesn't have is `Unknown`, and a grant
@@ -108,6 +114,14 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             }
             Ok(())
         }
+        CheatCmd::Veins => {
+            veins::cheat(sim);
+            Ok(())
+        }
+        CheatCmd::Treasure => {
+            caskets::cheat(sim, sink);
+            Ok(())
+        }
         CheatCmd::Rested(steps) => {
             sim.world.buffs.rest(steps);
             Ok(())
@@ -118,37 +132,45 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             count,
             ql,
             best,
-        } => {
-            if item.0 >= sim.content.items.len() {
-                return Err(Refusal::Unknown);
-            }
-            let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
-            let world = &mut sim.world;
-            if sim.content.items.get(item).stack {
-                let tier = world.bank.tier_of(item, ql);
-                if !world
-                    .bank
-                    .has_room_for(&sim.content, StackKey { item, rarity, tier })
-                {
-                    return Err(Refusal::BankFull);
-                }
-                world.bank.put(item, rarity, u64::from(count), ql);
-                return Ok(());
-            }
-            if !world
-                .bank
-                .has_room_for_instances(&sim.content, u64::from(count))
-            {
-                return Err(Refusal::BankFull);
-            }
-            for _ in 0..count {
-                let id = world.new_instance();
-                let mut made = Instance::new(item, ql);
-                made.rarity = rarity;
-                made.best = best.clamp(ql, Ql::MAX);
-                world.bank.instances.insert(id, made);
-            }
-            Ok(())
-        }
+        } => stock(sim, (item, rarity), count, (ql, best)),
     }
+}
+
+/// Puts things in the bank as they are described ([`CheatCmd::Stock`]).
+fn stock(
+    sim: &mut Sim,
+    (item, rarity): (ItemId, Rarity),
+    count: u32,
+    (ql, best): (Ql, Ql),
+) -> Result<(), Refusal> {
+    if item.0 >= sim.content.items.len() {
+        return Err(Refusal::Unknown);
+    }
+    let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
+    let world = &mut sim.world;
+    if sim.content.items.get(item).stack {
+        let tier = world.bank.tier_of(item, ql);
+        if !world
+            .bank
+            .has_room_for(&sim.content, StackKey { item, rarity, tier })
+        {
+            return Err(Refusal::BankFull);
+        }
+        world.bank.put(item, rarity, u64::from(count), ql);
+        return Ok(());
+    }
+    if !world
+        .bank
+        .has_room_for_instances(&sim.content, u64::from(count))
+    {
+        return Err(Refusal::BankFull);
+    }
+    for _ in 0..count {
+        let id = world.new_instance();
+        let mut made = Instance::new(item, ql);
+        made.rarity = rarity;
+        made.best = best.clamp(ql, Ql::MAX);
+        world.bank.instances.insert(id, made);
+    }
+    Ok(())
 }
