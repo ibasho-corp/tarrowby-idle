@@ -47,7 +47,7 @@ use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
-use rules::state::{Activity, ImproveStep, Instance};
+use rules::state::{Activity, ImproveStep, Instance, Pick};
 use rules::units::{Mult, Pts};
 use rules::work::plan::Plan;
 use rules::work::{familiarity, gain};
@@ -629,16 +629,24 @@ pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
 }
 
 /// The first item `refusal` is out of that the bank does hold, locked, so no
-/// work uses it.
+/// work uses it; of one quality band, some of that band.
 pub fn locked_away(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
     let wanted = |item: ItemId| match refusal {
-        Refusal::NoInputs(i) => *i == item,
-        Refusal::NoneOf(tag) => sim.content.items.get(item).tags.contains(tag),
+        Refusal::NoInputs(i) | Refusal::NoInputsIn(i, _) => *i == item,
+        Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => {
+            sim.content.items.get(item).tags.contains(tag)
+        }
         _ => false,
     };
+    let pick = match refusal {
+        Refusal::NoInputsIn(_, band) | Refusal::NoneIn(_, band) => Pick::Only(*band),
+        _ => Pick::Best,
+    };
+    let fits = |ql: rules::Ql| !matches!(pick, Pick::Only(band) if band != ql.band());
     let bank = &sim.world.bank;
-    let stacks = bank.stacks.iter().filter(|(_, s)| s.locked && s.count > 0);
-    let single = bank.instances.values().filter(|i| i.locked);
+    let stacks = bank.stacks.iter();
+    let stacks = stacks.filter(|(_, s)| s.locked && s.count_of(pick) > 0);
+    let single = bank.instances.values().filter(|i| i.locked && fits(i.ql));
     let mut items = stacks.map(|(k, _)| k.item).chain(single.map(|i| i.item));
     items.find(|item| wanted(*item))
 }

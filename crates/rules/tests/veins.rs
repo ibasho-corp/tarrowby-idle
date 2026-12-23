@@ -221,6 +221,22 @@ fn left_alone_a_vein_waits_and_is_not_found_again() {
     assert_eq!(working(&sim), "face");
 }
 
+/// A new ore doesn't wait for a large vein to run out, nor the vein for it.
+#[test]
+fn a_new_ore_turns_up_while_a_vein_is_mined() {
+    let mut sim = sim(4);
+    level(&mut sim, "mining", 5);
+    let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+    sim.world.veins.open.insert(iron, vein(5_000));
+    sim.world.veins.found.insert(iron, 1);
+    start(&mut sim, "face", Until::Forever).unwrap();
+    advance(&mut sim, 6);
+    assert_eq!(working(&sim), "mine_iron", "it is mined at once");
+    advance(&mut sim, 600);
+    assert_eq!(working(&sim), "mine_iron");
+    assert!(sim.world.veins.open.contains_key(&tin));
+}
+
 #[test]
 fn only_the_ores_looked_for_are_found() {
     let mut sim = sim(5);
@@ -330,12 +346,12 @@ fn a_count_of_ore_stops_when_it_is_done() {
     advance(&mut sim, 60);
     assert_eq!(working(&sim), "idle");
     assert!(held(&sim, "iron") >= 3);
-    // More than there is: it stops too, and says why.
+    // More than there is: it says so, and goes on at the rock.
     start(&mut sim, "mine_iron", Until::Count(90)).unwrap();
     let events = advance(&mut sim, 600);
     let why = StopReason::Rule(work::STOPPED_VEIN_EMPTY.into());
     assert!(events.contains(&Event::Stopped { why }));
-    assert_eq!(working(&sim), "idle");
+    assert_ne!(working(&sim), "idle");
 }
 
 /// Whatever the slices, away and live give the same world.

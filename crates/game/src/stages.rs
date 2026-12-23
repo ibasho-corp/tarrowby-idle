@@ -40,9 +40,11 @@ pub fn start(ctx: &mut Ctx<Data>) -> Option<Box<dyn Screen<Data>>> {
     let now = crate::clock::now_ms();
     let seed = now.unwrap_or(crate::title::FIXED_SEED);
     let mut session = crate::session::Session::new_game(ctx.game.own.clone(), seed);
-    let _ = crate::session::saves::write(&mut ctx.storage, &session.prepare_save(now));
+    let result = crate::session::saves::write(&mut ctx.storage, &session.prepare_save(now));
     crate::shell::guide::Kept::default().write(ctx);
-    Some(crate::session::open(ctx, session))
+    let mut shell = crate::session::open(ctx, session);
+    shell.saved(result);
+    Some(shell)
 }
 
 /// Every screen the stages can show, for the check that the game's

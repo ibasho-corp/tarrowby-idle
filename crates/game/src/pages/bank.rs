@@ -703,7 +703,13 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
                 // Food stacks: the rules refuse a stack that isn't there.
                 Holding::Instance(_) => StackKey::common(slot.item_id),
             };
-            return Some(Command::Body(BodyCmd::Eat { food }));
+            return Some(Command::Body(match slot.band {
+                Some(band) => BodyCmd::EatOf {
+                    food,
+                    pick: Pick::Only(band),
+                },
+                None => BodyCmd::Eat { food },
+            }));
         }
         Do::AutoEat => {
             return Some(Command::Body(BodyCmd::AutoEat {
@@ -1041,6 +1047,7 @@ fn detail_and_menu(
     let detail = bank_ui
         .picked
         .and_then(|p| all.iter().find(|h| h.holding == p))
+        .filter(|h| !sold_out(sim, h, bank_ui.band))
         .map(|h| detail(sim, h, all, bank_ui, text, fmt));
     let menu = bank_ui.menu.and_then(|holding| {
         let at = kept.iter().position(|h| h.holding == holding)?;
@@ -1053,6 +1060,17 @@ fn detail_and_menu(
         })
     });
     (detail, menu)
+}
+
+/// Whether the `band` picked of `h` has no units left. Its sheet goes then, as
+/// a sold slot's does: its buttons would be the whole stack's, under a pointer
+/// that is still clicking.
+fn sold_out(sim: &Sim, h: &Held, band: Option<Band>) -> bool {
+    let (Holding::Stack(key), Some(band)) = (h.holding, band) else {
+        return false;
+    };
+    let stack = sim.world.bank.stack(key);
+    stack.is_some_and(|s| s.count > 0 && s.band(band).count == 0)
 }
 
 /// Whether one of `h` rounds down to no coin at all.
@@ -1295,9 +1313,8 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     {
         see(ui, slot.holding);
         let room = ui.room_mut();
-        if room.picked != Some(slot.holding) {
-            room.band = None;
-        }
+        // All of it, whichever band was told of.
+        room.band = None;
         room.picked = Some(slot.holding);
     }
     if let Some(tab) = hit(p.clicked, widget::TAB) {

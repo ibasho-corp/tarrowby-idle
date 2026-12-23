@@ -281,6 +281,27 @@ fn a_dish_too_hard_is_saved_and_too_few_says_how_many() {
     assert_eq!(kitchen(&mut h).outcome, Outcome::Nothing);
 }
 
+/// A dish whose fish is locked says so, and sends nobody for more of it.
+#[test]
+fn a_new_dish_of_what_is_locked_says_that_it_is() {
+    let mut h = on_discover(&["trout", "sage"], 9);
+    vessel(&mut h, "Pan");
+    tray(&mut h, "Trout");
+    tray(&mut h, "Sage");
+    let ready = kitchen(&mut h);
+    assert_eq!((ready.outcome, ready.lacking), (Outcome::New, false));
+    let sim = &mut shell(&mut h).session_mut().sim;
+    let (trout, _) = sim.content.items.find("trout").unwrap();
+    for (key, stack) in &mut sim.world.bank.stacks {
+        stack.locked = key.item == trout;
+    }
+    h.steps(1);
+    let kept = kitchen(&mut h);
+    assert!(kept.lacking && !kept.main.enabled && kept.does.is_none());
+    assert_eq!((kept.cost.as_str(), kept.go), ("Trout is locked", None));
+    assert!(kept.more.starts_with("Cook one"), "{}", kept.more);
+}
+
 #[test]
 fn with_every_recipe_found_or_nothing_held_it_says_so() {
     let mut h = on_discover(&[], 0);
