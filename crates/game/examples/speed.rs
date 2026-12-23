@@ -5,7 +5,8 @@
 //! cargo run --release -p tarrowby-idle --example speed --features tools
 //! ```
 //!
-//! A day away gathering and a day away fighting, caught up; the frames of
+//! A day away gathering and a day away fighting, caught up; the longest
+//! absence that counts, of a character at their best; the frames of
 //! the pages a player looks at, updated and drawn into the frame's buffer
 //! (the window's own drawing isn't in it); and a save of a full bank. Each
 //! is the median of a few runs. It fails when one is over its budget, and
@@ -22,6 +23,7 @@ use rules::combat::FightCmd;
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
 use rules::state::{Activity, Until};
+use rules::units::Pts;
 use rules::{Command, Refusal, Sim};
 use shuyi::prelude::test::Harness;
 
@@ -61,6 +63,8 @@ fn busy(command: impl Fn(&Sim) -> Option<Command>) -> Result<Session, String> {
     for cheat in ["cheat_skill_50", "cheat_kit_slice"] {
         game::shell::cheats::run(&mut session, cheat);
     }
+    // The kit fills a new bank, and work stops for want of room.
+    session.sim.world.bank.slots = 900;
     let command = command(&session.sim).ok_or("the content has no such work")?;
     let begun: Result<_, Refusal> = session.apply(&command);
     begun.map_err(|why| format!("{why:?}"))?;
@@ -68,8 +72,10 @@ fn busy(command: impl Fn(&Sim) -> Option<Command>) -> Result<Session, String> {
 }
 
 /// Catches `sim` up on a day, starting its fight again whenever the
-/// character has fled from it, a slice at a time.
-fn a_day(sim: &mut Sim, again: Option<&Command>) {
+/// character has fled from it, a slice at a time. Says how many of the slices
+/// ended with something still going on, and how many there were.
+fn a_day(sim: &mut Sim, again: Option<&Command>) -> (u32, u32) {
+    let (mut busy, mut slices) = (0, 0);
     let _ = sim.apply_to(&Command::Away { seconds: DAY }, &mut Discard);
     let mut left = DAY * 60;
     while left > 0 {
@@ -79,6 +85,8 @@ fn a_day(sim: &mut Sim, again: Option<&Command>) {
             None => sim.apply_to(&Command::Advance { steps: SLICE }, &mut Discard),
         };
         left = left.saturating_sub(u64::from(SLICE));
+        slices += 1;
+        busy += u32::from(!matches!(sim.world.activity, Activity::Idle));
         if let Some(again) = again
             && sim.world.away.is_none()
             && matches!(sim.world.activity, Activity::Idle)
@@ -86,6 +94,22 @@ fn a_day(sim: &mut Sim, again: Option<&Command>) {
             let _ = sim.apply_to(again, &mut Discard);
         }
     }
+    (busy, slices)
+}
+
+/// Catches `sim` up on as long away as counts.
+fn the_longest(sim: &mut Sim) {
+    let seconds = 7 * DAY;
+    let _ = sim.apply_to(&Command::Away { seconds }, &mut Discard);
+    while sim.world.away.is_some() {
+        let _ = sim.apply_to(&Command::CatchUp { steps: SLICE }, &mut Discard);
+    }
+}
+
+/// `sim` with every characteristic at `points`.
+fn with_chars(mut sim: Sim, points: u32) -> Sim {
+    sim.world.chars.fill(Pts::points(points));
+    sim
 }
 
 fn run() -> Result<bool, String> {
@@ -111,8 +135,20 @@ fn run() -> Result<bool, String> {
     let gather = busy(felling)?.sim;
     say(
         "a day away, gathering",
-        median(5, || gather.clone(), |sim| a_day(sim, None)),
+        median(
+            5,
+            || gather.clone(),
+            |sim| {
+                a_day(sim, None);
+            },
+        ),
         ms(250),
+    );
+    let best = with_chars(gather.clone(), 100);
+    say(
+        "the longest away, gathering",
+        median(5, || best.clone(), the_longest),
+        ms(1_000),
     );
     let rats = |sim: &Sim| {
         Some(Command::Fight(FightCmd::Engage {
@@ -120,12 +156,29 @@ fn run() -> Result<bool, String> {
             creature: Some(sim.content.creatures.names.get("large_rat")?),
         }))
     };
-    let fight = busy(rats)?.sim;
+    // Strong enough to fight on: one who flees at once times nothing.
+    let fight = with_chars(busy(rats)?.sim, 40);
     let again = rats(&fight);
+    let (fought, slices) = a_day(&mut fight.clone(), again.as_ref());
+    if fought * 2 < slices {
+        return Err(format!("the day's fight ran {fought} of {slices} slices"));
+    }
     say(
         "a day away, fighting",
-        median(5, || fight.clone(), |sim| a_day(sim, again.as_ref())),
+        median(
+            5,
+            || fight.clone(),
+            |sim| {
+                a_day(sim, again.as_ref());
+            },
+        ),
         ms(600),
+    );
+    let best = with_chars(fight, 100);
+    say(
+        "the longest away, fighting",
+        median(5, || best.clone(), the_longest),
+        ms(1_000),
     );
 
     // The slowest first ingredient to taste, every dish still to be found.
@@ -142,7 +195,24 @@ fn run() -> Result<bool, String> {
         say("a taste", slowest.unwrap_or_default(), ms(1));
     }
 
-    // Two seconds of frames of each page, the work running.
+    frames(&mut say, ms(4))?;
+
+    let mut full = busy(felling)?;
+    game::shell::cheats::run(&mut full, "cheat_hoard");
+    let took = median(
+        9,
+        || (),
+        |()| {
+            black_box(full.save_text(None));
+        },
+    );
+    say("a save, a full bank", took, ms(20));
+    Ok(all)
+}
+
+/// Two seconds of frames of each page, the work running, told to `say` with
+/// the `most` a frame may take.
+fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
     for (what, page) in [
         ("a frame, woodcutting", "click_card_0"),
         ("a frame, a workbench", "click_card_0__sidebar_smithing"),
@@ -176,20 +246,9 @@ fn run() -> Result<bool, String> {
         }
         let start = Instant::now();
         h.steps(120);
-        say(what, start.elapsed() / 120, ms(4));
+        say(what, start.elapsed() / 120, most);
     }
-
-    let mut full = busy(felling)?;
-    game::shell::cheats::run(&mut full, "cheat_hoard");
-    let took = median(
-        9,
-        || (),
-        |()| {
-            black_box(full.save_text(None));
-        },
-    );
-    say("a save, a full bank", took, ms(20));
-    Ok(all)
+    Ok(())
 }
 
 fn main() -> ExitCode {

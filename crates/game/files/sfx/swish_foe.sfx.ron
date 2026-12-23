@@ -1,0 +1,11 @@
+// The foe's blow that misses: air, lower than yours.
+(
+    wave: Noise,
+    hz: 910,
+    to_hz: 2520,
+    attack_ms: 35,
+    hold_ms: 6,
+    fade_ms: 60,
+    volume: 13,
+    seed: 26,
+)

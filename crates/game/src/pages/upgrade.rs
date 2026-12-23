@@ -376,7 +376,8 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds.
+/// How many units of `tag` the bank holds that work may use: what is locked
+/// it leaves alone.
 fn units(sim: &Sim, tag: TagId) -> u64 {
     let items = sim.content.items_with_tag.get(&tag);
     let stacks = &sim.world.bank;
@@ -384,7 +385,8 @@ fn units(sim: &Sim, tag: TagId) -> u64 {
         .into_iter()
         .flatten()
         .flat_map(|&i| stacks.stacks_of(i));
-    of.map(|(_, stack)| stack.count).sum()
+    let free = of.filter(|(_, stack)| !stack.locked);
+    free.map(|(_, stack)| stack.count).sum()
 }
 
 /// Before the tab is built: works out what the thing told of would take, if
@@ -846,8 +848,10 @@ impl Maker<'_> {
             enabled,
             lit: true,
         };
-        let (first, second, short) = self.forecast();
-        if let Some(work) = runs(sim, self.action, thing) {
+        let run = runs(sim, self.action, thing);
+        // Its quality at the end is on the line above, but while it runs.
+        let (first, second, short) = self.forecast(run.is_none());
+        if let Some(work) = run {
             let step = steps.get(usize::from(held.pass.at));
             let name = step.map_or_default(|s| s.name.clone());
             let (n, of) = (held.pass.at + 1, profile.steps.len());
@@ -963,8 +967,9 @@ impl Maker<'_> {
     }
 
     /// What the forecast says: how good it gets and when, what it uses, or
-    /// what runs out first, and whether something does.
-    fn forecast(&self) -> (String, String, bool) {
+    /// what runs out first (`follows` the first line, which says how good it is
+    /// by then), and whether something does.
+    fn forecast(&self, follows: bool) -> (String, String, bool) {
         let Some((_, f)) = &self.ui.forecast else {
             return Default::default();
         };
@@ -976,7 +981,13 @@ impl Maker<'_> {
         if let Some(tag) = f.runs_out {
             let what = stuff(content, tag, text);
             let words = [("what", &what as _), ("ql", &ql as _)];
-            return (first, ctx.text_with("upgrade.short", &words), true);
+            // check-text: not player text, text keys
+            let key = if follows {
+                "upgrade.then_short"
+            } else {
+                "upgrade.short"
+            };
+            return (first, ctx.text_with(key, &words), true);
         }
         let uses = f.uses.iter().map(|&(tag, n)| {
             let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));

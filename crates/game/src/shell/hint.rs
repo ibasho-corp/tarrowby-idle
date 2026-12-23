@@ -5,7 +5,7 @@
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
-use crate::pages::sheet::{UPGRADE, UPKEEP};
+use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
@@ -73,7 +73,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             w if w == widget::RECIPE.0 => "hint.recipe",
             w if w == widget::SLOT.0 => "hint.slot",
             w if w == widget::OFFER.0 => "hint.offer",
-            w if w == widget::CREATURE.0 => "hint.fight",
+            w if w == widget::CREATURE.0 => match crate::pages::combat::untarget(over.item) {
+                (_, 0) => "hint.fight_any",
+                _ => "hint.fight",
+            },
             w if w == widget::TOAST.0 => "hint.toast",
             w if w == widget::GUIDE.0 && over.item == super::guide::item::CLOSE => {
                 "hint.guide_away"
@@ -122,11 +125,14 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
-        PageView::Sheet(_) if over.widget == widget::BUTTON.0 => match over.item {
-            UPKEEP => Some(text.get("hint.upkeep")),
-            UPGRADE => Some(text.get("hint.upgrade_thing")),
-            _ => None,
-        },
+        PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::BUTTON.0 => {
+            match over.item {
+                UPKEEP => Some(text.get("hint.upkeep")),
+                UPGRADE => Some(text.get("hint.upgrade_thing")),
+                WEAR => Some(text.get("hint.wear")),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }

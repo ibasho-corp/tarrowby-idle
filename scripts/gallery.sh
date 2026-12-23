@@ -180,6 +180,7 @@ log|show_log,click_sidebar_log|0.2
 log-trouble|show_log,click_sidebar_log__tab_4|0.2
 log-empty|click_sidebar_log|0.2
 settings|click_sidebar_settings|0.2
+settings-still|click_sidebar_settings__button_5__sidebar_woodcutting__card_0|3
 settings-turned|click_sidebar_settings__button_71__button_80__button_102|0.2
 credits|click_sidebar_settings__button_3|0.2
 menu|click_header_1|0.2
@@ -192,7 +193,9 @@ away-fled|click_sidebar_combat__creature_4,cheat_away_1h|0.8
 away-ran-out|click_sidebar_carpentry__recipe_0__button_0,cheat_away_1h|0.8
 log-last-away|click_card_0__sidebar_mining,cheat_away_1h,click_modal_0__sidebar_log|0.8
 confirm|show_confirm|0.2
-sell-ask|cheat_hoard,click_sidebar_bank__slot_2__button_2|0.2
+sell-ask|cheat_hoard,click_sidebar_bank__slot_5__button_1|0.2
+sell-ask-all|cheat_hoard,click_sidebar_bank__slot_5__button_2|0.2
+shop-free-more|cheat_sell_tools,cheat_disarm,click_sidebar_shop__scroll_4__scroll_4|0.2
 quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2

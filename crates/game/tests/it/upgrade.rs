@@ -222,7 +222,7 @@ fn a_pass_goes_step_by_step_and_the_quality_goes_up_at_its_end() {
     let heat = Motion::Heat;
     let all = [heat, Motion::File, Motion::Quench, heat, Motion::Rub];
     assert_eq!(seen, all);
-    assert_eq!(heads[2], "Upgrading Hatchet");
+    assert_eq!(heads[2], "Upgrading hatchet");
     let toasts = &shell(&h).view().toasts;
     let said = |t: &str| toasts.iter().any(|toast| toast.text.starts_with(t));
     assert!(said("Hatchet is now quality "), "{toasts:?}");
@@ -265,12 +265,54 @@ fn too_little_of_something_says_where_it_ends_and_then_why_it_did() {
     on_smithing(&mut h, "Hatchet");
     let d = detail(&h);
     assert!(d.foot.warns[1] && d.foot.button.enabled);
-    let short = "You run out of fat or oil at quality ";
-    assert!(d.foot.second.starts_with(short), "{}", d.foot.second);
+    // The quality is on the line above it, until it runs.
+    assert_eq!(d.foot.second, "Then you run out of fat or oil");
     click_hit(&mut h, widget::BUTTON, 0);
+    let short = "You run out of fat or oil at quality ";
+    let second = detail(&h).foot.second;
+    assert!(second.starts_with(short), "{second}");
     until_idle(&mut h, 240);
     let stopped = shell(&h).view().header.stopped.clone();
     assert_eq!(stopped.as_deref(), Some("Stopped: out of fat or oil"));
+}
+
+/// Locks, or unlocks, every stack of `id`.
+fn lock(h: &mut H, id: &str, on: bool) {
+    let item = there(sim(h).content.items.find(id)).0;
+    let stacks = sim(h).world.bank.stacks.iter_mut();
+    for (_, stack) in stacks.filter(|(key, _)| key.item == item) {
+        stack.locked = on;
+    }
+    h.steps(1);
+}
+
+/// What is locked is never used up: the tab counts none of it, and says why.
+#[test]
+fn what_is_locked_is_not_there_for_an_upgrade_nor_a_repair() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    only(&mut h, "animal_fat", 40);
+    on_smithing(&mut h, "Hatchet");
+    assert!(detail(&h).foot.button.enabled);
+    // Locked while the tab is open: what it said is out of date.
+    lock(&mut h, "animal_fat", true);
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled, "{:?}", d.foot);
+    assert_eq!(d.foot.first, "Animal fat is locked");
+    assert!(d.steps.iter().any(|s| s.missing));
+    lock(&mut h, "animal_fat", false);
+    assert!(detail(&h).foot.button.enabled);
+    // A repair too, of a thing the skill can't raise.
+    skilled(&mut h, 1);
+    wear(&mut h, "pickaxe", 4);
+    only(&mut h, "lump_iron", 40);
+    on_smithing(&mut h, "Pickaxe");
+    assert!(detail(&h).foot.button.enabled);
+    lock(&mut h, "lump_iron", true);
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled, "{:?}", d.foot);
+    assert_eq!(d.foot.first, "Iron lump is locked");
 }
 
 #[test]
@@ -328,7 +370,7 @@ fn the_header_names_no_wrong_thing_while_a_tool_is_restored_in_a_pass() {
         };
         if work.upkeep > 0 {
             let name = shell(&h).view().header.active.clone().unwrap().name;
-            assert_eq!(name, "Restoring a tool");
+            assert_eq!(name, "Repairing a tool");
             return;
         }
         h.wait(0.5);
@@ -394,9 +436,9 @@ fn a_worn_tool_goes_back_to_its_best_with_no_skill_and_the_work_goes_on() {
     assert_eq!(d.foot.second, "Uses 2 lumps");
     click_hit(&mut h, widget::BUTTON, 0);
     let head = shell(&h).view().header.active.clone().unwrap();
-    assert_eq!(head.name, "Restoring Pickaxe");
+    assert_eq!(head.name, "Repairing pickaxe");
     assert_eq!(detail(&h).motion, Some(Motion::Fit));
-    assert_eq!(detail(&h).foot.first, "Going back to quality 10.00");
+    assert_eq!(detail(&h).foot.first, "Repairing to quality 10.00");
     h.wait(12.5);
     let whole = sim(&mut h).world.bank.instances[&pickaxe].clone();
     assert_eq!((whole.ql, whole.best), (Ql(100_000), Ql(100_000)));
@@ -406,7 +448,7 @@ fn a_worn_tool_goes_back_to_its_best_with_no_skill_and_the_work_goes_on() {
     assert_eq!(head.active.unwrap().action.as_deref(), Some("fell_birch"));
     assert_eq!(head.stopped, None);
     let toasts = &shell(&h).view().toasts;
-    let said = "Pickaxe is back to quality 10.00";
+    let said = "Pickaxe is repaired to quality 10.00";
     assert!(toasts.iter().any(|t| t.text == said), "{toasts:?}");
 }
 
@@ -421,7 +463,11 @@ fn one_forecast_covers_the_way_back_and_the_way_up() {
     let d = detail(&h);
     assert_eq!(d.goal, 15 * Ql::SCALE, "five over its best");
     assert!(d.foot.second.starts_with("Uses 2 lumps, "), "{:?}", d.foot);
-    assert!(d.pass.contains("back to quality 10.00 first"), "{}", d.pass);
+    assert!(
+        d.pass.contains("repaired to quality 10.00 first"),
+        "{}",
+        d.pass
+    );
     click_hit(&mut h, widget::BUTTON, 0);
     until_idle(&mut h, 1_500);
     let held = &sim(&mut h).world.bank.instances[&hatchet];
@@ -438,7 +484,7 @@ fn a_crude_tool_gets_back_to_its_best_and_no_better() {
     let content = sim(&mut h).content.clone();
     let (crude, _) = there(content.items.find("crude_saw"));
     sim(&mut h).world.grant(&content, crude, 1, Ql(50_000));
-    on_smithing(&mut h, "Crude saw");
+    on_smithing(&mut h, "Basic saw");
     let d = detail(&h);
     assert!(d.steps.is_empty() && d.aims.is_empty() && !d.foot.button.enabled);
     assert_eq!(d.foot.first, "It can't get any better than this");
@@ -499,7 +545,7 @@ fn a_worn_tool_is_a_tool_to_the_shop() {
         let PageView::Shop(view) = &shell(h).view().page else {
             panic!("no shop");
         };
-        view.offers.iter().any(|o| o.name == "Crude pickaxe")
+        view.offers.iter().any(|o| o.name == "Basic pickaxe")
     };
     let pickaxe = wear(&mut h, "pickaxe", 1);
     assert!(!crude(&mut h));
@@ -516,10 +562,8 @@ fn the_sheets_switch_keeping_gear_up_and_lead_to_the_upgrade_tab() {
     click_hit(&mut h, widget::BUTTON, UPKEEP);
     assert!(sim(&mut h).world.settings.no_upkeep);
     let switch = sheet(&h).upkeep.switch;
-    assert_eq!(
-        (switch.lit, &*switch.label),
-        (false, "Keep my gear up as I work: off")
-    );
+    assert_eq!((switch.lit, &*switch.label), (false, "Auto-repair: off"));
+    assert_eq!(shell(&h).view().hint, "Click to turn auto-repair on or off");
     // Its skill's sheet says both qualities, and has the way to the tab.
     let at = sheet(&h).skill_ids().position(|id| id == "saw");
     click_hit(&mut h, widget::RECIPE, nth(there(at)));
@@ -578,7 +622,7 @@ fn the_away_report_names_the_work_and_what_was_brought_back() {
     let rows = away.sections[0].rows.iter();
     let rows: Vec<_> = rows.map(|r| (&*r.name, &*r.value, &*r.note)).collect();
     assert_eq!(rows[0].0, "Pickaxe");
-    assert_eq!((rows[0].1, rows[0].2), ("Worn, brought back", "+7.00"));
+    assert_eq!((rows[0].1, rows[0].2), ("Repaired", "+7.00"));
 }
 
 #[test]
@@ -656,14 +700,23 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     let last = guide::CHAINS.len() - 1;
     if let Some(shell) = h.screen_mut::<Shell>() {
         shell.ui_mut().guide.kept.chain = last - 1;
+        let sim = &mut shell.session_mut().sim;
+        let content = sim.content.clone();
+        let (lump, _) = content.items.find("lump_iron").unwrap();
+        sim.world.grant(&content, lump, 3, Ql(100_000));
     }
     h.steps(2);
     let note = |h: &H| shell(h).view().guide.clone();
-    assert_eq!(note(&h).unwrap().id, "leave");
+    let leave = note(&h).unwrap();
+    assert_eq!(
+        (&*leave.id, &*leave.title),
+        ("leave", "Reach Blacksmithing 5")
+    );
+    assert!(leave.count.ends_with(" of 5"), "{leave:?}");
     skilled(&mut h, 5);
     h.steps(guide::DONE_TICKS + 2);
     assert_eq!(note(&h).unwrap().id, "upgrade");
-    // It says what to get first, whole.
+    // It says what to do, whole.
     let how = note(&h).unwrap().how;
     h.steps(120);
     let lines = h.game().buffer().texts().iter();
@@ -672,7 +725,7 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
         .filter(|line| line.len() > 9 && how.contains(line))
         .collect();
     // Two lines: under them is the bar of how many steps are done.
-    assert_eq!(lines, ["Buy fat and mine rock.", "Then go to Smithing."]);
+    assert_eq!(lines, ["Go to Smithing, open", "Upgrade and click Start."]);
     click_hit(&mut h, widget::GUIDE, guide::item::GO);
     // What lacks lights up first, then Start.
     let lit = |h: &H| note(h).unwrap().target.map(|t| (t.widget, t.item));

@@ -15,7 +15,10 @@ defaults); the rest are new and get `00xx` tickets as their systems come up.
 
 ## Ask first
 
-### Q1 (D07, ticket 0008). Which art family do we buy for icons and windows? (the sale ends 2026-12-21 02:59 UTC)
+### Q1 (D07, ticket 0008). Which art family do we buy for icons and windows?
+
+**Decided** (Nick, 2026-12-21): A. He bought it, and it is in the game (ticket
+0502). The options are kept as they were asked.
 
 **A. Raven Fantasy Icons, Full Collection: like Melvor's own icon set, one
 artist, one palette.**
@@ -41,7 +44,7 @@ handmade world.
 How it would feel here: cheap and clear, but less inviting.
 
 **My recommendation:** A, because it covers nearly every skill's materials in
-one palette, it matches tilesets you own, and the discount ends in two days.
+one palette, and it matches tilesets you own.
 
 **Or describe your own.**
 
@@ -95,10 +98,14 @@ curve to whichever targets you pick.
 
 ### Q4 (D01, ticket 0002). What happens to time away?
 
+Partly decided 2026-12-22 (0224): Rested gives +50% for up to 8 hours. Open:
+the 12 hour cap, how fast Rested is earned, and whether it needs a bed.
+
 **A. 12 hours simulated, the rest becomes Rested: like World of Warcraft's
 rested XP plus AFK Arena's 12-hour cap.**
 How it works here: up to 12 hours away plays out exactly; beyond that, with
-a bed, 1 minute of double gain per 10 minutes away (up to 5 hours).
+a bed, up to 1 minute of Rested (+50% skill gain) per 6 minutes away, 8 hours
+at most.
 How it would feel: you never lose a night, and long breaks still pay.
 
 **B. 24 hours simulated: like Melvor Idle.**
@@ -254,7 +261,7 @@ helper who runs a second skill at half speed.
 
 ### Q12. How does the bank grow?
 
-**A. Slots: start with 64, buy more, build storage: like Melvor Idle plus
+**A. Slots: start with 32, buy more, build storage: like Melvor Idle plus
 Wurm's buildings.**
 **B. Unlimited: like Old School RuneScape's huge bank.**
 **C. Weight: like Wurm's containers or Skyrim's carry weight.**

@@ -26,6 +26,7 @@ pub mod search;
 pub mod settings;
 pub mod sheet;
 pub mod shop;
+pub mod standing;
 pub mod upgrade;
 pub mod workbench;
 
@@ -199,7 +200,7 @@ impl PlanLabels {
 }
 
 /// What a success of `def` brings when it may find something too: what it
-/// always gives and how many, then each find and its chance. A find of what
+/// makes, how many and how surely, then each find and its chance. A find of what
 /// it gives anyway is left out: alone, its small chance reads as the work's.
 fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<FindView> {
     let Some(table) = def.extra.map(|t| content.loot.get(t)) else {
@@ -213,13 +214,13 @@ fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<
     let given = def.outputs.iter().map(|out| {
         let name = item_name(content, out.item, text);
         let count = match out.count {
-            (1, 1) => return view(out.item, name, CHANCE_SCALE),
+            (1, 1) => return view(out.item, name, out.chance.0),
             (least, most) if least == most => most.to_string(),
             (least, most) => format!("{least}-{most}"),
         };
         let words = [("count", &count as _), ("item", &name as _)];
         let name = text.ctx().text_with("pages.count_of", &words);
-        view(out.item, name, CHANCE_SCALE)
+        view(out.item, name, out.chance.0)
     });
     let odds = rules::loot::odds(table).into_iter();
     let more = odds.filter(|(item, _)| def.outputs.iter().all(|out| out.item != *item));
@@ -502,6 +503,11 @@ pub fn item_name(content: &Content, item: ItemId, text: &Text<'_>) -> String {
     text.get(&format!("item.{}", content.items.get(item).id))
 }
 
+/// The name of `item` within a line (`Out of birch logs`).
+pub fn item_in_line(content: &Content, item: ItemId, text: &Text<'_>) -> String {
+    item_name(content, item, text).to_lowercase()
+}
+
 /// The name of a tool of `kind`: the first item that is one.
 pub fn tool_name(content: &Content, kind: ToolKind, text: &Text<'_>) -> String {
     let mut items = content.items.iter();
@@ -562,11 +568,30 @@ pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
     text.get(&format!("action.{}", def.id))
 }
 
+/// The first item `refusal` is out of that the bank does hold, locked, so no
+/// work uses it.
+pub fn locked_away(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
+    let wanted = |item: ItemId| match refusal {
+        Refusal::NoInputs(i) => *i == item,
+        Refusal::NoneOf(tag) => sim.content.items.get(item).tags.contains(tag),
+        _ => false,
+    };
+    let bank = &sim.world.bank;
+    let stacks = bank.stacks.iter().filter(|(_, s)| s.locked && s.count > 0);
+    let single = bank.instances.values().filter(|i| i.locked);
+    let mut items = stacks.map(|(k, _)| k.item).chain(single.map(|i| i.item));
+    items.find(|item| wanted(*item))
+}
+
 /// Why an action can't start, in words: the first of its plan's
 /// `missing`.
 pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
     let content = &sim.content;
     let ctx = text.ctx();
+    if let Some(item) = locked_away(sim, refusal) {
+        let name = item_name(content, item, text);
+        return ctx.text_with("pages.locked_away", &[("item", &name)]);
+    }
     match refusal {
         Refusal::Locked(Req::Skill(skill, level)) => {
             let name = text.get(&format!("skill.{}", content.skills.get(*skill).id));
@@ -578,15 +603,15 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             ctx.text_with("pages.needs", &[("what", &name)])
         }
         Refusal::Locked(Req::Item(item)) => {
-            let name = item_name(content, *item, text);
+            let name = item_in_line(content, *item, text);
             ctx.text_with("pages.needs", &[("what", &name)])
         }
         Refusal::NoTool(kind) => {
-            let tool = tool_name(content, *kind, text);
+            let tool = tool_name(content, *kind, text).to_lowercase();
             ctx.text_with("pages.needs_tool", &[("tool", &tool)])
         }
         Refusal::NoInputs(item) => {
-            let name = item_name(content, *item, text);
+            let name = item_in_line(content, *item, text);
             ctx.text_with("pages.out_of", &[("what", &name)])
         }
         Refusal::NoneOf(tag) => {

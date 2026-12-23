@@ -11,8 +11,12 @@ use game::pages::settings::{self, VolumePart};
 use game::shell::Shell;
 use game::shell::modal::hit;
 use game::skin::widget;
-use game::sound::{Mood, SETTLE_TICKS, WORK, phrase};
+use game::sound::{
+    ANSWER_TICKS, CALM_TICKS, FIGHT, Mood, QUIET_TICKS, SETTLE_TICKS, Sounds, WORK, phrase,
+};
 use game::view::sidebar::RowKind;
+use rules::combat::CombatEvent;
+use rules::event::{Event, StopReason};
 use shuyi::assets::audio::{AudioManifest, track_length_ms};
 use shuyi::prelude::GameData;
 use shuyi::ui::audio::AudioRequest;
@@ -68,9 +72,14 @@ fn row_of(group: &str) -> usize {
         .unwrap_or_else(|| panic!("no volume {group}"))
 }
 
-/// How many frames the music takes to follow the page.
+/// How many frames the music takes to follow the player to a fight.
 fn settle() -> u32 {
     u32::try_from(SETTLE_TICKS).unwrap_or(u32::MAX) + 2
+}
+
+/// How many it takes to follow them to any other page.
+fn calm() -> u32 {
+    u32::try_from(CALM_TICKS).unwrap_or(u32::MAX) + 2
 }
 
 #[test]
@@ -100,18 +109,21 @@ fn every_cue_the_game_names_is_in_the_manifest_and_every_cue_there_is_played() {
 
 #[test]
 fn the_tracks_of_the_private_files_are_as_long_as_the_manifest_says() {
-    let bundle = game::game().bundle();
-    let mut tracks = bundle.files_under("music");
-    tracks.retain(|path| Path::new(path).extension().is_some_and(|e| e == "ogg"));
-    // A build on the public files has none, nor one at a pin before them:
-    // it plays without music.
-    if tracks.is_empty() {
+    // Beside the game, never in the program, which would hold them twice.
+    let embedded = game::game().bundle().files_under("music");
+    assert_eq!(embedded, Vec::<String>::new());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // A build on the public files has none: it plays without music.
+    let Ok(tracks) = std::fs::read_dir(root.join("private/music")) else {
         return;
-    }
+    };
+    let tracks: Vec<_> = tracks.flatten().collect();
     for (id, cue) in &manifest().music {
         let path = format!("music/{}", cue.file);
-        let bytes = bundle.bytes(&path).unwrap_or_else(|| panic!("no {path}"));
-        assert!(bundle.is_private(&bundle.display_path(&path)), "{path}");
+        let read = std::fs::read(root.join("private").join(&path));
+        let bytes = read.unwrap_or_else(|e| panic!("{path}: {e}"));
+        // The build laid it where the game plays it from.
+        assert!(std::fs::read(root.join(&path)).is_ok_and(|laid| laid == bytes));
         assert_eq!(track_length_ms(&path, &bytes), Some(cue.length_ms), "{id}");
         assert!(cue.looped);
     }
@@ -134,17 +146,26 @@ fn every_track_is_credited_as_its_licence_asks() {
         assert_eq!(entry.author, credit.author);
         assert_eq!(entry.license, credit.license);
     }
-    // Every work of the list is on a sheet, its licence with its address.
-    let mut screen = 0;
-    for column in &CreditsScreen::default().view(&ctx).columns {
-        for line in column {
+    // Every work of the list is on one of the sheets its buttons turn, its
+    // licence with its address.
+    let mut h = in_the_world();
+    open(&mut h, "settings");
+    click_hit(&mut h, widget::BUTTON, settings::CREDITS);
+    let mut works = 0;
+    loop {
+        let sheet = h.screen::<CreditsScreen>().unwrap().view(h.ctx());
+        for line in sheet.columns.iter().flatten() {
             if let CreditLine::Work(work) = line {
-                screen += 1;
+                works += 1;
                 assert!(!work.license.is_empty() && !work.license.starts_with("credits."));
             }
         }
+        if !sheet.turn.is_some_and(|[_, (_, more)]| more) {
+            break;
+        }
+        click_hit(&mut h, widget::MODAL, credits::LATER);
     }
-    assert_eq!(screen, shown.len(), "the credits are one sheet for now");
+    assert_eq!(works, shown.len());
 }
 
 #[test]
@@ -159,22 +180,26 @@ fn the_music_follows_the_page_once_the_player_stays_on_it() {
     let work = pool(Mood::Work);
     assert_eq!(tracks(&h).last(), work.first());
 
-    // A look at the bank, and back: the tune goes on.
+    // Some selling at the bank, and back: the tune goes on.
     open(&mut h, "bank");
-    h.steps(20);
+    h.steps(calm() - 60);
     open(&mut h, "woodcutting");
-    h.steps(settle());
+    h.steps(calm());
     assert_eq!(tracks(&h).last(), work.first());
 
     // Staying there changes it, and going back brings the pool's next.
     open(&mut h, "bank");
-    h.steps(settle());
+    h.steps(calm());
     assert_eq!(tracks(&h).last(), pool(Mood::Home).first());
+    // A fight's starts with it.
     open(&mut h, "combat");
     h.steps(settle());
     assert_eq!(tracks(&h).last(), pool(Mood::Fight).first());
-    open(&mut h, "woodcutting");
+    open(&mut h, "shop");
     h.steps(settle());
+    assert_eq!(tracks(&h).last(), pool(Mood::Fight).first());
+    open(&mut h, "woodcutting");
+    h.steps(calm());
     assert_eq!(tracks(&h).last(), work.get(1));
 
     // One tune gives way to another over its fade, both sounding.
@@ -182,15 +207,111 @@ fn the_music_follows_the_page_once_the_player_stays_on_it() {
 }
 
 #[test]
-fn a_track_gives_way_to_its_pools_next() {
+fn a_track_gives_way_to_its_pools_next_after_a_silence() {
     let mut h = in_the_world();
-    // More than the longest a track plays.
-    for _ in 0..20 {
-        h.steps(1_000);
+    // Every frame counts one tick here: when the music stops, and starts.
+    let stops = |h: &H| {
+        let all = h.audio_requests().into_iter();
+        all.filter(|r| matches!(r, AudioRequest::StopMusic)).count()
+    };
+    let mut ticks = 0;
+    while stops(&h) == 0 {
+        h.steps(100);
+        ticks += 100;
+        assert!(ticks < 20_000, "it never ends");
     }
+    // At least the three and a half minutes of a turn.
+    assert!(ticks > 12_000, "{ticks}");
     let work = &manifest().pools[Mood::Work.pool()];
-    let heard = tracks(&h);
-    assert!(heard.ends_with(&work[..2]), "{heard:?}");
+    assert_eq!(tracks(&h).last(), work.first());
+    let quiet = u32::try_from(QUIET_TICKS).unwrap();
+    for _ in 0..10 {
+        h.steps((quiet - 200) / 10);
+    }
+    assert_eq!(tracks(&h).last(), work.first());
+    h.steps(300);
+    assert_eq!((tracks(&h).last(), stops(&h)), (work.get(1), 1));
+}
+
+/// Says the sounds of `events` in a new world, and gives the frame each is
+/// heard on.
+fn heard(events: &[Event]) -> Vec<(u64, String)> {
+    let mut h = in_the_world();
+    let sim = shell(&h).session().sim.clone();
+    let mut sounds = Sounds::default();
+    sounds.events(&sim, events);
+    h.clear_audio();
+    let mut out = Vec::new();
+    for tick in 0..120 {
+        let before = h.sounds().len();
+        sounds.frame(h.ctx_mut(), u32::from(tick > 0), Mood::Work);
+        // The Harness takes down what was asked for as it steps.
+        h.steps(1);
+        let now = h.sounds().split_off(before);
+        out.extend(now.into_iter().map(|cue| (tick, cue)));
+    }
+    out
+}
+
+/// Your blow, and the foe's, each a hit or not.
+fn blows(yours: bool, foes: bool) -> [Event; 2] {
+    [
+        Event::Combat(CombatEvent::Swung {
+            hit: yours,
+            crit: false,
+            damage: rules::Ql(0),
+        }),
+        Event::Combat(CombatEvent::Struck {
+            hit: foes,
+            crit: false,
+            blocked: false,
+            damage: rules::Ql(0),
+        }),
+    ]
+}
+
+#[test]
+fn two_blows_in_one_step_are_heard_one_after_the_other() {
+    for (yours, foes, cues) in [
+        (true, true, ["hit", "hurt"]),
+        (true, false, ["hit", "swish_foe"]),
+        (false, false, ["swish", "swish_foe"]),
+    ] {
+        let heard = heard(&blows(yours, foes));
+        let want = [(0, cues[0].to_owned()), (ANSWER_TICKS, cues[1].to_owned())];
+        assert_eq!(heard, want);
+    }
+    // The foe's alone is heard at once.
+    assert_eq!(heard(&blows(true, true)[1..]), [(0, "hurt".to_owned())]);
+}
+
+#[test]
+fn work_that_stops_by_itself_is_heard_apart_from_a_stop() {
+    let stopped = |why| {
+        let heard = heard(&[Event::Stopped { why }]);
+        heard.into_iter().map(|(_, cue)| cue).collect::<Vec<_>>()
+    };
+    assert_eq!(stopped(StopReason::BankFull), ["halted", "halted"]);
+    assert_eq!(stopped(StopReason::UntilMet), ["stop"]);
+    assert_eq!(stopped(StopReason::Died), Vec::<String>::new());
+}
+
+#[test]
+fn what_is_off_or_locked_says_so_in_place_of_a_click() {
+    let mut h = in_the_world();
+    // The tree that needs a level.
+    h.steps(30);
+    h.clear_audio();
+    click_hit(&mut h, widget::CARD, 1);
+    h.steps(3);
+    assert_eq!(h.sounds(), ["ui_denied"]);
+    // Forging, with nothing to forge.
+    open(&mut h, "smithing");
+    h.steps(30);
+    h.clear_audio();
+    click_hit(&mut h, widget::BUTTON, 0);
+    h.steps(3);
+    assert_eq!(h.sounds(), ["ui_denied"]);
 }
 
 #[test]
@@ -263,7 +384,7 @@ fn a_volume_is_heard_as_it_moves() {
     let mut h = in_the_world();
     open(&mut h, "settings");
     h.steps(30);
-    for (group, cue) in [(WORK, "chop"), (MASTER, "coin")] {
+    for (group, cue) in [(WORK, "chop"), (FIGHT, "hit"), (MASTER, "coin")] {
         h.clear_audio();
         click_volume(&mut h, group, VolumePart::Notch(3));
         h.steps(3);

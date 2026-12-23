@@ -1,6 +1,7 @@
 name: Private files
 description: >-
-  Checks out files/ of the game's private repository into private/, at the
+  Checks out files/ and music/ of the game's private repository into
+  private/, and copies the music where the game plays it from, at the
   commit private.rev names, so the gates build and test the real game (the
   engine's ADR-0111): the build lays private/files/ over crates/game/files/
   whenever it is there. Run it after the repository's own checkout and
@@ -68,7 +69,7 @@ runs:
           echo "::error::private.rev: expected a 40-character commit id, found \`$rev\`: run \`cargo shuyi private-assets --pin\`."
           exit 1
         fi
-        echo "The private repository $repository: checking out files/ at $rev"
+        echo "The private repository $repository: checking out files/ and music/ at $rev"
         {
           echo "repository=$repository"
           echo "rev=$rev"
@@ -104,7 +105,9 @@ runs:
         ref: ${{ steps.plan.outputs.rev }}
         ssh-key: ${{ inputs.key }}
         path: private
-        sparse-checkout: files
+        sparse-checkout: |
+          files
+          music
         persist-credentials: false
     - name: Count the private files
       if: steps.plan.outputs.rev != ''
@@ -118,3 +121,18 @@ runs:
           exit 1
         fi
         echo "Private files: $(find private/files -type f | wc -l)"
+    # An export takes the music from music/, which `cargo shuyi
+    # private-assets` and the build fill: a package must never ship without
+    # it because neither has run yet (ADR-0014).
+    - name: Lay the music
+      if: steps.plan.outputs.rev != ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! compgen -G "private/music/*.ogg" > /dev/null; then
+          echo "::error::private.rev names a commit of the private repository without tracks in music/."
+          exit 1
+        fi
+        mkdir -p music
+        cp private/music/*.ogg music/
+        echo "Tracks: $(find music -name '*.ogg' | wc -l)"

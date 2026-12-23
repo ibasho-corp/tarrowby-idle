@@ -143,7 +143,7 @@ pub struct Instance {
     pub rarity: Rarity,
     /// Enchants on it and their power.
     pub enchants: BTreeMap<EnchantId, Power>,
-    /// Never sold while locked.
+    /// Never sold or used up while locked.
     pub locked: bool,
     /// The upgrade pass under way on it. Left out while there is none, so a
     /// world from before upgrading hashes the same.
@@ -332,16 +332,18 @@ impl Bank {
     #[must_use]
     pub fn pick_plainest(&self, content: &Content, tag: TagId, count: u64) -> Option<StackKey> {
         let held = self.stacks.iter();
-        held.filter(|(key, s)| s.count >= count && content.items.get(key.item).tags.contains(&tag))
+        held.filter(|(_, s)| s.count >= count && !s.locked)
+            .filter(|(key, _)| content.items.get(key.item).tags.contains(&tag))
             .min_by_key(|(key, s)| (content.items.get(key.item).value, s.ql(), **key))
             .map(|(key, _)| *key)
     }
 
-    /// Whether the stack of `key` holds `count` units at or above `min_ql`.
+    /// Whether the stack of `key` holds `count` units at or above `min_ql`,
+    /// not locked: work never uses up what is.
     fn qualifies(&self, key: StackKey, count: u64, min_ql: Option<Ql>) -> bool {
         self.stacks
             .get(&key)
-            .is_some_and(|s| s.count >= count && min_ql.is_none_or(|m| s.ql() >= m))
+            .is_some_and(|s| s.count >= count && !s.locked && min_ql.is_none_or(|m| s.ql() >= m))
     }
 
     /// Of the stacks `wanted` keeps that qualify, the highest average

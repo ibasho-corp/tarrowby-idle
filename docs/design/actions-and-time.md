@@ -25,8 +25,8 @@ design question D01.)
 
 ```
 time = base time of the action
-     × skill speed      (×1.0 at skill 0, ×0.7 at 100) [tune]
-     × tool speed       (×1.0 at QL 0, ×0.7 at QL 100) [tune]
+     × skill speed      (×1.0 at skill 0, ×0.75 at 50, ×0.5 at 100) [tune]
+     × tool speed       (×1.1 at QL 0, ×1.0 at 50, ×0.8 at 100) [tune]
      × Quickness        (−0.2% per point above 10)
      × station          (a good forge or oven: up to −20%)
      × Familiarity      (up to −10%)
@@ -38,8 +38,8 @@ Typical numbers [tune]:
 
 | Action | Base | Minimum |
 |---|---|---|
-| Fell a birch | 6 s | 2.5 s |
-| Mine iron ore | 7 s | 3 s |
+| Fell a birch | 5 s | 2.5 s |
+| Mine iron ore | 7 s | 2.5 s |
 | Saw planks from a log | 4 s | 1.5 s |
 | Smelt a lump | 8 s | 3 s |
 | Smith a hatchet head | 12 s | 4 s |
@@ -48,8 +48,8 @@ Typical numbers [tune]:
 | A combat swing | 2-3 s | weapon's own |
 | Meditate | 2 min | 2 min |
 
-A beginner with a QL 10 tool fells a birch in about 6 s; a skill-90 woodcutter
-with a QL 90 enchanted axe in about 3 s. Gain is linear in time, so a faster
+A beginner with a QL 10 tool fells a birch in about 5 s; a woodcutter at skill
+90 with a QL 90 axe reaches the 2.5 s minimum. Gain is linear in time, so a faster
 action gives the **same skill per hour** and **more items per hour**.
 
 ## 2. Success chance
@@ -78,16 +78,18 @@ The card shows the live chance, so "is this worth it?" is always answerable.
 ## 3. Familiarity
 
 Every action has its own Familiarity, 0-100, earned by completions. It makes
-that action a little faster, a little surer, its QL a little steadier, and at
-50 and 100 sometimes saves an input. Full table in `skills.md` §8. It is
+that action a little faster, a little surer, its QL a little steadier.
+Full table in `skills.md` §8. It is
 never spent.
 
 ## 4. Work orders (the queue)
 
+*Planned: not built yet.*
+
 Melvor's biggest missing feature, and Wurm's own action queue (its length
 grows with Mind Logic; ours with Reason).
 
-- **3 order slots** at the start, **+1 at Reason 25, 30, 40 and 50** (7
+- **3 order slots** at the start, **+1 at Reason 15, 20, 30 and 40** (7
   max).
 - An order is an action plus an end: **a count** ("make 20 planks"), **a
   QL** ("upgrade until QL 40"), or **until inputs run out**.

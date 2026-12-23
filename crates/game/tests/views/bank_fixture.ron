@@ -1,5 +1,5 @@
 (
-    search: "search items",
+    search: "Search items",
     searching: false,
     search_clear: None,
     tabs: [
@@ -33,7 +33,11 @@
             ql_band: 1,
             rarity: 0,
             marks: [],
-            ask: Some(("This is your only Hatchet. Work that needs one will stop.", (22, 22))),
+            ask: Some((
+                titles: ("Sell it?", "Sell it?"),
+                question: "This is your only hatchet. Work that needs one will stop.",
+                copper: (22, 22),
+            )),
             auto_eat: None,
             eat_ask: None,
             does: [
@@ -120,7 +124,11 @@
             marks: [
                 Selected,
             ],
-            ask: Some(("This is your only Saw. Work that needs one will stop.", (16, 16))),
+            ask: Some((
+                titles: ("Sell it?", "Sell it?"),
+                question: "This is your only saw. Work that needs one will stop.",
+                copper: (16, 16),
+            )),
             auto_eat: None,
             eat_ask: None,
             does: [
@@ -131,6 +139,40 @@
             ],
         ),
     ],
+    first: 0,
+    count: 4,
+    picked: Some((
+        holding: Instance(1),
+        item: "saw",
+        item_id: 5,
+        icon: (
+            id: "saw",
+            ink: None,
+        ),
+        count: "",
+        ql: "20.00",
+        ql_raw: 200000,
+        best_raw: 200000,
+        ql_band: 1,
+        rarity: 0,
+        marks: [
+            Selected,
+        ],
+        ask: Some((
+            titles: ("Sell it?", "Sell it?"),
+            question: "This is your only saw. Work that needs one will stop.",
+            copper: (16, 16),
+        )),
+        auto_eat: None,
+        eat_ask: None,
+        does: [
+            SellOne,
+            SellAll,
+            SellBelow,
+            Lock,
+        ],
+    )),
+    open: None,
     cols: 8,
     rows: 6,
     pantry: false,
@@ -228,7 +270,7 @@
                 lit: false,
             ),
             (
-                label: "Sell worse",
+                label: "Sell lower",
                 enabled: false,
                 lit: false,
             ),
@@ -241,7 +283,6 @@
     )),
     menu: None,
     ask: (
-        title: "Sell it?",
         yes: "Sell",
         no: "Keep it",
         eat: "Eat it now?",

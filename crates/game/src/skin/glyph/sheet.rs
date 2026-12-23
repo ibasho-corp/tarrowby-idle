@@ -228,7 +228,9 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         kit.text(Face::Note, title, inside.x, y + S1, Ink::ScriptCoin);
         y + S1 + kit.line_height(Face::Note)
     };
-    y = rule(kit, &view.held_title, y);
+    if let Some(title) = &view.held_title {
+        y = rule(kit, title, y);
+    }
     if let Some(held) = &view.held {
         let line = Rect::new(inside.x, y, inside.w, LINE);
         let at = kit.middle(Face::Body, line);
@@ -263,6 +265,20 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
             }
             None => {}
         }
+    }
+    if let Some((title, better)) = &view.better {
+        y = rule(kit, title, y);
+        let line = Rect::new(inside.x, y, inside.w, LINE);
+        let at = kit.middle(Face::Body, line);
+        let from = line.x + line.w - kit.width(Face::Body, &better.ql) - 22;
+        let name = kit.fitted(Face::Body, &better.name, from - S2 - line.x);
+        kit.text(Face::Body, &name, line.x, at, Ink::Script);
+        kit.quality_in(Face::Body, better.band, &better.ql, (from, at), Ink::Script);
+        y += LINE;
+        let at = Rect::new(inside.x, y, inside.w, BUTTON);
+        let hit = (widget::BUTTON, crate::pages::sheet::WEAR);
+        kit.button(&view.wear[0], at, Press::Main, hit);
+        y += BUTTON + S1;
     }
     if view.rises.is_empty() {
         return;

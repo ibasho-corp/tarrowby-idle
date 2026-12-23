@@ -10,7 +10,7 @@ nothing that costs money per copy. **Bought art** is allowed under its
 store license and is listed here too, with the seller, the pack, the
 license as the store states it, the date bought, and whether it is
 AI-assisted; its files and license text live only in the private
-repository (`private/library/`, `private/files/`), never in this public
+repository (`private/library/`, `private/files/`, `private/music/`), never in this public
 one. For every other item the license text is committed next to the item,
 and named in `shuyi.ron`'s `notices` when a package ships it.
 
@@ -32,6 +32,10 @@ asset of this game (AGENTS.md rules 13–15).
 | *Medieval: King's Feast*, a music loop | `music/home_kings_feast.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-kings-feast> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 | *Medieval: Minstrel Dance*, a music loop | `music/home_minstrel_dance.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-minstrel-dance> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 | *Determined Pursuit (epic orchestra loop)*, a music loop | `music/fight_determined_pursuit.ogg` (private) | Emma_MA, <https://opengameart.org/content/determined-pursuit-epic-orchestra-loop> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: Market Day*, a music track | `music/work_market_day.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-market-day> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: Rejoicing*, a music track | `music/home_rejoicing.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-rejoicing> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Medieval: Battle*, a music track | `music/fight_battle.ogg` (private) | RandomMind, <https://opengameart.org/content/medieval-battle> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
+| *Battle Theme A*, a music track | `music/fight_battle_theme.ogg` (private) | cynicmusic (The Cynic Project), <https://opengameart.org/content/battle-theme-a> | CC0 1.0 | [`files-src/music/CREDITS.txt`](files-src/music/CREDITS.txt) |
 | *Impact Sounds* and *RPG Audio*, parts of them cut and mixed by `files-src/sfx/make.py` | `crates/game/files/sfx/*.ogg` (all but `splash_*`, `bellows_*`, `file_*`, `hiss_*` and `rub_*`, which are ours) | Kenney, <https://kenney.nl/assets/impact-sounds>, <https://kenney.nl/assets/rpg-audio> | CC0 1.0 | [`files-src/sfx/LICENSE.txt`](files-src/sfx/LICENSE.txt) |
 
 The music is modified: each loop was brought to one loudness with the others
@@ -51,6 +55,9 @@ The look's materials, frames, marks, scenes, cards' pictures and fighters
 the rake, the scythe, the sickle, repairing, the crude tools, most fish and
 plants) are the game's own: scripts draw
 every pixel.
+
+The program's icon (`files-src/icon.png`, `crates/game/icon/`) is the game's own:
+`files-src/icon.py` draws every pixel.
 
 The `.sfx.ron` sounds in `crates/game/files/sfx/` are the game's own, each a
 few numbers in a text file (`credit: Own` in `audio.ron`), not third-party.

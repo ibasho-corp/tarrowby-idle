@@ -203,7 +203,7 @@ fn sell_all_in_the_detail_sells_the_slot() {
     assert!(
         question
             .question
-            .contains(&item_name(&h, &before.slots[n].item))
+            .contains(&item_name(&h, &before.slots[n].item).to_lowercase())
     );
     let lit: Vec<bool> = asked.buttons.iter().map(|b| b.lit).collect();
     assert_eq!(lit, [false, true]);
@@ -378,8 +378,8 @@ fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     assert_eq!(shell_used(&h), used);
 }
 
-/// With no coins, the trader gives one crude tool of each kind, a crude
-/// sword and a crude shield to a player who has none of its kind, all alike, and stops offering it once it is taken.
+/// With no coins, the trader gives one basic tool of each kind, a basic
+/// sword and a basic shield to a player who has none of its kind, all alike, and stops offering it once it is taken.
 #[test]
 fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     let mut h = on(&PageRef::Shop);
@@ -475,10 +475,13 @@ fn the_sheet_of_a_sword_and_a_shield_says_what_they_do() {
     };
     let sword = facts("shortsword");
     assert!(sword.contains("Trains: Swords"), "{sword}");
-    assert!(sword.contains("Deals: 1.2-3.6, Swing: 2.4s"), "{sword}");
+    assert!(
+        sword.contains("Damage: 1.2-3.6, Attack time: 2.4s"),
+        "{sword}"
+    );
     let shield = facts("wooden_buckler");
     assert!(shield.contains("Trains: Shields"), "{shield}");
-    assert!(shield.contains("Blocks: 7"), "{shield}");
+    assert!(shield.contains("Block: 7"), "{shield}");
 }
 
 /// Eat eats one and its meal shows in the header; another asks first while
@@ -555,6 +558,61 @@ fn go(h: &mut H, page: &PageRef) {
 /// The items on the page shown, in order.
 fn items(h: &H) -> Vec<String> {
     bank(h).slots.into_iter().map(|s| s.item).collect()
+}
+
+/// A pantry of hundreds works out only the slots in sight, and what is picked
+/// is still sold from its sheet once it is scrolled away.
+#[test]
+fn a_full_pantry_shows_a_window_and_sells_what_is_out_of_it() {
+    use game::shell::scroll::{Bar, Part, item as arrow};
+    let mut h = on(&PageRef::Pantry);
+    h.show_debug("cheat_hoard");
+    h.steps(2);
+    let top = bank(&h);
+    let sight = usize::from(top.rows) * usize::from(top.cols);
+    assert_eq!((top.first, top.slots.len()), (0, sight));
+    assert!(usize::from(top.count) > 2 * sight, "{}", top.count);
+    let (x, y) = centre(&h, widget::SLOT, 1);
+    h.click(x, y);
+    let gone = bank(&h).picked.expect("the slot picked").holding;
+    let down = arrow(Bar::Page, Part::Down) as usize;
+    for _ in 0..3 {
+        let (x, y) = centre(&h, widget::SCROLL, down);
+        h.click(x, y);
+    }
+    let view = bank(&h);
+    assert_eq!(view.first, 3 * u16::from(view.cols));
+    assert_eq!(view.slots.len(), sight);
+    assert!(view.slots.iter().all(|s| s.holding != gone));
+    // A slot in sight is hit by its place among them all, not its own.
+    let place = usize::from(view.first) + 2;
+    let (x, y) = centre(&h, widget::SLOT, place);
+    h.right_click(x, y);
+    let open = bank(&h);
+    assert_eq!(open.menu.unwrap().slot as usize, place);
+    assert_eq!(open.open.unwrap().holding, view.slots[2].holding);
+    let (x, y) = centre(&h, widget::MODAL, hit::CLOSE as usize);
+    h.click(x, y);
+    // Sell all, for the one picked first.
+    assert_eq!(bank(&h).picked.map(|s| s.holding), Some(gone));
+    let (x, y) = centre(&h, widget::BUTTON, 2);
+    h.click(x, y);
+    if shell(&h).view().modal.is_some() {
+        let (x, y) = centre(&h, widget::MODAL, 0);
+        h.click(x, y);
+    }
+    let after = bank(&h);
+    assert_eq!((after.count, after.picked), (view.count - 1, None));
+    // The last row, whose end is empty, is the furthest it goes.
+    for _ in 0..200 {
+        let (x, y) = centre(&h, widget::SCROLL, down);
+        h.click(x, y);
+    }
+    let end = bank(&h);
+    assert_eq!(
+        usize::from(end.first) + end.slots.len(),
+        usize::from(end.count)
+    );
 }
 
 /// Food and ingredients are on the pantry's page alone and take no slot;
@@ -701,4 +759,30 @@ fn a_fixture_banks_view_is_its_golden() {
         )
     });
     assert_eq!(text, golden.replace("\r\n", "\n"));
+}
+
+#[test]
+fn the_best_tool_of_its_kind_is_not_sold_unasked() {
+    let mut h = on(&PageRef::Bank);
+    let content = h.ctx().game.own.clone();
+    let hatchet = content.items.find("hatchet").expect("a hatchet").0;
+    let world = &mut h
+        .screen_mut::<Shell>()
+        .expect("the shell")
+        .session_mut()
+        .sim
+        .world;
+    world.grant(&content, hatchet, 1, rules::Ql(620_000));
+    h.steps(1);
+    let asks: Vec<(u32, bool)> = bank(&h)
+        .slots
+        .iter()
+        .filter(|s| s.item == "hatchet")
+        .map(|s| (s.ql_raw, s.ask.is_some()))
+        .collect();
+    assert!(asks.len() > 1, "{asks:?}");
+    assert!(
+        asks.iter().all(|&(ql, ask)| ask == (ql == 620_000)),
+        "{asks:?}"
+    );
 }

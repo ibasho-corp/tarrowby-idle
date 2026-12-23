@@ -146,6 +146,8 @@ pub enum Intent {
     SwitchToast(ToastKind),
     /// Fill the screen, or go back to a window.
     Fullscreen(bool),
+    /// Less movement, or all of it.
+    Still(bool),
     /// How loud a sound group plays: its place in
     /// [`settings::VOLUMES`], and the volume.
     Volume(usize, u8),

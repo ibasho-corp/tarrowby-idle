@@ -32,11 +32,11 @@
             ],
         ),
     ],
-    any: "Any foe",
-    share_label: "chance to meet",
+    any: "Fight any",
+    share_label: "Chance to appear",
     tips: [],
     wounds_label: "Wounds",
-    swing_label: "Swing",
+    swing_label: "Attack time",
     slain: "Defeated",
     you: (
         title: "You",
@@ -58,19 +58,19 @@
         figure: "you.hatchet",
         facts: [
             (
-                label: "Hits",
+                label: "Hit",
                 value: "49%",
             ),
             (
-                label: "Deals",
+                label: "Damage",
                 value: "1.4-4.2",
             ),
             (
-                label: "Swing",
+                label: "Speed",
                 value: "3.0s",
             ),
             (
-                label: "Flees at",
+                label: "Flee at",
                 value: "70.00",
             ),
         ],
@@ -105,29 +105,29 @@
             )),
             facts: [
                 (
-                    label: "Hits",
+                    label: "Hit",
                     value: "18%",
                 ),
                 (
-                    label: "Deals",
+                    label: "Damage",
                     value: "0.5-2.0",
                 ),
                 (
-                    label: "Swing",
+                    label: "Speed",
                     value: "2.4s",
                 ),
             ],
         )),
         fallen: None,
         next: None,
-        next_text: "Next foe coming",
+        next_text: "Next creature coming",
     )),
     dead: None,
     dead_text: "Recovering from death",
     able: true,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
-    idle: "Pick a creature, or click Any foe",
+    idle: "Pick a creature to fight",
     flee: (
         label: "Flee",
         enabled: true,

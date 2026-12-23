@@ -181,7 +181,7 @@ fn slots_fill_empty_and_let_go_of_what_ran_out() {
     }
     assert_eq!(slots(&mut h), ["Trout", "Sage", "Dill"]);
     let view = kitchen(&mut h);
-    assert_eq!(view.says, "These don't make a new dish together");
+    assert_eq!(view.says, "These don't make a new dish");
     assert!(view.ghost.is_none() && !view.main.enabled);
     // Clicked again, or in its slot, it comes out.
     tray(&mut h, "Sage");
@@ -279,6 +279,27 @@ fn a_dish_too_hard_is_saved_and_too_few_says_how_many() {
     // In the pot they lead nowhere.
     vessel(&mut h, "Pot");
     assert_eq!(kitchen(&mut h).outcome, Outcome::Nothing);
+}
+
+/// A dish whose fish is locked says so, and sends nobody for more of it.
+#[test]
+fn a_new_dish_of_what_is_locked_says_that_it_is() {
+    let mut h = on_discover(&["trout", "sage"], 9);
+    vessel(&mut h, "Pan");
+    tray(&mut h, "Trout");
+    tray(&mut h, "Sage");
+    let ready = kitchen(&mut h);
+    assert_eq!((ready.outcome, ready.lacking), (Outcome::New, false));
+    let sim = &mut shell(&mut h).session_mut().sim;
+    let (trout, _) = sim.content.items.find("trout").unwrap();
+    for (key, stack) in &mut sim.world.bank.stacks {
+        stack.locked = key.item == trout;
+    }
+    h.steps(1);
+    let kept = kitchen(&mut h);
+    assert!(kept.lacking && !kept.main.enabled && kept.does.is_none());
+    assert_eq!((kept.cost.as_str(), kept.go), ("Trout is locked", None));
+    assert!(kept.more.starts_with("Cook one"), "{}", kept.more);
 }
 
 #[test]
@@ -491,11 +512,11 @@ fn a_hint_for_what_is_not_there_says_where_to_get_it() {
     tray(&mut h, "Onion");
     let other = kitchen(&mut h);
     assert_eq!(other.says, "Try adding any vegetable");
-    assert_eq!(other.more, "You need a different one. Get it from Shop");
+    assert_eq!(other.more, "You need another kind. Get it from Shop");
     // A pan gone says so in short, and in full under the pointer.
     h.show_debug("cheat_sell_tools");
     h.steps(1);
     let pan = kitchen(&mut h).vessels[0].clone();
-    assert_eq!(pan.note, "you have none");
-    assert_eq!(pan.why.as_deref(), Some("Needs a tool: Pan"));
+    assert_eq!(pan.note, "You have none");
+    assert_eq!(pan.why.as_deref(), Some("Needs pan"));
 }

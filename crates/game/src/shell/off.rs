@@ -1,0 +1,70 @@
+//! What a click does nothing on, though it is drawn to be clicked: a button
+//! that is off, or a card still locked. The sound of a click there is "can't
+//! be done" ([`crate::sound::Sounds::click`]).
+
+use shuyi::ui::frame::Hit;
+
+use crate::pages::search::CLEAR_SEARCH;
+use crate::pages::{bank, combat, kitchen, upgrade};
+use crate::skin::widget;
+use crate::view::{ButtonView, PageView, ShellView};
+
+/// Whether `on`, clicked in `view`'s frame, is off.
+pub fn is(view: &ShellView, on: Hit) -> bool {
+    let nth = |buttons: &[ButtonView], from: u32| {
+        let at = on.item.checked_sub(from);
+        let at = at.and_then(|at| usize::try_from(at).ok());
+        at.and_then(|at| buttons.get(at))
+            .is_some_and(|b| !b.enabled)
+    };
+    if let Some(modal) = &view.modal {
+        return on.widget == widget::MODAL && nth(&modal.buttons, 0);
+    }
+    if on.widget == widget::MODAL {
+        return match &view.page {
+            PageView::Bank(page) => page.menu.as_ref().is_some_and(|m| nth(&m.rows, 0)),
+            PageView::Shop(page) => page.pick.as_ref().is_some_and(|p| nth(&p.buttons, 0)),
+            _ => false,
+        };
+    }
+    if on.widget == widget::CARD {
+        let PageView::Cards(page) = &view.page else {
+            return false;
+        };
+        let card = usize::try_from(on.item).ok();
+        let card = card.and_then(|at| page.cards.get(at));
+        return card.is_some_and(|card| card.locked.is_some());
+    }
+    if on.widget != widget::BUTTON {
+        return false;
+    }
+    match &view.page {
+        PageView::Workbench(page) => {
+            let detail = page.detail.as_ref().filter(|_| on.item == 0);
+            detail.is_some_and(|d| !d.active && !d.button.enabled)
+        }
+        PageView::Upgrade(page) => page.detail.as_ref().is_some_and(|d| match on.item {
+            0 => d.foot.progress.is_none() && !d.foot.button.enabled,
+            item => {
+                let at = item.checked_sub(upgrade::item::AIM);
+                let at = at.and_then(|at| usize::try_from(at).ok());
+                let aim = at.and_then(|at| d.aims.get(at));
+                aim.is_some_and(|(_, button)| !button.enabled)
+            }
+        }),
+        PageView::Combat(page) => on.item == combat::FLEE && !page.flee.enabled,
+        PageView::Bank(page) => {
+            let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);
+            let detail = page.detail.as_ref().filter(|_| button);
+            detail.is_some_and(|d| nth(&d.buttons, 1))
+        }
+        PageView::Kitchen(page) => {
+            let vessel = on.item.checked_sub(kitchen::item::VESSEL);
+            let vessel = vessel.and_then(|at| usize::try_from(at).ok());
+            let vessel = vessel.and_then(|at| page.vessels.get(at));
+            (on.item == kitchen::item::MAIN && !page.main.enabled)
+                || vessel.is_some_and(|v| !v.button.enabled)
+        }
+        _ => false,
+    }
+}

@@ -26,6 +26,10 @@ yet grow with the window (engine 3231, 2376).
    number always shown); Melvor Idle's trade dress (pill levels, rounded
    cards, pool bar, its Requires/Produces/Grants panel) is not used.
 
+**Noted on 2026-12-22:** 0401 took the fallback's size, 1280×720 at 8×16
+cells, at integer scale: the repository has no Terminus 12. Ticket 0003 is
+still open.
+
 ## Consequences
 
 - Dense, sharp text; black bars on odd window sizes.

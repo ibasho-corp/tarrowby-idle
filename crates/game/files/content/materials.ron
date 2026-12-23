@@ -1,5 +1,5 @@
-// The slice's materials: three woods, rock and three metals. Stand-in
-// numbers, invented (the private overlay holds the real tables). `vars`
+// The slice's materials: three woods, rock and three metals. The game's
+// own numbers; no private file replaces them today. `vars`
 // are what templates fill with `{m.<name>}`: the skill an action over the
 // material asks for (`tier_req`) and how long felling or mining it takes.
 // The high-tier metals are original names and private only.

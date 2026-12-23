@@ -71,10 +71,10 @@ fn follow(h: &mut H, goal: &str) {
         _ => match view(h).page {
             PageView::Cards(cards) => {
                 let action = match goal {
-                    "ore" | "again" => "mine_iron",
+                    "ore" | "again" | "more" => "mine_iron",
                     "tin" => "mine_tin",
                     // The wood the first levels opened.
-                    "pine" | "leave" => "fell_pine",
+                    "pine" => "fell_pine",
                     _ => "fell_birch",
                 };
                 let card = place(&cards.cards, |c| c.action == action);
@@ -174,9 +174,9 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
         }
         before = now;
     }
-    // The last wait for levels that take longer.
+    // The last two are a level that takes longer, and what it opens.
     let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
-    assert_eq!(all.last(), Some(&"upgrade"));
+    assert_eq!(all[all.len() - 2..], ["leave", "upgrade"]);
     let blade = all.iter().position(|&id| id == "blade");
     assert!(blade.is_some_and(|at| said.len() > at), "{said:?}");
     assert_eq!(said, all[..said.len()], "in order: {diary:#?}");

@@ -25,6 +25,7 @@ pub mod hint;
 pub mod intent;
 pub mod layout;
 pub mod modal;
+pub mod off;
 pub mod pause;
 pub mod prefs;
 pub mod scroll;
@@ -308,7 +309,7 @@ impl Shell {
         ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
         *view = ShellView {
             sidebar: sidebar::build(sim, &rows, &ui.folded, &ui.page, side, &text, &fmt),
-            header: header::build(sim, &ui.page, &text, &fmt),
+            header: header::build(sim, (&ui.page, ui.tab()), &text, &fmt),
             page,
             scroll,
             hint: String::new(),
@@ -337,6 +338,20 @@ impl Shell {
         view.hint = hint::of(view, &text);
     }
 
+    /// The view after a frame in which the player did nothing: only what the
+    /// pointer is over may be another thing, since what is under it may have
+    /// moved.
+    fn point(&mut self, ctx: &Ctx<Data>) {
+        let Shell {
+            session, ui, view, ..
+        } = self;
+        view.held = ui.held;
+        if view.hover != ui.hover {
+            view.hover = ui.hover;
+            view.hint = hint::of(view, &Text::over(ctx, &session.sim.content.text));
+        }
+    }
+
     /// The intents of this frame's pointer, `other` when a button besides
     /// the first went down (a right-click). A scroll bar takes it first,
     /// then a modal, then what it landed on.
@@ -345,6 +360,8 @@ impl Shell {
         let barred = scroll::pointer(view, layout, ui, pointer);
         ui.hover = pointer.over.filter(|_| ui.grab.is_none()).map(HoverRef::of);
         ui.held = HoverRef::held(pointer);
+        // Read off the view before the click changes what it is of.
+        let dead = pointer.clicked.is_some_and(|on| off::is(view, on));
         let mut intents = Vec::new();
         if barred {
             if pointer.pressed {
@@ -393,7 +410,7 @@ impl Shell {
             intents.extend(intent::page_pointer(&view.page, ui, pointer));
         }
         if let Some(on) = pointer.clicked {
-            self.sounds.click(on, &intents);
+            self.sounds.click(on, &intents, dead);
         }
         intents
     }
@@ -480,6 +497,7 @@ impl Shell {
                 Intent::Leave(_) => return Transition::Pop,
                 // A setting that can't be written holds until the game
                 // closes.
+                Intent::Still(still) => self.ui.still = still,
                 Intent::Fullscreen(on) => {
                     let _ = ctx.change_settings(|s| s.fullscreen = on);
                 }
@@ -594,6 +612,8 @@ impl Shell {
         let rose = |(from, to): &(Pts, Pts)| to.whole() > from.whole();
         if report.skills.values().any(rose) {
             sounds.say(phrase::LEVEL);
+        } else {
+            sounds.say(phrase::BACK);
         }
         ui.toasts.clear();
         ui.last_away = Some(Box::new(report.clone()));
@@ -649,7 +669,7 @@ impl Shell {
     /// Shows why a command was refused: a toast, and for a full bank its
     /// notice.
     fn refused(&mut self, ctx: &Ctx<Data>, refusal: &Refusal) {
-        self.sounds.say(phrase::DENIED);
+        self.sounds.deny();
         let Shell { session, ui, .. } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
@@ -722,6 +742,16 @@ impl Shell {
     }
 }
 
+/// Whether the player does something this frame besides resting the pointer:
+/// moves, presses, holds, lets go or scrolls it, or presses any key.
+fn acts(input: &FrameInput<Action>) -> bool {
+    let pointer = input.pointer().is_some_and(|p| {
+        let button = p.pressed || p.released || p.clicked.is_some() || p.down_at.is_some();
+        button || p.moved || p.wheel != 0
+    });
+    pointer || !input.pressed_chords().is_empty()
+}
+
 impl Screen<Data> for Shell {
     fn name(&self) -> &'static str {
         Self::NAME
@@ -777,6 +807,9 @@ impl Screen<Data> for Shell {
         }
         self.show_frame(ctx, out);
         self.rebuild(ctx);
+        // What the player does can change anything the view tells of: only
+        // then is it built again below.
+        let mut acted = self.search().typing.is_some() || acts(input);
         if self.search().type_into(input, ctx) {
             self.ui.scrolls.remove(&self.ui.page);
         }
@@ -795,14 +828,22 @@ impl Screen<Data> for Shell {
             Vec::new()
         };
         #[cfg(feature = "tools")]
-        intents.extend(self.scripted(&layout));
+        {
+            acted |= !self.script.is_empty();
+            intents.extend(self.scripted(&layout));
+        }
+        acted |= !intents.is_empty();
         let transition = self.run(ctx, intents);
         let prefs = Prefs::of(&self.ui);
         if prefs != self.prefs {
             prefs.write(ctx);
             self.prefs = prefs;
         }
-        self.rebuild(ctx);
+        if acted {
+            self.rebuild(ctx);
+        } else {
+            self.point(ctx);
+        }
         self.sounds
             .frame(ctx, input.ticks(), Mood::of(&self.view.page));
         transition
@@ -849,6 +890,7 @@ impl Screen<Data> for Shell {
             None => (over, held),
         };
         let look = Look::of(ctx).pointed(over, held).at(now);
+        let look = look.still(self.ui.still);
         let layout = ShellLayout::of(buf, Head::of(&self.view.page));
         let skin = crate::skin::of(&ctx.game);
         crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);

@@ -1,7 +1,7 @@
 // The sidebar's eight groups, in order.
 // The ids, tree and pages follow the roster (docs/design/roster.md, Nick
-// to confirm through skills.md); every number here is an invented
-// stand-in, which the private overlay's tables replace.
+// to confirm through skills.md); every number here is the
+// game's own; no private file replaces it today.
 
 (groups: [
     (id: "gathering", sort: 10, icon: "group.gathering"),

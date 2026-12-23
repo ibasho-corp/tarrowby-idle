@@ -7,9 +7,10 @@
 //! of the hatchet, the four bells of a level), and played by
 //! [`Sounds::frame`], which also keeps the music: a page has a [`Mood`],
 //! a mood a pool of tracks. The music follows the page once the player has
-//! stayed on it ([`SETTLE_TICKS`]), so a look at the bank doesn't cut a
-//! tune, and a track gives way to its pool's next after a few times round
-//! ([`TURN_MS`]).
+//! stayed on it (at once on a fight's, [`SETTLE_TICKS`]; else after
+//! [`CALM_TICKS`]), so a visit to the bank doesn't cut a tune, and a track
+//! gives way to its pool's next after a few times round ([`TURN_MS`]) and a
+//! silence ([`QUIET_TICKS`]).
 //!
 //! Like toasts it is a look, never a rule: it counts the frames' ticks and
 //! reads the world's events, and the world knows nothing of it. How loud,
@@ -17,7 +18,7 @@
 
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
-use rules::event::Event;
+use rules::event::{Event, StopReason};
 use rules::state::{Activity, Rarity};
 use rules::{Command, Sim, improve};
 use shuyi::prelude::{Ctx, GameData};
@@ -35,6 +36,9 @@ use crate::view::work::Motion;
 /// The sound group of work's own sounds, in `files/audio.ron`.
 // check-text: not player text, a sound group's id
 pub const WORK: &str = "work";
+/// The sound group of a fight's own sounds.
+// check-text: not player text, a sound group's id
+pub const FIGHT: &str = "fight";
 
 /// Cues, each some ticks after the phrase began.
 pub type Phrase = &'static [(u64, &'static str)];
@@ -54,8 +58,10 @@ pub mod phrase {
     pub const DENIED: Phrase = &[(0, "ui_denied")];
     /// Work starts: flint, and the lamp's warm note.
     pub const START: Phrase = &[(2, "start_flint"), (6, "start")];
-    /// Work stops.
+    /// The player stops the work, or it did all that was asked.
     pub const STOP: Phrase = &[(2, "stop")];
+    /// The work stops by itself: it needs the player.
+    pub const HALTED: Phrase = &[(0, "halted"), (18, "halted")];
     /// Felling.
     pub const CHOP: Phrase = &[(0, "chop"), (17, "chop")];
     /// Mining.
@@ -86,19 +92,21 @@ pub mod phrase {
     pub const QUENCH: Phrase = &[(0, "splash"), (4, "hiss")];
     /// Rubbing with a cloth.
     pub const RUB: Phrase = &[(0, "rub"), (15, "rub"), (30, "rub")];
-    /// A pass over a thing is done: it is better.
-    pub const BETTER: Phrase = &[(10, "glint")];
+    /// A pass over a thing is done: it is better. After the last stroke.
+    pub const BETTER: Phrase = &[(44, "better")];
     /// Any other craft.
     pub const CRAFT: Phrase = &[(0, "knock")];
     /// An attempt failed.
     pub const BOTCHED: Phrase = &[(0, "botched")];
-    /// A whole level.
+    /// A whole level: after the strokes that brought it, never on them.
     pub const LEVEL: Phrase = &[
-        (0, "bell_low"),
-        (8, "bell_mid"),
-        (16, "bell_high"),
-        (28, "bell_top"),
+        (24, "bell_low"),
+        (32, "bell_mid"),
+        (40, "bell_high"),
+        (52, "bell_top"),
     ];
+    /// The report of the time away opens.
+    pub const BACK: Phrase = &[(4, "bell_low"), (12, "bell_high")];
     /// A rare find.
     pub const RARE: Phrase = &[(0, "glint"), (12, "glint")];
     /// Money came or went.
@@ -109,8 +117,10 @@ pub mod phrase {
     pub const HIT: Phrase = &[(0, "hit")];
     /// Your blow lands well.
     pub const CRIT: Phrase = &[(0, "hit"), (0, "crit")];
-    /// A blow, yours or the foe's, misses.
+    /// Your blow misses.
     pub const MISS: Phrase = &[(0, "swish")];
+    /// The foe's blow misses.
+    pub const MISS_FOE: Phrase = &[(0, "swish_foe")];
     /// Your shield takes the foe's blow.
     pub const BLOCK: Phrase = &[(0, "block")];
     /// The foe's blow lands.
@@ -121,19 +131,31 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 35] = [
-        HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH, GRIND, CLICK, PAGE,
-        CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE,
-        COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
+    pub const ALL: [Phrase; 38] = [
+        HALTED, BACK, MISS_FOE, HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH,
+        GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT,
+        BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
     ];
 }
 
-/// How long the page's mood must hold before the music follows it: a
-/// second and a half.
+/// How long a fight's page must be shown before its music starts: a second
+/// and a half.
 pub const SETTLE_TICKS: u64 = 90;
+/// How long another page's must before the music follows it: 20 seconds, so
+/// a visit to the bank or the shop leaves the tune playing.
+pub const CALM_TICKS: u64 = 20 * 60;
+/// The silence after each track's turn: a minute.
+pub const QUIET_TICKS: u64 = 60 * 60;
 /// A track plays whole times round until at least this long, then gives
 /// way to its pool's next.
 pub const TURN_MS: u32 = 210_000;
+/// A track shorter than this goes round [`MOST_ROUNDS`] times at most.
+const SHORT_MS: u32 = 60_000;
+/// The most a short track goes round in a turn.
+const MOST_ROUNDS: u64 = 3;
+/// How long after your blow the foe's is heard when both land in one step,
+/// in ticks: a fifth of a second, so each is heard.
+pub const ANSWER_TICKS: u64 = 12;
 /// The most cues waiting: a flood (a long frame's events) drops the rest.
 const MOST_WAITING: usize = 24;
 
@@ -181,8 +203,19 @@ impl Mood {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Playing {
     mood: Mood,
-    /// When it gives way to its pool's next.
+    /// When its turn, or the silence after it, is over.
     until: u64,
+    /// Whether it is that silence.
+    quiet: bool,
+}
+
+/// What the music does now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Turn {
+    /// This track starts.
+    Play(String),
+    /// The one playing fades out, and nothing follows for a while.
+    Quiet,
 }
 
 /// The shell's sounds.
@@ -202,15 +235,28 @@ pub struct Sounds {
 impl Sounds {
     /// Plays `phrase` from now on.
     pub fn say(&mut self, phrase: Phrase) {
-        let room = MOST_WAITING.saturating_sub(self.waiting.len());
-        let cues = phrase.iter().take(room);
-        let now = self.now;
-        self.waiting
-            .extend(cues.map(|&(after, cue)| (now + after, cue)));
+        self.say_after(0, phrase);
     }
 
-    /// The sound of a click on `on`, which asked for `intents`.
-    pub fn click(&mut self, on: Hit, intents: &[Intent]) {
+    /// Plays `phrase` from `ticks` on.
+    fn say_after(&mut self, ticks: u64, phrase: Phrase) {
+        let room = MOST_WAITING.saturating_sub(self.waiting.len());
+        let cues = phrase.iter().take(room);
+        let from = self.now + ticks;
+        self.waiting
+            .extend(cues.map(|&(after, cue)| (from + after, cue)));
+    }
+
+    /// Says that what was clicked can't be done, in place of the click.
+    pub fn deny(&mut self) {
+        let click = |cue| phrase::CLICK.iter().any(|&(_, own)| own == cue);
+        self.waiting.retain(|&(_, cue)| !click(cue));
+        self.say(phrase::DENIED);
+    }
+
+    /// The sound of a click on `on`, which asked for `intents`; `dead` when
+    /// it is a button that is off or a card still locked.
+    pub fn click(&mut self, on: Hit, intents: &[Intent], dead: bool) {
         // A volume's bar changed as the press went down, or not at all.
         let bar = on.widget == widget::BUTTON && settings::part_of(on.item).is_some();
         let quiet = match on.widget {
@@ -219,6 +265,10 @@ impl Sounds {
             _ => bar && intents.is_empty(),
         };
         if quiet {
+            return;
+        }
+        if dead {
+            self.say(phrase::DENIED);
             return;
         }
         let loudness = |i: &Intent| matches!(i, Intent::Volume(..) | Intent::Mute(_));
@@ -245,22 +295,38 @@ impl Sounds {
         }
     }
 
-    /// The sounds of `events`, each kind once however many there are.
+    /// The sounds of `events`, each kind once however many there are. When
+    /// your blow and the foe's land together, the foe's is heard after yours.
     pub fn events(&mut self, sim: &Sim, events: &[Event]) {
         let step = step_done(sim, events);
-        let mut said: Vec<Phrase> = Vec::new();
-        for phrase in events.iter().filter_map(|e| of_event(sim, step, e)) {
-            if !said.contains(&phrase) {
-                said.push(phrase);
+        let swung = |e: &Event| matches!(e, Event::Combat(CombatEvent::Swung { .. }));
+        let struck = |e: &Event| {
+            matches!(
+                e,
+                Event::Combat(CombatEvent::Struck { .. } | CombatEvent::Died { .. })
+            )
+        };
+        let both = events.iter().any(swung) && events.iter().any(struck);
+        let mut said: Vec<(u64, Phrase)> = Vec::new();
+        for event in events {
+            let after = if both && struck(event) {
+                ANSWER_TICKS
+            } else {
+                0
+            };
+            if let Some(phrase) = of_event(sim, step, event)
+                && !said.iter().any(|(_, one)| *one == phrase)
+            {
+                said.push((after, phrase));
             }
         }
         // A kill's spoils come in with it.
         let got = |e: &Event| matches!(e, Event::Got { .. } | Event::Made { .. });
-        if said.contains(&phrase::FELLED) && events.iter().any(got) {
-            said.push(phrase::LOOT);
+        if said.iter().any(|(_, one)| *one == phrase::FELLED) && events.iter().any(got) {
+            said.push((0, phrase::LOOT));
         }
-        for phrase in said {
-            self.say(phrase);
+        for (after, phrase) in said {
+            self.say_after(after, phrase);
         }
     }
 
@@ -275,27 +341,37 @@ impl Sounds {
             }
             at > now
         });
-        if let Some(track) = self.track(ctx, mood) {
-            ctx.audio.play_music(&track);
+        match self.track(ctx, mood) {
+            Some(Turn::Play(track)) => ctx.audio.play_music(&track),
+            Some(Turn::Quiet) => ctx.audio.stop_music(),
+            None => {}
         }
     }
 
-    /// The track to change to now, if it is time to.
-    fn track(&mut self, ctx: &Ctx<Data>, mood: Mood) -> Option<String> {
+    /// What the music changes to now, if it is time to.
+    fn track(&mut self, ctx: &Ctx<Data>, mood: Mood) -> Option<Turn> {
         let now = self.now;
-        if let Some(playing) = self.playing {
+        if let Some(playing) = &mut self.playing {
             if playing.mood == mood {
                 self.asked = None;
                 if now < playing.until {
                     return None;
                 }
+                if !playing.quiet {
+                    (playing.until, playing.quiet) = (now + QUIET_TICKS, true);
+                    return Some(Turn::Quiet);
+                }
             } else {
+                let settled = match mood {
+                    Mood::Fight => SETTLE_TICKS,
+                    Mood::Home | Mood::Work => CALM_TICKS,
+                };
                 let since = match self.asked {
                     Some((asked, since)) if asked == mood => since,
                     _ => now,
                 };
                 self.asked = Some((mood, since));
-                if now - since < SETTLE_TICKS {
+                if now - since < settled {
                     return None;
                 }
             }
@@ -310,17 +386,25 @@ impl Sounds {
         let length = manifest.music.get(cue).map_or(TURN_MS, |m| m.length_ms);
         self.playing = Some(Playing {
             mood,
-            until: now + turn_ticks(length, manifest.music_fade_in_ms),
+            until: now + turn_ticks(length, manifest.music_fade_ms),
+            quiet: false,
         });
-        Some(cue.clone())
+        Some(Turn::Play(cue.clone()))
     }
 }
 
 /// How long a track `length_ms` long plays, in ticks: whole times round,
-/// less the `fade_ms` its next one comes in over.
+/// less the `fade_ms` it goes out over.
 fn turn_ticks(length_ms: u32, fade_ms: u32) -> u64 {
     let length = u64::from(length_ms.max(1));
-    let round = u64::from(TURN_MS).div_ceil(length) * length;
+    let rounds = u64::from(TURN_MS).div_ceil(length);
+    let short = length_ms < SHORT_MS;
+    let round = length
+        * if short {
+            rounds.min(MOST_ROUNDS)
+        } else {
+            rounds
+        };
     round.saturating_sub(u64::from(fade_ms)) * 60 / 1_000
 }
 
@@ -339,6 +423,7 @@ pub fn sample(group: &str) -> Phrase {
     match group {
         MASTER | SFX => &phrase::COIN[..1],
         WORK => &phrase::CHOP[..1],
+        FIGHT => &phrase::HIT[..1],
         MUSIC => &[],
         _ => phrase::CLICK,
     }
@@ -387,7 +472,12 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
         Event::Coins { .. } => phrase::COIN,
-        Event::Stopped { .. } => phrase::STOP,
+        Event::Stopped { why } => match why {
+            StopReason::UntilMet => phrase::STOP,
+            // The fall is heard.
+            StopReason::Died => return None,
+            _ => phrase::HALTED,
+        },
         Event::Combat(event) => match event {
             CombatEvent::Swung {
                 hit: true, crit, ..
@@ -400,11 +490,12 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             }
             CombatEvent::Struck { hit: true, .. } => phrase::HURT,
             CombatEvent::Struck { blocked: true, .. } => phrase::BLOCK,
-            CombatEvent::Swung { .. } | CombatEvent::Struck { .. } => phrase::MISS,
+            CombatEvent::Swung { .. } => phrase::MISS,
+            CombatEvent::Struck { .. } => phrase::MISS_FOE,
             CombatEvent::Killed { .. } => phrase::FELLED,
-            CombatEvent::Fled => phrase::STOP,
             CombatEvent::Died { .. } => phrase::DIED,
-            CombatEvent::Spawned { .. } => return None,
+            // Fleeing stops the fight, which is heard as that.
+            CombatEvent::Fled | CombatEvent::Spawned { .. } => return None,
         },
         _ => return None,
     })
@@ -423,8 +514,8 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Bake | Motion::Knead | Motion::Churn => phrase::DOUGH,
         Motion::Mill => phrase::GRIND,
         Motion::Saw => phrase::SAW,
-        Motion::Nail | Motion::Forge | Motion::Smelt => phrase::ANVIL,
-        Motion::Heat => phrase::HEAT,
+        Motion::Nail | Motion::Forge => phrase::ANVIL,
+        Motion::Heat | Motion::Smelt => phrase::HEAT,
         Motion::File => phrase::FILE,
         Motion::Quench => phrase::QUENCH,
         Motion::Rub => phrase::RUB,

@@ -6,7 +6,8 @@ Nick decides how the game plays. Each file here describes one area of the
 game as a concrete set of rules, with numbers. Implementation tickets treat
 these files as the source of truth and never invent design that isn't here.
 
-**Everything in this folder is an agent proposal until Nick confirms it.**
+**What Nick has decided is marked so, with its ticket; the rest is an agent
+proposal until he confirms it.**
 Each file carries the line "Proposed by the agent, 2026-12-19; Nick to
 confirm". When Nick answers a question (through a `00xx` ticket and the
 `ask-nick` skill), the file gets `Decided: <date>`, `Source: ticket NNNN` and
@@ -40,10 +41,10 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | The skill roster: every skill id, the 31 pages in 8 groups, the phases | [`roster.md`](roster.md) | 0301, 0222 | Cuts, merges and three new skills **decided** 2026-12-22 (0222); the rest proposed |
 | Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, tool skills, the 7 characteristics, all 31 skill pages | [`skills.md`](skills.md) | 0222 + to file (00xx) | §5.1 and §5.2 **decided** 2026-12-22 (0222); the rest proposed |
 | Quality (QL): materials, averaged stacks, upgrading, wear, rarity | [`quality.md`](quality.md) | 0220, 0231 (upgrading and wear) + to file | Proposed, Nick to confirm; §5 and §6 **decided** 2026-12-22 |
-| Actions and time: timers, success chance, Familiarity, work orders, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01) + to file | Proposed, Nick to confirm |
-| Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | to file (00xx) | Proposed, Nick to confirm |
-| Combat: idle auto-combat, fight modes, focus, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04) + to file | Proposed, Nick to confirm |
-| Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | to file (00xx) | Proposed, Nick to confirm |
+| Actions and time: timers, success chance, Familiarity, work orders, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01), 0212, 0224 + to file | No stamina or hunger **decided** 2026-12-21 (0212); Rested's +50% for up to 8 hours **decided** 2026-12-22 (0224); the rest proposed |
+| Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | 0214, 0217, 0224 + to file (00xx) | Three coins (0224), the pantry (0217) and the free crude tools (0214) **decided** 2026-12-22; the rest proposed |
+| Combat: idle auto-combat, fight modes, focus, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04), 0219 + to file | The sword and shield a new player starts with **decided** 2026-12-22 (0219); the rest proposed |
+| Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | 0212, 0215 + to file (00xx) | Food only adds, the four food values (0212) and finding recipes (0215) **decided**; the numbers proposed |
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
 | The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07), 0010 + to file | Proposed, Nick to confirm; §5 Controls (mouse only) **decided** 2026-12-20 (0010) |
 | The look: materials, palette, letters, light, motion, the kit | [`look.md`](look.md) | 0504 | Proposed, Nick to confirm |

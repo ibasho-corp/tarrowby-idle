@@ -43,7 +43,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 11 | **Saves**: a string-keyed `SaveFile` RON envelope (`version`, `made`, wall times, hash, `WorldDto`, orphans); migrations are `ron::Value -> ron::Value` steps; renames are content data. Storage keys `save_auto`, `save_prev`, `save_head` per engine profile. |
 | 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
-| 14 | **Console 960×540 logical px at 6×12 cells (160×45)**, Terminus 12, `scale: integer` (1080p = crisp 2×, 4K = 4×). Proved by `frame-png` in its ticket; fallback `ConsoleSpec::text(160, 45)` 1280×720 with `scale: fit`. |
+| 14 | **Console 1280×720 logical px at 8×16 cells**: `CONSOLE = ConsoleSpec::text(160, 45)`, Terminus 16, `scale: integer`. This is the fallback 0401 took; 960×540 at 6×12 cells (Terminus 12) waits for ticket 0003's answer and its font. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); every screen paints with `skin::of(&ctx.game)` (0503): `PictureSkin` wraps `GlyphSkin` and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
 | 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, wheel); a header Menu button replaces Cancel and opens the game's own menu ([ADR-0012](adr/0012-the-menu-button-opens-the-games-own-menu.md)); the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
 | 17 | **Parallel build by stubs.** Ticket 0201 declares every module file, every `Command`/`Event` sub-enum, every `World` part, every `Pack` kind and every time hook as compiling stubs. Later tickets edit only their own files. |
@@ -201,12 +201,13 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 `crates/game/examples/`: `tools.rs` (scaffold), `balance.rs` (bots runner, 0601), `import.rs`
 (CSV/TSV → RON drafts into `private/files/content/`, T26).
 
-`crates/game/files/`: `en.ron`, `keymap.ron`, `palette.ron`, `font/` (Terminus 12 atlas),
-`audio.ron`, `sfx/`, `content/**` (public stand-ins), `skin/glyphs.ron`, `skin/icons.ron`
+`crates/game/files/`: `en.ron`, `keymap.ron`, `palette.ron`, `font/` (Terminus 16 atlas),
+`audio.ron`, `sfx/`, `content/**` (the tuning, tree, shops, materials and creatures the
+game plays with; most items, actions and texts are private), `skin/glyphs.ron`, `skin/icons.ron`
 (empty public; real one private).
 
-`crates/game/tests/`: `views/*.ron` goldens, `harness_*.rs` pointer tests,
-`title_once.rs`, `content_loads.rs`, `no_private_quotes.rs`.
+`crates/game/tests/`: `it/*.rs` pointer tests through the Harness, `demo.rs` (the slice from
+end to end), `upgrade.rs`, `views/*.ron` and `looks/` goldens.
 
 ---
 
@@ -263,7 +264,7 @@ Command::CatchUp { steps: u32 }   // simulates up to `steps` of the open run
 
 | When | Credit |
 |---|---|
-| A save loads | `now_ms - saved_at_ms` (clock going back → 0; `newest_wall_ms` guards a rewound clock) → `Away` |
+| A save loads | `now_ms - saved_at_ms` (clock going back → 0; back by more than ten minutes, it was put right, and time counts from now) → `Away` |
 | Each frame | `owed_ms += (now_ms - last_ms) - ticks*1000/60` (saturating). Whole seconds of `owed` below 60 s become extra steps in this frame's `Advance`; 60 s or more becomes an `Away` |
 | Resume, a hidden tab, a laptop asleep, a dragged window, a pushed engine screen (Options, Keys, Pause) | all fall out of the per-frame rule above: the next frame sees the gap |
 
@@ -860,7 +861,7 @@ eff  = skill
      + tool_skill / tuning.tool_skill_divisor             (10)
      + tool_bonus(tool QL)                                Curve
      + char_bonus(linked characteristic, primary)         Curve: 0 at 10, +2 at 40, +5 at 100 [tune]
-     + fam_bonus(familiarity level)                       Curve: up to +2 [tune]
+     + fam_bonus(familiarity level)                       Curve: up to +5 [tune]
      + Mods.value(Effective(skill))                       rarity, enchants, stations, tracks
 margin = eff - difficulty(action, material, target QL)    i64 micro-points
 chance = Mods(Chance) over tuning.success.at(margin), clamped [1%, 99%] unless never_fails
@@ -993,12 +994,12 @@ target nobody reads yet waits for its system.
 ### 10.3 Rarity sparks (`rarity.rs`)
 
 ```rust
-pub struct RarityClock { pub next: Countdown /* active-work steps to the next spark */, pub open: Countdown /* 15 s window */ }
+pub struct RarityClock { pub next: Countdown /* active-work steps to the next spark */, pub open: Countdown /* the window, its length to set */ }
 ```
 
 `next` elapses only while `Activity::Working` (fast actions don't farm sparks, as in Wurm); its
-length is drawn from `rng.rarity` through `tuning.rarity.gap` (an inverse-CDF curve, mean 1 h
-[tune]). In an open window the next `rarity: true` completion rolls `d[2]` against nested
+length is drawn from `rng.rarity` through `tuning.rarity.gap` (an inverse-CDF curve, mean 3 h,
+`quality.md` §7 [tune]). In an open window the next `rarity: true` completion rolls `d[2]` against nested
 thresholds (rare; supreme 1/30 of those; fantastic 1/30 of those [tune]) and closes the window.
 Effects: output marked; what each tier gives is to set (`quality.md` §7). UI: "Spark" (ours, not Wurm's phrase).
 
@@ -1265,7 +1266,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     ]),
 ])
 
-// tuning/core.ron  (stand-ins; the private overlay holds the tuned curves)
+// tuning/core.ron  (the game's own numbers; no private file replaces them today)
 (tuning: [Core((
     success:       [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],
     chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
@@ -1313,7 +1314,7 @@ pub struct SaveFile {
     pub version: u32,
     pub made: Made,                    // engine stamp: game id + version + content fingerprint (recorded, not enforced)
     pub saved_at_ms: u64,              // wall time from the game's clock: never in World, never hashed
-    pub newest_wall_ms: u64,           // the largest wall time ever seen (a clock set back credits 0)
+    pub newest_wall_ms: u64,           // the newest wall time the world was credited to
     pub hash: u64,                     // state_hash(world DTO) when written: a mismatch marks the save "edited"
     pub world: dto::WorldDto,          // every dense id replaced by its string id
     pub orphans: BTreeMap<String, String>,  // "kind:id" -> the RON of a row this content doesn't know
@@ -1352,7 +1353,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (85 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (84 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1360,8 +1361,10 @@ Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`)
 | Key | Holds |
 |---|---|
 | `save_auto` | the live `SaveFile` |
-| `save_prev` | the previous good save: before a write, every 10 min of play (and whenever it is missing), the save being replaced becomes it if it reads |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited }` for the title's Continue row (`doing`: the action's id; the title writes the line) |
+| `save_prev` | the previous good save: at a session's first write, every 10 min of play and whenever it is missing, the save being replaced becomes it if it reads |
+| `save_kept` | the last save replaced that this build couldn't read (a later version's, or a damaged one), as it was |
+| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241) |
+| `screens` | the player's, for every world: notifications off, groups folded, less movement |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
 `Sell` of a locked-worth stack, `Track(Choose)`, in the `on_system` hook on `Suspend`,
@@ -1456,15 +1459,15 @@ so `play.ron` reads `/scene/data/...`. Cheat channels (tools builds only), read 
 
 ```rust
 // lib.rs
-pub const CONSOLE: ConsoleSpec = ConsoleSpec { cols: 160, rows: 45, cell_w: 6, cell_h: 12 };   // 960 x 540
-// shuyi.ron targets: "desktop"/"web": (frame: (960, 540), scale: integer, text_px: 12)
-// font: files-src/ter-u12n.bdf (+ ter-u12b bold) baked by `cargo shuyi font-atlas`
+pub const CONSOLE: ConsoleSpec = ConsoleSpec::text(160, 45);   // 8 x 16 cells: 1280 x 720
+// shuyi.ron targets: "desktop"/"web": (frame: (1280, 720), scale: integer, text_px: 16)
+// font: files-src/ter-u16n.bdf baked by `cargo shuyi font-atlas`
 ```
 
 `required_glyphs` stays inside Terminus's repertoire (ASCII, box drawing, blocks, arrows already
 listed); star ratings, locks and badges are pixel pips and `Overlay`s, never glyphs the atlas
-lacks. Fallback if 0401's frame-png proof fails: `ConsoleSpec::text(160, 45)` (1280×720), `scale: fit`,
-same cell layout.
+lacks. The first plan, 960×540 at 6×12 cells, waits for ticket 0003's answer: the layout reads the
+buffer's size, so it is this line, the targets and the font.
 
 ```rust
 // shell/layout.rs (integer; named so engine 2329 can replace it)
@@ -1490,15 +1493,15 @@ row 44 └ Craft/ Spirit┴ HINT  click to start or stop · right-click an item 
 ```
 
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
-  once a hosted skill has an unlocked action (≈9 rows at start, 30 at the end); the row shows the
+  once a hosted skill has an unlocked action (≈9 rows at start, 31 at the end); the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
   Bank, Pantry, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
   page in its group, shown always, as are the skill sheets; the combat page shows once an area
   can be entered); footer: Brawn/Craft/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
-- Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
-  strip** (visible on every page): action, pixel progress bar, time left, spark marker,
-  the meal, Rested, favor when a follower; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
+- Header (4 rows, `layout.rs` `HEADER_ROWS`): the **active strip** (visible on every page): action,
+  pixel progress bar, Stop; the meal, Rested, coins, bank slots; later a spark marker, and favor
+  when a follower. The page's title and its skill with 6 decimals are in the page's head; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
 - Hint row: what a click does on the hit under the pointer, in words; it names no key (ADR-0011).
   *Superseded 2026-12-20:* "Help row: keys named through `{Action}` spans, never literal."
 - Modals: a centred framed box over the dimmed page area; sidebar and header stay live.
@@ -1625,10 +1628,10 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 
 ### 13.8 Title, toasts, the away card
 
-- Title: Continue (when `save_head` exists, with its summary line), New game (seed from the clock,
+- Title: Continue (when there is a save, readable or not, with `save_head`'s line), New game (seed from the clock,
   or fixed under tools; over a save it asks first, its answers to click), Quit where `ctx.platform.can_quit()`. No Options row: the engine's Options screen is left only by a key; volume and fullscreen are on the Settings page. Its text writes `{game}`.
 - Toasts: merged by key within 60 frames ("+7 birch log QL 31.2"), life 180 frames (600 for Rare,
-  CantRestore), at most 5, each kind can be turned off; floaters "+0.022230" rise over the active card.
+  CantRestore), at most 2 shown (`MAX_TOASTS`), each kind can be turned off; floaters "+0.022230" rise over the active card.
   Ages count ticks (a look, not a rule).
 - Away card (our title, "While you were away"): during catch-up a bar (`done / total`); after, the
   report: time away and simulated, what ran and when/why it stopped, per-skill before→after with
@@ -1657,7 +1660,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Firemaking | Refining | Workbench | firemaking, charcoal_burning | M2 |
 | Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
-| Fibrecraft (shown as Ropemaking) | Refining | Workbench | ropemaking | M2 |
+| Ropemaking | Refining | Workbench | ropemaking | M2 |
 | Carpentry | Crafting | Workbench | carpentry, joinery, boatbuilding | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowyery, fletching | M2 |
 | Smithing | Crafting | Workbench | smithing, metallurgy, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
@@ -1691,17 +1694,17 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Unit | `rules/src/**` | `mul_div`/`apply_mults` edges; every `parse_*` round trip and refusal (`"1.2345678"` at 6, `"1e3"`, a RON float, `"0s"`); `Curve::at` on every segment and both ends; each formula of §9 as a worked-example golden on `fixtures::tiny()`; stack average; tool pick; renames; priests refused Improve |
 | Frozen draws | `rules/tests/luck.rs` | first 200 outputs of `ppb_hit`, `span`, `pick_weighted`, the spark gap on 3 seeds as constants |
 | Properties (proptest, `PROPTEST_RNG_SEED=150` in CI) | `rules/tests/props/*.rs` | **split invariance** (any partition of N ≤ 2,000,000 steps into `Advance`s = one `Advance(N)`, same hash); **away = live** (`Away(N/60)` + random `CatchUp` slices = `Advance(N)`, `away` aside, N/60 ≤ cap); **sink invariance** (`VecSink` vs `AwayReport` same hash); **save round trip** (`from_text(to_text(w))` hash = `w` hash; `to_text` a fixed point); **conservation** (start + produced + bought = end + consumed + sold + eaten, per item); **monotonic** (more skill or tool QL never lowers chance, QL target or speed); **bounds** (skills ≤ 100, QL in [1, 100], stamina in [0, 100], debug overflow checks on); **refusal is pure** (`Err` leaves the hash unchanged); **report adds up** (`AwayReport` totals = `Stats` deltas) |
-| Content | `rules/tests/content.rs`, `game/tests/content_loads.rs` | one minimal bad file per error kind, each reported with file and line; the present packs (public, or private when checked out) build with no errors |
+| Content | `rules/tests/content.rs`, `game/tests/it/*.rs` | one minimal bad file per error kind, each reported with file and line; the present packs (public, or private when checked out) build with no errors |
 | Golden saves | `rules/tests/saves/v<N>_*.ron` | each loads and migrates in every later version to a known hash |
 | Soak | `rules/tests/soak.rs` | 200 random `legal_commands`, save and reload after each, hash equal (engine 2527 replaces it) |
 | View snapshots | `game/tests/views/*.ron` | `ShellView` per page for fixture worlds as RON goldens (`UPDATE_VIEWS=1`); tests never read cells |
-| Harness input | `game/tests/harness_*.rs` | click a sidebar row opens the page; click a card sends `Start`; shift-click sells in bulk; right-click opens the item menu; a click outside a modal closes it; the Menu button opens `pause`; no test walks by keys (ADR-0011) |
+| Harness input | `game/tests/it/*.rs`, `demo.rs`, `upgrade.rs` | click a sidebar row opens the page; click a card sends `Start`; right-click opens the item menu; a click outside a modal closes it; the Menu button opens `pause`; no test walks by keys (ADR-0011) |
 | Look | `frame-png` goldens | one per page, glyph skin, public files only; the only tests that read cells |
 | `play.ron` | repo root | title opens; New game opens `shell`; clicking the first card starts it (`/scene/data/header/active`; a click step needs engine 3472, a tools-only debug channel until then); `wait(20)` then the bank holds a log; `cheat_away_1h` then the away card shows a report; the Menu button opens `pause`; each M1 page opens. Waits ≤ 30 s; long behaviour is in rules tests |
-| Title once | `game/tests/title_once.rs` | `shuyi.ron` `web.title == app.name`; no tracked file outside `shuyi.ron`, `app_info.rs`, `Cargo.lock` holds the literal title |
-| Leaks | `game/tests/no_private_quotes.rs` | with `private/` present, no tracked file equals or quotes a 60-char run of a private `content/**` or `text/**` file (engine `check-leaks` reads neither) |
+| Title once | `rules/tests/content.rs` | the content refuses the title; the check over the whole repository is not written |
+| Leaks | not written (ticket 0522) | with `private/` present, no tracked file equals or quotes a 60-char run of a private `content/**` or `text/**` file (engine `check-leaks` reads neither) |
 | Bots and pacing | `rules/src/bots.rs`, `examples/balance.rs` | personas `Focused(skill)`, `Chain(item)`, `Improver(skill)`, `Fighter(area)`, `Casual` (2 h live, 22 h away) deciding every 10 simulated minutes; measures `t_skill_<id>_<20/50/70/90>`, `t_first_<item>`, `coins_per_h`, `stops_per_day`; p10/p50/p90 against `balance/targets.ron` (public stand-in; private bands); PR smoke (2 tries, 50 h), weekly full run |
-| Bench | `cargo shuyi bench` | `away_24h_gather` ≤ 250 ms, `away_24h_combat` ≤ 600 ms, `live_frame_idle` ≤ 5 µs, `save_maxed` ≤ 20 ms (native release); wasm measured, slice size adjusted |
+| Bench | `game/examples/speed.rs`, by wall time and by hand; `cargo shuyi bench` with ticket 0604 | `away_24h_gather` ≤ 250 ms, `away_24h_combat` ≤ 600 ms, `live_frame_idle` ≤ 5 µs, `save_maxed` ≤ 20 ms (native release); wasm measured, slice size adjusted |
 
 Gates per AGENTS.md: `cargo fmt --all --check`, `cargo shuyi lint` (fence + keys), clippy and
 tests of touched crates, `cargo shuyi verify`. `verify --complete` stays out of CI until the ship
@@ -1742,11 +1745,11 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Short path can't bake a game's own kinds | 3811; **P17** | parse RON at start; bench start-up with full private content | P17 |
 | Icon sheets without metadata | 1123, 2274, 3850; **P18** | `skin/icons.ron` describes each grid sheet (cell, origin, gap) and names a cell per icon id (0501) | 3850 |
 | Smaller icon sizes | **P19** | 16 px art at 1x, 32 px at 2x only | P19 |
-| `check-leaks` ignores data tables/packs | 3784, 4012; **P20** | `no_private_quotes.rs` | P20 |
+| `check-leaks` ignores data tables/packs | 3784, 4012; **P20** | nothing yet: no check reads them | P20 |
 | `.xlsx` player sheets | **P21** | export to CSV by hand into `private/library/`; `examples/import.rs` | P21 |
 | Copying picked art from bought packs | **P22** | by hand into the private repo with credits rows | P22 |
 | Layout, widget contract, scroll, tabs, tooltips, toasts, floating text | 2329, 3230, 3234, 3266, 4102, 3277 | `shell/layout.rs`, `ListCursor` windows, shell tooltips and toasts | those land |
-| UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 960×540 integer, `fit` as the player's option | 3231 / 2376 |
+| UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 1280×720 integer, `fit` as the player's option | 3231 / 2376 |
 | Short path reads English from one `en.ron` only | **new** ("a language pack in several files on the short path, each replaceable by the private layer, read by check-text and lang-status") | content text in `content/text/en/*.ron` loaded by `Own`, passed as `Arg::Text` | the new ticket |
 | `play.ron` has no pointer step (a mouse-only game, ADR-0011) | 3472 | the `click_` debug channels: each click named reaches the shell as the pointer's (tickets 0404, 0408) | 3472 |
 | `play.ron` can't pass time without frames | 3469 (until step) partly; **new** if P1 doesn't add a time-passing script step | `cheat_away_1h` debug channel | a script time step |
@@ -1768,18 +1771,18 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
   card and pill look) are not used.
 - Wurmpedia-derived tables and anything imported from player sheets go to the private repository
   only (`examples/import.rs`, renamed, checked against `tests/deny.ron`); structure may follow a sheet,
-  every name, number and combination is our own. The public repo holds stand-ins with invented
-  numbers.
+  every name, number and combination is our own. The public repo's tuning, tree, shops, materials and
+  creatures are our own numbers, and the ones the game plays with.
 
 ## 17. Defaults for open design questions (design tickets 0002-0009)
 
 | Id | Ticket | Question | Default used until answered |
 |---|---|---|---|
 | D01 | 0002 | Offline cap; Rested cap and accrual | 12 h; 8 h at +50% (decided 2026-12-22, 0224); 1 min Rested per 6 min beyond the cap, bed required |
-| D02 | 0003 | Console and scale | 960×540 at 6×12, integer (fallback 1280×720 fit) |
+| D02 | 0003 | Console and scale | 1280×720 at 8×16, integer (960×540 at 6×12 waits for the answer) |
 | D03 | 0004 | Ordination: priests can't improve | strict Wurm rule |
 | D04 | 0005 | Death's cost | gear wear only, coins and items kept |
 | D05 | 0006 | One character or a household | one character per engine profile |
 | D06 | 0007 | Final `app.id`/`storage` and title | decided: `com.ibasho.tarrowby`, `tarrowby`, "Tarrowby Idle" |
-| D07 | 0008 | Art family | Raven Fantasy (itch-art §2 #1) via the picture skin; glyph skin until it lands |
+| D07 | 0008 | Art family | decided: Raven Fantasy, in the game since 0502 |
 | D08 | 0009 | Novice curve (`2x - x²/100` below 20) | off |

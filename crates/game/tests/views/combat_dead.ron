@@ -32,24 +32,24 @@
             ],
         ),
     ],
-    any: "Any foe",
-    share_label: "chance to meet",
+    any: "Fight any",
+    share_label: "Chance to appear",
     tips: [
         ((
             id: "skill.fighting",
             ink: None,
-        ), "Pick a foe to start. You fight automatically."),
+        ), "Pick a creature. You fight automatically."),
         ((
             id: "char.endurance",
             ink: None,
-        ), "You flee before you die. Wounds heal over time."),
+        ), "You flee when badly wounded. Wounds heal over time."),
         ((
             id: "item.pelt",
             ink: None,
         ), "Loot goes straight to your bank or pantry."),
     ],
     wounds_label: "Wounds",
-    swing_label: "Swing",
+    swing_label: "Attack time",
     slain: "Defeated",
     you: (
         title: "You",
@@ -71,15 +71,15 @@
         figure: "you.hatchet",
         facts: [
             (
-                label: "Deals",
+                label: "Damage",
                 value: "1.4-4.2",
             ),
             (
-                label: "Swing",
+                label: "Speed",
                 value: "3.0s",
             ),
             (
-                label: "Flees at",
+                label: "Flee at",
                 value: "70.00",
             ),
         ],
@@ -95,7 +95,7 @@
     able: false,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
-    idle: "Pick a creature, or click Any foe",
+    idle: "Pick a creature to fight",
     flee: (
         label: "Flee",
         enabled: false,

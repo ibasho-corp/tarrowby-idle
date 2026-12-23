@@ -36,6 +36,8 @@ pub struct UiState {
     pub grab: Option<Grab>,
     /// The rows the sidebar is scrolled by.
     pub sidebar_scroll: u16,
+    /// Whether the player wants less movement.
+    pub still: bool,
     /// The sidebar groups folded shut, by id.
     pub folded: BTreeSet<String>,
     /// Each page's list scrolled by rows.
@@ -94,6 +96,7 @@ impl UiState {
             held: false,
             grab: None,
             sidebar_scroll: 0,
+            still: false,
             folded: BTreeSet::new(),
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),

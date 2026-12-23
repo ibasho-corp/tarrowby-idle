@@ -260,7 +260,8 @@ pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<(Mult, StackKey)> = None;
     for (key, stack) in &world.bank.stacks {
-        if stack.count == 0 || !world.body.auto_eat.contains(&key.item) || used(key.item) {
+        let unfit = stack.count == 0 || stack.locked;
+        if unfit || !world.body.auto_eat.contains(&key.item) || used(key.item) {
             continue;
         }
         let Some(food) = &sim.content.items.get(key.item).food else {

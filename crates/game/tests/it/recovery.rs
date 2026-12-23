@@ -48,7 +48,7 @@ fn buy(sim: &mut Sim, name: &str) -> bool {
 }
 
 /// Works `name` up to `count` times (rests included) until it stops,
-/// with a crude tool of each kind.
+/// with a basic tool of each kind.
 fn work(sim: &mut Sim, name: &str, count: u32) {
     for tool in CRUDE {
         assert!(sim.world.bank.owns(item(sim, tool)) || buy(sim, tool));

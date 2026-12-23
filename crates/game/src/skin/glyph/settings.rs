@@ -8,7 +8,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use crate::pages::settings::{
-    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, OPEN_FOLDER, SettingsView,
+    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, OPEN_FOLDER, STILL, SettingsView,
     VolumePart, VolumeRow, part_item,
 };
 use crate::shell::layout::Region;
@@ -71,19 +71,24 @@ fn left(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
         kit.text(Face::Note, &words, r.x, y, Ink::Tan);
     }
     y += S3 + S4;
-    if let Some(full) = &view.fullscreen {
-        y = part(kit, &view.display_title, r, y);
-        let words = (full.label.as_str(), full.state.as_str());
-        switch(kit, words, full.on, FULLSCREEN, (r, y));
-        y += SWITCH.0 + S3;
+    y = part(kit, &view.display_title, r, y);
+    let full = view.fullscreen.iter().map(|full| (full, FULLSCREEN));
+    for (it, item) in full.chain([(&view.still, STILL)]) {
+        let words = (it.label.as_str(), it.state.as_str());
+        switch(kit, words, it.on, item, (r, y));
+        y += SWITCH.0;
     }
+    y += S3;
     y = part(kit, &view.credits_title, r, y);
     let end = push(kit, &view.credits, CREDITS, (r.x, y));
-    let note = Rect::new(end + S3, y, r.x + r.w - end - S3, BUTTON);
+    // The version at the far end of the line.
+    let version = kit.width(Face::Note, &view.version);
+    let room = r.x + r.w - version - S3 - end - S3;
+    let note = Rect::new(end + S3, y, room, BUTTON);
     let top = kit.middle(Face::Note, note);
     let words = kit.fitted(Face::Note, &view.credits_note, note.w);
     kit.text(Face::Note, &words, note.x, top, Ink::Dim);
-    kit.text(Face::Note, &view.version, r.x, y + BUTTON + S2, Ink::Dim);
+    kit.text_right(Face::Note, &view.version, r.x + r.w, top, Ink::Dim);
 }
 
 /// The save and the toasts, down `r`.

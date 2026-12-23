@@ -23,6 +23,7 @@ use crate::shell::state::UiState;
 use crate::text::Text;
 
 use super::search::SearchBox;
+use super::standing::Kept;
 use super::{action_name, item_name, running};
 
 /// The most recipes a tab has without the search and the filters.
@@ -152,6 +153,20 @@ pub struct BenchUi {
     pub pressed: Option<String>,
     /// Whether the list is to scroll to the recipe picked.
     pub reveal: bool,
+    /// What the search finds, kept while the same is looked for.
+    found: Kept<Looking, Vec<ActionId>>,
+    /// Which of the recipes can be made, kept while the player has and can
+    /// do the same.
+    able: Kept<Vec<ActionId>, BTreeSet<ActionId>>,
+}
+
+/// What a search looks for: its words, among these recipes, in a language.
+type Looking = (String, Vec<ActionId>, String);
+
+/// The search `query` among `actions` in `text`'s language.
+fn looking(actions: &[ActionId], query: &str, text: &Text<'_>) -> Looking {
+    let lang = text.ctx().effective_lang().to_string();
+    (query.to_owned(), actions.to_vec(), lang)
 }
 
 impl BenchUi {
@@ -262,7 +277,9 @@ pub fn kept(sim: &Sim, actions: &[ActionId], ui: &BenchUi, text: &Text<'_>) -> V
     }
     let content = &sim.content;
     let def = |action| content.actions.get(action);
-    let mut kept = search(content, actions, &ui.search.query, text);
+    let query = &ui.search.query;
+    let found = ui.found.get(&looking(actions, query, text), sim);
+    let mut kept = found.map_or_else(|| search(content, actions, query, text), Vec::clone);
     if let Some(kind) = ui.uses {
         kept.retain(|&a| uses(content, def(a), kind));
     }
@@ -275,7 +292,9 @@ pub fn kept(sim: &Sim, actions: &[ActionId], ui: &BenchUi, text: &Text<'_>) -> V
     }
     if ui.can_make {
         let run = running(sim).map(|(action, _)| action);
-        kept.retain(|&a| run == Some(a) || makeable(sim, a));
+        let able = ui.able.get(&actions.to_vec(), sim);
+        let can = |a| able.map_or_else(|| makeable(sim, a), |able| able.contains(&a));
+        kept.retain(|&a| run == Some(a) || can(a));
     }
     kept
 }
@@ -309,16 +328,31 @@ fn first_pick(sim: &Sim, actions: &[ActionId]) -> Option<ActionId> {
     run.or_else(best).or(first)
 }
 
+/// Before the page is built: works out what a long tab's search finds and
+/// what can be made, if anything they rest on changed.
+fn look(sim: &Sim, ui: &mut BenchUi, actions: &[ActionId], text: &Text<'_>) {
+    if actions.len() <= LONG {
+        return;
+    }
+    let query = &ui.search.query;
+    if !query.trim().is_empty() {
+        let asked = looking(actions, query, text);
+        ui.found
+            .keep(asked, sim, || search(&sim.content, actions, query, text));
+    }
+    if ui.can_make {
+        ui.able.keep(actions.to_vec(), sim, || {
+            let all = actions.iter().copied();
+            all.filter(|&a| makeable(sim, a)).collect()
+        });
+    }
+}
+
 /// Before the page is built: picks a recipe on a tab with none picked yet,
 /// and scrolls a list of `cells` rows of cells to the one picked when it
 /// is asked to.
 pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>, cells: i32) {
     let place = place(ui);
-    let new = !ui.bench.picked.contains_key(&place);
-    if !new && !ui.bench.reveal {
-        return;
-    }
-    ui.bench.reveal = false;
     let Some((_, page)) = super::page_of(sim, ui) else {
         return;
     };
@@ -326,6 +360,12 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>, cells: i32) {
     let Some((_, actions)) = tabs.get(super::shown_tab(ui, tabs.len())) else {
         return;
     };
+    look(sim, &mut ui.bench, actions, text);
+    let new = !ui.bench.picked.contains_key(&place);
+    if !new && !ui.bench.reveal {
+        return;
+    }
+    ui.bench.reveal = false;
     let id = |action| &sim.content.actions.get(action).id;
     if new && let Some(first) = first_pick(sim, actions) {
         ui.bench.picked.insert(place.clone(), id(first).clone());

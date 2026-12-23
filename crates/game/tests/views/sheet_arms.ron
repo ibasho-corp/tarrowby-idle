@@ -46,7 +46,7 @@
         ),
     ],
     about: "Each skill goes up as you use it.",
-    pick: "Click one to see where to train it.",
+    pick: "Click a skill to see where to train it.",
     next: [],
     next_title: "Not started yet: 0",
     held: {
@@ -104,7 +104,8 @@
         )),
         upgrade: "Upgrade",
         wear: ("Use in fights", "Used in fights"),
-        held_title: "You use",
+        held_title: Some("You use"),
+        better: None,
         rises_title: "Trained by",
         rises: [
             ((
@@ -119,10 +120,10 @@
     )),
     upkeep: (
         switch: (
-            label: "Keep my gear up as I work: on",
+            label: "Auto-repair: on",
             enabled: true,
             lit: true,
         ),
-        note: "Restores worn gear with lumps, planks or stones",
+        note: "Repairs use lumps, planks or stones",
     ),
 )
