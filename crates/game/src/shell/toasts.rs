@@ -1063,16 +1063,18 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
 fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let content = &sim.content;
     let name = |p: ProjectId| text.get(&format!("project.{}", content.projects.get(p).id));
+    // A station by the grade that stands, as its page names it.
+    let stands = |p| name(rules::projects::grade(content, &sim.world, p).map_or(p, |(top, _)| top));
     match *news {
         ProjectEvent::Built { project, .. } => Some(Part::Built(name(project))),
         ProjectEvent::Burnt {
             station,
             waits: true,
             ..
-        } => Some(Part::Waits(name(station))),
+        } => Some(Part::Waits(stands(station))),
         ProjectEvent::Out { station, fuel } => {
             let fuel = text.get(&format!("item.{}", content.items.get(fuel).id));
-            Some(Part::Out(name(station), fuel))
+            Some(Part::Out(stands(station), fuel))
         }
         ProjectEvent::Piece { .. } | ProjectEvent::Burnt { .. } => None,
     }
