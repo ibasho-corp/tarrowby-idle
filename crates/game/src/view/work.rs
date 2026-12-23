@@ -72,6 +72,10 @@ pub enum Motion {
     Quench,
     /// A hand rubs a thing with a cloth.
     Rub,
+    /// Hands shape clay on a turning wheel.
+    Throw,
+    /// A hammer drives a chisel into stone.
+    Chisel,
 }
 
 impl Motion {
@@ -84,12 +88,13 @@ impl Motion {
     // check-text: not player text, the content's ids
     pub fn of_step(id: &str) -> Motion {
         match id {
-            "heat" | "temper" => Motion::Heat,
+            "heat" | "temper" | "fire" => Motion::Heat,
             "file" => Motion::File,
             "quench" => Motion::Quench,
-            "polish" | "sand" | "oil" => Motion::Rub,
+            "polish" | "sand" | "oil" | "smooth" => Motion::Rub,
             "trim" => Motion::Saw,
             "pin" => Motion::Nail,
+            "pare" => Motion::Carve,
             // `patch`, and the steps of a trade still to come.
             _ => Motion::Fit,
         }
@@ -126,14 +131,18 @@ impl Motion {
             ("hot_food" | "dairy", _) if fire => Motion::Roast,
             ("hot_food", _) => Motion::Chop,
             ("dairy", _) => Motion::Churn,
+            (_, "stone_chisel") => Motion::Chisel,
+            ("shape", _) => Motion::Throw,
             (_, "carving_knife") => Motion::Carve,
             (_, "hammer") if fire => Motion::Forge,
             (_, "hammer") => Motion::Nail,
             ("jewelry" | "locks", "file") => Motion::File,
             ("smelt", _) => Motion::Smelt,
+            ("fires" | "charcoal" | "fire", _) if fire => Motion::Heat,
+            ("charcoal", _) => Motion::Heat,
             ("improve", _) if fire => Motion::Forge,
             ("improve", _) => Motion::Carve,
-            ("blacksmithing" | "mill", _) => Motion::Fit,
+            ("blacksmithing" | "mill" | "fires" | "masonry" | "stations", _) => Motion::Fit,
             _ => Motion::Swing,
         }
     }

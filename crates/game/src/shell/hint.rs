@@ -4,6 +4,7 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::BAND;
+use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::picks;
 use crate::pages::search::CLEAR_SEARCH;
@@ -158,6 +159,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Homestead(page) => homestead(over, page, text),
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
             let mine = over.item == crate::pages::veins::item::MINE;
             Some(text.get(if mine { "hint.mine_veins" } else { "hint.look" }))
@@ -176,6 +178,40 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the homestead.
+fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::homestead::item::{AGAIN, BUILD, CHOOSE, FUEL, NEED, ROOM};
+    if over.widget == widget::RECIPE.0 {
+        return Some(text.get("hint.station"));
+    }
+    let detail = page.detail.as_ref();
+    let detail = detail.filter(|_| over.widget == widget::HOMESTEAD.0)?;
+    let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
+    // check-text: not player text, text keys
+    let key = match over.item {
+        BUILD => match &detail.next {
+            Some(next) if next.progress.is_some() => "hint.stop",
+            Some(next) if next.button.enabled => "hint.home_build",
+            _ => return None,
+        },
+        AGAIN => "hint.home_again",
+        CHOOSE => "hint.home_choose",
+        FUEL => "hint.home_no_fire",
+        NEED.. => "hint.source",
+        ROOM.. => {
+            let rooms = detail.loads.as_ref().map(|l| &l.rooms);
+            let room = rooms.and_then(|rooms| rooms.get(at(ROOM)?));
+            if room.is_some_and(|room| room.bar.is_some()) {
+                "hint.home_unload"
+            } else {
+                "hint.home_take"
+            }
+        }
+        _ => "hint.home_fuel",
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on an Upgrade tab.
@@ -241,7 +277,10 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
 /// The hint of what is `over` on a list of recipes to find more of, or on a
 /// long one and round it.
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
-    use workbench::item::{CAN_MAKE, CLEAR, ORDER, SEARCH, TO_FIND, USES};
+    use workbench::item::{CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES};
+    if (over.widget, over.item) == (widget::BUTTON.0, LOAD_ONE) {
+        return Some(text.get("hint.load_one"));
+    }
     if (over.widget, over.item) == (widget::BUTTON.0, TO_FIND) {
         return Some(text.get("hint.to_find"));
     }

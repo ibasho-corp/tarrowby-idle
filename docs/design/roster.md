@@ -45,9 +45,9 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
 | Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good (ticket 0227) |
-| Refining | **Firemaking** | slice | Firemaking, Charcoal burning | Light and fuel the homestead's fires (forge, oven, kiln, smelter); build charcoal piles. Tabs: Fires / Charcoal pile  |
-| Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Masonry / Stone cutting |
-| Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, flasks, shingles. Tabs: Shape / Fire |
+| Refining | **Firemaking** | slice | Firemaking, Charcoal burning | Light and fuel the homestead's fires (forge, oven, kiln, smelter); build charcoal piles. Tabs: Fires / Charcoal  |
+| Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
+| Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
 | Refining | **Ropemaking** | p2 | Ropemaking | Plant fibre into rope and string |
 | Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery. Tabs: Bowyery / Fletching |

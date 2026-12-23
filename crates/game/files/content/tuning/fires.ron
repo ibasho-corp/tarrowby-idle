@@ -1,0 +1,7 @@
+// Fires in hearths (`crates/rules/src/fires.rs`): what has the tag of fuels
+// and no numbers of its own burns as a log. Stand-in numbers, invented.
+(tuning: [Fires((
+    tag: "fuel", heat: "4%", burns: "4m",
+    // Makes fuel last longer; work by a fire teaches it a share.
+    skill: "firemaking", share: "10%",
+))])

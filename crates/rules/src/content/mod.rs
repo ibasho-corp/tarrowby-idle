@@ -306,6 +306,7 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
             RawTuning::Faith(t) => tuning.faith = t.clone(),
             RawTuning::Farm(t) => tuning.farm = t.clone(),
             RawTuning::Ranch(t) => tuning.ranch = t.clone(),
+            RawTuning::Fires(t) => tuning.fires = t.clone(),
             RawTuning::Start(raw) => {
                 tuning.start = kinds::tuning::resolve_start(raw, &row.at, cx);
             }

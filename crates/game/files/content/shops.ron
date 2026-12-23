@@ -36,5 +36,6 @@
         (give: Item(item: "wild_egg", ql: "40"), price: "10c"),
         (give: Item(item: "crude_shortsword", ql: "5"), price: "0"),
         (give: Item(item: "crude_buckler", ql: "5"), price: "0"),
+        (give: Item(item: "crude_stone_chisel", ql: "5"), price: "0"),
     ]),
 ])

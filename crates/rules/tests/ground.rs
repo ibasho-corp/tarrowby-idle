@@ -279,6 +279,9 @@ fn a_load_burns_beside_other_work_and_goes_in_again() {
     give(&mut sim, "clay", 9, 40);
     give(&mut sim, "mud", 5, 40);
     give(&mut sim, "log_birch", 30, 40);
+    // A full load of four in its hour, three bricks each, a miss too.
+    let made = sim.plan(bricks, None).unwrap().made_per_hour_milli;
+    assert_eq!(made, 12_000);
     let by_hand = start("fire_brick", &sim, Until::Forever);
     assert_eq!(
         sim.check(&by_hand),
@@ -394,6 +397,15 @@ fn a_full_bank_keeps_a_load_waiting_and_loses_nothing() {
     sim.world.bank.slots += 2;
     run(&mut sim, &take);
     assert_eq!(held(&sim, "urn"), 3);
+    // Urns don't stack: more clay makes no more of them by itself.
+    sim.world.bank.slots += 2;
+    give(&mut sim, "clay", 5, 40);
+    run(
+        &mut sim,
+        &Command::Project(ProjectCmd::Load { action, units: 1 }),
+    );
+    pass(&mut sim, 7_200);
+    assert_eq!((held(&sim, "urn"), held(&sim, "clay")), (4, 4));
     assert_eq!(
         sim.check(&take),
         Err(Refusal::Rule(projects::REFUSED_NOTHING_THERE))

@@ -319,6 +319,7 @@ fn a_cook_is_sent_to_the_shop_for_fat_not_to_a_recipe_that_takes_it() {
     for (id, _) in content.skills.iter() {
         sim(&mut h).world.skills[usize::from(id.0)] = Pts::points(50);
     }
+    h.steps(1);
     on_smithing(&mut h, "Hatchet");
     let source = detail(&h).steps[2].source.clone().unwrap();
     assert_eq!(source.page, "shop");

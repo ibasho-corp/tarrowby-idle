@@ -22,7 +22,7 @@ use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
-    FiltersView, InputLine, MenuView, RecipeDetail, RecipeRow, USES, WorkbenchView, item,
+    FiltersView, InputLine, LoadView, MenuView, RecipeDetail, RecipeRow, USES, WorkbenchView, item,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
@@ -665,6 +665,56 @@ fn paint_rule(kit: &mut Kit<'_>, (low, high): (u32, u32), r: PxRect) {
     kit.fill(inside, Ink::Heat2);
 }
 
+/// How the recipe is loaded, over the foot `r` between `x` and `right`: the
+/// station and what is in it, how long that goes on, or what lacks; and the
+/// smaller button for one.
+// check-text: not a data name, the view's words in the player's language
+fn paint_load(
+    skin: &dyn Skin,
+    d: &RecipeDetail,
+    load: &LoadView,
+    r: PxRect,
+    (x, right): (i32, i32),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let mut kit = Kit::new(skin, look, buf);
+    let mut right = right;
+    if let Some(one) = &load.one {
+        let w = kit.button_width(&one.label).max(84);
+        let at = Rect::new(right - w, r.y + (r.h - BUTTON) / 2, w, BUTTON);
+        let press = if one.enabled {
+            Press::Quiet
+        } else {
+            Press::Off
+        };
+        kit.button(&one.label, at, press, (widget::BUTTON, item::LOAD_ONE));
+        right = at.x - S4;
+    }
+    let top = r.y + r.h / 2 - 28;
+    let state = kit.fitted(Face::Body, &load.state, right - x);
+    kit.text(Face::Body, &state, x, top, Ink::Tan);
+    let low = r.y + r.h / 2 + 2;
+    if let Some(bar) = &load.bar {
+        let left = kit.text_right(Face::Note, &bar.left, right, low, Ink::Tan) - S2;
+        let at = Rect::new(x, low + 5, left - x, METER);
+        kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
+    } else if let Some(why) = &d.locked {
+        let why = kit.fitted(Face::Body, why, right - x);
+        kit.text(Face::Body, &why, x, low, Ink::Danger);
+        if let Some((done, of)) = d.toward {
+            let end = x + kit.width(Face::Body, &why) + S3;
+            let at = Rect::new(end, low + 6, (right - end).max(0), METER);
+            kit.bar(at, done.into(), of.into(), Tone::Kept);
+        }
+    } else {
+        let fam = &d.plan.familiarity.text;
+        let end = kit.text(Face::Note, fam, x, low, Ink::Dim) + S3;
+        let miss = kit.fitted(Face::Note, &load.miss, right - end);
+        kit.text(Face::Note, &miss, end, low, Ink::Dim);
+    }
+}
+
 /// Where the recipe is worked, over `r`: its bar while it runs, else how
 /// familiar it is, or why it can't start; and the button.
 // check-text: not a data name, the view's words in the player's language
@@ -689,6 +739,10 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
     };
     kit.button(&d.button.label, button, press, (widget::BUTTON, 0));
     let (x, right) = (r.x + PAD, button.x - S4);
+    if let Some(load) = &d.load {
+        paint_load(skin, d, load, r, (x, right), look, buf);
+        return;
+    }
     let (top, bar) = (
         r.y + r.h / 2 - 28,
         Rect::new(x, r.y + r.h / 2 + 6, right - x, BAR),

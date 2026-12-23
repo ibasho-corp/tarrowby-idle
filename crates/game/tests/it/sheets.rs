@@ -678,6 +678,14 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         .collect();
     assert!(sheets.len() >= 2, "{sheets:?}");
     let mut to_come = 0;
+    // Every page a tool works on is open: a chisel's is the mason's.
+    let shell = h.screen_mut::<Shell>().expect("the shell");
+    let sim = &mut shell.session_mut().sim;
+    for id in ["digging", "mining"] {
+        let (skill, _) = sim.content.skills.find(id).expect(id);
+        sim.world.skills[usize::from(skill.0)] = rules::Pts::points(8);
+    }
+    h.steps(1);
     for id in &sheets {
         open(&mut h, id);
         let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {

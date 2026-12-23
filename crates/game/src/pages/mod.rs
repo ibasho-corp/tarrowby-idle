@@ -23,6 +23,7 @@ pub mod combat;
 pub mod food;
 pub mod gear;
 pub mod gear_facts;
+pub mod homestead;
 pub mod kitchen;
 pub mod picks;
 pub mod search;
@@ -285,6 +286,13 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         if !rules::kitchen::knows(content, &sim.world, id) {
             continue;
         }
+        // A project finished, or a grade under the one that stands.
+        let over = def
+            .project
+            .and_then(|p| rules::projects::barred(content, &sim.world, p));
+        if over.is_some() {
+            continue;
+        }
         let by_name = def
             .tab
             .as_ref()
@@ -332,11 +340,18 @@ pub fn layout(sim: &Sim, ui: &UiState) -> Option<PageLayout> {
 /// ripe, a load burnt with no room): its row of the sidebar has a mark. A
 /// page's system adds its own answer here, by the page's id.
 pub fn ready(sim: &Sim, page: &PageDef) -> bool {
-    match page.id.as_str() {
-        // Caskets to open.
-        "digging" => !sim.world.veins.caskets.held.is_empty(),
-        _ => false,
+    // Caskets to open.
+    // check-text: not player text, a page's id
+    if page.id == "digging" && !sim.world.veins.caskets.held.is_empty() {
+        return true;
     }
+    // A load of this page's work that is done and has no room.
+    let rooms = sim.world.projects.rooms.values();
+    let mut loads = rooms.flat_map(|r| r.loads.iter().flatten());
+    loads.any(|load| {
+        let skill = sim.content.actions.get(load.action).skill;
+        load.done && page.hosts.contains(&skill)
+    })
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.
@@ -660,6 +675,7 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
         Refusal::BankFull => text.get("pages.bank_full"),
         Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
         Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),
+        Refusal::Rule(rules::projects::REFUSED_ROOMS_FULL) => text.get("pages.station_full"),
         _ => text.get("pages.cannot"),
     }
 }
@@ -694,10 +710,16 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
         format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
     });
-    let (made, made_per_hour) = if ql.is_none() {
+    let (made, made_per_hour) = if ql.is_none() && def.project.is_none() {
         (String::new(), String::new())
     } else {
-        let n = plan.made_per_hour_milli / 1_000;
+        let n = if def.project.is_some() {
+            // The courses laid.
+            let hour = STEPS_PER_SECOND * 3_600 * u64::from(chance_ppb);
+            hour / u64::from(plan.steps).max(1) / u64::from(CHANCE_SCALE)
+        } else {
+            plan.made_per_hour_milli / 1_000
+        };
         let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
         let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
         (n, words)

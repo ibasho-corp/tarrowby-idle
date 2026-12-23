@@ -156,8 +156,19 @@ pub const VEINS: &str = "cheat_veins";
 // check-text: not player text, a debug channel's id
 pub const TREASURE: &str = "cheat_treasure";
 
+/// A homestead to look at: the first grade of every station and a hearth,
+/// half a stone forge, and plenty of all that stations take, burn and fire.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD: &str = "cheat_homestead";
+/// The last grade of every station.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_TOP: &str = "cheat_homestead_top";
+/// No slot free in the bank.
+// check-text: not player text, a debug channel's id
+pub const FULL_BANK: &str = "cheat_no_room";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 19] = [
+pub const ALL: [&str; 22] = [
     MIXED,
     VEINS,
     TREASURE,
@@ -177,6 +188,9 @@ pub const ALL: [&str; 19] = [
     LONG_LIST,
     FIND_ALL,
     INGREDIENTS,
+    HOMESTEAD,
+    HOMESTEAD_TOP,
+    FULL_BANK,
 ];
 
 /// How many recipes [`long_list`] gives a tab.
@@ -288,7 +302,7 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 12] = [
+const WIDGETS: [(&str, WidgetKey); 13] = [
     ("sidebar", widget::SIDEBAR),
     ("tab", widget::TAB),
     ("card", widget::CARD),
@@ -301,6 +315,7 @@ const WIDGETS: [(&str, WidgetKey); 12] = [
     ("creature", widget::CREATURE),
     ("header", widget::HEADER),
     ("scroll", widget::SCROLL),
+    ("home", widget::HOMESTEAD),
 ];
 
 /// A click of a click channel, not yet played.
@@ -662,6 +677,78 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     }
 }
 
+/// What [`HOMESTEAD`] and [`HOMESTEAD_TOP`] (`top`) do.
+fn homestead(sim: &mut Sim, top: bool) {
+    let content = Arc::clone(&sim.content);
+    let world = &mut sim.world;
+    world.bank.slots = world.bank.slots.max(300);
+    let built = Ql(40 * Ql::SCALE);
+    let grades = |of| {
+        let all = content.projects.iter();
+        let grades = all.filter_map(move |(id, def)| Some((def.station.as_ref()?, id)));
+        grades
+            .filter(move |(s, id)| s.of == of && *id != of)
+            .map(|(s, id)| (s.grade, id))
+    };
+    let mut items = std::collections::BTreeSet::new();
+    let mut parts: Vec<&Input> = Vec::new();
+    for (id, def) in content.projects.iter() {
+        let picked = if top {
+            grades(id).max()
+        } else {
+            // What stands from the start stays, but for the campfire.
+            let given = content.tuning.start.stations.iter().position(|&p| p == id);
+            grades(id).min().filter(|_| given.is_none_or(|n| n == 2))
+        };
+        if let Some((_, grade)) = picked {
+            world.projects.built.insert(grade, built);
+        }
+        parts.extend(def.parts.iter().flat_map(|part| &part.inputs));
+    }
+    let burns = content
+        .actions
+        .iter()
+        .filter(|(_, a)| a.kind == ActionKind::Burn);
+    parts.extend(burns.flat_map(|(_, a)| &a.inputs));
+    for input in parts {
+        match input {
+            Input::Item { item, .. } => items.insert(*item),
+            Input::Tag { tag, .. } => {
+                let of = content.items_with_tag.get(tag);
+                of.and_then(|of| of.first())
+                    .is_some_and(|&item| items.insert(item))
+            }
+        };
+    }
+    items.extend(
+        content
+            .items
+            .iter()
+            .filter(|(_, d)| d.fuel.is_some())
+            .map(|(i, _)| i),
+    );
+    for item in items {
+        world.grant(&content, item, 260, built);
+    }
+    let begun = grades_begun(&content);
+    if let Some((id, pieces)) = begun.filter(|_| !top) {
+        let done = pieces / 2;
+        let ql_sum = u64::from(done) * u64::from(built.0);
+        let going = rules::projects::Progress { done, ql_sum };
+        world.projects.going.insert(id, going);
+    }
+}
+
+/// The second grade of the first station given with one, and its pieces.
+fn grades_begun(content: &Content) -> Option<(rules::ProjectId, u32)> {
+    let forge = *content.tuning.start.stations.first()?;
+    let mut all = content.projects.iter();
+    all.find_map(|(id, def)| {
+        let station = def.station.as_ref()?;
+        (station.of == forge && station.grade == 2).then(|| (id, def.pieces()))
+    })
+}
+
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
@@ -674,6 +761,15 @@ pub fn run(session: &mut Session, id: &str) {
     if id == FIND_ALL {
         let hidden = session.sim.content.kitchen.hidden.iter().copied();
         session.sim.world.kitchen.learned = hidden.collect();
+        return;
+    }
+    if id == HOMESTEAD || id == HOMESTEAD_TOP {
+        homestead(&mut session.sim, id == HOMESTEAD_TOP);
+        return;
+    }
+    if id == FULL_BANK {
+        let used = session.sim.world.bank.used(&session.sim.content);
+        session.sim.world.bank.slots = used;
         return;
     }
     if id == INGREDIENTS {

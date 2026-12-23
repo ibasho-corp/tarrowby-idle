@@ -120,6 +120,10 @@
     "item.crude_cooking_pot.about": "For soups, stews, roasts and drinks.",
     "item.crude_quern": "Basic quern",
     "item.crude_quern.about": "A hand mill for flour, salt and spices.",
+    "item.stone_chisel": "Stone chisel",
+    "item.stone_chisel.about": "For cutting stone.",
+    "item.crude_stone_chisel": "Basic stone chisel",
+    "item.crude_stone_chisel.about": "For cutting stone.",
     "item.shortsword": "Shortsword",
     "item.shortsword.about": "A light sword for fighting.",
     "item.crude_shortsword": "Basic shortsword",
@@ -174,6 +178,7 @@
     "action.smith_fishing_spear": "Fishing spear",
     "action.smith_frying_pan": "Frying pan",
     "action.smith_cooking_pot": "Cooking pot",
+    "action.smith_stone_chisel": "Stone chisel",
     "action.assemble_hammer": "Hammer",
     "action.assemble_carving_knife": "Carving knife",
     "action.assemble_saw": "Saw",
@@ -216,8 +221,12 @@
 
     // Stations and the trader.
     "project.forge": "Forge",
+    "project.forge.about": "Metal is worked here.",
     "project.anvil": "Anvil",
     "project.campfire": "Campfire",
+    "project.campfire.about": "Food is cooked here.",
+    "project.charcoal_yard": "Charcoal yard",
+    "project.charcoal_yard.about": "Turns logs into charcoal while you do other work.",
     "shop.trader": "The lantern cart",
 
     // The woodland.

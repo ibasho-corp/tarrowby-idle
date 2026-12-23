@@ -512,13 +512,13 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
 const fn stroke(motion: Motion) -> Phrase {
     match motion {
         Motion::Fell => phrase::CHOP,
-        Motion::Mine => phrase::PICK,
+        Motion::Mine | Motion::Chisel => phrase::PICK,
         Motion::Pick => phrase::RUSTLE,
         Motion::Cut | Motion::Carve | Motion::Chop => phrase::CARVE,
         Motion::Dig | Motion::Grub => phrase::DIG,
         Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop | Motion::Pour => phrase::SPLASH,
         Motion::Pan | Motion::Pot | Motion::Roast => phrase::PAN,
-        Motion::Bake | Motion::Knead | Motion::Churn => phrase::DOUGH,
+        Motion::Bake | Motion::Knead | Motion::Churn | Motion::Throw => phrase::DOUGH,
         Motion::Mill => phrase::GRIND,
         Motion::Saw => phrase::SAW,
         Motion::Nail | Motion::Forge => phrase::ANVIL,

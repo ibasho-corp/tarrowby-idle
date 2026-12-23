@@ -179,6 +179,9 @@ made too (`economy.md` §2; a test).
 
 Priests: whether they can upgrade is ticket 0004's question, still open.
 
+**Clay** (Pottery 5, ticket 0337): pare (carving knife), smooth (grit), fire
+(fuel); restored with clay.
+
 **Later trades** (rows come with each trade; the kettle, the iron and the like
 come with them):
 
@@ -187,7 +190,6 @@ come with them):
 | Cloth | steam (kettle), darn (yarn), brush (brush), press (flat iron) |
 | Leather | scrape (scraper), stitch (sinew), grease (fat or oil), burnish (bone) |
 | Stone | score (punch), dress (maul), grind (grit), seal (fat or oil) |
-| Clay | pare (cutting wire), glaze (wood ash), fire (fuel) |
 
 ## 6. Wear, and getting back to the best
 
@@ -262,12 +264,12 @@ part an action in some skill. A station's QL is the average of its parts and
 scales its bonus. The slice starts with a campfire, a forge and anvil and a
 cooking pot already built.
 
-Proposed station bonuses [tune]:
+The hearth, the forge, the oven, the smelter, the kiln, the charcoal yard and
+the storehouse are in the game: [`stations.md`](stations.md) has their grades and
+what each gives. Proposed for the others [tune]:
 
 | Station | Bonus |
 |---|---|
-| Forge | needed to smelt and to smith; −10% smithing time at QL 50, −20% at 100; hot for 20 min per log (more with charcoal) |
-| Oven | needed to bake; +QL cap for baked food |
 | Loom, spinning wheel | needed for cloth |
 | Bed | allows Rested to build while away (see `actions-and-time.md`); bed QL raises the rate |
 | Altar | +prayer success, a faith bonus for your deity |

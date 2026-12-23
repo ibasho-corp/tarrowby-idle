@@ -96,6 +96,9 @@ pub fn paint(
         PageView::Shop(page) => {
             super::shop::paint(skin, page, view.scroll, &layout.page, look, buf);
         }
+        PageView::Homestead(page) => {
+            super::homestead::paint(skin, page, view.scroll, &body, look, buf);
+        }
         PageView::Combat(page) => super::combat::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
         PageView::Character(page) => {

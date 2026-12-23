@@ -74,6 +74,12 @@
     (id: "crude_quern", tags: ["tool"], material: "rock", weight: "18kg", value: "0", icon: "item.crude_quern",
      improve: ("stone", "blacksmithing"),
      tool: (kind: "quern")),
+    // The mason's (ticket 0338).
+    (id: "stone_chisel", tags: ["tool"], material: "iron", weight: "500g", value: "80c", icon: "item.stone_chisel",
+     tool: (kind: "stone_chisel", skill: "stone_chisel"), improve: ("metal", "blacksmithing")),
+    (id: "crude_stone_chisel", tags: ["tool"], material: "rock", weight: "600g", value: "0",
+     icon: "item.crude_stone_chisel", improve: ("stone", "blacksmithing"),
+     tool: (kind: "stone_chisel", skill: "stone_chisel")),
     // To fight with: the sword from the smith, the shield from the carpenter.
     (id: "shortsword", tags: ["weapon"], material: "iron", weight: "1.6kg", value: "1s 20c", icon: "item.shortsword",
      improve: ("metal", "blacksmithing"), keeps_rarity_of: "shortsword_blade",

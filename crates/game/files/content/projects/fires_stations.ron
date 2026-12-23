@@ -1,0 +1,8 @@
+// A better forge to build (ticket 0335). Stand-in, invented: the private
+// files have every station.
+(projects: [
+    (id: "forge_2", icon: "station.forge_2",
+     station: (of: "forge", grade: 2, heat: "10%",
+        helps: [(target: Speed(All), op: Pct("-0.4%")), (target: Effective(All), op: Add("0.1"))]),
+     parts: [(id: "course", pieces: 20, inputs: [Item(item: "rock_shard", count: 6)])]),
+])

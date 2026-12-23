@@ -173,6 +173,7 @@
         ),
         progress: None,
         active: false,
+        load: None,
     )),
     labels: (
         chance: "Success",

@@ -113,7 +113,7 @@
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "15"),
+                Is("/scene/data/page/Bank/used/0", "16"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
             ],
@@ -122,8 +122,8 @@
             name: "selling from the item menu pays",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "14"),
-                Is("/scene/data/header/bank/0", "14"),
+                Is("/scene/data/page/Bank/used/0", "15"),
+                Is("/scene/data/header/bank/0", "15"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
@@ -188,7 +188,7 @@
             steps: [act("Confirm"), debug("click_sidebar_mining__card_0"), wait(30.0), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "17"),
+                Is("/scene/data/header/bank/0", "18"),
             ],
         ),
         (
@@ -197,7 +197,7 @@
             expect: [
                 Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
                 Is("/scene/data/page/Workbench/detail/active", "true"),
-                Is("/scene/data/header/bank/0", "16"),
+                Is("/scene/data/header/bank/0", "17"),
             ],
         ),
         (
@@ -283,6 +283,41 @@
             expect: [
                 Is("/scene/data/header/active/action", "fell_birch"),
                 Is("/scene/data/page/Log/rows/1/text", "Hatchet is repaired to quality 27.00"),
+            ],
+        ),
+        // Ticket 0335: the homestead shows every station that stands, and a
+        // click picks what its fire burns.
+        (
+            name: "a fire is lit at the campfire",
+            steps: [act("Confirm"), debug("cheat_skill_50"), debug("cheat_homestead"), debug("click_sidebar_homestead__home_11"), wait(0.5)],
+            expect: [
+                Is("/scene/data/header/page", "homestead"),
+                Is("/scene/data/page/Homestead/trays/0/id", "campfire"),
+                Is("/scene/data/page/Homestead/detail/fire/fuels/1/lit", "true"),
+                Is("/scene/data/page/Homestead/detail/fire/burning", "null"),
+            ],
+        ),
+        (
+            name: "a better forge is built course by course",
+            steps: [act("Confirm"), debug("cheat_skill_50"), debug("cheat_homestead"), debug("click_sidebar_homestead__recipe_1__home_0"), wait(12.0)],
+            expect: [
+                Is("/scene/data/header/active/action", "raise_forge_2"),
+                Is("/scene/data/page/Homestead/detail/next/locked", "null"),
+            ],
+        ),
+        // Ticket 0336: a pile burns by itself, and the work under way goes on.
+        (
+            name: "a charcoal pile burns beside the work",
+            steps: [
+                act("Confirm"), debug("cheat_skill_50"), debug("cheat_homestead"), debug("click_card_0"),
+                debug("click_sidebar_firemaking__tab_1__recipe_1__button_0"), wait(1.0), debug("click_sidebar_firemaking__tab_0__recipe_1__button_0"),
+                wait(1.0), debug("click_sidebar_homestead__recipe_2"), wait(0.5),
+            ],
+            expect: [
+                Is("/scene/data/header/active/action", "fell_birch"),
+                Is("/scene/data/page/Homestead/trays/2/id", "charcoal_yard"),
+                Is("/scene/data/page/Homestead/detail/loads/again/lit", "true"),
+                Is("/scene/data/page/Homestead/detail/loads/rooms/0/button/label", "Take out"),
             ],
         ),
         // Ticket 0408: the header's Menu button opens the game's menu, and

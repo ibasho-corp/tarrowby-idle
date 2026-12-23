@@ -9,15 +9,18 @@
 //! but `CatchUp` with `Refusal::CatchingUp`, so live frames never
 //! interleave with away slices.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
-use crate::ids::{ActionId, CasketId, CharId, CreatureId, InstanceId, ItemId, SkillId, TagId};
+use crate::ids::{
+    ActionId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId,
+};
 use crate::mods::{self, Target};
+use crate::projects::ProjectEvent;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Rarity, StackKey};
@@ -114,6 +117,15 @@ pub struct AwayReport {
     /// The steps of trails done.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub trail_steps: u32,
+    /// The projects finished.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub built: BTreeSet<ProjectId>,
+    /// The loads that were done, by station.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub loads: BTreeMap<ProjectId, u32>,
+    /// The stations whose fire went out for want of fuel.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub went_out: BTreeSet<ProjectId>,
     /// `World.now` when the run opened.
     pub from: Steps,
     /// The time of the latest events, from the time loop.
@@ -196,6 +208,16 @@ impl Sink for AwayReport {
             }
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
+            }
+            Event::Project(ProjectEvent::Built { project, .. }) => {
+                self.built.insert(project);
+            }
+            Event::Project(ProjectEvent::Burnt { station, .. }) => {
+                let n = self.loads.entry(station).or_default();
+                *n = n.saturating_add(1);
+            }
+            Event::Project(ProjectEvent::Out { station, .. }) => {
+                self.went_out.insert(station);
             }
             // Skills and characteristics are read from the world after each
             // slice.

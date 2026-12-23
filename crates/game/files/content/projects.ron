@@ -1,7 +1,9 @@
-// The slice's stations, given by `tuning/start.ron` (the projects ticket
-// makes them buildable; until then only their ids exist).
+// The stations given by `tuning/start.ron`, as they stand at the start: a fire
+// in the campfire and the forge helps by 8% at most, and the charcoal yard
+// holds one pile. Better grades of them are projects of their own.
 (projects: [
     (id: "anvil"),
-    (id: "campfire"),
-    (id: "forge"),
+    (id: "campfire", icon: "station.campfire", station: (of: "campfire", heat: "8%")),
+    (id: "forge", icon: "station.forge", station: (of: "forge", heat: "8%")),
+    (id: "charcoal_yard", icon: "station.charcoal_yard", station: (of: "charcoal_yard", rooms: 1, room: 20)),
 ])

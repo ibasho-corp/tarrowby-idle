@@ -411,6 +411,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
             "item.crude_shortsword",
             "item.crude_shovel",
             "item.crude_sickle",
+            "item.crude_stone_chisel",
         ]
     );
     assert!(offers.iter().all(|o| o.enabled && o.ql == offers[0].ql));

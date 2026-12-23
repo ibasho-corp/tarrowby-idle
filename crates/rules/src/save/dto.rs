@@ -486,6 +486,15 @@ pub struct ReportDto {
     /// The steps of trails done.
     #[serde(default, skip_serializing_if = "is_default")]
     pub trail_steps: u32,
+    /// The projects finished, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub built: Vec<String>,
+    /// The loads that were done, by station id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub loads: BTreeMap<String, u32>,
+    /// The stations whose fire went out, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub went_out: Vec<String>,
     /// `World.now` when the run opened.
     pub from: u64,
     /// The time of the latest events.
@@ -1487,6 +1496,7 @@ impl SavePart for AwayReport {
             before: before.0,
             after: after.0,
         };
+        let project = |p: &ProjectId| content.projects.names.name(*p).to_owned();
         let action = |a: ActionId| content.actions.names.name(a).to_owned();
         ReportDto {
             credited: self.credited.0,
@@ -1558,6 +1568,9 @@ impl SavePart for AwayReport {
                 .map(|(c, n)| (content.caskets.names.name(*c).to_owned(), *n))
                 .collect(),
             trail_steps: self.trail_steps,
+            built: self.built.iter().map(project).collect(),
+            loads: self.loads.iter().map(|(p, n)| (project(p), *n)).collect(),
+            went_out: self.went_out.iter().map(project).collect(),
             from: self.from.0,
             at: self.at.0,
         }
@@ -1639,6 +1652,14 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
+        let built = dto.built.iter().filter_map(|p| load.project(p));
+        report.built = built.collect();
+        let loads = dto.loads.iter();
+        report.loads = loads
+            .filter_map(|(p, n)| Some((load.project(p)?, *n)))
+            .collect();
+        let went_out = dto.went_out.iter().filter_map(|p| load.project(p));
+        report.went_out = went_out.collect();
         for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
             *have = n;
         }

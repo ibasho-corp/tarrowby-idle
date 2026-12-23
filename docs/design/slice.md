@@ -20,6 +20,8 @@ it from end to end.
 | Forge fourteen weapons, eighteen pieces of armour and three shields in up to five metals; set stones in rings and necklaces; make locks and strongboxes | Smithing |
 | Wear armour and jewelry, and see what it all comes to | Gear |
 | Saw planks, carve handles and shafts, nail crates (Carpentry 5) and shields (6) together | Carpentry |
+| Shape clay and fire it in a kiln, cut stone, mix mortar and burn charcoal | Pottery, Masonry, Firemaking |
+| Build better hearths, forges, ovens, smelters and kilns, and pick what their fires burn | Homestead |
 | See the quality of everything made, and what sets it | every card and recipe |
 | Search, sort by tab, lock and sell what is held | Bank, Pantry |
 | Buy more bank slots, fat and kitchen foods; take a basic tool, sword or shield for nothing when they have none of its kind | Shop |

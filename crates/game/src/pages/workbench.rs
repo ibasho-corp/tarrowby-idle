@@ -17,7 +17,8 @@
 //! planned and in the view.
 
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::ids::TagId;
+use rules::ids::{ProjectId, TagId};
+use rules::projects::{self, ProjectCmd};
 use rules::refusal::Refusal;
 use rules::state::{Pick, Until};
 use rules::units::Ql;
@@ -29,10 +30,11 @@ use shuyi::ui::input::PointerInput;
 
 use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
+use super::homestead;
 use super::picks::{self, PickView};
 use super::{
-    Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text,
-    running, source, toward,
+    BarView, Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view,
+    refusal_text, running, source, toward,
 };
 use crate::fmt::Fmt;
 use crate::shell::Shell;
@@ -194,6 +196,30 @@ pub struct RecipeDetail {
     pub progress: Option<(u32, u32)>,
     /// Whether it is the action running.
     pub active: bool,
+    /// How it is loaded, for what goes on by itself in a station.
+    pub load: Option<LoadView>,
+    /// Whether it builds something: the work it interrupts goes on after it.
+    #[serde(skip)]
+    pub builds: bool,
+}
+
+/// How a recipe that goes on by itself is put in its station.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LoadView {
+    /// The station, and what is in it now.
+    pub state: String,
+    /// What a unit that misses comes out as.
+    pub miss: String,
+    /// The load of this recipe that is done first.
+    pub bar: Option<BarView>,
+    /// Loads as many as fit and are held; one of what doesn't stack.
+    pub all: ButtonView,
+    /// Loads one, where `all` loads more.
+    pub one: Option<ButtonView>,
+    /// Whether `all` is one unit.
+    #[serde(skip)]
+    pub single: bool,
 }
 
 /// A crafting page's body.
@@ -318,6 +344,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
 fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeRow {
     let def = sim.content.actions.get(id);
     let run = running(sim).filter(|(a, _)| *a == id);
+    // What burns in a station is the recipe running there.
+    let burns = sim.world.projects.rooms.values();
+    let burns = burns
+        .flat_map(|r| r.loads.iter().flatten())
+        .filter(|l| l.action == id && !l.done);
+    let burns = burns.min_by_key(|l| l.left.remaining());
+    let run = run.or_else(|| burns.map(|l| (id, (l.left.elapsed(), l.left.length()))));
     let why = plan.missing.first();
     RecipeRow {
         action: def.id.clone(),
@@ -423,7 +456,7 @@ fn filters(
 
 /// How many of the bank's units and instances `input` asks for that `pick`
 /// may take.
-fn held(sim: &Sim, input: &Input, pick: Pick) -> u64 {
+pub fn held(sim: &Sim, input: &Input, pick: Pick) -> u64 {
     let of = |&item: &rules::ItemId| picks::held(sim, item, pick);
     match input {
         Input::Item { item, .. } => of(item),
@@ -439,7 +472,7 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
     let content = &sim.content;
     let pick = sim.world.settings.pick(plan.action);
     let mut takes = plan.takes.iter().peekable();
-    def.inputs
+    projects::inputs(content, &sim.world, def)
         .iter()
         .map(|input| {
             let (count, fits): (u32, &dyn Fn(rules::ItemId) -> bool) = match input {
@@ -541,7 +574,12 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
         ql: fmt.ql(ql.0),
     };
     let mut parts = Vec::new();
-    if def.kind == ActionKind::Make {
+    if def.kind == ActionKind::Gather {
+        parts.push(part("bench.ql_skill", core.ql_from_skill.at(eff)));
+        if let Some(cap) = def.source_cap {
+            parts.push(part("bench.ql_source", cap));
+        }
+    } else {
         parts.push(part("bench.ql_skill", core.ql_cap_make.at(eff)));
         let units: u64 = plan.takes.iter().map(|t| u64::from(t.count)).sum();
         let sum: u64 = plan
@@ -560,18 +598,22 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             tool.ql.insert(0, '+');
             parts.push(tool);
         }
-    } else {
-        parts.push(part("bench.ql_skill", core.ql_from_skill.at(eff)));
-        if let Some(cap) = def.source_cap {
-            parts.push(part("bench.ql_source", cap));
-        }
     }
     parts
 }
 
 /// Whether `def` takes `item`, by itself or by its kind.
 pub fn takes(sim: &Sim, def: &ActionDef, item: rules::ItemId) -> bool {
-    def.uses_up(&sim.content, item)
+    let content = &sim.content;
+    let of = def.project.map(|p| content.projects.get(p));
+    let mut pieces = of.into_iter().flat_map(|p| &p.parts);
+    let built_of = pieces.any(|part| {
+        part.inputs.iter().any(|input| match input {
+            Input::Item { item: own, .. } => *own == item,
+            Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
+        })
+    });
+    built_of || def.uses_up(content, item)
 }
 
 /// The work that takes what `def` makes, in the pages' order.
@@ -628,6 +670,19 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         })
         .collect();
     let active = run.is_some();
+    let load = (def.kind == ActionKind::Burn).then(|| load_view(sim, id, text, fmt));
+    let makes = match def.project {
+        Some(project) => built_words(sim, project, plan, text, fmt),
+        None => makes,
+    };
+    let button = match &load {
+        Some(load) => load.all.clone(),
+        None => ButtonView {
+            label: text.get(if active { "pages.stop" } else { "pages.start" }),
+            enabled: active || locked.is_none(),
+            lit: true,
+        },
+    };
     RecipeDetail {
         id: id.0,
         action: def.id.clone(),
@@ -637,9 +692,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         inputs: inputs(sim, def, plan, text, fmt),
         plan: plan_view,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
-        station: def
-            .station
-            .map(|p| text.get(&format!("project.{}", content.projects.get(p).id))),
+        station: homestead::station_words(sim, def, text, fmt).filter(|_| load.is_none()),
         makes,
         food: def
             .outputs
@@ -650,34 +703,113 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             }),
         uses: uses(sim, def, text),
         pick: None,
-        button: ButtonView {
-            label: text.get(if active { "pages.stop" } else { "pages.start" }),
-            enabled: active || locked.is_none(),
-            lit: true,
-        },
+        button,
+        load,
+        builds: def.project.is_some(),
         locked,
         progress: run.map(|(_, p)| p),
         active,
     }
 }
 
-/// What a click on the detail's button asks: stop the recipe if it runs,
+/// How recipe `id` is loaded in its station.
+fn load_view(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> LoadView {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let def = content.actions.get(id);
+    let can = projects::loadable(sim, id);
+    let most = projects::most_units(sim, id);
+    let single = !projects::goes_again(content, id);
+    let units = if single { 1 } else { most.max(1) };
+    let button = |n: u32, lit: bool| ButtonView {
+        label: ctx.text_with("bench.load", &[("n", &n)]),
+        enabled: can.is_ok(),
+        lit,
+    };
+    let station = homestead::station_words(sim, def, text, fmt).unwrap_or_default();
+    let rooms = def.station.and_then(|p| sim.world.projects.rooms.get(&p));
+    let mut loads: Vec<_> = rooms.map_or_default(|r| r.loads.iter().flatten().collect());
+    loads.sort_by_key(|l| (l.done, l.left.remaining()));
+    let own = loads.iter().find(|l| l.action == id && !l.done);
+    let room = def
+        .station
+        .and_then(|p| projects::station(content, &sim.world, p))
+        .map_or(0, |s| s.room);
+    let state = match (own, loads.first()) {
+        (Some(load), _) => ctx.text_with(
+            "bench.load_own",
+            &[("station", &station), ("n", &load.units)],
+        ),
+        (None, Some(load)) if can == Err(Refusal::Rule(projects::REFUSED_ROOMS_FULL)) => {
+            if load.done {
+                ctx.text_with("bench.load_waits", &[("station", &station)])
+            } else {
+                let left = fmt.duration_steps(load.left.remaining().into());
+                ctx.text_with("bench.load_full", &[("station", &station), ("left", &left)])
+            }
+        }
+        _ => ctx.text_with("bench.load_room", &[("station", &station), ("room", &room)]),
+    };
+    LoadView {
+        state,
+        miss: text.get("bench.load_miss"),
+        bar: own.map(|load| BarView::of(load.left, fmt)),
+        all: button(units, true),
+        one: (units > 1).then(|| button(1, false)),
+        single,
+    }
+}
+
+/// How far a project is and what it gives once built, in words.
+fn built_words(
+    sim: &Sim,
+    project: ProjectId,
+    plan: &Plan,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<String> {
+    let def = sim.content.projects.get(project);
+    let going = sim.world.projects.going.get(&project);
+    let (done, all) = (going.map_or(0, |g| g.done), def.pieces());
+    let words = [("done", &done as _), ("all", &all as _)];
+    let far = text.ctx().text_with("home.pieces", &words);
+    let gives = homestead::gives(def, plan.ql.1, text, fmt);
+    std::iter::once(far).chain(gives).collect()
+}
+
+/// What a click on the detail's button asks: load the recipe if it goes on by
+/// itself; stop it if it runs,
 /// else start it unless it can't.
 pub fn press(view: &WorkbenchView) -> Vec<Intent> {
     let Some(detail) = &view.detail else {
         return Vec::new();
     };
+    if let Some(load) = &detail.load {
+        let units = u32::from(load.single);
+        return put_in(detail, load.all.enabled, units);
+    }
     if detail.active {
         vec![Intent::Run(Command::Stop)]
     } else if detail.button.enabled {
         vec![Intent::Run(Command::Start {
             action: ActionId(detail.id),
             target: None,
-            until: Until::Forever,
+            until: if detail.builds {
+                Until::Due
+            } else {
+                Until::Forever
+            },
         })]
     } else {
         Vec::new()
     }
+}
+
+/// Loads `units` (0: the most) of the recipe `detail` shows, if it can be.
+fn put_in(detail: &RecipeDetail, can: bool, units: u32) -> Vec<Intent> {
+    let action = ActionId(detail.id);
+    let load = Command::Project(ProjectCmd::Load { action, units });
+    can.then_some(Intent::Run(load)).into_iter().collect()
 }
 
 /// Where the `BUTTON` item `n` of the picked recipe goes: its `n - 1`th
@@ -717,6 +849,8 @@ pub mod item {
     /// How many recipes are still to find. 55 is the search's mark, 90 which
     /// quality is used ([`crate::pages::picks::ITEM`]).
     pub const TO_FIND: u32 = 56;
+    /// One unit in the station.
+    pub const LOAD_ONE: u32 = 57;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -793,6 +927,13 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
         // Its tab is the last.
         Some(n) if u32::try_from(n) == Ok(item::TO_FIND) => {
             intents.extend(u8::try_from(view.tabs.len().saturating_sub(1)).map(Intent::Tab));
+        }
+        Some(n) if u32::try_from(n) == Ok(item::LOAD_ONE) => {
+            if let Some(d) = &view.detail
+                && let Some(one) = d.load.as_ref().and_then(|load| load.one.as_ref())
+            {
+                intents.extend(put_in(d, one.enabled, 1));
+            }
         }
         Some(n) => intents.extend(source_of(view, n).map(visit)),
         None => {}

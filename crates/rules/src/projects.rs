@@ -19,7 +19,8 @@
 //! comes out. It goes on whatever the character does, live or away. A unit
 //! that misses comes out at half its quality: nothing is lost. What has no
 //! room in the bank waits in the station. The same work is loaded again, as
-//! much as fits and is held, unless the player said no.
+//! much as fits and is held, unless the player said no or what it makes
+//! doesn't stack.
 //!
 //! ```text
 //! quality = roll(min(ql_cap_make(eff), what went in), spread)      a miss: x 0.5, at least 1
@@ -37,6 +38,7 @@ use shuyi_core::timer::Countdown;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
+use crate::fires::{self, Fire, FireDto};
 use crate::ids::{ActionId, ItemId, ProjectId};
 use crate::luck::{BURN_DRAWS, draws, ppb_hit, span};
 use crate::mods::Modifier;
@@ -92,6 +94,13 @@ pub enum ProjectCmd {
         station: ProjectId,
         /// On or off.
         on: bool,
+    },
+    /// What a station's fire burns ([`crate::fires`]).
+    Feed {
+        /// The station.
+        station: ProjectId,
+        /// The fuel; nothing for no fire.
+        fuel: Option<ItemId>,
     },
 }
 
@@ -162,6 +171,9 @@ pub struct Projects {
     /// The rooms of each station with a load, or whose switch was set.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rooms: BTreeMap<ProjectId, Rooms>,
+    /// The fires the player asked for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fires: BTreeMap<ProjectId, Fire>,
 }
 
 /// What happened in this system.
@@ -192,6 +204,13 @@ pub enum ProjectEvent {
         /// Whether some of it waits for room in the bank.
         waits: bool,
     },
+    /// A fire went out: no fuel is left.
+    Out {
+        /// Its station.
+        station: ProjectId,
+        /// The fuel it burnt.
+        fuel: ItemId,
+    },
 }
 
 /// Whether `p` is given at the start or built.
@@ -212,6 +231,20 @@ pub fn grade(content: &Content, world: &World, p: ProjectId) -> Option<(ProjectI
     best.or_else(|| standing(content, world, p).then_some((p, 1)))
 }
 
+/// How many times what a station of quality `ql` gives counts: 5 to 10.
+#[must_use]
+pub fn station_times(ql: Ql) -> i64 {
+    5 + i64::from(ql.0 / Ql::SCALE) / 20
+}
+
+/// The plainest plain, unlocked stack of `item`.
+pub(crate) fn plainest(bank: &Bank, item: ItemId) -> Option<StackKey> {
+    let held = bank.stacks.iter().filter(|(key, s)| {
+        key.item == item && key.rarity == Rarity::Common && !s.locked && s.count > 0
+    });
+    held.min_by_key(|(key, s)| (s.ql(), **key)).map(|(k, _)| *k)
+}
+
 /// What the projects built give, each modifier with its times: a station
 /// by the grade that stands alone.
 pub(crate) fn mods<'a>(
@@ -220,12 +253,11 @@ pub(crate) fn mods<'a>(
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
     world.projects.built.iter().flat_map(move |(&id, ql)| {
         let def = content.projects.get(id);
-        let whole = i64::from(ql.0 / Ql::SCALE);
         let times = match &def.station {
             _ if def.mods.is_empty() => 0,
-            None => whole / 10,
+            None => i64::from(ql.0 / Ql::SCALE) / 10,
             Some(s) if grade(content, world, s.of).is_some_and(|(top, _)| top == id) => {
-                5 + whole / 20
+                station_times(*ql)
             }
             Some(_) => 0,
         };
@@ -248,7 +280,8 @@ pub fn inputs<'a>(content: &'a Content, world: &World, def: &'a ActionDef) -> &'
 }
 
 /// Why `project` can't be built on, if it can't.
-pub(crate) fn barred(content: &Content, world: &World, project: ProjectId) -> Option<Refusal> {
+#[must_use]
+pub fn barred(content: &Content, world: &World, project: ProjectId) -> Option<Refusal> {
     let def = content.projects.get(project);
     let Some(station) = &def.station else {
         let built = def.parts.is_empty() || world.projects.built.contains_key(&project);
@@ -411,6 +444,14 @@ fn share_out(sources: &[(&Input, Bands)], units: u32) -> Result<Bands, Refusal> 
         }
     }
     Ok(out)
+}
+
+/// The units one load of `def` can have: what a room of its station holds; 1
+/// for work that is no load.
+pub(crate) fn room_of(sim: &Sim, def: &ActionDef) -> u64 {
+    let at = def.station.filter(|_| def.kind == ActionKind::Burn);
+    let room = at.and_then(|p| station(&sim.content, &sim.world, p));
+    room.map_or(1, |s| u64::from(s.room).max(1))
 }
 
 /// The most units of `action` one load can have now: what the room holds, or
@@ -637,10 +678,20 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
     tidy(&mut sim.world, station);
 }
 
+/// Whether `action` is loaded again by itself: what it makes stacks. Of a
+/// pot, each takes a place in the bank, and one is what the player asked for.
+#[must_use]
+pub fn goes_again(content: &Content, action: ActionId) -> bool {
+    let mut outputs = content.actions.get(action).outputs.iter();
+    outputs.all(|o| content.items.get(o.item).stack)
+}
+
 /// Loads `action` again with what there is, if it can be.
 fn reload(sim: &mut Sim, action: ActionId, sink: &mut dyn Sink) {
     // Refused, it changes nothing: there is nothing left to load.
-    let _ = load(sim, action, 0, sink);
+    if goes_again(&sim.content, action) {
+        let _ = load(sim, action, 0, sink);
+    }
 }
 
 /// Forgets the empty rooms after `station`'s last load, and the station with
@@ -732,6 +783,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ProjectCmd, sink: &mut dyn Sink) -> Res
             rooms.again = Some(on);
             Ok(())
         }
+        ProjectCmd::Feed { station, fuel } => {
+            known(station)?;
+            fires::feed(sim, station, fuel)
+        }
     }
 }
 
@@ -766,6 +821,7 @@ fn elapse(sim: &mut Sim, n: u64) {
             load.left.advance(n);
         }
     }
+    fires::elapse(sim, n);
 }
 
 /// The first load that is done, by station then by room; the loop asks again
@@ -832,6 +888,9 @@ pub struct ProjectsDto {
     /// The rooms, by station id.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rooms: BTreeMap<String, RoomsDto>,
+    /// The fires, by station id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub fires: BTreeMap<String, FireDto>,
 }
 
 impl SavePart for Projects {
@@ -872,6 +931,11 @@ impl SavePart for Projects {
                 .rooms
                 .iter()
                 .map(|(p, r)| (name(p), rooms(r)))
+                .collect(),
+            fires: self
+                .fires
+                .iter()
+                .map(|(p, f)| (name(p), FireDto::of(f, content)))
                 .collect(),
         }
     }
@@ -924,6 +988,15 @@ impl SavePart for Projects {
                 projects.rooms.insert(p, here);
             }
         }
+        for (name, fire) in dto.fires {
+            let back = load.project(&name).zip(fire.back(load));
+            match back {
+                Some((p, fire)) => {
+                    projects.fires.insert(p, fire);
+                }
+                None => load.orphan(format!("project_fire:{name}"), &fire),
+            }
+        }
         projects
     }
 }
@@ -967,6 +1040,10 @@ pub(crate) fn adopt(dto: &mut ProjectsDto, kind: &str, id: &str, text: &str) -> 
         }),
         "project_rooms" => ron::from_str(text).is_ok_and(|rooms| {
             dto.rooms.entry(id.to_owned()).or_insert(rooms);
+            true
+        }),
+        "project_fire" => ron::from_str(text).is_ok_and(|fire| {
+            dto.fires.entry(id.to_owned()).or_insert(fire);
             true
         }),
         "project_load" => {

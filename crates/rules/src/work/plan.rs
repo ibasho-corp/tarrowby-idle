@@ -188,7 +188,13 @@ impl Sim {
         let takes = take_inputs(self, work, &kept, &mut bank, &mut missing);
 
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
-        let plan = attempt(self, action, hand, def.difficulty, Pace::Tool(tool_ql));
+        let burns = def.kind == ActionKind::Burn;
+        let pace = if burns {
+            Pace::Fixed(def.time)
+        } else {
+            Pace::Tool(tool_ql)
+        };
+        let plan = attempt(self, action, hand, def.difficulty, pace);
         let aim = match vein {
             Some(v) => core.ql_from_skill.at(i64::from(plan.eff.0)).min(v.cap),
             None => quality::target(core, def, plan.eff, weighted(&takes), tool_ql),
@@ -201,10 +207,18 @@ impl Sim {
         if !has_room(content, &world.bank, &takes, def, ql) {
             missing.push(Refusal::BankFull);
         }
+        if burns {
+            // It is loaded: a full bank lets it wait, a full station doesn't.
+            missing = projects::loadable(self, action).err().into_iter().collect();
+        }
         Ok(Plan {
             ql,
             made_per_hour_milli: {
-                let made = made_per_hour_milli(content, def, plan.chance, plan.steps);
+                // Of a full load, every unit comes out.
+                let units = projects::room_of(self, def);
+                let chance = if burns { Chance::ONE } else { plan.chance };
+                let made = made_per_hour_milli(content, def, chance, plan.steps);
+                let made = made.saturating_mul(units);
                 let more = mul_div(made, double.0.into(), Chance::ONE.0.into());
                 made.saturating_add(more)
             },
@@ -393,7 +407,7 @@ fn take_inputs(
                 let kind = def.kind;
                 let plain = matches!(
                     kind,
-                    ActionKind::Gather | ActionKind::Pray | ActionKind::Enchant
+                    ActionKind::Gather | ActionKind::Pray | ActionKind::Enchant | ActionKind::Burn
                 );
                 let plain = plain && pin.is_none() && min_ql.is_none();
                 let found = if plain {

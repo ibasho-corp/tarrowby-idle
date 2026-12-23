@@ -238,6 +238,26 @@ pub struct FoodDef {
     pub vitamins: Mult,
 }
 
+/// How an item burns in a hearth (`crate::fires`), as content writes it:
+/// `fuel: (heat: "10%", burns: "8m")`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawFuel {
+    /// How much faster it makes work beside it.
+    pub heat: Dec<Mult>,
+    /// How long a unit of quality 50 lasts.
+    pub burns: Dec<Steps>,
+}
+
+/// How an item burns in a hearth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FuelDef {
+    /// How much faster it makes work beside it.
+    pub heat: Mult,
+    /// How long a unit of quality 50 lasts, in steps (1 or more).
+    pub burns: u32,
+}
+
 /// An item as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,6 +304,9 @@ pub struct RawItem {
     /// What it does at home while it is owned.
     #[serde(default)]
     pub home: Option<RawHome>,
+    /// How it burns in a hearth, if not as a log does.
+    #[serde(default)]
+    pub fuel: Option<RawFuel>,
 }
 
 /// An item, built and resolved to dense ids.
@@ -317,6 +340,8 @@ pub struct ItemDef {
     pub keeps_rarity_of: Option<ItemId>,
     /// What it does at home while it is owned.
     pub home: Option<HomeDef>,
+    /// How it burns in a hearth, if not as a log does.
+    pub fuel: Option<FuelDef>,
 }
 
 impl ItemDef {
@@ -396,6 +421,10 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             spot: h.spot.clone(),
             mods: cx.mods(at, &h.mods),
             holds: h.holds,
+        }),
+        fuel: raw.fuel.map(|f| FuelDef {
+            heat: f.heat.0,
+            burns: f.burns.0.clamp_u32().max(1),
         }),
     }
 }

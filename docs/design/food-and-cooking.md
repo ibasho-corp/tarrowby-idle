@@ -209,7 +209,7 @@ only.
 | Skill | Page tab | What it adds |
 |---|---|---|
 | Hot food cooking | Hot food | fried, boiled, stewed and roasted dishes |
-| Baking | Baking | bread, pies, cakes; needs an oven (a Masonry project) |
+| Baking | Baking | bread, pies, cakes; goes better in an oven ([`stations.md`](stations.md)), at the campfire without one |
 | Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** carries Carbs; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
 | Dairy | Dairy | butter, cheese, cream from the Ranch's milk |
 | Milling | Mill | flour from grain, salt from rock salt |

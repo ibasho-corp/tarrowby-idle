@@ -10,6 +10,7 @@ use rules::event::StopReason;
 use crate::pages::bank::BankUi;
 use crate::pages::bench_list::BenchUi;
 use crate::pages::combat::LootLine;
+use crate::pages::homestead::HomesteadUi;
 use crate::pages::kitchen::KitchenUi;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
@@ -68,6 +69,8 @@ pub struct UiState {
     pub kitchen: KitchenUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
+    /// The station picked on the homestead page (ticket 0335).
+    pub homestead: HomesteadUi,
     /// The last kill and its drops, for the combat page.
     pub loot: LootLine,
     /// What the settings page said last.
@@ -114,6 +117,7 @@ impl UiState {
             upgrade: UpgradeUi::default(),
             kitchen: KitchenUi::default(),
             shop: ShopUi::default(),
+            homestead: HomesteadUi::default(),
             loot: LootLine::default(),
             notice: None,
             stopped: None,

@@ -29,7 +29,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{gear, home, projects};
+use crate::{fires, gear, home, projects};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -269,14 +269,15 @@ pub fn everything<'a>(
     char_mods(content, world).chain(lasting(content, world))
 }
 
-/// The [`lasting`] bonuses that count for the work `_def`. What helps by
-/// itself where it is needed (work clothes) is chained here.
+/// The [`lasting`] bonuses that count for the work `def`, and what the
+/// station that serves it gives. What helps by itself where it is needed (work
+/// clothes) is chained here.
 pub fn for_work<'a>(
     content: &'a Content,
     world: &'a World,
-    _def: &'a ActionDef,
+    def: &'a ActionDef,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
-    lasting(content, world)
+    lasting(content, world).chain(fires::helps(content, world, def))
 }
 
 /// The shares of `mods` for the targets `matches` accepts, in ten-thousandths

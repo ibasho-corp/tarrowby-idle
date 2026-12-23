@@ -28,6 +28,7 @@ use crate::command::Command;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::event::{Event, Sink, StopReason};
+use crate::fires;
 use crate::gear;
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
@@ -240,6 +241,8 @@ pub(crate) fn begin(
         halt(sim, StopReason::UntilMet, sink);
         return Ok(());
     }
+    let content = Arc::clone(&sim.content);
+    fires::stoke(sim, content.actions.get(action), sink);
     let plan = sim.plan_until(action, target, until)?;
     let work = Work {
         action,
@@ -518,6 +521,7 @@ pub(crate) fn once(
         pre_tool: for_its_time(gains.pre_tool),
     };
     gain::award(&content, world, def.skill, plan.tool_skill, gains, sink);
+    fires::teach(&content, world, def, gains, sink);
     // 9.
     let new = !kitchen::knows(&content, world, action);
     if !restores {
@@ -647,6 +651,8 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         return;
     }
     let upkeep = improve::upkeep(sim, was.tool, sink);
+    let content = Arc::clone(&sim.content);
+    fires::stoke(sim, content.actions.get(was.action), sink);
     let Ok(plan) = sim.plan_until(was.action, target, until) else {
         return halt(
             sim,

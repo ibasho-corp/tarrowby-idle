@@ -31,6 +31,8 @@ pub struct Tuning {
     pub farm: FarmTuning,
     /// Pens and breeding.
     pub ranch: RanchTuning,
+    /// Fires in hearths.
+    pub fires: FireTuning,
     /// What a new world starts with.
     pub start: StartTuning,
 }
@@ -157,6 +159,25 @@ impl CoreTuning {
     }
 }
 
+/// Fires in hearths (`crate::fires`). With none of it nothing burns as a log.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FireTuning {
+    /// The tag of what burns as a log does.
+    pub tag: String,
+    /// How much faster a log makes work beside it.
+    #[serde(deserialize_with = "dec")]
+    pub heat: Mult,
+    /// How long a log of quality 50 lasts, in steps.
+    #[serde(deserialize_with = "length")]
+    pub burns: u32,
+    /// The skill that makes fuel last, which work by a fire teaches.
+    pub skill: Option<String>,
+    /// The share of what that work teaches, before its tool's help.
+    #[serde(deserialize_with = "dec")]
+    pub share: Mult,
+}
+
 /// What a new world starts with, as content writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -264,6 +285,8 @@ pub enum RawTuning {
     Ranch(RanchTuning),
     /// The start part.
     Start(RawStart),
+    /// The part of fires.
+    Fires(FireTuning),
 }
 
 impl RawTuning {
@@ -279,6 +302,7 @@ impl RawTuning {
             RawTuning::Farm(_) => "Farm",
             RawTuning::Ranch(_) => "Ranch",
             RawTuning::Start(_) => "Start",
+            RawTuning::Fires(_) => "Fires",
         }
     }
 }

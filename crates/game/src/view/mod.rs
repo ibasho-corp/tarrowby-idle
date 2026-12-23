@@ -136,6 +136,7 @@ macro_rules! empty_views {
 
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::gear::GearView;
+pub use crate::pages::homestead::HomesteadView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::treasure::TreasureView;
 use crate::pages::upgrade::UpgradeView;
@@ -143,8 +144,6 @@ pub use crate::pages::workbench::WorkbenchView;
 pub use work::Motion;
 
 empty_views! {
-    /// The homestead's body.
-    HomesteadView;
     /// The plots' body.
     PlotsView;
     /// The pens' body.

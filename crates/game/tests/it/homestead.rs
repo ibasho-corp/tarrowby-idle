@@ -1,0 +1,339 @@
+//! The homestead by the mouse (tickets 0335 to 0337): a fire picked, a forge
+//! built with the work it interrupts going on after it, a pile loaded and
+//! taken out, what is short a click away, and a kiln's button on its recipe.
+
+use game::pages::homestead::{HomesteadView, StationView, item};
+use game::pages::workbench::RecipeDetail;
+use game::shell::{Shell, cheats};
+use game::skin::widget;
+use game::view::sidebar::RowKind;
+use game::view::{Motion, PageView};
+use rules::state::Until;
+use rules::units::Pts;
+use rules::{ActionId, Command, Ql, Sim};
+
+use crate::{H, click_hit, in_the_world};
+
+fn shell(h: &H) -> &Shell {
+    h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"))
+}
+
+/// The value, or a failed test.
+fn there<T>(value: Option<T>) -> T {
+    value.unwrap_or_else(|| panic!("none"))
+}
+
+fn nth(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn sim(h: &mut H) -> &mut Sim {
+    let shell = h.screen_mut::<Shell>();
+    &mut there(shell).session_mut().sim
+}
+
+fn open(h: &mut H, page: &str) {
+    let rows = &shell(h).view().sidebar.rows;
+    let row = rows
+        .iter()
+        .position(|r| r.kind != RowKind::Group && r.id == page);
+    click_hit(h, widget::SIDEBAR, nth(there(row)));
+}
+
+fn view(h: &H) -> HomesteadView {
+    match &shell(h).view().page {
+        PageView::Homestead(view) => view.clone(),
+        other => panic!("no homestead: {other:?}"),
+    }
+}
+
+fn detail(h: &H) -> StationView {
+    *there(view(h).detail)
+}
+
+fn recipe(h: &H) -> RecipeDetail {
+    match &shell(h).view().page {
+        PageView::Workbench(view) => *there(view.detail.clone()),
+        other => panic!("no workbench: {other:?}"),
+    }
+}
+
+/// Picks station `id`.
+fn pick(h: &mut H, id: &str) {
+    let row = view(h).trays.iter().position(|t| t.id == id);
+    click_hit(h, widget::RECIPE, nth(there(row)));
+}
+
+fn press(h: &mut H, item: u32) {
+    click_hit(h, widget::HOMESTEAD, item);
+}
+
+/// A world with the homestead of the pictures, every skill at 50.
+fn home() -> H {
+    let mut h = in_the_world();
+    let session = there(h.screen_mut::<Shell>()).session_mut();
+    cheats::run(session, cheats::SKILL_50);
+    cheats::run(session, cheats::HOMESTEAD);
+    h.steps(2);
+    open(&mut h, "homestead");
+    h
+}
+
+fn doing(h: &mut H) -> Option<String> {
+    let sim = sim(h);
+    let action = sim.world.activity.action()?;
+    Some(sim.content.actions.get(action).id.clone())
+}
+
+fn start(h: &mut H, id: &str) {
+    let sim = sim(h);
+    let action = there(sim.content.actions.find(id)).0;
+    let start = Command::Start {
+        action,
+        target: None,
+        until: Until::Forever,
+    };
+    let done = sim.apply_to(&start, &mut rules::event::Discard);
+    assert_eq!(done, Ok(()), "{id}");
+}
+
+fn pass(h: &mut H, seconds: u32) {
+    let steps = seconds * 60;
+    let pass = Command::Advance { steps };
+    let done = sim(h).apply_to(&pass, &mut rules::event::Discard);
+    assert_eq!(done, Ok(()));
+    h.steps(2);
+}
+
+#[test]
+fn a_new_players_menu_has_no_homestead_and_every_station_shows_later() {
+    let mut h = in_the_world();
+    let rows = &shell(&h).view().sidebar.rows;
+    assert!(rows.iter().all(|r| r.id != "homestead"));
+    let sim = sim(&mut h);
+    let mining = there(sim.content.skills.find("mining")).0;
+    let digging = sim.content.skills.find("digging").map(|(id, _)| id);
+    for skill in [Some(mining), digging].into_iter().flatten() {
+        sim.world.skills[usize::from(skill.0)] = Pts::points(8);
+    }
+    h.steps(2);
+    open(&mut h, "homestead");
+    let trays = view(&h).trays;
+    let ids: Vec<&str> = trays.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids[..3], ["campfire", "forge", "charcoal_yard"]);
+    assert!(trays[..3].iter().all(|t| !t.absent));
+    assert!(trays[3..].iter().all(|t| t.absent), "{trays:?}");
+}
+
+#[test]
+fn a_fuel_is_picked_and_put_out() {
+    let mut h = home();
+    pick(&mut h, "forge");
+    let fire = there(detail(&h).fire);
+    assert!(fire.fuels[0].lit && fire.fuels[0].item.is_none());
+    assert!(fire.fuels.len() > 1, "{fire:?}");
+    press(&mut h, item::FUEL + 1);
+    let fire = there(detail(&h).fire);
+    assert!(fire.fuels[1].lit && !fire.fuels[0].lit);
+    assert_eq!(fire.burning, None, "it waits for work");
+    for (id, n) in [("ore_iron", 50), ("log_birch", 50)] {
+        let sim = sim(&mut h);
+        let content = sim.content.clone();
+        let item = there(content.items.find(id)).0;
+        sim.world.grant(&content, item, n, Ql(20 * Ql::SCALE));
+    }
+    start(&mut h, "smelt_iron");
+    h.steps(2);
+    // An oven of its own may smelt: the fire is the forge's.
+    start(&mut h, "smith_nails");
+    h.steps(2);
+    assert!(there(detail(&h).fire).burning.is_some());
+    press(&mut h, item::FUEL);
+    let fire = there(detail(&h).fire);
+    assert!(fire.fuels[0].lit);
+    assert!(fire.burning.is_some(), "the piece alight burns down first");
+}
+
+#[test]
+fn building_goes_back_to_the_work_before() {
+    let mut h = home();
+    start(&mut h, "fell_birch");
+    pick(&mut h, "forge");
+    let next = there(detail(&h).next);
+    assert_eq!(next.locked, None);
+    assert!(next.needs.iter().all(|n| !n.short), "{next:?}");
+    press(&mut h, item::BUILD);
+    let id = format!("raise_{}", "forge_2");
+    assert_eq!(doing(&mut h), Some(id));
+    assert!(there(detail(&h).next).progress.is_some());
+    pass(&mut h, 3_600);
+    assert_eq!(doing(&mut h).as_deref(), Some("fell_birch"));
+    let forge = detail(&h);
+    assert!(forge.ql.is_some() && !forge.gives.is_empty());
+    let kept = there(
+        shell(&h)
+            .view()
+            .sidebar
+            .rows
+            .iter()
+            .find(|r| r.id == "homestead"),
+    );
+    assert!(!kept.ready);
+}
+
+#[test]
+fn a_pile_is_loaded_and_taken_out_again() {
+    let mut h = home();
+    pick(&mut h, "charcoal_yard");
+    press(&mut h, item::CHOOSE);
+    let d = recipe(&h);
+    let load = there(d.load.clone());
+    assert!(load.all.enabled && load.one.is_some(), "{load:?}");
+    let before = sim(&mut h).world.bank.clone();
+    click_hit(&mut h, widget::BUTTON, 0);
+    assert!(there(recipe(&h).load).bar.is_some());
+    open(&mut h, "homestead");
+    let loads = there(detail(&h).loads);
+    let room = &loads.rooms[0];
+    assert!(room.bar.is_some() && loads.again.lit);
+    press(&mut h, item::AGAIN);
+    assert!(!there(detail(&h).loads).again.lit);
+    press(&mut h, item::ROOM);
+    assert!(there(detail(&h).loads).rooms[0].icon.is_none());
+    assert_eq!(sim(&mut h).world.bank, before, "all of it came back");
+}
+
+#[test]
+fn a_load_with_no_room_in_the_bank_waits_and_says_so() {
+    let mut h = home();
+    pick(&mut h, "charcoal_yard");
+    press(&mut h, item::CHOOSE);
+    click_hit(&mut h, widget::BUTTON, 0);
+    open(&mut h, "homestead");
+    // Its charcoal is a new stack, and every slot is taken.
+    let sim = sim(&mut h);
+    let charcoal = there(sim.content.items.find("charcoal")).0;
+    sim.world.bank.stacks.retain(|key, _| key.item != charcoal);
+    sim.world.bank.slots = 1;
+    pass(&mut h, 13 * 3_600);
+    let v = view(&h);
+    let yard = there(v.trays.iter().find(|t| t.id == "charcoal_yard"));
+    assert!(yard.waits);
+    let rows = &shell(&h).view().sidebar.rows;
+    let marked = |id: &str| there(rows.iter().find(|r| r.id == id)).ready;
+    assert!(marked("homestead") && marked("firemaking") && !marked("masonry"));
+    let slots = &mut self::sim(&mut h).world.bank.slots;
+    *slots = 500;
+    press(&mut h, item::ROOM);
+    assert!(
+        !there(
+            view(&h)
+                .trays
+                .iter()
+                .find(|t| t.id == "charcoal_yard")
+                .cloned()
+        )
+        .waits
+    );
+}
+
+#[test]
+fn what_is_short_leads_to_where_it_is_had() {
+    let mut h = home();
+    sim(&mut h).world.bank.stacks.clear();
+    h.steps(2);
+    pick(&mut h, "forge");
+    let next = there(detail(&h).next);
+    assert!(next.needs.iter().all(|n| n.short));
+    assert!(next.locked.is_some() && !next.button.enabled);
+    press(&mut h, item::BUILD);
+    assert_eq!(doing(&mut h), None);
+    let place = there(next.needs[0].source.clone());
+    press(&mut h, item::NEED);
+    assert_eq!(shell(&h).view().header.page, place.page);
+}
+
+#[test]
+fn a_kiln_takes_a_pot_at_a_time_and_bricks_by_the_load() {
+    let mut h = home();
+    if sim(&mut h).content.actions.find("kiln_clay_pot").is_none() {
+        return;
+    }
+    open(&mut h, "pottery");
+    click_hit(&mut h, widget::TAB, 1);
+    let bricks = recipe(&h);
+    let load = there(bricks.load);
+    assert!(load.one.is_some() && !load.all.label.ends_with(" 1"));
+    let place = match &shell(&h).view().page {
+        PageView::Workbench(view) => there(view.place("kiln_clay_pot")),
+        _ => panic!("no workbench"),
+    };
+    click_hit(&mut h, widget::RECIPE, place.into());
+    let pot = recipe(&h);
+    let load = there(pot.load);
+    assert!(
+        load.one.is_none() && load.all.label.ends_with(" 1"),
+        "{load:?}"
+    );
+    assert_eq!(pot.plan.motion, Motion::Heat);
+    click_hit(&mut h, widget::BUTTON, 0);
+    let rooms = &sim(&mut h).world.projects.rooms;
+    let units: Vec<u32> = rooms
+        .values()
+        .flat_map(|r| r.loads.iter().flatten().map(|l| l.units))
+        .collect();
+    assert_eq!(units, [1]);
+}
+
+/// Every station's grades open one after another, each at a level its
+/// materials are had at, and what a grade gives never falls.
+#[test]
+fn a_station_not_there_yet_starts_with_its_first_grade() {
+    let mut h = in_the_world();
+    let sim = sim(&mut h);
+    let masonry = there(sim.content.skills.find("masonry")).0;
+    sim.world.skills[usize::from(masonry.0)] = Pts::points(90);
+    h.steps(2);
+    open(&mut h, "homestead");
+    // The better kilns are made of what the first one fires.
+    for tray in view(&h).trays.iter().filter(|t| t.absent) {
+        assert!(tray.icon.id.ends_with("_1"), "{tray:?}");
+    }
+}
+
+#[test]
+fn each_grade_is_better_than_the_one_before() {
+    let h = in_the_world();
+    let content = shell(&h).session().sim.content.clone();
+    let level = |a: ActionId| {
+        let def = content.actions.get(a);
+        let own = def.requires.iter().filter_map(|r| match r {
+            rules::content::kinds::action::Req::Skill(s, at) if *s == def.skill => Some(at.0),
+            _ => None,
+        });
+        own.max().unwrap_or(0)
+    };
+    let mut last: std::collections::BTreeMap<_, (u8, u32, u32, u32, u16)> =
+        std::collections::BTreeMap::new();
+    let mut grades: Vec<_> = content.projects.iter().collect();
+    grades.sort_by_key(|(_, d)| d.station.as_ref().map(|s| (s.of, s.grade)));
+    for (id, def) in grades {
+        let Some(s) = &def.station else { continue };
+        let at = game::pages::homestead::work_of(&content, id).map_or(0, level);
+        let now = (
+            s.grade,
+            at,
+            s.heat.0,
+            s.room * u32::from(s.rooms),
+            def.slots,
+        );
+        if let Some(was) = last.insert(s.of, now) {
+            assert!(now.0 > was.0 && now.1 >= was.1, "{}", def.id);
+            assert!(
+                now.2 >= was.2 && now.3 >= was.3 && now.4 >= was.4,
+                "{}",
+                def.id
+            );
+        }
+    }
+}

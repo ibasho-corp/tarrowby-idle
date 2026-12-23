@@ -23,6 +23,7 @@ use shuyi::prelude::Rect;
 use super::scroll::ScrollView;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
+use crate::pages::homestead;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::{Region, Size};
 use crate::text::Text;
@@ -214,9 +215,9 @@ fn pages_of(sim: &Sim, group: GroupId) -> Vec<PageId> {
 }
 
 /// How many of the fixed pages stand over the groups: the bank, the
-/// pantry and the shop, which every page's work comes back to, never
+/// pantry, the shop and the homestead, which every page's work comes back to, never
 /// scrolled away at first.
-const ON_TOP: usize = 3;
+const ON_TOP: usize = 4;
 
 /// The sidebar's rows: the bank, the pantry and the shop; each group with a page
 /// showing, its pages under it unless it is in `folded`; then the other
@@ -229,8 +230,13 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
         .map(|(id, g)| (g.sort, g.id.as_str(), id))
         .collect();
     groups.sort_unstable();
+    // The homestead shows once there is something to build or to load.
+    let home = homestead::open(sim);
     let mut fixed = PageRef::FIXED.into_iter().map(RowRef::Fixed);
-    let mut rows: Vec<RowRef> = fixed.by_ref().take(ON_TOP).collect();
+    let top = fixed.by_ref().take(ON_TOP);
+    let mut rows: Vec<RowRef> = top
+        .filter(|row| home || *row != RowRef::Fixed(PageRef::Homestead))
+        .collect();
     for (_, name, group) in groups {
         let pages = pages_of(sim, group);
         if pages.is_empty() {
@@ -366,6 +372,7 @@ pub fn build(
                 icon: IconRef::new(format!("page.{}", fixed.id())),
                 name: text.get(&format!("page.{}", fixed.id())),
                 current: page == fixed,
+                ready: *fixed == PageRef::Homestead && homestead::any_waits(sim),
                 ..SidebarRow::default()
             },
         })
