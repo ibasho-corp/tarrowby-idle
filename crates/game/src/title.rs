@@ -254,7 +254,7 @@ impl Title {
 
     /// Starts a new world and saves it at once, so Continue finds it.
     fn new_game(ctx: &mut Ctx<Data>) -> Transition<Data> {
-        // A failed write shows as no Continue later; the world plays on.
+        // A failed write is told of and tried again; the world plays on.
         match crate::stages::start(ctx) {
             Some(shell) => Transition::Push(shell),
             None => Transition::None,
