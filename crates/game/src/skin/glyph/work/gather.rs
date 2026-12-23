@@ -17,16 +17,16 @@ const GROUND: i32 = 9;
 const NEAR: i32 = 5;
 const SPRAY: [Ink; 2] = [Ink::QlBlue, Ink::Parchment];
 
-/// A hand's way: in, a hold until `free`, over to the basket, and out by
-/// `end`. Gives where it is, and whether it is closed.
+/// A hand's way: in, a hold until `free`, over to the basket until what it
+/// holds is over the middle of it, and out by `end`. Gives where it is, and whether it is closed.
 fn hand(set: &Set<'_>, free: i32, end: i32) -> ((i32, i32), bool) {
     let (over, let_go) = (free + 16, free + 22);
     let x = if set.t < free {
         set.go(2, 28, OUT, -NEAR)
     } else if set.t < let_go {
-        set.go(free, over, -NEAR, BASKET.0)
+        set.go(free, over, -NEAR, BASKET.0 - NEAR)
     } else {
-        set.go(let_go + 4, end, BASKET.0, OUT)
+        set.go(let_go + 4, end, BASKET.0 - NEAR, OUT)
     };
     let y = set.go(free, over, 0, -8) - set.arc(free, over, 4);
     ((x, y), set.in_(34, let_go))
@@ -40,7 +40,7 @@ fn load<'a>(set: &mut Set<'a>, id: &'a str, (x, y): (i32, i32), free: i32) {
     } else if set.t < let_go + 12 {
         // Into the basket: out of sight behind its rim.
         let y = set.fall(let_go, let_go + 12, y, BASKET.1 + 8);
-        set.icon(id, BASKET.0 + NEAR, y).shown[3] = BASKET.1 + 2;
+        set.icon(id, BASKET.0, y).shown[3] = BASKET.1 + 2;
     }
 }
 

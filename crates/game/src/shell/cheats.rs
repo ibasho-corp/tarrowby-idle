@@ -141,8 +141,13 @@ pub const FIND_ALL: &str = "cheat_find_all";
 // check-text: not player text, a debug channel's id
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
+/// Common things that stack in several qualities each, up to six.
+// check-text: not player text, a debug channel's id
+pub const MIXED: &str = "cheat_mixed";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
+    MIXED,
     GOODS,
     WORN,
     LOW,
@@ -238,6 +243,32 @@ fn hoard(sim: &Sim) -> Vec<Command> {
             })
         })
         .collect()
+}
+
+/// What [`MIXED`] puts in the bank: of each thing that stacks, two to six
+/// quality bands.
+fn mixed(sim: &Sim) -> Vec<Command> {
+    const LOTS: [(u32, u32); 6] = [
+        (274_000, 340),
+        (461_200, 85),
+        (125_000, 12),
+        (683_300, 1_240),
+        (881_000, 26),
+        (972_500, 4),
+    ];
+    let items = sim.content.items.iter().filter(|(_, def)| def.stack);
+    let lots = items.enumerate().flat_map(|(n, (item, _))| {
+        LOTS.iter().take(2 + n % 5).map(move |&(ql, count)| {
+            Command::Cheat(CheatCmd::Stock {
+                item,
+                rarity: rules::state::Rarity::Common,
+                count,
+                ql: Ql(ql),
+                best: Ql(ql),
+            })
+        })
+    });
+    lots.collect()
 }
 
 /// The widgets a click channel names.
@@ -420,6 +451,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             foods.max().map(grant).into_iter().collect()
         }
         GOODS => goods(sim),
+        MIXED => mixed(sim),
         LOW => low(sim),
         WORN => worn(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],

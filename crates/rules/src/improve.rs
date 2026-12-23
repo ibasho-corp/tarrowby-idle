@@ -39,11 +39,11 @@ use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, TagId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, ImproveStep, Instance, Pass, Until, Work, World};
+use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
 use crate::work::check::{self, Parts};
 use crate::work::gain::{self, Gains};
-use crate::work::plan::{Pace, Plan, Source, Take, attempt, of_stack, per_hour};
+use crate::work::plan::{Pace, Plan, Source, Take, attempt, lacking_in, of_stack, per_hour};
 use crate::work::{familiarity, use_up};
 
 /// The text key of an upgrade refused for a thing the action doesn't work on, or
@@ -111,7 +111,7 @@ impl Forecast {
 /// Takes a unit of `take` from `bank`, a forecast's copy.
 fn take_from(bank: &mut Bank, take: &Take) {
     if let Source::Stack(key) = take.from {
-        bank.take(key, 1);
+        bank.take_as(key, 1, take.pick);
     }
 }
 
@@ -163,13 +163,20 @@ pub fn raises(sim: &Sim, action: ActionId, item: ItemId) -> bool {
 /// Whether upgrading by `action` takes any of `tag`.
 #[must_use]
 pub fn takes(content: &Content, action: ActionId, tag: TagId) -> bool {
+    materials(content, action).contains(&tag)
+}
+
+/// The kinds of material the steps of upgrading by `action` use.
+#[must_use]
+pub fn materials(content: &Content, action: ActionId) -> BTreeSet<TagId> {
     let def = content.actions.get(action);
-    let mut items = content.items.names.ids();
-    items.any(|item| {
-        let steps = profile(content, def, item).map(|p| p.steps.iter());
-        let mut steps = steps.into_iter().flatten();
-        steps.any(|s| s.uses == ImproveStep::Material(tag))
-    })
+    let items = content.items.names.ids();
+    let steps = items.filter_map(|item| Some(&profile(content, def, item)?.steps));
+    let uses = steps.flatten().filter_map(|step| match step.uses {
+        ImproveStep::Material(tag) => Some(tag),
+        ImproveStep::Tool(_) => None,
+    });
+    uses.collect()
 }
 
 /// The highest quality the character can upgrade a thing to by `action`:
@@ -311,7 +318,10 @@ fn restoring(
             .then_some(Refusal::NoneOf(profile.restore))
             .into_iter()
             .collect(),
-        takes: take.map(|key| of_stack(bank, key, 1)).into_iter().collect(),
+        takes: take
+            .map(|key| of_stack(bank, key, 1, Pick::Worst))
+            .into_iter()
+            .collect(),
         restore: Some(RestorePlan { to }),
         ..plan
     }
@@ -363,9 +373,10 @@ fn step(
         }
         ImproveStep::Material(tag) => {
             let pin = sim.world.settings.pin(action, tag);
-            let key = bank.pick_tag(content, tag, 1, None, pin);
-            let take = key.map(|key| of_stack(bank, key, 1));
-            (None, take, Refusal::NoneOf(tag))
+            let pick = sim.world.settings.pick(action);
+            let found = bank.pick_tag_as(content, tag, (1, None), pin, pick);
+            let take = found.map(|(key, way)| of_stack(bank, key, 1, way));
+            (None, take, lacking_in(Refusal::NoneOf(tag), pick))
         }
     };
     let with = hand.map(|t| t.ql).or(take.as_ref().map(|t| t.ql));
@@ -473,7 +484,7 @@ pub(crate) fn upkeep(
         }
         let world = &mut sim.world;
         for take in &plan.takes {
-            use_up(world, &take.from, take.count.into(), sink);
+            use_up(world, take, take.count.into(), sink);
         }
         let on = (Some(id), Until::Forever);
         apply(&content, world, &plan, on, true, sink);
@@ -568,7 +579,7 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
             break;
         }
         match plan.missing.first() {
-            Some(Refusal::NoneOf(tag)) => {
+            Some(Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _)) => {
                 out.runs_out = Some(*tag);
                 break;
             }

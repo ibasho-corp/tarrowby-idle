@@ -257,6 +257,7 @@
                 coins: Some(16),
             ),
         ],
+        bands: [],
         kept: None,
         buttons: [
             (

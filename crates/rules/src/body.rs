@@ -18,7 +18,7 @@ use crate::event::{Event, Sink};
 use crate::ids::ItemId;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Stack, StackKey, World};
+use crate::state::{Activity, Pick, StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Chance, Dec, Mult, Ql, Steps};
 
@@ -29,6 +29,13 @@ pub enum BodyCmd {
     Eat {
         /// The stack.
         food: StackKey,
+    },
+    /// Eats one of the units of a stack that `pick` takes first.
+    EatOf {
+        /// The stack.
+        food: StackKey,
+        /// Which of its units.
+        pick: Pick,
     },
     /// Lets the character eat an item by itself when it has no meal, or
     /// stops it.
@@ -225,8 +232,8 @@ pub(crate) const fn busy(world: &World) -> bool {
     matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
 }
 
-/// Eats one of the stack of `key`: it is the meal now.
-fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal> {
+/// Eats one of the stack of `key`, as `pick` says: it is the meal now.
+fn eat(sim: &mut Sim, key: StackKey, pick: Pick, sink: &mut dyn Sink) -> Result<(), Refusal> {
     if key.item.0 >= sim.content.items.len() {
         return Err(Refusal::Unknown);
     }
@@ -234,10 +241,10 @@ fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal>
         return Err(Refusal::Unknown);
     };
     let world = &mut sim.world;
-    let Some(ql) = world.bank.stack(key).filter(|s| s.count > 0).map(Stack::ql) else {
+    if world.bank.stack(key).is_none_or(|s| s.count_of(pick) == 0) {
         return Err(Refusal::NoInputs(key.item));
-    };
-    world.bank.take(key, 1);
+    }
+    let ql = world.bank.take_as(key, 1, pick).ql();
     world.body.meal = Some(Meal {
         item: key.item,
         ql,
@@ -260,21 +267,23 @@ pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<(Mult, StackKey)> = None;
     for (key, stack) in &world.bank.stacks {
-        let unfit = stack.count == 0 || stack.locked;
-        if unfit || !world.body.auto_eat.contains(&key.item) || used(key.item) {
+        let Some(ql) = stack.peek(1, Pick::Best).filter(|_| !stack.locked) else {
+            continue;
+        };
+        if !world.body.auto_eat.contains(&key.item) || used(key.item) {
             continue;
         }
         let Some(food) = &sim.content.items.get(key.item).food else {
             continue;
         };
-        let nourishing = nourishment(tuning, food, stack.ql());
+        let nourishing = nourishment(tuning, food, ql);
         if best.is_none_or(|(most, _)| nourishing > most) {
             best = Some((nourishing, *key));
         }
     }
     if let Some((_, key)) = best {
         // Held and food: never refused.
-        let _ = eat(sim, key, sink);
+        let _ = eat(sim, key, Pick::Best, sink);
     }
 }
 
@@ -389,7 +398,8 @@ pub(crate) fn wound(content: &Content, world: &mut World, by: Ql) {
 /// Applies `cmd`.
 pub(crate) fn apply(sim: &mut Sim, cmd: &BodyCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
-        BodyCmd::Eat { food } => eat(sim, food, sink),
+        BodyCmd::Eat { food } => eat(sim, food, Pick::Best, sink),
+        BodyCmd::EatOf { food, pick } => eat(sim, food, pick, sink),
         BodyCmd::AutoEat { item, on } => {
             let content = &sim.content;
             if item.0 >= content.items.len() || content.items.get(item).food.is_none() {

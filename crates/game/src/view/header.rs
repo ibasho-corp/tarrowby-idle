@@ -9,14 +9,14 @@ use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::kitchen;
 use rules::state::{Activity, Work};
-use rules::{InstanceId, Sim, SkillId};
+use rules::{InstanceId, Sim, SkillId, improve};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
-use crate::pages::{food, item_in_line, tabs};
+use crate::pages::{self, food, item_in_line, tabs};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -27,6 +27,20 @@ pub const MENU: u32 = 1;
 pub const STOP: u32 = 2;
 /// The item of the coins, whose hint says what they are worth.
 pub const COINS: u32 = 3;
+/// The item of a mark under a link's own hit, over the same place: its row
+/// lights less than a button (`Kit::link_hit`).
+pub const LINK: u32 = 6;
+
+/// The items of the prices on any page start here, each with the copper it
+/// is: while the pointer is on one, a slip names its coins.
+pub const PRICE: u32 = 1 << 31;
+
+/// The `HEADER` item of a price of `copper`; none for one too dear to say.
+pub fn price_item(copper: u64) -> Option<u32> {
+    let copper = u32::try_from(copper).ok().filter(|&c| c < PRICE);
+    copper.map(|c| PRICE + c)
+}
+
 /// The item of the meal, whose slip says what it gives.
 pub const MEAL: u32 = 4;
 
@@ -71,6 +85,9 @@ pub struct SkillLine {
     pub whole: String,
     /// Its mark and six decimals (`.271654`), which the skin dims.
     pub decimals: String,
+    /// When it reaches its next level at the work under way
+    /// (`Level 38 in 2h 10m`); none when that doesn't teach it.
+    pub next: Option<String>,
 }
 
 /// What kind of thing is running.
@@ -124,6 +141,10 @@ pub struct HeaderView {
     pub coins: String,
     /// The coins, in copper.
     pub copper: u64,
+    /// The names of gold, silver and copper coins.
+    pub coin_names: [String; 3],
+    /// What each is worth of the next.
+    pub coin_worth: [String; 2],
     /// The bank's slots used and how many there are.
     pub bank: (u16, u16),
     /// The bank's slots, as text.
@@ -173,6 +194,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             level: Level::of(points),
             whole,
             decimals,
+            next: next_level(sim, id, text, fmt),
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
@@ -185,6 +207,8 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
         skill,
         coins: fmt.coins(world.coins.0),
         copper: world.coins.0,
+        coin_names: ["coin.gold", "coin.silver", "coin.copper"].map(|key| text.get(key)),
+        coin_worth: ["coin.worth.silver", "coin.worth.gold"].map(|key| text.get(key)),
         bank,
         bank_text: ctx.text_with("shell.bank", &[("used", &bank.0), ("slots", &bank.1)]),
         active: active(sim, text, fmt),
@@ -198,6 +222,21 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             kept: world.buffs.keep_rested,
         }),
     }
+}
+
+/// When `skill` reaches its next level at the work of `sim`'s world. A thing
+/// only brought back to its best is soon done, and says nothing.
+fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let Activity::Working(work) = &sim.world.activity else {
+        return None;
+    };
+    let upgrades = sim.content.actions.get(work.action).kind == ActionKind::Improve;
+    let plans = match (upgrades, work.target) {
+        (true, _) if work.step.is_none() => return None,
+        (true, Some(thing)) => improve::steps(sim, work.action, thing),
+        _ => vec![sim.plan_until(work.action, work.target, work.until).ok()?],
+    };
+    pages::next_level(sim, &plans, skill, text, fmt)
 }
 
 /// The meal of `sim`'s character, if it is on one.

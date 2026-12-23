@@ -30,6 +30,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
+use crate::pages::picks::band_name;
 use crate::pages::upgrade::stuff;
 use crate::pages::{
     action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
@@ -922,7 +923,9 @@ fn away_parts(
         && !(report.learned.is_some() && *why == StopReason::UntilMet)
     {
         let icon = match why {
-            StopReason::OutOfInputs(item) => content.items.get(*item).icon.clone(),
+            StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => {
+                content.items.get(*item).icon.clone()
+            }
             why => stop_icon(why).to_owned(),
         };
         parts.push((Part::Stopped(stop_words(why, sim, text)), icon));
@@ -966,7 +969,9 @@ fn opened_by(sim: &Sim, skill: SkillId, level: u8, text: &Text<'_>) -> Vec<Strin
 // check-text: not player text, icon ids
 pub fn refusal_icon(why: &Refusal, sim: &Sim) -> String {
     let own = match why {
-        Refusal::NoInputs(item) => return sim.content.items.get(*item).icon.clone(),
+        Refusal::NoInputs(item) | Refusal::NoInputsIn(item, _) => {
+            return sim.content.items.get(*item).icon.clone();
+        }
         Refusal::BankFull => "page.bank",
         Refusal::NoTool(_) => "page.tools",
         Refusal::NotEnoughCoins { .. } => "coins",
@@ -1013,6 +1018,8 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
     let lacks = match why {
         StopReason::OutOfInputs(id) => Some(Refusal::NoInputs(*id)),
         StopReason::OutOfAny(tag) => Some(Refusal::NoneOf(*tag)),
+        StopReason::OutOfInputsIn(id, band) => Some(Refusal::NoInputsIn(*id, *band)),
+        StopReason::OutOfAnyIn(tag, band) => Some(Refusal::NoneIn(*tag, *band)),
         _ => None,
     };
     if let Some(item) = lacks.and_then(|lacks| locked_away(sim, &lacks)) {
@@ -1027,6 +1034,15 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
         StopReason::OutOfAny(tag) => {
             let some = some_of(content, *tag, text);
             ctx.text_with("stop.out_of", &[("item", &some)])
+        }
+        StopReason::OutOfInputsIn(id, band) => {
+            let band = band_name(*band);
+            let item = item_in_line(content, *id, text);
+            ctx.text_with("stop.out_of_in", &[("item", &item), ("band", &band)])
+        }
+        StopReason::OutOfAnyIn(tag, band) => {
+            let (any, band) = (any_of(content, *tag, text), band_name(*band));
+            ctx.text_with("stop.needs_in", &[("item", &any), ("band", &band)])
         }
         StopReason::NoTool(kind) => {
             let tool = tool_name(content, *kind, text).to_lowercase();
@@ -1059,6 +1075,15 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
         Refusal::NoneOf(tag) => {
             let any = any_of(content, *tag, text);
             ctx.text_with("refused.no_inputs", &[("item", &any)])
+        }
+        Refusal::NoInputsIn(id, band) => {
+            let item = text.get(&format!("item.{}", content.items.get(*id).id));
+            let band = band_name(*band);
+            ctx.text_with("refused.none_in", &[("item", &item), ("band", &band)])
+        }
+        Refusal::NoneIn(tag, band) => {
+            let (any, band) = (any_of(content, *tag, text), band_name(*band));
+            ctx.text_with("refused.none_in", &[("item", &any), ("band", &band)])
         }
         Refusal::Unknown => text.get("refused.unknown"),
         Refusal::Locked(_) => text.get("refused.locked"),

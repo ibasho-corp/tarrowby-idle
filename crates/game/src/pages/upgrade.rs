@@ -19,7 +19,7 @@ use rules::content::kinds::page::PageLayout;
 use rules::ids::{InstanceId, ItemId, TagId};
 use rules::improve::{self, Forecast};
 use rules::refusal::Refusal;
-use rules::state::{Activity, ImproveStep, Instance, Until, Work};
+use rules::state::{Activity, ImproveStep, Instance, Pick, Until, Work};
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
@@ -28,6 +28,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::picks::{self, PickView};
 use super::{Place, item_name, refusal_text, source, toward};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
@@ -113,6 +114,8 @@ struct Basis {
     until: Until,
     /// Of each step, its odds, its length, what it adds, and the units left.
     steps: Vec<(u32, u32, Ql, u64)>,
+    /// Which units its steps take, and the quality of all there are, summed.
+    pick: (Pick, u64),
     /// The units left of what brings it back to its best.
     restores: u64,
 }
@@ -247,6 +250,8 @@ pub struct UpgradeDetail {
     pub steps: Vec<StepView>,
     /// What the pass has come to so far.
     pub pass: String,
+    /// Which quality of material the steps use.
+    pub pick: Option<PickView>,
     /// Where it is worked on.
     pub foot: FootView,
     /// How the work on it moves, while it runs.
@@ -376,17 +381,21 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds that work may use: what is locked
-/// it leaves alone.
-fn units(sim: &Sim, tag: TagId) -> u64 {
+/// How many units of `tag` the bank holds unlocked for `pick`, and the quality of all
+/// of them, summed.
+fn stock(sim: &Sim, tag: TagId, pick: Pick) -> (u64, u64) {
     let items = sim.content.items_with_tag.get(&tag);
-    let stacks = &sim.world.bank;
-    let of = items
-        .into_iter()
-        .flatten()
-        .flat_map(|&i| stacks.stacks_of(i));
-    let free = of.filter(|(_, stack)| !stack.locked);
-    free.map(|(_, stack)| stack.count).sum()
+    let items = items.into_iter().flatten();
+    let stacks = items.flat_map(|&i| sim.world.bank.stacks_of(i));
+    let stacks = stacks.filter(|(_, stack)| !stack.locked);
+    stacks.fold((0, 0), |(count, sum), (_, stack)| {
+        (count + stack.count_of(pick), sum + stack.ql_sum)
+    })
+}
+
+/// How many units of `tag` the bank holds for `pick`.
+fn units(sim: &Sim, tag: TagId, pick: Pick) -> u64 {
+    stock(sim, tag, pick).0
 }
 
 /// Before the tab is built: works out what the thing told of would take, if
@@ -404,10 +413,16 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
     };
     let until = until(sim, &ui.upgrade, action, thing);
     let steps = improve::steps(sim, action, thing).into_iter();
+    let pick = sim.world.settings.pick(action);
+    let mut sum = 0;
     let steps = steps.filter_map(|plan| {
         let up = plan.upgrade?;
         let left = match up.uses {
-            ImproveStep::Material(tag) => units(sim, tag),
+            ImproveStep::Material(tag) => {
+                let (left, quality) = stock(sim, tag, pick);
+                sum += quality;
+                left
+            }
             ImproveStep::Tool(_) => 0,
         };
         Some((plan.chance.0, plan.steps, up.part, left))
@@ -417,7 +432,9 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         held: held.clone(),
         until,
         steps: steps.collect(),
-        restores: improve::restores(&sim.content, held.item).map_or(0, |tag| units(sim, tag)),
+        pick: (pick, sum),
+        restores: improve::restores(&sim.content, held.item)
+            .map_or(0, |tag| units(sim, tag, Pick::Best)),
     };
     if ui
         .upgrade
@@ -506,7 +523,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
         things: things.iter().filter_map(row).collect(),
         empty: things.is_empty().then(|| text.get("upgrade.none")),
         quality: text.get("bank.fact.quality"),
-        detail: picked.and_then(|id| maker.detail(id)).map(Box::new),
+        detail: picked.and_then(|id| maker.detail(id, ui)).map(Box::new),
     }
 }
 
@@ -526,8 +543,13 @@ pub fn stuff(content: &Content, tag: TagId, text: &Text<'_>) -> String {
 }
 
 impl Maker<'_> {
+    /// Which units the steps take.
+    fn pick(&self) -> Pick {
+        self.sim.world.settings.pick(self.action)
+    }
+
     /// The detail of `thing`.
-    fn detail(&self, thing: InstanceId) -> Option<UpgradeDetail> {
+    fn detail(&self, thing: InstanceId, ui: &UiState) -> Option<UpgradeDetail> {
         let Maker { sim, text, fmt, .. } = *self;
         let content = &sim.content;
         let def = content.actions.get(self.action);
@@ -609,6 +631,8 @@ impl Maker<'_> {
             aims,
             steps,
             pass,
+            pick: picks::build(sim, ui, self.action, text, fmt)
+                .filter(|_| !profile.steps.is_empty()),
             foot,
             motion,
             using,
@@ -690,7 +714,7 @@ impl Maker<'_> {
             };
             let words = match step.uses {
                 ImproveStep::Material(tag) => {
-                    let n = i64::try_from(units(sim, tag)).unwrap_or(i64::MAX);
+                    let n = i64::try_from(units(sim, tag, self.pick())).unwrap_or(i64::MAX);
                     let (n, what) = (fmt.count(n), stuff(content, tag, text));
                     text.ctx()
                         .text_with("upgrade.held", &[("n", &n), ("what", &what)])
@@ -747,7 +771,7 @@ impl Maker<'_> {
     /// How many steps what there is of `uses` is enough for: any, for a tool.
     fn left(&self, uses: ImproveStep) -> u64 {
         match uses {
-            ImproveStep::Material(tag) => units(self.sim, tag),
+            ImproveStep::Material(tag) => units(self.sim, tag, self.pick()),
             ImproveStep::Tool(_) => u64::MAX,
         }
     }
@@ -764,8 +788,12 @@ impl Maker<'_> {
             }
             ImproveStep::Material(tag) => tag,
         };
-        if units(sim, tag) == 0 {
-            return Some(refusal_text(sim, &Refusal::NoneOf(tag), text));
+        if units(sim, tag, self.pick()) == 0 {
+            let lacks = match self.pick() {
+                Pick::Only(band) => Refusal::NoneIn(tag, band),
+                _ => Refusal::NoneOf(tag),
+            };
+            return Some(refusal_text(sim, &lacks, text));
         }
         let still = usize::from(held.pass.at)..profile.steps.len();
         let n = Self::uses(profile, still, step.uses);
@@ -933,7 +961,7 @@ impl Maker<'_> {
             enabled,
             lit: true,
         };
-        if units(sim, profile.restore) == 0 {
+        if units(sim, profile.restore, Pick::Best) == 0 {
             let fits = sim.content.items_with_tag.get(&profile.restore);
             let source = fits.and_then(|fits| self.from(fits));
             // check-text: not player text, text keys
@@ -1016,6 +1044,10 @@ fn press(detail: &UpgradeDetail) -> Vec<Intent> {
 /// What the pointer asks of the tab this frame.
 pub fn input(view: &UpgradeView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
+    let pick = view.detail.as_ref().and_then(|d| d.pick.as_ref());
+    if let Some(asked) = picks::input(pick, ui, pointer) {
+        return asked;
+    }
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
     }

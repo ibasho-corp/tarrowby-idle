@@ -296,8 +296,8 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
 }
 
 /// What is still to begin, `skills` under `title`, in what `r` has left:
-/// low tiles, dim, as many as fit: three to a row, their padlocks left out,
-/// if two leave some out.
+/// low tiles, dim, as many as fit: three or four to a row, their padlocks left
+/// out, if two leave some out.
 pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
     let fit = (r.h - NAME_H - S1) / DIM_H;
     if skills.is_empty() || fit <= 0 {
@@ -305,19 +305,33 @@ pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
     }
     heading(kit, title, Rect::new(r.x, r.y, r.w, NAME_H));
     let top = r.y + NAME_H + S1;
-    let across = if rows(skills.len(), 2) > fit { 3 } else { 2 };
-    let lock = if across == 2 { 40 } else { S2 };
+    let fits = |&across: &usize| rows(skills.len(), across) <= fit;
+    let across = i32::try_from([2, 3].into_iter().find(fits).unwrap_or(4)).unwrap_or(4);
+    // Four to a row have a smaller picture, its icon at once its size.
+    let (lock, side, gap) = match across {
+        2 => (40, 40, GAP),
+        3 => (S2, 40, GAP),
+        _ => (S2, 24, S1),
+    };
     for (n, skill) in (0..fit * across).zip(skills) {
         let at = cell(n, across, DIM_H, (r.x, top), r.w);
         let at = Rect::new(at.x, at.y, at.w, DIM_H - S2);
         kit.tag(at, false);
-        let tray = Rect::new(at.x + S1, at.y + (at.h - 40) / 2, 40, 40);
+        let tray = Rect::new(at.x + S1, at.y + (at.h - side) / 2, side, side);
         kit.item(&skill.icon.id, true, tray, Rim::Empty);
-        let x = tray.x + 40 + GAP;
+        let x = tray.x + side + gap;
         // check-text: not a data name, the row's words
-        let name = kit.fitted(Face::Body, &skill.name, at.x + at.w - lock - x);
-        let y = kit.middle(Face::Body, at) - 1;
-        kit.text(Face::Body, &name, x, y, Ink::Dim);
+        let name = &skill.name;
+        let room = at.x + at.w - lock - x;
+        // A long name takes the smaller face before it is cut.
+        let face = if kit.width(Face::Body, name) <= room {
+            Face::Body
+        } else {
+            Face::Note
+        };
+        let name = kit.fitted(face, name, room);
+        let y = kit.middle(face, at) - 1;
+        kit.text(face, &name, x, y, Ink::Dim);
         if across == 2 {
             kit.padlock(at.x + at.w - 26, at.y + (at.h - 18) / 2, 1);
         }

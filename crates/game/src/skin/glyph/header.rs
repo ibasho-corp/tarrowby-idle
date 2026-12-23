@@ -149,6 +149,60 @@ pub fn meal_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut Glyp
     }
 }
 
+/// The slip by the coins or a price while the pointer is on them: how many of
+/// each coin, by name, and what each is worth.
+// check-text: not a data name, the view's words in the player's language
+pub fn coin_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
+    const LINE: i32 = 22;
+    let over = look.over().filter(|o| o.widget == widget::HEADER.0);
+    let Some(over) = over.filter(|o| o.item == header::COINS || o.item >= header::PRICE) else {
+        return;
+    };
+    let mut hits = buf.hits().iter().rev();
+    let Some(at) = hits.find(|h| over.is(h)).map(|h| h.rect) else {
+        return;
+    };
+    let copper = match over.item {
+        header::COINS => view.copper,
+        item => u64::from(item - header::PRICE),
+    };
+    let step = crate::fmt::COIN_STEP;
+    let counts = [copper / (step * step), copper / step % step, copper % step];
+    let named = counts.iter().zip(&view.coin_names);
+    let named: Vec<String> = named
+        .filter(|(n, _)| **n > 0)
+        .map(|(n, name)| format!("{n} {name}"))
+        .collect();
+    let named = if named.is_empty() {
+        format!("0 {}", view.coin_names[2])
+    } else {
+        named.join(", ")
+    };
+    let mut kit = Kit::new(skin, look, buf);
+    let words = view.coin_worth.iter().map(|w| kit.width(Face::Note, w));
+    let words = words.max().unwrap_or(0).max(kit.width(Face::Body, &named));
+    let (cw, ch) = kit.buf.spec().cell_px();
+    let page = kit.buf.pixel_bounds();
+    let (wide, high) = (page.w, page.h);
+    let w = (words + 2 * S3 + cw + 3) / cw * cw;
+    let tall = (S3 + 3 * LINE + S3 + ch - 1) / ch * ch;
+    let x = (at.x + at.w - w).clamp(0, (wide - w).max(0)) / cw * cw;
+    let under = (at.y + at.h + S2 + ch - 1) / ch * ch;
+    let y = if under + tall > high {
+        (at.y - S2 - tall) / ch * ch
+    } else {
+        under
+    };
+    let r = Rect::new(x, y, w, tall);
+    kit.clear(r);
+    kit.patch(r, Patch::Rest);
+    let x = r.x + S3;
+    kit.text(Face::Body, &named, x, r.y + S3 - 2, Ink::Parchment);
+    for (n, line) in (1..).zip(&view.coin_worth) {
+        kit.text(Face::Note, line, x, r.y + S3 + n * LINE, Ink::Tan);
+    }
+}
+
 /// What runs: its name, its bar, the time left, its Stop button, the spark.
 // check-text: not a data name, the view's words in the player's language
 fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32) {
@@ -243,4 +297,7 @@ fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, 
     let bar = Rect::new(from, low + 3, end - from, BAR);
     let done = u64::from(skill.level.micro);
     kit.bar(bar, done, u64::from(Level::SCALE), Tone::Kept);
+    if let Some(next) = &skill.next {
+        kit.text_on_scene(Face::Note, next, bar.x + 2, bar.y - 20, Ink::Parchment);
+    }
 }

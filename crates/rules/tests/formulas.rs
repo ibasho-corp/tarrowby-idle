@@ -619,3 +619,50 @@ fn the_card_is_what_the_completion_rolls() {
         }
     }
 }
+
+/// Ticket 0381: the time said until the next level is the time it takes.
+#[test]
+fn the_next_level_comes_when_it_was_said() {
+    for (from, name) in [
+        (5, "fell_birch"),
+        (38, "fell_birch"),
+        (22, "saw_plank_birch"),
+    ] {
+        let mut sim = sim();
+        let content = Arc::clone(&sim.content);
+        let id = action(&sim, name);
+        let own = content.actions.get(id).skill;
+        sim.world.skills[usize::from(own.0)] = Pts::points(from);
+        let log = item(&sim, "log_birch");
+        let common = Rarity::Common;
+        sim.world.bank.put(log, common, 1_000_000, Ql(400_000));
+        sim.apply(&start(id, Until::Forever)).unwrap();
+        let plan = sim.plan(id, None).unwrap();
+        let to_next =
+            |sim: &Sim| gain::to_next(&content, &sim.world, std::slice::from_ref(&plan), own);
+        let (level, said) = to_next(&sim).unwrap();
+        assert_eq!(u32::from(level), from + 1);
+        let began = sim.world.now;
+        while sim.world.skill(own) < Pts::points(from + 1) {
+            sim.apply(&Command::Advance { steps: 600 }).unwrap();
+        }
+        let took = sim.world.now.0 - began.0;
+        let off = took.abs_diff(said) * 100 / took;
+        assert!(off <= 8, "{name} from {from}: said {said}, took {took}");
+    }
+}
+
+#[test]
+fn work_says_no_next_level_of_a_skill_it_doesnt_teach() {
+    let mut sim = sim();
+    let content = Arc::clone(&sim.content);
+    let plan = [sim.plan(action(&sim, "saw_plank_birch"), None).unwrap()];
+    let of = |sim: &Sim, name: &str| gain::to_next(&content, &sim.world, &plan, skill(sim, name));
+    assert_eq!(of(&sim, "fighting"), None);
+    let own = of(&sim, "carpentry").unwrap().1;
+    // Carpentry's parent here takes a fifth of what is taught without the tool.
+    assert!(of(&sim, "woodcutting").unwrap().1 > 4 * own);
+    let carpentry = usize::from(skill(&sim, "carpentry").0);
+    sim.world.skills[carpentry] = Pts::MAX;
+    assert_eq!(of(&sim, "carpentry"), None, "nothing past 100");
+}

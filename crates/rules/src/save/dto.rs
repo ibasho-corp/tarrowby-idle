@@ -43,10 +43,10 @@ use crate::projects::{self, Projects, ProjectsDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
-    Activity, Bank, ImproveStep, Instance, Pass, PlaySettings, Rarity, Stack, StackKey, Stats,
-    Until, Work, World, is_default,
+    Activity, Bank, ImproveStep, Instance, Pass, Pick, PlaySettings, Rarity, Stack, StackKey,
+    Stats, Until, Work, World, is_default,
 };
-use crate::units::{Coins, Power, Pts, Ql, Steps};
+use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
 use crate::{ghosts, grove, hunt, medicine, pets, roads, shelf, tales, veins, work};
 
 use super::LoadNotes;
@@ -549,6 +549,10 @@ pub struct StackDto {
     pub ql_sum: u64,
     /// Locked.
     pub locked: bool,
+    /// Its units by quality band, `(band, count, ql_sum)`: none written when
+    /// all are in the band of the average.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<(u8, u64, u64)>,
 }
 
 impl StackDto {
@@ -683,6 +687,10 @@ pub struct SettingsDto {
     /// Whether what is used is left worn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_upkeep: bool,
+    /// Which units each action takes first, by action id: `worst`, or the
+    /// number of the one quality band. The best where not written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub picks: BTreeMap<String, String>,
 }
 
 /// One pinned stack, saved.
@@ -786,6 +794,10 @@ impl WorldDto {
                     offers.entry(offer).or_insert(n);
                     true
                 }),
+            "pick" => ron::from_str::<String>(text).is_ok_and(|pick| {
+                self.settings.picks.entry(id.to_owned()).or_insert(pick);
+                true
+            }),
             "pin" => ron::from_str::<PinDto>(text).is_ok_and(|p| {
                 self.settings.pins.push(p);
                 true
@@ -935,7 +947,13 @@ impl SavePart for World {
         for (name, instance) in dto.equipped {
             match load.slot(&name) {
                 Some(slot) if load.instances.contains(&InstanceId(instance)) => {
-                    world.equipped.insert(slot, InstanceId(instance));
+                    // What goes in no slot any more is taken off: a carving
+                    // knife was a weapon once.
+                    let held = world.bank.instances.get(&InstanceId(instance));
+                    let def = held.map(|i| load.content.items.get(i.item));
+                    if def.is_some_and(|def| def.equip.is_some()) {
+                        world.equipped.insert(slot, InstanceId(instance));
+                    }
                 }
                 _ => load.orphan(format!("equipped:{name}"), &instance),
             }
@@ -1024,6 +1042,7 @@ impl SavePart for Bank {
                     count: s.count,
                     ql_sum: s.ql_sum,
                     locked: s.locked,
+                    bands: s.rows(),
                 })
                 .collect(),
             instances: self
@@ -1079,8 +1098,7 @@ impl SavePart for Bank {
             };
             // A renamed id can meet its new one: the two stacks join.
             let stack: &mut Stack = bank.stacks.entry(key).or_default();
-            stack.count = stack.count.saturating_add(s.count);
-            stack.ql_sum = stack.ql_sum.saturating_add(s.ql_sum);
+            stack.join(&Stack::of_rows(s.count, s.ql_sum, &s.bands));
             stack.locked |= s.locked;
         }
         for mut i in dto.instances {
@@ -1244,6 +1262,12 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
     })
 }
 
+/// The quality band and the id of `band:id`.
+fn banded(text: &str) -> Option<(Band, &str)> {
+    let (band, id) = text.split_once(':')?;
+    Some((Band(band.parse().ok()?), id))
+}
+
 impl SavePart for PlaySettings {
     type Dto = SettingsDto;
 
@@ -1260,7 +1284,16 @@ impl SavePart for PlaySettings {
                 });
             }
         }
+        let picks = self.picks.iter().filter_map(|(action, pick)| {
+            let how = match pick {
+                Pick::Best => return None,
+                Pick::Worst => "worst".to_owned(),
+                Pick::Only(band) => band.0.to_string(),
+            };
+            Some((content.actions.names.name(*action).to_owned(), how))
+        });
         SettingsDto {
+            picks: picks.collect(),
             pins,
             no_upkeep: self.no_upkeep,
         }
@@ -1290,6 +1323,20 @@ impl SavePart for PlaySettings {
             // The save's own come before the orphans, and win.
             let pins = settings.pins.entry(action).or_default();
             pins.entry(tag).or_insert(key);
+        }
+        for (name, how) in dto.picks {
+            let band = || how.parse::<u8>().ok().filter(|b| usize::from(*b) < BANDS);
+            let pick = if how == "worst" {
+                Some(Pick::Worst)
+            } else {
+                band().map(|band| Pick::Only(Band(band)))
+            };
+            match (load.action(&name), pick) {
+                (Some(action), Some(pick)) => {
+                    settings.picks.insert(action, pick);
+                }
+                _ => load.orphan(format!("pick:{name}"), &how),
+            }
         }
         settings
     }
@@ -1387,6 +1434,13 @@ impl SavePart for AwayReport {
                 let (kind, id) = match why {
                     StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
                     StopReason::OutOfAny(t) => ("out_of_any", content.tags.name(*t).to_owned()),
+                    StopReason::OutOfInputsIn(i, band) => {
+                        ("out_of_inputs_in", format!("{}:{}", band.0, item(*i)))
+                    }
+                    StopReason::OutOfAnyIn(t, band) => {
+                        let tag = content.tags.name(*t);
+                        ("out_of_any_in", format!("{}:{tag}", band.0))
+                    }
                     StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
                     StopReason::UntilMet => ("until_met", String::new()),
                     StopReason::BankFull => ("bank_full", String::new()),
@@ -1471,6 +1525,14 @@ impl SavePart for AwayReport {
             let why = match s.kind.as_str() {
                 "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
                 "out_of_any" => StopReason::OutOfAny(load.content.tags.get(&s.id)?),
+                "out_of_inputs_in" => {
+                    let (band, id) = banded(&s.id)?;
+                    StopReason::OutOfInputsIn(load.item(id)?, band)
+                }
+                "out_of_any_in" => {
+                    let (band, id) = banded(&s.id)?;
+                    StopReason::OutOfAnyIn(load.content.tags.get(id)?, band)
+                }
                 "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
                 "until_met" => StopReason::UntilMet,
                 "bank_full" => StopReason::BankFull,

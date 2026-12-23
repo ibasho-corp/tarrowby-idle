@@ -10,7 +10,7 @@ use shuyi::ui::frame::PxRect;
 use crate::shell::modal::hit;
 use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
-use crate::view::header::{COINS, MEAL};
+use crate::view::header::{COINS, LINK, MEAL, PRICE};
 
 /// How strong the wash is.
 const WASH: u8 = 44;
@@ -71,14 +71,20 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
     let Some(found) = found else {
         return;
     };
+    // A link's row lights less than a button.
+    let quiet = buf
+        .hits()
+        .iter()
+        .any(|h| (h.widget, h.item) == (widget::HEADER, LINK) && h.rect == found.rect);
     let mut kit = Kit::new(skin, look, buf);
     match found.widget {
         widget::CARD | widget::SLOT => {
             kit.sheen(found.rect, FAINT);
             kit.outline(found.rect);
         }
-        widget::HEADER if matches!(found.item, 0 | COINS | MEAL) => {}
+        widget::HEADER if matches!(found.item, 0 | COINS | MEAL | PRICE..) => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
+        _ if quiet => kit.sheen(found.rect, FAINT),
         _ => kit.sheen(found.rect, WASH),
     }
 }

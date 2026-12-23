@@ -90,3 +90,27 @@ fn a_name_is_found_in_any_case_and_file() {
     assert_eq!(games_in(b"\xff\x02wurm\x01"), [""; 0]);
     assert_eq!(games_in(b"a worm"), [""; 0]);
 }
+
+/// Nick, ticket 0382: a list of places where one after the other is an `Old`
+/// something reads as one place. What is gathered (a birch, an ore) is no
+/// place: only what is walked for its finds.
+#[test]
+fn no_two_places_of_a_list_start_with_the_same_word() {
+    let content = game::stages::own(&shipped()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut seen = std::collections::BTreeMap::new();
+    for (_, def) in content.actions.iter().filter(|(_, def)| def.only_finds()) {
+        let name = &content.text[&format!("action.{}", def.id)];
+        let first = name.split(' ').next().unwrap_or(name).to_lowercase();
+        if let Some(other) = seen.insert((def.skill, first), name) {
+            panic!("{other} and {name}");
+        }
+    }
+    let areas = content.areas.iter();
+    let areas = areas.map(|(_, area)| &content.text[&format!("area.{}", area.id)]);
+    let first = areas.map(|name| name.split(' ').next().unwrap_or(name));
+    let mut first: Vec<&str> = first.filter(|w| *w != "The").collect();
+    first.sort_unstable();
+    let all = first.len();
+    first.dedup();
+    assert_eq!(first.len(), all, "{first:?}");
+}

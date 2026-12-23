@@ -321,6 +321,8 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         Refusal::NoTool(kind) => StopReason::NoTool(kind),
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
         Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
+        Refusal::NoInputsIn(item, band) => StopReason::OutOfInputsIn(item, band),
+        Refusal::NoneIn(tag, band) => StopReason::OutOfAnyIn(tag, band),
         Refusal::BankFull => StopReason::BankFull,
         Refusal::Rule(combat::REFUSED_NO_WEAPON) => {
             StopReason::Rule(Cow::Borrowed(combat::STOPPED_NO_WEAPON))
@@ -445,7 +447,7 @@ pub(crate) fn once(
             (false, _) => def.fail_consumes.apply(count),
         };
         if n > 0 {
-            use_up(world, &take.from, n, sink);
+            use_up(world, take, n, sink);
         }
     }
     // 6.
@@ -505,11 +507,11 @@ pub(crate) fn once(
 }
 
 /// Step 5: uses up `n` units of one input. Of instances a failure takes
-/// the worst: they are picked best first.
-pub(crate) fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
-    match from {
+/// the last it would.
+pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink) {
+    match &take.from {
         Source::Stack(key) => {
-            world.bank.take(*key, n);
+            world.bank.take_as(*key, n, take.pick);
             sink.push(Event::Used {
                 key: *key,
                 count: n,

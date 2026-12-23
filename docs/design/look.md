@@ -115,9 +115,18 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   waiting, over the painted place at the top right, where no page has anything
   to read. None shows over the away report, which has the same news.
 - **Stop**: beside what runs, on every page.
-- **Coins**: each count beside its own coin (copper, silver, gold,
-  larger the more it is worth), never a letter; the hint row says how many
-  make the next.
+- **Coins**: each count beside its own coin and in its tint, never a letter.
+  They differ in shape and mark as well as colour: copper small and red-brown,
+  with a square hole; silver larger, with a bar; gold largest, with a cross.
+  The pointer on the purse or on a price names them ("27 silver, 30 copper")
+  and says how many make the next (ticket 0384).
+- **Links** (ticket 0383): words that are a click have no box and no line. They
+  are in the ink of the words round them with a small arrow after them, the
+  whole row is the click, and it lights a little under the pointer. What is
+  missing has a red tab with a bar and a dot on its tray and says so in words
+  (*Missing*, *Only 2*), never only a colour.
+- **Next level** (ticket 0381): over the bar of the page's skill while the work
+  under way teaches it: "Level 38 in 2h 10m".
 - **Meters** are good when full, and turn from verdigris to ember to rust as
   they run down. One that nothing in the content can fill is not shown.
 

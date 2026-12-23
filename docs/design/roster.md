@@ -59,14 +59,14 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Husbandry | **Farming** | p2 | Farming, Gardening | Field plots on real-time growth; sow, tend, harvest; Garden tab for bushes, trellises, flowers. Tabs: Fields / Garden (Gardening) |
 | Husbandry | **Ranch** | p2 | Livestock, Milking, Taming | Pens of animal instances: groom, feed, breed for traits, shear, milk; tame wild beasts. Tabs: Pens / Breeding / Milking / Taming |
 | Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
-| Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Carving knife, Skinning knife, Shields | One sheet of every weapon and shield skill, with what is in hand |
+| Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
 | Combat | **Ghost Hunting** | next | Ghost hunting | Prepare candles, salt, bells and herbs against the ghosts of a haunted place (ticket 0228) |
 | Combat | **Thievery** | p3 | Thievery, Lockpicking, Stealing, Traps | Pick locks on found chests, set traps on paths, lift purses at fairs. Tabs: Locks / Traps / Stealing |
 | Faith | **Shrine** | p2 | Devotion, Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | Character | **Character** | slice | the 7 characteristics | Characteristics, the full skill tree, Talents, path, deity. It hosts no skill of its own. Tabs: Characteristics / Skill tree / Talents |
-| Character | **Tools** | slice | Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel | Tool skills (gain whenever a tool is used), and the switch that keeps gear up |
+| Character | **Tools** | slice | Hammer, Pickaxe, Saw, Carving knife, Skinning knife, Shovel, Rake, Scythe, Sickle, Stone chisel | Tool skills (gain whenever a tool is used), and the switch that keeps gear up |
 | Character | **Storytelling** | next | Storytelling | Gather a crowd by the fire and tell the tales found while playing (ticket 0229) |
 
 Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2, Combat 5, Faith 2, Character 3.
@@ -200,9 +200,9 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `swords` | Swords | - | combat | arms | Quickness, Might | slice (passive) | Fight with any sword |
 | `hammers` | Hammers | - | combat | arms | Might, Endurance | p3 | Fight with any hammer, maul or club |
 | `polearms` | Polearms | - | combat | arms | Endurance, Finesse | p3 | Fight with any staff, spear or halberd |
-| `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Trained by using carving and skinning knives as tools or weapons |
-| `carving_knife` | Carving knife | Knives | support_tool | arms | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Make kindling; Fight with a carving knife. |
-| `skinning_knife` | Skinning knife | Knives | support_tool | arms | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a skinning knife |
+| `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Fight with a knife made for it |
+| `carving_knife` | Carving knife | Butchering | support_tool | tools | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Make kindling. |
+| `skinning_knife` | Skinning knife | Butchering | support_tool | tools | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
 | `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing, Traps |
@@ -238,6 +238,6 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 - [verify] Which skill smelting trains (Smithing or none).
 - [verify] What a training post teaches, and up to where (the Arms page).
-- Knives is both a weapon group and the home of two tool skills; kept on Arms with kind support_tool.
-- For Nick (ticket 0222): seven more skills could merge into their parents (Carving knife and Skinning knife into Knives, Cloth tailoring into Tailoring, Dyes and salves into Remedies, Healing into First aid, Prayer into Devotion, Stealing into Thievery), which would leave 78. Kept until he says.
+- **Decided** (Nick, 2026-12-23, ticket 0382): Knives is a weapon group on Arms alone; the carving and the skinning knife are tools, on Tools, under Butchering.
+- For Nick (ticket 0222): seven more skills could merge into their parents (Carving knife and Skinning knife into Butchering, Cloth tailoring into Tailoring, Dyes and salves into Remedies, Healing into First aid, Prayer into Devotion, Stealing into Thievery), which would leave 78. Kept until he says.
 - Archaeology could become 'Delving' if the art direction wants more distance from other games.

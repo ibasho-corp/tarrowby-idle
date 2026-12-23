@@ -22,6 +22,7 @@ pub mod character;
 pub mod combat;
 pub mod food;
 pub mod kitchen;
+pub mod picks;
 pub mod search;
 pub mod settings;
 pub mod sheet;
@@ -40,10 +41,10 @@ use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
-use rules::state::{Activity, ImproveStep, Instance};
+use rules::state::{Activity, ImproveStep, Instance, Pick};
 use rules::units::{Mult, Pts};
-use rules::work::familiarity;
 use rules::work::plan::Plan;
+use rules::work::{familiarity, gain};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -128,6 +129,9 @@ pub struct PlanView {
     pub ql_span: String,
     /// The skill expected per hour (`+0.142000/h`).
     pub gain_per_hour: String,
+    /// When its skill reaches the next level at it (`Level 38 in 2h 10m`);
+    /// empty when it teaches nothing.
+    pub next_level: String,
     /// The same with two decimals and no unit (`+0.14`), beside a label.
     pub gain: String,
     /// The outputs expected per hour (`611/h`), or nothing.
@@ -569,16 +573,24 @@ pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
 }
 
 /// The first item `refusal` is out of that the bank does hold, locked, so no
-/// work uses it.
+/// work uses it; of one quality band, some of that band.
 pub fn locked_away(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
     let wanted = |item: ItemId| match refusal {
-        Refusal::NoInputs(i) => *i == item,
-        Refusal::NoneOf(tag) => sim.content.items.get(item).tags.contains(tag),
+        Refusal::NoInputs(i) | Refusal::NoInputsIn(i, _) => *i == item,
+        Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => {
+            sim.content.items.get(item).tags.contains(tag)
+        }
         _ => false,
     };
+    let pick = match refusal {
+        Refusal::NoInputsIn(_, band) | Refusal::NoneIn(_, band) => Pick::Only(*band),
+        _ => Pick::Best,
+    };
+    let fits = |ql: rules::Ql| !matches!(pick, Pick::Only(band) if band != ql.band());
     let bank = &sim.world.bank;
-    let stacks = bank.stacks.iter().filter(|(_, s)| s.locked && s.count > 0);
-    let single = bank.instances.values().filter(|i| i.locked);
+    let stacks = bank.stacks.iter();
+    let stacks = stacks.filter(|(_, s)| s.locked && s.count_of(pick) > 0);
+    let single = bank.instances.values().filter(|i| i.locked && fits(i.ql));
     let mut items = stacks.map(|(k, _)| k.item).chain(single.map(|i| i.item));
     items.find(|item| wanted(*item))
 }
@@ -618,9 +630,34 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             let any = any_of(content, *tag, text);
             ctx.text_with("pages.needs", &[("what", &any)])
         }
+        Refusal::NoInputsIn(item, band) => {
+            let name = item_name(content, *item, text);
+            let band = picks::band_name(*band);
+            ctx.text_with("pages.none_in", &[("what", &name), ("band", &band)])
+        }
+        Refusal::NoneIn(tag, band) => {
+            let any = any_of(content, *tag, text);
+            let band = picks::band_name(*band);
+            ctx.text_with("pages.none_in", &[("what", &any), ("band", &band)])
+        }
         Refusal::BankFull => text.get("pages.bank_full"),
         _ => text.get("pages.cannot"),
     }
+}
+
+/// When `skill` reaches its next level at `plans`, attempts done one after the
+/// other (`Level 38 in 2h 10m`); none when they don't teach it.
+pub fn next_level(
+    sim: &Sim,
+    plans: &[Plan],
+    skill: SkillId,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let (level, steps) = gain::to_next(&sim.content, &sim.world, plans, skill)?;
+    let time = fmt.duration_steps(steps);
+    let words = [("level", &level as _), ("time", &time as _)];
+    Some(text.ctx().text_with("shell.next_level", &words))
 }
 
 /// The numbers of `plan`, an attempt of `def`, as the player reads them.
@@ -687,6 +724,8 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         ql_text,
         ql_span,
         gain_per_hour: ctx.text_with("pages.gain_per_hour", &[("gain", &gain)]),
+        next_level: next_level(sim, std::slice::from_ref(plan), def.skill, text, fmt)
+            .unwrap_or_default(),
         gain: fmt.gain_short(i64::from(plan.gain_per_hour.0)),
         made_per_hour,
         made,

@@ -67,12 +67,22 @@
     "hint.fold": "Click to hide the {name} pages",
     "hint.unfold": "Click to show the {name} pages",
     "hint.tab": "Click to show this part of the page",
+    // When a skill reaches its next level at the work under way, or at a card.
+    "shell.next_level": "Level {level} in {time}",
+    "hint.start_next": "Click to start. {next}. Each try raises Familiarity. {gives}",
+    "hint.recipe_next": "{next} at this work",
     "hint.start": "Click to start. Each try raises Familiarity. {gives}",
     "hint.stop_work": "Click to stop working",
     "hint.rested": "Rested: 50% more skill gain while you work. Click to save it for later",
     "hint.rested_kept": "Rested, saved for later. Click to use it",
     "hint.meal": "Your meal. It only runs down while you work or fight",
-    "hint.coins": "100 copper make a silver, 100 silver a gold",
+    "hint.coins": "Your coins. 100 copper make 1 silver, 100 silver make 1 gold",
+    // The slip under a price while the pointer is on it: `27 silver, 30 copper`.
+    "coin.gold": "gold",
+    "coin.silver": "silver",
+    "coin.copper": "copper",
+    "coin.worth.silver": "100 copper make 1 silver.",
+    "coin.worth.gold": "100 silver make 1 gold.",
     "hint.source": "Click to go to where you get it",
     "hint.use": "Click to go to where you use it",
     "hint.stop": "Click to stop",
@@ -150,6 +160,7 @@
     "pages.out_of": "Out of {what}",
     // It is there, but the player locked it: work leaves it alone.
     "pages.locked_away": "{item} is locked",
+    "pages.none_in": "Needs {what} of quality {band}",
     "pages.bank_full": "The bank is full",
     "pages.cannot": "Can't start now",
     "pages.label_chance": "Success",
@@ -176,10 +187,19 @@
     // `room`: where it is kept, the bank or the pantry.
     "bench.held": "{held} in {room}",
     "bench.held_any": "{held} in {room} · uses {item}",
-    "bench.source": "{held} in {room} · from {page}",
+    "bench.held_in": "{held} of quality {band}",
+    // What there is too little of: none of it, or some.
+    "bench.missing": "Missing",
+    "bench.missing_some": "Only {held} in {room}",
+    "bench.source": "Missing · from {page}",
+    "bench.source_some": "Only {held} · from {page}",
     "bench.room.bank": "bank",
     "bench.room.pantry": "pantry",
     // Over and under a long list of recipes (ticket 0412).
+    // Which quality of material a craft uses (`pages/picks.rs`).
+    "pick.best": "Best first",
+    "pick.worst": "Worst first",
+    "pick.only": "Only {band}",
     "bench.search_hint": "Search recipes",
     "bench.can_make": "Can make",
     "bench.all_kinds": "All ingredients",
@@ -333,6 +353,9 @@
     // The level upgrading needs.
     "guide.leave": "Reach {skill} {level}",
     "guide.leave.how": "Forge more in Smithing. It runs while you're away.",
+    "hint.pick": "Choose which materials it uses first, by quality",
+    "hint.band": "Click to pick only these",
+    "hint.band_off": "Click to pick them all again",
     "hint.guide": "Click to go there",
     "hint.guide_away": "Click to hide the guide",
 
@@ -367,6 +390,8 @@
     "toast.away_idle": "Away {time}",
     // Why the work stopped by itself.
     "stop.out_of": "out of {item}",
+    "stop.out_of_in": "out of {item} of quality {band}",
+    "stop.needs_in": "needs {item} of quality {band}",
     "stop.locked_away": "{item} is locked in your bank",
     "stop.no_tool": "no {tool} to work with",
     "stop.until_met": "finished what you set",
@@ -391,6 +416,7 @@
     "refused.catching_up": "Still catching up",
     "refused.busy": "You are recovering from death",
     "refused.not_yet": "Not in the game yet",
+    "refused.none_in": "Needs {item} of quality {band}",
     // Upgrading.
     "refused.not_upgradable": "It can't be upgraded",
     "refused.at_limit": "This is as good as your skill allows",

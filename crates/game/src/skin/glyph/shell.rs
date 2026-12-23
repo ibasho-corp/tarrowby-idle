@@ -130,6 +130,7 @@ pub fn paint(
     super::hover::paint(skin, look, buf);
     if view.modal.is_none() {
         super::header::meal_slip(skin, &view.header, look, buf);
+        super::header::coin_slip(skin, &view.header, look, buf);
     }
 }
 

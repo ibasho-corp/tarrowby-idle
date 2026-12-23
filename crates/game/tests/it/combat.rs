@@ -125,23 +125,19 @@ fn wins(creature: &str, with: With) -> (u32, u32) {
 fn a_new_character_is_safer_with_the_sword_and_the_shield_but_not_safe() {
     let foes = ["large_rat", "wild_boar", "black_wolf", "brown_bear"];
     let with = |with| foes.map(|foe| wins(foe, with));
-    let [knife, hatchet, start] = [
-        With::Tool("carving_knife"),
-        With::Tool("hatchet"),
-        With::Start,
-    ]
-    .map(with);
+    let [hatchet, start] = [With::Tool("hatchet"), With::Start].map(with);
     let [rat, boar, wolf, last] = start;
     assert!(rat.0 == 100 && rat.1 <= 2, "a rat is easy: {rat:?}");
     // The boar falls, but takes a fifth or so of what the character has
     // before it flees: not three in a row.
     assert!(boar.0 >= 95 && (12..=25).contains(&boar.1), "{boar:?}");
-    assert!(boar.1 < hatchet[1].1 && boar.1 < knife[1].1);
+    assert!(boar.1 < hatchet[1].1);
     assert!(wolf.0 < 25 && last.0 == 0, "{start:?}");
-    for before in [knife, hatchet] {
-        let safer = start.iter().zip(&before).all(|(now, then)| now.0 >= then.0);
-        assert!(safer, "{start:?} against {before:?}");
-    }
+    let safer = start
+        .iter()
+        .zip(&hatchet)
+        .all(|(now, then)| now.0 >= then.0);
+    assert!(safer, "{start:?} against {hatchet:?}");
 }
 
 /// Every word of `words` is painted, whatever lines they are on.

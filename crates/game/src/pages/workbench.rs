@@ -19,7 +19,7 @@
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::ids::TagId;
 use rules::refusal::Refusal;
-use rules::state::Until;
+use rules::state::{Pick, Until};
 use rules::units::Ql;
 use rules::work::plan::Plan;
 use rules::work::quality;
@@ -29,6 +29,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
+use super::picks::{self, PickView};
 use super::{
     Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view, refusal_text,
     running, source, toward,
@@ -169,6 +170,8 @@ pub struct RecipeDetail {
     pub plan: PlanView,
     /// Each input, in order.
     pub inputs: Vec<InputLine>,
+    /// Which quality it uses, where the player chooses.
+    pub pick: Option<PickView>,
     /// The station it needs, by name.
     pub station: Option<String>,
     /// The work that takes what it makes, each with its icon and its name: a
@@ -289,7 +292,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
     });
     let detail = picked.and_then(|id| {
         let plan = sim.plan(id, None).ok()?;
-        Some(Box::new(detail(sim, id, &plan, text, &fmt)))
+        let mut detail = detail(sim, id, &plan, text, &fmt);
+        detail.pick = picks::build(sim, ui, id, text, &fmt);
+        Some(Box::new(detail))
     });
     WorkbenchView {
         tabs: super::tab_views(page, &tabs, shown, text),
@@ -360,24 +365,25 @@ fn filters(
     let kind = |tag| text.get(&format!("tag.{}", content.tags.name(tag)));
     let order = bench_list::order(content, actions, ui);
     let feeds = bench_list::feeds(content, actions);
-    let menu = ui.menu.map(|menu| match menu {
-        BenchMenu::Order => MenuView {
+    let menu = ui.menu.and_then(|menu| match menu {
+        BenchMenu::Order => Some(MenuView {
             under: item::ORDER,
             rows: Order::ALL
                 .iter()
                 .map(|&o| button(text.get(o.key()), o == order))
                 .collect(),
-        },
+        }),
         BenchMenu::Uses => {
             let any = button(text.get("bench.all_kinds"), ui.uses.is_none());
             let each = kinds
                 .iter()
                 .map(|&tag| button(kind(tag), ui.uses == Some(tag)));
-            MenuView {
+            Some(MenuView {
                 under: item::USES,
                 rows: std::iter::once(any).chain(each).collect(),
-            }
+            })
         }
+        BenchMenu::Quality => None,
     });
     let ctx = text.ctx();
     let mut count = ctx.text_with("bench.count", &[("shown", &shown), ("all", &actions.len())]);
@@ -414,27 +420,23 @@ fn filters(
     }
 }
 
-/// How many of the bank's units and instances `input` asks for, of any
-/// quality.
-fn held(sim: &Sim, input: &Input) -> u64 {
-    let (content, bank) = (&sim.content, &sim.world.bank);
-    let fits = |i: rules::ItemId| match input {
-        Input::Item { item, .. } => i == *item,
-        Input::Tag { tag, .. } => content.items.get(i).tags.contains(tag),
-    };
-    let stacks = bank.stacks.iter().filter(|(key, _)| fits(key.item));
-    let stacks = stacks.filter(|(_, s)| !s.locked);
-    let instances = bank.instances.values();
-    let instances = instances.filter(|i| fits(i.item) && !i.locked);
-    stacks
-        .map(|(_, s)| s.count)
-        .chain(instances.map(|_| 1))
-        .sum()
+/// How many of the bank's units and instances `input` asks for that `pick`
+/// may take.
+fn held(sim: &Sim, input: &Input, pick: Pick) -> u64 {
+    let of = |&item: &rules::ItemId| picks::held(sim, item, pick);
+    match input {
+        Input::Item { item, .. } => of(item),
+        Input::Tag { tag, .. } => {
+            let items = sim.content.items_with_tag.get(tag);
+            items.into_iter().flatten().map(of).sum()
+        }
+    }
 }
 
 /// The inputs of `def` as `plan` takes them, in order.
 fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Vec<InputLine> {
     let content = &sim.content;
+    let pick = sim.world.settings.pick(plan.action);
     let mut takes = plan.takes.iter().peekable();
     def.inputs
         .iter()
@@ -470,7 +472,9 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
                 count: fmt.count(i64::from(count)),
                 ql: take.map_or_default(|t| fmt.ql(t.ql.0)),
             };
-            let held = fmt.count(i64::try_from(held(sim, input)).unwrap_or(i64::MAX));
+            let count = held(sim, input, pick);
+            let none = count == 0 && take.is_none();
+            let held = fmt.count(i64::try_from(count).unwrap_or(i64::MAX));
             let made = item
                 .filter(|_| take.is_none())
                 .and_then(|item| match input {
@@ -488,17 +492,29 @@ fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             });
             let ctx = text.ctx();
             let words = match &made {
+                // Of one quality only: what there is of it.
+                _ if let Pick::Only(band) = pick => {
+                    let band = picks::band_name(band);
+                    ctx.text_with("bench.held_in", &[("held", &held), ("band", &band)])
+                }
                 Some(place) => {
                     let page = text.get(&format!("page.{}", place.page));
-                    ctx.text_with(
-                        "bench.source",
-                        &[("held", &held), ("room", &room), ("page", &page)],
-                    )
+                    // check-text: not player text, text keys
+                    let key = if none {
+                        "bench.source"
+                    } else {
+                        "bench.source_some"
+                    };
+                    ctx.text_with(key, &[("held", &held), ("page", &page)])
                 }
                 None if any.is_some() && take.is_some() => ctx.text_with(
                     "bench.held_any",
                     &[("held", &held), ("room", &room), ("item", &own)],
                 ),
+                None if none => text.get("bench.missing"),
+                None if take.is_none() => {
+                    ctx.text_with("bench.missing_some", &[("held", &held), ("room", &room)])
+                }
                 None => ctx.text_with("bench.held", &[("held", &held), ("room", &room)]),
             };
             InputLine {
@@ -629,6 +645,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             Some(super::food::short(food, text, fmt))
         }),
         uses: uses(sim, def, text),
+        pick: None,
         button: ButtonView {
             label: text.get(if active { "pages.stop" } else { "pages.start" }),
             enabled: active || locked.is_none(),
@@ -693,7 +710,8 @@ pub mod item {
     pub const USES: u32 = 53;
     /// Everything again.
     pub const CLEAR: u32 = 54;
-    /// How many recipes are still to find. 55 is the search's mark.
+    /// How many recipes are still to find. 55 is the search's mark, 90 which
+    /// quality is used ([`crate::pages::picks::ITEM`]).
     pub const TO_FIND: u32 = 56;
 }
 
@@ -701,6 +719,7 @@ pub mod item {
 fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
     match menu {
         BenchMenu::Order => ui.bench.order = Order::ALL.get(n).copied().unwrap_or_default(),
+        BenchMenu::Quality => {}
         BenchMenu::Uses => {
             // The first row is every kind.
             ui.bench.uses = n.checked_sub(1).and_then(|n| filters.kinds.get(n).copied());
@@ -743,6 +762,10 @@ fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bo
 /// What the pointer asks of the Workbench body this frame.
 pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();
+    let pick = view.detail.as_ref().and_then(|d| d.pick.as_ref());
+    if let Some(asked) = picks::input(pick, ui, pointer) {
+        return asked;
+    }
     if let Some(filters) = &view.filters
         && filter(filters, ui, pointer)
     {

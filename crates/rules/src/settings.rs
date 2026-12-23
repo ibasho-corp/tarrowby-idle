@@ -5,13 +5,15 @@
 use serde::{Deserialize, Serialize};
 
 use crate::buffs;
-use crate::content::kinds::action::Input;
+use crate::content::Content;
+use crate::content::kinds::action::{ActionKind, Input};
 use crate::event::Sink;
-use crate::ids::{ActionId, TagId};
+use crate::ids::{ActionId, ItemId, TagId};
 use crate::improve;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::StackKey;
+use crate::state::{Pick, StackKey};
+use crate::units::BANDS;
 
 /// What the player sets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,10 +28,45 @@ pub enum SettingCmd {
         /// A stack of an item with that tag, or `None` to clear.
         stack: Option<StackKey>,
     },
+    /// Which units `action` takes first, or that it takes those of one quality
+    /// band only.
+    Pick {
+        /// The action: one that [`picks`].
+        action: ActionId,
+        /// Which units.
+        pick: Pick,
+    },
     /// Keeps Rested for later, or uses it again.
     KeepRested(bool),
     /// Brings what the character uses back to its best as it works, or not.
     Upkeep(bool),
+}
+
+/// Whether the player chooses which units `action` takes: it makes, burns,
+/// builds or upgrades with materials that stack. What feeds a gathering or a
+/// prayer changes nothing by its quality: there the worst go first.
+#[must_use]
+pub fn picks(content: &Content, action: ActionId) -> bool {
+    let def = content.actions.get(action);
+    match def.kind {
+        ActionKind::Improve => true,
+        ActionKind::Make | ActionKind::Burn | ActionKind::Build => {
+            let of_project = def.project.map(|p| &content.projects.get(p).parts);
+            let of_project = of_project.into_iter().flatten().flat_map(|p| &p.inputs);
+            let stacks = |item: ItemId| content.items.get(item).stack;
+            def.inputs
+                .iter()
+                .chain(of_project)
+                .any(|input| match input {
+                    Input::Item { item, .. } => stacks(*item),
+                    Input::Tag { tag, .. } => {
+                        let of = content.items_with_tag.get(tag).into_iter().flatten();
+                        of.copied().any(stacks)
+                    }
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
@@ -41,6 +78,21 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
         }
         SettingCmd::Upkeep(on) => {
             sim.world.settings.no_upkeep = !on;
+            Ok(())
+        }
+        SettingCmd::Pick { action, pick } => {
+            let content = &sim.content;
+            let known = action.0 < content.actions.len() && picks(content, action);
+            let band = !matches!(pick, Pick::Only(band) if usize::from(band.0) >= BANDS);
+            if !known || !band {
+                return Err(Refusal::Unknown);
+            }
+            let picks = &mut sim.world.settings.picks;
+            if pick == Pick::default() {
+                picks.remove(&action);
+            } else {
+                picks.insert(action, pick);
+            }
             Ok(())
         }
         SettingCmd::Pin { action, tag, stack } => {

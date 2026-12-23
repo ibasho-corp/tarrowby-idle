@@ -150,6 +150,14 @@ the agent's research notes on the source MMO (§16, the rename list) and on Melv
 what not to copy), [`roster.md`](roster.md) §2 (the characteristic
 labels). Every proposed name here is new and Nick may replace any of them.
 
+## 4a. Places
+
+Nick, 2026-12-23 (ticket 0382): a list of places must not repeat a word or a
+pattern ("Old garden", "Old lane", "Old orchard"). Say what the place is, in
+one or two plain words: Cottage garden, Country lane, Hop yard. No two places
+of a skill, and no two fighting areas, start with the same word; a test holds
+it (`it/names.rs`).
+
 ## 5. Item descriptions
 
 > "for some of the item descriptions they are obviously AI written"

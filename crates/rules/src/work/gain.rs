@@ -21,7 +21,9 @@ use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink};
 use crate::ids::{CharId, SkillId};
 use crate::state::World;
-use crate::units::{Chance, Mult, Pts, apply_mults};
+use crate::units::{Chance, Mult, Pts, Steps, apply_mults, mul_div};
+
+use super::plan::{Plan, per_hour};
 
 /// The steps `base_gain` is written for: ten seconds of attempt.
 pub const BASE_STEPS: u64 = 600;
@@ -117,6 +119,67 @@ pub(crate) fn award(
             sink,
         );
     }
+}
+
+/// What an hour of attempts of `plan` teaches `skill`: the action's own, its
+/// parent or the tool's skill ([`award`]); 0 for any other.
+#[must_use]
+pub fn hourly(content: &Content, plan: &Plan, skill: SkillId) -> Pts {
+    let core = &content.tuning.core;
+    let own = content.actions.get(plan.action).skill;
+    let mut won = Pts::ZERO;
+    let mut lost = Pts::ZERO;
+    let mut add = |gains: (Pts, Pts), part: Mult| {
+        won = Pts(won.0.saturating_add(share(part, gains.0).0));
+        lost = Pts(lost.0.saturating_add(share(part, gains.1).0));
+    };
+    if own == skill {
+        add((plan.gain, plan.gain_fail), Mult::ONE);
+    }
+    let def = content.skills.get(own);
+    if def.parent == Some(skill) {
+        add(plan.pre_tool, def.parent_share);
+    }
+    if plan.tool_skill == Some(skill) {
+        add(plan.pre_tool, core.tool_skill_share);
+    }
+    per_hour(plan.chance, won, lost, plan.steps)
+}
+
+/// The steps of play until `skill` reaches its next whole level at `plans`,
+/// attempts done one after the other round and round, with that level; `None`
+/// when they don't teach it, or it is at its most. A skill teaches itself
+/// less as it rises: the pace is that half way there.
+#[must_use]
+pub fn to_next(
+    content: &Content,
+    world: &World,
+    plans: &[Plan],
+    skill: SkillId,
+) -> Option<(u8, u64)> {
+    let now = world.skill(skill);
+    let next = now.whole().checked_add(1).filter(|&n| n <= 100)?;
+    let left = u64::from(Pts::points(next.into()).0 - now.0);
+    let steps: u64 = plans.iter().map(|p| u64::from(p.steps)).sum();
+    let taught = plans.iter().map(|p| {
+        let hourly = u64::from(hourly(content, p, skill).0);
+        hourly.saturating_mul(p.steps.into())
+    });
+    let mut hourly = taught.sum::<u64>().checked_div(steps)?;
+    let own = plans
+        .iter()
+        .all(|p| content.actions.get(p.action).skill == skill);
+    if own {
+        let headroom = |at: u64| {
+            let at = i64::try_from(at).unwrap_or(i64::MAX);
+            u64::from(content.tuning.core.headroom.at(at).0)
+        };
+        let here = u64::from(now.0);
+        let then = headroom(here + left / 2);
+        hourly = mul_div(hourly, then, headroom(here).max(1));
+    }
+    let hour = 3_600 * Steps::PER_SECOND;
+    (hourly > 0).then(|| (next, mul_div(left, hour, hourly)))
 }
 
 /// `m` of `p`, floored.

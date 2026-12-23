@@ -145,9 +145,9 @@
          (id: "specials", skills: ["shield_blows"]),
      ]),
     (id: "arms", group: "combat", layout: Sheet, icon: "page.arms", sort: 220,
-     hosts: ["swords", "axes", "hammers", "polearms", "knives", "carving_knife", "skinning_knife", "shields"],
+     hosts: ["swords", "axes", "hammers", "polearms", "knives", "shields"],
      tabs: [
-         (id: "arms", skills: ["swords", "axes", "hammers", "polearms", "knives", "carving_knife", "skinning_knife", "shields"]),
+         (id: "arms", skills: ["swords", "axes", "hammers", "polearms", "knives", "shields"]),
      ]),
     (id: "archery", group: "combat", layout: Cards, icon: "page.archery", sort: 230,
      hosts: ["archery"],
@@ -183,9 +183,9 @@
          // "knacks" comes with ticket T41, when there are some to show.
      ]),
     (id: "tools", group: "character", layout: Sheet, icon: "page.tools", sort: 290,
-     hosts: ["hammer", "pickaxe", "saw", "shovel", "rake", "scythe", "sickle", "stone_chisel"],
+     hosts: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"],
      tabs: [
-         (id: "tool_skills", skills: ["hammer", "pickaxe", "saw", "shovel", "rake", "scythe", "sickle", "stone_chisel"]),
+         (id: "tool_skills", skills: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"]),
      ]),
     (id: "storytelling", group: "character", layout: Cards, icon: "skill.storytelling", sort: 300,
      hosts: ["storytelling"]),

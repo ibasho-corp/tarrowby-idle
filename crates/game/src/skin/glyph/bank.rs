@@ -17,14 +17,15 @@ use shuyi::ui::frame::PxRect;
 
 use super::modal::close_mark;
 use crate::pages::bank::{
-    BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, SEARCH_BOX, SlotMark,
-    SlotView,
+    BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, SEARCH_BOX,
+    SlotMark, SlotView,
 };
 use crate::pages::search::CLEAR_SEARCH;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BUTTON, LINE, METER, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
+use crate::view::header::price_item;
 use crate::view::{ButtonView, ScrollView};
 
 /// A tray's side: a slot's 80 pixels and the gap to the next.
@@ -37,6 +38,8 @@ const MENU_HEAD: i32 = 48;
 const LARGE: i32 = 112;
 /// A food's: at four times its size.
 const SMALL: i32 = 72;
+/// A food's of several qualities, which are told too: at three.
+const TINY: i32 = 56;
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
 
@@ -161,7 +164,8 @@ fn foot(kit: &mut Kit<'_>, view: &BankView, r: PxRect) {
     }
     let x = r.x + r.w - kit.coins_width(Face::Body, view.worth);
     let at = kit.middle(Face::Body, r);
-    kit.coins(Face::Body, view.worth, (x, at), Ink::Ochre);
+    let end = kit.coins(Face::Body, view.worth, (x, at), Ink::Ochre);
+    told(kit, view.worth, Rect::new(x, r.y, end - x, r.h));
     if let Some(worth) = view.ledger.facts.last() {
         kit.text_right(Face::Note, &worth.label, x - S2, y, Ink::Dim);
     }
@@ -242,6 +246,14 @@ pub fn price(kit: &mut Kit<'_>, label: &str, copper: u64, r: PxRect, ink: Ink) {
     let x = r.x + r.w - kit.coins_width(Face::Body, copper);
     let y = kit.middle(Face::Body, r);
     kit.coins(Face::Body, copper, (x, y), ink);
+    told(kit, copper, Rect::new(x, r.y, r.x + r.w - x, r.h));
+}
+
+/// The price of `copper` painted over `r` names its coins under the pointer.
+fn told(kit: &mut Kit<'_>, copper: u64, r: PxRect) {
+    if let Some(item) = price_item(copper) {
+        kit.buf.hit(r, widget::HEADER, item);
+    }
 }
 
 /// `facts` a line each from `y`, no further than `foot`.
@@ -265,10 +277,10 @@ pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) ->
 fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let icon = (picked.icon.id.as_str(), Rim::of_rarity(picked.rarity));
     // Food says more, and has more buttons: its picture gives way.
-    let side = if picked.buttons.len() > 4 {
-        SMALL
-    } else {
-        LARGE
+    let side = match (picked.buttons.len() > 4, picked.bands.is_empty()) {
+        (true, true) => SMALL,
+        (true, false) => TINY,
+        (false, _) => LARGE,
     };
     let words = (
         picked.name.as_str(),
@@ -286,7 +298,8 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
     let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
     let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 };
-    facts(kit, &picked.facts, r, y + LINE, foot);
+    let y = bands(kit, picked, r, y + LINE);
+    facts(kit, &picked.facts, r, y, foot);
     if let Some(kept) = &picked.kept {
         kit.text_center(Face::Note, kept, r, foot + S1, Ink::ScriptDanger);
     }
@@ -302,6 +315,39 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         let item = 1 + u32::try_from(i).unwrap_or(0);
         kit.button(&b.label, at, press(b), (widget::BUTTON, item));
     }
+}
+
+/// The units of `picked` by quality band across `r` from `y`, each a
+/// `BUTTON` hit from [`BAND`] on: its mark and points, its count under them.
+/// Says where the next goes.
+// check-text: not a data name, the view's words in the player's language
+fn bands(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect, y: i32) -> i32 {
+    let count = i32::try_from(picked.bands.len()).unwrap_or(0);
+    if count == 0 {
+        return y;
+    }
+    let (across, line) = (r.w - 2 * PAD, kit.line_height(Face::Note));
+    let each = (across / count).min(96) / 2 * 2;
+    for (n, band) in (0..).zip(&picked.bands) {
+        let at = Rect::new(r.x + PAD + n * each, y, each - S1, 2 * line + S1);
+        let ink = if band.lit {
+            kit.tag(at, true);
+            Ink::Parchment
+        } else {
+            Ink::Script
+        };
+        // Six of them have no room for their mark.
+        if each >= 74 {
+            kit.quality_in(Face::Note, band.band, &band.points, (at.x + 2, at.y), ink);
+        } else {
+            kit.text_center(Face::Note, &band.points, at, at.y, ink);
+            let under = Rect::new(at.x + S1, at.y + line - 2, at.w - 2 * S1, 2);
+            kit.fill(under, Ink::QL_BANDS[usize::from(band.band).min(5)]);
+        }
+        kit.text_center(Face::Note, &band.count, at, at.y + line, ink);
+        kit.buf.hit(at, widget::BUTTON, BAND + u32::from(band.band));
+    }
+    y + 2 * line + S2
 }
 
 /// The sheet of the whole bank.

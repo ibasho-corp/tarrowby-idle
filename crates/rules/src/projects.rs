@@ -44,11 +44,11 @@ use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart, TimerDto};
 use crate::sim::Sim;
-use crate::state::{Bank, Instance, Rarity, StackKey, World};
+use crate::state::{Bank, Instance, Lot, Pick, Rarity, StackKey, World};
 use crate::time::Hooks;
-use crate::units::{Mult, Pts, Ql, mul_div};
+use crate::units::{Band, Mult, Pts, Ql, mul_div};
 use crate::work::gain::{self, Gains};
-use crate::work::plan::{Pace, attempt};
+use crate::work::plan::{Pace, attempt, lacking_in};
 use crate::work::quality;
 
 /// The share of its quality a unit that misses comes out with.
@@ -334,14 +334,15 @@ pub fn loads_again(content: &Content, world: &World, p: ProjectId) -> bool {
     said.unwrap_or_else(|| station(content, world, p).is_none_or(|s| s.again))
 }
 
-/// The plain, unlocked stacks `input` can take from, in the order it does:
-/// of a kind, the plainest first; of one item, the best.
-fn stacks(content: &Content, bank: &Bank, input: &Input) -> Vec<(StackKey, u64)> {
-    let free = |(key, s): (&StackKey, &crate::state::Stack)| {
-        let plain = key.rarity == Rarity::Common && !s.locked && s.count > 0;
-        plain.then_some((*key, s.count, s.ql()))
-    };
-    let held = bank.stacks.iter().filter_map(free);
+/// The bands of the plain, unlocked stacks `input` can take from, in the
+/// order it does, and how many each has: of a kind, the item worth least
+/// first; then as `pick` says.
+fn stacks(content: &Content, bank: &Bank, input: &Input, pick: Pick) -> Bands {
+    let held = bank.stacks.iter();
+    let held = held.filter(|(key, s)| key.rarity == Rarity::Common && !s.locked);
+    let held = held.flat_map(|(key, s)| s.bands().map(|(band, lot)| (*key, band, lot)));
+    let held = held.filter(|(_, band, _)| !matches!(pick, Pick::Only(only) if only != *band));
+    let held = held.map(|(key, _, lot)| (key, lot.count, lot.ql()));
     let mut all: Vec<(StackKey, u64, Ql)> = match *input {
         Input::Item { item, min_ql, .. } => held
             .filter(|(key, _, ql)| key.item == item && min_ql.is_none_or(|m| *ql >= m))
@@ -353,13 +354,18 @@ fn stacks(content: &Content, bank: &Bank, input: &Input) -> Vec<(StackKey, u64)>
             })
             .collect(),
     };
+    let by_ql = |ql: Ql| match pick {
+        Pick::Worst => ql.0,
+        _ => u32::MAX - ql.0,
+    };
     match input {
-        Input::Item { .. } => all.sort_by_key(|(key, _, ql)| (std::cmp::Reverse(*ql), *key)),
+        Input::Item { .. } => all.sort_by_key(|(key, _, ql)| (by_ql(*ql), *key)),
         Input::Tag { .. } => {
-            all.sort_by_key(|(key, _, ql)| (content.items.get(key.item).value, *ql, *key));
+            all.sort_by_key(|(key, _, ql)| (content.items.get(key.item).value, by_ql(*ql), *key));
         }
     }
-    all.into_iter().map(|(key, n, _)| (key, n)).collect()
+    let all = all.into_iter();
+    all.map(|(key, n, ql)| (key, ql.band(), n)).collect()
 }
 
 /// How many of `input` a unit takes, and why it can't be had.
@@ -370,34 +376,34 @@ fn asks(input: &Input) -> (u64, Refusal) {
     }
 }
 
-/// Each of `def`'s inputs, with the stacks it can take from.
-fn sources<'a>(
-    content: &Content,
-    bank: &Bank,
-    def: &'a ActionDef,
-) -> Vec<(&'a Input, Vec<(StackKey, u64)>)> {
-    let inputs = def.inputs.iter();
-    inputs.map(|i| (i, stacks(content, bank, i))).collect()
+/// Units of stacks by quality band, in the order they are taken.
+type Bands = Vec<(StackKey, Band, u64)>;
+
+/// Each of `action`'s inputs, with the bands it can take from as the player
+/// picked.
+fn sources(sim: &Sim, action: ActionId) -> Vec<(&Input, Bands)> {
+    let content = &*sim.content;
+    let pick = sim.world.settings.pick(action);
+    let inputs = content.actions.get(action).inputs.iter();
+    let of = |i| (i, stacks(content, &sim.world.bank, i, pick));
+    inputs.map(of).collect()
 }
 
-/// What `units` units take, input by input, each stack counted once however
+/// What `units` units take, input by input, each band counted once however
 /// many inputs want it; or the first input there isn't enough for.
-fn share_out(
-    sources: &[(&Input, Vec<(StackKey, u64)>)],
-    units: u32,
-) -> Result<Vec<(StackKey, u64)>, Refusal> {
-    let mut used: BTreeMap<StackKey, u64> = BTreeMap::new();
+fn share_out(sources: &[(&Input, Bands)], units: u32) -> Result<Bands, Refusal> {
+    let mut used: BTreeMap<(StackKey, Band), u64> = BTreeMap::new();
     let mut out = Vec::new();
     for (input, stacks) in sources {
         let (each, lacks) = asks(input);
         let mut left = each.saturating_mul(u64::from(units));
-        for &(key, held) in stacks {
-            let used = used.entry(key).or_default();
+        for &(key, band, held) in stacks {
+            let used = used.entry((key, band)).or_default();
             let n = held.saturating_sub(*used).min(left);
             if n > 0 {
                 *used += n;
                 left -= n;
-                out.push((key, n));
+                out.push((key, band, n));
             }
         }
         if left > 0 {
@@ -414,7 +420,7 @@ pub fn most_units(sim: &Sim, action: ActionId) -> u32 {
     let content = &*sim.content;
     let def = content.actions.get(action);
     let room = def.station.and_then(|p| station(content, &sim.world, p));
-    let sources = sources(content, &sim.world.bank, def);
+    let sources = sources(sim, action);
     // More units never fit where fewer don't: halve the span between.
     let (mut fits, mut most) = (0, room.map_or(0, |s| s.room));
     while fits < most {
@@ -447,7 +453,8 @@ pub fn loadable(sim: &Sim, action: ActionId) -> Result<usize, Refusal> {
     let mut rooms = rooms(sim, at).into_iter().enumerate();
     let room = rooms.find(|&(room, open)| open && free(room));
     let (room, _) = room.ok_or(Refusal::Rule(REFUSED_ROOMS_FULL))?;
-    share_out(&sources(content, &sim.world.bank, def), 1)?;
+    let pick = sim.world.settings.pick(action);
+    share_out(&sources(sim, action), 1).map_err(|lacks| lacking_in(lacks, pick))?;
     Ok(room)
 }
 
@@ -461,17 +468,16 @@ fn load(sim: &mut Sim, action: ActionId, units: u32, sink: &mut dyn Sink) -> Res
     let Some(station) = def.station else {
         return Err(Refusal::Unknown);
     };
+    let shares = share_out(&sources(sim, action), units)?;
     let world = &mut sim.world;
     let mut taken: Vec<Units> = Vec::new();
-    for (key, n) in share_out(&sources(&content, &world.bank, def), units)? {
-        let before = world.bank.stacks.get(&key).map_or(0, |s| s.ql_sum);
-        world.bank.take(key, n);
-        let after = world.bank.stacks.get(&key).map_or(0, |s| s.ql_sum);
+    for (key, band, n) in shares {
+        let lot = world.bank.take_as(key, n, Pick::Only(band));
         sink.push(Event::Used { key, count: n });
         taken.push(Units {
             item: key.item,
-            count: n,
-            ql_sum: before.saturating_sub(after),
+            count: lot.count,
+            ql_sum: lot.ql_sum,
         });
     }
     let rooms = world.projects.rooms.entry(station).or_default();
@@ -510,8 +516,10 @@ fn put_away(
                 continue;
             }
             let stack = world.bank.stacks.entry(key).or_default();
-            stack.count = stack.count.saturating_add(u.count);
-            stack.ql_sum = stack.ql_sum.saturating_add(u.ql_sum);
+            stack.put_lot(Lot {
+                count: u.count,
+                ql_sum: u.ql_sum,
+            });
             let count = u.count;
             Event::Got { key, count, ql }
         } else {
@@ -569,7 +577,9 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         for row in &def.outputs {
             let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
             let stacks = content.items.get(row.item).stack;
-            let have = out.iter_mut().find(|u| stacks && u.item == row.item);
+            // Each quality band by itself, as the bank keeps them.
+            let alike = |u: &&mut Units| u.item == row.item && u.ql().band() == ql.band();
+            let have = out.iter_mut().find(|u| stacks && alike(u));
             let sum = n.saturating_mul(u64::from(ql.0));
             match have {
                 Some(u) => {

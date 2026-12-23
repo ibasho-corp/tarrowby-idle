@@ -17,6 +17,7 @@ pub mod kitchen;
 pub mod live;
 pub mod modal;
 pub mod pause;
+pub mod picks;
 pub mod scroll;
 pub mod settings;
 pub mod sheet;

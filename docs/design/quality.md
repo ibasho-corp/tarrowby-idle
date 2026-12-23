@@ -32,7 +32,8 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
   inputs, and **start below their potential** on purpose.
 - **Upgrading** raises a tool's, a weapon's or a shield's QL in passes of
   five steps, each with the right tool or material. It is its own activity.
-- Stackable materials keep **one stack with an averaged QL**.
+- Stackable materials keep **one bank slot**, their units apart by quality
+  band inside it; a craft uses the best first, the worst first, or one band.
 - Use **lowers** the QL of tools and gear, slowly and never below 1. Nothing
   breaks. Each remembers its **best**, and getting back to it is quick, cheap
   and sure; by default it happens as you work.
@@ -85,12 +86,21 @@ result = 60%-100% of target, the low end rising with Familiarity
 - New items **start low** (often half their potential) so upgrading has room
   to work: make it, then upgrade it.
 
-## 4. Stacks and averaged QL
+## 4. Stacks, quality bands and which units a craft uses
 
 - Stackable things (ore, lumps, logs, planks, grain, meat, cloth, herbs...)
-  sit in **one bank stack per item**, with an **exact average QL**. Putting
-  10 logs of QL 30 into a stack of 30 logs of QL 50 gives 40 logs of QL 45.
-- Taking from a stack takes the average.
+  sit in **one bank slot per item**. Inside it the units are kept in the six
+  quality bands (0, 20, 40, 60, 80, 95), each with its **exact average QL**.
+  The slot shows the average of all.
+- **Which units a craft uses** is the player's choice, kept for each craft
+  (ticket 0380): **Best first** (unless told), **Worst first**, or **Only**
+  one band. The chance, the quality and the count shown follow it. With one
+  band only the work stops when that band runs out and says so. It holds for
+  crafts, upgrades, building and loads, and for loose tool heads too.
+- What feeds a gathering or a prayer (bait, candles) and what brings a worn
+  thing back to its best takes the worst first: its QL changes nothing there.
+- A sale of part of a stack takes the worst first; the bank can sell one band
+  by itself. A meal eats the best first.
 - **Split stack** (an option on any stackable): choose a QL line, say 40.
   Units at or above it go to a second stack, so you can keep good lumps for
   upgrading while cheap ones feed bulk work. One split per item, so the bank
