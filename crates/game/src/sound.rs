@@ -168,6 +168,7 @@ impl Mood {
             PageView::Combat(_) => Mood::Fight,
             PageView::Cards(_)
             | PageView::Workbench(_)
+            | PageView::Upgrade(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Kitchen(_) => Mood::Work,

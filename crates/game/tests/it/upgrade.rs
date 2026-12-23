@@ -1,16 +1,23 @@
-//! Gear that wears and is kept up (ticket 0231), by the mouse: the switch, what
-//! the Bank and the sheets say of a worn thing, the header, the log and the
-//! away report.
+//! Upgrading by the mouse (tickets 0221 and 0231): the Upgrade tab, its ways
+//! to stop, a worn thing brought back to its best and on from there, the ways
+//! to the tab from the bank and the sheets, the switch that keeps gear up,
+//! and the away report.
 
-use game::pages::sheet::UPKEEP;
-use game::shell::{Shell, cheats};
+use game::pages::sheet::{UPGRADE, UPKEEP};
+use game::pages::upgrade::{Aim, StepState, UpgradeDetail, UpgradeView, item};
+use game::shell::scroll::{self, Bar, Part};
+use game::shell::{Shell, cheats, guide};
 use game::skin::widget;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
-use game::view::{BankView, PageView, SheetView};
-use rules::{InstanceId, Ql, Sim};
+use game::view::{BankView, Motion, PageView, SheetView};
+use rules::combat::FightCmd;
+use rules::state::{Activity, Until};
+use rules::units::Pts;
+use rules::{Command, InstanceId, Ql, Sim};
+use shuyi::core::TurnRules;
 
-use crate::{H, click_hit, in_the_world};
+use crate::{H, click_hit, hit_px, in_the_world};
 
 fn shell(h: &H) -> &Shell {
     h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"))
@@ -43,6 +50,17 @@ fn open(h: &mut H, page: &str) {
     click_hit(h, widget::SIDEBAR, nth(row));
 }
 
+fn view(h: &H) -> UpgradeView {
+    match &shell(h).view().page {
+        PageView::Upgrade(view) => (**view).clone(),
+        other => panic!("no Upgrade tab: {other:?}"),
+    }
+}
+
+fn detail(h: &H) -> UpgradeDetail {
+    *view(h).detail.unwrap_or_else(|| panic!("nothing picked"))
+}
+
 fn bank(h: &H) -> BankView {
     match &shell(h).view().page {
         PageView::Bank(view) => (**view).clone(),
@@ -57,12 +75,52 @@ fn sheet(h: &H) -> SheetView {
     }
 }
 
+/// Every trade at `level`.
+fn skilled(h: &mut H, level: u32) {
+    let sim = sim(h);
+    for id in ["smithing", "blacksmithing", "carpentry"] {
+        let (skill, _) = there(sim.content.skills.find(id));
+        sim.world.skills[usize::from(skill.0)] = Pts::points(level);
+    }
+}
+
 /// Puts `count` of `id` in the bank.
 fn give(h: &mut H, id: &str, count: u32) {
     let sim = sim(h);
     let content = sim.content.clone();
     let (item, _) = there(content.items.find(id));
     sim.world.grant(&content, item, count, Ql(20 * Ql::SCALE));
+}
+
+/// What an upgrade takes, plenty of it.
+fn stocked(h: &mut H) {
+    for id in [
+        "log_birch",
+        "animal_fat",
+        "rock_shard",
+        "lump_iron",
+        "plank_birch",
+    ] {
+        give(h, id, 400);
+    }
+}
+
+/// Leaves `n` of `id` in the bank.
+fn only(h: &mut H, id: &str, n: u32) {
+    let item = there(sim(h).content.items.find(id)).0;
+    let bank = &mut sim(h).world.bank;
+    bank.stacks.retain(|key, _| key.item != item);
+    if n > 0 {
+        give(h, id, n);
+    }
+}
+
+/// How many of `id` the bank holds.
+fn count(h: &mut H, id: &str) -> u64 {
+    let sim = sim(h);
+    let item = there(sim.content.items.find(id)).0;
+    let stacks = sim.world.bank.stacks_of(item);
+    stacks.map(|(_, stack)| stack.count).sum()
 }
 
 /// The first thing there is of item `id`.
@@ -81,9 +139,325 @@ fn wear(h: &mut H, id: &str, to: u32) -> InstanceId {
     thing
 }
 
+/// The Upgrade tab of the smithy, on item `name`.
+fn on_smithing(h: &mut H, name: &str) {
+    open(h, "smithing");
+    click_hit(h, widget::TAB, 2);
+    let row = view(h).things.iter().position(|t| t.name == name);
+    let row = nth(row.unwrap_or_else(|| panic!("no {name}")));
+    for _ in 0..20 {
+        if hit_px(h, widget::RECIPE, row).is_some() {
+            break;
+        }
+        click_hit(h, widget::SCROLL, scroll::item(Bar::Page, Part::Down));
+    }
+    click_hit(h, widget::RECIPE, row);
+    assert_eq!(detail(h).name, name);
+}
+
+/// Plays until the page's thing is worked on no more, or `most` seconds.
+fn until_idle(h: &mut H, most: u32) {
+    for _ in 0..most {
+        if matches!(sim(h).world.activity, Activity::Idle) {
+            return;
+        }
+        h.wait(1.0);
+    }
+    panic!("still at it");
+}
+
 #[test]
-fn the_bank_says_the_best_of_a_worn_thing() {
+fn a_new_player_sees_what_an_upgrade_needs_and_where_to_get_it() {
     let mut h = in_the_world();
+    on_smithing(&mut h, "Hatchet");
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled && d.foot.warns[0]);
+    assert!(d.foot.toward.is_some(), "how far the skill is: {d:?}");
+    let names: Vec<_> = d.steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Heat", "File", "Quench", "Temper", "Polish"]);
+    let lacks: Vec<_> = d.steps.iter().map(|s| s.missing).collect();
+    assert_eq!(lacks, [false, false, true, false, true]);
+    assert_eq!(d.steps[2].uses, "0 fat or oil");
+    // With the level, what lacks is what is said.
+    skilled(&mut h, 8);
+    h.steps(1);
+    assert_eq!(detail(&h).foot.first, "Needs any fat or oil");
+    click_hit(&mut h, widget::BUTTON, item::STEP + 4);
+    assert_eq!(shell(&h).view().header.page, "mining");
+    on_smithing(&mut h, "Hatchet");
+    click_hit(&mut h, widget::BUTTON, item::STEP + 2);
+    assert_eq!(shell(&h).view().header.page, "shop");
+}
+
+#[test]
+fn a_pass_goes_step_by_step_and_the_quality_goes_up_at_its_end() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    on_smithing(&mut h, "Hatchet");
+    click_hit(&mut h, widget::BUTTON, item::AIM + 1);
+    let before = detail(&h);
+    assert!(before.foot.button.enabled, "{:?}", before.foot);
+    assert!(
+        before.foot.first.starts_with("Quality "),
+        "{:?}",
+        before.foot
+    );
+    assert!(before.foot.second.starts_with("Uses "), "{:?}", before.foot);
+    click_hit(&mut h, widget::BUTTON, 0);
+    let mut seen = Vec::new();
+    let mut heads = Vec::new();
+    while detail(&h).ql_raw == before.ql_raw {
+        let d = detail(&h);
+        if seen.last() != d.motion.as_ref() {
+            seen.extend(d.motion);
+            let head = &shell(&h).view().header;
+            heads.extend(head.active.as_ref().map(|a| a.name.clone()));
+        }
+        let now = d.steps.iter().filter(|s| s.state == StepState::Now);
+        assert_eq!(now.count(), 1);
+        assert!(heads.len() < 9, "{heads:?}");
+        h.wait(1.0);
+    }
+    let heat = Motion::Heat;
+    let all = [heat, Motion::File, Motion::Quench, heat, Motion::Rub];
+    assert_eq!(seen, all);
+    assert_eq!(heads[2], "Upgrading Hatchet");
+    let toasts = &shell(&h).view().toasts;
+    let said = |t: &str| toasts.iter().any(|toast| toast.text.starts_with(t));
+    assert!(said("Hatchet is now quality "), "{toasts:?}");
+    // Stopped in the middle of the next one, it goes on from there.
+    h.wait(16.0);
+    click_hit(&mut h, widget::BUTTON, 0);
+    assert!(matches!(sim(&mut h).world.activity, Activity::Idle));
+    let kept = detail(&h);
+    assert_eq!(kept.steps[0].state, StepState::Done, "{kept:?}");
+    assert!(kept.pass.contains("quality"), "{}", kept.pass);
+}
+
+#[test]
+fn how_far_to_go_is_chosen_before_and_changed_at_work() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    on_smithing(&mut h, "Hatchet");
+    assert!(detail(&h).aims[2].1.lit, "to the limit at first");
+    click_hit(&mut h, widget::BUTTON, item::AIM);
+    let d = detail(&h);
+    assert_eq!(d.goal, d.ql_raw + 5 * Ql::SCALE);
+    click_hit(&mut h, widget::BUTTON, 0);
+    let until = |h: &mut H| match &sim(h).world.activity {
+        Activity::Working(work) => work.until,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(until(&mut h), Until::QlAtLeast(Ql(d.goal)));
+    click_hit(&mut h, widget::BUTTON, item::AIM + 3);
+    assert_eq!(until(&mut h), Until::Forever);
+    assert!(detail(&h).aims[3].1.lit);
+}
+
+#[test]
+fn too_little_of_something_says_where_it_ends_and_then_why_it_did() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    only(&mut h, "animal_fat", 1);
+    on_smithing(&mut h, "Hatchet");
+    let d = detail(&h);
+    assert!(d.foot.warns[1] && d.foot.button.enabled);
+    let short = "You run out of fat or oil at quality ";
+    assert!(d.foot.second.starts_with(short), "{}", d.foot.second);
+    click_hit(&mut h, widget::BUTTON, 0);
+    until_idle(&mut h, 240);
+    let stopped = shell(&h).view().header.stopped.clone();
+    assert_eq!(stopped.as_deref(), Some("Stopped: needs any fat or oil"));
+}
+
+#[test]
+fn a_pass_under_way_asks_only_for_what_its_steps_still_take() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    only(&mut h, "animal_fat", 0);
+    only(&mut h, "log_birch", 1);
+    let hatchet = thing(&mut h, "hatchet");
+    let at = |h: &mut H, at: u8| {
+        let held = there(sim(h).world.bank.instances.get_mut(&hatchet));
+        held.pass.at = at;
+        h.steps(1);
+    };
+    on_smithing(&mut h, "Hatchet");
+    at(&mut h, 3);
+    let d = detail(&h);
+    assert!(d.foot.button.enabled, "quenched already: {:?}", d.foot);
+    assert!(d.steps.iter().all(|s| !s.missing && s.source.is_none()));
+    // From the start, the one log is for the first of two fires.
+    give(&mut h, "animal_fat", 9);
+    at(&mut h, 0);
+    let d = detail(&h);
+    let lacks: Vec<_> = d.steps.iter().map(|s| s.missing).collect();
+    assert_eq!(lacks, [false, false, false, true, false]);
+    assert!(d.steps[3].source.is_some() && !d.foot.button.enabled);
+    assert_eq!(d.foot.first, "Needs 2 fuel");
+}
+
+#[test]
+fn a_cook_is_sent_to_the_shop_for_fat_not_to_a_recipe_that_takes_it() {
+    let mut h = in_the_world();
+    skilled(&mut h, 8);
+    let content = sim(&mut h).content.clone();
+    for (id, _) in content.skills.iter() {
+        sim(&mut h).world.skills[usize::from(id.0)] = Pts::points(50);
+    }
+    on_smithing(&mut h, "Hatchet");
+    let source = detail(&h).steps[2].source.clone().unwrap();
+    assert_eq!(source.page, "shop");
+}
+
+#[test]
+fn the_header_names_no_wrong_thing_while_a_tool_is_restored_in_a_pass() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    wear(&mut h, "file", 5);
+    on_smithing(&mut h, "Hatchet");
+    click_hit(&mut h, widget::BUTTON, 0);
+    for _ in 0..60 {
+        let Activity::Working(work) = &sim(&mut h).world.activity else {
+            panic!("it stopped");
+        };
+        if work.upkeep > 0 {
+            let name = shell(&h).view().header.active.clone().unwrap().name;
+            assert_eq!(name, "Restoring a tool");
+            return;
+        }
+        h.wait(0.5);
+    }
+    panic!("never restored");
+}
+
+#[test]
+fn a_fight_goes_on_after_a_tool_is_brought_back() {
+    let mut h = in_the_world();
+    stocked(&mut h);
+    let engage = Command::Fight(FightCmd::Engage {
+        area: rules::AreaId(0),
+        creature: None,
+    });
+    sim(&mut h).apply(&engage).unwrap();
+    wear(&mut h, "saw", 6);
+    on_smithing(&mut h, "Saw");
+    click_hit(&mut h, widget::BUTTON, 0);
+    let working = matches!(sim(&mut h).world.activity, Activity::Working(_));
+    assert!(working);
+    h.wait(8.0);
+    let fights = matches!(sim(&mut h).world.activity, Activity::Fighting(_));
+    assert!(fights, "{:?}", sim(&mut h).world.activity);
+    assert_eq!(shell(&h).view().header.stopped, None);
+}
+
+#[test]
+fn at_the_limit_it_says_what_to_raise() {
+    let mut h = in_the_world();
+    skilled(&mut h, 20);
+    stocked(&mut h);
+    let hatchet = thing(&mut h, "hatchet");
+    let held = sim(&mut h).world.bank.instances.get_mut(&hatchet);
+    let held = held.unwrap();
+    (held.ql, held.best) = (Ql(900_000), Ql(900_000));
+    on_smithing(&mut h, "Hatchet");
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled);
+    assert!(d.foot.first.ends_with("the best you can do now"));
+    assert_eq!(d.foot.second, "Raise Blacksmithing to go higher.");
+    assert_eq!(d.effect, "", "no better than it is");
+    let row = view(&h).things.into_iter().find(|t| t.selected).unwrap();
+    assert_eq!(row.note, "At your limit");
+}
+
+#[test]
+fn a_worn_tool_goes_back_to_its_best_with_no_skill_and_the_work_goes_on() {
+    let mut h = in_the_world();
+    stocked(&mut h);
+    let pickaxe = wear(&mut h, "pickaxe", 3);
+    open(&mut h, "woodcutting");
+    click_hit(&mut h, widget::CARD, 0);
+    on_smithing(&mut h, "Pickaxe");
+    // The skill is too low to raise it: only its best can be chosen.
+    let d = detail(&h);
+    assert_eq!((&*d.ql, d.best.as_deref()), ("3.00", Some("best 10.00")));
+    let open: Vec<Aim> = d.aims.iter().filter(|a| a.1.enabled).map(|a| a.0).collect();
+    assert_eq!(open, [Aim::Best]);
+    assert!(d.aims[4].1.lit);
+    assert!(d.foot.button.enabled, "{:?}", d.foot);
+    assert!(d.foot.first.starts_with("Quality 10.00 in about "));
+    assert_eq!(d.foot.second, "Uses 2 lumps");
+    click_hit(&mut h, widget::BUTTON, 0);
+    let head = shell(&h).view().header.active.clone().unwrap();
+    assert_eq!(head.name, "Restoring Pickaxe");
+    assert_eq!(detail(&h).motion, Some(Motion::Fit));
+    assert_eq!(detail(&h).foot.first, "Going back to quality 10.00");
+    h.wait(12.5);
+    let whole = sim(&mut h).world.bank.instances[&pickaxe].clone();
+    assert_eq!((whole.ql, whole.best), (Ql(100_000), Ql(100_000)));
+    assert_eq!(count(&mut h, "lump_iron"), 398);
+    // The character is back at the wood, and nothing went wrong.
+    let head = shell(&h).view().header.clone();
+    assert_eq!(head.active.unwrap().action.as_deref(), Some("fell_birch"));
+    assert_eq!(head.stopped, None);
+    let toasts = &shell(&h).view().toasts;
+    let said = "Pickaxe is back to quality 10.00";
+    assert!(toasts.iter().any(|t| t.text == said), "{toasts:?}");
+}
+
+#[test]
+fn one_forecast_covers_the_way_back_and_the_way_up() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    let hatchet = wear(&mut h, "hatchet", 4);
+    on_smithing(&mut h, "Hatchet");
+    click_hit(&mut h, widget::BUTTON, item::AIM);
+    let d = detail(&h);
+    assert_eq!(d.goal, 15 * Ql::SCALE, "five over its best");
+    assert!(d.foot.second.starts_with("Uses 2 lumps, "), "{:?}", d.foot);
+    assert!(d.pass.contains("back to quality 10.00 first"), "{}", d.pass);
+    click_hit(&mut h, widget::BUTTON, 0);
+    until_idle(&mut h, 1_500);
+    let held = &sim(&mut h).world.bank.instances[&hatchet];
+    assert!(held.ql >= Ql(150_000) && held.best == held.ql, "{held:?}");
+    // At its best there is nothing to go back to.
+    let d = detail(&h);
+    assert_eq!((d.best, d.aims.len()), (None, 4));
+}
+
+#[test]
+fn a_crude_tool_gets_back_to_its_best_and_no_better() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    let content = sim(&mut h).content.clone();
+    let (crude, _) = there(content.items.find("crude_saw"));
+    sim(&mut h).world.grant(&content, crude, 1, Ql(50_000));
+    on_smithing(&mut h, "Crude saw");
+    let d = detail(&h);
+    assert!(d.steps.is_empty() && d.aims.is_empty() && !d.foot.button.enabled);
+    assert_eq!(d.foot.first, "It can't get any better than this");
+    assert_eq!((d.goal, d.effect.as_str()), (50_000, ""));
+    wear(&mut h, "crude_saw", 3);
+    h.steps(1);
+    let d = detail(&h);
+    assert_eq!(d.foot.first, "Needs any stone");
+    give(&mut h, "rock_shard", 1);
+    h.steps(1);
+    click_hit(&mut h, widget::BUTTON, 0);
+    until_idle(&mut h, 9);
+    assert_eq!(detail(&h).ql, "5.00");
+}
+
+#[test]
+fn the_bank_says_the_best_and_opens_the_tab_on_the_thing() {
+    let mut h = in_the_world();
+    stocked(&mut h);
     wear(&mut h, "saw", 7);
     open(&mut h, "bank");
     let slot = |h: &H, id: &str| {
@@ -100,10 +474,21 @@ fn the_bank_says_the_best_of_a_worn_thing() {
         best.map(|f| f.value)
     };
     assert_eq!(best(&h).as_deref(), Some("10.00"));
-    // At its best the sheet has no such line.
+    let labels = |h: &H| -> Vec<String> {
+        let buttons = bank(h).detail.unwrap().buttons;
+        buttons.into_iter().map(|b| b.label).collect()
+    };
+    assert_eq!(labels(&h)[4..], ["Upgrade"], "one button for it");
+    click_hit(&mut h, widget::BUTTON, 5);
+    assert_eq!(detail(&h).name, "Saw");
+    // At its best the sheet has no such line; what nothing wears, no button.
+    open(&mut h, "bank");
     let at = slot(&h, "hatchet");
     click_hit(&mut h, widget::SLOT, at);
     assert_eq!(best(&h), None);
+    let at = slot(&h, "log_birch");
+    click_hit(&mut h, widget::SLOT, at);
+    assert_eq!(labels(&h).len(), 4);
 }
 
 #[test]
@@ -123,7 +508,7 @@ fn a_worn_tool_is_a_tool_to_the_shop() {
 }
 
 #[test]
-fn the_sheets_switch_keeping_gear_up() {
+fn the_sheets_switch_keeping_gear_up_and_lead_to_the_upgrade_tab() {
     let mut h = in_the_world();
     wear(&mut h, "saw", 7);
     open(&mut h, "tools");
@@ -135,7 +520,7 @@ fn the_sheets_switch_keeping_gear_up() {
         (switch.lit, &*switch.label),
         (false, "Keep my gear up as I work: off")
     );
-    // Its skill's sheet says both qualities.
+    // Its skill's sheet says both qualities, and has the way to the tab.
     let at = sheet(&h).skill_ids().position(|id| id == "saw");
     click_hit(&mut h, widget::RECIPE, nth(there(at)));
     let held = sheet(&h).detail.unwrap().held.unwrap();
@@ -143,43 +528,22 @@ fn the_sheets_switch_keeping_gear_up() {
         (&*held.ql, held.best.as_deref()),
         ("7.00", Some("best 10.00"))
     );
+    click_hit(&mut h, widget::BUTTON, UPGRADE);
+    assert_eq!(detail(&h).name, "Saw");
     open(&mut h, "arms");
     assert!(!sheet(&h).upkeep.switch.lit, "the same switch");
+    click_hit(&mut h, widget::BUTTON, UPGRADE);
+    assert_eq!(detail(&h).name, "Shortsword");
 }
 
 #[test]
-fn a_worn_tool_is_restored_at_work_and_the_header_and_the_log_say_so() {
+fn the_away_report_says_what_got_better() {
     let mut h = in_the_world();
-    give(&mut h, "lump_iron", 5);
-    wear(&mut h, "hatchet", 7);
-    open(&mut h, "woodcutting");
-    click_hit(&mut h, widget::CARD, 0);
-    let mut said = false;
-    for _ in 0..20 {
-        h.wait(1.0);
-        let active = shell(&h).view().header.active.clone();
-        said |= active.is_some_and(|a| a.name == "Restoring Hatchet");
-    }
-    assert!(said, "the header names what the time goes on");
-    open(&mut h, "log");
-    let PageView::Log(log) = &shell(&h).view().page else {
-        panic!("no log");
-    };
-    let line = "Hatchet is back to quality 10.00";
-    assert!(
-        log.rows.iter().any(|row| row.text == line),
-        "{:?}",
-        log.rows
-    );
-}
-
-#[test]
-fn the_away_report_says_what_was_brought_back() {
-    let mut h = in_the_world();
-    give(&mut h, "lump_iron", 5);
-    wear(&mut h, "hatchet", 7);
-    open(&mut h, "woodcutting");
-    click_hit(&mut h, widget::CARD, 0);
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    on_smithing(&mut h, "Hatchet");
+    let before = detail(&h).ql_raw;
+    click_hit(&mut h, widget::BUTTON, 0);
     h.show_debug(cheats::AWAY_1H);
     h.wait(1.0);
     let modal = shell(&h).view().modal.clone().expect("the report");
@@ -188,6 +552,137 @@ fn the_away_report_says_what_was_brought_back() {
     };
     let first = &away.sections[0];
     assert_eq!((&*first.id, &*first.title), ("upgraded", "Upgraded"));
-    let row = &first.rows[0];
-    assert_eq!((&*row.name, &*row.value), ("Hatchet", "Worn, brought back"));
+    assert_eq!(first.rows[0].name, "Hatchet");
+    assert_eq!(first.rows[0].raw.0, i64::from(before));
+    assert!(first.rows[0].raw.1 > first.rows[0].raw.0);
+    assert!(away.summary.iter().any(|line| line.ends_with(" steps")));
+}
+
+#[test]
+fn the_away_report_names_the_work_and_what_was_brought_back() {
+    let mut h = in_the_world();
+    stocked(&mut h);
+    wear(&mut h, "pickaxe", 3);
+    open(&mut h, "woodcutting");
+    click_hit(&mut h, widget::CARD, 0);
+    on_smithing(&mut h, "Pickaxe");
+    click_hit(&mut h, widget::BUTTON, 0);
+    h.show_debug(cheats::AWAY_1H);
+    h.wait(1.0);
+    let modal = shell(&h).view().modal.clone().expect("the report");
+    let ModalBody::Away(away) = &modal.body else {
+        panic!("{modal:?}")
+    };
+    assert_eq!(away.headline, "Birch tree");
+    assert!(away.summary.iter().any(|line| line.contains(" attempts")));
+    let rows = away.sections[0].rows.iter();
+    let rows: Vec<_> = rows.map(|r| (&*r.name, &*r.value, &*r.note)).collect();
+    assert_eq!(rows[0].0, "Pickaxe");
+    assert_eq!((rows[0].1, rows[0].2), ("Worn, brought back", "+7.00"));
+}
+
+#[test]
+fn a_worn_tool_with_no_lump_leads_to_one_or_is_upgraded_as_it_is() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    only(&mut h, "lump_iron", 0);
+    let hatchet = wear(&mut h, "hatchet", 7);
+    on_smithing(&mut h, "Hatchet");
+    let d = detail(&h);
+    assert_eq!(d.foot.first, "Needs any lump");
+    assert!(!d.foot.button.enabled && d.foot.warns[0]);
+    assert_eq!(d.foot.source.map(|s| s.page).as_deref(), Some("smithing"));
+    click_hit(&mut h, widget::BUTTON, item::SOURCE);
+    let PageView::Workbench(bench) = &shell(&h).view().page else {
+        panic!("not where lumps are smelted");
+    };
+    assert_eq!(bench.tab, 0);
+    // A scratch keeps nothing back, as the rules have it.
+    let held = there(sim(&mut h).world.bank.instances.get_mut(&hatchet));
+    held.ql = Ql(98_800);
+    on_smithing(&mut h, "Hatchet");
+    let d = detail(&h);
+    assert!(
+        d.foot.button.enabled && d.foot.source.is_none(),
+        "{:?}",
+        d.foot
+    );
+    assert!(d.pass.starts_with("Quality goes up after"), "{}", d.pass);
+    click_hit(&mut h, widget::BUTTON, item::AIM + 4);
+    let d = detail(&h);
+    assert!(
+        !d.foot.button.enabled && d.foot.source.is_some(),
+        "its best"
+    );
+}
+
+#[test]
+fn every_word_of_the_tab_is_whole_for_every_thing() {
+    for (level, page, tab) in [
+        (1, "smithing", 2),
+        (50, "smithing", 2),
+        (50, "carpentry", 1),
+    ] {
+        let mut h = in_the_world();
+        skilled(&mut h, level);
+        if level > 1 {
+            stocked(&mut h);
+        }
+        open(&mut h, page);
+        click_hit(&mut h, widget::TAB, tab);
+        let all = view(&h).things;
+        for thing in all {
+            if let Some(shell) = h.screen_mut::<Shell>() {
+                shell.ui_mut().upgrade.picked = thing.instance;
+            }
+            h.leave_pointer();
+            assert_eq!(detail(&h).name, thing.name);
+            for run in h.game().buffer().texts() {
+                assert!(
+                    !run.cut && !run.text.contains('…'),
+                    "{}: {:?}",
+                    thing.name,
+                    run.text
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
+    let mut h = in_the_world();
+    let last = guide::CHAINS.len() - 1;
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.ui_mut().guide.kept.chain = last - 1;
+    }
+    h.steps(2);
+    let note = |h: &H| shell(h).view().guide.clone();
+    assert_eq!(note(&h).unwrap().id, "leave");
+    skilled(&mut h, 5);
+    h.steps(guide::DONE_TICKS + 2);
+    assert_eq!(note(&h).unwrap().id, "upgrade");
+    // It says what to get first, whole.
+    let how = note(&h).unwrap().how;
+    h.steps(120);
+    let lines = h.game().buffer().texts().iter();
+    let lines: Vec<_> = lines
+        .map(|run| run.text.trim())
+        .filter(|line| line.len() > 9 && how.contains(line))
+        .collect();
+    // Two lines: under them is the bar of how many steps are done.
+    assert_eq!(lines, ["Buy fat and mine rock.", "Then go to Smithing."]);
+    click_hit(&mut h, widget::GUIDE, guide::item::GO);
+    // What lacks lights up first, then Start.
+    let lit = |h: &H| note(h).unwrap().target.map(|t| (t.widget, t.item));
+    assert_eq!(lit(&h), Some((widget::BUTTON.0, item::STEP + 2)));
+    stocked(&mut h);
+    h.steps(1);
+    assert_eq!(lit(&h), Some((widget::BUTTON.0, 0)));
+    click_hit(&mut h, widget::BUTTON, 0);
+    for _ in 0..90 {
+        h.wait(1.0);
+    }
+    assert!(note(&h).is_none(), "it has no more to say");
 }

@@ -227,7 +227,56 @@
             steps: [act("Confirm"), debug("click_sidebar_character"), wait(0.1)],
             expect: [Is("/scene/data/header/page", "character"), Has("/scene/data/page/Character")],
         ),
-        // Ticket 0231: a worn tool goes back to its best by itself as it is used.
+        // Ticket 0221: the Upgrade tab. A new player sees what lacks and
+        // goes where it is had; with it all, a hatchet gets better, also
+        // while the game is closed; and work short of fat says so before and
+        // after. Ticket 0231: a worn tool goes back to its best, first of all
+        // or by itself as it is used.
+        (
+            name: "the upgrade tab says what a step lacks",
+            steps: [act("Confirm"), debug("click_sidebar_smithing__tab_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Upgrade/detail/steps/2/name", "Quench"),
+                Is("/scene/data/page/Upgrade/detail/steps/2/missing", "true"),
+                Is("/scene/data/page/Upgrade/detail/steps/2/source/page", "shop"),
+                Is("/scene/data/page/Upgrade/detail/foot/button/enabled", "false"),
+            ],
+        ),
+        (
+            name: "a tool is upgraded step by step",
+            steps: [act("Confirm"), debug("cheat_goods,cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__tab_2__button_0"), wait(28.0)],
+            expect: [
+                Is("/scene/data/header/active/action", "improve_metal"),
+                Is("/scene/data/page/Upgrade/detail/steps/0/state", "Done"),
+                Is("/scene/data/page/Upgrade/detail/motion", "Quench"),
+            ],
+        ),
+        (
+            name: "a tool gets better while the game is closed",
+            steps: [act("Confirm"), debug("cheat_goods,cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__tab_2__button_0"), wait(0.2), debug("cheat_away_1h"), wait(1.0)],
+            expect: [
+                Is("/scene/data/modal/body/Away/sections/0/id", "upgraded"),
+                Is("/scene/data/modal/body/Away/sections/0/rows/0/name", "Carving knife"),
+            ],
+        ),
+        (
+            name: "an upgrade short of fat says so",
+            steps: [act("Confirm"), debug("cheat_low"), wait(0.1), debug("click_sidebar_smithing__tab_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Upgrade/detail/foot/warns/1", "true"),
+                Is("/scene/data/page/Upgrade/detail/foot/button/enabled", "true"),
+            ],
+        ),
+        (
+            name: "a worn tool goes back to its best with no skill",
+            steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_sidebar_smithing__tab_2__recipe_5__button_0"), wait(8.0)],
+            expect: [
+                Is("/scene/data/page/Upgrade/detail/name", "Hatchet"),
+                Is("/scene/data/page/Upgrade/detail/ql", "27.00"),
+                Is("/scene/data/page/Upgrade/detail/best", "null"),
+                Is("/scene/data/header/stopped", "null"),
+            ],
+        ),
         (
             name: "a worn tool is kept up at work",
             steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_card_0"), wait(14.0), debug("click_sidebar_log"), wait(0.1)],

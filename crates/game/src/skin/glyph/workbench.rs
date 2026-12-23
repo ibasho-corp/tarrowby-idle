@@ -101,7 +101,7 @@ fn sheet_height(d: &RecipeDetail) -> i32 {
 
 /// The page's inside `region` under its tabs: the list's part and the
 /// detail's.
-fn halves(region: &Region) -> Option<(Region, Region)> {
+pub fn halves(region: &Region) -> Option<(Region, Region)> {
     let parts = region.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
     let halves = parts
         .get(1)?

@@ -99,7 +99,8 @@ fn a_click_picks_a_slot_and_shows_its_detail() {
     assert!(view.slots[0].has(SlotMark::Selected));
     let detail = view.detail.expect("the picked slot's detail");
     assert!(detail.ql.contains(&view.slots[0].ql), "{detail:?}");
-    assert_eq!(detail.buttons.len(), 4);
+    // A tool: it is upgraded from here too.
+    assert_eq!(detail.buttons.len(), 5);
 }
 
 #[test]
@@ -110,7 +111,7 @@ fn a_right_click_opens_the_item_menu_and_its_rows_act() {
     h.right_click(x, y);
     let menu = bank(&h).menu.expect("the item menu");
     assert_eq!(usize::from(menu.slot), n);
-    assert_eq!(menu.rows.len(), 4);
+    assert_eq!(menu.rows.len(), 5);
     // Lock, its fourth row: the slot is locked and the menu closes.
     let (x, y) = centre(&h, widget::MODAL, 3);
     h.click(x, y);
@@ -498,7 +499,8 @@ fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
         slots.iter().position(|s| s.item == "meat_stew").unwrap()
     };
     let press = |h: &mut H, what: Do| {
-        let n = Do::ALL.iter().position(|d| *d == what).unwrap();
+        let slot = &bank(h).slots[at(h)];
+        let n = slot.does.iter().position(|d| *d == what).unwrap();
         let (x, y) = centre(h, widget::BUTTON, 1 + n);
         h.click(x, y);
     };

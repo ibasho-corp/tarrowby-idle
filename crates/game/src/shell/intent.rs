@@ -7,14 +7,14 @@
 //! of the shared files (architecture §3): each page ticket changes its own
 //! line, so the lines merge in ticket order.
 
-use rules::Command;
 use rules::content::kinds::page::PageLayout;
+use rules::{Command, InstanceId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bank, cards, character, combat, kitchen, settings, sheet, shop, workbench,
+    Place, bank, cards, character, combat, kitchen, settings, sheet, shop, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -111,6 +111,8 @@ pub enum Intent {
     Guide,
     /// Show where a piece of work is done, its recipe picked.
     Go(Place),
+    /// Show a thing on the Upgrade tab of its trade.
+    Upgrade(InstanceId),
     /// Put the guide away for this world.
     PutGuideAway,
     /// Show a tab of the page.
@@ -163,7 +165,12 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
             };
             match def.layout {
                 PageLayout::Cards => PageView::Cards(cards::build(sim, ui, text)),
-                PageLayout::Workbench => PageView::Workbench(workbench::build(sim, ui, text)),
+                PageLayout::Workbench => match upgrade::shown(sim, ui) {
+                    Some(action) => {
+                        PageView::Upgrade(Box::new(upgrade::build(sim, ui, action, text)))
+                    }
+                    None => PageView::Workbench(workbench::build(sim, ui, text)),
+                },
                 PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, ui, text, &fmt)),
                 PageLayout::Combat => {
                     PageView::Combat(Box::new(combat::build(sim, &ui.loot, text, &fmt)))
@@ -211,6 +218,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
     match page {
         PageView::Cards(view) => cards::input(view, pointer),
         PageView::Workbench(view) => workbench::input(view, ui, pointer),
+        PageView::Upgrade(view) => upgrade::input(view, ui, pointer),
         PageView::Kitchen(view) => kitchen::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),

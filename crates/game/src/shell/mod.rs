@@ -46,7 +46,7 @@ use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
-use crate::pages::{bank, bench_list, combat, kitchen, workbench};
+use crate::pages::{bank, bench_list, combat, kitchen, upgrade, workbench};
 use crate::session::{FrameOut, Session, saves};
 use crate::skin::{Look, widget};
 use crate::sound::{self, Mood, Sounds, phrase};
@@ -178,6 +178,7 @@ impl Shell {
                 bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
             }
         }
+        upgrade::settle(sim, ui);
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
         let rows = sidebar::rows(sim, &ui.folded);
@@ -301,6 +302,10 @@ impl Shell {
                 }
                 Intent::Go(place) => {
                     guide::go_to(&mut self.ui, &self.session.sim, &place);
+                }
+                Intent::Upgrade(thing) => {
+                    self.leave_bank();
+                    upgrade::go(&mut self.ui, &self.session.sim, thing);
                 }
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;

@@ -12,6 +12,7 @@ use crate::pages::combat::LootLine;
 use crate::pages::kitchen::KitchenUi;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
+use crate::pages::upgrade::UpgradeUi;
 use crate::view::HoverRef;
 
 use super::guide::GuideUi;
@@ -54,6 +55,8 @@ pub struct UiState {
     pub pantry: BankUi,
     /// The workbenches' picked recipes and long lists' filters (ticket 0412).
     pub bench: BenchUi,
+    /// The Upgrade tabs' pick and how far to go (ticket 0221).
+    pub upgrade: UpgradeUi,
     /// What is put together on the Discover tab (ticket 0413).
     pub kitchen: KitchenUi,
     /// The shop's quantity picker (ticket 0406).
@@ -92,6 +95,7 @@ impl UiState {
             bank: BankUi::default(),
             pantry: BankUi::default(),
             bench: BenchUi::default(),
+            upgrade: UpgradeUi::default(),
             kitchen: KitchenUi::default(),
             shop: ShopUi::default(),
             loot: LootLine::default(),

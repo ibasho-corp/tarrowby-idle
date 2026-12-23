@@ -36,6 +36,12 @@
             ask: Some(("This is your only Hatchet. Work that needs one will stop.", (22, 22))),
             auto_eat: None,
             eat_ask: None,
+            does: [
+                SellOne,
+                SellAll,
+                SellBelow,
+                Lock,
+            ],
         ),
         (
             holding: Stack((
@@ -59,6 +65,12 @@
             ask: None,
             auto_eat: None,
             eat_ask: None,
+            does: [
+                SellOne,
+                SellAll,
+                SellBelow,
+                Lock,
+            ],
         ),
         (
             holding: Stack((
@@ -84,6 +96,12 @@
             ask: None,
             auto_eat: None,
             eat_ask: None,
+            does: [
+                SellOne,
+                SellAll,
+                SellBelow,
+                Lock,
+            ],
         ),
         (
             holding: Instance(1),
@@ -105,6 +123,12 @@
             ask: Some(("This is your only Saw. Work that needs one will stop.", (16, 16))),
             auto_eat: None,
             eat_ask: None,
+            does: [
+                SellOne,
+                SellAll,
+                SellBelow,
+                Lock,
+            ],
         ),
     ],
     cols: 8,
@@ -181,7 +205,7 @@
                 coins: None,
             ),
             (
-                label: "Improved by",
+                label: "Upgraded by",
                 value: "Carpentry",
                 coins: None,
             ),

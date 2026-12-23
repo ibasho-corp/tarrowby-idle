@@ -20,6 +20,7 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
     let (shown, of) = match page {
         PageView::Cards(view) => super::cards::rows(view, &body),
         PageView::Workbench(view) => super::workbench::rows(view, &body),
+        PageView::Upgrade(view) => super::upgrade::rows(view, &body),
         PageView::Kitchen(view) => super::kitchen::rows(view, &body),
         PageView::Bank(view) => (usize::from(view.rows), usize::from(view.grid_rows())),
         PageView::Shop(view) => super::shop::rows(view, &body),

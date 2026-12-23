@@ -1,0 +1,346 @@
+//! The Upgrade tab's painter (ticket 0221), a workbench's halves: the
+//! things down the left, each a `RECIPE` hit; and the one picked on a sheet
+//! of vellum: its quality (and its best while it is worn), the player's limit, the quality on a rule with
+//! the goal and the limit marked, how far to go (`BUTTON` hits from
+//! [`item::AIM`] on), and the five steps of a pass in a row of trays, one
+//! that lacks something a `BUTTON` hit from [`item::STEP`] on. Under it the
+//! leather it is worked on: what it will take, or the bar of work, and the
+//! button (`BUTTON`, item 0); a second line that leads somewhere is one too
+//! ([`item::SOURCE`]).
+
+use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
+
+use super::cards::{TAB_ROWS, tab_row, tip};
+use super::live;
+use super::scroll::height;
+use super::work::{self, Work};
+use super::workbench::halves;
+use crate::pages::upgrade::{
+    Aim, FootView, StepState, StepView, ThingRow, UpgradeDetail, UpgradeView, item,
+};
+use crate::shell::layout::Region;
+use crate::shell::scroll::Bar;
+use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
+use crate::view::ScrollView;
+
+/// The rows of cells a thing takes in the list.
+const ROW: i32 = 3;
+/// A thing's tray in the list.
+const SMALL: i32 = 40;
+/// The tray of the one picked.
+const LARGE: i32 = 104;
+/// A step's tray.
+const STEP: i32 = 52;
+/// The sheet's height.
+const SHEET: i32 = 312;
+/// The button.
+const PRESS: (i32, i32) = (148, 44);
+/// How wide the button of `aim` is.
+const fn wide(aim: Aim) -> i32 {
+    match aim {
+        Aim::Five | Aim::Ten => 64,
+        Aim::Limit | Aim::Best => 104,
+        Aim::On => 124,
+    }
+}
+
+/// How many things the page's inside `region` lists at once, and how many
+/// there are.
+pub fn rows(view: &UpgradeView, region: &Region) -> (usize, usize) {
+    let over = usize::try_from(TAB_ROWS).unwrap_or(0);
+    let each = usize::try_from(ROW).unwrap_or(1);
+    (
+        height(region).saturating_sub(over) / each,
+        view.things.len(),
+    )
+}
+
+/// Paints `view` in the page's inside `region`.
+pub fn paint(
+    skin: &dyn Skin,
+    view: &UpgradeView,
+    scroll: ScrollView,
+    region: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    tab_row(skin, &view.tabs, region, look, buf);
+    let Some((left, right)) = halves(region) else {
+        return;
+    };
+    let list = super::scroll::paint(skin, Bar::Page, scroll, &left, look, buf);
+    let mut kit = Kit::new(skin, look, buf);
+    let first = usize::from(scroll.first);
+    let shown = view.things.iter().enumerate().skip(first);
+    for (at, (n, row)) in (0..).zip(shown.take(usize::from(scroll.shown))) {
+        let c = list.cells;
+        let r = Region::new(Rect::new(c.x, c.y + at * ROW, c.w, ROW), list.cell).px();
+        let r = Rect::new(r.x, r.y + 2, r.w - S2, r.h - 2);
+        let item = u32::try_from(n).unwrap_or(u32::MAX);
+        thing(&mut kit, row, item, r, look);
+        kit.buf.hit(r, widget::RECIPE, item);
+    }
+    if let Some(empty) = &view.empty {
+        let r = region.px();
+        kit.text_center(Face::Name, empty, r, r.y + r.h / 2, Ink::Tan);
+    }
+    let Some(d) = &view.detail else {
+        return;
+    };
+    let r = right.px();
+    let sheet = Rect::new(r.x, r.y + 2, r.w, SHEET);
+    let top = sheet.y + sheet.h + GAP;
+    let leather = Rect::new(r.x, top, r.w, r.y + r.h - top);
+    foot(skin, d, leather, look, buf);
+    // After it: the work's light falls on the leather, not on the sheet.
+    paint_sheet(skin, view, d, sheet, look, buf);
+}
+
+/// The thing `row` over `r`, the list's `item`.
+// check-text: not a data name, the view's words in the player's language
+fn thing(kit: &mut Kit<'_>, row: &ThingRow, item: u32, r: PxRect, look: &Look) {
+    if row.selected {
+        kit.tag(r, true);
+    }
+    let down = !row.selected && look.touch(widget::RECIPE, item) == Touch::Down;
+    let y = r.y + if down { 2 } else { 0 };
+    let tray = Rect::new(r.x + S2, y + (r.h - SMALL) / 2, SMALL, SMALL);
+    let rim = if row.progress.is_some() {
+        Rim::Picked
+    } else {
+        Rim::Common
+    };
+    kit.item(&row.icon.id, false, tray, rim);
+    let x = tray.x + SMALL + S2;
+    let right = r.x + r.w - S3;
+    let left = right - kit.width(Face::Body, &row.ql) - 22;
+    let line = Rect::new(left, y, right - left, r.h);
+    let at = kit.middle(Face::Body, line);
+    kit.quality(Face::Body, row.band, &row.ql, left, at);
+    let ink = if row.selected {
+        Ink::Parchment
+    } else {
+        Ink::Text
+    };
+    let name = kit.fitted(Face::Body, &row.name, left - S2 - x);
+    kit.text(Face::Body, &name, x, y + S1, ink);
+    if let Some((done, of)) = row.progress {
+        let bar = Rect::new(x, y + 28, (left - S3 - x).min(150), METER);
+        kit.bar(bar, done.into(), of.into(), Tone::Work);
+        return;
+    }
+    kit.text(Face::Note, &row.note, x, y + 24, Ink::Tan);
+}
+
+/// The one picked, `d`, over the sheet `r`.
+// check-text: not a data name, the view's words in the player's language
+fn paint_sheet(
+    skin: &dyn Skin,
+    view: &UpgradeView,
+    d: &UpgradeDetail,
+    r: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let mut kit = Kit::new(skin, look, buf);
+    kit.vellum(r, false);
+    let tray = Rect::new(r.x + PAD, r.y + PAD - 2, LARGE, LARGE);
+    if let Some(motion) = d.motion {
+        kit.tray(tray, Rim::Picked);
+        let (tool, stuff) = &d.using;
+        let id = |icon: &'_ Option<crate::view::IconRef>| icon.as_ref().map(|i| i.id.clone());
+        let (tool, stuff) = (id(tool), id(stuff));
+        let work = Work::on(motion, tool.as_deref(), stuff.as_deref(), &d.icon.id);
+        work::paint(skin, &work, tray, look, buf);
+    } else {
+        kit.item(&d.icon.id, false, tray, Rim::Common);
+    }
+    let mut kit = Kit::new(skin, look, buf);
+    let x = tray.x + LARGE + S3 + 2;
+    let right = r.x + r.w - PAD;
+    let facts = right - 196;
+    let name = kit.fitted(Face::Head, &d.name, facts - S3 - x);
+    kit.text(Face::Head, &name, x, r.y + 12, Ink::Script);
+    let y = r.y + 50;
+    let end = kit.text(Face::Note, &view.quality, x, y + 5, Ink::ScriptDim);
+    kit.quality_in(Face::Name, d.band, &d.ql, (end + S2, y), Ink::Script);
+    if let Some(best) = &d.best {
+        let after = end + S2 + 22 + kit.width(Face::Name, &d.ql) + S2;
+        kit.text(Face::Note, best, after, y + 5, Ink::ScriptCoin);
+    }
+    for (n, (label, value)) in (0..).zip(&d.facts) {
+        let line = Rect::new(facts, r.y + 18 + n * 20, right - facts, 20);
+        kit.fact(label, value, line, Ink::Script);
+    }
+    let effect = kit.fitted(Face::Note, &d.effect, right - x);
+    kit.text(Face::Note, &effect, x, r.y + 82, Ink::ScriptDim);
+    rule(&mut kit, d, Rect::new(x, r.y + 110, right - x, METER));
+    let mut at = x;
+    for (n, (aim, view)) in (item::AIM..).zip(&d.aims) {
+        let across = wide(*aim);
+        let press = match (view.enabled, view.lit) {
+            (false, _) => Press::Off,
+            (true, true) => Press::Main,
+            (true, false) => Press::Quiet,
+        };
+        let button = Rect::new(at, r.y + 134, across, 28);
+        kit.button(&view.label, button, press, (widget::BUTTON, n));
+        at += across + S2;
+    }
+    let y = r.y + 174;
+    kit.fill(Rect::new(tray.x, y, right - tray.x, 2), Ink::ScriptRule);
+    if d.steps.is_empty() {
+        // Nothing raises it: only what it can get back to.
+        kit.text(Face::Note, &d.pass, tray.x, y + S3, Ink::ScriptDim);
+        return;
+    }
+    let wide = (right - tray.x) / 5 / 2 * 2;
+    for ((n, hit), view) in (0..).zip(item::STEP..).zip(&d.steps) {
+        let at = Rect::new(tray.x + n * wide, y + S2, wide, 0);
+        step(&mut kit, view, d.restoring, at, hit);
+    }
+    let pass = kit.fitted(Face::Note, &d.pass, right - tray.x);
+    kit.text(Face::Note, &pass, tray.x, r.y + r.h - 34, Ink::ScriptDim);
+}
+
+/// A step's column from the top of `r`: its tray, its name, what it uses
+/// and its chance; done, a green line under the tray; without what it uses,
+/// an empty tray and red words, the `BUTTON` hit `hit` where it can be had.
+// check-text: not a data name, the view's words in the player's language
+fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect, hit: u32) {
+    let tray = Rect::new(r.x, r.y, STEP, STEP);
+    let now = step.state == StepState::Now && !idle;
+    let rim = match (step.missing, now) {
+        (true, _) => Rim::Empty,
+        (false, true) => Rim::Picked,
+        (false, false) => Rim::Common,
+    };
+    kit.item(&step.icon.id, step.missing, tray, rim);
+    let x = tray.x + STEP + 6;
+    let w = r.w - STEP - 6;
+    if step.state == StepState::Done {
+        kit.fill(Rect::new(tray.x, tray.y + STEP + 2, STEP, 4), Ink::Moss);
+    }
+    let name = kit.fitted(Face::Note, &step.name, w);
+    kit.text(Face::Note, &name, x, r.y + 6, Ink::Script);
+    kit.text(Face::Note, &step.chance, x, r.y + 28, Ink::ScriptDim);
+    let ink = if step.missing {
+        Ink::ScriptDanger
+    } else {
+        Ink::ScriptDim
+    };
+    let y = r.y + STEP + S2;
+    let uses = kit.fitted(Face::Note, &step.uses, r.w - S2);
+    let end = kit.text(Face::Note, &uses, r.x, y, ink);
+    if step.source.is_some() {
+        // Underlined: a click goes where it is had.
+        kit.fill(Rect::new(r.x, y + 18, end - r.x, 1), ink);
+        let at = Rect::new(r.x, r.y, r.w - S1, STEP + S4 + S1);
+        kit.buf.hit(at, widget::BUTTON, hit);
+    }
+}
+
+/// The quality of `d` on a rule over `r`: each band in its own ink, dark
+/// past the limit, a copper mark where it is and one outlined at the goal.
+fn rule(kit: &mut Kit<'_>, d: &UpgradeDetail, r: PxRect) {
+    const BANDS: [i32; 7] = [0, 20, 40, 60, 80, 95, 100];
+    let at = |hundredths: i32| r.x + r.w * hundredths / 10_000;
+    let of = |raw: u32| at(i32::try_from(raw / 100).unwrap_or(0));
+    kit.fill(r, Ink::Shade);
+    let limit = of(d.limit);
+    for (n, ink) in Ink::QL_BANDS.into_iter().enumerate() {
+        let (from, to) = (at(BANDS[n] * 100), at(BANDS[n + 1] * 100).min(limit));
+        if to > from + 2 {
+            kit.fill(Rect::new(from + 2, r.y + 2, to - from - 2, r.h - 4), ink);
+        }
+    }
+    let mut mark = |raw: u32, inside: Ink| {
+        let x = (of(raw) - S1).clamp(r.x, r.x + r.w - S2);
+        let mark = Rect::new(x, r.y - S1, S2, r.h + 2 * S1);
+        kit.fill(mark, Ink::Script);
+        kit.fill(Rect::new(mark.x + 2, mark.y + 2, 4, mark.h - 4), inside);
+    };
+    if d.goal > d.ql_raw {
+        mark(d.goal, Ink::Parchment);
+    }
+    mark(d.ql_raw, Ink::Heat2);
+}
+
+/// Where `d` is worked on, over `r`: two lines, or the bar of work between
+/// them, and the button.
+// check-text: not a data name, the view's words in the player's language
+fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut GlyphBuffer) {
+    let mut kit = Kit::new(skin, look, buf);
+    let FootView {
+        first,
+        second,
+        warns,
+        toward,
+        progress,
+        source,
+        button,
+    } = &d.foot;
+    kit.patch(
+        r,
+        match (progress, button.enabled) {
+            (Some(_), _) => Patch::Running,
+            (None, true) => Patch::Rest,
+            (None, false) => Patch::Locked,
+        },
+    );
+    let at = Rect::new(
+        r.x + r.w - PAD - PRESS.0,
+        r.y + (r.h - PRESS.1) / 2,
+        PRESS.0,
+        PRESS.1,
+    );
+    let press = match (button.enabled, progress) {
+        (false, _) => Press::Off,
+        (true, Some(_)) => Press::Quiet,
+        (true, None) => Press::Main,
+    };
+    kit.button(&button.label, at, press, (widget::BUTTON, 0));
+    let (left, wide) = (r.x + PAD, at.x - S3 - r.x - PAD);
+    let ink = |warn: bool, quiet: Ink| if warn { Ink::Danger } else { quiet };
+    let middle = r.y + r.h / 2;
+    if let &Some((done, of)) = progress {
+        let words = kit.fitted(Face::Body, first, wide);
+        kit.text(Face::Body, &words, left, middle - 38, Ink::Parchment);
+        let bar = Rect::new(left, middle - 10, wide, BAR);
+        kit.bar(bar, done.into(), of.into(), Tone::Work);
+        let words = kit.fitted(Face::Note, second, wide);
+        let ink = ink(warns[1], Ink::Tan);
+        kit.text(Face::Note, &words, left, middle + 14, ink);
+        if let Some(tip) = tip(bar, done, of) {
+            live::embers(skin, tip, look, buf);
+        }
+        return;
+    }
+    let words = kit.fitted(Face::Body, first, wide);
+    kit.text(
+        Face::Body,
+        &words,
+        left,
+        middle - 26,
+        ink(warns[0], Ink::Parchment),
+    );
+    if let &Some((done, of)) = toward {
+        let bar = Rect::new(left, middle + S2, wide, METER);
+        kit.bar(bar, done.into(), of.into(), Tone::Kept);
+        return;
+    }
+    let mut low = middle + 2;
+    for line in kit.lines(Face::Note, second, wide).iter().take(2) {
+        let ink = ink(warns[1], Ink::Tan);
+        let end = kit.text(Face::Note, line, left, low, ink);
+        if source.is_some() {
+            // Underlined: a click goes where it is had.
+            kit.fill(Rect::new(left, low + 18, end - left, 1), ink);
+            let at = Rect::new(left, low, end - left, 20);
+            kit.buf.hit(at, widget::BUTTON, item::SOURCE);
+        }
+        low += kit.line_height(Face::Note);
+    }
+}

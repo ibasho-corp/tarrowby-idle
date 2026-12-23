@@ -30,7 +30,7 @@ use crate::Data;
 use crate::fmt::Fmt;
 use crate::pages::kitchen::lists_recipes;
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, page_of, tabs};
+use crate::pages::{Place, combat, page_of, tabs, upgrade};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -68,8 +68,9 @@ pub enum Mark {
     Slots,
     /// This many foes killed.
     Kills(u32),
-    /// Never met: the guide's last word, until it is put away.
-    Last,
+    /// The skill that opens this action, by its id: nothing to do for it,
+    /// but the guide has a word more then.
+    Opens(&'static str),
 }
 
 /// A goal.
@@ -120,9 +121,10 @@ const fn craft(
 
 /// The chains, in order: a first crate from the tree to the trader; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
-/// first levels opened; and leaving work running.
+/// first levels opened; leaving work running; and, once the skill is there, a
+/// first pass of upgrading.
 // check-text: not player text, ids of goals, pages, actions and items
-pub const CHAINS: [&[Goal]; 7] = [
+pub const CHAINS: [&[Goal]; 8] = [
     &[
         goal("lamp", "woodcutting", "item.hatchet", Mark::Begun),
         goal(
@@ -205,7 +207,18 @@ pub const CHAINS: [&[Goal]; 7] = [
             Mark::Have("carving_knife_blade", 1, 1),
         ),
     ],
-    &[goal("leave", "woodcutting", "page.homestead", Mark::Last)],
+    &[goal(
+        "leave",
+        "woodcutting",
+        "page.homestead",
+        Mark::Opens("improve_metal"),
+    )],
+    &[craft(
+        "upgrade",
+        ("smithing", 2, "improve_metal"),
+        "item.file",
+        Mark::Did("improve_metal", 5),
+    )],
 ];
 
 /// Every goal, in order.
@@ -251,7 +264,10 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
             1,
         ),
         Mark::Kills(n) => (world.stats.kills, u64::from(n)),
-        Mark::Last => (0, 0),
+        Mark::Opens(action) => {
+            let (action, _) = sim.content.actions.find(action)?;
+            (u64::from(sim.unlocked(action)), 1)
+        }
     })
 }
 
@@ -259,7 +275,6 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
 /// whether there is still enough of it to go on.
 fn met(sim: &Sim, goal: &Goal, past: bool) -> bool {
     match (goal.mark, progress(sim, goal.mark)) {
-        (Mark::Last, _) => false,
         (Mark::Have(_, _, least), Some((n, _))) if past => n >= u64::from(least),
         (_, Some((n, of))) => n >= of,
         (_, None) => true,
@@ -581,6 +596,21 @@ pub fn target(
             let idle = !view.recipe(row)?.active;
             idle.then(|| on(widget::RECIPE, row)).flatten()
         }
+        PageView::Upgrade(view) if view.tab != goal.tab => on(widget::TAB, usize::from(goal.tab)),
+        PageView::Upgrade(view) => {
+            // What a step lacks first, then Start.
+            let detail = view.detail.as_ref()?;
+            let lacks = detail.steps.iter().position(|s| s.source.is_some());
+            if let Some(n) = lacks {
+                let first = usize::try_from(upgrade::item::STEP).ok()?;
+                return on(widget::BUTTON, first + n);
+            }
+            if detail.foot.source.is_some() {
+                return on(widget::BUTTON, usize::try_from(upgrade::item::SOURCE).ok()?);
+            }
+            let ready = detail.foot.button.enabled && detail.foot.progress.is_none();
+            ready.then(|| on(widget::BUTTON, 0)).flatten()
+        }
         PageView::Combat(view) if view.fight.is_none() && view.able => on(
             widget::CREATURE,
             usize::try_from(combat::target(0, 1)).ok()?,
@@ -779,7 +809,7 @@ mod tests {
     fn a_chain_done_is_never_asked_for_again() {
         let (ctx, mut sim) = game();
         let mut guide = GuideUi::default();
-        guide.kept.chain = CHAINS.len() - 1;
+        guide.kept.chain = CHAINS.len() - 2;
         assert_eq!(shown(&mut guide, &sim), "leave");
         give(&mut sim, "small_crate", 1);
         assert_eq!(shown(&mut guide, &sim), "leave");

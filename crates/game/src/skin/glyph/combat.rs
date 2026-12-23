@@ -243,18 +243,27 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     if roomy {
         // Its name and threat, then what it leaves.
         kit.text(Face::Body, &name, x, r.y + 7, ink);
-        let mut y = r.y + 27;
+        let (mut y, mut end) = (r.y + 27, x);
         if let Some(threat) = &foe.threat {
             let ink = if open {
                 threat_ink(threat.level)
             } else {
                 Ink::Dim
             };
-            kit.text(Face::Note, &threat.word, x, y, ink);
+            end = kit.text(Face::Note, &threat.word, x, y, ink) + S2;
+        }
+        let line = kit.line_height(Face::Note);
+        let left = usize::try_from((r.y + r.h - 2 - y - 19) / line).unwrap_or(0);
+        let mut drops = foe.drops.as_str();
+        if kit.lines(Face::Note, drops, right - x).len() > left {
+            // Too much for the lines under the threat: it begins beside it.
+            let first = kit.lines(Face::Note, drops, right - end).swap_remove(0);
+            kit.text(Face::Note, &first, end, y, Ink::Dim);
+            drops = drops[first.len()..].trim_start();
         }
         y += 19;
         let room = Rect::new(x, y, right - x, r.y + r.h - 2 - y);
-        kit.text_wrapped(Face::Note, &foe.drops, room, Ink::Dim);
+        kit.text_wrapped(Face::Note, drops, room, Ink::Dim);
     } else if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
         let ink = threat_ink(threat.level);

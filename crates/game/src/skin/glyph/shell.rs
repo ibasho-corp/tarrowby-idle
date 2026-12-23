@@ -81,6 +81,9 @@ pub fn paint(
         PageView::Workbench(bench) => {
             super::workbench::paint(skin, bench, view.scroll, &body, look, buf);
         }
+        PageView::Upgrade(page) => {
+            super::upgrade::paint(skin, page, view.scroll, &body, look, buf);
+        }
         PageView::Kitchen(page) => {
             super::kitchen::paint(skin, page, view.scroll, &body, look, buf);
         }

@@ -5,7 +5,8 @@
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
-use crate::pages::sheet::UPKEEP;
+use crate::pages::sheet::{UPGRADE, UPKEEP};
+use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
 use crate::text::Text;
@@ -120,11 +121,40 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
     match page {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
-        PageView::Sheet(_) if over.widget == widget::BUTTON.0 => {
-            (over.item == UPKEEP).then(|| text.get("hint.upkeep"))
-        }
+        PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Sheet(_) if over.widget == widget::BUTTON.0 => match over.item {
+            UPKEEP => Some(text.get("hint.upkeep")),
+            UPGRADE => Some(text.get("hint.upgrade_thing")),
+            _ => None,
+        },
         _ => None,
     }
+}
+
+/// The hint of what is `over` on an Upgrade tab.
+fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::upgrade::Aim;
+    use crate::pages::upgrade::item::{AIM, STEP};
+    if over.widget == widget::RECIPE.0 {
+        return Some(text.get("hint.upgrade_thing"));
+    }
+    if over.widget != widget::BUTTON.0 {
+        return None;
+    }
+    let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
+    if at(STEP).is_some() {
+        return Some(text.get("hint.source"));
+    }
+    let aim = page.detail.as_ref().and_then(|d| d.aims.get(at(AIM)?));
+    // check-text: not player text, text keys
+    aim.map(|(aim, _)| match aim {
+        Aim::Five => "hint.aim_five",
+        Aim::Ten => "hint.aim_ten",
+        Aim::Limit => "hint.aim_limit",
+        Aim::On => "hint.aim_on",
+        Aim::Best => "hint.aim_best",
+    })
+    .map(|key| text.get(key))
 }
 
 /// The hint of what is `over` on the Discover tab.
