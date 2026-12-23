@@ -59,6 +59,11 @@ pub struct World {
     /// then, so such a world hashes as before.
     #[serde(default, skip_serializing_if = "Activity::is_idle")]
     pub back: Activity,
+    /// What `back` goes back to when it is an errand itself, the next first:
+    /// a dish cooked while a vein is mined goes back to the vein, and that to
+    /// the search that found it. Left out while empty, as `back` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behind: Vec<Activity>,
     /// When the next foe may come: a fight begun before then waits for it, so
     /// leaving one and coming back never brings a foe sooner. Left out until
     /// there was a fight, so a world without one hashes as before.
@@ -134,6 +139,27 @@ const fn no_steps(n: &Steps) -> bool {
 }
 
 impl World {
+    /// What an errand goes back to when it is over, the next first.
+    pub fn waiting(&self) -> impl DoubleEndedIterator<Item = &Activity> {
+        let back = Some(&self.back).filter(|back| !back.is_idle());
+        back.into_iter().chain(&self.behind)
+    }
+
+    /// Takes all that waits.
+    pub(crate) fn take_waiting(&mut self) -> Vec<Activity> {
+        let back = std::mem::take(&mut self.back);
+        let behind = std::mem::take(&mut self.behind);
+        let back = Some(back).filter(|back| !back.is_idle());
+        back.into_iter().chain(behind).collect()
+    }
+
+    /// Has `all` wait, the next first, in place of what did.
+    pub(crate) fn wait(&mut self, all: Vec<Activity>) {
+        let mut all = all.into_iter();
+        self.back = all.next().unwrap_or_default();
+        self.behind = all.collect();
+    }
+
     /// An empty world made with `seed`; `Sim::new` sizes it from the content.
     #[must_use]
     pub fn new(seed: u64) -> World {
@@ -149,6 +175,7 @@ impl World {
             coins: Coins::default(),
             activity: Activity::default(),
             back: Activity::default(),
+            behind: Vec::new(),
             next_foe: Steps::default(),
             queue: queue::Queue::default(),
             body: body::Body::default(),
