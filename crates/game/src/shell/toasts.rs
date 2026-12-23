@@ -741,6 +741,7 @@ pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
                 id: (*id).to_owned(),
                 label: text.get(&format!("log.tab.{id}")),
                 current: n == tab,
+                closed: false,
             })
             .collect(),
         rows: toasts.log_rows(LOG_TABS[tab].1, text, &fmt),

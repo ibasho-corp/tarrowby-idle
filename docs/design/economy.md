@@ -61,6 +61,14 @@ Rarity: rare ×2, supreme ×5, fantastic ×20. Base values are written at QL 50
 So **raising QL pays more than making more**: one QL 90 hatchet is worth
 about 7 QL 20 ones. That is pillar 1 in the economy.
 
+**What an hour is worth.** A minute of work, with everything it uses made by
+the same hands, is worth about the same in every craft of a level, at quality
+50 (`cargo run -p tarrowby-idle --example worth` prints what is far off):
+
+| Level | 1 | 5 | 10 | 20 | 35 | 50 | 70 | 90 |
+|---|---|---|---|---|---|---|---|---|
+| Copper a minute [tune] | 60 | 70 | 80 | 100 | 160 | 290 | 510 | 920 |
+
 ## 3. The bank
 
 | What | Proposed [tune] |
@@ -69,6 +77,7 @@ about 7 QL 20 ones. That is pillar 1 in the economy.
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **20s** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
+| Strongboxes | 3 to 18 slots from the locksmith; only the best one owned counts (`smithing.md` §7) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops, nor does food |
 

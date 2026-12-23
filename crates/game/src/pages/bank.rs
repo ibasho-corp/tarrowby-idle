@@ -29,11 +29,11 @@ use std::collections::BTreeSet;
 
 use rules::bank_cmd::{BankCmd, in_use, sale_of, sale_value};
 use rules::body::BodyCmd;
-use rules::combat::swing::block_with;
 use rules::content::Content;
+use rules::gear::GearCmd;
 use rules::improve;
 use rules::state::{Pick, Rarity, StackKey};
-use rules::units::{Band, Ql, apply_mults};
+use rules::units::{Band, Ql};
 use rules::{Command, Holding, ItemId, Sim};
 use serde::Serialize;
 use shuyi::prelude::Rect;
@@ -92,6 +92,8 @@ pub enum Do {
     AutoEat,
     /// Shows it on the Upgrade tab, for what a trade upgrades.
     Upgrade,
+    /// Puts it on, or in hand, for what is worn and is no tool.
+    Wear,
 }
 
 impl Do {
@@ -106,6 +108,10 @@ impl Do {
         }
         if improve::action_for(content, h.item).is_some() {
             all.push(Do::Upgrade);
+        }
+        let def = content.items.get(h.item);
+        if def.equip.is_some() && def.tool.is_none() {
+            all.push(Do::Wear);
         }
         all
     }
@@ -675,6 +681,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Lock if locked => "bank.unlock",
         Do::Lock => "bank.lock",
         Do::Upgrade => "bank.upgrade",
+        Do::Wear => "bank.wear",
     }
 }
 
@@ -711,6 +718,12 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
             }));
         }
         Do::Upgrade => return None,
+        Do::Wear => {
+            let Holding::Instance(id) = holding else {
+                return None;
+            };
+            return Some(Command::Gear(GearCmd::Wear(id)));
+        }
         Do::SellOne => sell(1),
         Do::SellAll => sell(u64::MAX),
         Do::SellBelow => BankCmd::SellBelow {
@@ -1090,6 +1103,7 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellAll => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
+                Do::Wear => !matches!(h.holding, Holding::Instance(id) if in_use(&sim.world, id)),
             },
             // No sale is the one to press: it can't be undone.
             lit: matches!(what, Do::Eat | Do::Upgrade),
@@ -1193,21 +1207,8 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
     }
-    if let Some(equip) = &def.equip {
-        let ql = h.ql;
-        if let Some(weapon) = &equip.weapon {
-            let by = [content.tuning.combat.ql_damage.at(i64::from(ql.0))];
-            let of = |ql: Ql| apply_mults(u64::from(ql.0), &by);
-            let deals = (of(weapon.damage.0), of(weapon.damage.1));
-            say("combat.fact.deals", super::combat::range(deals, text, fmt));
-            let swing = fmt.duration_steps(u64::from(weapon.swing));
-            say("combat.swing_label", swing);
-        }
-        if let Some(with) = equip.shield {
-            let chance = block_with(content, &sim.world, with, ql);
-            say("combat.fact.blocks", fmt.chance(chance.0));
-        }
-    }
+    out.extend(super::gear_facts::facts(sim, h.item, h.ql, text, fmt));
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));
     }

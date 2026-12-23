@@ -15,8 +15,8 @@ use shuyi::ui::frame::PxRect;
 
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, SpoilView, Threat,
-    ThreatView, YouView,
+    self, AreaRow, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, GEAR, SpoilView,
+    Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
@@ -496,6 +496,10 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         jolt(view, true),
         struck,
     );
+    if you.gear.is_some() {
+        let picture = Rect::new(at.0, at.1, PORTRAIT, PORTRAIT);
+        kit.buf.hit(picture, widget::BUTTON, GEAR);
+    }
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
     if let Some(weapon) = &you.weapon {

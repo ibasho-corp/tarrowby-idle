@@ -33,6 +33,8 @@ pub enum CheatCmd {
     },
     /// Takes away what is worn: a world from before there was any.
     Disarm,
+    /// Gives the bank this many slots.
+    Slots(u16),
     /// Gives this much Rested.
     Rested(Steps),
     /// Puts `count` of `item` in the bank as they are described: their
@@ -106,6 +108,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 return Err(Refusal::Unknown);
             };
             *points = to.min(Pts::MAX);
+            Ok(())
+        }
+        CheatCmd::Slots(slots) => {
+            sim.world.bank.slots = sim.world.bank.slots.max(slots);
             Ok(())
         }
         CheatCmd::Disarm => {

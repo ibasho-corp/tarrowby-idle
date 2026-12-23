@@ -10,6 +10,7 @@ pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod credits;
+pub mod gear;
 pub mod guide;
 pub mod header;
 pub mod hover;

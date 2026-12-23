@@ -59,6 +59,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Husbandry | **Farming** | p2 | Farming, Gardening | Field plots on real-time growth; sow, tend, harvest; Garden tab for bushes, trellises, flowers. Tabs: Fields / Garden (Gardening) |
 | Husbandry | **Ranch** | p2 | Livestock, Milking, Taming | Pens of animal instances: groom, feed, breed for traits, shear, milk; tame wild beasts. Tabs: Pens / Breeding / Milking / Taming |
 | Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
+| Combat | **Gear** | next | none | The character with its slots: what is worn and held, what is owned for each, what it all comes to. Shown once something for the body, the neck or a finger is owned (`smithing.md` §6) |
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
 | Combat | **Ghost Hunting** | next | Ghost hunting | Prepare candles, salt, bells and herbs against the ghosts of a haunted place (ticket 0228) |

@@ -313,7 +313,7 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
         .filter(|(_, p)| sidebar::visible(sim, p))
     {
         let at = match page.layout {
-            PageLayout::Sheet | PageLayout::Character => None,
+            PageLayout::Sheet | PageLayout::Character | PageLayout::Gear => None,
             PageLayout::Combat => fights.then(|| (0, String::new())),
             _ => (0u8..)
                 .zip(tabs(sim, page))

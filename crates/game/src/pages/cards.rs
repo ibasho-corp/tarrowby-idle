@@ -142,7 +142,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         .flatten();
     CardsView {
         rock: rock.map(Box::new),
-        tabs: super::tab_views(page, &tabs, shown, text),
+        tabs: super::tab_views(sim, page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         cards,
         labels: PlanLabels::of(sim, first, text),

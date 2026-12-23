@@ -81,8 +81,6 @@ pub struct Goal {
     pub id: &'static str,
     /// The page it is done on, by its id.
     pub page: &'static str,
-    /// The tab of the page.
-    pub tab: u8,
     /// The recipe to have picked on a workbench, by its action's id.
     pub recipe: Option<&'static str>,
     /// Its icon.
@@ -96,24 +94,22 @@ const fn goal(id: &'static str, page: &'static str, icon: &'static str, mark: Ma
     Goal {
         id,
         page,
-        tab: 0,
         recipe: None,
         icon,
         mark,
     }
 }
 
-/// A goal made on a workbench: `recipe` on `page`'s tab `tab`.
+/// A goal made on a workbench: `recipe` on `page`.
 const fn craft(
     id: &'static str,
-    (page, tab, recipe): (&'static str, u8, &'static str),
+    (page, recipe): (&'static str, &'static str),
     icon: &'static str,
     mark: Mark,
 ) -> Goal {
     Goal {
         id,
         page,
-        tab,
         recipe: Some(recipe),
         icon,
         mark,
@@ -153,25 +149,25 @@ pub const CHAINS: [&[Goal]; 8] = [
         ),
         craft(
             "lump",
-            ("smithing", 0, "smelt_iron"),
+            ("smithing", "smelt_iron"),
             "item.lump_iron",
             Mark::Have("lump_iron", 1, 1),
         ),
         craft(
             "nails",
-            ("smithing", 1, "smith_nails"),
+            ("smithing", "smith_nails"),
             "item.nails",
             Mark::Have("nails", 4, 4),
         ),
         craft(
             "planks",
-            ("carpentry", 0, "saw_plank_birch"),
+            ("carpentry", "saw_plank_birch"),
             "item.plank_birch",
             Mark::Have("plank_birch", 6, 6),
         ),
         craft(
             "crate",
-            ("carpentry", 0, "make_small_crate"),
+            ("carpentry", "make_small_crate"),
             "item.small_crate",
             Mark::Have("small_crate", 1, 1),
         ),
@@ -194,7 +190,7 @@ pub const CHAINS: [&[Goal]; 8] = [
         goal("tin", "mining", "item.ore_tin", Mark::Have("ore_tin", 4, 1)),
         craft(
             "tin_lump",
-            ("smithing", 0, "smelt_tin"),
+            ("smithing", "smelt_tin"),
             "item.lump_tin",
             Mark::Have("lump_tin", 1, 1),
         ),
@@ -208,13 +204,13 @@ pub const CHAINS: [&[Goal]; 8] = [
         ),
         craft(
             "again_lump",
-            ("smithing", 0, "smelt_iron"),
+            ("smithing", "smelt_iron"),
             "item.lump_iron",
             Mark::Have("lump_iron", 1, 1),
         ),
         craft(
             "blade",
-            ("smithing", 1, "smith_carving_knife_blade"),
+            ("smithing", "smith_carving_knife_blade"),
             "item.carving_knife_blade",
             Mark::Have("carving_knife_blade", 1, 1),
         ),
@@ -228,20 +224,20 @@ pub const CHAINS: [&[Goal]; 8] = [
         ),
         craft(
             "more_lump",
-            ("smithing", 0, "smelt_iron"),
+            ("smithing", "smelt_iron"),
             "item.lump_iron",
             Mark::Have("lump_iron", 3, 1),
         ),
         craft(
             "leave",
-            ("smithing", 1, "smith_nails"),
+            ("smithing", "smith_nails"),
             "page.smithing",
             Mark::Opens("improve_metal"),
         ),
     ],
     &[craft(
         "upgrade",
-        ("smithing", 2, "improve_metal"),
+        ("smithing", "improve_metal"),
         "item.file",
         Mark::Did("improve_metal", 5),
     )],
@@ -574,6 +570,19 @@ struct Short {
     make: ActionId,
 }
 
+/// The tab of its page `goal` is done on: the one with its recipe, wherever
+/// the content puts it.
+fn tab_of(sim: &Sim, goal: &Goal) -> u8 {
+    let recipe = goal.recipe.and_then(|id| sim.content.actions.find(id));
+    let page = sim.content.pages.find(goal.page);
+    let (Some((recipe, _)), Some((_, page))) = (recipe, page) else {
+        return 0;
+    };
+    let tabs = tabs(sim, page);
+    let at = tabs.iter().position(|(_, all)| all.contains(&recipe));
+    at.and_then(|at| u8::try_from(at).ok()).unwrap_or(0)
+}
+
 /// What `goal`'s work waits for, when it is a level and there is
 /// something to make until then.
 fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
@@ -586,7 +595,7 @@ fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
     let (skill, level) = missing(recipe)?.iter().find_map(needs)?;
     let (_, page) = sim.content.pages.find(goal.page)?;
     let tabs = tabs(sim, page);
-    let (_, all) = tabs.get(usize::from(goal.tab))?;
+    let (_, all) = tabs.get(usize::from(tab_of(sim, goal)))?;
     let open = all.iter().copied().filter(|&id| {
         let own = sim.content.actions.get(id).skill == skill;
         own && missing(id).is_some_and(|m| !m.iter().any(|why| needs(why).is_some()))
@@ -616,7 +625,7 @@ pub fn go(ui: &mut UiState, sim: &Sim) {
     };
     let place = Place {
         page: goal.page.to_owned(),
-        tab: goal.tab,
+        tab: tab_of(sim, goal),
         action: short_of(sim, goal).map_or_else(
             || goal.recipe.unwrap_or_default().to_owned(),
             |short| sim.content.actions.get(short.make).id.clone(),
@@ -674,6 +683,7 @@ pub fn target(
     }
     let until = short_of(sim, goal).map(|s| sim.content.actions.get(s.make).id.as_str());
     let action = until.or_else(|| work_of(sim, goal));
+    let tab = tab_of(sim, goal);
     match body {
         PageView::Cards(view) => {
             let card = match action {
@@ -688,7 +698,7 @@ pub fn target(
             let idle = view.cards.get(card).is_some_and(|c| !c.active);
             idle.then(|| on(widget::CARD, card)).flatten()
         }
-        PageView::Workbench(view) if view.tab != goal.tab => on(widget::TAB, usize::from(goal.tab)),
+        PageView::Workbench(view) if view.tab != tab => on(widget::TAB, usize::from(tab)),
         PageView::Workbench(view) => {
             let action = action?;
             if let Some(d) = view.detail.as_ref().filter(|d| d.action == action) {
@@ -703,7 +713,7 @@ pub fn target(
             let idle = !view.recipe(row)?.active;
             idle.then(|| on(widget::RECIPE, row)).flatten()
         }
-        PageView::Upgrade(view) if view.tab != goal.tab => on(widget::TAB, usize::from(goal.tab)),
+        PageView::Upgrade(view) if view.tab != tab => on(widget::TAB, usize::from(tab)),
         PageView::Upgrade(view) => {
             // What a step lacks first, then Start.
             let detail = view.detail.as_ref()?;

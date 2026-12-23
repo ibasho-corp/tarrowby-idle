@@ -21,6 +21,8 @@ pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod food;
+pub mod gear;
+pub mod gear_facts;
 pub mod kitchen;
 pub mod picks;
 pub mod search;
@@ -459,6 +461,7 @@ pub fn page_of<'a>(sim: &'a Sim, ui: &UiState) -> Option<(PageId, &'a PageDef)> 
 /// The tab views of `page`'s `tabs` (from [`tabs`]), the one at `shown`
 /// current.
 pub fn tab_views(
+    sim: &Sim,
     page: &PageDef,
     tabs: &[(Option<usize>, Vec<ActionId>)],
     shown: usize,
@@ -466,7 +469,7 @@ pub fn tab_views(
 ) -> Vec<TabView> {
     tabs.iter()
         .enumerate()
-        .map(|(i, (tab, _))| {
+        .map(|(i, (tab, actions))| {
             let (id, label) = match tab {
                 Some(t) => {
                     let id = page.tabs[*t].id.clone();
@@ -479,9 +482,21 @@ pub fn tab_views(
                 id,
                 label,
                 current: i == shown,
+                closed: i != shown && closed(sim, actions),
             }
         })
         .collect()
+}
+
+/// Whether a tab of `actions` waits for another trade: none is open, and the
+/// first asks for a level of a skill that isn't its own.
+fn closed(sim: &Sim, actions: &[ActionId]) -> bool {
+    let elsewhere = |action: &ActionId| {
+        let def = sim.content.actions.get(*action);
+        let unmet = sim.first_unmet(&def.requires);
+        matches!(unmet, Some(Req::Skill(skill, _)) if *skill != def.skill)
+    };
+    actions.first().is_some_and(elsewhere) && !actions.iter().any(|&a| sim.unlocked(a))
 }
 
 /// The tab shown of `count` tabs: the one `ui` picked, kept in range.
@@ -939,6 +954,7 @@ pub fn content_tabs(sim: &Sim, page: &str, current: u8, text: &Text<'_>) -> Vec<
             id: tab.id.clone(),
             label: text.get(&format!("tab.{page}.{}", tab.id)),
             current: usize::from(current) == i,
+            closed: false,
         })
         .collect()
 }

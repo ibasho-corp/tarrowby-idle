@@ -145,6 +145,8 @@
          (id: "styles", skills: ["onslaught", "footwork", "guard", "bare_hands"]),
          (id: "specials", skills: ["shield_blows"]),
      ]),
+    // What is worn and held; shown once something for the body is owned.
+    (id: "gear", group: "combat", layout: Gear, icon: "page.gear", sort: 215),
     (id: "arms", group: "combat", layout: Sheet, icon: "page.arms", sort: 220,
      hosts: ["swords", "axes", "hammers", "polearms", "knives", "shields"],
      tabs: [

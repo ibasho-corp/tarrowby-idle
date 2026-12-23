@@ -34,7 +34,7 @@ const SET_H: i32 = 256;
 const CHAR_H: i32 = 60;
 /// The place the character is at home in.
 // check-text: not player text, a portrait's id
-const HOME: &str = "place.home";
+pub const HOME: &str = "place.home";
 /// The tray of a thing in hand.
 const HAND: i32 = 40;
 /// A line of what the character has done: closer than a page's, to leave

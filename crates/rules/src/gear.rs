@@ -18,13 +18,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::combat::SetDef;
 use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
-use crate::content::kinds::item::ItemDef;
+use crate::content::kinds::item::{ArmourDef, EquipDef, ItemDef};
 use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::improve;
-use crate::mods::Modifier;
+use crate::mods::{self, Modifier, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, World};
@@ -57,13 +58,17 @@ pub enum GearCmd {
     Wear(InstanceId),
     /// Takes off what is worn or held in this slot; it stays in the bank.
     TakeOff(SlotId),
+    /// Wears it in this one of the slots it goes in, as a ring on the hand
+    /// picked; where `Wear` puts it while this one is full and the other is
+    /// empty, and for a slot it doesn't go in.
+    WearIn(InstanceId, SlotId),
 }
 
 /// Applies `cmd`: an instance this world lacks and an empty slot are
 /// `Unknown`, and a thing that goes in no slot a `Rule` refusal.
 pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     let id = match *cmd {
-        GearCmd::Wear(id) => id,
+        GearCmd::Wear(id) | GearCmd::WearIn(id, _) => id,
         GearCmd::TakeOff(slot) => {
             let worn = sim.world.equipped.remove(&slot);
             return worn.map(|_| ()).ok_or(Refusal::Unknown);
@@ -71,9 +76,41 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Resul
     };
     let held = sim.world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
     let equip = sim.content.items.get(held.item).equip.as_ref();
-    let slot = equip.ok_or(Refusal::Rule(REFUSED_NOT_WORN))?.slot;
+    let equip = equip.ok_or(Refusal::Rule(REFUSED_NOT_WORN))?;
+    if sim.world.equipped.values().any(|&worn| worn == id) {
+        return Ok(());
+    }
+    let mut slot = goes_in(&sim.content, &sim.world, equip);
+    if let GearCmd::WearIn(_, at) = *cmd {
+        let full = |slot| sim.world.equipped.contains_key(&slot);
+        let fits = equip.slot == at || equip.also == Some(at);
+        if fits && (full(slot) || !full(at)) {
+            slot = at;
+        }
+    }
     sim.world.equipped.insert(slot, id);
     Ok(())
+}
+
+/// The slot a thing of `equip` goes in: its own; of two (rings), the empty
+/// one, else the one whose thing sells for less.
+#[must_use]
+pub fn goes_in(content: &Content, world: &World, equip: &EquipDef) -> SlotId {
+    let Some(also) = equip.also else {
+        return equip.slot;
+    };
+    let price = |slot: SlotId| {
+        let held = world.equipped.get(&slot);
+        let held = held.and_then(|id| world.bank.instances.get(id))?;
+        let value = content.items.get(held.item).value.0;
+        let by = content.tuning.core.price_by_ql.at(i64::from(held.ql.0));
+        Some(u128::from(value) * u128::from(by.0))
+    };
+    if price(also) < price(equip.slot) {
+        also
+    } else {
+        equip.slot
+    }
 }
 
 /// Puts `id`, just bought or made, in its slot if it is only for fighting (no tool)
@@ -84,7 +121,8 @@ pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
     };
     let def = content.items.get(inst.item);
     if let Some(equip) = def.equip.as_ref().filter(|_| def.tool.is_none()) {
-        world.equipped.entry(equip.slot).or_insert(id);
+        let slot = goes_in(content, world, equip);
+        world.equipped.entry(slot).or_insert(id);
     }
 }
 
@@ -120,9 +158,21 @@ pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
     })
 }
 
-/// The shield the character blocks with, and its quality ([`in_slot`]).
+/// Whether the weapon in use takes both hands.
+#[must_use]
+pub fn both_hands(content: &Content, world: &World) -> bool {
+    let held = weapon(content, world).and_then(|(id, _)| world.bank.instances.get(&id));
+    let equip = held.and_then(|i| content.items.get(i.item).equip.as_ref());
+    equip.is_some_and(|e| e.weapon.as_ref().is_some_and(|w| w.two_handed))
+}
+
+/// The shield the character blocks with, and its quality ([`in_slot`]); none
+/// beside a weapon for both hands, whose shield stays where it is, unused.
 #[must_use]
 pub fn shield(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
+    if both_hands(content, world) {
+        return None;
+    }
     in_slot(content, world, OFF_HAND, |item| {
         item.equip.as_ref().is_some_and(|e| e.shield.is_some())
     })
@@ -166,43 +216,111 @@ fn fights(content: &Content, item: ItemId) -> bool {
     equip.is_some_and(|e| e.weapon.is_some() || e.shield.is_some() || e.armour.is_some())
 }
 
+/// What is worn and in use, whatever for: not a shield beside a weapon for
+/// both hands.
+fn in_use<'a>(content: &'a Content, world: &'a World) -> impl Iterator<Item = InstanceId> + 'a {
+    let hands = [MAIN_HAND, OFF_HAND].map(|slot| content.slots.get(slot));
+    let worn = world.equipped.iter();
+    let worn = worn.filter(move |(slot, _)| !hands.contains(&Some(**slot)));
+    let held = [weapon(content, world), shield(content, world)];
+    let held = held.into_iter().flatten().map(|(id, _)| id);
+    worn.map(|(_, &id)| id).chain(held)
+}
+
 /// What the character fights with: the weapon, the shield and the armour it
 /// wears, each once.
 #[must_use]
 pub fn fights_with(content: &Content, world: &World) -> Vec<InstanceId> {
-    let hands = [weapon(content, world), shield(content, world)];
-    let hands = hands.into_iter().flatten().map(|(id, _)| id);
-    let worn = world.equipped.values().copied().filter(|id| {
+    let used = in_use(content, world).filter(|id| {
         let held = world.bank.instances.get(id);
         held.is_some_and(|i| fights(content, i.item))
     });
-    let mut all: Vec<InstanceId> = worn.chain(hands).collect();
+    let mut all: Vec<InstanceId> = used.collect();
     all.sort_unstable();
     all.dedup();
     all
 }
 
-/// What worn things give, each modifier with how many times it counts.
-pub(crate) fn worn_mods<'a>(
+/// The sets some of whose pieces are worn, each with how many are.
+#[must_use]
+pub fn sets<'a>(content: &'a Content, world: &World) -> Vec<(&'a SetDef, u32)> {
+    let all = content.tuning.combat.sets.iter();
+    let worn = |set: &SetDef| {
+        let pieces = world.equipped.values().filter(|id| {
+            let held = world.bank.instances.get(id);
+            let equip = held.and_then(|i| content.items.get(i.item).equip.as_ref());
+            let armour = equip.and_then(|e| e.armour.as_ref());
+            armour.is_some_and(|a| a.set.as_deref() == Some(&set.id))
+        });
+        u32::try_from(pieces.count()).unwrap_or(u32::MAX)
+    };
+    all.map(|set| (set, worn(set)))
+        .filter(|&(_, n)| n > 0)
+        .collect()
+}
+
+/// What worn things and whole sets give, each modifier with how many times it
+/// counts.
+pub fn worn_mods<'a>(
     content: &'a Content,
     world: &'a World,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
-    let worn = world.equipped.values();
-    let worn = worn.filter_map(|id| world.bank.instances.get(id));
-    worn.flat_map(|i| {
+    let whole = sets(content, world).into_iter();
+    let whole = whole.filter(|(set, n)| *n >= set.pieces);
+    let whole = whole.flat_map(|(set, _)| set.mods.iter().map(|m| (m, 1)));
+    let worn = in_use(content, world).filter_map(|id| world.bank.instances.get(&id));
+    let worn = worn.flat_map(|i| {
         let equip = content.items.get(i.item).equip.iter();
         equip.flat_map(|e| {
             let times = e.counts.at(i.ql);
             e.mods.iter().map(move |m| (m, times))
         })
-    })
+    });
+    worn.chain(whole)
+}
+
+/// The armour worn in body slot `slot`, and its quality.
+fn piece<'a>(content: &'a Content, world: &World, slot: &str) -> Option<(&'a ArmourDef, Ql)> {
+    let worn = content.slots.get(slot);
+    let worn = worn.and_then(|s| world.equipped.get(&s));
+    let held = worn.and_then(|id| world.bank.instances.get(id))?;
+    let equip = content.items.get(held.item).equip.as_ref()?;
+    Some((equip.armour.as_ref()?, held.ql))
+}
+
+/// How much slower the worn armour makes the character swing: each piece its
+/// part of its set's.
+#[must_use]
+pub fn slows(content: &Content, world: &World) -> Mult {
+    let of = |(slot, part): &(&str, Mult)| {
+        let (armour, _) = piece(content, world, slot)?;
+        Some(u64::from(part.0) * u64::from(armour.slows.0))
+    };
+    let sum: u64 = BODY.iter().filter_map(of).sum();
+    Mult(u32::try_from(sum / u64::from(Mult::SCALE)).unwrap_or(u32::MAX))
+}
+
+/// What a whole set of armour like `armour` takes off a blow of `kind` at
+/// quality `ql`, before what [`armour`] adds and its limit.
+#[must_use]
+pub fn takes(armour: &ArmourDef, kind: DmgKind, ql: Ql) -> Mult {
+    let reduce = armour.reduce.get(&kind).map_or(0, |m| u64::from(m.0));
+    let taken = reduce * by_ql(ql) / u64::from(Mult::SCALE);
+    Mult(u32::try_from(taken).unwrap_or(u32::MAX))
+}
+
+/// What quality `ql` makes of armour: 0.5 at quality 0, 1.5 at 100.
+fn by_ql(ql: Ql) -> u64 {
+    let scale = u64::from(Mult::SCALE);
+    scale / 2 + u64::from(ql.0) * scale / u64::from(Ql::MAX.0)
 }
 
 /// The share of a blow of `kind` the worn armour takes away: every piece
 /// counts for its part of every blow, so nothing is drawn.
 ///
 /// ```text
-/// sum of part(slot) x reduce[kind] x (0.5 + quality / 100)      at most 60%, one floor
+/// sum of part(slot) x reduce[kind] x (0.5 + quality / 100), one floor
+///   + the lasting shares (`Target::Armour`: a whole set)         at most 60%
 /// ```
 ///
 /// `reduce` is written for a whole set at quality 50.
@@ -210,18 +328,15 @@ pub(crate) fn worn_mods<'a>(
 pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
     let scale = u64::from(Mult::SCALE);
     let of = |(slot, part): &(&str, Mult)| {
-        let worn = content.slots.get(slot);
-        let worn = worn.and_then(|s| world.equipped.get(&s));
-        let held = worn.and_then(|id| world.bank.instances.get(id))?;
-        let equip = content.items.get(held.item).equip.as_ref()?;
-        let reduce = equip.armour.as_ref()?.reduce.get(&kind)?;
-        // 0.5 at quality 0, 1.5 at 100.
-        let by_ql = scale / 2 + u64::from(held.ql.0) * scale / u64::from(Ql::MAX.0);
-        Some(u64::from(part.0) * u64::from(reduce.0) * by_ql)
+        let (armour, ql) = piece(content, world, slot)?;
+        let reduce = armour.reduce.get(&kind)?;
+        Some(u64::from(part.0) * u64::from(reduce.0) * by_ql(ql))
     };
     let sum: u64 = BODY.iter().filter_map(of).sum();
-    let taken = u32::try_from(sum / (scale * scale)).unwrap_or(u32::MAX);
-    Mult(taken).min(ARMOUR_MOST)
+    let more = mods::share(content, world, |t| *t == Target::Armour(kind));
+    let taken = i64::try_from(sum / (scale * scale)).unwrap_or(i64::MAX);
+    let taken = taken.saturating_add(more).max(0);
+    Mult(u32::try_from(taken).unwrap_or(u32::MAX)).min(ARMOUR_MOST)
 }
 
 /// The tool of `kind` an action uses: of the owned instances whose item is

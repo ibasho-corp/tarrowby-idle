@@ -21,6 +21,7 @@ use std::collections::VecDeque;
 use rules::combat::swing::{self, Swing};
 use rules::combat::{self, CombatEvent, FightCmd, Foe};
 use rules::content::kinds::action::Req;
+use rules::content::kinds::page::PageLayout;
 use rules::ids::{AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::state::Activity;
 use rules::units::{Chance, Ql, Wounds, apply_mults};
@@ -31,13 +32,15 @@ use shuyi::ui::input::PointerInput;
 
 use super::BarView;
 use crate::fmt::Fmt;
-use crate::shell::intent::Intent;
+use crate::shell::intent::{Intent, PageRef};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
 
 /// The `BUTTON` item of Flee.
 pub const FLEE: u32 = 0;
+/// The `BUTTON` item of the character's picture: its Gear page.
+pub const GEAR: u32 = 1;
 
 /// The `CREATURE` item of area row `row`, slot `slot`: 0 for the area
 /// (any of its creatures), `n` for its `n`th creature (at most 255).
@@ -191,6 +194,9 @@ pub struct YouView {
     pub shield: Option<WeaponView>,
     /// Its picture's id, by what it holds ([`figure`]).
     pub figure: String,
+    /// The Gear page, once it shows: a click on the picture goes there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gear: Option<String>,
     /// How often it hits the foe standing and how hard, its swing's
     /// length, how often it blocks, and the wounds it flees at.
     pub facts: Vec<FactView>,
@@ -761,6 +767,13 @@ fn in_hand(
     })
 }
 
+/// The id of the page of what the character wears, once it shows.
+fn gear_page(sim: &Sim) -> Option<String> {
+    let mut pages = sim.content.pages.iter();
+    let (_, page) = pages.find(|(_, p)| p.layout == PageLayout::Gear)?;
+    crate::view::sidebar::visible(sim, page).then(|| page.id.clone())
+}
+
 /// The character's side of `sim`'s fight.
 fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let content = &sim.content;
@@ -786,8 +799,17 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     if let Some((_, chance)) = swing::block(content, world) {
         facts.push(fact("combat.fact.blocks", fmt.chance(chance.0), text));
     }
-    let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
-    facts.push(fact("combat.fact.flees", flee_at, text));
+    let foe = standing.and_then(|f| f.foe.as_ref());
+    let taken = foe.map(|f| content.creatures.get(f.creature).kind);
+    let taken = taken.map(|kind| rules::gear::armour(content, world, kind));
+    if let Some(taken) = taken.filter(|t| t.0 > 0) {
+        let by = super::gear_facts::percent(taken.0.into(), fmt);
+        facts.push(fact("combat.fact.armour", by, text));
+    } else {
+        // There is room for one of the two; the wounds' bar marks this one.
+        let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
+        facts.push(fact("combat.fact.flees", flee_at, text));
+    }
     YouView {
         title: text.get("combat.you"),
         wounds: world.body.wounds.0,
@@ -798,6 +820,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
         shield: shield_view(sim, text, fmt),
         figure: figure(sim),
+        gear: gear_page(sim),
         facts,
         swing: standing.map(|f| BarView::of(f.swing, fmt)),
     }
@@ -1039,6 +1062,13 @@ pub fn input(view: &CombatView, pointer: &PointerInput) -> Vec<Intent> {
     };
     if hit.widget == widget::BUTTON && hit.item == FLEE && view.flee.enabled {
         return vec![Intent::Run(Command::Fight(FightCmd::Flee))];
+    }
+    if hit.widget == widget::BUTTON && hit.item == GEAR {
+        let page = view.you.gear.clone();
+        return page
+            .map(|id| Intent::Open(PageRef::Page(id)))
+            .into_iter()
+            .collect();
     }
     if hit.widget != widget::CREATURE {
         return Vec::new();

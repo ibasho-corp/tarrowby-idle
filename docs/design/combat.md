@@ -143,18 +143,11 @@ turns into a slow loop of fight, retreat, heal, not a death spiral.
 | Legs, Feet | Low | same |
 | Main hand | | weapon (any weapon group), or a hatchet. A carving or skinning knife is a tool and no weapon (Nick, 2026-12-23, ticket 0382) |
 | Off hand | | shield (one skill, Shields) |
-| Neck, 2 rings | | Jewelry making (Breadth phase) |
+| Neck, 2 rings | | Jewelry making (`smithing.md` §5) |
 
-Armour reduces damage by kind (at QL 50; ×1.5 at QL 100) [tune] [verify
-Wurm's armour table]:
-
-| Armour | Crush | Slash | Pierce | Bite | Burn | Cold | Swing speed |
-|---|---|---|---|---|---|---|---|
-| Cloth | 5% | 10% | 5% | 10% | 5% | 15% | |
-| Leather | 15% | 15% | 10% | 20% | 10% | 10% | |
-| Studded leather | 20% | 20% | 15% | 25% | 10% | 10% | −2% |
-| Chain | 15% | 35% | 25% | 30% | 5% | 5% | −5% |
-| Plate | 35% | 40% | 30% | 40% | 10% | 5% | −10% |
+Armour takes a share off every blow by its kind. Metal armour is built
+(`smithing.md` §4): three weights, six pieces each, a bonus for a whole set.
+Cloth and leather come with their own trades and follow the same rule.
 
 ### What a new player holds
 
@@ -177,7 +170,7 @@ shield, both in hand from the start, QL 10 like the starting tools.
   to who has none, and each goes in hand if that hand is empty.
 - The sword is made in Smithing (Blacksmithing 6: a blade, then a handle), the
   shield in Carpentry (6: planks, nails, a handle).
-- A two-handed weapon will take the shield off; there is none yet.
+- A two-handed weapon leaves the shield unused in its slot (`smithing.md` §3).
 - The picture of the character shows what is in hand, and never what isn't.
 
 Shields: a chance to **block** a blow completely, from the shield's skill and

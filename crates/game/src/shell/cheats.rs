@@ -51,7 +51,7 @@ pub const SKILL_50: &str = "cheat_skill_50";
 /// no pointer step until engine 3472; ADR-0011). After it, one or more
 /// clicks parted by `__`, played one a frame, each a widget's name and the
 /// item's number: `click_card_0`, `click_sidebar_bank__slot_0`. A sidebar row is named by
-/// its page's id, the header's button is `header_1`, and `right_` before
+/// its page's id, a skill page's tab by its own (`tab_improve`), the header's button is `header_1`, and `right_` before
 /// the widget is a right-click (`click_right_slot_0`). `type_onion` types
 /// into the search box of the page shown.
 // check-text: not player text, a debug channel's id
@@ -129,6 +129,10 @@ pub const LOW: &str = "cheat_low";
 // check-text: not player text, a debug channel's id
 pub const WORN: &str = "cheat_worn";
 
+/// Things to wear: a few for each slot, good and poor.
+// check-text: not player text, a debug channel's id
+pub const GEAR: &str = "cheat_gear";
+
 /// The longest list of recipes the game will have: [`long_list`].
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
@@ -153,7 +157,7 @@ pub const VEINS: &str = "cheat_veins";
 pub const TREASURE: &str = "cheat_treasure";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 18] = [
+pub const ALL: [&str; 19] = [
     MIXED,
     VEINS,
     TREASURE,
@@ -169,6 +173,7 @@ pub const ALL: [&str; 18] = [
     DISARM,
     FEAST,
     RESTED,
+    GEAR,
     LONG_LIST,
     FIND_ALL,
     INGREDIENTS,
@@ -254,7 +259,7 @@ fn hoard(sim: &Sim) -> Vec<Command> {
         .collect()
 }
 
-/// What [`MIXED`] puts in the bank: of each thing that stacks, two to six
+/// What [`MIXED`] puts in a bank with room for it: of each thing that stacks, two to six
 /// quality bands.
 fn mixed(sim: &Sim) -> Vec<Command> {
     const LOTS: [(u32, u32); 6] = [
@@ -277,7 +282,8 @@ fn mixed(sim: &Sim) -> Vec<Command> {
             })
         })
     });
-    lots.collect()
+    let room = Command::Cheat(CheatCmd::Slots(2_000));
+    std::iter::once(room).chain(lots).collect()
 }
 
 /// The widgets a click channel names.
@@ -302,7 +308,7 @@ const WIDGETS: [(&str, WidgetKey); 12] = [
 pub struct Click {
     /// What it lands on.
     widget: WidgetKey,
-    /// Which: a number, or a sidebar row's id.
+    /// Which: a number, a sidebar row's id or a tab's.
     item: String,
     /// Whether it is a right-click.
     right: bool,
@@ -320,6 +326,10 @@ impl Click {
     /// button's; none for a sidebar row that isn't there.
     pub fn pointer(&self, view: &ShellView) -> Option<(PointerInput, bool)> {
         let item = self.item.parse().ok().or_else(|| {
+            if self.widget == widget::TAB {
+                let mut tabs = view.page.tabs().iter();
+                return u32::try_from(tabs.position(|t| t.id == self.item)?).ok();
+            }
             let mut rows = view.sidebar.rows.iter();
             let row = rows.position(|r| r.kind != RowKind::Group && r.id == self.item)?;
             u32::try_from(row).ok()
@@ -434,6 +444,31 @@ fn worn(sim: &Sim) -> Vec<Command> {
     all.into_iter().filter_map(stock).collect()
 }
 
+/// What [`GEAR`] gives: four of the things that go in each slot, from the
+/// cheapest to the dearest, the cheaper ones better.
+fn wardrobe(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let of = |slot| {
+        let items = content.items.iter();
+        let fits = items.filter(|(_, d)| d.equip.as_ref().is_some_and(|e| e.slot == slot));
+        let mut fits: Vec<_> = fits.map(|(item, d)| (d.value, item)).collect();
+        fits.sort_unstable();
+        let last = fits.len().saturating_sub(1);
+        (1..=4).filter_map(move |n| {
+            let (_, item) = fits.get(last * n / 4)?;
+            let ql = Ql(u32::try_from(90 - n * 11).ok()? * Ql::SCALE);
+            Some(Command::Cheat(CheatCmd::Stock {
+                item: *item,
+                rarity: rules::state::Rarity::Common,
+                count: 1,
+                ql,
+                best: ql,
+            }))
+        })
+    };
+    content.slots.ids().flat_map(of).collect()
+}
+
 /// The commands of cheat `id` on `sim`'s world (none for an id that is no
 /// cheat).
 pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
@@ -465,6 +500,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         WORN => worn(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
+        GEAR => wardrobe(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());

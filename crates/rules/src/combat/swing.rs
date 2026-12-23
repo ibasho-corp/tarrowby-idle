@@ -15,7 +15,8 @@
 //!             of the foe's blows that hit, dealing nothing
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
-//!           x ql_damage(weapon's QL) x Might x the meal x (1 - the foe's armour)
+//!           x ql_damage(weapon's QL) x Might x the meal
+//!           x (1 - the foe's armour x (1 - what goes through it))
 //!           (the foe's: x its prefix's Damage modifiers x (1 - worn armour))
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
@@ -146,17 +147,27 @@ pub fn character(
         i64::from(body::more(body::gives(content, world).damage).0),
     );
     let armour = creature.armour.get(&w.kind).copied().unwrap_or(Mult::ZERO);
+    let scale = i64::from(Mult::SCALE);
+    let through = mods::share(content, world, |t| matches!(t, Target::Through));
+    let left = Mult(u32::try_from((scale - through).clamp(0, scale)).unwrap_or(0));
+    let armour = u32::try_from(left.apply(u64::from(armour.0))).unwrap_or(u32::MAX);
+    let crit = fold(
+        mods::lasting(content, world),
+        |t| matches!(t, Target::Crit),
+        i64::from(tuning.crit.0),
+    );
+    let crit = Chance(u32::try_from(crit).unwrap_or(u32::MAX)).min(Chance::ONE);
     let swing = Swing {
         eff: Pts(eff),
         defense,
         hit: chance(core, margin(Pts(eff), defense), false),
         block: Chance::ZERO,
-        crit: tuning.crit,
+        crit,
         damage: w.damage,
         mults: vec![
             tuning.ql_damage.at(i64::from(ql.0)),
             Mult(u32::try_from(might).unwrap_or(u32::MAX)),
-            Mult(Mult::SCALE.saturating_sub(armour.0)),
+            Mult(Mult::SCALE.saturating_sub(armour)),
         ],
         steps: quick(content, world, w.swing),
     };
@@ -185,13 +196,19 @@ fn with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Pts {
 }
 
 /// The skill the character blocks with and the chance it blocks a blow that
-/// hits; `None` with no shield.
+/// hits, what is worn helping (`Target::Shield`); `None` with no shield.
 #[must_use]
 pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
     let (instance, ql) = shield(content, world)?;
     let item = world.bank.instances.get(&instance)?.item;
     let skill = content.items.get(item).equip.as_ref()?.shield?;
-    Some((skill, block_with(content, world, skill, ql)))
+    let chance = fold(
+        mods::lasting(content, world),
+        |t| matches!(t, Target::Shield),
+        i64::from(block_with(content, world, skill, ql).0),
+    );
+    let chance = Chance(u32::try_from(chance).unwrap_or(u32::MAX));
+    Some((skill, chance.min(Chance::ONE)))
 }
 
 /// The chance the character blocks a blow that hits with a shield of

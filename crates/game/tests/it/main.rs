@@ -7,6 +7,7 @@ mod bank;
 mod bench;
 mod combat;
 mod cookbook;
+mod gear;
 mod kitchen;
 mod look;
 mod modal;

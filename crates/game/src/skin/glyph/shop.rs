@@ -94,8 +94,10 @@ pub fn paint(
     let at = kit.copper_coin(Face::Body, at, y - 1) + S1;
     let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
     kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
-    let about = kit.fitted(Face::Note, &view.about, rate - S3 - end);
-    kit.text(Face::Note, &about, end, y, Ink::Tan);
+    // Beside several shops' names there may be no room for it: whole or not.
+    if kit.width(Face::Note, &view.about) <= rate - S3 - end {
+        kit.text(Face::Note, &view.about, end, y, Ink::Tan);
+    }
 
     let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(&page.framed()), look, buf);
     let at = list.px();

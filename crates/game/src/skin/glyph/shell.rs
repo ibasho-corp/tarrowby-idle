@@ -101,6 +101,7 @@ pub fn paint(
         PageView::Character(page) => {
             super::character::paint(skin, page, view.scroll, &body, look, buf);
         }
+        PageView::Gear(page) => super::gear::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}
     }

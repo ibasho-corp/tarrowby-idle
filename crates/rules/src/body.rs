@@ -16,6 +16,7 @@ use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
+use crate::mods::{self, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Pick, StackKey, World};
@@ -200,12 +201,16 @@ pub(crate) const fn more(m: Mult) -> Mult {
     Mult(Mult::SCALE.saturating_add(m.0))
 }
 
-/// The steps between two healings, with what the meal gives.
+/// The steps between two healings, with what the meal gives and the lasting
+/// bonuses (`Target::Healing`).
 #[must_use]
 pub fn heal_every(content: &Content, world: &World) -> u32 {
     let every = u64::from(content.tuning.body.heal_every);
     let faster = u64::from(more(gives(content, world).heal).0);
-    let every = every * u64::from(Mult::SCALE) / faster;
+    let scale = u64::from(Mult::SCALE);
+    let more = mods::share(content, world, |t| matches!(t, Target::Healing));
+    let more = scale.saturating_add_signed(more).max(1);
+    let every = every * scale * scale / (faster * more);
     u32::try_from(every).unwrap_or(u32::MAX).max(1)
 }
 

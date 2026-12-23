@@ -180,7 +180,8 @@ pub struct RecipeDetail {
     /// What a success makes (`Makes 3-4 × Birch plank`, or only how many of
     /// what has the recipe's own name).
     pub makes: Vec<String>,
-    /// What a meal of it is, in a line, for a dish.
+    /// What a meal of it is, in a line, for a dish; what gear made now would
+    /// do, for gear.
     pub food: Option<String>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
@@ -297,7 +298,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         Some(Box::new(detail))
     });
     WorkbenchView {
-        tabs: super::tab_views(page, &tabs, shown, text),
+        tabs: super::tab_views(sim, page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         count: small(kept.len()),
         first,
@@ -640,10 +641,13 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             .station
             .map(|p| text.get(&format!("project.{}", content.projects.get(p).id))),
         makes,
-        food: def.outputs.first().and_then(|o| {
-            let food = content.items.get(o.item).food.as_ref()?;
-            Some(super::food::short(food, text, fmt))
-        }),
+        food: def
+            .outputs
+            .first()
+            .and_then(|o| match &content.items.get(o.item).food {
+                Some(food) => Some(super::food::short(food, text, fmt)),
+                None => super::gear_facts::line(sim, o.item, plan.ql.1, 3, text, fmt),
+            }),
         uses: uses(sim, def, text),
         pick: None,
         button: ButtonView {

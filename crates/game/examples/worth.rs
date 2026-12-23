@@ -147,6 +147,9 @@ fn main() -> ExitCode {
         Ok(content) => content,
         Err(all) => {
             eprintln!("the content doesn't build: {} problems", all.len());
+            for problem in &all {
+                eprintln!("{problem}");
+            }
             return ExitCode::FAILURE;
         }
     };
