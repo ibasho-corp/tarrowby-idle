@@ -376,7 +376,8 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds.
+/// How many units of `tag` the bank holds that work may use: what is locked
+/// it leaves alone.
 fn units(sim: &Sim, tag: TagId) -> u64 {
     let items = sim.content.items_with_tag.get(&tag);
     let stacks = &sim.world.bank;
@@ -384,7 +385,8 @@ fn units(sim: &Sim, tag: TagId) -> u64 {
         .into_iter()
         .flatten()
         .flat_map(|&i| stacks.stacks_of(i));
-    of.map(|(_, stack)| stack.count).sum()
+    let free = of.filter(|(_, stack)| !stack.locked);
+    free.map(|(_, stack)| stack.count).sum()
 }
 
 /// Before the tab is built: works out what the thing told of would take, if
