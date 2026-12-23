@@ -16,13 +16,13 @@ use serde::{Deserialize, Serialize};
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
-use crate::ids::{ActionId, CharId, CreatureId, ItemId, SkillId};
+use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, SkillId};
 use crate::mods::Target;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey};
 use crate::time;
-use crate::units::{Pts, Steps};
+use crate::units::{Pts, Ql, Steps};
 
 /// An open away run: what is credited, what is left to simulate, and what
 /// has happened so far.
@@ -69,8 +69,9 @@ pub struct AwayReport {
     pub used: BTreeMap<StackKey, u64>,
     /// Instances made.
     pub made: u64,
-    /// The items that broke, in order.
-    pub broke: Vec<ItemId>,
+    /// The quality each worn instance got back, summed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub restored: BTreeMap<InstanceId, Ql>,
     /// Food eaten, by item.
     pub eaten: BTreeMap<ItemId, u32>,
     /// Kills, by creature (the combat system folds its events here).
@@ -101,7 +102,10 @@ impl Sink for AwayReport {
                 *n = n.saturating_add(count);
             }
             Event::Made { .. } => self.made = self.made.saturating_add(1),
-            Event::Broke { item } => self.broke.push(item),
+            Event::Restored { instance, from, ql, .. } => {
+                let back = self.restored.entry(instance).or_default();
+                *back = Ql(back.0.saturating_add(ql.sub_floor(from).0));
+            }
             Event::Ate { item, .. } => {
                 let n = self.eaten.entry(item).or_default();
                 *n = n.saturating_add(1);
@@ -130,7 +134,7 @@ impl Sink for AwayReport {
             | Event::CharGained { .. }
             | Event::Whole { .. }
             | Event::Improved { .. }
-            | Event::Damaged { .. }
+            | Event::CantRestore { .. }
             | Event::Spark { .. }
             | Event::MealOver { .. }
             // The cookbook has it.
@@ -264,7 +268,6 @@ mod tests {
     use crate::command::Command;
     use crate::content::{Content, ContentFile, fixtures};
     use crate::state::Until;
-    use crate::units::Ql;
 
     fn sim() -> Sim {
         Sim::new(fixtures::tiny(), 7)
@@ -487,7 +490,6 @@ mod tests {
             item: ItemId(2),
             ql: Ql(1),
         });
-        r.push(Event::Broke { item: ItemId(3) });
         r.now(Steps(160));
         r.push(Event::Stopped {
             why: StopReason::UntilMet,
@@ -499,7 +501,6 @@ mod tests {
         assert_eq!(r.rarities, [0, 1, 0]);
         assert_eq!(r.coins, -5);
         assert_eq!(r.eaten[&ItemId(2)], 1);
-        assert_eq!(r.broke, vec![ItemId(3)]);
         assert_eq!(r.stopped, Some((StopReason::UntilMet, Steps(60))));
     }
 

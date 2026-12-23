@@ -603,9 +603,9 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         };
         line(&item.icon.id, &name, ql, &input.held_text, want);
     }
-    if let (Some(tool), Some(damage)) = (&d.plan.tool, &d.tool_damage) {
+    if let Some(tool) = &d.plan.tool {
         let ql = Some((tool.ql.as_str(), d.plan.tool_band));
-        line(&tool.icon.id, &tool.name, ql, damage, Want::Held);
+        line(&tool.icon.id, &tool.name, ql, &tool.best, Want::Held);
     }
 }
 

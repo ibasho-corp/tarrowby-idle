@@ -19,6 +19,7 @@ mod recovery;
 mod sheets;
 mod shell;
 mod sound;
+mod upgrade;
 
 use std::path::Path;
 

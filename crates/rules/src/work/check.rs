@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! eff    = skill + parent / parent_divisor + tool skill / tool_skill_divisor
-//!        + tool_bonus(tool's effective QL) + char_bonus(primary characteristic)
+//!        + tool_bonus(tool's QL) + char_bonus(primary characteristic)
 //!        + fam_bonus(familiarity level)            (+ Mods, ticket T18)
 //! margin = eff - difficulty                        (millionths of a point)
 //! chance = success(margin) + characteristics (Reason), clamped to [1%, 99%];
@@ -28,12 +28,12 @@ pub const CHANCE_MIN: Chance = Chance(10_000_000);
 /// The highest chance an attempt that can fail has: 99%.
 pub const CHANCE_MAX: Chance = Chance(990_000_000);
 
-/// The tool an attempt uses: its instance and effective quality.
+/// The tool an attempt uses: its instance and quality.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToolInHand {
     /// The instance.
     pub instance: InstanceId,
-    /// Its quality after damage (`gear::effective_ql`).
+    /// Its quality.
     pub ql: Ql,
     /// Its tool skill, if it has one.
     pub skill: Option<SkillId>,
@@ -48,7 +48,7 @@ pub struct Parts {
     pub parent: Pts,
     /// The tool skill's level over `tool_skill_divisor`.
     pub tool_skill: Pts,
-    /// `tool_bonus` of the tool's effective quality.
+    /// `tool_bonus` of the tool's quality.
     pub tool: Pts,
     /// `char_bonus` of the skill's primary characteristic.
     pub char: Pts,
@@ -118,13 +118,13 @@ fn sum(parts: &[Pts]) -> Pts {
     Pts(parts.iter().fold(0u32, |a, p| a.saturating_add(p.0)))
 }
 
-/// The effective-skill bonus of a tool of effective quality `ql`.
+/// The effective-skill bonus of a tool of quality `ql`.
 #[must_use]
 pub fn tool_bonus(core: &CoreTuning, ql: Ql) -> Pts {
     core.tool_bonus.at(i64::from(ql.0))
 }
 
-/// The tool in hand for `instance`: its effective quality and tool skill.
+/// The tool in hand for `instance`: its quality and tool skill.
 #[must_use]
 pub fn in_hand(content: &Content, bank: &Bank, instance: InstanceId, ql: Ql) -> ToolInHand {
     let skill = bank

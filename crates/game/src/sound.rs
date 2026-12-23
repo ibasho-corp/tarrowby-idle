@@ -90,8 +90,6 @@ pub mod phrase {
     ];
     /// A rare find.
     pub const RARE: Phrase = &[(0, "glint"), (12, "glint")];
-    /// A tool broke.
-    pub const BROKE: Phrase = &[(0, "broke")];
     /// Money came or went.
     pub const COIN: Phrase = &[(0, "coin"), (5, "coin")];
     /// Spoils of a fight.
@@ -112,10 +110,10 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 31] = [
+    pub const ALL: [Phrase; 30] = [
         DIG, RUSTLE, SPLASH, PAN, DOUGH, GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP,
-        PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE, BROKE, COIN, LOOT, HIT, CRIT, MISS,
-        BLOCK, HURT, FELLED, DIED,
+        PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, CRIT, MISS, BLOCK,
+        HURT, FELLED, DIED,
     ];
 }
 
@@ -343,7 +341,6 @@ fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
         Event::Improved { .. } => phrase::ANVIL,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
-        Event::Broke { .. } => phrase::BROKE,
         Event::Coins { .. } => phrase::COIN,
         Event::Stopped { .. } => phrase::STOP,
         Event::Combat(event) => match event {

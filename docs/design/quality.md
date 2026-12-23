@@ -1,10 +1,23 @@
 # Quality
 
-Status: Proposed by the agent, 2026-12-19; Nick to confirm
+Status: Proposed by the agent, 2026-12-19; Nick to confirm. §5 and §6
+(upgrading and wear) decided 2026-12-22, but for the defaults §6 names.
 
-## Nick's words
+## Decided
 
-(None yet. This file is an agent proposal.)
+Nick said yes on 2026-12-22 to building upgrading with our own steps and
+numbers (tickets 0220 and 0221).
+
+**Nothing breaks.** Nick, 2026-12-22 (ticket 0231): "I don't think we should
+allow gear or tools to break, so no dmg accum, instead just QL lowering, to a
+floor of 1. Bc ppl dont wanna come back to a broken tool they spent a lot of
+time making". And the same day, on repairing: "so probably combine repair and
+imp". So there is no damage, no repairing and no Repairing skill: upgrading is
+the one system for a thing's quality.
+
+The right tool or material raises a thing's quality step by step toward your
+limit. The steps, the formulas, the limits, what a miss does and wear are
+set for this game, below.
 
 ## Summary
 
@@ -17,32 +30,28 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
   (each node has a QL cap).
 - **Made** things get their QL from your skill, your tool and the QL of the
   inputs, and **start below their potential** on purpose.
-- **Improving** raises an item's QL one step at a time with the right tools
-  and materials. It is its own activity.
+- **Upgrading** raises a tool's, a weapon's or a shield's QL in passes of
+  five steps, each with the right tool or material. It is its own activity.
 - Stackable materials keep **one stack with an averaged QL**.
-- Tools and gear take **damage** with use and are **repaired**; at 100
-  damage they break.
+- Use **lowers** the QL of tools and gear, slowly and never below 1. Nothing
+  breaks. Each remembers its **best**, and getting back to it is quick, cheap
+  and sure; by default it happens as you work.
 - Now and then work comes out **rare, supreme or fantastic**.
 
 ## 1. What QL does
 
 | Item | What higher QL gives [tune] |
 |---|---|
-| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes, slower wear |
-| Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100), slower wear |
-| Armour | More damage reduction, slower wear |
+| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes |
+| Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100) |
+| Armour | More damage reduction |
 | Food | More Nourishment, longer Talents |
 | Station (forge, oven, loom...) | Bigger station bonus (speed, QL cap), longer fuel |
-| Material | Higher QL of what is made from it; needed to improve high-QL items |
+| Material | Higher QL of what is made from it; each upgrade pass worth more |
 | Anything | Sale value (see `economy.md`) |
 
-**Effective QL**: damage lowers it. `effective QL = QL × (100 − damage) / 100`
-(Wurmpedia's rule). For weapons, armour and shields we also use Wurmpedia's
-low-QL lift, so a cheap weapon is still usable:
-
-| Actual QL | 1 | 10 | 20 | 30 | 40 | 50 | 60 | 70+ |
-|---|---|---|---|---|---|---|---|---|
-| Counts as | 20 | 34.7 | 43.6 | 50.4 | 56.1 | 61.2 | 65.8 | same |
+What counts is the QL a thing has now, worn or not. A cheap weapon stays
+usable because its damage goes evenly from ×0.5 at QL 0 to ×1.5 at QL 100.
 
 ## 2. QL of gathered things
 
@@ -54,7 +63,7 @@ result = somewhere between 60% and 100% of target (seeded roll),
 ```
 
 - **Nodes have caps**: a young birch caps at 20, a mature one at 40, an old
-  one at 60, a very old one at 80 [verify Wurm's tree ages]. Ore veins roll a
+  one at 60, a very old one at 80 [tune]. Ore veins roll a
   cap when found: *poor* 10-30, *common* 25-50, *rich* 50-80, *mother lode*
   80-99. **Prospecting** reveals a vein's cap and size before you commit.
 - Veins hold a quantity (e.g. 2,000-8,000 ore [tune]). When one runs dry, a
@@ -73,92 +82,78 @@ result = 60%-100% of target, the low end rising with Familiarity
 
 - Inputs matter: smithing a blade from QL 30 lumps caps it near 30 even at
   high skill.
-- New items **start low** (often half their potential) so the improve loop
-  has room to work. This is Wurm's rhythm: make it, then improve it.
+- New items **start low** (often half their potential) so upgrading has room
+  to work: make it, then upgrade it.
 
 ## 4. Stacks and averaged QL
 
 - Stackable things (ore, lumps, logs, planks, grain, meat, cloth, herbs...)
   sit in **one bank stack per item**, with an **exact average QL**. Putting
   10 logs of QL 30 into a stack of 30 logs of QL 50 gives 40 logs of QL 45.
-  (Wurm averages combined materials by weight.)
 - Taking from a stack takes the average.
 - **Split stack** (an option on any stackable): choose a QL line, say 40.
   Units at or above it go to a second stack, so you can keep good lumps for
-  improving while cheap ones feed bulk work. One split per item, so the bank
+  upgrading while cheap ones feed bulk work. One split per item, so the bank
   never explodes into one slot per QL.
 - Rare, supreme and fantastic materials keep their **own stacks**.
 - Tools, weapons, armour, jewelry and other gear are **single items**, each
-  with its own QL, damage, rarity, enchants and maker's mark.
+  with its own QL, best QL, rarity, enchants and maker's mark.
 
-## 5. Improving
+## 5. Upgrading
 
-Improving is Wurm's heart and our biggest difference from Melvor. Each
-crafting page has an **Improve** tab (unlocked at 5 in that skill).
+Raising a thing past its best, in passes of steps with the right tools and
+materials, comes with ticket 0220, which writes its rules here.
 
-**The loop:**
+## 6. Wear, and getting back to the best
 
-1. Pick an item (or "every hatchet below QL 40").
-2. The item shows its **next required step**: a tool to use (hammer,
-   whetstone, pelt, water...) or a material to work in (a lump, a log, a
-   scrap of cloth).
-3. The action runs. A tool step needs the tool owned (it wears a little). A
-   material step uses **1 unit** from a stack whose QL is at least
-   **item QL − 10**.
-4. **Success** raises QL by a step that shrinks as the item nears your
-   limit:
-   `QL gain = step × (limit − QL) ÷ limit`, where the limit comes from your
-   effective skill and your tools.
-   Then a new required step is drawn.
-5. **Failure** adds a little damage; a **bad failure** (about 1 in 10
-   failures [tune]) also loses some QL.
-6. It repeats until the target QL ("Improve until QL 50") or until it stops
-   gaining.
+Ticket 0231.
 
-**Improve steps by material** (from Wurmpedia where it has them):
+- **Use wears.** After each 10 minutes of use a thing loses a thousandth of
+  the QL it has, never below QL 1. A tool wears by the time it works, a weapon
+  by its swings, a shield and worn armour by the swings of the foe. Dying
+  counts as an hour of use. What lies in the bank doesn't wear.
+- So 12 hours of use take **7%** with nothing keeping a thing up: QL 50 ends
+  the night at 46.5. It is the same live and away, and at any QL (a test holds
+  every kind of work to a tenth at most).
+- **Nothing breaks**, vanishes or becomes useless, and no work or fight stops
+  for wear. Crude tools too.
+- **Getting back**: below its best, an attempt takes **1 lump, plank or
+  stone**, by what the thing is made of, the plainest held, and **6 seconds**,
+  and brings back up to **5 QL**. It never fails and asks for no skill. It
+  teaches the thing's craft by how much it brings back: a night's wear is worth
+  a few hundredths of a level at most, so wearing things down is no way to train.
+- It is the first part of an upgrade, not a thing of its own: the player picks
+  how far to go, and one forecast covers the way back and the way up. **Its
+  best** goes back and no further, whatever there is to do it with, and then returns to the work or the fight it
+  took the place of, also while the game is closed.
+- A worn thing **sells by the QL it has now**. Getting back never makes more
+  than was lost.
 
-| Material | Steps |
-|---|---|
-| Metal (needs the forge hot) | hammer, whetstone, pelt, water, a lump of the same metal |
-| Wood | carving knife, file, mallet, a log |
-| Cloth | needle, scissors, string of cloth, water |
-| Leather | awl, leather knife, needle, a piece of leather, water [verify] |
-| Stone | stone chisel, a rock shard [verify] |
-| Clay | hands, water, clay [verify] |
+**The agent's defaults, told to Nick and still his to change** (they are not in
+his words above):
 
-**The sweet spot**: skill gain is best when the item's QL is at least
-`0.65 × skill + 30` (our own numbers, ticket 0509). At skill 40 that is QL
-56. Improving at the
-sweet spot doubles gain. The Improve tab marks items in the sweet spot, so
-players learn "improve things near my level for skill, push to the limit for
-value".
-
-**Priests can't improve** (Wurm's rule, our default D03): see `spirit.md`.
-
-## 6. Damage and repair
-
-- Each use adds **damage** to the tool or worn gear (0.01-0.05 per action
-  for tools [tune], per hit taken for armour). Higher QL wears more slowly.
-- Damage lowers effective QL (above). At **100** the item breaks and is gone;
-  the toast says so, and the action switches to another tool of that kind if
-  you own one, else stops.
-- **Repair** (Tools page, Repairing skill): a free, timed action that removes
-  damage. Each repair also takes **0.01 QL** [tune], a tiny sink so QL never
-  only goes up.
-- A **Repair queue** setting: "repair anything above 30 damage between
-  actions" keeps idle play safe.
+1. **A thing remembers its best QL**: what it had when it was made, bought or
+   found, or what upgrading last brought it to.
+2. **"Keep my gear up as I work"** is one switch on the Tools and Arms pages,
+   on at first. When something in use has lost **1 QL**, one unit of its
+   material brings it back before the next attempt, or between two foes. It
+   never goes past the best. With no material the work goes on, and a notice
+   says so once.
+3. The numbers above.
+4. Stone and crude tools are seen to on Smithing's tab, crude wooden ones on
+   Carpentry's, until masonry has a page.
 
 ## 7. Rarity: rare, supreme, fantastic
 
 *Supreme* and *fantastic* are the ids in the data. The player reads **Rare,
 Masterwork, Fabled** (`naming.md` §2).
 
-Our name for Wurm's "moment of inspiration" is a **Spark**.
+The chance of one is a **Spark**. Every number here is ours to set, with
+the ticket that builds it.
 
 - A Spark **opens about once every 3 hours of active work** [tune], at
-  seeded random times, and stays open **15 seconds**. Only working time
-  counts, so fast actions can't farm it. (Wurm's hint is about "a 50% chance
-  each hour"; we space it out because an idle game works ~16 hours a day.)
+  seeded random times, and stays open a short while [to set]. Only working
+  time counts, so fast actions can't farm it.
 - While a Spark is open, the next completion that can be rare rolls:
   **rare** most of the time, **supreme** 1 in 30 of those, **fantastic** 1
   in 30 of those [tune]. At ~16 working hours a day that is **a handful of
@@ -166,15 +161,13 @@ Our name for Wurm's "moment of inspiration" is a **Spark**.
   so**: fantastic is a legend.
 - The header shows a small Spark marker while one is open.
 
-| Rarity | Frame | Tool bonus to produced QL [tune] | Other effects | Skill gain on that attempt | Sale value |
-|---|---|---|---|---|---|
-| Rare | silver | +1.5 | +5% speed; food +10% Nourishment and Talent time | ×2 | ×2 |
-| Supreme | gold | +3 | +10% speed; food +40% | ×5 | ×5 |
-| Fantastic | ember | +6 | +15% speed; food +90% | ×50 | ×20 |
+| Rarity | Frame | What it gives [to set] |
+|---|---|---|
+| Rare | silver | a better, faster tool; a better meal; more skill on that attempt; a higher price |
+| Supreme | gold | more of each |
+| Fantastic | ember | the most of each |
 
-- Tool bonuses shrink above QL 90 (Wurmpedia). Food numbers are Wurmpedia's.
-- A rare **head or blade** makes the finished tool rare. A rare **material**
-  has a 1 in 100 chance to pass its rarity to an item it improves.
+- A rare **head or blade** makes the finished tool rare.
 
 ## 8. Stations
 
@@ -197,7 +190,7 @@ Proposed station bonuses [tune]:
 
 ## Where this came from
 
-Wurmpedia *Quality level* (effective QL, the low-QL table, what QL affects),
-*Improving* and *Smithing* (improve tools, sweet spot `0.65 × skill + 30`,
-lumps within about 20 QL), *Rarity*, *Cooking* (rare food +10/+40/+90%).
-Numbers not from those pages are ours.
+The idea of quality from 0 to 100, raised by work, is an old one in crafting
+games. Upgrading's steps come from the crafts themselves (metal is heated,
+filed, quenched, tempered and polished), and its numbers, like the rest here,
+are ours: worked out in ticket 0220 and measured with the game's own content.

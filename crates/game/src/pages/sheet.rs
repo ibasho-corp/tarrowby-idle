@@ -11,20 +11,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use rules::content::kinds::page::PageLayout;
 use rules::gear::{self, GearCmd};
 use rules::ids::{InstanceId, PageId, SkillId};
+use rules::settings::SettingCmd;
 use rules::units::Ql;
 use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::{Place, SkillRow, begun, item_name, next, skill_row, tabs};
+use super::{Place, SkillRow, begun, best, item_name, next, skill_row, tabs};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::IconRef;
 use crate::view::sidebar;
+use crate::view::{ButtonView, IconRef};
 
 /// A group of a sheet: one of the page's tabs and its skills.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -59,6 +60,19 @@ pub struct SheetView {
     pub rises: BTreeMap<String, Vec<String>>,
     /// The skill picked.
     pub detail: Option<SkillDetail>,
+    /// Keeping gear up, at the page's foot.
+    pub upkeep: UpkeepView,
+}
+
+/// Keeping up what the character uses, under the skills of a sheet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct UpkeepView {
+    /// Whether it is brought back to its best as the character works: a
+    /// switch, lit while on.
+    pub switch: ButtonView,
+    /// What that does.
+    pub note: String,
 }
 
 /// A tool or weapon held.
@@ -73,8 +87,8 @@ pub struct HeldView {
     pub ql: String,
     /// Its quality's band ([`crate::skin::ql_band`]).
     pub band: u8,
-    /// How worn it is.
-    pub damage: String,
+    /// The best it has been, while it is worn.
+    pub best: Option<String>,
     /// It, for commands.
     pub instance: Option<InstanceId>,
     /// For a weapon or a shield, whether it is the one in hand.
@@ -84,6 +98,8 @@ pub struct HeldView {
 /// The `BUTTON` item that puts the picked skill's thing in hand: past every
 /// place it rises.
 pub const WEAR: u32 = 1_000;
+/// The `BUTTON` item that switches keeping gear up as the character works.
+pub const UPKEEP: u32 = 1_001;
 
 /// A skill told of on the sheet beside the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -93,8 +109,6 @@ pub struct SkillDetail {
     pub skill: SkillRow,
     /// What is held for it.
     pub held: Option<HeldView>,
-    /// The labels of its quality and its wear.
-    pub labels: [String; 2],
     /// The words of a weapon or a shield not in hand (a button) and in hand.
     pub wear: [String; 2],
     /// What the best thing held is headed, or that there is none.
@@ -162,6 +176,7 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
         next_title,
         rises: ids.iter().map(|&s| rises_names(sim, s, text)).collect(),
         detail: picked(sim, &ids, swung.unwrap_or(0), ui, text, fmt),
+        upkeep: upkeep_view(sim, text),
         held: held
             .iter()
             .map(|(&skill, &id)| {
@@ -169,6 +184,25 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
                 (sim.content.skills.get(skill).id.clone(), id)
             })
             .collect(),
+    }
+}
+
+/// Keeping gear up in `sim`'s world: its switch, and what it does.
+fn upkeep_view(sim: &Sim, text: &Text<'_>) -> UpkeepView {
+    let on = !sim.world.settings.no_upkeep;
+    // check-text: not player text, text keys
+    let label = if on {
+        "sheet.upkeep_on"
+    } else {
+        "sheet.upkeep_off"
+    };
+    UpkeepView {
+        switch: ButtonView {
+            label: text.get(label),
+            enabled: true,
+            lit: on,
+        },
+        note: text.get("sheet.upkeep_how"),
     }
 }
 
@@ -187,7 +221,10 @@ pub fn picked(
     let held = family(sim, skill)
         .iter()
         .filter_map(|s| held(sim).get(s).copied())
-        .max_by_key(|id| sim.world.bank.instances.get(id).map(|i| i.ql));
+        .max_by_key(|id| {
+            let held = sim.world.bank.instances.get(id);
+            held.map(|i| i.ql)
+        });
     let title = if held.is_some() {
         "sheet.held"
     } else {
@@ -196,7 +233,6 @@ pub fn picked(
     Some(SkillDetail {
         skill: skill_row(sim, skill, 0, text, fmt),
         held: held.map(|id| held_view(sim, id, text, fmt)),
-        labels: [text.get("bank.fact.quality"), text.get("bank.fact.damage")],
         wear: [text.get("sheet.wear"), text.get("sheet.worn")],
         held_title: text.get(title),
         rises_title: text.get("sheet.rises"),
@@ -317,8 +353,18 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
         icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
         ql: fmt.ql(inst.ql.0),
         band: ql_band(inst.ql.0),
-        damage: fmt.ql(inst.damage.0),
+        best: best(inst, text, fmt),
     }
+}
+
+/// What the pointer asks of the sheet `view`: what it asks of its skills
+/// ([`input`]), and of keeping gear up.
+pub fn pointer(view: &SheetView, pointer: &PointerInput) -> Vec<Intent> {
+    if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(UPKEEP).ok() {
+        let turned = SettingCmd::Upkeep(!view.upkeep.switch.lit);
+        return vec![Intent::Run(Command::Setting(turned))];
+    }
+    input(view.skill_ids().count(), view.detail.as_ref(), pointer)
 }
 
 /// What the pointer asks of `count` skills and the sheet `detail` beside

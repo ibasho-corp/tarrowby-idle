@@ -20,8 +20,6 @@ pub enum ActionKind {
     Make,
     /// Raises an item's quality.
     Improve,
-    /// Takes an item's damage away.
-    Repair,
     /// Puts power on an item.
     Enchant,
     /// Rests.
@@ -89,9 +87,6 @@ pub struct RawToolUse {
     /// Whether it is required.
     #[serde(default)]
     pub need: Need,
-    /// The damage each use does it.
-    #[serde(default)]
-    pub wear: Option<Dec<Ql>>,
 }
 
 /// A tool an action uses.
@@ -101,8 +96,6 @@ pub struct ToolUse {
     pub kind: ToolKind,
     /// Whether it is required.
     pub need: Need,
-    /// The damage each use does it.
-    pub wear: Ql,
 }
 
 fn one() -> u32 {
@@ -254,9 +247,6 @@ pub struct RawAction {
     /// Whether it is hidden until found (`crate::kitchen`).
     #[serde(default)]
     pub hidden: bool,
-    /// Damage its target item takes per attempt.
-    #[serde(default)]
-    pub wear: Option<Dec<Ql>>,
     /// Its own icon id, over its first output's.
     #[serde(default)]
     pub icon: Option<String>,
@@ -307,8 +297,6 @@ pub struct ActionDef {
     pub never_fails: bool,
     /// Whether it is hidden until found.
     pub hidden: bool,
-    /// Damage its target item takes per attempt.
-    pub wear: Ql,
     /// Its own icon id.
     pub icon: Option<String>,
 }
@@ -420,7 +408,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
     let tool = raw.tool.as_ref().map(|t| ToolUse {
         kind: cx.tool_kind(at, &t.kind),
         need: t.need,
-        wear: Cx::or(t.wear.as_ref(), Ql::ZERO),
     });
     let spread = raw.ql_spread.map_or(QL_SPREAD, |(a, b)| (a.0, b.0));
     ActionDef {
@@ -445,7 +432,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         rarity: raw.rarity,
         never_fails: raw.never_fails,
         hidden: raw.hidden,
-        wear: Cx::or(raw.wear.as_ref(), Ql::ZERO),
         icon: raw.icon.clone(),
     }
 }

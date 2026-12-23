@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **85 skills** (129 until ticket 0222) plus **7 characteristics**, all
+- **84 skills** (129 until ticket 0222; 85 until 0231 took Repairing away) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -113,7 +113,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-85 of them, most rise passively alongside others, and the steps that
+84 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -130,7 +130,7 @@ helpers:
 |---|---|
 | Parent skill | + parent ÷ 10 (Smithing 30 gives Blacksmithing +3) |
 | Tool skill | + tool skill ÷ 10 (Hammer 20 gives +2) |
-| Tool quality | from +0 (QL 0) to about +10 (QL 100), after damage [tune] |
+| Tool quality | from +0 (QL 0) to about +10 (QL 100) [tune] |
 | Linked characteristic | 0 at 20, about +2 at 50, about +5 at 100 [tune] |
 | Familiarity with this action | up to +2 at Familiarity 100 |
 | Rarity, enchants, stations | small, each shown in the breakdown |
@@ -149,7 +149,7 @@ Proposed ladder shape for every skill:
 - A new action, node or recipe **every 5 points up to 50**, then **every
   10 points** to 90. A few late unlocks at 90-99.
 - Other things that unlock on a skill threshold: a **tab** on a page (e.g.
-  the Improve tab at 5 in a crafting skill), a **fight mode** (Defensive at
+  the Upgrade tab at 5 in a crafting skill), a **fight mode** (Defensive at
   weapon skill 50), a **project** (a bed at Joinery 20), an
   **enchant** (by Channeling), a **meditation path level**.
 
@@ -207,7 +207,7 @@ branches. Every other skill has work that trains it.
 Stand-alone skills (no parent, no child): Digging, Fishing, Climbing,
 Tracking, Mapmaking, **Roadbuilding**, Pottery, Ropemaking, Butchering,
 Meditation, Bare hands, Axes, Swords, Hammers, Polearms, Archery, **Ghost
-Hunting**, **Storytelling**, Repairing and the tools' skills (Hammer, Pickaxe,
+Hunting**, **Storytelling** and the tools' skills (Hammer, Pickaxe,
 Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
 
 ### 5.1 What was cut, merged and added (ticket 0222)
@@ -237,8 +237,8 @@ parents (11 and 9 children).
 
 ### 5.2 The three new skills
 
-Each is an active skill with a page of its own. They come after improving and
-repairing, more smithing and more combat areas, in this order; until then their
+Each is an active skill with a page of its own. They come after
+upgrading, more smithing and more combat areas, in this order; until then their
 pages are hidden, as every page with no work yet is, and the skill tree names
 them first under "Not started yet", each with a sentence.
 
@@ -317,7 +317,7 @@ At ~5 s an attempt, Familiarity 100 is about 35 hours on one action.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 85 skills fit on **31 pages
+Child skills are **tabs on their host page**, so 84 skills fit on **31 pages
 in 8 groups**. A page appears once one of its skills has an unlocked action.
 
 | Group | Pages |
@@ -329,7 +329,7 @@ in 8 groups**. A page appears once one of its skills has an unlocked action.
 | Husbandry | Farming (+ Gardening), Ranch (Livestock, Milking, Taming) |
 | Combat | Combat (Fighting and its modes), Arms (8 weapon, knife and shield skills), Archery, **Ghost Hunting**, Thievery |
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
-| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills, Repairing), **Storytelling** |
+| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills), **Storytelling** |
 
 Plus fixed rows: Bank, Shop, Homestead, Log, Almanac, Settings.
 

@@ -38,7 +38,9 @@ use super::toasts::{self, Part};
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 7] = ["got", "kills", "used", "eaten", "broke", "skills", "chars"];
+const SECTIONS: [&str; 7] = [
+    "restored", "got", "kills", "used", "eaten", "skills", "chars",
+];
 
 /// An away run of at least this many steps (five minutes) shows its
 /// report; a shorter one is a toast.
@@ -426,24 +428,12 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let name = text.get(&format!("creature.{}", def.id));
         counted(&def.id, &def.icon, name, "away.killed", u64::from(n))
     });
-    let mut broke: Vec<(rules::ids::ItemId, u64)> = Vec::new();
-    for &tool in &report.broke {
-        match broke.iter_mut().find(|(i, _)| *i == tool) {
-            Some((_, n)) => *n += 1,
-            None => broke.push((tool, 1)),
-        }
-    }
-    let broke = broke.into_iter().map(|(tool, n)| {
-        let (id, icon, name) = item(tool);
-        counted(id, icon, name, "away.broke", n)
-    });
-
     let lists: [Vec<AwayRow>; 7] = [
+        restored_rows(report, sim, text, fmt),
         got.collect(),
         kills.collect(),
         used.collect(),
         eaten.collect(),
-        broke.collect(),
         skills.collect(),
         chars.collect(),
     ];
@@ -457,6 +447,24 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             rows,
         })
         .collect()
+}
+
+/// A row of each thing brought back towards its best that is still there.
+fn restored_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let ctx = text.ctx();
+    let restored = report.restored.iter().filter_map(|(id, back)| {
+        let item = sim.world.bank.instances.get(id)?.item;
+        let def = sim.content.items.get(item);
+        Some(AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: text.get(&format!("item.{}", def.id)),
+            value: text.get("away.restored"),
+            note: ctx.text_with("away.gained", &[("gained", &fmt.ql(back.0))]),
+            raw: (0, i64::from(back.0)),
+        })
+    });
+    restored.collect()
 }
 
 /// A row of a skill or characteristic that moved `before` to `after`.
@@ -565,7 +573,6 @@ mod tests {
     fn report(sim: &Sim) -> AwayReport {
         let c = &sim.content;
         let (birch, _) = c.items.find("log_birch").unwrap();
-        let (hatchet, _) = c.items.find("hatchet").unwrap();
         let (skill, _) = c.skills.find("woodcutting").unwrap();
         let (fell, _) = c.actions.find("fell_birch").unwrap();
         let (rat, _) = c.creatures.find("large_rat").unwrap();
@@ -574,11 +581,10 @@ mod tests {
             beyond_cap: Steps(0),
             rested_gained: Steps(0),
             activity_at_start: Some(fell),
-            stopped: Some((rules::event::StopReason::ToolBroke(hatchet), Steps(151_200))),
+            stopped: Some((rules::event::StopReason::BankFull, Steps(151_200))),
             completions: 400,
             skills: BTreeMap::from([(skill, (Pts(12_004_100), Pts(14_551_200)))]),
             got: BTreeMap::from([(StackKey::common(birch), (48, 48 * 234_100))]),
-            broke: vec![hatchet],
             kills: BTreeMap::from([(rat, 3)]),
             from: Steps(600),
             at: Steps(216_600),
@@ -599,7 +605,7 @@ mod tests {
         assert!(view.time.contains(&fmt.duration_steps(216_000)), "{view:?}");
         let ran = text.get("action.fell_birch");
         assert!(view.headline == ran, "{view:?}");
-        assert!(!view.going, "the hatchet broke");
+        assert!(!view.going, "the bank was full");
         // 400 attempts and the 48 logs they gave (ticket 0409).
         assert!(
             view.summary
@@ -608,8 +614,8 @@ mod tests {
             "{view:?}"
         );
         let ids: Vec<&str> = view.sections.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["got", "kills", "broke", "skills"]);
-        let skill = &view.sections[3].rows[0];
+        assert_eq!(ids, ["got", "kills", "skills"]);
+        let skill = &view.sections[2].rows[0];
         assert_eq!(skill.raw, (12_004_100, 14_551_200));
         assert!(skill.value.contains("12.00"), "{skill:?}");
         assert!(skill.value.contains("14.55"), "{skill:?}");
@@ -623,9 +629,8 @@ mod tests {
         let (_, log) = sim.content.items.find("log_birch").unwrap();
         assert_eq!(got.icon.id, log.icon);
         assert_eq!(view.sections[1].rows[0].raw, (3, 0));
-        assert_eq!(view.sections[2].rows[0].name, text.get("item.hatchet"));
         let [things, learned] = view.columns();
-        assert_eq!((things.len(), learned.len(), view.lines()), (3, 1, 3));
+        assert_eq!((things.len(), learned.len(), view.lines()), (2, 1, 2));
     }
 
     #[test]

@@ -56,7 +56,6 @@
         (id: "bell_high", files: ["sfx/bell_high.sfx.ron"], volume: 85, credit: Own, priority: 220),
         (id: "bell_top", files: ["sfx/bell_top.sfx.ron"], volume: 85, credit: Own, priority: 220),
         (id: "glint", files: ["sfx/glint.sfx.ron"], volume: 85, credit: Own, priority: 220),
-        (id: "broke", files: ["sfx/broke.sfx.ron"], volume: 85, credit: Own, priority: 200),
         (id: "coin", files: ["sfx/coin_1.sfx.ron", "sfx/coin_2.sfx.ron", "sfx/coin_3.sfx.ron"], volume: 80, credit: Own, pick: NoRepeat, min_gap_ms: 60),
         (id: "loot", files: ["sfx/loot.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
         (id: "loot_note", files: ["sfx/loot_note.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 120),

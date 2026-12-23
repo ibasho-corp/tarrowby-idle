@@ -103,6 +103,10 @@ long-typing|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__bu
 long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__type_pizza|0.2
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
+tools-worn|cheat_goods,cheat_worn,click_sidebar_tools|0.2
+tools-worn-pickaxe|cheat_goods,cheat_worn,click_sidebar_tools__recipe_1|0.2
+bank-worn|cheat_worn,click_sidebar_bank__tab_2__slot_9|0.2
+bank-worn-sword|cheat_goods,cheat_worn,click_sidebar_bank__tab_3__slot_1|0.2
 pantry|cheat_kit_slice,click_sidebar_pantry|0.2
 pantry-empty|click_sidebar_pantry|0.2
 pantry-few|click_sidebar_foraging__card_0__sidebar_pantry|30
@@ -158,6 +162,7 @@ tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2
 character-skills|click_sidebar_character__tab_1|0.2
 character-skills-end|click_sidebar_character__tab_1__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.2
+upgrade-log|cheat_goods,cheat_worn,click_card_0__sidebar_log|14
 log|show_log,click_sidebar_log|0.2
 log-trouble|show_log,click_sidebar_log__tab_4|0.2
 log-empty|click_sidebar_log|0.2

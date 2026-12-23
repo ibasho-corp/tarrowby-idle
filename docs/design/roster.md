@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**85 skills and 7 characteristics**, on **31 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones.
+**84 skills and 7 characteristics**, on **31 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6).
 
 ## 1. Rules this roster follows
 
@@ -15,7 +15,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 - **Every id ships in every build**; `phase` gates which actions exist.
 - **Names** are plain English words. All display names live in the language file; ids are never shown.
 - **Content renames inside actions**: no deity, spell, metal, unique or coined monster of the source MMO appears (`naming.md` §2).
-- **Kinds**: gathering, production, improve (upkeep loops: Repairing, Restoration), combat, support_tool (tool skills, knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation), religion. Every production skill also gets an **Improve** tab; that is a tab, not a kind.
+- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (tool skills, knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
 
 ## 2. Characteristics (renamed labels)
 
@@ -49,9 +49,9 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, flasks, shingles. Tabs: Shape / Fire |
 | Refining | **Fibrecraft** | p2 | Ropemaking | Plant fibre into rope and string. Shown as Ropemaking |
-| Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Improve |
+| Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery. Tabs: Bowyery / Fletching |
-| Crafting | **Smithing** | slice | Smithing, Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and improve metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Improve |
+| Crafting | **Smithing** | slice | Smithing, Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
 | Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Apothecary** | p2 | Remedies, Dyes and salves, Healing, First aid | Herbs into healing covers, dyes, lye and tonics; First aid applies them (auto-heal rules). Tabs: Remedies / First aid |
 | Kitchen | **Cooking** | slice | Cooking, Hot food cooking, Baking, Beverages, Dairy, Milling | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill (Milling) |
@@ -66,7 +66,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Faith | **Shrine** | p2 | Devotion, Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | Character | **Character** | slice | the 7 characteristics | Characteristics, the full skill tree, Talents, path, deity. It hosts no skill of its own. Tabs: Characteristics / Skill tree / Talents |
-| Character | **Tools** | slice | Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing | Tool skills (gain whenever a tool is used) and the Repair queue for damaged gear. Tabs: Tool skills / Repair |
+| Character | **Tools** | slice | Hammer, Pickaxe, Saw, Shovel, Rake, Scythe, Sickle, Stone chisel | Tool skills (gain whenever a tool is used), and the switch that keeps gear up |
 | Character | **Storytelling** | next | Storytelling | Gather a crowd by the fire and tell the tales found while playing (ticket 0229) |
 
 Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2, Combat 5, Faith 2, Character 3.
@@ -82,7 +82,7 @@ Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 | Foraging | foraging | Berries, mushrooms, cotton: food and bandage inputs with no farm yet |
 | Firemaking | firemaking | Keeps the forge and campfire hot: a hot forge to smith at, and a use for logs |
 | Carpentry | carpentry | Planks, shafts, handles: tool assembly and the first Projects (crate, stool) |
-| Blacksmithing | smithing | Tool heads and nails; the first Improve loop (hammer, whetstone, pelt, water, lump) |
+| Blacksmithing | smithing | Tool heads and nails; the first upgrading (heat, file, quench, temper, polish) |
 | Hot food cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
 | Fighting | combat | 3-4 creatures (large rat, wild boar, black wolf, brown bear), Normal mode, fixed raw drops |
 
@@ -94,7 +94,7 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 ### 4.2 Next: 3 skills
 
-Roadbuilding, Ghost hunting, Storytelling: after improving and repairing, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
+Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
 ### 4.3 Homestead (early-access core): 39 skills
 
@@ -144,20 +144,20 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `carpentry` | Carpentry | - | production | carpentry | Finesse, Might | slice (active) | Saw planks from a log; Carve shafts; Carve wooden handles; Make pegs; Make a mallet; Make a wooden beam; Make a small crate; Make a stool. |
+| `carpentry` | Carpentry | - | production | carpentry | Finesse, Might | slice (active) | Saw planks from a log; Carve shafts; Carve wooden handles; Make pegs; Make a mallet; Make a wooden beam; Make a small crate; Make a stool. *Note: upgrading wood: trim, patch, pin, sand, oil (`quality.md` §5)* |
 | `joinery` | Joinery | Carpentry | production | carpentry | Finesse, Resolve | p2 | Make a barrel; Make a small barrel; Make a spinning wheel; Make a loom; Make a cart (wheels, axles); Make a bed; Make a wardrobe |
 | `boatbuilding` | Boatbuilding | Carpentry | production | carpentry | Might, Reason | p3 | Build rowing boat; Build sailboat; Build cog; Build corbita; Build knarr; Build caravel; Add hull planks / deck boards (assembly part). *Note: Ships are multi-part Projects; boats unlock coast and deep-sea fishing areas* |
 | `bowyery` | Bowyery | - | production | bowcraft | Finesse, Attunement | p3 | Make unstrung short bow; Make unstrung long bow; Make unstrung reflex bow; String a bow |
 | `fletching` | Fletching | Bowyery | production | bowcraft | Quickness, Finesse | p3 | Carve arrow shafts; Attach fletching (feathers); Make hunting arrow; Make war arrow; Make quiver [verify]. |
 | `smithing` | Smithing | - | production | smithing | Resolve, Might | slice (passive) | Trained through its four children; Smelt ore into lumps [verify]. *Note: Parent node; its level shows in the Smithing page header* |
-| `blacksmithing` | Blacksmithing | Smithing | production | smithing | Might, Resolve | slice (active) | Smith iron nails; Smith iron ribbon; Smith pickaxe blade; Smith shovel blade; Smith saw blade; Smith hammer head; Smith needle; Smith frying pan. |
+| `blacksmithing` | Blacksmithing | Smithing | production | smithing | Might, Resolve | slice (active) | Smith iron nails; Smith iron ribbon; Smith pickaxe blade; Smith shovel blade; Smith saw blade; Smith hammer head; Smith needle; Smith frying pan. *Note: upgrading metal: heat, file, quench, temper, polish (`quality.md` §5)* |
 | `metallurgy` | Metallurgy | - | production | smithing | Reason, Resolve | p2 | Alloy bronze (copper + tin); Alloy brass (copper + zinc); Alloy steel (iron + charcoal); Combine lumps; Temper a lump [verify] |
 | `weaponsmithing` | Weaponsmithing | Smithing | production | smithing | Might, Quickness | p2 | Smith sword, sickle and scythe blades, axe, hammer and spear heads and arrowheads; Assemble weapons |
 | `armoursmithing` | Armoursmithing | Smithing | production | smithing | Might, Endurance | p3 | Smith chain and plate armour and metal shields |
 | `jewelry_making` | Jewelry making | Metallurgy | production | smithing | Finesse, Reason | p3 | Smith gold ring; Smith silver ring; Smith bracelet; Smith necklace; Set a gem; Smith silver mirror; Smith a deity statuette (our own deities). |
 | `locksmithing` | Locksmithing | Smithing | production | smithing | Finesse, Reason | p3 | Smith small padlock; Smith large padlock; Smith door lock; Smith key; Smith lock picks |
 | `tailoring` | Tailoring | - | production | tailoring | Finesse, Quickness | p2 | Trained through Cloth tailoring and Leatherworking |
-| `cloth_tailoring` | Cloth tailoring | Tailoring | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. |
+| `cloth_tailoring` | Cloth tailoring | Tailoring | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. *Note: upgrading cloth: steam, darn, brush, press (`quality.md` §5)* |
 | `leatherworking` | Leatherworking | Tailoring | production | tailoring | Might, Finesse | p2 | Tan hide into leather; Make leather gloves; Make leather boots; Make leather cap; Make leather jacket; Make a saddle; Make a bridle; Make a backpack [verify] |
 | `remedies` | Remedies | - | production | apothecary | Reason, Attunement | p2 | Trained through Dyes and salves, Healing and First aid |
 | `dyes_and_salves` | Dyes and salves | Remedies | production | apothecary | Attunement, Reason | p2 | Mix healing cover from herbs; Make blue dye from woad; Make red dye [verify]; Make lye from ash; Make tannin [verify]; Brew a salve [verify]. |
@@ -201,7 +201,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `hammers` | Hammers | - | combat | arms | Might, Endurance | p3 | Fight with any hammer, maul or club |
 | `polearms` | Polearms | - | combat | arms | Endurance, Finesse | p3 | Fight with any staff, spear or halberd |
 | `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Trained by using carving and skinning knives as tools or weapons |
-| `carving_knife` | Carving knife | Knives | support_tool | arms | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Improve wooden items; Make kindling; Fight with a carving knife. |
+| `carving_knife` | Carving knife | Knives | support_tool | arms | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Make kindling; Fight with a carving knife. |
 | `skinning_knife` | Skinning knife | Knives | support_tool | arms | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a butchering knife |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
@@ -224,15 +224,14 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `hammer` | Hammer | - | support_tool | tools | Might, Resolve | slice (passive) | Hammer metal on the anvil (smithing use); Improve a hammered item; Drive nails / pegs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
+| `hammer` | Hammer | - | support_tool | tools | Might, Resolve | slice (passive) | Hammer metal on the anvil (smithing use); Pin wooden things as they are upgraded; Drive nails / pegs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `pickaxe` | Pickaxe | - | support_tool | tools | Might, Endurance | slice (passive) | Mine rock and ore (mining use); Tunnel a new vein [verify]. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `saw` | Saw | - | support_tool | tools | Endurance, Might | slice (passive) | Saw planks (carpentry use); Saw beams. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `shovel` | Shovel | - | support_tool | tools | Endurance, Might | p2 | Dig (digging use); Investigate ground (archaeology 20+). *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `rake` | Rake | - | support_tool | tools | Endurance, Quickness | p2 | Cultivate a plot; Tend a field. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `scythe` | Scythe | - | support_tool | tools | Might, Endurance | p2 | Harvest grain; Mow grass for hay. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `sickle` | Sickle | - | support_tool | tools | Quickness, Endurance | p2 | Pick sprouts; Prune trees; Cut herbs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `stone_chisel` | Stone chisel | - | support_tool | tools | Finesse, Resolve | p2 | Chisel stone bricks; Cut slabs; Improve stone items. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `repairing` | Repairing | - | improve | tools | Reason, Finesse | p2 | Repair a damaged tool; Repair weapon; Repair armour; Repair a station; Queue: repair all above X damage. *Note: Idle: free timed action that removes damage; small QL cost as a sink (design choice)* |
+| `stone_chisel` | Stone chisel | - | support_tool | tools | Finesse, Resolve | p2 | Chisel stone bricks; Cut slabs; Upgrade stone items. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `storytelling` | Storytelling | - | production | storytelling | Reason, Quickness | next | Tell collected tales to a crowd by the fire (ticket 0229) |
 
 ## 6. Open points

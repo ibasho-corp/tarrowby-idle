@@ -72,7 +72,7 @@ the game apart from Melvor at first glance (`skills.md`).
 
 **A. Fast: like Melvor Idle.** A skill to 99 in about 150 hours of play; the
 game's whole skill list in months.
-How it would feel here: quick wins, but 85 skills run out of headroom fast.
+How it would feel here: quick wins, but 84 skills run out of headroom fast.
 
 **B. Medium (two to three months for one skill to 99).**
 How it works: to 30 in a day, 50 in three days, 70 in a week, 90 in a month,
@@ -144,6 +144,8 @@ it too harsh (`spirit.md` §3).
 takes 10 damage; nothing is lost.
 How it would feel: a nudge toward repair and armour, never a disaster while
 away.
+*(Since ticket 0231 there is no damage: dying wears gear as an hour of use
+does.)*
 
 **B. Lose one random equipped item: like Melvor Idle (Standard mode).**
 How it would feel: scary, and painful when it happens offline.

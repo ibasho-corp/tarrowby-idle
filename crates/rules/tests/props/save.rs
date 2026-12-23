@@ -25,7 +25,7 @@ fn rarity(n: u8) -> Rarity {
 }
 
 /// A world with every saved part filled from the numbers: work under way,
-/// stacks of each rarity and tier (one locked), a split, a pin, a damaged
+/// stacks of each rarity and tier (one locked), a split, a pin, a worn
 /// instance, familiarity, coins, and the activity swapped for dead.
 #[expect(clippy::too_many_arguments, reason = "one number per saved part")]
 fn world(
@@ -37,7 +37,7 @@ fn world(
     tier: u8,
     lock: bool,
     split: u32,
-    damage: u32,
+    lost: u32,
     wrap: u8,
 ) -> Sim {
     let mut sim = working(seed, logs, action);
@@ -64,7 +64,8 @@ fn world(
     sim.world.familiarity.insert(pin_action, steps);
     let id = sim.world.new_instance();
     let mut instance = Instance::new(item, Ql(split.max(10_000)));
-    instance.damage = Ql(damage);
+    instance.best = instance.ql.add_capped(Ql(lost));
+    instance.used = lost;
     instance.rarity = rarity(r / 4);
     instance.locked = lock;
     sim.world.bank.instances.insert(id, instance);
@@ -94,11 +95,11 @@ proptest! {
         tier in any::<u8>(),
         lock in any::<bool>(),
         split in 0u32..=1_000_000,
-        damage in 0u32..=1_000_000,
+        lost in 0u32..=1_000_000,
         wrap in any::<u8>(),
         saved_at in any::<u64>(),
     ) {
-        let sim = world(seed, logs, action, steps, r, tier, lock, split, damage, wrap);
+        let sim = world(seed, logs, action, steps, r, tier, lock, split, lost, wrap);
         let made = Made::new("props", ContentHash(sim.content.fingerprint));
         let meta = SaveMeta {
             saved_at_ms: saved_at,

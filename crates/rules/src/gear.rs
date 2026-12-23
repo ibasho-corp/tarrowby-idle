@@ -2,20 +2,28 @@
 //!
 //! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
 //! its system's ticket (§2.1). Ticket 0205 adds the tool part (§9.5): which
-//! owned tool an action uses and how well a damaged tool works. Ticket 0219
-//! adds `GearCmd::Wear` and the hands: what is worn in a slot is used
-//! there, and with nothing worn the best owned thing for it is. Armour comes
-//! with ticket T24.
+//! owned tool an action uses. Ticket 0219 adds `GearCmd::Wear` and the hands:
+//! what is worn in a slot is used there, and with nothing worn the best owned
+//! thing for it is. Armour comes with ticket T24.
+//!
+//! Use lowers a thing's quality slowly ([`wear`], ticket 0231): after each
+//! `wear_every` of use, by `wear_share` of what it has, down to
+//! quality 1. Nothing ever breaks, and work never stops for it.
+//!
+//! ```text
+//! 12h of use = 72 x 10 minutes, each x 0.999      93% of the quality is left
+//! ```
 
 use serde::{Deserialize, Serialize};
 
 use crate::content::Content;
 use crate::content::kinds::item::ItemDef;
-use crate::event::Sink;
+use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId, SkillId, ToolKind};
+use crate::improve;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, Instance, World};
+use crate::state::{Bank, World};
 use crate::units::Ql;
 
 /// The slot a weapon is held in.
@@ -57,9 +65,9 @@ pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
 }
 
 /// What the character uses in slot `slot`: what is worn there if it `fits`,
-/// else of the owned, unbroken things that do the highest effective
-/// quality, then the lowest `InstanceId` (as tools are picked, §9.5).
-/// Says the instance and its effective quality.
+/// else of the owned things that do the highest quality, then the lowest
+/// `InstanceId` (as tools are picked, §9.5). Says the instance and its
+/// quality.
 fn in_slot(
     content: &Content,
     world: &World,
@@ -68,8 +76,7 @@ fn in_slot(
 ) -> Option<(InstanceId, Ql)> {
     let usable = |id: &InstanceId| {
         let inst = world.bank.instances.get(id)?;
-        let fits = fits(content.items.get(inst.item)) && inst.damage < Ql::MAX;
-        fits.then(|| (*id, effective_ql(content, inst)))
+        fits(content.items.get(inst.item)).then_some((*id, inst.ql))
     };
     let worn = content.slots.get(slot);
     let worn = worn.and_then(|slot| world.equipped.get(&slot));
@@ -81,7 +88,7 @@ fn in_slot(
     })
 }
 
-/// The weapon the character swings, and its effective quality ([`in_slot`]).
+/// The weapon the character swings, and its quality ([`in_slot`]).
 #[must_use]
 pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
     in_slot(content, world, MAIN_HAND, |item| {
@@ -89,8 +96,7 @@ pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
     })
 }
 
-/// The shield the character blocks with, and its effective quality
-/// ([`in_slot`]).
+/// The shield the character blocks with, and its quality ([`in_slot`]).
 #[must_use]
 pub fn shield(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
     in_slot(content, world, OFF_HAND, |item| {
@@ -129,41 +135,65 @@ pub fn group(content: &Content, skill: SkillId) -> SkillId {
     content.skills.get(skill).parent.unwrap_or(skill)
 }
 
-/// How well `instance` works: its quality times `damage_penalty` of its
-/// damage, floored once.
+/// What the character fights with: the weapon, the shield and all it wears,
+/// each once.
 #[must_use]
-pub fn effective_ql(content: &Content, instance: &Instance) -> Ql {
-    let penalty = content
-        .tuning
-        .core
-        .damage_penalty
-        .at(i64::from(instance.damage.0));
-    let ql = penalty.apply(u64::from(instance.ql.0));
-    Ql(u32::try_from(ql).unwrap_or(u32::MAX)).min(Ql::MAX)
+pub fn fights_with(content: &Content, world: &World) -> Vec<InstanceId> {
+    let hands = [weapon(content, world), shield(content, world)];
+    let hands = hands.into_iter().flatten().map(|(id, _)| id);
+    let mut all: Vec<InstanceId> = world.equipped.values().copied().chain(hands).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
 }
 
-/// The tool of `kind` an action uses: of the owned, unbroken instances
-/// whose item is a tool of that kind, the highest effective quality, then
-/// the lowest `InstanceId`. Says the instance and its effective quality.
+/// The tool of `kind` an action uses: of the owned instances whose item is
+/// a tool of that kind, the highest quality, then the lowest `InstanceId`.
+/// Says the instance and its quality.
 #[must_use]
 pub fn best_tool(content: &Content, bank: &Bank, kind: ToolKind) -> Option<(InstanceId, Ql)> {
-    let mut best: Option<(InstanceId, Ql)> = None;
-    for (id, instance) in &bank.instances {
-        let is_kind = content
-            .items
-            .get(instance.item)
-            .tool
-            .as_ref()
-            .is_some_and(|t| t.kind == kind);
-        if !is_kind || instance.damage >= Ql::MAX {
-            continue;
-        }
-        let ql = effective_ql(content, instance);
-        // Instances come in ascending id order: only a strictly better one
-        // replaces the one found first.
-        if best.is_none_or(|(_, b)| ql > b) {
-            best = Some((*id, ql));
-        }
+    let of_kind = bank.instances.iter().filter(|(_, instance)| {
+        let tool = content.items.get(instance.item).tool.as_ref();
+        tool.is_some_and(|t| t.kind == kind)
+    });
+    // Instances come in ascending id order: only a strictly better one
+    // replaces the one found first.
+    of_kind
+        .map(|(id, instance)| (*id, instance.ql))
+        .reduce(|best, next| if next.1 > best.1 { next } else { best })
+}
+
+/// Counts `steps` of use of `id`: each `wear_every` of it takes
+/// `wear_share` of the quality it has, never below quality 1. Says so once
+/// when it is worn enough to be kept up as the character works and nothing
+/// is there to do it with.
+pub(crate) fn wear(
+    content: &Content,
+    world: &mut World,
+    id: InstanceId,
+    steps: u32,
+    sink: &mut dyn Sink,
+) {
+    let core = &content.tuning.core;
+    let Some(inst) = world.bank.instances.get_mut(&id) else {
+        return;
+    };
+    let every = core.wear_every.max(1);
+    let used = inst.used.saturating_add(steps);
+    inst.used = used % every;
+    let before = inst.lost();
+    for _ in 0..used / every {
+        let by = core.wear_share.apply(u64::from(inst.ql.0));
+        let by = Ql(u32::try_from(by).unwrap_or(u32::MAX));
+        inst.ql = inst.ql.sub_floor(by).max(Ql::MIN_MADE.min(inst.ql));
     }
-    best
+    let (item, due) = (inst.item, core.upkeep_from);
+    if before < due
+        && inst.lost() >= due
+        && !world.settings.no_upkeep
+        && let Some(tag) = improve::restores(content, item)
+        && world.bank.pick_plainest(content, tag, 1).is_none()
+    {
+        sink.push(Event::CantRestore { item, tag });
+    }
 }

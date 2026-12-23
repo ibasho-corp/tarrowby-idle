@@ -4,18 +4,18 @@
 //! character's swing
 //!   eff     = weapon skill + its parent / parent_divisor
 //!           + Fighting / fighting_divisor
-//!           + tool_bonus(weapon's effective QL) + char_bonus(the skill's characteristic)
+//!           + tool_bonus(weapon's QL) + char_bonus(the skill's characteristic)
 //!   defense = the foe's creature's defense, with its prefix's Defense modifiers
 //! foe's swing
 //!   eff     = its creature's attack, with its prefix's Accuracy modifiers
 //!   defense = tuning defense + Fighting / fighting_divisor, with the
 //!             characteristics' Defense modifiers (Finesse)
 //! block     = block(shield skill + its parent / parent_divisor
-//!                   + tool_bonus(shield's effective QL) + char_bonus)
+//!                   + tool_bonus(shield's QL) + char_bonus)
 //!             of the foe's blows that hit, dealing nothing
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
-//!           x ql_damage(weapon's effective QL) x Might x the meal x (1 - the foe's armour)
+//!           x ql_damage(weapon's QL) x Might x the meal x (1 - the foe's armour)
 //!           (the foe's: x its prefix's Damage modifiers)
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
@@ -32,6 +32,7 @@ use super::{Fight, Foe, char_mods, fold, shield, weapon};
 use crate::body;
 use crate::content::Content;
 use crate::event::{Event, Sink};
+use crate::gear;
 use crate::ids::{InstanceId, SkillId};
 use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
 use crate::mods::Target;
@@ -188,7 +189,7 @@ pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
 }
 
 /// The chance the character blocks a blow that hits with a shield of
-/// effective quality `ql` that asks for `skill`.
+/// quality `ql` that asks for `skill`.
 #[must_use]
 pub fn block_with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Chance {
     let eff = with(content, world, skill, ql);
@@ -269,7 +270,7 @@ pub(crate) fn by_character(
     sink: &mut dyn Sink,
 ) -> Option<bool> {
     let foe = fight.foe.as_ref()?;
-    let (swing, _, skill) = character(content, world, foe)?;
+    let (swing, held, skill) = character(content, world, foe)?;
     let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
     let tuning = &content.tuning.combat;
     let blow = swing.roll(tuning.crit_mult, d);
@@ -279,6 +280,7 @@ pub(crate) fn by_character(
         damage: blow.damage,
     }));
     train(content, world, &swing, skill, blow.hit, sink);
+    gear::wear(content, world, held, swing.steps, sink);
     let foe = fight.foe.as_mut()?;
     foe.wounds = Ql(foe.wounds.0.saturating_add(blow.damage.0));
     let dead = foe.wounds >= content.creatures.get(foe.creature).wounds_max;
@@ -352,6 +354,12 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
             fail_gain: Mult::ZERO,
         };
         raise(content, world, (skill, &basis), (chance, true), sink);
+    }
+    let armed = weapon(content, world).map(|(id, _)| id);
+    for id in gear::fights_with(content, world) {
+        if Some(id) != armed {
+            gear::wear(content, world, id, swing.steps, sink);
+        }
     }
     crate::body::wound(content, world, blow.damage);
 }

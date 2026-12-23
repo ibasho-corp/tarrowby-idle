@@ -26,6 +26,7 @@ pub mod search;
 pub mod settings;
 pub mod sheet;
 pub mod shop;
+pub mod upgrade;
 pub mod workbench;
 
 use std::collections::BTreeSet;
@@ -38,7 +39,7 @@ use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
-use rules::state::Activity;
+use rules::state::{Activity, Instance};
 use rules::units::Mult;
 use rules::work::familiarity;
 use rules::work::plan::Plan;
@@ -53,8 +54,8 @@ use crate::text::Text;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
 /// The kinds of action whose system hasn't landed on the skill pages:
-/// working on an item comes with Improve and Repair (ticket T19).
-const LATER: [ActionKind; 3] = [ActionKind::Improve, ActionKind::Repair, ActionKind::Enchant];
+/// upgrading a thing by hand comes with its tab (ticket T19).
+const LATER: [ActionKind; 2] = [ActionKind::Improve, ActionKind::Enchant];
 
 /// Whether the player can do anything with the tool `item` yet: some
 /// action the pages show works with its kind (true for what is no tool).
@@ -288,6 +289,14 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         });
     }
     out
+}
+
+/// The best `held` has been, in words (`best 52.00`), while it is worn.
+pub fn best(held: &Instance, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let best = fmt.ql(held.best.0);
+    // A hair that two decimals don't show is no news.
+    let shows = held.ql < held.best && best != fmt.ql(held.ql.0);
+    shows.then(|| text.ctx().text_with("pages.best", &[("ql", &best)]))
 }
 
 /// Where a piece of work is done.
@@ -542,7 +551,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
             icon: IconRef::new(item.icon.clone()),
             name: item_name(content, inst.item, text),
             ql: fmt.ql(inst.ql.0),
-            damage: u8::try_from(inst.damage.0 / rules::Ql::SCALE).unwrap_or(u8::MAX),
+            best: best(inst, text, fmt).unwrap_or_default(),
         }
     });
     let done = familiarity::completions(&sim.world, plan.action);

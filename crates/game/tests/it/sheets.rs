@@ -419,7 +419,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 85);
+    assert_eq!(content.skills.len(), 84);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -688,6 +688,12 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         assert!(title.contains(&left.to_string()), "{id}: {title}");
         assert_eq!(view.next.len(), left.min(game::pages::NEXT), "{id}");
         assert!(view.next.iter().all(|s| !shown.contains(&s.id.as_str())));
+        // The page names as many as it counts.
+        let words = h.game().buffer().texts();
+        for skill in &view.next {
+            let there = words.iter().any(|run| run.text == skill.name && !run.cut);
+            assert!(there, "{id}: {}", skill.name);
+        }
         // Each says where it rises, and the sheet tells of one of them.
         assert!(view.rises.values().all(|pages| !pages.is_empty()), "{id}");
         assert!(view.detail.is_some(), "{id}");

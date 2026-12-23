@@ -8,7 +8,7 @@
 //! ([`UiState::room`]).
 //!
 //! A slot is 10 × 5 cells: a tray whose rim is the item's rarity, with its
-//! icon, its count, its quality and a line of its damage. Past what is
+//! icon, its count and its quality. Past what is
 //! held come the free slots, then the ones still to buy, boarded over.
 //! The engine has no slot grid yet (engine 2354, proposal P10), so the
 //! grid is the game's own; the shell scrolls it by its rows
@@ -31,7 +31,6 @@ use rules::bank_cmd::{BankCmd, in_use, sale_value};
 use rules::body::BodyCmd;
 use rules::combat::swing::block_with;
 use rules::content::Content;
-use rules::gear::effective_ql;
 use rules::state::{Rarity, StackKey};
 use rules::units::{Ql, apply_mults};
 use rules::{Command, Holding, ItemId, Sim};
@@ -146,12 +145,12 @@ pub struct SlotView {
     pub ql: String,
     /// Its quality, raw, for the band's bar.
     pub ql_raw: u32,
+    /// The best it has been, raw: what "Sell worse" goes by.
+    pub best_raw: u32,
     /// Its quality band (0 grey ... 5 gold).
     pub ql_band: u8,
     /// Its rarity: 0 common ... 3 fantastic.
     pub rarity: u8,
-    /// A damaged instance's damage, in whole points.
-    pub damage: Option<u8>,
     /// Its marks, in [`SlotMark`]'s order.
     pub marks: Vec<SlotMark>,
     /// What is asked before the whole of it is sold: a rare thing, or the
@@ -450,13 +449,13 @@ fn tab_of(content: &Content, item: ItemId) -> u8 {
     }
 }
 
-/// One thing the bank holds: its item, quality, damage, rarity, count and
+/// One thing the bank holds: its item, quality, best quality, rarity, count and
 /// lock.
 struct Held {
     holding: Holding,
     item: ItemId,
     ql: Ql,
-    damage: Ql,
+    best: Ql,
     rarity: Rarity,
     count: u64,
     locked: bool,
@@ -473,7 +472,7 @@ fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
             holding: Holding::Stack(*key),
             item: key.item,
             ql: s.ql(),
-            damage: Ql::ZERO,
+            best: s.ql(),
             rarity: key.rarity,
             count: s.count,
             locked: s.locked,
@@ -482,7 +481,7 @@ fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
             holding: Holding::Instance(*id),
             item: i.item,
             ql: i.ql,
-            damage: i.damage,
+            best: i.best,
             rarity: i.rarity,
             count: 1,
             locked: i.locked,
@@ -613,7 +612,7 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
         },
         Do::SellBelow => BankCmd::SellBelow {
             item: Some(slot.item_id),
-            below: Ql(slot.ql_raw),
+            below: Ql(slot.best_raw),
         },
         Do::Lock => BankCmd::Lock {
             what: holding,
@@ -639,7 +638,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let total: u64 = all
         .iter()
         .filter(|h| sellable(sim, h))
-        .map(|h| sale_value(content, h.item, h.ql, h.damage, h.count).0)
+        .map(|h| sale_value(content, h.item, h.ql, h.count).0)
         .fold(0, u64::saturating_add);
     let kept: Vec<&Held> = all
         .iter()
@@ -790,11 +789,9 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         },
         ql: fmt.ql(h.ql.0),
         ql_raw: h.ql.0,
+        best_raw: h.best.0,
         ql_band: ql_band(h.ql.0),
         rarity: rarity_rank(h.rarity),
-        damage: matches!(h.holding, Holding::Instance(_))
-            .then(|| u8::try_from(h.damage.0 / Ql::SCALE).unwrap_or(100))
-            .filter(|_| h.damage > Ql::ZERO),
         marks: [
             (SlotMark::Locked, h.locked),
             (SlotMark::New, is_new(bank_ui.seen.as_ref(), h.holding)),
@@ -847,7 +844,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<(String, [u64;
         return None;
     }
     let item = text.get(&format!("item.{}", def.id));
-    let copper = [1, h.count].map(|n| sale_value(content, h.item, h.ql, h.damage, n).0);
+    let copper = [1, h.count].map(|n| sale_value(content, h.item, h.ql, n).0);
     let ctx = text.ctx();
     if h.rarity == Rarity::Common {
         return Some((ctx.text_with("bank.sell_last", &[("item", &item)]), copper));
@@ -890,7 +887,7 @@ fn detail_and_menu(
 
 /// Whether one of `h` rounds down to no coin at all.
 fn worthless_alone(sim: &Sim, h: &Held) -> bool {
-    h.count > 1 && sale_value(&sim.content, h.item, h.ql, h.damage, 1).0 == 0
+    h.count > 1 && sale_value(&sim.content, h.item, h.ql, 1).0 == 0
 }
 
 /// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock; for
@@ -899,7 +896,7 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
     let can_sell = sellable(sim, h);
     let lower = all
         .iter()
-        .any(|o| o.item == h.item && o.ql < h.ql && sellable(sim, o));
+        .any(|o| o.item == h.item && o.best < h.best && sellable(sim, o));
     let food = auto_eat(sim, h.item);
     Do::ALL
         .iter()
@@ -951,14 +948,14 @@ fn detail(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>, fmt: &Fmt) -> Item
     }
 }
 
-/// What the sheet says of `h` under its quality: how many or how worn,
+/// What the sheet says of `h` under its quality: how many or its best,
 /// what it is of and good for, what it sells for.
 fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let content = &sim.content;
     let def = content.items.get(h.item);
     let many = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
     let price = |key: &str, n: u64| {
-        let copper = sale_value(content, h.item, h.ql, h.damage, n).0;
+        let copper = sale_value(content, h.item, h.ql, n).0;
         let label = text.ctx().text_with(key, &[("count", &many)]);
         Fact::price(label, fmt.coins(copper), copper)
     };
@@ -972,7 +969,12 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             let count = i64::try_from(h.count).unwrap_or(i64::MAX);
             say("bank.fact.held", fmt.count(count));
         }
-        Holding::Instance(_) => say("bank.fact.damage", fmt.ql(h.damage.0)),
+        Holding::Instance(id) => {
+            let held = sim.world.bank.instances.get(&id);
+            if let Some(held) = held.filter(|i| super::best(i, text, fmt).is_some()) {
+                say("bank.fact.best", fmt.ql(held.best.0));
+            }
+        }
     }
     if let Some(material) = def.material {
         let id = &content.materials.get(material).id;
@@ -982,12 +984,8 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
     }
-    if let (Some(equip), Holding::Instance(id)) = (&def.equip, h.holding) {
-        let bank = &sim.world.bank;
-        let ql = bank
-            .instances
-            .get(&id)
-            .map_or(h.ql, |i| effective_ql(content, i));
+    if let Some(equip) = &def.equip {
+        let ql = h.ql;
         if let Some(weapon) = &equip.weapon {
             let by = [content.tuning.combat.ql_damage.at(i64::from(ql.0))];
             let of = |ql: Ql| apply_mults(u64::from(ql.0), &by);

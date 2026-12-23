@@ -7,6 +7,5 @@
      weight: "3kg", value: "1c", icon: "item.plank_{m}"),
     (id: "shaft", stack: true, tags: ["shaft"], weight: "700g", value: "2c", icon: "item.shaft"),
     (id: "handle", stack: true, tags: ["handle"], weight: "250g", value: "1c", icon: "item.handle"),
-    (id: "small_crate", tags: ["container"], weight: "6kg", value: "20s", icon: "item.small_crate",
-     improve: ("wood", "carpentry")),
+    (id: "small_crate", tags: ["container"], weight: "6kg", value: "20s", icon: "item.small_crate"),
 ])

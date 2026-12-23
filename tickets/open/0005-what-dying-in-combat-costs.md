@@ -17,13 +17,13 @@ completed:
 
 Idle combat runs while the player is away, so a death can happen with
 nobody watching. The proposal: a death starts a short `Dead` timer, the
-equipped gear takes damage, and coins, items and skills are kept
+equipped gear wears a little (ticket 0231: as an hour of use does), and coins, items and skills are kept
 ([`docs/architecture.md`](../../docs/architecture.md) §10.5, §17 D04;
 [`docs/design/combat.md`](../../docs/design/combat.md)). Combat v1 is
 ticket 0208.
 
 **Work proceeds on the default.** 0208 reads the death cost from
-`tuning/combat.ron` (gear damage amount, timer length).
+`tuning/combat.ron` (gear wear, timer length).
 
 ## Nick input
 
@@ -31,9 +31,9 @@ ticket 0208.
 
 ### What happens when your character dies in a fight?
 
-**A. Gear damage only — like the MMO's item damage, softened** *(default)*
-Your weapon and armour lose some condition (repair them on the Tools
-page); you respawn after a short timer and the fight auto-stops. Away
+**A. Gear wear only — like the MMO's item damage, softened** *(default)*
+Your weapon and armour lose a little quality, which upgrading brings back
+cheaply; you respawn after a short timer and the fight auto-stops. Away
 play can't wipe out a bank.
 
 **B. Lose one random unprotected item — like Melvor Idle's death rule**
@@ -47,8 +47,8 @@ Highest tension; poor fit for idle play where you weren't there.
 A small loss of the weapon skill. Punishes the thing the player grinds.
 
 **My recommendation:** A — an idle game should never punish being away
-with something the player can't undo, and it gives Repairing a steady
-job.
+with something the player can't undo, and nothing ever
+breaks.
 
 **Or describe your own.**
 

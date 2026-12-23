@@ -26,6 +26,8 @@ pub enum SettingCmd {
     },
     /// Keeps Rested for later, or uses it again.
     KeepRested(bool),
+    /// Brings what the character uses back to its best as it works, or not.
+    Upkeep(bool),
 }
 
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
@@ -33,6 +35,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
     match *cmd {
         SettingCmd::KeepRested(on) => {
             sim.world.buffs.keep_rested = on;
+            Ok(())
+        }
+        SettingCmd::Upkeep(on) => {
+            sim.world.settings.no_upkeep = !on;
             Ok(())
         }
         SettingCmd::Pin { action, tag, stack } => {

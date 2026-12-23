@@ -4,13 +4,13 @@
 //! range a success makes, and what bounds it: what the skill allows, the
 //! inputs' quality, the tool's term), then the chance, pips, time and
 //! familiarity, every input with the quality it will use and how many the
-//! bank holds, the tool's quality and damage, what it makes, the gain and
+//! bank holds, the tool's quality, what it makes, the gain and
 //! items per hour, and Start or Stop under the attempt's bar. Every number
 //! is the recipe's `Sim::plan`.
 //!
 //! A click on a recipe picks it; on the button starts or stops it; on a
 //! tab shows it (ADR-0011: the pointer only). The shell scrolls the list
-//! ([`crate::shell::scroll`]). Improve and Repair tabs come with their system (ticket T19).
+//! ([`crate::shell::scroll`]). A trade's Upgrade tab comes with ticket 0221.
 //!
 //! A tab with many recipes has a search and filters over its list
 //! ([`super::bench_list`], ticket 0412), and only the rows on screen are
@@ -169,8 +169,6 @@ pub struct RecipeDetail {
     pub plan: PlanView,
     /// Each input, in order.
     pub inputs: Vec<InputLine>,
-    /// The tool's damage in words.
-    pub tool_damage: Option<String>,
     /// The station it needs, by name.
     pub station: Option<String>,
     /// The work that takes what it makes, each with its icon and its name: a
@@ -607,10 +605,6 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
         })
         .collect();
-    let tool_damage = plan_view
-        .tool
-        .as_ref()
-        .map(|t| ctx.text_with("bench.damage", &[("damage", &t.damage)]));
     let active = run.is_some();
     RecipeDetail {
         id: id.0,
@@ -620,7 +614,6 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
         plan: plan_view,
-        tool_damage,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
         station: def
             .station

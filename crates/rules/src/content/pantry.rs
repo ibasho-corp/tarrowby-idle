@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 
 use super::Content;
 use super::kinds::action::{ActionDef, Input};
-use super::kinds::improve::ImproveStepDef;
 use super::kinds::item::ItemDef;
 use crate::ids::{ItemId, TagId};
+use crate::state::ImproveStep;
 
 /// What some of the game's work uses up: items by name, and kinds of them.
 #[derive(Default)]
@@ -57,9 +57,10 @@ pub(super) fn of(content: &Content) -> Vec<bool> {
         }
     }
     for (_, profile) in content.improve.iter() {
+        other.kinds.insert(profile.restore);
         for step in &profile.steps {
-            if let ImproveStepDef::Material(tag) = step {
-                other.kinds.insert(*tag);
+            if let ImproveStep::Material(tag) = step.uses {
+                other.kinds.insert(tag);
             }
         }
     }

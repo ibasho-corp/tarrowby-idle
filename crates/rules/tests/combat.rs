@@ -351,7 +351,7 @@ fn a_shield_blocks_by_its_skill_and_quality_golden() {
     assert_eq!(block(&sim), Some((buckler, Chance(31_000_000))));
     sim.world.skills[usize::from(buckler.0)] = Pts::points(50);
     assert_eq!(block(&sim), Some((buckler, Chance(521_000_000))));
-    // Worn out, it helps less; gone, the other shield takes its place.
+    // Worn, it helps less; gone, the other shield takes its place.
     let (worn, _) = combat::shield(&sim.content, &sim.world).expect("a shield");
     let held = sim
         .world
@@ -359,7 +359,7 @@ fn a_shield_blocks_by_its_skill_and_quality_golden() {
         .instances
         .get_mut(&worn)
         .expect("it is owned");
-    held.damage = Ql(50 * Ql::SCALE);
+    held.ql = Ql(held.ql.0 / 2);
     assert_eq!(block(&sim), Some((buckler, Chance(511_000_000))));
     sim.world.bank.instances.remove(&worn);
     assert_eq!(block(&sim), Some((buckler, Chance(531_000_000))));
@@ -478,12 +478,13 @@ fn the_flee_line_stops_the_fight() {
 }
 
 #[test]
-fn death_damages_gear_and_keeps_coins_and_items() {
+fn death_wears_gear_and_keeps_coins_and_items() {
     let mut sim = Sim::new(deadly(), 5);
     sim.apply(&engage(None)).expect("engage");
     let (weapon, _) = combat::weapon(&sim.content, &sim.world).expect("a weapon");
     sim.world.body.wounds = Ql(Ql::MAX.0 - 1);
     let coins = sim.world.coins;
+    let before = sim.world.bank.instances.clone();
     let events = until_not_fighting(&mut sim);
     let Activity::Dead { timer } = sim.world.activity else {
         panic!("not dead: {:?}", sim.world.activity);
@@ -494,7 +495,10 @@ fn death_damages_gear_and_keeps_coins_and_items() {
     let tuning = &sim.content.tuning.combat;
     assert_eq!(sim.world.body.wounds, tuning.wounds_after_death);
     let hatchet = &sim.world.bank.instances[&weapon];
-    assert_eq!(hatchet.damage, tuning.death_damage);
+    // Ten minutes' worth, each a hundredth of what is left, and the fight's.
+    let left = (0..10).fold(before[&weapon].ql, |ql, _| Ql(ql.0 - ql.0 / 100));
+    assert!(hatchet.ql <= left && hatchet.ql.0 > left.0 * 9 / 10);
+    assert_eq!(hatchet.best, before[&weapon].best);
     // The saw isn't a weapon: untouched.
     assert!(
         sim.world
@@ -502,7 +506,7 @@ fn death_damages_gear_and_keeps_coins_and_items() {
             .instances
             .iter()
             .filter(|(id, _)| **id != weapon)
-            .all(|(_, i)| i.damage == Ql::ZERO)
+            .all(|(id, i)| *i == before[id])
     );
     assert!(events.contains(&Event::Stopped {
         why: StopReason::Died

@@ -14,7 +14,7 @@
 //!
 //! Thresholds are checked right after the swing that changed them (§4.4,
 //! invariant 3): at `flee_at` wounds the character flees (the fight stops),
-//! at 100 it dies (`Activity::Dead`, gear damaged, nothing lost: D04).
+//! at 100 it dies (`Activity::Dead`, gear worn a little, nothing lost: D04).
 //!
 //! The fight's clocks run in the activity's slot of the time loop
 //! (`work::HOOKS`, which hands a fight to [`next_due`], [`elapse`] and
@@ -35,8 +35,10 @@ use crate::body;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
+use crate::gear;
 pub use crate::gear::{shield, weapon};
-use crate::ids::{AreaId, CharId, CreatureId, InstanceId, PrefixId, SkillId};
+use crate::ids::{AreaId, CharId, CreatureId, PrefixId, SkillId};
+use crate::improve;
 use crate::loot;
 use crate::mods::{Modifier, Op, Target};
 use crate::refusal::Refusal;
@@ -210,7 +212,7 @@ pub struct RawCombat {
     /// A critical hit's damage multiplier.
     #[serde(default)]
     pub crit_mult: Option<Dec<Mult>>,
-    /// A weapon's damage by its effective quality.
+    /// A weapon's damage by its quality.
     #[serde(default)]
     pub ql_damage: Option<Curve<Ql, Mult>>,
     /// The chance a shield blocks a blow that hits, by the effective skill
@@ -226,9 +228,9 @@ pub struct RawCombat {
     /// How long a dead character is out.
     #[serde(default)]
     pub death: Option<Dec<Steps>>,
-    /// The damage death does each weapon and worn item.
+    /// The use dying is worth to each weapon and worn item.
     #[serde(default)]
-    pub death_damage: Option<Dec<Ql>>,
+    pub death_wear: Option<Dec<Steps>>,
     /// The wounds a character comes back from death with.
     #[serde(default)]
     pub wounds_after_death: Option<Dec<Ql>>,
@@ -257,7 +259,7 @@ pub struct CombatTuning {
     pub crit: Chance,
     /// A critical hit's damage multiplier.
     pub crit_mult: Mult,
-    /// A weapon's damage by its effective quality.
+    /// A weapon's damage by its quality.
     pub ql_damage: Curve<Ql, Mult>,
     /// The chance a shield blocks a blow that hits, by the effective skill
     /// with it.
@@ -269,8 +271,8 @@ pub struct CombatTuning {
     pub flee_at: Ql,
     /// How long a dead character is out, in steps (at least 1).
     pub death: u32,
-    /// The damage death does each weapon and worn item (D04).
-    pub death_damage: Ql,
+    /// The use dying is worth to each weapon and worn item (D04), in steps.
+    pub death_wear: u32,
     /// The wounds a character comes back from death with.
     pub wounds_after_death: Ql,
     /// The weight of a foe coming with no prefix.
@@ -285,6 +287,8 @@ impl CombatTuning {
     /// The flee line when content doesn't say: 70 wounds (design
     /// `combat.md` §7).
     pub const FLEE_AT: Ql = Ql(70 * Ql::SCALE);
+    /// What dying wears gear by when content doesn't say: an hour's use.
+    pub const DEATH_WEAR: u32 = 60 * 60 * 60;
     /// Death's length when content doesn't say: a minute (§8).
     pub const DEATH: u32 = 60 * 60;
 }
@@ -306,7 +310,7 @@ impl Default for CombatTuning {
             block_gain: Pts(30_000),
             flee_at: Self::FLEE_AT,
             death: Self::DEATH,
-            death_damage: Ql(10 * Ql::SCALE),
+            death_wear: Self::DEATH_WEAR,
             wounds_after_death: Ql(50 * Ql::SCALE),
             plain_weight: 60,
             drop_ql: Ql(20 * Ql::SCALE),
@@ -345,7 +349,7 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
             .death
             .as_ref()
             .map_or(d.death, |s| s.0.clamp_u32().max(1)),
-        death_damage: Cx::or(raw.death_damage.as_ref(), d.death_damage),
+        death_wear: raw.death_wear.map_or(d.death_wear, |s| s.0.clamp_u32()),
         wounds_after_death: Cx::or(raw.wounds_after_death.as_ref(), d.wounds_after_death)
             .min(Ql::MAX),
         plain_weight: raw.plain_weight.unwrap_or(d.plain_weight),
@@ -517,7 +521,15 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         return;
     };
     let content = Arc::clone(&sim.content);
+    let foe = fight.foe.is_some();
     let after = step(&content, &mut sim.world, &mut fight, sink);
+    if foe && fight.foe.is_none() && matches!(after, After::On) {
+        // Between two foes: what it fights with is kept up.
+        let gear = gear::fights_with(&content, &sim.world);
+        let upkeep = improve::upkeep(sim, gear, sink);
+        let wait = fight.between.length().saturating_add(upkeep);
+        fight.between = Countdown::new(wait);
+    }
     match after {
         After::On => sim.world.activity = Activity::Fighting(fight),
         After::Stop(why) => {
@@ -589,30 +601,12 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
 }
 
 /// The character died (D04): out for the tuning's `death`, back with
-/// `wounds_after_death`; the weapon, the shield and every worn item take
-/// `death_damage` (one at 100 breaks); coins, items and skill are kept.
+/// `wounds_after_death`; the weapon, the shield and every worn item wear by
+/// `death_wear`; coins, items and skill are kept.
 fn die(content: &Content, world: &mut World, creature: CreatureId, sink: &mut dyn Sink) {
     let tuning = &content.tuning.combat;
-    let mut hit: Vec<InstanceId> = world.equipped.values().copied().collect();
-    let hands = [weapon(content, world), shield(content, world)];
-    hit.extend(hands.into_iter().flatten().map(|(id, _)| id));
-    hit.sort_unstable();
-    hit.dedup();
-    for id in hit {
-        let Some(inst) = world.bank.instances.get_mut(&id) else {
-            continue;
-        };
-        inst.damage = inst.damage.add_capped(tuning.death_damage);
-        let (item, damage) = (inst.item, inst.damage);
-        sink.push(Event::Damaged {
-            instance: id,
-            damage,
-        });
-        if damage >= Ql::MAX {
-            world.bank.instances.remove(&id);
-            world.equipped.retain(|_, held| *held != id);
-            sink.push(Event::Broke { item });
-        }
+    for id in gear::fights_with(content, world) {
+        gear::wear(content, world, id, tuning.death_wear, sink);
     }
     world.body.wounds = Ql::ZERO;
     body::wound(content, world, tuning.wounds_after_death);

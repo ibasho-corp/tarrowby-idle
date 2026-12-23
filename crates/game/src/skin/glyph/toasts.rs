@@ -37,7 +37,7 @@ fn ink(kind: ToastKind) -> Ink {
         ToastKind::Got => Ink::Parchment,
         ToastKind::Level | ToastKind::Coins => Ink::Ochre,
         ToastKind::Rare => Ink::QlGold,
-        ToastKind::Broke | ToastKind::Stopped | ToastKind::Refused => Ink::Danger,
+        ToastKind::Stopped | ToastKind::Refused => Ink::Danger,
         ToastKind::Away => Ink::Moss,
     }
 }

@@ -195,6 +195,10 @@ pub struct PlaySettings {
     /// For an action's tag input, the stack the player picked: taken
     /// while it qualifies, else the highest quality.
     pub pins: BTreeMap<ActionId, BTreeMap<TagId, StackKey>>,
+    /// Whether what the character uses is left worn: it is brought back to its
+    /// best as it works unless the player says no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_upkeep: bool,
 }
 
 impl PlaySettings {

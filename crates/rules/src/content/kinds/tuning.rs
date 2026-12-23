@@ -46,10 +46,9 @@ fn seconds<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     dec::<D, Steps>(d).map(|s| s.0.div_ceil(Steps::PER_SECOND))
 }
 
-/// The sweet spot: a whole multiplier of the skill, in hundredths, and an
-/// offset (`(77, "23")`).
-fn sweet<'de, D: Deserializer<'de>>(d: D) -> Result<(u32, Pts), D::Error> {
-    <(u32, Dec<Pts>)>::deserialize(d).map(|(k, p)| (k, p.0))
+/// A duration as steps, at least 1.
+fn length<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    dec::<D, Steps>(d).map(|s| s.clamp_u32().max(1))
 }
 
 /// The action engine's curves and constants (chance, gain, speed, quality,
@@ -83,10 +82,12 @@ pub struct CoreTuning {
     pub fam_speed: Curve<Pts, Mult>,
     /// The lowest quality share by familiarity.
     pub fam_floor: Curve<Pts, Mult>,
-    /// Tool wear by its quality.
-    pub wear_by_ql: Curve<Ql, Mult>,
-    /// Tool effect by its damage.
-    pub damage_penalty: Curve<Ql, Mult>,
+    /// The use after which a thing loses a little quality, in steps.
+    #[serde(deserialize_with = "length")]
+    pub wear_every: u32,
+    /// The share of its quality it loses then.
+    #[serde(deserialize_with = "dec")]
+    pub wear_share: Mult,
     /// What a parent skill's level is divided by in a child's check.
     pub parent_divisor: u32,
     /// What a tool skill's level is divided by in a check.
@@ -99,27 +100,30 @@ pub struct CoreTuning {
     /// The most one attempt gains.
     #[serde(deserialize_with = "dec")]
     pub gain_cap: Pts,
-    /// Improving's difficulty by the item's quality.
-    pub improve_difficulty: Curve<Ql, Pts>,
-    /// Improving's highest quality by effective skill.
-    pub improve_cap: Curve<Pts, Ql>,
-    /// Quality one improving step adds by effective skill.
-    pub improve_step: Curve<Pts, Ql>,
-    /// An item at or above `skill × .0 / 100 + .1` improves in the sweet spot.
-    #[serde(deserialize_with = "sweet")]
-    pub sweet_spot: (u32, Pts),
-    /// Gain in the sweet spot.
+    /// The highest quality an item can be upgraded to, by effective skill
+    /// without a tool's help.
+    pub upgrade_limit: Curve<Pts, Ql>,
+    /// An upgrade step's difficulty by the item's quality.
+    pub upgrade_difficulty: Curve<Ql, Pts>,
+    /// The quality one pass adds by the item's quality, every step good.
+    pub upgrade_gain: Curve<Ql, Ql>,
+    /// The share of it by how far the item is below the limit.
+    pub upgrade_room: Curve<Ql, Mult>,
+    /// The share of it by how far the tool's or the material's quality is
+    /// above the item's.
+    pub upgrade_help: Curve<Ql, Mult>,
+    /// What a pass with no miss multiplies its quality by.
     #[serde(deserialize_with = "dec")]
-    pub sweet_mult: Mult,
-    /// Damage a failed improving step does.
+    pub clean_bonus: Mult,
+    /// The lost quality one unit of material brings back at most.
     #[serde(deserialize_with = "dec")]
-    pub fail_damage: Ql,
-    /// The chance a failure is critical.
+    pub restore_by: Ql,
+    /// How long that takes, in steps.
+    #[serde(deserialize_with = "length")]
+    pub restore_time: u32,
+    /// The lost quality at which the character restores what it uses.
     #[serde(deserialize_with = "dec")]
-    pub crit_fail: Chance,
-    /// Quality a critical failure takes.
-    #[serde(deserialize_with = "dec")]
-    pub crit_loss: Ql,
+    pub upkeep_from: Ql,
     /// The most away time that counts, in seconds.
     #[serde(deserialize_with = "seconds")]
     pub offline_cap: u64,
@@ -134,7 +138,7 @@ impl CoreTuning {
     /// The curves that must never turn back (each rises or falls the whole
     /// way), by name.
     #[must_use]
-    pub fn monotonic(&self) -> [(&'static str, bool); 10] {
+    pub fn monotonic(&self) -> [(&'static str, bool); 13] {
         [
             ("success", self.success.is_monotonic()),
             ("headroom", self.headroom.is_monotonic()),
@@ -144,7 +148,10 @@ impl CoreTuning {
             ("ql_cap_make", self.ql_cap_make.is_monotonic()),
             ("char_bonus", self.char_bonus.is_monotonic()),
             ("fam_level", self.fam_level.is_monotonic()),
-            ("improve_cap", self.improve_cap.is_monotonic()),
+            ("upgrade_limit", self.upgrade_limit.is_monotonic()),
+            ("upgrade_difficulty", self.upgrade_difficulty.is_monotonic()),
+            ("upgrade_room", self.upgrade_room.is_monotonic()),
+            ("upgrade_help", self.upgrade_help.is_monotonic()),
             ("price_by_ql", self.price_by_ql.is_monotonic()),
         ]
     }

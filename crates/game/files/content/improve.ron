@@ -1,9 +1,26 @@
-// Improve profiles (shapes only; the improving system is its own ticket's):
-// the steps an item asks for as it is improved, any of them in turn, and
-// how far above its material's quality it can go. The margin is an invented stand-in.
+// Improve profiles: the steps of one pass over a thing, always in this
+// order, and what brings it back to its best once use has worn it (one unit
+// for up to 5 quality, `tuning/core.ron`). A step uses a tool or one unit
+// of any item with a tag. The step lists follow what the craft itself does
+// (docs/design/quality.md §5): metal is softened, shaped, hardened, tempered
+// and polished; wood is trimmed, patched, pinned, smoothed and sealed.
 (improve: [
-    (id: "metal", steps: [Tool("hammer"), Tool("whetstone"), Tool("pelt"), Tool("water"), Material("lump")],
-     margin: "10"),
-    (id: "wood", steps: [Tool("carving_knife"), Tool("file"), Tool("mallet"), Tool("pelt"), Material("log")],
-     margin: "10"),
+    (id: "metal", restore: "lump", steps: [
+        (id: "heat", uses: Material("fuel")),
+        (id: "file", uses: Tool("file")),
+        (id: "quench", uses: Material("grease")),
+        (id: "temper", uses: Material("fuel")),
+        (id: "polish", uses: Material("grit")),
+    ]),
+    (id: "wood", restore: "plank", steps: [
+        (id: "trim", uses: Tool("saw")),
+        (id: "patch", uses: Material("plank")),
+        (id: "pin", uses: Tool("hammer")),
+        (id: "sand", uses: Material("grit")),
+        (id: "oil", uses: Material("grease")),
+    ]),
+    // Only brought back to their best: stone things until their trade comes,
+    // and crude ones of stone and of wood.
+    (id: "stone", restore: "stone"),
+    (id: "rough_wood", restore: "plank"),
 ])

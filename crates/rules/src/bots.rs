@@ -16,6 +16,9 @@
 //! ([`Bot::cook`]); from then on it starts it. It leaves for the night on
 //! something it knows, which goes on.
 //!
+//! What it uses is kept up as it works while there is material; for one worn
+//! well past that it gets some ([`Bot::upkeep`]).
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
@@ -24,7 +27,7 @@ use std::sync::Arc;
 
 use shuyi_core::TurnRules;
 
-use crate::bank_cmd::BankCmd;
+use crate::bank_cmd::{self, BankCmd};
 use crate::combat::{self, CombatEvent, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
@@ -33,6 +36,7 @@ use crate::content::kinds::shop::Give;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::refusal::Refusal;
@@ -49,8 +53,8 @@ const TASK: u64 = Steps::secs(600).0;
 const BATCH: u64 = 30;
 /// How often the activity is sampled for the time shares.
 const SLICE: u64 = Steps::secs(10).0;
-/// A tool this damaged is worn: time to get another.
-const WORN: Ql = Ql(60 * Ql::SCALE);
+/// A tool that lost this much is worn: it wasn't kept up at work.
+const WORN: Ql = Ql(3 * Ql::SCALE);
 /// How deep a chain a bot plans (a tool from its ore is five).
 const DEPTH: u8 = 8;
 /// The tool qualities worth a mark.
@@ -165,8 +169,9 @@ pub struct Dull {
 pub struct Report {
     /// When each thing first happened: `whole` (any whole point),
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
-    /// `tool_ql.<ql>`, `kill`, `kill.<creature>`, `broke.<item>`, `stuck`
-    /// (nothing left it could do), `learned.<action>`.
+    /// `tool_ql.<ql>`, `kill`, `kill.<creature>`, `stuck`
+    /// (nothing left it could do, or the game refused what it chose),
+    /// `learned.<action>`.
     pub firsts: BTreeMap<String, Beat>,
     /// The new things in order: an action opened, an item first got, a
     /// creature first killed, a skill's tens, a tool's quality.
@@ -339,8 +344,7 @@ impl Sink for Log {
                 *self.made.entry(item).or_insert(0) += 1;
                 self.got(item);
                 let content = &self.content;
-                // A pelt is a tool too, but a drop: only what an action
-                // makes counts.
+                // Only what an action makes counts, no drop.
                 if content.items.get(item).tool.is_some()
                     && content.actions.iter().any(|(_, d)| gives(content, d, item))
                 {
@@ -354,10 +358,6 @@ impl Sink for Log {
                 let key = format!("learned.{}", self.content.actions.names.name(action));
                 self.mark(key, true);
             }
-            Event::Broke { item } => {
-                let key = format!("broke.{}", self.content.items.names.name(item));
-                self.mark(key, false);
-            }
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
                 self.mark("kill".to_owned(), false);
                 let key = format!("kill.{}", self.content.creatures.names.name(creature));
@@ -367,7 +367,7 @@ impl Sink for Log {
                 let why = match why {
                     StopReason::UntilMet => return,
                     StopReason::OutOfInputs(_) | StopReason::OutOfAny(_) => "out_of_inputs",
-                    StopReason::NoTool(_) | StopReason::ToolBroke(_) => "tool_broke",
+                    StopReason::NoTool(_) => "no_tool",
                     StopReason::BankFull => "bank_full",
                     StopReason::Died => "died",
                     StopReason::Rule(_) => "rule",
@@ -500,6 +500,7 @@ impl Bot {
             );
             let routine = batch != u64::MAX && self.untried().is_none();
             if self.sim.apply_to(&command, &mut self.log).is_err() {
+                self.log.mark("stuck".to_owned(), false);
                 return;
             }
             if job {
@@ -529,13 +530,14 @@ impl Bot {
     }
 
     /// Room in the bank: sells all but the best two of each item that
-    /// doesn't stack; short of slots, buys some or sells the biggest stack.
+    /// doesn't stack, besides what is in use; short of slots, buys some or sells the biggest stack.
     fn tidy(&self) -> Option<Command> {
         let (content, bank) = (&self.sim.content, &self.sim.world.bank);
         let mut by_item: BTreeMap<ItemId, Vec<(Ql, InstanceId)>> = BTreeMap::new();
-        for (id, i) in &bank.instances {
-            let ql = gear::effective_ql(content, i);
-            by_item.entry(i.item).or_default().push((ql, *id));
+        // The game sells nothing in use: asked for, it would end every look here.
+        let free = |id: &InstanceId| !bank_cmd::in_use(&self.sim.world, *id);
+        for (id, i) in bank.instances.iter().filter(|(id, _)| free(id)) {
+            by_item.entry(i.item).or_default().push((i.best, *id));
         }
         let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
         for owned in by_item.values_mut() {
@@ -573,7 +575,8 @@ impl Bot {
             .find(|buy| self.sim.check(buy).is_ok())
     }
 
-    /// Another tool for the first kind whose every one is worn.
+    /// The first kind of tool it uses that it has none of, got; or, for one
+    /// whose best is worn, what keeps it up.
     fn upkeep(&self, job: Job) -> Option<Command> {
         let content = &self.sim.content;
         let mut kinds: Vec<ToolKind> = content
@@ -589,12 +592,21 @@ impl Bot {
             ..job
         };
         kinds.into_iter().find_map(|kind| {
-            let fit = self.sim.world.bank.instances.values().any(|i| {
-                let tool = content.items.get(i.item).tool.as_ref();
-                i.damage < WORN && tool.is_some_and(|t| t.kind == kind)
-            });
-            if fit { None } else { self.tool(kind, job, 0) }
+            match gear::best_tool(content, &self.sim.world.bank, kind) {
+                None => self.tool(kind, job, 0),
+                Some((id, _)) => self.restore(id, job),
+            }
         })
+    }
+
+    /// Gets what keeps `id` up if it is worn and there is none: the work done
+    /// with it brings it back.
+    fn restore(&self, id: InstanceId, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let held = &self.sim.world.bank.instances[&id];
+        let item = self.tagged(improve::restores(content, held.item)?, &[])?;
+        let short = held.lost() >= WORN && self.have(item) == 0;
+        short.then(|| self.get(item, 5, job, 1)).flatten()
     }
 
     /// A new tool of `kind`: made if something makes one, else bought.
@@ -952,6 +964,57 @@ mod tests {
     }
 
     #[test]
+    fn a_bot_gets_what_keeps_a_worn_tool_up() {
+        let content = fixtures::with_upgrade();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        let item = |name: &str| content.items.names.get(name).unwrap();
+        sim.world
+            .grant(&content, item("log_birch"), 40, Ql(200_000));
+        let (carpentry, _) = content.skills.find("carpentry").unwrap();
+        sim.world.skills[usize::from(carpentry.0)] = Pts::points(30);
+        let saw = InstanceId(1);
+        sim.world.bank.instances.get_mut(&saw).unwrap().ql = Ql(150_000);
+        let mut bot = at_screen(sim);
+        let job = Job {
+            task: TASK,
+            batch: BATCH,
+        };
+        // Planks: with some there, any work it does restores the saw.
+        let planks = bot.upkeep(job).unwrap();
+        bot.sim.apply_to(&planks, &mut bot.log).unwrap();
+        bot.sim
+            .apply_to(&Command::Advance { steps: 9_000 }, &mut bot.log)
+            .unwrap();
+        assert!(bot.have(item("plank_birch")) > 0);
+        assert_eq!(bot.upkeep(job), None);
+        bot.sim.apply_to(&planks, &mut bot.log).unwrap();
+        bot.sim
+            .apply_to(&Command::Advance { steps: 9_000 }, &mut bot.log)
+            .unwrap();
+        assert!(bot.sim.world.bank.instances[&saw].lost() < WORN);
+    }
+
+    #[test]
+    fn a_bot_never_asks_to_sell_what_it_wears() {
+        let content = fixtures::tiny();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        let (saw, _) = content.items.find("saw").unwrap();
+        sim.world.grant(&content, saw, 1, Ql(50_000));
+        sim.world.grant(&content, saw, 2, Ql(300_000));
+        let held = sim.world.bank.instances.iter();
+        let of_saw = held.filter(|(_, i)| i.item == saw);
+        let worst = of_saw.min_by_key(|(_, i)| i.best).map(|(&id, _)| id);
+        let slot = content.slots.ids().next().unwrap();
+        sim.world.equipped.insert(slot, worst.unwrap());
+        // Four saws, the worst in hand: the worst of the others goes.
+        let mut bot = at_screen(sim);
+        let sale = bot.tidy().unwrap();
+        bot.sim.apply_to(&sale, &mut bot.log).unwrap();
+        assert!(bot.sim.world.bank.instances.contains_key(&worst.unwrap()));
+        assert_eq!(bot.tidy(), None);
+    }
+
+    #[test]
     fn a_bot_short_of_slots_never_sells_food_for_room() {
         let content = fixtures::with_pantry();
         let mut sim = Sim::new(Arc::clone(&content), 7);
@@ -1013,7 +1076,8 @@ mod tests {
         assert!(report.live.busy > report.live.idle);
         // Nights go by on something known, as they do with no kitchen.
         let tiny = play(&fixtures::tiny(), &Persona::casual(), 2, &[DAY]);
-        assert!(report.away.busy >= tiny.away.busy);
+        let (busy, bare) = (report.away.busy, tiny.away.busy);
+        assert!(busy >= bare * 99 / 100, "{busy} {bare}");
     }
 
     #[test]

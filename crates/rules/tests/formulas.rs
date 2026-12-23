@@ -85,7 +85,7 @@ fn extended() -> Arc<Content> {
         actions: [
             (id: "gather_twigs", skill: "woodcutting", kind: Gather, time: "3s",
              min_time: "1s", difficulty: "0", base_gain: "0.01",
-             tool: (kind: "felling", need: Helps, wear: "0.01"),
+             tool: (kind: "felling", need: Helps),
              outputs: [(item: "log_birch")]),
             (id: "stack_logs", skill: "woodcutting", kind: Gather, time: "2s",
              difficulty: "90", base_gain: "0.01", never_fails: true,
@@ -371,23 +371,19 @@ fn chance_is_clamped_unless_the_action_never_fails() {
 }
 
 #[test]
-fn tools_are_picked_by_effective_quality_then_lowest_id() {
+fn tools_are_picked_by_quality_then_lowest_id() {
     let mut sim = sim();
     let content = sim.content.clone();
     let felling = content.tool_kinds.get("felling").unwrap();
     let hatchet = item(&sim, "hatchet");
     let bank = &mut sim.world.bank;
     bank.instances.clear();
-    for (id, ql, damage) in [(10, 300_000, 0), (11, 400_000, 500_000), (12, 300_000, 0)] {
+    // The second was the best once: what it has now counts.
+    for (id, ql, best) in [(10, 300_000, 0), (11, 200_000, 400_000), (12, 300_000, 0)] {
         let mut inst = Instance::new(hatchet, Ql(ql));
-        inst.damage = Ql(damage);
+        inst.best = Ql(best.max(ql));
         bank.instances.insert(InstanceId(id), inst);
     }
-    // damage_penalty(50) = 0.5: the QL 40 hatchet works as QL 20.
-    assert_eq!(
-        gear::effective_ql(&content, &bank.instances[&InstanceId(11)]),
-        Ql(200_000)
-    );
     assert_eq!(
         gear::best_tool(&content, bank, felling),
         Some((InstanceId(10), Ql(300_000))),
@@ -398,10 +394,7 @@ fn tools_are_picked_by_effective_quality_then_lowest_id() {
         gear::best_tool(&content, bank, felling).map(|t| t.0),
         Some(InstanceId(12))
     );
-    // A broken one is never picked.
-    for inst in bank.instances.values_mut() {
-        inst.damage = Ql::MAX;
-    }
+    bank.instances.clear();
     assert_eq!(gear::best_tool(&content, bank, felling), None);
     let fell = action(&sim, "fell_birch");
     assert_eq!(
@@ -497,53 +490,32 @@ fn time_speed_and_wear_by_their_curves() {
         tools::steps(core, def, Pts::ZERO, Ql::ZERO, Pts::ZERO, Mult::ONE),
         360
     );
-    // wear_by_ql: x2 at QL 0, x0.5 at QL 100.
-    assert_eq!(tools::wear(core, Ql(200), Ql::ZERO), Ql(400));
-    assert_eq!(tools::wear(core, Ql(200), Ql::MAX), Ql(100));
-    assert_eq!(tools::wear(core, Ql(200), Ql(200_000)), Ql(340));
 }
 
 #[test]
-fn a_tool_breaks_at_full_damage_and_work_stops_unless_another_is_owned() {
+fn a_tool_loses_a_share_of_its_quality_by_the_time_it_is_used() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
     let hatchet = tool(&sim, "hatchet");
-    let hatchet_item = item(&sim, "hatchet");
-    sim.world.bank.instances.get_mut(&hatchet).unwrap().damage = Ql(999_900);
-    let mut spare = sim.clone();
+    let held = |sim: &Sim| sim.world.bank.instances[&hatchet].clone();
+    let steps = sim.plan(fell, None).unwrap().steps;
+    sim.apply(&start(fell, Until::Count(1))).unwrap();
+    sim.apply(&Command::Advance { steps }).unwrap();
+    // Under a minute: counted, and nothing lost yet.
+    assert_eq!((held(&sim).ql, held(&sim).used), (Ql(200_000), steps));
+    // The minute is full: a hundredth of what it has goes.
+    sim.world.bank.instances.get_mut(&hatchet).unwrap().used = 3_600 - steps;
     let steps = sim.plan(fell, None).unwrap().steps;
     sim.apply(&start(fell, Until::Forever)).unwrap();
-    let events = sim.apply(&Command::Advance { steps }).unwrap();
-    // QL 20 wears 0.02 x 1.6 = 0.032 a use: past 100.
-    assert!(events.contains(&Event::Damaged {
-        instance: hatchet,
-        damage: Ql::MAX
-    }));
-    assert!(
-        events.contains(&Event::Broke { item: hatchet_item }),
-        "{events:?}"
-    );
-    assert_eq!(
-        events.last(),
-        Some(&Event::Stopped {
-            why: StopReason::ToolBroke(hatchet_item)
-        })
-    );
-    assert!(!sim.world.bank.instances.contains_key(&hatchet));
-    assert_eq!(sim.world.activity, Activity::Idle);
-    // With a second hatchet (worse still, so the first is used), work goes
-    // on with it.
-    let second = spare.world.new_instance();
-    let mut worse = Instance::new(hatchet_item, Ql(100_000));
-    worse.damage = Ql(999_950);
-    spare.world.bank.instances.insert(second, worse);
-    assert_eq!(spare.plan(fell, None).unwrap().tool, Some(hatchet));
-    spare.apply(&start(fell, Until::Forever)).unwrap();
-    let events = spare.apply(&Command::Advance { steps }).unwrap();
-    assert!(events.contains(&Event::Broke { item: hatchet_item }));
+    sim.apply(&Command::Advance { steps }).unwrap();
+    assert_eq!(held(&sim).ql, Ql(198_000));
+    assert_eq!(held(&sim).best, Ql(200_000));
+    // Never below 1, and the work goes on.
+    sim.world.bank.instances.get_mut(&hatchet).unwrap().ql = Ql(10_050);
+    let events = sim.apply(&Command::Advance { steps: 60_000 }).unwrap();
+    assert_eq!(held(&sim).ql, Ql::MIN_MADE);
     assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
-    assert_eq!(spare.plan(fell, None).unwrap().tool, Some(second));
-    assert!(matches!(spare.world.activity, Activity::Working(_)));
+    assert!(matches!(sim.world.activity, Activity::Working(_)));
 }
 
 #[test]

@@ -38,6 +38,7 @@ use crate::ids::{
     ActionId, AreaId, CharId, CreatureId, InstanceId, ItemId, Names, SkillId, SlotId, TagId,
 };
 use crate::luck::Rngs;
+use crate::state::activity::is_zero;
 use crate::state::{
     Activity, Bank, ImproveStep, Instance, PlaySettings, Rarity, Stack, StackKey, Stats, Until,
     Work, World,
@@ -378,8 +379,9 @@ pub struct ReportDto {
     pub used: Vec<CountDto>,
     /// Instances made.
     pub made: u64,
-    /// The item ids that broke, in order.
-    pub broke: Vec<String>,
+    /// The quality each worn instance got back, by its number.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub restored: BTreeMap<u32, u32>,
     /// Food eaten, by item id.
     pub eaten: BTreeMap<String, u32>,
     /// Kills, by creature id.
@@ -399,7 +401,7 @@ pub struct ReportDto {
 /// Why an activity stopped, and when, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopDto {
-    /// `out_of_inputs`, `out_of_any`, `no_tool`, `tool_broke`, `until_met`, `bank_full`,
+    /// `out_of_inputs`, `out_of_any`, `no_tool`, `until_met`, `bank_full`,
     /// `died` or `rule`.
     pub kind: String,
     /// The item id, the tag, the tool kind's id or the rule's text key; empty for
@@ -479,8 +481,14 @@ pub struct InstanceDto {
     pub item: String,
     /// Quality, in ten-thousandths.
     pub ql: u32,
-    /// Damage, in ten-thousandths.
-    pub damage: u32,
+    /// The best quality it has been, in ten-thousandths: `ql` if not
+    /// written (a thing at its best, and every one from before ticket 0231,
+    /// whose damage is dropped).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best: Option<u32>,
+    /// Its use since it last lost quality, in steps.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub used: u32,
     /// Its rarity.
     pub rarity: String,
     /// Enchant power in ten-thousandths, by enchant id.
@@ -550,6 +558,9 @@ pub struct WorkDto {
     pub done: u32,
     /// Improving: what the item asks for next.
     pub step: Option<StepDto>,
+    /// The steps at the front of this attempt spent keeping up its tool.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub upkeep: u32,
 }
 
 /// What an item being improved asks for next, saved.
@@ -566,6 +577,9 @@ pub struct StepDto {
 pub struct SettingsDto {
     /// The pinned stacks.
     pub pins: Vec<PinDto>,
+    /// Whether what is used is left worn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_upkeep: bool,
 }
 
 /// One pinned stack, saved.
@@ -872,7 +886,8 @@ impl SavePart for Bank {
                     id: id.0,
                     item: item(i.item),
                     ql: i.ql.0,
-                    damage: i.damage.0,
+                    best: (i.best > i.ql).then_some(i.best.0),
+                    used: i.used,
                     rarity: rarity_name(i.rarity).to_owned(),
                     enchants: i
                         .enchants
@@ -931,12 +946,14 @@ impl SavePart for Bank {
                 }
             }
             let id = InstanceId(i.id);
+            let ql = Ql(i.ql).min(Ql::MAX);
             bank.instances.insert(
                 id,
                 Instance {
                     item,
-                    ql: Ql(i.ql).min(Ql::MAX),
-                    damage: Ql(i.damage).min(Ql::MAX),
+                    ql,
+                    best: i.best.map_or(ql, |best| Ql(best).clamp(ql, Ql::MAX)),
+                    used: i.used,
                     rarity,
                     enchants,
                     locked: i.locked,
@@ -1013,6 +1030,7 @@ fn work_dto(w: &Work, content: &Content) -> WorkDto {
         count,
         ql_at_least,
         done: w.done,
+        upkeep: w.upkeep,
         step: w.step.map(|s| match s {
             ImproveStep::Tool(k) => StepDto {
                 kind: "tool".to_owned(),
@@ -1058,6 +1076,8 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
         until,
         done: w.done,
         step,
+        // Never the whole attempt: what is left is the work's own.
+        upkeep: w.upkeep.min(w.timer.length - 1),
     })
 }
 
@@ -1077,11 +1097,17 @@ impl SavePart for PlaySettings {
                 });
             }
         }
-        SettingsDto { pins }
+        SettingsDto {
+            pins,
+            no_upkeep: self.no_upkeep,
+        }
     }
 
     fn from_dto(dto: SettingsDto, load: &mut Loader<'_>) -> PlaySettings {
-        let mut settings = PlaySettings::default();
+        let mut settings = PlaySettings {
+            no_upkeep: dto.no_upkeep,
+            ..PlaySettings::default()
+        };
         for p in dto.pins {
             let found = (
                 load.action(&p.action),
@@ -1190,7 +1216,6 @@ impl SavePart for AwayReport {
                     StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
                     StopReason::OutOfAny(t) => ("out_of_any", content.tags.name(*t).to_owned()),
                     StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
-                    StopReason::ToolBroke(i) => ("tool_broke", item(*i)),
                     StopReason::UntilMet => ("until_met", String::new()),
                     StopReason::BankFull => ("bank_full", String::new()),
                     StopReason::Died => ("died", String::new()),
@@ -1220,7 +1245,7 @@ impl SavePart for AwayReport {
                 .collect(),
             used: self.used.iter().map(|(key, n)| count(key, *n, 0)).collect(),
             made: self.made,
-            broke: self.broke.iter().map(|i| item(*i)).collect(),
+            restored: self.restored.iter().map(|(id, ql)| (id.0, ql.0)).collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
             kills: self
                 .kills
@@ -1254,7 +1279,6 @@ impl SavePart for AwayReport {
                 "out_of_inputs" => StopReason::OutOfInputs(load.item(&s.id)?),
                 "out_of_any" => StopReason::OutOfAny(load.content.tags.get(&s.id)?),
                 "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
-                "tool_broke" => StopReason::ToolBroke(load.item(&s.id)?),
                 "until_met" => StopReason::UntilMet,
                 "bank_full" => StopReason::BankFull,
                 "died" => StopReason::Died,
@@ -1293,7 +1317,8 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(c.count);
             }
         }
-        report.broke = dto.broke.iter().filter_map(|i| load.item(i)).collect();
+        let restored = dto.restored.into_iter();
+        report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
         for (name, n) in dto.eaten {
             if let Some(i) = load.item(&name) {
                 let have = report.eaten.entry(i).or_default();
@@ -1383,6 +1408,7 @@ mod tests {
             until: Until::QlAtLeast(Ql(500_000)),
             done: 3,
             step: Some(ImproveStep::Material(TagId(0))),
+            upkeep: 40,
         };
         let all = [
             Activity::Idle,
@@ -1437,7 +1463,6 @@ mod tests {
         let all = [
             StopReason::OutOfInputs(log),
             StopReason::NoTool(kind),
-            StopReason::ToolBroke(log),
             StopReason::UntilMet,
             StopReason::BankFull,
             StopReason::Died,
@@ -1446,7 +1471,6 @@ mod tests {
         for why in all {
             let report = AwayReport {
                 stopped: Some((why, Steps(42))),
-                broke: vec![log],
                 rarities: [1, 2, 3],
                 ..AwayReport::default()
             };
@@ -1523,7 +1547,7 @@ mod tests {
             ("enchant:99:sharp", "1"),
             (
                 "instance:50",
-                "(id:50,item:\"axe\",ql:1,damage:0,rarity:\"common\",enchants:{},locked:false)",
+                "(id:50,item:\"axe\",ql:1,rarity:\"common\",enchants:{},locked:false)",
             ),
             ("weird", "1"),
             ("pin:x:y", "not ron ("),

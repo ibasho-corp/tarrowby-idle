@@ -24,25 +24,29 @@
     fam_bonus: [("0", "0"), ("100", "5")],
     fam_speed: [("0", "1.0"), ("100", "0.9")],
     fam_floor: [("0", "0.6"), ("100", "0.8")],
-    // Tool wear by its quality, and its effect by its damage.
-    wear_by_ql: [("0", "2.0"), ("50", "1.0"), ("100", "0.5")],
-    damage_penalty: [("0", "1.0"), ("50", "0.8"), ("100", "0")],
+    // Wear: each 10 minutes of use takes a thousandth of a thing's quality,
+    // never below 1. 12 hours take 7%.
+    wear_every: "10m", wear_share: "0.1%",
     parent_divisor: 10,
     tool_skill_divisor: 10,
     tool_skill_share: "50%",
     // A characteristic's gain as it rises.
     char_headroom: [("0", "0.85"), ("40", "0.3"), ("100", "0")],
     gain_cap: "1.0",
-    // Improving: difficulty by the item's quality, the highest quality and
-    // one step's quality by effective skill, the sweet spot.
-    improve_difficulty: [("0", "0"), ("100", "100")],
-    improve_cap: [("0", "1"), ("100", "100")],
-    improve_step: [("0", "1"), ("50", "0.5"), ("100", "0.1")],
-    sweet_spot: (65, "30"),
-    sweet_mult: "2.0",
-    fail_damage: "0.5",
-    crit_fail: "1%",
-    crit_loss: "1",
+    // Upgrading, all our own (docs/design/quality.md §5): the limit by the
+    // skill without a tool's help, a step's difficulty and a pass's quality
+    // by the item's, its share near the limit and by how much better or
+    // worse than the item the tool or the material is, and a clean pass.
+    upgrade_limit: [("0", "15"), ("20", "40"), ("50", "68"), ("80", "92"), ("95", "100")],
+    upgrade_difficulty: [("0", "2"), ("30", "18"), ("60", "46"), ("100", "92")],
+    upgrade_gain: [("0", "3.2"), ("20", "2.2"), ("40", "0.8"), ("60", "0.22"), ("80", "0.07"), ("100", "0.04")],
+    upgrade_room: [("0", "0.25"), ("8", "1")],
+    upgrade_help: [("-60", "0.4"), ("-20", "0.8"), ("0", "1"), ("20", "1.2")],
+    clean_bonus: "1.25",
+    // Back to its best: what one unit of material brings back at most, how
+    // long that takes, and the loss from which it is done as the character
+    // works.
+    restore_by: "5", restore_time: "6s", upkeep_from: "1",
     // How much away time counts (design ticket 0002's default).
     offline_cap: "12h",
     // Price by quality, and the share of it selling gives.

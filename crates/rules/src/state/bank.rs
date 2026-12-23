@@ -17,6 +17,8 @@ use crate::content::Content;
 use crate::ids::{EnchantId, InstanceId, ItemId, TagId};
 use crate::units::{Power, Ql};
 
+use super::activity::is_zero;
+
 /// Every stack and instance the character owns.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bank {
@@ -128,10 +130,14 @@ impl Stack {
 pub struct Instance {
     /// The item.
     pub item: ItemId,
-    /// Its quality.
+    /// Its quality now: use lowers it a little.
     pub ql: Ql,
-    /// Its damage: at `Ql::MAX` it breaks.
-    pub damage: Ql,
+    /// The best it has been, which it is brought back to cheaply.
+    /// Never below `ql`.
+    pub best: Ql,
+    /// Its use since it last lost quality, in steps.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub used: u32,
     /// Its rarity.
     pub rarity: Rarity,
     /// Enchants on it and their power.
@@ -141,17 +147,24 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// A new, undamaged, common `item` of quality `ql`.
+    /// A new, common `item` of quality `ql`.
     #[must_use]
     pub fn new(item: ItemId, ql: Ql) -> Instance {
         Instance {
             item,
             ql,
-            damage: Ql::ZERO,
+            best: ql,
+            used: 0,
             rarity: Rarity::Common,
             enchants: BTreeMap::new(),
             locked: false,
         }
+    }
+
+    /// The quality use has taken since it was at its best.
+    #[must_use]
+    pub const fn lost(&self) -> Ql {
+        self.best.sub_floor(self.ql)
     }
 }
 

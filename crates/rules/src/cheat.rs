@@ -35,7 +35,7 @@ pub enum CheatCmd {
     /// Gives this much Rested.
     Rested(Steps),
     /// Puts `count` of `item` in the bank as they are described: their
-    /// rarity and, for instances, their damage, which no grant gives.
+    /// rarity and, for instances, the best they were, which no grant gives.
     Stock {
         /// The item.
         item: ItemId,
@@ -45,8 +45,8 @@ pub enum CheatCmd {
         count: u32,
         /// Their quality.
         ql: Ql,
-        /// An instance's damage.
-        damage: Ql,
+        /// The best an instance was, if that is above `ql`.
+        best: Ql,
     },
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             rarity,
             count,
             ql,
-            damage,
+            best,
         } => {
             if item.0 >= sim.content.items.len() {
                 return Err(Refusal::Unknown);
@@ -145,7 +145,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 let id = world.new_instance();
                 let mut made = Instance::new(item, ql);
                 made.rarity = rarity;
-                made.damage = damage.min(Ql::MAX);
+                made.best = best.clamp(ql, Ql::MAX);
                 world.bank.instances.insert(id, made);
             }
             Ok(())

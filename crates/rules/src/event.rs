@@ -83,17 +83,24 @@ pub enum Event {
         /// What it asks for next.
         next: Option<ImproveStep>,
     },
-    /// An instance took damage.
-    Damaged {
+    /// A worn instance got quality back, up to its best.
+    Restored {
         /// The instance.
         instance: InstanceId,
-        /// Its damage now.
-        damage: Ql,
-    },
-    /// An instance broke.
-    Broke {
         /// Its item.
         item: ItemId,
+        /// Its quality before.
+        from: Ql,
+        /// Its quality now.
+        ql: Ql,
+    },
+    /// Something in use is worn enough to be kept up as the character works,
+    /// and there is nothing to do it with. Said once, as it gets there.
+    CantRestore {
+        /// Its item.
+        item: ItemId,
+        /// What it would take.
+        tag: TagId,
     },
     /// A spark window opened or closed.
     Spark {
@@ -171,8 +178,6 @@ pub enum StopReason {
     OutOfAny(TagId),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
-    /// The tool broke and no other of its kind is owned.
-    ToolBroke(ItemId),
     /// Its `Until` was met.
     UntilMet,
     /// The bank has no room.
