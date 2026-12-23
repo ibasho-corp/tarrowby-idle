@@ -4,13 +4,15 @@
 
 use game::pages::homestead::{HomesteadView, StationView, item};
 use game::pages::workbench::RecipeDetail;
-use game::shell::{Shell, cheats};
+use game::shell::{Shell, cheats, toasts};
 use game::skin::widget;
+use game::text::Text;
 use game::view::sidebar::RowKind;
 use game::view::{Motion, PageView};
+use rules::projects::ProjectEvent;
 use rules::state::Until;
 use rules::units::Pts;
-use rules::{ActionId, Command, Ql, Sim};
+use rules::{ActionId, Command, Event, Ql, Sim};
 
 use crate::{H, click_hit, in_the_world};
 
@@ -339,4 +341,23 @@ fn each_grade_is_better_than_the_one_before() {
             );
         }
     }
+}
+
+#[test]
+fn news_of_a_station_calls_it_what_its_page_does() {
+    let mut h = home();
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let text = Text::of(&ctx);
+    let sim = sim(&mut h);
+    let id = |id| there(sim.content.projects.find(id)).0;
+    let (station, better) = (id("forge"), id("forge_2"));
+    let fuel = there(sim.content.items.find("log_birch")).0;
+    let news = [Event::Project(ProjectEvent::Out { station, fuel })];
+    let said = |sim: &Sim| match toasts::parts(&news, sim, &text).as_slice() {
+        [(toasts::Part::Out(name, _), _)] => name.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(said(sim), text.get("project.forge"));
+    sim.world.projects.built.insert(better, Ql(1));
+    assert_eq!(said(sim), text.get("project.forge_2"));
 }

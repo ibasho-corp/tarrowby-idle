@@ -1,15 +1,18 @@
 //! Which quality of material a craft uses, by the mouse (ticket 0380): the
 //! button and its menu on a workbench, and a stack's bands in the bank.
 
-use game::pages::bank::{BAND, BankView};
+use game::pages::bank::{BAND, BankView, Do, SlotView};
 use game::pages::picks::{ITEM, PickView};
+use game::pages::refusal_text;
 use game::pages::workbench::WorkbenchView;
 use game::shell::Shell;
+use game::shell::toasts::{refusal_words, stop_words};
 use game::skin::widget;
+use game::text::Text;
 use game::view::PageView;
-use rules::state::Pick;
+use rules::state::{Pick, StackKey};
 use rules::units::Band;
-use rules::{ActionId, Holding, Refusal};
+use rules::{ActionId, Holding, Refusal, Sim};
 
 use crate::{H, click_hit, hit_px, in_the_world};
 
@@ -51,18 +54,22 @@ fn bank(h: &H) -> BankView {
     }
 }
 
+/// Picks a recipe that takes a single thing: a band of it is all it needs.
+fn on_a_single_thing(h: &mut H) {
+    let one = |h: &H| bench(h).detail.is_some_and(|d| d.inputs.len() == 1);
+    let first = u32::from(bench(h).first);
+    for row in first..first + 6 {
+        if !one(h) {
+            click_hit(h, widget::RECIPE, row);
+        }
+    }
+    assert!(one(h));
+}
+
 #[test]
 fn a_craft_is_told_which_quality_to_use_and_keeps_to_it() {
     let mut h = on("carpentry");
-    // One that takes a single thing: a band of it is all it needs.
-    let one = |h: &H| bench(h).detail.is_some_and(|d| d.inputs.len() == 1);
-    let first = u32::from(bench(&h).first);
-    for row in first..first + 6 {
-        if !one(&h) {
-            click_hit(&mut h, widget::RECIPE, row);
-        }
-    }
-    assert!(one(&h));
+    on_a_single_thing(&mut h);
     let first = pick(&h);
     assert!(first.menu.is_empty() && !first.chosen);
     let best = bench(&h).detail.unwrap();
@@ -143,4 +150,84 @@ fn the_bank_tells_of_one_band_and_sells_it_alone() {
     assert_eq!(after.band(Band(band)).count, 0);
     assert_eq!(after.count, before.count - before.band(Band(band)).count);
     assert!(shell(&h).session().sim.world.coins > coins);
+}
+
+/// Of a band picked, the last units sold end the sale: the click that sold
+/// them, made again, never sells what is left of the stack.
+#[test]
+fn a_band_sold_out_takes_its_buttons_with_it() {
+    let mut h = on("bank");
+    let mixed = |s: &SlotView| matches!(s.holding, Holding::Stack(key) if shell(&h).session().sim.world.bank.stack(key).unwrap().bands().count() > 2);
+    let at = bank(&h).slots.iter().position(mixed).unwrap();
+    let slot = u32::try_from(at).unwrap();
+    click_hit(&mut h, widget::SLOT, slot);
+    let Holding::Stack(key) = bank(&h).slots[at].holding else {
+        panic!("no stack");
+    };
+    let band = bank(&h).detail.unwrap().bands[1].band;
+    click_hit(&mut h, widget::BUTTON, BAND + u32::from(band));
+    let all = hit_px(&h, widget::BUTTON, 2).unwrap();
+    h.click(all.0, all.1);
+    let count = |h: &H| shell(h).session().sim.world.bank.count(key);
+    let left = count(&h);
+    assert!(left > 0);
+    h.click(all.0, all.1);
+    h.steps(1);
+    assert_eq!(count(&h), left, "the rest was sold too");
+    // A click on the slot tells of the whole stack.
+    click_hit(&mut h, widget::SLOT, slot);
+    let whole = bank(&h).detail.unwrap();
+    assert!(whole.bands.iter().all(|b| !b.lit && b.band != band));
+}
+
+/// A meal of the band picked is eaten, as the sheet tells it: not the best.
+#[test]
+fn a_meal_is_of_the_band_picked() {
+    let mut h = on("pantry");
+    let food = |s: &SlotView| s.does.contains(&Do::Eat);
+    let at = bank(&h).slots.iter().position(food).unwrap();
+    click_hit(&mut h, widget::SLOT, u32::try_from(at).unwrap());
+    let band = bank(&h).detail.unwrap().bands[0].band;
+    click_hit(&mut h, widget::BUTTON, BAND + u32::from(band));
+    let does = bank(&h).slots[at].does.clone();
+    let eat = does.iter().position(|d| *d == Do::Eat).unwrap();
+    click_hit(&mut h, widget::BUTTON, u32::try_from(eat).unwrap() + 1);
+    let meal = shell(&h).session().sim.world.body.meal.clone();
+    assert_eq!(meal.unwrap().ql.band(), Band(band));
+}
+
+/// With one band only, what is locked is said to be locked, not missing.
+#[test]
+fn what_is_locked_of_the_band_picked_says_so() {
+    let mut h = on("carpentry");
+    on_a_single_thing(&mut h);
+    click_hit(&mut h, widget::BUTTON, ITEM);
+    click_hit(&mut h, widget::MODAL, 2);
+    let action = ActionId(bench(&h).detail.unwrap().id);
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let text = Text::of(&ctx);
+    let mut sim = shell(&h).session().sim.clone();
+    let Pick::Only(band) = sim.world.settings.pick(action) else {
+        panic!("no band");
+    };
+    let item = sim.plan(action, None).unwrap().takes[0].item;
+    let key = StackKey::common(item);
+    let lacks = |sim: &Sim| sim.plan(action, None).unwrap().missing[0].clone();
+    let stopped = |sim: &Sim| stop_words(&rules::work::stop_of(&lacks(sim)), sim, &text);
+    sim.world.bank.stacks.get_mut(&key).unwrap().locked = true;
+    assert_eq!(lacks(&sim), Refusal::NoInputsIn(item, band));
+    for words in [
+        refusal_text(&sim, &lacks(&sim), &text),
+        refusal_words(&lacks(&sim), &sim, &text),
+        stopped(&sim),
+    ] {
+        assert!(words.contains("is locked"), "{words}");
+    }
+    // Only other qualities are locked: that is not why.
+    let stack = sim.world.bank.stacks.get_mut(&key).unwrap();
+    stack.take_as(u64::MAX, Pick::Only(band));
+    assert!(stack.count > 0);
+    let words = refusal_text(&sim, &lacks(&sim), &text);
+    assert!(!words.contains("locked"), "{words}");
+    assert!(!stopped(&sim).contains("locked"));
 }

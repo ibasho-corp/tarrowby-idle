@@ -227,7 +227,7 @@ combat-forest|cheat_skill_50,click_sidebar_combat__place_1|0.2
 combat-forest-fighting|cheat_skill_50,click_sidebar_combat__place_1__creature_256|7
 combat-over|cheat_skill_50,click_sidebar_combat__place_2,look_over_creature_513|0.2
 combat-closed|click_sidebar_combat__place_4|0.2
-combat-rest|click_sidebar_combat__creature_4|33 17
+combat-rest|click_sidebar_combat__creature_4|33 33 20
 combat-away|cheat_skill_50,click_sidebar_combat__place_1__creature_256,cheat_away_1h|2
 combat-knight|cheat_hunter,click_sidebar_combat__place_5__creature_1285|5
 combat-beast|cheat_hunter,click_sidebar_combat__place_2__creature_518|7
@@ -238,7 +238,7 @@ combat-sunderings|cheat_hunter,click_sidebar_combat__place_5|0.2
 bounties-closed|click_sidebar_combat__tab_1|0.2
 bounties|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
 butchery|cheat_hunter,click_sidebar_butchery|0.2
-butchery-running|cheat_hunter,click_sidebar_butchery__button_57|3
+butchery-running|cheat_hunter,click_sidebar_butchery__button_59|3
 arms|click_sidebar_arms|0.2
 arms-shield|click_sidebar_arms__recipe_4|0.2
 arms-change|click_sidebar_arms__recipe_1|0.2

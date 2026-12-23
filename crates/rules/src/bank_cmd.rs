@@ -119,8 +119,8 @@ pub fn in_use(world: &World, id: InstanceId) -> bool {
             _ => None,
         }
     }
-    let worked = [&world.activity, &world.back].map(target);
-    world.equipped.values().any(|&worn| worn == id) || worked.contains(&Some(id))
+    let mut worked = std::iter::once(&world.activity).chain(world.waiting());
+    world.equipped.values().any(|&worn| worn == id) || worked.any(|a| target(a) == Some(id))
 }
 
 /// Applies `cmd`. An id this world doesn't hold is `Unknown`; selling
