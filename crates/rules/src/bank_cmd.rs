@@ -18,13 +18,13 @@ use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Rarity, World};
+use crate::state::{Activity, Lot, Pick, Rarity, StackKey, World};
 use crate::units::{Coins, Ql, apply_mults};
 
 /// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BankCmd {
-    /// Sells `count` units of a stack (at most all of them), or an
+    /// Sells `count` units of a stack (at most all of them), the worst first, or an
     /// instance (`count` is then ignored).
     Sell {
         /// The stack or instance.
@@ -32,8 +32,18 @@ pub enum BankCmd {
         /// How many units of a stack.
         count: u64,
     },
-    /// Sells every unlocked stack whose average quality is below `below`
-    /// and every unlocked instance whose best is: a good tool that is worn
+    /// Sells `count` units of a stack (at most what `pick` may take): of one
+    /// quality band, or the best or the worst first.
+    SellOf {
+        /// The stack.
+        key: StackKey,
+        /// Which of its units.
+        pick: Pick,
+        /// How many.
+        count: u64,
+    },
+    /// Sells, of every unlocked stack, the bands whose average quality is
+    /// below `below`, and every unlocked instance whose best is: a good tool that is worn
     /// isn't a poor one. Of `item` only, or of every item with `None`.
     SellBelow {
         /// The item, or every item.
@@ -51,8 +61,8 @@ pub enum BankCmd {
     },
     /// Sets `item`'s split: units coming in below `below` go to a stack of
     /// their own (tier 1). `None` clears it and puts each tier-1 stack
-    /// back into its tier-0 stack. A stack keeps only its average, so the
-    /// units already in it stay where they are.
+    /// back into its tier-0 stack. The units already in a stack stay where
+    /// they are.
     Split {
         /// The item.
         item: ItemId,
@@ -69,6 +79,31 @@ pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins 
     let base = content.items.get(item).value.0.saturating_mul(count);
     let by_ql = core.price_by_ql.at(i64::from(ql.0));
     Coins(apply_mults(base, &[by_ql, core.sell_ratio]))
+}
+
+/// What `lots` of `item` sell for together: each lot at its own quality,
+/// floored once.
+#[must_use]
+pub fn lots_value(content: &Content, item: ItemId, lots: &[Lot]) -> Coins {
+    // A thousandth of a coin each, so many small lots lose nothing.
+    const PARTS: u64 = 1_000;
+    let part = |lot: &Lot| {
+        let count = lot.count.saturating_mul(PARTS);
+        sale_value(content, item, lot.ql(), count).0
+    };
+    Coins(lots.iter().map(part).fold(0, u64::saturating_add) / PARTS)
+}
+
+/// The most units of the stack of `key` a sale as `pick` says would take, up
+/// to `count`, and what they would sell for.
+#[must_use]
+pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins) {
+    let Some(mut stack) = sim.world.bank.stack(key).copied() else {
+        return (0, Coins(0));
+    };
+    let lots = stack.take_lots(count, pick);
+    let n = lots.iter().map(|lot| lot.count).sum();
+    (n, lots_value(&sim.content, key.item, &lots))
 }
 
 /// Whether instance `id` is worn, or the item the activity works on, or the
@@ -91,6 +126,11 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
     match *cmd {
         BankCmd::Sell { what, count } => {
             let paid = sell(sim, what, count, sink)?;
+            pay(sim, paid, sink);
+            Ok(())
+        }
+        BankCmd::SellOf { key, pick, count } => {
+            let paid = sell_of(sim, key, pick, count, sink)?;
             pay(sim, paid, sink);
             Ok(())
         }
@@ -135,9 +175,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
                     .stacks
                     .entry(crate::state::StackKey { tier: 0, ..key })
                     .or_default();
-                kept.count = kept.count.saturating_add(stack.count);
-                kept.ql_sum = kept.ql_sum.saturating_add(stack.ql_sum);
-                kept.locked |= stack.locked;
+                kept.join(&stack);
             }
             Ok(())
         }
@@ -148,29 +186,39 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
 // check-text: not player text, a text key
 pub const REFUSED_ITEM_LOCKED: &str = "refused.item_locked";
 
+/// Sells `count` units of the stack of `key` as `pick` says, says what they
+/// paid.
+fn sell_of(
+    sim: &mut Sim,
+    key: StackKey,
+    pick: Pick,
+    count: u64,
+    sink: &mut dyn Sink,
+) -> Result<Coins, Refusal> {
+    let stack = sim.world.bank.stack(key).ok_or(Refusal::Unknown)?;
+    if stack.locked {
+        return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
+    }
+    let (n, paid) = sale_of(sim, key, pick, count);
+    if n == 0 {
+        return Err(Refusal::Rule("refused.nothing_to_sell"));
+    }
+    let ql = sim.world.bank.take_as(key, n, pick).ql();
+    sink.push(Event::Sold {
+        item: key.item,
+        count: n,
+        ql,
+    });
+    Ok(paid)
+}
+
 /// Sells `what` (`count` units of a stack), says what it paid.
 fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result<Coins, Refusal> {
     let content = sim.content.clone();
-    let world = &mut sim.world;
     match what {
-        Holding::Stack(key) => {
-            let stack = world.bank.stack(key).ok_or(Refusal::Unknown)?;
-            if stack.locked {
-                return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
-            }
-            let n = count.min(stack.count);
-            if n == 0 {
-                return Err(Refusal::Rule("refused.nothing_to_sell"));
-            }
-            let ql = world.bank.take(key, n);
-            sink.push(Event::Sold {
-                item: key.item,
-                count: n,
-                ql,
-            });
-            Ok(sale_value(&content, key.item, ql, n))
-        }
+        Holding::Stack(key) => sell_of(sim, key, Pick::Worst, count, sink),
         Holding::Instance(id) => {
+            let world = &mut sim.world;
             let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
             if instance.locked {
                 return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
@@ -200,24 +248,25 @@ fn sell_below(
     }
     let of_item = |i: ItemId| item.is_none_or(|want| want == i);
     let bank = &sim.world.bank;
-    let mut what: Vec<Holding> = bank
-        .stacks
-        .iter()
-        .filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common)
-        .filter(|(_, s)| !s.locked && s.count > 0 && s.ql() < below)
-        .map(|(k, _)| Holding::Stack(*k))
+    let stacks = bank.stacks.iter();
+    let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
+    let poor: Vec<(StackKey, u64)> = stacks
+        .filter(|(_, s)| !s.locked)
+        .map(|(key, stack)| (*key, stack.count_below(below)))
+        .filter(|(_, n)| *n > 0)
         .collect();
-    what.extend(
-        bank.instances
-            .iter()
-            .filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common)
-            .filter(|(id, i)| !i.locked && i.best < below && !in_use(&sim.world, **id))
-            .map(|(id, _)| Holding::Instance(*id)),
-    );
-    if what.is_empty() {
+    let what = bank.instances.iter();
+    let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
+    let what = what.filter(|(id, i)| !i.locked && i.best < below && !in_use(&sim.world, **id));
+    let what: Vec<Holding> = what.map(|(id, _)| Holding::Instance(*id)).collect();
+    if poor.is_empty() && what.is_empty() {
         return Err(Refusal::Rule("refused.nothing_to_sell"));
     }
     let mut paid = Coins(0);
+    for (key, n) in poor {
+        let part = sell_of(sim, key, Pick::Worst, n, sink)?;
+        paid = Coins(paid.0.saturating_add(part.0));
+    }
     for holding in what {
         paid = Coins(paid.0.saturating_add(sell(sim, holding, u64::MAX, sink)?.0));
     }
@@ -238,7 +287,7 @@ mod tests {
     use super::*;
     use crate::content::fixtures;
     use crate::event::VecSink;
-    use crate::state::{Instance, StackKey};
+    use crate::state::Instance;
     use shuyi_core::TurnRules;
 
     fn sim() -> Sim {

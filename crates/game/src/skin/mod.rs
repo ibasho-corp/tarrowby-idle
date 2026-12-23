@@ -210,6 +210,30 @@ inks! {
     Wound3: "wound_3",
     /// A wound's bar, its foot.
     Wound4: "wound_4",
+    /// How many gold coins.
+    CoinGold: "coin_gold",
+    /// A gold coin's face.
+    CoinGoldFace: "coin_gold_face",
+    /// Its shaded side, and its mark.
+    CoinGoldDark: "coin_gold_dark",
+    /// How many silver coins.
+    CoinSilver: "coin_silver",
+    /// A silver coin's face.
+    CoinSilverFace: "coin_silver_face",
+    /// Its shaded side, and its mark.
+    CoinSilverDark: "coin_silver_dark",
+    /// How many copper coins.
+    CoinCopper: "coin_copper",
+    /// A copper coin's face.
+    CoinCopperFace: "coin_copper_face",
+    /// Its shaded side.
+    CoinCopperDark: "coin_copper_dark",
+    /// How many gold coins, on vellum.
+    ScriptGold: "script_gold",
+    /// How many silver coins, on vellum.
+    ScriptSilver: "script_silver",
+    /// How many copper coins, on vellum.
+    ScriptCopper: "script_copper",
 }
 
 impl Ink {
@@ -237,9 +261,7 @@ impl Ink {
 /// The band of a quality from raw ten-thousandths (`fmt::QL_SCALE`): 0
 /// below 20, 1 from 20, 2 from 40, 3 from 60, 4 from 80, 5 from 95.
 pub fn ql_band(raw: u32) -> u8 {
-    const FROM: [u32; 5] = [200_000, 400_000, 600_000, 800_000, 950_000];
-    let band = FROM.iter().filter(|&&from| raw >= from).count();
-    u8::try_from(band).unwrap_or(5)
+    rules::Ql(raw).band().0
 }
 
 /// What a frame is painted with: the palette's roles as colours, the
@@ -641,6 +663,9 @@ mod tests {
             Ink::Moss,
             Ink::Danger,
             Ink::Iron,
+            Ink::CoinGold,
+            Ink::CoinSilver,
+            Ink::CoinCopper,
         ];
         let bands = Ink::QL_BANDS;
         let mut pairs: Vec<(Ink, Ink)> = Vec::new();
@@ -652,6 +677,9 @@ mod tests {
             Ink::ScriptDim,
             Ink::ScriptCoin,
             Ink::ScriptDanger,
+            Ink::ScriptGold,
+            Ink::ScriptSilver,
+            Ink::ScriptCopper,
         ];
         pairs.extend(read.map(|ink| (ink, Ink::Vellum)));
         pairs.extend([

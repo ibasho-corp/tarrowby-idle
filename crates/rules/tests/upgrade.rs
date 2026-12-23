@@ -12,7 +12,8 @@ use rules::content::fixtures::{TINY, UPGRADE, with_upgrade};
 use rules::improve::{self, finished, part};
 use rules::save::{SaveMeta, from_text, to_text};
 use rules::settings::SettingCmd;
-use rules::state::{Activity, Instance, Pass, Rarity, StackKey, Until};
+use rules::state::{Activity, Instance, Pass, Pick, Rarity, StackKey, Until};
+use rules::units::Band;
 use rules::{
     ActionId, AreaId, Command, Event, InstanceId, ItemId, Pts, Ql, Refusal, Sim, Sink, StopReason,
 };
@@ -271,6 +272,36 @@ fn it_stops_for_a_reason_it_names() {
     let events = sim.apply(&upgrade(&sim, SAW, Until::QlAtLeast(ql(20))));
     let why = StopReason::UntilMet;
     assert_eq!(events, Ok(vec![Event::Stopped { why }]));
+}
+
+#[test]
+fn an_upgrade_and_its_forecast_use_the_quality_picked() {
+    let mut sim = carpenter(4, 60, 0, 0);
+    for q in [10, 90] {
+        for name in ["log_birch", "plank_birch"] {
+            let id = item(&sim, name);
+            sim.world.bank.put(id, Rarity::Common, 2, ql(q));
+        }
+    }
+    let action = action(&sim, "improve_wood");
+    let of = |sim: &Sim| {
+        let steps = improve::steps(sim, action, SAW);
+        let taken: Vec<Ql> = steps.iter().flat_map(|p| &p.takes).map(|t| t.ql).collect();
+        let forecast = there(improve::forecast(sim, action, SAW, Until::Forever));
+        (taken, forecast)
+    };
+    let (best, all) = of(&sim);
+    assert!(!best.is_empty() && best.iter().all(|q| *q == ql(90)));
+    for (pick, q) in [(Pick::Worst, 10), (Pick::Only(Band(4)), 90)] {
+        let cmd = Command::Setting(SettingCmd::Pick { action, pick });
+        done(sim.apply(&cmd));
+        let (taken, forecast) = of(&sim);
+        assert!(taken.iter().all(|t| *t == ql(q)), "{pick:?}");
+        if pick != Pick::Worst {
+            assert!(forecast.steps < all.steps, "half the wood: {forecast:?}");
+            assert!(forecast.runs_out.is_some());
+        }
+    }
 }
 
 #[test]

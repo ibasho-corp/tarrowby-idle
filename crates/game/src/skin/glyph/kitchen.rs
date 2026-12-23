@@ -199,13 +199,14 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &KitchenView, r: PxRect, look: &Look) {
     let says = kit.fitted(Face::Name, &view.says, right - x);
     kit.text(Face::Name, &says, x, y + S2, ink);
     let y = y + S2 + 30;
-    let more = kit.fitted(Face::Body, &view.more, right - x);
-    let end = kit.text(Face::Body, &more, x, y, Ink::ScriptDim);
+    let more = kit.fitted(Face::Body, &view.more, right - x - S3);
     if view.go.is_some() {
-        // Underlined: a click goes there.
-        let at = Rect::new(x, y, end - x, LINE);
-        kit.fill(Rect::new(at.x, at.y + at.h - 3, at.w, 1), Ink::ScriptDim);
-        kit.buf.hit(at, widget::BUTTON, item::GO);
+        // A click on its row goes there.
+        kit.link(Face::Body, &more, (x, y), Ink::Script);
+        let at = Rect::new(x - S1, y - 2, right - x + S2, LINE);
+        kit.link_hit(at, item::GO);
+    } else {
+        kit.text(Face::Body, &more, x, y, Ink::ScriptDim);
     }
 }
 

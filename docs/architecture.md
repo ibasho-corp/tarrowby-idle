@@ -38,7 +38,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 6 | **Decimal fixed-point units**: `Pts` (skill, 1e-6), `Ql` (1e-4), `Power`, `Chance` (ppb), `Mult` (1e-4), `Steps`, `Grams`, `Coins`. Content writes decimals as text (`"23.5"`, `"62%"`); a RON float is a load error. No float in the rules. |
 | 7 | **Content is data.** Every `.ron` under `files/content/` has one shape, `Pack` (all lists optional), merged in path order; material templates (`{m}`); every problem reported with file and line. Rules hold **dense `u16` ids**; content, text keys and saves hold **string ids**. |
 | 8 | **Luck**: five `SimRng` streams (`work`, `rarity`, `loot`, `combat`, `world`) in the state; each event kind draws a **fixed count** of raw `next_u32`s, compared in parts per billion. |
-| 9 | **Bank**: one stack per `(item, rarity, tier)` with `count` and `ql_sum` (exact average, no drift); tools, gear and corpses are **instances**. |
+| 9 | **Bank**: one stack per `(item, rarity, tier)`, its units by quality band, each band with `count` and `ql_sum` (exact average, no drift); tools, gear and corpses are **instances**. |
 | 10 | **One modifier fold** (`Mods`) for every bonus (characteristics, gear, rarity, enchants, buffs, stations, tracks, familiarity), with `why()` for the "why is my number this" tooltip. |
 | 11 | **Saves**: a string-keyed `SaveFile` RON envelope (`version`, `made`, wall times, hash, `WorldDto`, orphans); migrations are `ron::Value -> ron::Value` steps; renames are content data. Storage keys `save_auto`, `save_prev`, `save_head` per engine profile. |
 | 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
@@ -948,11 +948,15 @@ never pooled (Melvor's pool is not ours).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct StackKey { pub item: ItemId, pub rarity: Rarity, pub tier: u8 /* 0, or 1 = "below the split" */ }
 pub enum Rarity { Common, Rare, Supreme, Fantastic }
-pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool }   // ql_sum = Σ ql_raw x count
+pub struct Lot { pub count: u64, pub ql_sum: u64 }        // units of one band; ql_sum = Σ ql_raw x count
+pub enum Pick { Best, Worst, Only(Band) }                 // which units go first
+pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6] }   // the sums of the bands'
 impl Stack {
     pub fn ql(&self) -> Ql;                   // ql_sum / count, floor; Ql(0) when empty
     pub fn put(&mut self, n: u64, ql: Ql);    // Wurm combines by weight; every unit of an item weighs the same
-    pub fn take(&mut self, n: u64) -> Ql;     // proportional: ql_sum -= ql_sum x n / count (one floor); returns the average taken
+    pub fn take(&mut self, n: u64) -> Ql;     // the best first; returns the average taken
+    pub fn take_as(&mut self, n: u64, pick: Pick) -> Lot;   // in a band proportional: ql_sum -= ql_sum x n / count (one floor)
+    pub fn peek(&self, n: u64, pick: Pick) -> Option<Ql>;   // what take_as would, changing nothing
 }
 pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
@@ -964,10 +968,20 @@ impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&s
 The pantry (0217) is no second store: its stacks are in `stacks` too, and only take no slot.
 `Content::in_pantry(item)` says which those are, from the content and never from a save.
 
+A save writes a stack's bands only when its units aren't all in the band of its average, so one from
+before ticket 0380 loads with each stack in that band and hashes as it did.
+
+`PlaySettings.picks` keeps, by action, which units it takes (`SettingCmd::Pick`; `Best` where nothing
+is kept). `Plan.takes` says it for each input (`Take.pick`), and a completion takes just those. With
+`Only(band)` what lacks is `Refusal::NoInputsIn` or `NoneIn`, and the work stops with
+`OutOfInputsIn` or `OutOfAnyIn`. Loads, upgrades and their forecast follow it; bait, prayers and
+bringing a worn thing back take the worst (`Bank::pick_plainest`).
+
 Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`), else the
-highest QL (then lowest `ItemId`). An input that doesn't stack (a tool's head) takes the instances of
-the highest QL, then the lowest `InstanceId`: never one that is locked, worn, worked on or
-the tool in hand; a failure uses up the worst of them first. A full bank stops gathering with `Stopped { BankFull }`.
+one whose units, taken as the action picks, are of the highest QL (the lowest with the worst first;
+then lowest `ItemId`). An input that doesn't stack (a tool's head) takes instances in the same order,
+then the lowest `InstanceId`: never one that is locked, worn, worked on or
+the tool in hand; a failure uses up the last of them first. A full bank stops gathering with `Stopped { BankFull }`.
 
 ### 10.2 Modifiers (`mods.rs`)
 

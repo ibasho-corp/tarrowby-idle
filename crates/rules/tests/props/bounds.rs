@@ -5,7 +5,7 @@
 //! any sequence of puts and takes.
 
 use proptest::prelude::*;
-use rules::state::Stack;
+use rules::state::{Pick, Stack};
 use rules::{Command, Pts, Ql, Sim};
 use shuyi_core::TurnRules;
 use shuyi_core::rng::SimRng;
@@ -59,41 +59,50 @@ proptest! {
 
     #[test]
     fn a_stacks_average_is_exact(
-        ops in proptest::collection::vec((any::<bool>(), 1u64..1_000, 10_000u32..=1_000_000), 1..60),
+        ops in proptest::collection::vec((0u8..12, 1u64..1_000, 10_000u32..=1_000_000), 1..60),
     ) {
         let mut stack = Stack::default();
         // The sum put in, split between what was taken and what stays.
         let (mut put, mut taken) = (0u64, 0u64);
-        let (mut lo, mut hi) = (u32::MAX, 0u32);
-        let mut puts_only = true;
         let mut rng = SimRng::new(1);
-        for (is_put, n, q) in ops {
-            if is_put || stack.count == 0 {
+        for (op, n, q) in ops {
+            let pick = match op {
+                0..=5 => None,
+                6 | 7 => Some(Pick::Best),
+                8 | 9 => Some(Pick::Worst),
+                _ => Some(Pick::Only(Ql(q).band())),
+            };
+            let Some(pick) = pick else {
                 stack.put(n, Ql(q));
                 put += n * u64::from(q);
-                lo = lo.min(q);
-                hi = hi.max(q);
-                if puts_only {
+                if taken == 0 {
                     prop_assert_eq!(stack.ql(), Ql(u32::try_from(put / stack.count).unwrap()));
                 }
-            } else {
-                puts_only = false;
-                let n = 1 + u64::from(rng.next_u32()) % stack.count;
-                let (count, sum) = (stack.count, stack.ql_sum);
-                let ql = stack.take(n);
-                let share = sum - stack.ql_sum;
-                taken += share;
-                prop_assert_eq!(ql, Ql(u32::try_from(share / n).unwrap()));
-                if stack.count > 0 {
-                    // The proportional share, floored once: what stays keeps
-                    // the remainder.
-                    prop_assert_eq!(share, u64::try_from(u128::from(sum) * u128::from(n) / u128::from(count)).unwrap());
-                }
+                continue;
+            };
+            let may = stack.count_of(pick);
+            let n = u64::from(rng.next_u32()) % (may + 1);
+            let before = stack;
+            let said = stack.peek(n, pick);
+            let lot = stack.take_as(n, pick);
+            taken += lot.ql_sum;
+            prop_assert_eq!((lot.count, Some(lot.ql())), (n, said));
+            prop_assert_eq!(stack.count + n, before.count);
+            // A band is touched only once those before it are empty.
+            let left = pick.bands().map(|band| (before.band(band), stack.band(band)));
+            let left: Vec<_> = left.collect();
+            for pair in left.windows(2) {
+                prop_assert!(pair[0].1.count == 0 || pair[1].0 == pair[1].1, "{:?}", pair);
             }
             prop_assert_eq!(taken + stack.ql_sum, put, "the sum drifted");
-            if stack.count > 0 {
-                prop_assert!((lo..=hi).contains(&stack.ql().0), "{:?} outside {}..={}", stack, lo, hi);
+            let (mut count, mut sum) = (0, 0);
+            for (band, lot) in stack.bands() {
+                prop_assert_eq!(lot.ql().band(), band, "a band left its place");
+                count += lot.count;
+                sum += lot.ql_sum;
             }
+            prop_assert_eq!((count, sum), (stack.count, stack.ql_sum));
+            prop_assert_eq!(Stack::of_rows(count, sum, &stack.rows()), stack);
         }
     }
 }

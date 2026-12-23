@@ -324,3 +324,32 @@ fn a_fresh_worlds_view_is_its_golden() {
     });
     assert_eq!(text, golden.replace("\r\n", "\n"));
 }
+
+/// Ticket 0384: the pointer on the purse, or on a price, names each coin.
+#[test]
+fn a_price_under_the_pointer_names_its_coins() {
+    use game::view::header::{COINS, price_item};
+    let mut h = shell();
+    let words = |h: &H| -> Vec<String> {
+        let runs = h.game().buffer().texts();
+        runs.iter().map(|run| run.text.clone()).collect()
+    };
+    let named = |h: &H, text: &str| words(h).iter().any(|w| w.contains(text));
+    let copper = view(&h).header.copper;
+    assert!((100..10_000).contains(&copper) && copper.is_multiple_of(100));
+    assert!(!named(&h, "silver"));
+    let (x, y) = hit_px(&h, widget::HEADER, COINS).expect("the purse");
+    h.point(x, y);
+    h.steps(1);
+    assert!(named(&h, &format!("{} silver", copper / 100)));
+    assert!(named(&h, "100 copper make 1 silver"));
+    // The bank's total: the pointer on its price.
+    click_hit(&mut h, widget::SIDEBAR, 0);
+    assert_eq!(view(&h).header.page, "bank");
+    let hits = h.game().buffer().hits();
+    let mut prices = hits.iter().filter(|hit| hit.item >= price_item(0).unwrap());
+    let at = prices.next().expect("a price in the bank").rect;
+    h.point(at.x + at.w / 2, at.y + at.h / 2);
+    h.steps(1);
+    assert!(named(&h, "copper"));
+}

@@ -201,12 +201,12 @@ branches. Every other skill has work that trains it.
 | Devotion | Prayer, Channeling |
 | Fighting | Onslaught, Footwork, Guard |
 | Shields | Shield blows |
-| Knives | Carving knife, Skinning knife |
+| Butchering | Carving knife, Skinning knife |
 | Thievery | Lockpicking, Stealing, Traps |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Climbing,
-Tracking, Mapmaking, **Roadbuilding**, Pottery, Ropemaking, Butchering,
-Meditation, Bare hands, Axes, Swords, Hammers, Polearms, Archery, **Ghost
+Tracking, Mapmaking, **Roadbuilding**, Pottery, Ropemaking,
+Meditation, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
 Hunting**, **Storytelling** and the tools' skills (Hammer, Pickaxe,
 Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
 
@@ -325,7 +325,7 @@ in 8 groups**. A page appears once one of its skills has an unlocked action.
 | Crafting | Carpentry (+ Joinery, Boatbuilding), Bowcraft (Bowyery, Fletching), Smithing (Smithing and Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing), Tailoring (Cloth, Leather), Apothecary (Remedies, Dyes and salves, Healing, First aid) |
 | Kitchen | Cooking (Hot food, Baking, Beverages, Dairy, Milling), Butchery |
 | Husbandry | Farming (+ Gardening), Ranch (Livestock, Milking, Taming) |
-| Combat | Combat (Fighting and its modes), Arms (8 weapon, knife and shield skills), Archery, **Ghost Hunting**, Thievery |
+| Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
 | Character | Character (characteristics, the skill tree, Talents), Tools (tool skills), **Storytelling** |
 

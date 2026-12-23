@@ -20,6 +20,8 @@ use shuyi::ui::frame::{Blend, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
 
 use super::art::MARKS;
 use super::space::{BUTTON, S2, S3, TAB};
+use crate::view::header::LINK;
+
 use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
 
 /// Console pixels to an art pixel.
@@ -353,6 +355,44 @@ impl<'a> Kit<'a> {
         self.letters(face, text, (x, y), ink, Cast::Outlined)
     }
 
+    /// Words that are a click, `text` in `ink` from `(x, y)`: a small arrow
+    /// after them says so, no box and no line under them. Says where the arrow
+    /// ends. The hit is the caller's: the whole row they are in.
+    pub fn link(&mut self, face: Face, text: &str, (x, y): (i32, i32), ink: Ink) -> i32 {
+        let end = self.text(face, text, x, y, ink) + LINK_GAP;
+        let middle = (y + self.line_height(face) / 2 + 1) & !1;
+        for (n, half) in (0..).zip([5, 3, 1]) {
+            let bar = Rect::new(end + 2 * n, middle - half, 2, 2 * half);
+            self.fill(bar, ink);
+        }
+        end + 6
+    }
+
+    /// The `BUTTON` hit `item` of a link: `at`, the whole row it is in, which
+    /// lights a little under the pointer.
+    pub fn link_hit(&mut self, at: PxRect, item: u32) {
+        self.buf.hit(at, widget::HEADER, LINK);
+        self.buf.hit(at, widget::BUTTON, item);
+    }
+
+    /// How wide [`Kit::link`] is.
+    pub fn link_width(&self, face: Face, text: &str) -> i32 {
+        self.width(face, text) + LINK_GAP + 6
+    }
+
+    /// The mark of what is missing, at the top right corner of a tray over
+    /// `r`: a small red tab with a bar and a dot, told by its shape too.
+    pub fn lack(&mut self, r: PxRect) {
+        let at = Rect::new(r.x + r.w - 12, r.y - 2, 14, 18);
+        self.fill(at, Ink::Shade);
+        self.fill(
+            Rect::new(at.x + 2, at.y + 2, at.w - 4, at.h - 4),
+            Ink::Wound3,
+        );
+        self.fill(Rect::new(at.x + 6, at.y + 4, 2, 6), Ink::Parchment);
+        self.fill(Rect::new(at.x + 6, at.y + 12, 2, 2), Ink::Parchment);
+    }
+
     /// `text` as wide as `width` at most, an ellipsis where it is cut.
     pub fn fitted(&self, face: Face, text: &str, width: i32) -> String {
         if self.width(face, text) <= width {
@@ -604,18 +644,20 @@ impl<'a> Kit<'a> {
     }
 
     /// `copper` coins from `x` in the line `r`'s middle, each kind's count and
-    /// its coin: gold, silver, copper, bigger the more it is worth.
+    /// its coin: gold, silver, copper, bigger the more it is worth, each count
+    /// in its metal's tint. What can't be paid, or is spent, is all in `ink`.
     /// None of any is no copper. Says where they end.
     pub fn coins(&mut self, face: Face, copper: u64, (x, y): (i32, i32), ink: Ink) -> i32 {
         let mut at = x;
         let line = self.line_height(face);
-        for (n, (count, side, coin)) in purse(copper).into_iter().enumerate() {
+        for (n, (count, metal)) in purse(copper).into_iter().enumerate() {
             if n > 0 {
                 at += S2;
             }
+            let ink = metal.count_ink(ink);
             at = self.text(face, &count.to_string(), at, y, ink) + 3;
-            let top = y + (line - side) / 2 + 1;
-            self.coin(at, top, side, coin);
+            let side = metal.side();
+            self.coin(at, y + (line - side) / 2 + 1, metal);
             at += side;
         }
         at
@@ -624,8 +666,9 @@ impl<'a> Kit<'a> {
     /// A copper coin alone at `x` in a line of `face` from `y`; says where it
     /// ends.
     pub fn copper_coin(&mut self, face: Face, x: i32, y: i32) -> i32 {
-        let (_, side, inks) = purse(1)[0];
-        self.coin(x, y + (self.line_height(face) - side) / 2 + 1, side, inks);
+        let side = Metal::Copper.side();
+        let top = y + (self.line_height(face) - side) / 2 + 1;
+        self.coin(x, top, Metal::Copper);
         x + side
     }
 
@@ -633,36 +676,35 @@ impl<'a> Kit<'a> {
     pub fn coins_width(&self, face: Face, copper: u64) -> i32 {
         let kinds = purse(copper);
         let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
-        let each = |&(count, side, _): &(u64, i32, [Ink; 3])| {
-            self.width(face, &count.to_string()) + 3 + side
-        };
+        let each =
+            |(count, metal): &(u64, Metal)| self.width(face, &count.to_string()) + 3 + metal.side();
         kinds.iter().map(each).sum::<i32>() + gaps * S2
     }
 
-    /// A coin `side` across from `(x, y)`, its inks light to dark: round, on
-    /// the art's pixels, with a lit edge and a shaded one.
-    fn coin(&mut self, x: i32, y: i32, side: i32, [light, face, dark]: [Ink; 3]) {
-        let mut round = |inset: i32, ink: Ink| {
-            let (at, to) = (inset, side - inset);
-            for (cut, from, end) in [(4, at, at + 2), (2, at + 2, at + 4), (0, at + 4, to - 4)] {
-                let w = to - at - 2 * cut;
-                self.fill(Rect::new(x + at + cut, y + from, w, end - from), ink);
+    /// A coin of `metal` from `(x, y)`, on the art's pixels: copper small with
+    /// a square hole, silver larger with a bar, gold round and large with a
+    /// cross. Shape and mark tell them apart as well as colour.
+    pub fn coin(&mut self, x: i32, y: i32, metal: Metal) {
+        let [light, face, dark] = metal.inks();
+        for (row, line) in (0..).zip(metal.shape()) {
+            let mut from = 0;
+            // Runs of one ink are one rectangle.
+            for run in line.as_bytes().chunk_by(|a, b| a == b) {
+                let wide = i32::try_from(run.len()).unwrap_or(0);
+                let ink = match run[0] {
+                    b'o' => Some(Ink::Shade),
+                    b'l' => Some(light),
+                    b'f' => Some(face),
+                    b'd' => Some(dark),
+                    _ => None,
+                };
+                if let Some(ink) = ink {
+                    let at = Rect::new(x + 2 * from, y + 2 * row, 2 * wide, 2);
+                    self.fill(at, ink);
+                }
+                from += wide;
             }
-            for (cut, from) in [(2, to - 4), (4, to - 2)] {
-                let w = to - at - 2 * cut;
-                self.fill(Rect::new(x + at + cut, y + from, w, 2), ink);
-            }
-        };
-        round(0, Ink::Shade);
-        round(2, face);
-        let mid = side / 4 * 2;
-        self.fill(Rect::new(x + 6, y + 2, side - 12, 2), light);
-        self.fill(Rect::new(x + 2, y + 6, 2, side - 12), light);
-        self.fill(Rect::new(x + 4, y + 4, 2, 2), light);
-        self.fill(Rect::new(x + 6, y + side - 4, side - 12, 2), dark);
-        self.fill(Rect::new(x + side - 4, y + 6, 2, side - 12), dark);
-        self.fill(Rect::new(x + side - 6, y + side - 6, 2, 2), dark);
-        self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
+        }
     }
 
     /// A small padlock, 14 by 18 from `(x, y)` at `zoom` 1.
@@ -1128,35 +1170,112 @@ pub struct Portrait<'a> {
     pub spent: bool,
 }
 
-/// `copper` coins by kind, the largest first: how many, how wide its coin is
-/// and its inks; one copper's when there is none.
-fn purse(copper: u64) -> Vec<(u64, i32, [Ink; 3])> {
+/// What a coin is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Metal {
+    /// Worth a hundred silver ones.
+    Gold,
+    /// Worth a hundred copper ones.
+    Silver,
+    /// The smallest.
+    Copper,
+}
+
+impl Metal {
+    /// How far across its coin is.
+    fn side(self) -> i32 {
+        2 * i32::try_from(self.shape().len()).unwrap_or(0)
+    }
+
+    /// Its light, its face and its shaded side.
+    const fn inks(self) -> [Ink; 3] {
+        match self {
+            Metal::Gold => [Ink::HeatTip, Ink::CoinGoldFace, Ink::CoinGoldDark],
+            Metal::Silver => [Ink::Parchment, Ink::CoinSilverFace, Ink::CoinSilverDark],
+            Metal::Copper => [Ink::Glint, Ink::CoinCopperFace, Ink::CoinCopperDark],
+        }
+    }
+
+    /// What its count is written in where other prices are in `ink`: its own
+    /// tint, but `ink` for what can't be paid or is locked.
+    const fn count_ink(self, ink: Ink) -> Ink {
+        match (ink, self) {
+            (Ink::Danger | Ink::ScriptDanger | Ink::Dim | Ink::Ash, _) => ink,
+            (_, Metal::Gold) if on_vellum(ink) => Ink::ScriptGold,
+            (_, Metal::Silver) if on_vellum(ink) => Ink::ScriptSilver,
+            (_, Metal::Copper) if on_vellum(ink) => Ink::ScriptCopper,
+            (_, Metal::Gold) => Ink::CoinGold,
+            (_, Metal::Silver) => Ink::CoinSilver,
+            (_, Metal::Copper) => Ink::CoinCopper,
+        }
+    }
+
+    /// Its coin, a letter for each of the art's pixels: outline, light, face,
+    /// dark.
+    // check-text: not player text, a small picture
+    const fn shape(self) -> &'static [&'static str] {
+        match self {
+            Metal::Gold => &[
+                "..oooooo..",
+                ".ollllffo.",
+                "ollfddffdo",
+                "olffddffdo",
+                "olddddddfo",
+                "olddddddfo",
+                "olffddffdo",
+                "offfddffdo",
+                ".offffddo.",
+                "..oooooo..",
+            ],
+            Metal::Silver => &[
+                "..ooooo..",
+                ".ollllfo.",
+                "ollfdfffo",
+                "olffdffdo",
+                "olffdffdo",
+                "olffdffdo",
+                "offfdffdo",
+                ".offdddo.",
+                "..ooooo..",
+            ],
+            Metal::Copper => &[
+                "..oooo..", ".ollffo.", "olffffdo", "offoofdo", "offoofdo", "offffddo", ".offddo.",
+                "..oooo..",
+            ],
+        }
+    }
+}
+
+/// `copper` coins by metal, the dearest first, without those there are none
+/// of; no copper for none at all.
+fn purse(copper: u64) -> Vec<(u64, Metal)> {
     const STEP: u64 = crate::fmt::COIN_STEP;
     let kinds = [
-        (
-            copper / (STEP * STEP),
-            20,
-            [Ink::HeatTip, Ink::QlGold, Ink::Button],
-        ),
-        (
-            copper / STEP % STEP,
-            18,
-            [Ink::HeatTip, Ink::QlBlue, Ink::Edge],
-        ),
-        (copper % STEP, 16, [Ink::Glint, Ink::Button, Ink::Heat4]),
+        (copper / (STEP * STEP), Metal::Gold),
+        (copper / STEP % STEP, Metal::Silver),
+        (copper % STEP, Metal::Copper),
     ];
-    let mut shown: Vec<_> = kinds.into_iter().filter(|&(n, ..)| n > 0).collect();
+    let mut shown: Vec<_> = kinds.into_iter().filter(|&(n, _)| n > 0).collect();
     if shown.is_empty() {
         shown.push(kinds[2]);
     }
     shown
 }
 
+/// Between a link's words and its arrow.
+const LINK_GAP: i32 = 6;
+
 /// Whether `ink` is one of vellum's.
 const fn on_vellum(ink: Ink) -> bool {
     matches!(
         ink,
-        Ink::Script | Ink::ScriptDim | Ink::ScriptCoin | Ink::ScriptDanger
+        Ink::Script
+            | Ink::ScriptDim
+            | Ink::ScriptCoin
+            | Ink::ScriptDanger
+            | Ink::ScriptGold
+            | Ink::ScriptSilver
+            | Ink::ScriptCopper
     )
 }
 

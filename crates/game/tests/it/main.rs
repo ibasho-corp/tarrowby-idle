@@ -15,6 +15,7 @@ mod names;
 mod opening;
 mod pages;
 mod picture;
+mod quality;
 mod recovery;
 mod saving;
 mod sheets;

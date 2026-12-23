@@ -141,7 +141,7 @@ turns into a slow loop of fight, retreat, heal, not a death spiral.
 | Head | High | Cloth tailoring, Leatherworking, Armoursmithing |
 | Torso, Arms, Hands | Mid | same |
 | Legs, Feet | Low | same |
-| Main hand | | weapon (any weapon group), or a tool used as a weapon (hatchet, carving knife) |
+| Main hand | | weapon (any weapon group), or a hatchet. A carving or skinning knife is a tool and no weapon (Nick, 2026-12-23, ticket 0382) |
 | Off hand | | shield (one skill, Shields) |
 | Neck, 2 rings | | Jewelry making (Breadth phase) |
 
@@ -163,12 +163,11 @@ shield, both in hand from the start, QL 10 like the starting tools.
 
 | Thing | Damage | Swing | Damage a second | Skill |
 |---|---|---|---|---|
-| Carving knife | 1-3 | 2.0 s | 1.0 | Carving knife |
 | Hatchet | 2-6 | 3.0 s | 1.3 | Axes |
 | **Shortsword** | 2-6 | 2.4 s | 1.7 | Swords |
 | Basic sword | 1-5 | 2.4 s | 1.3 | Swords |
 
-(Before quality, which all four share: ×0.6 at QL 10.) [tune]
+(Before quality, which all three share: ×0.6 at QL 10.) [tune]
 
 - What is in hand is used, and isn't sold while it is. With nothing in a hand,
   the best thing owned for it is used, as tools are. The Arms page puts

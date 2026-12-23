@@ -133,3 +133,33 @@ fn every_prop_and_pose_has_its_picture_and_its_letter() {
         }
     });
 }
+
+/// What goes in the basket is over the middle of it when it is let go, and
+/// falls down its middle (ticket 0382).
+#[test]
+fn what_is_picked_drops_into_the_middle_of_the_basket() {
+    let mut baskets = 0;
+    each_motion(|work| {
+        let (length, _) = work.motion.script();
+        let falls = (0..u64::try_from(length).unwrap()).filter_map(|t| {
+            let bits = scene(work, t);
+            let basket = |b: &Bit<'_>| b.what == What::Prop("basket.back");
+            let at = bits.iter().position(basket)?;
+            let front = bits
+                .iter()
+                .rposition(|b| b.what == What::Prop("basket.front"))?;
+            // Hidden behind the rim: it is going in.
+            let thing = bits[at..front].iter().rfind(|b| {
+                matches!(b.what, What::Icon(_)) && b.shown[3] > bits[at].y && b.shown[3] < FAR
+            })?;
+            (thing.y > bits[at].y).then_some((thing.x, bits[at].x))
+        });
+        let falls: Vec<_> = falls.collect();
+        if let Some(&(x, middle)) = falls.last() {
+            baskets += 1;
+            // A leap may be a pixel short of its end on its last tick.
+            assert!((x - middle).abs() <= 1, "{:?}: {x}", work.motion);
+        }
+    });
+    assert!(baskets > 0);
+}

@@ -2,7 +2,10 @@
 //! the pointer, in words. It names no key (ADR-0011); over nothing to
 //! click it is empty.
 
+use crate::pages::PlanView;
+use crate::pages::bank::BAND;
 use crate::pages::kitchen::{IngredientView, KitchenView};
+use crate::pages::picks;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
@@ -13,6 +16,12 @@ use crate::text::Text;
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
 use crate::view::sidebar::RowKind;
 use crate::view::{HoverRef, PageView, ShellView};
+
+/// The button of which quality a craft uses.
+const PICK: HoverRef = HoverRef {
+    widget: widget::BUTTON.0,
+    item: picks::ITEM,
+};
 
 /// The hint of `view`'s frame for what the pointer is over.
 pub fn of(view: &ShellView, text: &Text<'_>) -> String {
@@ -58,10 +67,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             match cards.cards.get(item) {
                 Some(card) if card.active => "hint.stop",
                 Some(card) if card.locked.is_some() => "hint.locked",
-                Some(card) => {
-                    let gives = &card.plan.familiarity.gives;
-                    return ctx.text_with("hint.start", &[("gives", gives)]);
-                }
+                Some(card) => return start(&card.plan, text),
                 None => return String::new(),
             }
         }
@@ -119,9 +125,36 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     text.get(key)
 }
 
+/// The hint of a card whose work can start: when its skill reaches the next
+/// level at it, and what trying again and again comes to.
+fn start(plan: &PlanView, text: &Text<'_>) -> String {
+    let gives = &plan.familiarity.gives;
+    if plan.next_level.is_empty() {
+        return text.ctx().text_with("hint.start", &[("gives", gives)]);
+    }
+    let next = &plan.next_level;
+    text.ctx()
+        .text_with("hint.start_next", &[("next", next), ("gives", gives)])
+}
+
 /// The hint of what is `over` on `page`, where the page has its own words.
 fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
     match page {
+        _ if over == PICK && matches!(page, PageView::Workbench(_) | PageView::Upgrade(_)) => {
+            Some(text.get("hint.pick"))
+        }
+        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item >= BAND => {
+            let bands = bank.detail.iter().flat_map(|d| &d.bands);
+            let mut on = bands.filter(|b| BAND + u32::from(b.band) == over.item);
+            let lit = on.next()?.lit;
+            // check-text: not player text, text keys
+            Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
+        }
+        PageView::Workbench(bench) if (over.widget, over.item) == (widget::BUTTON.0, 0) => {
+            let next = &bench.detail.as_ref()?.plan.next_level;
+            let words = || text.ctx().text_with("hint.recipe_next", &[("next", next)]);
+            (!next.is_empty()).then(words)
+        }
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),

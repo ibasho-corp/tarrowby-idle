@@ -87,6 +87,7 @@
             ql_text: "Quality 2.84-4.74",
             ql_span: "2.84-4.74",
             gain_per_hour: "+10.669061/h",
+            next_level: "Level 2 in 5m 39s",
             gain: "+10.66",
             made_per_hour: "1.9K/h",
             made: "1.9K",
@@ -152,6 +153,11 @@
                 source: None,
             ),
         ],
+        pick: Some((
+            label: "Best first",
+            chosen: false,
+            menu: [],
+        )),
         station: None,
         uses: [],
         makes: [

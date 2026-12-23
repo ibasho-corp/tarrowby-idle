@@ -12,7 +12,7 @@ pub mod activity;
 pub mod bank;
 
 pub use activity::{Activity, ImproveStep, Until, Work};
-pub use bank::{Bank, Instance, Pass, Rarity, Stack, StackKey};
+pub use bank::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey};
 
 use crate::away::AwayRun;
 use crate::content::Content;
@@ -274,9 +274,19 @@ pub struct PlaySettings {
     /// best as it works unless the player says no.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_upkeep: bool,
+    /// Which units an action takes first, where the player said: the best
+    /// where not.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub picks: BTreeMap<ActionId, Pick>,
 }
 
 impl PlaySettings {
+    /// Which units of the bank's `action` takes first.
+    #[must_use]
+    pub fn pick(&self, action: ActionId) -> Pick {
+        self.picks.get(&action).copied().unwrap_or_default()
+    }
+
     /// The stack pinned for `action`'s input of `tag`.
     #[must_use]
     pub fn pin(&self, action: ActionId, tag: TagId) -> Option<StackKey> {

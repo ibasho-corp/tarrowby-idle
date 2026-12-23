@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
 use crate::state::{Rarity, StackKey};
-use crate::units::{Pts, Ql, Steps};
+use crate::units::{Band, Pts, Ql, Steps};
 use crate::{
     combat, farm, ghosts, grove, medicine, pets, projects, ranch, roads, shelf, tales, tracks,
     veins,
@@ -199,6 +199,10 @@ pub enum StopReason {
     OutOfInputs(ItemId),
     /// An input that takes any of a kind ran out.
     OutOfAny(TagId),
+    /// An input ran out in the one quality band the action takes.
+    OutOfInputsIn(ItemId, Band),
+    /// An input that takes any of a kind ran out in that band.
+    OutOfAnyIn(TagId, Band),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
     /// Its `Until` was met.

@@ -12,10 +12,10 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row, tip};
-use super::live;
 use super::scroll::height;
 use super::work::{self, Work};
 use super::workbench::halves;
+use super::{live, picks};
 use crate::pages::upgrade::{
     Aim, FootView, StepState, StepView, ThingRow, UpgradeDetail, UpgradeView, item,
 };
@@ -96,6 +96,9 @@ pub fn paint(
     foot(skin, d, leather, look, buf);
     // After it: the work's light falls on the leather, not on the sheet.
     paint_sheet(skin, view, d, sheet, look, buf);
+    if let Some(pick) = &d.pick {
+        picks::menu(&mut Kit::new(skin, look, buf), pick, r);
+    }
 }
 
 /// The thing `row` over `r`, the list's `item`.
@@ -201,7 +204,12 @@ fn paint_sheet(
         let at = Rect::new(tray.x + n * wide, y + S2, wide, 0);
         step(&mut kit, view, d.restoring, at, hit);
     }
-    let pass = kit.fitted(Face::Note, &d.pass, right - tray.x);
+    let mut wide = right - tray.x;
+    if let Some(pick) = &d.pick {
+        picks::button(&mut kit, pick, (right, r.y + r.h - 38));
+        wide -= 170;
+    }
+    let pass = kit.fitted(Face::Note, &d.pass, wide);
     kit.text(Face::Note, &pass, tray.x, r.y + r.h - 34, Ink::ScriptDim);
 }
 
@@ -218,6 +226,9 @@ fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect, hit: u32) {
         (false, false) => Rim::Common,
     };
     kit.item(&step.icon.id, step.missing, tray, rim);
+    if step.missing {
+        kit.lack(tray);
+    }
     let x = tray.x + STEP + 6;
     let w = r.w - STEP - 6;
     if step.state == StepState::Done {
@@ -226,19 +237,16 @@ fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect, hit: u32) {
     let name = kit.fitted(Face::Note, &step.name, w);
     kit.text(Face::Note, &name, x, r.y + 6, Ink::Script);
     kit.text(Face::Note, &step.chance, x, r.y + 28, Ink::ScriptDim);
-    let ink = if step.missing {
-        Ink::ScriptDanger
-    } else {
-        Ink::ScriptDim
-    };
     let y = r.y + STEP + S2;
-    let uses = kit.fitted(Face::Note, &step.uses, r.w - S2);
-    let end = kit.text(Face::Note, &uses, r.x, y, ink);
-    if step.source.is_some() {
-        // Underlined: a click goes where it is had.
-        kit.fill(Rect::new(r.x, y + 18, end - r.x, 1), ink);
+    if step.source.is_none() {
+        let uses = kit.fitted(Face::Note, &step.uses, r.w - S2);
+        kit.text(Face::Note, &uses, r.x, y, Ink::ScriptDim);
+    } else {
+        // A click on it goes where it is had.
+        let uses = kit.fitted(Face::Note, &step.uses, r.w - S3 - S1);
+        kit.link(Face::Note, &uses, (r.x, y), Ink::Script);
         let at = Rect::new(r.x, r.y, r.w - S1, STEP + S4 + S1);
-        kit.buf.hit(at, widget::BUTTON, hit);
+        kit.link_hit(at, hit);
     }
 }
 
@@ -332,14 +340,18 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         return;
     }
     let mut low = middle + 2;
-    for line in kit.lines(Face::Note, second, wide).iter().take(2) {
+    let lines = kit.lines(Face::Note, second, wide - S3);
+    let last = lines.len().min(2);
+    for (n, line) in (1..).zip(lines.iter().take(2)) {
         let ink = ink(warns[1], Ink::Tan);
-        let end = kit.text(Face::Note, line, left, low, ink);
-        if source.is_some() {
-            // Underlined: a click goes where it is had.
-            kit.fill(Rect::new(left, low + 18, end - left, 1), ink);
-            let at = Rect::new(left, low, end - left, 20);
-            kit.buf.hit(at, widget::BUTTON, item::SOURCE);
+        if source.is_some() && n == last {
+            // A click on it goes where it is had.
+            kit.link(Face::Note, line, (left, low), Ink::Parchment);
+            let first = low - i32::from(n == 2) * kit.line_height(Face::Note);
+            let at = Rect::new(left - S1, first, wide, low + 20 - first);
+            kit.link_hit(at, item::SOURCE);
+        } else {
+            kit.text(Face::Note, line, left, low, ink);
         }
         low += kit.line_height(Face::Note);
     }

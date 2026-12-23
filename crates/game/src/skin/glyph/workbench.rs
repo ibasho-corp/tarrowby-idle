@@ -16,9 +16,9 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row, tip};
-use super::live;
 use super::scroll::height;
 use super::work::{self, Work};
+use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
@@ -168,6 +168,9 @@ pub fn paint(
         // After it: the work's light falls on the leather, not on the sheet.
         paint_sheet(skin, view, d, sheet, look, buf);
     }
+    if let Some(pick) = view.detail.as_ref().and_then(|d| d.pick.as_ref()) {
+        picks::menu(&mut Kit::new(skin, look, buf), pick, detail.px());
+    }
     if let Some(menu) = view.filters.as_ref().and_then(|f| f.menu.as_ref()) {
         paint_menu(&mut Kit::new(skin, look, buf), menu, left.px());
     }
@@ -224,23 +227,27 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>
         let at = Rect::new(r.x + (r.w - w) / 4 * 2, at.y + S4 + S3, w, BUTTON);
         kit.button(clear, at, Press::Quiet, (widget::BUTTON, item::CLEAR));
     } else {
-        // Underlined, as every word that is a click.
-        let w = kit.width(Face::Note, clear);
-        let at = Rect::new(foot.x + foot.w - w - S2, foot.y, w, foot.h);
-        kit.text(Face::Note, clear, at.x, y, Ink::Tan);
-        kit.fill(Rect::new(at.x, at.y + at.h - 2, w, 1), Ink::Tan);
+        let w = kit.width(Face::Note, clear) + 2 * S2;
+        let at = Rect::new(foot.x + foot.w - w - S2, foot.y - 2, w, foot.h + S1);
+        kit.tag(at, false);
+        kit.text(
+            Face::Note,
+            clear,
+            at.x + S2,
+            kit.middle(Face::Note, at),
+            Ink::Tan,
+        );
         kit.buf.hit(at, widget::BUTTON, item::CLEAR);
     }
 }
 
-/// How many recipes are still to find, from the left of `r`, underlined: a
-/// click goes to where they are found.
+/// How many recipes are still to find, from the left of `r`: a click goes to
+/// where they are found.
 fn paint_to_find(kit: &mut Kit<'_>, words: &str, r: PxRect) {
-    let at = Rect::new(r.x, r.y, kit.width(Face::Note, words), r.h);
+    let at = Rect::new(r.x, r.y, kit.link_width(Face::Note, words), r.h);
     let y = kit.middle(Face::Note, at);
-    kit.text(Face::Note, words, at.x, y, Ink::Copper);
-    kit.fill(Rect::new(at.x, at.y + at.h - 2, at.w, 1), Ink::Copper);
-    kit.buf.hit(at, widget::BUTTON, item::TO_FIND);
+    kit.link(Face::Note, words, (at.x, y), Ink::Parchment);
+    kit.link_hit(at, item::TO_FIND);
 }
 
 /// The open `menu` over the list in `r`, under its button.
@@ -285,9 +292,9 @@ fn paint_uses(kit: &mut Kit<'_>, title: &str, d: &RecipeDetail, r: PxRect) {
     for ((n, item), (icon, name, _)) in (0..fit).zip(USES..).zip(&d.uses) {
         let at = Rect::new(r.x, r.y + S4 + n * ROW, r.w, ROW);
         kit.icon(&icon.id, false, Rect::new(at.x + S3, at.y + S1, 32, 32));
-        let name = kit.fitted(Face::Body, name, at.w - 80);
+        let name = kit.fitted(Face::Body, name, at.w - 96);
         let y = kit.middle(Face::Body, at);
-        kit.text(Face::Body, &name, at.x + 68, y, Ink::Tan);
+        kit.link(Face::Body, &name, (at.x + 68, y), Ink::Tan);
         kit.buf.hit(at, widget::BUTTON, item);
     }
 }
@@ -552,6 +559,9 @@ enum Want {
 // check-text: not a data name, the view's words in the player's language
 fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRect) {
     kit.text(Face::Note, &view.takes, r.x, r.y + 2, Ink::ScriptDim);
+    if let Some(pick) = &d.pick {
+        picks::button(kit, pick, (r.x + r.w, r.y));
+    }
     let mut y = r.y + S4 + 1;
     let (side, gap) = input_size(trays(d));
     let x = r.x + side + 10;
@@ -565,17 +575,20 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
     let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, from: Want| {
         let missing = from != Want::Held;
         let rim = if missing { Rim::Empty } else { Rim::Common };
-        kit.item(icon, missing, Rect::new(r.x, y, side, side), rim);
+        let tray = Rect::new(r.x, y, side, side);
+        kit.item(icon, missing, tray, rim);
+        if missing {
+            kit.lack(tray);
+        }
         let mut end = right;
         if let Some((ql, band)) = ql {
             end -= kit.width(Face::Body, ql) + 22;
             kit.quality_in(Face::Body, band, ql, (end, y + words), Ink::Script);
         }
-        let ink = if missing {
-            Ink::ScriptDanger
-        } else {
-            Ink::Script
-        };
+        if one_line && missing {
+            // What lacks stands at its right.
+            end -= kit.link_width(Face::Note, low);
+        }
         // A long name beside its quality is written small, not cut.
         let room = end - x - S2;
         let (face, lower) = if kit.width(Face::Body, name) <= room {
@@ -584,24 +597,21 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             (Face::Note, 2)
         };
         let name = kit.fitted(face, name, room);
-        kit.text(face, &name, x, y + words + lower, ink);
-        let quiet = if missing { ink } else { Ink::ScriptDim };
+        kit.text(face, &name, x, y + words + lower, Ink::Script);
+        let quiet = if missing { Ink::Script } else { Ink::ScriptDim };
         // Under its name; in one line, right of it, and only of what lacks.
         let (from_x, under) = if one_line {
-            (right - kit.width(Face::Note, low), y + words + 1)
+            (right - kit.link_width(Face::Note, low), y + words + 1)
         } else {
             (x, y + words + 19)
         };
-        let end = if one_line && !missing {
-            right
-        } else {
-            kit.text(Face::Note, low, from_x, under, quiet)
-        };
         if let Want::From(n) = from {
-            // Underlined: a click goes where it is made.
-            kit.fill(Rect::new(from_x, under + 18, end - from_x, 1), ink);
-            let at = Rect::new(r.x, y, end.max(x + 60) - r.x, side);
-            kit.buf.hit(at, widget::BUTTON, n);
+            // A click on its row goes where it is made.
+            kit.link(Face::Note, low, (from_x, under), quiet);
+            let at = Rect::new(r.x - S1, y - 2, r.w + S1, side + S1);
+            kit.link_hit(at, n);
+        } else if missing || !one_line {
+            kit.text(Face::Note, low, from_x, under, quiet);
         }
         y += side + gap;
     };

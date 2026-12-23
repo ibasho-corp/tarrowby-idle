@@ -131,6 +131,8 @@ pub enum BenchMenu {
     Order,
     /// Which kind of ingredient.
     Uses,
+    /// Which quality the craft shown uses ([`super::picks`]).
+    Quality,
 }
 
 /// What the player asked of the workbenches' lists.

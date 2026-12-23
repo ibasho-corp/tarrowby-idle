@@ -11,9 +11,10 @@ use rules::content::{Content, ContentFile};
 use rules::event::{Discard, StopReason};
 use rules::gear::{self, GearCmd};
 use rules::projects::{self, ProjectCmd, ProjectEvent};
+use rules::settings::SettingCmd;
 use rules::shop::ShopCmd;
-use rules::state::{Activity, Until, Work};
-use rules::units::{Chance, Mult, Ql};
+use rules::state::{Activity, Pick, StackKey, Until, Work};
+use rules::units::{Band, Chance, Mult, Ql};
 use rules::{
     ActionId, Command, Event, InstanceId, ItemId, ProjectId, Refusal, Sim, VecSink, mods, records,
     save, work,
@@ -417,6 +418,49 @@ fn a_load_taken_out_early_gives_all_of_it_back() {
         &Command::Project(ProjectCmd::Unload { station, room: 0 }),
     );
     assert_eq!(sim.world.bank, before);
+}
+
+#[test]
+fn a_load_takes_the_quality_picked_and_gives_each_band_back() {
+    let mut sim = with_kiln();
+    for ql in [10, 50, 90] {
+        give(&mut sim, "clay", 3, ql);
+    }
+    let before = sim.world.bank.clone();
+    let action = action(&sim, "fire_urn");
+    let station = project(&sim, "kiln");
+    let clay = StackKey::common(item(&sim, "clay"));
+    let bands = |sim: &Sim| {
+        let stack = sim.world.bank.stack(clay).copied().unwrap_or_default();
+        [0, 2, 4].map(|b| stack.band(Band(b)).count)
+    };
+    let picks = [
+        (Pick::Best, 4, [3, 2, 0]),
+        (Pick::Worst, 4, [0, 2, 3]),
+        (Pick::Only(Band(2)), 3, [3, 0, 3]),
+    ];
+    for (pick, units, left) in picks {
+        run(
+            &mut sim,
+            &Command::Setting(SettingCmd::Pick { action, pick }),
+        );
+        let most = projects::most_units(&sim, action);
+        assert_eq!(most.min(4), units, "{pick:?}");
+        run(
+            &mut sim,
+            &Command::Project(ProjectCmd::Load { action, units: 4 }),
+        );
+        assert_eq!(bands(&sim), left, "{pick:?}");
+        run(
+            &mut sim,
+            &Command::Project(ProjectCmd::Unload { station, room: 0 }),
+        );
+        assert_eq!(sim.world.bank, before);
+    }
+    sim.world.bank.take_as(clay, 3, Pick::Only(Band(2)));
+    let load = Command::Project(ProjectCmd::Load { action, units: 0 });
+    let none = Refusal::NoInputsIn(clay.item, Band(2));
+    assert_eq!(sim.check(&load), Err(none));
 }
 
 #[test]

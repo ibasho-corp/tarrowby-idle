@@ -112,6 +112,52 @@ impl Ql {
     pub const fn sub_floor(self, by: Ql) -> Ql {
         Ql(self.0.saturating_sub(by.0))
     }
+
+    /// The band it is in.
+    #[must_use]
+    pub fn band(self) -> Band {
+        let above = Band::FROM.iter().skip(1).filter(|&&from| self >= from);
+        Band(u8::try_from(above.count()).unwrap_or(0))
+    }
+}
+
+/// How many quality bands there are.
+pub const BANDS: usize = 6;
+
+/// A quality band, 0 to 5: the steps quality is told apart by, in colour on
+/// the screens and in a stack of the bank.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct Band(pub u8);
+
+impl Band {
+    /// Every band, the worst first.
+    pub const ALL: [Band; BANDS] = [Band(0), Band(1), Band(2), Band(3), Band(4), Band(5)];
+    /// The least quality of each.
+    pub const FROM: [Ql; BANDS] = [
+        Ql(0),
+        Ql(20 * Ql::SCALE),
+        Ql(40 * Ql::SCALE),
+        Ql(60 * Ql::SCALE),
+        Ql(80 * Ql::SCALE),
+        Ql(95 * Ql::SCALE),
+    ];
+
+    /// Its place in [`Band::ALL`]: the last for a number past them.
+    #[must_use]
+    pub fn index(self) -> usize {
+        usize::from(self.0).min(BANDS - 1)
+    }
+
+    /// Its whole points of quality, from and to: `(20, 39)`, and `(95, 100)`.
+    #[must_use]
+    pub fn points(self) -> (u32, u32) {
+        let next = Band::FROM.get(self.index() + 1);
+        let to = next.map_or(100, |ql| ql.0 / Ql::SCALE - 1);
+        (Band::FROM[self.index()].0 / Ql::SCALE, to)
+    }
 }
 
 impl Wounds {

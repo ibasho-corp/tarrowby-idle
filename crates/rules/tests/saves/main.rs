@@ -243,6 +243,24 @@ fn a_save_from_before_gear_fights_as_it_did() {
     assert_eq!(rules::combat::shield(&content, &sim.world), None);
 }
 
+/// Ticket 0382: a thing worn that goes in no slot any more, as a carving knife
+/// did, is put away and can be sold; nothing else changes.
+#[test]
+fn a_worn_thing_that_is_no_gear_any_more_is_put_away() {
+    let content = fixtures::tiny();
+    let (mut sim, ..) = load(&content, include_str!("v1_fresh.ron"));
+    let slot = content.slots.get("main_hand").unwrap();
+    let saw = content.items.find("saw").unwrap().0;
+    let held = sim.world.bank.instances.iter().find(|(_, i)| i.item == saw);
+    let id = *held.unwrap().0;
+    sim.world.equipped.insert(slot, id);
+    let text = to_text(&sim, &made(&content), &SaveMeta::default());
+    let (back, ..) = load(&content, &text);
+    assert!(back.world.equipped.is_empty());
+    assert!(back.world.bank.instances.contains_key(&id));
+    assert!(!rules::bank_cmd::in_use(&back.world, id));
+}
+
 #[test]
 fn a_save_reads_through_a_value_as_migrations_will() {
     for (name, text, _) in FIXTURES {
@@ -425,6 +443,21 @@ fn many_records() -> rules::records::RecordsDto {
     }
 }
 
+/// The `i`th stack of a maxed save, with units in every quality band.
+fn maxed_stack(i: usize) -> StackDto {
+    StackDto {
+        item: format!("item_{:03}_lump_of_seryll", i / 4),
+        rarity: ["common", "rare", "supreme", "fantastic"][i % 4].to_owned(),
+        tier: 1,
+        count: u64::MAX / 1_000_000,
+        ql_sum: u64::MAX,
+        locked: true,
+        bands: (0..6)
+            .map(|band| (band, 99_999_999, 99_999_999_999))
+            .collect(),
+    }
+}
+
 #[test]
 fn a_rename_that_joins_two_skills_keeps_the_most_of_them() {
     // Both ids in one save, the old one sorting before the new (carpentry)
@@ -518,16 +551,7 @@ fn a_maxed_save_stays_under_512_kb() {
             .map(|i| (format!("action_{i:03}_forge_large_maul_head"), u32::MAX))
             .collect(),
         bank: BankDto {
-            stacks: (0..500)
-                .map(|i| StackDto {
-                    item: format!("item_{:03}_lump_of_seryll", i / 4),
-                    rarity: ["common", "rare", "supreme", "fantastic"][i % 4].to_owned(),
-                    tier: 1,
-                    count: u64::MAX / 1_000_000,
-                    ql_sum: u64::MAX,
-                    locked: true,
-                })
-                .collect(),
+            stacks: (0..500).map(maxed_stack).collect(),
             instances: (0..100)
                 .map(|i| InstanceDto {
                     id: u32::MAX - i,

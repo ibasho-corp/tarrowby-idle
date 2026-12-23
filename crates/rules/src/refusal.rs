@@ -3,7 +3,7 @@
 
 use crate::content::kinds::action::Req;
 use crate::ids::{ItemId, ProjectId, TagId, ToolKind};
-use crate::units::Coins;
+use crate::units::{Band, Coins};
 
 /// Why a command was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +18,10 @@ pub enum Refusal {
     NoInputs(ItemId),
     /// An input that takes any of a kind is missing.
     NoneOf(TagId),
+    /// An input is missing in the one quality band the action takes.
+    NoInputsIn(ItemId, Band),
+    /// An input that takes any of a kind is missing in that band.
+    NoneIn(TagId, Band),
     /// The station isn't built.
     NoStation(ProjectId),
     /// The action needs an item to work on.

@@ -18,7 +18,7 @@ use crate::event::{Event, Sink};
 use crate::ids::ItemId;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Stack, StackKey, World};
+use crate::state::{Activity, Pick, StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Chance, Dec, Mult, Ql, Steps};
 
@@ -234,10 +234,10 @@ fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal>
         return Err(Refusal::Unknown);
     };
     let world = &mut sim.world;
-    let Some(ql) = world.bank.stack(key).filter(|s| s.count > 0).map(Stack::ql) else {
+    if world.bank.count(key) == 0 {
         return Err(Refusal::NoInputs(key.item));
-    };
-    world.bank.take(key, 1);
+    }
+    let ql = world.bank.take(key, 1);
     world.body.meal = Some(Meal {
         item: key.item,
         ql,
@@ -260,14 +260,16 @@ pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<(Mult, StackKey)> = None;
     for (key, stack) in &world.bank.stacks {
-        let unfit = stack.count == 0 || stack.locked;
-        if unfit || !world.body.auto_eat.contains(&key.item) || used(key.item) {
+        let Some(ql) = stack.peek(1, Pick::Best).filter(|_| !stack.locked) else {
+            continue;
+        };
+        if !world.body.auto_eat.contains(&key.item) || used(key.item) {
             continue;
         }
         let Some(food) = &sim.content.items.get(key.item).food else {
             continue;
         };
-        let nourishing = nourishment(tuning, food, stack.ql());
+        let nourishing = nourishment(tuning, food, ql);
         if best.is_none_or(|(most, _)| nourishing > most) {
             best = Some((nourishing, *key));
         }

@@ -40,6 +40,21 @@
     // The empty part of a bar or a pip.
     "well": "#160e09",
 
+    // Coins: a number's tint, then the metal's face and its shaded side.
+    "coin_gold": "#ffd75e",
+    "coin_gold_face": "#f2c23c",
+    "coin_gold_dark": "#9a6416",
+    "coin_silver": "#dfe6ee",
+    "coin_silver_face": "#c2ccd6",
+    "coin_silver_dark": "#66727e",
+    "coin_copper": "#e0915f",
+    "coin_copper_face": "#b85c30",
+    "coin_copper_dark": "#6a2c14",
+    // The same numbers on vellum.
+    "script_gold": "#6a4700",
+    "script_silver": "#3f4a56",
+    "script_copper": "#84360f",
+
     // Text on vellum, and on a copper button.
     "script": "#2e1c10",
     "script_dim": "#5a3c22",
