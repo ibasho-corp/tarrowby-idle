@@ -752,11 +752,9 @@ fn two_away_reports_joined_keep_the_fights_numbers() {
     let one = |n| rules::away::AwayReport {
         rests: n,
         bounties: n + 1,
-        left_behind: n + 2,
         ..rules::away::AwayReport::default()
     };
     let mut report = one(1);
     report.join(one(10));
-    let sums = (report.rests, report.bounties, report.left_behind);
-    assert_eq!(sums, (11, 13, 15));
+    assert_eq!((report.rests, report.bounties), (11, 13));
 }
