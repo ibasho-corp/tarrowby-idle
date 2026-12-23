@@ -94,8 +94,8 @@ other can run in parallel sessions, each in its own git worktree.
 
 The **`work-ticket`** skill: branch `t<NNNN>-<slug>` → implement within
 scope → run the gates → fill in Completion notes → `git mv` to `done/` → PR
-titled `[NNNN] Title`. A PR stays under about 3,000 changed lines, so a
-ticket is planned at about 2,000 or fewer and split before coding if it
+titled `[NNNN] Title`. A PR stays under about 5,000 changed lines, so a
+ticket is planned at about 3,500 or fewer and split before coding if it
 won't fit. Nick merges every PR.
 
 ## Nick input legend

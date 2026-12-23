@@ -13,8 +13,8 @@ release).
 Ticket 0222 (2026-12-22) cut and merged the skills: 85 instead of 129, on 31 pages. The content packs
 below are written for the new list; what a done ticket says it built is left as it was.
 
-Rules for every ticket: one ticket = one branch = one PR unless a PR below groups two; PR ≤ ~2,000
-changed lines (hard ceiling ~3,000, generated and RON data counted apart); a ticket edits only the
+Rules for every ticket: one ticket = one branch = one PR unless a PR below groups two; PR ≤ ~3,500
+changed lines (hard ceiling ~5,000, generated and RON data counted apart); a ticket edits only the
 files it lists, plus one-line appends to the shared files of §3 of `architecture.md`
 (`content/fixtures.rs`, `content/validate.rs`, `files/en.ron`, `play.ron`, `shell/intent.rs`);
 tests are the review; the gates of AGENTS.md pass. Line counts are changed lines including tests.
