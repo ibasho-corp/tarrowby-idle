@@ -149,7 +149,7 @@
     "item.bone": "Bone",
     "item.bone.about": "From most animals. Used for stock and broth.",
     "item.pelt": "Pelt",
-    "item.pelt.about": "The skin of a furred animal. Can be sold.",
+    "item.pelt.about": "The skin of a furred animal. Used in leather and boots.",
     "item.tusk": "Boar tusk",
     "item.tusk.about": "Dropped by boars and hogs. Can be sold.",
     "item.bear_claw": "Bear claw",
@@ -228,7 +228,9 @@
     "project.charcoal_yard": "Charcoal yard",
     "project.charcoal_yard.about": "Turns logs into charcoal while you do other work.",
     "project.tanning_pit": "Tanning pit",
+    "project.tanning_pit.about": "Turns hides into leather while you do other work.",
     "project.jar_shelf": "Jar shelf",
+    "project.jar_shelf.about": "Tonics steep here while you do other work.",
     "shop.trader": "The lantern cart",
 
     // The woodland.

@@ -105,6 +105,30 @@
                 Has("/scene/data/modal/close"),
             ],
         ),
+        // Tickets 0414 and 0415: a lucky job brings something rare, a card
+        // tells of it, and it goes from there into a recipe.
+        (
+            name: "a rare find is a card and lies in the bank",
+            steps: [
+                act("Confirm"), debug("click_card_0"), wait(0.2), debug("cheat_lucky"), wait(9.0),
+            ],
+            expect: [
+                Is("/scene/data/find/rarity", "1"),
+                Is("/scene/data/find/name", "Rare birch log"),
+                Has("/scene/data/find/buttons/1"),
+            ],
+        ),
+        (
+            name: "a rare log is used on the workbench",
+            steps: [
+                act("Confirm"), debug("cheat_rares"), wait(0.2),
+                debug("click_sidebar_carpentry__recipe_0__find_10__button_0"), wait(0.3),
+            ],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/active", "true"),
+                Is("/scene/data/page/Workbench/detail/rare/trays/0/chosen", "true"),
+            ],
+        ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells
         // the slot, once the question about an only tool is answered (0511).

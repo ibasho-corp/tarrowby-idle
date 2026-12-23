@@ -283,3 +283,84 @@ fn no_word_of_a_page_is_cut_short() {
         }
     }
 }
+
+#[test]
+fn what_work_needs_is_not_said_to_be_only_for_sale() {
+    let content = game::content_files::build(&game::game().bundle()).unwrap();
+    let mut wrong = Vec::new();
+    for (item, def) in content.items.iter() {
+        let about = content.text.get(&format!("item.{}.about", def.id));
+        if !about.is_some_and(|t| t.ends_with("an be sold.")) {
+            continue;
+        }
+        let takes = |input: &rules::content::kinds::action::Input| {
+            use rules::content::kinds::action::Input::{Item, Tag};
+            match input {
+                Item { item: i, .. } => *i == item,
+                Tag { tag, .. } => def.tags.contains(tag),
+            }
+        };
+        let used = content
+            .actions
+            .iter()
+            .find(|(_, a)| a.inputs.iter().any(takes));
+        wrong.extend(used.map(|(_, a)| format!("{} in {}", def.id, a.id)));
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_new_player_is_never_sent_to_a_page_the_menu_lacks() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let sim = Sim::new(ctx.game.own.clone(), 1);
+    for (item, def) in sim.content.items.iter() {
+        let Some(place) = game::pages::source(&sim, &[item]) else {
+            continue;
+        };
+        if let Some((_, page)) = sim.content.pages.find(&place.page) {
+            let shown = game::view::sidebar::visible(&sim, page);
+            assert!(shown, "{} from {}", def.id, place.page);
+        }
+    }
+    let meat = sim.content.items.find("raw_meat").unwrap().0;
+    let place = game::pages::source(&sim, &[meat]).unwrap();
+    assert_eq!(place.page, "combat");
+}
+
+#[test]
+fn a_load_takes_the_logs_of_the_quality_picked() {
+    use rules::settings::SettingCmd;
+    use rules::state::Pick;
+    use rules::units::{Band, Ql};
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut sim = Sim::new(ctx.game.own.clone(), 1);
+    let content = sim.content.clone();
+    // The public files have no pile.
+    let Some((pile, _)) = content.actions.find("pile_small") else {
+        return;
+    };
+    sim.world.skills.fill(rules::Pts::points(50));
+    sim.world.bank.stacks.clear();
+    for (item, ql) in [
+        ("log_birch", 10),
+        ("log_birch", 45),
+        ("log_alder", 70),
+        ("dirt", 50),
+    ] {
+        let (item, _) = content.items.find(item).unwrap();
+        sim.world.grant(&content, item, 60, Ql(ql * Ql::SCALE));
+    }
+    for (pick, ql) in [
+        (Pick::Best, 70),
+        (Pick::Worst, 10),
+        (Pick::Only(Band(2)), 45),
+        (Pick::Only(Band(3)), 70),
+    ] {
+        let set = SettingCmd::Pick { action: pile, pick };
+        sim.apply_to(&rules::Command::Setting(set), &mut rules::event::Discard)
+            .unwrap();
+        // Dirt has one quality only.
+        let plan = sim.plan(pile, None).unwrap();
+        assert_eq!(plan.takes[0].ql, Ql(ql * Ql::SCALE), "{pick:?}");
+    }
+}

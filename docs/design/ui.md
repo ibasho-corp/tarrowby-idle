@@ -36,7 +36,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 ```
 ┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12g 40s 7c · bank 54/64 ────── [Menu] ┐
-│ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · meal 32m · rest ▬        │
+│ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · meal 32m · rest ▬                │
 │ ▼ GATHERING  ├──────────────────────────────────────────────────────────────────────┤
 │  Woodcutting 12│ PAGE: header (skill, decimals, gain per hour, parent, characteristic) │
 │  Mining       8│        tabs                                                          │
@@ -58,7 +58,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 | Part | What it shows |
 |---|---|
 | **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 31 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows: Bank, Pantry and Shop on top, then the groups, then Homestead, Log, Almanac, Settings; the footer shows Brawn, Craft and Spirit |
-| **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: the Spark marker, favor (for followers), the next work order |
+| **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
 | **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log |
@@ -82,7 +82,7 @@ it. The quality bands' limits and rarity on the frame are the same in both.
 | Ink | `#2a2018` | text on parchment |
 | Ash | `#d9d2c3` | text on dark |
 | Moss | `#6f8f3c` | progress, success, gains |
-| Ember | `#d8832f` | the running action, focus, Sparks |
+| Ember | `#d8832f` | the running action, focus, Fabled things |
 | Rust | `#a3472a` | damage, wounds, warnings |
 | Gold | `#d4b048` | supreme, milestones |
 | Frost | `#7da5b6` | faith, favor, meditation |
@@ -253,8 +253,16 @@ and in look.
 - **Gain pop-ups**: "+0.012345" rises over the running card on every attempt
   (Wurm's feel); a whole number crossed gets a short flash in the sidebar and
   a toast.
-- **Spark**: a small ember marker in the header while one is open; a rare
-  result gets a framed toast that stays longer.
+- **A rare find** is a card over the page's head: the thing large in its rim, its
+  name, what it does, **See it** and, for a material, **Use it**. A click closes
+  it; else it leaves 20 seconds after the mouse next moves. A Masterwork or a
+  Fabled one is a sheet of vellum that stays until closed. They come one at a
+  time. The "Rare finds" switch in Settings hides the Rare ones. The away report
+  starts its items with what was found, and when.
+- **Rare material on the workbench**: where one is held that goes in the recipe,
+  the strap beside Start has a tray for each kind. A click adds one, past the most
+  none; beside them the odds, what they teach and the quality they add. Start then
+  reads **Make one**. **Use it** in the bank lists the recipes it goes in.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from.
 - **Stops are explained**: when the action stops, the header says why ("out

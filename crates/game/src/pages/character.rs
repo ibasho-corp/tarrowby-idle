@@ -139,6 +139,7 @@ fn gives(def: &CharDef, text: &Text<'_>) -> String {
         Target::Damage => "character.gives.damage",
         Target::Defense => "character.gives.defense",
         Target::OfflineCap => "character.gives.away",
+        Target::RarityGap => "character.gives.luck",
         Target::Chance(_) => "character.gives.chance",
         Target::Speed(_) => "character.gives.speed",
         _ => "character.gives.nothing",
@@ -178,6 +179,10 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
             fact(
                 "character.fact.away",
                 fmt.duration_secs(rules::away::cap_seconds(sim)),
+            ),
+            fact(
+                "character.fact.lucky",
+                fmt.duration_steps(rules::rarity::average_wait(sim).0),
             ),
         ],
         figure: figure(sim),

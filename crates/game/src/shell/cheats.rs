@@ -14,7 +14,7 @@ use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::event::StopReason;
 use rules::grove::{self, GroveCmd};
 use rules::ids::Table;
-use rules::state::{ImproveStep, Until};
+use rules::state::{ImproveStep, Rarity, Until};
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -120,6 +120,23 @@ pub const FEAST: &str = "cheat_feast";
 /// Two hours of Rested.
 // check-text: not player text, a debug channel's id
 pub const RESTED: &str = "cheat_rested";
+/// The job under way is the lucky one, and gives a Rare thing.
+// check-text: not player text, a debug channel's id
+pub const LUCKY: &str = "cheat_lucky";
+/// The same with a Masterwork.
+// check-text: not player text, a debug channel's id
+pub const LUCKY_MASTERWORK: &str = "cheat_lucky_masterwork";
+/// The same with a Fabled.
+// check-text: not player text, a debug channel's id
+pub const LUCKY_FABLED: &str = "cheat_lucky_fabled";
+/// Whether cheat `id` is about the work under way, so the clicks asked for
+/// with it are played first.
+pub fn waits(id: &str) -> bool {
+    [AWAY_1H, AWAY_3D, LUCKY, LUCKY_MASTERWORK, LUCKY_FABLED].contains(&id)
+}
+/// Rare and Masterwork materials, and plain ones beside them.
+// check-text: not player text, a debug channel's id
+pub const RARES: &str = "cheat_rares";
 /// Plenty of what upgrades take.
 // check-text: not player text, a debug channel's id
 pub const GOODS: &str = "cheat_goods";
@@ -182,12 +199,16 @@ pub const HUNTER: &str = "cheat_hunter";
 pub const CLOTH: &str = "cheat_cloth";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 25] = [
+pub const ALL: [&str; 29] = [
     MIXED,
     VEINS,
     TREASURE,
     HUNTER,
     CLOTH,
+    LUCKY,
+    LUCKY_MASTERWORK,
+    LUCKY_FABLED,
+    RARES,
     GOODS,
     WORN,
     LOW,
@@ -319,7 +340,8 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 16] = [
+const WIDGETS: [(&str, WidgetKey); 17] = [
+    ("find", widget::FIND),
     ("sidebar", widget::SIDEBAR),
     ("grove", widget::GROVE),
     ("tab", widget::TAB),
@@ -570,6 +592,35 @@ fn level_of(def: &ActionDef) -> Pts {
     own.max().unwrap_or(Pts::ZERO)
 }
 
+/// What [`RARES`] gives.
+// check-text: not player text, items' ids
+fn rares(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let all = [
+        ("log_birch", Rarity::Common, 40),
+        ("log_birch", Rarity::Rare, 2),
+        ("log_oak", Rarity::Supreme, 1),
+        ("plank_birch", Rarity::Common, 40),
+        ("plank_birch", Rarity::Rare, 2),
+        ("plank_oak", Rarity::Supreme, 1),
+        ("nails", Rarity::Common, 60),
+        ("handle", Rarity::Common, 6),
+        ("hatchet", Rarity::Fantastic, 1),
+    ];
+    let stock = |(id, rarity, count): (&str, Rarity, u32)| {
+        let (item, _) = content.items.find(id)?;
+        let ql = Ql(32 * Ql::SCALE);
+        Some(Command::Cheat(CheatCmd::Stock {
+            item,
+            rarity,
+            count,
+            ql,
+            best: ql,
+        }))
+    };
+    all.into_iter().filter_map(stock).collect()
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
 fn worn(sim: &Sim) -> Vec<Command> {
@@ -635,6 +686,46 @@ fn hunter(sim: &Sim) -> Vec<Command> {
     std::iter::once(hunter).chain(corpses).collect()
 }
 
+/// What [`KIT_SLICE`] gives.
+fn kit(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let mut grants: Vec<(rules::ids::ItemId, u32)> = content
+        .items
+        .iter()
+        .filter(|(item, def)| def.tool.is_some() && !sim.world.bank.owns(*item))
+        .map(|(item, _)| (item, 1))
+        .collect();
+    for (_, action) in content.actions.iter() {
+        let parts = action.project.iter();
+        let parts = parts.flat_map(|&p| &content.projects.get(p).parts);
+        let parts = parts.flat_map(|part| &part.inputs);
+        for input in action.inputs.iter().chain(parts) {
+            let wanted = match input {
+                Input::Item { item, count, .. } => Some((*item, *count)),
+                Input::Tag { tag, count, .. } => content
+                    .items_with_tag
+                    .get(tag)
+                    .and_then(|items| crate::pages::plainest(content, items))
+                    .map(|item| (item, *count)),
+            };
+            if let Some((item, count)) = wanted
+                && !grants.iter().any(|(i, _)| *i == item)
+            {
+                grants.push((item, count.saturating_mul(KIT_STOCK)));
+            }
+        }
+    }
+    let room = std::iter::once(Command::Cheat(CheatCmd::Slots(2_000)));
+    let grants = grants.into_iter().map(|(item, count)| {
+        Command::Cheat(CheatCmd::Grant {
+            item,
+            count,
+            ql: KIT_QL,
+        })
+    });
+    room.chain(grants).collect()
+}
+
 /// The commands of cheat `id` on `sim`'s world (none for an id that is no
 /// cheat).
 pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
@@ -645,6 +736,10 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             seconds: 3 * 86_400,
         }],
         HOARD => hoard(sim),
+        LUCKY => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Rare))],
+        LUCKY_MASTERWORK => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Supreme))],
+        LUCKY_FABLED => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Fantastic))],
+        RARES => rares(sim),
         RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
         FEAST => {
             let foods = content.items.iter().filter_map(|(item, def)| {
@@ -693,43 +788,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
                 })
             })
             .collect(),
-        KIT_SLICE => {
-            let mut grants: Vec<(rules::ids::ItemId, u32)> = content
-                .items
-                .iter()
-                .filter(|(item, def)| def.tool.is_some() && !sim.world.bank.owns(*item))
-                .map(|(item, _)| (item, 1))
-                .collect();
-            for (_, action) in content.actions.iter() {
-                let parts = action.project.iter();
-                let parts = parts.flat_map(|&p| &content.projects.get(p).parts);
-                let parts = parts.flat_map(|part| &part.inputs);
-                for input in action.inputs.iter().chain(parts) {
-                    let wanted = match input {
-                        Input::Item { item, count, .. } => Some((*item, *count)),
-                        Input::Tag { tag, count, .. } => content
-                            .items_with_tag
-                            .get(tag)
-                            .and_then(|items| crate::pages::plainest(content, items))
-                            .map(|item| (item, *count)),
-                    };
-                    if let Some((item, count)) = wanted
-                        && !grants.iter().any(|(i, _)| *i == item)
-                    {
-                        grants.push((item, count.saturating_mul(KIT_STOCK)));
-                    }
-                }
-            }
-            let room = std::iter::once(Command::Cheat(CheatCmd::Slots(400)));
-            let grants = grants.into_iter().map(|(item, count)| {
-                Command::Cheat(CheatCmd::Grant {
-                    item,
-                    count,
-                    ql: KIT_QL,
-                })
-            });
-            room.chain(grants).collect()
-        }
+        KIT_SLICE => kit(sim),
         _ => Vec::new(),
     }
 }

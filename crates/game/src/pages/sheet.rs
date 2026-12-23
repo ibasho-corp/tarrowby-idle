@@ -24,6 +24,7 @@ use super::{Place, SkillRow, begun, best, item_name, next, skill_row, tabs};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
+use crate::shell::toasts::tier_of;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::sidebar;
@@ -89,6 +90,8 @@ pub struct HeldView {
     pub ql: String,
     /// Its quality's band ([`crate::skin::ql_band`]).
     pub band: u8,
+    /// Its rarity: 0 common to 3 fabled.
+    pub rarity: u8,
     /// The best it has been, while it is worn.
     pub best: Option<String>,
     /// Whether its Upgrade tab has a button here.
@@ -283,7 +286,7 @@ fn family(sim: &Sim, skill: SkillId) -> Vec<SkillId> {
     all
 }
 
-/// The pages `skill`, or one under it, rises on, in the sidebar's order,
+/// The pages `skill`, or one under it, rises on, its trade's first, then in the sidebar's order,
 /// each with the first work there that raises it: by being its skill, or by
 /// a tool that trains it; a weapon's and the fighter's own rise in a fight.
 fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
@@ -327,9 +330,18 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
             (id, Place { page, tab, action })
         }));
     }
+    // Its trade's own page first: a carving knife is a butcher's before all
+    // else it cuts.
+    let mut above = Vec::new();
+    let mut at = content.skills.get(skill).parent;
+    while let Some(parent) = at {
+        above.push(parent);
+        at = content.skills.get(parent).parent;
+    }
     out.sort_by_key(|&(id, _)| {
         let page = content.pages.get(id);
-        (content.groups.get(page.group).sort, page.sort)
+        let own = page.hosts.iter().any(|s| above.contains(s));
+        (!own, content.groups.get(page.group).sort, page.sort)
     });
     out
 }
@@ -388,6 +400,7 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
         icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
         ql: fmt.ql(inst.ql.0),
         band: ql_band(inst.ql.0),
+        rarity: tier_of(inst.rarity),
         best: best(inst, text, fmt),
         upgrades: improve::action_for(&sim.content, inst.item).is_some(),
     }

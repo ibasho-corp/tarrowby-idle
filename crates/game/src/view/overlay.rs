@@ -97,6 +97,52 @@ pub struct FloaterView {
     pub life: u32,
 }
 
+/// Something found rare: the card over the page's head, or the body of a
+/// better one's modal.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FindView {
+    /// Its picture.
+    pub icon: IconRef,
+    /// Its rarity: 1 rare, 2 masterwork, 3 fabled.
+    pub rarity: u8,
+    /// Its name with its tier (`Rare birch log`).
+    pub name: String,
+    /// What it does.
+    pub line: String,
+    /// See it, and for what some recipe takes Use it.
+    pub buttons: Vec<ButtonView>,
+}
+
+/// A recipe a rare thing goes in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct UseRow {
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// The chance that one unit passes its tier on, in words.
+    pub note: String,
+    /// Why it can't be done now, if it can't.
+    pub lacks: Option<String>,
+    /// The action's dense id, for its intent (not shown).
+    #[serde(skip)]
+    pub action: u16,
+}
+
+/// The recipes a rare thing goes in: a click goes there with one chosen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct UsesView {
+    /// The thing, for commands.
+    pub holding: rules::Holding,
+    /// What they are, in a line.
+    pub about: String,
+    /// The recipes.
+    pub rows: Vec<UseRow>,
+}
+
 /// The guide's note: one small goal, or the one just met.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -144,7 +190,7 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 6] = ["homestead", "upgraded", "found", "got", "used", "eaten"];
+    const THINGS: [&'static str; 6] = ["found", "homestead", "upgraded", "got", "used", "eaten"];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
@@ -164,7 +210,9 @@ impl AwayView {
     pub fn haul(&self) -> bool {
         let [things, learned] = self.columns();
         let kept = things.iter().all(|row| !row.spent);
-        kept && !things.is_empty() && things.len() * 2 <= learned.len().max(2)
+        // A find has no count to stand large.
+        let found = self.sections.iter().any(|s| s.id == "found");
+        !found && kept && !things.is_empty() && things.len() * 2 <= learned.len().max(2)
     }
 
     /// How many rows its longer column has.
@@ -194,6 +242,10 @@ pub enum ModalBody {
     Quantity(QuantityView),
     /// The bank is full: its lines.
     StorageFull(Vec<String>),
+    /// Something found, better than Rare.
+    Find(FindView),
+    /// The recipes a rare thing goes in.
+    Uses(UsesView),
 }
 
 impl Default for ModalBody {
@@ -231,11 +283,11 @@ pub struct AwayView {
     /// Whether the work was still going at the end.
     pub going: bool,
     /// The lines under it: when and why the work stopped, attempts, time
-    /// past the cap, Rested, deaths, coins, sparks and rare finds.
+    /// past the cap, Rested, deaths and coins.
     pub summary: Vec<String>,
     /// What stands over the things, and over what was learned.
     pub heads: [String; 2],
-    /// The lists: things upgraded, items in and out, food eaten,
+    /// The lists: rare finds, things upgraded, items in and out, food eaten,
     /// skills, characteristics (each only when
     /// it has a row).
     pub sections: Vec<AwaySection>,
@@ -248,7 +300,7 @@ pub struct AwayView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AwaySection {
-    /// Its id: `skills`, `chars`, `got`, `used`, `eaten`, `upgraded`.
+    /// Its id: `found`, `skills`, `chars`, `got`, `used`, `eaten`, `upgraded`.
     pub id: String,
     /// Its heading.
     pub title: String,
@@ -270,6 +322,8 @@ pub struct AwayRow {
     pub value: String,
     /// How much: `+2.54`, `48`.
     pub note: String,
+    /// Its rarity: 0 common to 3 fabled.
+    pub rarity: u8,
     /// The raw numbers: a skill's points before and after; a stack's
     /// count and average quality (raw); a count and 0.
     pub raw: (i64, i64),

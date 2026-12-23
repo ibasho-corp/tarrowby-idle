@@ -144,6 +144,8 @@ pub struct ThingRow {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
+    /// Its rarity: 0 common to 3 fabled.
+    pub rarity: u8,
     /// Its quality.
     pub ql: String,
     /// Its quality's band.
@@ -224,6 +226,8 @@ pub struct UpgradeDetail {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
+    /// Its rarity: 0 common to 3 fabled.
+    pub rarity: u8,
     /// Its quality.
     pub ql: String,
     /// The same, raw.
@@ -507,6 +511,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
             icon: IconRef::new(sim.content.items.get(held.item).icon.clone()),
             ql: fmt.ql(held.ql.0),
             band: ql_band(held.ql.0),
+            rarity: crate::shell::toasts::tier_of(held.rarity),
             note: match super::best(held, text, &fmt) {
                 Some(best) => text.ctx().text_with("upgrade.worn", &[("best", &best)]),
                 None => text.get(note),
@@ -629,6 +634,7 @@ impl Maker<'_> {
             best_raw: held.best.0,
             best,
             band: ql_band(held.ql.0),
+            rarity: crate::shell::toasts::tier_of(held.rarity),
             restoring,
             goal: goal.0,
             limit: limit.0,
@@ -853,8 +859,12 @@ impl Maker<'_> {
             return ctx.text_with("upgrade.effect_weapon", &words);
         }
         let blocks = |ql: Ql| {
-            let chance = gear_facts::blocks(sim, equip, ql);
-            chance.map_or_default(|chance| fmt.chance(chance.0))
+            let Some(with) = equip.shield else {
+                return String::new();
+            };
+            let chance =
+                rules::combat::swing::block_as(content, &sim.world, with, (ql, held.rarity));
+            fmt.chance(chance.0)
         };
         if equip.shield.is_none() {
             let does = gear_facts::line(sim, held.item, goal, 2, text, fmt).unwrap_or_default();

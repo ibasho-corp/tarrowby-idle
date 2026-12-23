@@ -370,17 +370,16 @@ fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
 /// Before the page is built: what has run out leaves its slot, and what the
 /// rest come to is worked out if anything it rests on changed.
 pub fn settle(sim: &Sim, ui: &mut KitchenUi) {
-    ui.slots.retain(|&item| sim.world.bank.owns(item));
+    ui.slots.retain(|&item| sim.world.bank.plain(item) > 0);
     let mut looked = std::mem::take(&mut ui.looked);
     looked.keep(ui.asked(), sim, || Looked::at(sim, ui));
     ui.looked = looked;
 }
 
-/// How many of `item` the player holds.
+/// How many plain ones of `item` the player holds: no dish takes a rare one by
+/// itself.
 fn count(sim: &Sim, item: ItemId) -> u64 {
-    let stacks = sim.world.bank.stacks.iter();
-    let own = stacks.filter(|(key, _)| key.item == item);
-    own.map(|(_, stack)| stack.count).sum()
+    sim.world.bank.plain(item)
 }
 
 /// The tray of `item`.
@@ -440,7 +439,7 @@ fn trays(
     // What is in a slot stays, though it goes in nothing else.
     let extra = slots.iter().filter(|item| !wanted.contains(item));
     let items = wanted.iter().chain(extra).copied();
-    let held = items.filter(|&i| sim.world.bank.owns(i));
+    let held = items.filter(|&i| sim.world.bank.plain(i) > 0);
     let trays = held.map(|item| {
         let mut tray = tray(sim, item, text, fmt);
         tray.used = slots.contains(&item);
@@ -672,7 +671,8 @@ fn tell(
         } else {
             let food = def.outputs.first();
             let food = food.and_then(|o| content.items.get(o.item).food.as_ref());
-            view.more = food.map_or_default(|f| super::food::short(f, text, &Fmt::of(ctx)));
+            view.more =
+                food.map_or_default(|f| super::food::short(&sim.content, f, text, &Fmt::of(ctx)));
             view.main = show;
             view.does = listed(sim, page, id);
         }

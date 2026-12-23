@@ -20,6 +20,7 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::ids::{ProjectId, TagId};
 use rules::projects::{self, ProjectCmd};
+use rules::rarity::{Picked, RareCmd};
 use rules::refusal::Refusal;
 use rules::settings::SettingCmd;
 use rules::state::{Pick, Until};
@@ -34,12 +35,14 @@ use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
 use super::homestead;
 use super::picks::{self, PickView};
+use super::rares::{self, StrapView};
 use super::{
     BarView, Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view,
     refusal_text, running, source, toward,
 };
 use crate::fmt::Fmt;
 use crate::shell::Shell;
+use crate::shell::finds;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::Head;
 use crate::shell::state::UiState;
@@ -228,6 +231,8 @@ pub struct RecipeDetail {
     pub progress: Option<(u32, u32)>,
     /// Whether it is the action running.
     pub active: bool,
+    /// The rare things held that go in it.
+    pub rare: Option<StrapView>,
     /// How it is loaded, for what goes on by itself in a station.
     pub load: Option<LoadView>,
     /// Whether it builds something: the work it interrupts goes on after it.
@@ -373,8 +378,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         Some(row)
     });
     let detail = picked.and_then(|id| {
-        let plan = sim.plan(id, None).ok()?;
-        let mut detail = detail(sim, id, &plan, text, &fmt);
+        let rare = rares::picked(sim, ui, id);
+        let plan = sim.plan_with(id, &rare).ok()?;
+        let mut detail = detail(sim, id, (&plan, &rare), text, &fmt);
         detail.pick = picks::build(sim, ui, id, text, &fmt);
         Some(Box::new(detail))
     });
@@ -581,7 +587,18 @@ pub fn inputs(
                     (*count, &move |i| content.items.get(i).tags.contains(tag))
                 }
             };
-            let take = takes.next_if(|t| fits(t.item));
+            // The rare units come first, each kind a take of its own.
+            let (mut had, mut ql_sum) = (0, 0u64);
+            let mut take = None;
+            while had < count
+                && let Some(next) = takes.next_if(|t| fits(t.item))
+            {
+                had += next.count;
+                ql_sum += u64::from(next.ql.0) * u64::from(next.count);
+                take = Some(next);
+            }
+            let short = had < count;
+            let ql = u32::try_from(ql_sum / u64::from(had.max(1))).unwrap_or(u32::MAX);
             let item = take.map(|t| t.item).or_else(|| match input {
                 Input::Item { item, .. } => Some(*item),
                 Input::Tag { tag, .. } => content
@@ -604,20 +621,18 @@ pub fn inputs(
                 icon: icon.unwrap_or_default(),
                 name: any.clone().unwrap_or_else(|| own.clone()),
                 count: fmt.count(i64::from(count)),
-                ql: take.map_or_default(|t| fmt.ql(t.ql.0)),
+                ql: take.map_or_default(|_| fmt.ql(ql)),
             };
             let count = held(sim, input, pick);
             let none = count == 0 && take.is_none();
             let held = fmt.count(i64::try_from(count).unwrap_or(i64::MAX));
-            let made = item
-                .filter(|_| take.is_none())
-                .and_then(|item| match input {
-                    Input::Tag { tag, .. } => {
-                        let kind = content.items_with_tag.get(tag);
-                        source(sim, kind.map_or(&[], Vec::as_slice))
-                    }
-                    Input::Item { .. } => source(sim, &[item]),
-                });
+            let made = item.filter(|_| short).and_then(|item| match input {
+                Input::Tag { tag, .. } => {
+                    let kind = content.items_with_tag.get(tag);
+                    source(sim, kind.map_or(&[], Vec::as_slice))
+                }
+                Input::Item { .. } => source(sim, &[item]),
+            });
             // check-text: not a data name, text keys
             let room = text.get(if item.is_some_and(|i| content.in_pantry(i)) {
                 "bench.room.pantry"
@@ -654,9 +669,9 @@ pub fn inputs(
             InputLine {
                 held_text: words,
                 item: chip,
-                band: take.map_or(0, |t| ql_band(t.ql.0)),
+                band: take.map_or(0, |_| ql_band(ql)),
                 held,
-                missing: take.is_none(),
+                missing: short,
                 source: made,
             }
         })
@@ -688,10 +703,8 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             .map(|t| u64::from(t.count) * u64::from(t.ql.0))
             .sum();
         if let Some(avg) = sum.checked_div(units) {
-            parts.push(part(
-                "bench.ql_inputs",
-                Ql(u32::try_from(avg).unwrap_or(u32::MAX)),
-            ));
+            let avg = Ql(u32::try_from(avg).unwrap_or(u32::MAX));
+            parts.push(part("bench.ql_inputs", avg.add_capped(plan.rare.ql)));
         }
         if plan.tool.is_some() {
             let mut tool = part("bench.ql_tool", quality::tool_term(core, plan.tool_ql));
@@ -805,11 +818,18 @@ fn project(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Option<Pro
 }
 
 /// The detail of recipe `id`, whose plan is `plan`.
-fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeDetail {
+fn detail(
+    sim: &Sim,
+    id: ActionId,
+    (plan, rare): (&Plan, &Picked),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> RecipeDetail {
     let content = &sim.content;
     let ctx = text.ctx();
     let def = content.actions.get(id);
-    let run = running(sim).filter(|(a, _)| *a == id);
+    // With rare units chosen it is another job than the same one plainly.
+    let run = running(sim).filter(|(a, _)| *a == id && rares::runs_with(sim, id, rare));
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
     let plan_view = plan_view(sim, def, plan, text, fmt);
     let own_name = action_name(def, text);
@@ -844,7 +864,11 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     let button = match &load {
         Some(load) => load.all.clone(),
         None => ButtonView {
-            label: text.get(if active { "pages.stop" } else { "pages.start" }),
+            label: text.get(match active {
+                true => "pages.stop",
+                false if rare.is_empty() => "pages.start",
+                false => "rare.make_one",
+            }),
             enabled: active || locked.is_none(),
             lit: true,
         },
@@ -863,7 +887,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         food: def.outputs.first().and_then(|o| {
             let item = content.items.get(o.item);
             let food = item.food.as_ref();
-            let food = food.map(|food| super::food::short(food, text, fmt));
+            let food = food.map(|food| super::food::short(content, food, text, fmt));
             let line = food.or_else(|| super::goods::line(sim, item, plan.ql.1, text, fmt));
             line.or_else(|| super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt))
         }),
@@ -875,6 +899,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         builds: def.project.is_some(),
         locked,
         progress: run.map(|(_, p)| p),
+        rare: rares::strap(sim, id, (plan, rare), text, fmt),
         active,
     }
 }
@@ -936,15 +961,14 @@ fn built_words(
     fmt: &Fmt,
 ) -> Vec<String> {
     let def = sim.content.projects.get(project);
-    let gives: Vec<String> = homestead::gives(def, plan.ql.1, text, fmt)
-        .into_iter()
-        .collect();
-    if !gives.is_empty() {
-        return gives;
-    }
+    let gives = homestead::gives(def, plan.ql.1, text, fmt);
+    // A shed and a boat say what they are for; a station's page does.
     // check-text: not player text, a text key
     let about = text.find(&format!("project.{}.about", def.id));
-    about.into_iter().collect()
+    match about.filter(|_| def.station.is_none()) {
+        Some(about) => vec![about],
+        None => gives.into_iter().collect(),
+    }
 }
 
 /// What a click on the detail's button asks: load the recipe if it goes on by
@@ -960,6 +984,11 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
     }
     if detail.active {
         vec![Intent::Run(Command::Stop)]
+    } else if detail.button.enabled
+        && let Some(rare) = detail.rare.as_ref().filter(|r| !r.picked.is_empty())
+    {
+        let (action, with) = (ActionId(detail.id), rare.picked.clone());
+        vec![Intent::Run(Command::Rare(RareCmd::Use { action, with }))]
     } else if detail.button.enabled {
         vec![Intent::Run(Command::Start {
             action: ActionId(detail.id),
@@ -1094,6 +1123,7 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
         let pressed = ui.bench.pressed.take();
         if let Some(picked) = pressed.or_else(|| action(pointer.clicked)) {
             ui.bench.picked.insert(bench_list::place(ui), picked);
+            ui.bench.rare = None;
         }
     }
     let pressed = item_of(pointer.clicked, widget::BUTTON);
@@ -1118,8 +1148,19 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
             _ => {}
         }
     }
+    let tray = pointer.clicked.filter(|hit| hit.widget == widget::FIND);
+    if let Some(n) = tray.and_then(|hit| hit.item.checked_sub(finds::hit::PICK))
+        && let Some(detail) = view.detail.as_ref()
+        && let Some(strap) = detail.rare.as_ref().filter(|s| !s.runs)
+        && let Some(tray) = usize::try_from(n).ok().and_then(|n| strap.trays.get(n))
+    {
+        ui.bench.rare = Some((detail.action.clone(), tray.next.clone()));
+    }
     match item_of(pointer.clicked, widget::BUTTON) {
-        Some(0) => intents.extend(press(view)),
+        Some(0) => {
+            intents.extend(press(view));
+            ui.bench.rare = None;
+        }
         // Its tab is the last.
         Some(n) if u32::try_from(n) == Ok(item::TO_FIND) => {
             intents.extend(u8::try_from(view.tabs.len().saturating_sub(1)).map(Intent::Tab));

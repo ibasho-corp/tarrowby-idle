@@ -16,7 +16,7 @@
 //! nothing in the world.
 
 use rules::Sim;
-use rules::content::kinds::action::{ActionDef, Input, Req};
+use rules::content::kinds::action::{Input, Req};
 use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId};
 use rules::refusal::Refusal;
@@ -70,8 +70,8 @@ pub enum Mark {
     Slots,
     /// This many foes killed.
     Kills(u32),
-    /// The level this action needs, by its id.
-    Opens(&'static str),
+    /// This work running now, at one of its veins too.
+    Running(&'static str),
 }
 
 /// A goal.
@@ -118,8 +118,8 @@ const fn craft(
 
 /// The chains, in order: a first crate from the tree to the trader; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
-/// first levels opened; the level upgrading needs, and that work goes on while
-/// the game is closed; and a first pass of upgrading.
+/// first levels opened; a first pass of upgrading; and that work goes on while the
+/// game is closed.
 // check-text: not player text, ids of goals, pages, actions and items
 pub const CHAINS: [&[Goal]; 8] = [
     &[
@@ -215,31 +215,18 @@ pub const CHAINS: [&[Goal]; 8] = [
             Mark::Have("carving_knife_blade", 1, 1),
         ),
     ],
-    &[
-        goal(
-            "more",
-            "mining",
-            "item.ore_iron",
-            Mark::Have("ore_iron", 5, 1),
-        ),
-        craft(
-            "more_lump",
-            ("smithing", "smelt_iron"),
-            "item.lump_iron",
-            Mark::Have("lump_iron", 3, 1),
-        ),
-        craft(
-            "leave",
-            ("smithing", "smith_nails"),
-            "page.smithing",
-            Mark::Opens("improve_metal"),
-        ),
-    ],
     &[craft(
         "upgrade",
         ("smithing", "improve_metal"),
         "item.file",
         Mark::Did("improve_metal", 5),
+    )],
+    // What can't run out: a night at the forge ends with the last lump.
+    &[goal(
+        "leave",
+        "mining",
+        "item.pickaxe",
+        Mark::Running("mine_rock"),
     )],
 ];
 
@@ -299,21 +286,15 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
             (u64::from(more || slots_bought(sim)), 1)
         }
         Mark::Kills(n) => (world.stats.kills, u64::from(n)),
-        Mark::Opens(action) => {
-            let (action, def) = sim.content.actions.find(action)?;
-            match level_of(def) {
-                Some((skill, level)) => (world.skill(skill).0.into(), level.0.into()),
-                None => (u64::from(sim.unlocked(action)), 1),
-            }
+        Mark::Running(action) => {
+            let (face, _) = sim.content.actions.find(action)?;
+            let now = crate::pages::running(sim).map(|(action, _)| action);
+            let at = now.is_some_and(|now| {
+                let vein = sim.content.actions.get(now).vein.as_ref();
+                now == face || vein.is_some_and(|v| v.of == face)
+            });
+            (u64::from(at), 1)
         }
-    })
-}
-
-/// The level of a skill `def` needs, if it needs one.
-fn level_of(def: &ActionDef) -> Option<(SkillId, Pts)> {
-    def.requires.iter().find_map(|req| match req {
-        Req::Skill(skill, level) => Some((*skill, *level)),
-        _ => None,
     })
 }
 
@@ -329,7 +310,9 @@ fn work_of<'a>(sim: &'a Sim, goal: &Goal) -> Option<&'a str> {
     };
     match (goal.recipe, goal.mark) {
         (Some(recipe), _) => named(recipe),
-        (None, Mark::Did(action, _) | Mark::Vein(action, _)) => named(action),
+        (None, Mark::Did(action, _) | Mark::Vein(action, _) | Mark::Running(action)) => {
+            named(action)
+        }
         (None, Mark::Have(item, ..)) => gives(item),
         _ => None,
     }
@@ -437,6 +420,10 @@ impl GuideUi {
             self.kept.chain = chain;
             at
         });
+        if now.is_none() {
+            // All done: work stopped later is not asked for again.
+            self.kept.chain = CHAINS.len();
+        }
         if now == self.at {
             return;
         }
@@ -462,12 +449,6 @@ impl GuideUi {
         let short = short_of(sim, goal).filter(|_| !done);
         if let Some(short) = &short {
             return Some(self.until(sim, goal, short, text));
-        }
-        if let Mark::Opens(action) = goal.mark
-            && let Some((_, def)) = sim.content.actions.find(action)
-            && let Some(level) = level_of(def)
-        {
-            return Some(self.level(sim, goal, level, text));
         }
         let counted = of > 1;
         let elsewhere = match goal.mark {
@@ -496,39 +477,6 @@ impl GuideUi {
             close: text.get("modal.close"),
             target: None,
         })
-    }
-
-    /// The note of `goal`, which asks for a `level` of `skill`.
-    fn level(
-        &self,
-        sim: &Sim,
-        goal: &Goal,
-        (skill, level): (SkillId, Pts),
-        text: &Text<'_>,
-    ) -> GuideView {
-        let ctx = text.ctx();
-        let have = sim.world.skill(skill);
-        let name = text.get(&format!("skill.{}", sim.content.skills.get(skill).id));
-        let words = Level::of(have).two_decimals(Fmt::of(ctx).decimal());
-        let whole = level.whole();
-        let done = self.done.is_some();
-        // check-text: not player text, text keys
-        let how = format!("guide.{}.how", goal.id);
-        GuideView {
-            id: goal.id.to_owned(),
-            title: ctx.text_with(
-                &format!("guide.{}", goal.id),
-                &[("skill", &name), ("level", &whole)],
-            ),
-            how: text.get(if done { "guide.done" } else { &how }),
-            icon: IconRef::new(goal.icon.to_owned()),
-            progress: (have.0.min(level.0).into(), level.0.into()),
-            count: ctx.text_with("guide.until_count", &[("have", &words), ("level", &whole)]),
-            done,
-            age: self.age,
-            close: text.get("modal.close"),
-            target: None,
-        }
     }
 
     /// The note of `goal`, whose recipe waits for a level: what to make
@@ -939,28 +887,31 @@ mod tests {
         assert_eq!(note.how, "Go to Woodcutting and click the pine.");
     }
 
+    /// Starts `id`, to go on for ever.
+    fn start(sim: &mut Sim, id: &str) {
+        let (action, _) = sim.content.actions.find(id).unwrap();
+        let start = rules::Command::Start {
+            action,
+            target: None,
+            until: rules::state::Until::Forever,
+        };
+        sim.apply_to(&start, &mut rules::event::Discard).unwrap();
+    }
+
     #[test]
-    fn short_of_iron_the_guide_sends_for_a_whole_batch() {
+    fn the_last_goal_is_met_by_work_at_the_rock_once_for_all() {
         let (_, mut sim) = game();
         let mut guide = GuideUi::default();
-        guide.kept.chain = CHAINS.len() - 2;
-        assert_eq!(shown(&mut guide, &sim), "more");
-        for (ore, goal) in [(1, "more"), (3, "more"), (1, "more_lump")] {
-            give(&mut sim, "ore_iron", ore);
-            assert_eq!(shown(&mut guide, &sim), goal);
-        }
-        for goal in ["more_lump", "more_lump", "leave"] {
-            give(&mut sim, "lump_iron", 1);
-            assert_eq!(shown(&mut guide, &sim), goal);
-        }
-        // All of it forged: back for as much again, not for one.
-        let (lump, _) = sim.content.items.find("lump_iron").unwrap();
-        sim.world.bank.take(rules::state::StackKey::common(lump), 3);
-        for goal in ["more_lump", "more_lump", "leave"] {
-            assert_eq!(shown(&mut guide, &sim), "more_lump");
-            give(&mut sim, "lump_iron", 1);
-            assert_eq!(shown(&mut guide, &sim), goal);
-        }
+        guide.kept.chain = CHAINS.len() - 1;
+        assert_eq!(shown(&mut guide, &sim), "leave");
+        start(&mut sim, "fell_birch");
+        assert_eq!(shown(&mut guide, &sim), "leave");
+        start(&mut sim, "mine_rock");
+        assert_eq!(shown(&mut guide, &sim), "");
+        sim.apply_to(&rules::Command::Stop, &mut rules::event::Discard)
+            .unwrap();
+        assert_eq!(shown(&mut guide, &sim), "", "not asked for again");
+        assert_eq!(Kept::parse(&guide.kept.text()), guide.kept);
     }
 
     #[test]
@@ -972,13 +923,7 @@ mod tests {
             ..GuideUi::default()
         };
         let said = |sim: &mut Sim, id: &str| {
-            let (action, _) = sim.content.actions.find(id).unwrap();
-            let start = rules::Command::Start {
-                action,
-                target: None,
-                until: rules::state::Until::Forever,
-            };
-            sim.apply_to(&start, &mut rules::event::Discard).unwrap();
+            start(sim, id);
             guide.view(sim, &text).unwrap().how
         };
         assert_eq!(said(&mut sim, "mine_rock"), text.get("guide.wood.again"));
@@ -989,8 +934,7 @@ mod tests {
     fn a_chain_done_is_never_asked_for_again() {
         let (ctx, mut sim) = game();
         let mut guide = GuideUi::default();
-        guide.kept.chain = CHAINS.len() - 2;
-        give(&mut sim, "lump_iron", 3);
+        guide.kept.chain = CHAINS.len() - 1;
         assert_eq!(shown(&mut guide, &sim), "leave");
         give(&mut sim, "small_crate", 1);
         assert_eq!(shown(&mut guide, &sim), "leave");

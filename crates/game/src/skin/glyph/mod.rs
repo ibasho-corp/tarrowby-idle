@@ -11,6 +11,7 @@ pub mod cards;
 pub mod character;
 pub mod combat;
 pub mod credits;
+pub mod find;
 pub mod gear;
 pub mod grove;
 pub mod guide;

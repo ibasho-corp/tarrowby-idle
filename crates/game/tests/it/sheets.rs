@@ -25,6 +25,7 @@ use rules::combat::{CombatEvent, FightCmd};
 use rules::content::ContentFile;
 use rules::content::fixtures::TINY;
 use rules::content::kinds::page::PageLayout;
+use rules::content::kinds::skill::SkillKind;
 use rules::state::{Activity, Rarity, StackKey};
 use rules::units::Ql;
 use rules::{Command, Content, Event, Sim};
@@ -691,7 +692,6 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         .map(|(_, p)| p.id.clone())
         .collect();
     assert!(sheets.len() >= 2, "{sheets:?}");
-    let mut to_come = 0;
     // Every page a tool works on is open: a chisel's is the mason's.
     let shell = h.screen_mut::<Shell>().expect("the shell");
     let sim = &mut shell.session_mut().sim;
@@ -714,15 +714,18 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
             let name = content.skills.get(host).id.as_str();
             assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
-        let left = def.hosts.len() - shown.len();
+        // A tool's skill waits for its tool unseen: nothing says when it comes.
+        let to_come = |host: &&rules::SkillId| {
+            let tool = content.skills.get(**host).kind == SkillKind::Tool;
+            !tool && !begun.contains(host)
+        };
+        let left = def.hosts.iter().filter(to_come).count();
         assert!(!shown.is_empty(), "{id}");
-        // A skill for every weapon there is leaves nothing to come on Arms.
         let title = &view.next_title;
         assert!(
             left == 0 || title.contains(&left.to_string()),
             "{id}: {title}"
         );
-        to_come += left;
         assert_eq!(view.next.len(), left.min(game::pages::NEXT), "{id}");
         assert!(view.next.iter().all(|s| !shown.contains(&s.id.as_str())));
         // The page names as many as it counts.
@@ -736,7 +739,6 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         assert!(view.detail.is_some(), "{id}");
         assert!(!view.held.is_empty(), "{id}: what is held for them");
     }
-    assert!(to_come > 0, "no sheet says what is to come");
     let id = open_layout(&mut h, PageLayout::Character);
     let PageView::Character(view) = the_shell(&h).view().page.clone() else {
         panic!("not the character page");

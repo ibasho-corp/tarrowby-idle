@@ -8,6 +8,7 @@ mod bench;
 mod cloth;
 mod combat;
 mod cookbook;
+mod finds;
 mod gear;
 mod homestead;
 mod kitchen;

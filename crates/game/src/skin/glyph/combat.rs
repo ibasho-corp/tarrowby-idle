@@ -557,7 +557,7 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let mut y = at.1;
     if let Some(weapon) = &you.weapon {
         let tray = Rect::new(x, y, 40, 40);
-        kit.item(&weapon.icon.id, false, tray, Rim::Common);
+        kit.item(&weapon.icon.id, false, tray, Rim::of_rarity(weapon.rarity));
         // Its name and its quality in the patch's head, where there is room
         // for a long one.
         let head = inside.y - S1 + 6;
@@ -568,7 +568,7 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         kit.text_right(Face::Note, &name, from - S1, head, Ink::Tan);
         if let Some(shield) = &you.shield {
             let tray = Rect::new(x + 40 + S2, y, 40, 40);
-            kit.item(&shield.icon.id, false, tray, Rim::Common);
+            kit.item(&shield.icon.id, false, tray, Rim::of_rarity(shield.rarity));
         }
     } else {
         let room = Rect::new(x, y, right - x, 40);

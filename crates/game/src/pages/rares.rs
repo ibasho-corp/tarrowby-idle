@@ -1,0 +1,305 @@
+//! What a rare thing does, in words (`docs/design/quality.md` §7): the same
+//! line on the bank's sheet and on the card of a find. The numbers are the
+//! rules' own (`rules::rarity`).
+
+use rules::content::Content;
+use rules::ids::ItemId;
+use rules::rarity::gives::{self, TierGives};
+use rules::rarity::{Picked, pass};
+use rules::refusal::Refusal;
+use rules::state::{Activity, Rarity};
+use rules::units::{Mult, Ql, Steps};
+use rules::work::plan::Plan;
+use rules::{ActionId, Holding, Sim};
+use serde::Serialize;
+
+use super::Place;
+use super::food::share;
+use crate::fmt::Fmt;
+use crate::shell::state::UiState;
+use crate::shell::toasts::{rarity_key, tier_of};
+use crate::text::Text;
+use crate::view::IconRef;
+
+/// The tag of what the character can sleep in.
+// check-text: not player text, a tag
+const BED: &str = "bed";
+
+/// The recipes on the player's pages that rare `what` can go in, by the level
+/// each needs.
+pub fn recipes(sim: &Sim, what: Holding) -> Vec<ActionId> {
+    let (content, bank) = (&sim.content, &sim.world.bank);
+    let pages = content.pages.iter();
+    let listed = pages.flat_map(|(_, page)| super::tabs(sim, page));
+    let mut takes: Vec<ActionId> = listed.flat_map(|(_, actions)| actions).collect();
+    takes.retain(|&id| {
+        pass::most(content, bank, content.actions.get(id), what) > 0
+            && rules::kitchen::knows(content, &sim.world, id)
+    });
+    takes.sort_by_key(|&id| (super::needs_level(content.actions.get(id)), id));
+    takes.dedup();
+    takes
+}
+
+/// A kind of rare thing the recipe shown can take.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct RareTray {
+    /// What is chosen after a click on it.
+    #[serde(skip)]
+    pub next: Picked,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name with its tier.
+    pub name: String,
+    /// Its rarity: 1 rare, 2 masterwork, 3 fabled.
+    pub rarity: u8,
+    /// How many are chosen of how many the recipe can take (`1 / 3`).
+    pub count: String,
+    /// Whether any is chosen.
+    pub chosen: bool,
+}
+
+/// The rare things held that go in the recipe shown, and what those chosen
+/// do for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct StrapView {
+    /// The things, those chosen first, then the best.
+    pub trays: Vec<RareTray>,
+    /// The chance of each tier (`Rare 13%, Masterwork 7%`), or what a click
+    /// does while nothing is chosen.
+    pub odds: String,
+    /// What they teach and the quality they add; empty while none is chosen.
+    pub gains: String,
+    /// Whether it runs with them: they can't be changed now.
+    pub runs: bool,
+    /// What is chosen, for the command.
+    #[serde(skip)]
+    pub picked: Picked,
+}
+
+/// The most trays the strap has room for.
+const TRAYS: usize = 4;
+
+/// The rare units chosen for `action`: those it runs with, else what the
+/// player picked for it, as far as it is still held and fits.
+pub fn picked(sim: &Sim, ui: &UiState, action: ActionId) -> Picked {
+    if let Activity::Working(work) = &sim.world.activity
+        && work.action == action
+        && !work.rare.is_empty()
+    {
+        return work.rare.clone();
+    }
+    let def = sim.content.actions.get(action);
+    let chosen = ui.bench.rare.as_ref().filter(|(id, _)| *id == def.id);
+    let chosen = chosen.map_or_default(|(_, picked)| picked.clone());
+    if fits(sim, action, &chosen) {
+        chosen
+    } else {
+        Picked::new()
+    }
+}
+
+/// Whether the character does `action` with just the rare units `picked`.
+pub fn runs_with(sim: &Sim, action: ActionId, picked: &Picked) -> bool {
+    matches!(&sim.world.activity, Activity::Working(work)
+        if work.action == action && work.rare == *picked)
+}
+
+/// Whether the bank has all of `picked`, and `action` a place for it.
+fn fits(sim: &Sim, action: ActionId, picked: &Picked) -> bool {
+    let (content, bank) = (&sim.content, &sim.world.bank);
+    let def = content.actions.get(action);
+    picked
+        .iter()
+        .all(|&(what, n)| free(sim, what) && n <= pass::most(content, bank, def, what))
+        && pass::places(content, bank, def, picked).is_some()
+}
+
+/// Whether `what` may be used up: not locked, nor in use.
+fn free(sim: &Sim, what: Holding) -> bool {
+    let bank = &sim.world.bank;
+    match what {
+        Holding::Stack(key) => bank.stack(key).is_some_and(|s| !s.locked),
+        Holding::Instance(id) => {
+            let held = bank.instances.get(&id);
+            held.is_some_and(|i| !i.locked) && !rules::bank_cmd::in_use(&sim.world, id)
+        }
+    }
+}
+
+/// The strap of `action`, whose `plan` takes `picked`: none while no rare thing
+/// that goes in it is held, or while something else than material is wanting.
+pub fn strap(
+    sim: &Sim,
+    action: ActionId,
+    (plan, picked): (&Plan, &Picked),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<StrapView> {
+    let (content, bank) = (&sim.content, &sim.world.bank);
+    let def = content.actions.get(action);
+    let short = |why: &Refusal| matches!(why, Refusal::NoInputs(_) | Refusal::NoneOf(_));
+    if !plan.missing.iter().all(short) {
+        return None;
+    }
+    let stacks = bank.stacks.iter().filter(|(key, _)| !key.is_plain());
+    let stacks = stacks.map(|(key, _)| Holding::Stack(*key));
+    let singles = bank.instances.iter();
+    let singles = singles.filter(|(_, i)| i.rarity != Rarity::Common);
+    let singles = singles.map(|(id, _)| Holding::Instance(*id));
+    let chosen = |what| {
+        let mut all = picked.iter();
+        all.find(|(own, _)| *own == what).map_or(0, |(_, n)| *n)
+    };
+    let mut held: Vec<(Holding, u32)> = stacks
+        .chain(singles)
+        .map(|what| (what, pass::most(content, bank, def, what)))
+        .filter(|&(what, most)| most > 0 && free(sim, what))
+        .collect();
+    held.sort_by_key(|&(what, _)| std::cmp::Reverse((chosen(what) > 0, pass::tier_of(bank, what))));
+    let trays: Vec<RareTray> = held
+        .into_iter()
+        .take(TRAYS)
+        .filter_map(|(what, most)| {
+            let item = pass::item_of(bank, what)?;
+            let tier = pass::tier_of(bank, what);
+            Some(RareTray {
+                next: next(sim, action, picked, what),
+                icon: IconRef::new(content.items.get(item).icon.clone()),
+                name: crate::shell::finds::name(sim, item, tier, text),
+                rarity: tier_of(tier),
+                count: format!("{} / {most}", chosen(what)),
+                chosen: chosen(what) > 0,
+            })
+        })
+        .collect();
+    if trays.is_empty() {
+        return None;
+    }
+    let (odds, gains) = if picked.is_empty() {
+        (text.get("rare.pick"), String::new())
+    } else {
+        (odds(plan, text, fmt), gains(plan, text, fmt))
+    };
+    Some(StrapView {
+        trays,
+        odds,
+        gains,
+        runs: !picked.is_empty() && runs_with(sim, action, picked),
+        picked: picked.clone(),
+    })
+}
+
+/// The chance of each tier `plan` passes on, the plainest first.
+pub fn odds(plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> String {
+    let tiers = (1u8..).zip(plan.rare.passes).filter(|(_, c)| c.0 > 0);
+    let each = tiers.map(|(tier, chance)| {
+        let words = [
+            ("tier", &text.get(rarity_key(tier)) as _),
+            ("n", &fmt.chance(chance.0) as _),
+        ];
+        text.ctx().text_with("rare.odds", &words)
+    });
+    each.collect::<Vec<_>>().join(", ")
+}
+
+/// What the rare units of `plan` give for sure.
+fn gains(plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> String {
+    let time = fmt.duration_steps(plan.rare.lesson.into());
+    let ql = fmt.count(i64::from(plan.rare.ql.0 / Ql::SCALE));
+    text.ctx()
+        .text_with("rare.gains", &[("time", &time), ("ql", &ql)])
+}
+
+/// What a click on `what` leaves of `picked`: one more unit of it, past the
+/// most none. Where the others leave no room it takes their place.
+fn next(sim: &Sim, action: ActionId, picked: &Picked, what: Holding) -> Picked {
+    let mut next = picked.clone();
+    let Some(at) = next.iter().position(|(own, _)| *own == what) else {
+        next.push((what, 1));
+        if fits(sim, action, &next) {
+            return next;
+        }
+        return vec![(what, 1)];
+    };
+    next[at].1 += 1;
+    if !fits(sim, action, &next) {
+        next.remove(at);
+    }
+    next
+}
+
+/// Where `action` is done: its page and its tab.
+pub fn place_of(sim: &Sim, action: ActionId) -> Option<Place> {
+    let mut pages = sim.content.pages.iter();
+    pages.find_map(|(_, page)| {
+        let mut tabs = (0u8..).zip(super::tabs(sim, page));
+        let (tab, _) = tabs.find(|(_, (_, actions))| actions.contains(&action))?;
+        Some(Place {
+            page: page.id.clone(),
+            tab,
+            action: sim.content.actions.get(action).id.clone(),
+        })
+    })
+}
+
+/// Whether some recipe takes `item` as a part of what it makes.
+fn is_material(content: &Content, item: ItemId) -> bool {
+    let mut all = content.actions.iter();
+    all.any(|(_, def)| {
+        def.kind == rules::content::kinds::action::ActionKind::Make && def.uses_up(content, item)
+    })
+}
+
+/// What `item` does for being of `tier`: none for a common one.
+// check-text: not player text, text keys
+pub fn does(
+    content: &Content,
+    item: ItemId,
+    tier: Rarity,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let g: &TierGives = gives::of(content, tier)?;
+    let def = content.items.get(item);
+    let ctx = text.ctx();
+    let one = |key: &str, by: Mult| ctx.text_with(key, &[("n", &share(by, fmt))]);
+    let whole = |ql: Ql| (ql.0 / Ql::SCALE).to_string();
+    let equip = def.equip.as_ref();
+    if def.tool.is_some() {
+        let (n, ql) = (share(g.tool_speed.0, fmt), whole(g.tool_ql.0));
+        return Some(ctx.text_with("rare.tool", &[("n", &n), ("ql", &ql)]));
+    }
+    if equip.is_some_and(|e| e.weapon.is_some()) {
+        return Some(one("rare.weapon", g.damage.0));
+    }
+    if equip.is_some_and(|e| e.shield.is_some()) {
+        return Some(ctx.text_with("rare.shield", &[("n", &fmt.chance(g.block.0.0))]));
+    }
+    if equip.is_some_and(|e| e.armour.is_some()) {
+        return Some(one("rare.armour", g.armour.0));
+    }
+    if def.tags.iter().any(|&t| content.tags.name(t) == BED) {
+        return Some(one("rare.bed", g.rested.0));
+    }
+    if def.food.is_some() {
+        let times = g.meal.0;
+        let (n, tenth) = (
+            times.0 / Mult::SCALE,
+            times.0 % Mult::SCALE / (Mult::SCALE / 10),
+        );
+        let times = match tenth {
+            0 => n.to_string(),
+            tenth => format!("{n}{}{tenth}", fmt.decimal()),
+        };
+        let hours = g.meal_lasts.0.0 / Steps::secs(3_600).0;
+        return Some(ctx.text_with("rare.meal", &[("times", &times), ("hours", &hours)]));
+    }
+    if !is_material(content, item) {
+        return Some(text.get("rare.keepsake"));
+    }
+    let name = text.get(rarity_key(tier_of(tier))).to_lowercase();
+    Some(ctx.text_with("rare.material", &[("tier", &name)]))
+}

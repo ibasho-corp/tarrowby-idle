@@ -313,6 +313,7 @@
     hint: "",
     toasts: [],
     floaters: [],
+    find: None,
     guide: None,
     modal: None,
     hover: None,

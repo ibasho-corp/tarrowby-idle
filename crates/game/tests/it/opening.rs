@@ -1,8 +1,9 @@
 //! The first ten minutes, played by the guide alone (ticket 0509): a
 //! player who clicks the guide's note, then what lights up on the page it
 //! opens, gets from a new world to the end of the guide, and something
-//! new happens in every minute until it says to leave the work on. Every step
-//! is a click.
+//! new happens in every minute until it asks for a first upgrade. Every step
+//! is a click. Other worlds have other luck with veins: none waits long for that
+//! upgrade.
 
 use game::shell::Shell;
 use game::shell::guide::{self, item};
@@ -141,20 +142,43 @@ fn wholes(sim: &Sim) -> u32 {
     sim.world.skills.iter().map(|p| u32::from(p.whole())).sum()
 }
 
-#[test]
-fn the_guides_first_minutes_bring_something_every_minute() {
+/// What a world played by the guide brought.
+struct Played {
+    /// The goals said, in order, each once.
+    said: Vec<String>,
+    /// Everything new, with its second.
+    diary: Vec<String>,
+    /// How much new each minute brought.
+    news: Vec<u32>,
+    /// The second it asked for a first upgrade.
+    upgrade: Option<u32>,
+}
+
+/// Follows the guide in the world of `seed` until it asks for a first upgrade,
+/// `minutes` at most.
+fn play(seed: u64, minutes: u32) -> Played {
     let mut h = in_the_world();
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        let sim = &mut shell.session_mut().sim;
+        *sim = Sim::new(sim.content.clone(), seed);
+    }
+    h.steps(1);
     let mut said: Vec<String> = Vec::new();
     let mut diary: Vec<String> = Vec::new();
-    let mut news = [0_u32; MINUTES as usize];
+    let mut news = vec![0_u32; minutes as usize];
     let mut before = (wholes(sim(&h)), sim(&h).world.stats.kills);
     let mut told: Option<(String, u32)> = None;
     let mut was_open = false;
     let mut veins = 0;
-    for second in 0..MINUTES * 60 {
+    let mut upgrade = None;
+    for second in 0..minutes * 60 {
         let minute = second as usize / 60;
         let running = view(&h).header.active.is_some();
         let guide = view(&h).guide.filter(|g| !g.done);
+        if guide.as_ref().is_some_and(|g| g.id == "upgrade") {
+            upgrade = Some(second);
+            break;
+        }
         if let Some(goal) = guide {
             let new = told.as_ref().is_none_or(|(id, _)| *id != goal.id);
             if new {
@@ -192,22 +216,47 @@ fn the_guides_first_minutes_bring_something_every_minute() {
         }
         before = now;
     }
-    // The last two are a level that takes longer, and what it opens.
+    Played {
+        said,
+        diary,
+        news,
+        upgrade,
+    }
+}
+
+#[test]
+fn the_guides_first_minutes_bring_something_every_minute() {
+    let Played {
+        said,
+        diary,
+        news,
+        upgrade,
+    } = play(1, MINUTES);
     let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
-    assert_eq!(all[all.len() - 2..], ["leave", "upgrade"]);
+    assert_eq!(all[all.len() - 2..], ["upgrade", "leave"]);
     let blade = all.iter().position(|&id| id == "blade");
     assert!(blade.is_some_and(|at| said.len() > at), "{said:?}");
-    // Until the guide says to leave the work on: from there the player may.
-    let left = told.map_or(0, |(_, at)| at as usize / 60);
-    assert!(left >= 7, "the guide is over in minute {left}");
     // Ore of a vein found by the way may be there before it is asked for.
-    let asked = |g: &&str| !["tin", "again", "more"].contains(g) || said.iter().any(|s| s == g);
+    let asked = |g: &&str| !["tin", "again"].contains(g) || said.iter().any(|s| s == g);
     let all: Vec<&str> = all.iter().copied().filter(asked).collect();
     assert_eq!(said, all[..said.len()], "in order: {diary:#?}");
+    let played = upgrade.map_or(news.len(), |at| at as usize / 60);
     assert!(
-        news[..=left].iter().all(|&n| n > 0),
+        news[..played].iter().all(|&n| n > 0),
         "a minute with nothing: {news:?} {diary:#?}"
     );
+}
+
+#[test]
+fn no_world_waits_long_for_the_first_upgrade() {
+    let mut all: Vec<u32> = Vec::new();
+    for seed in 2..14 {
+        let Played { diary, upgrade, .. } = play(seed, 20);
+        let at = upgrade.unwrap_or_else(|| panic!("seed {seed}: {diary:#?}"));
+        all.push(at);
+    }
+    all.sort_unstable();
+    assert!(all[all.len() / 2] <= 15 * 60, "{all:?}");
 }
 
 #[test]

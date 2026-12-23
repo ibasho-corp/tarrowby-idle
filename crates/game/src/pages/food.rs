@@ -5,6 +5,8 @@
 use rules::body::{self, Gives};
 use rules::content::Content;
 use rules::content::kinds::item::FoodDef;
+use rules::rarity::gives;
+use rules::state::Rarity;
 use rules::units::{Mult, Ql};
 
 use super::bank::Fact;
@@ -32,7 +34,14 @@ fn values(food: &FoodDef) -> impl Iterator<Item = (&'static str, Mult)> {
 /// What a meal of `food` of quality `ql` gives, a line each: what is in it,
 /// and what that comes to.
 // check-text: not player text, text keys
-pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+pub fn facts(
+    content: &Content,
+    food: &FoodDef,
+    (ql, tier): (Ql, Rarity),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<Fact> {
+    let (times, _) = gives::meal(content, tier);
     let ctx = text.ctx();
     let tuning = &content.tuning.body.meal;
     let Gives {
@@ -41,7 +50,7 @@ pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &F
         chance,
         damage,
         heal,
-    } = body::gives_of(tuning, food, ql);
+    } = body::gives_of(tuning, food, ql).times(times);
     let line = |label: &'static str, much: Mult, gives: &'static str, by: String| {
         let label = ctx.text_with(label, &[("n", &share(much, fmt))]);
         Fact::new(label, ctx.text_with(gives, &[("n", &by)]))
@@ -64,7 +73,7 @@ pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &F
             }
             "food.fat" => {
                 let slower = content.tuning.body.rested.fat.0;
-                let slower = slower.apply(u64::from(food.fat.0));
+                let slower = slower.apply(times.apply(u64::from(food.fat.0)));
                 let slower = Mult(u32::try_from(slower).unwrap_or(u32::MAX));
                 line(key, much, "food.rested", share(slower, fmt))
             }
@@ -74,17 +83,21 @@ pub fn facts(content: &Content, food: &FoodDef, ql: Ql, text: &Text<'_>, fmt: &F
     out
 }
 
-/// How long a meal of `food` lasts, in whole minutes.
-pub fn lasts(food: &FoodDef, text: &Text<'_>) -> String {
+/// How long a meal of `food` of `tier` lasts, in whole minutes or hours.
+pub fn lasts(content: &Content, food: &FoodDef, tier: Rarity, text: &Text<'_>) -> String {
+    if let (_, Some(own)) = gives::meal(content, tier) {
+        let hours = own.0 / (3_600 * STEPS_PER_SECOND);
+        return text.ctx().text_with("food.hours", &[("n", &hours)]);
+    }
     let steps = u64::from(food.lasts);
     let minutes = steps / (60 * STEPS_PER_SECOND);
     text.ctx().text_with("food.minutes", &[("n", &minutes)])
 }
 
 /// `food` in one line, for a recipe: how long it lasts and its values.
-pub fn short(food: &FoodDef, text: &Text<'_>, fmt: &Fmt) -> String {
+pub fn short(content: &Content, food: &FoodDef, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
-    let time = lasts(food, text);
+    let time = lasts(content, food, Rarity::Common, text);
     let lasts = ctx.text_with("food.lasts_for", &[("time", &time)]);
     let values = values(food).map(|(key, m)| ctx.text_with(key, &[("n", &share(m, fmt))]));
     let all: Vec<String> = values.chain([lasts]).collect();

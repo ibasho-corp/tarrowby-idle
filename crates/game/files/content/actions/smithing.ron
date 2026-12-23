@@ -102,5 +102,5 @@
      inputs: [Item(item: "lump_iron", count: 1)], outputs: [(item: "file", count: (1, 1))], rarity: true),
     (id: "improve_metal", skill: "blacksmithing", kind: Improve, tab: "improve",
      time: "16s", min_time: "6s", difficulty: "0", base_gain: "0.06", station: "forge",
-     requires: [Skill("blacksmithing", "5")], rarity: true),
+     requires: [Skill("blacksmithing", "3")], rarity: true),
 ])

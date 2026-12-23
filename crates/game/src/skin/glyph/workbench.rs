@@ -20,11 +20,13 @@ use super::scroll::height;
 use super::work::{self, Work};
 use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
+use crate::pages::rares::StrapView;
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
     ButcherView, FiltersView, InputLine, LoadView, MenuView, ProjectView, RecipeDetail, RecipeRow,
     USES, WorkbenchView, item,
 };
+use crate::shell::finds;
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
@@ -837,6 +839,10 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         }
         None => (top, bar),
     };
+    if let Some(rare) = &d.rare {
+        paint_strap(&mut kit, d, rare, (x, top, right), bar);
+        return;
+    }
     let fam = &d.plan.familiarity;
     let meter = Rect::new(bar.x, bar.y + 2, bar.w, METER);
     if d.active {
@@ -869,5 +875,57 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             Level::SCALE.into(),
             Tone::Kept,
         );
+    }
+}
+
+/// The rare things that go in the recipe `d`, from `x` on, each a `FIND` hit
+/// from [`finds::hit::PICK`] on; beside them what those chosen do, or how to
+/// choose. While it runs, its `bar` goes under the words.
+// check-text: not a data name, the view's words in the player's language
+fn paint_strap(
+    kit: &mut Kit<'_>,
+    d: &RecipeDetail,
+    rare: &StrapView,
+    (x, top, right): (i32, i32, i32),
+    bar: PxRect,
+) {
+    let mut x = x;
+    let tall = SMALL + 20;
+    let y = top - 4;
+    for (item, tray) in (finds::hit::PICK..).zip(&rare.trays) {
+        let at = Rect::new(x, y, SMALL + S2, tall);
+        kit.tag(at, tray.chosen);
+        let icon = Rect::new(x + S1, y + 2, SMALL, SMALL - 2);
+        kit.item(&tray.icon.id, false, icon, Rim::of_rarity(tray.rarity));
+        let ink = if tray.chosen {
+            Ink::Parchment
+        } else {
+            Ink::Tan
+        };
+        kit.text_center(Face::Note, &tray.count, at, y + SMALL - 2, ink);
+        if !rare.runs {
+            kit.buf.hit(at, widget::FIND, item);
+        }
+        x += at.w + S1;
+    }
+    x += S2;
+    let why = d.locked.as_deref().filter(|_| !d.active);
+    let odds = kit.fitted(Face::Body, &rare.odds, right - x);
+    kit.text(Face::Body, &odds, x, y, Ink::Parchment);
+    if d.active {
+        let (done, of) = d.progress.unwrap_or((0, 1));
+        kit.bar(
+            Rect::new(x, bar.y, right - x, bar.h),
+            done.into(),
+            of.into(),
+            Tone::Work,
+        );
+        return;
+    }
+    let (low, ink) = why.map_or((rare.gains.as_str(), Ink::Tan), |why| (why, Ink::Danger));
+    let mut y = y + kit.line_height(Face::Body);
+    for line in kit.lines(Face::Note, low, right - x).iter().take(2) {
+        kit.text(Face::Note, line, x, y, ink);
+        y += kit.line_height(Face::Note) - 2;
     }
 }

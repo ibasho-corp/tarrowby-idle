@@ -18,6 +18,7 @@ use crate::pages::shop::ShopUi;
 use crate::pages::upgrade::UpgradeUi;
 use crate::view::HoverRef;
 
+use super::finds::Finds;
 use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
 use super::scroll::Grab;
@@ -56,6 +57,8 @@ pub struct UiState {
     pub modal_age: u32,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
+    /// What was found rare and not looked at yet.
+    pub finds: Finds,
     /// The first steps' guide.
     pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
@@ -115,6 +118,7 @@ impl UiState {
             modal_scroll: 0,
             modal_age: 0,
             toasts: Toasts::default(),
+            finds: Finds::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
             pantry: BankUi::default(),

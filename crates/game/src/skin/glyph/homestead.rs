@@ -326,7 +326,7 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
 
     let button = Rect::new(right - PRESS.0, r.y + r.h - GAP - PRESS.1, PRESS.0, PRESS.1);
     let count = i32::try_from(next.needs.len()).unwrap_or(1).max(1);
-    let wide = (right - x) / count.max(3);
+    let wide = (right - x) / count.max(2);
     let top = r.y + GAP + SMALL + S2;
     for ((n, hit), need) in (0..).zip(item::NEED..).zip(&next.needs) {
         paint_need(
@@ -376,8 +376,8 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
     }
 }
 
-/// One thing the rest takes, over `r`: red while it is short, the hit `hit`
-/// where it is had.
+/// One thing the rest takes, over `r`: with the mark of what lacks while it is
+/// short, and a link, the hit `hit`, to where it is had.
 // check-text: not a data name, the view's words in the player's language
 fn paint_need(kit: &mut Kit<'_>, need: &NeedView, r: PxRect, hit: u32) {
     let side = 36;
@@ -388,12 +388,20 @@ fn paint_need(kit: &mut Kit<'_>, need: &NeedView, r: PxRect, hit: u32) {
     let room = r.x + r.w - S2 - x;
     let name = kit.fitted(Face::Note, &need.name, room);
     kit.text(Face::Note, &name, x, r.y + 1, Ink::Text);
-    let ink = if need.short { Ink::Danger } else { Ink::Tan };
-    let end = kit.text(Face::Note, &need.count, x, r.y + 20, ink);
-    if need.source.is_some() {
-        // A click goes where it is had.
-        kit.text(Face::Note, "→", end + S1, r.y + 20, ink);
-        let at = Rect::new(r.x, r.y, r.w - S2, r.h);
-        kit.buf.hit(at, widget::HOMESTEAD, hit);
+    if need.short {
+        kit.lack(tray);
     }
+    if need.source.is_none() {
+        let ink = if need.short { Ink::Text } else { Ink::Tan };
+        kit.text(Face::Note, &need.count, x, r.y + 20, ink);
+        return;
+    }
+    // A click goes where it is had.
+    let words = if kit.link_width(Face::Note, &need.from) <= room {
+        &need.from
+    } else {
+        &need.count
+    };
+    kit.link(Face::Note, words, (x, r.y + 20), Ink::Text);
+    kit.link_to(Rect::new(r.x, r.y, r.w - S2, r.h), (widget::HOMESTEAD, hit));
 }

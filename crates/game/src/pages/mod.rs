@@ -31,6 +31,7 @@ pub mod hunt;
 pub mod kitchen;
 pub mod loads;
 pub mod picks;
+pub mod rares;
 pub mod search;
 pub mod settings;
 pub mod sheet;
@@ -49,6 +50,7 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::shop::Give;
+use rules::content::kinds::skill::SkillKind;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::projects;
@@ -65,6 +67,7 @@ use crate::shell::intent::PageRef;
 use crate::shell::state::UiState;
 use crate::skin::ql_band;
 use crate::text::Text;
+use crate::view::sidebar;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
 /// The kinds of action whose system hasn't landed on the skill pages.
@@ -418,14 +421,17 @@ pub struct Place {
 }
 
 /// Where to get one of `items`: the first open action that gives one, on the
-/// first page that shows it; else the shop that sells one; else such an
-/// action that waits for a level; else the fights whose creatures drop one,
-/// which name no action.
+/// first page that shows it; else the shop that sells one; else the fights whose
+/// creatures drop one, which name no action; else such an action that waits for
+/// a level, on a page the menu has.
 pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     let content = &sim.content;
     let work = |open: bool| {
         let mut pages = content.pages.iter();
-        pages.find_map(|(_, page)| work_on(sim, page, items, open))
+        pages.find_map(|(_, page)| {
+            let shown = open || sidebar::visible(sim, page);
+            shown.then(|| work_on(sim, page, items, open)).flatten()
+        })
     };
     let whole = |page: &str| Place {
         page: page.to_owned(),
@@ -484,8 +490,8 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     work(true)
         .or_else(grown)
         .or_else(sold)
-        .or_else(later)
         .or_else(dropped)
+        .or_else(later)
 }
 
 /// Where what runs is done: its page, its tab and its action, or the fights'
@@ -1003,7 +1009,11 @@ pub fn next(
     fmt: &Fmt,
 ) -> (Vec<SkillRow>, String) {
     let begun = begun(sim);
-    let mut all: Vec<SkillId> = of.filter(|skill| !begun.contains(skill)).collect();
+    // A tool's skill with no tool of it yet is left out: nothing says when.
+    let tool = |skill| sim.content.skills.get(skill).kind == SkillKind::Tool;
+    let mut all: Vec<SkillId> = of
+        .filter(|&skill| !begun.contains(&skill) && !tool(skill))
+        .collect();
     all.sort_by_key(|&skill| {
         let def = sim.content.skills.get(skill);
         let sort = def.page.map(|page| sim.content.pages.get(page).sort);

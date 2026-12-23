@@ -27,7 +27,7 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{BankCmd, in_use, sale_of, sale_value};
+use rules::bank_cmd::{BankCmd, in_use, sale_of};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::gear::GearCmd;
@@ -97,6 +97,8 @@ pub enum Do {
     Upgrade,
     /// Puts it on, or in hand, for what is worn and is no tool.
     Wear,
+    /// Shows the recipes it goes in, for a rare thing.
+    Use,
 }
 
 impl Do {
@@ -104,17 +106,25 @@ impl Do {
     const EVERY: [Do; 4] = [Do::SellOne, Do::SellAll, Do::SellBelow, Do::Lock];
 
     /// What the holding `h` has, in order.
-    fn of(content: &Content, h: &Held) -> Vec<Do> {
+    fn of(sim: &Sim, h: &Held) -> Vec<Do> {
+        let content = &sim.content;
         let mut all = Do::EVERY.to_vec();
         if content.items.get(h.item).food.is_some() {
-            all.extend([Do::Eat, Do::AutoEat]);
+            all.push(Do::Eat);
+            // A rare one is eaten only when the player says so.
+            if h.rarity == Rarity::Common {
+                all.push(Do::AutoEat);
+            }
         }
         if improve::action_for(content, h.item).is_some() {
             all.push(Do::Upgrade);
         }
-        let def = content.items.get(h.item);
+        let def = sim.content.items.get(h.item);
         if def.equip.is_some() && def.tool.is_none() {
             all.push(Do::Wear);
+        }
+        if h.rarity != Rarity::Common && !super::rares::recipes(sim, h.holding).is_empty() {
+            all.push(Do::Use);
         }
         all
     }
@@ -285,7 +295,7 @@ pub const BAND: u32 = 200;
 pub struct ItemDetailView {
     /// The item's name.
     pub name: String,
-    /// Its words about it.
+    /// Its words about it; of a rare one, what its tier does.
     pub about: String,
     /// Its icon.
     pub icon: IconRef,
@@ -532,7 +542,9 @@ impl Held {
     fn sells(&self, sim: &Sim, n: u64) -> u64 {
         match self.holding {
             Holding::Stack(key) => sale_of(sim, key, self.pick, n).1.0,
-            Holding::Instance(_) => sale_value(&sim.content, self.item, self.ql, n).0,
+            Holding::Instance(_) => {
+                rules::rarity::worth(&sim.content, self.item, self.rarity, self.ql, n).0
+            }
         }
     }
 
@@ -688,6 +700,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Lock => "bank.lock",
         Do::Upgrade => "bank.upgrade",
         Do::Wear => "bank.wear",
+        Do::Use => "find.use",
     }
 }
 
@@ -717,7 +730,7 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
                 on: slot.auto_eat == Some(false),
             }));
         }
-        Do::Upgrade => return None,
+        Do::Upgrade | Do::Use => return None,
         Do::Wear => {
             let Holding::Instance(id) = holding else {
                 return None;
@@ -911,7 +924,7 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         },
         auto_eat: auto_eat(sim, h.item),
         eat_ask: eat_ask(sim, h, text, fmt),
-        does: Do::of(&sim.content, h),
+        does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
 }
@@ -966,7 +979,9 @@ fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     sim.content.items.get(h.item).food.as_ref()?;
     let meal = sim.world.body.meal.as_ref()?;
     let left = meal.left.remaining();
-    (left > MUCH_LEFT).then(|| {
+    // A rare one is never eaten over by a slip.
+    let rare = meal.rarity != Rarity::Common;
+    (rare || left > MUCH_LEFT).then(|| {
         let now = &sim.content.items.get(meal.item).id;
         let now = text.get(&format!("item.{now}"));
         let left = fmt.duration_steps(u64::from(left));
@@ -1082,19 +1097,19 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
         plain && o.item == h.item && below(o) && sellable(sim, o)
     });
     let food = auto_eat(sim, h.item);
-    Do::of(&sim.content, h)
+    Do::of(sim, h)
         .into_iter()
         .map(|what| ButtonView {
             label: text.get(do_key(what, h.locked, food == Some(true))),
             enabled: match what {
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
-                Do::SellAll => can_sell,
+                Do::SellAll | Do::Use => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
                 Do::Wear => !matches!(h.holding, Holding::Instance(id) if in_use(&sim.world, id)),
             },
             // No sale is the one to press: it can't be undone.
-            lit: matches!(what, Do::Eat | Do::Upgrade),
+            lit: matches!(what, Do::Eat | Do::Upgrade | Do::Use),
         })
         .collect()
 }
@@ -1139,7 +1154,8 @@ fn detail(
     };
     ItemDetailView {
         name: text.get(&format!("item.{}", def.id)),
-        about: text.get(&format!("item.{}.about", def.id)),
+        about: super::rares::does(content, h.item, h.rarity, text, fmt)
+            .unwrap_or_else(|| text.get(&format!("item.{}.about", def.id))),
         icon: IconRef::new(def.icon.clone()),
         rarity: rarity_rank(h.rarity),
         kind: ctx.text_with(
@@ -1202,8 +1218,17 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.improve", skill(*by));
     }
     if let Some(food) = &def.food {
-        say("food.lasts", super::food::lasts(food, text));
-        out.extend(super::food::facts(content, food, h.ql, text, fmt));
+        say(
+            "food.lasts",
+            super::food::lasts(content, food, h.rarity, text),
+        );
+        out.extend(super::food::facts(
+            content,
+            food,
+            (h.ql, h.rarity),
+            text,
+            fmt,
+        ));
     }
     out.push(if worthless_alone(sim, h) {
         let label = text.get("bank.fact.alone");
@@ -1228,6 +1253,27 @@ pub fn seen_all(ui: &mut UiState, sim: &Sim) {
     }
 }
 
+/// Shows `holding` on its page, picked, in a grid of `cols`.
+pub fn show(ui: &mut UiState, sim: &Sim, holding: Holding, cols: u8) {
+    let Some(item) = rules::rarity::pass::item_of(&sim.world.bank, holding) else {
+        return;
+    };
+    let pantry = sim.content.in_pantry(item);
+    ui.page = if pantry {
+        PageRef::Pantry
+    } else {
+        PageRef::Bank
+    };
+    ui.tabs.remove(&ui.page);
+    let room = ui.room_mut();
+    room.search = SearchBox::default();
+    room.picked = Some(holding);
+    let at = held(sim, pantry).iter().position(|h| h.holding == holding);
+    let row = at.unwrap_or(0) / usize::from(cols.max(1));
+    let row = u16::try_from(row).unwrap_or(u16::MAX);
+    ui.scrolls.insert(ui.page.clone(), row);
+}
+
 /// Marks `holding` seen.
 fn see(ui: &mut UiState, holding: Holding) {
     if let Some(seen) = &mut ui.room_mut().seen {
@@ -1239,6 +1285,9 @@ fn see(ui: &mut UiState, holding: Holding) {
 fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     if let (Do::Upgrade, Holding::Instance(id)) = (what, slot.holding) {
         return vec![Intent::Upgrade(id)];
+    }
+    if what == Do::Use {
+        return vec![Intent::Modal(ModalOpen::Uses(slot.holding))];
     }
     let Some(command) = command(what, slot) else {
         return Vec::new();

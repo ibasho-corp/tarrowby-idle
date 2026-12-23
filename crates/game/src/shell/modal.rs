@@ -15,25 +15,28 @@
 //! less.
 
 use rules::Command;
-use rules::Sim;
 use rules::away::AwayReport;
 use rules::content::kinds::action::ActionKind;
 use rules::event::StopReason;
 use rules::ids::ActionId;
-use rules::state::Until;
+use rules::rarity::pass;
+use rules::state::{Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
+use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
-use crate::pages::{self, Place, action_name, workbench};
+use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::{
-    AwayRow, AwaySection, AwayView, CatchingUpView, ConfirmView, ModalBody, ModalView, QuantityView,
+    AwayRow, AwaySection, AwayView, CatchingUpView, ConfirmView, ModalBody, ModalView,
+    QuantityView, UseRow, UsesView,
 };
 use crate::view::scroll::ScrollView;
 use crate::view::{ButtonView, IconRef};
 
+use super::finds;
 use super::intent::{Intent, ModalOpen, PageRef};
 use super::layout::Region;
 use super::state::UiState;
@@ -42,9 +45,9 @@ use super::toasts;
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
 const SECTIONS: [&str; 8] = [
+    "found",
     "homestead",
     "upgraded",
-    "found",
     "got",
     "used",
     "eaten",
@@ -59,6 +62,9 @@ const NEW_NAMED: usize = 3;
 /// player can't tell it will, over what they may be about to click.
 pub const SETTLE_TICKS: u32 = 30;
 
+/// The finds the report names; the rest are counted.
+const FOUND: usize = 6;
+
 /// An away run of at least this many steps (five minutes) shows its
 /// report; a shorter one is a toast.
 pub const AWAY_CARD_STEPS: u64 = 5 * 60 * 60;
@@ -72,6 +78,8 @@ pub mod hit {
     pub const OUTSIDE: u32 = u32::MAX - 1;
     /// Its close mark.
     pub const CLOSE: u32 = u32::MAX - 2;
+    /// Its list's rows, from here on.
+    pub const ROW: u32 = 100;
 }
 
 /// What a count picked is for.
@@ -154,6 +162,10 @@ pub fn shown(
         let shown = crate::skin::glyph::modal::away_rows(away, region);
         view.scroll = ScrollView::new(ui.modal_scroll, shown, away.lines());
     }
+    if let ModalBody::Uses(uses) = &view.body {
+        let shown = crate::skin::glyph::modal::use_rows(uses, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, uses.rows.len());
+    }
     Some(view)
 }
 
@@ -212,6 +224,38 @@ fn note(title: String, words: String, close: Option<String>, press: ButtonView) 
     }
 }
 
+/// The box that asks how many.
+fn quantity(open: &QuantityOpen, close: Option<String>, text: &Text<'_>, fmt: &Fmt) -> ModalView {
+    let mut buttons: Vec<ButtonView> = [
+        "quantity.less_10",
+        "quantity.less_1",
+        "quantity.more_1",
+        "quantity.more_10",
+        "quantity.max",
+        "modal.ok",
+        "modal.cancel",
+    ]
+    .iter()
+    .map(|key| button(text, key))
+    .collect();
+    for (i, step) in QUANTITY_STEPS.iter().enumerate() {
+        buttons[i].enabled = stepped(open.count, open.max, *step) != open.count;
+    }
+    buttons[QUANTITY_MAX].enabled = open.count != open.max;
+    buttons[QUANTITY_OK].lit = true;
+    ModalView {
+        title: open.title.clone(),
+        close,
+        buttons,
+        scroll: ScrollView::default(),
+        body: ModalBody::Quantity(QuantityView {
+            count: open.count,
+            max: open.max,
+            count_text: fmt.count(i64::from(open.count)),
+        }),
+    }
+}
+
 /// The view of `open`, its lists at their top.
 pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalView {
     let close = Some(text.get("modal.close"));
@@ -261,42 +305,32 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 copper: open.copper,
             }),
         },
-        ModalOpen::Quantity(open) => {
-            let mut buttons: Vec<ButtonView> = [
-                "quantity.less_10",
-                "quantity.less_1",
-                "quantity.more_1",
-                "quantity.more_10",
-                "quantity.max",
-                "modal.ok",
-                "modal.cancel",
-            ]
-            .iter()
-            .map(|key| button(text, key))
-            .collect();
-            for (i, step) in QUANTITY_STEPS.iter().enumerate() {
-                buttons[i].enabled = stepped(open.count, open.max, *step) != open.count;
-            }
-            buttons[QUANTITY_MAX].enabled = open.count != open.max;
-            buttons[QUANTITY_OK].lit = true;
-            ModalView {
-                title: open.title.clone(),
-                close,
-                buttons,
-                scroll: ScrollView::default(),
-                body: ModalBody::Quantity(QuantityView {
-                    count: open.count,
-                    max: open.max,
-                    count_text: fmt.count(i64::from(open.count)),
-                }),
-            }
-        }
+        ModalOpen::Quantity(open) => quantity(open, close, text, fmt),
         ModalOpen::Notice(words) => note(
             text.get("notice.title"),
             words.clone(),
             close,
             button(text, "modal.ok"),
         ),
+        ModalOpen::Find(found) => {
+            let mut find = finds::view(found, sim, text, fmt);
+            let mut buttons = std::mem::take(&mut find.buttons);
+            buttons.push(lit(button(text, "away.continue")));
+            ModalView {
+                title: text.get(toasts::rarity_key(find.rarity)),
+                close,
+                buttons,
+                scroll: ScrollView::default(),
+                body: ModalBody::Find(find),
+            }
+        }
+        ModalOpen::Uses(holding) => ModalView {
+            title: uses_title(sim, *holding, text),
+            close,
+            buttons: vec![button(text, "modal.cancel")],
+            scroll: ScrollView::default(),
+            body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
+        },
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
@@ -308,6 +342,43 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             scroll: ScrollView::default(),
             body: ModalBody::StorageFull(vec![text.get("storage_full.body")]),
         },
+    }
+}
+
+/// What the list of recipes `holding` goes in is called: the thing itself.
+fn uses_title(sim: &Sim, holding: Holding, text: &Text<'_>) -> String {
+    let bank = &sim.world.bank;
+    let item = pass::item_of(bank, holding);
+    item.map_or_default(|item| finds::name(sim, item, pass::tier_of(bank, holding), text))
+}
+
+/// The recipes `holding` goes in, those that can be done now first, then the
+/// highest level.
+fn uses_view(sim: &Sim, holding: Holding, text: &Text<'_>, fmt: &Fmt) -> UsesView {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let recipes = rares::recipes(sim, holding).into_iter().rev();
+    let mut rows: Vec<UseRow> = recipes
+        .filter_map(|action| {
+            let def = content.actions.get(action);
+            let plan = sim.plan_with(action, &[(holding, 1)]).ok()?;
+            let chance = plan.rare.passes.iter().map(|c| c.0).max().unwrap_or(0);
+            let chance = fmt.chance(chance);
+            let lacks = plan.missing.first();
+            Some(UseRow {
+                icon: action_icon(content, def),
+                name: action_name(def, text),
+                note: ctx.text_with("rare.uses_chance", &[("n", &chance)]),
+                lacks: lacks.map(|why| refusal_text(sim, why, text)),
+                action: action.0,
+            })
+        })
+        .collect();
+    rows.sort_by_key(|row| row.lacks.is_some());
+    UsesView {
+        holding,
+        about: text.get("rare.uses_about"),
+        rows,
     }
 }
 
@@ -349,12 +420,15 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
 
 /// The view of `report`, named from `sim`'s content.
 pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> AwayView {
-    let finds = !report.veins.is_empty() || !report.caskets.is_empty() || report.trail_steps > 0;
+    let finds = !report.veins.is_empty()
+        || !report.no_room.is_empty()
+        || !report.caskets.is_empty()
+        || report.trail_steps > 0;
     AwayView {
         away_steps: toasts::away_steps(report),
         simulated_steps: report.credited.0,
         rested_steps: report.rested_gained.0,
-        headline: headline(report, sim, text),
+        headline: best_find(report, sim, text).unwrap_or_else(|| headline(report, sim, text)),
         time: fmt.duration_steps(toasts::away_steps(report)),
         going: ran(report) && report.stopped.is_none(),
         summary: summary(report, sim, text, fmt),
@@ -369,6 +443,51 @@ pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         sections: sections(report, sim, text, fmt),
         next: None,
     }
+}
+
+/// The best thing found, if it is better than Rare: it leads the report.
+fn best_find(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
+    let better = report.finds.iter().filter(|f| f.tier > Rarity::Rare);
+    let best = better.reduce(|best, f| if f.tier > best.tier { f } else { best })?;
+    Some(finds::name(sim, best.item, best.tier, text))
+}
+
+/// A row of each thing found rare or better, the best first, then as they
+/// came; past [`FOUND`], how many more.
+fn rare_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let ctx = text.ctx();
+    let mut found: Vec<_> = report.finds.iter().collect();
+    found.sort_by_key(|f| (std::cmp::Reverse(f.tier), f.at));
+    let mut rows: Vec<AwayRow> = found
+        .iter()
+        .take(FOUND)
+        .map(|f| {
+            let def = sim.content.items.get(f.item);
+            let after = fmt.duration_steps(f.at.0);
+            AwayRow {
+                id: def.id.clone(),
+                icon: IconRef::new(def.icon.clone()),
+                name: finds::name(sim, f.item, f.tier, text),
+                value: ctx.text_with("away.found_after", &[("time", &after)]),
+                rarity: toasts::tier_of(f.tier),
+                raw: (1, i64::try_from(f.at.0).unwrap_or(i64::MAX)),
+                ..AwayRow::default()
+            }
+        })
+        .collect();
+    let all: u32 = report.rarities.iter().sum();
+    let named = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    let more = all.saturating_sub(named);
+    if more > 0 {
+        rows.push(AwayRow {
+            // check-text: not player text, an icon's id
+            icon: IconRef::new("spark"),
+            name: ctx.text_with("away.found_more", &[("n", &more)]),
+            raw: (more.into(), 0),
+            ..AwayRow::default()
+        });
+    }
+    rows
 }
 
 /// Whether the report's run opened on a fight. (A run a save from before
@@ -418,6 +537,10 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
 /// as long as it can while the player is away.
 fn how_long(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
+    let mut summary = Vec::new();
+    if best_find(report, sim, text).is_some() {
+        summary.push(headline(report, sim, text));
+    }
     match &report.stopped {
         Some((StopReason::UntilMet, when)) => {
             let when = fmt.duration_steps(when.0);
@@ -486,7 +609,13 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let words = [("count", &count(u64::from(n)) as _), ("item", &name as _)];
         ctx.text_with("combat.drop", &words)
     });
-    let kills: Vec<String> = kills.collect();
+    // The most killed: a line's worth.
+    let mut kills: Vec<String> = kills.collect();
+    let more = kills.len().saturating_sub(4);
+    if more > 1 {
+        kills.truncate(3);
+        kills.push(ctx.text_with("away.kinds_more", &[("n", &(more + 1))]));
+    }
     if !kills.is_empty() {
         let kills = kills.join(&text.get("combat.drop_sep"));
         summary.push(ctx.text_with("away.killed", &[("kills", &kills)]));
@@ -524,18 +653,6 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         };
         summary.push(ctx.text_with(key, &[("coins", &coins)]));
     }
-    let [rare, supreme, fantastic] = report.rarities;
-    if rare + supreme + fantastic > 0 {
-        summary.push(ctx.text_with(
-            "away.rares",
-            &[
-                ("rare", &rare),
-                ("supreme", &supreme),
-                ("fantastic", &fantastic),
-            ],
-        ));
-    }
-
     summary
 }
 
@@ -601,7 +718,9 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         points_row(text, fmt, (&def.id, &icon), name, moved)
     });
     // What came in, the most of it first.
-    let got = report.got.iter().map(|(key, &n)| (key.item, n));
+    // What was found rare has its own list.
+    let got = report.got.iter().filter(|(key, _)| key.is_plain());
+    let got = got.map(|(key, &n)| (key.item, n));
     let mut got: Vec<_> = got.collect();
     got.sort_by_key(|&(_, (n, _))| std::cmp::Reverse(n));
     let got = got.into_iter().map(|(of, (n, ql_sum))| {
@@ -614,6 +733,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             name,
             value: ctx.text_with("away.ql", &[("ql", &ql_text)]),
             note: count(n),
+            rarity: 0,
             raw: (
                 i64::try_from(n).unwrap_or(i64::MAX),
                 i64::try_from(ql).unwrap_or(i64::MAX),
@@ -621,12 +741,13 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             spent: false,
         }
     });
-    let mut used: Vec<_> = report.used.iter().map(|(key, &n)| (key.item, n)).collect();
+    let mut used: Vec<_> = report.used.iter().map(|(key, &n)| (*key, n)).collect();
     used.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
     let used = used.into_iter().map(|(of, n)| {
-        let (id, icon, name) = item(of);
+        let (id, icon, name) = item(of.item);
         let mut row = spent(id, icon, name, "away.used", n);
-        if let Some(at) = report.ran_out.get(&of) {
+        row.rarity = toasts::tier_of(of.rarity);
+        if let Some(at) = report.ran_out.get(&of.item) {
             let after = fmt.duration_steps(at.0);
             row.value = ctx.text_with("away.ran_out", &[("after", &after)]);
         }
@@ -638,10 +759,13 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let (id, icon, name) = item(food);
         spent(id, icon, name, "away.eaten", u64::from(n))
     });
+    // Rare finds first, then veins and caskets.
+    let mut found = rare_rows(report, sim, text, fmt);
+    found.extend(found_rows(report, sim, text, fmt));
     let lists: [Vec<AwayRow>; 8] = [
+        found,
         homestead_rows(report, sim, text, fmt),
         upgraded_rows(report, sim, text, fmt),
-        found_rows(report, sim, text, fmt),
         got.collect(),
         used.collect(),
         eaten.collect(),
@@ -694,7 +818,22 @@ fn found_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec
             report.trail_steps.into(),
         )
     });
-    veins.chain(caskets).chain(steps).collect()
+    // What was left in the rock, last.
+    let left = report.no_room.iter().filter_map(|&action| {
+        let ore = content.actions.get(action).gives(content).next()?;
+        let def = content.items.get(ore);
+        Some(AwayRow {
+            note: String::new(),
+            ..spent_row(
+                fmt,
+                (&def.id, &def.icon),
+                text.get(&format!("item.{}", def.id)),
+                text.get("away.no_room"),
+                0,
+            )
+        })
+    });
+    veins.chain(caskets).chain(steps).chain(left).collect()
 }
 
 /// A row of each project finished, then of each station that emptied, and of
@@ -713,6 +852,7 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
             note: n.map_or_default(|n| fmt.count(i64::from(n))),
             raw: (i64::from(n.unwrap_or(1)), 0),
             spent: false,
+            rarity: 0,
         }
     };
     let built = report.built.iter().map(|&p| row(p, "away.built", None));
@@ -739,6 +879,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             name: text.get(&format!("item.{}", def.id)),
             value: ctx.text_with("away.change", &words),
             note: ctx.text_with("away.gained", &[("gained", &gained)]),
+            rarity: 0,
             raw: (i64::from(from.0), i64::from(to.0)),
             spent: false,
         })
@@ -753,6 +894,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             name: text.get(&format!("item.{}", def.id)),
             value: text.get("away.restored"),
             note: ctx.text_with("away.gained", &[("gained", &fmt.ql(back.0))]),
+            rarity: 0,
             raw: (0, i64::from(back.0)),
             spent: false,
         })
@@ -783,6 +925,7 @@ fn points_row(
             &[("before", &short(before)), ("after", &short(after))],
         ),
         note: ctx.text_with("away.gained", &[("gained", &short(gained))]),
+        rarity: 0,
         raw: (i64::from(before.0), i64::from(after.0)),
         spent: false,
     }
@@ -806,6 +949,7 @@ fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n:
         name,
         value: what,
         note: fmt.count(-n),
+        rarity: 0,
         raw: (n, 0),
         spent: true,
     }
@@ -833,14 +977,24 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
             Vec::new()
         };
     }
+    if let (ModalBody::Uses(uses), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
+        let row = usize::try_from(row).ok().and_then(|n| uses.rows.get(n));
+        return row.map_or_default(|row| {
+            let action = ActionId(row.action);
+            vec![Intent::Close, Intent::UseIn(action, uses.holding)]
+        });
+    }
     match usize::try_from(hit.item) {
-        Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => pressed(&view.body, ui, i),
+        Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => {
+            pressed(&view.body, ui, i, view.buttons.len() > 2)
+        }
         _ => Vec::new(),
     }
 }
 
-/// What button `i` of a modal showing `body` does.
-fn pressed(body: &ModalBody, ui: &mut UiState, i: usize) -> Vec<Intent> {
+/// What button `i` of a modal showing `body` does; a find's has a Use it if
+/// some recipe `uses` it.
+fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Intent> {
     if ui.elsewhere {
         return vec![Intent::PlayHere];
     }
@@ -862,6 +1016,15 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize) -> Vec<Intent> {
                 None => vec![Intent::Close],
             },
         },
+        (ModalBody::Find(_), Some(ModalOpen::Find(found))) => {
+            let holding = found.holding;
+            // The last closes it; Use it is there for what some recipe takes.
+            match i {
+                0 => vec![Intent::Close, Intent::See(holding)],
+                1 if uses => vec![Intent::Modal(ModalOpen::Uses(holding))],
+                _ => vec![Intent::Close],
+            }
+        }
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
         }
@@ -1038,14 +1201,14 @@ mod tests {
         let mut ui = UiState::default();
         assert_eq!(full.buttons.len(), 2);
         assert_eq!(
-            pressed(&full.body, &mut ui, 0),
+            pressed(&full.body, &mut ui, 0, false),
             [Intent::Close, Intent::Open(PageRef::Bank)]
         );
-        assert_eq!(pressed(&full.body, &mut ui, 1), [Intent::Close]);
+        assert_eq!(pressed(&full.body, &mut ui, 1, false), [Intent::Close]);
         report.stopped = None;
         let (_, on) = told(&report, &sim);
         assert_eq!(on.buttons.len(), 1);
-        assert_eq!(pressed(&on.body, &mut ui, 0), [Intent::Close]);
+        assert_eq!(pressed(&on.body, &mut ui, 0, false), [Intent::Close]);
     }
 
     #[test]
@@ -1073,9 +1236,9 @@ mod tests {
             then: QuantityFor::Start(fell),
         }));
         let body = ModalBody::Quantity(QuantityView::default());
-        assert_eq!(pressed(&body, &mut ui, 3), NONE);
-        assert_eq!(pressed(&body, &mut ui, 2), NONE);
-        let intents = pressed(&body, &mut ui, QUANTITY_OK);
+        assert_eq!(pressed(&body, &mut ui, 3, false), NONE);
+        assert_eq!(pressed(&body, &mut ui, 2, false), NONE);
+        let intents = pressed(&body, &mut ui, QUANTITY_OK, false);
         assert_eq!(
             intents,
             [
@@ -1087,12 +1250,15 @@ mod tests {
                 Intent::Close
             ]
         );
-        assert_eq!(pressed(&body, &mut ui, QUANTITY_MAX), NONE);
+        assert_eq!(pressed(&body, &mut ui, QUANTITY_MAX, false), NONE);
         let Some(ModalOpen::Quantity(open)) = &ui.modal else {
             panic!("{:?}", ui.modal)
         };
         assert_eq!(open.count, 30);
-        assert_eq!(pressed(&body, &mut ui, QUANTITY_OK + 1), [Intent::Close]);
+        assert_eq!(
+            pressed(&body, &mut ui, QUANTITY_OK + 1, false),
+            [Intent::Close]
+        );
     }
 
     #[test]
