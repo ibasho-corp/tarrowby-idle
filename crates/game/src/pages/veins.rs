@@ -8,7 +8,7 @@
 use rules::content::kinds::action::ActionDef;
 use rules::settings::SettingCmd;
 use rules::state::Activity;
-use rules::{ActionId, Command, Ql, Sim, gear, veins};
+use rules::{ActionId, Chance, Command, Ql, Sim, gear, veins};
 use serde::Serialize;
 
 use super::cards::CardView;
@@ -26,6 +26,8 @@ pub mod item {
     pub const LOOK: u32 = 100;
 }
 
+/// A chance that is certain, in parts per billion.
+const PPB: u64 = 1_000_000_000;
 /// How many ores show that the player can't mine yet.
 const NEXT: usize = 3;
 
@@ -119,6 +121,13 @@ fn after(sim: &Sim) -> &'static str {
     }
 }
 
+/// The chance a turn at the `rock` has, whose success has `odds`: one that fails
+/// uncovers nothing.
+fn of_a_turn(rock: &CardView, odds: Chance) -> u32 {
+    let chance = u64::from(odds.0) * u64::from(rock.plan.chance_ppb) / PPB;
+    u32::try_from(chance).unwrap_or(u32::MAX)
+}
+
 /// The rock face over `cards`, one of which is of the action with a face.
 // check-text: not a data name, the cards' words in the player's language
 pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Option<RockView> {
@@ -130,6 +139,7 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
     let tool = content.actions.get(face).tool.as_ref();
     let tool = tool.and_then(|t| gear::best_tool(content, &sim.world.bank, t.kind));
     let odds = veins::odds(sim, face, tool.map_or(Ql::ZERO, |(_, ql)| ql));
+    let turn = |odds: Chance| fmt.chance(of_a_turn(&cards[rock], odds));
     let on_off = |on: bool| text.get(if on { "rock.on" } else { "rock.off" });
     let left_of =
         |(left, size): (u32, u32)| ctx.text_with("rock.left", &[("left", &left), ("size", &size)]);
@@ -147,7 +157,7 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
         let words = match (&locked, open, part) {
             (Some(why), None, _) => why.clone(),
             (_, Some(open), _) => left_of(open),
-            (_, _, Some((_, chance))) => fmt.chance(chance.0),
+            (_, _, Some((_, chance))) => turn(*chance),
             (_, _, None) if look => text.get("rock.after_first"),
             _ => text.get("rock.not_looked"),
         };
@@ -202,7 +212,7 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
         title,
         chance: match mined.and_then(|o| o.open) {
             Some(open) => left_of(open),
-            None => fmt.chance(odds.chance.0),
+            None => turn(odds.chance),
         },
         note,
         left: mined.and_then(|o| o.open),

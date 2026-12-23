@@ -172,7 +172,8 @@ defaults [tune].
 - After it 8% before any help, shared by the ores looked for. Mining, Prospecting
   and the pickaxe's quality raise it, and every try since the last find, at the rock or a vein, adds a
   little. The harder an ore, the rarer its veins; the first vein of a new ore is
-  three times as easy to find. The page shows the chance, and each ore's part.
+  three times as easy to find. The page shows the chance a turn has, misses counted,
+  and each ore's part.
 - A vein holds an amount of ore, shown as a bar. Each one found makes the next of
   its kind a fifth larger, up to five times the first.
 - "Mine veins as I find them" (on) mines each one at once and goes back to the rock,
