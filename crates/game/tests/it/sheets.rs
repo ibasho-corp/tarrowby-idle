@@ -207,6 +207,30 @@ fn the_combat_page_follows_the_fight() {
 }
 
 #[test]
+fn a_rest_is_no_wait_for_a_foe_and_a_fall_says_what_comes_after() {
+    let ctx = ctx();
+    let mut sim = fresh();
+    sim.world.body.wounds = Ql(700_000);
+    let engage = Command::Fight(FightCmd::Engage {
+        area: sim.content.areas.names.get("edge").expect("the edge"),
+        creature: None,
+    });
+    sim.apply_to(&engage, &mut rules::event::Discard)
+        .expect("engages");
+    let text = Text::over(&ctx, &ctx.game.own.text);
+    let build = |sim: &Sim| combat::build(sim, &LootLine::default(), &text, &Fmt::of(&ctx));
+    assert_eq!(build(&sim).fight.expect("a fight").next_text, "Resting");
+    let Activity::Fighting(fight) = std::mem::take(&mut sim.world.activity) else {
+        panic!("not fighting");
+    };
+    sim.world.activity = Activity::Dead {
+        timer: Countdown::new(3_600),
+        fight: Some(fight),
+    };
+    assert_eq!(build(&sim).dead_text, "Back in the fight in");
+}
+
+#[test]
 fn the_loot_line_is_the_last_kills_drops() {
     let ctx = ctx();
     let sim = fresh();

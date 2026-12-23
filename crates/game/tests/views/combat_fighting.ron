@@ -123,7 +123,7 @@
         next_text: "Next creature coming",
     )),
     dead: None,
-    dead_text: "Back in the fight in",
+    dead_text: "Recovering from death",
     able: true,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),

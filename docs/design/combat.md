@@ -41,8 +41,8 @@ happen on timers), shaped by Wurm:
    your defense.
 5. At 0 health the creature dies: loot, a corpse, gain. The next one
    appears after a short pause (3-5 s).
-6. If your wounds pass the **retreat line**, you flee and the fight stops
-   (going back on your own is planned: §7).
+6. If your wounds pass the **retreat line**, you step back, heal and go on
+   by yourself (§7).
 
 Each swing trains the **weapon's skill** (one for each group: a longsword
 trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
@@ -126,13 +126,9 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
-**Built so far:** at 70 wounds you flee and the fight stops. You can start it
-again as soon as you are under 70. After a death you are out for a minute, come
-back with 50 wounds, and the fight stays stopped. **Not built:** going back by
-itself (once healed to 20), the retreat setting, the three-deaths rule.
-
-Going back by itself is what would make idle combat last: a fight you can't win
-turns into a slow loop of fight, retreat, heal, not a death spiral.
+Going back by itself is what makes idle combat last: a fight you can't win
+turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
+built:** a retreat line of your own choice.
 
 **Too hard a foe** (ticket 0330). Beaten back three times with no kill between,
 the character goes for the first creature of that place; beaten by that one

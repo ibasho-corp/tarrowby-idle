@@ -91,7 +91,7 @@
         total: 3600,
         left: "1m 00s",
     )),
-    dead_text: "Back in the fight in",
+    dead_text: "Recovering from death",
     able: false,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),

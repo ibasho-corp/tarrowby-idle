@@ -864,7 +864,11 @@ fn fight_view(
         }),
         fallen: fight.foe.is_none().then(fallen).flatten(),
         next: fight.foe.is_none().then(|| BarView::of(fight.between, fmt)),
-        next_text: text.get("combat.next"),
+        next_text: text.get(if fight.resting {
+            "combat.resting"
+        } else {
+            "combat.next"
+        }),
     }
 }
 
@@ -970,7 +974,10 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         you: you(sim, text, fmt),
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
         dead,
-        dead_text: text.get("combat.dead"),
+        dead_text: text.get(match &world.activity {
+            Activity::Dead { fight: Some(_), .. } => "combat.dead",
+            _ => "combat.dead_home",
+        }),
         able: fight.is_some()
             || content
                 .areas
