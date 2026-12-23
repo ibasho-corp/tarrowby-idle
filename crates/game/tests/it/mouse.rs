@@ -136,7 +136,8 @@ fn the_wheel_and_the_bar_scroll_the_sidebar() {
     let content = many_pages();
     h.ctx_mut().game.own = content.clone();
     let shell = h.screen_mut::<Shell>().unwrap();
-    shell.replace(Session::new_game(content, 1));
+    let guide = game::shell::guide::Kept::default();
+    shell.replace(Session::new_game(content, 1), guide);
     h.steps(1);
     let over = hit_px(&h, widget::SIDEBAR, 1).unwrap();
     scrolls_every_way(&mut h, Bar::Sidebar, over);

@@ -1,7 +1,8 @@
 //! The first ten minutes, played by the guide alone (ticket 0509): a
 //! player who clicks the guide's note, then what lights up on the page it
 //! opens, gets from a new world to the end of the guide, and something
-//! new happens in every one of the minutes. Every step is a click.
+//! new happens in every minute until it says to leave the work on. Every step
+//! is a click.
 
 use game::shell::Shell;
 use game::shell::guide::{self, item};
@@ -114,6 +115,16 @@ fn pass_a_second(h: &mut H) {
     h.steps(1);
 }
 
+/// Whether the recipe goal `id` asks for, if any, can be started.
+fn open(h: &H, id: &str) -> bool {
+    let recipe = guide::goals().find(|g| g.id == id).and_then(|g| g.recipe);
+    let sim = sim(h);
+    recipe.is_none_or(|recipe| {
+        let found = sim.content.actions.find(recipe);
+        found.is_some_and(|(action, _)| sim.unlocked(action))
+    })
+}
+
 /// The whole points of every skill, summed.
 fn wholes(sim: &Sim) -> u32 {
     sim.world.skills.iter().map(|p| u32::from(p.whole())).sum()
@@ -127,6 +138,7 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
     let mut news = [0_u32; 10];
     let mut before = (wholes(sim(&h)), sim(&h).world.stats.kills);
     let mut told: Option<(String, u32)> = None;
+    let mut was_open = false;
     for second in 0..600_u32 {
         let minute = second as usize / 60;
         let running = view(&h).header.active.is_some();
@@ -141,12 +153,14 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
                 }
                 told = Some((goal.id.clone(), second));
             }
-            // A player reads it for three seconds; and starts again what
-            // stopped by itself.
+            // A player reads it for three seconds; starts again what stopped
+            // by itself; and does what was asked for once it opens.
             let since = told.as_ref().map_or(0, |(_, at)| second - at);
-            if since == 3 || (since > 3 && !running) {
+            let opened = open(&h, &goal.id) && !was_open;
+            if since == 3 || (since > 3 && (!running || opened)) {
                 follow(&mut h, &goal.id);
             }
+            was_open = open(&h, &goal.id);
         }
         pass_a_second(&mut h);
         let now = (wholes(sim(&h)), sim(&h).world.stats.kills);
@@ -160,13 +174,17 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
         }
         before = now;
     }
-    // The last waits for a level that takes longer.
+    // The last wait for levels that take longer.
     let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
-    let (last, all) = all.split_last().unwrap_or_else(|| panic!("no goals"));
-    assert_eq!(*last, "upgrade");
-    assert_eq!(said, all, "the goals come in order: {diary:#?}");
+    assert_eq!(all.last(), Some(&"upgrade"));
+    let blade = all.iter().position(|&id| id == "blade");
+    assert!(blade.is_some_and(|at| said.len() > at), "{said:?}");
+    assert_eq!(said, all[..said.len()], "in order: {diary:#?}");
+    // Until the guide says to leave the work on: from there the player may.
+    let left = told.map_or(0, |(_, at)| at as usize / 60);
+    assert!(left >= 7, "the guide is over in minute {left}");
     assert!(
-        news.iter().all(|&n| n > 0),
+        news[..=left].iter().all(|&n| n > 0),
         "a minute with nothing: {news:?} {diary:#?}"
     );
 }

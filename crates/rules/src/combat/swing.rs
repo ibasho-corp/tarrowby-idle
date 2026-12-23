@@ -30,6 +30,7 @@
 
 use super::{Fight, Foe, char_mods, fold, shield, weapon};
 use crate::body;
+use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::gear;
@@ -174,8 +175,7 @@ fn with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Pts {
     let core = &content.tuning.core;
     let def = content.skills.get(skill);
     let char_bonus = def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
-        core.char_bonus
-            .at(i64::from(super::char_points(world, ch).0))
+        core.char_bonus.at(i64::from(world.char(ch).0))
     });
     let parent = divided(world, def.parent, core.parent_divisor);
     let parts = [parent, tool_bonus(core, ql).0, char_bonus.0];
@@ -294,10 +294,11 @@ pub(crate) fn by_character(
     train(content, world, &swing, skill, blow.hit, sink);
     gear::wear(content, world, held, swing.steps, sink);
     let foe = fight.foe.as_mut()?;
-    foe.wounds = Ql(foe.wounds.0.saturating_add(blow.damage.0));
+    foe.wounds = foe.wounds.hurt(blow.damage);
     let dead = foe.wounds >= content.creatures.get(foe.creature).wounds_max;
     fight.swing =
         shuyi_core::timer::Countdown::new(character_steps(content, world).unwrap_or(swing.steps));
+    buffs::settle(world);
     Some(dead)
 }
 

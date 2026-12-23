@@ -9,8 +9,8 @@ use shuyi::ui::frame::PxRect;
 
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{GAP, PAD, S1, S2, S3, S4, TAB};
-use crate::skin::{Face, Ink, Kit, Look, Rim, Skin, motion, widget};
+use crate::skin::space::{BUTTON, GAP, PAD, S1, S2, S3, S4, TAB};
+use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, motion, widget};
 use crate::view::ScrollView;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
 
@@ -75,10 +75,15 @@ pub fn paint(
     let mut y = r.y + S1;
     for (i, toast) in toasts.iter().enumerate().skip(first) {
         let before = ICON + S2;
-        let words = kit.fitted(Face::Body, &toast.text, r.w - before - 2 * S3);
+        // Its name gives way, never the number after it.
+        let tail = match toast.tail.as_str() {
+            "" => 0,
+            tail => S1 + kit.width(Face::Body, tail),
+        };
+        let words = kit.fitted(Face::Body, &toast.text, r.w - before - 2 * S3 - tail);
         let long = match toast.copper {
             Some(copper) => coins_width(&kit, copper),
-            None => kit.width(Face::Body, &words),
+            None => kit.width(Face::Body, &words) + tail,
         };
         let w = (long + before + 2 * S3) / 2 * 2;
         // It comes in from the right, and goes quiet as it ends.
@@ -100,11 +105,11 @@ pub fn paint(
         let ink = if ending { Ink::Tan } else { ink(toast.kind) };
         let top = kit.middle(Face::Body, at);
         let x = picture.x + before;
-        match toast.copper {
-            Some(copper) => coins(&mut kit, copper, (x, top), ink),
-            None => {
-                kit.text(Face::Body, &words, x, top, ink);
-            }
+        if let Some(copper) = toast.copper {
+            coins(&mut kit, copper, (x, top), ink);
+        } else {
+            let end = kit.text(Face::Body, &words, x, top, ink);
+            kit.text(Face::Body, &toast.tail, end + S1, top, ink);
         }
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::TOAST, item);
@@ -158,7 +163,8 @@ pub fn floaters(
         let y = r.y + r.h - 56 - up;
         let x = r.x + GAIN_X;
         kit.scrim((x + w / 2, y + 14), w + 2 * PAD, 40);
-        kit.text_on_scene(Face::Name, &floater.text, x, y, Ink::Moss);
+        let ink = if floater.failed { Ink::Tan } else { Ink::Moss };
+        kit.text_on_scene(Face::Name, &floater.text, x, y, ink);
     }
 }
 
@@ -278,7 +284,18 @@ fn tally(kit: &mut Kit<'_>, view: &LogView, r: PxRect) {
     kit.text_center(Face::Head, &view.tally_title, r, y, Ink::Script);
     let y = y + kit.line_height(Face::Head) + S1;
     kit.fill(Rect::new(r.x + PAD, y, r.w - 2 * PAD, 2), Ink::ScriptRule);
-    super::bank::facts(kit, &view.tally, r, y + S2, r.y + r.h - PAD);
+    let foot = r.y + r.h - PAD;
+    let room = if view.last_away.is_some() {
+        BUTTON + S2
+    } else {
+        0
+    };
+    super::bank::facts(kit, &view.tally, r, y + S2, foot - room);
+    if let Some(button) = &view.last_away {
+        let w = kit.button_width(&button.label);
+        let at = Rect::new(r.x + (r.w - w) / 4 * 2, foot - BUTTON, w, BUTTON);
+        kit.button(&button.label, at, Press::Quiet, (widget::BUTTON, 0));
+    }
 }
 
 #[cfg(test)]
@@ -289,6 +306,7 @@ mod tests {
     fn no_gain_is_painted_over_another() {
         let at = |age| FloaterView {
             text: "+0.0100".to_owned(),
+            failed: false,
             age,
             life: 60,
         };

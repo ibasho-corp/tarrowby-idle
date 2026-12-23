@@ -787,6 +787,7 @@ fn export_then_import_restores_the_same_world() {
         panic!("not the settings page");
     };
     assert_eq!(view.notice, None);
+    // The page says so once the file is there.
     click(&mut h, widget::BUTTON, settings::EXPORT);
     let exported = the_shell(&h).session().sim.hash();
     let (_, text) = h
@@ -798,16 +799,22 @@ fn export_then_import_restores_the_same_world() {
     let PageView::Settings(view) = the_shell(&h).view().page.clone() else {
         panic!("not the settings page");
     };
-    assert!(view.notice.is_some());
+    assert_eq!(view.notice, None);
+    h.steps(2);
+    let PageView::Settings(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the settings page");
+    };
+    assert!(view.notice.is_some_and(|said| said.contains("save.ron")));
+    assert!(view.folder.is_some(), "a way to it");
     h.steps(240);
     assert_ne!(the_shell(&h).session().sim.hash(), exported);
-    // The picker covers the game (a browser's): suspended, it plays no
-    // ticks, so the world shown is the file's as it was read.
-    h.system(SystemEvent::Suspend);
     h.system(SystemEvent::FileChosen(ChosenFile::picked(
         game::session::saves::EXPORT_NAME,
         text,
     )));
+    // It asks first. The frame of the answer plays none of the file's world.
+    h.steps(1);
+    click(&mut h, widget::MODAL, 0);
     assert_eq!(the_shell(&h).session().sim.hash(), exported);
 }
 

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, LootId, PrefixId};
 use crate::mods::{Modifier, RawModifier};
-use crate::units::{Dec, Mult, Pts, Ql, Steps};
+use crate::units::{Dec, Mult, Pts, Ql, Steps, Wounds};
 
 /// A kind of damage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -51,7 +51,7 @@ pub struct RawCreature {
     /// Its id.
     pub id: String,
     /// The wounds that kill it.
-    pub wounds_max: Dec<Ql>,
+    pub wounds_max: Dec<Wounds>,
     /// Its attack skill.
     pub attack: Dec<Pts>,
     /// Its defense skill.
@@ -88,7 +88,7 @@ pub struct CreatureDef {
     /// Its id.
     pub id: String,
     /// The wounds that kill it.
-    pub wounds_max: Ql,
+    pub wounds_max: Wounds,
     /// Its attack skill.
     pub attack: Pts,
     /// Its defense skill.

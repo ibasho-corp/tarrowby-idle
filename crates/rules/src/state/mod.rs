@@ -16,7 +16,7 @@ pub use bank::{Bank, Instance, Pass, Rarity, Stack, StackKey};
 
 use crate::away::AwayRun;
 use crate::content::Content;
-use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, TagId};
+use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
 use crate::{
@@ -53,11 +53,17 @@ pub struct World {
     pub coins: Coins,
     /// What the character is doing.
     pub activity: Activity,
-    /// What an errand (bringing a thing back to its best, a round of something
-    /// due) took the place of, and goes back to when it is over (`work::again`): idle but while one runs. Left out
+    /// What an errand (bringing a thing back to its best, a dish cooked to
+    /// learn it, a round of something due) took the place of, and goes back
+    /// to when it is over (`work::again`): idle but while one runs. Left out
     /// then, so such a world hashes as before.
     #[serde(default, skip_serializing_if = "Activity::is_idle")]
     pub back: Activity,
+    /// When the next foe may come: a fight begun before then waits for it, so
+    /// leaving one and coming back never brings a foe sooner. Left out until
+    /// there was a fight, so a world without one hashes as before.
+    #[serde(default, skip_serializing_if = "no_steps")]
+    pub next_foe: Steps,
     /// Work orders after the current one.
     pub queue: queue::Queue,
     /// Wounds.
@@ -122,6 +128,11 @@ pub struct World {
     pub away: Option<AwayRun>,
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
+const fn no_steps(n: &Steps) -> bool {
+    n.0 == 0
+}
+
 impl World {
     /// An empty world made with `seed`; `Sim::new` sizes it from the content.
     #[must_use]
@@ -138,6 +149,7 @@ impl World {
             coins: Coins::default(),
             activity: Activity::default(),
             back: Activity::default(),
+            next_foe: Steps::default(),
             queue: queue::Queue::default(),
             body: body::Body::default(),
             buffs: buffs::Buffs::default(),
@@ -240,10 +252,19 @@ impl World {
             .copied()
             .unwrap_or(Pts::ZERO)
     }
+
+    /// A characteristic's points (0 for an id this world doesn't have).
+    #[must_use]
+    pub fn char(&self, ch: CharId) -> Pts {
+        self.chars
+            .get(usize::from(ch.0))
+            .copied()
+            .unwrap_or(Pts::ZERO)
+    }
 }
 
-/// The player's toggles the rules read: pins (the body and buffs systems
-/// add larder rules and Rested saving).
+/// The player's settings the rules read: pinned stacks, and whether gear is
+/// left worn. (Food to eat is in `Body`, keeping Rested in `Buffs`.)
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaySettings {
     /// For an action's tag input, the stack the player picked: taken

@@ -105,6 +105,7 @@ proptest! {
             saved_at_ms: saved_at,
             newest_wall_ms: saved_at,
             orphans: BTreeMap::new(),
+            guide: seed.to_string(),
         };
         let text = to_text(&sim, &made, &meta);
         let (back, back_meta, notes) = match from_text(sim.content.clone(), &text) {

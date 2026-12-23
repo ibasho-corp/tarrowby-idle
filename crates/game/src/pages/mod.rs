@@ -40,7 +40,7 @@ use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance};
-use rules::units::Mult;
+use rules::units::{Mult, Pts};
 use rules::work::familiarity;
 use rules::work::plan::Plan;
 use serde::Serialize;
@@ -380,6 +380,27 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     work(true).or_else(sold).or_else(later).or_else(dropped)
 }
 
+/// Where what runs is done: its page, its tab and its action, or the fights'
+/// page; none when nothing does.
+pub fn running_at(sim: &Sim) -> Option<Place> {
+    let content = &sim.content;
+    let page = crate::view::sidebar::active_page(sim)?;
+    let page = content.pages.get(page);
+    let mut place = Place {
+        page: page.id.clone(),
+        ..Place::default()
+    };
+    if let Some((action, _)) = running(sim) {
+        let tabs = (0u8..).zip(tabs(sim, page));
+        let mut on = tabs.filter(|(_, (_, actions))| actions.contains(&action));
+        if let Some((tab, _)) = on.next() {
+            place.tab = tab;
+            place.action.clone_from(&content.actions.get(action).id);
+        }
+    }
+    Some(place)
+}
+
 /// The first action on `page` that gives one of `items`, only an `open` one
 /// if so.
 fn work_on(sim: &Sim, page: &PageDef, items: &[ItemId], open: bool) -> Option<Place> {
@@ -493,6 +514,47 @@ pub fn tool_name(content: &Content, kind: ToolKind, text: &Text<'_>) -> String {
 pub fn any_of(content: &Content, tag: TagId, text: &Text<'_>) -> String {
     text.get(&format!("tag.{}", content.tags.name(tag)))
         .to_lowercase()
+}
+
+/// What `tag` is on, in a line that says there is none (`planks`): its own
+/// words for that, else any of it.
+pub fn some_of(content: &Content, tag: TagId, text: &Text<'_>) -> String {
+    let some = text.find(&format!("tag.{}.some", content.tags.name(tag)));
+    some.unwrap_or_else(|| any_of(content, tag, text))
+}
+
+/// The actions the pages show that open as skills go from one level to
+/// another, by `moved`: a skill's points before and after.
+pub fn opened(sim: &Sim, moved: impl Fn(SkillId) -> Option<(Pts, Pts)>) -> Vec<ActionId> {
+    let content = &sim.content;
+    let crossed = |req: &Req| match req {
+        Req::Skill(skill, level) => {
+            moved(*skill).is_some_and(|(from, to)| from < *level && *level <= to)
+        }
+        _ => false,
+    };
+    let shown = |def: &ActionDef| {
+        let mut pages = content.pages.iter();
+        !LATER.contains(&def.kind) && pages.any(|(_, page)| page.hosts.contains(&def.skill))
+    };
+    let all = content.actions.iter();
+    let new = all.filter(|(id, def)| {
+        let opens = def.requires.iter().any(crossed) && sim.unlocked(*id);
+        opens && shown(def) && rules::kitchen::knows(content, &sim.world, *id)
+    });
+    let mut new: Vec<ActionId> = new.map(|(id, _)| id).collect();
+    new.sort_by_key(|&id| {
+        let def = content.actions.get(id);
+        (std::cmp::Reverse(needs_level(def)), id)
+    });
+    new
+}
+
+/// Where a bed is made, if one can be.
+// check-text: not player text, a tag
+pub fn bed(sim: &Sim) -> Option<Place> {
+    let tag = sim.content.tags.get("bed")?;
+    source(sim, sim.content.items_with_tag.get(&tag)?)
 }
 
 /// The name of an action.

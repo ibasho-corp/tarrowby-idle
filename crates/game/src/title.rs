@@ -3,7 +3,8 @@
 //!
 //! The menu: **Continue** when a save exists, its note saying how long
 //! the world has been played and what it was doing ([`SaveHead`]); **New
-//! game**, which asks first when it would replace a save, and seeds the
+//! game**, which asks first when it would replace a save (one that can't be
+//! read too), and seeds the
 //! world from the wall clock (a fixed seed under the tools, which have no
 //! clock); **Quit** where the game can (`ctx.platform.can_quit()`: not on
 //! the web, where the player closes the tab, nor on a console, where the
@@ -15,14 +16,19 @@
 //! [`crate::skin::glyph::title`] paints over the title's painted place;
 //! tests of what it shows read the view.
 
+use rules::save::SaveError;
 use shuyi::prelude::*;
+use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
+use shuyi::ui::text::ToArg;
 use shuyi::ui::widgets::ask::AskView;
 use shuyi::ui::widgets::menu::MenuView;
 use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 
 use crate::fmt::Fmt;
 use crate::session;
-use crate::session::saves::{self, SaveHead};
+use crate::session::saves::{self, LoadError, Loaded, SaveHead};
+use crate::session::system::Mail;
+use crate::shell::guide::Kept;
 use crate::skin::{self, Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
@@ -64,6 +70,18 @@ pub struct TitleView {
     pub asking: Option<AskView<bool>>,
 }
 
+/// What the question open over the title is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Question {
+    /// Whether to start over a saved game.
+    NewGame,
+    /// Whether to import this save's text over a saved game: the seconds
+    /// played in it and in the saved one.
+    Import(String, u64, u64),
+    /// Whether to open the save before the last.
+    Previous,
+}
+
 /// The title screen.
 #[derive(Debug, Default)]
 pub struct Title {
@@ -72,8 +90,10 @@ pub struct Title {
     menu: Option<Menu<Row>>,
     /// The text key of the line under the menu.
     message: Option<&'static str>,
-    /// The question open over the title.
-    asking: Option<Ask<bool>>,
+    /// The question open over the title, and what it is about.
+    asking: Option<(Ask<bool>, Question)>,
+    /// What the system hook left for the next frame.
+    pub mail: Vec<Mail>,
     /// Ticks since it opened: what moves the place behind it.
     now: u64,
     /// What the pointer is over, and whether it holds it down.
@@ -90,12 +110,13 @@ impl Title {
     /// The menu of `ctx`'s game: Continue when it has a save.
     pub fn menu(ctx: &Ctx<Data>) -> Menu<Row> {
         let mut items = Vec::new();
-        if let Some(head) = saves::head(&ctx.storage) {
-            items.push(
-                MenuItem::keyed("title.continue")
-                    .with_value(Row::Continue)
-                    .with_note(continue_note(ctx, &head)),
-            );
+        if saves::exists(&ctx.storage) {
+            let row = MenuItem::keyed("title.continue").with_value(Row::Continue);
+            // A head that can't be read costs the note alone.
+            items.push(match saves::head(&ctx.storage) {
+                Some(head) => row.with_note(continue_note(ctx, &head)),
+                None => row,
+            });
         }
         items.push(MenuItem::keyed("title.new_game").with_value(Row::NewGame));
         if ctx.platform.can_quit() {
@@ -117,7 +138,15 @@ impl Title {
             labels: menu.items.iter().map(|i| ctx.label(&i.label)).collect(),
             menu,
             message: self.message.map(|key| ctx.text(key).to_owned()),
-            asking: self.asking.as_ref().map(|ask| ask.view(ctx)),
+            asking: self.asking.as_ref().map(|(ask, about)| match about {
+                Question::Import(_, time, now) => {
+                    let fmt = Fmt::of(ctx);
+                    let (time, now) = (fmt.duration_secs(*time), fmt.duration_secs(*now));
+                    let args: [(&str, &dyn ToArg); 2] = [("time", &time), ("now", &now)];
+                    ask.view_with_keys(ctx, ctx.help_keys(), &args)
+                }
+                _ => ask.view(ctx),
+            }),
         }
     }
 
@@ -126,24 +155,100 @@ impl Title {
         self.message = None;
         match row {
             Row::Continue => {
-                if let Ok(loaded) = saves::load(&ctx.storage, &ctx.game.own, clock::now_ms()) {
-                    return Transition::Push(session::open(ctx, loaded.session));
+                let now = clock::now_ms();
+                match saves::load(&ctx.storage, &ctx.game.own, now) {
+                    Ok(loaded) => return Self::play(ctx, loaded),
+                    // It may only be locked for a moment, so the player says.
+                    Err(LoadError::Storage(_))
+                        if saves::load_prev(&ctx.storage, &ctx.game.own, now).is_ok() =>
+                    {
+                        let answers = [(true, "title.prev_yes"), (false, "title.prev_no")];
+                        self.ask("title.prev", answers, Question::Previous);
+                    }
+                    Err(why) => self.message = Some(load_failed(&why, &ctx.platform)),
                 }
-                self.message = Some("title.load_failed");
                 Transition::None
             }
-            Row::NewGame if saves::head(&ctx.storage).is_some() => {
+            Row::NewGame if saves::exists(&ctx.storage) => {
                 let answers = [(true, "title.replace_yes"), (false, "title.replace_no")];
-                self.asking = Some(
-                    Ask::new("title.replace", answers)
-                        .keyed(widget::MODAL)
-                        .focused_on(false)
-                        .cancelled_by(false),
-                );
+                self.ask("title.replace", answers, Question::NewGame);
                 Transition::None
             }
             Row::NewGame => Self::new_game(ctx),
             Row::Quit => Transition::Quit,
+        }
+    }
+
+    /// Asks the question of text key `key`, its second answer the safe one.
+    fn ask(&mut self, key: &'static str, answers: [(bool, &'static str); 2], about: Question) {
+        let ask = Ask::new(key, answers)
+            .keyed(widget::MODAL)
+            .focused_on(false)
+            .cancelled_by(false);
+        self.asking = Some((ask, about));
+    }
+
+    /// Opens a game just loaded, this window's from now on.
+    fn play(ctx: &mut Ctx<Data>, mut loaded: Loaded) -> Transition<Data> {
+        saves::claim(&mut ctx.storage, &mut loaded.session);
+        Transition::Push(session::open_loaded(ctx, loaded))
+    }
+
+    /// Does what a question about `about` was answered Yes to.
+    fn answered(&mut self, ctx: &mut Ctx<Data>, about: Question) -> Transition<Data> {
+        match about {
+            Question::NewGame => Self::new_game(ctx),
+            Question::Import(text, ..) => {
+                self.import(ctx, &text);
+                Transition::None
+            }
+            Question::Previous => {
+                match saves::load_prev(&ctx.storage, &ctx.game.own, clock::now_ms()) {
+                    Ok(loaded) => Self::play(ctx, loaded),
+                    Err(why) => {
+                        self.message = Some(load_failed(&why, &ctx.platform));
+                        Transition::None
+                    }
+                }
+            }
+        }
+    }
+
+    /// Makes the save `text` the saved game.
+    fn import(&mut self, ctx: &mut Ctx<Data>, text: &str) {
+        let content = ctx.game.own.clone();
+        let result = saves::import(&mut ctx.storage, &content, text, clock::now_ms());
+        self.message = Some(match result {
+            Ok((session, _)) => {
+                Kept::imported(&session).write(ctx);
+                "import.done"
+            }
+            Err(_) => "import.not_stored",
+        });
+        self.refresh();
+    }
+
+    /// Does what the system hook left.
+    fn read_mail(&mut self, ctx: &mut Ctx<Data>) {
+        for mail in std::mem::take(&mut self.mail) {
+            match mail {
+                Mail::Say(key) => self.message = Some(key),
+                Mail::Import { text, .. } if !saves::exists(&ctx.storage) => {
+                    self.import(ctx, &text);
+                }
+                Mail::Import { played, text } => {
+                    let steps = saves::head(&ctx.storage).map(|h| h.played_steps);
+                    let now = steps.unwrap_or(0) / session::STEPS_PER_SECOND;
+                    let answers = [(true, "import.yes"), (false, "import.no")];
+                    // One that can't be read has no time to name.
+                    let key = if steps.is_some() {
+                        "import.ask"
+                    } else {
+                        "import.ask_unread"
+                    };
+                    self.ask(key, answers, Question::Import(text, played, now));
+                }
+            }
         }
     }
 
@@ -154,6 +259,23 @@ impl Title {
             Some(shell) => Transition::Push(shell),
             None => Transition::None,
         }
+    }
+}
+
+/// The text key of why a saved game couldn't be loaded, and what can be done
+/// about it on `platform`.
+// check-text: not player text, text keys
+pub fn load_failed(why: &LoadError, platform: &PlatformFacts) -> &'static str {
+    let web = matches!(platform.storage_place, StoragePlace::Browser { .. });
+    match why {
+        LoadError::Save(SaveError::Newer { .. }) if web => "title.newer_web",
+        LoadError::Save(SaveError::Newer { .. }) => "title.newer",
+        LoadError::Storage(_) if web => "title.no_storage_web",
+        LoadError::Storage(_) => "title.no_storage",
+        LoadError::Save(_) | LoadError::Missing if platform.can_drop_files() => {
+            "title.damaged_drop"
+        }
+        LoadError::Save(_) | LoadError::Missing => "title.damaged",
     }
 }
 
@@ -201,17 +323,16 @@ impl Screen<Data> for Title {
         self.pointed = input
             .pointer()
             .and_then(|p| Some((HoverRef::of(p.over?), HoverRef::held(p))));
+        self.read_mail(ctx);
         let menu = self.menu.get_or_insert_with(|| Self::menu(ctx));
-        if let Some(asking) = &mut self.asking {
+        if let Some((asking, _)) = &mut self.asking {
             let mut answer = asking.point(input.pointer(), &mut ctx.audio);
             for &action in &input.actions {
                 answer = answer.or_else(|| asking.handle(action, &mut ctx.audio));
             }
-            if answer.is_some() {
-                self.asking = None;
-            }
-            return match answer {
-                Some(true) => Self::new_game(ctx),
+            let asked = answer.and_then(|yes| Some((yes, self.asking.take()?.1)));
+            return match asked {
+                Some((true, about)) => self.answered(ctx, about),
                 _ => Transition::None,
             };
         }

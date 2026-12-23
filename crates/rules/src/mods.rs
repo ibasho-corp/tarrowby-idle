@@ -25,8 +25,8 @@ use crate::content::kinds::creature::DmgKind;
 use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
-use crate::units::{Chance, DecError, Mult, Steps};
-use crate::{combat, gear, home, projects};
+use crate::units::{Chance, DecError, Mult, Pts, Steps};
+use crate::{gear, home, projects};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -263,7 +263,7 @@ pub fn everything<'a>(
     content: &'a Content,
     world: &'a World,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
-    combat::char_mods(content, world).chain(lasting(content, world))
+    char_mods(content, world).chain(lasting(content, world))
 }
 
 /// The [`lasting`] bonuses that count for the work `_def`. What helps by
@@ -361,6 +361,44 @@ pub fn again(
     let share = more.saturating_add(less);
     let share = u32::try_from(share.clamp(0, MOST_AGAIN)).unwrap_or(0);
     Chance(share * (Chance::ONE.0 / Mult::SCALE))
+}
+
+/// `base` with `mods` applied for the targets `matches` accepts, each
+/// counted `times` (a characteristic's per-point modifiers count once per
+/// whole point above its base): `(base + Σ Add) × (1 + Σ Pct)`, one floor,
+/// never below 0.
+pub(crate) fn fold<'a>(
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    matches: impl Fn(&Target) -> bool,
+    base: i64,
+) -> i64 {
+    let (mut add, mut pct) = (0i64, 0i64);
+    for (m, times) in mods {
+        if !matches(&m.target) {
+            continue;
+        }
+        match m.op {
+            Op::Add(a) => add = add.saturating_add(a.saturating_mul(times)),
+            Op::Pct(p) => pct = pct.saturating_add(i64::from(p).saturating_mul(times)),
+            Op::Block => {}
+        }
+    }
+    let scale = i64::from(Mult::SCALE);
+    let factor = scale.saturating_add(pct).max(0);
+    let sum = base.saturating_add(add).max(0);
+    i64::try_from(i128::from(sum) * i128::from(factor) / i128::from(scale)).unwrap_or(i64::MAX)
+}
+
+/// Every characteristic's per-point modifiers, each with its whole points
+/// above the characteristic's base.
+pub(crate) fn char_mods<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    content.chars.iter().flat_map(move |(id, def)| {
+        let above = i64::from(world.char(id).0.saturating_sub(def.base.0) / Pts::SCALE);
+        def.per_point.iter().map(move |m| (m, above))
+    })
 }
 
 #[cfg(test)]

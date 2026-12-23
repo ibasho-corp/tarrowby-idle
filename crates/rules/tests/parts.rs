@@ -58,25 +58,29 @@ fn fit_once(sim: &mut Sim) -> Result<Vec<Event>, Refusal> {
 
 #[test]
 fn a_head_and_a_shaft_make_a_tool_and_both_are_gone() {
-    let (mut sim, _) = world(1, &[300_000]);
-    let saw = item(&sim, "saw");
-    let blade = item(&sim, "saw_blade");
-    let plank = StackKey::common(item(&sim, "plank_birch"));
-    let events = fit_once(&mut sim).unwrap();
-    for key in [StackKey::common(blade), plank] {
-        assert!(
-            events.contains(&Event::Used { key, count: 1 }),
-            "{events:?}"
-        );
+    let mut made = 0;
+    for seed in 0..20 {
+        let (mut sim, _) = world(1, &[300_000]);
+        sim.world.rng = rules::luck::Rngs::new(seed);
+        let blade = item(&sim, "saw_blade");
+        let plank = StackKey::common(item(&sim, "plank_birch"));
+        let events = fit_once(&mut sim).unwrap();
+        let success = events.contains(&Event::Completed {
+            action: fit(&sim),
+            success: true,
+        });
+        // A failure keeps the one blade and the one plank: half of one,
+        // floored.
+        for key in [StackKey::common(blade), plank] {
+            let used = events.contains(&Event::Used { key, count: 1 });
+            assert_eq!(used, success, "{events:?}");
+        }
+        assert_eq!(sim.world.bank.owns(blade), !success);
+        assert_eq!(sim.world.bank.count(plank), u64::from(!success));
+        assert_eq!(sim.world.stats.made, u64::from(success));
+        made += sim.world.stats.made;
     }
-    assert!(!sim.world.bank.owns(blade));
-    assert_eq!(sim.world.bank.count(plank), 0);
-    let made = |e: &Event| matches!(e, Event::Made { item, .. } if *item == saw);
-    let success = events.contains(&Event::Completed {
-        action: fit(&sim),
-        success: true,
-    });
-    assert_eq!(events.iter().any(made), success);
+    assert!((1..20).contains(&made), "{made} made");
 }
 
 /// The blade the plan would use, and its quality.
@@ -163,12 +167,13 @@ fn work_stops_when_the_blades_run_out() {
     })
     .unwrap();
     let events = sim.apply(&Command::Advance { steps: 10_000 }).unwrap();
-    assert_eq!(sim.world.stats.completions, 2);
-    let used = Event::Used {
-        key: StackKey::common(blade),
-        count: 2,
+    // A failure takes neither blade: two saws, however many attempts.
+    assert_eq!(sim.world.stats.made, 2);
+    let used = |e: &Event| match e {
+        Event::Used { key, count } if key.item == blade => *count,
+        _ => 0,
     };
-    assert!(events.contains(&used), "{events:?}");
+    assert_eq!(events.iter().map(used).sum::<u64>(), 2);
     let why = rules::StopReason::OutOfInputs(blade);
     assert_eq!(events.last(), Some(&Event::Stopped { why }));
 }
@@ -209,4 +214,12 @@ fn a_failure_uses_up_its_share_the_worst_first() {
         seen[usize::from(success)] = true;
     }
     assert_eq!(seen, [true; 2], "both happened");
+}
+
+#[test]
+fn a_failed_make_uses_up_half_of_each_input_and_a_failed_gather_all() {
+    let content = rules::content::fixtures::with_parts();
+    let of = |name: &str| content.actions.find(name).map(|(_, def)| def.fail_consumes);
+    assert_eq!(of("cut_saw_blade"), Some(rules::Mult(5_000)));
+    assert_eq!(of("fell_birch"), Some(rules::Mult::ONE));
 }

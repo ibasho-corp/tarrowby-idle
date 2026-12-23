@@ -144,6 +144,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
     }
 }
 
+/// The text key of a sale refused because the thing is locked.
+// check-text: not player text, a text key
+pub const REFUSED_ITEM_LOCKED: &str = "refused.item_locked";
+
 /// Sells `what` (`count` units of a stack), says what it paid.
 fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result<Coins, Refusal> {
     let content = sim.content.clone();
@@ -152,7 +156,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
         Holding::Stack(key) => {
             let stack = world.bank.stack(key).ok_or(Refusal::Unknown)?;
             if stack.locked {
-                return Err(Refusal::Rule("refused.locked"));
+                return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
             }
             let n = count.min(stack.count);
             if n == 0 {
@@ -169,7 +173,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
         Holding::Instance(id) => {
             let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
             if instance.locked {
-                return Err(Refusal::Rule("refused.locked"));
+                return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
             }
             if in_use(world, id) {
                 return Err(Refusal::Rule("refused.in_use"));
@@ -340,7 +344,7 @@ mod tests {
                     count: 1
                 }
             ),
-            Err(Refusal::Rule("refused.locked"))
+            Err(Refusal::Rule(REFUSED_ITEM_LOCKED))
         );
         assert_eq!(
             run(

@@ -16,11 +16,11 @@ use serde::{Deserialize, Serialize};
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
-use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, SkillId};
+use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, SkillId, TagId};
 use crate::mods::{self, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Rarity, StackKey};
+use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
 use crate::work;
@@ -52,11 +52,21 @@ pub struct AwayReport {
     pub beyond_cap: Steps,
     /// The Rested the time past the cap gave.
     pub rested_gained: Steps,
-    /// The action being worked when the run opened; for work that only brought
-    /// a thing back to its best, the one it goes back to.
+    /// The action being worked when the run opened; for work that goes back to
+    /// what it took the place of (a thing brought back to its best, a dish
+    /// learned), the one it goes back to.
     pub activity_at_start: Option<ActionId>,
+    /// Whether it was a fight.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fighting_at_start: bool,
+    /// The one creature fought then; none for any of its area's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foe_at_start: Option<CreatureId>,
+    /// The dish cooked to learn it, learned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learned: Option<ActionId>,
     /// Why the activity last stopped by itself, and when (steps from the
-    /// run's start).
+    /// run's start); none when something went on after it.
     pub stopped: Option<(StopReason, Steps)>,
     /// Attempts completed, success or not.
     pub completions: u64,
@@ -64,12 +74,12 @@ pub struct AwayReport {
     pub skills: BTreeMap<SkillId, (Pts, Pts)>,
     /// Each characteristic that moved: its points before and after.
     pub chars: BTreeMap<CharId, (Pts, Pts)>,
-    /// Stacked units that came in, by stack: how many, and their raw
-    /// quality summed (`count × ql`), so the average is exact.
+    /// What came in, by stack (single things by item): how many, and their
+    /// raw quality summed (`count × ql`), so the average is exact.
     pub got: BTreeMap<StackKey, (u64, u64)>,
     /// Units used, by stack (instances by item and rarity).
     pub used: BTreeMap<StackKey, u64>,
-    /// Instances made.
+    /// Of those, the single things.
     pub made: u64,
     /// Each instance upgraded: its quality before and after.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -77,8 +87,15 @@ pub struct AwayReport {
     /// The quality each worn instance got back, summed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<InstanceId, Ql>,
+    /// The worn things nothing was there to bring back, and what that takes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cant_restore: BTreeMap<ItemId, TagId>,
     /// Food eaten, by item.
     pub eaten: BTreeMap<ItemId, u32>,
+    /// When the last meal was over with nothing next to eat (steps from the
+    /// run's start).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meal_over: Option<Steps>,
     /// Kills, by creature (the combat system folds its events here).
     pub kills: BTreeMap<CreatureId, u32>,
     /// Deaths.
@@ -96,26 +113,36 @@ pub struct AwayReport {
 impl Sink for AwayReport {
     fn push(&mut self, e: Event) {
         match e {
-            Event::Completed { .. } => self.completions = self.completions.saturating_add(1),
-            Event::Got { key, count, ql } => {
-                let (n, sum) = self.got.entry(key).or_default();
-                *n = n.saturating_add(count);
-                *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
+            Event::Completed { .. } => {
+                self.completions = self.completions.saturating_add(1);
+                self.stopped = None;
             }
+            Event::Got { key, count, ql } => self.came(key, count, ql),
             Event::Used { key, count } => {
                 let n = self.used.entry(key).or_default();
                 *n = n.saturating_add(count);
             }
-            Event::Made { .. } => self.made = self.made.saturating_add(1),
+            Event::Made { item, ql, .. } => {
+                self.made = self.made.saturating_add(1);
+                self.came(StackKey::common(item), 1, ql);
+            }
             Event::Improved { from, ql, .. } if from == ql => {}
             Event::Improved { instance, from, ql, .. } => {
                 self.upgraded.entry(instance).or_insert((from, ql)).1 = ql;
             }
-            Event::Restored { instance, from, ql, .. } => {
+            Event::Restored { instance, item, from, ql } => {
+                self.cant_restore.remove(&item);
                 let back = self.restored.entry(instance).or_default();
                 *back = Ql(back.0.saturating_add(ql.sub_floor(from).0));
             }
+            Event::CantRestore { item, tag } => {
+                self.cant_restore.insert(item, tag);
+            }
+            Event::MealOver { .. } => self.meal_over = Some(self.since()),
+            Event::Learned { action } => self.learned = Some(action),
+            Event::Combat(CombatEvent::Spawned { .. }) => self.stopped = None,
             Event::Ate { item, .. } => {
+                self.meal_over = None;
                 let n = self.eaten.entry(item).or_default();
                 *n = n.saturating_add(1);
             }
@@ -135,18 +162,14 @@ impl Sink for AwayReport {
             }
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
             Event::Stopped { why } => {
-                self.stopped = Some((why, Steps(self.at.0.saturating_sub(self.from.0))));
+                self.stopped = Some((why, self.since()));
             }
             // Skills and characteristics are read from the world after each
             // slice.
             Event::Gained { .. }
             | Event::CharGained { .. }
             | Event::Whole { .. }
-            | Event::CantRestore { .. }
             | Event::Spark { .. }
-            | Event::MealOver { .. }
-            // The cookbook has it.
-            | Event::Learned { .. }
             // Player commands: never while away.
             | Event::Sold { .. }
             | Event::Bought { .. }
@@ -165,13 +188,72 @@ impl Sink for AwayReport {
 }
 
 impl AwayReport {
-    /// The average quality of what came into `key`, floored; `None` when
-    /// nothing did.
-    #[must_use]
-    pub fn got_ql(&self, key: StackKey) -> Option<crate::units::Ql> {
-        let (n, sum) = self.got.get(&key)?;
-        let avg = sum.checked_div(*n)?;
-        Some(crate::units::Ql(u32::try_from(avg).unwrap_or(u32::MAX)))
+    /// Notes `count` of `key` at quality `ql`.
+    fn came(&mut self, key: StackKey, count: u64, ql: Ql) {
+        let (n, sum) = self.got.entry(key).or_default();
+        *n = n.saturating_add(count);
+        *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
+    }
+
+    /// The steps from the run's start to the latest events.
+    const fn since(&self) -> Steps {
+        Steps(self.at.0.saturating_sub(self.from.0))
+    }
+
+    /// Adds the report of the run after this one, for a player who has read
+    /// neither: they become one, over both times.
+    pub fn join(&mut self, next: AwayReport) {
+        let first = self.credited.0.saturating_add(self.beyond_cap.0);
+        let more = |a: &mut Steps, b: Steps| *a = Steps(a.0.saturating_add(b.0));
+        more(&mut self.credited, next.credited);
+        more(&mut self.beyond_cap, next.beyond_cap);
+        more(&mut self.rested_gained, next.rested_gained);
+        if self.activity_at_start.is_none() && !self.fighting_at_start {
+            self.activity_at_start = next.activity_at_start;
+            self.fighting_at_start = next.fighting_at_start;
+            self.foe_at_start = next.foe_at_start;
+        }
+        self.learned = next.learned.or(self.learned);
+        self.meal_over = match next.meal_over {
+            Some(when) => Some(Steps(first.saturating_add(when.0))),
+            None if next.eaten.is_empty() => self.meal_over,
+            None => None,
+        };
+        if let Some((why, when)) = next.stopped {
+            self.stopped = Some((why, Steps(first.saturating_add(when.0))));
+        }
+        self.completions = self.completions.saturating_add(next.completions);
+        self.made = self.made.saturating_add(next.made);
+        self.deaths = self.deaths.saturating_add(next.deaths);
+        self.coins = self.coins.saturating_add(next.coins);
+        for (have, n) in self.rarities.iter_mut().zip(next.rarities) {
+            *have = have.saturating_add(n);
+        }
+        moved_on(&mut self.skills, next.skills);
+        moved_on(&mut self.chars, next.chars);
+        moved_on(&mut self.upgraded, next.upgraded);
+        for (key, (n, sum)) in next.got {
+            let have = self.got.entry(key).or_default();
+            *have = (have.0.saturating_add(n), have.1.saturating_add(sum));
+        }
+        for (key, n) in next.used {
+            let have = self.used.entry(key).or_default();
+            *have = have.saturating_add(n);
+        }
+        for (id, back) in next.restored {
+            let have = self.restored.entry(id).or_default();
+            *have = Ql(have.0.saturating_add(back.0));
+        }
+        for (item, n) in next.eaten {
+            let have = self.eaten.entry(item).or_default();
+            *have = have.saturating_add(n);
+        }
+        for (creature, n) in next.kills {
+            let have = self.kills.entry(creature).or_default();
+            *have = have.saturating_add(n);
+        }
+        self.cant_restore.extend(next.cant_restore);
+        self.at = next.at;
     }
 
     /// Notes the skills and characteristics that moved over a slice:
@@ -181,6 +263,14 @@ impl AwayReport {
     fn settle(&mut self, skills: &[Pts], chars: &[Pts], sim: &Sim) {
         settle_into(&mut self.skills, skills, &sim.world.skills, SkillId);
         settle_into(&mut self.chars, chars, &sim.world.chars, CharId);
+    }
+}
+
+/// Goes on from `map`'s last values to `next`'s: the first value either had,
+/// and the last.
+fn moved_on<K: Ord, V: Copy>(map: &mut BTreeMap<K, (V, V)>, next: BTreeMap<K, (V, V)>) {
+    for (id, moved) in next {
+        map.entry(id).or_insert(moved).1 = moved.1;
     }
 }
 
@@ -230,6 +320,11 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     let brief = work::is_errand(world, &world.activity) && !world.back.is_idle();
     let doing = if brief { &world.back } else { &world.activity };
     let activity_at_start = doing.action();
+    let fighting_at_start = matches!(doing, Activity::Fighting(_));
+    let foe_at_start = match doing {
+        Activity::Fighting(fight) => fight.pick,
+        _ => None,
+    };
     let (total, beyond_cap) = (Steps::secs(credited), Steps::secs(beyond));
     sim.world.away = Some(AwayRun {
         total,
@@ -239,6 +334,8 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
             credited: total,
             beyond_cap,
             activity_at_start,
+            fighting_at_start,
+            foe_at_start,
             from: sim.world.now,
             at: sim.world.now,
             ..AwayReport::default()
@@ -299,6 +396,30 @@ mod tests {
         assert_eq!(run.report.rested_gained, Steps(0));
         // Opening a run simulates nothing.
         assert_eq!(s.world.now, Steps(0));
+    }
+
+    #[test]
+    fn two_reports_not_read_join_into_one() {
+        let s = sim();
+        let (log, _) = s.content.items.find("log_birch").unwrap();
+        let (skill, _) = s.content.skills.find("woodcutting").unwrap();
+        let key = StackKey::common(log);
+        let of = |from: u32, to: u32, n: u64| AwayReport {
+            credited: Steps(600),
+            completions: n,
+            skills: BTreeMap::from([(skill, (Pts(from), Pts(to)))]),
+            got: BTreeMap::from([(key, (n, n * 10))]),
+            ..AwayReport::default()
+        };
+        let mut first = of(5, 7, 2);
+        let mut next = of(7, 9, 3);
+        next.stopped = Some((StopReason::BankFull, Steps(60)));
+        first.join(next);
+        assert_eq!(first.credited, Steps(1_200));
+        assert_eq!(first.completions, 5);
+        assert_eq!(first.skills[&skill], (Pts(5), Pts(9)));
+        assert_eq!(first.got[&key], (5, 50));
+        assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
     }
 
     #[test]
@@ -507,7 +628,6 @@ mod tests {
             why: StopReason::UntilMet,
         });
         assert_eq!(r.got[&key], (3, 600_000));
-        assert_eq!(r.got_ql(key), Some(Ql(200_000)));
         assert_eq!(r.used[&key], 3);
         assert_eq!(r.completions, 1);
         assert_eq!(r.rarities, [0, 1, 0]);

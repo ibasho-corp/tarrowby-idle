@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rules::away::AwayReport;
 use rules::event::StopReason;
 
 use crate::pages::bank::BankUi;
@@ -43,8 +44,12 @@ pub struct UiState {
     pub selection: BTreeMap<PageRef, u16>,
     /// The modal open over the page.
     pub modal: Option<ModalOpen>,
+    /// The last report of a time away long enough for one.
+    pub last_away: Option<Box<AwayReport>>,
     /// The rows the modal's lists are scrolled by.
     pub modal_scroll: u16,
+    /// How long the modal has been open, in ticks.
+    pub modal_age: u32,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
     /// The first steps' guide.
@@ -67,6 +72,10 @@ pub struct UiState {
     pub notice: Option<Notice>,
     /// Why the work stopped by itself, until something runs again.
     pub stopped: Option<StopReason>,
+    /// What is said in a box once nothing else is open.
+    pub later: Option<String>,
+    /// Another window has the game: this one holds still.
+    pub elsewhere: bool,
 }
 
 impl Default for UiState {
@@ -89,7 +98,9 @@ impl UiState {
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),
             modal: None,
+            last_away: None,
             modal_scroll: 0,
+            modal_age: 0,
             toasts: Toasts::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
@@ -101,6 +112,8 @@ impl UiState {
             loot: LootLine::default(),
             notice: None,
             stopped: None,
+            later: None,
+            elsewhere: false,
         }
     }
 
@@ -136,6 +149,7 @@ impl UiState {
     pub fn open(&mut self, modal: ModalOpen) {
         self.modal = Some(modal);
         self.modal_scroll = 0;
+        self.modal_age = 0;
     }
 
     /// The rows the page shown is scrolled by.

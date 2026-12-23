@@ -20,27 +20,34 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
+use rules::away::AwayReport;
 use rules::event::{Event, StopReason};
+use rules::ids::{ActionId, SkillId};
 use rules::state::Rarity;
+use rules::units::Pts;
 use rules::{Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
 use crate::pages::upgrade::stuff;
-use crate::pages::{action_icon, action_name, any_of, tool_name};
+use crate::pages::{action_icon, action_name, any_of, opened, some_of, tool_name};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
-use crate::view::{IconRef, TabView};
+use crate::view::{ButtonView, IconRef, TabView};
 
-use super::intent::Intent;
+use super::intent::{Intent, ModalOpen};
+use super::modal::AWAY_CARD_STEPS;
 use super::state::UiState;
 
 /// A part within this many ticks of the toast it matches grows it.
 pub const MERGE_TICKS: u32 = 60;
 /// How long a toast shows.
 pub const LIFE_TICKS: u32 = 180;
+/// How long a toast shows that says why something can't be, or is over: it
+/// takes reading, and stays while others wait.
+pub const READ_TICKS: u32 = 360;
 /// How long a rare find's toast shows, and one of gear nothing keeps up.
 pub const LONG_LIFE_TICKS: u32 = 600;
 /// The most toasts that show at once.
@@ -76,6 +83,21 @@ pub enum Part {
         skill: String,
         /// The level.
         level: u8,
+        /// The names of what it opened.
+        new: Vec<String>,
+    },
+    /// Attempts failed: at what, and how many.
+    Failed(String, u32),
+    /// Something was bought.
+    Bought {
+        /// Its name.
+        item: String,
+        /// How many.
+        count: u64,
+        /// What it cost, in copper coins.
+        copper: u64,
+        /// Whether it went to the pantry, not the bank.
+        pantry: bool,
     },
     /// A recipe was learned: its name.
     Learned(String),
@@ -97,23 +119,29 @@ pub enum Part {
     MealOver(String),
     /// A command was refused: why, in words.
     Refused(String),
-    /// A short time away was caught up: its steps.
-    Away(u64),
+    /// Time away was caught up: its steps, and what ran.
+    Away(u64, Option<String>),
+    /// Something to know of the save or the clock, in words, and whether it
+    /// is good news. No switch turns it off, and no report takes its place.
+    Told(String, bool),
 }
 
 impl Part {
     /// The icon of its kind, for one with none of its own.
     // check-text: not player text, icon ids
-    fn icon(&self) -> &'static str {
+    pub fn icon(&self) -> &'static str {
         match self {
             Part::Coins(_) => "coins",
             Part::Rare(..) => "spark",
             Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
-            Part::Stopped(_) | Part::MealOver(_) => "page.log",
-            Part::Away(_) => "meter.rested",
-            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Refused(_) => {
-                "unknown"
-            }
+            Part::Away(..) => "meter.rested",
+            Part::Stopped(_)
+            | Part::MealOver(_)
+            | Part::Told(..)
+            | Part::Refused(_)
+            | Part::Failed(..) => "page.log",
+            Part::Bought { .. } => "page.shop",
+            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) => "unknown",
         }
     }
 
@@ -130,18 +158,41 @@ impl Part {
         match self {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
             Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
-            Part::Coins(_) => ToastKind::Coins,
+            Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..) => ToastKind::Rare,
-            Part::Stopped(_) | Part::MealOver(_) => ToastKind::Stopped,
-            Part::Refused(_) | Part::CantRestore(..) => ToastKind::Refused,
-            Part::Away(_) => ToastKind::Away,
+            Part::Stopped(_) | Part::MealOver(_) | Part::Failed(..) => ToastKind::Stopped,
+            Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
+            Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
         }
+    }
+
+    /// Whether it shows whatever is turned off.
+    const fn always(&self) -> bool {
+        matches!(self, Part::Told(..))
+    }
+
+    /// Whether it joins its own line among the newest of the log: it comes
+    /// over and over while work goes on.
+    const fn streams(&self) -> bool {
+        matches!(
+            self,
+            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Failed(..)
+        )
     }
 
     /// How long its toast shows.
     pub fn life(&self) -> u32 {
         match self {
-            Part::Rare(..) | Part::CantRestore(..) => LONG_LIFE_TICKS,
+            Part::Rare(..) | Part::CantRestore(..) | Part::Told(..) => LONG_LIFE_TICKS,
+            Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
+            _ => LIFE_TICKS,
+        }
+    }
+
+    /// The longest its toast shows while others wait.
+    fn least(&self) -> u32 {
+        match self {
+            Part::Refused(_) | Part::MealOver(_) | Part::Told(..) => self.life(),
             _ => LIFE_TICKS,
         }
     }
@@ -150,9 +201,13 @@ impl Part {
     /// levels, coins.
     fn same(&self, other: &Part) -> bool {
         match (self, other) {
-            (Part::Got { item, .. }, Part::Got { item: i, .. }) => item == i,
+            (Part::Got { item, .. }, Part::Got { item: i, .. })
+            | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_)) => true,
+            (Part::Failed(a, _), Part::Failed(b, _)) | (Part::Told(a, _), Part::Told(b, _)) => {
+                a == b
+            }
             // One that goes on from where the other ended.
             (Part::Upgraded(a, (_, to), _), Part::Upgraded(b, (from, _), _)) => {
                 a == b && to == from
@@ -180,7 +235,27 @@ impl Part {
                 *count = count.saturating_add(*c);
                 *ql_sum = ql_sum.saturating_add(*q);
             }
-            (Part::Level { level, .. }, Part::Level { level: l, .. }) => *level = (*level).max(*l),
+            (
+                Part::Level { level, new, .. },
+                Part::Level {
+                    level: l, new: n, ..
+                },
+            ) => {
+                *level = (*level).max(*l);
+                new.extend(n.iter().cloned());
+            }
+            (Part::Failed(_, a), Part::Failed(_, b)) => *a = a.saturating_add(*b),
+            (
+                Part::Bought { count, copper, .. },
+                Part::Bought {
+                    count: n,
+                    copper: c,
+                    ..
+                },
+            ) => {
+                *count = count.saturating_add(*n);
+                *copper = copper.saturating_add(*c);
+            }
             (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
             (Part::Upgraded(_, (_, to), clean), Part::Upgraded(_, (_, now), c)) => {
                 (*to, *clean) = (*now, *c);
@@ -201,6 +276,8 @@ pub struct Entry {
     pub icon: String,
     /// When it last grew, in ticks of [`Toasts::now`].
     pub at: u64,
+    /// Whether it is of a time away: what comes after starts its own line.
+    pub away: bool,
 }
 
 /// What a visit came to so far, for the log page.
@@ -235,6 +312,10 @@ impl Tally {
                 *to = to.saturating_add(delta.unsigned_abs());
                 return;
             }
+            Part::Bought { copper, .. } => {
+                self.spent = self.spent.saturating_add(*copper);
+                return;
+            }
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Learned(_)
@@ -244,7 +325,9 @@ impl Tally {
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::Refused(_)
-            | Part::Away(_) => return,
+            | Part::Failed(..)
+            | Part::Told(..)
+            | Part::Away(..) => return,
         };
         *to = to.saturating_add(1);
     }
@@ -276,6 +359,8 @@ pub struct Toast {
 pub struct Floater {
     /// Its words.
     pub text: String,
+    /// Whether it is of an attempt that failed.
+    pub failed: bool,
     /// Ticks since it began.
     pub age: u32,
 }
@@ -299,6 +384,10 @@ pub struct Toasts {
     pub now: u64,
     /// The kinds turned off.
     pub off: BTreeSet<ToastKind>,
+    /// What stays over the others until it is over: the save fails.
+    pub pinned: Option<Part>,
+    /// The toast the pointer is on: it waits for its reader.
+    pub over: Option<usize>,
 }
 
 impl Toasts {
@@ -312,9 +401,25 @@ impl Toasts {
 
     /// [`add`](Self::add) with the icon `icon` as its picture.
     pub fn add_with(&mut self, part: Part, icon: String) {
-        self.tally.add(&part);
-        self.log(&part, &icon);
-        if self.off.contains(&part.kind()) {
+        self.count(&part, &icon);
+        self.show_with(part, icon);
+    }
+
+    /// Notes `part` in the tally and the log, with nothing shown.
+    fn count(&mut self, part: &Part, icon: &str) {
+        self.tally.add(part);
+        self.log(part, icon);
+    }
+
+    /// Shows `part` as [`add`](Self::add) does, for what the log has already.
+    pub fn show(&mut self, part: Part) {
+        let icon = part.icon().to_owned();
+        self.show_with(part, icon);
+    }
+
+    /// [`show`](Self::show) with the icon `icon` as its picture.
+    fn show_with(&mut self, part: Part, icon: String) {
+        if self.off.contains(&part.kind()) && !part.always() {
             return;
         }
         let all = self.waiting.iter_mut().rev();
@@ -340,10 +445,10 @@ impl Toasts {
         }
     }
 
-    /// Forgets every toast: a report has the same news.
+    /// Forgets every toast a report has the news of.
     pub fn clear(&mut self) {
-        self.shown.clear();
-        self.waiting.clear();
+        self.shown.retain(|t| t.part.always());
+        self.waiting.retain(|t| t.part.always());
     }
 
     /// Notes `part` in the log, merged into its newest line when they are
@@ -352,15 +457,12 @@ impl Toasts {
         let now = self.now;
         // Work that finds one thing or another says each once: what came in
         // joins its line among the newest, if only such lines are newer.
-        let among = if part.kind() == ToastKind::Got {
-            FINDS_AMONG
-        } else {
-            1
-        };
-        let gain = part.kind() == ToastKind::Got;
+        let streams = part.streams();
+        let among = if streams { FINDS_AMONG } else { 1 };
         let newest = self.log.iter_mut().take(among);
+        let newest = newest.take_while(|line| !line.away);
         let mut joined = newest
-            .take_while(|line| !gain || line.part.kind() == ToastKind::Got)
+            .take_while(|line| !streams || line.part.streams())
             .enumerate();
         let joined = joined.find_map(|(n, line)| line.part.merge(part).then_some(n));
         // It is the newest now.
@@ -373,13 +475,38 @@ impl Toasts {
             part: part.clone(),
             icon: icon.to_owned(),
             at: now,
+            away: false,
         });
         self.log.truncate(LOG_LINES);
     }
 
-    /// Adds a floater saying `text`.
-    pub fn float(&mut self, text: String) {
-        self.floaters.push(Floater { text, age: 0 });
+    /// Writes what a time away came to in the log, its own line on top (the
+    /// tally is of what is played). A short one, which has no card, shows
+    /// its levels and what stopped it as toasts too.
+    /// `what` ran, if anything did.
+    pub fn away(&mut self, report: &AwayReport, what: Option<String>, sim: &Sim, text: &Text<'_>) {
+        let short = away_steps(report) < AWAY_CARD_STEPS;
+        for (part, icon) in away_parts(report, what, sim, text) {
+            self.log.push_front(Entry {
+                part: part.clone(),
+                icon: icon.clone(),
+                at: self.now,
+                away: true,
+            });
+            if short && !matches!(part, Part::Got { .. }) {
+                self.show_with(part, icon);
+            }
+        }
+        self.log.truncate(LOG_LINES);
+    }
+
+    /// Adds a floater saying `text`, of an attempt that `failed` or not.
+    pub fn float(&mut self, text: String, failed: bool) {
+        self.floaters.push(Floater {
+            text,
+            failed,
+            age: 0,
+        });
         if self.floaters.len() > MAX_FLOATERS {
             self.floaters.remove(0);
         }
@@ -389,16 +516,17 @@ impl Toasts {
     pub fn tick(&mut self, ticks: u32) {
         self.now = self.now.saturating_add(u64::from(ticks));
         if !self.hold {
-            for toast in &mut self.shown {
-                toast.age = toast.age.saturating_add(ticks);
+            for (n, toast) in self.shown.iter_mut().enumerate() {
+                if self.over != Some(n) {
+                    toast.age = toast.age.saturating_add(ticks);
+                }
             }
             // A long one doesn't keep others waiting.
-            let most = if self.waiting.is_empty() {
-                LONG_LIFE_TICKS
-            } else {
-                LIFE_TICKS
-            };
-            self.shown.retain(|t| t.age < t.part.life().min(most));
+            let alone = self.waiting.is_empty();
+            self.shown.retain(|t| {
+                let life = if alone { t.part.life() } else { t.part.least() };
+                t.age < life
+            });
             self.fill();
         }
         for floater in &mut self.floaters {
@@ -407,12 +535,18 @@ impl Toasts {
         self.floaters.retain(|f| f.age < FLOATER_TICKS);
     }
 
-    /// Takes the toast at `index` away (a click on it).
-    pub fn dismiss(&mut self, index: usize) {
+    /// Takes the toast at `index` away (a click on it); `true` for the one
+    /// that stays.
+    pub fn dismiss(&mut self, index: usize) -> bool {
+        let pinned = usize::from(self.pinned.is_some());
+        let Some(index) = index.checked_sub(pinned) else {
+            return true;
+        };
         if index < self.shown.len() {
             self.shown.remove(index);
             self.fill();
         }
+        false
     }
 
     /// Takes away every toast of `kind`.
@@ -432,18 +566,23 @@ impl Toasts {
         }
     }
 
-    /// The toasts' views.
+    /// The toasts' views, the one that stays first.
     pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
+        let view = |part: &Part, icon: &str, age| ToastView {
+            kind: part.kind(),
+            icon: IconRef::new(icon),
+            text: words(part, text, fmt),
+            tail: tail(part, text, fmt),
+            copper: part.copper(),
+            age,
+            life: part.life(),
+        };
+        let pinned = self.pinned.iter();
+        // In its place, neither coming in nor going.
+        let pinned = pinned.map(|part| view(part, part.icon(), LIFE_TICKS));
         let shown = self.shown.iter().filter(|_| !self.hold);
-        shown
-            .map(|t| ToastView {
-                kind: t.part.kind(),
-                icon: IconRef::new(t.icon.clone()),
-                text: words(&t.part, text, fmt),
-                copper: t.part.copper(),
-                age: t.age,
-                life: t.part.life(),
-            })
+        pinned
+            .chain(shown.map(|t| view(&t.part, &t.icon, t.age)))
             .collect()
     }
 
@@ -453,6 +592,7 @@ impl Toasts {
             .iter()
             .map(|f| FloaterView {
                 text: f.text.clone(),
+                failed: f.failed,
                 age: f.age,
                 life: FLOATER_TICKS,
             })
@@ -500,21 +640,46 @@ impl Toasts {
         }
     }
 
-    /// Shows the toasts and floaters of `events`, from `sim`'s world.
-    pub fn events(&mut self, events: &[Event], sim: &Sim, text: &Text<'_>, fmt: &Fmt) {
+    /// Shows the toasts and floaters of `events`, from `sim`'s world; with
+    /// `spoils` what came in only in the log, for a page that lays it out
+    /// itself.
+    pub fn events(
+        &mut self,
+        events: &[Event],
+        spoils: bool,
+        sim: &Sim,
+        text: &Text<'_>,
+        fmt: &Fmt,
+    ) {
+        // A failure is said once, with the first of what it taught.
+        let missed = |e: &Event| matches!(e, Event::Completed { success: false, .. });
+        let mut failed = events.iter().any(missed);
         for event in events {
             if let Event::Gained { skill, by } = event {
                 let name = &sim.content.skills.get(*skill).id;
                 let skill = text.get(&format!("skill.{name}"));
                 let gain = fmt.gain_small(i64::from(by.0));
-                self.float(
-                    text.ctx()
-                        .text_with("toast.gain", &[("gain", &gain), ("skill", &skill)]),
-                );
+                let words = [("gain", &gain as _), ("skill", &skill as _)];
+                // check-text: not player text, text keys
+                let key = if failed {
+                    "toast.failed_gain"
+                } else {
+                    "toast.gain"
+                };
+                self.float(text.ctx().text_with(key, &words), failed);
+                failed = false;
             }
         }
+        if failed {
+            self.float(text.get("toast.failed"), true);
+        }
         for (part, icon) in parts(events, sim, text) {
-            self.add_with(part, icon);
+            let logged = matches!(part, Part::Failed(..));
+            if logged || (spoils && matches!(part, Part::Got { .. })) {
+                self.count(&part, &icon);
+            } else {
+                self.add_with(part, icon);
+            }
         }
     }
 }
@@ -563,6 +728,11 @@ pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
             "log.none"
         }),
         empty_how: text.get("log.empty_how"),
+        last_away: ui.last_away.is_some().then(|| ButtonView {
+            label: text.get("log.last_away"),
+            enabled: true,
+            lit: false,
+        }),
         tally_title: text.get("log.tally"),
         tally: vec![
             Fact::new(
@@ -578,8 +748,13 @@ pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
     }
 }
 
-/// What a click on the log page asks for: another tab.
-pub fn log_input(view: &LogView, pointer: &PointerInput) -> Vec<Intent> {
+/// What a click on the log page asks for: another tab, or the last report of
+/// a time away.
+pub fn log_input(view: &LogView, ui: &UiState, pointer: &PointerInput) -> Vec<Intent> {
+    let on_button = pointer.clicked.is_some_and(|h| h.widget == widget::BUTTON);
+    if let (true, Some(report)) = (on_button, &ui.last_away) {
+        return vec![Intent::Modal(ModalOpen::Away(report.clone()))];
+    }
     pointer
         .clicked
         .filter(|hit| hit.widget == widget::TAB)
@@ -598,6 +773,8 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
     // A thing brought back to its best, as asked: that is said already.
     let restored = events.iter().any(|e| matches!(e, Event::Restored { .. }));
+    // What was bought says what it cost.
+    let paid = paid(events);
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
@@ -635,7 +812,21 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Whole { skill, level } => Some(Part::Level {
                 skill: text.get(&format!("skill.{}", content.skills.get(*skill).id)),
                 level: *level,
+                new: opened_by(sim, *skill, *level, text),
             }),
+            Event::Completed {
+                action,
+                success: false,
+            } => Some(Part::Failed(told_name(sim, *action, text), 1)),
+            Event::Bought {
+                item: id, count, ..
+            } => Some(Part::Bought {
+                item: item(*id),
+                count: *count,
+                copper: paid.unwrap_or(0),
+                pantry: content.in_pantry(*id),
+            }),
+            Event::Coins { .. } if paid.is_some() => None,
             Event::Coins { delta } => Some(Part::Coins(*delta)),
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
@@ -650,6 +841,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             | Event::Restored { item, .. }
             | Event::CantRestore { item, .. }
             | Event::MealOver { item }
+            | Event::Bought { item, .. }
             // What it stopped for want of.
             | Event::Stopped {
                 why: StopReason::OutOfInputs(item),
@@ -658,9 +850,11 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             _ => None,
         };
         let dish = match event {
-            Event::Learned { action } => {
-                Some(action_icon(content, content.actions.get(*action)).id)
-            }
+            Event::Learned { action }
+            | Event::Completed {
+                action,
+                success: false,
+            } => Some(action_icon(content, content.actions.get(*action)).id),
             _ => None,
         };
         parts.extend(part.map(|part| {
@@ -674,6 +868,118 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     }
     parts
 }
+
+/// The steps `report` was away: counted and past the cap.
+pub const fn away_steps(report: &AwayReport) -> u64 {
+    report.credited.0.saturating_add(report.beyond_cap.0)
+}
+
+/// What a time away came to, for the log, each part with its picture's icon
+/// id: what came in, the levels reached, the coins, why the work stopped,
+/// then the time itself.
+fn away_parts(
+    report: &AwayReport,
+    what: Option<String>,
+    sim: &Sim,
+    text: &Text<'_>,
+) -> Vec<(Part, String)> {
+    let content = &sim.content;
+    let mut parts = Vec::new();
+    for (key, &(count, ql_sum)) in &report.got {
+        let def = content.items.get(key.item);
+        let item = text.get(&format!("item.{}", def.id));
+        let part = Part::Got {
+            item,
+            count,
+            ql_sum,
+        };
+        parts.push((part, def.icon.clone()));
+    }
+    for (&skill, (before, after)) in &report.skills {
+        if after.whole() > before.whole() {
+            let def = content.skills.get(skill);
+            let level = after.whole();
+            let part = Part::Level {
+                new: opened_by(sim, skill, level, text),
+                skill: text.get(&format!("skill.{}", def.id)),
+                level,
+            };
+            parts.push((part, def.icon.clone()));
+        }
+    }
+    let mut own = |part: Part| {
+        let icon = part.icon().to_owned();
+        parts.push((part, icon));
+    };
+    if report.coins != 0 {
+        own(Part::Coins(report.coins));
+    }
+    if let Some((why, _)) = &report.stopped
+        && !(report.learned.is_some() && *why == StopReason::UntilMet)
+    {
+        let icon = match why {
+            StopReason::OutOfInputs(item) => content.items.get(*item).icon.clone(),
+            why => stop_icon(why).to_owned(),
+        };
+        parts.push((Part::Stopped(stop_words(why, sim, text)), icon));
+    }
+    let away = Part::Away(away_steps(report), what);
+    let icon = away.icon().to_owned();
+    parts.push((away, icon));
+    parts
+}
+
+/// The name of `action`; a dish cooked to learn it isn't told before it is.
+fn told_name(sim: &Sim, action: ActionId, text: &Text<'_>) -> String {
+    if rules::kitchen::knows(&sim.content, &sim.world, action) {
+        action_name(sim.content.actions.get(action), text)
+    } else {
+        text.get("kitchen.unknown")
+    }
+}
+
+/// The copper coins `events` spent, if they bought something.
+fn paid(events: &[Event]) -> Option<u64> {
+    let bought = |e: &Event| matches!(e, Event::Bought { .. });
+    let spent = events.iter().filter_map(|e| match e {
+        Event::Coins { delta } if *delta < 0 => Some(delta.unsigned_abs()),
+        _ => None,
+    });
+    events.iter().any(bought).then(|| spent.sum())
+}
+
+/// The names of what reaching `level` of `skill` opened.
+fn opened_by(sim: &Sim, skill: SkillId, level: u8, text: &Text<'_>) -> Vec<String> {
+    let to = Pts::points(u32::from(level));
+    let from = Pts(to.0.saturating_sub(1));
+    let new = opened(sim, |s| (s == skill).then_some((from, to)));
+    let name = |&a: &_| action_name(sim.content.actions.get(a), text);
+    new.iter().map(name).collect()
+}
+
+/// The icon of why something was refused: of what it lacks, else of where it
+/// is seen to.
+// check-text: not player text, icon ids
+pub fn refusal_icon(why: &Refusal, sim: &Sim) -> String {
+    let own = match why {
+        Refusal::NoInputs(item) => return sim.content.items.get(*item).icon.clone(),
+        Refusal::BankFull => "page.bank",
+        Refusal::NoTool(_) => "page.tools",
+        Refusal::NotEnoughCoins { .. } => "coins",
+        Refusal::Rule(key) if FIGHT_REFUSALS.contains(key) => "group.combat",
+        _ => "page.log",
+    };
+    own.to_owned()
+}
+
+/// The rules' refusals that are about a fight, by their text key.
+// check-text: not player text, text keys
+const FIGHT_REFUSALS: [&str; 4] = [
+    "refused.no_weapon",
+    "refused.too_wounded",
+    "refused.not_in_area",
+    "refused.not_fighting",
+];
 
 /// The icon of why the work stopped, for a reason that is about no item.
 // check-text: not player text, icon ids
@@ -704,8 +1010,8 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
     match why {
         StopReason::OutOfInputs(id) => ctx.text_with("stop.out_of", &[("item", &item(*id))]),
         StopReason::OutOfAny(tag) => {
-            let any = any_of(content, *tag, text);
-            ctx.text_with("stop.needs", &[("item", &any)])
+            let some = some_of(content, *tag, text);
+            ctx.text_with("stop.out_of", &[("item", &some)])
         }
         StopReason::NoTool(kind) => {
             let tool = tool_name(content, *kind, text);
@@ -748,24 +1054,67 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
     }
 }
 
+/// What stands after `part`'s words whatever has to be cut of them: the
+/// quality of what came in.
+fn tail(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
+    let Part::Got { count, ql_sum, .. } = part else {
+        return String::new();
+    };
+    let ql = u32::try_from(ql_sum / (*count).max(1)).unwrap_or(u32::MAX);
+    text.ctx().text_with("toast.got_ql", &[("ql", &fmt.ql(ql))])
+}
+
 /// `part` in words.
 pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
     match part {
-        Part::Got {
+        Part::Got { item, count, .. } => {
+            let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
+            ctx.text_with("toast.got", &[("count", &n), ("item", item)])
+        }
+        Part::Level { skill, level, new } => {
+            let more = new.len().saturating_sub(1);
+            let first = new.first().cloned().unwrap_or_default();
+            // check-text: not player text, the names of the text's parts
+            let words = [
+                ("skill", skill as _),
+                ("level", level as _),
+                ("name", &first as _),
+                ("n", &more as _),
+            ];
+            // check-text: not player text, text keys
+            let key = match new.len() {
+                0 => "toast.level",
+                1 => "toast.level_new",
+                _ => "toast.level_more",
+            };
+            ctx.text_with(key, &words)
+        }
+        Part::Failed(what, n) => {
+            let n = fmt.count(i64::from(*n));
+            ctx.text_with("log.failed", &[("action", what), ("count", &n)])
+        }
+        Part::Bought {
             item,
             count,
-            ql_sum,
+            copper,
+            pantry,
         } => {
-            let ql = u32::try_from(ql_sum / (*count).max(1)).unwrap_or(u32::MAX);
             let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
-            ctx.text_with(
-                "toast.got",
-                &[("count", &n), ("item", item), ("ql", &fmt.ql(ql))],
-            )
-        }
-        Part::Level { skill, level } => {
-            ctx.text_with("toast.level", &[("skill", skill), ("level", level)])
+            let coins = fmt.coins(*copper);
+            // check-text: not player text, the names of the text's parts
+            let words = [
+                ("count", &n as _),
+                ("item", item as _),
+                ("coins", &coins as _),
+            ];
+            // check-text: not player text, text keys
+            let key = match (*copper, *pantry) {
+                (0, _) => "toast.taken",
+                (_, true) => "toast.bought_food",
+                (_, false) => "toast.bought",
+            };
+            ctx.text_with(key, &words)
         }
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
         Part::Coins(delta) => {
@@ -800,9 +1149,17 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             ctx.text_with(key, &[("item", item)])
         }
         Part::MealOver(item) => ctx.text_with("toast.meal_over", &[("item", item)]),
+        Part::Stopped(why) if *why == text.get("stop.until_met") => text.get("stop.met"),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
-        Part::Away(steps) => ctx.text_with("toast.away", &[("time", &fmt.duration_steps(*steps))]),
+        Part::Told(words, _) => words.clone(),
+        Part::Away(steps, what) => {
+            let time = fmt.duration_steps(*steps);
+            match what {
+                Some(what) => ctx.text_with("toast.away", &[("time", &time), ("what", what)]),
+                None => ctx.text_with("toast.away_idle", &[("time", &time)]),
+            }
+        }
     }
 }
 
@@ -891,7 +1248,7 @@ mod tests {
         toasts.add(log(1, 0));
         // check-text: not player text, test names
         toasts.add(Part::Rare(1, "birch log".to_owned()));
-        toasts.float("+0.022230".to_owned());
+        toasts.float("+0.022230".to_owned(), false);
         toasts.tick(FLOATER_TICKS);
         assert_eq!(toasts.floaters.len(), 0);
         toasts.tick(LIFE_TICKS - FLOATER_TICKS);
@@ -899,6 +1256,95 @@ mod tests {
         assert_eq!(toasts.shown[0].part.kind(), ToastKind::Rare);
         toasts.tick(LONG_LIFE_TICKS - LIFE_TICKS);
         assert_eq!(toasts.shown.len(), 0);
+    }
+
+    #[test]
+    fn why_not_stays_to_be_read() {
+        let mut toasts = Toasts::default();
+        // check-text: not player text, test names
+        toasts.add(Part::Refused("no".to_owned()));
+        for level in 1..=3 {
+            // check-text: not player text, test names
+            toasts.add(Part::Rare(1, format!("find {level}")));
+        }
+        toasts.tick(LIFE_TICKS);
+        assert!(matches!(toasts.shown[0].part, Part::Refused(_)));
+        // Under the pointer it waits; off it, it goes when it is over.
+        toasts.over = Some(0);
+        toasts.tick(READ_TICKS);
+        assert!(matches!(toasts.shown[0].part, Part::Refused(_)));
+        toasts.over = None;
+        toasts.tick(READ_TICKS - LIFE_TICKS);
+        assert!(!matches!(toasts.shown[0].part, Part::Refused(_)));
+    }
+
+    #[test]
+    fn news_of_the_save_always_shows() {
+        let mut toasts = Toasts::default();
+        for kind in ToastKind::ALL {
+            toasts.set_on(kind, false);
+        }
+        // check-text: not player text, test names
+        toasts.add(Part::Told("not saved".to_owned(), false));
+        toasts.clear();
+        assert_eq!(toasts.shown.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_try_floats_once_and_fills_one_line_of_the_log() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(rules::content::fixtures::tiny(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let (action, _) = sim.content.actions.find("fell_birch").unwrap();
+        let (skill, _) = sim.content.skills.find("woodcutting").unwrap();
+        let (axes, _) = sim.content.skills.find("carpentry").unwrap();
+        let gained = |skill| Event::Gained {
+            skill,
+            by: rules::units::Pts(1_000),
+        };
+        let tried = |success| Event::Completed { action, success };
+        let mut toasts = Toasts::default();
+        let failed = [tried(false), gained(skill), gained(axes)];
+        toasts.events(&failed, false, &sim, &text, &fmt);
+        let floats = toasts.floater_views();
+        assert_eq!(floats.iter().filter(|f| f.failed).count(), 1, "{floats:?}");
+        toasts.add(log(1, 0));
+        toasts.events(&failed[..1], false, &sim, &text, &fmt);
+        toasts.events(&[tried(true)], false, &sim, &text, &fmt);
+        assert_eq!(toasts.floaters.iter().filter(|f| f.failed).count(), 2);
+        let failures = toasts.log.iter().filter_map(|e| match &e.part {
+            Part::Failed(_, n) => Some(*n),
+            _ => None,
+        });
+        assert_eq!(failures.collect::<Vec<_>>(), [2]);
+        let shown = toasts.shown.iter();
+        assert!(
+            !shown
+                .map(|t| &t.part)
+                .any(|p| matches!(p, Part::Failed(..)))
+        );
+    }
+
+    #[test]
+    fn what_was_bought_says_what_it_cost_in_one_line() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(rules::content::fixtures::tiny(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let (item, _) = sim.content.items.find("log_birch").unwrap();
+        let bought = Event::Bought {
+            item,
+            count: 10,
+            ql: rules::units::Ql(1),
+        };
+        let mut toasts = Toasts::default();
+        let events = [bought, Event::Coins { delta: -120 }];
+        toasts.events(&events, false, &sim, &text, &fmt);
+        let views = toasts.views(&text, &fmt);
+        assert_eq!(views.len(), 1, "{views:?}");
+        assert!(views[0].text.contains("1s 20c"), "{views:?}");
+        assert_eq!(toasts.tally.spent, 120);
     }
 
     #[test]
@@ -927,6 +1373,7 @@ mod tests {
         let level = |level| Part::Level {
             skill: name("Blacksmithing"),
             level,
+            new: Vec::new(),
         };
         let knife = |from, to| Part::Upgraded(name("knife"), (from, to), false);
         let mut toasts = Toasts::default();
@@ -956,11 +1403,13 @@ mod tests {
             // check-text: not player text, test names
             skill: "Woodcutting".to_owned(),
             level: 2,
+            new: Vec::new(),
         });
         toasts.add(Part::Level {
             // check-text: not player text, test names
             skill: "Woodcutting".to_owned(),
             level: 3,
+            new: Vec::new(),
         });
         assert_eq!((toasts.shown.len(), toasts.waiting.len()), (2, 1));
         assert_eq!(
@@ -968,7 +1417,8 @@ mod tests {
             Part::Level {
                 // check-text: not player text, test names
                 skill: "Woodcutting".to_owned(),
-                level: 3
+                level: 3,
+                new: Vec::new(),
             }
         );
     }
@@ -1002,7 +1452,7 @@ mod tests {
             },
         ];
         let mut toasts = Toasts::default();
-        toasts.events(&events, &sim, &text, &fmt);
+        toasts.events(&events, false, &sim, &text, &fmt);
         let skill_name = text.get("skill.woodcutting");
         assert_eq!(
             toasts.floater_views()[0].text,
@@ -1011,11 +1461,9 @@ mod tests {
         let views = toasts.views(&text, &fmt);
         assert_eq!(views.len(), 2, "{views:?}");
         let name = text.get("item.log_birch");
-        let want = ctx.text_with(
-            "toast.got",
-            &[("count", &"7"), ("item", &name), ("ql", &"31.20")],
-        );
+        let want = ctx.text_with("toast.got", &[("count", &"7"), ("item", &name)]);
         assert_eq!(views[0].text, want);
+        assert!(views[0].tail.contains("31.20"), "{views:?}");
         assert_eq!(views[1].kind, ToastKind::Stopped);
         assert!(views[1].text.contains(&text.get("stop.bank_full")));
         let rows = toasts.log_rows(&ToastKind::ALL, &text, &fmt);

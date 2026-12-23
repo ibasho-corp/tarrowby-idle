@@ -47,8 +47,6 @@ pub struct KitchenUi {
     /// Whether the slots or the vessel changed since the last Cook: what it
     /// made isn't of these ingredients.
     pub moved: bool,
-    /// The work the last Cook took the place of, to go back to.
-    pub back: Option<Command>,
 }
 
 impl KitchenUi {
@@ -333,15 +331,6 @@ fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
     }
 }
 
-/// The command that goes on with the work or the fight of `sim`'s world, or
-/// with what catching up took the place of; none for a dish being learned, which
-/// is done once.
-pub fn again(sim: &Sim) -> Option<Command> {
-    let world = &sim.world;
-    let back = rules::work::again(sim, &world.back);
-    back.or_else(|| rules::work::again(sim, &world.activity))
-}
-
 /// Before the page is built: what has run out leaves its slot.
 pub fn settle(sim: &Sim, ui: &mut KitchenUi) {
     ui.slots.retain(|&item| sim.world.bank.owns(item));
@@ -575,10 +564,10 @@ fn tell(
     if let Some((_, progress)) = cooking {
         view.outcome = Outcome::Cooking;
         view.says = text.get("kitchen.cooking");
-        view.more = text.get(if ui.back.is_some() {
-            "kitchen.cooking_back"
-        } else {
+        view.more = text.get(if sim.world.back.is_idle() {
             "kitchen.cooking_more"
+        } else {
+            "kitchen.cooking_back"
         });
         view.progress = Some(progress);
         view.main = ButtonView {

@@ -8,8 +8,8 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use crate::pages::settings::{
-    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, SettingsView, VolumePart, VolumeRow,
-    part_item,
+    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, OPEN_FOLDER, SettingsView,
+    VolumePart, VolumeRow, part_item,
 };
 use crate::shell::layout::Region;
 use crate::skin::space::{BUTTON, S1, S2, S3, S4};
@@ -83,14 +83,17 @@ fn left(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
     let top = kit.middle(Face::Note, note);
     let words = kit.fitted(Face::Note, &view.credits_note, note.w);
     kit.text(Face::Note, &words, note.x, top, Ink::Dim);
+    kit.text(Face::Note, &view.version, r.x, y + BUTTON + S2, Ink::Dim);
 }
 
 /// The save and the toasts, down `r`.
 fn right(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
     let mut y = part(kit, &view.save_title, r, r.y);
-    let end = push(kit, &view.export, EXPORT, (r.x, y));
-    if let Some(import) = &view.import {
-        push(kit, import, IMPORT, (end + S2, y));
+    let mut end = push(kit, &view.export, EXPORT, (r.x, y));
+    for (button, item) in [(&view.import, IMPORT), (&view.folder, OPEN_FOLDER)] {
+        if let Some(button) = button {
+            end = push(kit, button, item, (end + S2, y));
+        }
     }
     y += BUTTON + S2;
     for (line, ink) in [

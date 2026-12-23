@@ -7,12 +7,13 @@
 use shuyi_core::timer::Countdown;
 
 use super::{CombatEvent, Fight, Foe, swing};
+use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CreatureId, PrefixId};
 use crate::luck::{SPAWN_DRAWS, draws, pick_weighted};
 use crate::state::World;
-use crate::units::Ql;
+use crate::units::Wounds;
 
 /// The creature and prefix the draws `d` pick for `fight`.
 #[must_use]
@@ -60,10 +61,11 @@ pub(crate) fn next(
     fight.foe = Some(Foe {
         creature,
         prefix,
-        wounds: Ql::ZERO,
+        wounds: Wounds::ZERO,
         swing: Countdown::new(foe_steps),
     });
     fight.swing = Countdown::new(steps);
+    buffs::settle(world);
     sink.push(Event::Combat(CombatEvent::Spawned { creature, prefix }));
     true
 }

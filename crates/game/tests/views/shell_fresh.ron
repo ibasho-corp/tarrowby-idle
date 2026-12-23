@@ -147,6 +147,7 @@
         active: None,
         idle: "Nothing running: pick something to do",
         stopped: None,
+        finished: false,
         menu: "Menu",
         meal: None,
         rested: None,

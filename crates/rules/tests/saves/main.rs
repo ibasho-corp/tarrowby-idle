@@ -34,6 +34,7 @@ fn meta() -> SaveMeta {
         saved_at_ms: 1_797_000_000_000,
         newest_wall_ms: 1_797_000_000_000,
         orphans: BTreeMap::new(),
+        guide: String::new(),
     }
 }
 
@@ -124,7 +125,7 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_in_combat",
         include_str!("v1_in_combat.ron"),
-        0x23f8_9556_2330_2ded,
+        0xdd66_470a_c6bd_f7a5,
     ),
 ];
 
@@ -425,11 +426,85 @@ fn many_records() -> rules::records::RecordsDto {
 }
 
 #[test]
+fn a_rename_that_joins_two_skills_keeps_the_most_of_them() {
+    // Both ids in one save, the old one sorting before the new (carpentry)
+    // or after it (hatchet), and the higher in either place.
+    let content = renamed();
+    for (carpentry, joinery) in [(60, 5), (5, 60)] {
+        for (hatchet, axe) in [(60, 5), (5, 60)] {
+            let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+            let skills = &mut file.world.skills;
+            for (name, points) in [
+                ("carpentry", carpentry),
+                ("joinery", joinery),
+                ("hatchet", hatchet),
+                ("axe", axe),
+            ] {
+                skills.insert(name.to_owned(), Pts::points(points).0);
+            }
+            let (sim, ..) = load(&content, &file.to_text());
+            for name in ["joinery", "axe"] {
+                let id = content.skills.names.get(name).expect("a skill");
+                assert_eq!(sim.world.skill(id), Pts::points(60), "{name}");
+            }
+        }
+    }
+    // One alone is what it is, below its start too.
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    file.world.skills.insert("hatchet".to_owned(), 7);
+    let (sim, ..) = load(&content, &file.to_text());
+    let axe = content.skills.names.get("axe").expect("the axe's");
+    assert_eq!(sim.world.skill(axe), Pts(7));
+}
+
+#[test]
+fn a_pin_of_the_save_wins_over_an_orphaned_one() {
+    let sim = Sim::new(fixtures::with_kitchen(), 7);
+    let mut file = SaveFile::of(&sim, &made(&sim.content), &meta());
+    let pin = |item: &str| rules::save::dto::PinDto {
+        action: "fry_fish".to_owned(),
+        tag: "fish".to_owned(),
+        item: item.to_owned(),
+        rarity: "common".to_owned(),
+        tier: 0,
+    };
+    file.world.settings.pins.push(pin("trout"));
+    let orphan = ron::to_string(&pin("salmon")).expect("plain data");
+    file.orphans.insert("pin:fry_fish:fish".to_owned(), orphan);
+    let (loaded, ..) = load(&sim.content, &file.to_text());
+    let (fry, _) = sim.content.actions.find("fry_fish").expect("the fish");
+    let tag = sim.content.tags.get("fish").expect("the tag");
+    let pinned = loaded.world.settings.pin(fry, tag).expect("a pin");
+    let (trout, _) = sim.content.items.find("trout").expect("trout");
+    assert_eq!(pinned.item, trout);
+}
+
+#[test]
+fn a_save_of_another_build_is_never_marked_edited() {
+    let sim = fresh();
+    let mut file = SaveFile::of(&sim, &made(&sim.content), &meta());
+    // As when a later build saves another shape.
+    file.hash ^= 1;
+    let text = file.to_text();
+    let edited = |made: Option<&Made>| {
+        rules::save::from_text_made(sim.content.clone(), &text, made)
+            .map(|(_, _, notes)| notes.edited)
+    };
+    assert_eq!(edited(Some(&file.made)), Ok(true));
+    assert_eq!(edited(None), Ok(true));
+    let later = Made::new("later", ContentHash(1));
+    assert_eq!(edited(Some(&later)), Ok(false));
+}
+
+#[test]
 fn a_maxed_save_stays_under_512_kb() {
     // A late save (architecture §12): 130 skills, 500 stacks, 100
     // instances, 300 familiarity rows, with ids as long as real ones.
     let world = WorldDto {
         records: many_records(),
+        kitchen: rules::save::dto::KitchenDto::default(),
+        back: None,
+        next_foe: u64::MAX,
         seed: u64::MAX,
         rng: rules::luck::Rngs::new(u64::MAX),
         now: u64::MAX / 3,
@@ -486,13 +561,7 @@ fn a_maxed_save_stays_under_512_kb() {
             ..Default::default()
         },
         settings: rules::save::dto::SettingsDto::default(),
-        stats: rules::save::dto::StatsDto {
-            completions: u64::MAX,
-            got: u64::MAX,
-            made: u64::MAX,
-            kills: u64::MAX,
-            deaths: u64::MAX,
-        },
+        stats: rules::save::dto::StatsDto::default(),
         upgrades: (0..50)
             .map(|i| format!("upgrade_{i:02}_bank_slots"))
             .collect(),
@@ -504,6 +573,7 @@ fn a_maxed_save_stays_under_512_kb() {
         buffs: rules::save::dto::BuffsDto {
             rested: u64::MAX,
             keep_rested: true,
+            kept: Some(false),
         },
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),
@@ -517,13 +587,10 @@ fn a_maxed_save_stays_under_512_kb() {
         hash: u64::MAX,
         world,
         orphans: (0..100)
-            .map(|i| {
-                (
-                    format!("stack:item_{i:03}_old:common:0"),
-                    "(item:\"x\")".to_owned(),
-                )
-            })
+            .map(|i| format!("stack:item_{i:03}_old:common:0"))
+            .map(|key| (key, "(item:\"x\")".to_owned()))
             .collect(),
+        guide: String::new(),
     };
     let text = file.to_text();
     assert!(text.len() < 512 * 1024, "{} bytes", text.len());

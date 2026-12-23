@@ -92,17 +92,22 @@ fn an_hour_away_shows_the_bar_then_a_report_of_the_rules_numbers() {
     assert_eq!(away.simulated_steps, report.credited.0);
     assert_eq!(away.rested_steps, report.rested_gained.0);
     let content = &h.ctx().game.own;
+    let shows = |(from, to): &(rules::units::Pts, rules::units::Pts)| to.0 - from.0 >= 10_000;
     for section in &away.sections {
         match section.id.as_str() {
             "skills" => {
-                assert_eq!(section.rows.len(), report.skills.len());
+                let rose = report.skills.values().filter(|m| shows(m));
+                assert_eq!(section.rows.len(), rose.count());
                 for row in &section.rows {
                     let (id, _) = content.skills.find(&row.id).unwrap();
                     let (before, after) = report.skills[&id];
                     assert_eq!(row.raw, (i64::from(before.0), i64::from(after.0)));
                 }
             }
-            "got" => assert_eq!(section.rows.len(), report.got.len()),
+            "got" => {
+                let came = report.got.len();
+                assert_eq!(section.rows.len(), came);
+            }
             _ => {}
         }
     }
@@ -116,6 +121,7 @@ fn the_world_sidebar_and_header_go_on_under_a_modal() {
     h.steps(30);
     assert!(now(&h).0 > before.0, "time runs under the report");
     assert!(view(&h).modal.is_some());
+    h.steps(game::shell::modal::SETTLE_TICKS);
     // A click on another page's sidebar row opens it, and closes the
     // modal (a click outside it).
     let rows = view(&h).sidebar.rows;
@@ -139,7 +145,9 @@ fn a_click_outside_a_modal_closes_it_and_inside_does_not() {
     // Inside its box, off its buttons: it stays.
     h.click(boxed.rect.x + 2, boxed.rect.y + boxed.rect.h / 2);
     assert!(view(&h).modal.is_some());
-    // On the dimmed page, outside the box: it closes.
+    // On the dimmed page, outside the box: it closes, once it has been up
+    // long enough to be seen.
+    h.steps(game::shell::modal::SETTLE_TICKS);
     let (x, y) = (outside.rect.x + 2, outside.rect.y + 2);
     assert!(!boxed.rect.contains(x, y));
     h.click(x, y);

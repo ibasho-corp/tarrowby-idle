@@ -98,7 +98,8 @@ proptest! {
         prop_assert_eq!(report.completions, end.stats.completions - start.stats.completions);
         prop_assert_eq!(report.made, end.stats.made - start.stats.made);
         let got: u64 = report.got.values().map(|(n, _)| n).sum();
-        prop_assert_eq!(got, end.stats.got - start.stats.got);
+        let single = end.stats.made - start.stats.made;
+        prop_assert_eq!(got, end.stats.got - start.stats.got + single);
         for (i, (a, b)) in start.skills.iter().zip(&end.skills).enumerate() {
             let id = rules::SkillId(u16::try_from(i).unwrap());
             if a == b {

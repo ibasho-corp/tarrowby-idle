@@ -16,6 +16,7 @@ mod opening;
 mod pages;
 mod picture;
 mod recovery;
+mod saving;
 mod sheets;
 mod shell;
 mod sound;
@@ -29,6 +30,7 @@ use game::shell::pause::{PauseChoice, PauseMenu};
 use game::skin::widget;
 use game::title::{Row, Title, TitleView};
 use game::view::header::MENU;
+use game::view::overlay::ToastKind;
 use shuyi::platform::ChosenFile;
 use shuyi::prelude::audio::{AudioConfig, format_problem, playable};
 use shuyi::prelude::test::{Harness, Stamps};
@@ -296,6 +298,7 @@ fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
         saves::head(&h.ctx().storage).unwrap().played_steps,
         played.0
     );
+    h.system(SystemEvent::Resume);
     let content = h.ctx().game.own.clone();
     let mut other = Session::new_game(content, 42);
     other.frame(600, None);
@@ -303,13 +306,63 @@ fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
     h.system(SystemEvent::FileChosen(ChosenFile::picked(
         "save.ron", text,
     )));
+    // It asks before it replaces the world.
+    h.steps(1);
+    click_hit(&mut h, widget::MODAL, 0);
     let world = &h.screen::<Shell>().unwrap().session().sim;
     assert_eq!(world.hash(), other.sim.hash());
     assert_eq!(saves::head(&h.ctx().storage).unwrap().played_steps, 600);
-    // A file that isn't a save changes nothing.
+    let told = |h: &Harness<game::Data>, key: &str| {
+        let shown = &h.screen::<Shell>().unwrap().view().toasts;
+        shown.iter().any(|t| t.text == h.ctx().text(key))
+    };
+    assert!(told(&h, "import.done"));
+    // A file that isn't a save changes nothing, and says so.
+    let hash = |h: &Harness<game::Data>| h.screen::<Shell>().unwrap().session().sim.hash();
+    h.system(SystemEvent::Suspend);
+    let before = hash(&h);
     h.system(SystemEvent::FileChosen(ChosenFile::picked("x.ron", "no")));
-    let world = &h.screen::<Shell>().unwrap().session().sim;
-    assert_eq!(world.hash(), other.sim.hash());
+    assert_eq!(hash(&h), before);
+    h.system(SystemEvent::Resume);
+    h.steps(1);
+    assert!(told(&h, "import.not_a_save"));
+}
+
+#[test]
+fn an_imported_world_brings_its_own_guide() {
+    let mut h = in_the_world();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.ui_mut().guide.kept.chain = 2;
+    let export = shell.prepare_save(None).text;
+    shell.ui_mut().guide.kept.away = true;
+    let picked = |text| SystemEvent::FileChosen(ChosenFile::picked("save.ron", text));
+    h.system(picked(export));
+    h.steps(1);
+    click_hit(&mut h, widget::MODAL, 0);
+    let kept = h.screen::<Shell>().unwrap().ui().guide.kept;
+    assert_eq!((kept.chain, kept.away), (2, false));
+    // One that says nothing of it, of a world that has been played: put away.
+    let content = h.ctx().game.own.clone();
+    let mut other = Session::new_game(content, 42);
+    other.sim.world.stats.completions = 9;
+    h.system(picked(other.save_text(None)));
+    h.steps(1);
+    click_hit(&mut h, widget::MODAL, 0);
+    assert!(h.screen::<Shell>().unwrap().ui().guide.kept.away);
+}
+
+#[test]
+fn how_the_screens_were_set_outlives_the_world_shown() {
+    let mut h = in_the_world();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.ui_mut().fold("gathering");
+    shell.ui_mut().toasts.set_on(ToastKind::Got, false);
+    h.steps(1);
+    let ctx = h.ctx();
+    let session = Session::new_game(ctx.game.own.clone(), 1);
+    let again = game::session::open(ctx, session);
+    assert!(again.ui().folded.contains("gathering"));
+    assert!(again.ui().toasts.off.contains(&ToastKind::Got));
 }
 
 #[test]

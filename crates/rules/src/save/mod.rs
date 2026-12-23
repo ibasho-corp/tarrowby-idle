@@ -17,11 +17,10 @@
 //! not of the `World`: a world's dense ids move whenever content adds a
 //! row, which would mark every save edited after a content change, while
 //! the DTO is what the text holds. A save of the current version whose
-//! DTO doesn't hash to it was edited (it still loads). A migrated save's
-//! hash is of its old shape, so it isn't checked. Nor does a save hash right
-//! once a field of the DTO is dropped without a migration, as ticket 0231
-//! dropped an instance's `damage`: it loads whole, marked edited, until it is
-//! saved again. Only the storage's head keeps that mark; no rule reads it.
+//! DTO doesn't hash to it was edited (it still loads). A save of another
+//! version, or of another build, has the hash of its own shape, so it isn't
+//! checked: a player who updates is never marked for it. Only the storage's
+//! head keeps the mark; no rule reads it.
 //!
 //! **Version 1 is not frozen** until the first playtest build Nick keeps
 //! (ticket 0006): until then a saved shape may change without a
@@ -62,7 +61,7 @@ pub struct SaveFile {
     /// The wall time it was written, from the game's clock (ms since the
     /// Unix epoch).
     pub saved_at_ms: u64,
-    /// The largest wall time ever seen: a clock set back credits nothing.
+    /// The newest wall time the world has been credited to (0: `saved_at_ms`).
     pub newest_wall_ms: u64,
     /// `state_hash` of `world` when written: a mismatch marks it edited.
     pub hash: u64,
@@ -72,6 +71,10 @@ pub struct SaveFile {
     /// of its DTO: kept, so a content rollback restores them.
     #[serde(default)]
     pub orphans: BTreeMap<String, String>,
+    /// Where the game's guide stood: the game's own words, which the rules
+    /// don't read.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guide: String,
 }
 
 impl SaveFormat for SaveFile {
@@ -92,6 +95,7 @@ impl SaveFile {
             hash: hash_of(&world),
             world,
             orphans: meta.orphans.clone(),
+            guide: meta.guide.clone(),
         }
     }
 
@@ -122,6 +126,24 @@ impl SaveFile {
         Ok((file, true))
     }
 
+    /// Whether a later build of the game than `now` wrote it, by the version
+    /// their stamps end with (`com.example.game 1.4.0`). Such a save may hold
+    /// what `now` doesn't know and would drop: it is refused like one of a
+    /// later format.
+    #[must_use]
+    pub fn later_than(&self, now: &Made) -> bool {
+        let version = |made: &Made| {
+            let (_, last) = made.game.rsplit_once(' ')?;
+            let parts = last.split(['.', '-', '+']).take(3);
+            parts
+                .map(|n| n.parse::<u32>().ok())
+                .collect::<Option<Vec<_>>>()
+        };
+        version(&self.made)
+            .zip(version(now))
+            .is_some_and(|(save, now)| save > now)
+    }
+
     /// Whether the world isn't the one the hash was written for.
     #[must_use]
     pub fn edited(&self) -> bool {
@@ -141,15 +163,17 @@ fn unreadable(e: &ron::error::SpannedError) -> SaveError {
 }
 
 /// What the game keeps beside a loaded `Sim` and hands back to the next
-/// save: the wall times and the orphans.
+/// save: the wall times, the orphans and where its guide stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveMeta {
     /// The wall time of the save (ms since the Unix epoch).
     pub saved_at_ms: u64,
-    /// The largest wall time ever seen.
+    /// The newest wall time the world has been credited to.
     pub newest_wall_ms: u64,
     /// Rows this content doesn't know, written back by the next save.
     pub orphans: BTreeMap<String, String>,
+    /// Where the game's guide stands, in the game's own words.
+    pub guide: String,
 }
 
 /// What a load changed, for the game to tell the player.
@@ -192,12 +216,30 @@ pub fn to_text(sim: &Sim, made: &Made, meta: &SaveMeta) -> String {
 
 /// The `Sim` of save `text` on `content`, the save's meta (to hand back
 /// to the next save), and what the load changed.
+/// `edited` when the text doesn't hash right, whichever build wrote it: the
+/// game asks [`from_text_made`], which knows its own saves.
 pub fn from_text(
     content: Arc<Content>,
     text: &str,
 ) -> Result<(Sim, SaveMeta, LoadNotes), SaveError> {
+    from_text_made(content, text, None)
+}
+
+/// [`from_text`] for the build `made`: a save another build wrote is never
+/// marked edited, as its saved shape may be another, and one a later build
+/// wrote is refused ([`SaveFile::later_than`]).
+pub fn from_text_made(
+    content: Arc<Content>,
+    text: &str,
+    made: Option<&Made>,
+) -> Result<(Sim, SaveMeta, LoadNotes), SaveError> {
     let (mut file, migrated) = SaveFile::read(text)?;
-    let edited = !migrated && file.edited();
+    if made.is_some_and(|made| file.later_than(made)) {
+        let version = file.version;
+        return Err(SaveError::Newer { version });
+    }
+    let ours = made.is_none_or(|made| *made == file.made);
+    let edited = !migrated && ours && file.edited();
     let kept = file.world.adopt(std::mem::take(&mut file.orphans));
     let mut load = Loader::new(&content);
     load.orphans = kept;
@@ -211,6 +253,7 @@ pub fn from_text(
         saved_at_ms: file.saved_at_ms,
         newest_wall_ms: file.newest_wall_ms,
         orphans,
+        guide: file.guide,
     };
     Ok((Sim { content, world }, meta, notes))
 }

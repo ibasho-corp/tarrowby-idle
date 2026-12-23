@@ -259,6 +259,10 @@ pub struct WorldDto {
     /// What an errand goes back to (ticket 0220; left out while nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<ActivityDto>,
+    /// When the next foe may come, in steps (left out until there was a
+    /// fight).
+    #[serde(default, skip_serializing_if = "no_steps")]
+    pub next_foe: u64,
     /// Wounds.
     #[serde(default)]
     pub body: BodyDto,
@@ -317,6 +321,12 @@ pub struct WorldDto {
     pub away: Option<AwayDto>,
 }
 
+/// For what is left out of a save while it is 0.
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for one")]
+const fn no_steps(n: &u64) -> bool {
+    *n == 0
+}
+
 /// The kitchen, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -359,12 +369,16 @@ pub struct BuffsDto {
     /// Whether it is kept for later.
     #[serde(default)]
     pub keep_rested: bool,
+    /// Whether what is being done keeps it, when that isn't `keep_rested`:
+    /// the player chose otherwise since it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<bool>,
 }
 
 impl BuffsDto {
     /// Whether there is nothing to save.
     const fn is_none(&self) -> bool {
-        self.rested == 0 && !self.keep_rested
+        self.rested == 0 && !self.keep_rested && self.kept.is_none()
     }
 }
 
@@ -417,6 +431,15 @@ pub struct ReportDto {
     pub rested_gained: u64,
     /// The action id worked when the run opened.
     pub activity_at_start: Option<String>,
+    /// Whether the run opened on a fight.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fighting_at_start: bool,
+    /// The creature id of the one fought then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foe_at_start: Option<String>,
+    /// The action id of the dish learned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learned: Option<String>,
     /// Why the activity last stopped, and when.
     pub stopped: Option<StopDto>,
     /// Attempts completed.
@@ -437,8 +460,15 @@ pub struct ReportDto {
     /// The quality each worn instance got back, by its number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<u32, u32>,
+    /// The worn things nothing was there to bring back, by item id: the tag
+    /// of what that takes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cant_restore: BTreeMap<String, String>,
     /// Food eaten, by item id.
     pub eaten: BTreeMap<String, u32>,
+    /// When the last meal was over with nothing next to eat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meal_over: Option<u64>,
     /// Kills, by creature id.
     pub kills: BTreeMap<String, u32>,
     /// Deaths.
@@ -691,7 +721,7 @@ impl WorldDto {
     /// Puts `orphans`, rows an earlier load couldn't place, back among the
     /// rows they came from, so the load places them if this content knows
     /// them now (each is orphaned again if not). A row of the save wins
-    /// over an orphan of the same key. Says the orphans whose key or text
+    /// over an orphan of the same key, but an orphaned stack joins it. Says the orphans whose key or text
     /// this build doesn't read, which are kept as they are.
     pub fn adopt(&mut self, orphans: BTreeMap<String, String>) -> BTreeMap<String, String> {
         let mut kept = BTreeMap::new();
@@ -830,10 +860,12 @@ impl SavePart for World {
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
             back: (!self.back.is_idle()).then(|| self.back.to_dto(content)),
+            next_foe: self.next_foe.0,
             body: self.body.to_dto(content),
             buffs: BuffsDto {
                 rested: self.buffs.rested,
                 keep_rested: self.buffs.keep_rested,
+                kept: (self.buffs.kept != self.buffs.keep_rested).then_some(self.buffs.kept),
             },
             kitchen: KitchenDto {
                 learned: self
@@ -874,15 +906,17 @@ impl SavePart for World {
         let mut world = World::start(content, dto.seed);
         world.rng = dto.rng;
         world.now = Steps(dto.now);
+        let mut set = BTreeSet::new();
         for (name, raw) in dto.skills {
             match load.skill(&name) {
-                Some(id) => set_points(&mut world.skills, id.0, raw),
+                Some(id) => set_points(&mut world.skills, id.0, raw, set.insert(id)),
                 None => load.orphan(format!("skill:{name}"), &raw),
             }
         }
+        let mut set = BTreeSet::new();
         for (name, raw) in dto.chars {
             match load.char(&name) {
-                Some(id) => set_points(&mut world.chars, id.0, raw),
+                Some(id) => set_points(&mut world.chars, id.0, raw, set.insert(id)),
                 None => load.orphan(format!("char:{name}"), &raw),
             }
         }
@@ -909,14 +943,12 @@ impl SavePart for World {
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
         let back = dto.back.map(|back| Activity::from_dto(back, load));
-        // Only an errand goes back to anything.
-        if work::is_errand(&world, &world.activity) {
-            world.back = back.unwrap_or_default();
-        }
+        world.next_foe = Steps(dto.next_foe);
         world.body = Body::from_dto(dto.body, load);
         world.buffs = Buffs {
             rested: dto.buffs.rested,
             keep_rested: dto.buffs.keep_rested,
+            kept: dto.buffs.kept.unwrap_or(dto.buffs.keep_rested),
         };
         for name in dto.kitchen.learned {
             match load.action(&name) {
@@ -925,6 +957,10 @@ impl SavePart for World {
                 }
                 None => load.orphan(format!("learned:{name}"), &true),
             }
+        }
+        // Now that what the player knows is there.
+        if work::is_errand(&world, &world.activity) {
+            world.back = back.unwrap_or_default();
         }
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
@@ -963,10 +999,12 @@ impl SavePart for World {
     }
 }
 
-/// Sets point `id` of `values` to `raw`, at most `Pts::MAX`.
-fn set_points(values: &mut [Pts], id: u16, raw: u32) {
+/// Sets point `id` of `values` to `raw`, at most `Pts::MAX`. When it isn't the
+/// `first` the save has for it (a rename joined two), the most of them stays.
+fn set_points(values: &mut [Pts], id: u16, raw: u32, first: bool) {
     if let Some(p) = values.get_mut(usize::from(id)) {
-        *p = Pts(raw).min(Pts::MAX);
+        let raw = Pts(raw).min(Pts::MAX);
+        *p = if first { raw } else { raw.max(*p) };
     }
 }
 
@@ -1249,7 +1287,9 @@ impl SavePart for PlaySettings {
                 rarity,
                 tier: p.tier,
             };
-            settings.pins.entry(action).or_default().insert(tag, key);
+            // The save's own come before the orphans, and win.
+            let pins = settings.pins.entry(action).or_default();
+            pins.entry(tag).or_insert(key);
         }
         settings
     }
@@ -1336,6 +1376,13 @@ impl SavePart for AwayReport {
             activity_at_start: self
                 .activity_at_start
                 .map(|a| content.actions.names.name(a).to_owned()),
+            fighting_at_start: self.fighting_at_start,
+            foe_at_start: self
+                .foe_at_start
+                .map(|c| content.creatures.names.name(c).to_owned()),
+            learned: self
+                .learned
+                .map(|a| content.actions.names.name(a).to_owned()),
             stopped: self.stopped.as_ref().map(|(why, at)| {
                 let (kind, id) = match why {
                     StopReason::OutOfInputs(i) => ("out_of_inputs", item(*i)),
@@ -1382,7 +1429,13 @@ impl SavePart for AwayReport {
                 })
                 .collect(),
             restored: self.restored.iter().map(|(id, ql)| (id.0, ql.0)).collect(),
+            cant_restore: self
+                .cant_restore
+                .iter()
+                .map(|(i, tag)| (item(*i), content.tags.name(*tag).to_owned()))
+                .collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
+            meal_over: self.meal_over.map(|at| at.0),
             kills: self
                 .kills
                 .iter()
@@ -1402,6 +1455,10 @@ impl SavePart for AwayReport {
             beyond_cap: Steps(dto.beyond_cap),
             rested_gained: Steps(dto.rested_gained),
             activity_at_start: dto.activity_at_start.and_then(|a| load.action(&a)),
+            fighting_at_start: dto.fighting_at_start,
+            foe_at_start: dto.foe_at_start.and_then(|c| load.creature(&c)),
+            learned: dto.learned.and_then(|a| load.action(&a)),
+            meal_over: dto.meal_over.map(Steps),
             completions: dto.completions,
             made: dto.made,
             deaths: dto.deaths,
@@ -1460,6 +1517,11 @@ impl SavePart for AwayReport {
             .collect();
         let restored = dto.restored.into_iter();
         report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
+        for (name, tag) in dto.cant_restore {
+            if let (Some(i), Some(tag)) = (load.item(&name), load.tag(&tag)) {
+                report.cant_restore.insert(i, tag);
+            }
+        }
         for (name, n) in dto.eaten {
             if let Some(i) = load.item(&name) {
                 let have = report.eaten.entry(i).or_default();
@@ -1562,7 +1624,7 @@ mod tests {
                 foe: Some(crate::combat::Foe {
                     creature: CreatureId(0),
                     prefix: Some(crate::ids::PrefixId(0)),
-                    wounds: Ql(12_345),
+                    wounds: Ql(12_345).into(),
                     swing: timer,
                 }),
                 between: Countdown::new(180),

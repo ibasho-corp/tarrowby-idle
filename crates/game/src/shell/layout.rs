@@ -25,11 +25,11 @@ pub const HEADER_ROWS: i32 = 4;
 pub const HINT_ROWS: i32 = 1;
 /// The toasts' column, at the right of the page's head: where a page has
 /// a picture and nothing to read or press.
-pub const TOAST_COLS: i32 = 46;
+pub const TOAST_COLS: i32 = 56;
 /// The largest modal, in cells; a smaller page gets a smaller one.
 pub const MODAL_COLS: i32 = 84;
 /// The largest modal's height.
-pub const MODAL_ROWS: i32 = 34;
+pub const MODAL_ROWS: i32 = 36;
 
 /// What stands over a page: its name, and the lamp that is lit while
 /// something runs.
@@ -326,8 +326,8 @@ mod tests {
             assert_eq!(l.head.cells, Rect::new(28, 4, 132, 9));
             assert_eq!(l.page.cells, Rect::new(28, 13, 132, 31));
             assert_eq!(l.hint.cells, Rect::new(28, 44, 132, 1));
-            assert_eq!(l.toasts.cells, Rect::new(113, 4, 46, 9));
-            assert_eq!(l.modal.cells, Rect::new(52, 7, 84, 34));
+            assert_eq!(l.toasts.cells, Rect::new(103, 4, 56, 9));
+            assert_eq!(l.modal.cells, Rect::new(52, 6, 84, 36));
             let l = ShellLayout::of(&buffer(spec), Head::Plain);
             assert_eq!(l.head.cells, Rect::new(28, 4, 132, 5));
             assert_eq!(l.page.cells, Rect::new(28, 9, 132, 35));

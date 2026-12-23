@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::buffs;
 use crate::content::kinds::action::Input;
 use crate::event::Sink;
 use crate::ids::{ActionId, TagId};
@@ -35,7 +36,7 @@ pub enum SettingCmd {
 pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
         SettingCmd::KeepRested(on) => {
-            sim.world.buffs.keep_rested = on;
+            buffs::keep(&mut sim.world, on);
             Ok(())
         }
         SettingCmd::Upkeep(on) => {

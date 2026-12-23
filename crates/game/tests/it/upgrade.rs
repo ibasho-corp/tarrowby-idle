@@ -270,7 +270,7 @@ fn too_little_of_something_says_where_it_ends_and_then_why_it_did() {
     click_hit(&mut h, widget::BUTTON, 0);
     until_idle(&mut h, 240);
     let stopped = shell(&h).view().header.stopped.clone();
-    assert_eq!(stopped.as_deref(), Some("Stopped: needs any fat or oil"));
+    assert_eq!(stopped.as_deref(), Some("Stopped: out of fat or oil"));
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn the_away_report_says_what_got_better() {
     assert_eq!(first.rows[0].name, "Hatchet");
     assert_eq!(first.rows[0].raw.0, i64::from(before));
     assert!(first.rows[0].raw.1 > first.rows[0].raw.0);
-    assert!(away.summary.iter().any(|line| line.ends_with(" steps")));
+    assert!(away.headline.starts_with("Upgrading "), "{away:?}");
 }
 
 #[test]
@@ -574,7 +574,7 @@ fn the_away_report_names_the_work_and_what_was_brought_back() {
         panic!("{modal:?}")
     };
     assert_eq!(away.headline, "Birch tree");
-    assert!(away.summary.iter().any(|line| line.contains(" attempts")));
+    assert!(away.summary.iter().any(|line| line.contains("Attempts: ")));
     let rows = away.sections[0].rows.iter();
     let rows: Vec<_> = rows.map(|r| (&*r.name, &*r.value, &*r.note)).collect();
     assert_eq!(rows[0].0, "Pickaxe");

@@ -160,7 +160,8 @@ of gain; five at double were worth five.
 ### The away summary
 
 Our own card, titled **"While you were away"** (never Melvor's wording). It
-shows after a gap of **5 minutes or more**; shorter gaps get a toast.
+shows after a gap of **5 minutes or more**; shorter gaps get toasts:
+the time away, the levels reached and why the work stopped.
 
 It lists:
 
@@ -170,9 +171,18 @@ It lists:
 - each skill's before → after, with whole numbers crossed highlighted;
 - items gained and used, with average QL;
 - food eaten, kills, deaths, Sparks and rares, coins;
-- work orders completed.
+- work orders completed;
+- what the levels reached opened, by name.
 
-Everything is also written to the **Log** page.
+What came in is listed first, the most of it on top, and what was used up is a
+minus in a quiet ink. When the work stopped for want of something, its first
+button goes to where more is had. A gap of days says how much of it counted, and
+what a bed would make of the rest. A second gap before the card is read is added
+to it, so nothing is lost unread, and in its first half second only its own
+buttons close it.
+
+Everything is also written to the **Log** page, whose **Last time away** opens the
+card again. The game opens on the page of the work that was running.
 
 ## 8. Passive tracks
 

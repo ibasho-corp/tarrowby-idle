@@ -134,6 +134,8 @@ pub struct HeaderView {
     /// Said in their place when the work stopped by itself: why
     /// (`docs/design/ui.md` §4).
     pub stopped: Option<String>,
+    /// Whether it stopped because it was done: no trouble.
+    pub finished: bool,
     /// The words of the Menu button.
     pub menu: String,
     /// The meal the character is on, if any.
@@ -176,6 +178,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
         stopped: None,
+        finished: false,
         menu: text.get("shell.menu"),
         meal: meal(sim, text, fmt),
         rested: (world.buffs.rested > 0).then(|| RestedView {

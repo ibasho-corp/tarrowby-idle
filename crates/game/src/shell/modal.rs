@@ -18,12 +18,14 @@ use rules::Command;
 use rules::Sim;
 use rules::away::AwayReport;
 use rules::content::kinds::action::ActionKind;
+use rules::event::StopReason;
 use rules::ids::ActionId;
 use rules::state::Until;
-use rules::units::{Pts, Ql};
+use rules::units::{Mult, Pts, Ql};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::{self, Place, action_name, workbench};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::{
@@ -35,13 +37,18 @@ use crate::view::{ButtonView, IconRef};
 use super::intent::{Intent, ModalOpen, PageRef};
 use super::layout::Region;
 use super::state::UiState;
-use super::toasts::{self, Part};
+use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 7] = [
-    "upgraded", "got", "kills", "used", "eaten", "skills", "chars",
-];
+const SECTIONS: [&str; 6] = ["upgraded", "got", "used", "eaten", "skills", "chars"];
+
+/// The new actions the report names before it counts the rest.
+const NEW_NAMED: usize = 3;
+
+/// How long the report takes no click outside its box: it comes up when the
+/// player can't tell it will, over what they may be about to click.
+pub const SETTLE_TICKS: u32 = 30;
 
 /// An away run of at least this many steps (five minutes) shows its
 /// report; a shorter one is a toast.
@@ -105,7 +112,7 @@ pub struct ConfirmOpen {
     /// The answer that doesn't, the one most mean to press.
     pub no: String,
     /// What Yes does.
-    pub then: Command,
+    pub then: Intent,
 }
 
 /// The buttons of a quantity: the steps, the most, OK and Cancel.
@@ -125,6 +132,11 @@ pub fn shown(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<ModalView> {
+    if ui.elsewhere {
+        let body = text.get("elsewhere.body");
+        let here = button(text, "elsewhere.here");
+        return Some(note(text.get("elsewhere.title"), body, None, here));
+    }
     if let Some((done, total)) = catching_up(sim) {
         return Some(catching_up_view(done, total, text, fmt));
     }
@@ -177,17 +189,47 @@ fn lit(button: ButtonView) -> ButtonView {
     }
 }
 
+/// A modal that says `words` over the button `press`.
+fn note(title: String, words: String, close: Option<String>, press: ButtonView) -> ModalView {
+    ModalView {
+        title,
+        close,
+        buttons: vec![lit(press)],
+        scroll: ScrollView::default(),
+        body: ModalBody::Confirm(ConfirmView {
+            question: words,
+            copper: None,
+        }),
+    }
+}
+
 /// The view of `open`, its lists at their top.
 pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalView {
     let close = Some(text.get("modal.close"));
     match open {
-        ModalOpen::Away(report) => ModalView {
-            title: text.get("away.title"),
-            close,
-            buttons: vec![lit(button(text, "away.continue"))],
-            scroll: ScrollView::default(),
-            body: ModalBody::Away(away_view(report, sim, text, fmt)),
-        },
+        ModalOpen::Away(report) => {
+            let next = after_stop(report, sim, text);
+            let buttons = match &next {
+                Some((label, _)) => {
+                    let go = ButtonView {
+                        label: label.clone(),
+                        enabled: true,
+                        lit: true,
+                    };
+                    vec![go, button(text, "modal.cancel")]
+                }
+                None => vec![lit(button(text, "away.continue"))],
+            };
+            let mut view = away_view(report, sim, text, fmt);
+            view.next = next.map(|(_, place)| place);
+            ModalView {
+                title: text.get("away.title"),
+                close,
+                buttons,
+                scroll: ScrollView::default(),
+                body: ModalBody::Away(view),
+            }
+        }
         ModalOpen::Confirm(open) => ModalView {
             title: open.title.clone(),
             close,
@@ -240,11 +282,18 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 }),
             }
         }
+        ModalOpen::Notice(words) => note(
+            text.get("notice.title"),
+            words.clone(),
+            close,
+            button(text, "modal.ok"),
+        ),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
             buttons: vec![
                 lit(button(text, "storage_full.open_bank")),
+                button(text, "storage_full.open_shop"),
                 button(text, "modal.cancel"),
             ],
             scroll: ScrollView::default(),
@@ -259,98 +308,183 @@ fn stepped(count: u32, max: u32, step: i64) -> u32 {
     u32::try_from(moved.clamp(1, i64::from(max.max(1)))).unwrap_or(1)
 }
 
-/// What the report of an away run that closed shows: the report, or for a
-/// short run a toast.
-pub fn after_away(report: AwayReport) -> Result<ModalOpen, Part> {
-    let steps = report.credited.0.saturating_add(report.beyond_cap.0);
-    if steps >= AWAY_CARD_STEPS {
-        Ok(ModalOpen::Away(Box::new(report)))
-    } else {
-        Err(Part::Away(steps))
+/// Whether the report of an away run that closed is shown whole: a short
+/// run's news are toasts.
+pub fn shows_card(report: &AwayReport) -> bool {
+    toasts::away_steps(report) >= AWAY_CARD_STEPS
+}
+
+/// What to do about why the report's work stopped: the button's words, and
+/// where it goes.
+fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Place)> {
+    let content = &sim.content;
+    let page = |page: PageRef| Place {
+        page: page.id().to_owned(),
+        ..Place::default()
+    };
+    // The line over it says what ran out: this, where there is more.
+    let get = |items: &[rules::ItemId]| {
+        let place = pages::source(sim, items)?;
+        let page = text.get(&format!("page.{}", place.page));
+        let label = text.ctx().text_with("away.go", &[("page", &page)]);
+        Some((label, place))
+    };
+    match report.stopped.as_ref()?.0 {
+        StopReason::BankFull => Some((text.get("storage_full.open_bank"), page(PageRef::Bank))),
+        StopReason::NoTool(_) => Some((text.get("storage_full.open_shop"), page(PageRef::Shop))),
+        StopReason::OutOfInputs(item) => get(&[item]),
+        StopReason::OutOfAny(tag) => get(content.items_with_tag.get(&tag)?),
+        _ => None,
     }
 }
 
 /// The view of `report`, named from `sim`'s content.
 pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> AwayView {
     AwayView {
-        away_steps: report.credited.0.saturating_add(report.beyond_cap.0),
+        away_steps: toasts::away_steps(report),
         simulated_steps: report.credited.0,
         rested_steps: report.rested_gained.0,
         headline: headline(report, sim, text),
-        time: fmt.duration_steps(report.credited.0.saturating_add(report.beyond_cap.0)),
+        time: fmt.duration_steps(toasts::away_steps(report)),
         going: ran(report) && report.stopped.is_none(),
         summary: summary(report, sim, text, fmt),
         heads: [text.get("away.things"), text.get("away.learned")],
         sections: sections(report, sim, text, fmt),
+        next: None,
     }
 }
 
-/// Whether the report's run opened on a fight: it names no action.
+/// Whether the report's run opened on a fight. (A run a save from before
+/// ticket 0240 left open only shows it by its kills and deaths.)
 fn fought(report: &AwayReport) -> bool {
-    report.activity_at_start.is_none() && (!report.kills.is_empty() || report.deaths > 0)
+    let shows = !report.kills.is_empty() || report.deaths > 0;
+    report.fighting_at_start || (report.activity_at_start.is_none() && shows)
 }
 
 /// Whether anything ran.
-fn ran(report: &AwayReport) -> bool {
+pub fn ran(report: &AwayReport) -> bool {
     report.activity_at_start.is_some() || fought(report)
 }
 
 /// What ran.
-fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
+pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
+    let (content, ctx) = (&sim.content, text.ctx());
     match report.activity_at_start {
         Some(action) => {
-            let id = &sim.content.actions.get(action).id;
-            text.get(&format!("action.{id}"))
+            let def = content.actions.get(action);
+            // The one thing upgraded is what the player set going.
+            let mut things = report.upgraded.keys();
+            if let (ActionKind::Improve, Some(id), None) = (def.kind, things.next(), things.next())
+                && let Some(held) = sim.world.bank.instances.get(id)
+            {
+                let item = pages::item_name(content, held.item, text);
+                return ctx.text_with("shell.upgrading", &[("item", &item)]);
+            }
+            // A dish cooked to learn it isn't told before it is.
+            if !rules::kitchen::knows(content, &sim.world, action) {
+                return text.get("kitchen.unknown");
+            }
+            action_name(def, text)
         }
-        None if fought(report) => text.get("away.fought"),
+        None if fought(report) => {
+            let foe = match report.foe_at_start {
+                Some(c) => text.get(&format!("creature.{}", content.creatures.get(c).id)),
+                None => text.get("combat.any"),
+            };
+            ctx.text_with("away.fought", &[("foe", &foe)])
+        }
         None => text.get("away.ran_nothing"),
     }
 }
 
-/// The report's lines above its lists.
-fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+/// The line on how long the work went on: until it stopped, all the time, or
+/// as long as it can while the player is away.
+fn how_long(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
-    let mut summary = Vec::new();
     match &report.stopped {
-        Some((why, when)) => summary.push(ctx.text_with(
+        Some((StopReason::UntilMet, when)) => {
+            let when = fmt.duration_steps(when.0);
+            ctx.text_with("away.finished", &[("when", &when)])
+        }
+        Some((why, when)) => ctx.text_with(
             "away.stopped",
             &[
                 ("when", &fmt.duration_steps(when.0)),
                 ("why", &toasts::stop_words(why, sim, text)),
             ],
-        )),
-        None if ran(report) => summary.push(text.get("away.kept_on")),
-        None => {}
+        ),
+        None if ran(report) && report.beyond_cap.0 > 0 => {
+            let worked = fmt.duration_steps(report.credited.0);
+            ctx.text_with("away.capped", &[("worked", &worked)])
+        }
+        None if ran(report) => text.get("away.kept_on"),
+        None => {
+            let cap = fmt.duration_secs(rules::away::cap_seconds(sim));
+            ctx.text_with("away.idle", &[("cap", &cap)])
+        }
     }
+}
+
+/// What a report's skills opened, by name, the first few of them.
+fn opened(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
+    let new = pages::opened(sim, |skill| report.skills.get(&skill).copied());
+    let content = &sim.content;
+    let more = new.len().saturating_sub(NEW_NAMED);
+    let first = new.iter().take(NEW_NAMED);
+    let first = first.map(|&a| action_name(content.actions.get(a), text));
+    let first: Vec<String> = first.collect();
+    let first = first.join(&text.get("combat.drop_sep"));
+    let ctx = text.ctx();
+    match (new.len(), more) {
+        (0, _) => None,
+        (_, 0) => Some(ctx.text_with("away.new", &[("names", &first)])),
+        _ => Some(ctx.text_with("away.new_more", &[("names", &first), ("n", &more)])),
+    }
+}
+
+/// The report's lines above its lists.
+fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let mut summary: Vec<String> = vec![how_long(report, sim, text, fmt)];
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-    if report.completions > 0 {
-        let on_things = report.activity_at_start.is_some_and(|action| {
-            let kind = sim.content.actions.get(action).kind;
-            kind == ActionKind::Improve
-        });
+    let on_things = report.activity_at_start.is_some_and(|action| {
+        let kind = sim.content.actions.get(action).kind;
+        kind == ActionKind::Improve
+    });
+    // Upgrading is told by what got better.
+    if report.completions > 0 && !on_things {
         summary.push(ctx.text_with(
-            if on_things {
-                "away.steps"
-            } else {
-                "away.attempts"
-            },
+            "away.attempts",
             &[
                 ("attempts", &count(report.completions)),
                 // Stacked things and single ones alike.
-                (
-                    "made",
-                    &count(report.got.values().map(|(n, _)| n).sum::<u64>() + report.made),
-                ),
+                ("made", &count(report.got.values().map(|(n, _)| n).sum())),
             ],
         ));
     }
-    if report.beyond_cap.0 > 0 {
-        let beyond = fmt.duration_steps(report.beyond_cap.0);
-        summary.push(ctx.text_with("away.beyond", &[("beyond", &beyond)]));
+    let mut kills: Vec<_> = report.kills.iter().collect();
+    kills.sort_by_key(|&(_, &n)| std::cmp::Reverse(n));
+    let kills = kills.into_iter().map(|(&creature, &n)| {
+        let name = text.get(&format!("creature.{}", content.creatures.get(creature).id));
+        let words = [("count", &count(u64::from(n)) as _), ("item", &name as _)];
+        ctx.text_with("combat.drop", &words)
+    });
+    let kills: Vec<String> = kills.collect();
+    if !kills.is_empty() {
+        let kills = kills.join(&text.get("combat.drop_sep"));
+        summary.push(ctx.text_with("away.killed", &[("kills", &kills)]));
     }
-    if report.rested_gained.0 > 0 {
-        let rested = fmt.duration_steps(report.rested_gained.0);
-        summary.push(ctx.text_with("away.rested", &[("rested", &rested)]));
+    if let Some(when) = report.meal_over {
+        let when = fmt.duration_steps(when.0);
+        summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));
+    }
+    summary.extend(opened(report, sim, text));
+    summary.extend(rested(report, sim, text, fmt));
+    for (&item, &tag) in &report.cant_restore {
+        let item = pages::item_name(content, item, text);
+        let what = pages::some_of(content, tag, text);
+        let words = [("item", &item as _), ("what", &what as _)];
+        summary.push(ctx.text_with("toast.cant_restore", &words));
     }
     if report.deaths > 0 {
         summary.push(ctx.text_with("away.deaths", &[("deaths", &report.deaths)]));
@@ -379,13 +513,42 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     summary
 }
 
+/// The line on the time past the most that counts: the Rested it gave, or
+/// what it would take to give some.
+fn rested(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let ctx = text.ctx();
+    let tuning = &sim.content.tuning.body.rested;
+    if report.rested_gained.0 > 0 {
+        let rested = fmt.duration_steps(report.rested_gained.0);
+        let more = (tuning.gain.0.0.saturating_sub(Mult::SCALE)) * 100 / Mult::SCALE;
+        let words = [("rested", &rested as _), ("more", &more as _)];
+        return Some(ctx.text_with("away.rested", &words));
+    }
+    if report.beyond_cap.0 == 0 {
+        return None;
+    }
+    if rules::buffs::bed(&sim.content, &sim.world).is_some() {
+        let cap = fmt.duration_steps(tuning.cap.0.0);
+        return Some(ctx.text_with("away.rested_full", &[("cap", &cap)]));
+    }
+    // Only where one can be made.
+    pages::bed(sim)?;
+    let cap = fmt.duration_steps(report.credited.0);
+    Some(ctx.text_with("away.no_bed", &[("cap", &cap)]))
+}
+
+/// Whether a gain is too small to show in the report's two decimals.
+fn shows((before, after): (Pts, Pts)) -> bool {
+    after.0.saturating_sub(before.0) >= Pts::SCALE / 100
+}
+
 /// The report's lists, each only when it has a row.
 fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwaySection> {
     let content = &sim.content;
     let ctx = text.ctx();
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-    let counted = |id: &str, icon: &str, name, what: &str, n| {
-        count_row(fmt, (id, icon), name, text.get(what), n)
+    let spent = |id: &str, icon: &str, name, what: &str, n| {
+        spent_row(fmt, (id, icon), name, text.get(what), n)
     };
     let item = |id: rules::ids::ItemId| {
         let def = content.items.get(id);
@@ -394,22 +557,29 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     };
 
     // What rose the most first.
-    let mut moved: Vec<_> = report.skills.iter().collect();
-    moved.sort_by_key(|(_, (before, after))| std::cmp::Reverse(after.0.saturating_sub(before.0)));
+    let gained = |(before, after): (Pts, Pts)| after.0.saturating_sub(before.0);
+    let mut moved: Vec<_> = report.skills.iter().filter(|(_, m)| shows(**m)).collect();
+    moved.sort_by_key(|(_, m)| std::cmp::Reverse(gained(**m)));
     let skills = moved.into_iter().map(|(&id, &moved)| {
         let def = content.skills.get(id);
         let name = text.get(&format!("skill.{}", def.id));
         points_row(text, fmt, (&def.id, &def.icon), name, moved)
     });
-    let chars = report.chars.iter().map(|(&id, &moved)| {
+    let mut moved: Vec<_> = report.chars.iter().filter(|(_, m)| shows(**m)).collect();
+    moved.sort_by_key(|(_, m)| std::cmp::Reverse(gained(**m)));
+    let chars = moved.into_iter().map(|(&id, &moved)| {
         let def = content.chars.get(id);
         let name = text.get(&format!("char.{}", def.id));
         // check-text: not player text, an icon's id
         let icon = format!("char.{}", def.id);
         points_row(text, fmt, (&def.id, &icon), name, moved)
     });
-    let got = report.got.iter().map(|(key, &(n, ql_sum))| {
-        let (id, icon, name) = item(key.item);
+    // What came in, the most of it first.
+    let got = report.got.iter().map(|(key, &n)| (key.item, n));
+    let mut got: Vec<_> = got.collect();
+    got.sort_by_key(|&(_, (n, _))| std::cmp::Reverse(n));
+    let got = got.into_iter().map(|(of, (n, ql_sum))| {
+        let (id, icon, name) = item(of);
         let ql = ql_sum / n.max(1);
         let ql_text = fmt.ql(u32::try_from(ql).unwrap_or(u32::MAX));
         AwayRow {
@@ -422,25 +592,24 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
                 i64::try_from(n).unwrap_or(i64::MAX),
                 i64::try_from(ql).unwrap_or(i64::MAX),
             ),
+            spent: false,
         }
     });
-    let used = report.used.iter().map(|(key, &n)| {
-        let (id, icon, name) = item(key.item);
-        counted(id, icon, name, "away.used", n)
+    let mut used: Vec<_> = report.used.iter().map(|(key, &n)| (key.item, n)).collect();
+    used.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    let used = used.into_iter().map(|(of, n)| {
+        let (id, icon, name) = item(of);
+        spent(id, icon, name, "away.used", n)
     });
-    let eaten = report.eaten.iter().map(|(&food, &n)| {
+    let mut eaten: Vec<_> = report.eaten.iter().collect();
+    eaten.sort_by_key(|&(_, &n)| std::cmp::Reverse(n));
+    let eaten = eaten.into_iter().map(|(&food, &n)| {
         let (id, icon, name) = item(food);
-        counted(id, icon, name, "away.eaten", u64::from(n))
+        spent(id, icon, name, "away.eaten", u64::from(n))
     });
-    let kills = report.kills.iter().map(|(&creature, &n)| {
-        let def = content.creatures.get(creature);
-        let name = text.get(&format!("creature.{}", def.id));
-        counted(&def.id, &def.icon, name, "away.killed", u64::from(n))
-    });
-    let lists: [Vec<AwayRow>; 7] = [
+    let lists: [Vec<AwayRow>; 6] = [
         upgraded_rows(report, sim, text, fmt),
         got.collect(),
-        kills.collect(),
         used.collect(),
         eaten.collect(),
         skills.collect(),
@@ -475,6 +644,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             value: ctx.text_with("away.change", &words),
             note: ctx.text_with("away.gained", &[("gained", &gained)]),
             raw: (i64::from(from.0), i64::from(to.0)),
+            spent: false,
         })
     };
     // Before what it was raised to from there.
@@ -488,6 +658,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             value: text.get("away.restored"),
             note: ctx.text_with("away.gained", &[("gained", &fmt.ql(back.0))]),
             raw: (0, i64::from(back.0)),
+            spent: false,
         })
     });
     let restored: Vec<_> = restored.collect();
@@ -517,19 +688,21 @@ fn points_row(
         ),
         note: ctx.text_with("away.gained", &[("gained", &short(gained))]),
         raw: (i64::from(before.0), i64::from(after.0)),
+        spent: false,
     }
 }
 
-/// A row of `n` of something, and `what` became of it.
-fn count_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n: u64) -> AwayRow {
+/// A row of `n` of something that is gone, and `what` became of it.
+fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n: u64) -> AwayRow {
     let n = i64::try_from(n).unwrap_or(i64::MAX);
     AwayRow {
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
         value: what,
-        note: fmt.count(n),
+        note: fmt.count(-n),
         raw: (n, 0),
+        spent: true,
     }
 }
 
@@ -544,7 +717,11 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     if hit.widget == widget::TOAST {
         return Vec::new();
     }
-    if hit.widget != widget::MODAL || hit.item == hit::OUTSIDE || hit.item == hit::CLOSE {
+    let outside = hit.widget != widget::MODAL || hit.item == hit::OUTSIDE;
+    if outside && matches!(view.body, ModalBody::Away(_)) && ui.modal_age < SETTLE_TICKS {
+        return Vec::new();
+    }
+    if outside || hit.item == hit::CLOSE {
         return if view.closable() {
             vec![Intent::Close]
         } else {
@@ -559,9 +736,12 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
 
 /// What button `i` of a modal showing `body` does.
 fn pressed(body: &ModalBody, ui: &mut UiState, i: usize) -> Vec<Intent> {
+    if ui.elsewhere {
+        return vec![Intent::PlayHere];
+    }
     match (body, ui.modal.as_mut()) {
         (ModalBody::Confirm(_), Some(ModalOpen::Confirm(open))) if i == 0 => {
-            vec![Intent::Run(open.then.clone()), Intent::Close]
+            vec![open.then.clone(), Intent::Close]
         }
         (ModalBody::Quantity(_), Some(ModalOpen::Quantity(open))) => match i {
             QUANTITY_OK => vec![Intent::Run(open.then.command(open.count)), Intent::Close],
@@ -579,6 +759,13 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize) -> Vec<Intent> {
         },
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
+        }
+        (ModalBody::StorageFull(_), _) if i == 1 => {
+            vec![Intent::Close, Intent::Open(PageRef::Shop)]
+        }
+        (ModalBody::Away(view), _) if i == 0 => {
+            let next = view.next.as_ref().map(workbench::visit);
+            std::iter::once(Intent::Close).chain(next).collect()
         }
         (ModalBody::CatchingUp(_), _) => Vec::new(),
         _ => vec![Intent::Close],
@@ -642,8 +829,8 @@ mod tests {
             "{view:?}"
         );
         let ids: Vec<&str> = view.sections.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["got", "kills", "skills"]);
-        let skill = &view.sections[2].rows[0];
+        assert_eq!(ids, ["got", "skills"]);
+        let skill = &view.sections[1].rows[0];
         assert_eq!(skill.raw, (12_004_100, 14_551_200));
         assert!(skill.value.contains("12.00"), "{skill:?}");
         assert!(skill.value.contains("14.55"), "{skill:?}");
@@ -656,9 +843,104 @@ mod tests {
         assert!(got.value.contains("23.41"), "{got:?}");
         let (_, log) = sim.content.items.find("log_birch").unwrap();
         assert_eq!(got.icon.id, log.icon);
-        assert_eq!(view.sections[1].rows[0].raw, (3, 0));
+        let rat = text.get("creature.large_rat");
+        let killed = view.summary.iter().any(|l| l.contains(&rat));
+        assert!(killed, "{view:?}");
         let [things, learned] = view.columns();
-        assert_eq!((things.len(), learned.len(), view.lines()), (2, 1, 2));
+        assert_eq!((things.len(), learned.len(), view.lines()), (1, 1, 1));
+    }
+
+    /// The view of `report`, and the game's text.
+    fn told(report: &AwayReport, sim: &Sim) -> (AwayView, ModalView) {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let open = ModalOpen::Away(Box::new(report.clone()));
+        let modal = build(&open, sim, &text, &fmt);
+        (away_view(report, sim, &text, &fmt), modal)
+    }
+
+    #[test]
+    fn what_was_made_one_by_one_is_listed_and_what_was_used_is_a_loss() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let (hatchet, _) = sim.content.items.find("hatchet").unwrap();
+        let mut report = report(&sim);
+        let (log, _) = sim.content.items.find("log_birch").unwrap();
+        report.got.clear();
+        report.made = 60;
+        let made = StackKey::common(hatchet);
+        report.got.insert(made, (60, 60 * 300_000));
+        report.used.insert(StackKey::common(log), 58);
+        let (view, _) = told(&report, &sim);
+        let made = &view.sections[0].rows[0];
+        assert_eq!((made.id.as_str(), made.note.as_str()), ("hatchet", "60"));
+        assert!(made.value.contains("30.00"), "{made:?}");
+        let used = &view.sections[1].rows[0];
+        assert_eq!((used.note.as_str(), used.spent), ("-58", true));
+        assert!(!view.haul(), "what is gone is no haul");
+    }
+
+    #[test]
+    fn a_fight_with_no_kill_is_still_a_fight() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let (rat, _) = sim.content.creatures.find("large_rat").unwrap();
+        let mut report = AwayReport {
+            credited: Steps(216_000),
+            fighting_at_start: true,
+            foe_at_start: Some(rat),
+            stopped: Some((StopReason::Died, Steps(60))),
+            ..AwayReport::default()
+        };
+        let (view, _) = told(&report, &sim);
+        assert!(
+            view.headline.contains("Rat") || view.headline.contains("rat"),
+            "{view:?}"
+        );
+        report.fighting_at_start = false;
+        let (idle, _) = told(&report, &sim);
+        assert_ne!(view.headline, idle.headline);
+    }
+
+    #[test]
+    fn work_cut_short_by_the_most_time_away_says_how_long_it_went_on() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let mut report = report(&sim);
+        report.stopped = None;
+        let (whole, _) = told(&report, &sim);
+        report.beyond_cap = Steps(3 * 216_000);
+        let (cut, _) = told(&report, &sim);
+        assert_ne!(whole.summary[0], cut.summary[0]);
+        assert!(cut.summary[0].contains("1h 00m"), "{cut:?}");
+        assert!(cut.time.contains("4h 00m"), "{cut:?}");
+    }
+
+    #[test]
+    fn a_gain_too_small_to_show_is_left_out() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let mut report = report(&sim);
+        for moved in report.skills.values_mut() {
+            moved.1 = Pts(moved.0.0 + 9_999);
+        }
+        let (view, _) = told(&report, &sim);
+        assert!(view.sections.iter().all(|s| s.id != "skills"), "{view:?}");
+    }
+
+    #[test]
+    fn work_that_stopped_has_a_button_for_what_to_do_about_it() {
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let mut report = report(&sim);
+        let (_, full) = told(&report, &sim);
+        let mut ui = UiState::default();
+        assert_eq!(full.buttons.len(), 2);
+        assert_eq!(
+            pressed(&full.body, &mut ui, 0),
+            [Intent::Close, Intent::Open(PageRef::Bank)]
+        );
+        assert_eq!(pressed(&full.body, &mut ui, 1), [Intent::Close]);
+        report.stopped = None;
+        let (_, on) = told(&report, &sim);
+        assert_eq!(on.buttons.len(), 1);
+        assert_eq!(pressed(&on.body, &mut ui, 0), [Intent::Close]);
     }
 
     #[test]
@@ -667,12 +949,9 @@ mod tests {
             credited: Steps(AWAY_CARD_STEPS - 1),
             ..AwayReport::default()
         };
-        assert_eq!(
-            after_away(report.clone()),
-            Err(Part::Away(AWAY_CARD_STEPS - 1))
-        );
+        assert!(!shows_card(&report));
         report.beyond_cap = Steps(1);
-        assert!(matches!(after_away(report), Ok(ModalOpen::Away(_))));
+        assert!(shows_card(&report));
     }
 
     #[test]
@@ -728,7 +1007,7 @@ mod tests {
         };
         let notice = ModalView {
             close: Some(String::new()),
-            buttons: vec![ButtonView::default(); 2],
+            buttons: vec![ButtonView::default(); 3],
             ..ModalView::default()
         };
         for (widget, item) in [
@@ -764,5 +1043,24 @@ mod tests {
             NONE
         );
         assert_eq!(pointer(&bar, &mut ui, &click(widget::SIDEBAR, 0)), NONE);
+        // The report comes up unasked: a click meant for the page under it
+        // doesn't close it unread.
+        let report = ModalView {
+            close: Some(String::new()),
+            buttons: vec![lit(ButtonView {
+                enabled: true,
+                ..ButtonView::default()
+            })],
+            body: ModalBody::Away(AwayView::default()),
+            ..ModalView::default()
+        };
+        let outside = click(widget::SIDEBAR, 0);
+        assert_eq!(pointer(&report, &mut ui, &outside), NONE);
+        assert_eq!(
+            pointer(&report, &mut ui, &click(widget::MODAL, 0)),
+            [Intent::Close]
+        );
+        ui.modal_age = SETTLE_TICKS;
+        assert_eq!(pointer(&report, &mut ui, &outside), [Intent::Close]);
     }
 }

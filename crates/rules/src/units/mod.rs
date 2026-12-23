@@ -30,9 +30,11 @@ macro_rules! scaled {
 scaled! {
     /// Skill and characteristic points, in millionths: 0..=100.
     Pts(u32);
-    /// Quality, damage, nutrition, wounds, faith, favor:
-    /// ten-thousandths, 0..=100.
+    /// Quality, nutrition, the character's wounds, faith, favor, a blow's
+    /// damage: ten-thousandths, 0..=100.
     Ql(u32);
+    /// A creature's wounds: ten-thousandths, as many as it takes.
+    Wounds(u32);
     /// Enchant power: ten-thousandths, may pass 100 (at most 200).
     Power(u32);
     /// A probability in parts per billion: `Chance::ONE` is certain.
@@ -109,6 +111,25 @@ impl Ql {
     #[must_use]
     pub const fn sub_floor(self, by: Ql) -> Ql {
         Ql(self.0.saturating_sub(by.0))
+    }
+}
+
+impl Wounds {
+    /// Raw units in one wound.
+    pub const SCALE: u32 = 10_000;
+    /// Unhurt.
+    pub const ZERO: Wounds = Wounds(0);
+
+    /// `self` and the damage `by`, saturating.
+    #[must_use]
+    pub const fn hurt(self, by: Ql) -> Wounds {
+        Wounds(self.0.saturating_add(by.0))
+    }
+}
+
+impl From<Ql> for Wounds {
+    fn from(ql: Ql) -> Wounds {
+        Wounds(ql.0)
     }
 }
 
