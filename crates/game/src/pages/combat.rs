@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 
 use rules::combat::swing::{self, Swing};
-use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe};
+use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, volley};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
@@ -432,6 +432,8 @@ pub const BLOWS: usize = 8;
 pub struct Blow {
     /// The character's, not the foe's.
     pub mine: bool,
+    /// Whether it was an arrow.
+    pub shot: bool,
     /// What it did.
     pub blow: swing::Blow,
     /// The world's time when it was seen, in steps.
@@ -516,6 +518,7 @@ impl LootLine {
         self.blows.truncate(BLOWS - 1);
         self.blows.push_front(Blow {
             mine,
+            shot: false,
             blow,
             at: now,
             cure: None,
@@ -599,6 +602,18 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                             damage,
                         };
                         line.blow(true, blow, now);
+                    }
+                    CombatEvent::Shot { hit, crit, damage } => {
+                        let blow = swing::Blow {
+                            hit,
+                            crit,
+                            blocked: false,
+                            damage,
+                        };
+                        line.blow(true, blow, now);
+                        if let Some(b) = line.blows.front_mut() {
+                            b.shot = true;
+                        }
                     }
                     CombatEvent::Struck {
                         hit,
@@ -976,8 +991,13 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let content = &sim.content;
     let world = &sim.world;
     let standing = fight_of(&world.activity).filter(|f| f.foe.is_some());
-    let swing = standing.and_then(|f| swing::character(content, world, f.foe.as_ref()?));
-    let mut facts = if let Some((swing, ..)) = &swing {
+    let swing = standing.and_then(|f| {
+        let foe = f.foe.as_ref()?;
+        let shot = || volley::shot(content, world, foe, volley::arrow(content, world)?);
+        let shot = f.volley.and_then(|_| shot());
+        shot.or_else(|| swing::character(content, world, foe).map(|(s, ..)| s))
+    });
+    let mut facts = if let Some(swing) = &swing {
         swing_facts(swing, text, fmt)
     } else {
         // How often it hits depends on the foe; how hard and how fast it
@@ -996,16 +1016,22 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     if let Some((_, chance)) = swing::block(content, world) {
         facts.push(fact("combat.fact.blocks", fmt.chance(chance.0), text));
     }
+    if volley::bow(content, world).is_some() && !world.settings.no_bow {
+        let left = i64::try_from(volley::arrows(content, world)).unwrap_or(i64::MAX);
+        facts.push(fact("combat.fact.quiver", fmt.count(left), text));
+    }
     let foe = standing.and_then(|f| f.foe.as_ref());
     let taken = foe.map(|f| content.creatures.get(f.creature).kind);
     let taken = taken.map(|kind| rules::gear::armour(content, world, kind));
-    if let Some(taken) = taken.filter(|t| t.0 > 0) {
-        let by = super::gear_facts::percent(taken.0.into(), fmt);
-        facts.push(fact("combat.fact.armour", by, text));
-    } else {
-        // There is room for one of the two; the wounds' bar marks this one.
-        let flee_at = fmt.count(i64::from(content.tuning.combat.flee_at.0 / Ql::SCALE));
-        facts.push(fact("combat.fact.flees", flee_at, text));
+    // There is room for five; the wounds' bar has a mark where it rests.
+    if facts.len() < 5 {
+        if let Some(taken) = taken.filter(|t| t.0 > 0) {
+            let by = super::gear_facts::percent(taken.0.into(), fmt);
+            facts.push(fact("combat.fact.armour", by, text));
+        } else {
+            let flee_at = fmt.count(i64::from(content.tuning.combat.flee_at.0 / Ql::SCALE));
+            facts.push(fact("combat.fact.flees", flee_at, text));
+        }
     }
     YouView {
         title: text.get("combat.you"),
@@ -1019,7 +1045,8 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         figure: figure(sim),
         gear: gear_page(sim),
         facts,
-        swing: standing.map(|f| BarView::of(f.swing, fmt)),
+        // The bow's draw, while the foe is on its way.
+        swing: standing.map(|f| BarView::of(f.volley.map_or(f.swing, |v| v.draw), fmt)),
         styles: styles(sim, text),
         food: food(sim, text, fmt),
     }
@@ -1045,7 +1072,14 @@ fn fight_view(
     };
     FightView {
         area: text.get(&format!("area.{}", content.areas.get(fight.area).id)),
-        foe: fight.foe.as_ref().map(|foe| foe_view(sim, foe, text, fmt)),
+        foe: fight.foe.as_ref().map(|foe| {
+            let mut view = foe_view(sim, foe, text, fmt);
+            // Until it is here, while it is on its way.
+            if let (Some(swing), Some(volley)) = (&mut view.swing, &fight.volley) {
+                *swing = BarView::of(volley.reach, fmt);
+            }
+            view
+        }),
         fallen: (fight.foe.is_none() && !fight.resting)
             .then(fallen)
             .flatten(),
@@ -1165,6 +1199,9 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
         // check-text: not player text, text keys
         let key = match (b.mine, hit, crit) {
             _ if blocked => "combat.blow.blocked",
+            (true, true, false) if b.shot => "combat.blow.shot",
+            (true, true, true) if b.shot => "combat.blow.shot_crit",
+            (true, false, _) if b.shot => "combat.blow.shot_missed",
             (true, true, false) => "combat.blow.hit",
             (true, true, true) => "combat.blow.crit",
             (true, false, _) => "combat.blow.missed",

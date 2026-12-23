@@ -164,6 +164,7 @@
             "Makes 4 × Birch plank",
         ],
         food: None,
+        project: None,
         locked: None,
         toward: None,
         button: (

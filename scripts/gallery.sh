@@ -45,6 +45,15 @@ hover-card|look_over_card_1|0.2
 hover-row|look_over_sidebar_3|0.2
 held-button|look_held_header_1|0.2
 woodcutting-gain|click_card_0|5.6
+woodcutting-new|cheat_kit_slice,cheat_skill_50,click_sidebar_woodcutting|0.2
+woodcutting-new-low|cheat_kit_slice,cheat_skill_50,click_sidebar_woodcutting__scroll_4__scroll_4__scroll_4__scroll_4|0.2
+woodland|cheat_skill_50,click_sidebar_woodcutting__tab_1|0.2
+woodland-running|cheat_skill_50,click_sidebar_woodcutting__tab_1__card_1|3
+grove-fresh|click_sidebar_woodcutting__tab_2|0.2
+grove|cheat_grove,click_sidebar_woodcutting__tab_2|0.2
+grove-running|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_200|3
+grove-choosing|cheat_grove,click_sidebar_woodcutting__tab_2__grove_2|0.2
+grove-choosing-fresh|click_sidebar_woodcutting__tab_2__grove_0|0.2
 mining|click_sidebar_mining|0.2
 mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
@@ -67,6 +76,8 @@ digging-finds|cheat_skill_50,click_sidebar_digging,look_over_card_3|0.2
 digging-running|click_sidebar_digging__card_0|3
 fishing|click_sidebar_fishing|0.2
 fishing-finds|cheat_skill_50,cheat_kit_slice,click_sidebar_fishing,look_over_card_3|0.2
+fishing-boats|cheat_skill_50,click_sidebar_fishing__scroll_4__scroll_4__scroll_4__scroll_4|0.2
+foraging-boats|cheat_skill_50,click_sidebar_foraging__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 fishing-running|click_sidebar_fishing__card_0|3
 homestead-fresh|cheat_skill_50,click_sidebar_homestead|0.2
 homestead|cheat_skill_50,cheat_homestead,click_sidebar_homestead|0.2
@@ -178,6 +189,22 @@ eating|cheat_hoard,click_sidebar_pantry__tab_1__slot_3__button_5__sidebar_woodcu
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
 carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30
+carpentry-shed|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__type_shed__recipe_0__button_0|30 30 30
+carpentry-all|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry|0.2
+joinery|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__tab_1|0.2
+furniture-upgrade|cheat_hoard,cheat_goods,cheat_skill_50,click_sidebar_carpentry__tab_3__recipe_2|0.2
+joinery-chair|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__tab_1__recipe_3|0.2
+boatbuilding|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__tab_2|0.2
+boatbuilding-running|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__tab_2__type_skiff__recipe_0__button_0|30 30
+bowcraft|cheat_kit_slice,cheat_skill_50,click_sidebar_bowcraft|0.2
+bowcraft-fletching|cheat_kit_slice,cheat_skill_50,click_sidebar_bowcraft__tab_1__recipe_1__button_0|3
+bowcraft-upgrade|cheat_kit_slice,cheat_goods,cheat_skill_50,click_sidebar_bowcraft__tab_2|0.2
+archery|cheat_kit_slice,cheat_skill_50,click_sidebar_archery__card_0|1
+archery-hunt|cheat_kit_slice,cheat_skill_50,click_sidebar_archery__tab_1__card_0|3
+combat-shooting|cheat_kit_slice,cheat_skill_50,click_sidebar_combat__creature_3|3.2
+combat-shooting-hit|cheat_kit_slice,cheat_skill_50,click_sidebar_bowcraft__tab_1__recipe_1__button_0__sidebar_combat__creature_3|5.2
+bank-chest|cheat_hoard,click_sidebar_bank__type_chest__slot_0|0.2
+bank-bow|cheat_hoard,click_sidebar_bank__type_bow__slot_0|0.2
 smithing|cheat_kit_slice,click_sidebar_smithing|0.2
 smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2

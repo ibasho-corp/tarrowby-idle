@@ -22,8 +22,8 @@ use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
-    ButcherView, FiltersView, InputLine, LoadView, MenuView, RecipeDetail, RecipeRow, USES,
-    WorkbenchView, item,
+    ButcherView, FiltersView, InputLine, LoadView, MenuView, ProjectView, RecipeDetail, RecipeRow,
+    USES, WorkbenchView, item,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
@@ -63,6 +63,8 @@ const PRESS: (i32, i32) = (148, 44);
 const LOWER: i32 = PAD - 2 + LARGE + S3;
 /// A line of what sets the quality.
 const BOUND: i32 = 22;
+/// A part of a project: its words and its bar.
+const PART: i32 = 20;
 
 /// An input's tray and the space under it, for `count` of them: the sheet
 /// leaves room for the foot under it.
@@ -96,7 +98,10 @@ fn sheet_height(d: &RecipeDetail) -> i32 {
     } else {
         0
     };
-    let bounds = count(d.bounds.len()) * BOUND + rule;
+    let bounds = match &d.project {
+        Some(project) => count(project.parts.len()) * PART,
+        None => count(d.bounds.len()) * BOUND + rule,
+    };
     LOWER + S4 + 1 + takes.max(bounds) + PAD - S1
 }
 
@@ -568,7 +573,10 @@ fn paint_sheet(
     // Under the line of what it makes, which may run over them.
     let line = |n: i32| Rect::new(x, r.y + 70 + n * 20, right - x, 20);
     kit.fact(&labels.time, &plan.time, line(0), Ink::Script);
-    kit.fact(&labels.made, &plan.made, line(1), Ink::Script);
+    // A piece of a project is no thing of its own.
+    if !plan.made.is_empty() {
+        kit.fact(&labels.made, &plan.made, line(1), Ink::Script);
+    }
     kit.fact(&labels.gain, &plan.gain, line(2), Ink::Script);
 
     let y = r.y + LOWER;
@@ -580,12 +588,11 @@ fn paint_sheet(
     let one_line = input_size(trays(d)).0 < TWO_LINES;
     let half = tray.x + if one_line { 362 } else { 318 };
     paint_takes(&mut kit, view, d, Rect::new(tray.x, y, half - tray.x, 0));
-    paint_bounds(
-        &mut kit,
-        view,
-        d,
-        Rect::new(half + S4, y, right - half - S4, 0),
-    );
+    let r = Rect::new(half + S4, y, right - half - S4, 0);
+    match &d.project {
+        Some(project) => paint_parts(&mut kit, project, r),
+        None => paint_bounds(&mut kit, view, d, r),
+    }
 }
 
 /// Whether an input is there.
@@ -674,6 +681,32 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
     if let Some(tool) = &d.plan.tool {
         let ql = Some((tool.ql.as_str(), d.plan.tool_band));
         line(&tool.icon.id, &tool.name, ql, &tool.best, Want::Held);
+    }
+}
+
+/// How far each part of the project is, from the top of `r`.
+// check-text: not a data name, the view's words in the player's language
+fn paint_parts(kit: &mut Kit<'_>, project: &ProjectView, r: PxRect) {
+    kit.text(Face::Note, &project.title, r.x, r.y + 2, Ink::ScriptDim);
+    let mut y = r.y + S4 + 1;
+    for part in &project.parts {
+        let (done, of) = part.done;
+        let line = Rect::new(r.x, y, r.w, PART - 4);
+        let ink = if part.now {
+            Ink::Script
+        } else {
+            Ink::ScriptDim
+        };
+        kit.fact(&part.name, &part.text, line, ink);
+        let bar = Rect::new(r.x, y + PART - 4, r.w, 2);
+        kit.fill(bar, Ink::ScriptRule);
+        let whole = i64::from(bar.w) * i64::from(done) / i64::from(of.max(1));
+        let w = i32::try_from(whole).unwrap_or(0).min(bar.w);
+        if w > 0 {
+            let ink = if part.now { Ink::Heat2 } else { Ink::Script };
+            kit.fill(Rect::new(bar.x, bar.y, w, 2), ink);
+        }
+        y += PART;
     }
 }
 

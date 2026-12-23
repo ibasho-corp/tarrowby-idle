@@ -154,6 +154,7 @@
     "tab.arms.arms": "Weapons and shields",
     "tab.bowcraft.bowyery": "Bowyery",
     "tab.bowcraft.fletching": "Fletching",
+    "tab.bowcraft.improve": "Upgrade",
     "tab.butchery.corpses": "Corpses",
     "tab.carpentry.boatbuilding": "Boatbuilding",
     "tab.carpentry.carpentry": "Carpentry",
@@ -215,4 +216,5 @@
     "tab.wayfaring.track": "Track",
     "tab.woodcutting.fell": "Chop",
     "tab.woodcutting.grove": "Grove",
+    "tab.woodcutting.woodland": "Woodland",
 })

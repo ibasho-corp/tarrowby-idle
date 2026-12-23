@@ -9,7 +9,9 @@
 //! a tab shows it (ADR-0011: the pointer only). The shell scrolls the grid
 //! ([`crate::shell::scroll`]).
 
-use rules::content::kinds::page::PageLayout;
+use rules::content::kinds::item::ItemDef;
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::settings::SettingCmd;
 use rules::state::Until;
 use rules::{ActionId, Command, Sim};
 use serde::Serialize;
@@ -81,7 +83,13 @@ pub struct CardsView {
     /// The rock face, on the tab of its veins: its rows in place of the grid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rock: Option<Box<RockView>>,
+    /// Whether fights open with the bow, on the page of the skill it uses; lit
+    /// while they do.
+    pub bow: Option<ButtonView>,
 }
+
+/// The `BUTTON` item of a page of cards: the bow's switch.
+pub const BOW: u32 = 0;
 
 /// The card of action `id` in `sim`'s world, or none for an action that
 /// can't be planned yet.
@@ -148,7 +156,25 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         labels: PlanLabels::of(sim, first, text),
         busy: running(sim).is_some(),
         page: page.id.clone(),
+        bow: bow(sim, page, text),
     }
+}
+
+/// The switch of the bow on `page`, if a bow's skill is on it.
+fn bow(sim: &Sim, page: &PageDef, text: &Text<'_>) -> Option<ButtonView> {
+    let mut items = sim.content.items.iter();
+    let shoots = |(_, def): (_, &ItemDef)| {
+        let skill = def.shoots.as_ref().and_then(|s| s.skill);
+        skill.is_some_and(|s| page.hosts.contains(&s))
+    };
+    let on = !sim.world.settings.no_bow;
+    // check-text: not player text, text keys
+    let label = if on { "bow.first_on" } else { "bow.first_off" };
+    items.any(shoots).then(|| ButtonView {
+        label: text.get(label),
+        enabled: true,
+        lit: on,
+    })
 }
 
 /// What a click on card `i` asks: stop it if it runs, else start it
@@ -188,6 +214,12 @@ pub fn input(view: &CardsView, pointer: &PointerInput) -> Vec<Intent> {
     if let (Some(rock), Some(n)) = (&view.rock, item_of(pointer.clicked, widget::BUTTON)) {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
         intents.extend(veins::pressed(rock, n));
+    }
+    if let Some(bow) = &view.bow
+        && item_of(pointer.clicked, widget::BUTTON) == Some(BOW as usize)
+    {
+        let on = SettingCmd::Bow(!bow.lit);
+        intents.push(Intent::Run(Command::Setting(on)));
     }
     intents
 }

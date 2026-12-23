@@ -19,6 +19,8 @@
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
+use rules::grove::GroveEvent;
+use rules::projects::ProjectEvent;
 use rules::state::{Activity, Rarity};
 use rules::veins::VeinEvent;
 use rules::{Command, Sim, improve};
@@ -118,6 +120,8 @@ pub mod phrase {
     pub const LOOT: Phrase = &[(16, "loot"), (20, "loot_note")];
     /// Your blow lands.
     pub const HIT: Phrase = &[(0, "hit")];
+    /// Your arrow lands.
+    pub const SHOT: Phrase = &[(0, "swish"), (6, "hit")];
     /// Your blow lands well.
     pub const CRIT: Phrase = &[(0, "hit"), (0, "crit")];
     /// Your blow misses.
@@ -134,10 +138,10 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 38] = [
+    pub const ALL: [Phrase; 39] = [
         HALTED, BACK, MISS_FOE, HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH,
         GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT,
-        BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
+        BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, SHOT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
     ];
 }
 
@@ -196,6 +200,7 @@ impl Mood {
             | PageView::Upgrade(_)
             | PageView::Loads(_)
             | PageView::Bag(_)
+            | PageView::Grove(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Treasure(_)
@@ -476,9 +481,11 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             stroke(step.unwrap_or_else(|| Motion::of(content, def, true)))
         }
         Event::Improved { from, ql, .. } if ql > from => phrase::BETTER,
+        Event::Project(ProjectEvent::Built { .. })
+        | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,
+        Event::Grove(GroveEvent::Felled { .. }) => phrase::CHOP,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Vein(VeinEvent::Found { .. }) => phrase::VEIN,
-        Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,
         Event::Vein(VeinEvent::Casket { .. } | VeinEvent::Map { .. }) => phrase::RARE,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
         Event::Coins { .. } => phrase::COIN,
@@ -500,11 +507,12 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             }
             CombatEvent::Struck { hit: true, .. } => phrase::HURT,
             CombatEvent::Struck { blocked: true, .. } => phrase::BLOCK,
-            CombatEvent::Swung { .. } => phrase::MISS,
+            CombatEvent::Shot { hit: true, .. } => phrase::SHOT,
+            CombatEvent::Swung { .. } | CombatEvent::Shot { .. } => phrase::MISS,
             CombatEvent::Struck { .. } => phrase::MISS_FOE,
             CombatEvent::Killed { .. } => phrase::FELLED,
+            CombatEvent::Fled | CombatEvent::NoArrows => phrase::STOP,
             CombatEvent::Died { .. } => phrase::DIED,
-            CombatEvent::Fled => phrase::STOP,
             CombatEvent::BeastOpened { .. } => phrase::LEVEL,
             // A bounty's coins are heard, and a rest's foe is seen.
             CombatEvent::Spawned { .. }
@@ -535,6 +543,7 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::File => phrase::FILE,
         Motion::Quench => phrase::QUENCH,
         Motion::Rub | Motion::Twist | Motion::Sew => phrase::RUB,
+        Motion::Shoot => phrase::SHOT,
         Motion::Fit | Motion::Swing => phrase::CRAFT,
     }
 }

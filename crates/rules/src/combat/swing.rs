@@ -37,6 +37,7 @@ use super::{Fight, Foe, char_mods, fold, shield, weapon, wounded};
 use crate::body;
 use crate::buffs;
 use crate::content::Content;
+use crate::content::kinds::creature::DmgKind;
 use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::{InstanceId, SkillId};
@@ -127,11 +128,34 @@ pub fn character(
     let (instance, ql) = weapon(content, world)?;
     let item = world.bank.instances.get(&instance)?.item;
     let w = content.items.get(item).equip.as_ref()?.weapon.as_ref()?;
+    let steps = quick(content, world, w.swing);
+    let swing = at_foe(
+        content,
+        world,
+        foe,
+        (w.skill, ql),
+        (w.damage, w.kind),
+        steps,
+    );
+    Some((swing, instance, w.skill))
+}
+
+/// The character's blow of `damage` and its kind at `foe`, with `skill` and a
+/// weapon of quality `ql`, `steps` long: a swing, or a shot.
+#[must_use]
+pub fn at_foe(
+    content: &Content,
+    world: &World,
+    foe: &Foe,
+    (skill, ql): (SkillId, Ql),
+    (damage, kind): ((Ql, Ql), DmgKind),
+    steps: u32,
+) -> Swing {
     let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
-    let held = trained(content, world, w.skill);
-    let eff = with(content, world, w.skill, held, ql).0;
+    let held = trained(content, world, skill);
+    let eff = with(content, world, skill, held, ql).0;
     let eff = eff.saturating_add(fighting);
     let eff = fold(
         fighting_mods(content, world),
@@ -152,7 +176,7 @@ pub fn character(
         |t| matches!(t, Target::Damage),
         i64::from(body::more(body::gives(content, world).damage).0),
     );
-    let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&w.kind).map_or(0, |m| m.0);
+    let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&kind).map_or(0, |m| m.0);
     let takes = Mult::SCALE.saturating_add(share(&creature.more));
     let scale = i64::from(Mult::SCALE);
     let through = mods::share(content, world, |t| matches!(t, Target::Through));
@@ -165,21 +189,20 @@ pub fn character(
         i64::from(tuning.crit.0),
     );
     let crit = Chance(u32::try_from(crit).unwrap_or(u32::MAX)).min(Chance::ONE);
-    let swing = Swing {
+    Swing {
         eff: Pts(eff),
         defense,
         hit: chance(core, margin(Pts(eff), defense), false),
         block: Chance::ZERO,
         crit,
-        damage: w.damage,
+        damage,
         mults: vec![
             tuning.ql_damage.at(i64::from(ql.0)),
             Mult(u32::try_from(might).unwrap_or(u32::MAX)),
             Mult(takes.saturating_sub(armour)),
         ],
-        steps: quick(content, world, w.swing),
-    };
-    Some((swing, instance, w.skill))
+        steps,
+    }
 }
 
 /// `s`'s points divided by `by`; 0 with no skill.
@@ -351,7 +374,7 @@ pub(crate) fn by_character(
 /// The gains of one of the character's swings: the weapon's skill, the
 /// style's and Fighting's own, each by the actions' formula at the swing's
 /// chance and length (the first two's parents take their shares in `award`).
-fn train(
+pub(crate) fn train(
     content: &Content,
     world: &mut World,
     swing: &Swing,

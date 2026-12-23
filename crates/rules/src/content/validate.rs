@@ -121,6 +121,11 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
     let mut had: BTreeSet<ItemId> = BTreeSet::new();
     for (_, a) in content.actions.iter() {
         had.extend(a.outputs.iter().map(|o| o.item));
+        had.extend(
+            a.tree
+                .iter()
+                .flat_map(|t| t.heart.into_iter().chain([t.log])),
+        );
     }
     for (_, l) in content.loot.iter() {
         had.extend(l.entries.iter().chain(&l.always).map(|r| r.item));

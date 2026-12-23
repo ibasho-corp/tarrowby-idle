@@ -4,6 +4,7 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::BAND;
+use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::loads::LoadsView;
@@ -13,6 +14,7 @@ use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
+use crate::pages::{cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
@@ -158,6 +160,22 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             let words = || text.ctx().text_with("hint.recipe_next", &[("next", next)]);
             (!next.is_empty()).then(words)
         }
+        PageView::Cards(cards)
+            if over.widget == widget::BUTTON.0
+                && over.item == cards::BOW
+                && cards.bow.is_some() =>
+        {
+            // check-text: not player text, text keys
+            let bow = cards.bow.as_ref()?;
+            Some(text.get(if bow.lit {
+                "hint.bow_off"
+            } else {
+                "hint.bow_on"
+            }))
+        }
+        PageView::Grove(grove) if over.widget == widget::GROVE.0 => {
+            grove_of(over.item, grove, text)
+        }
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
@@ -268,6 +286,27 @@ fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
         (AGAIN, _) => "hint.load_again",
         _ => "hint.load_fill",
     }))
+}
+
+/// The hint of the grove's `item`.
+// check-text: not player text, text keys
+fn grove_of(item: u32, view: &GroveView, text: &Text<'_>) -> Option<String> {
+    use grove::item::{CLOSE, OLD, ROUND, WOOD};
+    let key = match item {
+        CLOSE => return None,
+        WOOD.. => "hint.wood",
+        ROUND if view.running => "hint.stop_work",
+        ROUND => "hint.round",
+        OLD.. => "hint.old",
+        n => {
+            let place = view.places.get(usize::try_from(n).ok()?)?;
+            if place.locked {
+                return None;
+            }
+            "hint.place"
+        }
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on an Upgrade tab.

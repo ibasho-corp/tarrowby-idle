@@ -238,6 +238,7 @@ impl Sink for AwayReport {
             | Event::Track(_)
             // What it used is counted with the rest.
             | Event::Medicine(_)
+            | Event::Grove(_)
             | Event::AwayOver(_) => {}
         }
     }

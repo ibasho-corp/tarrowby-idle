@@ -300,6 +300,44 @@ fn drips(set: &mut Set<'_>, from: i32, to: i32, (x, y): (i32, i32)) {
     }
 }
 
+/// Archery: the bow is drawn back, and the arrow flies to what stands at the
+/// right.
+pub fn shoot(set: &mut Set<'_>) {
+    const LOOSE: i32 = 38;
+    const HIT: i32 = 46;
+    const MARK: i32 = 26;
+    let bow = set.work.tool.unwrap_or("item.birch_bow");
+    // A target asks for no arrow, and one is shot all the same.
+    let arrow = set
+        .work
+        .takes
+        .first()
+        .copied()
+        .unwrap_or("item.plain_arrow");
+    let mark = set.brought();
+    let shake = if set.in_(HIT, HIT + 12) {
+        [2, -2, 1, -1][at((set.t - HIT) / 3, 4)]
+    } else {
+        0
+    };
+    set.icon(mark, MARK + shake, 2);
+    let drawn = set.go(6, 30, 0, 5) - set.fall(LOOSE, LOOSE + 3, 0, 5);
+    if set.t < LOOSE {
+        set.icon(arrow, -20 - drawn, 0);
+    } else if set.t < HIT {
+        let x = set.fall(LOOSE, HIT, -25, MARK - 6);
+        set.icon(arrow, x, 0);
+    } else if set.t < 70 {
+        set.icon(arrow, MARK - 6 + shake, 0);
+    } else {
+        // The next one from the quiver.
+        let y = set.go(70, 82, 30, 0);
+        set.icon(arrow, -20, y);
+    }
+    set.icon(bow, -22, 0);
+    set.splash([Ink::Tan, Ink::Parchment], HIT, (MARK - 4, 0));
+}
+
 /// A spear held over a ring, thrust in, and drawn out with a fish on it.
 pub fn spear(set: &mut Set<'_>) {
     const HIT: i32 = 40;

@@ -299,7 +299,10 @@ fn a_station_not_there_yet_starts_with_its_first_grade() {
     h.steps(2);
     open(&mut h, "homestead");
     // The better kilns are made of what the first one fires.
-    for tray in view(&h).trays.iter().filter(|t| t.absent) {
+    let trays = view(&h).trays;
+    // A shed and the boats have no grades.
+    let stations = trays.iter().filter(|t| t.icon.id.starts_with("station."));
+    for tray in stations.filter(|t| t.absent) {
         assert!(tray.icon.id.ends_with("_1"), "{tray:?}");
     }
 }

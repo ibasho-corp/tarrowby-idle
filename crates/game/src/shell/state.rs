@@ -10,6 +10,7 @@ use rules::event::StopReason;
 use crate::pages::bank::BankUi;
 use crate::pages::bench_list::BenchUi;
 use crate::pages::combat::LootLine;
+use crate::pages::grove::GroveUi;
 use crate::pages::homestead::HomesteadUi;
 use crate::pages::kitchen::KitchenUi;
 use crate::pages::settings::Notice;
@@ -67,6 +68,8 @@ pub struct UiState {
     pub upgrade: UpgradeUi,
     /// What is put together on the Discover tab (ticket 0413).
     pub kitchen: KitchenUi,
+    /// The grove's list of woods (ticket 0326).
+    pub grove: GroveUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
     /// The station picked on the homestead page (ticket 0335).
@@ -118,6 +121,7 @@ impl UiState {
             bench: BenchUi::default(),
             upgrade: UpgradeUi::default(),
             kitchen: KitchenUi::default(),
+            grove: GroveUi::default(),
             shop: ShopUi::default(),
             homestead: HomesteadUi::default(),
             loot: LootLine::default(),

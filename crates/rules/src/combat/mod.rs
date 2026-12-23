@@ -28,6 +28,7 @@ pub mod pace;
 pub mod rest;
 pub mod spawn;
 pub mod swing;
+pub mod volley;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -148,6 +149,10 @@ pub struct Fight {
     /// Until the next foe comes, or while `resting` until the next piece of
     /// the rest (runs only while no foe stands).
     pub between: Countdown,
+    /// The foe on its way under the character's arrows: neither side swings
+    /// until it is here ([`volley`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volley: Option<volley::Volley>,
     /// The character stepped back and heals.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resting: bool,
@@ -178,6 +183,7 @@ impl Fight {
             resting: false,
             beaten: 0,
             bout: None,
+            volley: None,
         }
     }
 
@@ -220,6 +226,17 @@ pub enum CombatEvent {
         /// The wounds it dealt.
         damage: Ql,
     },
+    /// The character shot at a foe on its way.
+    Shot {
+        /// Whether it hit.
+        hit: bool,
+        /// Whether the hit was critical.
+        crit: bool,
+        /// The wounds it dealt.
+        damage: Ql,
+    },
+    /// The last arrow is gone.
+    NoArrows,
     /// The foe swung.
     Struck {
         /// Whether it hit.
@@ -750,6 +767,9 @@ pub(crate) fn leave(content: &Content, world: &mut World) {
 /// Steps until the fight's next event: the nearer swing while a foe
 /// stands, else the next foe's coming.
 pub(crate) fn next_due(fight: &Fight) -> u64 {
+    if let Some(volley) = &fight.volley {
+        return volley::next_due(volley);
+    }
     match &fight.foe {
         Some(foe) => u64::from(fight.swing.remaining().min(foe.swing.remaining())),
         None => u64::from(fight.between.remaining()),
@@ -758,6 +778,9 @@ pub(crate) fn next_due(fight: &Fight) -> u64 {
 
 /// Moves the fight's clocks `n` steps (at most its `next_due`).
 pub(crate) fn elapse(fight: &mut Fight, n: u32) {
+    if let Some(volley) = &mut fight.volley {
+        return volley::elapse(volley, n);
+    }
     match &mut fight.foe {
         Some(foe) => {
             fight.swing.advance(n);
@@ -825,6 +848,12 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
             return After::On;
         }
         return After::Stop(STOPPED_NO_WEAPON);
+    }
+    if fight.volley.is_some() {
+        if volley::step(&content, &mut sim.world, fight, sink) {
+            kill(sim, fight, sink);
+        }
+        return After::On;
     }
     if fight.swing.ready() {
         match swing::by_character(&content, &mut sim.world, fight, sink) {
@@ -936,7 +965,8 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
         fight.pick = None;
     }
     let cut = butchery::cut(sim, sink);
-    let gear = gear::fights_with(&content, &sim.world);
+    let mut gear = gear::fights_with(&content, &sim.world);
+    gear.extend(volley::kept_up(&content, &sim.world));
     let upkeep = improve::upkeep(sim, gear, sink);
     let wait = def.respawn.max(cut).max(1).saturating_add(upkeep);
     fight.between = Countdown::new(wait);
@@ -1041,6 +1071,9 @@ pub struct FightDto {
     /// The most wounds a bout has left the great beast, in ten-thousandths.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bout: Option<u32>,
+    /// The foe on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volley: Option<volley::VolleyDto>,
 }
 
 impl Fight {
@@ -1064,6 +1097,7 @@ impl Fight {
             resting: f.resting,
             beaten: f.beaten,
             bout: f.bout.map(|b| b.0),
+            volley: f.volley.as_ref().map(volley::VolleyDto::of),
         }
     }
 
@@ -1099,6 +1133,10 @@ impl Fight {
             area,
             pick,
             swing: dto.swing.countdown(),
+            volley: dto
+                .volley
+                .and_then(volley::VolleyDto::back)
+                .filter(|_| foe.is_some()),
             foe,
             between: dto.between.countdown(),
             resting: dto.resting,

@@ -37,7 +37,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 
 | Group | Page | Phase | Hosts (tabs) | Loop |
 |---|---|---|---|---|
-| Gathering | **Woodcutting** | slice | Woodcutting, Forestry | Node list of trees by species and age; fell, then chop to logs. Grove tab plants/prunes (Forestry). Tabs: Fell / Grove (Forestry) |
+| Gathering | **Woodcutting** | slice | Woodcutting, Forestry | Twelve woods to fell; Woodland tab for what trees give without felling, Grove tab for planted ones (Forestry), `wood.md`. Tabs: Fell / Woodland / Grove |
 | Gathering | **Mining** | slice | Mining, Prospecting | The rock face, which uncovers veins to mine; Prospect searches for one ore. Tabs: Veins / Prospect |
 | Gathering | **Digging** | p2 | Digging | Dig dirt, clay, sand, tar, peat, moss from terrain nodes; now and then a treasure casket. Tabs: Dig / Treasure |
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
@@ -50,7 +50,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
 | Refining | **Ropemaking** | p2 | Ropemaking | Plant fibre into rope and string |
 | Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
-| Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery. Tabs: Bowyery / Fletching |
+| Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery (`wood.md` §6). Tabs: Bowyery / Fletching / Upgrade |
 | Crafting | **Smithing** | slice | Smithing, Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
 | Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Apothecary** | p2 | Remedies, Dyes and salves, Healing, First aid | Herbs into healing covers, dyes, lye and tonics; First aid applies them (auto-heal rules). Tabs: Remedies / First aid |

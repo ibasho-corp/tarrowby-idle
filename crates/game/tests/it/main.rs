@@ -26,6 +26,7 @@ mod shell;
 mod sound;
 mod upgrade;
 mod veins;
+mod wood;
 
 use std::path::Path;
 

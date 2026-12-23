@@ -1196,6 +1196,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.trains", skill(trains));
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
+    out.extend(super::goods::facts(content, def, h.ql, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));

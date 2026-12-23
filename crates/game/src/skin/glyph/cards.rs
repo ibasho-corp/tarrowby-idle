@@ -18,10 +18,10 @@ use shuyi::ui::frame::PxRect;
 use super::live::{self, Hour};
 use super::scroll::BAR_COLS;
 use super::work::{self, Work};
-use crate::pages::cards::{CardView, CardsView};
+use crate::pages::cards::{BOW, CardView, CardsView};
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, BUTTON, GAP, METER, S1, S2, S3};
+use crate::skin::space::{BAR, BUTTON, GAP, METER, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, ql_band, widget};
 use crate::view::{Level, ScrollView, TabView};
 
@@ -171,6 +171,17 @@ pub fn paint(
         buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
     }
     tab_row(skin, &view.tabs, region, look, buf);
+    if let Some(bow) = &view.bow {
+        let mut kit = Kit::new(skin, look, buf);
+        let r = region.px();
+        let w = kit.width(Face::Note, &bow.label) + S4;
+        let at = Rect::new(r.x + r.w - w, r.y - 2, w, 28);
+        kit.tag(at, bow.lit);
+        let y = kit.middle(Face::Note, at) - 1;
+        let ink = if bow.lit { Ink::Parchment } else { Ink::Tan };
+        kit.text_center(Face::Note, &bow.label, at, y, ink);
+        kit.buf.hit(at, widget::BUTTON, BOW);
+    }
     let over = look.over().filter(|over| over.widget == widget::CARD.0);
     let over = over.and_then(|over| usize::try_from(over.item).ok());
     if let Some(i) = over

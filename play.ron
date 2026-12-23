@@ -51,9 +51,9 @@
             name: "a locked card says how far its level is",
             steps: [act("Confirm")],
             expect: [
-                Is("/scene/data/page/Cards/cards/2/action", "fell_oak"),
-                Is("/scene/data/page/Cards/cards/2/toward/0", "4930000"),
-                Is("/scene/data/page/Cards/cards/2/toward/1", "15000000"),
+                Is("/scene/data/page/Cards/cards/1/action", "fell_pine"),
+                Is("/scene/data/page/Cards/cards/1/toward/0", "4930000"),
+                Is("/scene/data/page/Cards/cards/1/toward/1", "5000000"),
                 Is("/scene/data/page/Cards/cards/0/toward", "null"),
             ],
         ),
@@ -242,6 +242,34 @@
             name: "the character has a page",
             steps: [act("Confirm"), debug("click_sidebar_character"), wait(0.1)],
             expect: [Is("/scene/data/header/page", "character"), Has("/scene/data/page/Character")],
+        ),
+        // Tickets 0325 to 0328: a tree is planted in the grove and tended, a
+        // shed's first pieces are set, and a fight opens with arrows.
+        (
+            name: "a grove is planted and tended",
+            steps: [act("Confirm"), debug("cheat_kit_slice,cheat_skill_50"), wait(0.1), debug("click_sidebar_woodcutting__tab_2__grove_0__grove_300__grove_200"), wait(30.0), wait(10.0)],
+            expect: [
+                Has("/scene/data/page/Grove/places/0/picture"),
+                Is("/scene/data/page/Grove/places/0/care", "1"),
+                Is("/scene/data/page/Grove/running", "false"),
+            ],
+        ),
+        (
+            name: "a shed is built piece by piece",
+            steps: [act("Confirm"), debug("cheat_kit_slice,cheat_skill_50"), wait(0.1), debug("click_sidebar_carpentry__type_shed__recipe_0__button_0"), wait(30.0)],
+            expect: [
+                Is("/scene/data/header/active/action", "build_shed"),
+                Is("/scene/data/page/Workbench/detail/project/parts/0/now", "true"),
+                Is("/scene/data/page/Workbench/detail/project/parts/0/done/0", "1"),
+            ],
+        ),
+        (
+            name: "a bow opens a fight",
+            steps: [act("Confirm"), debug("cheat_kit_slice,cheat_skill_50"), wait(0.1), debug("click_sidebar_combat__place_0__creature_4"), wait(3.5)],
+            expect: [
+                Is("/scene/data/page/Combat/blows/0/mine", "true"),
+                Has("/scene/data/page/Combat/blows/0/words"),
+            ],
         ),
         // Ticket 0221: the Upgrade tab. A new player sees what lacks and
         // goes where it is had; with it all, a hatchet gets better, also

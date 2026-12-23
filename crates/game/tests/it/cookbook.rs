@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rules::content::kinds::action::Input;
+use rules::content::kinds::action::{ActionDef, Input};
 use rules::content::kinds::shop::Give;
 use rules::kitchen::{self, Larder, Supply, Vessel};
 use rules::{ActionId, Content, ItemId, Pts, Sim, SkillId};
@@ -138,7 +138,9 @@ fn what_other_dishes_are_made_from_is_known() {
             let mut rows = t.always.iter().chain(&t.entries);
             rows.any(|row| row.item == item)
         });
-        known || dropped || offers.any(|o| sold(&o.give))
+        let grown = |d: &ActionDef| d.tree.as_ref().is_some_and(|t| t.heart == Some(item));
+        let grown = content.actions.iter().any(|(_, d)| grown(d));
+        known || dropped || grown || offers.any(|o| sold(&o.give))
     };
     for (_, def) in content.actions.iter() {
         for input in &def.inputs {

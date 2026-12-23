@@ -52,6 +52,8 @@ pub enum SettingCmd {
     },
     /// Cuts up corpses between fights, or not.
     Butcher(bool),
+    /// Opens fights with the bow, or not.
+    Bow(bool),
 }
 
 /// Whether the player chooses which units `action` takes: it makes, burns,
@@ -118,6 +120,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
         }
         SettingCmd::Butcher(on) => {
             sim.world.settings.no_butcher = !on;
+            Ok(())
+        }
+        SettingCmd::Bow(on) => {
+            sim.world.settings.no_bow = !on;
             Ok(())
         }
         SettingCmd::Pin { action, tag, stack } => {

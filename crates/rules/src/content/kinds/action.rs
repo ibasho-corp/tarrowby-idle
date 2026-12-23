@@ -42,6 +42,8 @@ pub enum ActionKind {
     Burn,
     /// Looks for a vein of what another action mines (`crate::veins`).
     Prospect,
+    /// A wood that can be planted in the grove, never started (`crate::grove`).
+    Grow,
 }
 
 /// A requirement as content writes it: `Skill("woodcutting", "5")`.
@@ -225,6 +227,30 @@ pub struct FaceDef {
     pub first_creep: Chance,
 }
 
+/// The tree a `Grow` row is, as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawTree {
+    /// The log it is felled for.
+    pub log: String,
+    /// The heart of an old one that was well tended.
+    #[serde(default)]
+    pub heart: Option<String>,
+    /// How long it takes to be grown; three times that and it is old.
+    pub grows: Dec<Steps>,
+}
+
+/// The tree a `Grow` row is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeDef {
+    /// The log it is felled for.
+    pub log: ItemId,
+    /// The heart of an old one that was well tended.
+    pub heart: Option<ItemId>,
+    /// How long it takes to be grown, in steps (1 or more).
+    pub grows: u32,
+}
+
 /// An action as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -308,6 +334,9 @@ pub struct RawAction {
     /// For a `Prospect`: the action that mines what it looks for.
     #[serde(default)]
     pub seeks: Option<String>,
+    /// For a `Grow`: the tree it is.
+    #[serde(default)]
+    pub tree: Option<RawTree>,
 }
 
 /// An action, built and resolved to dense ids.
@@ -365,6 +394,8 @@ pub struct ActionDef {
     pub vein: Option<VeinDef>,
     /// For a `Prospect`: the action that mines what it looks for.
     pub seeks: Option<ActionId>,
+    /// For a `Grow`: the tree it is.
+    pub tree: Option<TreeDef>,
 }
 
 impl ActionDef {
@@ -481,6 +512,27 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
     }
 }
 
+/// The tree of a `Grow` row, and an error for a row that is half of one.
+fn tree(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<TreeDef> {
+    let grows = raw.kind == ActionKind::Grow;
+    if grows != raw.tree.is_some() || (grows && raw.inputs.len() != 1) {
+        cx.error(
+            at,
+            Some("tree"),
+            format!(
+                "action `{}`: a `Grow` has a `tree` and one input, its cutting, and nothing else has",
+                raw.id
+            ),
+        );
+    }
+    let tree = raw.tree.as_ref()?;
+    Some(TreeDef {
+        log: cx.item(at, &tree.log),
+        heart: cx.opt(at, tree.heart.as_ref(), Cx::item),
+        grows: tree.grows.0.clamp_u32().max(1),
+    })
+}
+
 /// Builds `raw`; checks its times, counts and that a `Make` consumes
 /// something.
 pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
@@ -562,5 +614,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         face: raw.face.as_ref().map(RawFace::built),
         vein: raw.vein.as_ref().map(|v| resolve_vein(v, at, cx)),
         seeks: cx.opt(at, raw.seeks.as_ref(), Cx::action),
+        tree: tree(raw, at, cx),
     }
 }

@@ -108,6 +108,8 @@ pub enum PageView {
     Almanac(AlmanacView),
     /// Treasure caskets and the trail (ticket 0388), boxed as the combat page is.
     Treasure(Box<TreasureView>),
+    /// The grove (ticket 0326), boxed as the combat page is.
+    Grove(Box<GroveView>),
 }
 
 impl PageView {
@@ -118,6 +120,7 @@ impl PageView {
             PageView::Workbench(view) => &view.tabs,
             PageView::Upgrade(view) => &view.tabs,
             PageView::Kitchen(view) => &view.tabs,
+            PageView::Grove(view) => &view.tabs,
             _ => &[],
         }
     }
@@ -144,6 +147,7 @@ macro_rules! empty_views {
 pub use crate::pages::bag::BagView;
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::gear::GearView;
+pub use crate::pages::grove::GroveView;
 pub use crate::pages::homestead::HomesteadView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::loads::LoadsView;

@@ -78,6 +78,7 @@ pub fn paint(
     let body = layout.page.framed();
     match &view.page {
         PageView::Cards(cards) => super::cards::paint(skin, cards, view.scroll, &body, look, buf),
+        PageView::Grove(grove) => super::grove::paint(skin, grove, &body, look, buf),
         PageView::Workbench(bench) => {
             super::workbench::paint(skin, bench, view.scroll, &body, look, buf);
         }

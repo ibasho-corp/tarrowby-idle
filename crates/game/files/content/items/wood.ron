@@ -2,10 +2,10 @@
 // and handles of any wood, a crate. Stand-in numbers, invented.
 (items: [
     (id: "log_{m}", over: ["birch", "pine", "oak"], stack: true, tags: ["log", "fuel"], material: "{m}",
-     weight: "18kg", value: "2c", icon: "item.log_{m}"),
+     weight: "18kg", value: "{m.log}c", icon: "item.log_{m}"),
     (id: "plank_{m}", over: ["birch", "pine", "oak"], stack: true, tags: ["plank"], material: "{m}",
-     weight: "3kg", value: "1c", icon: "item.plank_{m}"),
+     weight: "3kg", value: "{m.plank}c", icon: "item.plank_{m}"),
     (id: "shaft", stack: true, tags: ["shaft"], weight: "700g", value: "2c", icon: "item.shaft"),
     (id: "handle", stack: true, tags: ["handle"], weight: "250g", value: "1c", icon: "item.handle"),
-    (id: "small_crate", tags: ["container"], weight: "6kg", value: "20s", icon: "item.small_crate"),
+    (id: "small_crate", tags: ["container"], weight: "6kg", value: "2s", icon: "item.small_crate"),
 ])
