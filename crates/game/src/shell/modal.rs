@@ -341,8 +341,10 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
     match report.stopped.as_ref()?.0 {
         StopReason::BankFull => Some((text.get("storage_full.open_bank"), page(PageRef::Bank))),
         StopReason::NoTool(_) => Some((text.get("storage_full.open_shop"), page(PageRef::Shop))),
-        StopReason::OutOfInputs(item) => get(&[item]),
-        StopReason::OutOfAny(tag) => get(content.items_with_tag.get(&tag)?),
+        StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => get(&[item]),
+        StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => {
+            get(content.items_with_tag.get(&tag)?)
+        }
         _ => None,
     }
 }

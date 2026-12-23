@@ -255,11 +255,33 @@ fn rings_fill_both_hands_then_take_the_place_of_the_worse() {
         matches!(t, mods::Target::Speed(_))
     });
     assert_eq!(share, -200 * (7 + 2));
+    // On the hand that is picked, whatever the ring there is worth.
+    gear_cmd(&mut sim, GearCmd::WearIn(tin, one));
+    assert_eq!(
+        (sim.world.equipped[&one], sim.world.equipped[&two]),
+        (tin, gold)
+    );
+    // In a slot it doesn't go in, it goes where it would by itself.
+    let neck = slot(&sim, "neck");
+    gear_cmd(&mut sim, GearCmd::WearIn(better, neck));
+    assert_eq!(sim.world.equipped.get(&neck), None);
+    assert_eq!(sim.world.equipped[&one], better);
     // Rings don't fight, so they never wear.
     assert!(!gear::fights_with(&sim.content, &sim.world).contains(&gold));
     gear_cmd(&mut sim, GearCmd::TakeOff(two));
     assert_eq!(sim.world.equipped.get(&two), None);
     assert!(sim.world.bank.instances.contains_key(&gold));
+    // A bare hand comes first; of two bare ones, the one picked.
+    gear_cmd(&mut sim, GearCmd::WearIn(gold, one));
+    assert_eq!(
+        (sim.world.equipped[&one], sim.world.equipped[&two]),
+        (better, gold)
+    );
+    gear_cmd(&mut sim, GearCmd::TakeOff(one));
+    gear_cmd(&mut sim, GearCmd::TakeOff(two));
+    gear_cmd(&mut sim, GearCmd::WearIn(tin, two));
+    assert_eq!(sim.world.equipped.get(&one), None);
+    assert_eq!(sim.world.equipped[&two], tin);
 }
 
 #[test]

@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::body;
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
@@ -27,7 +28,6 @@ use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
 use crate::veins::VeinEvent;
-use crate::work;
 
 /// An open away run: what is credited, what is left to simulate, and what
 /// has happened so far.
@@ -309,6 +309,15 @@ impl AwayReport {
             *have = have.saturating_add(n);
         }
         self.cant_restore.extend(next.cant_restore);
+        self.trail_steps = self.trail_steps.saturating_add(next.trail_steps);
+        for (action, (found, ore)) in next.veins {
+            let have = self.veins.entry(action).or_default();
+            *have = (have.0.saturating_add(found), have.1.saturating_add(ore));
+        }
+        for (casket, n) in next.caskets {
+            let have = self.caskets.entry(casket).or_default();
+            *have = have.saturating_add(n);
+        }
         self.at = next.at;
     }
 
@@ -373,8 +382,9 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
     let world = &sim.world;
-    let brief = work::is_errand(world, &world.activity) && !world.back.is_idle();
-    let doing = if brief { &world.back } else { &world.activity };
+    // An errand is brief: what it goes back to in the end is what goes on.
+    let last = world.waiting().last();
+    let doing = last.unwrap_or(&world.activity);
     let activity_at_start = doing.action();
     let fighting_at_start = matches!(doing, Activity::Fighting(_));
     let foe_at_start = match doing {
@@ -414,6 +424,10 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
         run.left = Steps(run.left.0 - n);
     }
     if run.left.0 == 0 {
+        // What stopped had something to go on with.
+        if body::busy(&sim.world) {
+            run.report.stopped = None;
+        }
         // The time past the cap comes last: the run doesn't use it up.
         run.report.rested_gained = buffs::earn(sim, run.beyond_cap);
         sink.push(Event::AwayOver(Box::new(run.report)));
@@ -465,6 +479,9 @@ mod tests {
             completions: n,
             skills: BTreeMap::from([(skill, (Pts(from), Pts(to)))]),
             got: BTreeMap::from([(key, (n, n * 10))]),
+            veins: BTreeMap::from([(ActionId(0), (1, n))]),
+            caskets: BTreeMap::from([(CasketId(0), 1)]),
+            trail_steps: 2,
             ..AwayReport::default()
         };
         let mut first = of(5, 7, 2);
@@ -475,6 +492,8 @@ mod tests {
         assert_eq!(first.completions, 5);
         assert_eq!(first.skills[&skill], (Pts(5), Pts(9)));
         assert_eq!(first.got[&key], (5, 50));
+        assert_eq!(first.veins[&ActionId(0)], (2, 5));
+        assert_eq!((first.caskets[&CasketId(0)], first.trail_steps), (2, 4));
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
     }
 
