@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::body;
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
@@ -24,7 +25,6 @@ use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
 use crate::veins::VeinEvent;
-use crate::work;
 
 /// An open away run: what is credited, what is left to simulate, and what
 /// has happened so far.
@@ -351,8 +351,9 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
     let world = &sim.world;
-    let brief = work::is_errand(world, &world.activity) && !world.back.is_idle();
-    let doing = if brief { &world.back } else { &world.activity };
+    // An errand is brief: what it goes back to in the end is what goes on.
+    let last = world.waiting().last();
+    let doing = last.unwrap_or(&world.activity);
     let activity_at_start = doing.action();
     let fighting_at_start = matches!(doing, Activity::Fighting(_));
     let foe_at_start = match doing {
@@ -392,6 +393,10 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
         run.left = Steps(run.left.0 - n);
     }
     if run.left.0 == 0 {
+        // What stopped had something to go on with.
+        if body::busy(&sim.world) {
+            run.report.stopped = None;
+        }
         // The time past the cap comes last: the run doesn't use it up.
         run.report.rested_gained = buffs::earn(sim, run.beyond_cap);
         sink.push(Event::AwayOver(Box::new(run.report)));

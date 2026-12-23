@@ -330,12 +330,12 @@ fn a_count_of_ore_stops_when_it_is_done() {
     advance(&mut sim, 60);
     assert_eq!(working(&sim), "idle");
     assert!(held(&sim, "iron") >= 3);
-    // More than there is: it stops too, and says why.
+    // More than there is: it says so, and goes on at the rock.
     start(&mut sim, "mine_iron", Until::Count(90)).unwrap();
     let events = advance(&mut sim, 600);
     let why = StopReason::Rule(work::STOPPED_VEIN_EMPTY.into());
     assert!(events.contains(&Event::Stopped { why }));
-    assert_eq!(working(&sim), "idle");
+    assert_ne!(working(&sim), "idle");
 }
 
 /// Whatever the slices, away and live give the same world.

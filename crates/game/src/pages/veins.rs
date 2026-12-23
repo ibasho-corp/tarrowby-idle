@@ -106,6 +106,19 @@ fn ore_name(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> String {
     })
 }
 
+/// The text key of what comes after the vein mined now: a search that found it
+/// goes on, else the rock.
+// check-text: not player text, text keys
+fn after(sim: &Sim) -> &'static str {
+    let back = sim.world.back.action();
+    let searches = back.is_some_and(|a| sim.content.actions.get(a).seeks.is_some());
+    if searches {
+        "rock.then_search"
+    } else {
+        "rock.then"
+    }
+}
+
 /// The rock face over `cards`, one of which is of the action with a face.
 // check-text: not a data name, the cards' words in the player's language
 pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Option<RockView> {
@@ -174,7 +187,7 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
     let mined = ores.iter().find(|o| o.active);
     let mine = !sim.world.veins.leave;
     let (title, note) = match mined {
-        Some(ore) => (cards[ore.card].name.clone(), text.get("rock.then")),
+        Some(ore) => (cards[ore.card].name.clone(), text.get(after(sim))),
         None => (
             text.get("rock.chance"),
             text.get(match () {

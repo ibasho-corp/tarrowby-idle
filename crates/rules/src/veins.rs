@@ -357,10 +357,21 @@ pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Option<ActionId> {
     ores.find(next).filter(|id| veins.open.contains_key(id))
 }
 
-/// The face to go on at once the vein that `action` mines is gone.
-pub(crate) fn face_of(sim: &Sim, action: ActionId) -> Option<ActionId> {
-    let vein = sim.content.actions.get(action).vein.as_ref()?;
-    at(&sim.world, action).is_none().then_some(vein.of)
+/// The rock face that work of `action` is at: its own, that of the vein it
+/// mines, or that of the vein it looks for.
+pub(crate) fn face(content: &Content, action: ActionId) -> Option<ActionId> {
+    let def = content.actions.get(action);
+    if def.face.is_some() {
+        return Some(action);
+    }
+    let mine = def.seeks.unwrap_or(action);
+    content.actions.get(mine).vein.as_ref().map(|v| v.of)
+}
+
+/// Whether `action` mines a vein, and none is open.
+pub(crate) fn is_dry(sim: &Sim, action: ActionId) -> bool {
+    let def = sim.content.actions.get(action);
+    def.vein.is_some() && at(&sim.world, action).is_none()
 }
 
 /// Mining took `n` from the vein of `action`.

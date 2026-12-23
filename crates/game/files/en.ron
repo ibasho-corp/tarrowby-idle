@@ -173,6 +173,7 @@
     "rock.first": "The first vein is always iron. The chance rises with every try.",
     "rock.better": "Rises with every try, with Mining and Prospecting, and with a better pickaxe.",
     "rock.then": "When it is empty, you go back to the rock face.",
+    "rock.then_search": "When it is empty, you search for another.",
     "rock.left": "{left} of {size} left",
     "rock.found": "{n} found",
     "rock.after_first": "After the first iron vein",
@@ -448,6 +449,7 @@
     "stopped.no_weapon": "no weapon left to fight with",
     "stopped.at_limit": "this is as good as your skill allows",
     "stopped.vein_empty": "the vein is empty",
+    "stopped.nothing_left": "the work you had going is done",
     "stopped.requirement_lost": "it isn't unlocked anymore",
     // Why something asked for was refused.
     "refused.unknown": "That doesn't exist",
