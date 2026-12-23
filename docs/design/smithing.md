@@ -111,7 +111,9 @@ no stone isn't worn: it only sells, or takes a stone. Jewelry never wears.
 
 - The **Gear** page has the character with its slots, what is owned for the one
   picked, best first, and what all of it comes to. It shows once something for
-  the body, the neck or a finger is owned.
+  the body, the neck or a finger is owned. A ring goes on the bare hand; with
+  one on each, in place of the one picked on the page, or of the cheaper one
+  when it is put on from the bank.
 - What is made or bought goes on by itself when its slot is empty. Nothing
   worn is ever swapped by itself.
 - What is worn isn't sold. A bare hand uses the best weapon or shield owned, as

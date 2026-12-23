@@ -58,13 +58,17 @@ pub enum GearCmd {
     Wear(InstanceId),
     /// Takes off what is worn or held in this slot; it stays in the bank.
     TakeOff(SlotId),
+    /// Wears it in this one of the slots it goes in, as a ring on the hand
+    /// picked; where `Wear` puts it while this one is full and the other is
+    /// empty, and for a slot it doesn't go in.
+    WearIn(InstanceId, SlotId),
 }
 
 /// Applies `cmd`: an instance this world lacks and an empty slot are
 /// `Unknown`, and a thing that goes in no slot a `Rule` refusal.
 pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     let id = match *cmd {
-        GearCmd::Wear(id) => id,
+        GearCmd::Wear(id) | GearCmd::WearIn(id, _) => id,
         GearCmd::TakeOff(slot) => {
             let worn = sim.world.equipped.remove(&slot);
             return worn.map(|_| ()).ok_or(Refusal::Unknown);
@@ -76,7 +80,14 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Resul
     if sim.world.equipped.values().any(|&worn| worn == id) {
         return Ok(());
     }
-    let slot = goes_in(&sim.content, &sim.world, equip);
+    let mut slot = goes_in(&sim.content, &sim.world, equip);
+    if let GearCmd::WearIn(_, at) = *cmd {
+        let full = |slot| sim.world.equipped.contains_key(&slot);
+        let fits = equip.slot == at || equip.also == Some(at);
+        if fits && (full(slot) || !full(at)) {
+            slot = at;
+        }
+    }
     sim.world.equipped.insert(slot, id);
     Ok(())
 }
