@@ -469,6 +469,7 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
     pick(&mut h, "axes");
     assert_eq!(held(&h), of("axes", "Hatchet", false));
     click(&mut h, widget::BUTTON, sheet::WEAR);
+    assert_eq!(the_shell(&h).view().hint, "Click to use this in fights");
     assert_eq!(held(&h), of("axes", "Hatchet", true));
     open(&mut h, "combat");
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
@@ -538,7 +539,11 @@ fn settings_offers_what_the_platform_can_do() {
     assert_eq!(view.web_note, None);
     assert!(view.toasts.iter().all(|t| t.on));
     assert_eq!(view.toasts.len(), ToastKind::ALL.len());
-    golden("settings_desktop", &view);
+    // The version grows with every build handed out.
+    let mut named = view.clone();
+    assert!(named.version.contains(game::app_info::APP.version));
+    named.version = "Version 1.2.3".to_owned();
+    golden("settings_desktop", &named);
 
     ui.toasts.set_on(ToastKind::Rare, false);
     let web = PlatformFacts::default()
@@ -649,6 +654,10 @@ fn clicking_an_area_engages_and_flee_stops() {
     assert_eq!(sim.world.activity, Activity::Idle);
     // A click on the area itself fights any of its creatures.
     click(&mut h, widget::CREATURE, combat::target(0, 0));
+    assert_eq!(
+        the_shell(&h).view().hint,
+        "Click to fight any creature here"
+    );
     let Activity::Fighting(fight) = &the_shell(&h).session().sim.world.activity else {
         panic!("not fighting");
     };
@@ -853,8 +862,8 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
     let sound = (3 + usize::from(settings::NOTCHES)) * settings::VOLUMES.len();
     assert_eq!(
         buttons,
-        3 + sound + kinds,
-        "Export, fullscreen, the credits, the volumes and the switches, nothing else"
+        4 + sound + kinds,
+        "Export, fullscreen, less movement, the credits, the volumes and the switches, nothing else"
     );
     // Fullscreen and the volumes are the engine's own settings, saved.
     assert!(!h.ctx().settings().fullscreen);
@@ -871,4 +880,64 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
     assert!(quieter < loud && quieter.is_multiple_of(10), "{quieter}");
     click(&mut h, widget::BUTTON, more);
     assert_eq!(h.ctx().volume(master), quieter + 10);
+}
+
+/// The sheet names the weapon in hand, and offers the better one there is.
+#[test]
+fn a_weapon_in_hand_is_the_one_used_and_a_better_one_is_offered() {
+    let mut h = shell();
+    let content = h.ctx().game.own.clone();
+    let sim = &mut h.screen_mut::<Shell>().expect("shell").session_mut().sim;
+    let (hand, _) = rules::combat::weapon(&content, &sim.world).expect("a sword");
+    let sword = sim.world.bank.instances[&hand].item;
+    let skill = content.items.get(sword).fights_with().expect("its skill");
+    let sheet = |sim: &Sim| {
+        let ctx = ctx();
+        let text = Text::over(&ctx, &sim.content.text);
+        let ui = UiState::on(PageRef::from_id("arms"));
+        sheet::picked(sim, &[skill], 0, &ui, &text, &Fmt::of(&ctx)).expect("a sheet")
+    };
+    assert!(sheet(sim).better.is_none());
+    sim.world.equipped.clear();
+    sim.apply_to(
+        &Command::Gear(rules::gear::GearCmd::Wear(hand)),
+        &mut rules::event::VecSink::default(),
+    )
+    .expect("in hand");
+    sim.world.grant(&content, sword, 1, Ql(900_000));
+    let detail = sheet(sim);
+    let held = detail.held.expect("in hand");
+    assert_eq!((held.instance, held.in_hand), (Some(hand), Some(true)));
+    let (_, better) = detail.better.expect("the better one");
+    assert_eq!(better.in_hand, Some(false));
+    // A skill no thing is of says nothing of one.
+    let cooking = content.skills.names.get("cooking").expect("cooking");
+    let text = ctx();
+    let words = Text::over(&text, &sim.content.text);
+    let ui = UiState::on(PageRef::from_id("character"));
+    let fmt = Fmt::of(&text);
+    let detail = sheet::picked(sim, &[cooking], 0, &ui, &words, &fmt).expect("a sheet");
+    assert_eq!((detail.held, detail.held_title), (None, None));
+}
+
+#[test]
+fn less_movement_holds_the_picture_still_and_is_kept() {
+    let mut h = shell();
+    crate::click_hit(&mut h, widget::CARD, 0);
+    let ui = |h: &mut H| h.screen_mut::<Shell>().expect("shell").ui_mut().still;
+    assert!(!ui(&mut h));
+    let look = |h: &H| game::skin::Look::of(h.ctx());
+    assert_eq!(look(&h).at(5).now(), 5);
+    assert_eq!(
+        look(&h).at(5).still(true).now(),
+        look(&h).at(900).still(true).now()
+    );
+    let rows = &h.screen::<Shell>().expect("shell").view().sidebar.rows;
+    let at = (0u32..).zip(rows.iter()).find(|(_, r)| r.id == "settings");
+    let at = at.map(|(n, _)| n).expect("a row");
+    crate::click_hit(&mut h, widget::SIDEBAR, at);
+    crate::click_hit(&mut h, widget::BUTTON, settings::STILL);
+    assert!(ui(&mut h));
+    let again = game::shell::prefs::Prefs::read(h.ctx());
+    assert!(again.still);
 }

@@ -24,7 +24,7 @@ use crate::app_info::APP;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
-use crate::sound::WORK;
+use crate::sound::{FIGHT, WORK};
 use crate::text::Text;
 use crate::view::ButtonView;
 use crate::view::overlay::ToastKind;
@@ -39,6 +39,8 @@ pub const FULLSCREEN: u32 = 2;
 pub const CREDITS: u32 = 3;
 /// The `BUTTON` item of the way to the folder an exported save is in.
 pub const OPEN_FOLDER: u32 = 4;
+/// The `BUTTON` item of the switch for less movement.
+pub const STILL: u32 = 5;
 /// The `BUTTON` item of the first volume's first part; its other parts
 /// follow it, and the next volume's are [`VOLUME_PARTS`] on ([`part`]).
 pub const FIRST_VOLUME: u32 = 64;
@@ -46,11 +48,12 @@ pub const FIRST_VOLUME: u32 = 64;
 pub const VOLUME_PARTS: u32 = 16;
 /// The volumes: each sound group's id and its words' text key.
 // check-text: not player text, text keys
-pub const VOLUMES: [(&str, &str); 5] = [
+pub const VOLUMES: [(&str, &str); 6] = [
     (MASTER, "settings.volume.master"),
     (MUSIC, "settings.volume.music"),
     (SFX, "settings.volume.sound"),
     (WORK, "settings.volume.work"),
+    (FIGHT, "settings.volume.fight"),
     (UI, "settings.volume.ui"),
 ];
 /// A click moves a volume to the next multiple of this, which is what a
@@ -140,13 +143,13 @@ pub struct ToastSwitch {
     pub state: String,
 }
 
-/// The fullscreen switch.
+/// A switch of the picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct FullscreenSwitch {
+pub struct PictureSwitch {
     /// Its words.
     pub label: String,
-    /// Whether the game fills the screen.
+    /// Whether it is on.
     pub on: bool,
     /// The switch's state, as words.
     pub state: String,
@@ -196,7 +199,9 @@ pub struct SettingsView {
     /// The picture part's heading.
     pub display_title: String,
     /// Fullscreen, where the game has a window.
-    pub fullscreen: Option<FullscreenSwitch>,
+    pub fullscreen: Option<PictureSwitch>,
+    /// Less movement.
+    pub still: PictureSwitch,
     /// The credits part's heading.
     pub credits_title: String,
     /// The way to the credits.
@@ -234,7 +239,7 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
     };
     let ctx = text.ctx();
     let state = |on: bool| text.get(if on { "settings.on" } else { "settings.off" });
-    let fullscreen = platform.windowed.then(|| FullscreenSwitch {
+    let fullscreen = platform.windowed.then(|| PictureSwitch {
         label: text.get("settings.fullscreen"),
         on: ctx.settings().fullscreen,
         state: state(ctx.settings().fullscreen),
@@ -283,6 +288,11 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         playing: playing(ctx),
         display_title: text.get("settings.display"),
         fullscreen,
+        still: PictureSwitch {
+            label: text.get("settings.still"),
+            on: ui.still,
+            state: state(ui.still),
+        },
         credits_title: text.get("settings.credits_title"),
         credits: button("settings.credits"),
         credits_note: text.get("settings.credits_note"),
@@ -351,6 +361,7 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
             .iter()
             .map(|switch| Intent::Fullscreen(!switch.on))
             .collect(),
+        STILL => vec![Intent::Still(!view.still.on)],
         CREDITS => vec![Intent::Credits],
         OPEN_FOLDER if view.folder.is_some() => vec![Intent::OpenFolder],
         item => item
@@ -417,6 +428,7 @@ mod tests {
             FULLSCREEN,
             CREDITS,
             OPEN_FOLDER,
+            STILL,
             FIRST_TOAST,
         ] {
             assert_eq!(part_of(item), None);

@@ -1,7 +1,6 @@
 // The action engine's curves and constants, every field (`CoreTuning`).
-// Invented stand-ins, not the game's balance: the private overlay and the
-// balance bots hold the tuned ones. Curves are (x, y) points, linear
-// between and flat outside.
+// The game's own numbers; no private file replaces them today. Curves are
+// (x, y) points, linear between and flat outside.
 (tuning: [Core((
     // Success chance by margin (effective skill minus difficulty).
     success: [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],

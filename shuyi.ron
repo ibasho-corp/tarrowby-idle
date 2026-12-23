@@ -24,7 +24,7 @@
         code: "crates/game/src/app_info.rs",
         // The game's icon: one square PNG, 512 pixels a side or more, which
         // the tools downscale to every size a target asks.
-        // icon: "art/icon.png",
+        icon: "files-src/icon.png",
         // Where `app-info` writes the window's icons, 16, 32 and 64 pixels,
         // which `code` reads; outside `files/`, so they are embedded once.
         window_icons: "crates/game/icon",
@@ -84,9 +84,10 @@
 
     // What each package holds beside the program: the music, which the game
     // plays from a folder of its own (ADR-0014). A build on the public files
-    // has none.
+    // has none. Its path is `web.music`'s, by which the export knows that
+    // the web build ships it already.
     export: (
-        beside: [(path: "private/files/music", name: "music", optional: true)],
+        beside: [(path: "music", optional: true)],
     ),
 
     // `cargo shuyi lint`: check-keys, check-text and the rules crate's
@@ -152,9 +153,11 @@
         url: "https://github.com/ibasho-corp/tarrowby-idle-assets.git",
         checkout: "private",
         pin_file: "private.rev",
-        // `files/`, laid over the game's files, and `docs/`, the story and
-        // design documents, which no build reads.
-        folders: ["files", "docs"],
+        // `files/`, laid over the game's files; `docs/`, the story and
+        // design documents, which no build reads; and `music/`, the tracks,
+        // which are copied to `music/` here and never embedded (ADR-0014).
+        folders: ["files", "docs", "music"],
+        copies: [(from: "music", to: "music")],
         // The bought packs as they came, which `--library` brings too.
         library: "library",
         no_access: "https://github.com/ibasho-corp/tarrowby-idle-assets.git is the private repository of Tarrowby Idle's files: without access to it, the game builds and runs on its public files (crates/game/files/). Ask its owner for access, or sign in to git as someone who has it.",

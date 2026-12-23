@@ -10,16 +10,17 @@ it from end to end.
 | Follow the guide from the first log to the first fight, or put it away | the note in the sidebar |
 | Fell birch, then pine (Woodcutting 5) and oak (15) | Woodcutting |
 | Dig rock and iron, then tin (Mining 5) and copper (8) | Mining |
-| Forage twelve places and pick thirteen plants | Foraging |
+| Forage eighteen places and pick eighteen plants | Foraging |
 | Dig fourteen kinds of ground, some with old things in them | Digging |
 | Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
-| Cook seventeen hot dishes, mill eight flours and bake thirteen breads, pies and cakes | Cooking |
+| Cook from 703 recipes: hot food, baking, drinks, dairy and the mill | Cooking |
+| Find 623 of them by trying ingredients, with free hints | Cooking, *Discover* |
 | Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Pantry |
 | Smelt three metals; smith nails, tool heads and a sword blade; fit heads and blades to shafts and handles | Smithing |
 | Saw planks, carve handles and shafts, nail crates (Carpentry 5) and shields (6) together | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |
 | Search, sort by tab, lock and sell what is held | Bank, Pantry |
-| Buy more bank slots; take a crude tool, sword or shield for nothing when they have none of its kind | Shop |
+| Buy more bank slots, fat and kitchen foods; take a basic tool, sword or shield for nothing when they have none of its kind | Shop |
 | Fight four creatures at the treeline with a sword and a shield, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises; choose the weapon and the shield to fight with | Character, Arms, Tools |
 | Read what happened | Log |

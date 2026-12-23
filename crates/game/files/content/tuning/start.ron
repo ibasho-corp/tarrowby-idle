@@ -2,8 +2,8 @@
 // tools its actions need (low quality: the smithy makes better
 // ones), some logs to burn, coins, and the stations the homestead begins
 // with (the forge, the anvil, the campfire; building them is a later
-// phase's). Characteristics start at their own `start`. Stand-in numbers,
-// invented.
+// phase's). Characteristics start at their own `start`. The game's own
+// numbers; no private file replaces them today.
 (tuning: [Start((
     // Each a few attempts short of a whole number, so the first work of
     // each kind crosses one, and something opens: a wood, a vein, the crate.

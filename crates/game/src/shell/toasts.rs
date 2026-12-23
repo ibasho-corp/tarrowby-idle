@@ -31,7 +31,10 @@ use shuyi::ui::input::PointerInput;
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
 use crate::pages::upgrade::stuff;
-use crate::pages::{action_icon, action_name, any_of, opened, some_of, tool_name};
+use crate::pages::{
+    action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
+    tool_name,
+};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
@@ -793,7 +796,8 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             } => Some(Part::Upgraded(item(*id), (from.0, ql.0), *clean)),
             Event::Restored { item: id, ql, .. } => Some(Part::Restored(item(*id), ql.0)),
             Event::CantRestore { item: id, tag } => {
-                Some(Part::CantRestore(item(*id), stuff(content, *tag, text)))
+                let item = item_in_line(content, *id, text);
+                Some(Part::CantRestore(item, stuff(content, *tag, text)))
             }
             Event::Learned { action } => Some(Part::Learned(action_name(
                 content.actions.get(*action),
@@ -1006,15 +1010,26 @@ fn tier_of(rarity: Rarity) -> u8 {
 pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
     let content = &sim.content;
     let ctx = text.ctx();
-    let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
+    let lacks = match why {
+        StopReason::OutOfInputs(id) => Some(Refusal::NoInputs(*id)),
+        StopReason::OutOfAny(tag) => Some(Refusal::NoneOf(*tag)),
+        _ => None,
+    };
+    if let Some(item) = lacks.and_then(|lacks| locked_away(sim, &lacks)) {
+        let item = item_in_line(content, item, text);
+        return ctx.text_with("stop.locked_away", &[("item", &item)]);
+    }
     match why {
-        StopReason::OutOfInputs(id) => ctx.text_with("stop.out_of", &[("item", &item(*id))]),
+        StopReason::OutOfInputs(id) => {
+            let item = item_in_line(content, *id, text);
+            ctx.text_with("stop.out_of", &[("item", &item)])
+        }
         StopReason::OutOfAny(tag) => {
             let some = some_of(content, *tag, text);
             ctx.text_with("stop.out_of", &[("item", &some)])
         }
         StopReason::NoTool(kind) => {
-            let tool = tool_name(content, *kind, text);
+            let tool = tool_name(content, *kind, text).to_lowercase();
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
         }
         StopReason::UntilMet => text.get("stop.until_met"),
@@ -1028,13 +1043,17 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
 pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
     let content = &sim.content;
     let ctx = text.ctx();
+    if let Some(item) = locked_away(sim, refusal) {
+        let item = item_name(content, item, text);
+        return ctx.text_with("pages.locked_away", &[("item", &item)]);
+    }
     match refusal {
         Refusal::NoTool(kind) => {
             let tool = tool_name(content, *kind, text);
             ctx.text_with("refused.no_tool", &[("tool", &tool)])
         }
         Refusal::NoInputs(id) => {
-            let item = text.get(&format!("item.{}", content.items.get(*id).id));
+            let item = item_in_line(content, *id, text);
             ctx.text_with("refused.no_inputs", &[("item", &item)])
         }
         Refusal::NoneOf(tag) => {

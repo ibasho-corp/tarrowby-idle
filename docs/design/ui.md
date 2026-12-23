@@ -31,8 +31,8 @@ not a web dashboard.
 ## 1. The shell
 
 One screen holds the whole game while you play. A fixed grid of text cells
-(160 × 45 cells of 6 × 12 pixels: **960 × 540**, scaled by whole numbers, so
-1080p is a crisp 2× and 4K a crisp 4×) (D02).
+(160 × 45 cells of 8 × 16 pixels: **1280 × 720**, scaled by whole numbers;
+960 × 540 at 6 × 12 waits for ticket 0003's answer and its font) (D02).
 
 ```
 ┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12g 40s 7c · bank 54/64 ────── [Menu] ┐
@@ -58,7 +58,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 | Part | What it shows |
 |---|---|
 | **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 31 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows: Bank, Pantry and Shop on top, then the groups, then Homestead, Log, Almanac, Settings; the footer shows Brawn, Craft and Spirit |
-| **Header** (3 rows) | page title with its skill and **all 6 decimals**, coins, bank slots used, and the **Menu** button (pause, back to the title); the **active strip** on every page: what's running, its progress bar and time left, the Spark marker when one is open, the meal's time left, Rested, favor (for followers), and the next work order |
+| **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: the Spark marker, favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
 | **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log |
@@ -98,8 +98,6 @@ same signal.
   cards.
 - **Parchment panels** on a dark ground, so the page reads like a ledger.
 - Numbers in a fixed-width pixel font; decimals in a dimmer ink.
-- Small pixel **pips** for gain ratings (1-5), never stars borrowed from
-  anyone's look.
 
 ### Art (D07)
 
@@ -108,13 +106,10 @@ same signal.
   already look tidy and readable that way.
 - Then a **picture look** swaps in icons and frames from bought itch.io packs,
   one icon at a time, falling back to glyphs where an icon is missing.
-- Proposed family: **Clockwork Raven's "Raven Fantasy Icons, Full
-  Collection"** (8,000+ icons covering nearly every Wurm material, tool, food
-  and creature part in one palette that matches the 18 Raven Fantasy tilesets
-  Nick owns), on sale for $35.50 **until 2026-12-21 02:59 UTC**. Owned
-  alternatives: ByteWright's Pixel Loot Megapack (858 icons) with its
-  Parchment UI kit. This is the most time-sensitive question in
-  `open-questions.md`.
+- The family, **decided** (Nick, 2026-12-21, ticket 0008): **Clockwork Raven's
+  "Raven Fantasy Icons, Full Collection"** (8,000+ icons covering nearly every
+  material, tool, food and creature part in one palette that matches the 18
+  Raven Fantasy tilesets Nick owns). In the game since ticket 0502.
 - Bought art lives **only in the private repository** and ships inside built
   games; never in the public repository.
 
@@ -127,9 +122,9 @@ low (ticket 0506; how they look is [`look.md`](look.md)'s). Each card:
 
 ```
 ┌ Old oak ──────────── 35 ┐
-│ [icon]  62% · ▪▪▪▪▫      │   success chance · gain rating (pips)
+│ [icon]  62%              │   success chance
 │ 5.4s  · QL 38-52         │   time · QL it will produce
-│ +0.0142/h · 611 logs/h   │   skill per hour · items per hour
+│ Skill / hr 1.42 · 611/hr │   skill per hour · items per hour
 │ Familiarity 14 ▓▓░░░░░░  │
 └──────────────────────────┘
 ```
@@ -150,12 +145,12 @@ story**:
 ```
 Hatchet head ───────────────────────────────────
 Expected QL 18-27  (skill allows 31 · lumps 26.4 · hammer +1.2)
-Success 58%  · ▪▪▪▪▪ · 11.2s · Familiarity 6
+Success 58%  · 11.2s · Skill / hr 1.12 · Familiarity 6
 Uses   2 × iron lump  (stack QL 26.4, 140 in bank)
        hammer QL 22.0 (best 23.0) · forge hot 12 min
 Makes  1 × hatchet head
 Gain   +0.0310 Blacksmithing · +0.0062 Smithing · Hammer, Might
-[ Make ]  [ Make 10 ]  [ Add to work orders ]
+[ Make ]        (planned: Make 10, Add to work orders)
 ```
 
 **Upgrade** is the last tab on Smithing and Carpentry (ticket 0221; the rules
@@ -168,7 +163,7 @@ better or worn. On the right, the one picked:
   one at the goal, dark past the limit; and in a line what the goal is good for
   ("At quality 24.00: +1.40 skill, 3% faster");
 - how far to go: **+5**, **+10**, **My limit**, **Keep going**, and
-  for a worn thing **Its best**. It can be changed while the work runs;
+  for a worn thing **Repair only**. It can be changed while the work runs;
 - the five steps in a row, each with its chance and what it uses. One done has
   a green line, and asks for nothing more. One still to come that lacks
   something is red, and a click goes where it is had;
@@ -176,10 +171,10 @@ better or worn. On the right, the one picked:
   what it uses, or in red what runs out first and at what quality. While it
   runs, the step's name over its bar. The tray shows the step's own work.
 
-A worn thing goes back to its best first, in the same work (ticket 0231): the
+A worn thing is repaired to its best first, in the same work (ticket 0231): the
 line under the steps says so, and what is said before Start covers both parts. A
-player whose skill is too low to raise it can still choose **Its best**. A crude
-thing has no steps, and says that its best is as good as it gets. The Bank's
+player whose skill is too low to raise it can still choose **Repair only**. A basic
+thing has no steps, and says that it can be repaired but not upgraded. The Bank's
 sheet and the Tools and Arms pages have one button for all of this, **Upgrade**,
 which opens this tab on the thing.
 
@@ -240,7 +235,7 @@ and in look.
 | Page | Layout |
 |---|---|
 | **Combat** | area picker; your panel (wounds by kind, focus bar, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
-| **Bank** | slot grid (icon, count, QL bar, rarity frame), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
+| **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
@@ -248,10 +243,10 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Keep my gear up as I work** |
+| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
-| **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import (no keys: §5) |
+| **Settings** | the volumes, fullscreen, less movement, toast kinds, save export and import, the credits, the version (no keys: §5) |
 
 ## 4. Feedback
 
@@ -278,8 +273,8 @@ controls*). Technical shape:
   the sidebar row, Quit is on the title where the platform allows it).
 - **Scroll** with the mouse wheel, or the scroll bar beside every list and
   grid.
-- Right-click on an item opens its menu; shift-click acts on many; hover
-  shows a number's breakdown.
+- Right-click on an item opens its menu; shift-click acts on many (not
+  built yet); hover shows a number's breakdown (not built yet).
 - **No keyboard shortcuts** for any game action, no help row naming keys,
   no keyboard focus or "walk the screen with the arrows".
 - The keyboard types text: a search box (the bank's, the pantry's, a long recipe list's, Discover's) and
@@ -294,15 +289,15 @@ keys from the player's keymap.
 | Melvor | Ours |
 |---|---|
 | Left skill sidebar with levels | Same idea; our 8 groups and order; level as a decimal with a fractional bar; no `42 / 99` pill |
-| Action cards with interval and XP | Cards lead with **success chance, gain pips, QL range**, plus items/h and skill/h |
+| Action cards with interval and XP | Cards lead with **success chance, QL range and Skill / hr**, plus items per hour |
 | Two-column artisan panel | Workbench detail leads with the **QL story**; an Upgrade tab |
 | Mastery level and pool bar | **Familiarity** per action, never spent, no pool, no checkpoints |
 | HP bar, eat food in combat | **Wounds** by kind, healing covers, retreat line; a meal is a bonus |
 | Slate blue dashboard, rounded cards | Soot and bark sidebar, **parchment** panels, square iron frames |
 | "Welcome Back!" modal | "While you were away" card with *why it stopped* |
 | Modifier list | A breakdown on **every** number |
-| No action queue | **Work orders** from day one |
-| Bank slots, sell modes | Slots plus built storage, tags, placeholders, sell below QL, split by QL |
+| No action queue | **Work orders** (planned, not built) |
+| Bank slots, sell modes | Slots, sell worse; planned: built storage, own tabs, placeholders, split by QL |
 
 Never used: Melvor's names (Mastery Pool, Township, Astrology, Slayer,
 Golbin...), icons, sounds, layouts copied one-to-one, or its colours.

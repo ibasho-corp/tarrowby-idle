@@ -135,10 +135,9 @@ with ticket 0228; until the Sunderings are built, nothing needs it.
 - A **session** takes 2 minutes. Below Meditation 20 every session can give
   skill. From 20 on, only **5 sessions a game day, 30 minutes apart, then one
   every 3 hours** give skill (Wurm's schedule).
-- **Sessions happen on their own**: if you own a rug and a session is due,
-  your rests ("catching breath") and idle time count as meditation. You can
-  also run Meditate as your main action. So meditation never steals time from
-  the main grind.
+- **Sessions happen on their own** (proposed): if you own a rug and a session
+  is due, it runs beside your work and takes no time from it. You can also run
+  Meditate as your main action.
 - A rug whose QL suits your skill gives the best chance of a gain (Wurm:
   lower QL rugs for higher skill); the card shows the best rug you own.
 

@@ -29,6 +29,7 @@ use crate::session;
 use crate::session::saves::{self, LoadError, Loaded, SaveHead};
 use crate::session::system::Mail;
 use crate::shell::guide::Kept;
+use crate::shell::prefs::Prefs;
 use crate::skin::{self, Look, widget};
 use crate::stages::Action;
 use crate::text::Text;
@@ -94,6 +95,8 @@ pub struct Title {
     asking: Option<(Ask<bool>, Question)>,
     /// What the system hook left for the next frame.
     pub mail: Vec<Mail>,
+    /// Whether the player wants less movement.
+    still: bool,
     /// Ticks since it opened: what moves the place behind it.
     now: u64,
     /// What the pointer is over, and whether it holds it down.
@@ -324,6 +327,9 @@ impl Screen<Data> for Title {
             .pointer()
             .and_then(|p| Some((HoverRef::of(p.over?), HoverRef::held(p))));
         self.read_mail(ctx);
+        if self.menu.is_none() {
+            self.still = Prefs::read(ctx).still;
+        }
         let menu = self.menu.get_or_insert_with(|| Self::menu(ctx));
         if let Some((asking, _)) = &mut self.asking {
             let mut answer = asking.point(input.pointer(), &mut ctx.audio);
@@ -358,7 +364,8 @@ impl Screen<Data> for Title {
         let held = self.pointed.is_some_and(|(_, held)| held);
         let look = Look::of(ctx)
             .pointed(self.pointed.map(|(over, _)| over), held)
-            .at(self.now);
+            .at(self.now)
+            .still(self.still);
         let skin = skin::of(&ctx.game);
         skin::glyph::title::paint(skin.as_ref(), &self.view(ctx), &look, buf);
     }

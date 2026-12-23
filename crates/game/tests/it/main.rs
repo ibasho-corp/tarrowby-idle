@@ -366,6 +366,41 @@ fn how_the_screens_were_set_outlives_the_world_shown() {
 }
 
 #[test]
+fn without_the_focus_frames_come_slower_and_the_players_cap_comes_back() {
+    use game::session::system::BACKGROUND_CAP;
+    use shuyi::ui::frame_cap::FrameCap;
+    use shuyi::ui::storage::Storage as _;
+    // On the title and in the world, each with a cap of the player's.
+    for (mut h, own) in [
+        (game::game().harness(), FrameCap::DEFAULT),
+        (in_the_world(), FrameCap::Fps(144)),
+        (in_the_world(), FrameCap::Off),
+    ] {
+        h.ctx_mut().change_settings(|s| s.frame_cap = own).unwrap();
+        // Heard twice, as some systems say it.
+        h.system(SystemEvent::FocusLost);
+        h.system(SystemEvent::FocusLost);
+        assert_eq!(h.ctx().settings().frame_cap, BACKGROUND_CAP);
+        let kept = h
+            .ctx()
+            .storage
+            .read(shuyi::ui::settings::SETTINGS_KEY)
+            .unwrap();
+        assert!(!kept.unwrap_or_default().contains("Fps(30)"));
+        h.system(SystemEvent::FocusGained);
+        assert_eq!(h.ctx().settings().frame_cap, own);
+    }
+    // One lower than that stays.
+    let mut h = in_the_world();
+    let own = FrameCap::Fps(20);
+    h.ctx_mut().change_settings(|s| s.frame_cap = own).unwrap();
+    for event in [SystemEvent::FocusLost, SystemEvent::FocusGained] {
+        h.system(event);
+        assert_eq!(h.ctx().settings().frame_cap, own);
+    }
+}
+
+#[test]
 fn the_crash_record_is_the_open_worlds_recent_log() {
     let mut h = game::game().harness();
     assert_eq!(game::session::ring::crash_record(h.game()), None);

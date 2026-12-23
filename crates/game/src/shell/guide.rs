@@ -16,11 +16,10 @@
 //! nothing in the world.
 
 use rules::Sim;
-use rules::content::kinds::action::{Input, Req};
+use rules::content::kinds::action::{ActionDef, Input, Req};
 use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId};
 use rules::refusal::Refusal;
-use rules::state::Activity;
 use rules::units::Pts;
 use rules::work::familiarity::completions;
 use shuyi::prelude::Ctx;
@@ -56,8 +55,8 @@ pub const DONE_TICKS: u32 = 105;
 /// What a goal asks of the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// Any work begun.
-    Begun,
+    /// This work begun, or done before.
+    Begun(&'static str),
     /// This many attempts at an action, by its id.
     Did(&'static str, u32),
     /// This many of an item held, by its id; and the fewest the next goal
@@ -69,8 +68,7 @@ pub enum Mark {
     Slots,
     /// This many foes killed.
     Kills(u32),
-    /// The skill that opens this action, by its id: nothing to do for it,
-    /// but the guide has a word more then.
+    /// The level this action needs, by its id.
     Opens(&'static str),
 }
 
@@ -122,12 +120,17 @@ const fn craft(
 
 /// The chains, in order: a first crate from the tree to the trader; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
-/// first levels opened; leaving work running; and, once the skill is there, a
-/// first pass of upgrading.
+/// first levels opened; the level upgrading needs, and that work goes on while
+/// the game is closed; and a first pass of upgrading.
 // check-text: not player text, ids of goals, pages, actions and items
 pub const CHAINS: [&[Goal]; 8] = [
     &[
-        goal("lamp", "woodcutting", "item.hatchet", Mark::Begun),
+        goal(
+            "lamp",
+            "woodcutting",
+            "item.hatchet",
+            Mark::Begun("fell_birch"),
+        ),
         goal(
             "wood",
             "woodcutting",
@@ -208,12 +211,26 @@ pub const CHAINS: [&[Goal]; 8] = [
             Mark::Have("carving_knife_blade", 1, 1),
         ),
     ],
-    &[goal(
-        "leave",
-        "woodcutting",
-        "page.homestead",
-        Mark::Opens("improve_metal"),
-    )],
+    &[
+        goal(
+            "more",
+            "mining",
+            "item.ore_iron",
+            Mark::Have("ore_iron", 5, 1),
+        ),
+        craft(
+            "more_lump",
+            ("smithing", 0, "smelt_iron"),
+            "item.lump_iron",
+            Mark::Have("lump_iron", 3, 1),
+        ),
+        craft(
+            "leave",
+            ("smithing", 1, "smith_nails"),
+            "page.smithing",
+            Mark::Opens("improve_metal"),
+        ),
+    ],
     &[craft(
         "upgrade",
         ("smithing", 2, "improve_metal"),
@@ -259,10 +276,7 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
         Some(u64::from(completions(world, action)))
     };
     Some(match mark {
-        Mark::Begun => {
-            let idle = matches!(world.activity, Activity::Idle);
-            (u64::from(!idle || world.stats.completions > 0), 1)
-        }
+        Mark::Begun(action) => (u64::from(runs(sim, action) || did(action)? > 0), 1),
         Mark::Did(action, n) => (did(action)?, u64::from(n)),
         Mark::Have(item, n, _) => (held(sim, item)?, u64::from(n)),
         Mark::Sold(action, item) => {
@@ -277,10 +291,39 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
         }
         Mark::Kills(n) => (world.stats.kills, u64::from(n)),
         Mark::Opens(action) => {
-            let (action, _) = sim.content.actions.find(action)?;
-            (u64::from(sim.unlocked(action)), 1)
+            let (action, def) = sim.content.actions.find(action)?;
+            match level_of(def) {
+                Some((skill, level)) => (world.skill(skill).0.into(), level.0.into()),
+                None => (u64::from(sim.unlocked(action)), 1),
+            }
         }
     })
+}
+
+/// The level of a skill `def` needs, if it needs one.
+fn level_of(def: &ActionDef) -> Option<(SkillId, Pts)> {
+    def.requires.iter().find_map(|req| match req {
+        Req::Skill(skill, level) => Some((*skill, *level)),
+        _ => None,
+    })
+}
+
+/// The action that does `goal`, by its id: named, or the first that gives
+/// what it wants.
+fn work_of<'a>(sim: &'a Sim, goal: &Goal) -> Option<&'a str> {
+    let named = |id: &str| sim.content.actions.find(id).map(|(_, def)| def.id.as_str());
+    let gives = |item: &str| {
+        let (item, _) = sim.content.items.find(item)?;
+        let mut all = sim.content.actions.iter();
+        let (_, def) = all.find(|(_, def)| def.gives(&sim.content).any(|i| i == item))?;
+        Some(def.id.as_str())
+    };
+    match (goal.recipe, goal.mark) {
+        (Some(recipe), _) => named(recipe),
+        (None, Mark::Did(action, _)) => named(action),
+        (None, Mark::Have(item, ..)) => gives(item),
+        _ => None,
+    }
 }
 
 /// Whether `goal` is met, or can't be done with this content; `past` it,
@@ -318,7 +361,8 @@ pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usi
             .map_or(0, |i| i + 1);
         let next = chain[from..].iter().position(|goal| doable(sim, goal));
         if let Some(i) = next {
-            return Some((n, before + supplied(sim, chain, from + i)));
+            let shown = at.and_then(|at| at.checked_sub(before));
+            return Some((n, before + supplied(sim, chain, from + i, shown)));
         }
         before += chain.len();
     }
@@ -327,27 +371,30 @@ pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usi
 
 /// The goal of `chain` to do before the one at `at`: itself, or, for a
 /// player who went ahead of the guide, the one that makes what its recipe
-/// is short of.
-fn supplied(sim: &Sim, chain: &[Goal], at: usize) -> usize {
+/// is short of. Sent back to one (`shown`), the player makes all it asks for
+/// before going on, and not one piece at a time.
+fn supplied(sim: &Sim, chain: &[Goal], at: usize, shown: Option<usize>) -> usize {
     let recipe = chain[at].recipe.and_then(|id| sim.content.actions.find(id));
     let Some((_, recipe)) = recipe else {
         return at;
     };
-    let short = |goal: &Goal| {
+    let short = |(n, goal): (usize, &Goal)| {
         let Mark::Have(id, ..) = goal.mark else {
             return false;
         };
+        let begun = shown == Some(n) && !met(sim, goal, false);
         let item = sim.content.items.find(id).map(|(item, _)| item);
         recipe.inputs.iter().any(|input| match input {
             Input::Item { item: i, count, .. } => {
-                Some(*i) == item && held(sim, id).is_some_and(|n| n < u64::from(*count))
+                let few = held(sim, id).is_some_and(|n| n < u64::from(*count));
+                Some(*i) == item && (begun || few)
             }
             Input::Tag { .. } => false,
         })
     };
     // Each step goes back in the chain, so it ends.
-    match chain[..at].iter().rposition(short) {
-        Some(before) => supplied(sim, chain, before),
+    match chain[..at].iter().enumerate().rposition(short) {
+        Some(before) => supplied(sim, chain, before, shown),
         None => at,
     }
 }
@@ -407,6 +454,12 @@ impl GuideUi {
         if let Some(short) = &short {
             return Some(self.until(sim, goal, short, text));
         }
+        if let Mark::Opens(action) = goal.mark
+            && let Some((_, def)) = sim.content.actions.find(action)
+            && let Some(level) = level_of(def)
+        {
+            return Some(self.level(sim, goal, level, text));
+        }
         let counted = of > 1;
         let elsewhere = match goal.mark {
             Mark::Did(action, _) => !runs(sim, action),
@@ -436,6 +489,39 @@ impl GuideUi {
         })
     }
 
+    /// The note of `goal`, which asks for a `level` of `skill`.
+    fn level(
+        &self,
+        sim: &Sim,
+        goal: &Goal,
+        (skill, level): (SkillId, Pts),
+        text: &Text<'_>,
+    ) -> GuideView {
+        let ctx = text.ctx();
+        let have = sim.world.skill(skill);
+        let name = text.get(&format!("skill.{}", sim.content.skills.get(skill).id));
+        let words = Level::of(have).two_decimals(Fmt::of(ctx).decimal());
+        let whole = level.whole();
+        let done = self.done.is_some();
+        // check-text: not player text, text keys
+        let how = format!("guide.{}.how", goal.id);
+        GuideView {
+            id: goal.id.to_owned(),
+            title: ctx.text_with(
+                &format!("guide.{}", goal.id),
+                &[("skill", &name), ("level", &whole)],
+            ),
+            how: text.get(if done { "guide.done" } else { &how }),
+            icon: IconRef::new(goal.icon.to_owned()),
+            progress: (have.0.min(level.0).into(), level.0.into()),
+            count: ctx.text_with("guide.until_count", &[("have", &words), ("level", &whole)]),
+            done,
+            age: self.age,
+            close: text.get("modal.close"),
+            target: None,
+        }
+    }
+
     /// The note of `goal`, whose recipe waits for a level: what to make
     /// until then, and how far the skill is.
     fn until(&self, sim: &Sim, goal: &Goal, short: &Short, text: &Text<'_>) -> GuideView {
@@ -463,7 +549,7 @@ impl GuideUi {
     }
 }
 
-/// A goal's recipe that waits for a level.
+/// A goal's work that waits for a level.
 struct Short {
     /// The skill, and the level it waits for.
     skill: SkillId,
@@ -475,11 +561,11 @@ struct Short {
     make: ActionId,
 }
 
-/// What `goal`'s recipe waits for, when it is a level and there is
+/// What `goal`'s work waits for, when it is a level and there is
 /// something to make until then.
 fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
     let missing = |id: ActionId| sim.plan(id, None).ok().map(|plan| plan.missing);
-    let (recipe, wanted) = sim.content.actions.find(goal.recipe?)?;
+    let (recipe, wanted) = sim.content.actions.find(work_of(sim, goal)?)?;
     let needs = |why: &Refusal| match why {
         Refusal::Locked(Req::Skill(skill, level)) => Some((*skill, *level)),
         _ => None,
@@ -573,19 +659,8 @@ pub fn target(
             .position(|r| r.id == goal.page && r.kind != RowKind::Group);
         return on(widget::SIDEBAR, row?);
     }
-    // The action that does it: named, or the one that gives what it wants.
-    let gives = |item: &str| {
-        let (item, _) = sim.content.items.find(item)?;
-        let mut all = sim.content.actions.iter();
-        let (_, def) = all.find(|(_, def)| def.gives(&sim.content).any(|i| i == item))?;
-        Some(def.id.as_str())
-    };
     let until = short_of(sim, goal).map(|s| sim.content.actions.get(s.make).id.as_str());
-    let action = until.or(goal.recipe).or(match goal.mark {
-        Mark::Did(action, _) => Some(action),
-        Mark::Have(item, ..) => gives(item),
-        _ => None,
-    });
+    let action = until.or_else(|| work_of(sim, goal));
     match body {
         PageView::Cards(view) => {
             let card = match action {
@@ -818,6 +893,46 @@ mod tests {
     }
 
     #[test]
+    fn a_card_that_is_locked_says_what_to_do_until_it_opens() {
+        let (ctx, mut sim) = game();
+        let text = Text::of(&ctx);
+        let guide = GuideUi {
+            at: goals().position(|g| g.id == "pine"),
+            ..GuideUi::default()
+        };
+        let note = guide.view(&sim, &text).unwrap();
+        assert_eq!(note.how, "Reach Woodcutting 5 first. Try: Birch tree.");
+        let (skill, _) = sim.content.skills.find("woodcutting").unwrap();
+        sim.world.skills[usize::from(skill.0)] = Pts::points(5);
+        let note = guide.view(&sim, &text).unwrap();
+        assert_eq!(note.how, "Go to Woodcutting and click the pine.");
+    }
+
+    #[test]
+    fn short_of_iron_the_guide_sends_for_a_whole_batch() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        guide.kept.chain = CHAINS.len() - 2;
+        assert_eq!(shown(&mut guide, &sim), "more");
+        for (ore, goal) in [(1, "more"), (3, "more"), (1, "more_lump")] {
+            give(&mut sim, "ore_iron", ore);
+            assert_eq!(shown(&mut guide, &sim), goal);
+        }
+        for goal in ["more_lump", "more_lump", "leave"] {
+            give(&mut sim, "lump_iron", 1);
+            assert_eq!(shown(&mut guide, &sim), goal);
+        }
+        // All of it forged: back for as much again, not for one.
+        let (lump, _) = sim.content.items.find("lump_iron").unwrap();
+        sim.world.bank.take(rules::state::StackKey::common(lump), 3);
+        for goal in ["more_lump", "more_lump", "leave"] {
+            assert_eq!(shown(&mut guide, &sim), "more_lump");
+            give(&mut sim, "lump_iron", 1);
+            assert_eq!(shown(&mut guide, &sim), goal);
+        }
+    }
+
+    #[test]
     fn work_elsewhere_is_never_said_to_be_the_goals() {
         let (ctx, mut sim) = game();
         let text = Text::of(&ctx);
@@ -844,6 +959,7 @@ mod tests {
         let (ctx, mut sim) = game();
         let mut guide = GuideUi::default();
         guide.kept.chain = CHAINS.len() - 2;
+        give(&mut sim, "lump_iron", 3);
         assert_eq!(shown(&mut guide, &sim), "leave");
         give(&mut sim, "small_crate", 1);
         assert_eq!(shown(&mut guide, &sim), "leave");
@@ -859,14 +975,19 @@ mod tests {
         let text = Text::over(&ctx, &sim.content.text);
         let mut guide = GuideUi::default();
         guide.tick(&sim, 1);
+        // Other work is not what it asks for.
         sim.world.stats.completions = 1;
+        guide.tick(&sim, 1);
+        assert!(!guide.view(&sim, &text).unwrap().done);
+        let (fell, _) = sim.content.actions.find("fell_birch").unwrap();
+        sim.world.familiarity.insert(fell, 1);
         guide.tick(&sim, 1);
         let view = guide.view(&sim, &text).unwrap();
         assert!(view.done && view.id == "lamp", "{view:?}");
         guide.tick(&sim, DONE_TICKS);
         let view = guide.view(&sim, &text).unwrap();
         assert!(!view.done && view.id == "wood", "{view:?}");
-        assert_eq!(view.progress, (0, 6));
+        assert_eq!(view.progress, (1, 6));
         assert!(view.count.contains('6'), "{view:?}");
     }
 

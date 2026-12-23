@@ -119,8 +119,11 @@ pub struct SkillDetail {
     pub upgrade: String,
     /// The words of a weapon or a shield not in hand (a button) and in hand.
     pub wear: [String; 2],
-    /// What the best thing held is headed, or that there is none.
-    pub held_title: String,
+    /// What the thing used is headed, or that there is none yet; nothing for
+    /// a skill no thing is of.
+    pub held_title: Option<String>,
+    /// A better one than the weapon or shield in hand, and what it is headed.
+    pub better: Option<(String, HeldView)>,
     /// What the places it rises are headed.
     pub rises_title: String,
     /// The pages it rises on, each with its icon and its name: a click goes
@@ -226,24 +229,32 @@ pub fn picked(
 ) -> Option<SkillDetail> {
     let at = ui.selection.get(&ui.page).map_or(first, |&i| i.into());
     let &skill = ids.get(at).or(ids.first())?;
-    let held = family(sim, skill)
-        .iter()
-        .filter_map(|s| held(sim).get(s).copied())
-        .max_by_key(|id| {
-            let held = sim.world.bank.instances.get(id);
-            held.map(|i| i.ql)
-        });
-    let title = if held.is_some() {
-        "sheet.held"
-    } else {
-        "sheet.held_none"
+    let all = family(sim, skill);
+    let ql = |id: &InstanceId| sim.world.bank.instances.get(id).map(|i| i.ql);
+    let of = |things: BTreeMap<SkillId, InstanceId>| {
+        let ids = all.iter().filter_map(|s| things.get(s).copied());
+        ids.max_by_key(|id| ql(id))
+    };
+    let (held, best) = (of(held(sim)), of(best_held(sim)));
+    let better = best.filter(|id| ql(id) > held.as_ref().and_then(ql));
+    let better = better.map(|id| (text.get("sheet.better"), held_view(sim, id, text, fmt)));
+    let has_things = sim.content.items.iter().any(|(_, def)| {
+        let tool = def.tool.as_ref().and_then(|t| t.skill);
+        let mut raises = tool.into_iter().chain(def.fights_with());
+        raises.any(|s| all.contains(&s))
+    });
+    // check-text: not player text, text keys
+    let title = match held {
+        Some(_) => Some("sheet.held"),
+        None => has_things.then_some("sheet.held_none"),
     };
     Some(SkillDetail {
         skill: skill_row(sim, skill, 0, text, fmt),
         held: held.map(|id| held_view(sim, id, text, fmt)),
         upgrade: text.get("bank.upgrade"),
         wear: [text.get("sheet.wear"), text.get("sheet.worn")],
-        held_title: text.get(title),
+        held_title: title.map(|key| text.get(key)),
+        better,
         rises_title: text.get("sheet.rises"),
         rises: rises(sim, skill)
             .into_iter()
@@ -330,9 +341,24 @@ fn rises_names(sim: &Sim, skill: SkillId, text: &Text<'_>) -> (String, Vec<Strin
     (sim.content.skills.get(skill).id.clone(), names.collect())
 }
 
+/// What `sim`'s character uses for each skill a thing raises: the weapon or
+/// shield in hand, else the best held.
+fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
+    let mut used = best_held(sim);
+    for of in [gear::weapon, gear::shield] {
+        if let Some((id, _)) = of(&sim.content, &sim.world)
+            && let Some(inst) = sim.world.bank.instances.get(&id)
+            && let Some(skill) = sim.content.items.get(inst.item).fights_with()
+        {
+            used.insert(skill, id);
+        }
+    }
+    used
+}
+
 /// The best tool, weapon or shield `sim`'s character holds for each skill one
 /// raises.
-fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
+fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
     let mut best: BTreeMap<SkillId, (Ql, InstanceId)> = BTreeMap::new();
     for (&id, inst) in &sim.world.bank.instances {
         let def = sim.content.items.get(inst.item);
@@ -390,7 +416,10 @@ pub fn input(count: usize, detail: Option<&SkillDetail>, pointer: &PointerInput)
         return id.map(Intent::Upgrade).into_iter().collect();
     }
     if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(WEAR).ok() {
-        let wear = id.map(|id| Intent::Run(Command::Gear(GearCmd::Wear(id))));
+        let better = detail.and_then(|d| d.better.as_ref()?.1.instance);
+        let wear = better
+            .or(id)
+            .map(|id| Intent::Run(Command::Gear(GearCmd::Wear(id))));
         return wear.into_iter().collect();
     }
     let to = item_of(pointer.clicked, widget::BUTTON).and_then(|n| detail?.rises.get(n));

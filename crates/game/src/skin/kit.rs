@@ -149,6 +149,11 @@ pub struct Kit<'a> {
 }
 
 impl<'a> Kit<'a> {
+    /// Whether the player wants less movement.
+    pub fn is_still(&self) -> bool {
+        self.look.is_still()
+    }
+
     /// The kit of `skin` and `look`, drawing on `buf`.
     pub fn new(skin: &'a dyn Skin, look: &'a Look, buf: &'a mut GlyphBuffer) -> Self {
         Kit {

@@ -337,3 +337,56 @@ drops its workaround.
   the thumb's pixels), `shell/scroll.rs` (the wheel, the arrows, the drag)
   and `skin/glyph/scroll.rs` (the painter), for the sidebar, every page
   with a list or a grid, and the away report.
+
+## A packed web build doesn't wait for its pack (ticket 0524)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi export web --release`, its page opened in Edge:
+  "the game didn't load", every sound "not found" and pictures "not a valid
+  PNG"; other runs never drew the title.
+- **Expected:** the title. The page streams `<package>.pack` as the game starts;
+  `BasicGame::start` (`crates/platform/src/basic.rs`) loads every file at once
+  and never waits for `bundle().arrived("")`, though `Start::in_steps` could.
+- **What the game does:** it is published from `cargo shuyi web --release`,
+  which embeds the files and starts.
+
+## `export.beside` and `web.music` are told apart by path, not by name
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi export web --release` with `beside: [(path:
+  "private/files/music", name: "music")]` and `web.music: "music"`: SH1002,
+  "which the package already holds".
+- **Expected:** `in_web_build` (`crates/cli/src/export.rs`) to compare the name
+  a folder ships under with `web.music`.
+- **What the game does (ticket 0520):** `beside` names `music`, the folder that
+  `private_assets.copies`, the build and CI's `private-files` action fill. An
+  export from a checkout where none of them ran has no music.
+
+## `wasm-opt` crashes on Windows with more than one thread (ticket 0524)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi export web --release` on Windows 11, Binaryen 133:
+  "wasm-opt exited with a failure"; by hand, a segmentation fault.
+- **Expected:** a package. With `BINARYEN_CORES=1` every level finishes, `-Oz`
+  from 8.24 MB to 7.00 MB.
+- **What the game does:** run it as `BINARYEN_CORES=1 cargo shuyi export web
+  --release`. Never `wasm_opt: optional`, which would let an unoptimised program
+  ship.
+
+## The web build draws again between frames (ticket 0525)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** the web build in headless Edge at 240 calls a second.
+- **Expected:** a call before the next frame is due to cost nothing. It draws the
+  whole unchanged picture again (`WebFrame::Skip`, `app.present_again`,
+  `crates/app/src/lib.rs`): 1.4 ms and 1.6 MB to the graphics card.
+- **What the game does:** nothing yet.
+
+## No lower frame rate without the focus
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `cargo shuyi docs background`: `Background` pauses, mutes or goes
+  on; a window without the focus runs at the full frame cap.
+- **Expected:** a cap in `Background`, for a game that is left open for hours.
+- **What the game does (ticket 0521):** `session/system.rs` previews a cap of 30
+  on `FocusLost` and gives the player's back on `FocusGained`.

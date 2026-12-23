@@ -255,7 +255,7 @@ mod tests {
         let birch = &view.cards[0];
         assert_eq!(birch.plan.tool, None);
         let why = birch.locked.as_deref().unwrap_or_else(|| panic!("open"));
-        assert!(why.contains("Hatchet"), "{why}");
+        assert!(why.contains("hatchet"), "{why}");
         assert_eq!(birch.toward, None, "a tool is no level to reach");
     }
 

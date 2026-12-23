@@ -64,6 +64,25 @@ fn no_content_holds_a_denied_name() {
     }
 }
 
+/// The game's own words, by key.
+fn own_words() -> std::collections::BTreeMap<String, String> {
+    let words = shipped()
+        .bytes("en.ron")
+        .unwrap_or_else(|| panic!("no words"));
+    ron::de::from_bytes(&words).unwrap_or_else(|e| panic!("en.ron: {e}"))
+}
+
+/// Each stands alone, in a notice and on its page (naming.md §5).
+#[test]
+fn why_something_cant_be_done_is_a_sentence_of_its_own() {
+    let words = own_words();
+    let refused = words.iter().filter(|(key, _)| key.starts_with("refused."));
+    let small: Vec<_> = refused
+        .filter(|(_, words)| words.starts_with(char::is_lowercase))
+        .collect();
+    assert!(small.is_empty(), "{small:#?}");
+}
+
 #[test]
 fn a_name_is_found_in_any_case_and_file() {
     assert_eq!(games_in(b"// after WURMpedia"), ["wurm"]);

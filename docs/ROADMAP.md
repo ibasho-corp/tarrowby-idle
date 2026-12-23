@@ -14,21 +14,21 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 
 ## Now
 
-- M0: 0100 (done) set the process up; the `01xx` follow-ups (0101–0113)
-  are open. 0001 filed the design proposals ([`design/`](design/README.md)),
-  the architecture ([`architecture.md`](architecture.md)), ADR-0003 to
-  ADR-0010, the build plan ([`plan/build-plan.md`](plan/build-plan.md))
-  and the M1 backlog below.
-- Design questions for Nick, each with the agent's default (work proceeds
-  on the defaults): 0002 offline cap and Rested, 0003 screen size, 0004
-  priests and improving, 0005 the cost of death, 0006 one character or a
-  household, 0007 (done) the title, 0008 the art family
-  (**the recommended bundle's sale ends 2026-12-21 02:59 UTC**), 0009 the
-  novice curve. More questions wait in
+- M1: the demo is built: every ticket of the table below, and past it the
+  look (0504 to 0509), the sound (0510, 0514, 0517), cooking and finding
+  recipes, Rested and the bed, the pantry, three coins, our own skills and
+  numbers, and upgrading. What is left: 0106, 0107, 0108, 0110, 0410, 0603,
+  0604.
+- M0: 0101 to 0105, 0109 and 0111 are open.
+- Decided by Nick: 0007 the title, 0008 the art family, 0010 mouse only
+  ([ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)), 0212 no stamina
+  or hunger, 0222 the skills, 0224 three coins and Rested's bonus, 0231
+  nothing breaks.
+- Still to ask, each with the agent's default (work proceeds on the
+  defaults): 0002 the cap on time away and whether Rested needs a bed, 0003
+  the screen's size, 0004 priests and upgrading, 0005 the cost of death, 0006
+  one character or a household, 0009 the novice curve. More questions wait in
   [`design/open-questions.md`](design/open-questions.md).
-- Decided by Nick: 0010 (2026-12-20), the game is mouse only, with no
-  keyboard shortcuts ([ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md));
-  0408 takes the key paths out of the slice's screens.
 
 ## M1 tickets
 
@@ -46,8 +46,8 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 | 6 | 0402 session, wall clock, storage and the title · 0208 combat v1 |
 | 7 | 0403 the shell frame |
 | 8 | 0404 Cards and Workbench · 0405 toasts, modals and the away card · 0406 bank and shop · 0407 combat page, sheets, Character, Settings |
-| 9 | 0408 remove keyboard shortcuts and key paths (mouse only, 0010) · then 0601 slice closure: scenarios, bots, bench |
-| any, after 0501 and 0008 | 0502 the first art drop (waits for Nick's OK to download the files) |
+| 9 (done) | 0408 remove keyboard shortcuts and key paths (mouse only, 0010) · then 0601 slice closure: scenarios, bots, bench |
+| any, after 0501 and 0008 | 0502 the first art drop (done) |
 
 ## Skills of our own (Nick, 2026-12-22, ticket 0222)
 
@@ -64,20 +64,21 @@ Until one is built its page is hidden.
 
 - **M2 systems:** T18 modifiers · T19 upgrading (0220, 0221, 0231) · T20 projects,
   stations, Homestead · T21 farm plots · T22 ranch v1 · T23 faith and
-  meditation tracks · T24 gear and combat v2 · T25 body and food · T26
-  import tool and the deny list.
+  meditation tracks · T24 gear and combat v2 · T25 body and food (0305,
+  0307, done) · T26 import tool and the deny list.
 - **M2 content packs** (each a private PR plus a public parity and pin
-  PR): T27 gathering · T28 wayfaring and archaeology · T29 refining · T30
+  PR): T27 gathering (foraging, digging and fishing: 0304, done) · T28 wayfaring and archaeology · T29 refining · T30
   carpentry and bowcraft · T31 smithing I · T32 smithing II · T33
-  tailoring and apothecary · T34 cooking and butchery · T35 farming and
+  tailoring and apothecary · T34 cooking (0305, 0307, 0308, done) and butchery · T35 farming and
   ranch · T36 arms and the bestiary · T37 archery, thievery · T38 the
   faith pack.
 - **M2 closure:** T39.
-- **M3:** T40 rarity sparks · T41 Rested, buffs and talents · T42 work
-  orders · T43 tooltips and breakdowns · T44 kitchen discovery · T45
+- **M3:** T40 rarity sparks · T41 Rested (0306, done), buffs and talents · T42 work
+  orders · T43 tooltips and breakdowns · T44 kitchen discovery (0215, 0413, done) · T45
   breeding · T46 favor and enchanting · T47 combat v3 · T49 Almanac, Log,
   Settings · T50 bots II and
-  balance · T51 performance on full content · T52 audio cues.
+  balance · T51 performance on full content · T52 audio cues (0510,
+  0517, done).
 
 ## Requests to Shuyi Engine
 
@@ -88,8 +89,8 @@ waiting on it.
 
 Filed in the engine's pull request
 [ibasho-corp/shuyi-engine#1074](https://github.com/ibasho-corp/shuyi-engine/pull/1074)
-(Nick asked for them on 2026-12-19; open until he merges it). The game
-uses the workaround named in [`architecture.md`](architecture.md) §15
+(Nick asked for them on 2026-12-19; merged 2026-12-20, so each is now a
+ticket in the engine's backlog). The game uses the workaround named in [`architecture.md`](architecture.md) §15
 meanwhile and never waits:
 
 - engine#3386 wall time and missed time for a running game (P1; removes `clock.rs`; 0402)

@@ -846,8 +846,10 @@ impl Maker<'_> {
             enabled,
             lit: true,
         };
-        let (first, second, short) = self.forecast();
-        if let Some(work) = runs(sim, self.action, thing) {
+        let run = runs(sim, self.action, thing);
+        // Its quality at the end is on the line above, but while it runs.
+        let (first, second, short) = self.forecast(run.is_none());
+        if let Some(work) = run {
             let step = steps.get(usize::from(held.pass.at));
             let name = step.map_or_default(|s| s.name.clone());
             let (n, of) = (held.pass.at + 1, profile.steps.len());
@@ -963,8 +965,9 @@ impl Maker<'_> {
     }
 
     /// What the forecast says: how good it gets and when, what it uses, or
-    /// what runs out first, and whether something does.
-    fn forecast(&self) -> (String, String, bool) {
+    /// what runs out first (`follows` the first line, which says how good it is
+    /// by then), and whether something does.
+    fn forecast(&self, follows: bool) -> (String, String, bool) {
         let Some((_, f)) = &self.ui.forecast else {
             return Default::default();
         };
@@ -976,7 +979,13 @@ impl Maker<'_> {
         if let Some(tag) = f.runs_out {
             let what = stuff(content, tag, text);
             let words = [("what", &what as _), ("ql", &ql as _)];
-            return (first, ctx.text_with("upgrade.short", &words), true);
+            // check-text: not player text, text keys
+            let key = if follows {
+                "upgrade.then_short"
+            } else {
+                "upgrade.short"
+            };
+            return (first, ctx.text_with(key, &words), true);
         }
         let uses = f.uses.iter().map(|&(tag, n)| {
             let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));

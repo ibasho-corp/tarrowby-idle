@@ -251,7 +251,12 @@ pub struct Look {
     letters: Arc<Type>,
     pointer: Option<(HoverRef, bool)>,
     now: u64,
+    still: bool,
 }
+
+/// The one moment a still look shows: the tool raised, the lights nearly
+/// full.
+const STILL_AT: u64 = 72;
 
 impl Look {
     /// Every role's colour from `palette`, or the names of those it lacks;
@@ -284,6 +289,7 @@ impl Look {
             letters,
             pointer: None,
             now: 0,
+            still: false,
         }
     }
 
@@ -311,9 +317,22 @@ impl Look {
         &self.letters
     }
 
-    /// The time in ticks, for what moves by itself.
+    /// The time in ticks, for what moves by itself: one moment of it, for a
+    /// player who wants less movement.
     pub fn now(&self) -> u64 {
-        self.now
+        if self.still { STILL_AT } else { self.now }
+    }
+
+    /// The same for a player who wants less movement, if `still`.
+    #[must_use]
+    pub fn still(mut self, still: bool) -> Look {
+        self.still = still;
+        self
+    }
+
+    /// Whether the player wants less movement.
+    pub fn is_still(&self) -> bool {
+        self.still
     }
 
     /// What the pointer is over.

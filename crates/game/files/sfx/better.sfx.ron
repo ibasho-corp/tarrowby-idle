@@ -1,0 +1,9 @@
+// A pass over a thing made it better: one soft note.
+(
+    wave: Sine,
+    hz: 660,
+    attack_ms: 6,
+    hold_ms: 40,
+    fade_ms: 260,
+    volume: 20,
+)

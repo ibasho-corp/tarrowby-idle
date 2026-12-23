@@ -41,8 +41,8 @@ happen on timers), shaped by Wurm:
    your defense.
 5. At 0 health the creature dies: loot, a corpse, gain. The next one
    appears after a short pause (3-5 s).
-6. If your wounds pass the **retreat line**, you step back, heal, and come
-   back on your own.
+6. If your wounds pass the **retreat line**, you flee and the fight stops
+   (going back on your own is planned: §7).
 
 Each swing trains the **weapon's skill** (one for each group: a longsword
 trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
@@ -114,11 +114,16 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
-| Retreat line | **70%** wounds by default (a setting): you step back, heal to 20%, and return |
+| Retreat line | **70%** wounds: you flee |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
-Retreating is what makes idle combat safe: a fight you can't win turns into
-a slow loop of fight, retreat, heal, not a death spiral.
+**Built so far:** at 70 wounds you flee and the fight stops. You can start it
+again as soon as you are under 70. After a death you are out for a minute, come
+back with 50 wounds, and the fight stays stopped. **Not built:** going back by
+itself (once healed to 20), the retreat setting, the three-deaths rule.
+
+Going back by itself is what would make idle combat last: a fight you can't win
+turns into a slow loop of fight, retreat, heal, not a death spiral.
 
 ## 8. Death (D04)
 
@@ -126,7 +131,7 @@ a slow loop of fight, retreat, heal, not a death spiral.
   half health.
 - **Every worn item and your weapon wear as by an hour of use** (`quality.md` §6). No items, coins or
   skill are lost.
-- With "keep fighting" on, you go back. **Three deaths within an hour stop
+- *Not built:* with "keep fighting" on, you go back. **Three deaths within an hour stop
   combat** (safety, especially while away), with a note in the Log.
 
 ## 9. Gear
@@ -161,7 +166,7 @@ shield, both in hand from the start, QL 10 like the starting tools.
 | Carving knife | 1-3 | 2.0 s | 1.0 | Carving knife |
 | Hatchet | 2-6 | 3.0 s | 1.3 | Axes |
 | **Shortsword** | 2-6 | 2.4 s | 1.7 | Swords |
-| Crude sword | 1-5 | 2.4 s | 1.3 | Swords |
+| Basic sword | 1-5 | 2.4 s | 1.3 | Swords |
 
 (Before quality, which all four share: ×0.6 at QL 10.) [tune]
 
@@ -169,7 +174,7 @@ shield, both in hand from the start, QL 10 like the starting tools.
   the best thing owned for it is used, as tools are. The Arms page puts
   another weapon or shield in hand: "Use in fights".
 - A player from before there was a sword loses nothing and is given nothing
-  unasked: the Trader gives a crude sword and a crude shield (QL 5) for nothing
+  unasked: the Trader gives a basic sword and a basic shield (QL 5) for nothing
   to who has none, and each goes in hand if that hand is empty.
 - The sword is made in Smithing (Blacksmithing 6: a blade, then a handle), the
   shield in Carpentry (6: planks, nails, a handle).
@@ -191,7 +196,7 @@ are replaced by our own (`naming.md`). All numbers [tune].
 
 | Area | Fighting band | Creatures (health · defense · damage kind) | Unlock |
 |---|---|---|---|
-| **The treeline** | 1-25 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (140 · 18 · slash) | start (slice) |
+| **The treeline** | 1-25 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | start (slice) |
 | **Old Forest** | 15-35 | wild dog (60 · 15 · bite), black bear (120 · 22 · slash), huge spider (90 · 20 · pierce + venom), mountain lion (110 · 26 · slash) | Fighting 15 |
 | **Fen and Riverbank** | 25-45 | crab (100 · 45 · crush, armoured), anaconda (160 · 30 · crush), crocodile (180 · 34 · bite) | Fighting 25 |
 | **Highland Crags** | 35-60 | goblin (120 · 38 · slash), cave bug (150 · 50 · pierce), troll (260 · 40 · crush), grizzly bear (240 · 44 · slash) | Fighting 35 + Climbing 10 |
@@ -199,22 +204,22 @@ are replaced by our own (`naming.md`). All numbers [tune].
 | **The Sunderings** | 65-90 | sunder-hound (320 · 66 · bite), sunder-caller (300 · 60 · cold, casts), sunder-brute (600 · 70 · crush), sunder-warlord (900 · 80 · slash) | Fighting 65 |
 | **Great Beasts** (one at a time, a long respawn) | 55-100 | the Grey Matriarch (600), the Saltmaw (1,000), the Mossback Chieftain (1,200), the Stone-eye Elder (1,600), the Sunder King (2,500) | an area's kill count |
 
-Creature **attack** roughly equals its defense ± 5, and its **swing** is
+Creature **attack** roughly equals its defense ± 8, and its **swing** is
 2.2-3.5 s.
 
 ### Creature variants
 
 Each spawn may roll a variant (our list, in the spirit of Wurm's creature
-types) [tune]:
+types) [tune]. The treeline has Hardy and Sickly; the others are not built:
 
 | Variant | Weight | Effect | Loot |
 |---|---|---|---|
 | (none) | 60 | | normal |
 | Young | 10 | −30% health and damage | less meat, lower QL |
-| Hardy | 10 | +25% health | ×1.1 |
+| Hardy | 20 | +20% defense | ×1.1 |
 | Wary | 8 | +20% defense | ×1.1 |
 | Frenzied | 6 | +20% swing speed, −15% defense | ×1.2 |
-| Sickly | 3 | −20% everything | half |
+| Sickly | 15 | −20% damage, −10% defense | ×0.9 |
 | Old | 2 | +10% everything | better hide and bone QL |
 | Alpha | 1 | +50% everything | double, plus a rare drop chance |
 

@@ -87,7 +87,11 @@ pub fn paint(
         };
         let w = (long + before + 2 * S3) / 2 * 2;
         // It comes in from the right, and goes quiet as it ends.
-        let slid = SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE);
+        let slid = if look.is_still() {
+            0
+        } else {
+            SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE)
+        };
         let at = Rect::new(r.x + r.w - w + slid, y, w, STEP - S1);
         kit.fill(Rect::new(at.x + 4, at.y + 4, at.w, at.h), Ink::Shade);
         kit.fill(at, Ink::Panel);

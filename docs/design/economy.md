@@ -48,17 +48,18 @@ Income targets [tune]:
 price = base value of the item
       × QL factor
       × rarity factor
+      × 40%, the Trader's share
 ```
 
-| QL | 1 | 10 | 20 | 30 | 50 | 70 | 80 | 90 | 95 | 100 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| QL factor [tune] | ×0.1 | ×0.2 | ×0.35 | ×0.55 | ×1.0 | ×1.8 | ×2.5 | ×3.5 | ×4.5 | ×6 |
+| QL | 1 | 10 | 20 | 30 | 50 | 70 | 80 | 90 | 100 |
+|---|---|---|---|---|---|---|---|---|---|
+| QL factor [tune] | ×0.12 | ×0.28 | ×0.46 | ×0.64 | ×1.0 | ×2.2 | ×2.8 | ×3.4 | ×4.0 |
 
 Rarity: rare ×2, supreme ×5, fantastic ×20. Base values are written at QL 50
 (a birch log 2c, an iron lump 15c, a hatchet 1s 20c [tune]).
 
 So **raising QL pays more than making more**: one QL 90 hatchet is worth
-about 10 QL 20 ones. That is pillar 1 in the economy.
+about 7 QL 20 ones. That is pillar 1 in the economy.
 
 ## 3. The bank
 
@@ -66,18 +67,23 @@ about 10 QL 20 ones. That is pillar 1 in the economy.
 |---|---|
 | Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
 | Start | **64 slots** |
-| Buy more | +8 slots from the Trader, **10s** for the first, ×1.5 each time, up to 25 times (264) |
+| Buy more | +8 slots from the Trader, **20s** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops, nor does food |
 
-Bank tools (meeting what Melvor Idle 2 added, from day one):
+Built: search, tabs by kind, lock, sell one or all, sell worse. Planned:
+sorting, tabs of the player's own, placeholders, filters by quality and
+rarity, splitting a stack, links to the Almanac.
+
+The whole list of bank tools (meeting what Melvor Idle 2 added):
 
 - **Search**, **sort** (by default order, value, QL, name), **tag tabs**
   (named by the player, with an icon), **placeholders** (an empty slot
   keeps its place).
 - **Filters** by group (wood, metal...), by QL band, by rarity.
-- **Lock** an item so it can't be sold or used up.
+- **Lock** an item so it can't be sold or used up: no work, upgrade or meal by
+  itself takes from it, and what lacks it says that it is locked.
 - **Sell below QL...**: sell every unit of an item under a QL line in one go
   (respecting locks).
 - **Split stack** at a QL line (see `quality.md` §4).
@@ -113,24 +119,24 @@ about 700 foods, and the bank opened with 32 slots then.
 
 Always available from the Shop row in the sidebar.
 
-**Buys**: anything not locked, at the full price above. Bulk sell with a
+**Buys**: anything not locked, at 40% of its value above. Bulk sell with a
 quantity box, "all", "all but 1".
 
-**Gives away** a crude tool of each kind that work needs (hatchet, pickaxe,
-hammer, carving knife, saw...), a crude sword and a crude shield, all QL 5, free, worth nothing when sold, and
+**Gives away** a basic tool of each kind that work needs (hatchet, pickaxe,
+hammer, carving knife, saw...), a basic sword and a basic shield, all QL 5, free, worth nothing when sold, and
 shown only to a player with nothing of that kind, so no one is stranded
 without a tool. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
 (the sword and the shield: ticket 0219).
 Nick's words: "just make them uniform across the board in QL and being free".
 
-**Sells** (at 2× value):
+**Sells** (at the prices in `shops.ron`):
 
 | Stock | Notes |
 |---|---|
-| What upgrading uses | animal fat at QL 20; a crude file for nothing |
-| Basic supplies | salt, string, nails (until you make your own), seeds for the first crops |
+| What upgrading uses | animal fat at QL 20; a basic file for nothing |
+| Kitchen foods | milk, fowl, mutton, pepper, raisins, ginger, cinnamon, sugar, lemon and eggs, at QL 40 |
 | Bank slots | as above |
-| Plain gear | cloth hood, cloth shirt (the slice has no armour crafting) |
+| Planned | seeds for the first crops |
 
 **The travelling merchant** [tune]: once per game day a cart brings **3
 special offers**: a tool or weapon at QL 40-60, a rare ingredient or seed, a

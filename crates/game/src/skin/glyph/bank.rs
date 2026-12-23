@@ -87,7 +87,7 @@ pub fn paint(
     for n in first..first + shown {
         let at = layout.slot(i32::try_from(n - first).unwrap_or(0)).px();
         let at = Rect::new(at.x, at.y, TRAY, TRAY);
-        match view.slots.get(n) {
+        match u16::try_from(n).ok().and_then(|n| view.slot(n)) {
             Some(slot) => {
                 paint_slot(&mut kit, slot, at);
                 let item = u32::try_from(n).unwrap_or(u32::MAX);

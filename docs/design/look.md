@@ -233,8 +233,12 @@ leaves its window. `bash scripts/gallery.sh <folder> motions-gathering
 motions-more motions-tall motions-bench upgrade-steps` shows them all.
 
 To come with the pages: the lamp fading in and out, the level struck like a
-stamp with sparks, a bar that cools when an attempt fails, and a setting
-that stills all of it.
+stamp with sparks, a bar that cools when an attempt fails.
+
+**Less movement**, a switch in Settings, stills all of it: the lights, the
+tools at work, the embers and the title's place show one moment, a fight's
+portraits stay where they are, and a notice is there at once. Bars and
+numbers still move (`Look::still`, ticket 0422).
 
 ## Originality
 

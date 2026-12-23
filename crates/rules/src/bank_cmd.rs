@@ -18,7 +18,7 @@ use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, World};
+use crate::state::{Activity, Rarity, World};
 use crate::units::{Coins, Ql, apply_mults};
 
 /// What the player asks of the bank.
@@ -187,7 +187,8 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 }
 
 /// Sells everything of `item` (or every item) below `below` that may be
-/// sold; refused when that is nothing.
+/// sold, but never a rare find: those are sold by themselves, one question
+/// each. Refused when that is nothing.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -202,15 +203,15 @@ fn sell_below(
     let mut what: Vec<Holding> = bank
         .stacks
         .iter()
-        .filter(|(k, s)| of_item(k.item) && !s.locked && s.count > 0 && s.ql() < below)
+        .filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common)
+        .filter(|(_, s)| !s.locked && s.count > 0 && s.ql() < below)
         .map(|(k, _)| Holding::Stack(*k))
         .collect();
     what.extend(
         bank.instances
             .iter()
-            .filter(|(id, i)| {
-                of_item(i.item) && !i.locked && i.best < below && !in_use(&sim.world, **id)
-            })
+            .filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common)
+            .filter(|(id, i)| !i.locked && i.best < below && !in_use(&sim.world, **id))
             .map(|(id, _)| Holding::Instance(*id)),
     );
     if what.is_empty() {
@@ -237,7 +238,7 @@ mod tests {
     use super::*;
     use crate::content::fixtures;
     use crate::event::VecSink;
-    use crate::state::{Instance, Rarity, StackKey};
+    use crate::state::{Instance, StackKey};
     use shuyi_core::TurnRules;
 
     fn sim() -> Sim {
@@ -409,7 +410,9 @@ mod tests {
         let log = item(&sim, "log_birch");
         let oak = item(&sim, "log_oak");
         sim.world.bank.slots = 10;
-        let low = sim.world.bank.put(log, Rarity::Rare, 2, Ql(200_000));
+        sim.world.bank.splits.insert(log, Ql(300_000));
+        let low = sim.world.bank.put(log, Rarity::Common, 2, Ql(200_000));
+        let rare = sim.world.bank.put(log, Rarity::Rare, 2, Ql(200_000));
         let high = sim.world.bank.put(log, Rarity::Common, 3, Ql(400_000));
         let other = sim.world.bank.put(oak, Rarity::Common, 3, Ql(100_000));
         let events = run(
@@ -431,6 +434,7 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert_eq!(sim.world.bank.count(low), 0);
         assert_eq!(sim.world.bank.count(high), 3, "at the line: kept");
+        assert_eq!(sim.world.bank.count(rare), 2, "a rare find: kept");
         assert_eq!(sim.world.bank.count(other), 3, "another item: kept");
         // Every item: the tools at QL 20 and the oak go.
         run(

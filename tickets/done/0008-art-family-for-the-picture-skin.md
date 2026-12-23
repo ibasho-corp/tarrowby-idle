@@ -5,17 +5,15 @@ type: design-decision
 milestone: M1 Vertical slice
 model: fable-5.2 / gpt-6-astra
 effort: medium
-status: todo
+status: done
 blocked_by: []
 nick_input: decision
-completed:
+completed: 2026-12-21
 ---
 
 # 0008 — The art family for the picture skin
 
 ## Context
-
-**Time-sensitive: the recommended bundle's sale ends 2026-12-21 02:59 UTC.**
 
 Nick asked for bought itch.io packs (his library or bundles on a big sale
 with broad coverage). The game paints with a glyph skin now; the picture
@@ -79,7 +77,7 @@ Estimated size: about 50 changed lines.
 
 ## Acceptance criteria
 
-- [ ] `docs/design/ui.md` records the art family as decided.
+- [x] `docs/design/ui.md` records the art family as decided.
 - [ ] The GDD part this changes is updated (`private/docs/gdd/`, AGENTS.md rule 11), or the ticket changes no game system.
 - [ ] All gates in the `run-gates` skill pass.
 
@@ -89,4 +87,13 @@ Estimated size: about 50 changed lines.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+Decided: A, Clockwork Raven's Raven Fantasy Icons. Nick bought the collection
+before its sale ended, and ticket 0502 put it in the game; the pack is in
+`THIRD_PARTY_ASSETS.md` and the credits. Recorded in `docs/design/ui.md` and
+`docs/design/open-questions.md` (Q1) with ticket 0523.
+
+GDD: part 06 updated.
+
+### For the next playtest
+
+Nothing for the playtest: a decision.

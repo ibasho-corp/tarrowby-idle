@@ -21,12 +21,14 @@ balance bots measure.
 | What you have | Proposed |
 |---|---|
 | Place | a clearing at the edge of a wood, with a stream (water is free) |
-| Stations, already built | a campfire, a small forge with an anvil, a cooking pot |
-| Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, file |
+| Stations, already built | a campfire, a small forge with an anvil |
+| Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, file, shovel, sickle, fishing rod, frying pan, cooking pot, quern |
+| In hand, QL 10 | a shortsword and a wooden buckler |
+| Materials | ten birch logs |
 | Coins | 50s |
 | Bank | 64 slots |
-| Talent | one permanent Talent in a random skill |
-| Skills | 1.0 everywhere; characteristics 10 |
+| Talent | none yet (planned: one permanent Talent in a random skill) |
+| Skills | Woodcutting and Mining 4.93, Carpentry 4.97, Smithing and Blacksmithing 2.98, Axes 1.7, so the first work of each opens something; 1.0 elsewhere; characteristics 10 |
 
 A small **guide**, a slip of vellum at the foot of the sidebar, suggests the
 next step until the player puts it away. It never blocks anything. A click
@@ -39,7 +41,7 @@ from what the world has done:
 | Room | the first extra bank slots |
 | A fight | the first kill |
 | What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
-| Away | leave work running and close the game |
+| The level upgrading needs | more iron · 3 lumps · Blacksmithing 5; the note says that work runs while the player is away |
 | At Blacksmithing 5 | a first pass of upgrading a tool (0221), after which the guide is done |
 
 A step whose goods ran out is asked again; a chain done is not. The first
@@ -51,13 +53,13 @@ minutes by the guide and finds something new in every one of them.
 
 | Minute | What happens | Why it matters |
 |---|---|---|
-| 0 | New game lands on **Woodcutting**. "Fell a young birch": 6 s, about 55%, QL 6-10 | the card shows chance, pips, time and QL from the first second |
+| 0 | New game lands on **Woodcutting**. "Fell a birch": 5 s, about 55%, QL 6-10 | the card shows chance, time, QL and Skill / hr from the first second |
 | 1-3 | Gain pop-ups on every attempt; Woodcutting crosses **2.000000**, a flash and a toast | the decimal skill and the whole-number moment |
 | 3 | You have logs: **Carpentry** appears. Carve shafts and kindling with the carving knife | a page appears because you can use it |
 | 4 | **Firemaking** appears: light the forge with kindling and a log (hot for 20 minutes) | Wurm's "the forge must be hot" rule, a light upkeep |
 | 5-7 | **Mining**: rock shards, then iron ore (needs 3) | the second resource |
 | 8 | **Smithing**: smelt iron ore into lumps (QL 8-12) | refining; QL carries from ore to lump |
-| 10 | The guide shows **work orders**: "mine 20 iron ore, then smelt it all" | the game keeps going without you |
+| 10 | *Planned:* the guide shows **work orders**: "mine 20 iron ore, then smelt it all" | the game keeps going without you |
 
 At 10 minutes: Woodcutting about 3, Mining 2, Carpentry 2, Firemaking 2,
 Smithing 1.5. [tune]
@@ -67,19 +69,19 @@ Smithing 1.5. [tune]
 | Around | Beat |
 |---|---|
 | 15 min | Smith iron nails; sell a batch to the Trader for your first coins |
-| 20 min | **Combat** appears: large rats at the Woodland Edge. Your hatchet is your weapon. First kill gives meat and a pelt |
+| 20 min | **Combat** appears: barn rats at the treeline. The shortsword and the buckler you start with are your arms. First kill gives meat and a pelt |
 | 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
 | 35 min | The **Upgrade** tab opens (Blacksmithing 5). A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
-| 50 min | Buy the first bank expansion (10s) or save for a better saw |
+| 50 min | Buy the first bank expansion (20s) or save for a better saw |
 | 60 min | A **Spark** may have opened (one every ~3 hours of work); the guide explains it the first time |
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,
 Blacksmithing ~7, Carpentry ~6, Firemaking ~5, Fighting ~4, Foraging ~4,
 Hot food ~3; the tool skills Axes, Pickaxe, Hammer and Saw 3-5;
-characteristics 19.6.
+characteristics a little over 10.
 
 ## 4. The first day
 
@@ -103,7 +105,7 @@ characteristics 19.6.
 | 3-4 | **Meditation 15**: choose a path. The first level comes 12 hours later |
 | 3-5 | The **notice board**: contracts at a minimum QL push you past "good enough". Fen and Riverbank opens (Fighting 25) |
 | 5-7 | **Faith 30**: the first real fork. Ordain (enchants, but no more improving) or stay a layperson who improves |
-| 7 | Main skill about **50**, a few others 30-40, Fighting about 30; characteristics about **25**; tools at QL 40-50; a supreme is likely by now |
+| 7 | Main skill about **50**, a few others 30-40, Fighting about 30; characteristics about **15**; tools at QL 40-50; a supreme is likely by now |
 
 ## 6. The long arc
 
@@ -130,15 +132,15 @@ The first playable build proves the core loop end to end.
 
 | Area | Content |
 |---|---|
-| Skills with actions (8) | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Blacksmithing, Hot food cooking, Fighting |
-| Skills that rise passively (11, and the 7 characteristics) | Smithing, Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw |
-| Pages | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character; Arms and Tools as read-only sheets; Bank, Shop, Log, Settings |
-| Content | 3 trees (birch, pine, oak) in 3 ages; rock and 3 ores (iron, copper, tin); planks, shafts, handles, a crate and a stool; smelting 3 metals, nails, 4 tool heads, 4 assembled tools; metal improving; 12 hot-food recipes; Woodland Edge with 4 creatures (Normal mode, fixed drops); the Trader |
-| Systems | QL everywhere, tool wear, Familiarity, work orders (3 slots), the save, time away with the summary card |
-| Look | the glyph look (no bought art yet), the palette and frames of `ui.md` |
+| Skills with actions | Woodcutting, Mining, Digging, Fishing, Foraging, Herb picking, Carpentry, Smithing, Blacksmithing, Hot food, Baking, Beverages, Dairy, Milling, Fighting |
+| Skills that rise passively (and the 7 characteristics) | Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw and the other tools' |
+| Pages | Woodcutting, Mining, Digging, Fishing, Foraging, Carpentry, Smithing, Cooking, Combat, Character; the Arms and Tools sheets; Bank, Pantry, Shop, Log, Settings |
+| Content | 3 trees (birch, pine, oak); rock and 3 ores (iron, copper, tin); planks, shafts, handles, crates, shields and a bed; smelting 3 metals, nails, tool heads and blades, tools fitted together; upgrading metal and wood; 703 cooking recipes, 623 of them to find; the treeline with 4 creatures (Normal mode, fixed drops); the Trader |
+| Systems | QL everywhere, tool wear, upgrading, Familiarity, meals, Rested (with a bed), the save, time away with the summary card |
+| Look | the picture look of `look.md` with the bought icons, music and sound |
 
-**Not in it:** projects (stations are given), Rested (no bed yet), Sparks
-and rarity, faith, meditation, farming, the ranch, armour, the notice board.
+**Not in it:** projects (stations are given), Firemaking, work orders,
+Sparks and rarity, faith, meditation, farming, the ranch, armour, the notice board.
 
 **Done when** (the bots measure these on the slice) [tune]:
 

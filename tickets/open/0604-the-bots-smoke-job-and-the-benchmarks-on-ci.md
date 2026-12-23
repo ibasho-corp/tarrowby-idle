@@ -33,7 +33,9 @@ None.
 - A job in `ci.yml` that plays the balance example with `--tries 2 --days
   2` and fails when it can't run (a missed target still fails nothing).
 - The engine's bench scenarios for a day away gathering, a day away
-  fighting, an idle frame and a full save.
+  fighting, the longest absence that counts (a character at 100), an idle
+  frame, a frame of a long recipe list with a search and with *Can make*, a
+  full pantry, and a full save.
 - The same work measured in the web build, and the size of its catch-up
   slice noted in `architecture.md`.
 

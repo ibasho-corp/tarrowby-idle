@@ -290,6 +290,7 @@ and its workflows' artifacts, are anyone's.
   (git-ignored) at the commit `private.rev` names. Its `files/` holds
   files at the path they have in `crates/game/files/`
   (`private/files/sprites/hero.png` ↔ `crates/game/files/sprites/hero.png`);
+  its `music/` the tracks, copied to `music/` here and never embedded (ADR-0014);
   its `docs/` the design documents (the GDD in `docs/gdd/`) and research
   notes, which no build reads; `--library` brings `library/` too, the
   bought packs as they came.
@@ -349,7 +350,9 @@ and its workflows' artifacts, are anyone's.
 | `docs/design/` | Nick's game-design decisions (filled by `00xx` tickets) |
 | `LICENSE`, `THIRD_PARTY_ASSETS.md` | Proprietary source-available license; registry of shipped third-party assets |
 | `.claude/skills/`, `.agents/skills/` | Skills, and their Codex loaders (`scripts/sync-agent-skills.ps1`) |
-| `crates/game/` | The game: its files, screens, look and tools; `crates/rules/` will hold the pure rules |
+| `crates/game/`, `crates/rules/` | The game: its files, screens, look and tools; and its pure rules |
+| `docs/architecture.md`, `docs/plan/` | How the game is built; the build plan |
+| `balance/`, `play.ron`, `engine-notes.md` | The bots' targets; the scenarios; what the engine lacks |
 | `scripts/gallery.sh` | `bash scripts/gallery.sh <folder>` draws every page and state of the game, to look at (never into this repository) |
 | `shuyi.ron` | The project file of `cargo shuyi <command>` |
 | `private/` | **Git-ignored**: the private repository's checkout (above) |

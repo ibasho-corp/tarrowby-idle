@@ -2,9 +2,10 @@ Music
 =====
 
 The music in the folder `music/` is by the musicians below, each under the
-licence named. Changes: each loop was brought to one loudness with the others
-and saved as Ogg Vorbis; two of them fade for 4 ms at each end. The musicians
-do not endorse this game or its use of their work.
+licence named. Changes: each was brought to one loudness with the others and
+saved as Ogg Vorbis; four were cut to the part that sounds, and seven fade for
+4 ms at each end. The musicians do not endorse this game or its use of their
+work.
 
 "Snowland Town" by Matthew Pablo, www.matthewpablo.com
   music/work_snowland.ogg, from
@@ -42,5 +43,29 @@ do not endorse this game or its use of their work.
 "Determined Pursuit (epic orchestra loop)" by Emma_MA
   music/fight_determined_pursuit.ogg, from
   https://opengameart.org/content/determined-pursuit-epic-orchestra-loop
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Medieval: Market Day" by RandomMind
+  music/work_market_day.ogg, from
+  https://opengameart.org/content/medieval-market-day
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Medieval: Rejoicing" by RandomMind
+  music/home_rejoicing.ogg, from
+  https://opengameart.org/content/medieval-rejoicing
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Medieval: Battle" by RandomMind
+  music/fight_battle.ogg, from
+  https://opengameart.org/content/medieval-battle
+  Dedicated to the public domain under CC0 1.0:
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+"Battle Theme A" by cynicmusic (The Cynic Project), cynicmusic.com, pixelsphere.org
+  music/fight_battle_theme.ogg, from
+  https://opengameart.org/content/battle-theme-a
   Dedicated to the public domain under CC0 1.0:
   https://creativecommons.org/publicdomain/zero/1.0/

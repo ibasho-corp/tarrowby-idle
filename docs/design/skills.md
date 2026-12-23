@@ -57,8 +57,8 @@ gain = base gain of the action
      × chance factor           (best at a 50% success chance; see below)
      × headroom                (shrinks as the skill nears 100)
      × success or failure      (a failure gives half by default; some skills none)
-     × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +5%,
-                                tired ×0.5, rare work ×2/×5/×50 ...)
+     × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +10%,
+                                rare work ×2/×5/×50 ...)
 capped at +1.000000 per attempt
 ```
 
@@ -72,9 +72,8 @@ capped at +1.000000 per attempt
 
 This comes straight from Wurm (gain peaks near a 50% chance). It means the
 newest unlocked action is **not always the best one to train on**. Each
-action card shows a **gain rating of 1 to 5 pips** combining the chance
-factor and headroom, so the player can see where the sweet spot is without
-doing maths.
+action card shows **Skill / hr**. It already counts the chance factor and the
+headroom, so the best action to train on is the one with the highest number.
 
 Because gain is linear in attempt length, a faster tool does not raise skill
 per hour; it raises **items per hour**. Every card shows both.
@@ -131,8 +130,8 @@ helpers:
 | Parent skill | + parent ÷ 10 (Smithing 30 gives Blacksmithing +3) |
 | Tool skill | + tool skill ÷ 10 (Hammer 20 gives +2) |
 | Tool quality | from +0 (QL 0) to about +10 (QL 100) [tune] |
-| Linked characteristic | 0 at 20, about +2 at 50, about +5 at 100 [tune] |
-| Familiarity with this action | up to +2 at Familiarity 100 |
+| Linked characteristic | 0 at 10, +2 at 40, +5 at 100 [tune] |
+| Familiarity with this action | up to +5 at Familiarity 100 |
 | Rarity, enchants, stations | small, each shown in the breakdown |
 
 The breakdown tooltip lists each line, so "why is my chance 62%?" always has
@@ -153,20 +152,21 @@ Proposed ladder shape for every skill:
   weapon skill 50), a **project** (a bed at Joinery 20), an
   **enchant** (by Channeling), a **meditation path level**.
 
-Example ladders [tune; tree and ore difficulties are [verify]]:
+Example ladders [tune; tree and ore difficulties are [verify]]. What is in the
+game is in bold, at its own level; the rest is proposed:
 
 | Woodcutting | Needs | Mining | Needs | Blacksmithing | Needs |
 |---|---|---|---|---|---|
-| Birch (young, mature) | 1 | Rock (shards) | 1 | Iron nails | 1 |
-| Pine | 5 | Iron ore | 3 | Iron ribbon | 3 |
-| Linden | 10 | Copper ore | 10 | Pickaxe blade | 5 |
-| Old trees of any species | +15 over the species | Tin ore | 15 | Hammer head | 8 |
-| Oak | 20 | Sandstone | 15 | Saw blade | 10 |
-| Cedar | 30 | Marble | 20 | Shovel blade | 12 |
-| Maple | 40 | Zinc ore | 25 | Hatchet head | 15 |
-| Chestnut | 50 | Lead ore | 30 | Frying pan | 20 |
-| Walnut | 60 | Rock salt | 35 | Needle | 25 |
-| Very old trees | +30 over the species | Silver ore | 40 | Lock and key parts | 30 |
+| **Birch** | 1 | **Rock** (shards) | 1 | **Iron nails, hammer head** | 1 |
+| **Pine** | 5 | **Iron ore** | 1 | **Knife blade** | 3 |
+| Linden | 10 | **Tin ore** | 5 | **Saw blade** | 4 |
+| **Oak** | 15 | **Copper ore** | 8 | **Hatchet head, file** | 5 |
+| Old trees of any species | +15 over the species | Sandstone | 15 | **Sword blade, frying pan** | 6 |
+| Cedar | 30 | Marble | 20 | **Sickle blade** | 7 |
+| Maple | 40 | Zinc ore | 25 | **Pickaxe head** | 8 |
+| Chestnut | 50 | Lead ore | 30 | **Shovel blade** | 10 |
+| Walnut | 60 | Rock salt | 35 | **Fishing spear** | 12 |
+| Very old trees | +30 over the species | Silver ore | 40 | **Cooking pot** | 14 |
 | | | Gold ore | 50 | Anvil (a project) | 40 |
 | | | The three star metals (ours) | 70 / 80 / 90 | Large anvil | 60 |
 
@@ -261,7 +261,7 @@ Tool skills (Hammer, Saw, Pickaxe, Shovel, Rake, Scythe, Sickle, Stone
 chisel, the knives, a weapon's skill when it is used as a tool) have
 **no page of their own**. They:
 
-- rise on every action that uses the tool (about **30%** of that action's
+- rise on every action that uses the tool (**50%** of that action's
   gain [tune]),
 - add tool skill ÷ 10 to that action's effective skill,
 - are listed on the **Tools** page and in the tool's tooltip.
@@ -306,14 +306,12 @@ per-action mastery, but **never spent and never pooled**.
 
 | Familiarity | Completions needed (total) | What it gives [tune] |
 |---|---|---|
-| 1 | 10 | |
-| 10 | 250 | +0.2 effective skill, −1% time |
-| 25 | 1,500 | +0.5, −2.5%, the produced-QL range narrows upward a little |
-| 50 | 6,000 | +1, −5%, 5% chance to keep one input |
-| 75 | 14,000 | +1.5, −7.5% |
-| 100 | 25,000 | +2, −10%, 10% chance to keep one input, a gold edge on the card |
+| 20 | 100 | +1 effective skill, −2% time, the lowest QL made a little higher |
+| 60 | 1,000 | +3, −6% |
+| 100 | 5,000 | +5, −10%, QL from 80% of the best up (60% at first) |
 
-At ~5 s an attempt, Familiarity 100 is about 35 hours on one action.
+At ~5 s an attempt, Familiarity 100 is about 7 hours on one action. Planned:
+a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 

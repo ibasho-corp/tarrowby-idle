@@ -1,7 +1,6 @@
 // Combat's numbers (`CombatTuning`): the skills a swing trains, the
 // character's defense, crits, the flee line, death (D04: gear wears, nothing is lost)
-// and drops. Invented stand-ins, not the game's balance: the private
-// overlay and the balance bots hold the tuned ones.
+// and drops. The game's own numbers; no private file replaces them today.
 (tuning: [Combat((
     // Every swing trains the weapon's skill, Normal fighting and, through
     // it, Fighting; Fighting / 10 helps every check.

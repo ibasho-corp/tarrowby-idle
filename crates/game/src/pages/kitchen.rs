@@ -18,6 +18,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::search::SearchBox;
+use super::standing::Kept;
 use super::{
     Place, action_icon, action_name, any_of, item_name, refusal_text, running, source, workbench,
 };
@@ -47,9 +48,43 @@ pub struct KitchenUi {
     /// Whether the slots or the vessel changed since the last Cook: what it
     /// made isn't of these ingredients.
     pub moved: bool,
+    /// What the slots come to, kept while nothing it rests on changes.
+    looked: Kept<Asked, Looked>,
+}
+
+/// What the player asks the slots: the vessel picked, the one the last dish
+/// stays in, and what is in them.
+type Asked = (Option<usize>, Option<usize>, Vec<ItemId>);
+
+/// What the slots come to ([`chosen`]), and every item that goes in a dish
+/// to find.
+#[derive(Clone, Debug)]
+struct Looked {
+    at: usize,
+    vessel: Vessel,
+    tasted: Tasted,
+    wanted: BTreeSet<ItemId>,
+}
+
+impl Looked {
+    /// What `ui` asks comes to in `sim`'s world.
+    fn at(sim: &Sim, ui: &KitchenUi) -> Looked {
+        let (at, vessel, tasted) = chosen(sim, ui);
+        Looked {
+            at,
+            vessel,
+            tasted,
+            wanted: kitchen::wanted_items(sim),
+        }
+    }
 }
 
 impl KitchenUi {
+    /// What it asks.
+    fn asked(&self) -> Asked {
+        (self.vessel, self.stays, self.slots.clone())
+    }
+
     /// The slots or the vessel change: what was cooked is of other
     /// ingredients.
     fn change(&mut self) {
@@ -331,9 +366,13 @@ fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
     }
 }
 
-/// Before the page is built: what has run out leaves its slot.
+/// Before the page is built: what has run out leaves its slot, and what the
+/// rest come to is worked out if anything it rests on changed.
 pub fn settle(sim: &Sim, ui: &mut KitchenUi) {
     ui.slots.retain(|&item| sim.world.bank.owns(item));
+    let mut looked = std::mem::take(&mut ui.looked);
+    looked.keep(ui.asked(), sim, || Looked::at(sim, ui));
+    ui.looked = looked;
 }
 
 /// How many of `item` the player holds.
@@ -377,7 +416,7 @@ fn asked(sim: &Sim, input: &Input, text: &Text<'_>) -> String {
 fn trays(
     sim: &Sim,
     search: &SearchBox,
-    tasted: &Tasted,
+    (tasted, wanted): (&Tasted, &BTreeSet<ItemId>),
     slots: &[ItemId],
     text: &Text<'_>,
     fmt: &Fmt,
@@ -398,9 +437,9 @@ fn trays(
         query.split_whitespace().all(|word| line.contains(word))
     };
     // What is in a slot stays, though it goes in nothing else.
-    let mut items = kitchen::wanted_items(sim);
-    items.extend(slots);
-    let held = items.into_iter().filter(|&i| sim.world.bank.owns(i));
+    let extra = slots.iter().filter(|item| !wanted.contains(item));
+    let items = wanted.iter().chain(extra).copied();
+    let held = items.filter(|&i| sim.world.bank.owns(i));
     let trays = held.map(|item| {
         let mut tray = tray(sim, item, text, fmt);
         tray.used = slots.contains(&item);
@@ -476,8 +515,17 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> KitchenView {
     let (ctx, fmt) = (text.ctx(), Fmt::of(text.ctx()));
     let content = &sim.content;
     let slots = &ui.kitchen.slots;
-    let (at, vessel, tasted) = chosen(sim, &ui.kitchen);
-    let trays = trays(sim, &ui.bench.search, &tasted, slots, text, &fmt);
+    let kept = ui.kitchen.looked.get(&ui.kitchen.asked(), sim);
+    let live;
+    let looked = if let Some(looked) = kept {
+        looked
+    } else {
+        live = Looked::at(sim, &ui.kitchen);
+        &live
+    };
+    let (at, vessel, tasted) = (looked.at, looked.vessel, &looked.tasted);
+    let known = (tasted, &looked.wanted);
+    let trays = trays(sim, &ui.bench.search, known, slots, text, &fmt);
     let (known, all) = kitchen::found(content, &sim.world, page);
     let mut tabs = super::tab_views(page, &super::tabs(sim, page), usize::MAX, text);
     tabs.push(tab_view(text, true));
@@ -535,7 +583,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> KitchenView {
         }),
         ..KitchenView::default()
     };
-    tell(&mut view, sim, page, &ui.kitchen, &tasted, vessel, text);
+    tell(&mut view, sim, page, &ui.kitchen, tasted, vessel, text);
     if known == all && view.outcome == Outcome::Nothing {
         view.says = text.get("kitchen.all");
         view.more = String::new();

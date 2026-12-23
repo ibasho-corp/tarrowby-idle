@@ -181,7 +181,7 @@ fn slots_fill_empty_and_let_go_of_what_ran_out() {
     }
     assert_eq!(slots(&mut h), ["Trout", "Sage", "Dill"]);
     let view = kitchen(&mut h);
-    assert_eq!(view.says, "These don't make a new dish together");
+    assert_eq!(view.says, "These don't make a new dish");
     assert!(view.ghost.is_none() && !view.main.enabled);
     // Clicked again, or in its slot, it comes out.
     tray(&mut h, "Sage");
@@ -491,11 +491,11 @@ fn a_hint_for_what_is_not_there_says_where_to_get_it() {
     tray(&mut h, "Onion");
     let other = kitchen(&mut h);
     assert_eq!(other.says, "Try adding any vegetable");
-    assert_eq!(other.more, "You need a different one. Get it from Shop");
+    assert_eq!(other.more, "You need another kind. Get it from Shop");
     // A pan gone says so in short, and in full under the pointer.
     h.show_debug("cheat_sell_tools");
     h.steps(1);
     let pan = kitchen(&mut h).vessels[0].clone();
-    assert_eq!(pan.note, "you have none");
-    assert_eq!(pan.why.as_deref(), Some("Needs a tool: Pan"));
+    assert_eq!(pan.note, "You have none");
+    assert_eq!(pan.why.as_deref(), Some("Needs pan"));
 }

@@ -288,7 +288,7 @@ fn get(p: &mut Player, id: &str, count: u64) {
             let name = &p.sim().content.text[&format!("item.{item}")];
             // A crate takes any plank: birch will do.
             let any = *item == "plank_birch" && said.contains("plank");
-            any || said.contains(name.as_str())
+            any || said.contains(&name.to_lowercase())
         });
         let (missing, _) = missing.unwrap_or_else(|| panic!("{id}: {said}"));
         get(p, missing, 6);

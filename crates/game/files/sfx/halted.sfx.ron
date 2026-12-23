@@ -1,0 +1,9 @@
+// Work stops by itself: a note that steps down, said twice.
+(
+    wave: Triangle,
+    hz: 392,
+    hold_ms: 90,
+    fade_ms: 320,
+    volume: 40,
+    step: (at_ms: 90, percent: 75),
+)

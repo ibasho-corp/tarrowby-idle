@@ -30,12 +30,19 @@ named in `audio.ron` must not break a build on the public files.
    silence. A test holds each track's length to `audio.ron` where the
    private files are.
 
+**Changed on 2026-12-22 (0520):** the tracks moved from `private/files/music/`
+to `private/music/`. What is in `files/` is put inside the program, so every
+build held the music twice. `cargo shuyi private-assets` (`copies`), the build
+and CI's `private-files` action each copy them to `music/`, which is where an
+export takes them from: its path must be `web.music`'s own, or a web export
+ends with "the package already holds" it.
+
 ## Consequences
 
 - A loose copy of the game's program with no `music/` beside it is silent
   but for its sounds: hand out exports, not `target/`.
-- The embedded copy is dead weight (8 MB) until the engine can play a track
-  from the bundle, or the build can leave a folder out of it.
+- An export made from a checkout that never ran `cargo shuyi private-assets`
+  or a build has no music: `music/` must be there first.
 - A new track is two pull requests: its file and script line in the private
   repository, then its cue, pool, credit and row here.
 

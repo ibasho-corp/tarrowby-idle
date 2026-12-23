@@ -6,16 +6,17 @@
 //! opens the game's menu ([`crate::shell::pause`]).
 
 use rules::content::kinds::action::ActionKind;
+use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::kitchen;
 use rules::state::{Activity, Work};
-use rules::{InstanceId, Sim};
+use rules::{InstanceId, Sim, SkillId};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
-use crate::pages::{food, item_name};
+use crate::pages::{food, item_in_line, tabs};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -144,14 +145,25 @@ pub struct HeaderView {
     pub rested: Option<RestedView>,
 }
 
-/// The header of `sim`'s world on page `page`.
-pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderView {
+/// The skill the tab `tab` of the page `def` is of: what its first work
+/// raises, or the page's own for a tab with no work of its own.
+fn skill_of(sim: &Sim, def: &PageDef, tab: u8) -> Option<SkillId> {
+    use PageLayout::{Cards, Kitchen, Workbench};
+    let work = matches!(def.layout, Cards | Workbench | Kitchen)
+        .then(|| tabs(sim, def))
+        .and_then(|tabs| tabs.get(usize::from(tab))?.1.first().copied())
+        .map(|action| sim.content.actions.get(action).skill);
+    work.or_else(|| def.hosts.first().copied())
+}
+
+/// The header of `sim`'s world on tab `tab` of page `page`.
+pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt) -> HeaderView {
     let world = &sim.world;
     let def = match page {
         PageRef::Page(id) => sim.content.pages.find(id).map(|(_, p)| p),
         _ => None,
     };
-    let skill = def.and_then(|p| p.hosts.first()).map(|&id| {
+    let skill = def.and_then(|p| skill_of(sim, p, tab)).map(|id| {
         let points = world.skill(id);
         let (whole, decimals) = fmt.skill_parts(i64::from(points.0));
         let def = sim.content.skills.get(id);
@@ -222,7 +234,7 @@ fn on_thing(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
     let ctx = text.ctx();
     let name = |id: InstanceId| {
         let held = sim.world.bank.instances.get(&id)?;
-        Some(item_name(content, held.item, text))
+        Some(item_in_line(content, held.item, text))
     };
     let upgrades = content.actions.get(work.action).kind == ActionKind::Improve;
     if work.timer.elapsed() < work.upkeep {
@@ -293,6 +305,23 @@ mod tests {
     use rules::units::{Coins, Pts};
 
     #[test]
+    fn a_tab_of_another_skill_shows_that_skill() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 3);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        for (page, tab, skill) in [
+            ("smithing", 0, "smithing"),
+            ("smithing", 1, "blacksmithing"),
+            ("woodcutting", 0, "woodcutting"),
+        ] {
+            let page = PageRef::Page(page.to_owned());
+            let shown = build(&sim, (&page, tab), &text, &fmt).skill;
+            assert_eq!(shown.map(|s| s.id).as_deref(), Some(skill));
+        }
+    }
+
+    #[test]
     fn the_header_shows_the_page_its_skill_the_coins_and_the_bank() {
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let mut sim = Sim::new(fixtures::tiny(), 3);
@@ -303,7 +332,7 @@ mod tests {
         let text = Text::over(&ctx, &sim.content.text);
         let fmt = Fmt::of(&ctx);
         let page = PageRef::Page("woodland".to_owned());
-        let view = build(&sim, &page, &text, &fmt);
+        let view = build(&sim, (&page, 0), &text, &fmt);
         assert_eq!(view.page, "woodland");
         assert_eq!(view.title, "Woodland");
         let skill = view.skill.unwrap_or_else(|| panic!("no skill"));
@@ -320,7 +349,7 @@ mod tests {
         assert!(view.bank_text.contains(&view.bank.1.to_string()));
         assert_eq!(view.active, None);
 
-        let bank = build(&sim, &PageRef::Bank, &text, &fmt);
+        let bank = build(&sim, (&PageRef::Bank, 0), &text, &fmt);
         assert_eq!(bank.skill, None);
         assert_eq!(bank.title, ctx.text("page.bank"));
         assert_eq!(bank.icon.id, "page.bank");

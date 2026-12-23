@@ -1,8 +1,8 @@
 # Tarrowby Idle
 
-A game on [Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine), made
-with `shuyi new`: a title with the game's name on it, its stages if it
-has any, and every gate and tool wired, ready for the rest.
+An idle game about a workshop: gathering, crafting, cooking and a little
+fighting, played with the mouse. Made on
+[Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine).
 
 ```
 cargo run -p tarrowby-idle       # run it
@@ -17,13 +17,16 @@ cargo shuyi web              # its web page, in dist/web/ (serve it over HTTP)
 | ---- | ---- |
 | `crates/game/src/lib.rs` | The game: its name, its files, its data type and its screens |
 | `crates/game/src/main.rs` | Runs it in a window |
-| `crates/game/build.rs` | Names the folders the program embeds: `files/`, and the private files' `private/files/` when it is there; and links the binary for the web: the page's JS plugins are left as imports (`cargo shuyi web`) |
-| `crates/game/src/title.rs` | The title, the first screen: Confirm starts the first stage |
-| `crates/game/src/stages.rs` | The stages, in order, and each one's part of the data (`stages/`) |
+| `crates/rules/` | The rules: pure, deterministic, no clock and no files |
+| `crates/game/build.rs` | Names the folders the program embeds: `files/`, and the private files' `private/files/` when it is there; copies the music to `music/`, where the game plays it from; and links the binary for the web: the page's JS plugins are left as imports (`cargo shuyi web`) |
+| `crates/game/src/title.rs` | The title, the first screen: Continue, New game, Quit |
+| `crates/game/src/shell/`, `pages/`, `skin/` | The game's one screen, its pages, and what paints them |
 | `crates/game/examples/tools.rs` | The program `cargo shuyi` runs the game's tools in |
-| `crates/game/files/` | Embedded: the keys, the palette, the English text and the font; a release export (`cargo shuyi export <target> --release`) ships them baked into `<package>.pack` beside the program |
+| `crates/game/files/` | Embedded: the content, the palette, the English text, the sounds and the fonts; a release export (`cargo shuyi export <target> --release`) ships them baked into `<package>.pack` beside the program |
 | `files-src/ter-u16n.bdf` | The font the atlas in `crates/game/files/font/` is made from (`cargo shuyi font-atlas`) |
 | `crates/game/tests/` | The game played through the engine's Harness, and through its tools |
+| `docs/`, `tickets/` | Design, architecture, decisions; the backlog |
+| `balance/`, `play.ron` | The pace the bots are held to; the game's scenarios |
 | `shuyi.ron` | The project file of the engine's tools |
 | `AGENTS.md` | How to work on the game, for people and agents |
 | `.claude/skills/` | The engine's skills for coding agents: how to do each kind of task on the game |
@@ -123,8 +126,10 @@ by this repository's release workflow.
 
 ## Art and licenses
 
-The font is Terminus Font 4.49.1, under the SIL Open Font License 1.1
-(`crates/game/files/font/Terminus-LICENSE.txt`); the atlas in
+The fonts are Terminus, Almendra and Lora, each under the SIL Open Font
+License 1.1 (their licences are beside them, in `crates/game/files/font/` and
+`crates/game/files/fonts/`); [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md)
+lists everything the game ships that others made. Terminus's atlas in
 `crates/game/files/font/` was made from `files-src/ter-u16n.bdf` by the
 engine's `font-atlas`. `cargo shuyi check` names a character of the text
 the atlas lacks, and `cargo shuyi font-atlas files-src/ter-u16n.bdf

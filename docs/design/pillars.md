@@ -78,7 +78,7 @@ The game runs while you're away and never punishes you for leaving.
 - Long waits are **"come back later" goals** (meditation levels, crop
   growth, prayers per day) that sit *beside* the main action, never in
   front of it.
-- Work orders (a short queue) mean the game doesn't stop just because the
+- Work orders (a short queue; planned, not built) mean the game doesn't stop just because the
   ore ran out.
 
 Test: a player who opens the game twice a day for five minutes should make

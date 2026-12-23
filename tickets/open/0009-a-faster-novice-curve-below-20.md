@@ -38,7 +38,7 @@ skill reaches about 10 in the first session.
 
 **B. A novice boost below 20 — like the source MMO's early fast gains**
 Skills below 20 rise about twice as fast, then fall onto the normal
-curve. Trying a new skill feels quick; 85 skills reach 20 easily.
+curve. Trying a new skill feels quick; 84 skills reach 20 easily.
 
 **C. Slow from the start — like the MMO's grind**
 Every point is earned; first sessions feel slow in an idle game.

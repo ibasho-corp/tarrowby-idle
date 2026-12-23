@@ -2,10 +2,13 @@
 
     python files-src/sfx/make.py <folder with both packs unpacked>
     python files-src/sfx/make.py own     only those made here, from noise
+    python files-src/sfx/make.py <folder> carve saw     only these
 
 Needs numpy and soundfile. Each sound of SOUNDS is a mix of parts: a file of a
 pack, how loud, how fast (0.9 is a little lower) and when it starts. All come
-out mono, trimmed, faded and as loud as each other, in crates/game/files/sfx.
+out mono, trimmed, faded and as loud as each other, in crates/game/files/sfx:
+by their plain level, or for those of HEARD, whose takes differ in brightness,
+by how loud an ear finds them.
 The water, the bellows, the file, the hiss and the cloth are made here, from
 noise. No part may ring
 with a note of its own but metal's: a note under a blow sounds like a horn.
@@ -20,6 +23,10 @@ import soundfile as sf
 SR = 44100
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "game", "files", "sfx")
 FILES = {}
+# Sounds whose takes are set to one loudness as heard, and that loudness in dB.
+HEARD, LOUD = ("carve", "saw", "pan", "knock"), -19
+# Sounds that start softly: cut mid-wave, a soft one begins with a tick.
+SOFT = ("dough", "rustle")
 
 
 def load(name):
@@ -41,6 +48,32 @@ def band(a, low, high):
     w, f = np.fft.rfft(a), np.fft.rfftfreq(len(a), 1 / SR)
     w *= 1 / (1 + (low / np.maximum(f, 1)) ** 4) / (1 + (f / high) ** 4)
     return np.fft.irfft(w, len(a))
+
+
+def heard(a):
+    """`a` as an ear weighs its pitches (the K-weighting of ITU-R BS.1770)."""
+    f = np.fft.rfftfreq(len(a) + SR, 1 / SR)
+    z = np.exp(-2j * np.pi * f / 48000)
+    shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z ** 2) / (1 - 1.69065929318241 * z + 0.73248077421585 * z ** 2)
+    low = (1 - z) ** 2 / (1 - 1.99004745483398 * z + 0.99007225036621 * z ** 2)
+    return np.fft.irfft(np.fft.rfft(a, len(a) + SR) * shelf * low, len(a) + SR)
+
+
+def loudest(a):
+    """The level of the loudest tenth of a second of `a`."""
+    k = SR // 10
+    return np.sqrt(np.convolve(a * a, np.ones(k) / k, "valid").max())
+
+
+def as_loud(a, db):
+    """`a` at `db` as heard, its peaks bent softly where they would pass 0.89."""
+    want = 10 ** ((db + 0.691) / 20)
+    for _ in range(40):
+        a = a * want / loudest(heard(a))
+        if np.abs(a).max() <= 0.89:
+            break
+        a = 0.85 * np.tanh(a / 0.85)
+    return a
 
 
 def water(seed, plop):
@@ -111,7 +144,8 @@ S["carve_2"] = 0.3, [("knifeSlice2", 1, 1.1, 0)]
 S["carve_3"] = 0.3, [("drawKnife3", 1, 1.2, 0)]
 for i in (1, 2, 3):
     S[f"anvil_{i}"] = 0.42, [(f"impactMetal_heavy_00{i}", 1, 0.95, 0), (f"impactPlate_light_00{i}", 0.35, 1.2, 0), (f"impactPlank_medium_00{i}", 0.3, 1, 0)]
-S["knock"] = 0.24, [("impactPlank_medium_001", 1, 1.1, 0), ("impactWood_medium_001", 0.4, 1, 0)]
+for i, v in enumerate((1.0, 1.1, 1.2), 1):
+    S[f"knock_{i}"] = 0.24, [("impactPlank_medium_001", 1, 1.1 * v, 0), ("impactWood_medium_001", 0.8, v, 0)]
 for i, g in enumerate((1, 2, 4), 1):
     S[f"dig_{i}"] = 0.42, [(f"footstep_snow_00{i}", 1, 0.85, 0), (f"impactSoft_medium_00{i}", 0.5, 1, 0.01), (f"footstep_grass_00{g}", 0.5, 0.8, 0.13)]
     S[f"rustle_{i}"] = 0.34, [(f"footstep_grass_00{g}", 1, 1.25, 0), (f"footstep_grass_00{(g + 2) % 5}", 0.6, 1.5, 0.09)]
@@ -125,7 +159,7 @@ for i in (1, 2, 3):
 
 
 def main():
-    own = sys.argv[1] == "own"
+    own, only = sys.argv[1] == "own", tuple(sys.argv[2:])
     for f in glob.glob(os.path.join(sys.argv[1], "**", "*.ogg"), recursive=True):
         FILES[os.path.basename(f)[:-4]] = f
     made = {}
@@ -142,15 +176,20 @@ def main():
             made[f"splash_{i}"] = water(i, plop)
         made[f"bellows_{i}"], made[f"file_{i}"], made[f"rub_{i}"] = breath(i), rasp(i), cloth(i)
     made["hiss_1"], made["hiss_2"] = hiss(1), hiss(2)
+    if only:
+        made = {name: a for name, a in made.items() if name.startswith(only)}
     for name, a in made.items():
         fade = np.ones(len(a))
         k = int(len(a) * 0.35)
         fade[-k:] = np.cos(np.linspace(0, np.pi / 2, k)) ** 2
+        if name.startswith(SOFT):
+            fade[:132] = np.linspace(0, 1, 132)
         a = band(a, 120 if name.startswith("pick") else 70, 9000) * fade
         # As loud as each other over their loudest tenth of a second.
-        k = SR // 10
-        rms = np.sqrt(np.convolve(a * a, np.ones(k) / k, "valid").max())
-        a = a * min(0.13 / rms, 0.89 / np.abs(a).max())
+        if name.startswith(HEARD):
+            a = as_loud(a, LOUD)
+        else:
+            a = a * min(0.13 / loudest(a), 0.89 / np.abs(a).max())
         sf.write(os.path.join(OUT, name + ".ogg"), a, SR, format="OGG", subtype="VORBIS")
     print(len(made), "sounds")
 

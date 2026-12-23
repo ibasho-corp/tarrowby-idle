@@ -73,7 +73,7 @@ are not.
 | Deities | Fo, Magranon, Vynora, Libila, and the demigods and ascended | **Tavra, Sevrine, Oskeld, Vosk** (no one-to-one mapping: two light, one neutral, one dark) |
 | Divine places and events | Valrei, Altar of Three, Bone Altar, Hunt of the Ancients | none |
 | Kingdoms | Jenn-Kellon, Mol Rehan, Horde of the Summoned, Freedom Isles, and others | none (no kingdoms) |
-| Servers | Independence, Deliverance, Exodus, Celebration, Pristine, Release, Xanadu, Chaos, Elevation, Defiance, Cadence, Harmony, Melody | areas named by landscape: **Woodland Edge, Old Forest, Fen and Riverbank, Highland Crags, Deep Caves, the Sunderings** |
+| Servers | Independence, Deliverance, Exodus, Celebration, Pristine, Release, Xanadu, Chaos, Elevation, Defiance, Cadence, Harmony, Melody | areas named by landscape: **The treeline, Old Forest, Fen and Riverbank, Highland Crags, Deep Caves, the Sunderings** |
 | Moon metals (the set) | Seryll, Glimmersteel, Adamantine | the **star metals**: **Skyiron, Dawnsilver, Hollowgold** (found in deep veins where stars fell; Mining 70 / 80 / 90) |
 | Rifts and their creatures | rift, Rift Beast, Rift Ogre, Rift Caster, Rift Summoner, Rift Warmaster... [verify] | **the Sunderings**: sunder-hound, sunder-brute, sunder-caller, sunder-warlord; boss **the Sunder King** |
 | Unique and coined creatures | Troll King, Goblin Leader, Forest Giant, Kyklops, the coloured dragons and drakes, Avatars, Hell hound, Lava fiend, Lava spider, Fog spider, Sea serpent | **the Mossback Chieftain**, **stone-eye** and **the Stone-eye Elder**, **ember spider**, **the Saltmaw**, **the Grey Matriarch**; no dragons, avatars or fiends |
@@ -173,6 +173,13 @@ labels). Every proposed name here is new and Nick may replace any of them.
 - A skill's cards count in its own word where there is a plain one: "Mined /
   hr", "Chopped / hr"; "Items / hr" for the rest. A new skill adds its word
   (`made.<skill>`).
+- One word for one thing: **repair** (never restore, bring back or keep up), a
+  **creature** (never a foe), **Basic** for the free tools (never crude), a
+  **try** of an action. Item names are in lower case inside a line, and as they
+  are after a colon or at its start.
+- Why something can't be done is a short sentence with a capital: it stands
+  alone in a notice and on a page. Why work stopped follows "Stopped: ", in
+  lower case.
 - One set, one pattern: four tool heads may say the same thing four times.
 - Every fact is true in the game today: a use it doesn't have isn't promised.
 - Other games are read for how short and plain they are; no line is taken or

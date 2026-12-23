@@ -1,5 +1,5 @@
 //! What the player set about the screens themselves: the notifications turned
-//! off, the sidebar's groups folded, how the bank is sorted. It is the
+//! off, the sidebar's groups folded, less movement. It is the
 //! player's and not a world's: it is kept beside the save, for every world,
 //! and changes nothing in one.
 //!
@@ -28,6 +28,8 @@ pub struct Prefs {
     pub quiet: Vec<String>,
     /// The sidebar's groups folded shut, by their ids.
     pub folded: Vec<String>,
+    /// Less movement.
+    pub still: bool,
 }
 
 impl Prefs {
@@ -37,6 +39,7 @@ impl Prefs {
         Prefs {
             quiet: quiet.collect(),
             folded: ui.folded.iter().cloned().collect(),
+            still: ui.still,
         }
     }
 
@@ -46,6 +49,7 @@ impl Prefs {
         let off = kinds.filter(|kind| self.quiet.iter().any(|id| id == kind.id()));
         ui.toasts.off = off.collect();
         ui.folded = self.folded.iter().cloned().collect();
+        ui.still = self.still;
     }
 
     /// What `ctx`'s storage keeps; the defaults, for nothing or for what
@@ -76,11 +80,13 @@ mod tests {
         let mut ui = UiState::default();
         ui.toasts.set_on(ToastKind::Got, false);
         ui.fold("gathering");
+        ui.still = true;
         Prefs::of(&ui).write(&mut ctx);
         let mut later = UiState::default();
         Prefs::read(&ctx).put(&mut later);
         assert_eq!(later.toasts.off, ui.toasts.off);
         assert_eq!(later.folded, ui.folded);
+        assert!(later.still);
     }
 
     #[test]

@@ -48,7 +48,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Refining | **Firemaking** | slice | Firemaking, Charcoal burning | Light and fuel the homestead's fires (forge, oven, kiln, smelter); build charcoal piles. Tabs: Fires / Charcoal pile  |
 | Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, flasks, shingles. Tabs: Shape / Fire |
-| Refining | **Fibrecraft** | p2 | Ropemaking | Plant fibre into rope and string. Shown as Ropemaking |
+| Refining | **Ropemaking** | p2 | Ropemaking | Plant fibre into rope and string |
 | Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery. Tabs: Bowyery / Fletching |
 | Crafting | **Smithing** | slice | Smithing, Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
@@ -84,11 +84,11 @@ Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 | Carpentry | carpentry | Planks, shafts, handles: tool assembly and the first Projects (crate, stool) |
 | Blacksmithing | smithing | Tool heads and nails; the first upgrading (heat, file, quench, temper, polish) |
 | Hot food cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
-| Fighting | combat | 3-4 creatures (large rat, wild boar, black wolf, brown bear), Normal mode, fixed raw drops |
+| Fighting | combat | 3-4 creatures (barn rat, acorn boar, cinder wolf, moss bear), Normal mode, fixed raw drops |
 
 Also gaining without their own action cards: Smithing, Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw, and all 7 characteristics.
 
-Slice stations are given, not built: the homestead starts with a campfire, a starter forge and anvil, and a cooking pot, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify]). Weapons in the slice: the shortsword a new player holds, the hatchet and the carving knife (tools and weapons), and a wooden buckler to block with (ticket 0219); armour is none or cloth from a vendor.
+Slice stations are given, not built: the homestead starts with a campfire, and a starter forge and anvil, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify]). Weapons in the slice: the shortsword a new player holds, the hatchet and the carving knife (tools and weapons), and a wooden buckler to block with (ticket 0219); armour is none or cloth from a vendor.
 
 Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character (plus Arms and Tools as read-only sheets).
 
@@ -96,15 +96,15 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
-### 4.3 Homestead (early-access core): 39 skills
+### 4.3 Homestead (early-access core): 38 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Charcoal burning, Masonry, Stone cutting, Pottery, Ropemaking, Joinery, Metallurgy, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Remedies, Dyes and salves, Healing, First aid, Baking, Milling, Butchering, Farming, Gardening, Livestock, Milking, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel, Repairing.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Charcoal burning, Masonry, Stone cutting, Pottery, Ropemaking, Joinery, Metallurgy, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Remedies, Dyes and salves, Healing, First aid, Baking, Milling, Butchering, Farming, Gardening, Livestock, Milking, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
 ### 4.4 Breadth: 24 skills
 
 Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowyery, Fletching, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Taming, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
-Phase totals: slice 19, next 3, p2 39, p3 24. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
+Phase totals: slice 19, next 3, p2 38, p3 24. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
 ## 5. Full roster
 
@@ -138,7 +138,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `masonry` | Masonry | - | production | masonry | Might, Finesse | p2 | Make stone brick (shards + chisel); Build stone forge; Build stone oven; Build kiln; Build smelter; Build stone wall; Make grindstone [verify]. *Note: Stations are Projects that unlock other skills' actions* |
 | `stone_cutting` | Stone cutting | Masonry | production | masonry | Finesse, Might | p2 | Cut stone slab; Cut marble brick; Cut slate shingle; Cut sandstone brick; Carve stone keystone; Cut marble slab. *Note: [verify]* |
 | `pottery` | Pottery | - | production | pottery | Finesse, Resolve | p2 | Shape pottery bowl; Shape pottery jar; Shape pottery flask; Shape amphora; Shape flowerpot; Shape clay shingle; Fire pottery in the kiln |
-| `ropemaking` | Ropemaking | - | production | ropemaking | Quickness, Finesse | p2 | Make rope (rope tool + wemp fibre); Make thick rope; Make mooring rope; Make string; Make bowstring; Make fishing line [verify] |
+| `ropemaking` | Ropemaking | - | production | ropemaking | Quickness, Finesse | p2 | Make rope (rope tool + hemp fibre); Make thick rope; Make mooring rope; Make string; Make bowstring; Make fishing line [verify] |
 
 ### Crafting
 
@@ -180,7 +180,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `farming` | Farming | - | gathering | farming | Endurance, Attunement | p2 | Cultivate a plot (rake); Sow wheat; Sow barley; Sow potatoes; Sow cabbage; Sow wemp / cotton / reed; Tend a field; Harvest with scythe. *Note: Real-time growth stages; tending adds QL and yield; rot if left too long [verify]* |
+| `farming` | Farming | - | gathering | farming | Endurance, Attunement | p2 | Cultivate a plot (rake); Sow wheat; Sow barley; Sow potatoes; Sow cabbage; Sow hemp / cotton / reed; Tend a field; Harvest with scythe. *Note: Real-time growth stages; tending adds QL and yield; rot if left too long [verify]* |
 | `gardening` | Gardening | Farming | gathering | farming | Attunement, Finesse | p2 | Plant a rose bush; Plant a lavender bush; Plant a grape trellis; Plant a hops trellis; Plant flowers in a flowerpot; Pick rose petals; Harvest grapes |
 | `livestock` | Livestock | - | gathering | ranch | Attunement, Endurance | p2 | Groom a horse (grooming brush); Groom a cow; Shear a sheep (wool); Breed two horses; Feed the herd; Collect eggs; Inspect an animal's traits. |
 | `milking` | Milking | Livestock | gathering | ranch | Quickness, Attunement | p2 | Milk a cow; Milk a sheep; Milk a bison |
@@ -190,7 +190,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `fighting` | Fighting | - | combat | combat | Quickness, Endurance | slice (active) | Fight a large rat; Fight a wild boar; Fight a black wolf; Fight a brown bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
+| `fighting` | Fighting | - | combat | combat | Quickness, Endurance | slice (active) | Fight a barn rat; Fight an acorn boar; Fight a cinder wolf; Fight a moss bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
 | `onslaught` | Onslaught | Fighting | combat | combat | Might, Quickness | p2 | Fight in aggressive mode (more offence, less defence); Sweep special move [verify] |
 | `footwork` | Footwork | Fighting | combat | combat | Quickness, Finesse | slice (passive) | Fight in normal mode |
 | `guard` | Guard | Fighting | combat | combat | Endurance, Resolve | p2 | Fight in defensive mode (unlocks at Fighting 15); Parry focus [verify] |
@@ -202,7 +202,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `polearms` | Polearms | - | combat | arms | Endurance, Finesse | p3 | Fight with any staff, spear or halberd |
 | `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Trained by using carving and skinning knives as tools or weapons |
 | `carving_knife` | Carving knife | Knives | support_tool | arms | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Make kindling; Fight with a carving knife. |
-| `skinning_knife` | Skinning knife | Knives | support_tool | arms | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a butchering knife |
+| `skinning_knife` | Skinning knife | Knives | support_tool | arms | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat; Fight with a skinning knife |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
 | `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing, Traps |
@@ -217,7 +217,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 |---|---|---|---|---|---|---|---|
 | `devotion` | Devotion | - | religion | shrine | Resolve, Reason | p2 | Trained through Prayer and Channeling |
 | `prayer` | Prayer | Devotion | religion | shrine | Attunement, Endurance | p2 | Pray at an altar; Pray in the open; Sacrifice items at an altar; Bless a statuette [verify]. |
-| `channeling` | Channeling | Devotion | religion | shrine | Attunement, Reason | p3 | Cast Haste on a tool; Cast Insight on a tool; Cast Edge on a weapon; Cast Ward on armour; Cast Plenty on food; Link favor with another priest [verify]. |
+| `channeling` | Channeling | Devotion | religion | shrine | Attunement, Reason | p3 | Cast Quickhand or Lessonmark on a tool; Cast Kindled Blade on a weapon; Cast Hearthward on armour; Cast Larder's Grace on food; Link favor with another priest [verify]. |
 | `meditation` | Meditation | - | passive | meditation | Attunement, Resolve | p2 | Meditate on a meditation rug; Meditate at a quiet spot; Answer a path question; Use a path ability. *Note: Five original paths replace Love/Hate/Knowledge/Power/Insanity* |
 
 ### Character

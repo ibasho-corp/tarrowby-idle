@@ -520,7 +520,7 @@ pub fn req_text(sim: &Sim, req: &Req, text: &Text<'_>, fmt: &Fmt) -> String {
             ctx.text_with("locked.skill", &[("skill", &name), ("level", &level)])
         }
         Req::Item(item) => {
-            let name = text.get(&format!("item.{}", content.items.get(*item).id));
+            let name = super::item_in_line(content, *item, text);
             ctx.text_with("locked.item", &[("item", &name)])
         }
         Req::Station(_) | Req::Track(..) | Req::Upgrade(_) => text.get("locked.other"),
@@ -625,7 +625,7 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
         fact("combat.fact.hits", fmt.chance(swing.hit.0), text),
         fact("combat.fact.deals", range, text),
         fact(
-            "combat.swing_label",
+            "combat.fact.speed",
             fmt.duration_steps(u64::from(swing.steps)),
             text,
         ),

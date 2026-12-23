@@ -384,7 +384,10 @@ fn filters(
     if order == Order::Nourishment {
         // The better the dish, the more nourishing: they are compared alike.
         let ql = fmt.count(i64::from(bench_list::FAIR.0 / Ql::SCALE));
-        count = ctx.text_with("bench.count_at", &[("count", &count), ("ql", &ql)]);
+        count = ctx.text_with(
+            "bench.count_at",
+            &[("shown", &shown), ("all", &actions.len()), ("ql", &ql)],
+        );
     }
     FiltersView {
         search: ui.search.words(|| text.get("bench.search_hint")),
@@ -420,7 +423,9 @@ fn held(sim: &Sim, input: &Input) -> u64 {
         Input::Tag { tag, .. } => content.items.get(i).tags.contains(tag),
     };
     let stacks = bank.stacks.iter().filter(|(key, _)| fits(key.item));
-    let instances = bank.instances.values().filter(|i| fits(i.item));
+    let stacks = stacks.filter(|(_, s)| !s.locked);
+    let instances = bank.instances.values();
+    let instances = instances.filter(|i| fits(i.item) && !i.locked);
     stacks
         .map(|(_, s)| s.count)
         .chain(instances.map(|_| 1))

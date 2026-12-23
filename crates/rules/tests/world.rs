@@ -284,10 +284,10 @@ fn the_last_of_an_input_gives_its_slot_to_what_it_becomes() {
     sim.world.grant(&content, log, 1, Ql(100_000));
     sim.world.bank.slots = sim.world.bank.used(&content);
     assert_eq!(sim.check(&start(saw)), Ok(()));
-    // Not while it is locked, which keeps its slot, nor while one is left.
+    // Locked, it is never used up; nor does it give its slot while one is left.
     let key = StackKey::common(log);
     sim.world.bank.stacks.get_mut(&key).unwrap().locked = true;
-    assert_eq!(sim.check(&start(saw)), Err(Refusal::BankFull));
+    assert_eq!(sim.check(&start(saw)), Err(Refusal::NoInputs(log)));
     sim.world.bank.stacks.get_mut(&key).unwrap().locked = false;
     sim.world.grant(&content, log, 1, Ql(100_000));
     assert_eq!(sim.check(&start(saw)), Err(Refusal::BankFull));
@@ -480,4 +480,26 @@ fn cheats_grant_items_and_set_skills() {
         })),
         Err(Refusal::BankFull)
     );
+}
+
+/// A lock keeps a thing from being used up too, by any input of work; what
+/// isn't locked goes on being used.
+#[test]
+fn work_never_uses_up_what_is_locked() {
+    let mut sim = sim();
+    let (saw, log) = (action(&sim, "saw_plank_birch"), item(&sim, "log_birch"));
+    let content = sim.content.clone();
+    sim.world.bank.stacks.clear();
+    sim.world.bank.splits.insert(log, Ql(300_000));
+    sim.world.grant(&content, log, 40, Ql(500_000));
+    sim.world.grant(&content, log, 2, Ql(100_000));
+    let fine = StackKey::common(log);
+    sim.world.bank.stacks.get_mut(&fine).unwrap().locked = true;
+    sim.apply(&start(saw)).unwrap();
+    for _ in 0..100 {
+        sim.apply(&Command::Advance { steps: 600 }).unwrap();
+    }
+    assert_eq!(sim.world.bank.count(fine), 40);
+    assert_eq!(sim.world.activity, Activity::Idle, "out of the plain ones");
+    assert_eq!(sim.check(&start(saw)), Err(Refusal::NoInputs(log)));
 }

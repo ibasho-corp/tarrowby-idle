@@ -205,6 +205,12 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>
     let foot = Rect::new(r.x + S2, r.y + r.h - 18, r.w - S2, 20);
     let y = kit.middle(Face::Note, foot);
     let end = kit.text(Face::Note, &filters.count, foot.x, y, Ink::Dim);
+    // Left out where Clear filters has its room: Discover is a tab away.
+    let clear = filters.clear.as_ref().filter(|_| filters.empty.is_none());
+    let clear = clear.map_or(foot.x + foot.w, |clear| {
+        foot.x + foot.w - kit.width(Face::Note, clear) - S2 - GAP
+    });
+    let to_find = to_find.filter(|words| end + GAP + kit.width(Face::Note, words) <= clear);
     if let Some(words) = to_find {
         paint_to_find(kit, words, Rect::new(end + GAP, foot.y, 0, foot.h));
     }

@@ -104,7 +104,7 @@ result = 60%-100% of target, the low end rising with Familiarity
 Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
 on Smithing and Carpentry, from skill 5. It works on the tools, weapons and
 shields those trades make, not on loose heads or crates. A worn thing gets back
-to its best there first, at any skill (§6); crude tools and stone ones do only
+to its best there first, at any skill (§6); basic tools and stone ones do only
 that.
 
 Work goes in **passes** over one thing. A pass is five steps, always in the
@@ -189,7 +189,7 @@ Ticket 0231.
   the night at 46.5. It is the same live and away, and at any QL (a test holds
   every kind of work to a tenth at most).
 - **Nothing breaks**, vanishes or becomes useless, and no work or fight stops
-  for wear. Crude tools too.
+  for wear. Basic tools too.
 - **Getting back**: below its best, an attempt takes **1 lump, plank or
   stone**, by what the thing is made of, the plainest held, and **6 seconds**,
   and brings back up to **5 QL**. It never fails and asks for no skill. It
@@ -207,13 +207,13 @@ his words above):
 
 1. **A thing remembers its best QL**: what it had when it was made, bought or
    found, or what upgrading last brought it to.
-2. **"Keep my gear up as I work"** is one switch on the Tools and Arms pages,
+2. **"Auto-repair"** is one switch on the Tools and Arms pages,
    on at first. When something in use has lost **1 QL**, one unit of its
    material brings it back before the next attempt, or between two foes. It
    never goes past the best. With no material the work goes on, and a notice
    says so once.
 3. The numbers above.
-4. Stone and crude tools are seen to on Smithing's tab, crude wooden ones on
+4. Stone and basic tools are seen to on Smithing's tab, basic wooden ones on
    Carpentry's, until masonry has a page.
 
 ## 7. Rarity: rare, supreme, fantastic

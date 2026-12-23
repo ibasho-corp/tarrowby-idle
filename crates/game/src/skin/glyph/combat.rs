@@ -308,7 +308,10 @@ fn portrait(
     blow: Option<&BlowView>,
 ) {
     let r = Rect::new(x, y, PORTRAIT, PORTRAIT);
-    let hit = blow.filter(|b| b.hit);
+    // With less movement the numbers alone tell of a blow.
+    let still = kit.is_still();
+    let off = if still { 0 } else { off };
+    let hit = blow.filter(|b| b.hit && !still);
     kit.portrait(
         Portrait {
             id,

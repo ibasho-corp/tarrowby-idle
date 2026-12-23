@@ -14,9 +14,9 @@
 //!
 //! The music, which the engine plays from a folder `music/` beside the
 //! game, not from the files it embeds (ADR-0014): the tracks of the private
-//! checkout are copied to `music/` in the game's folder (git-ignored),
-//! where a game run from there, and the web build, find them. An export
-//! takes them from the checkout itself (`shuyi.ron`'s `export`).
+//! checkout, `private/music/`, are copied to `music/` in the game's folder
+//! (git-ignored), where a game run from there, the web build and an export
+//! find them. They are watched too.
 //!
 //! The web shell's JS plugins (storage and controllers) are functions the
 //! page gives the game when it runs, not linked in: on the web the binary
@@ -37,8 +37,10 @@ fn main() {
     println!("cargo:rustc-env=SHUYI_FILES={files}");
     let root = Path::new(&here).join("../..");
     let private = content.is_none().then(|| private_files(&root)).flatten();
-    if let Some(files) = &private {
-        lay_music(&files.join("music"), &root.join("music"));
+    let music = root.join("private/music");
+    if private.is_some() && music.is_dir() {
+        println!("cargo:rerun-if-changed={}", music.display());
+        lay_music(&music, &root.join("music"));
     }
     let private = private.unwrap_or_else(no_private_files);
     println!("cargo:rustc-env=SHUYI_PRIVATE_FILES={}", private.display());
