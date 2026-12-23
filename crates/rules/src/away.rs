@@ -318,7 +318,14 @@ impl AwayReport {
             *have = have.saturating_add(n);
         }
         self.cant_restore.extend(next.cant_restore);
-        self.trail_steps = self.trail_steps.saturating_add(next.trail_steps);
+        for (count, more) in [
+            (&mut self.rests, next.rests),
+            (&mut self.bounties, next.bounties),
+            (&mut self.left_behind, next.left_behind),
+            (&mut self.trail_steps, next.trail_steps),
+        ] {
+            *count = count.saturating_add(more);
+        }
         for (action, (found, ore)) in next.veins {
             let have = self.veins.entry(action).or_default();
             *have = (have.0.saturating_add(found), have.1.saturating_add(ore));

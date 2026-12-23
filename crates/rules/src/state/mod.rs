@@ -64,8 +64,9 @@ pub struct World {
     /// the search that found it. Left out while empty, as `back` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behind: Vec<Activity>,
-    /// When the next foe may come: a fight begun before then waits for it, so
-    /// leaving one and coming back never brings a foe sooner. Left out until
+    /// When the next foe may come, or the next corpse be cut in a rest: a
+    /// fight begun before then waits for it, so leaving one and coming back
+    /// never brings either sooner. Left out until
     /// there was a fight, so a world without one hashes as before.
     #[serde(default, skip_serializing_if = "no_steps")]
     pub next_foe: Steps,

@@ -380,20 +380,34 @@ fn a_foe_too_hard_is_dropped_for_the_easiest_and_that_one_stops_it() {
 
 #[test]
 fn twelve_hours_with_a_great_beast_end_in_a_fight() {
-    // Far too strong: it is given up, and the hares fall all night.
+    // Won over some bouts or given up: something falls all night.
     let mut sim = beast_open(12, 3);
     let command = engage(&sim, Some("old_boar"));
     sim.apply(&command).unwrap();
     let events = advance(&mut sim, 12 * HOUR);
-    let hare = creature(&sim, "hare");
-    assert!(
-        count(
-            &events,
-            |c| matches!(c, CombatEvent::Settled { to, .. } if *to == hare)
-        ) <= 1
-    );
+    assert!(count(&events, |c| matches!(c, CombatEvent::Settled { .. })) <= 1);
     assert!(matches!(sim.world.activity, Activity::Fighting(_)));
     assert!(sim.world.stats.kills > 100, "{}", sim.world.stats.kills);
+}
+
+#[test]
+fn a_great_beast_no_bout_harms_is_given_up() {
+    let mut sim = beast_open(12, 3);
+    let command = engage(&sim, Some("old_boar"));
+    sim.apply(&command).unwrap();
+    let (hare, old) = (creature(&sim, "hare"), creature(&sim, "old_boar"));
+    // The first bout is what the others are measured by.
+    for n in 0..rest::BEAST_TRIES {
+        beaten_back(&mut sim);
+        assert_eq!((fight(&sim).beaten, fight(&sim).pick), (n, Some(old)));
+    }
+    let settled = CombatEvent::Settled {
+        from: old,
+        to: hare,
+    };
+    let events = beaten_back(&mut sim);
+    assert_eq!(count(&events, |c| *c == settled), 1);
+    assert_eq!((fight(&sim).beaten, fight(&sim).pick), (0, Some(hare)));
 }
 
 #[test]
@@ -704,9 +718,45 @@ fn a_thing_saved_before_it_stacked_joins_its_stack() {
     let mut sim = at(20, 7);
     let hide = item(&sim, "hide");
     let id = sim.world.new_instance();
-    let single = rules::state::Instance::new(hide, Ql(300_000));
+    let mut single = rules::state::Instance::new(hide, Ql(300_000));
+    single.locked = true;
     sim.world.bank.instances.insert(id, single);
     let back = saved(&sim);
     assert_eq!(held(&back, "hide"), 1);
+    assert!(back.world.bank.stacks_of(hide).all(|(_, s)| s.locked));
     assert!(!back.world.bank.instances.contains_key(&id));
+}
+
+#[test]
+fn starting_a_rest_again_and_again_cuts_nothing_faster() {
+    // Badly hurt, with corpses waiting: a rest begins with a cut.
+    let mut sim = at(90, 7);
+    let content = sim.content.clone();
+    sim.world.body.wounds = Ql(800_000);
+    let hare = item(&sim, "corpse_hare");
+    sim.world.grant(&content, hare, 40, Ql(300_000));
+    let command = engage(&sim, None);
+    for _ in 0..30 {
+        sim.apply(&command).unwrap();
+        sim.apply(&Command::Fight(FightCmd::Flee)).unwrap();
+    }
+    assert!(held(&sim, "corpse_hare") >= 39, "no time has passed");
+    // Rested out, they are cut one after another as before.
+    sim.apply(&command).unwrap();
+    advance(&mut sim, HOUR / 10);
+    assert!(held(&sim, "corpse_hare") < 10);
+}
+
+#[test]
+fn two_away_reports_joined_keep_the_fights_numbers() {
+    let one = |n| rules::away::AwayReport {
+        rests: n,
+        bounties: n + 1,
+        left_behind: n + 2,
+        ..rules::away::AwayReport::default()
+    };
+    let mut report = one(1);
+    report.join(one(10));
+    let sums = (report.rests, report.bounties, report.left_behind);
+    assert_eq!(sums, (11, 13, 15));
 }

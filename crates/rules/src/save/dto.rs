@@ -1172,8 +1172,11 @@ impl SavePart for Bank {
                 }
             }
             if load.content.items.get(item).stack {
-                // Saved before it stacked.
-                bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
+                // Saved before it stacked. One locked locks the stack.
+                let key = bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
+                if let Some(stack) = bank.stacks.get_mut(&key) {
+                    stack.locked |= i.locked;
+                }
                 continue;
             }
             // A pass past its profile's last step starts over.

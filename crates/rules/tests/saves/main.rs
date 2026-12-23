@@ -675,3 +675,15 @@ fn an_old_save_over_full_of_food_gets_its_slots_back() {
     };
     assert!(loaded.apply(&start).is_ok());
 }
+
+/// A fight saved while its style was the fight's own (before ticket 0331) goes on.
+#[test]
+fn a_fight_saved_with_its_style_in_it_goes_on() {
+    let content = fixtures::tiny();
+    let text = include_str!("v1_in_combat.ron");
+    let old = text.replace("pick:None,swing:", "pick:None,mode:\"normal\",swing:");
+    assert_ne!(old, text);
+    let (sim, _, notes) = load(&content, &old);
+    assert!(!notes.stopped);
+    assert_eq!(sim.world, load(&content, text).0.world);
+}
