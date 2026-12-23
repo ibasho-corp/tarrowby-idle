@@ -607,6 +607,7 @@ fn a_fight_saves_and_loads_mid_swing() {
         saved_at_ms: 0,
         newest_wall_ms: 0,
         orphans: std::collections::BTreeMap::default(),
+        guide: String::new(),
     };
     let text = rules::save::to_text(&sim, &made, &meta);
     let (mut back, _, notes) = rules::save::from_text(tiny(), &text).expect("loads");
@@ -651,4 +652,99 @@ fn quickness_makes_the_swing_quicker() {
     let swing = swing::character_steps(&quick.content, &quick.world);
     // Ten points of 1%.
     assert_eq!(swing, plain.map(|steps| steps * 9 / 10));
+}
+
+/// The fight `sim` is in.
+fn fight(sim: &Sim) -> &combat::Fight {
+    match &sim.world.activity {
+        Activity::Fighting(fight) => fight,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn choosing_the_foe_that_stands_leaves_it_as_it_is() {
+    let mut sim = fighting(7);
+    // Part way: the first swing has landed or missed, the foe's is near.
+    advance(&mut sim, 200);
+    let before = sim.world.clone();
+    let foe = fight(&sim).foe.clone().expect("a foe");
+    for creature in [Some(foe.creature), None, Some(foe.creature)] {
+        sim.apply(&engage(creature)).expect("engage");
+        assert_eq!(fight(&sim).pick, creature);
+    }
+    sim.apply(&engage(None)).expect("engage");
+    assert_eq!(sim.world, before, "its wounds and every clock too");
+}
+
+#[test]
+fn no_way_out_of_a_fight_brings_the_next_foe_sooner() {
+    let ways: [&[Command]; 3] = [
+        &[Command::Fight(FightCmd::Flee)],
+        &[Command::Stop],
+        &[Command::Start {
+            action: rules::ActionId(0),
+            target: None,
+            until: rules::state::Until::Forever,
+        }],
+    ];
+    // With a foe standing, and right after one died.
+    for killed in [false, true] {
+        for way in ways {
+            let mut sim = fighting(7);
+            if killed {
+                while fight(&sim).foe.is_some() {
+                    advance(&mut sim, 1);
+                }
+            } else {
+                advance(&mut sim, 30);
+            }
+            let rat = sim.content.creatures.names.get("large_rat").expect("rat");
+            let respawn = sim.content.creatures.get(rat).respawn;
+            for command in way {
+                sim.apply(command).expect("a way out");
+            }
+            let from = sim.world.now.0;
+            sim.apply(&engage(Some(rat))).expect("engage");
+            assert!(fight(&sim).foe.is_none(), "{killed} {way:?}");
+            let kills = sim.world.stats.kills;
+            while fight(&sim).foe.is_none() {
+                advance(&mut sim, 1);
+            }
+            assert_eq!(
+                sim.world.now.0 - from,
+                u64::from(respawn),
+                "{killed} {way:?}"
+            );
+            assert_eq!(sim.world.stats.kills, kills);
+        }
+    }
+    // After the wait has passed, a foe comes at once.
+    let mut sim = fighting(7);
+    sim.apply(&Command::Stop).expect("stop");
+    advance(&mut sim, 3_600);
+    sim.apply(&engage(None)).expect("engage");
+    assert!(fight(&sim).foe.is_some());
+}
+
+#[test]
+fn a_creature_may_take_more_than_a_hundred_wounds() {
+    let text = TINY.replace(r#"wounds_max: "20""#, r#"wounds_max: "480""#);
+    assert_ne!(text, TINY);
+    let file = ContentFile {
+        path: "tiny.ron",
+        text: &text,
+    };
+    let content = Arc::new(Content::build(&[file]).expect("it builds"));
+    let mut sim = Sim::new(content, 7);
+    for skill in &mut sim.world.skills {
+        *skill = Pts::points(90);
+    }
+    sim.apply(&engage(None)).expect("engage");
+    let mut most = 0;
+    while sim.world.stats.kills == 0 {
+        most = fight(&sim).foe.as_ref().map_or(most, |f| f.wounds.0);
+        advance(&mut sim, 1);
+    }
+    assert!(most > 100 * Ql::SCALE, "it stood at {most}");
 }

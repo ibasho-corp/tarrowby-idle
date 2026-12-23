@@ -3,7 +3,8 @@
 //! Timed buffs come with their ticket (`docs/architecture.md` §10.4).
 //!
 //! It drains only while the character works or fights, and not while the
-//! player keeps it for later. Nothing fires when it ends: the loop stops at
+//! player keeps it for later, a choice that holds from the next attempt or
+//! swing on ([`settle`]). Nothing fires when it ends: the loop stops at
 //! that step ([`HOOKS`]), and what completes after it gains as usual.
 
 use serde::{Deserialize, Serialize};
@@ -23,9 +24,15 @@ pub struct Buffs {
     /// hashes as before it was.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rested: u64,
-    /// Whether the player keeps it for later.
+    /// Whether the player keeps it for later: the choice, which the next
+    /// attempt, foe or swing goes by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_rested: bool,
+    /// Whether it is kept now: the choice as it was when what is being done
+    /// started ([`settle`]), so changing it part way changes neither what
+    /// that costs nor what it gives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
@@ -83,6 +90,20 @@ impl Buffs {
     }
 }
 
+/// The player's choice holds from now: an attempt, a foe or a swing starts.
+pub(crate) const fn settle(world: &mut World) {
+    world.buffs.kept = world.buffs.keep_rested;
+}
+
+/// The player keeps Rested for later, or uses it: at once when nothing is
+/// being done, else from the next attempt or swing on.
+pub(crate) const fn keep(world: &mut World, on: bool) {
+    world.buffs.keep_rested = on;
+    if !body::busy(world) {
+        settle(world);
+    }
+}
+
 /// The quality of the best bed owned, if there is one.
 #[must_use]
 pub fn bed(content: &Content, world: &World) -> Option<Ql> {
@@ -116,7 +137,7 @@ pub(crate) fn earn(sim: &mut Sim, beyond: Steps) -> Steps {
 /// is kept.
 #[must_use]
 pub fn gain(content: &Content, world: &World) -> Mult {
-    if world.buffs.rested == 0 || world.buffs.keep_rested {
+    if world.buffs.rested == 0 || world.buffs.kept {
         return Mult::ONE;
     }
     content.tuning.body.rested.gain.0
@@ -132,7 +153,7 @@ fn cost(sim: &Sim) -> u64 {
 
 /// Whether it drains now.
 const fn drains(world: &World) -> bool {
-    world.buffs.rested > 0 && !world.buffs.keep_rested && body::busy(world)
+    world.buffs.rested > 0 && !world.buffs.kept && body::busy(world)
 }
 
 /// This system's clock in the time loop: Rested running out.

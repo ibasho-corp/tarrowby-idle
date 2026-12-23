@@ -87,11 +87,11 @@ fn a_save_loaded_an_hour_later_sends_one_away() {
 }
 
 #[test]
-fn a_clock_set_back_credits_nothing() {
+fn a_clock_set_back_a_little_credits_nothing() {
     let clock = FixedClock::at(T0);
     let mut s = session();
     s.frame(0, Some(clock.now_ms()));
-    clock.set(T0 - HOUR_MS);
+    clock.set(T0 - CLOCK_BACK_MS);
     s.frame(0, Some(clock.now_ms()));
     // A second of real time later, still behind the newest time seen.
     clock.advance(1_000);
@@ -103,6 +103,94 @@ fn a_clock_set_back_credits_nothing() {
     s.frame(0, Some(clock.now_ms()));
     assert_eq!(away_seconds(&s), NONE);
     assert!(s.sim.world.now.0 < 60 + 5 * STEPS_PER_SECOND);
+}
+
+#[test]
+fn a_clock_put_right_counts_from_there() {
+    // A year ahead, then right: nothing for the gap, and the hour after.
+    const YEAR_MS: u64 = 365 * 24 * HOUR_MS;
+    let clock = FixedClock::at(T0 + YEAR_MS);
+    let mut s = session();
+    s.frame(0, Some(clock.now_ms()));
+    let ahead = s.save_text(Some(clock.now_ms()));
+    clock.set(T0);
+    s.frame(0, Some(clock.now_ms()));
+    assert_eq!(away_seconds(&s), NONE);
+    clock.advance(HOUR_MS);
+    s.frame(0, Some(clock.now_ms()));
+    assert_eq!(away_seconds(&s), [3_600]);
+    // The same over a load, and a save with no clock keeps nothing of it.
+    let (mut loaded, _) = Session::load(fixtures::tiny(), &ahead, Some(T0)).unwrap();
+    assert!(loaded.clock_back());
+    assert_eq!(away_seconds(&loaded), NONE);
+    for text in [loaded.save_text(None), loaded.prepare_save(Some(T0)).text] {
+        let (later, _) = Session::load(fixtures::tiny(), &text, Some(T0 + HOUR_MS)).unwrap();
+        assert_eq!(away_seconds(&later), [3_600]);
+        assert!(!later.clock_back());
+    }
+}
+
+#[test]
+fn time_owed_when_it_saves_is_credited_by_the_load() {
+    // Three hours under the game's menu, where no frame plays, then Quit.
+    let clock = FixedClock::at(T0);
+    let mut s = session();
+    s.frame(0, Some(clock.now_ms()));
+    clock.advance(3 * HOUR_MS);
+    let save = s.prepare_save(Some(clock.now_ms()));
+    assert_eq!(save.head.saved_at_ms, T0);
+    let now = Some(clock.now_ms());
+    let (loaded, _) = Session::load(fixtures::tiny(), &save.text, now).unwrap();
+    assert_eq!(away_seconds(&loaded), [3 * 3_600]);
+    // Resumed instead, it is played once: nothing more is owed after.
+    let (_, _, out) = catch_up(&mut s, &clock);
+    assert!(out.away_over.is_some());
+    let text = s.save_text(now);
+    let (loaded, _) = Session::load(fixtures::tiny(), &text, now).unwrap();
+    assert_eq!(away_seconds(&loaded), NONE);
+}
+
+#[test]
+fn ticks_held_by_a_catch_up_are_owed_by_a_save_in_the_middle_of_it() {
+    let clock = FixedClock::at(T0);
+    let mut s = session();
+    s.frame(0, Some(clock.now_ms()));
+    clock.advance(HOUR_MS);
+    // The run opens; two minutes of ticks come while it is caught up.
+    let mut none = || false;
+    s.frame_with(0, Some(clock.now_ms()), &mut none);
+    for _ in 0..120 {
+        clock.advance(1_000);
+        s.frame_with(60, Some(clock.now_ms()), &mut none);
+    }
+    let text = s.save_text(Some(clock.now_ms()));
+    let (mut loaded, _) = Session::load(fixtures::tiny(), &text, Some(clock.now_ms())).unwrap();
+    let before = loaded.sim.world.now.0;
+    for _ in 0..100 {
+        loaded.frame(0, Some(clock.now_ms()));
+    }
+    let played = loaded.sim.world.now.0 - before;
+    assert_eq!(played, (3_600 + 120) * STEPS_PER_SECOND);
+}
+
+#[test]
+fn every_command_of_the_players_asks_for_a_save() {
+    let mut s = session();
+    let commands = [
+        Command::Start {
+            action: ActionId(0),
+            target: None,
+            until: Until::Forever,
+        },
+        Command::Stop,
+        Command::Setting(rules::settings::SettingCmd::Upkeep(false)),
+    ];
+    for command in commands {
+        s.apply(&command).unwrap();
+        assert!(s.frame(1, None).save_now, "{command:?}");
+        let _ = s.prepare_save(None);
+        assert!(!s.frame(1, None).save_now);
+    }
 }
 
 #[test]

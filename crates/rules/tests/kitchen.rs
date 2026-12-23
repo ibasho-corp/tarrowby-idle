@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use proptest::prelude::*;
-use rules::content::fixtures::with_kitchen;
+use rules::content::fixtures::{KITCHEN, TINY, with_kitchen};
 use rules::content::kinds::action::Input;
+use rules::content::{Content, ContentFile};
 use rules::kitchen::{self, KitchenCmd, Larder, Supply, Tasted, Vessel};
 use rules::save::{SaveMeta, from_text, to_text};
 use rules::state::{Activity, StackKey, Until};
@@ -481,4 +482,104 @@ fn a_worlds_hints_are_its_own_and_tasting_changes_nothing() {
     assert_eq!(sim.hash(), before);
     let (back, _) = reloaded(&sim);
     assert_eq!(taste(&back, "onion_tea", &["onion"]), tasted);
+}
+
+#[test]
+fn a_dish_goes_back_to_the_work_also_away_and_in_a_save() {
+    let mut sim = stocked(5);
+    let fell = start(&sim, "fell_birch");
+    ok(sim.apply(&fell));
+    ok(sim.apply(&Command::Advance { steps: 100 }));
+    let command = cook(&sim, "fry_trout", &["trout", "dill"]);
+    ok(sim.apply(&command));
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = to_text(&sim, &made, &SaveMeta::default());
+    let (mut away, ..) = ok(from_text(sim.content.clone(), &text));
+    assert_eq!(away.world, sim.world, "the save keeps the way back");
+    // Live, away and loaded: the dish, then the wood.
+    let events = ok(sim.apply(&Command::Advance { steps: 36_000 }));
+    let is_stop = |e: &Event| matches!(e, Event::Stopped { .. });
+    assert!(!events.iter().any(is_stop), "nothing has stopped");
+    ok(away.apply(&Command::Away { seconds: 600 }));
+    let over = ok(away.apply(&Command::CatchUp { steps: 36_000 }));
+    assert_eq!(away.hash(), sim.hash());
+    let fell = action(&sim, "fell_birch");
+    assert_eq!(sim.world.activity.action(), Some(fell));
+    assert!(sim.world.back.is_idle());
+    let Some(Event::AwayOver(report)) = over.last() else {
+        panic!("{over:?}");
+    };
+    assert_eq!(report.learned, Some(action(&sim, "fry_trout")));
+    assert_eq!(report.activity_at_start, Some(fell));
+    assert_eq!(report.stopped, None);
+    // Stopping it by hand goes back to nothing.
+    let command = cook(&sim, "root_soup", &["onion", "carrot"]);
+    ok(sim.apply(&command));
+    ok(sim.apply(&Command::Stop));
+    assert!(sim.world.activity.is_idle() && sim.world.back.is_idle());
+}
+
+/// Beside the kitchen: bacon needs salt, which another skill grinds at 12, and
+/// a leaf is picked at 4; each goes with a trout in the pot.
+const LATER: &str = r#"(
+    items: [
+        (id: "salt", stack: true, weight: "1kg", value: "1c", icon: "salt"),
+        (id: "bacon", stack: true, weight: "1kg", value: "1c", icon: "bacon"),
+        (id: "leaf", stack: true, weight: "1kg", value: "1c", icon: "leaf"),
+    ],
+    actions: [
+        (id: "grind_salt", skill: "carpentry", kind: Gather, time: "2s", difficulty: "1",
+         base_gain: "0.05", requires: [Skill("carpentry", "12")], outputs: [(item: "salt")]),
+        (id: "pick_leaf", skill: "carpentry", kind: Gather, time: "2s", difficulty: "1",
+         base_gain: "0.05", requires: [Skill("carpentry", "4")], outputs: [(item: "leaf")]),
+        (id: "cure_bacon", skill: "cooking", kind: Make, tab: "food", time: "2s", difficulty: "1",
+         base_gain: "0.05", inputs: [Item(item: "salt")], outputs: [(item: "bacon")]),
+        (id: "trout_and_bacon", skill: "cooking", kind: Make, tab: "food", time: "2s", difficulty: "1",
+         base_gain: "0.05", tool: (kind: "pot"), hidden: true,
+         inputs: [Item(item: "trout"), Item(item: "bacon")], outputs: [(item: "dish")]),
+        (id: "trout_in_leaf", skill: "cooking", kind: Make, tab: "food", time: "2s", difficulty: "1",
+         base_gain: "0.05", tool: (kind: "pot"), hidden: true,
+         inputs: [Item(item: "trout"), Item(item: "leaf")], outputs: [(item: "dish")]),
+    ],
+    text: {
+        "item.salt": "Salt", "item.salt.about": "Salt.", "item.bacon": "Bacon", "item.bacon.about": "Bacon.",
+        "item.leaf": "Leaf", "item.leaf.about": "A leaf.", "action.grind_salt": "Grind salt",
+        "action.pick_leaf": "Pick a leaf", "action.cure_bacon": "Cure bacon",
+        "action.trout_and_bacon": "Trout and bacon", "action.trout_in_leaf": "Trout in a leaf",
+    },
+)"#;
+
+#[test]
+fn a_food_waits_for_what_it_is_made_of_too() {
+    let files = [
+        ("tiny.ron", TINY),
+        ("kitchen.ron", KITCHEN),
+        ("later.ron", LATER),
+    ];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    let content = Arc::new(ok(Content::build(&files)));
+    // Whatever the seed: the leaf's dish waits for 4, the bacon's for 12.
+    for seed in 0..20 {
+        let mut sim = Sim::new(content.clone(), seed);
+        give(&mut sim, "pot", 1, 20);
+        give(&mut sim, "trout", 10, 20);
+        let hint = taste(&sim, "trout_in_leaf", &["trout"])
+            .hint
+            .expect("a hint");
+        assert_eq!(hint.action, action(&sim, "trout_in_leaf"));
+        assert_eq!(hint.far, (Pts::points(4), Supply::Far));
+        let leaf = familiar(&mut sim, "trout_in_leaf");
+        let hint = taste(&sim, "trout_in_leaf", &["trout"])
+            .hint
+            .expect("a hint");
+        assert_ne!(hint.action, leaf);
+        assert_eq!(hint.far.0, Pts::points(12), "for the salt in the bacon");
+    }
+}
+
+/// Has `name` be known, as if it had been cooked.
+fn familiar(sim: &mut Sim, name: &str) -> ActionId {
+    let id = action(sim, name);
+    sim.world.familiarity.insert(id, 1);
+    id
 }

@@ -27,7 +27,7 @@ use crate::text::Text;
 use crate::view::sidebar::RowKind;
 use crate::view::{HoverRef, ShellView};
 
-use super::intent::ModalOpen;
+use super::intent::{Intent, ModalOpen};
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
 use super::state::UiState;
 use super::toasts::{Part, stop_icon};
@@ -36,6 +36,9 @@ use super::toasts::{Part, stop_icon};
 /// frames.
 // check-text: not player text, a debug channel's id
 pub const AWAY_1H: &str = "cheat_away_1h";
+/// Three days away: far past the most that counts.
+// check-text: not player text, a debug channel's id
+pub const AWAY_3D: &str = "cheat_away_3d";
 /// The slice's kit: one of every tool, and a stock of every item an
 /// action takes.
 // check-text: not player text, a debug channel's id
@@ -139,11 +142,12 @@ pub const FIND_ALL: &str = "cheat_find_all";
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 14] = [
+pub const ALL: [&str; 15] = [
     GOODS,
     WORN,
     LOW,
     AWAY_1H,
+    AWAY_3D,
     KIT_SLICE,
     SKILL_50,
     HOARD,
@@ -396,6 +400,9 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     let content = &sim.content;
     match id {
         AWAY_1H => vec![Command::Away { seconds: 3_600 }],
+        AWAY_3D => vec![Command::Away {
+            seconds: 3 * 86_400,
+        }],
         HOARD => hoard(sim),
         RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
         FEAST => {
@@ -496,7 +503,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
             copper: None,
             yes: text.get("title.replace_yes"),
             no: text.get("title.replace_no"),
-            then: Command::Away { seconds: 0 },
+            then: Intent::Run(Command::Away { seconds: 0 }),
         }))),
         Some("quantity") => ui.open(ModalOpen::Quantity(QuantityOpen {
             title: text.get(&format!("action.{}", def.id)),
@@ -535,7 +542,14 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
                 let skill = content.skills.find(id);
                 let icon = skill.map_or_else(String::new, |(_, def)| def.icon.clone());
                 let skill = text.get(&format!("skill.{id}"));
-                (Part::Level { skill, level }, icon)
+                (
+                    Part::Level {
+                        skill,
+                        level,
+                        new: Vec::new(),
+                    },
+                    icon,
+                )
             };
             for (part, icon) in [
                 got("log_birch", 38, 61_200),

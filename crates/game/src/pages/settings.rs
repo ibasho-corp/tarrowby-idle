@@ -20,6 +20,7 @@ use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
 use shuyi::ui::settings::MAX_VOLUME;
 
 use crate::Data;
+use crate::app_info::APP;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -36,6 +37,8 @@ pub const IMPORT: u32 = 1;
 pub const FULLSCREEN: u32 = 2;
 /// The `BUTTON` item of the way to the credits.
 pub const CREDITS: u32 = 3;
+/// The `BUTTON` item of the way to the folder an exported save is in.
+pub const OPEN_FOLDER: u32 = 4;
 /// The `BUTTON` item of the first volume's first part; its other parts
 /// follow it, and the next volume's are [`VOLUME_PARTS`] on ([`part`]).
 pub const FIRST_VOLUME: u32 = 64;
@@ -97,23 +100,28 @@ pub fn part_of(item: u32) -> Option<(usize, VolumePart)> {
 /// follow it.
 pub const FIRST_TOAST: u32 = 16;
 
-/// What the page said last, by text key: the save went out, or a file
-/// was asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What the page said last: where the save went, or that a file was asked
+/// for.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// The save was handed over as a file.
-    Exported,
+    /// The save was written as this file, in the exports folder.
+    Exported(String),
+    /// The browser downloads the save.
+    Downloaded,
+    /// The save couldn't be handed over.
+    ExportFailed,
     /// The player was asked for a save file.
     Asked,
 }
 
 impl Notice {
-    /// Its text key.
-    // check-text: not player text, text keys
-    pub const fn key(self) -> &'static str {
+    /// Its words.
+    fn words(&self, text: &Text<'_>) -> String {
         match self {
-            Notice::Exported => "settings.exported",
-            Notice::Asked => "settings.asked",
+            Notice::Exported(file) => text.ctx().text_with("settings.exported", &[("file", file)]),
+            Notice::Downloaded => text.get("settings.downloaded"),
+            Notice::ExportFailed => text.get("settings.export_failed"),
+            Notice::Asked => text.get("settings.asked"),
         }
     }
 }
@@ -170,6 +178,8 @@ pub struct SettingsView {
     pub export: ButtonView,
     /// Import a save file, where the platform can pick one.
     pub import: Option<ButtonView>,
+    /// Open the folder the save was just exported to.
+    pub folder: Option<ButtonView>,
     /// Where a file dropped on the window is heard: that a save file can
     /// be dropped.
     pub drop_hint: Option<String>,
@@ -193,6 +203,8 @@ pub struct SettingsView {
     pub credits: ButtonView,
     /// What is in them.
     pub credits_note: String,
+    /// The version of the game, to name in a report.
+    pub version: String,
     /// The toasts part's heading.
     pub toasts_title: String,
     /// Each toast kind's switch.
@@ -260,10 +272,12 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         save_title: text.get("settings.save"),
         export: button("settings.export"),
         import: platform.can_pick_files().then(|| button("settings.import")),
+        folder: matches!(ui.notice, Some(Notice::Exported(_)))
+            .then(|| button("settings.open_folder")),
         drop_hint: platform.can_drop_files().then(|| text.get("settings.drop")),
         web_note: matches!(platform.storage_place, StoragePlace::Browser { .. })
             .then(|| text.get("settings.web_note")),
-        notice: ui.notice.map(|n| text.get(n.key())),
+        notice: ui.notice.as_ref().map(|n| n.words(text)),
         sound_title: text.get("settings.sound"),
         volumes,
         playing: playing(ctx),
@@ -272,6 +286,7 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         credits_title: text.get("settings.credits_title"),
         credits: button("settings.credits"),
         credits_note: text.get("settings.credits_note"),
+        version: ctx.text_with("settings.version", &[("version", &APP.version)]),
         toasts_title: text.get("settings.toasts"),
         toasts,
     }
@@ -337,6 +352,7 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
             .map(|switch| Intent::Fullscreen(!switch.on))
             .collect(),
         CREDITS => vec![Intent::Credits],
+        OPEN_FOLDER if view.folder.is_some() => vec![Intent::OpenFolder],
         item => item
             .checked_sub(FIRST_TOAST)
             .and_then(|i| view.toasts.get(usize::try_from(i).ok()?))
@@ -395,7 +411,14 @@ mod tests {
                 assert_eq!(part_of(part_item(row, *part)), Some((row, *part)));
             }
         }
-        for item in [EXPORT, IMPORT, FULLSCREEN, CREDITS, FIRST_TOAST] {
+        for item in [
+            EXPORT,
+            IMPORT,
+            FULLSCREEN,
+            CREDITS,
+            OPEN_FOLDER,
+            FIRST_TOAST,
+        ] {
             assert_eq!(part_of(item), None);
         }
         assert_eq!(part_of(part_item(VOLUMES.len(), VolumePart::Mute)), None);

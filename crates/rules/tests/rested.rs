@@ -5,7 +5,7 @@
 use rules::body::BodyCmd;
 use rules::content::fixtures::with_food;
 use rules::settings::SettingCmd;
-use rules::state::{StackKey, Until};
+use rules::state::{Activity, StackKey, Until};
 use rules::{ActionId, Command, Event, Ql, Sim, Steps};
 use shuyi_core::TurnRules;
 
@@ -114,12 +114,63 @@ fn it_runs_down_only_at_work_and_not_while_it_is_kept() {
     assert_eq!(left(&sim), Steps::secs(40 * 60));
     let gain = sim.plan(birch(&sim), None).unwrap().gain;
     run(&mut sim, &Command::Setting(SettingCmd::KeepRested(true)));
+    // From the next attempt on.
+    assert_eq!(sim.plan(birch(&sim), None).unwrap().gain, gain);
+    let rest = left_of_attempt(&sim);
+    run(&mut sim, &Command::Advance { steps: rest });
+    let kept = left(&sim);
+    assert_eq!(kept.0, Steps::secs(40 * 60).0 - u64::from(rest));
     assert!(sim.plan(birch(&sim), None).unwrap().gain < gain);
     run(&mut sim, &minutes(20));
-    assert_eq!(left(&sim), Steps::secs(40 * 60), "kept");
+    assert_eq!(left(&sim), kept, "kept");
     run(&mut sim, &Command::Setting(SettingCmd::KeepRested(false)));
-    run(&mut sim, &minutes(40));
+    run(&mut sim, &minutes(41));
     assert_eq!(left(&sim), Steps(0));
+}
+
+/// The steps left of the attempt being worked.
+fn left_of_attempt(sim: &Sim) -> u32 {
+    match &sim.world.activity {
+        Activity::Working(work) => work.timer.remaining(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn choosing_during_an_attempt_changes_neither_its_cost_nor_its_gain() {
+    // Kept from the start, but used for the last step of each attempt.
+    let mut sim = world(Some(1_000_000));
+    away(&mut sim, 6);
+    let keep = |on| Command::Setting(SettingCmd::KeepRested(on));
+    run(&mut sim, &keep(true));
+    let mut plain = sim.clone();
+    fell(&mut sim);
+    fell(&mut plain);
+    for _ in 0..50 {
+        let left = left_of_attempt(&sim);
+        run(&mut sim, &Command::Advance { steps: left - 1 });
+        run(&mut sim, &keep(false));
+        // Saved part way, the choice in force is kept with it.
+        assert!(sim.world.buffs.kept && !sim.world.buffs.keep_rested);
+        run(&mut sim, &keep(true));
+        run(&mut sim, &keep(false));
+        run(&mut sim, &keep(true));
+        run(&mut sim, &Command::Advance { steps: 1 });
+    }
+    let steps = u32::try_from(sim.world.now.0 - plain.world.now.0).unwrap();
+    run(&mut plain, &Command::Advance { steps });
+    assert_eq!(sim.world, plain.world);
+    // Used from the last step on, the attempt it falls in gains no more, and
+    // the next one does.
+    let left = left_of_attempt(&sim);
+    run(&mut sim, &Command::Advance { steps: left - 1 });
+    run(&mut sim, &keep(false));
+    let before = sim.world.buffs.rested;
+    run(&mut sim, &Command::Advance { steps: 1 });
+    assert_eq!(sim.world.buffs.rested, before);
+    assert!(!sim.world.buffs.kept);
+    run(&mut sim, &Command::Advance { steps: 1 });
+    assert!(sim.world.buffs.rested < before);
 }
 
 #[test]

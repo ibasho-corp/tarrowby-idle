@@ -42,7 +42,7 @@ fn start(action: ActionId) -> Command {
 fn with_tag_input() -> Arc<Content> {
     let extra = r#"(
         actions: [
-            (id: "split_logs", skill: "carpentry", kind: Make, tab: "saw", time: "1s",
+            (id: "split_logs", skill: "carpentry", kind: Make, never_fails: true, tab: "saw", time: "1s",
              difficulty: "1", base_gain: "0.01", inputs: [Tag(tag: "log", count: 2)],
              outputs: [(item: "plank_birch")]),
         ],
@@ -160,11 +160,12 @@ fn making_consumes_inputs_and_stops_when_they_run_out() {
     assert_eq!(plan.takes[0].ql, Ql(300_000));
     sim.apply(&start(saw)).unwrap();
     let events = sim.apply(&Command::Advance { steps: 10_000 }).unwrap();
-    // Two attempts, each taking one log (a failure too: it consumes all
-    // its inputs here), four planks a success; the second takes the last
-    // log, so it stops at once.
+    // Each success takes one log and gives four planks (a failure keeps it:
+    // half of one, floored); the second takes the last log, so it stops at
+    // once.
     let (attempts, successes) = completed(&events);
-    assert_eq!(attempts, 2);
+    assert!(attempts >= 2);
+    assert_eq!(successes, 2);
     assert_eq!(sim.world.bank.count(plank), 4 * successes);
     if successes > 0 {
         let ql = sim.world.bank.stack(plank).unwrap().ql();

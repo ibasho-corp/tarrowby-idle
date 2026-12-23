@@ -1067,7 +1067,7 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
             copper: None,
             yes: view.ask.eat_yes.clone(),
             no: view.ask.eat_no.clone(),
-            then: command,
+            then: Intent::Run(command),
         })))];
     }
     let asked = slot
@@ -1081,7 +1081,7 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
             copper: Some(copper[usize::from(what == Do::SellAll)]),
             yes: view.ask.yes.clone(),
             no: view.ask.no.clone(),
-            then: command,
+            then: Intent::Run(command),
         }))),
         None => Intent::Run(command),
     }]

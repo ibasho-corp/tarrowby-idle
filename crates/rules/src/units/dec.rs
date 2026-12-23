@@ -2,7 +2,8 @@
 //! (`"23.5"`, `"62%"`, `"1/1000"`, `"6s"`, `"18kg"`, `"1s 20c"`) or as a
 //! whole number meaning whole units. A RON float is an error that names
 //! the file and line ("write decimals as text"), and more digits than a
-//! unit's scale holds is an error too: nothing is ever rounded silently.
+//! unit's scale holds is an error too. Two forms round: a duration goes up
+//! to a whole step, and odds such as `"1/3"` go down to a billionth.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -10,7 +11,7 @@ use std::marker::PhantomData;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, Visitor};
 
-use super::{Chance, Coins, Grams, Mult, Power, Pts, Ql, Steps};
+use super::{Chance, Coins, Grams, Mult, Power, Pts, Ql, Steps, Wounds};
 
 /// What a RON float is told: serde's "invalid type: floating point" error
 /// names what was expected, and this is it (so the rules never name a
@@ -19,7 +20,7 @@ pub const FLOAT_MESSAGE: &str = "write decimals as text: \"23.5\"";
 
 /// A unit stored as an integer at a fixed number of decimal places.
 pub trait Scaled: Copy {
-    /// Decimal places: `Pts` 6, `Ql` 4, `Power` 4, `Mult` 4, `Chance` 9 (as
+    /// Decimal places: `Pts` 6, `Ql` 4, `Wounds` 4, `Power` 4, `Mult` 4, `Chance` 9 (as
     /// a fraction of certain); `Steps`, `Grams` and `Coins` 0.
     const DIGITS: u32;
     /// The largest raw value.
@@ -66,6 +67,7 @@ macro_rules! scaled_u32 {
 scaled_u32! {
     Pts: 6, Pts::MAX.0 as u64;
     Ql: 4, Ql::MAX.0 as u64;
+    Wounds: 4, u32::MAX as u64;
     Power: 4, Power::MAX.0 as u64;
     Mult: 4, u32::MAX as u64;
 }
@@ -135,9 +137,6 @@ impl Scaled for Coins {
 pub enum DecError {
     /// Nothing was written.
     Empty,
-    /// A float, where a decimal must be text. (A RON float never reaches
-    /// the parsers: serde refuses it with `FLOAT_MESSAGE` in its text.)
-    Float,
     /// More decimal places than the unit holds (no rounding).
     TooManyDigits {
         /// The most it holds.
@@ -155,7 +154,6 @@ impl fmt::Display for DecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DecError::Empty => f.write_str("a number is missing"),
-            DecError::Float => f.write_str(FLOAT_MESSAGE),
             DecError::TooManyDigits { max } => {
                 write!(f, "too many decimal places: at most {max}, never rounded")
             }
@@ -290,7 +288,9 @@ pub fn parse_duration(text: &str) -> Result<u32, DecError> {
         .mantissa
         .checked_mul(ms_per_unit * per_second)
         .ok_or(DecError::OutOfRange)?;
-    let denominator = pow10(dec.places)? * 1_000;
+    let denominator = pow10(dec.places)?
+        .checked_mul(1_000)
+        .ok_or(DecError::OutOfRange)?;
     let steps = numerator.div_ceil(denominator);
     if steps == 0 {
         return Err(DecError::OutOfRange);
@@ -560,6 +560,12 @@ mod tests {
             Err(DecError::BadSuffix("parsecs".into()))
         );
         assert_eq!(parse_duration("1000d"), Err(DecError::OutOfRange));
+        // Every place it can hold: refused, never past the integer.
+        for zeros in [34, 35, 36, 37, 60] {
+            let long = format!("0.{}1s", "0".repeat(zeros));
+            let read = parse_duration(&long);
+            assert!(read.is_err() || read == Ok(1), "{zeros}: {read:?}");
+        }
         assert_eq!(parse_duration("-1s"), Err(DecError::Negative));
     }
 

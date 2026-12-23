@@ -286,7 +286,9 @@ fn get(p: &mut Player, id: &str, count: u64) {
         let said = said.unwrap_or_else(|| panic!("{id}: stopped, and nothing says why"));
         let missing = SOURCES.iter().find(|(item, _)| {
             let name = &p.sim().content.text[&format!("item.{item}")];
-            said.contains(name.as_str())
+            // A crate takes any plank: birch will do.
+            let any = *item == "plank_birch" && said.contains("plank");
+            any || said.contains(name.as_str())
         });
         let (missing, _) = missing.unwrap_or_else(|| panic!("{id}: {said}"));
         get(p, missing, 6);

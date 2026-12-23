@@ -23,7 +23,7 @@ use rules::combat::{self, CombatEvent, FightCmd, Foe};
 use rules::content::kinds::action::Req;
 use rules::ids::{AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::state::Activity;
-use rules::units::{Chance, Ql, apply_mults};
+use rules::units::{Chance, Ql, Wounds, apply_mults};
 use rules::{Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -545,7 +545,7 @@ fn fight_of(activity: &Activity) -> Option<&combat::Fight> {
 }
 
 /// Wounds of `of` as text (`12.50 / 100.00`).
-fn wounds_text(wounds: Ql, of: Ql, text: &Text<'_>, fmt: &Fmt) -> String {
+fn wounds_text(wounds: Wounds, of: Wounds, text: &Text<'_>, fmt: &Fmt) -> String {
     text.ctx().text_with(
         "combat.wounds",
         &[("wounds", &fmt.ql(wounds.0)), ("of", &fmt.ql(of.0))],
@@ -566,7 +566,7 @@ fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<T
     let foe = Foe {
         creature,
         prefix,
-        wounds: Ql::ZERO,
+        wounds: Wounds::ZERO,
         swing: Countdown::new(1),
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
@@ -775,7 +775,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         let first = content.creatures.iter().next().map(|(creature, _)| Foe {
             creature,
             prefix: None,
-            wounds: Ql::ZERO,
+            wounds: Wounds::ZERO,
             swing: Countdown::new(1),
         });
         let swing = first.and_then(|foe| swing::character(content, world, &foe));
@@ -793,7 +793,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         wounds: world.body.wounds.0,
         of: Ql::MAX.0,
         flee_at: content.tuning.combat.flee_at.0,
-        wounds_text: wounds_text(world.body.wounds, Ql::MAX, text, fmt),
+        wounds_text: wounds_text(world.body.wounds.into(), Ql::MAX.into(), text, fmt),
         weapon: weapon_view(sim, text, fmt),
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
         shield: shield_view(sim, text, fmt),

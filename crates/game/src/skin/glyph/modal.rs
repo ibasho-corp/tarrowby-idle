@@ -102,7 +102,8 @@ pub fn paint(
         }
         ModalBody::Away(away) => {
             let list = away_summary(&mut kit, away, body, r);
-            away_lists(skin, away, view.scroll, &list, look, buf);
+            let large = large(away, modal);
+            away_lists(skin, away, large, view.scroll, &list, look, buf);
         }
         ModalBody::Confirm(confirm) => {
             let mut y = body.y;
@@ -232,10 +233,16 @@ pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
     usize::try_from(((modal.px().h - around(view)) / ROW).max(0)).unwrap_or(0)
 }
 
+/// Whether its things stand large: they are a haul, and the box has room for
+/// them all.
+fn large(view: &AwayView, modal: &Region) -> bool {
+    view.haul() && view.columns()[0].len() * HAUL <= away_rows(view, modal)
+}
+
 /// The report's box: as tall as its rows need, `modal` at most.
 fn away_box(view: &AwayView, modal: &Region) -> Region {
     let things = view.columns()[0].len();
-    let lines = if view.haul() {
+    let lines = if large(view, modal) {
         view.lines().max(things * HAUL)
     } else {
         view.lines()
@@ -268,13 +275,13 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
         kit.text(Face::Body, &line, x, y, Ink::ScriptDim);
         y += LINE;
     }
-    let y = top + tall + S2;
-    if view.lines() > 0 {
-        kit.fill(Rect::new(body.x, y, body.w, 2), Ink::ScriptRule);
-    }
     let (cw, ch) = kit.buf.spec().cell_px();
     let left = body.x / cw;
-    let from = y + S2;
+    // On the nearest cell, and the rule over it, so its head never lies on it.
+    let from = (top + tall + 2 * S2 + ch / 2) / ch * ch;
+    if view.lines() > 0 {
+        kit.fill(Rect::new(body.x, from - S2, body.w, 2), Ink::ScriptRule);
+    }
     let foot = body.y + body.h;
     let cells = Rect::new(
         left,
@@ -290,6 +297,7 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
 fn away_lists(
     skin: &dyn Skin,
     view: &AwayView,
+    large: bool,
     scroll: ScrollView,
     list: &Region,
     look: &Look,
@@ -307,7 +315,7 @@ fn away_lists(
         }
         kit.text(Face::Action, head, x, at.y, Ink::ScriptCoin);
         let mut y = at.y + HEADS;
-        if n == 0 && view.haul() {
+        if n == 0 && large {
             for row in rows {
                 haul(&mut kit, row, Rect::new(x, y, w, ROW * 2));
                 y += ROW * 2;
@@ -353,11 +361,16 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     );
     let right = r.x + r.w - S2;
     let much = kit.width(Face::Body, &row.note);
-    kit.text(Face::Body, &row.note, right - much, r.y + S2, Ink::Script);
+    let ink = if row.spent {
+        Ink::ScriptDim
+    } else {
+        Ink::Script
+    };
+    kit.text(Face::Body, &row.note, right - much, r.y + S2, ink);
     let x = r.x + TRAY + S2 + S1;
     let room = right - much - S2 - x;
     let name = kit.fitted(Face::Body, &row.name, room);
-    kit.text(Face::Body, &name, x, r.y, Ink::Script);
+    kit.text(Face::Body, &name, x, r.y, ink);
     let value = kit.fitted(Face::Note, &row.value, room);
     let y = r.y + kit.line_height(Face::Body) - 2;
     kit.text(Face::Note, &value, x, y, Ink::ScriptDim);
@@ -366,6 +379,38 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A report of `things` that came in and `learned` skills.
+    fn report(things: usize, learned: usize) -> AwayView {
+        let of = |id: &str, n| crate::view::overlay::AwaySection {
+            id: id.to_owned(),
+            title: String::new(),
+            rows: vec![AwayRow::default(); n],
+        };
+        AwayView {
+            summary: vec![String::new(); 3],
+            // check-text: not player text, the lists' ids
+            sections: vec![of("got", things), of("skills", learned)],
+            ..AwayView::default()
+        }
+    }
+
+    #[test]
+    fn large_things_always_fit_over_the_buttons() {
+        let modal = Region::new(Rect::new(0, 0, 84, 36), (8, 16));
+        for things in 1..8 {
+            for learned in 0..20 {
+                let view = report(things, learned);
+                let rows = away_rows(&view, &modal);
+                assert!(
+                    !large(&view, &modal) || things * HAUL <= rows,
+                    "{things} {learned}"
+                );
+            }
+        }
+        assert!(large(&report(2, 8), &modal));
+        assert!(!large(&report(4, 8), &modal));
+    }
 
     #[test]
     fn words_wrap_at_spaces() {

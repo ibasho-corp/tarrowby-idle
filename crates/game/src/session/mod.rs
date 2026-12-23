@@ -9,16 +9,19 @@
 //!   window, an engine screen pushed over the world, the frame cap's
 //!   dropped steps. Whole seconds of it under a minute join this frame's
 //!   `Advance`; a minute or more becomes one `Away`, which the rules cap.
-//!   A clock set back credits nothing (the newest wall time seen guards
-//!   it), and owed time never goes below a second of debt.
+//!   A clock set back a little credits nothing until it passes the newest
+//!   time seen; one set back more than [`CLOCK_BACK_MS`] was put right, and
+//!   counts from there. Owed time never goes below a second of debt.
 //! - **Catch-up.** While an away run is open, each frame sends `CatchUp`
 //!   slices of [`SLICE_STEPS`] until about [`WORK_MS`] of the frame are
 //!   used (one slice a frame with no clock), and holds the live ticks;
 //!   when the run closes the held ticks are played, or owed again if
 //!   they reach a minute.
 //! - **Autosave.** Every [`AUTOSAVE_TICKS`] of play, when an away run
-//!   closes and after a command that should not be lost, the frame says
-//!   [`FrameOut::save_now`]; the screen writes the save ([`saves`]).
+//!   closes and after every command of the player's, the frame says
+//!   [`FrameOut::save_now`]; the screen writes the save ([`saves`]). A save
+//!   is stamped with the time the world has been played up to, so what is
+//!   still owed (under the game's menu, say) is credited by the next load.
 //!
 //! Without a clock (the tools, the Harness, `play.ron`) only the ticks move
 //! time. A save loaded with a clock sends `Away` for the time since it
@@ -35,19 +38,34 @@ use rules::away::AwayReport;
 use rules::save::{self, LoadNotes, SaveError, SaveMeta};
 use rules::{Command, Content, Event, Refusal, Sim, VecSink};
 
-use shuyi::prelude::{Ctx, Screen};
+use shuyi::prelude::Ctx;
+use shuyi::ui::storage::StorageError;
 
 use crate::Data;
 use crate::session::ring::RecentLog;
-use crate::session::saves::{SaveHead, Write};
+use crate::session::saves::{Loaded, SaveHead, Write, Wrote};
+use crate::shell::Shell;
 
 /// The screen that holds `session`'s world: the shell, its view built, so
 /// the frame that opens it already shows the world.
-pub fn open(ctx: &Ctx<Data>, session: Session) -> Box<dyn Screen<Data>> {
-    let mut shell = crate::shell::Shell::new(session);
-    shell.ui_mut().guide.kept = crate::shell::guide::Kept::read(ctx);
-    shell.rebuild(ctx);
+pub fn open(ctx: &Ctx<Data>, session: Session) -> Box<Shell> {
+    Box::new(shell_of(ctx, session))
+}
+
+/// [`open`] of a game just loaded, which says what the load changed.
+pub fn open_loaded(ctx: &Ctx<Data>, loaded: Loaded) -> Box<Shell> {
+    let mut shell = shell_of(ctx, loaded.session);
+    shell.tell_load(ctx, &loaded.notes, loaded.from_prev);
     Box::new(shell)
+}
+
+/// The shell of `session`, with what the storage keeps of the player's.
+fn shell_of(ctx: &Ctx<Data>, session: Session) -> Shell {
+    let mut shell = Shell::new(session);
+    shell.ui_mut().guide.kept = crate::shell::guide::Kept::read(ctx);
+    shell.set_prefs(crate::shell::prefs::Prefs::read(ctx));
+    shell.rebuild(ctx);
+    shell
 }
 
 /// Steps in a second: the rules' clock.
@@ -60,6 +78,9 @@ pub const WORK_MS: u64 = 8;
 pub const AWAY_AFTER_SECONDS: u64 = 60;
 /// Ticks of play between autosaves: twenty seconds.
 pub const AUTOSAVE_TICKS: u32 = 20 * 60;
+/// A clock this far behind the newest time seen, in milliseconds, was wrong
+/// then and is right now: ten minutes.
+pub const CLOCK_BACK_MS: u64 = 10 * 60 * 1_000;
 /// Ticks of play between rotations of the previous save: ten minutes.
 pub const PREV_EVERY_TICKS: u64 = 10 * 60 * 60;
 
@@ -98,6 +119,20 @@ pub struct Session {
     save_due: bool,
     /// The save loaded was edited by hand.
     edited: bool,
+    /// Which open game this is, among the windows that may have the save
+    /// open ([`saves::taken`]); 0 with no clock.
+    owner: u64,
+    /// It has made the stored save its own.
+    claimed: bool,
+    /// What the last save prepared does for the first time: makes the stored
+    /// save its own, moves the previous one. Asked for again if it fails.
+    asked: (bool, bool),
+    /// How far the clock was behind the save when it loaded, in
+    /// milliseconds.
+    clock_behind_ms: u64,
+    /// How long before the load the save was written, in milliseconds, if the
+    /// clock says.
+    saved_ago_ms: Option<u64>,
 }
 
 /// What one frame did.
@@ -122,7 +157,7 @@ impl Session {
 
     /// The world of save `text` on `content`, and what the load changed.
     /// With a clock, the time since the save was written (none if the
-    /// clock is behind the newest time the save saw) is owed: a minute or
+    /// clock is behind it) is owed: a minute or
     /// more is sent as one `Away` at once, or as soon as an away run the
     /// save holds is over.
     pub fn load(
@@ -130,13 +165,19 @@ impl Session {
         text: &str,
         now_ms: Option<u64>,
     ) -> Result<(Session, LoadNotes), SaveError> {
-        let (sim, meta, notes) = save::from_text(content, text)?;
+        let (sim, meta, notes) = save::from_text_made(content, text, Some(&crate::made()))?;
         let mut session = Session::with(sim, meta, notes.edited);
         if let Some(now) = now_ms {
+            session.owner = now.max(1);
+            let written = Some(session.meta.saved_at_ms).filter(|&at| at > 0);
+            session.saved_ago_ms = written.and_then(|at| now.checked_sub(at));
             let since = session.meta.saved_at_ms.max(session.meta.newest_wall_ms);
-            session.owe_ms(now.saturating_sub(since));
+            session.clock_behind_ms = since.saturating_sub(now);
+            if !session.clock_put_right(now, since) {
+                session.owe_ms(now.saturating_sub(since));
+                session.meta.newest_wall_ms = session.meta.newest_wall_ms.max(now);
+            }
             session.last_wall_ms = Some(now);
-            session.meta.newest_wall_ms = session.meta.newest_wall_ms.max(now);
             session.away_if_owed();
         }
         Ok((session, notes))
@@ -153,12 +194,44 @@ impl Session {
             owed: 0,
             held_steps: 0,
             since_save: 0,
-            since_prev: 0,
+            // The save there becomes the previous one at the first write,
+            // however short the visits.
+            since_prev: PREV_EVERY_TICKS,
             save_due: false,
             edited,
+            owner: 0,
+            claimed: false,
+            asked: (false, false),
+            clock_behind_ms: 0,
+            saved_ago_ms: None,
         };
         session.ring = RecentLog::new(session.save_text(None));
         session
+    }
+
+    /// Which open game this is ([`saves::taken`]): 0 until the stored save is
+    /// its own, for what it says till then is of who had it before.
+    pub fn owner(&self) -> u64 {
+        if self.claimed { self.owner } else { 0 }
+    }
+
+    /// Whether the clock was behind the save by a minute or more when it
+    /// loaded: the time away wasn't counted.
+    pub fn clock_back(&self) -> bool {
+        self.clock_behind_ms >= AWAY_AFTER_SECONDS * 1_000
+    }
+
+    /// How long before the load its save was written, in milliseconds, if the
+    /// clock says.
+    pub fn saved_ago_ms(&self) -> Option<u64> {
+        self.saved_ago_ms
+    }
+
+    /// Whether a frame at `now_ms` would credit a time away: the world must
+    /// still be this window's then.
+    pub fn back_from_away(&self, now_ms: Option<u64>) -> bool {
+        let gap = now_ms.zip(self.last_wall_ms);
+        gap.is_some_and(|(now, last)| now.saturating_sub(last) >= AWAY_AFTER_SECONDS * 1_000)
     }
 
     /// Once a frame: the wall clock's gap becomes owed time, an open away
@@ -224,27 +297,67 @@ impl Session {
         Ok(sink.events)
     }
 
-    /// The save text of the world now, stamped with the wall time `now_ms`
-    /// (the last one known, with no clock).
+    /// Where the guide stood when the save was written, as the shell's
+    /// ([`crate::shell::guide::Kept::text`]); nothing in an older one.
+    pub fn guide(&self) -> &str {
+        &self.meta.guide
+    }
+
+    /// Has the next saves say the guide stands at `guide`.
+    pub fn keep_guide(&mut self, guide: String) {
+        self.meta.guide = guide;
+    }
+
+    /// The save text of the world now, stamped with the wall time it has been
+    /// played up to at `now_ms` (the last one known, with no clock).
     pub fn save_text(&self, now_ms: Option<u64>) -> String {
         save::to_text(&self.sim, &crate::made(), &self.meta_at(now_ms))
     }
 
     /// What a save writes now ([`saves::write`]): the text, the title's
     /// head and whether the previous save rotates (every
-    /// [`PREV_EVERY_TICKS`] of play). Starts the autosave timer again.
+    /// [`PREV_EVERY_TICKS`] of play, and the first time). Starts the autosave
+    /// timer again. How the write went is told to [`written`](Self::written).
     pub fn prepare_save(&mut self, now_ms: Option<u64>) -> Write {
+        if self.owner == 0 {
+            self.owner = now_ms.unwrap_or(0);
+        }
         let meta = self.meta_at(now_ms);
         let text = save::to_text(&self.sim, &crate::made(), &meta);
-        let head = SaveHead::of(&self.sim, meta.saved_at_ms, self.edited);
+        let head = SaveHead::of(&self.sim, meta.saved_at_ms, self.edited).owned_by(self.owner);
+        let claim = !std::mem::replace(&mut self.claimed, true);
         let rotate = self.since_prev >= PREV_EVERY_TICKS;
         if rotate {
             self.since_prev = 0;
         }
+        self.asked = (claim, rotate);
         self.since_save = 0;
         self.save_due = false;
         self.meta.saved_at_ms = meta.saved_at_ms;
-        Write { text, head, rotate }
+        Write {
+            text,
+            head,
+            rotate,
+            claim,
+        }
+    }
+
+    /// Notes how writing the last [`prepare_save`](Self::prepare_save) went:
+    /// what it did for the first time and couldn't, the next one does.
+    pub fn written(&mut self, result: &Result<Wrote, StorageError>) {
+        let (claim, rotate) = std::mem::take(&mut self.asked);
+        if claim && !matches!(result, Ok(Wrote::Stored)) {
+            self.claimed = false;
+        }
+        if rotate && result.is_err() {
+            self.since_prev = PREV_EVERY_TICKS;
+        }
+    }
+
+    /// The head that makes the stored save this session's, for a save just
+    /// loaded: nothing else of it changes.
+    fn head(&self) -> SaveHead {
+        SaveHead::of(&self.sim, self.meta.saved_at_ms, self.edited).owned_by(self.owner)
     }
 
     /// Moves the world onto `content` (a hot reload), through its save
@@ -260,13 +373,43 @@ impl Session {
         Ok(notes)
     }
 
-    /// The meta a save at `now_ms` writes.
+    /// The meta a save at `now_ms` writes: the wall time the world has been
+    /// played up to, which is behind the last frame's by what is owed and
+    /// held. (The newest time seen is behind by the same, so that is all a
+    /// load credits again.)
     fn meta_at(&self, now_ms: Option<u64>) -> SaveMeta {
+        let held = i64::try_from(self.held_steps).unwrap_or(i64::MAX);
+        let behind = self
+            .owed
+            .max(0)
+            .saturating_add(held.saturating_mul(UNITS_PER_STEP));
+        let behind = u64::try_from(behind / UNITS_PER_MS).unwrap_or(0);
+        let (saved_at_ms, newest_wall_ms) = match (now_ms, self.last_wall_ms) {
+            (None, _) => (self.meta.saved_at_ms, self.meta.newest_wall_ms),
+            // Before its first frame.
+            (Some(now), None) => (now, self.meta.newest_wall_ms.max(now)),
+            (Some(_), Some(last)) => (
+                last.saturating_sub(behind),
+                self.meta.newest_wall_ms.saturating_sub(behind),
+            ),
+        };
         SaveMeta {
-            saved_at_ms: now_ms.unwrap_or(self.meta.saved_at_ms),
-            newest_wall_ms: self.meta.newest_wall_ms.max(now_ms.unwrap_or(0)),
+            saved_at_ms,
+            newest_wall_ms,
             orphans: self.meta.orphans.clone(),
+            guide: self.meta.guide.clone(),
         }
+    }
+
+    /// Whether `now` is so far behind the `newest` time seen that the clock
+    /// was wrong then: time counts from `now` on.
+    fn clock_put_right(&mut self, now: u64, newest: u64) -> bool {
+        let right = newest.saturating_sub(now) > CLOCK_BACK_MS;
+        if right {
+            self.meta.saved_at_ms = now;
+            self.meta.newest_wall_ms = now;
+        }
+        right
     }
 
     /// The wall time `now_ms` of a frame of `ticks`: the gap since the
@@ -274,7 +417,9 @@ impl Session {
     /// less what the ticks played, is owed.
     fn note_wall(&mut self, ticks: u32, now_ms: Option<u64>) {
         let Some(now) = now_ms else { return };
-        if let Some(last) = self.last_wall_ms {
+        if let Some(last) = self.last_wall_ms
+            && !self.clock_put_right(now, self.meta.newest_wall_ms)
+        {
             let gap = now.saturating_sub(last.max(self.meta.newest_wall_ms));
             self.owe_ms(gap);
             let played = i64::from(ticks) * UNITS_PER_STEP;
@@ -390,13 +535,37 @@ impl Session {
     }
 }
 
-/// Whether `command` asks for a save once it goes through: buying,
-/// selling or locking in the bank, choosing a track (architecture §12).
-fn saves_after(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::Shop(_) | Command::Bank(_) | Command::Track(_)
-    )
+/// Whether `command` asks for a save once it goes through: every one of the
+/// player's (architecture §12), for a browser's tab closes without a word,
+/// and work started is worth the whole time away. Not time itself. A new
+/// command has to choose here.
+const fn saves_after(command: &Command) -> bool {
+    match command {
+        Command::Advance { .. } | Command::Away { .. } | Command::CatchUp { .. } => false,
+        #[cfg(feature = "tools")]
+        Command::Cheat(_) => false,
+        Command::Start { .. }
+        | Command::Stop
+        | Command::Bank(_)
+        | Command::Gear(_)
+        | Command::Shop(_)
+        | Command::Body(_)
+        | Command::Queue(_)
+        | Command::Fight(_)
+        | Command::Project(_)
+        | Command::Farm(_)
+        | Command::Ranch(_)
+        | Command::Rare(_)
+        | Command::Pet(_)
+        | Command::Tale(_)
+        | Command::Medicine(_)
+        | Command::Grove(_)
+        | Command::Ghost(_)
+        | Command::Shelf(_)
+        | Command::Track(_)
+        | Command::Kitchen(_)
+        | Command::Setting(_) => true,
+    }
 }
 
 #[cfg(test)]

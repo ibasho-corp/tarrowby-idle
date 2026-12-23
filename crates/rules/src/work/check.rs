@@ -14,12 +14,11 @@
 //! the tool's help (Wurm: tool bonuses don't carry to the parent).
 
 use crate::body;
-use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::ids::{InstanceId, SkillId};
-use crate::mods::{self, Target};
+use crate::mods::{self, Target, char_mods, fold};
 use crate::state::{Bank, World};
 use crate::units::{Chance, Pts, Ql};
 
@@ -77,14 +76,9 @@ impl Parts {
             })
         };
         let char = skill_def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
-            let points = world
-                .chars
-                .get(usize::from(ch.0))
-                .copied()
-                .unwrap_or(Pts::ZERO);
-            core.char_bonus.at(i64::from(points.0))
+            core.char_bonus.at(i64::from(world.char(ch).0))
         });
-        let help = combat::fold(
+        let help = fold(
             mods::for_work(content, world, def),
             |t| matches!(t, Target::Effective(sel) if sel.reaches(content, def)),
             0,
@@ -163,8 +157,8 @@ pub fn chance_of(content: &Content, world: &World, def: &ActionDef, margin: i64)
     if def.never_fails {
         return base;
     }
-    let with = combat::fold(
-        combat::char_mods(content, world),
+    let with = fold(
+        char_mods(content, world),
         |t| matches!(t, Target::Chance(sel) if sel.reaches(content, def)),
         i64::from(base.0),
     );
@@ -180,7 +174,7 @@ pub fn fed(content: &Content, world: &World, def: &ActionDef, chance: Chance) ->
         return chance;
     }
     let more = body::gives(content, world).chance;
-    let with = combat::fold(
+    let with = fold(
         mods::for_work(content, world, def),
         |t| matches!(t, Target::Chance(sel) if sel.reaches(content, def)),
         i64::from(chance.0.saturating_add(more.0)),

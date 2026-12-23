@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::scroll::ScrollView;
 use super::{ButtonView, HoverRef, IconRef, TabView};
+use crate::pages::Place;
 use crate::pages::bank::Fact;
 
 /// What a toast is about: each kind can be turned off.
@@ -42,6 +43,20 @@ impl ToastKind {
         ToastKind::Refused,
         ToastKind::Away,
     ];
+
+    /// Its own name, which what is stored knows it by.
+    // check-text: not player text, ids
+    pub const fn id(self) -> &'static str {
+        match self {
+            ToastKind::Got => "got",
+            ToastKind::Level => "level",
+            ToastKind::Coins => "coins",
+            ToastKind::Rare => "rare",
+            ToastKind::Stopped => "stopped",
+            ToastKind::Refused => "refused",
+            ToastKind::Away => "away",
+        }
+    }
 }
 
 /// A toast.
@@ -52,8 +67,10 @@ pub struct ToastView {
     pub kind: ToastKind,
     /// Its picture.
     pub icon: IconRef,
-    /// Its words.
+    /// Its words, cut where they have no room.
     pub text: String,
+    /// What stands after them whole: a quality.
+    pub tail: String,
     /// The copper coins gained or spent, if that is what it is about.
     pub copper: Option<i64>,
     /// Ticks since it began or last grew.
@@ -68,6 +85,8 @@ pub struct ToastView {
 pub struct FloaterView {
     /// Its words (`+0.0222 Woodcutting`).
     pub text: String,
+    /// Whether it is of an attempt that failed.
+    pub failed: bool,
     /// Ticks since it began.
     pub age: u32,
     /// The ticks it rises for.
@@ -119,10 +138,9 @@ pub struct ModalView {
 }
 
 impl AwayView {
-    /// The lists told on the left: what came in, went out and was
-    /// fought. The others, what was learned, are on the right.
+    /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 5] = ["upgraded", "got", "kills", "used", "eaten"];
+    const THINGS: [&'static str; 4] = ["upgraded", "got", "used", "eaten"];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
@@ -137,11 +155,12 @@ impl AwayView {
         [rows(true), rows(false)]
     }
 
-    /// Whether the things are few enough to stand large: beside a list of
-    /// what was learned at least as long.
+    /// Whether the things are few enough to stand large, beside a list of
+    /// what was learned at least as long: only what came in does.
     pub fn haul(&self) -> bool {
         let [things, learned] = self.columns();
-        !things.is_empty() && things.len() * 2 <= learned.len().max(2)
+        let kept = things.iter().all(|row| !row.spent);
+        kept && !things.is_empty() && things.len() * 2 <= learned.len().max(2)
     }
 
     /// How many rows its longer column has.
@@ -212,18 +231,20 @@ pub struct AwayView {
     pub summary: Vec<String>,
     /// What stands over the things, and over what was learned.
     pub heads: [String; 2],
-    /// The lists: things upgraded, items in and out, food eaten, kills,
+    /// The lists: things upgraded, items in and out, food eaten,
     /// skills, characteristics (each only when
     /// it has a row).
     pub sections: Vec<AwaySection>,
+    /// Where its first button goes, when the work stopped for want of
+    /// something.
+    pub next: Option<Place>,
 }
 
 /// A list of the away report.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AwaySection {
-    /// Its id: `skills`, `chars`, `got`, `used`, `eaten`, `kills`,
-    /// `upgraded`.
+    /// Its id: `skills`, `chars`, `got`, `used`, `eaten`, `upgraded`.
     pub id: String,
     /// Its heading.
     pub title: String,
@@ -248,6 +269,8 @@ pub struct AwayRow {
     /// The raw numbers: a skill's points before and after; a stack's
     /// count and average quality (raw); a count and 0.
     pub raw: (i64, i64),
+    /// Whether it is gone: used up or eaten.
+    pub spent: bool,
 }
 
 /// A yes or no question: Yes, then No.
@@ -304,6 +327,8 @@ pub struct LogView {
     pub empty: String,
     /// How it gets one.
     pub empty_how: String,
+    /// What opens the last report of a time away, once there is one.
+    pub last_away: Option<ButtonView>,
     /// The tally's heading.
     pub tally_title: String,
     /// What the visit came to so far.

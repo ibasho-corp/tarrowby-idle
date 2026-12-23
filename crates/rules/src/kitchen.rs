@@ -249,8 +249,8 @@ pub struct Larder {
     most: Vec<u64>,
     /// Whether each can be come by.
     near: Vec<bool>,
-    /// The level each that can't waits for: that of the easiest work that
-    /// gives it.
+    /// The level each waits for: 0 for one that can be come by, else that of
+    /// the easiest work that gives it, or of what that work takes.
     later: Vec<Pts>,
 }
 
@@ -316,16 +316,30 @@ impl Larder {
                 break;
             }
         }
-        let mut later = vec![Pts::MAX; near.len()];
+        // The rest waits for work, and for what that work itself waits for.
+        // Every pass only lowers a level, to one of a recipe's: it ends.
+        let far = |near: &bool| if *near { Pts::ZERO } else { Pts::MAX };
+        let mut larder = Larder {
+            later: near.iter().map(far).collect(),
+            most,
+            near,
+        };
         let known = |id: &ActionId| knows(content, &sim.world, *id);
-        for (_, def) in content.actions.iter().filter(|(id, _)| known(id)) {
-            let level = waits(sim, def);
-            for item in def.gives(content) {
-                let least = &mut later[usize::from(item.0)];
-                *least = level.min(*least);
+        let known = content.actions.iter().filter(|(id, _)| known(id));
+        let known: Vec<(&ActionDef, Pts)> = known.map(|(_, d)| (d, waits(sim, d))).collect();
+        let mut fell = true;
+        while std::mem::take(&mut fell) {
+            for &(def, own) in &known {
+                let waits = def.inputs.iter().map(|i| larder.wait(content, i, &[]));
+                let level = waits.fold(own, Pts::max);
+                for item in def.gives(content) {
+                    let least = &mut larder.later[usize::from(item.0)];
+                    fell |= level < *least;
+                    *least = level.min(*least);
+                }
             }
         }
-        Larder { most, near, later }
+        larder
     }
 
     /// How well `count` of `item` can be come by.
@@ -345,12 +359,8 @@ impl Larder {
     /// item of `but`: 0 when it can be now.
     fn wait(&self, content: &Content, input: &Input, but: &[ItemId]) -> Pts {
         let one = |item: ItemId| {
-            let at = usize::from(item.0);
-            if self.near.get(at).copied().unwrap_or(false) {
-                Pts::ZERO
-            } else {
-                self.later.get(at).copied().unwrap_or(Pts::MAX)
-            }
+            let later = self.later.get(usize::from(item.0));
+            later.copied().unwrap_or(Pts::MAX)
         };
         match input {
             Input::Item { item, .. } => one(*item),
@@ -607,7 +617,8 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &KitchenCmd, sink: &mut dyn Sink) -> Res
         KitchenCmd::Cook { vessel, items } => {
             let action = made(sim, *vessel, items)?;
             pin(sim, action, items)?;
-            work::begin(sim, action, None, Until::Count(1), sink)
+            // What it takes the place of goes on once it is learned.
+            work::begin(sim, action, None, Until::Due, sink)
         }
         KitchenCmd::Learn { vessel, items } => {
             let action = made(sim, *vessel, items)?;

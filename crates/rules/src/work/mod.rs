@@ -5,7 +5,7 @@
 //! from [`Plan`] (`Sim::plan`), the same code the UI's cards read; when an
 //! attempt's `Countdown` runs out, [`complete`] rolls it in the twelve
 //! steps of §9.2. The formulas live in `check` (effective skill, chance),
-//! `gain`, `quality`, `tools` (speed, wear) and `familiarity`.
+//! `gain`, `quality`, `tools` (speed) and `familiarity`.
 
 pub mod check;
 pub mod familiarity;
@@ -22,6 +22,7 @@ use std::sync::Arc;
 use shuyi_core::timer::Countdown;
 
 use crate::body;
+use crate::buffs;
 use crate::combat::{self, FightCmd};
 use crate::command::Command;
 use crate::content::Content;
@@ -140,8 +141,9 @@ fn ready(
 }
 
 /// Whether `work` is an errand, which goes back to what it took the place of
-/// when it is over: one asked for as such ([`Until::Due`]), or one that only
-/// brings a worn thing back to its best.
+/// when it is over: one asked for as such ([`Until::Due`]: a round of what is
+/// due, a dish cooked to learn it), or one that only brings a worn thing back
+/// to its best.
 #[must_use]
 pub fn errand(world: &World, work: &Work) -> bool {
     work.until == Until::Due || improve::catches_up(world, work)
@@ -151,6 +153,19 @@ pub fn errand(world: &World, work: &Work) -> bool {
 #[must_use]
 pub fn is_errand(world: &World, activity: &Activity) -> bool {
     matches!(activity, Activity::Working(work) if errand(world, work))
+}
+
+/// What an errand begun now goes back to: what is being done, or what that
+/// would itself have gone back to.
+fn back_now(sim: &Sim) -> Activity {
+    let world = &sim.world;
+    let was = if is_errand(world, &world.activity) {
+        &world.back
+    } else {
+        &world.activity
+    };
+    let on = again(sim, was).is_some();
+    if on { was.clone() } else { Activity::Idle }
 }
 
 /// Whether one attempt of an errand of this kind is all of it. Building goes
@@ -231,18 +246,15 @@ pub(crate) fn begin(
         step: plan.upgrade.map(|u| u.uses),
         upkeep: 0,
     };
-    let back = std::mem::take(&mut sim.world.back);
-    if errand(&sim.world, &work) {
-        let was = std::mem::take(&mut sim.world.activity);
-        sim.world.back = if is_errand(&sim.world, &was) {
-            back
-        } else if again(sim, &was).is_some() {
-            was
-        } else {
-            Activity::Idle
-        };
-    }
+    let content = Arc::clone(&sim.content);
+    sim.world.back = if errand(&sim.world, &work) {
+        back_now(sim)
+    } else {
+        Activity::Idle
+    };
+    combat::leave(&content, &mut sim.world);
     sim.world.activity = Activity::Working(work);
+    buffs::settle(&mut sim.world);
     body::top_up(sim, sink);
     Ok(())
 }
@@ -253,26 +265,37 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
+    let content = Arc::clone(&sim.content);
+    combat::leave(&content, &mut sim.world);
     sim.world.activity = Activity::Idle;
     sim.world.back = Activity::Idle;
     Ok(())
 }
 
-/// The activity stops by itself, for `why`. An errand goes back to what
-/// it took the place of, and nothing has stopped then: one that ran out of
-/// material says so. The work queue's next order starts here once it lands
+/// The activity stops by itself, for `why`. An errand goes back to what it
+/// took the place of, and nothing has stopped then; what kept a thing from its
+/// best, or a dish from being cooked, is still said. The work queue's next order starts here once it lands
 /// (ticket T42); until then, idle.
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
+    let content = Arc::clone(&sim.content);
+    combat::leave(&content, &mut sim.world);
     let back = std::mem::take(&mut sim.world.back);
     let was = std::mem::take(&mut sim.world.activity);
     let gone = match again(sim, &back) {
         None => Some(why),
         Some(command) => {
-            if let (StopReason::OutOfAny(tag), Activity::Working(work)) = (why, &was)
-                && let Some(held) = work.target.and_then(|t| sim.world.bank.instances.get(&t))
-            {
-                let item = held.item;
-                sink.push(Event::CantRestore { item, tag });
+            let target = match &was {
+                Activity::Working(work) => work.target,
+                _ => None,
+            };
+            let held = target.and_then(|t| sim.world.bank.instances.get(&t));
+            match (why, held) {
+                (StopReason::OutOfAny(tag), Some(held)) => {
+                    let item = held.item;
+                    sink.push(Event::CantRestore { item, tag });
+                }
+                (StopReason::UntilMet, _) | (_, Some(_)) => {}
+                (why, None) => sink.push(Event::Stopped { why }),
             }
             let on = match command {
                 Command::Start {
@@ -378,7 +401,8 @@ pub(crate) struct Once {
 ///    item (`improve::apply`), a miss too.
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
-/// 9. Familiarity `+1`; a recipe not known until now is learned.
+/// 9. Familiarity `+1`, except for bringing a thing back to its best; a recipe
+///    not known until now is learned.
 /// 10. Tool wear, by the attempt's length (`gear::wear`).
 pub(crate) fn once(
     sim: &mut Sim,
@@ -602,4 +626,5 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     work.step = plan.upgrade.map(|u| u.uses);
     work.upkeep = upkeep;
     sim.world.activity = Activity::Working(work);
+    buffs::settle(&mut sim.world);
 }

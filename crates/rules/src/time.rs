@@ -7,10 +7,11 @@
 //! they give the split law: any split of a span into `Advance`s gives the
 //! same `state_hash` as one `Advance` of the whole):
 //!
-//! 1. Nothing changes between events. Every continuous rate (healing,
-//!    favor, Rested drain, growth, fuel) is an `Every`
-//!    that moves its value by one content-sized unit per firing, keeping
-//!    its remainder.
+//! 1. Nothing changes between events, but for amounts that `elapse` lowers
+//!    evenly. A rate is a `Countdown` that moves its value by one unit each
+//!    time it runs out and starts again (healing), or such an amount, whose
+//!    end `next_due` stops at (Rested). Either way, any split of the time
+//!    gives the same result.
 //! 2. Costs (wear) are paid at completions and swings, never per step.
 //! 3. Thresholds (auto-eat, auto-heal, auto-flee, out of inputs) are checked right after the event that changed the
 //!    value, never as a clock of their own.

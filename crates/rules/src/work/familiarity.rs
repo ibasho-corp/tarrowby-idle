@@ -1,6 +1,7 @@
 //! Familiarity: per-action completions and what their level gives
 //! (`docs/architecture.md` §9.7). Our per-action proficiency: it rises by
-//! one completion at a time, success or not, and is never spent or pooled.
+//! one completion at a time, success or not, except one that brings a worn
+//! thing back to its best, and is never spent or pooled.
 
 use crate::content::kinds::tuning::CoreTuning;
 use crate::ids::ActionId;

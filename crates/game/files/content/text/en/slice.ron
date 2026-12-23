@@ -21,6 +21,8 @@
     "tag.grease": "Any fat or oil",
     "tag.grit": "Any grit",
     // The same in a count of it.
+    "tag.log.some": "logs",
+    "tag.bait.some": "bait",
     "tag.plank.some": "planks",
     "tag.fuel.some": "fuel",
     "tag.lump.some": "lumps",

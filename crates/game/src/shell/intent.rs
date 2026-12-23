@@ -24,6 +24,7 @@ use crate::view::{
 
 use super::layout::Head;
 use super::modal::{ConfirmOpen, QuantityOpen};
+use super::pause::PauseChoice;
 use super::state::UiState;
 
 /// A page of the shell: one of the content's (by id), or a fixed one.
@@ -98,6 +99,8 @@ pub enum ModalOpen {
     Confirm(Box<ConfirmOpen>),
     /// How many.
     Quantity(QuantityOpen),
+    /// Something to read, in words.
+    Notice(String),
 }
 
 /// What the player asked for.
@@ -131,6 +134,14 @@ pub enum Intent {
     Export,
     /// Ask the player for a save file to import.
     Import,
+    /// Import this save's text in place of the open world.
+    Replace(String),
+    /// Open the folder exported saves are in.
+    OpenFolder,
+    /// Leave though the game couldn't be saved: to the title, or for good.
+    Leave(PauseChoice),
+    /// Play on here what another window has saved.
+    PlayHere,
     /// Turn a toast kind off, or on again.
     SwitchToast(ToastKind),
     /// Fill the screen, or go back to a window.
@@ -226,7 +237,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Combat(view) => combat::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Character(view) => character::input(view, pointer),
-        PageView::Log(view) => super::toasts::log_input(view, pointer),
+        PageView::Log(view) => super::toasts::log_input(view, ui, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }

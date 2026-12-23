@@ -14,6 +14,8 @@
 //! | a spark gap | 1 | |
 //! | a spawn | 2 | |
 //!
+//! A completion's rarity and failure kind are drawn and not used yet.
+//!
 //! The helpers' outputs for the first 200 draws of three seeds are frozen
 //! in `tests/luck.rs`: changing one is a save version change.
 

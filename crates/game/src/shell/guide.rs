@@ -654,10 +654,26 @@ impl Kept {
     /// doesn't read.
     pub fn read(ctx: &Ctx<Data>) -> Kept {
         let text = ctx.storage.read(Self::KEY).ok().flatten();
-        let text = text.unwrap_or_default();
+        Kept::parse(&text.unwrap_or_default())
+    }
+
+    /// Where the guide of an imported world stands: as its file has it, or
+    /// for a file with none put away, unless its world has done nothing yet.
+    pub fn imported(session: &crate::session::Session) -> Kept {
+        match session.guide() {
+            "" => Kept {
+                away: session.sim.world.stats.completions > 0,
+                chain: 0,
+            },
+            text => Kept::parse(text),
+        }
+    }
+
+    /// What `text` says; the start, for what doesn't read.
+    fn parse(text: &str) -> Kept {
         let (chain, away) = match text.strip_suffix(Self::AWAY) {
             Some(chain) => (chain, true),
-            None => (text.as_str(), false),
+            None => (text, false),
         };
         Kept {
             away,
@@ -668,9 +684,13 @@ impl Kept {
     /// Keeps it in `ctx`'s storage. A write that fails costs a goal shown
     /// again the next time, no more.
     pub fn write(self, ctx: &mut Ctx<Data>) {
+        let _ = ctx.storage.write(Self::KEY, &self.text());
+    }
+
+    /// The same as text.
+    pub fn text(self) -> String {
         let away = if self.away { Self::AWAY } else { "" };
-        let text = format!("{}{away}", self.chain);
-        let _ = ctx.storage.write(Self::KEY, &text);
+        format!("{}{away}", self.chain)
     }
 }
 

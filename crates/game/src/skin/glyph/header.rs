@@ -100,6 +100,7 @@ pub fn paint(
         strip(&mut kit, active, x, strap, room);
     } else {
         let (words, ink) = match &view.stopped {
+            Some(why) if view.finished => (why, Ink::Moss),
             Some(why) => (why, Ink::Danger),
             None => (&view.idle, Ink::Dim),
         };

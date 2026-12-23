@@ -32,21 +32,22 @@ use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
 use crate::body;
+use crate::buffs;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
-use crate::ids::{AreaId, CharId, CreatureId, PrefixId, SkillId};
+use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
-use crate::mods::{Modifier, Op, Target};
+pub(crate) use crate::mods::{char_mods, fold};
 use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
 use crate::state::{Activity, World};
-use crate::units::{Chance, Curve, Dec, Mult, Pts, Ql, Steps};
+use crate::units::{Chance, Curve, Dec, Mult, Pts, Ql, Steps, Wounds};
 
 /// The text key of a fight stopped because the character fled at the
 /// tuning's `flee_at` wounds.
@@ -133,9 +134,8 @@ pub struct Foe {
     pub creature: CreatureId,
     /// Its prefix, if it came with one.
     pub prefix: Option<PrefixId>,
-    /// Its wounds: at its creature's `wounds_max` it dies. (A plain number
-    /// of wounds in ten-thousandths: a big creature's pass 100.)
-    pub wounds: Ql,
+    /// Its wounds: at its creature's `wounds_max` it dies.
+    pub wounds: Wounds,
     /// Its swing.
     pub swing: Countdown,
 }
@@ -364,6 +364,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
         FightCmd::Engage { area, creature } => engage(sim, area, creature, sink),
         FightCmd::Flee => match sim.world.activity {
             Activity::Fighting(_) => {
+                leave(&sim.content, &mut sim.world);
                 sim.world.activity = Activity::Idle;
                 Ok(())
             }
@@ -403,7 +404,11 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
     Ok(())
 }
 
-/// `FightCmd::Engage`: the fight starts with its first foe at once.
+/// `FightCmd::Engage`. In a fight in the same area that this choice fits (the
+/// foe standing, any of the area's, or none standing yet), only what comes
+/// next changes: the foe, its wounds and every clock go on. Else a new fight
+/// starts, its first foe at once, or after what is left of the wait for a
+/// foe ([`World::next_foe`]): leaving a fight never brings one sooner.
 fn engage(
     sim: &mut Sim,
     area: AreaId,
@@ -411,75 +416,44 @@ fn engage(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     engageable(sim, area, creature)?;
+    if let Activity::Fighting(fight) = &mut sim.world.activity
+        && fight.area == area
+        && (fight.foe.as_ref()).is_none_or(|foe| creature.is_none_or(|c| c == foe.creature))
+    {
+        fight.pick = creature;
+        return Ok(());
+    }
+    let content = Arc::clone(&sim.content);
+    leave(&content, &mut sim.world);
+    let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
     let mut fight = Fight {
         area,
         pick: creature,
         mode: FightMode::Normal,
         swing: Countdown::new(1),
         foe: None,
-        between: Countdown::new(1),
+        between: Countdown::new(wait.clamp_u32().max(1)),
     };
-    let content = Arc::clone(&sim.content);
-    if !spawn::next(&content, &mut sim.world, &mut fight, sink) {
+    if wait.0 == 0 && !spawn::next(&content, &mut sim.world, &mut fight, sink) {
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
+    buffs::settle(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
     sim.world.back = Activity::Idle;
     body::top_up(sim, sink);
     Ok(())
 }
 
-/// `base` with `mods` applied for the targets `matches` accepts, each
-/// counted `times` (a characteristic's per-point modifiers count once per
-/// whole point above its base): `(base + Σ Add) × (1 + Σ Pct)`, one floor,
-/// never below 0. (The general fold is ticket T18's `Mods`; until it lands
-/// combat folds its own few sources: prefixes and characteristics.)
-pub(crate) fn fold<'a>(
-    mods: impl Iterator<Item = (&'a Modifier, i64)>,
-    matches: impl Fn(&Target) -> bool,
-    base: i64,
-) -> i64 {
-    let (mut add, mut pct) = (0i64, 0i64);
-    for (m, times) in mods {
-        if !matches(&m.target) {
-            continue;
-        }
-        match m.op {
-            Op::Add(a) => add = add.saturating_add(a.saturating_mul(times)),
-            Op::Pct(p) => pct = pct.saturating_add(i64::from(p).saturating_mul(times)),
-            Op::Block => {}
-        }
+/// The character leaves the fight it is in, if it is in one, for whatever is
+/// next: with a foe standing, the next one comes no sooner than if it had
+/// died.
+pub(crate) fn leave(content: &Content, world: &mut World) {
+    if let Activity::Fighting(fight) = &world.activity
+        && let Some(foe) = &fight.foe
+    {
+        let wait = content.creatures.get(foe.creature).respawn;
+        world.next_foe = world.next_foe.max(world.now.plus(wait.into()));
     }
-    let scale = i64::from(Mult::SCALE);
-    let factor = scale.saturating_add(pct).max(0);
-    let sum = base.saturating_add(add).max(0);
-    i64::try_from(i128::from(sum) * i128::from(factor) / i128::from(scale)).unwrap_or(i64::MAX)
-}
-
-/// Every characteristic's per-point modifiers, each with its whole points
-/// above the characteristic's base.
-pub(crate) fn char_mods<'a>(
-    content: &'a Content,
-    world: &'a World,
-) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
-    content.chars.iter().flat_map(move |(id, def)| {
-        let points = world
-            .chars
-            .get(usize::from(id.0))
-            .copied()
-            .unwrap_or(Pts::ZERO);
-        let above = i64::from(points.0.saturating_sub(def.base.0) / Pts::SCALE);
-        def.per_point.iter().map(move |m| (m, above))
-    })
-}
-
-/// The characteristic `ch`'s points (0 for an id this world lacks).
-pub(crate) fn char_points(world: &World, ch: CharId) -> Pts {
-    world
-        .chars
-        .get(usize::from(ch.0))
-        .copied()
-        .unwrap_or(Pts::ZERO)
 }
 
 /// Steps until the fight's next event: the nearer swing while a foe
@@ -531,10 +505,13 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         let upkeep = improve::upkeep(sim, gear, sink);
         let wait = fight.between.length().saturating_add(upkeep);
         fight.between = Countdown::new(wait);
+        sim.world.next_foe = sim.world.now.plus(wait.into());
     }
     match after {
         After::On => sim.world.activity = Activity::Fighting(fight),
         After::Stop(why) => {
+            sim.world.activity = Activity::Fighting(fight);
+            leave(&content, &mut sim.world);
             sim.world.activity = Activity::Idle;
             sink.push(Event::Stopped { why });
         }
@@ -592,6 +569,7 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
     }));
     let def = content.creatures.get(foe.creature);
     fight.between = Countdown::new(def.respawn.max(1));
+    world.next_foe = world.now.plus(def.respawn.into());
     let bonus = foe
         .prefix
         .map_or(Mult::ONE, |p| content.prefixes.get(p).loot_bonus);
@@ -727,7 +705,7 @@ impl Fight {
                 Some(Foe {
                     creature: load.creature(&f.creature)?,
                     prefix,
-                    wounds: Ql(f.wounds),
+                    wounds: Wounds(f.wounds),
                     swing: f.swing.countdown(),
                 })
             }

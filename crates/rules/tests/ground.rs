@@ -495,18 +495,20 @@ fn a_ring_brings_double_gives_back_and_helps_the_skill() {
     begin(&mut sim, "cut_saw_blade", Until::Count(1_000));
     let blades = held(&sim, "saw_blade");
     let events = pass(&mut sim, 6_000);
-    let made = events
-        .iter()
-        .filter(|e| matches!(e, Event::Completed { success: true, .. }))
-        .count();
+    let of = |good: bool| {
+        let is = |e: &&Event| matches!(e, Event::Completed { success, .. } if *success == good);
+        events.iter().filter(is).count() as u64
+    };
+    let (made, missed) = (of(true), of(false));
     assert_eq!(
         held(&sim, "saw_blade") - blades,
-        made as u64,
+        made,
         "never two of a thing"
     );
-    // Two planks each time, but for three in ten of the blades made.
-    let whole = 2_000 - (4_000 - held(&sim, "plank_birch"));
-    let share = whole / 2 * 100 / made as u64;
+    // Two planks each time, but for three in ten of the blades made; one for
+    // a miss.
+    let used = 4_000 - held(&sim, "plank_birch");
+    let share = (2 * made + missed - used) / 2 * 100 / made;
     assert!((25..=35).contains(&share), "{share} in a hundred");
 }
 

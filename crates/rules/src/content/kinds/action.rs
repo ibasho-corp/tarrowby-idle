@@ -13,7 +13,7 @@ use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
 /// What an action does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum ActionKind {
-    /// Takes from the land: outputs only.
+    /// Takes from the land: outputs, finds or both. It may use bait.
     #[default]
     Gather,
     /// Turns inputs into outputs.
@@ -220,7 +220,8 @@ pub struct RawAction {
     /// What it consumes.
     #[serde(default)]
     pub inputs: Vec<RawInput>,
-    /// The share of the inputs a failure consumes (all if not written).
+    /// The share of the inputs a failure consumes, each floored (if not
+    /// written, half for a `Make` and all for the others).
     #[serde(default)]
     pub fail_consumes: Option<Dec<Mult>>,
     /// What it makes.
@@ -370,6 +371,34 @@ pub fn resolve_inputs(raw: &[RawInput], at: &Origin, cx: &mut Cx) -> Vec<Input> 
         .collect()
 }
 
+/// Checks that a hidden recipe can be found by its ingredients: a `Make` of
+/// few enough, no item or kind of item twice (two of one kind would share the
+/// stack chosen for it).
+fn check_hidden(raw: &RawAction, at: &Origin, cx: &mut Cx) {
+    if raw.hidden {
+        let mut names: Vec<_> = (raw.inputs.iter())
+            .map(|input| match input {
+                RawInput::Item { item, .. } => (false, item),
+                RawInput::Tag { tag, .. } => (true, tag),
+            })
+            .collect();
+        names.sort_unstable();
+        let twice = names.windows(2).any(|two| two[0] == two[1]);
+        let most = crate::kitchen::SLOTS;
+        if raw.kind != ActionKind::Make || raw.inputs.len() > most || twice {
+            cx.error(
+                at,
+                Some("hidden"),
+                format!(
+                    "action `{}` is hidden, so it is found by its ingredients: \
+                     it must be a `Make` of at most {most} different inputs",
+                    raw.id
+                ),
+            );
+        }
+    }
+}
+
 /// Builds `raw`; checks its times, counts and that a `Make` consumes
 /// something.
 pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
@@ -392,21 +421,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
             ),
         );
     }
-    if raw.hidden {
-        let twice = (1..raw.inputs.len()).any(|n| raw.inputs[n..].contains(&raw.inputs[n - 1]));
-        let most = crate::kitchen::SLOTS;
-        if raw.kind != ActionKind::Make || raw.inputs.len() > most || twice {
-            cx.error(
-                at,
-                Some("hidden"),
-                format!(
-                    "action `{}` is hidden, so it is found by its ingredients: \
-                     it must be a `Make` of at most {most} different inputs",
-                    raw.id
-                ),
-            );
-        }
-    }
+    check_hidden(raw, at, cx);
     let inputs = resolve_inputs(&raw.inputs, at, cx);
     let outputs = raw
         .outputs
@@ -443,10 +458,10 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
             ),
         );
     }
-    let none_lost = if raw.project.is_some() {
-        Mult::ZERO
-    } else {
-        Mult::ONE
+    let lost = match raw.kind {
+        _ if raw.project.is_some() => Mult::ZERO,
+        ActionKind::Make => Mult(Mult::SCALE / 2),
+        _ => Mult::ONE,
     };
     ActionDef {
         id: raw.id.clone(),
@@ -460,7 +475,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         tool,
         station: cx.opt(at, raw.station.as_ref(), Cx::project),
         inputs,
-        fail_consumes: Cx::or(raw.fail_consumes.as_ref(), none_lost),
+        fail_consumes: Cx::or(raw.fail_consumes.as_ref(), lost),
         outputs,
         extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),
         source_cap: raw.source_cap.map(|q| q.0),

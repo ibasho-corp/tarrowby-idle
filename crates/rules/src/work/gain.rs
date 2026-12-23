@@ -6,7 +6,7 @@
 //!      x chance_factor(chance)              most near even odds (Wurmpedia)
 //!      x headroom(skill)
 //!      x (success ? 1 : fail_gain)          0 for skills with no gain on failure
-//!      (x Mods, ticket T18)
+//!      x the meal x Rested                  (`body::gain_mults`)
 //! gain = min(gain, gain_cap)                one product, one floor
 //! ```
 //!
@@ -51,7 +51,7 @@ pub struct Basis {
 }
 
 /// The gain of one attempt on `basis` at `chance`, a success or not, with
-/// the extra multipliers `mods` (none until ticket T18): one product, one
+/// the extra multipliers `mods` (the meal and Rested): one product, one
 /// floor, then capped at `gain_cap`.
 #[must_use]
 pub fn per_attempt(
@@ -105,12 +105,7 @@ pub(crate) fn award(
         raise(world, parent, share(def.parent_share, gains.pre_tool), sink);
     }
     for &(ch, part) in &def.chars {
-        let points = world
-            .chars
-            .get(usize::from(ch.0))
-            .copied()
-            .unwrap_or(Pts::ZERO);
-        let headroom = core.char_headroom.at(i64::from(points.0));
+        let headroom = core.char_headroom.at(i64::from(world.char(ch).0));
         let by = apply_mults(u64::from(gains.pre_tool.0), &[part, headroom]);
         raise_char(world, ch, Pts(u32::try_from(by).unwrap_or(u32::MAX)), sink);
     }

@@ -1,23 +1,20 @@
-//! Picking the tool, and speed (`docs/architecture.md` §9.5).
-//!
-//! The tool picked is `gear::best_tool` (the highest quality,
-//! then the lowest `InstanceId`). Without one, a `Required` tool refuses
+//! How long an attempt takes (`docs/architecture.md` §9.5). [`crate::gear`]
+//! picks the tool and wears it. Without one, a `Required` tool refuses
 //! and a `Helps` tool's action runs as with a tool of quality 0.
 //!
 //! ```text
 //! steps   = max(min_time, time x speed(eff) x tool_speed(tool QL) x fam_speed
-//!                         x characteristics (Quickness))                         one floor
+//!                         x characteristics (Quickness) x the meal)              one floor
 //! ```
 //!
 //! Gain is linear in the attempt's steps, so speed raises items per hour,
 //! not skill per hour (Wurm).
 
 use crate::body;
-use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
-use crate::mods::Target;
+use crate::mods::{Target, char_mods, fold};
 use crate::state::World;
 use crate::units::{Mult, Pts, Ql, apply_mults};
 
@@ -52,8 +49,8 @@ pub fn steps(
 /// multiply `def`'s time by.
 #[must_use]
 pub fn quickness(content: &Content, world: &World, def: &ActionDef) -> Mult {
-    let by = combat::fold(
-        combat::char_mods(content, world),
+    let by = fold(
+        char_mods(content, world),
         |t| matches!(t, Target::Speed(sel) if sel.reaches(content, def)),
         i64::from(Mult::SCALE),
     );

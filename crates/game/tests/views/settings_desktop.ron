@@ -6,6 +6,7 @@
         lit: false,
     ),
     import: None,
+    folder: None,
     drop_hint: None,
     web_note: None,
     notice: None,
@@ -61,6 +62,7 @@
         lit: false,
     ),
     credits_note: "Who made the music, fonts and art",
+    version: "Version 0.2.0",
     toasts_title: "Notifications",
     toasts: [
         (
