@@ -42,10 +42,12 @@ use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::refusal::Refusal;
+use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
 use crate::state::{Activity, ImproveStep, Until};
 use crate::units::{Chance, Coins, Pts, Ql, Steps};
+use crate::veins;
 
 /// How often a bot at the screen looks up.
 const LOOK: u64 = Steps::secs(30).0;
@@ -512,7 +514,7 @@ impl Bot {
     /// Picks and starts a job of about `task` steps, at most `batch`
     /// attempts; selling and buying on the way take no time.
     fn pick(&mut self, task: u64, batch: u64) {
-        for _ in 0..16 {
+        for _ in 0..40 {
             let Some(command) = self.decide(task, batch) else {
                 self.log.mark("stuck".to_owned(), false);
                 return;
@@ -931,6 +933,9 @@ impl Bot {
                 return self.tool(*kind, job, depth + 1);
             }
         }
+        if let (Some(vein), None) = (&def.vein, plan.vein) {
+            return self.seek(action, vein.of, job, depth);
+        }
         let in_task = job.task / u64::from(plan.steps.max(1));
         let mut attempts = attempts.min(in_task).min(job.batch).max(1);
         // What a new dish names isn't one of its kinds too ([`Bot::cook`]).
@@ -963,6 +968,22 @@ impl Bot {
             return self.cook(action).filter(|_| ready);
         }
         ready.then(|| start(action, u32::try_from(attempts).unwrap_or(u32::MAX)))
+    }
+
+    /// The step towards a vein of what `mine` mines: only that ore is looked
+    /// for, then a few turns at the rock `face`, or a night of them. What is
+    /// found is mined by itself.
+    fn seek(&self, mine: ActionId, face: ActionId, job: Job, depth: u8) -> Option<Command> {
+        let ores = veins::ores(&self.sim.content, face);
+        let wrong = ores
+            .into_iter()
+            .find(|&ore| veins::looked_for(&self.sim.world, ore) != (ore == mine));
+        if let Some(action) = wrong {
+            let on = action == mine;
+            return Some(Command::Setting(SettingCmd::Look { action, on }));
+        }
+        let turns = if job.batch == u64::MAX { u64::MAX } else { 6 };
+        self.run(face, turns, job, depth + 1)
     }
 
     /// The item of `tag` to use, none of `but`: the one there is most of, else

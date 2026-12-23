@@ -159,6 +159,43 @@ The build plan delivers the slice in order: first gathering, carpentry,
 smithing, bank, shop, saves, time away and combat; then foraging,
 firemaking, cooking as their systems land.
 
+## 8. Veins and treasure caskets
+
+Decided 2026-12-23: mining is rock alone with a chance to find a vein, iron the
+easiest; and digging can turn up a treasure casket. The numbers are the agent's
+defaults [tune].
+
+**The rock face.** It always gives stone. Each success may uncover a vein:
+
+- The first of all is iron: 10%, and 3 points more with every try. Nobody waits
+  over two minutes; the guide's goal is "Discover an iron vein".
+- After it 8% before any help, shared by the ores looked for. Mining, Prospecting
+  and the pickaxe's quality raise it, and every try since the last find, at the rock or a vein, adds a
+  little. The harder an ore, the rarer its veins; the first vein of a new ore is
+  three times as easy to find. The page shows the chance a turn has, misses counted,
+  and each ore's part.
+- A vein holds an amount of ore, shown as a bar. Each one found makes the next of
+  its kind a fifth larger, up to five times the first.
+- "Mine veins as I find them" (on) mines each one at once and goes back to the rock,
+  or to the search that found it. Work at the rock never stops while anything
+  there can go on; when it does stop, the game says why.
+  Off, a vein waits for as long as the player likes. Each ore can be left
+  out. All of it is the same live and away, and the away report lists it.
+- An hour brings about as much ore as mining did before there were veins.
+
+**Prospecting** rises with every find, and by searching for one ore: slower than the
+rock, without its stone, but of the ore chosen, and a richer vein. It raises the
+chance, the size and the quality of veins, and how often one gives a second ore.
+
+**Caskets.** About one in three hours of digging, whatever the spade. Better ground
+has better ones: wooden, iron (Digging 20), silver (45), gold (70). Each holds money
+and gems, metal or a tool of its level. They take no bank slot and wait to be opened.
+
+**Trails.** Two in five hold a piece of a map: a trail of two to five steps, each a
+few successes at some gathering the player can do already, the last a dig. All the
+steps are shown, nothing hurries them and other work goes on. At the end is the next
+better casket; after gold, a jeweled one, which is found no other way.
+
 ## Where this came from
 
 The phases in [`roster.md`](roster.md), the build plan's milestones ([`../plan/build-plan.md`](../plan/build-plan.md)),

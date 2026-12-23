@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cx::{Cx, Origin};
 use super::kinds::action::Input;
+use super::kinds::casket::VeinDef;
 use super::kinds::page::PageLayout;
 use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
@@ -78,9 +79,28 @@ fn soft(cx: &mut Cx, options: &BuildOptions, at: &Origin, near: Option<&str>, me
     }
 }
 
+/// Every vein is of a rock face, and what is searched for has veins.
+fn veins(content: &Content, raws: &Raws, cx: &mut Cx) {
+    for (id, a) in content.actions.iter() {
+        let at = &raws.actions[usize::from(id.0)].at;
+        let faceless = |v: &VeinDef| content.actions.get(v.of).face.is_none();
+        if a.vein.as_ref().is_some_and(faceless) {
+            let message = format!("action `{}`: its `vein` is `of` no rock `face`", a.id);
+            cx.error(at, Some("vein"), message);
+        }
+        if a.seeks
+            .is_some_and(|m| content.actions.get(m).vein.is_none())
+        {
+            let message = format!("action `{}` `seeks` what has no `vein`", a.id);
+            cx.error(at, Some("seeks"), message);
+        }
+    }
+}
+
 /// Every input can be had, every `Main` skill of the phase has an action,
 /// every page hosts a skill (the character's shows them all).
 fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    veins(content, raws, cx);
     let mut had: BTreeSet<ItemId> = BTreeSet::new();
     for (_, a) in content.actions.iter() {
         had.extend(a.outputs.iter().map(|o| o.item));
@@ -257,6 +277,7 @@ fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
         "creature" creatures;
         "area" areas;
         "project" projects;
+        "casket" caskets;
     }
 }
 

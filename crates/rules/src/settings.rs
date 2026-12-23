@@ -14,6 +14,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Pick, StackKey};
 use crate::units::BANDS;
+use crate::veins;
 
 /// What the player sets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +41,15 @@ pub enum SettingCmd {
     KeepRested(bool),
     /// Brings what the character uses back to its best as it works, or not.
     Upkeep(bool),
+    /// Mines veins as they are found, or leaves them for the player.
+    MineVeins(bool),
+    /// Looks for the ore an action mines at the rock face, or not.
+    Look {
+        /// The action.
+        action: ActionId,
+        /// Looked for or not.
+        on: bool,
+    },
 }
 
 /// Whether the player chooses which units `action` takes: it makes, burns,
@@ -94,6 +104,15 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
                 picks.insert(action, pick);
             }
             Ok(())
+        }
+        SettingCmd::MineVeins(on) => {
+            sim.world.veins.leave = !on;
+            Ok(())
+        }
+        SettingCmd::Look { action, on } => {
+            let content = std::sync::Arc::clone(&sim.content);
+            let known = veins::look(&content, &mut sim.world, action, on);
+            known.then_some(()).ok_or(Refusal::Unknown)
         }
         SettingCmd::Pin { action, tag, stack } => {
             let content = &sim.content;

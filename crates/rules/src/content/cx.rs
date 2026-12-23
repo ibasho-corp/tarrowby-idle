@@ -10,8 +10,8 @@ use shuyi_assets::error::codes;
 
 use super::kinds::action::{RawReq, Req};
 use crate::ids::{
-    ActionId, AreaId, CharId, CreatureId, GroupId, ImproveId, ItemId, LootId, MaterialId, Names,
-    PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind, TrackId,
+    ActionId, AreaId, CasketId, CharId, CreatureId, GroupId, ImproveId, ItemId, LootId, MaterialId,
+    Names, PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind, TrackId,
 };
 use crate::mods::{Modifier, RawModifier, Sel};
 use crate::units::{Dec, Scaled};
@@ -76,6 +76,8 @@ pub struct AllNames {
     pub projects: Names<ProjectId>,
     /// Tracks.
     pub tracks: Names<TrackId>,
+    /// Treasure caskets.
+    pub caskets: Names<CasketId>,
 }
 
 /// One file as the build sees it: its shown path and its expanded text.
@@ -129,6 +131,7 @@ lookups! {
     slot: slots SlotId "slot";
     item: items ItemId "item";
     action: actions ActionId "action";
+    casket: caskets CasketId "casket";
     improve: improve ImproveId "improve profile";
     loot: loot LootId "loot table";
     creature: creatures CreatureId "creature";

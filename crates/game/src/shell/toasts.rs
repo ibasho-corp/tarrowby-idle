@@ -25,6 +25,7 @@ use rules::event::{Event, StopReason};
 use rules::ids::{ActionId, SkillId};
 use rules::state::Rarity;
 use rules::units::Pts;
+use rules::veins::VeinEvent;
 use rules::{Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
@@ -115,6 +116,14 @@ pub enum Part {
     /// A thing in use is worn, and there is nothing to bring it back with:
     /// its name, and what it takes.
     CantRestore(String, String),
+    /// A vein was uncovered: its name and its ore.
+    Vein(String, u32),
+    /// A casket turned up: its name, and whether a trail ended at it.
+    Casket(String, bool),
+    /// A piece of a map: whether it is followed now.
+    Map(bool),
+    /// A step of the trail is done, of how many.
+    Step(u32, u32),
     /// A rare find: its tier (1 rare, 2 supreme, 3 fantastic) and item.
     Rare(u8, String),
     /// The work stopped by itself: why, in words.
@@ -136,7 +145,8 @@ impl Part {
     pub fn icon(&self) -> &'static str {
         match self {
             Part::Coins(_) => "coins",
-            Part::Rare(..) => "spark",
+            Part::Rare(..) | Part::Vein(..) | Part::Casket(..) => "spark",
+            Part::Map(_) | Part::Step(..) => "page.wayfaring",
             Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
             Part::Away(..) => "meter.rested",
             Part::Stopped(_)
@@ -163,7 +173,9 @@ impl Part {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
             Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
-            Part::Rare(..) => ToastKind::Rare,
+            Part::Rare(..) | Part::Vein(..) | Part::Casket(..) | Part::Map(_) | Part::Step(..) => {
+                ToastKind::Rare
+            }
             Part::Stopped(_) | Part::MealOver(_) | Part::Failed(..) => ToastKind::Stopped,
             Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
             Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
@@ -187,7 +199,9 @@ impl Part {
     /// How long its toast shows.
     pub fn life(&self) -> u32 {
         match self {
-            Part::Rare(..) | Part::CantRestore(..) | Part::Told(..) => LONG_LIFE_TICKS,
+            Part::Rare(..) | Part::Casket(..) | Part::CantRestore(..) | Part::Told(..) => {
+                LONG_LIFE_TICKS
+            }
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
             _ => LIFE_TICKS,
         }
@@ -323,6 +337,10 @@ impl Tally {
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Learned(_)
+            | Part::Vein(..)
+            | Part::Casket(..)
+            | Part::Map(_)
+            | Part::Step(..)
             | Part::Upgraded(..)
             | Part::Restored(..)
             | Part::CantRestore(..)
@@ -836,6 +854,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
+            Event::Vein(event) => vein_part(event, sim, text),
             _ => None,
         };
         let icon = match event {
@@ -852,10 +871,14 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
                 why: StopReason::OutOfInputs(item),
             } => Some(&content.items.get(*item).icon),
             Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
+            Event::Vein(VeinEvent::Casket { casket, .. }) => {
+                Some(&content.caskets.get(*casket).icon)
+            }
             _ => None,
         };
         let dish = match event {
             Event::Learned { action }
+            | Event::Vein(VeinEvent::Found { action, .. })
             | Event::Completed {
                 action,
                 success: false,
@@ -989,6 +1012,24 @@ const FIGHT_REFUSALS: [&str; 4] = [
     "refused.not_in_area",
     "refused.not_fighting",
 ];
+
+/// What `event` says of veins, caskets and maps.
+fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    let content = &sim.content;
+    Some(match event {
+        VeinEvent::Found { action, vein, .. } => {
+            let name = action_name(content.actions.get(*action), text);
+            Part::Vein(name, vein.size)
+        }
+        VeinEvent::Casket { casket, trail } => {
+            let name = text.get(&format!("casket.{}", content.caskets.get(*casket).id));
+            Part::Casket(name, *trail)
+        }
+        VeinEvent::Map { now, .. } => Part::Map(*now),
+        VeinEvent::Step { done, of } => Part::Step(*done, *of),
+        VeinEvent::Taken { .. } | VeinEvent::Dry { .. } => return None,
+    })
+}
 
 /// The icon of why the work stopped, for a reason that is about no item.
 // check-text: not player text, icon ids
@@ -1184,14 +1225,6 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::CantRestore(item, what) => {
             ctx.text_with("toast.cant_restore", &[("item", item), ("what", what)])
         }
-        Part::Rare(tier, item) => {
-            let key = match tier {
-                3 => "toast.fabled",
-                2 => "toast.masterwork",
-                _ => "toast.rare",
-            };
-            ctx.text_with(key, &[("item", item)])
-        }
         Part::MealOver(item) => ctx.text_with("toast.meal_over", &[("item", item)]),
         Part::Stopped(why) if *why == text.get("stop.until_met") => text.get("stop.met"),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
@@ -1204,6 +1237,34 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
         }
+        _ => luck_words(part, text),
+    }
+}
+
+/// `part` in words, one of what luck brought: a rare thing, a vein, a casket.
+fn luck_words(part: &Part, text: &Text<'_>) -> String {
+    let ctx = text.ctx();
+    match part {
+        Part::Rare(tier, item) => {
+            let key = match tier {
+                3 => "toast.fabled",
+                2 => "toast.masterwork",
+                _ => "toast.rare",
+            };
+            ctx.text_with(key, &[("item", item)])
+        }
+        Part::Vein(name, ore) => ctx.text_with("toast.vein", &[("vein", name), ("ore", ore)]),
+        Part::Casket(name, trail) => {
+            let key = if *trail {
+                "toast.casket_trail"
+            } else {
+                "toast.casket"
+            };
+            ctx.text_with(key, &[("casket", name)])
+        }
+        Part::Map(now) => text.get(if *now { "toast.map" } else { "toast.map_waits" }),
+        Part::Step(done, of) => ctx.text_with("toast.step", &[("done", done), ("of", of)]),
+        _ => String::new(),
     }
 }
 

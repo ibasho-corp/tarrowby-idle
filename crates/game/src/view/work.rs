@@ -105,6 +105,8 @@ impl Motion {
         match (tab, tool) {
             (_, "felling") => Motion::Fell,
             (_, "mining") => Motion::Mine,
+            // A pan in a brook, a sieve.
+            ("prospect", _) => Motion::Scoop,
             ("herbs", _) if armed => Motion::Cut,
             ("forage" | "herbs", _) => Motion::Pick,
             ("dig", _) if armed => Motion::Dig,
@@ -150,7 +152,7 @@ mod tests {
                 let motion = Motion::of(&data.own, def, armed);
                 assert_ne!(motion, Motion::Swing, "{} ({armed})", def.id);
             }
-            let gathers = def.kind == ActionKind::Gather;
+            let gathers = matches!(def.kind, ActionKind::Gather | ActionKind::Prospect);
             let motion = Motion::of(&data.own, def, true);
             assert_eq!(motion.outdoors(), gathers, "{}: {motion:?}", def.id);
         }

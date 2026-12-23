@@ -18,6 +18,9 @@ use crate::{click_hit, hit_px, in_the_world};
 /// The game in the Harness.
 type H = Harness<game::Data>;
 
+/// How long the guide's goals take a player who follows them, veins to find
+/// among them.
+const MINUTES: u32 = 11;
 /// Ticks in a second.
 const SECOND: u32 = 60;
 
@@ -71,8 +74,16 @@ fn follow(h: &mut H, goal: &str) {
         _ => match view(h).page {
             PageView::Cards(cards) => {
                 let action = match goal {
-                    "ore" | "again" | "more" => "mine_iron",
-                    "tin" => "mine_tin",
+                    // Ore is found at the rock; a vein is mined by itself.
+                    "vein" | "ore" | "again" | "more" | "tin" => {
+                        let ore = if goal == "tin" {
+                            "mine_tin"
+                        } else {
+                            "mine_iron"
+                        };
+                        let mined = cards.cards.iter().any(|c| c.active && c.action == ore);
+                        if mined { ore } else { "mine_rock" }
+                    }
                     // The wood the first levels opened.
                     "pine" => "fell_pine",
                     _ => "fell_birch",
@@ -131,15 +142,16 @@ fn wholes(sim: &Sim) -> u32 {
 }
 
 #[test]
-fn ten_minutes_by_the_guide_bring_something_every_minute() {
+fn the_guides_first_minutes_bring_something_every_minute() {
     let mut h = in_the_world();
     let mut said: Vec<String> = Vec::new();
     let mut diary: Vec<String> = Vec::new();
-    let mut news = [0_u32; 10];
+    let mut news = [0_u32; MINUTES as usize];
     let mut before = (wholes(sim(&h)), sim(&h).world.stats.kills);
     let mut told: Option<(String, u32)> = None;
     let mut was_open = false;
-    for second in 0..600_u32 {
+    let mut veins = 0;
+    for second in 0..MINUTES * 60 {
         let minute = second as usize / 60;
         let running = view(&h).header.active.is_some();
         let guide = view(&h).guide.filter(|g| !g.done);
@@ -163,6 +175,12 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
             was_open = open(&h, &goal.id);
         }
         pass_a_second(&mut h);
+        let found: u32 = sim(&h).world.veins.found.values().sum();
+        if found > veins {
+            diary.push(format!("{second}s a vein"));
+            news[minute] += 1;
+            veins = found;
+        }
         let now = (wholes(sim(&h)), sim(&h).world.stats.kills);
         if now.0 > before.0 {
             diary.push(format!("{second}s +{} whole", now.0 - before.0));
@@ -179,10 +197,13 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
     assert_eq!(all[all.len() - 2..], ["leave", "upgrade"]);
     let blade = all.iter().position(|&id| id == "blade");
     assert!(blade.is_some_and(|at| said.len() > at), "{said:?}");
-    assert_eq!(said, all[..said.len()], "in order: {diary:#?}");
     // Until the guide says to leave the work on: from there the player may.
     let left = told.map_or(0, |(_, at)| at as usize / 60);
     assert!(left >= 7, "the guide is over in minute {left}");
+    // Ore of a vein found by the way may be there before it is asked for.
+    let asked = |g: &&str| !["tin", "again", "more"].contains(g) || said.iter().any(|s| s == g);
+    let all: Vec<&str> = all.iter().copied().filter(asked).collect();
+    assert_eq!(said, all[..said.len()], "in order: {diary:#?}");
     assert!(
         news[..=left].iter().all(|&n| n > 0),
         "a minute with nothing: {news:?} {diary:#?}"

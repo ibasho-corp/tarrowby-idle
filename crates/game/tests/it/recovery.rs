@@ -85,7 +85,7 @@ fn a_player_with_no_tools_and_no_coins_recovers() {
         let began = sim.world.now.0;
         for tool in ["hammer", "saw"] {
             while !sim.world.bank.owns(item(&sim, tool)) {
-                work(&mut sim, "mine_iron", 20);
+                work(&mut sim, "mine_rock", 20);
                 work(&mut sim, "fell_birch", 20);
                 let (head, part, fit) = match tool {
                     "hammer" => ("smith_hammer_head", "carve_shaft", "assemble_hammer"),

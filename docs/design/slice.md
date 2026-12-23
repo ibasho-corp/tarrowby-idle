@@ -9,9 +9,9 @@ it from end to end.
 | --- | --- |
 | Follow the guide from the first log to the first fight, or put it away | the note in the sidebar |
 | Fell birch, then pine (Woodcutting 5) and oak (15) | Woodcutting |
-| Dig rock and iron, then tin (Mining 5) and copper (8) | Mining |
+| Work the rock face, and find veins of iron, then tin (Mining 5) and copper (8), and eleven more | Mining |
 | Forage eighteen places and pick eighteen plants | Foraging |
-| Dig fourteen kinds of ground, some with old things in them | Digging |
+| Dig fourteen kinds of ground, some with old things in them, open treasure caskets and follow a map | Digging |
 | Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
 | Cook from 703 recipes: hot food, baking, drinks, dairy and the mill | Cooking |
 | Find 623 of them by trying ingredients, with free hints | Cooking, *Discover* |

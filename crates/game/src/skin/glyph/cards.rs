@@ -101,6 +101,9 @@ fn grid_part(region: &Region) -> Region {
 /// How many rows of cards the page's inside `region` shows, and how many
 /// there are.
 pub fn rows(view: &CardsView, region: &Region) -> (usize, usize) {
+    if view.rock.is_some() {
+        return (1, 1);
+    }
     let part = grid_part(region);
     let grid = Grid::of(view.cards.len(), part.px(), BAR_COLS * part.cell.0);
     (grid.rows, view.cards.len().div_ceil(grid.per_row))
@@ -116,6 +119,27 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     let part = grid_part(region);
+    if let Some(rock) = &view.rock {
+        let card = |i: usize, r: PxRect, buf: &mut GlyphBuffer| {
+            let Some(card) = view.cards.get(i) else {
+                return;
+            };
+            let n = i32::try_from(i).unwrap_or(0);
+            let mut painter = CardPainter {
+                skin,
+                view,
+                card,
+                n,
+                look,
+                buf,
+            };
+            painter.tall(r);
+            buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
+        };
+        super::veins::paint(skin, (view, rock), part.px(), look, buf, card);
+        tab_row(skin, &view.tabs, region, look, buf);
+        return;
+    }
     super::scroll::paint(skin, Bar::Page, scroll, &part, look, buf);
     let grid = Grid::of(view.cards.len(), part.px(), BAR_COLS * part.cell.0);
     let from = usize::from(scroll.first);

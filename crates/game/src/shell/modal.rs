@@ -41,7 +41,9 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 6] = ["upgraded", "got", "used", "eaten", "skills", "chars"];
+const SECTIONS: [&str; 7] = [
+    "upgraded", "found", "got", "used", "eaten", "skills", "chars",
+];
 
 /// The new actions the report names before it counts the rest.
 const NEW_NAMED: usize = 3;
@@ -342,6 +344,7 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
 
 /// The view of `report`, named from `sim`'s content.
 pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> AwayView {
+    let finds = !report.veins.is_empty() || !report.caskets.is_empty() || report.trail_steps > 0;
     AwayView {
         away_steps: toasts::away_steps(report),
         simulated_steps: report.credited.0,
@@ -350,7 +353,14 @@ pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         time: fmt.duration_steps(toasts::away_steps(report)),
         going: ran(report) && report.stopped.is_none(),
         summary: summary(report, sim, text, fmt),
-        heads: [text.get("away.things"), text.get("away.learned")],
+        heads: [
+            text.get("away.things"),
+            text.get(if finds {
+                "away.found_and_skills"
+            } else {
+                "away.learned"
+            }),
+        ],
         sections: sections(report, sim, text, fmt),
         next: None,
     }
@@ -609,8 +619,9 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let (id, icon, name) = item(food);
         spent(id, icon, name, "away.eaten", u64::from(n))
     });
-    let lists: [Vec<AwayRow>; 6] = [
+    let lists: [Vec<AwayRow>; 7] = [
         upgraded_rows(report, sim, text, fmt),
+        found_rows(report, sim, text, fmt),
         got.collect(),
         used.collect(),
         eaten.collect(),
@@ -627,6 +638,43 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             rows,
         })
         .collect()
+}
+
+/// A row of each kind of vein found, with the ore taken from it, of each
+/// casket, and of the steps of the trail done.
+fn found_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let content = &sim.content;
+    let veins = report.veins.iter().map(|(&action, &(found, ore))| {
+        let def = content.actions.get(action);
+        let icon = crate::pages::action_icon(content, def).id;
+        let name = crate::pages::action_name(def, text);
+        let ore = fmt.count(i64::try_from(ore).unwrap_or(i64::MAX));
+        let what = text.ctx().text_with("away.vein", &[("ore", &ore)]);
+        count_row(fmt, (&def.id, &icon), name, what, found.into())
+    });
+    let caskets = report.caskets.iter().map(|(&casket, &n)| {
+        let def = content.caskets.get(casket);
+        let name = text.get(&format!("casket.{}", def.id));
+        count_row(
+            fmt,
+            (&def.id, &def.icon),
+            name,
+            text.get("away.casket"),
+            n.into(),
+        )
+    });
+    let steps = (report.trail_steps > 0).then(|| {
+        let (name, what) = (text.get("treasure.map"), text.get("away.trail"));
+        // check-text: not player text, an id and an icon's
+        count_row(
+            fmt,
+            ("trail", "page.wayfaring"),
+            name,
+            what,
+            report.trail_steps.into(),
+        )
+    });
+    veins.chain(caskets).chain(steps).collect()
 }
 
 /// A row of each thing brought back towards its best, then of each upgraded,
@@ -691,6 +739,15 @@ fn points_row(
         note: ctx.text_with("away.gained", &[("gained", &short(gained))]),
         raw: (i64::from(before.0), i64::from(after.0)),
         spent: false,
+    }
+}
+
+/// A row of `n` of something that was found, and `what` came of it.
+fn count_row(fmt: &Fmt, of: (&str, &str), name: String, what: String, n: u64) -> AwayRow {
+    AwayRow {
+        note: fmt.count(i64::try_from(n).unwrap_or(i64::MAX)),
+        spent: false,
+        ..spent_row(fmt, of, name, what, n)
     }
 }
 

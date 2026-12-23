@@ -35,6 +35,7 @@ pub mod toasts;
 use std::sync::Arc;
 
 use rules::away::AwayReport;
+use rules::bank_cmd::BankCmd;
 use rules::combat::CombatEvent;
 use rules::event::StopReason;
 use rules::state::Activity;
@@ -428,29 +429,15 @@ impl Shell {
                 Intent::Run(command) => match self.session.apply(&command) {
                     Ok(events) => {
                         self.sounds.ran(&command);
+                        if let Command::Bank(BankCmd::Open(casket)) = &command {
+                            self.ui.opened = Some((*casket, events.clone()));
+                        }
                         self.show_events(ctx, &events);
                     }
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
-                Intent::Open(page) => {
-                    self.leave_bank();
-                    self.ui.page = page;
-                    self.ui.notice = None;
-                    self.ui.bench.leave();
-                    self.ui.shop.pick = None;
-                }
-                Intent::Guide => {
-                    self.leave_bank();
-                    let Shell { session, ui, .. } = self;
-                    guide::go(ui, &session.sim);
-                    ui.shop.pick = None;
-                }
-                Intent::Go(place) => {
-                    guide::go_to(&mut self.ui, &self.session.sim, &place);
-                }
-                Intent::Upgrade(thing) => {
-                    self.leave_bank();
-                    upgrade::go(&mut self.ui, &self.session.sim, thing);
+                Intent::Open(_) | Intent::Guide | Intent::Go(_) | Intent::Upgrade(_) => {
+                    self.travel(intent);
                 }
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;
@@ -520,6 +507,33 @@ impl Shell {
             return Transition::Push(Box::new(CreditsScreen::default()));
         }
         Transition::None
+    }
+
+    /// Shows the place `intent` leads to.
+    fn travel(&mut self, intent: Intent) {
+        match intent {
+            Intent::Open(page) => {
+                self.leave_bank();
+                self.ui.page = page;
+                self.ui.notice = None;
+                self.ui.bench.leave();
+                self.ui.shop.pick = None;
+            }
+            Intent::Guide => {
+                self.leave_bank();
+                let Shell { session, ui, .. } = self;
+                guide::go(ui, &session.sim);
+                ui.shop.pick = None;
+            }
+            Intent::Go(place) => {
+                guide::go_to(&mut self.ui, &self.session.sim, &place);
+            }
+            Intent::Upgrade(thing) => {
+                self.leave_bank();
+                upgrade::go(&mut self.ui, &self.session.sim, thing);
+            }
+            _ => {}
+        }
     }
 
     /// The search box of the page shown.

@@ -38,8 +38,8 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Group | Page | Phase | Hosts (tabs) | Loop |
 |---|---|---|---|---|
 | Gathering | **Woodcutting** | slice | Woodcutting, Forestry | Node list of trees by species and age; fell, then chop to logs. Grove tab plants/prunes (Forestry). Tabs: Fell / Grove (Forestry) |
-| Gathering | **Mining** | slice | Mining, Prospecting | Vein nodes with QL cap and quantity; Prospect tab reveals cap before you commit. Tabs: Veins / Prospect |
-| Gathering | **Digging** | p2 | Digging | Dig dirt, clay, sand, tar, peat, moss from terrain nodes. Tabs: Dig |
+| Gathering | **Mining** | slice | Mining, Prospecting | The rock face, which uncovers veins to mine; Prospect searches for one ore. Tabs: Veins / Prospect |
+| Gathering | **Digging** | p2 | Digging | Dig dirt, clay, sand, tar, peat, moss from terrain nodes; now and then a treasure casket. Tabs: Dig / Treasure |
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
 | Gathering | **Foraging** | slice | Foraging, Herb picking | Places searched for food or for herbs. Tabs: Forage / Herbs |
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
@@ -117,7 +117,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `woodcutting` | Woodcutting | - | gathering | woodcutting | Might, Quickness | slice (active) | Fell birch tree; Fell pine tree; Fell oak tree; Fell willow tree; Fell cedar tree; Fell maple tree; Chop up felled tree into logs; Cut down bushes (lavender, rose). *Note: Tree age (young..overaged) sets log QL cap; hatchet/axe use also trains the axe skill [verify]* |
 | `forestry` | Forestry | Woodcutting | gathering | woodcutting | Attunement, Endurance | p2 | Plant a sprout; Pick sprouts (sickle); Prune a tree; Harvest apples; Harvest olives; Harvest walnuts; Tap maple sap; Plant a hedge |
 | `mining` | Mining | - | gathering | mining | Endurance, Might | slice (active) | Mine rock (rock shards); Mine iron ore; Mine copper ore; Mine tin ore; Mine zinc ore; Mine lead ore; Mine silver ore; Mine gold ore. |
-| `prospecting` | Prospecting | Mining | passive | mining | Attunement, Reason | p2 | Prospect a vein (reveal ore type); Analyse vein QL cap; Estimate remaining quantity; Spot a hidden rich vein. |
+| `prospecting` | Prospecting | Mining | passive | mining | Attunement, Reason | p2 | Search for a vein of one ore, stone or coal; Pan the brook; Split geodes; Sift river sand. |
 | `digging` | Digging | - | gathering | digging | Endurance, Resolve | p2 | Dig dirt; Dig clay; Dig sand; Dig tar; Dig peat; Dig moss; Level ground (homestead plot) |
 | `fishing` | Fishing | - | gathering | fishing | Resolve, Quickness | p2 | Catch roach; Catch perch; Catch trout; Catch pike; Catch carp; Catch catfish; Catch herring (coast); Catch tuna (deep sea, boat). *Note: Needs fishing rod/pole + line + hook, bait optional [verify]* |
 | `foraging` | Foraging | - | gathering | foraging | Endurance, Attunement | slice (active) | Forage blueberries; Forage lingonberries; Forage raspberries; Forage mushrooms; Forage cotton; Forage worms (bait); Forage rock (small stones). *Note: Slice: supplies vegetables/berries for cooking and cotton for bandages [verify]* |

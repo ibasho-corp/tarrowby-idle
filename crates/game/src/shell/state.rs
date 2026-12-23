@@ -78,6 +78,8 @@ pub struct UiState {
     pub later: Option<String>,
     /// Another window has the game: this one holds still.
     pub elsewhere: bool,
+    /// The casket opened last, and what came of it.
+    pub opened: Option<(rules::CasketId, Vec<rules::Event>)>,
 }
 
 impl Default for UiState {
@@ -117,6 +119,7 @@ impl UiState {
             stopped: None,
             later: None,
             elsewhere: false,
+            opened: None,
         }
     }
 

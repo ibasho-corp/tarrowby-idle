@@ -15,13 +15,14 @@
     (id: "mining", group: "gathering", layout: Cards, icon: "page.mining", sort: 20,
      hosts: ["mining", "prospecting"],
      tabs: [
-         (id: "veins", skills: ["mining"]),
+         (id: "veins", skills: ["mining"], layout: Rock),
          (id: "prospect", skills: ["prospecting"]),
      ]),
     (id: "digging", group: "gathering", layout: Cards, icon: "page.digging", sort: 30,
      hosts: ["digging"],
      tabs: [
          (id: "dig", skills: ["digging"]),
+         (id: "treasure", layout: Treasure),
      ]),
     (id: "fishing", group: "gathering", layout: Cards, icon: "page.fishing", sort: 40,
      hosts: ["fishing"],

@@ -28,7 +28,9 @@ pub mod settings;
 pub mod sheet;
 pub mod shop;
 pub mod standing;
+pub mod treasure;
 pub mod upgrade;
+pub mod veins;
 pub mod workbench;
 
 use std::collections::BTreeSet;
@@ -296,7 +298,11 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         }
     }
     // One with a body of its own shows whatever work there is.
-    let own = |tab: &Option<usize>| tab.is_some_and(|t| page.tabs[t].layout.is_some());
+    // Treasure waits for content that has caskets.
+    let own = |tab: &Option<usize>| match tab.and_then(|t| page.tabs[t].layout) {
+        Some(PageLayout::Treasure) => !content.caskets.is_empty(),
+        layout => layout.is_some(),
+    };
     out.retain(|(tab, actions)| !actions.is_empty() || own(tab));
     for (_, actions) in &mut out {
         actions.sort_by_key(|&a| {
@@ -323,8 +329,12 @@ pub fn layout(sim: &Sim, ui: &UiState) -> Option<PageLayout> {
 /// Whether something on `_page` is done and waits for the player (a crop
 /// ripe, a load burnt with no room): its row of the sidebar has a mark. A
 /// page's system adds its own answer here, by the page's id.
-pub fn ready(_sim: &Sim, _page: &PageDef) -> bool {
-    false
+pub fn ready(sim: &Sim, page: &PageDef) -> bool {
+    match page.id.as_str() {
+        // Caskets to open.
+        "digging" => !sim.world.veins.caskets.held.is_empty(),
+        _ => false,
+    }
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.
@@ -641,6 +651,8 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             ctx.text_with("pages.none_in", &[("what", &any), ("band", &band)])
         }
         Refusal::BankFull => text.get("pages.bank_full"),
+        Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
+        Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),
         _ => text.get("pages.cannot"),
     }
 }
