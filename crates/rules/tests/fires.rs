@@ -46,6 +46,9 @@ const FIRES: &str = r#"(
         (id: "knead", skill: "bakery", kind: Make, time: "10s", difficulty: "0", base_gain: "0.05",
          never_fails: true,
          inputs: [Item(item: "dough", count: 1)], outputs: [(item: "bread")]),
+        (id: "toast", skill: "bakery", kind: Make, time: "10s", difficulty: "0", base_gain: "0.05",
+         station: "hearth", never_fails: true,
+         inputs: [Item(item: "log_birch", count: 1)], outputs: [(item: "bread")]),
     ],
     text: {
         "item.dough": "Dough", "item.dough.about": "Dough.", "item.bread": "Bread", "item.bread.about": "Bread.",
@@ -53,7 +56,7 @@ const FIRES: &str = r#"(
         "skill.stoking": "Stoking", "skill.bakery": "Baking",
         "project.hearth": "Hearth", "project.hearth_2": "Stone hearth",
         "project.oven": "Oven", "project.oven_1": "Clay oven", "part.course": "Courses",
-        "action.bake": "Bake", "action.boil": "Boil", "action.knead": "Knead",
+        "action.bake": "Bake", "action.boil": "Boil", "action.knead": "Knead", "action.toast": "Toast",
     },
 )"#;
 
@@ -213,6 +216,25 @@ fn a_fire_burns_only_at_its_work_and_goes_out_without_stopping_it() {
     give(&mut sim, "coal", 1, 50);
     pass(&mut sim, 20);
     assert!(fires::lit(&sim.content, &sim.world, hearth).is_some());
+}
+
+/// Toast takes a log of its own: the last one is for the work, not for the fire.
+#[test]
+fn a_fire_never_burns_what_the_work_itself_needs() {
+    let mut sim = sim();
+    give(&mut sim, "log_birch", 1, 50);
+    let logs = feed(&sim, "hearth", Some("log_birch"));
+    run(&mut sim, &logs);
+    begin(&mut sim, "toast");
+    assert_eq!(held(&sim, "log_birch"), 1);
+    pass(&mut sim, 60);
+    assert_eq!(held(&sim, "bread"), 1, "the last log is work, not heat");
+    // With more than it needs, both have theirs.
+    give(&mut sim, "log_birch", 2, 50);
+    begin(&mut sim, "toast");
+    assert_eq!(held(&sim, "log_birch"), 1);
+    pass(&mut sim, 60);
+    assert_eq!((held(&sim, "bread"), held(&sim, "log_birch")), (2, 0));
 }
 
 #[test]

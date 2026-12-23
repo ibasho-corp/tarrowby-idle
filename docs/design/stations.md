@@ -66,7 +66,8 @@ and ore is smelted at the forge.
 - The campfire, the forge, the oven and the smelter have a hearth. The player
   picks a fuel for each, or none. **None at first.**
 - A fire burns only while the character works at it, live or away, a piece at a
-  time, the plainest first. It is never wasted.
+  time, the plainest first. It is never wasted, and never takes what the work
+  itself needs.
 - While it burns, work there is faster by the fuel's heat, or by the most the
   station's grade can use.
 - Better quality and a higher Firemaking make a piece last longer: from half
@@ -82,6 +83,7 @@ and ore is smelted at the forge.
 | Peat | 7% | 8 min |
 | Briquette | 9% | 14 min |
 | Charcoal | 10% | 8 min |
+| Pit coal | 11% | 12 min |
 | Hard charcoal | 13% | 12 min |
 | White charcoal | 20% | 15 min |
 
