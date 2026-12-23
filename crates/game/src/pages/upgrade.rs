@@ -381,12 +381,13 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds for `pick`, and the quality of all
+/// How many units of `tag` the bank holds unlocked for `pick`, and the quality of all
 /// of them, summed.
 fn stock(sim: &Sim, tag: TagId, pick: Pick) -> (u64, u64) {
     let items = sim.content.items_with_tag.get(&tag);
     let items = items.into_iter().flatten();
     let stacks = items.flat_map(|&i| sim.world.bank.stacks_of(i));
+    let stacks = stacks.filter(|(_, stack)| !stack.locked);
     stacks.fold((0, 0), |(count, sum), (_, stack)| {
         (count + stack.count_of(pick), sum + stack.ql_sum)
     })

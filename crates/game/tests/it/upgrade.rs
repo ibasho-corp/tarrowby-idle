@@ -276,6 +276,45 @@ fn too_little_of_something_says_where_it_ends_and_then_why_it_did() {
     assert_eq!(stopped.as_deref(), Some("Stopped: out of fat or oil"));
 }
 
+/// Locks, or unlocks, every stack of `id`.
+fn lock(h: &mut H, id: &str, on: bool) {
+    let item = there(sim(h).content.items.find(id)).0;
+    let stacks = sim(h).world.bank.stacks.iter_mut();
+    for (_, stack) in stacks.filter(|(key, _)| key.item == item) {
+        stack.locked = on;
+    }
+    h.steps(1);
+}
+
+/// What is locked is never used up: the tab counts none of it, and says why.
+#[test]
+fn what_is_locked_is_not_there_for_an_upgrade_nor_a_repair() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    stocked(&mut h);
+    only(&mut h, "animal_fat", 40);
+    on_smithing(&mut h, "Hatchet");
+    assert!(detail(&h).foot.button.enabled);
+    // Locked while the tab is open: what it said is out of date.
+    lock(&mut h, "animal_fat", true);
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled, "{:?}", d.foot);
+    assert_eq!(d.foot.first, "Animal fat is locked");
+    assert!(d.steps.iter().any(|s| s.missing));
+    lock(&mut h, "animal_fat", false);
+    assert!(detail(&h).foot.button.enabled);
+    // A repair too, of a thing the skill can't raise.
+    skilled(&mut h, 1);
+    wear(&mut h, "pickaxe", 4);
+    only(&mut h, "lump_iron", 40);
+    on_smithing(&mut h, "Pickaxe");
+    assert!(detail(&h).foot.button.enabled);
+    lock(&mut h, "lump_iron", true);
+    let d = detail(&h);
+    assert!(!d.foot.button.enabled, "{:?}", d.foot);
+    assert_eq!(d.foot.first, "Iron lump is locked");
+}
+
 #[test]
 fn a_pass_under_way_asks_only_for_what_its_steps_still_take() {
     let mut h = in_the_world();

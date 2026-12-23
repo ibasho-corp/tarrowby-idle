@@ -5,8 +5,8 @@
 use rules::body::{self, Body, BodyCmd};
 use rules::content::fixtures::with_food;
 use rules::save::dto::{Loader, SavePart};
-use rules::state::{Activity, StackKey, Until};
-use rules::units::Mult;
+use rules::state::{Activity, Pick, Rarity, StackKey, Until};
+use rules::units::{Band, Mult};
 use rules::{ActionId, Command, Event, ItemId, Ql, Refusal, Sim};
 use shuyi_core::TurnRules;
 
@@ -236,4 +236,26 @@ fn a_meal_and_what_it_may_eat_are_saved() {
     let back = Body::from_dto(saved, &mut Loader::new(&content));
     assert!(back.meal.is_some());
     assert_eq!(back, sim.world.body);
+}
+
+/// Ticket 0380: a meal is the best of its stack, or of the quality band asked
+/// for, and never another when there is none of that.
+#[test]
+fn a_meal_is_the_best_unless_a_band_is_asked_for() {
+    let mut sim = with("stew", 2);
+    let food = StackKey::common(item(&sim, "stew"));
+    for ql in [100_000, 900_000] {
+        sim.world.bank.put(food.item, Rarity::Common, 1, Ql(ql));
+    }
+    let low = Command::Body(BodyCmd::EatOf {
+        food,
+        pick: Pick::Only(Band(0)),
+    });
+    let meal = |sim: &Sim| sim.world.body.meal.as_ref().map(|m| m.ql);
+    run(&mut sim, &low);
+    assert_eq!(meal(&sim), Some(Ql(100_000)));
+    eat(&mut sim, "stew").unwrap();
+    assert_eq!(meal(&sim), Some(Ql(900_000)));
+    assert_eq!(sim.apply(&low), Err(Refusal::NoInputs(food.item)));
+    assert_eq!(sim.world.bank.count(food), 2);
 }
