@@ -32,7 +32,7 @@ fn the_woodland_edge_fought_with_a_sword_kills_rats_trains_and_drops() {
         .get("woodland_edge")
         .expect("the woodland edge");
     let rat = c.creatures.names.get("large_rat").expect("the large rat");
-    let skills: Vec<_> = ["shortsword", "normal_fighting", "fighting"]
+    let skills: Vec<_> = ["swords", "footwork", "fighting"]
         .map(|s| c.skills.names.get(s).expect("a combat skill"))
         .into();
     let stacks = sim.world.bank.stacks.len();

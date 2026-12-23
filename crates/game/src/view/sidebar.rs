@@ -7,7 +7,7 @@
 //! skill it hosts has an action whose requirements are met, the combat
 //! page once an area can be entered; a sheet of passive skills and the
 //! character page always. A group with no page showing is left out. Each
-//! page row carries its lead skill's (its first host's) level, whose
+//! page row but a sheet's carries its lead skill's (its first host's) level, whose
 //! fraction the skin draws as a one-pixel bar.
 
 use std::collections::BTreeSet;
@@ -273,9 +273,12 @@ pub fn active_page(sim: &Sim) -> Option<PageId> {
     }
 }
 
-/// The lead skill of `page`: its first host.
+/// The level of `page`'s lead skill, its first host; a sheet's skills have
+/// none before the others.
 pub fn lead_level(sim: &Sim, page: &PageDef) -> Option<Level> {
-    page.hosts.first().map(|&s| Level::of(sim.world.skill(s)))
+    let lead = page.hosts.first();
+    let lead = lead.filter(|_| page.layout != PageLayout::Sheet);
+    lead.map(|&s| Level::of(sim.world.skill(s)))
 }
 
 /// The characteristics' sets, by id (content gives them no order of
@@ -459,6 +462,12 @@ mod tests {
                 micro: 345_678
             })
         );
+        // A sheet's first skill leads none of the others.
+        let sheet = PageDef {
+            layout: PageLayout::Sheet,
+            ..page
+        };
+        assert_eq!(lead_level(&sim, &sheet), None);
         let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
         let text = Text::over(&ctx, &sim.content.text);
         sim.world.chars = vec![Pts(10_000_000), Pts(12_420_000)];

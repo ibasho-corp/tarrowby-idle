@@ -655,6 +655,9 @@ pub struct SkillRow {
     pub depth: u8,
     /// The name of the page it is on, if it is on one.
     pub page: Option<String>,
+    /// What it will be, of a skill built next that says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 /// The skills to show: those that have risen or that something in the
@@ -693,8 +696,9 @@ pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
 }
 
 /// The skills of `of` that haven't begun ([`begun`]) and come soonest,
-/// [`NEXT`] at most: a family's name before its members, by the order the
-/// content opens them in; and their heading, which counts them all.
+/// [`NEXT`] at most: those that say what they will be first, then a family's
+/// name before its members, by the order the content opens them in and their
+/// pages' in the sidebar; and their heading, which counts them all.
 pub fn next(
     sim: &Sim,
     of: impl Iterator<Item = SkillId>,
@@ -705,11 +709,19 @@ pub fn next(
     let mut all: Vec<SkillId> = of.filter(|skill| !begun.contains(skill)).collect();
     all.sort_by_key(|&skill| {
         let def = sim.content.skills.get(skill);
-        (def.parent.is_some(), def.phase)
+        let sort = def.page.map(|page| sim.content.pages.get(page).sort);
+        let silent = about(&def.id, text).is_none();
+        (silent, def.parent.is_some(), def.phase, sort)
     });
     let title = text.ctx().text_with("sheet.next", &[("count", &all.len())]);
     let row = |&skill: &SkillId| skill_row(sim, skill, 0, text, fmt);
     (all.iter().take(NEXT).map(row).collect(), title)
+}
+
+/// What the skill `id` will be, in a sentence, if the content says so.
+// check-text: not a data name, text keys
+fn about(id: &str, text: &Text<'_>) -> Option<String> {
+    text.find(&format!("skill.{id}.about"))
 }
 
 /// The most skills not begun that a page names.
@@ -732,6 +744,7 @@ pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fm
         page: def
             .page
             .map(|page| text.get(&format!("page.{}", content.pages.get(page).id))),
+        about: about(&def.id, text),
     }
 }
 

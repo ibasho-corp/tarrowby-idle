@@ -111,7 +111,7 @@ pub fn grub(set: &mut Set<'_>) {
     set.burst(id, 34, (2, GROUND), GROUND + 5);
 }
 
-/// Botanizing: one hand holds the plant, a sickle cuts it low.
+/// Herb picking: one hand holds the plant, a sickle cuts it low.
 pub fn cut(set: &mut Set<'_>) {
     const SNIP: i32 = 56;
     const FREE: i32 = 66;

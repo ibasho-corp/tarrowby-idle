@@ -44,8 +44,8 @@ happen on timers), shaped by Wurm:
 6. If your wounds pass the **retreat line**, you step back, heal, and come
    back on your own.
 
-Each swing trains the **weapon's skill** (and its group: a longsword trains
-Longsword and Swords), the **fight mode's skill**, and **Fighting**. Fighting
+Each swing trains the **weapon's skill** (one for each group: a longsword
+trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
 grows best against creatures near your own strength; easy kills teach little
 (Wurm). Each creature shows a label against you: **Easy / Fair / Hard /
 Deadly**. Starting rule (ticket 0507): the word weighs the wounds a kill is
@@ -133,12 +133,12 @@ a slow loop of fight, retreat, heal, not a death spiral.
 
 | Slot | Covers zone | From |
 |---|---|---|
-| Head | High | Cloth tailoring, Leatherworking, Chain and Plate armour smithing |
+| Head | High | Cloth tailoring, Leatherworking, Armoursmithing |
 | Torso, Arms, Hands | Mid | same |
 | Legs, Feet | Low | same |
 | Main hand | | weapon (any weapon group), or a tool used as a weapon (hatchet, carving knife) |
-| Off hand | | shield (6 shield skills) |
-| Neck, 2 rings | | Jewelry smithing (Breadth phase) |
+| Off hand | | shield (one skill, Shields) |
+| Neck, 2 rings | | Jewelry making (Breadth phase) |
 
 Armour reduces damage by kind (at QL 50; ×1.5 at QL 100) [tune] [verify
 Wurm's armour table]:
@@ -159,9 +159,9 @@ shield, both in hand from the start, QL 10 like the starting tools.
 | Thing | Damage | Swing | Damage a second | Skill |
 |---|---|---|---|---|
 | Carving knife | 1-3 | 2.0 s | 1.0 | Carving knife |
-| Hatchet | 2-6 | 3.0 s | 1.3 | Hatchet |
-| **Shortsword** | 2-6 | 2.4 s | 1.7 | Shortsword |
-| Crude sword | 1-5 | 2.4 s | 1.3 | Shortsword |
+| Hatchet | 2-6 | 3.0 s | 1.3 | Axes |
+| **Shortsword** | 2-6 | 2.4 s | 1.7 | Swords |
+| Crude sword | 1-5 | 2.4 s | 1.3 | Swords |
 
 (Before quality, which all four share: ×0.6 at QL 10.) [tune]
 
@@ -235,11 +235,14 @@ types) [tune]:
 
 - **Archery**: a bow opens each fight with 2-3 shots before the creature
   closes; uses arrows (Fletching).
-- **Tamed companions** (Animal taming): one fights beside you; Taunting pulls
-  blows off it.
+- **Tamed companions** (Taming): one fights beside you.
 - **Hunt contracts** on the notice board (`economy.md` §5).
-- **Siege** (Extras phase): crew war machines against raider camps as a
-  slow event track.
+- **Ghost Hunting** (ticket 0228), a skill of its own beside Combat: weapons
+  do nothing to spirits; the player prepares candles, salt, bells and herbs
+  (`skills.md` §5.2).
+
+Siege engines and taunting were cut with their skills (Nick, 2026-12-22,
+ticket 0222: "ok so we prob cut SOME").
 
 ## Where this came from
 

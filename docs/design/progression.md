@@ -9,7 +9,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 ## Summary
 
 The game opens small (one clearing, a few tools, about 9 sidebar rows) and
-grows into a homestead with ~130 skills. The first hour teaches the core
+grows into a homestead with 85 skills. The first hour teaches the core
 chain (**gather → refine → make → improve**) and the first meal; the first
 day teaches **time away**; the first week brings the **big choices**
 (priest or improver, a deity, a meditation path); months go to **QL 90+,
@@ -77,7 +77,7 @@ Smithing 1.5. [tune]
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,
 Blacksmithing ~7, Carpentry ~6, Firemaking ~5, Fighting ~4, Foraging ~4,
-Hot food cooking ~3; the tool skills Hatchet, Pickaxe, Hammer and Saw 3-5;
+Hot food ~3; the tool skills Axes, Pickaxe, Hammer and Saw 3-5;
 characteristics 19.6.
 
 ## 4. The first day
@@ -97,7 +97,7 @@ characteristics 19.6.
 
 | Day | Beats |
 |---|---|
-| 1-2 | Pick a **deity** at the Shrine; start daily prayers. Build a **bed** (Fine carpentry): away time past the cap now becomes **Rested** |
+| 1-2 | Pick a **deity** at the Shrine; start daily prayers. Build a **bed** (Joinery): away time past the cap now becomes **Rested** |
 | 2-3 | First **projects**: a stone oven (Masonry) for baking, a storage shed (+16 slots). First **fields** sown; the first animals in a pen |
 | 3-4 | **Meditation 15**: choose a path. The first level comes 12 hours later |
 | 3-5 | The **notice board**: contracts at a minimum QL push you past "good enough". Fen and Riverbank opens (Fighting 25) |
@@ -130,7 +130,7 @@ The first playable build proves the core loop end to end.
 | Area | Content |
 |---|---|
 | Skills with actions (8) | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Blacksmithing, Hot food cooking, Fighting |
-| Skills that rise passively (~22) | Smithing, Cooking, Nature, Footwork, Axes, Hatchet, Knives, Carving knife, Tools, Hammer, Pickaxe, Saw, the 7 characteristics |
+| Skills that rise passively (11, and the 7 characteristics) | Smithing, Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw |
 | Pages | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character; Arms and Tools as read-only sheets; Bank, Shop, Log, Settings |
 | Content | 3 trees (birch, pine, oak) in 3 ages; rock and 3 ores (iron, copper, tin); planks, shafts, handles, a crate and a stool; smelting 3 metals, nails, 4 tool heads, 4 assembled tools; metal improving; 12 hot-food recipes; Woodland Edge with 4 creatures (Normal mode, fixed drops); the Trader |
 | Systems | QL everywhere, tool wear and breaking, Familiarity, work orders (3 slots), the save, time away with the summary card |

@@ -37,8 +37,8 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Topic | File | Ticket | Status |
 | ----- | ---- | ------ | ------ |
 | The 4 pillars every other choice is checked against | [`pillars.md`](pillars.md) | to file (00xx) | Proposed, Nick to confirm |
-| The skill roster: every skill id, the 30 pages in 8 groups, the phases | [`roster.md`](roster.md) | 0301 builds the data | Proposed, Nick to confirm |
-| Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, tool skills, the 7 characteristics, all 30 skill pages | [`skills.md`](skills.md) | to file (00xx) | Proposed, Nick to confirm |
+| The skill roster: every skill id, the 31 pages in 8 groups, the phases | [`roster.md`](roster.md) | 0301, 0222 | Cuts, merges and three new skills **decided** 2026-12-22 (0222); the rest proposed |
+| Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, tool skills, the 7 characteristics, all 31 skill pages | [`skills.md`](skills.md) | 0222 + to file (00xx) | §5.1 and §5.2 **decided** 2026-12-22 (0222); the rest proposed |
 | Quality (QL): materials, averaged stacks, the improve loop, damage and repair, rarity | [`quality.md`](quality.md) | to file (00xx) | Proposed, Nick to confirm |
 | Actions and time: timers, success chance, Familiarity, work orders, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01) + to file | Proposed, Nick to confirm |
 | Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | to file (00xx) | Proposed, Nick to confirm |

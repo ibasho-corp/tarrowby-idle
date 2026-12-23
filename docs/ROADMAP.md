@@ -49,6 +49,17 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 | 9 | 0408 remove keyboard shortcuts and key paths (mouse only, 0010) · then 0601 slice closure: scenarios, bots, bench |
 | any, after 0501 and 0008 | 0502 the first art drop (waits for Nick's OK to download the files) |
 
+## Skills of our own (Nick, 2026-12-22, ticket 0222)
+
+Built in this order, after improving and repairing (0220), more smithing
+(T31) and more combat areas (T36):
+
+1. 0227 Roadbuilding: lay roads to the places you work, a bonus at each.
+2. 0228 Ghost Hunting: haunted places, fought with what you make.
+3. 0229 Storytelling: tales found while playing, told to a crowd.
+
+Until one is built its page is hidden.
+
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
 - **M2 systems:** T18 modifiers · T19 improve and repair · T20 projects,
@@ -59,8 +70,8 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
   PR): T27 gathering · T28 wayfaring and archaeology · T29 refining · T30
   carpentry and bowcraft · T31 smithing I · T32 smithing II · T33
   tailoring and apothecary · T34 cooking and butchery · T35 farming and
-  ranch · T36 arms and the bestiary · T37 archery, thievery, siege,
-  pastimes · T38 the faith pack.
+  ranch · T36 arms and the bestiary · T37 archery, thievery · T38 the
+  faith pack.
 - **M2 closure:** T39.
 - **M3:** T40 rarity sparks · T41 Rested, buffs and talents · T42 work
   orders · T43 tooltips and breakdowns · T44 kitchen discovery · T45

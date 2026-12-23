@@ -4,7 +4,12 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
-(None yet. This file is an agent proposal. Whether priests may improve
+> "I kinda like paving, exorcism, and preacching, well, what can we turn these
+> 3 into instead"
+
+(Nick, 2026-12-22, ticket 0222. Exorcism became Ghost Hunting and preaching
+became Storytelling, two skills of their own tied to no deity: `skills.md`
+§5.2. The rest of this file is an agent proposal. Whether priests may improve
 items is design question D03.)
 
 ## Summary
@@ -29,8 +34,8 @@ neutral, one dark**. All names are proposals.
 | Deity | Nature | Domain (flavour and skills) | Follower perk (no priesthood needed) [tune] |
 |---|---|---|---|
 | **Tavra, the Hearth-Keeper** | light | fire, forge, home: Smithing family, Firemaking, Pottery, Cooking | lit stations burn fuel 20% slower |
-| **Sevrine, the Lantern Below** | light | memory, water, lore: Fishing, Mapmaking, Archaeology, Restoration, Alchemy | meal Talents last 15% longer |
-| **Oskeld, the Green Warden** | neutral | growth, beasts, weather: the Nature family | crops grow and animals mature 10% faster |
+| **Sevrine, the Lantern Below** | light | memory, water, lore: Fishing, Mapmaking, Archaeology, Restoration, Remedies | meal Talents last 15% longer |
+| **Oskeld, the Green Warden** | neutral | growth, beasts, weather: Farming, Gardening, Forestry, Foraging, Fishing, Livestock | crops grow and animals mature 10% faster |
 | **Vosk, the Gnawing Dark** | dark | hunger, night, ruin: Butchering, Thievery, combat | each butchered corpse gives one extra unit; meals last 10% longer |
 
 **Alignment** (−100 to +100, starting at 0) is a light number: killing
@@ -47,10 +52,9 @@ first.
 | What | Proposed [tune] |
 |---|---|
 | Range | 0-100 (4 decimals, shown with 2) |
-| Prayer | a 30 s action on the Shrine page; trains Prayer (and Religion) |
+| Prayer | a 30 s action on the Shrine page; trains Prayer (and Devotion) |
 | Daily allowance | the first **5 prayers** of each game day give full faith, the next 5 a quarter, then none (the skill still rises) |
 | Faith per full prayer | about 1.0 at faith 0, 0.5 at 50, 0.2 at 90; +25% at an altar of your deity |
-| Sermons (Preaching, Breadth phase) | once a game day at faith 30+: +1 faith |
 | Pace target | faith **30 in about a week** of daily prayers, 60 in about six weeks, 90 in about five months |
 | Not affected by | Rested (Wurmpedia: sleep bonus does nothing for faith or favor) |
 
@@ -64,7 +68,7 @@ Wurm:
 
 | Ordained | Effect |
 |---|---|
-| Gains | the **Channeling** tab: enchants; the **Exorcism** tab; the deity's **Rite** (below) |
+| Gains | the **Channeling** tab: enchants; the deity's **Rite** (below) |
 | Loses | **the Improve tab on every page** (Wurm: priests can't improve) |
 | Drops below 30 faith | priesthood is lost and faith falls to 20 (Wurm) |
 | Renounce | any time: back to follower, faith falls to 20, **7 game days** before ordaining again |
@@ -116,12 +120,12 @@ families):
 
 Favor cost: 10-60 by enchant [tune].
 
-## 6. Exorcism
+## 6. Cleansing
 
-A priest-only tab: **remove** an unwanted enchant from an item, and
-**cleanse** "sunder-touched" loot (gear from the Sunderings that carries a
-small curse until cleansed). [Wurm's use of the skill is unclear;
-[verify].]
+The Exorcism tab is gone (ticket 0222). It was to take an unwanted enchant off
+an item and to cleanse "sunder-touched" loot (gear from the Sunderings with a
+small curse). Who does that instead, Ghost Hunting or Channeling, is asked
+with ticket 0228; until the Sunderings are built, nothing needs it.
 
 ## 7. Meditation
 

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cx::{Cx, Origin};
 use super::kinds::action::Input;
+use super::kinds::page::PageLayout;
 use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
 use super::load::Raws;
@@ -77,7 +78,7 @@ fn soft(cx: &mut Cx, options: &BuildOptions, at: &Origin, near: Option<&str>, me
 }
 
 /// Every input can be had, every `Main` skill of the phase has an action,
-/// every page hosts a skill.
+/// every page hosts a skill (the character's shows them all).
 fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
     let mut had: BTreeSet<ItemId> = BTreeSet::new();
     for (_, a) in content.actions.iter() {
@@ -140,7 +141,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
         }
     }
     for (id, p) in content.pages.iter() {
-        if p.hosts.is_empty() {
+        if p.hosts.is_empty() && p.layout != PageLayout::Character {
             let message = format!("page `{}` hosts no skill", p.id);
             soft(
                 cx,

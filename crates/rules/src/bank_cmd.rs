@@ -256,17 +256,17 @@ mod tests {
     #[test]
     fn the_sale_value_is_value_by_ql_by_ratio_floored_once() {
         let sim = sim();
-        let log = item(&sim, "log_birch"); // 2i at QL 50
+        let log = item(&sim, "log_birch"); // 2c at QL 50
         let c = &sim.content;
-        // QL 50: x1.0, ratio 40%: 10 logs = 20i x 0.4 = 8i.
+        // QL 50: x1.0, ratio 40%: 10 logs = 20c x 0.4 = 8c.
         assert_eq!(sale_value(c, log, Ql(500_000), Ql::ZERO, 10), Coins(8));
-        // QL 75: x2.5 -> 3 logs = 6i x 2.5 x 0.4 = 6i.
+        // QL 75: x2.5 -> 3 logs = 6c x 2.5 x 0.4 = 6c.
         assert_eq!(sale_value(c, log, Ql(750_000), Ql::ZERO, 3), Coins(6));
         // QL 25: x0.55 -> 1 log = 2 x 0.55 x 0.4 = 0.44: floored to 0;
-        // 100 of them 44i, not 100 x 0.
+        // 100 of them 44c, not 100 x 0.
         assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 1), Coins(0));
         assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 100), Coins(44));
-        // A hatchet (1c 20i) at QL 50, half damaged: 120 x 0.5 x 0.4 = 24i.
+        // A hatchet (1s 20c) at QL 50, half damaged: 120 x 0.5 x 0.4 = 24c.
         let hatchet = item(&sim, "hatchet");
         assert_eq!(
             sale_value(c, hatchet, Ql(500_000), Ql(500_000), 1),

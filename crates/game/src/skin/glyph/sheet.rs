@@ -273,6 +273,23 @@ pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
     }
 }
 
+/// A skill still to begin over `r`, dim: its picture, its name and what it
+/// will be, if it says so, and a padlock.
+// check-text: not a data name, the view's words in the player's language
+pub fn dim_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
+    let icon = Rect::new(r.x, r.y + (r.h - 32) / 2, 32, 32);
+    kit.icon(&skill.icon.id, true, icon);
+    let (x, lock) = (icon.x + icon.w + S2, r.x + r.w - 14);
+    kit.padlock(lock, r.y + (r.h - 18) / 2, 1);
+    let y = kit.middle(Face::Body, r) - 1;
+    let name = kit.fitted(Face::Body, &skill.name, lock - S2 - x);
+    let end = kit.text(Face::Body, &name, x, y, Ink::Tan) + S3;
+    if let Some(about) = &skill.about {
+        let about = kit.fitted(Face::Note, about, lock - S2 - end);
+        kit.text(Face::Note, &about, end, y + 2, Ink::Dim);
+    }
+}
+
 /// From one row of what is still to begin to the next.
 const DIM_H: i32 = 56;
 
@@ -378,7 +395,7 @@ fn tile(kit: &mut Kit<'_>, skill: &SkillRow, notes: Notes<'_>, r: PxRect) {
 }
 
 /// A group's `name` at the foot of `r`, a rule after it.
-fn heading(kit: &mut Kit<'_>, name: &str, r: PxRect) {
+pub fn heading(kit: &mut Kit<'_>, name: &str, r: PxRect) {
     let y = r.y + r.h - kit.line_height(Face::Action) - S1;
     let end = kit.text(Face::Action, name, r.x, y, Ink::Copper) + S2;
     kit.rule(end, r.y + r.h - S3, (r.x + r.w - end).max(0));

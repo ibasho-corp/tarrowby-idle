@@ -151,12 +151,13 @@ combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
 arms|click_sidebar_arms|0.2
-arms-shield|click_sidebar_arms__recipe_7|0.2
+arms-shield|click_sidebar_arms__recipe_4|0.2
 arms-change|click_sidebar_arms__recipe_1|0.2
 arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2
 character-skills|click_sidebar_character__tab_1|0.2
+character-skills-end|click_sidebar_character__tab_1__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 log|show_log,click_sidebar_log|0.2
 log-trouble|show_log,click_sidebar_log__tab_4|0.2
 log-empty|click_sidebar_log|0.2

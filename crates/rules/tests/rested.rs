@@ -76,11 +76,14 @@ fn a_bed_turns_the_time_past_the_cap_into_rested() {
     let mut none = world(None);
     assert_eq!(away(&mut none, 10), Steps(0));
     assert_eq!(left(&none), Steps(0));
-    // The best bed: a minute for six. The worst nearly half of it.
+    // The best bed: a minute for six. The worst earns half of that.
     let mut best = world(Some(1_000_000));
     assert_eq!(away(&mut best, 6), Steps::secs(HOUR));
     let mut half = world(Some(500_000));
     assert_eq!(away(&mut half, 6), Steps::secs(HOUR * 750 / 1_000));
+    // Quality 1, as low as a bed goes.
+    let mut worst = world(Some(10_000));
+    assert_eq!(away(&mut worst, 6), Steps::secs(HOUR * 505 / 1_000));
     // Eight hours at most.
     assert_eq!(away(&mut best, 1_000), Steps::secs(7 * HOUR));
     assert_eq!(left(&best), Steps::secs(8 * HOUR));
