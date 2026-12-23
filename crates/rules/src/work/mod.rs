@@ -419,11 +419,11 @@ fn dig_on(sim: &mut Sim, was: &Activity, sink: &mut dyn Sink) -> Option<Result<(
     Some(begun)
 }
 
-/// Mines `until` then the vein that work of `action` may turn to. Says whether
-/// there is one the bank has room for.
+/// Mines `until` then the first of the veins that work of `action` may turn to
+/// ([`veins::turn_to`]) that the bank has room for. Says whether there is one.
 fn turn(sim: &mut Sim, (action, until): (ActionId, Until), sink: &mut dyn Sink) -> bool {
-    let vein = veins::turn_to(sim, action);
-    vein.is_some_and(|vein| begin(sim, vein, None, until, sink).is_ok())
+    let mut veins = veins::turn_to(sim, action).into_iter();
+    veins.any(|vein| begin(sim, vein, None, until, sink).is_ok())
 }
 
 /// Why work stops when its next attempt can't run.

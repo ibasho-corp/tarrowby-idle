@@ -287,6 +287,15 @@ impl AwayReport {
             *have = have.saturating_add(n);
         }
         self.cant_restore.extend(next.cant_restore);
+        self.trail_steps = self.trail_steps.saturating_add(next.trail_steps);
+        for (action, (found, ore)) in next.veins {
+            let have = self.veins.entry(action).or_default();
+            *have = (have.0.saturating_add(found), have.1.saturating_add(ore));
+        }
+        for (casket, n) in next.caskets {
+            let have = self.caskets.entry(casket).or_default();
+            *have = have.saturating_add(n);
+        }
         self.at = next.at;
     }
 
@@ -448,6 +457,9 @@ mod tests {
             completions: n,
             skills: BTreeMap::from([(skill, (Pts(from), Pts(to)))]),
             got: BTreeMap::from([(key, (n, n * 10))]),
+            veins: BTreeMap::from([(ActionId(0), (1, n))]),
+            caskets: BTreeMap::from([(CasketId(0), 1)]),
+            trail_steps: 2,
             ..AwayReport::default()
         };
         let mut first = of(5, 7, 2);
@@ -458,6 +470,8 @@ mod tests {
         assert_eq!(first.completions, 5);
         assert_eq!(first.skills[&skill], (Pts(5), Pts(9)));
         assert_eq!(first.got[&key], (5, 50));
+        assert_eq!(first.veins[&ActionId(0)], (2, 5));
+        assert_eq!((first.caskets[&CasketId(0)], first.trail_steps), (2, 4));
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
     }
 

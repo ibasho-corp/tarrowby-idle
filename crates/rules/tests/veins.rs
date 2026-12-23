@@ -221,6 +221,22 @@ fn left_alone_a_vein_waits_and_is_not_found_again() {
     assert_eq!(working(&sim), "face");
 }
 
+/// A new ore doesn't wait for a large vein to run out, nor the vein for it.
+#[test]
+fn a_new_ore_turns_up_while_a_vein_is_mined() {
+    let mut sim = sim(4);
+    level(&mut sim, "mining", 5);
+    let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+    sim.world.veins.open.insert(iron, vein(5_000));
+    sim.world.veins.found.insert(iron, 1);
+    start(&mut sim, "face", Until::Forever).unwrap();
+    advance(&mut sim, 6);
+    assert_eq!(working(&sim), "mine_iron", "it is mined at once");
+    advance(&mut sim, 600);
+    assert_eq!(working(&sim), "mine_iron");
+    assert!(sim.world.veins.open.contains_key(&tin));
+}
+
 #[test]
 fn only_the_ores_looked_for_are_found() {
     let mut sim = sim(5);
