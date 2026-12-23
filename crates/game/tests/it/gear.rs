@@ -146,6 +146,19 @@ fn a_ring_goes_on_each_hand_and_one_from_the_bank() {
     let rest = &sums.last().expect("what they give").1;
     assert!(rest.iter().any(|f| f.label == "Gathering"), "{rest:?}");
     assert!(rest.iter().any(|f| f.label == "Crafting"), "{rest:?}");
+    // A third takes the place of the one picked, though the other is cheaper.
+    give(&mut h, "topaz_ring_gold", 60);
+    pick(&mut h, "ring_2");
+    let other = worn(&h, "ring");
+    click_hit(&mut h, widget::RECIPE, 0);
+    assert_eq!(worn(&h, "ring_2").as_deref(), Some("Gold topaz ring"));
+    assert_eq!(worn(&h, "ring"), other);
+    give(&mut h, "garnet_ring_silver", 30);
+    let free = view(&h).options.iter().position(|o| o.worn.is_none());
+    let free = free.and_then(|n| u32::try_from(n).ok()).expect("one left");
+    click_hit(&mut h, widget::RECIPE, free);
+    assert_ne!(worn(&h, "ring_2").as_deref(), Some("Gold topaz ring"));
+    assert_eq!(worn(&h, "ring"), other);
 }
 
 #[test]

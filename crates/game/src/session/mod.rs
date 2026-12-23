@@ -39,10 +39,11 @@ use rules::save::{self, LoadNotes, SaveError, SaveMeta};
 use rules::{Command, Content, Event, Refusal, Sim, VecSink};
 
 use shuyi::prelude::Ctx;
+use shuyi::ui::storage::StorageError;
 
 use crate::Data;
 use crate::session::ring::RecentLog;
-use crate::session::saves::{Loaded, SaveHead, Write};
+use crate::session::saves::{Loaded, SaveHead, Write, Wrote};
 use crate::shell::Shell;
 
 /// The screen that holds `session`'s world: the shell, its view built, so
@@ -123,6 +124,9 @@ pub struct Session {
     owner: u64,
     /// It has made the stored save its own.
     claimed: bool,
+    /// What the last save prepared does for the first time: makes the stored
+    /// save its own, moves the previous one. Asked for again if it fails.
+    asked: (bool, bool),
     /// How far the clock was behind the save when it loaded, in
     /// milliseconds.
     clock_behind_ms: u64,
@@ -163,9 +167,6 @@ impl Session {
     ) -> Result<(Session, LoadNotes), SaveError> {
         let (sim, meta, notes) = save::from_text_made(content, text, Some(&crate::made()))?;
         let mut session = Session::with(sim, meta, notes.edited);
-        // The world was only just saved: that save becomes the previous one
-        // at the first write, however short the visits.
-        session.since_prev = PREV_EVERY_TICKS;
         if let Some(now) = now_ms {
             session.owner = now.max(1);
             let written = Some(session.meta.saved_at_ms).filter(|&at| at > 0);
@@ -193,11 +194,14 @@ impl Session {
             owed: 0,
             held_steps: 0,
             since_save: 0,
-            since_prev: 0,
+            // The save there becomes the previous one at the first write,
+            // however short the visits.
+            since_prev: PREV_EVERY_TICKS,
             save_due: false,
             edited,
             owner: 0,
             claimed: false,
+            asked: (false, false),
             clock_behind_ms: 0,
             saved_ago_ms: None,
         };
@@ -205,9 +209,10 @@ impl Session {
         session
     }
 
-    /// Which open game this is ([`saves::taken`]).
+    /// Which open game this is ([`saves::taken`]): 0 until the stored save is
+    /// its own, for what it says till then is of who had it before.
     pub fn owner(&self) -> u64 {
-        self.owner
+        if self.claimed { self.owner } else { 0 }
     }
 
     /// Whether the clock was behind the save by a minute or more when it
@@ -311,7 +316,8 @@ impl Session {
 
     /// What a save writes now ([`saves::write`]): the text, the title's
     /// head and whether the previous save rotates (every
-    /// [`PREV_EVERY_TICKS`] of play). Starts the autosave timer again.
+    /// [`PREV_EVERY_TICKS`] of play, and the first time). Starts the autosave
+    /// timer again. How the write went is told to [`written`](Self::written).
     pub fn prepare_save(&mut self, now_ms: Option<u64>) -> Write {
         if self.owner == 0 {
             self.owner = now_ms.unwrap_or(0);
@@ -324,6 +330,7 @@ impl Session {
         if rotate {
             self.since_prev = 0;
         }
+        self.asked = (claim, rotate);
         self.since_save = 0;
         self.save_due = false;
         self.meta.saved_at_ms = meta.saved_at_ms;
@@ -335,10 +342,21 @@ impl Session {
         }
     }
 
-    /// The head that makes the stored save this session's from now on, for a
-    /// save just loaded: nothing else of it changes.
-    pub fn claim(&mut self) -> SaveHead {
-        self.claimed = true;
+    /// Notes how writing the last [`prepare_save`](Self::prepare_save) went:
+    /// what it did for the first time and couldn't, the next one does.
+    pub fn written(&mut self, result: &Result<Wrote, StorageError>) {
+        let (claim, rotate) = std::mem::take(&mut self.asked);
+        if claim && !matches!(result, Ok(Wrote::Stored)) {
+            self.claimed = false;
+        }
+        if rotate && result.is_err() {
+            self.since_prev = PREV_EVERY_TICKS;
+        }
+    }
+
+    /// The head that makes the stored save this session's, for a save just
+    /// loaded: nothing else of it changes.
+    fn head(&self) -> SaveHead {
         SaveHead::of(&self.sim, self.meta.saved_at_ms, self.edited).owned_by(self.owner)
     }
 

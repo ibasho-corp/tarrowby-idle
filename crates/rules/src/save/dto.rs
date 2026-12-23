@@ -259,6 +259,9 @@ pub struct WorldDto {
     /// What an errand goes back to (ticket 0220; left out while nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<ActivityDto>,
+    /// What that goes back to in turn, the next first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behind: Vec<ActivityDto>,
     /// When the next foe may come, in steps (left out until there was a
     /// fight).
     #[serde(default, skip_serializing_if = "no_steps")]
@@ -906,6 +909,7 @@ impl SavePart for World {
             coins: self.coins.0,
             activity: self.activity.to_dto(content),
             back: (!self.back.is_idle()).then(|| self.back.to_dto(content)),
+            behind: self.behind.iter().map(|a| a.to_dto(content)).collect(),
             next_foe: self.next_foe.0,
             body: self.body.to_dto(content),
             buffs: BuffsDto {
@@ -993,8 +997,9 @@ impl SavePart for World {
             }
         }
         world.coins = Coins(dto.coins);
-        world.activity = Activity::from_dto(dto.activity, load);
-        let back = dto.back.map(|back| Activity::from_dto(back, load));
+        let waits = dto.back.into_iter().chain(dto.behind);
+        let (activity, waiting) = doing(dto.activity, waits, load);
+        world.activity = activity;
         world.next_foe = Steps(dto.next_foe);
         world.body = Body::from_dto(dto.body, load);
         world.buffs = Buffs {
@@ -1012,7 +1017,7 @@ impl SavePart for World {
         }
         // Now that what the player knows is there.
         if work::is_errand(&world, &world.activity) {
-            world.back = back.unwrap_or_default();
+            world.wait(waiting);
         }
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
@@ -1058,6 +1063,23 @@ fn set_points(values: &mut [Pts], id: u16, raw: u32, first: bool) {
         let raw = Pts(raw).min(Pts::MAX);
         *p = if first { raw } else { raw.max(*p) };
     }
+}
+
+/// What the character does, and what waits for it to be over. An errand this
+/// build lacks is over: what it took the place of goes on.
+fn doing(
+    activity: ActivityDto,
+    waits: impl Iterator<Item = ActivityDto>,
+    load: &mut Loader<'_>,
+) -> (Activity, Vec<Activity>) {
+    let mut activity = Activity::from_dto(activity, load);
+    let waits = waits.map(|a| Activity::from_dto(a, load));
+    let mut waiting: Vec<Activity> = waits.filter(|a| !a.is_idle()).collect();
+    if activity.is_idle() && !waiting.is_empty() {
+        activity = waiting.remove(0);
+        load.notes.stopped = false;
+    }
+    (activity, waiting)
 }
 
 impl SavePart for Bank {

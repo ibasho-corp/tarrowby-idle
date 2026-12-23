@@ -113,7 +113,8 @@ pub struct Write {
     pub text: String,
     /// Its head.
     pub head: SaveHead,
-    /// Whether the save being replaced becomes the previous one.
+    /// Whether the save being replaced becomes the previous one: at a
+    /// session's first write, and every ten minutes of play.
     pub rotate: bool,
     /// Whether the session makes the stored save its own: its first write,
     /// whoever's it was.
@@ -125,6 +126,9 @@ pub struct Write {
 pub enum Wrote {
     /// The save is stored.
     Stored,
+    /// The save is stored, but its head couldn't be: it still says what it
+    /// did, and whose the save was.
+    Headless,
     /// Nothing was written: another window has the save now ([`taken`]).
     Taken,
 }
@@ -137,30 +141,32 @@ pub fn taken(storage: &dyn Storage, owner: u64) -> bool {
 }
 
 /// Writes `write`, unless another window has the save: the save being
-/// replaced first becomes [`PREV`] if it rotates (as it does at a session's
-/// first write, and when there is no previous save) and it reads, or
-/// [`KEPT`] if it doesn't read here; then the save and its
-/// head. What of the old saves can't be read or moved never keeps the new
-/// one from being stored.
+/// replaced first becomes [`PREV`] if it rotates (as it also does when there
+/// is no previous save) and it reads, or [`KEPT`] if it doesn't read here;
+/// then the save and its head. What of the old saves can't be read or moved
+/// never keeps the new one from being stored. The session is told how it went
+/// ([`Session::written`]); on an error the save is not stored.
 pub fn write(storage: &mut dyn Storage, write: &Write) -> Result<Wrote, StorageError> {
     if !write.claim && taken(storage, write.head.owner) {
         return Ok(Wrote::Taken);
     }
-    let rotate = write.rotate || write.claim || !matches!(storage.read(PREV), Ok(Some(_)));
+    let rotate = write.rotate || !matches!(storage.read(PREV), Ok(Some(_)));
     if rotate && let Ok(Some(old)) = storage.read(AUTO) {
         let reads = SaveFile::read(&old).is_ok_and(|(old, _)| !old.later_than(&crate::made()));
         let to = if reads { PREV } else { KEPT };
         let _ = storage.write(to, &old);
     }
     storage.write(AUTO, &write.text)?;
-    storage.write(HEAD, &write.head.to_text())?;
-    Ok(Wrote::Stored)
+    Ok(match storage.write(HEAD, &write.head.to_text()) {
+        Ok(()) => Wrote::Stored,
+        Err(_) => Wrote::Headless,
+    })
 }
 
-/// Makes the stored save `session`'s, just loaded from it. A write that
-/// fails is told of by the next save.
+/// Makes the stored save `session`'s, just loaded from it. If that can't be
+/// written, its next save does it.
 pub fn claim(storage: &mut dyn Storage, session: &mut Session) {
-    let _ = storage.write(HEAD, &session.claim().to_text());
+    session.claimed = storage.write(HEAD, &session.head().to_text()).is_ok();
 }
 
 /// Whether there is a saved game, readable or not: a storage that can't be
@@ -281,7 +287,9 @@ pub fn import(
         Session::load(content.clone(), text, now_ms).map_err(ImportError::Save)?;
     let mut save = session.prepare_save(now_ms);
     save.rotate = true;
-    write(storage, &save).map_err(ImportError::Storage)?;
+    let result = write(storage, &save);
+    session.written(&result);
+    result.map_err(ImportError::Storage)?;
     Ok((session, notes))
 }
 
@@ -517,6 +525,90 @@ mod tests {
             let save = s.prepare_save(None);
             assert_eq!(write(&mut storage, &save), Ok(Wrote::Stored), "{bad}");
             assert_eq!(storage.inner.read(AUTO).unwrap(), Some(save.text));
+        }
+    }
+
+    /// A storage that can't write the keys in `full`.
+    #[derive(Debug, Default)]
+    struct Full {
+        inner: MemoryStorage,
+        full: Vec<&'static str>,
+    }
+
+    impl Storage for Full {
+        fn read(&self, key: &str) -> Result<Option<String>, StorageError> {
+            self.inner.read(key)
+        }
+        fn write(&mut self, key: &str, value: &str) -> Result<(), StorageError> {
+            if self.full.contains(&key) {
+                return Err(StorageError::Backend("full".to_owned()));
+            }
+            self.inner.write(key, value)
+        }
+        fn delete(&mut self, key: &str) -> Result<(), StorageError> {
+            self.inner.delete(key)
+        }
+        fn list(&self) -> Result<Vec<String>, StorageError> {
+            self.inner.list()
+        }
+    }
+
+    /// Saves `s` at `now` as the shell does.
+    fn save(storage: &mut Full, s: &mut Session, now: u64) -> Result<Wrote, StorageError> {
+        s.frame(60, Some(now));
+        let result = write(storage, &s.prepare_save(Some(now)));
+        s.written(&result);
+        result
+    }
+
+    #[test]
+    fn a_game_opened_on_a_full_disk_is_never_taken_for_another_windows() {
+        let content = fixtures::tiny();
+        // Nothing can be written, or the head alone can't.
+        for (full, first) in [
+            (vec![AUTO, PREV, HEAD], None),
+            (vec![HEAD], Some(Wrote::Headless)),
+        ] {
+            let mut storage = Full::default();
+            // Who had it last is closed, and its head stays.
+            save(&mut storage, &mut session(), 1_000).unwrap();
+            storage.full = full;
+            let mut s = load(&storage, &content, Some(2_000)).unwrap().session;
+            claim(&mut storage, &mut s);
+            for now in [3_000, 4_000] {
+                assert!(!taken(&storage, s.owner()));
+                assert_eq!(save(&mut storage, &mut s, now).ok(), first);
+            }
+            // Room again: it is stored, and is this window's.
+            storage.full.clear();
+            assert_eq!(save(&mut storage, &mut s, 5_000), Ok(Wrote::Stored));
+            assert_eq!(head(&storage).unwrap().owner, s.owner());
+        }
+    }
+
+    #[test]
+    fn a_new_game_that_fails_to_save_at_first_keeps_the_old_one() {
+        for with_head in [true, false] {
+            for full in [vec![PREV, AUTO], vec![HEAD]] {
+                let mut storage = Full::default();
+                let mut old = session();
+                for now in [1_000, 2_000, 3_000] {
+                    save(&mut storage, &mut old, now).unwrap();
+                }
+                if !with_head {
+                    storage.delete(HEAD).unwrap();
+                }
+                let was = storage.read(AUTO).unwrap();
+                storage.full = full;
+                let mut fresh = session();
+                let _ = save(&mut storage, &mut fresh, 4_000);
+                storage.full.clear();
+                for now in [5_000, 6_000] {
+                    let result = save(&mut storage, &mut fresh, now);
+                    assert_eq!(result, Ok(Wrote::Stored));
+                }
+                assert_eq!(storage.read(PREV).unwrap(), was, "{with_head}");
+            }
         }
     }
 
