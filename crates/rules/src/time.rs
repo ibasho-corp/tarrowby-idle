@@ -25,7 +25,9 @@
 use crate::event::Sink;
 use crate::sim::Sim;
 use crate::units::Steps;
-use crate::{body, buffs, farm, projects, ranch, rarity, tracks, work};
+use crate::{
+    body, buffs, farm, hunt, medicine, pets, projects, ranch, rarity, tales, tracks, work,
+};
 
 /// One system's clocks, as the time loop sees them.
 #[derive(Clone, Copy)]
@@ -59,14 +61,19 @@ fn no_fire(_: &mut Sim, _: &mut dyn Sink) {}
 
 /// The fixed firing order of simultaneous events. Part of the save
 /// version: changing it changes replays.
-pub(crate) const ORDER: [Hooks; 8] = [
+pub(crate) const ORDER: [Hooks; 12] = [
     buffs::HOOKS,
+    tales::HOOKS,
     body::HOOKS,
     rarity::HOOKS,
+    pets::HOOKS,
     projects::HOOKS,
     farm::HOOKS,
     ranch::HOOKS,
     tracks::HOOKS,
+    medicine::HOOKS,
+    // Before the fight: a bounty that is due comes first.
+    hunt::HOOKS,
     // The activity: work, fight, rest, dead.
     work::HOOKS,
 ];

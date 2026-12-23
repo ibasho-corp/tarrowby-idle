@@ -17,6 +17,7 @@
 
 use rules::Sim;
 use rules::content::kinds::action::{Input, Req};
+use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId};
 use rules::refusal::Refusal;
 use rules::state::Activity;
@@ -28,9 +29,9 @@ use shuyi::ui::storage::Storage;
 
 use crate::Data;
 use crate::fmt::Fmt;
-use crate::pages::kitchen::lists_recipes;
+use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, page_of, tabs, upgrade};
+use crate::pages::{Place, combat, tabs, upgrade};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -64,7 +65,7 @@ pub enum Mark {
     Have(&'static str, u32, u32),
     /// A thing made by this action, and none of the item left: it is sold.
     Sold(&'static str, &'static str),
-    /// More bank slots than a new world's.
+    /// More bank slots than a new world's, or some bought.
     Slots,
     /// This many foes killed.
     Kills(u32),
@@ -240,6 +241,15 @@ fn held(sim: &Sim, id: &str) -> Option<u64> {
     Some(stacked.saturating_add(u64::try_from(single).unwrap_or(0)))
 }
 
+/// Whether bank slots were ever bought.
+fn slots_bought(sim: &Sim) -> bool {
+    sim.content.shops.iter().any(|(shop, def)| {
+        let offers = (0u16..).zip(&def.offers);
+        let mut slots = offers.filter(|(_, o)| matches!(o.give, Give::BankSlots(_)));
+        slots.any(|(n, _)| sim.world.shops.count(shop, n) > 0)
+    })
+}
+
 /// How much of `mark` the world has, and how much it asks; `None` when the
 /// content doesn't have what it names (a goal that can't be done).
 pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
@@ -259,10 +269,12 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
             let sold = did(action)? > 0 && world.stats.made > 0 && held(sim, item)? == 0;
             (u64::from(sold), 1)
         }
-        Mark::Slots => (
-            u64::from(world.bank.slots > sim.content.tuning.start.bank_slots),
-            1,
-        ),
+        Mark::Slots => {
+            // A world from when the bank opened smaller may have bought some
+            // and still have fewer than a new one.
+            let more = world.bank.slots > sim.content.tuning.start.bank_slots;
+            (u64::from(more || slots_bought(sim)), 1)
+        }
         Mark::Kills(n) => (world.stats.kills, u64::from(n)),
         Mark::Opens(action) => {
             let (action, _) = sim.content.actions.find(action)?;
@@ -519,7 +531,10 @@ pub fn go(ui: &mut UiState, sim: &Sim) {
 pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     let page = PageRef::from_id(&place.page);
     ui.page = page.clone();
-    if page_of(sim, ui).is_some_and(|(_, p)| lists_recipes(p)) {
+    if !place.action.is_empty() {
+        ui.tabs.insert(page.clone(), place.tab);
+    }
+    if shows_recipes(sim, ui) {
         ui.bench.clear();
     } else {
         ui.bench.leave();
@@ -527,7 +542,6 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     if place.action.is_empty() {
         return;
     }
-    ui.tabs.insert(page.clone(), place.tab);
     let picked = &mut ui.bench.picked;
     picked.insert((page, place.tab), place.action.clone());
 }
@@ -850,6 +864,31 @@ mod tests {
         }
         ctx.storage.write(Kept::KEY, "nonsense").unwrap();
         assert_eq!(Kept::read(&ctx), Kept::default());
+    }
+
+    #[test]
+    fn slots_bought_when_the_bank_opened_smaller_count() {
+        let (_, mut sim) = game();
+        sim.world.bank.slots = 32;
+        assert_eq!(progress(&sim, Mark::Slots), Some((0, 1)));
+        let shops = sim.content.shops.iter();
+        let offers =
+            shops.flat_map(|(shop, def)| (0u16..).zip(&def.offers).map(move |o| (shop, o)));
+        let slots = offers
+            .filter(|(_, (_, o))| matches!(o.give, Give::BankSlots(_)))
+            .map(|(shop, (n, _))| (shop, n))
+            .next();
+        let (shop, offer) = slots.unwrap_or_else(|| panic!("no slots sold"));
+        sim.world.coins = rules::units::Coins(1_000_000);
+        let buy = rules::shop::ShopCmd::Buy {
+            shop,
+            offer,
+            count: 1,
+        };
+        sim.apply_to(&rules::Command::Shop(buy), &mut rules::event::Discard)
+            .unwrap();
+        assert!(sim.world.bank.slots < sim.content.tuning.start.bank_slots);
+        assert_eq!(progress(&sim, Mark::Slots), Some((1, 1)));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The Upgrade tab of a workbench page (tickets 0221 and 0231,
 //! `docs/design/ui.md` §3, `docs/design/quality.md` §5): the tools, weapons
-//! and shields the page's trade upgrades down the left, and the one picked
+//! and shields the page's trades upgrade down the left, each by its own, and the one picked
 //! on the right: its quality, its best while it is worn, and the player's
 //! limit, how far to go, the five steps of a pass with what each uses, and
 //! what the whole of it takes before Start is pressed. A worn thing goes
@@ -273,16 +273,37 @@ pub struct UpgradeView {
     pub detail: Option<Box<UpgradeDetail>>,
 }
 
-/// The upgrading action of the tab `ui` shows, if it is an Upgrade tab.
+/// The upgrading actions of the tab `ui` shows, one a trade; none if it is no
+/// Upgrade tab.
+fn trades(sim: &Sim, ui: &UiState) -> Vec<ActionId> {
+    let improves = |a: &ActionId| sim.content.actions.get(*a).kind == ActionKind::Improve;
+    let found = super::page_of(sim, ui).and_then(|(_, page)| {
+        let tabs = super::tabs(sim, page);
+        let (_, actions) = tabs.get(super::shown_tab(ui, tabs.len()))?;
+        actions
+            .first()
+            .is_some_and(improves)
+            .then(|| actions.clone())
+    });
+    let bench = super::layout(sim, ui) == Some(PageLayout::Workbench);
+    found.filter(|_| bench).unwrap_or_default()
+}
+
+/// The upgrading action of the tab `ui` shows, if it is an Upgrade tab: the
+/// one that works on the thing told of.
 pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
-    let (_, page) = super::page_of(sim, ui)?;
-    if page.layout != PageLayout::Workbench {
-        return None;
-    }
-    let tabs = super::tabs(sim, page);
-    let (_, actions) = tabs.get(super::shown_tab(ui, tabs.len()))?;
-    let first = *actions.first()?;
-    (sim.content.actions.get(first).kind == ActionKind::Improve).then_some(first)
+    let trades = trades(sim, ui);
+    let thing = subject(sim, &ui.upgrade, &things(sim, &trades));
+    let held = thing.and_then(|id| sim.world.bank.instances.get(&id));
+    let own = held.and_then(|i| trade(sim, &trades, i.item));
+    own.or_else(|| trades.first().copied())
+}
+
+/// The one of `trades` that works on `item`.
+fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
+    let content = &sim.content;
+    let mut trades = trades.iter().copied();
+    trades.find(|&a| improve::profile(content, content.actions.get(a), item).is_some())
 }
 
 /// Whether the character uses `id`: the best tool of its kind, or what is in
@@ -293,16 +314,14 @@ fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     let best = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
     let hands = [gear::weapon, gear::shield].map(|of| of(content, world));
     let mut used = hands.into_iter().chain([best]).flatten();
-    used.any(|(held, _)| held == id)
+    used.any(|(held, _)| held == id) || world.equipped.values().any(|&worn| worn == id)
 }
 
-/// What `action` works on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
-fn things(sim: &Sim, action: ActionId) -> Vec<InstanceId> {
-    let content = &sim.content;
-    let def = content.actions.get(action);
+/// What `trades` work on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
+fn things(sim: &Sim, trades: &[ActionId]) -> Vec<InstanceId> {
     let held = sim.world.bank.instances.iter();
     let mut all: Vec<_> = held
-        .filter(|(_, i)| improve::profile(content, def, i.item).is_some())
+        .filter(|(_, i)| trade(sim, trades, i.item).is_some())
         .map(|(&id, i)| (!in_use(sim, id, i.item), i.item, id))
         .collect();
     all.sort_unstable();
@@ -375,7 +394,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         ui.upgrade.forecast = None;
         return;
     };
-    let thing = subject(sim, &ui.upgrade, &things(sim, action));
+    let thing = subject(sim, &ui.upgrade, &things(sim, &trades(sim, ui)));
     let held = thing.and_then(|id| Some((id, sim.world.bank.instances.get(&id)?)));
     let Some((thing, held)) = held else {
         ui.upgrade.forecast = None;
@@ -431,7 +450,7 @@ pub fn go(ui: &mut UiState, sim: &Sim, thing: InstanceId) {
     }
 }
 
-/// The Upgrade tab `ui` shows, on which `action` works.
+/// The Upgrade tab `ui` shows, where `action` works on the thing told of.
 pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> UpgradeView {
     let Some((_, page)) = super::page_of(sim, ui) else {
         return UpgradeView::default();
@@ -439,12 +458,15 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     let fmt = Fmt::of(text.ctx());
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
-    let things = things(sim, action);
+    let trades = trades(sim, ui);
+    let things = things(sim, &trades);
     let picked = subject(sim, &ui.upgrade, &things);
     let limit = improve::limit(&sim.content, &sim.world, action);
     let row = |&id: &InstanceId| {
         let held = sim.world.bank.instances.get(&id)?;
-        let def = sim.content.actions.get(action);
+        let own = trade(sim, &trades, held.item)?;
+        let def = sim.content.actions.get(own);
+        let limit = improve::limit(&sim.content, &sim.world, own);
         let steps = improve::profile(&sim.content, def, held.item);
         let raised = steps.is_some_and(|p| !p.steps.is_empty());
         // check-text: not player text, text keys

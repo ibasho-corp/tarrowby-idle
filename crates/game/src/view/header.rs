@@ -162,7 +162,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> HeaderVie
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
-    let bank = (world.bank.used(&sim.content), world.bank.slots);
+    let bank = (world.bank.used(&sim.content), world.bank.room(&sim.content));
     let ctx = text.ctx();
     HeaderView {
         page: page.id().to_owned(),

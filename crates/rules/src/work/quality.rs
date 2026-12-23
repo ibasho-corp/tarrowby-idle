@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! Gather:  target = min(source_cap, ql_from_skill(eff))          (+ a rare tool's bonus, T40)
-//! Make:    target = min(ql_cap_make(eff), weighted input QL + tool term(tool QL))
+//! Make (and a piece built, and a unit burnt):
+//!          target = min(ql_cap_make(eff), weighted input QL + tool term(tool QL))
 //! spread:  lo = max(ql_spread.0, fam_floor(level)), hi = ql_spread.1
 //! ql     = clamp(target x span(d[1], lo, hi), 1, 100)            one floor
 //! ```
@@ -30,7 +31,7 @@ pub fn tool_term(core: &CoreTuning, tool_ql: Ql) -> Ql {
 #[must_use]
 pub fn target(core: &CoreTuning, def: &ActionDef, eff: Pts, inputs: Option<Ql>, tool_ql: Ql) -> Ql {
     let eff = i64::from(eff.0);
-    if def.kind == ActionKind::Make {
+    if def.kind == ActionKind::Make || def.kind == ActionKind::Burn || def.project.is_some() {
         let allowed = core.ql_cap_make.at(eff);
         return inputs.map_or(allowed, |q| {
             allowed.min(q.add_capped(tool_term(core, tool_ql)))

@@ -119,13 +119,13 @@ fn upgrading_takes_the_time_the_design_says() {
         assert!(got.abs_diff(want) * 5 <= want, "{what}: {got}, not {want}");
     };
     for (skill, goods, span, passes, minutes, tenths) in [
-        (15, 15, (10, 30), 16, 21, 48),
-        (35, 35, (30, 50), 33, 35, 48),
-        (55, 55, (50, 70), 103, 90, 66),
-        (80, 80, (70, 90), 271, 181, 38),
+        (15, 15, (10, 30), 16, 21, 45),
+        (35, 35, (30, 50), 33, 35, 25),
+        (55, 55, (50, 70), 103, 90, 28),
+        (80, 80, (70, 90), 271, 181, 11),
         // Poor goods, and better ones.
-        (35, 12, (30, 50), 43, 46, 60),
-        (35, 48, (30, 50), 29, 31, 44),
+        (35, 12, (30, 50), 43, 46, 32),
+        (35, 48, (30, 50), 29, 31, 22),
     ] {
         let what = format!("{span:?} at {skill} with {goods}");
         let got = upgrade(&content, (skill, goods), "hatchet", span);

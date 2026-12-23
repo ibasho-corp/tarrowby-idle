@@ -15,10 +15,12 @@ use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::loot;
+use crate::mods::{self, Target};
+use crate::projects;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Rarity, StackKey, Until};
-use crate::units::{Chance, Mult, Pts, Ql, Steps};
+use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 
 use super::check::{self, Parts, ToolInHand};
 use super::gain::{self, Basis};
@@ -77,6 +79,11 @@ pub struct Plan {
     pub target: Ql,
     /// The shares of `target` a success's quality falls between.
     pub spread: (Mult, Mult),
+    /// The chance a success brings double: what it gathers, or a stack it
+    /// makes (`Target::Double`).
+    pub double: Chance,
+    /// The chance a success of a `Make` uses nothing up (`Target::Refund`).
+    pub refund: Chance,
     /// What a success and a failure gain without the tool's help: the
     /// parent, characteristics and tool skill take their shares of it.
     pub pre_tool: (Pts, Pts),
@@ -137,6 +144,7 @@ impl Sim {
             ActionKind::Enchant => return Err(Refusal::NotYet),
             _ => {}
         }
+        let inputs = projects::inputs(content, world, def);
         let mut missing = Vec::new();
         if let Some(t) = target
             && !world.bank.instances.contains_key(&t)
@@ -144,6 +152,10 @@ impl Sim {
             missing.push(Refusal::NoTarget);
         }
         missing.extend(self.barred(def));
+        missing.extend(
+            def.project
+                .and_then(|p| projects::barred(content, world, p)),
+        );
         let tool = def
             .tool
             .as_ref()
@@ -155,10 +167,11 @@ impl Sim {
             missing.push(Refusal::NoTool(u.kind));
         }
         let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
-        let mut bank = in_reach(content, &world.bank, def);
+        let mut bank = in_reach(content, &world.bank, inputs);
         // The tool in hand and the item worked on are never used up.
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
-        let takes = take_inputs(self, action, def, &kept, &mut bank, &mut missing);
+        let work = (action, def, inputs);
+        let takes = take_inputs(self, work, &kept, &mut bank, &mut missing);
 
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
         let plan = attempt(self, action, hand, def.difficulty, Pace::Tool(tool_ql));
@@ -170,7 +183,11 @@ impl Sim {
         }
         Ok(Plan {
             ql,
-            made_per_hour_milli: made_per_hour_milli(content, def, plan.chance, plan.steps),
+            made_per_hour_milli: {
+                let made = made_per_hour_milli(content, def, plan.chance, plan.steps);
+                let more = mul_div(made, plan.double.0.into(), Chance::ONE.0.into());
+                made.saturating_add(more)
+            },
             takes,
             missing,
             target: aim,
@@ -223,7 +240,12 @@ pub(crate) fn attempt(
     let steps = match pace {
         Pace::Tool(ql) => {
             let quick = tools::quickness(content, world, def);
-            tools::steps(core, def, eff, ql, fam, quick)
+            mods::faster(
+                content,
+                world,
+                def,
+                tools::steps(core, def, eff, ql, fam, quick),
+            )
         }
         Pace::Fixed(steps) => steps.max(1),
     };
@@ -262,14 +284,32 @@ pub(crate) fn attempt(
         familiarity: fam,
         target: Ql::ZERO,
         spread: (Mult::ZERO, Mult::ZERO),
+        double: match def.kind {
+            ActionKind::Gather | ActionKind::Make => mods::again(
+                content,
+                world,
+                def,
+                |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
+            ),
+            _ => Chance::ZERO,
+        },
+        refund: match def.kind {
+            ActionKind::Make => mods::again(
+                content,
+                world,
+                def,
+                |t| matches!(t, Target::Refund(sel) if sel.reaches(content, def)),
+            ),
+            _ => Chance::ZERO,
+        },
         pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }
 
-/// A copy of what `def`'s inputs can take from `bank`: a pantry holds
+/// A copy of what `inputs` can take from `bank`: a pantry holds
 /// hundreds of stacks, and a long list plans hundreds of recipes a frame.
-fn in_reach(content: &Content, bank: &Bank, def: &ActionDef) -> Bank {
-    let items = def.inputs.iter().flat_map(|input| match input {
+fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
+    let items = inputs.iter().flat_map(|input| match input {
         Input::Item { item, .. } => std::slice::from_ref(item),
         Input::Tag { tag, .. } => content.items_with_tag.get(tag).map_or(&[][..], |i| i),
     });
@@ -281,21 +321,20 @@ fn in_reach(content: &Content, bank: &Bank, def: &ActionDef) -> Bank {
     }
 }
 
-/// Takes `def`'s inputs from `bank` (a copy), in order: an item input the
+/// Takes the `inputs` of the action `def` from `bank` (a copy), in order: an item input the
 /// highest quality stack holding enough (or the best instances, for an
 /// item that doesn't stack), a tag input the pinned stack while it
-/// qualifies, else the highest quality (for gathering, the plainest). A missing input goes to `missing`
+/// qualifies, else the highest quality (for gathering, praying and casting, the plainest). A missing input goes to `missing`
 /// (once each).
 fn take_inputs(
     sim: &Sim,
-    action: ActionId,
-    def: &ActionDef,
+    (action, def, inputs): (ActionId, &ActionDef, &[Input]),
     kept: &[InstanceId],
     bank: &mut Bank,
     missing: &mut Vec<Refusal>,
 ) -> Vec<Take> {
-    let mut takes = Vec::with_capacity(def.inputs.len());
-    for input in &def.inputs {
+    let mut takes = Vec::with_capacity(inputs.len());
+    for input in inputs {
         let (picked, lacking) = match *input {
             Input::Item {
                 item,
@@ -312,8 +351,14 @@ fn take_inputs(
             }
             Input::Tag { tag, count, min_ql } => {
                 let pin = sim.world.settings.pin(action, tag);
-                // Bait's quality changes nothing: the plainest goes first.
-                let plain = def.kind == ActionKind::Gather && pin.is_none() && min_ql.is_none();
+                // The quality of bait or of a candle at a prayer changes little:
+                // the plainest goes first.
+                let kind = def.kind;
+                let plain = matches!(
+                    kind,
+                    ActionKind::Gather | ActionKind::Pray | ActionKind::Enchant
+                );
+                let plain = plain && pin.is_none() && min_ql.is_none();
                 let key = if plain {
                     bank.pick_plainest(&sim.content, tag, u64::from(count))
                 } else {
@@ -394,7 +439,7 @@ fn best_instances(
 }
 
 /// The weighted average quality of `takes`, floored; none without inputs.
-fn weighted(takes: &[Take]) -> Option<Ql> {
+pub(crate) fn weighted(takes: &[Take]) -> Option<Ql> {
     let units: u64 = takes.iter().map(|t| u64::from(t.count)).sum();
     let sum: u64 = takes
         .iter()

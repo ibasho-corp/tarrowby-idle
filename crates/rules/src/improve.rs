@@ -521,6 +521,7 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
     let (goal, most) = match until {
         Until::QlAtLeast(ql) => (ql, u32::MAX),
         Until::Count(n) => (Ql::MAX, n),
+        Until::Due => (Ql::MAX, 1),
         Until::Forever => (Ql::MAX, u32::MAX),
     };
     let mut out = Forecast {

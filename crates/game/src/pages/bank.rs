@@ -679,7 +679,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     }
     let (detail, menu) = detail_and_menu(sim, ui, &all, &slots, text, fmt);
     let ctx = text.ctx();
-    let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.slots));
+    let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.room(content)));
     let used_text = match used {
         Some((used, slots)) => ctx.text_with("bank.used", &[("used", &used), ("slots", &slots)]),
         None => ctx.text_with("pantry.used", &[("count", &all.len())]),

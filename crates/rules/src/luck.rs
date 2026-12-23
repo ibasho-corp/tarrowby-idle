@@ -7,7 +7,8 @@
 //!
 //! | Event | Draws | Slots |
 //! |---|---|---|
-//! | a work completion | 6 | success, quality, rarity, failure kind, loot, spare |
+//! | a work completion | 6 | success, quality, rarity tier, double or given back, an output's chance, its count |
+//! | a unit burnt in a station | 2 | success, quality and count |
 //! | a swing | 4 | |
 //! | a loot roll | 2 per roll | |
 //! | a spark gap | 1 | |
@@ -29,6 +30,8 @@ pub const SWING_DRAWS: usize = 4;
 pub const LOOT_DRAWS_PER_ROLL: usize = 2;
 /// Raw draws of a spark gap.
 pub const SPARK_DRAWS: usize = 1;
+/// Raw draws of a unit burnt in a station.
+pub const BURN_DRAWS: usize = 2;
 /// Raw draws of a spawn.
 pub const SPAWN_DRAWS: usize = 2;
 

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ActionId, InstanceId};
 use crate::state::{StackKey, Until};
 use crate::{
-    bank_cmd, body, combat, farm, gear, kitchen, projects, queue, ranch, settings, shop, tracks,
+    bank_cmd, body, combat, farm, gear, ghosts, grove, kitchen, medicine, pets, projects, queue,
+    ranch, rarity, settings, shelf, shop, tales, tracks,
 };
 
 /// What the player (or the game, for time) asks for.
@@ -51,7 +52,7 @@ pub enum Command {
     Queue(queue::QueueCmd),
     /// Fighting.
     Fight(combat::FightCmd),
-    /// Stations and assemblies.
+    /// Stations and what burns in them.
     Project(projects::ProjectCmd),
     /// Plots.
     Farm(farm::FarmCmd),
@@ -61,6 +62,20 @@ pub enum Command {
     Track(tracks::TrackCmd),
     /// The kitchen.
     Kitchen(kitchen::KitchenCmd),
+    /// Using a rare thing.
+    Rare(rarity::RareCmd),
+    /// Pets.
+    Pet(pets::PetCmd),
+    /// Tales.
+    Tale(tales::TaleCmd),
+    /// The medicine bag.
+    Medicine(medicine::MedicineCmd),
+    /// The grove.
+    Grove(grove::GroveCmd),
+    /// Ghost hunting.
+    Ghost(ghosts::GhostCmd),
+    /// The shelf.
+    Shelf(shelf::ShelfCmd),
     /// The player's toggles the rules read.
     Setting(settings::SettingCmd),
     /// Tests, play.ron and the tools only.

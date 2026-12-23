@@ -290,7 +290,9 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             out[i].1.push(id);
         }
     }
-    out.retain(|(_, actions)| !actions.is_empty());
+    // One with a body of its own shows whatever work there is.
+    let own = |tab: &Option<usize>| tab.is_some_and(|t| page.tabs[t].layout.is_some());
+    out.retain(|(tab, actions)| !actions.is_empty() || own(tab));
     for (_, actions) in &mut out {
         actions.sort_by_key(|&a| {
             let def = content.actions.get(a);
@@ -298,6 +300,26 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         });
     }
     out
+}
+
+/// How the tab `ui` shows of a content page is laid out: as itself says,
+/// else as its page does.
+pub fn layout(sim: &Sim, ui: &UiState) -> Option<PageLayout> {
+    let (_, page) = page_of(sim, ui)?;
+    if page.tabs.iter().all(|t| t.layout.is_none()) {
+        return Some(page.layout);
+    }
+    let tabs = tabs(sim, page);
+    let tab = tabs.get(shown_tab(ui, tabs.len()));
+    let own = tab.and_then(|(tab, _)| page.tabs.get((*tab)?)?.layout);
+    Some(own.unwrap_or(page.layout))
+}
+
+/// Whether something on `_page` is done and waits for the player (a crop
+/// ripe, a load burnt with no room): its row of the sidebar has a mark. A
+/// page's system adds its own answer here, by the page's id.
+pub fn ready(_sim: &Sim, _page: &PageDef) -> bool {
+    false
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.

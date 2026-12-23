@@ -335,6 +335,13 @@
     // Upgrading.
     "refused.not_upgradable": "it can't be upgraded",
     "refused.at_limit": "this is as good as your skill allows",
+    // Building, and what burns in a station by itself.
+    "refused.built": "it is finished",
+    "refused.better_stands": "you have a better one",
+    "refused.load_it": "put it in the station",
+    "refused.rooms_full": "there is no room in the station",
+    "refused.nothing_there": "there is nothing to take out",
+    "refused.nothing_due": "there is nothing to do there now",
     // The log page.
     "log.title": "Recent events",
     "log.empty": "Nothing yet",

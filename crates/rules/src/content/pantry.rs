@@ -56,6 +56,11 @@ pub(super) fn of(content: &Content) -> Vec<bool> {
             other.add(&def.inputs);
         }
     }
+    for (_, project) in content.projects.iter() {
+        for part in &project.parts {
+            other.add(&part.inputs);
+        }
+    }
     for (_, profile) in content.improve.iter() {
         other.kinds.insert(profile.restore);
         for step in &profile.steps {

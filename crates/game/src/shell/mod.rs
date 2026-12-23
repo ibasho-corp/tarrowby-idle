@@ -174,7 +174,7 @@ impl Shell {
         } else {
             // What was learned is no news once the player looks elsewhere.
             ui.kitchen.last = None;
-            if crate::pages::page_of(sim, ui).is_some_and(|(_, p)| kitchen::lists_recipes(p)) {
+            if kitchen::shows_recipes(sim, ui) {
                 bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
             }
         }

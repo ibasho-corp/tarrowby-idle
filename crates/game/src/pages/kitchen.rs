@@ -213,6 +213,12 @@ pub fn lists_recipes(page: &PageDef) -> bool {
     matches!(page.layout, PageLayout::Workbench | PageLayout::Kitchen)
 }
 
+/// Whether the tab `ui` shows does.
+pub fn shows_recipes(sim: &Sim, ui: &UiState) -> bool {
+    let layout = super::layout(sim, ui);
+    matches!(layout, Some(PageLayout::Workbench | PageLayout::Kitchen))
+}
+
 /// The place of `page`'s Discover tab, after its tabs with recipes; none
 /// for a page with nothing hidden.
 pub fn tab(sim: &Sim, page: &PageDef) -> Option<u8> {

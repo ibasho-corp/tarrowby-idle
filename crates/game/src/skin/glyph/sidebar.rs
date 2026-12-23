@@ -153,9 +153,12 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     };
     let name = kit.fitted(Face::Body, &row.name, end - x);
     kit.text(Face::Body, &name, x, y, ink);
+    let mid = r.y + r.h / 2;
     if row.active {
-        let mid = r.y + r.h / 2;
         kit.glow(r.x + 11, mid, 56, 210);
         kit.stud(r.x + 5, mid - 6);
+    } else if row.ready {
+        // Something waits: a small square before its icon, unlit.
+        kit.fill(Rect::new(r.x + 8, mid - 3, 6, 6), Ink::Ochre);
     }
 }

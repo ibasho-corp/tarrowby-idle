@@ -2,10 +2,20 @@
 //! (characteristics, gear, rarity, enchants, buffs, stations, tracks,
 //! familiarity), with the breakdown a tooltip shows.
 //!
-//! Declared by ticket 0201 as a stub that folds nothing (§3, §10.2). Ticket
-//! 0203 adds the shape content writes a modifier in ([`Modifier`]: a
-//! characteristic's points, gear and prefixes carry them); the fold is its
-//! system's ticket.
+//! Ticket 0203 gave the shape content writes a modifier in ([`Modifier`]);
+//! ticket 0309 the one list of what holds ([`lasting`]) and who reads it:
+//!
+//! | Target | Read by |
+//! |---|---|
+//! | `Speed` | [`faster`], after an action's shortest time |
+//! | `Chance` | `work::check::fed`, which costs no skill |
+//! | `Effective` | `work::check::Parts::help`, as a tool's help |
+//! | `Double`, `Refund` | `work::once`, by [`again`] |
+//! | `Damage`, `Accuracy`, `Defense`, `SwingSpeed` | `combat::swing` |
+//! | `Gain(All)`, a share | `body::gain_mults` |
+//! | `OfflineCap` | `away::cap_seconds` |
+//!
+//! A target no table row names waits for its system.
 
 use serde::Deserialize;
 
@@ -13,9 +23,10 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::creature::DmgKind;
 use crate::ids::{GroupId, SkillId};
-use crate::sim::Sim;
+use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
-use crate::units::{DecError, Steps};
+use crate::units::{Chance, DecError, Mult, Steps};
+use crate::{combat, gear, home, projects};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -91,6 +102,24 @@ pub enum Target<S = Sel> {
     FavorMax,
     /// Favor regained.
     FavorRegen,
+    /// Prices sold at.
+    Prices,
+    /// How long crops and young animals take to grow.
+    Growth,
+    /// Completions counted for familiarity.
+    Familiar(S),
+    /// The power a cast puts on a thing.
+    EnchantPower,
+    /// Chance of a critical hit.
+    Crit,
+    /// The share of a foe's armour a blow passes by.
+    Through,
+    /// Chance to block with a shield.
+    Shield,
+    /// How fast wounds heal.
+    Healing,
+    /// Dread taken from a ghost.
+    Calm,
 }
 
 /// How a modifier changes its target.
@@ -145,7 +174,7 @@ impl<S> Target<S> {
             | Target::GainBase(_)
             | Target::Accuracy
             | Target::Defense => Some(6),
-            Target::Chance(_) => Some(9),
+            Target::Chance(_) | Target::Crit | Target::Shield => Some(9),
             Target::OfflineCap | Target::RarityGap | Target::Blocks(_) => None,
             _ => Some(4),
         }
@@ -174,6 +203,15 @@ impl<S> Target<S> {
             Target::SwingSpeed => Target::SwingSpeed,
             Target::FavorMax => Target::FavorMax,
             Target::FavorRegen => Target::FavorRegen,
+            Target::Prices => Target::Prices,
+            Target::Growth => Target::Growth,
+            Target::Familiar(s) => Target::Familiar(f(s)?),
+            Target::EnchantPower => Target::EnchantPower,
+            Target::Crit => Target::Crit,
+            Target::Through => Target::Through,
+            Target::Shield => Target::Shield,
+            Target::Healing => Target::Healing,
+            Target::Calm => Target::Calm,
         })
     }
 }
@@ -204,16 +242,125 @@ impl RawOp {
     }
 }
 
-/// Every modifier in force: none until its ticket lands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Mods {}
+/// The most often a job brings double, or gives its materials back: half.
+pub const MOST_AGAIN: i64 = 5_000;
 
-impl Mods {
-    /// The modifiers in force in `sim`: none yet, so every value is its base.
-    #[must_use]
-    pub fn of(_sim: &Sim) -> Mods {
-        Mods {}
-    }
+/// **The one list of lasting bonuses**: what is built, owned at home, worn
+/// or followed, each modifier with how many times it counts. The
+/// characteristics are apart ([`everything`] has both). A system with a
+/// bonus of its own chains one line here and nowhere else.
+pub fn lasting<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    projects::mods(content, world)
+        .chain(home::mods(content, world))
+        .chain(gear::worn_mods(content, world))
+}
+
+/// The characteristics' modifiers and the [`lasting`] ones.
+pub fn everything<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    combat::char_mods(content, world).chain(lasting(content, world))
+}
+
+/// The [`lasting`] bonuses that count for the work `_def`. What helps by
+/// itself where it is needed (work clothes) is chained here.
+pub fn for_work<'a>(
+    content: &'a Content,
+    world: &'a World,
+    _def: &'a ActionDef,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    lasting(content, world)
+}
+
+/// The shares of `mods` for the targets `matches` accepts, in ten-thousandths
+/// (an `Add` to a share counts as one): those below 0 added up, and those
+/// above.
+fn shares<'a>(
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    matches: impl Fn(&Target) -> bool,
+) -> (i64, i64) {
+    let of = mods.filter(|(m, _)| matches(&m.target));
+    of.fold((0i64, 0i64), |(less, more), (m, times)| {
+        let by = match m.op {
+            Op::Add(a) => a,
+            Op::Pct(p) => i64::from(p),
+            Op::Block => 0,
+        };
+        let by = by.saturating_mul(times);
+        (
+            less.saturating_add(by.min(0)),
+            more.saturating_add(by.max(0)),
+        )
+    })
+}
+
+/// `steps` made quicker by `less` and slower by `more`: one floor, at least 1.
+///
+/// ```text
+/// steps x (1 + more) / (1 + less)
+/// ```
+///
+/// `Pct("-2%")` on a time is **2% faster**: 2% more jobs an hour, whatever
+/// else helps, so no bonus is worth less for the others and none needs a
+/// limit.
+fn quicker(steps: u32, (less, more): (i64, i64)) -> u32 {
+    let scale = i128::from(Mult::SCALE);
+    let steps = i128::from(steps) * (scale + i128::from(more));
+    let steps = steps / (scale - i128::from(less)).max(1);
+    u32::try_from(steps).unwrap_or(u32::MAX).max(1)
+}
+
+/// The length of an attempt of `def` that takes `steps` without the
+/// [`lasting`] bonuses. They go under the action's shortest time, their
+/// shares added and applied once ([`quicker`]). Skill is gained by time, so faster
+/// work brings more goods an hour and the same skill.
+#[must_use]
+pub fn faster(content: &Content, world: &World, def: &ActionDef, steps: u32) -> u32 {
+    let by = shares(
+        for_work(content, world, def),
+        |t| matches!(t, Target::Speed(sel) if sel.reaches(content, def)),
+    );
+    quicker(steps, by)
+}
+
+/// The length of a swing of `steps` with the [`lasting`] bonuses.
+#[must_use]
+pub fn faster_swing(content: &Content, world: &World, steps: u32) -> u32 {
+    let by = shares(lasting(content, world), |t| matches!(t, Target::SwingSpeed));
+    quicker(steps, by)
+}
+
+/// What the [`lasting`] bonuses multiply all skill gained by
+/// (`Target::Gain(All)`, the only one read).
+#[must_use]
+pub fn gain(content: &Content, world: &World) -> Mult {
+    let (less, more) = shares(lasting(content, world), |t| {
+        matches!(t, Target::Gain(Sel::All))
+    });
+    let factor = i64::from(Mult::SCALE)
+        .saturating_add(more)
+        .saturating_add(less)
+        .max(0);
+    Mult(u32::try_from(factor).unwrap_or(u32::MAX))
+}
+
+/// The chance the [`for_work`] bonuses give `def` through the targets
+/// `matches` accepts ([`Target::Double`], [`Target::Refund`]): at most half.
+#[must_use]
+pub fn again(
+    content: &Content,
+    world: &World,
+    def: &ActionDef,
+    matches: impl Fn(&Target) -> bool,
+) -> Chance {
+    let (less, more) = shares(for_work(content, world, def), matches);
+    let share = more.saturating_add(less);
+    let share = u32::try_from(share.clamp(0, MOST_AGAIN)).unwrap_or(0);
+    Chance(share * (Chance::ONE.0 / Mult::SCALE))
 }
 
 #[cfg(test)]

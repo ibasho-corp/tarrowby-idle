@@ -7,8 +7,11 @@
     success: [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],
     // Gain by success chance: most near even odds.
     chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
-    // Gain as the skill nears 100.
-    headroom: [("0", "1.0"), ("50", "0.5"), ("70", "0.25"), ("90", "0.06"), ("99", "0.01"), ("100", "0")],
+    // Gain as the skill rises: set so that a skill with work at every level
+    // reaches 50 in 10 to 40 hours and 70 in 27 to 110, whether it takes from
+    // the land or makes things of what its own hands bring in.
+    headroom: [("0", "1.2"), ("10", "1.0"), ("20", "0.65"), ("30", "0.33"), ("50", "0.18"), ("70", "0.065"),
+               ("90", "0.0095"), ("99", "0.002"), ("100", "0")],
     // Attempt time by effective skill.
     speed: [("0", "1.0"), ("50", "0.75"), ("100", "0.5")],
     // Effective-skill bonus and attempt time by tool quality.

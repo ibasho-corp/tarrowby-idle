@@ -60,6 +60,9 @@ pub struct SidebarRow {
     pub current: bool,
     /// A page: the running action is on it.
     pub active: bool,
+    /// A page: something on it is done and waits.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ready: bool,
 }
 
 /// A characteristics' set at the sidebar's foot.
@@ -352,6 +355,7 @@ pub fn build(
                     level: lead_level(sim, def),
                     current: matches!(page, PageRef::Page(p) if *p == def.id),
                     active: active == Some(*id),
+                    ready: crate::pages::ready(sim, def),
                     ..SidebarRow::default()
                 }
             }

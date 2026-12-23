@@ -17,5 +17,5 @@
     worn: [("shortsword", "10"), ("wooden_buckler", "10")],
     coins: "50s",
     stations: ["forge", "anvil", "campfire"],
-    bank_slots: 32,
+    bank_slots: 64,
 ))])

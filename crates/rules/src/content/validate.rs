@@ -123,6 +123,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             }
         }
     }
+    parts(content, raws, options, &had, cx);
     for (id, profile) in content.improve.iter() {
         let at = &raws.improve[usize::from(id.0)].at;
         let steps = profile.steps.iter().map(|s| s.uses);
@@ -173,6 +174,37 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
     }
 }
 
+/// Every input of a project's parts can be had.
+fn parts(
+    content: &Content,
+    raws: &Raws,
+    options: &BuildOptions,
+    had: &BTreeSet<ItemId>,
+    cx: &mut Cx,
+) {
+    for (id, project) in content.projects.iter() {
+        let at = &raws.projects[usize::from(id.0)].at;
+        for input in project.parts.iter().flat_map(|p| &p.inputs) {
+            let (ok, name) = match input {
+                Input::Item { item, .. } => (had.contains(item), &content.items.get(*item).id),
+                Input::Tag { tag, .. } => {
+                    let items = content.items_with_tag.get(tag);
+                    let ok = items.is_some_and(|all| all.iter().any(|i| had.contains(i)));
+                    (ok, &content.tags.name(*tag).to_owned())
+                }
+            };
+            if !ok {
+                let message = format!(
+                    "project `{}` needs `{name}`, which nothing gives",
+                    project.id
+                );
+                let quoted = format!("\"{name}\"");
+                soft(cx, options, at, Some(&quoted), message);
+            }
+        }
+    }
+}
+
 /// Every row's derived text key is in the text.
 fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
     for (id, profile) in content.improve.iter() {
@@ -181,6 +213,16 @@ fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
             if !content.text.contains_key(&key) {
                 let quoted = format!("\"{}\"", step.id);
                 let at = &raws.improve[usize::from(id.0)].at;
+                cx.error(at, Some(&quoted), format!("no text `{key}`"));
+            }
+        }
+    }
+    for (id, project) in content.projects.iter() {
+        for part in &project.parts {
+            let key = format!("part.{}", part.id);
+            if !content.text.contains_key(&key) {
+                let quoted = format!("\"{}\"", part.id);
+                let at = &raws.projects[usize::from(id.0)].at;
                 cx.error(at, Some(&quoted), format!("no text `{key}`"));
             }
         }
