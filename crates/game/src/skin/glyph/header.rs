@@ -69,8 +69,8 @@ pub fn paint(
     let right = button.x - S3;
     kit.text_right(Face::Body, &view.bank_text, right, y, bank);
     let right = right - BANK_W.max(kit.width(Face::Body, &view.bank_text) + S3);
-    let coins = kit.coins_width(Face::Body, view.iron);
-    kit.coins(Face::Body, view.iron, (right - coins, y), Ink::Ochre);
+    let coins = kit.coins_width(Face::Body, view.copper);
+    kit.coins(Face::Body, view.copper, (right - coins, y), Ink::Ochre);
     let room = PURSE_W.max(coins + S3);
     let purse = Rect::new(right - coins - S1, strap.y + S2, coins + S2, BUTTON);
     kit.buf.hit(purse, widget::HEADER, header::COINS);

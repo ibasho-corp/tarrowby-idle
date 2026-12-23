@@ -11,6 +11,7 @@ mod kitchen;
 mod look;
 mod modal;
 mod mouse;
+mod names;
 mod opening;
 mod pages;
 mod picture;

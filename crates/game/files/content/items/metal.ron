@@ -1,31 +1,28 @@
 // The slice's stone and metal goods: rock shards, ore and lumps of each
 // metal (templates), nails, and the tool heads and the sword blade the smithy makes.
-// Stand-in numbers, invented. Facts from Wurmpedia's Ore, Metal lump,
-// Hatchet head, Pickaxe head, Hammer head, Carving knife blade and Saw pages, in
-// our words (a head is improved with hammer, whetstone, pelt, water and a
-// lump of its metal).
+// Stand-in numbers, invented.
 (items: [
-    (id: "rock_shard", stack: true, tags: ["stone"], material: "rock", weight: "10kg", value: "1i",
+    (id: "rock_shard", stack: true, tags: ["stone"], material: "rock", weight: "10kg", value: "1c",
      icon: "item.rock_shard"),
     (id: "ore_{m}", over: ["iron", "tin", "copper"], stack: true, tags: ["ore"], material: "{m}",
-     weight: "15kg", value: "3i", icon: "item.ore_{m}"),
+     weight: "15kg", value: "3c", icon: "item.ore_{m}"),
     (id: "lump_{m}", over: ["iron", "tin", "copper"], stack: true, tags: ["lump"], material: "{m}",
-     weight: "1kg", value: "5i", icon: "item.lump_{m}"),
-    (id: "nails", stack: true, tags: ["nails"], material: "iron", weight: "200g", value: "2i", icon: "item.nails"),
-    (id: "hatchet_head", tags: ["tool_head"], material: "iron", weight: "1.5kg", value: "40i",
+     weight: "800g", value: "5c", icon: "item.lump_{m}"),
+    (id: "nails", stack: true, tags: ["nails"], material: "iron", weight: "150g", value: "2c", icon: "item.nails"),
+    (id: "hatchet_head", tags: ["tool_head"], material: "iron", weight: "1.2kg", value: "40c",
      icon: "item.hatchet_head", improve: ("metal", "blacksmithing")),
-    (id: "pickaxe_head", tags: ["tool_head"], material: "iron", weight: "1kg", value: "40i",
+    (id: "pickaxe_head", tags: ["tool_head"], material: "iron", weight: "1.6kg", value: "40c",
      icon: "item.pickaxe_head", improve: ("metal", "blacksmithing")),
-    (id: "hammer_head", tags: ["tool_head"], material: "iron", weight: "500g", value: "30i",
+    (id: "hammer_head", tags: ["tool_head"], material: "iron", weight: "500g", value: "30c",
      icon: "item.hammer_head", improve: ("metal", "blacksmithing")),
-    (id: "carving_knife_blade", tags: ["tool_head"], material: "iron", weight: "300g", value: "30i",
+    (id: "carving_knife_blade", tags: ["tool_head"], material: "iron", weight: "150g", value: "30c",
      icon: "item.carving_knife_blade", improve: ("metal", "blacksmithing")),
-    (id: "saw_blade", tags: ["tool_head"], material: "iron", weight: "800g", value: "35i",
+    (id: "saw_blade", tags: ["tool_head"], material: "iron", weight: "800g", value: "35c",
      icon: "item.saw_blade", improve: ("metal", "blacksmithing")),
-    (id: "shovel_blade", tags: ["tool_head"], material: "iron", weight: "1.5kg", value: "35i",
+    (id: "shovel_blade", tags: ["tool_head"], material: "iron", weight: "1.5kg", value: "35c",
      icon: "item.shovel_blade", improve: ("metal", "blacksmithing")),
-    (id: "sickle_blade", tags: ["tool_head"], material: "iron", weight: "400g", value: "30i",
+    (id: "sickle_blade", tags: ["tool_head"], material: "iron", weight: "300g", value: "30c",
      icon: "item.sickle_blade", improve: ("metal", "blacksmithing")),
-    (id: "shortsword_blade", tags: ["tool_head"], material: "iron", weight: "1.4kg", value: "40i",
+    (id: "shortsword_blade", tags: ["tool_head"], material: "iron", weight: "1.4kg", value: "40c",
      icon: "item.shortsword_blade", improve: ("metal", "blacksmithing")),
 ])

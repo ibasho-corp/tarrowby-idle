@@ -1,6 +1,6 @@
 //! The character page (architecture §13.9, `docs/design/ui.md` §3): the
 //! character so far (its time, its work, its fights and its best skills)
-//! beside the characteristics in their sets (Brawn, Wits, Spirit) with
+//! beside the characteristics in their sets (Brawn, Craft, Spirit) with
 //! three decimals and what each helps with, and the whole skill tree, each parent with its children under
 //! it whatever page they are on. Its tabs are the content's; a click on
 //! one shows it (`TAB`). The Knacks tab's body comes with ticket T41:

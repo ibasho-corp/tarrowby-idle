@@ -177,7 +177,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `session/saves.rs` | storage keys, write with rotation, load, export/import through player files | 0402 |
 | `session/ring.rs` | `RecentLog`: checkpoint + commands since, merged `Advance`s; crash record | 0402 |
 | `session/system.rs` | the `on_system` hook (save on Suspend/Quit/LowBattery, note wall time) | 0402 |
-| `fmt.rs` | numbers (`1.2K`), skill (`43.271654`), QL (`71.38`), chance (`62%`), coins (`1s 20c 5i`), durations (`1h 05m`, `6.0s`) with suffixes from text keys | 0401 |
+| `fmt.rs` | numbers (`1.2K`), skill (`43.271654`), QL (`71.38`), chance (`62%`), coins (`1g 20s 5c`), durations (`1h 05m`, `6.0s`) with suffixes from text keys | 0401 |
 | `actions.rs` | the game's `ActionSet`: the six `UiAction`s only (ADR-0011) | 0401 |
 | `shell/mod.rs` | `Shell: Screen<Data>`; owns `Session`, `UiState`, last `ShellView`, the skin | 0403 |
 | `shell/layout.rs` | `Region`, `Size`, `ShellLayout::of(&GlyphBuffer)` (integer rows/columns; replaced by engine 2329 later) | 0401 |
@@ -252,7 +252,7 @@ Command::CatchUp { steps: u32 }   // simulates up to `steps` of the open run
 
 - `Away`: `credited = min(seconds, cap_s)` where `cap_s = Mods::value(OfflineCap, tuning.offline_cap)`
   [D01: 12 h]; `beyond = seconds - credited`; if the player owns a bed station, Rested gains
-  `beyond / tuning.rested.per_away` capped at `tuning.rested.cap` [D01: 5 h]. Opens
+  `beyond / tuning.rested.per_away` capped at `tuning.rested.cap` [8 h, 0224]. Opens
   `world.away = Some(AwayRun { total, left, beyond_cap, report })`. Simulates nothing itself.
 - `CatchUp`: `advance_by(min(steps, left), &mut run.report)`; when `left == 0`, clears the run and
   emits `Event::AwayOver(report)`.
@@ -369,7 +369,7 @@ pub struct Steps(pub u64);
 impl Steps { pub const PER_SECOND: u64 = 60; pub const fn secs(s: u64) -> Steps; pub fn plus(self, n: u64) -> Steps;
              pub fn clamp_u32(self) -> u32; }
 pub struct Grams(pub u32);
-/// Money in the smallest coin: 100 iron = 1 copper, 100 copper = 1 silver, 100 silver = 1 gold [verify].
+/// Money in the smallest coin: 100 copper = 1 silver, 100 silver = 1 gold.
 pub struct Coins(pub u64);
 
 /// floor(a * b / d) through u128; saturates at u64::MAX; d == 0 gives 0.
@@ -386,7 +386,7 @@ pub trait Scaled: Copy {
     fn from_raw(raw: u64) -> Self;
     fn raw(self) -> u64;
 }
-/// How content writes a scaled value: text ("23.5", "62%", "1/1000", "6s", "18kg", "1c 20i")
+/// How content writes a scaled value: text ("23.5", "62%", "1/1000", "6s", "18kg", "1s 20c")
 /// or a whole number meaning whole units. A RON float is an error naming the file and line:
 /// "write decimals as text: \"23.5\"". More digits than the scale holds is an error (no rounding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,7 +399,7 @@ pub enum DecError { Empty, Float, TooManyDigits { max: u32 }, OutOfRange, BadSuf
 pub fn parse_scaled(text: &str, digits: u32, max_raw: u64) -> Result<u64, DecError>;   // "62%" = 0.62
 pub fn parse_duration(text: &str) -> Result<u32, DecError>;   // steps, rounded up; "0s" refused
 pub fn parse_chance(text: &str) -> Result<Chance, DecError>;   // "62%", "0.5", "1/1000"
-pub fn parse_coins(text: &str) -> Result<Coins, DecError>;     // "1s 20c 5i", "120"
+pub fn parse_coins(text: &str) -> Result<Coins, DecError>;     // "1g 20s 5c", "120"
 pub fn parse_weight(text: &str) -> Result<Grams, DecError>;    // "18kg", "500g"
 ```
 
@@ -850,7 +850,7 @@ eff  = skill
      + parent / tuning.parent_divisor                     (10)   [Wurm: parents help children]
      + tool_skill / tuning.tool_skill_divisor             (10)
      + tool_bonus(tool effective QL)                      Curve; effective QL = ql x damage_penalty(damage)
-     + char_bonus(linked characteristic, primary)         Curve: 0 at 20, ~+2 at 50, ~+5 at 100 [tune]
+     + char_bonus(linked characteristic, primary)         Curve: 0 at 10, +2 at 40, +5 at 100 [tune]
      + fam_bonus(familiarity level)                       Curve: up to +2 [tune]
      + Mods.value(Effective(skill))                       rarity, enchants, stations, tracks
 margin = eff - difficulty(action, material, target QL)    i64 micro-points
@@ -860,7 +860,7 @@ gain = base_gain x steps/600                    linear in attempt time (Wurmpedi
      x chance_factor(chance)                    peak at 50% (Wurmpedia)
      x headroom(skill)
      x (success ? 1 : fail_gain)                0 for no-gain-on-fail skills
-     x Mods.mult(Gain(skill))                   Rested x2, talents, the meal,
+     x Mods.mult(Gain(skill))                   Rested x1.5, talents, the meal,
                                                 sweet spot x2 when improving, rarity tick
 gain = min(gain, tuning.gain_cap)               1.000000 per attempt (Wurmpedia)
 ```
@@ -991,7 +991,7 @@ There is no stamina, hunger or rest (ticket 0212): a meal only adds. The larder 
 allowed one when a meal ends (synchronously, invariant 3); its nourishment, from QL and complexity,
 gives gain 1.0..1.1, and its four values are `Mods` (`food-and-cooking.md` §3). Meal talents (ours for Wurm's meal affinities): eating recipe
 `r` adds a timed `+10% gain` buff to `skills[mix64(seed ^ r) % trainable]`, shown "???" until eaten.
-Rested (ours for the sleep bonus): x2 gain, drains while working unless `save_rested`.
+Rested (ours for the sleep bonus): x1.5 gain, drains while working unless `save_rested`.
 
 ### 10.5 Combat (`combat/`)
 
@@ -1005,7 +1005,7 @@ pub enum FightMode { Normal }   // T24: Aggressive, Defensive (unlocks near weap
 
 A swing is a skill check (§9.3) with the weapon skill (+ Fighting / divisor + focus + mode +
 stance on the weak zone) against the foe's defense; damage = weapon damage range x QL x Might x
-mode, crit x1.5 (PvE crits deal 150%, Wurmpedia), less armour by kind. Trains the weapon skill, the
+mode, crit x1.6, less armour by kind. Trains the weapon skill, the
 mode's sub-skill and Fighting (parent). The foe swings back against Finesse, defensive fighting,
 shield and armour by zone, adding wounds. Thresholds: auto-heal (first aid with covers, later),
 auto-flee at `tuning.combat.flee_at`. A kill rolls loot (`rng.loot`), drops a corpse instance;
@@ -1101,13 +1101,13 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 ```ron
 // tree/chars.ron  (labels ours: the Wurm set is renamed; roster.md §2)
 (chars: [
-    (id: "might",      group: "brawn",  start: "10", base: "10.5", per_point: [(target: Damage, op: Pct("0.5%"))]),
-    (id: "endurance",  group: "brawn",  start: "10", base: "10.5", per_point: [(target: OfflineCap, op: Add("15m"))]),
-    (id: "finesse",    group: "brawn",  start: "10", base: "10.5", per_point: [(target: Defense, op: Add("0.1"))]),
-    (id: "reason",     group: "wits",   start: "10", base: "10.5", per_point: [(target: Chance(Kind(Make)), op: Add("0.002")), (target: Chance(Kind(Improve)), op: Add("0.002"))]),
-    (id: "quickness",  group: "wits",   start: "10", base: "10.5", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
-    (id: "resolve",    group: "spirit", start: "10", base: "10.5", per_point: []),
-    (id: "attunement", group: "spirit", start: "10", base: "10.5", per_point: [(target: FavorMax, op: Pct("1%"))]),
+    (id: "might",      group: "brawn",  start: "10", base: "10", per_point: [(target: Damage, op: Pct("0.5%"))]),
+    (id: "endurance",  group: "brawn",  start: "10", base: "10", per_point: [(target: OfflineCap, op: Add("15m"))]),
+    (id: "finesse",    group: "wits",   start: "10", base: "10", per_point: [(target: Defense, op: Add("0.1"))]),
+    (id: "reason",     group: "wits",   start: "10", base: "10", per_point: [(target: Chance(Kind(Make)), op: Add("0.002")), (target: Chance(Kind(Improve)), op: Add("0.002"))]),
+    (id: "quickness",  group: "wits",   start: "10", base: "10", per_point: [(target: Speed(All), op: Pct("-0.2%"))]),
+    (id: "resolve",    group: "spirit", start: "10", base: "10", per_point: []),
+    (id: "attunement", group: "spirit", start: "10", base: "10", per_point: [(target: FavorMax, op: Pct("1%"))]),
 ])
 
 // tree/pages.ron  (roster.md §3: 30 pages in 8 groups)
@@ -1143,19 +1143,19 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 // items/wood.ron  (templates: one row per material; {M} = the material's display name)
 (items: [
     (id: "log_{m}", over: ["birch", "oak"], stack: true, tags: ["log", "fuel"], material: "{m}",
-     weight: "24kg", value: "2i", icon: "log"),
+     weight: "18kg", value: "2c", icon: "log"),
     (id: "plank_{m}", over: ["birch", "oak"], stack: true, tags: ["plank"], material: "{m}",
-     weight: "2kg", value: "1i", icon: "plank"),
-    (id: "shaft", stack: true, tags: ["shaft"], weight: "500g", value: "1i", icon: "shaft"),
+     weight: "3kg", value: "1c", icon: "plank"),
+    (id: "shaft", stack: true, tags: ["shaft"], weight: "500g", value: "1c", icon: "shaft"),
 ],
  text: { "item.log_{m}": "{M} log", "item.plank_{m}": "{M} plank", "item.shaft": "Shaft" })
 
 // items/tools.ron
 (items: [
-    (id: "hatchet", stack: false, tags: ["tool"], material: "iron", weight: "1.5kg", value: "1c 20i", icon: "hatchet",
+    (id: "hatchet", stack: false, tags: ["tool"], material: "iron", weight: "1.5kg", value: "1s 20c", icon: "hatchet",
      tool: (kind: "felling", skill: "hatchet"), improve: ("metal", "blacksmithing"),
      equip: (slot: "main_hand", weapon: (skill: "hatchet", damage: ("3", "7"), kind: Slash, swing: "2.8s"))),
-    (id: "hatchet_head", stack: false, tags: ["tool_head"], material: "iron", weight: "1kg", value: "60i",
+    (id: "hatchet_head", stack: false, tags: ["tool_head"], material: "iron", weight: "1kg", value: "60c",
      icon: "hatchet_head", improve: ("metal", "blacksmithing")),
 ])
 
@@ -1220,8 +1220,8 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 // shops.ron
 (shops: [
     (id: "trader", offers: [
-        (give: Item(item: "hatchet", ql: "20"), price: "1c 50i"),
-        (give: BankSlots(8), price: "20c", growth: "150%", limit: 20),
+        (give: Item(item: "hatchet", ql: "20"), price: "1s 50c"),
+        (give: BankSlots(8), price: "20s", growth: "150%", limit: 20),
     ]),
 ])
 
@@ -1446,7 +1446,7 @@ row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab ro
        │ ▼ CRAFTING   │                                                  ┌ toasts ──────────┐ │
 row 40 │ Bank, Pantry…│                                                  │ +7 birch log 31.2│ │
 row 41 │ Brawn  20.41 │                                                  └──────────────────┘ │
-row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item for its menu ──────┘
+row 44 └ Craft/ Spirit┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
 
 - Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
@@ -1454,7 +1454,7 @@ row 44 └ Wits / Spirit┴ HINT  click to start or stop · right-click an item 
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
   Bank, Pantry, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
   page in its group, shown always, as are the skill sheets; the combat page shows once an area
-  can be entered); footer: Brawn/Wits/Spirit with 2 decimals.
+  can be entered); footer: Brawn/Craft/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
 - Header (3 rows): page title and its skill with 6 decimals, coins, bank slots; the **active
   strip** (visible on every page): action, pixel progress bar, time left, spark marker,
@@ -1719,13 +1719,14 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
   `app.id` (`com.ibasho.tarrowby`) and `app.storage` (`"tarrowby"`) are final: changing them
   orphans saves [D06].
 - Wurm's proper nouns (deities, kingdoms, servers, moon metals, uniques, spells, meditation paths,
-  "Moment of inspiration", "Sleep bonus", "Affinity") never appear; `content/deny.ron` (private and
-  public) lists them and validation refuses them. Ours: Spark, Rested, Talent, Familiarity,
-  Homestead, Might/Endurance/Finesse, Reason/Quickness, Resolve/Attunement, Brawn/Wits/Spirit.
+  "Moment of inspiration", "Sleep bonus", "Affinity") never appear; `crates/game/tests/deny.ron` lists them and a test builds the
+  content, public and private, refusing them (ticket 0223: the list itself never ships, and no
+  shipped file names the source game, not even in a comment). Ours: Spark, Rested, Talent, Familiarity,
+  Homestead, Might/Endurance/Finesse, Reason/Quickness, Resolve/Attunement, Brawn/Craft/Spirit.
   Melvor's names and trade dress (Mastery Pool, Township, Astrology, Slayer, "Welcome Back!", its
   card and pill look) are not used.
 - Wurmpedia-derived tables and anything imported from player sheets go to the private repository
-  only (`examples/import.rs`, renamed, checked against `deny.ron`); structure may follow a sheet,
+  only (`examples/import.rs`, renamed, checked against `tests/deny.ron`); structure may follow a sheet,
   every name, number and combination is our own. The public repo holds stand-ins with invented
   numbers.
 
@@ -1733,7 +1734,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 
 | Id | Ticket | Question | Default used until answered |
 |---|---|---|---|
-| D01 | 0002 | Offline cap; Rested cap and accrual | 12 h; 5 h; 1 min Rested per 10 min beyond the cap, bed required |
+| D01 | 0002 | Offline cap; Rested cap and accrual | 12 h; 8 h at +50% (decided 2026-12-22, 0224); 1 min Rested per 6 min beyond the cap, bed required |
 | D02 | 0003 | Console and scale | 960×540 at 6×12, integer (fallback 1280×720 fit) |
 | D03 | 0004 | Ordination: priests can't improve | strict Wurm rule |
 | D04 | 0005 | Death's cost | gear damage only, coins and items kept |

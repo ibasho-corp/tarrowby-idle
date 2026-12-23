@@ -76,9 +76,6 @@ pub struct Pack {
     pub renames: Option<Vec<RawRename>>,
     /// Content display text, English, by key.
     pub text: Option<BTreeMap<String, String>>,
-    /// Terms no id or text may hold (`deny.ron`): the source game's own
-    /// names, which ours replace.
-    pub deny: Option<Vec<String>>,
 }
 
 /// One renamed id: `(kind: Item, from: "old", to: "new")`.

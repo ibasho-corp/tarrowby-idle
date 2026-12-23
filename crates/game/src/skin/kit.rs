@@ -598,13 +598,13 @@ impl<'a> Kit<'a> {
         self.text(face, text, x + 22, y, ink)
     }
 
-    /// `iron` coins from `x` in the line `r`'s middle, each kind's count and
-    /// its coin: gold, silver, copper, iron, bigger the more it is worth.
-    /// None of any is no iron. Says where they end.
-    pub fn coins(&mut self, face: Face, iron: u64, (x, y): (i32, i32), ink: Ink) -> i32 {
+    /// `copper` coins from `x` in the line `r`'s middle, each kind's count and
+    /// its coin: gold, silver, copper, bigger the more it is worth.
+    /// None of any is no copper. Says where they end.
+    pub fn coins(&mut self, face: Face, copper: u64, (x, y): (i32, i32), ink: Ink) -> i32 {
         let mut at = x;
         let line = self.line_height(face);
-        for (n, (count, side, coin)) in purse(iron).into_iter().enumerate() {
+        for (n, (count, side, coin)) in purse(copper).into_iter().enumerate() {
             if n > 0 {
                 at += S2;
             }
@@ -616,17 +616,17 @@ impl<'a> Kit<'a> {
         at
     }
 
-    /// An iron coin alone at `x` in a line of `face` from `y`; says where it
+    /// A copper coin alone at `x` in a line of `face` from `y`; says where it
     /// ends.
-    pub fn iron_coin(&mut self, face: Face, x: i32, y: i32) -> i32 {
+    pub fn copper_coin(&mut self, face: Face, x: i32, y: i32) -> i32 {
         let (_, side, inks) = purse(1)[0];
         self.coin(x, y + (self.line_height(face) - side) / 2 + 1, side, inks);
         x + side
     }
 
     /// How wide [`Kit::coins`] is.
-    pub fn coins_width(&self, face: Face, iron: u64) -> i32 {
-        let kinds = purse(iron);
+    pub fn coins_width(&self, face: Face, copper: u64) -> i32 {
+        let kinds = purse(copper);
         let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
         let each = |&(count, side, _): &(u64, i32, [Ink; 3])| {
             self.width(face, &count.to_string()) + 3 + side
@@ -651,19 +651,13 @@ impl<'a> Kit<'a> {
         round(0, Ink::Shade);
         round(2, face);
         let mid = side / 4 * 2;
-        if side < 18 {
-            // Iron: cast with a square hole, never mistaken for copper.
-            self.fill(Rect::new(x + mid - 2, y + mid - 2, 4, 4), Ink::Shade);
-        }
         self.fill(Rect::new(x + 6, y + 2, side - 12, 2), light);
         self.fill(Rect::new(x + 2, y + 6, 2, side - 12), light);
         self.fill(Rect::new(x + 4, y + 4, 2, 2), light);
         self.fill(Rect::new(x + 6, y + side - 4, side - 12, 2), dark);
         self.fill(Rect::new(x + side - 4, y + 6, 2, side - 12), dark);
         self.fill(Rect::new(x + side - 6, y + side - 6, 2, 2), dark);
-        if side >= 18 {
-            self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
-        }
+        self.fill(Rect::new(x + mid, y + mid - 2, 2, 4), dark);
     }
 
     /// A small padlock, 14 by 18 from `(x, y)` at `zoom` 1.
@@ -1129,31 +1123,26 @@ pub struct Portrait<'a> {
     pub spent: bool,
 }
 
-/// `iron` coins by kind, the largest first: how many, how wide its coin is
-/// and its inks; one iron's when there is none.
-fn purse(iron: u64) -> Vec<(u64, i32, [Ink; 3])> {
+/// `copper` coins by kind, the largest first: how many, how wide its coin is
+/// and its inks; one copper's when there is none.
+fn purse(copper: u64) -> Vec<(u64, i32, [Ink; 3])> {
     const STEP: u64 = crate::fmt::COIN_STEP;
     let kinds = [
         (
-            iron / (STEP * STEP * STEP),
+            copper / (STEP * STEP),
             20,
             [Ink::HeatTip, Ink::QlGold, Ink::Button],
         ),
         (
-            iron / (STEP * STEP) % STEP,
+            copper / STEP % STEP,
             18,
             [Ink::HeatTip, Ink::QlBlue, Ink::Edge],
         ),
-        (
-            iron / STEP % STEP,
-            18,
-            [Ink::Glint, Ink::Button, Ink::Heat4],
-        ),
-        (iron % STEP, 16, [Ink::Parchment, Ink::Iron, Ink::Dim]),
+        (copper % STEP, 16, [Ink::Glint, Ink::Button, Ink::Heat4]),
     ];
     let mut shown: Vec<_> = kinds.into_iter().filter(|&(n, ..)| n > 0).collect();
     if shown.is_empty() {
-        shown.push(kinds[3]);
+        shown.push(kinds[2]);
     }
     shown
 }
@@ -1233,10 +1222,11 @@ mod tests {
 
     #[test]
     fn a_purse_counts_each_coin_the_largest_first() {
-        let counts = |iron| purse(iron).iter().map(|p| p.0).collect::<Vec<_>>();
+        let counts = |copper| purse(copper).iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!(counts(0), [0]);
         assert_eq!(counts(1_32_57), [1, 32, 57]);
         assert_eq!(counts(5_00), [5]);
+        assert_eq!(counts(1_000_000), [100]);
         painted(None, |kit| {
             let end = kit.coins(Face::Body, 1_32_57, (16, 16), Ink::Ochre);
             assert_eq!(end - 16, kit.coins_width(Face::Body, 1_32_57));

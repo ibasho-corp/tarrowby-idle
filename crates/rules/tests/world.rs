@@ -70,7 +70,7 @@ fn a_new_world_comes_from_the_start_part() {
     let w = &sim.world;
     assert_eq!(w.skills.len(), usize::from(sim.content.skills.len()));
     assert_eq!(w.chars.len(), usize::from(sim.content.chars.len()));
-    assert_eq!(w.chars[0], Pts(19_500_000), "a characteristic's own start");
+    assert_eq!(w.chars[0], Pts::points(10), "a characteristic's own start");
     assert_eq!(w.coins, rules::Coins(5_000));
     assert_eq!(w.bank.slots, 24);
     let tools: Vec<_> = w.bank.instances.values().map(|i| (i.item, i.ql)).collect();

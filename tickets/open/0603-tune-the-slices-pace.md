@@ -23,7 +23,7 @@ top of them. Nothing here is decided.
 
 | Try | From | To | What it moved (p50) |
 |---|---|---|---|
-| Trader sells the four basic tools, QL 10 (since 0211 it sells the hammer and the knife at these prices, and gives a crude hatchet and pickaxe, QL 5, for nothing) | none | hatchet, pickaxe 1c 50i; hammer 1c 20i; carving knife 1c | a focused woodcutter or miner no longer locks: idle at the screen 67% → 8% |
+| Trader sells the four basic tools, QL 10 (since 0211 it sells the hammer and the knife at these prices, and gives a crude hatchet and pickaxe, QL 5, for nothing) | none | hatchet, pickaxe 1s 50c; hammer 1s 20c; carving knife 1s | a focused woodcutter or miner no longer locks: idle at the screen 67% → 8% |
 | `stamina` a felling, a mining attempt | 1.5, 2 | 0.6 (the design's "heavy") | miner's rest at the screen 47% → 23% |
 | `wear` of felling and mining | 0.02 | 0.008 | casual's idle while away 46% → 24% |
 | Starting skills | 5, 5, 3, 3, 3 | 5.7, 5.7, 3.7, 3.7, 3.7 | with the four rows below, the casual's first whole point 11m34s → 4m07s |

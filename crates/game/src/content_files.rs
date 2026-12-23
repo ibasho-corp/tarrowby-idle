@@ -28,6 +28,16 @@ const EXT: &str = ".ron";
 /// Builds the content of `bundle`: every problem of every file, or the
 /// content.
 pub fn build(bundle: &Bundle) -> Result<Content, Vec<ContentError>> {
+    // check-text: not a data name, the game's title, which no content may hold
+    build_without(bundle, vec![APP.name.to_owned()])
+}
+
+/// [`build`], refusing an id or a text that holds a `forbidden` term. The
+/// tests hand it the other games' names, a list that must not ship.
+pub fn build_without(
+    bundle: &Bundle,
+    forbidden: Vec<String>,
+) -> Result<Content, Vec<ContentError>> {
     let mut errors: Vec<ContentError> = Vec::new();
     let mut read: Vec<(String, Cow<'static, str>)> = Vec::new();
     for path in bundle.files_under(DIR) {
@@ -45,8 +55,7 @@ pub fn build(bundle: &Bundle) -> Result<Content, Vec<ContentError>> {
         .map(|(path, text)| ContentFile { path, text })
         .collect();
     let options = BuildOptions {
-        // check-text: not a data name, the game's title, which no content may hold
-        forbidden: vec![APP.name.to_owned()],
+        forbidden,
         strict: read.iter().any(|(shown, _)| bundle.is_private(shown)),
         phase: 0,
     };

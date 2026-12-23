@@ -23,7 +23,7 @@ balance bots measure.
 | Place | a clearing at the edge of a wood, with a stream (water is free) |
 | Stations, already built | a campfire, a small forge with an anvil, a cooking pot |
 | Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, whetstone |
-| Coins | 50c |
+| Coins | 50s |
 | Bank | 64 slots |
 | Talent | one permanent Talent in a random skill |
 | Skills | 1.0 everywhere; characteristics 10 |
@@ -72,7 +72,7 @@ Smithing 1.5. [tune]
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
 | 35 min | The **Improve** tab opens (Blacksmithing 5). The pickaxe asks for: hammer, whetstone, **pelt** (from the rat), water, a lump. Improve it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
-| 50 min | Buy the first bank expansion (10c) or save for a better saw |
+| 50 min | Buy the first bank expansion (10s) or save for a better saw |
 | 60 min | A **Spark** may have opened (one every ~3 hours of work); the guide explains it the first time |
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,

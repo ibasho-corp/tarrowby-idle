@@ -18,7 +18,7 @@ completed:
 An idle game keeps working while the player is away, up to a cap. The
 rules credit away time with `Command::Away { seconds }`, cap it at
 `tuning.core.offline_cap` and bank what is beyond the cap as **Rested**
-(our name for a sleep bonus: double skill gain while it lasts)
+(our name for a sleep bonus: +50% skill gain while it lasts)
 ([`docs/architecture.md`](../../docs/architecture.md) §4.2, §10.4, §10.7,
 §17 D01). The proposal is in
 [`docs/design/actions-and-time.md`](../../docs/design/actions-and-time.md).
@@ -26,6 +26,10 @@ rules credit away time with `Command::Away { seconds }`, cap it at
 **Work proceeds on the default** below: tickets 0206 (away time) and
 0204 (the time loop) read the cap from `tuning/core.ron`, so an answer
 changes data, not code.
+
+**Partly decided** (Nick, 2026-12-22, ticket 0224): Rested gives +50% for up
+to 8 hours, not double for 5. Still open: the 12 hour cap, how fast Rested is
+earned (now 1 minute for 6 with the best bed) and whether a bed is needed.
 
 ## Nick input
 
@@ -37,7 +41,7 @@ changes data, not code.
 How it works there: Melvor simulates up to 24 h offline (12 h before an
 update); the MMO banks "sleep bonus" time that doubles skill gain while
 it lasts. How it would feel here: check in twice a day and lose nothing;
-a weekend away still pays out as 5 h of double gain when you return.
+a weekend away still pays out as hours of +50% gain when you return.
 
 **B. A 24 h cap, no Rested — like Melvor Idle today**
 One daily check-in loses nothing. Simpler, but a long absence just stops.
@@ -53,8 +57,8 @@ Gives coins a long-term use; early players lose more time.
 game; Rested is the MMO's own answer to "I was away", and 12 h keeps a
 twice-a-day rhythm.
 
-Sub-questions only if A: Rested cap (default **5 h**), accrual (default
-**1 min of Rested per 10 min beyond the cap**), and whether a bed is
+Sub-questions only if A: accrual (default **1 min of Rested per 6 min
+beyond the cap**), and whether a bed is
 needed to earn it (default **yes**, a bed station from the Homestead).
 
 **Or describe your own.**

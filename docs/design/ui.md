@@ -35,7 +35,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 1080p is a crisp 2× and 4K a crisp 4×) (D02).
 
 ```
-┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12s 40c 7i · bank 54/64 ────── [Menu] ┐
+┌ SIDEBAR ─────┬ HEADER  Smithing  43.271654  · 12g 40s 7c · bank 54/64 ────── [Menu] ┐
 │ {game}       │ ► Smithing a hatchet head ▓▓▓▓▓▓▓░░░ 4.2s · spark · meal 32m · rest ▬        │
 │ ▼ GATHERING  ├──────────────────────────────────────────────────────────────────────┤
 │  Woodcutting 12│ PAGE: header (skill, decimals, gain per hour, parent, characteristic) │
@@ -50,7 +50,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 │ Shop         │                                                                        │
 │ Homestead    │                                                                        │
 │ Brawn  20.41 │                                                                        │
-│ Wits   20.12 │                                                                        │
+│ Craft  12.12 │                                                                        │
 │ Spirit 19.73 │                                                                        │
 └──────────────┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
@@ -218,7 +218,7 @@ and in look.
 
 | Page | Layout |
 |---|---|
-| **Combat** | area picker; your panel (wounds by kind, focus pips, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
+| **Combat** | area picker; your panel (wounds by kind, focus bar, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |

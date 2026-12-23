@@ -95,8 +95,8 @@ pub struct ConfirmOpen {
     pub title: String,
     /// The question.
     pub question: String,
-    /// What it is worth, in iron coins, if it is about a sale.
-    pub iron: Option<u64>,
+    /// What it is worth, in copper coins, if it is about a sale.
+    pub copper: Option<u64>,
     /// The answer that does it.
     pub yes: String,
     /// The answer that doesn't, the one most mean to press.
@@ -204,7 +204,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             scroll: ScrollView::default(),
             body: ModalBody::Confirm(ConfirmView {
                 question: open.question.clone(),
-                iron: open.iron,
+                copper: open.copper,
             }),
         },
         ModalOpen::Quantity(open) => {

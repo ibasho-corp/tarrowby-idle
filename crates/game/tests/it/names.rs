@@ -1,0 +1,73 @@
+//! No other game's name ships (ADR-0010). The names are in `deny.ron`
+//! beside these tests, not among the game's files, which are packed whole:
+//! a list there would put every name in the package.
+
+use shuyi::prelude::Bundle;
+
+/// The other games themselves: these are looked for in every file.
+const GAMES: [&str; 2] = ["wurm", "melvor"];
+
+/// The names no content may hold.
+fn denied() -> Vec<String> {
+    ron::from_str(include_str!("../deny.ron")).unwrap_or_else(|e| panic!("deny.ron: {e}"))
+}
+
+/// The games' names in `bytes`, in any case. In a file that isn't text,
+/// only a run of letters and signs counts: four bytes of a picture's data
+/// can spell anything.
+fn games_in(bytes: &[u8]) -> Vec<&'static str> {
+    let binary = std::str::from_utf8(bytes).is_err();
+    let least = if binary { 8 } else { 1 };
+    let words: Vec<String> = bytes
+        .split(|b| binary && !(b' '..=b'~').contains(b))
+        .filter(|run| run.len() >= least)
+        .map(|run| String::from_utf8_lossy(run).to_lowercase())
+        .collect();
+    GAMES
+        .into_iter()
+        .filter(|game| words.iter().any(|w| w.contains(game)))
+        .collect()
+}
+
+/// The game's files as they ship: the public ones, and the private ones
+/// over them when they are checked out.
+fn shipped() -> Bundle {
+    game::game().bundle()
+}
+
+#[test]
+fn no_shipped_file_names_another_game() {
+    let bundle = shipped();
+    let paths = bundle.files_under("");
+    assert!(paths.contains(&"content/improve.ron"), "{}", paths.len());
+    let mut found = Vec::new();
+    for path in paths {
+        let Some(bytes) = bundle.bytes(path) else {
+            panic!("{path} is listed and not there");
+        };
+        for game in games_in(&bytes)
+            .into_iter()
+            .chain(games_in(path.as_bytes()))
+        {
+            found.push(format!("{}: {game}", bundle.display_path(path)));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn no_content_holds_a_denied_name() {
+    let denied = denied();
+    assert!(denied.len() > 100, "{}", denied.len());
+    if let Err(errors) = game::content_files::build_without(&shipped(), denied) {
+        panic!("{errors:#?}");
+    }
+}
+
+#[test]
+fn a_name_is_found_in_any_case_and_file() {
+    assert_eq!(games_in(b"// after WURMpedia"), ["wurm"]);
+    assert_eq!(games_in(b"\x89PNG\xff\0Made like Melvor's\0"), ["melvor"]);
+    assert_eq!(games_in(b"\xff\x02wurm\x01"), [""; 0]);
+    assert_eq!(games_in(b"a worm"), [""; 0]);
+}

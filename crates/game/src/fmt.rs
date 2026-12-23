@@ -1,5 +1,5 @@
 //! Numbers as the player reads them: counts (`1.2K`), skill (`43.271654`),
-//! quality (`71.38`), chances (`62%`), coins (`1s 20c 5i`) and durations
+//! quality (`71.38`), chances (`62%`), coins (`1g 20s 5c`) and durations
 //! (`1h 05m`, `6.0s`), from the rules' raw scaled integers (architecture
 //! §5, §13.5). No float is involved: each value is cut, never rounded up,
 //! so a shown number is never more than the true one (a 99.996 quality
@@ -22,7 +22,7 @@ pub const SKILL_SCALE: i64 = 1_000_000;
 pub const QL_SCALE: u32 = 10_000;
 /// A certain chance (`Chance`: parts per billion).
 pub const CHANCE_SCALE: u32 = 1_000_000_000;
-/// Iron coins in a copper, copper in a silver, silver in a gold.
+/// Copper coins in a silver, silver in a gold.
 pub const COIN_STEP: u64 = 100;
 
 /// The decimal mark and the suffixes, in the player's language.
@@ -41,7 +41,6 @@ pub struct Fmt {
     gold: String,
     silver: String,
     copper: String,
-    iron: String,
 }
 
 impl Fmt {
@@ -61,7 +60,6 @@ impl Fmt {
             gold: text("fmt.gold"),
             silver: text("fmt.silver"),
             copper: text("fmt.copper"),
-            iron: text("fmt.iron"),
         }
     }
 
@@ -163,14 +161,13 @@ impl Fmt {
         }
     }
 
-    /// Coins from iron coins: each kind that isn't zero, largest first
-    /// (`1s 20c 5i`); none is `0i`.
-    pub fn coins(&self, iron: u64) -> String {
+    /// Coins from copper coins: each kind that isn't zero, largest first
+    /// (`1g 20s 5c`); none is `0c`.
+    pub fn coins(&self, copper: u64) -> String {
         let parts = [
-            (iron / (COIN_STEP * COIN_STEP * COIN_STEP), &self.gold),
-            (iron / (COIN_STEP * COIN_STEP) % COIN_STEP, &self.silver),
-            (iron / COIN_STEP % COIN_STEP, &self.copper),
-            (iron % COIN_STEP, &self.iron),
+            (copper / (COIN_STEP * COIN_STEP), &self.gold),
+            (copper / COIN_STEP % COIN_STEP, &self.silver),
+            (copper % COIN_STEP, &self.copper),
         ];
         let shown: Vec<String> = parts
             .iter()
@@ -178,7 +175,7 @@ impl Fmt {
             .map(|(n, suffix)| format!("{n}{suffix}"))
             .collect();
         if shown.is_empty() {
-            format!("0{}", self.iron)
+            format!("0{}", self.copper)
         } else {
             shown.join(" ")
         }
@@ -308,13 +305,13 @@ mod tests {
     #[test]
     fn coins_show_each_kind_that_isnt_zero() {
         let f = en();
-        assert_eq!(f.coins(0), "0i");
-        assert_eq!(f.coins(5), "5i");
-        assert_eq!(f.coins(100), "1c");
-        assert_eq!(f.coins(12_005), "1s 20c 5i");
-        assert_eq!(f.coins(1_000_000), "1g");
-        assert_eq!(f.coins(3_010_000), "3g 1s");
-        assert_eq!(f.coins(u64::MAX), "18446744073709g 55s 16c 15i");
+        assert_eq!(f.coins(0), "0c");
+        assert_eq!(f.coins(5), "5c");
+        assert_eq!(f.coins(100), "1s");
+        assert_eq!(f.coins(12_005), "1g 20s 5c");
+        assert_eq!(f.coins(10_000), "1g");
+        assert_eq!(f.coins(3_010_000), "301g");
+        assert_eq!(f.coins(u64::MAX), "1844674407370955g 16s 15c");
     }
 
     #[test]
@@ -342,11 +339,11 @@ mod tests {
         let f = Fmt::from_text(|key| format!("<{key}>"));
         assert_eq!(f.count(1_234), "1<fmt.decimal>2<fmt.thousand>");
         assert_eq!(f.chance(620_000_000), "62<fmt.percent>");
-        assert_eq!(f.coins(12_005), "1<fmt.silver> 20<fmt.copper> 5<fmt.iron>");
+        assert_eq!(f.coins(12_005), "1<fmt.gold> 20<fmt.silver> 5<fmt.copper>");
         assert_eq!(f.duration_secs(3_900), "1<fmt.hours> 05<fmt.minutes>");
         assert_eq!(f.duration_secs(86_400), "1<fmt.days> 00<fmt.hours>");
         assert_eq!(f.duration_secs(1), "1<fmt.decimal>0<fmt.seconds>");
-        assert_eq!(f.coins(1_000_000), "1<fmt.gold>");
+        assert_eq!(f.coins(10_000), "1<fmt.gold>");
         assert_eq!(f.count(2_000_000), "2<fmt.million>");
         assert_eq!(f.count(3_000_000_000), "3<fmt.billion>");
         assert_eq!(f.count(4_000_000_000_000), "4<fmt.trillion>");

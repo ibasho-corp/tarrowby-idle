@@ -15,7 +15,7 @@
             ("frying_pan", "10"), ("cooking_pot", "10"), ("quern", "10")],
     // In hand: something to fight with (ticket 0219).
     worn: [("shortsword", "10"), ("wooden_buckler", "10")],
-    coins: "50c",
+    coins: "50s",
     stations: ["forge", "anvil", "campfire"],
     bank_slots: 32,
 ))])

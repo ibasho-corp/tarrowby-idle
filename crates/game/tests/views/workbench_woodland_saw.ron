@@ -76,7 +76,7 @@
             ),
         ],
         plan: (
-            chance_ppb: 501263408,
+            chance_ppb: 501264056,
             chance_pct_tenths: 501,
             chance: "50%",
             stars: 4,

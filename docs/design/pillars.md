@@ -69,7 +69,7 @@ and the skill page answers it.
 The game runs while you're away and never punishes you for leaving.
 
 - Time away is simulated **exactly as if you had watched it**, up to a cap
-  (proposed 12 hours). Past the cap it turns into **Rested** (double skill
+  (proposed 12 hours). Past the cap it turns into **Rested** (+50% skill
   gain later), so long absences still pay.
 - Nothing decays, dies, or is lost because you didn't log in. Crops wait,
   animals wait, the forge waits, food keeps (see `food-and-cooking.md` §7).

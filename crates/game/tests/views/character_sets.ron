@@ -64,33 +64,33 @@
         (
             id: "brawn",
             name: "Brawn",
-            mean: "19.500",
+            mean: "10.000",
             chars: [
                 (
                     id: "might",
                     name: "Might",
                     level: (
-                        whole: 19,
-                        micro: 500000,
+                        whole: 10,
+                        micro: 0,
                     ),
-                    text: "19.500",
+                    text: "10.000",
                     gives: "More damage",
                 ),
             ],
         ),
         (
             id: "wits",
-            name: "Wits",
-            mean: "19.500",
+            name: "Craft",
+            mean: "10.000",
             chars: [
                 (
                     id: "reason",
                     name: "Reason",
                     level: (
-                        whole: 19,
-                        micro: 500000,
+                        whole: 10,
+                        micro: 0,
                     ),
-                    text: "19.500",
+                    text: "10.000",
                     gives: "Nothing yet",
                 ),
             ],

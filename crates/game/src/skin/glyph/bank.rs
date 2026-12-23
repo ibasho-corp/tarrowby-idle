@@ -243,12 +243,12 @@ fn sheet_head(
     y + S2
 }
 
-/// A price: `label` quiet at `r`'s left, `iron` coins at its right.
-pub fn price(kit: &mut Kit<'_>, label: &str, iron: u64, r: PxRect, ink: Ink) {
+/// A price: `label` quiet at `r`'s left, `copper` coins at its right.
+pub fn price(kit: &mut Kit<'_>, label: &str, copper: u64, r: PxRect, ink: Ink) {
     kit.fact(label, "", r, ink);
-    let x = r.x + r.w - kit.coins_width(Face::Body, iron);
+    let x = r.x + r.w - kit.coins_width(Face::Body, copper);
     let y = kit.middle(Face::Body, r);
-    kit.coins(Face::Body, iron, (x, y), ink);
+    kit.coins(Face::Body, copper, (x, y), ink);
 }
 
 /// `facts` a line each from `y`, no further than `foot`.
@@ -259,7 +259,7 @@ pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) ->
     for fact in facts {
         let at = Rect::new(r.x + PAD, y, r.w - 2 * PAD, step);
         match fact.coins {
-            Some(iron) => price(kit, &fact.label, iron, at, Ink::ScriptCoin),
+            Some(copper) => price(kit, &fact.label, copper, at, Ink::ScriptCoin),
             None => kit.fact(&fact.label, &fact.value, at, Ink::Script),
         }
         y += step;

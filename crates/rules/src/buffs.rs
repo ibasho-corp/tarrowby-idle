@@ -1,5 +1,5 @@
-//! Rested (`docs/design/actions-and-time.md`, ticket 0306): double skill gain
-//! for a while, earned by the time away past the cap by who owns a bed.
+//! Rested (`docs/design/actions-and-time.md`, tickets 0306, 0224): half as much
+//! skill gain again for a while, earned by the time away past the cap by who owns a bed.
 //! Timed buffs come with their ticket (`docs/architecture.md` §10.4).
 //!
 //! It drains only while the character works or fights, and not while the
@@ -54,10 +54,10 @@ pub struct RestedTuning {
 impl Default for RestedTuning {
     fn default() -> RestedTuning {
         RestedTuning {
-            per_away: 10,
-            worst_bed: Dec(Mult(7_500)),
-            cap: Dec(Steps::secs(5 * 3_600)),
-            gain: Dec(Mult(20_000)),
+            per_away: 6,
+            worst_bed: Dec(Mult(5_000)),
+            cap: Dec(Steps::secs(8 * 3_600)),
+            gain: Dec(Mult(15_000)),
             fat: Dec(Mult(2_000)),
         }
     }

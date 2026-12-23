@@ -408,7 +408,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: text.get("title.new_game"),
             question: text.get("title.replace"),
-            iron: None,
+            copper: None,
             yes: text.get("title.replace_yes"),
             no: text.get("title.replace_no"),
             then: Command::Away { seconds: 0 },

@@ -191,7 +191,7 @@ pub struct Fact {
     pub label: String,
     /// Its value.
     pub value: String,
-    /// The price it is, in iron coins, if it is one.
+    /// The price it is, in copper coins, if it is one.
     pub coins: Option<u64>,
 }
 
@@ -205,12 +205,12 @@ impl Fact {
         }
     }
 
-    /// A price of `iron` coins.
-    pub fn price(label: String, value: String, iron: u64) -> Fact {
+    /// A price of `copper` coins.
+    pub fn price(label: String, value: String, copper: u64) -> Fact {
         Fact {
             label,
             value,
-            coins: Some(iron),
+            coins: Some(copper),
         }
     }
 }
@@ -310,7 +310,7 @@ pub struct BankView {
     pub used_text: String,
     /// What everything sellable would sell for, as text.
     pub value: String,
-    /// The same, in iron coins.
+    /// The same, in copper coins.
     pub worth: u64,
     /// Whether the grid shows all there is: no tab, no search.
     pub whole: bool,
@@ -847,10 +847,10 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<(String, [u64;
         return None;
     }
     let item = text.get(&format!("item.{}", def.id));
-    let iron = [1, h.count].map(|n| sale_value(content, h.item, h.ql, h.damage, n).0);
+    let copper = [1, h.count].map(|n| sale_value(content, h.item, h.ql, h.damage, n).0);
     let ctx = text.ctx();
     if h.rarity == Rarity::Common {
-        return Some((ctx.text_with("bank.sell_last", &[("item", &item)]), iron));
+        return Some((ctx.text_with("bank.sell_last", &[("item", &item)]), copper));
     }
     let rarity = text.get(rarity_key(h.rarity)).to_lowercase();
     let ql = fmt.ql(h.ql.0);
@@ -858,7 +858,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<(String, [u64;
         "bank.sell_question",
         &[("item", &item), ("rarity", &rarity), ("ql", &ql)],
     );
-    Some((question, iron))
+    Some((question, copper))
 }
 
 /// The picked slot's detail and the open item menu.
@@ -958,9 +958,9 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let def = content.items.get(h.item);
     let many = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
     let price = |key: &str, n: u64| {
-        let iron = sale_value(content, h.item, h.ql, h.damage, n).0;
+        let copper = sale_value(content, h.item, h.ql, h.damage, n).0;
         let label = text.ctx().text_with(key, &[("count", &many)]);
-        Fact::price(label, fmt.coins(iron), iron)
+        Fact::price(label, fmt.coins(copper), copper)
     };
     let skill = |s| text.get(&format!("skill.{}", content.skills.get(s).id));
     let mut out = Vec::new();
@@ -1048,7 +1048,7 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
         return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: view.ask.eat.clone(),
             question: question.clone(),
-            iron: None,
+            copper: None,
             yes: view.ask.eat_yes.clone(),
             no: view.ask.eat_no.clone(),
             then: command,
@@ -1059,10 +1059,10 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
         .as_ref()
         .filter(|_| matches!(what, Do::SellOne | Do::SellAll));
     vec![match asked {
-        Some((question, iron)) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
+        Some((question, copper)) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: view.ask.title.clone(),
             question: question.clone(),
-            iron: Some(iron[usize::from(what == Do::SellAll)]),
+            copper: Some(copper[usize::from(what == Do::SellAll)]),
             yes: view.ask.yes.clone(),
             no: view.ask.no.clone(),
             then: command,

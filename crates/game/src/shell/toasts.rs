@@ -78,7 +78,7 @@ pub enum Part {
     },
     /// A recipe was learned: its name.
     Learned(String),
-    /// Money changed, in iron coins.
+    /// Money changed, in copper coins.
     Coins(i64),
     /// A tool broke.
     Broke(String),
@@ -110,8 +110,8 @@ impl Part {
         }
     }
 
-    /// The iron coins it is about, if it is about coins.
-    fn iron(&self) -> Option<i64> {
+    /// The copper coins it is about, if it is about coins.
+    fn copper(&self) -> Option<i64> {
         match self {
             Part::Coins(delta) => Some(*delta),
             _ => None,
@@ -199,9 +199,9 @@ pub struct Tally {
     pub rare: u64,
     /// Tools broken.
     pub broke: u64,
-    /// Iron coins earned.
+    /// Copper coins earned.
     pub earned: u64,
-    /// Iron coins spent.
+    /// Copper coins spent.
     pub spent: u64,
 }
 
@@ -425,7 +425,7 @@ impl Toasts {
                 kind: t.part.kind(),
                 icon: IconRef::new(t.icon.clone()),
                 text: words(&t.part, text, fmt),
-                iron: t.part.iron(),
+                copper: t.part.copper(),
                 age: t.age,
                 life: t.part.life(),
             })
@@ -479,7 +479,7 @@ impl Toasts {
             kind: entry.part.kind(),
             icon: IconRef::new(entry.icon.clone()),
             text: words,
-            iron: entry.part.iron(),
+            copper: entry.part.copper(),
             ql,
             ago,
         }

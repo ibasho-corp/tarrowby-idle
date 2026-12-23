@@ -70,8 +70,8 @@ pub struct OfferView {
     pub ql: Option<(String, u8)>,
     /// The next purchase's price, or that it is free.
     pub price: String,
-    /// The same, in iron coins.
-    pub iron: u64,
+    /// The same, in copper coins.
+    pub copper: u64,
     /// How much each purchase multiplies the price by, when it grows.
     pub growth: Option<String>,
     /// Bought of its limit, when it has one.
@@ -343,7 +343,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 } else {
                     fmt.coins(price_at(offer, bought).0)
                 },
-                iron: price_at(offer, bought).0,
+                copper: price_at(offer, bought).0,
                 growth: (offer.growth != Mult::ONE).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
                 }),
@@ -357,7 +357,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
         })
         .collect();
     // The free things together, before what costs something.
-    offers.sort_by_key(|o| o.iron > 0);
+    offers.sort_by_key(|o| o.copper > 0);
     let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {
         tabs,

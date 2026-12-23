@@ -289,8 +289,8 @@ mod tests {
     #[test]
     fn endurance_raises_the_cap() {
         let text = fixtures::TINY.replace(
-            r#"(id: "reason", group: "wits", start: "19.5", base: "20")"#,
-            r#"(id: "reason", group: "wits", start: "19.5", base: "20",
+            r#"(id: "reason", group: "wits", start: "10", base: "10")"#,
+            r#"(id: "reason", group: "wits", start: "10", base: "10",
                 per_point: [(target: OfflineCap, op: Add("15m"))])"#,
         );
         assert_ne!(text, fixtures::TINY);
@@ -302,8 +302,8 @@ mod tests {
         let base = s.content.tuning.core.offline_cap;
         assert_eq!(cap_seconds(&s), base, "below its base it gives nothing");
         let reason = s.content.chars.find("reason").unwrap().0;
-        // Whole points count: 24.9 is four above 20.
-        s.world.chars[usize::from(reason.0)] = Pts(24_900_000);
+        // Whole points count: 14.9 is four above 10.
+        s.world.chars[usize::from(reason.0)] = Pts(14_900_000);
         assert_eq!(cap_seconds(&s), base + 4 * 15 * 60);
         s.apply(&Command::Away { seconds: base * 2 }).unwrap();
         let run = s.world.away.as_ref().unwrap();

@@ -51,8 +51,6 @@ macro_rules! row_kinds {
             pub tuning: Vec<Row<RawTuning>>,
             /// The renames.
             pub renames: Vec<Row<RawRename>>,
-            /// The terms no id or text may hold, and the file that lists each.
-            pub deny: Vec<(String, Origin)>,
         }
 
         impl Raws {
@@ -62,10 +60,6 @@ macro_rules! row_kinds {
                 $(take(&mut self.$field, file, pack.$field, lines.get(stringify!($field)));)*
                 take(&mut self.tuning, file, pack.tuning, lines.get("tuning"));
                 take(&mut self.renames, file, pack.renames, lines.get("renames"));
-                for (k, term) in pack.deny.into_iter().flatten().enumerate() {
-                    let line = lines.get("deny").and_then(|l| l.get(k)).copied().unwrap_or(0);
-                    self.deny.push((term, Origin { file, line, material: None }));
-                }
             }
 
             /// Sorts each kind by id, refusing bad and repeated ids.

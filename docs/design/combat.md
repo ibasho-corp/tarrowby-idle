@@ -59,14 +59,14 @@ to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL b
             versus the creature's defense
 damage    = weapon damage range
             × weapon QL (×0.5 at QL 0, ×1.5 at QL 100, after damage)
-            × Might (+0.5% per point above 10.5)
+            × Might (+0.5% per point above 10)
             × mode × focus
-            × 1.5 on a critical hit (Wurmpedia: PvE crits deal 150%)
+            × 1.6 on a critical hit
             − the creature's armour against that damage kind
 your defense = Finesse + Defensive fighting ÷ 10 + shield skill + mode + armour
 ```
 
-Critical hits: **5%** base, **+10%** when your stance matches the creature's
+Critical hits: **7%** base, **+10%** when your stance matches the creature's
 weak zone [tune].
 
 ## 3. Fight modes
@@ -75,17 +75,18 @@ weak zone [tune].
 |---|---|---|---|
 | Normal | from the start | balanced | Footwork |
 | Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Onslaught |
-| Defensive | weapon skill 50 (Wurmpedia) | −25% damage, −10% to hit, +30% defense, +10% parry | Guard |
+| Defensive | Fighting 15 | −25% damage, −10% to hit, +30% defense, +10% parry | Guard |
 
 The mode is Melvor's "attack style" choice with Wurm's names and rules. The
 slice has Normal only.
 
 ## 4. Focus
 
-A meter from 0 to 5 that fills during a fight: **+1 every 3 hits**, up to a
-cap of **1 + Fighting ÷ 20** (5 at Fighting 80). Each level gives **+4% to
-hit and +4% damage**. A single blow of more than 10 wounds knocks it down one
-level. It resets each fight, so long fights against big creatures ramp up.
+A bar from 0 to 100% that fills evenly over the **first 60 seconds** of a
+fight, whatever your skill. Full, it gives **+15% to hit and +15% damage**,
+and in proportion before that [tune]. It starts empty in each fight, so long
+fights against big creatures ramp up. (Our own shape since ticket 0223; not
+built yet.)
 
 ## 5. Stance and weak zones
 
@@ -109,7 +110,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 
 | What | Proposed [tune] |
 |---|---|
-| Health | 100 (+0.3% per Might point above 10.5) |
+| Health | 100 (+0.3% per Might point above 10) |
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
@@ -242,8 +243,9 @@ types) [tune]:
 
 ## Where this came from
 
-Wurmpedia *Fighting* and the fight-mode skills (modes, focus capped by
-Fighting, defensive stances near weapon skill 50, crits at 150% in PvE),
+The ideas of fight modes, a focus that builds and critical hits came from
+Wurmpedia *Fighting* and the fight-mode skills; when the modes open, how focus
+fills and what a critical hit does are ours since ticket 0223. Also
 *Quality level* (the low-QL lift for weapons and armour), Wurm's creature
 types and butchering. Melvor's auto-combat loop as the genre base. Numbers
 and names are ours.
