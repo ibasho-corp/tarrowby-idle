@@ -483,3 +483,78 @@ fn a_save_keeps_veins_caskets_and_the_trail() {
     assert_eq!(back.world.veins, sim.world.veins);
     assert_eq!(back.hash(), sim.hash());
 }
+
+/// Fills the bank to its last slot with things of its own.
+fn fill(sim: &mut Sim) {
+    let content = Arc::clone(&sim.content);
+    let crown = content.items.names.get("crown");
+    let crown = crown.unwrap_or_else(|| panic!("no crown"));
+    let free = sim.world.bank.slots - sim.world.bank.used(&content);
+    sim.world
+        .grant(&content, crown, free.into(), Ql(40 * Ql::SCALE));
+    assert_eq!(sim.world.bank.used(&content), sim.world.bank.slots);
+}
+
+#[test]
+fn with_no_room_for_the_hardest_ore_an_easier_vein_is_mined() {
+    let mut sim = sim(12);
+    level(&mut sim, "mining", 5);
+    let content = Arc::clone(&sim.content);
+    let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+    // Both kinds of quality iron comes in have their stack; tin has none.
+    for ql in [1, 20, 39] {
+        for id in ["stone", "iron"] {
+            let (item, _) = content.items.find(id).unwrap();
+            sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
+        }
+    }
+    fill(&mut sim);
+    let before = held(&sim, "iron");
+    sim.world.veins.open.insert(iron, vein(5));
+    sim.world.veins.open.insert(tin, vein(5));
+    start(&mut sim, "face", Until::Forever).unwrap();
+    let events = advance(&mut sim, 3_600);
+    assert!(held(&sim, "iron") > before + 5, "iron goes on");
+    assert_eq!(held(&sim, "tin"), 0);
+    let told = |events: &[Event]| {
+        let no_room = Event::Vein(VeinEvent::NoRoom { action: tin });
+        events.iter().filter(|e| **e == no_room).count()
+    };
+    assert_eq!(told(&events), 1, "it is told once");
+    // Away it is in the report, and a save keeps that it was told.
+    let made = Made::new("test", ContentHash(1));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let (back, ..) = save::from_text(content, &text).unwrap();
+    assert_eq!(back.world, sim.world);
+    assert_eq!(told(&advance(&mut sim, 3_600)), 0);
+    // With room again the tin is mined, and no room later is news again.
+    sim.world.bank.slots += 3;
+    advance(&mut sim, 120);
+    assert!(held(&sim, "tin") > 0 && sim.world.veins.full.is_empty());
+}
+
+#[test]
+fn a_vein_left_for_want_of_room_is_in_the_away_report() {
+    let mut sim = sim(13);
+    let content = Arc::clone(&sim.content);
+    let (stone, _) = content.items.find("stone").unwrap();
+    for ql in [1, 20, 39, 50, 80] {
+        sim.world.grant(&content, stone, 1, Ql(ql * Ql::SCALE));
+    }
+    fill(&mut sim);
+    start(&mut sim, "face", Until::Forever).unwrap();
+    let mut sink = VecSink::default();
+    for command in [
+        Command::Away { seconds: 3_600 },
+        Command::CatchUp { steps: 3_600 * 60 },
+    ] {
+        sim.apply_to(&command, &mut sink).unwrap();
+    }
+    let iron = action(&sim, "mine_iron");
+    let mut reports = sink.events.iter().filter_map(|e| match e {
+        Event::AwayOver(report) => Some(report),
+        _ => None,
+    });
+    let report = reports.next().unwrap();
+    assert!(report.no_room.contains(&iron));
+}

@@ -11,7 +11,8 @@
 //! | a unit burnt in a station | 2 | success, quality and count |
 //! | a swing | 4 | |
 //! | a loot roll | 2 per roll | |
-//! | a spark gap | 1 | |
+//! | a wait for a lucky moment | 1 | |
+//! | a kill with a lucky moment | 1 more, of `rng.rarity` | rarity tier |
 //! | a spawn | 2 | |
 //!
 //! A completion's rarity and failure kind are drawn and not used yet.
@@ -30,7 +31,7 @@ pub const WORK_DRAWS: usize = 6;
 pub const SWING_DRAWS: usize = 4;
 /// Raw draws of each loot roll.
 pub const LOOT_DRAWS_PER_ROLL: usize = 2;
-/// Raw draws of a spark gap.
+/// Raw draws of a wait for a lucky moment.
 pub const SPARK_DRAWS: usize = 1;
 /// Raw draws of a unit burnt in a station.
 pub const BURN_DRAWS: usize = 2;
@@ -46,7 +47,7 @@ pub const SPAWN_DRAWS: usize = 2;
 pub struct Rngs {
     /// Work completions: success, quality, rarity tier, failure kind.
     pub work: SimRng,
-    /// The gaps between rarity sparks.
+    /// The waits between lucky moments, and what no work rolls of rarity.
     pub rarity: SimRng,
     /// Loot rolls.
     pub loot: SimRng,

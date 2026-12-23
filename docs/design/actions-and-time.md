@@ -172,7 +172,7 @@ It lists:
   iron ore after 3 h 10 min");
 - each skill's before → after, with whole numbers crossed highlighted;
 - items gained and used, with average QL;
-- food eaten, kills, deaths, Sparks and rares, coins;
+- what was found rare, first, and when; food eaten, kills, deaths, coins;
 - work orders completed;
 - what the levels reached opened, by name.
 
@@ -198,7 +198,7 @@ These run alongside the main action, live and away:
 | Kilns and charcoal piles | go on for 1 to 10 hours, then load themselves again ([`stations.md`](stations.md) §4) |
 | Prayers | a daily allowance in simulated days |
 | Meditation | sessions and path levels on real-time cooldowns |
-| Rarity | the Spark clock (active working time only) |
+| Rarity | the wait for a lucky moment (work and fights only) |
 
 ## Where this came from
 

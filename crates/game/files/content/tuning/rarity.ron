@@ -1,0 +1,28 @@
+// Rarity's numbers (`RarityTuning`, docs/design/quality.md section 7).
+(tuning: [Rarity((
+    // A lucky moment comes after three to nine hours of work or fighting,
+    // sooner until the first find.
+    wait: ("3h", "9h"), first_wait: ("1h", "3h"),
+    // What a moment gives when the job works: a Fabled 1 in 400, a Masterwork
+    // 1 in 32, else a Rare. Both are divided by the job's chance, counted as a
+    // quarter at least.
+    masterwork: "3.125%", fabled: "0.25%", chance_floor: "25%",
+    // The quality an upgrade adds to a thing that was as rare already.
+    again_ql: "2",
+    // A tier passes from what a job uses to what it makes at this chance, times
+    // the rare units' share of all of them; the second when it fits parts.
+    // What rare units teach stops at so many levels a job.
+    pass_material: "20%", pass_fitted: "80%", lesson_most: "10",
+    rare: (
+        tool_speed: "5%", tool_ql: "3", damage: "6%", block: "3%", armour: "3%", rested: "25%",
+        meal: "1.5", meal_lasts: "6h", lesson: "15m", lesson_ql: "10", sells_stack: 50, sells_single: 10,
+    ),
+    supreme: (
+        tool_speed: "10%", tool_ql: "6", damage: "12%", block: "6%", armour: "6%", rested: "50%",
+        meal: "2", meal_lasts: "12h", lesson: "2h", lesson_ql: "20", sells_stack: 500, sells_single: 100,
+    ),
+    fantastic: (
+        tool_speed: "20%", tool_ql: "10", damage: "20%", block: "10%", armour: "10%", rested: "100%",
+        meal: "3", meal_lasts: "48h", lesson: "24h", lesson_ql: "30", sells_stack: 5000, sells_single: 1000,
+    ),
+))])

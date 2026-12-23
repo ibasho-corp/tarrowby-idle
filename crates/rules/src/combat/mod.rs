@@ -47,10 +47,11 @@ pub use crate::gear::{shield, weapon};
 use crate::hunt::{self, Lair};
 use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
 use crate::improve;
-use crate::loot::{self, Spoils};
+use crate::loot;
 use crate::medicine::{self, Moment};
 use crate::mods::{Modifier, RawModifier};
 pub(crate) use crate::mods::{char_mods, fold};
+use crate::rarity::{self, How};
 use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
@@ -596,6 +597,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             Activity::Fighting(_) => {
                 leave(&sim.content, &mut sim.world);
                 sim.world.activity = Activity::Idle;
+                rarity::take_lucky(&mut sim.world);
                 Ok(())
             }
             Activity::Dead { fight, .. } if fight.is_some() => {
@@ -745,6 +747,8 @@ fn engage(
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     buffs::settle(&mut sim.world);
+    // What was under way before had its own luck.
+    rarity::take_lucky(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
     sim.world.back = Activity::Idle;
     medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
@@ -818,6 +822,7 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
             sim.world.activity = Activity::Fighting(fight);
             leave(&content, &mut sim.world);
             sim.world.activity = Activity::Idle;
+            rarity::lose(&mut sim.world, None, sink);
             sink.push(Event::Stopped {
                 why: StopReason::Rule(Cow::Borrowed(why)),
             });
@@ -884,6 +889,7 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
     let respawn = content.creatures.get(foe.creature).respawn;
     sim.world.next_foe = sim.world.now.plus(respawn.into());
     sink.push(Event::Combat(CombatEvent::Fled));
+    rarity::lose(&mut sim.world, None, sink);
     if rest::beaten(sim, fight, &foe, sink) {
         return After::Stop(STOPPED_BEATEN);
     }
@@ -939,20 +945,36 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let prefix = foe.prefix.map(|p| content.prefixes.get(p));
     let extra = prefix.and_then(|p| p.extra);
     let drop_ql = content.tuning.combat.drop_ql;
-    let spoils = Spoils {
-        bonus: prefix.map_or(Mult::ONE, |p| p.loot_bonus),
-        ql: content
-            .areas
-            .get(fight.area)
-            .ql
-            .unwrap_or((drop_ql, drop_ql)),
-        kept: beast,
-    };
+    let bonus = prefix.map_or(Mult::ONE, |p| p.loot_bonus);
+    // The least and most quality of what a table says none of.
+    let ql = content.areas.get(fight.area).ql;
+    let ql = ql.unwrap_or((drop_ql, drop_ql));
     let rolls = usize::from(prefix.map_or(1, |p| p.rolls));
+    let mut drops = Vec::new();
     for table in std::iter::repeat_n(def.loot, rolls).chain(extra) {
-        if !loot::roll_spoils(&content, world, table, spoils, sink) {
-            sink.push(Event::Combat(CombatEvent::NoRoom));
+        drops.extend(loot::rolled(&content, world, table, bonus, ql));
+    }
+    // Of a lucky kill's drops the dearest is rare.
+    let lucky = rarity::take_lucky(world).then(|| {
+        let chance = loot::any_chance(content.loot.get(def.loot));
+        rarity::tier(&content, chance, world.rng.rarity.next_u32())
+    });
+    let lucky = lucky.map(|tier| (tier, rarity::dearest(&content, &mut [&mut drops])));
+    // A great beast's trophy comes in room or not, locked.
+    if !loot::bring(&content, world, drops, beast, sink) {
+        sink.push(Event::Combat(CombatEvent::NoRoom));
+    }
+    match lucky {
+        Some((tier, Some(drop))) => {
+            let thing = (drop.item, tier, drop.top);
+            let id = rarity::add(&content, world, thing, How::Luck, sink);
+            let held = id.and_then(|id| world.bank.instances.get_mut(&id));
+            if let Some(held) = held.filter(|_| beast) {
+                held.locked = true;
+            }
         }
+        Some((_, None)) => sink.push(Event::LuckLost { action: None }),
+        None => {}
     }
     if let Some(prefix) = prefix.filter(|p| p.extra.is_some()) {
         records::did(world, &prefix.id);
@@ -990,6 +1012,7 @@ fn die(sim: &mut Sim, mut fight: Box<Fight>, by: &Foe, sink: &mut dyn Sink) {
     world.stats.deaths = world.stats.deaths.saturating_add(1);
     let creature = by.creature;
     sink.push(Event::Combat(CombatEvent::Died { creature }));
+    rarity::lose(&mut sim.world, None, sink);
     let over = rest::beaten(sim, &mut fight, by, sink);
     if over {
         medicine::tend(&content, &mut sim.world, Moment::Rest, sink);

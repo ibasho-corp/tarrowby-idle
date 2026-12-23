@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::body;
 use crate::content::Content;
+use crate::ids::InstanceId;
+use crate::rarity;
 use crate::sim::Sim;
-use crate::state::World;
+use crate::state::{Instance, World};
 use crate::time::Hooks;
 use crate::units::{Dec, Mult, Ql, Steps, mul_div};
 
@@ -104,20 +106,22 @@ pub(crate) const fn keep(world: &mut World, on: bool) {
     }
 }
 
-/// The quality of the best bed owned, if there is one.
+/// The best bed owned, if there is one: the highest quality with its tier's
+/// help, then the oldest.
 #[must_use]
-pub fn bed(content: &Content, world: &World) -> Option<Ql> {
+pub fn bed<'a>(content: &Content, world: &'a World) -> Option<(InstanceId, &'a Instance)> {
     let tag = content.tags.get(BED)?;
-    let owned = world.bank.instances.values();
+    let owned = world.bank.instances.iter();
     owned
-        .filter(|i| content.items.get(i.item).tags.contains(&tag))
-        .map(|i| i.ql)
-        .max()
+        .filter(|(_, i)| content.items.get(i.item).tags.contains(&tag))
+        .max_by_key(|(id, i)| (rarity::rank(content, i), std::cmp::Reverse(**id)))
+        .map(|(id, i)| (*id, i))
 }
 
 /// Credits the Rested `beyond` past the cap gives; says how much came in.
 pub(crate) fn earn(sim: &mut Sim, beyond: Steps) -> Steps {
-    let Some(ql) = bed(&sim.content, &sim.world) else {
+    let bed = bed(&sim.content, &sim.world).map(|(_, bed)| (bed.ql, bed.rarity));
+    let Some((ql, tier)) = bed else {
         return Steps(0);
     };
     let tuning = &sim.content.tuning.body.rested;
@@ -126,6 +130,7 @@ pub(crate) fn earn(sim: &mut Sim, beyond: Steps) -> Steps {
     let each = u64::from(tuning.per_away.max(1));
     // In the units it is kept in: the share is one of them already.
     let gained = mul_div(beyond.0, worst + better, each);
+    let gained = body::more(rarity::gives::bed(&sim.content, tier)).apply(gained);
     let cap = tuning.cap.0.0.saturating_mul(STEP);
     let buffs = &mut sim.world.buffs;
     let before = buffs.rested;

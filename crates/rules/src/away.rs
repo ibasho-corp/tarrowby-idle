@@ -22,6 +22,7 @@ use crate::ids::{
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
 use crate::projects::ProjectEvent;
+use crate::rarity::{self, How};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::activity::is_zero;
@@ -121,11 +122,17 @@ pub struct AwayReport {
     pub left_behind: u32,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
+    /// What they were, the best [`AwayReport::FINDS`] of them, as they came.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finds: Vec<Find>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
     /// The veins found and the ore taken, by the action that mines it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub veins: BTreeMap<ActionId, (u32, u64)>,
+    /// The ores a vein was left alone for: the bank had no room for them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub no_room: BTreeSet<ActionId>,
     /// The caskets found.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub caskets: BTreeMap<CasketId, u32>,
@@ -144,6 +151,21 @@ pub struct AwayReport {
     /// `World.now` when the run opened.
     pub from: Steps,
     /// The time of the latest events, from the time loop.
+    pub at: Steps,
+}
+
+/// Something found rare or better while away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Find {
+    /// Its rarity.
+    pub tier: Rarity,
+    /// The item.
+    pub item: ItemId,
+    /// Which one, for a thing that doesn't stack.
+    pub instance: Option<InstanceId>,
+    /// Whether it came from a rare material, not by a lucky moment.
+    pub passed: bool,
+    /// When, in steps from the run's start.
     pub at: Steps,
 }
 
@@ -183,14 +205,16 @@ impl Sink for AwayReport {
                 let n = self.eaten.entry(item).or_default();
                 *n = n.saturating_add(1);
             }
-            Event::Rarity { tier, .. } => {
-                let at = match tier {
-                    Rarity::Common => return,
-                    Rarity::Rare => 0,
-                    Rarity::Supreme => 1,
-                    Rarity::Fantastic => 2,
-                };
-                self.rarities[at] = self.rarities[at].saturating_add(1);
+            // Nothing new: the thing was as rare already.
+            Event::Rarity { how: How::Again, .. } => {}
+            Event::Rarity { tier, item, instance, how } => {
+                self.found(Find {
+                    tier,
+                    item,
+                    instance,
+                    passed: how == How::Passed,
+                    at: self.since(),
+                });
             }
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
@@ -227,7 +251,9 @@ impl Sink for AwayReport {
             Event::Gained { .. }
             | Event::CharGained { .. }
             | Event::Whole { .. }
-            | Event::Spark { .. }
+            | Event::LuckLost { .. }
+            | Event::NotPassed { .. }
+            | Event::RareLeft { .. }
             // Player commands: never while away.
             | Event::Sold { .. }
             | Event::Bought { .. }
@@ -249,11 +275,23 @@ impl Sink for AwayReport {
 }
 
 impl AwayReport {
-    /// Notes `count` of `key` at quality `ql`.
-    fn came(&mut self, key: StackKey, count: u64, ql: Ql) {
-        let (n, sum) = self.got.entry(key).or_default();
-        *n = n.saturating_add(count);
-        *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
+    /// The most finds a report names.
+    pub const FINDS: usize = 40;
+
+    /// Notes a thing found rare or better.
+    fn found(&mut self, find: Find) {
+        let Some(at) = rarity::place(find.tier) else {
+            return;
+        };
+        self.rarities[at] = self.rarities[at].saturating_add(1);
+        self.finds.push(find);
+        if self.finds.len() > Self::FINDS {
+            // The plainest goes, the oldest of those.
+            let all = self.finds.iter().enumerate();
+            if let Some((least, _)) = all.min_by_key(|(_, f)| f.tier) {
+                self.finds.remove(least);
+            }
+        }
     }
 
     /// Notes what came of digging: veins, their ore, caskets and trails.
@@ -274,8 +312,18 @@ impl AwayReport {
             VeinEvent::Step { .. } => {
                 self.trail_steps = self.trail_steps.saturating_add(1);
             }
+            VeinEvent::NoRoom { action } => {
+                self.no_room.insert(*action);
+            }
             VeinEvent::Dry { .. } | VeinEvent::Map { .. } => {}
         }
+    }
+
+    /// Notes `count` of `key` at quality `ql`.
+    fn came(&mut self, key: StackKey, count: u64, ql: Ql) {
+        let (n, sum) = self.got.entry(key).or_default();
+        *n = n.saturating_add(count);
+        *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
     }
 
     /// The steps from the run's start to the latest events.
@@ -336,6 +384,39 @@ impl AwayReport {
             *have = have.saturating_add(n);
         }
         self.cant_restore.extend(next.cant_restore);
+        for (count, more) in [
+            (&mut self.rests, next.rests),
+            (&mut self.bounties, next.bounties),
+            (&mut self.left_behind, next.left_behind),
+            (&mut self.trail_steps, next.trail_steps),
+        ] {
+            *count = count.saturating_add(more);
+        }
+        let later = |at: Steps| Steps(first.saturating_add(at.0));
+        for (item, at) in next.ran_out {
+            self.ran_out.insert(item, later(at));
+        }
+        for (action, (found, ore)) in next.veins {
+            let have = self.veins.entry(action).or_default();
+            *have = (have.0.saturating_add(found), have.1.saturating_add(ore));
+        }
+        for (casket, n) in next.caskets {
+            let have = self.caskets.entry(casket).or_default();
+            *have = have.saturating_add(n);
+        }
+        for (station, n) in next.loads {
+            let have = self.loads.entry(station).or_default();
+            *have = have.saturating_add(n);
+        }
+        self.no_room.extend(next.no_room);
+        self.built.extend(next.built);
+        self.went_out.extend(next.went_out);
+        let finds = next.finds.into_iter().map(|f| Find {
+            at: later(f.at),
+            ..f
+        });
+        self.finds.extend(finds);
+        self.finds.truncate(Self::FINDS);
         self.at = next.at;
     }
 
@@ -700,6 +781,8 @@ mod tests {
         r.push(Event::Rarity {
             tier: Rarity::Supreme,
             item: ItemId(1),
+            instance: None,
+            how: How::Luck,
         });
         r.push(Event::Coins { delta: -5 });
         r.push(Event::Ate {
@@ -714,6 +797,7 @@ mod tests {
         assert_eq!(r.used[&key], 3);
         assert_eq!(r.completions, 1);
         assert_eq!(r.rarities, [0, 1, 0]);
+        assert_eq!(r.finds.len(), 1);
         assert_eq!(r.coins, -5);
         assert_eq!(r.eaten[&ItemId(2)], 1);
         assert_eq!(r.stopped, Some((StopReason::UntilMet, Steps(60))));

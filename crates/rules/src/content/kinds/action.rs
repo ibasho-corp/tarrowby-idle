@@ -110,6 +110,10 @@ fn one() -> u32 {
     1
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// An input as content writes it: `Item(item: "log", count: 1)`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum RawInput {
@@ -309,8 +313,9 @@ pub struct RawAction {
     /// The share of gain a failure gives, over the skill's.
     #[serde(default)]
     pub fail_gain: Option<Dec<Mult>>,
-    /// Whether a spark can make its output rare.
-    #[serde(default)]
+    /// Whether a lucky moment can come to it and make what it brings rare
+    /// (yes if not written).
+    #[serde(default = "yes")]
     pub rarity: bool,
     /// Whether it always succeeds.
     #[serde(default)]
@@ -378,7 +383,7 @@ pub struct ActionDef {
     pub base_gain: Pts,
     /// The share of gain a failure gives, over the skill's.
     pub fail_gain: Option<Mult>,
-    /// Whether a spark can make its output rare.
+    /// Whether a lucky moment can come to it and make what it brings rare.
     pub rarity: bool,
     /// Whether it always succeeds.
     pub never_fails: bool,

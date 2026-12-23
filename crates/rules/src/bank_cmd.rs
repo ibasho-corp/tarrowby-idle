@@ -7,8 +7,8 @@
 //! an instance being worn or worked on. Every sale says what went
 //! (`Event::Sold`) and what it paid (`Event::Coins`).
 //!
-//! Rarity's price factor waits for the rarity system (T40), which makes
-//! the first rare items: until then a rare unit sells as a common one.
+//! A rare thing sells for its tier's multiple of that (`rarity::worth`), in
+//! the same floor.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,10 +17,11 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CasketId, InstanceId, ItemId};
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Lot, Pick, Rarity, StackKey, World};
-use crate::units::{Coins, Ql, apply_mults};
+use crate::units::{Coins, Ql};
 
 /// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +46,7 @@ pub enum BankCmd {
     },
     /// Sells, of every unlocked stack, the bands whose average quality is
     /// below `below`, and every unlocked instance whose best is: a good tool that is worn
-    /// isn't a poor one. Of `item` only, or of every item with `None`.
+    /// isn't a poor one, and a rare thing sells only by itself. Of `item` only, or of every item with `None`.
     SellBelow {
         /// The item, or every item.
         item: Option<ItemId>,
@@ -74,25 +75,22 @@ pub enum BankCmd {
     Open(CasketId),
 }
 
-/// What `count` units of `item` at quality `ql` sell for: the item's value ×
+/// What `count` common units of `item` at quality `ql` sell for: the item's value ×
 /// the price by quality × the sell ratio, floored once.
 #[must_use]
 pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins {
-    let core = &content.tuning.core;
-    let base = content.items.get(item).value.0.saturating_mul(count);
-    let by_ql = core.price_by_ql.at(i64::from(ql.0));
-    Coins(apply_mults(base, &[by_ql, core.sell_ratio]))
+    rarity::worth(content, item, Rarity::Common, ql, count)
 }
 
 /// What `lots` of `item` sell for together: each lot at its own quality,
 /// floored once.
 #[must_use]
-pub fn lots_value(content: &Content, item: ItemId, lots: &[Lot]) -> Coins {
+pub fn lots_value(content: &Content, (item, rarity): (ItemId, Rarity), lots: &[Lot]) -> Coins {
     // A thousandth of a coin each, so many small lots lose nothing.
     const PARTS: u64 = 1_000;
     let part = |lot: &Lot| {
         let count = lot.count.saturating_mul(PARTS);
-        sale_value(content, item, lot.ql(), count).0
+        rarity::worth(content, item, rarity, lot.ql(), count).0
     };
     Coins(lots.iter().map(part).fold(0, u64::saturating_add) / PARTS)
 }
@@ -106,7 +104,7 @@ pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins)
     };
     let lots = stack.take_lots(count, pick);
     let n = lots.iter().map(|lot| lot.count).sum();
-    (n, lots_value(&sim.content, key.item, &lots))
+    (n, lots_value(&sim.content, (key.item, key.rarity), &lots))
 }
 
 /// Whether instance `id` is worn, or the item the activity works on, or the
@@ -230,10 +228,10 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
             if in_use(world, id) {
                 return Err(Refusal::Rule("refused.in_use"));
             }
-            let (item, ql) = (instance.item, instance.ql);
+            let (item, tier, ql) = (instance.item, instance.rarity, instance.ql);
             world.bank.instances.remove(&id);
             sink.push(Event::Sold { item, count: 1, ql });
-            Ok(sale_value(&content, item, ql, 1))
+            Ok(rarity::worth(&content, item, tier, ql, 1))
         }
     }
 }

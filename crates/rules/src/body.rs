@@ -16,9 +16,10 @@ use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Pick, StackKey, World};
+use crate::state::{Activity, Pick, Rarity, StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Chance, Dec, Mult, Ql, Steps};
 
@@ -49,6 +50,10 @@ pub struct Meal {
     pub ql: Ql,
     /// How long it still lasts.
     pub left: Countdown,
+    /// Its rarity. Left out while common, so a world from before rare meals
+    /// hashes the same.
+    #[serde(default, skip_serializing_if = "crate::state::is_default")]
+    pub rarity: Rarity,
 }
 
 /// What a meal gives, each a share: 1,000 is a tenth.
@@ -64,6 +69,22 @@ pub struct Gives {
     pub damage: Mult,
     /// Faster healing of wounds.
     pub heal: Mult,
+}
+
+impl Gives {
+    /// All of it times `by`, each at most whole.
+    #[must_use]
+    pub fn times(self, by: Mult) -> Gives {
+        let m = |m: Mult| of(m, by).min(Mult::ONE);
+        let chance = by.apply(u64::from(self.chance.0));
+        Gives {
+            gain: m(self.gain),
+            speed: m(self.speed),
+            chance: Chance(u32::try_from(chance).unwrap_or(u32::MAX)).min(Chance::ONE),
+            damage: m(self.damage),
+            heal: m(self.heal),
+        }
+    }
 }
 
 /// This system's part of the world.
@@ -185,7 +206,8 @@ pub fn gives(content: &Content, world: &World) -> Gives {
         return Gives::default();
     };
     let food = content.items.get(meal.item).food.as_ref();
-    food.map_or_default(|food| gives_of(&content.tuning.body.meal, food, meal.ql))
+    let (times, _) = rarity::gives::meal(content, meal.rarity);
+    food.map_or_default(|food| gives_of(&content.tuning.body.meal, food, meal.ql).times(times))
 }
 
 /// One and `m` more, as a multiplier.
@@ -238,7 +260,12 @@ fn meal<'a>(content: &'a Content, world: &World) -> Option<&'a FoodDef> {
 /// The fat in the meal the character is on: Rested drains slower by it
 /// ([`crate::buffs`]).
 pub(crate) fn meal_fat(content: &Content, world: &World) -> Mult {
-    meal(content, world).map_or(Mult::ZERO, |food| food.fat)
+    let meal = world.body.meal.as_ref();
+    let fat = meal.and_then(|m| {
+        let food = content.items.get(m.item).food.as_ref()?;
+        Some(of(food.fat, rarity::gives::meal(content, m.rarity).0))
+    });
+    fat.unwrap_or(Mult::ZERO)
 }
 
 /// What the meal, Rested and the lasting bonuses multiply every skill's gain
@@ -268,18 +295,22 @@ fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal>
     if world.bank.count(key) == 0 {
         return Err(Refusal::NoInputs(key.item));
     }
+    let (_, lasts) = rarity::gives::meal(&sim.content, key.rarity);
+    let lasts = lasts.map_or(food.lasts, Steps::clamp_u32);
     let ql = world.bank.take(key, 1);
     world.body.meal = Some(Meal {
         item: key.item,
         ql,
-        left: Countdown::new(food.lasts.max(1)),
+        left: Countdown::new(lasts.max(1)),
+        rarity: key.rarity,
     });
     sink.push(Event::Ate { item: key.item, ql });
     Ok(())
 }
 
 /// The food the character eats next by itself, of those the player lets it:
-/// the most nourishing (then the lowest key), but what the work uses up. In a
+/// the most nourishing (then the lowest key), but what the work uses up, and
+/// never a rare one. In a
 /// fight the one with the most protein, which heals.
 #[must_use]
 pub fn next_food(sim: &Sim) -> Option<StackKey> {
@@ -291,7 +322,10 @@ pub fn next_food(sim: &Sim) -> Option<StackKey> {
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<((Mult, Mult), StackKey)> = None;
     for (key, stack) in &world.bank.stacks {
-        let Some(ql) = stack.peek(1, Pick::Best).filter(|_| !stack.locked) else {
+        let Some(ql) = stack
+            .peek(1, Pick::Best)
+            .filter(|_| !stack.locked && key.is_plain())
+        else {
             continue;
         };
         if !world.body.auto_eat.contains(&key.item) || used(key.item) {

@@ -9,6 +9,7 @@ use shuyi_core::timer::Countdown;
 
 use crate::combat;
 use crate::ids::{ActionId, InstanceId, TagId, ToolKind};
+use crate::rarity::Picked;
 use crate::units::Ql;
 
 /// What the character is doing.
@@ -67,6 +68,10 @@ pub struct Work {
     /// The steps at the front of this attempt spent keeping up what it uses.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub upkeep: u32,
+    /// The rare units the player picked for it: it is done until it works
+    /// once (`crate::rarity::pass`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rare: Picked,
 }
 
 /// For what a world is hashed without while it is 0.

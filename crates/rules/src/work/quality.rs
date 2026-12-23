@@ -1,11 +1,12 @@
 //! The quality of what an action makes or gathers (`docs/architecture.md` §9.4).
 //!
 //! ```text
-//! Gather:  target = min(source_cap, ql_from_skill(eff))          (+ a rare tool's bonus, T40)
+//! Gather:  target = min(source_cap, ql_from_skill(eff))
 //! Make (and a piece built, a unit burnt, a corpse cut):
 //!          target = min(ql_cap_make(eff), weighted input QL + tool term(tool QL))
 //! spread:  lo = max(ql_spread.0, fam_floor(level)), hi = ql_spread.1
 //! ql     = clamp(target x span(d[1], lo, hi), 1, 100)            one floor
+//!        + a rare tool's bonus, at most 100                      `Plan::made`
 //! ```
 //!
 //! The tool term is the tool's `tool_bonus` read as quality (+10 points at

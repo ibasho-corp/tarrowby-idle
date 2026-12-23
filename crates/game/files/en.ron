@@ -556,6 +556,7 @@
     "toast.masterwork": "Masterwork item: {item}",
     "toast.fabled": "Fabled item: {item}",
     "toast.vein": "{vein} found: {ore} ore in it",
+    "toast.no_room": "No room in the bank for {ore}",
     "toast.casket": "{casket} dug up",
     "toast.casket_trail": "The trail is done: {casket}",
     "toast.map": "A piece of a map. See Digging, Treasure",

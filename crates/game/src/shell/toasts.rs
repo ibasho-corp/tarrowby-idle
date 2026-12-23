@@ -935,7 +935,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
             }
-            Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
+            Event::Rarity { tier, item: id, .. } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Combat(CombatEvent::NoArrows) => Some(Part::Gone(text.get("bow.no_arrows"))),
             // The work says so by going back; a finished project by itself.
             Event::Stopped {
@@ -1087,6 +1087,11 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
         }
         VeinEvent::Map { now, .. } => Part::Map(*now),
         VeinEvent::Step { done, of } => Part::Step(*done, *of),
+        VeinEvent::NoRoom { action } => {
+            let ore = content.actions.get(*action).gives(content).next()?;
+            let ore = item_in_line(content, ore, text);
+            Part::Gone(text.ctx().text_with("toast.no_room", &[("ore", &ore)]))
+        }
         VeinEvent::Taken { .. } | VeinEvent::Dry { .. } => return None,
     })
 }

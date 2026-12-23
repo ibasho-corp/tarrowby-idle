@@ -27,7 +27,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 | `mind_logic` | Mind logic | **Reason** | Craft | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
 | `mind_speed` | Mind speed | **Quickness** | Craft | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
 | `soul_strength` | Soul strength | **Resolve** | Spirit | Resists hostile spells; dominate and rebirth casting | Enchant power; prayer success; spell resistance vs. caster creatures |
-| `soul_depth` | Soul depth | **Attunement** | Spirit | Raised mainly by nature and cooking skills; rune attach chance | Favor pool and regen; channeling bonus; rare finds when foraging and herb picking |
+| `soul_depth` | Soul depth | **Attunement** | Spirit | Raised mainly by nature and cooking skills; rune attach chance | Favor pool and regen; channeling bonus; lucky moments sooner (0.37% a point) |
 
 Groups: Body -> **Brawn**, Mind -> **Craft**, Soul -> **Spirit**. Group values are derived (average), not trained. All start at 10 (our own number, ticket 0512) and rise far slower than skills. The sidebar footer shows them as a compact 3-group block with 3 decimals.
 

@@ -15,12 +15,14 @@
 //!             useless one
 //! block     = block(shield skill + its parent / parent_divisor
 //!                   + tool_bonus(shield's QL) + char_bonus)
+//!             + a rare shield's tier
 //!             of the foe's blows that hit, dealing nothing
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
 //!           x ql_damage(weapon's QL) x Might x the meal
 //!           x (1 - the foe's armour x (1 - what goes through it)
 //!              + what it takes more of)
+//!           x a rare weapon's tier
 //!           (the foe's: x its prefix's Damage modifiers x (1 - worn armour))
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
@@ -43,7 +45,8 @@ use crate::gear;
 use crate::ids::{InstanceId, SkillId};
 use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
 use crate::mods::{self, Modifier, Target};
-use crate::state::World;
+use crate::rarity;
+use crate::state::{Rarity, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
 use crate::work::gain::{self, Basis, Gains};
@@ -137,7 +140,18 @@ pub fn character(
         (w.damage, w.kind),
         steps,
     );
+    let swing = rarer(content, world, instance, swing);
     Some((swing, instance, w.skill))
+}
+
+/// `swing` with what the rarity of its weapon `held` adds.
+pub(crate) fn rarer(content: &Content, world: &World, held: InstanceId, mut swing: Swing) -> Swing {
+    let tier = rarity::gives::tier_of(&world.bank, held);
+    let rare = rarity::gives::weapon(content, tier);
+    if rare > Mult::ZERO {
+        swing.mults.push(body::more(rare));
+    }
+    swing
 }
 
 /// The character's blow of `damage` and its kind at `foe`, with `skill` and a
@@ -252,10 +266,11 @@ pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
     let (instance, ql) = shield(content, world)?;
     let item = world.bank.instances.get(&instance)?.item;
     let skill = content.items.get(item).equip.as_ref()?.shield?;
+    let tier = rarity::gives::tier_of(&world.bank, instance);
     let chance = fold(
         mods::lasting(content, world),
         |t| matches!(t, Target::Shield),
-        i64::from(block_with(content, world, skill, ql).0),
+        i64::from(block_as(content, world, skill, (ql, tier)).0),
     );
     let chance = Chance(u32::try_from(chance).unwrap_or(u32::MAX));
     Some((skill, chance.min(Chance::ONE)))
@@ -268,6 +283,19 @@ pub fn block_with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> C
     let eff = with(content, world, skill, world.skill(skill), ql);
     let chance = content.tuning.combat.block.at(i64::from(eff.0));
     chance.min(Chance::ONE)
+}
+
+/// [`block_with`] a shield of a tier: what that adds comes on top.
+#[must_use]
+pub fn block_as(
+    content: &Content,
+    world: &World,
+    skill: SkillId,
+    (ql, tier): (Ql, Rarity),
+) -> Chance {
+    let plain = block_with(content, world, skill, ql);
+    let more = rarity::gives::shield(content, tier);
+    Chance(plain.0.saturating_add(more.0)).min(Chance::ONE)
 }
 
 /// The length of the character's next swing; `None` with no weapon.

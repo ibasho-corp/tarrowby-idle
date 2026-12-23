@@ -149,14 +149,8 @@ pub fn shot(content: &Content, world: &World, foe: &Foe, with: StackKey) -> Opti
     let pierce = (damage, DmgKind::Pierce);
     let steps = bow.shoots.draw?.max(1);
     let skill = bow.shoots.skill?;
-    Some(swing::at_foe(
-        content,
-        world,
-        foe,
-        (skill, bow.ql),
-        pierce,
-        steps,
-    ))
+    let shot = swing::at_foe(content, world, foe, (skill, bow.ql), pierce, steps);
+    Some(swing::rarer(content, world, bow.id, shot))
 }
 
 /// Steps until the volley's next event.

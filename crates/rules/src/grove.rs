@@ -39,7 +39,7 @@ use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
-use crate::state::{Pick, Rarity, StackKey, World};
+use crate::state::{Pick, Rarity, Stack, StackKey, World};
 use crate::units::{Mult, Pts, Ql, Steps};
 use crate::work::REFUSED_NOTHING_DUE;
 use crate::work::plan::{Pace, Plan, Take, attempt, of_stack};
@@ -278,11 +278,17 @@ pub fn cutting(content: &Content, wood: ActionId) -> Option<ItemId> {
         })
 }
 
-/// The plainest unlocked stack of the cutting of `wood`.
+/// Whether the grove may plant from a stack: a rare or locked one stays in the
+/// bank.
+fn plain((key, stack): &(StackKey, Stack)) -> bool {
+    key.is_plain() && !stack.locked
+}
+
+/// The worst plain, unlocked stack of the cutting of `wood`.
 fn cutting_held(content: &Content, world: &World, wood: ActionId) -> Option<StackKey> {
     let item = cutting(content, wood)?;
-    let stacks = world.bank.stacks_of(item).filter(|(_, s)| !s.locked);
-    let plainest = stacks.min_by_key(|(key, s)| (key.rarity, s.ql(), *key));
+    let stacks = world.bank.stacks_of(item).filter(plain);
+    let plainest = stacks.min_by_key(|(key, s)| (s.ql(), *key));
     plainest.map(|(key, _)| key)
 }
 
@@ -362,7 +368,7 @@ fn all_due(sim: &Sim, round: ActionId) -> (Vec<Due>, bool) {
                 continue;
             };
             let held = || {
-                let free = world.bank.stacks_of(item).filter(|(_, s)| !s.locked);
+                let free = world.bank.stacks_of(item).filter(plain);
                 free.map(|(_, s)| s.count).sum::<u64>()
             };
             let left = cuttings.entry(item).or_insert_with(held);

@@ -19,6 +19,7 @@
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //! | `Healing` | `body::heal_every` |
+//! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
 //! A target no table row names waits for its system.
 
@@ -91,7 +92,7 @@ pub enum Target<S = Sel> {
     Nutrition,
     /// How much away time counts.
     OfflineCap,
-    /// Time between sparks.
+    /// Time between lucky moments.
     RarityGap,
     /// Damage dealt.
     Damage,
@@ -317,7 +318,7 @@ fn shares<'a>(
 /// `Pct("-2%")` on a time is **2% faster**: 2% more jobs an hour, whatever
 /// else helps, so no bonus is worth less for the others and none needs a
 /// limit.
-fn quicker(steps: u32, (less, more): (i64, i64)) -> u32 {
+pub(crate) fn quicker(steps: u32, (less, more): (i64, i64)) -> u32 {
     let scale = i128::from(Mult::SCALE);
     let steps = i128::from(steps) * (scale + i128::from(more));
     let steps = steps / (scale - i128::from(less)).max(1);

@@ -3,10 +3,9 @@
 //! A save of an older version is read as a `ron::Value` (which keeps
 //! structs, maps, sequences, options, strings and numbers, never enum
 //! variants: the save's shapes have none) and moved up one version per
-//! step, each step a pure function from the old shape to the next. The
-//! chain is empty while version 1 is the only one: the first step,
-//! `v1_to_v2`, comes with the first change to a saved shape after version
-//! 1 is frozen, with a golden fixture of version 1 proving it. Engine
+//! step, each step a pure function from the old shape to the next. Version 2
+//! only has more in it than version 1, all of it with a default: its step
+//! changes nothing, and golden fixtures of version 1 prove it. Engine
 //! ticket 2110's `Migrate` replaces this chain when it lands; the
 //! fixtures stay.
 
@@ -34,9 +33,13 @@ pub fn migrate(from: u32, value: Value) -> Result<Value, SaveError> {
     Ok(value)
 }
 
-/// One step: a save of `version` to `version + 1`. No step exists yet.
-fn step(version: u32, _value: Value) -> Result<Value, SaveError> {
-    Err(SaveError::TooOld { version })
+/// One step: a save of `version` to `version + 1`.
+fn step(version: u32, value: Value) -> Result<Value, SaveError> {
+    match version {
+        // What version 2 added has a default.
+        1 => Ok(value),
+        _ => Err(SaveError::TooOld { version }),
+    }
 }
 
 #[cfg(test)]
@@ -64,7 +67,8 @@ mod tests {
     }
 
     #[test]
-    fn no_step_exists_yet() {
-        assert_eq!(step(1, Value::Unit), Err(SaveError::TooOld { version: 1 }));
+    fn a_step_there_is_not_is_refused() {
+        assert_eq!(step(1, Value::Unit), Ok(Value::Unit));
+        assert_eq!(step(9, Value::Unit), Err(SaveError::TooOld { version: 9 }));
     }
 }

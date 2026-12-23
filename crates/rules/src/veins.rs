@@ -24,7 +24,9 @@
 //!
 //! An ore is mined only from its vein: each success takes one from it, or two
 //! ([`second`]). Unless the player says no, a vein found is mined at once, as an
-//! errand (`Until::Due`) that goes back to the rock when the vein is empty.
+//! errand (`Until::Due`) that goes back to the rock when the vein is empty. Of
+//! several open, the hardest ore the bank has room for goes first; one passed
+//! over for want of room is told once ([`VeinEvent::NoRoom`]).
 //! An ore never found yet may turn up while a vein is mined, as at the rock: a
 //! new ore doesn't wait for an old vein to run out.
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
@@ -83,6 +85,8 @@ pub struct Veins {
     pub leave: bool,
     /// The ores the player doesn't look for.
     pub skip: BTreeSet<ActionId>,
+    /// The ores with an open vein passed over for want of room, told already.
+    pub full: BTreeSet<ActionId>,
     /// What digging turned up, and the trail followed.
     pub caskets: Caskets,
 }
@@ -131,6 +135,11 @@ pub enum VeinEvent {
         done: u32,
         /// Of how many.
         of: u32,
+    },
+    /// A vein is left alone: the bank has no room for its ore.
+    NoRoom {
+        /// The action that mines it.
+        action: ActionId,
     },
 }
 
@@ -340,20 +349,39 @@ fn open(content: &Content, world: &mut World, mine: ActionId, sought: bool, sink
     }));
 }
 
-/// The vein that work of `action` turns to now: one open that the player
+/// The veins that work of `action` may turn to now: those open that the player
 /// looks for, the hardest ore first; the one it seeks, for a search.
-pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Option<ActionId> {
+pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Vec<ActionId> {
     let (content, veins) = (&sim.content, &sim.world.veins);
     if veins.leave || veins.open.is_empty() {
-        return None;
+        return Vec::new();
     }
     let def = content.actions.get(action);
     if let Some(mine) = def.seeks {
-        return veins.open.contains_key(&mine).then_some(mine);
+        return veins
+            .open
+            .contains_key(&mine)
+            .then_some(mine)
+            .into_iter()
+            .collect();
     }
-    def.face.as_ref()?;
-    let mut ores = ores(content, action).into_iter().rev();
-    ores.find(|id| veins.open.contains_key(id) && looked_for(&sim.world, *id))
+    if def.face.is_none() {
+        return Vec::new();
+    }
+    let mut ores = ores(content, action);
+    ores.retain(|id| veins.open.contains_key(id) && looked_for(&sim.world, *id));
+    ores.reverse();
+    ores
+}
+
+/// The vein of `action` is mined now, or passed over for want of `room`, which
+/// is told the first time.
+pub(crate) fn passed(world: &mut World, action: ActionId, room: bool, sink: &mut dyn Sink) {
+    if room {
+        world.veins.full.remove(&action);
+    } else if world.veins.full.insert(action) {
+        sink.push(Event::Vein(VeinEvent::NoRoom { action }));
+    }
 }
 
 /// The face to go on at once the vein that `action` mines is gone.
@@ -373,6 +401,7 @@ pub(crate) fn taken(world: &mut World, action: ActionId, n: u32, sink: &mut dyn 
     sink.push(Event::Vein(VeinEvent::Taken { action, count }));
     if dry {
         world.veins.open.remove(&action);
+        world.veins.full.remove(&action);
         sink.push(Event::Vein(VeinEvent::Dry { action }));
     }
 }
@@ -437,6 +466,9 @@ pub struct VeinsDto {
     /// The ores not looked for.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub skip: BTreeSet<String>,
+    /// The ores passed over for want of room, told already.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub full: BTreeSet<String>,
     /// Caskets and the trail.
     #[serde(skip_serializing_if = "CasketsDto::is_none")]
     pub caskets: CasketsDto,
@@ -461,6 +493,7 @@ impl SavePart for Veins {
             turns: self.turns,
             leave: self.leave,
             skip: self.skip.iter().map(name).collect(),
+            full: self.full.iter().map(name).collect(),
             caskets: self.caskets.to_dto(content),
         }
     }
@@ -496,6 +529,7 @@ impl SavePart for Veins {
         }
         // An ore that is gone is not looked for in any case.
         veins.skip = dto.skip.iter().filter_map(|n| load.action(n)).collect();
+        veins.full = dto.full.iter().filter_map(|n| load.action(n)).collect();
         veins.caskets = Caskets::from_dto(dto.caskets, load);
         veins
     }

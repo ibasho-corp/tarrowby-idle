@@ -148,7 +148,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
-| `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
+| `rarity.rs`, `rarity/` | the wait for a lucky moment, tiers, what they give, using rare material; `HOOKS` | 0232-0234 |
 | `queue.rs` | `QueueCmd`, work orders | T42 |
 | `loot.rs` | a loot table's rolls into the bank: a kill's drops, and what work finds (an action's `extra`) | 0208, 0304 |
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
@@ -730,8 +730,9 @@ pub enum Event {
     Improved { instance: InstanceId, item: ItemId, from: Ql, ql: Ql, clean: bool },   // a pass ended
     Restored { instance: InstanceId, item: ItemId, ql: Ql },   // up to its best
     CantRestore { item: ItemId, tag: TagId },
-    Spark { open: bool },
-    Rarity { tier: Rarity, item: ItemId },
+    Rarity { tier: Rarity, item: ItemId, instance: Option<InstanceId>, how: How },
+    NotPassed { item: ItemId }, RareLeft { item: ItemId, tier: Rarity, why: StopReason },
+    LuckLost { action: Option<ActionId> },
     Ate { item: ItemId, ql: Ql },
     Stopped { why: StopReason },
     Sold { item: ItemId, count: u64, ql: Ql }, Bought { item: ItemId, count: u64, ql: Ql },   // 0210: conservation's sold and bought
@@ -795,7 +796,7 @@ pub fn pick_weighted(x: u32, weights: &[u32]) -> Option<usize>;
 ```
 
 Fixed counts: a work completion draws **6** (`success, ql, rarity, fail_kind, loot, spare`), a
-swing **4**, a loot roll **2 per roll**, a spark gap **1**, a spawn **2**. The unused ones are
+swing **4**, a loot roll **2 per roll**, a wait for a lucky moment **1**, a spawn **2**. The unused ones are
 spare slots so a later content version can add a roll without shifting anything. Golden tests
 freeze the first 200 outputs of each helper on 3 seeds; changing one is a save version change.
 `mix64(world.seed ^ id_hash)` (stateless) picks personal meal talents.
@@ -847,7 +848,7 @@ while the character does something else (a cut between two fights).
    the plan's `double`; `extra` loot from `rng.loot`. A `Build` of a project sets a piece of it
    instead (§10.6). An upgrade works on its item instead,
    success or not (`improve::apply`, §9.6).
-7. Rarity: an open spark and `rarity: true` → tier from `d[2]` (§10.3), the window closes.
+7. Rarity: a lucky job that worked → tier from `d[2]` (§10.3); rare units used → `rng.rarity`.
 8. Gain (§9.3) for the skill, its parent, its characteristics and the tool skill; `Whole` events.
 9. Familiarity `+1`.
 10. Tool wear, by the attempt's length (§9.5).
@@ -860,7 +861,9 @@ its attempt's `d[4]`, which its certain output leaves unused, is read against
 `veins::odds`, and a hit opens a vein in `World.veins`. Ore (an action with a `vein`)
 is refused with none open. The next attempt at the face starts the vein as an errand
 (`Until::Due`), so `World.back` holds the rock; a vein mined by hand goes on at its
-face when it is empty. A `Prospect` (`seeks`) opens a vein with each success. A success
+face when it is empty. Of several open veins the hardest that has room in the bank goes
+first; one passed over for want of room is told once (`VeinEvent::NoRoom`,
+`AwayReport.no_room`). A `Prospect` (`seeks`) opens a vein with each success. A success
 of a casket's skill (`caskets::worked`) draws from `rng.world` at a chance of the
 attempt's length over the casket's `every`, and counts for the trail's step.
 
@@ -1016,17 +1019,25 @@ meal's is, after the skill gained is worked out. The characteristics act through
 (`CharDef.per_point`), before the shortest time. `mods.rs`'s table says who reads each target; a
 target nobody reads yet waits for its system.
 
-### 10.3 Rarity sparks (`rarity.rs`)
+### 10.3 Rarity (`rarity.rs`, `rarity/{gives,pass}.rs`)
 
 ```rust
-pub struct RarityClock { pub next: Countdown /* active-work steps to the next spark */, pub open: Countdown /* the window, its length to set */ }
+pub struct RarityClock { pub next: Countdown /* length 0: not drawn yet */, pub lucky: bool }
+pub type Finds = BTreeMap<ItemId, [u32; 3]>;                 // World.finds
+Command::Rare(RareCmd::Use { action, with: Vec<(Holding, u32)> })
 ```
 
-`next` elapses only while `Activity::Working` (fast actions don't farm sparks, as in Wurm); its
-length is drawn from `rng.rarity` through `tuning.rarity.gap` (an inverse-CDF curve, mean 3 h,
-`quality.md` §7 [tune]). In an open window the next `rarity: true` completion rolls `d[2]` against nested
-thresholds (rare; supreme 1/30 of those; fantastic 1/30 of those [tune]) and closes the window.
-Effects: output marked; what each tier gives is to set (`quality.md` §7). UI: "Spark" (ours, not Wurm's phrase).
+`next` elapses in work that can give something rare and in fights, never while an attempt only
+restores. Its length is one draw of `rng.rarity`, made at the first step that needs one, so a world
+that hasn't worked hashes as before. When it runs out the job under way is `lucky`; its completion
+(or the kill) takes the flag, rolls the tier from `d[2]` (a kill from `rng.rarity`) and gives one unit
+of the dearest `Drop` that came. `rarity` stands before `work` in `ORDER`: a job that ends on the
+same step is the lucky one. Stopping or starting something else drops the flag.
+
+Every picker (`Bank::pick_*`, `best_instances`, Auto-eat, the kitchen, upkeep, `SellBelow`) sees plain
+things only; `Bank::plain` counts them. `Work.rare` holds the units the player picked, which
+`plan_with` places first (`pass::places`); such work is an errand that ends at its first success.
+`gives.rs` has one function a kind of thing, and `worth` for every price.
 
 ### 10.4 Body, food, Rested (`body.rs`, `buffs.rs`)
 
@@ -1519,7 +1530,7 @@ impl ShellLayout { pub fn of(buf: &GlyphBuffer) -> ShellLayout; }   // from buf.
 ```
 col 0                 28                                                                    160
 row 0  ┌ SIDEBAR ─────┬ HEADER  icon + name · 43.271654 (dim decimals) · coins · bank 54/80 [Menu]┐
-row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · Spark · meal 32m · rested ▬              │
+row 1  │ {game}       │ ► Felling birch ▓▓▓▓▓▓░░ 4.2s · meal 32m · rested ▬                      │
 row 2  │ ▼ GATHERING  ├────────────────────────────────────────────────────────────────────┤
 row 3  │  Woodcutting 12│ PAGE  132 x 41 cells: page header (4 rows), tab row (1), body        │
  ...   │  Mining       4│      Cards: up to 4 tall, else rows of low · Workbench: list | detail    │
@@ -1537,7 +1548,7 @@ row 44 └ Craft/ Spirit┴ HINT  click to start or stop · right-click an item 
   can be entered); footer: Brawn/Craft/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
 - Header (4 rows, `layout.rs` `HEADER_ROWS`): the **active strip** (visible on every page): action,
-  pixel progress bar, Stop; the meal, Rested, coins, bank slots; later a spark marker, and favor
+  pixel progress bar, Stop; the meal, Rested, coins, bank slots; later favor
   when a follower. The page's title and its skill with 6 decimals are in the page's head; the **Menu** button (autosave, then the game's menu, `shell/pause.rs`).
 - Hint row: what a click does on the hit under the pointer, in words; it names no key (ADR-0011).
   *Superseded 2026-12-20:* "Help row: keys named through `{Action}` spans, never literal."
@@ -1673,7 +1684,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 - Away card (our title, "While you were away"): during catch-up a bar (`done / total`); after, the
   report: time away and simulated, what ran and when/why it stopped, per-skill before→after with
   decimals and whole points crossed, items in/out with average QL, food eaten, kills, deaths,
-  sparks and rares, Rested earned; Continue. Shown for gaps ≥ 5 min; shorter ones are a toast.
+  what was found rare, Rested earned; Continue. Shown for gaps ≥ 5 min; shorter ones are a toast.
 - As built (ticket 0405): toast kinds `Got`, `Level`, `Coins`, `Rare`, `Stopped`, `Refused`,
   `Away` (`view/overlay.rs`); skill gains are floaters only, rising over the page's corner above the
   toasts until the cards' painter anchors them over the active card. A click on a toast dismisses
@@ -1729,7 +1740,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Kind | Where | What |
 |---|---|---|
 | Unit | `rules/src/**` | `mul_div`/`apply_mults` edges; every `parse_*` round trip and refusal (`"1.2345678"` at 6, `"1e3"`, a RON float, `"0s"`); `Curve::at` on every segment and both ends; each formula of §9 as a worked-example golden on `fixtures::tiny()`; stack average; tool pick; renames; priests refused Improve |
-| Frozen draws | `rules/tests/luck.rs` | first 200 outputs of `ppb_hit`, `span`, `pick_weighted`, the spark gap on 3 seeds as constants |
+| Frozen draws | `rules/tests/luck.rs` | first 200 outputs of `ppb_hit`, `span`, `pick_weighted`, the wait for a lucky moment on 3 seeds as constants |
 | Properties (proptest, `PROPTEST_RNG_SEED=150` in CI) | `rules/tests/props/*.rs` | **split invariance** (any partition of N ≤ 2,000,000 steps into `Advance`s = one `Advance(N)`, same hash); **away = live** (`Away(N/60)` + random `CatchUp` slices = `Advance(N)`, `away` aside, N/60 ≤ cap); **sink invariance** (`VecSink` vs `AwayReport` same hash); **save round trip** (`from_text(to_text(w))` hash = `w` hash; `to_text` a fixed point); **conservation** (start + produced + bought = end + consumed + sold + eaten, per item); **monotonic** (more skill or tool QL never lowers chance, QL target or speed); **bounds** (skills ≤ 100, QL in [1, 100], stamina in [0, 100], debug overflow checks on); **refusal is pure** (`Err` leaves the hash unchanged); **report adds up** (`AwayReport` totals = `Stats` deltas) |
 | Content | `rules/tests/content.rs`, `game/tests/it/*.rs` | one minimal bad file per error kind, each reported with file and line; the present packs (public, or private when checked out) build with no errors |
 | Golden saves | `rules/tests/saves/v<N>_*.ron` | each loads and migrates in every later version to a known hash |
@@ -1802,7 +1813,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 - Wurm's proper nouns (deities, kingdoms, servers, moon metals, uniques, spells, meditation paths,
   "Moment of inspiration", "Sleep bonus", "Affinity") never appear; `crates/game/tests/deny.ron` lists them and a test builds the
   content, public and private, refusing them (ticket 0223: the list itself never ships, and no
-  shipped file names the source game, not even in a comment). Ours: Spark, Rested, Talent, Familiarity,
+  shipped file names the source game, not even in a comment). Ours: Rested, Talent, Familiarity,
   Homestead, Might/Endurance/Finesse, Reason/Quickness, Resolve/Attunement, Brawn/Craft/Spirit.
   Melvor's names and trade dress (Mastery Pool, Township, Astrology, Slayer, "Welcome Back!", its
   card and pill look) are not used.

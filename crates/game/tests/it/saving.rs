@@ -180,7 +180,7 @@ fn a_dropped_save_replaces_the_game_only_once_told_to() {
 #[test]
 fn a_file_that_is_no_save_is_answered_in_the_world_and_on_the_title() {
     let mut h = in_the_world();
-    let later = other_save(&h, 1, 1).replacen("(version:1,", "(version:99,", 1);
+    let later = other_save(&h, 1, 1).replacen("(version:2,", "(version:99,", 1);
     for (name, bytes, key) in [
         ("save.ron", b"no".to_vec(), "import.not_a_save"),
         ("save.ron", vec![0xff, 0xfe], "import.not_a_save"),
@@ -275,7 +275,7 @@ fn a_damaged_save_opens_the_one_before_it_and_says_so() {
 #[test]
 fn each_reason_a_save_cannot_open_is_its_own() {
     let mut h = game::game().harness();
-    let later = other_save(&h, 1, 1).replacen("(version:1,", "(version:99,", 1);
+    let later = other_save(&h, 1, 1).replacen("(version:2,", "(version:99,", 1);
     for (stored, key) in [(later.as_str(), "title.newer"), ("no", "title.damaged")] {
         h.ctx_mut().storage.write(saves::AUTO, stored).unwrap();
         h = again(h);

@@ -21,7 +21,8 @@
 //! end    : Q = min(limit, Q + parts (x clean_bonus with no miss)), never below Q
 //! ```
 //!
-//! `Q` is the thing's quality, `q` the tool's or the material's average.
+//! `Q` is the thing's quality, `q` the tool's (with what its tier adds) or the
+//! material's average.
 //!
 //! While the character works or fights, what it uses is restored by itself
 //! once it has lost `upkeep_from` ([`upkeep`]), never above its best.
@@ -37,6 +38,7 @@ use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, TagId};
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
@@ -379,7 +381,11 @@ fn step(
             (None, take, lacking_in(Refusal::NoneOf(tag), pick))
         }
     };
-    let with = hand.map(|t| t.ql).or(take.as_ref().map(|t| t.ql));
+    let with = hand.map(|t| {
+        let tier = rarity::gives::tier_of(bank, t.instance);
+        t.ql.add_capped(rarity::gives::tool(content, tier).1)
+    });
+    let with = with.or(take.as_ref().map(|t| t.ql));
     let material = content.items.get(item).material;
     let material = material.map_or(Pts::ZERO, |m| content.materials.get(m).improve_difficulty);
     let difficulty = core.upgrade_difficulty.at(i64::from(ql.0));

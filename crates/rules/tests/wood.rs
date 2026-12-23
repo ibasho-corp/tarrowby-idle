@@ -284,6 +284,29 @@ fn a_changed_wish_waits_for_the_tree_and_a_lacking_cutting_is_passed_by() {
 }
 
 #[test]
+fn a_rare_cutting_is_never_planted_by_itself() {
+    let mut sim = sim();
+    let cutting = item(&sim, "cutting_birch");
+    let plain = rules::state::StackKey::common(cutting);
+    sim.world.bank.stacks.retain(|key, _| key.item != cutting);
+    let rare = sim.world.bank.put(
+        cutting,
+        rules::state::Rarity::Fantastic,
+        1,
+        Ql(30 * Ql::SCALE),
+    );
+    assert_ne!(rare.rarity, plain.rarity);
+    wish(&mut sim, 0, "grow_birch", false);
+    assert_eq!(grove::due(&sim), []);
+    // With plain ones too, those go and the rare one stays.
+    give(&mut sim, "cutting_birch", 1, 90);
+    see_to(&mut sim);
+    assert!(sim.world.grove.places[0].tree.is_some());
+    assert_eq!(sim.world.bank.count(rare), 1);
+    assert_eq!(held(&sim, "cutting_birch"), 1);
+}
+
+#[test]
 fn places_and_woods_open_with_the_skill() {
     let mut sim = sim();
     let oak = Some(action(&sim, "grow_oak"));

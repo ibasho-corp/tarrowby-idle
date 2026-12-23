@@ -61,7 +61,7 @@ are not.
 | Skill display names | Cartography, Meditating, Dairy food making; Fine carpentry, Ship building, Coal-making, Botanizing, Alchemy, Natural substances, Animal husbandry, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation, Dairy; Joinery, Boatbuilding, Charcoal burning, Herb picking, Remedies, Dyes and salves, Livestock, Taming, Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm) |
 | The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Footwork, Onslaught, Guard, Bare hands; Shield blows; Skinning knife** (ticket 0512; proposed). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
 | The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **84 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
-| Rarity moment | "Moment of inspiration" | **Spark** |
+| Rarity moment | "Moment of inspiration" | a **lucky moment** (no marker, no name of its own; ticket 0232) |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Talent** |
 | Nutrition and its four values | nutrition; calories, carbs, fats, proteins (CCFP) | **Nourishment; Carbs, Protein, Fat, Vitamins** (plain words, a set of our own; Nick, 2026-12-21) |
@@ -109,7 +109,7 @@ distance, Archaeology could become **Delving**.
 | Word | Meaning |
 |---|---|
 | **QL** | quality level, 0-100, on every item |
-| **Spark** | a short window in which work can come out rare |
+| **Lucky moment** | the job that brings something rare, about one in 6 hours of work |
 | **Rested** | stored extra skill gain (+50%), earned while away past the cap |
 | **Talent** | +10% gain to one skill: timed from meals, or permanent |
 | **Nourishment** | how well fed you are; a small gain bonus to every skill |

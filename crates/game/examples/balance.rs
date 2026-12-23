@@ -348,6 +348,16 @@ fn time(out: &mut impl Write, played: &[Played]) -> Result<(), Failure> {
                 stops.join(", ")
             }
         )?;
+        let luck =
+            |of: fn(&bots::Luck) -> u32| -> u32 { p.reports.iter().map(|r| of(&r.luck)).sum() };
+        writeln!(
+            out,
+            "  lucky moments in all runs: {} Rare, {} Masterwork, {} Fabled, {} lost",
+            luck(|l| l.found[0]),
+            luck(|l| l.found[1]),
+            luck(|l| l.found[2]),
+            luck(|l| l.lost)
+        )?;
     }
     Ok(())
 }

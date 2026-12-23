@@ -22,7 +22,7 @@ pub struct Tuning {
     pub core: CoreTuning,
     /// Healing.
     pub body: BodyTuning,
-    /// Sparks and rarity tiers.
+    /// Lucky moments and what the tiers give.
     pub rarity: RarityTuning,
     /// Swings, wounds, fleeing.
     pub combat: CombatTuning,

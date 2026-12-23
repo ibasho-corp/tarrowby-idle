@@ -55,7 +55,9 @@ price = base value of the item
 |---|---|---|---|---|---|---|---|---|---|
 | QL factor [tune] | ×0.12 | ×0.28 | ×0.46 | ×0.64 | ×1.0 | ×2.2 | ×2.8 | ×3.4 | ×4.0 |
 
-Rarity: rare ×2, supreme ×5, fantastic ×20. Base values are written at QL 50
+Rarity: Rare ×50, Masterwork ×500, Fabled ×5,000 for what stacks; ×10, ×100 and
+×1,000 for single things and food (`quality.md` §7). Selling all luck brings adds at
+most a tenth to what any work earns. Base values are written at QL 50
 (a birch log 2c, an iron lump 15c, a hatchet 1s 20c [tune]).
 
 So **raising QL pays more than making more**: one QL 90 hatchet is worth
