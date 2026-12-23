@@ -680,10 +680,10 @@ fn an_old_save_over_full_of_food_gets_its_slots_back() {
 #[test]
 fn a_fight_saved_with_its_style_in_it_goes_on() {
     let content = fixtures::tiny();
-    let text = include_str!("v1_in_combat.ron");
-    let old = text.replace("pick:None,swing:", "pick:None,mode:\"normal\",swing:");
-    assert_ne!(old, text);
+    let new = include_str!("v1_in_combat.ron").replace("mode:\"normal\",", "");
+    let old = new.replace("pick:None,", "pick:None,mode:\"normal\",");
+    assert_ne!(old, new);
     let (sim, _, notes) = load(&content, &old);
     assert!(!notes.stopped);
-    assert_eq!(sim.world, load(&content, text).0.world);
+    assert_eq!(sim.world, load(&content, &new).0.world);
 }
