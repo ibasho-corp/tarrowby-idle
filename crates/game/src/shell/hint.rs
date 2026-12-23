@@ -217,12 +217,19 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 }
 
 /// The hint of what is `over` on the combat page: a place's name and what it
-/// needs, what a way to fight changes, where the picture leads.
+/// needs, what stands in the way of a creature, what a way to fight changes,
+/// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
     use crate::pages::combat::{FLEE, FOOD, GEAR, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
+    }
+    if over.widget == widget::CREATURE.0 {
+        let (_, slot) = crate::pages::combat::untarget(over.item);
+        let foe = slot.checked_sub(1).and_then(|n| page.place.foes.get(n));
+        let lair = foe.and_then(|foe| foe.lair.as_ref());
+        return page.place.locked.as_ref().or(lair).cloned();
     }
     if over.widget != widget::BUTTON.0 {
         return None;
