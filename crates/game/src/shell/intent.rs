@@ -14,7 +14,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bank, cards, character, combat, gear, homestead, kitchen, settings, sheet, shop,
+    Place, bank, cards, character, combat, gear, homestead, hunt, kitchen, settings, sheet, shop,
     treasure, upgrade, workbench,
 };
 use crate::text::Text;
@@ -192,8 +192,11 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     None => PageView::Workbench(workbench::build(sim, ui, text)),
                 },
                 PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, ui, text, &fmt)),
-                PageLayout::Combat | PageLayout::Bounties => {
-                    PageView::Combat(Box::new(combat::build(sim, &ui.loot, text, &fmt)))
+                PageLayout::Combat => {
+                    PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
+                }
+                PageLayout::Bounties => {
+                    PageView::Bounties(Box::new(hunt::build(sim, ui, text, &fmt)))
                 }
                 PageLayout::Plots => PageView::Plots(PlotsView::default()),
                 PageLayout::Pens => PageView::Pens(PensView::default()),
@@ -244,7 +247,8 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Homestead(view) => homestead::input(view, ui, pointer),
-        PageView::Combat(view) => combat::input(view, pointer),
+        PageView::Combat(view) => combat::input(view, ui, pointer),
+        PageView::Bounties(view) => hunt::input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Character(view) => character::input(view, pointer),

@@ -167,7 +167,7 @@
             steps: [act("Confirm"), debug("click_sidebar_combat__creature_1"), wait(4.0)],
             expect: [
                 Is("/scene/data/header/page", "combat"),
-                Is("/scene/data/page/Combat/areas/0/foes/0/active", "true"),
+                Is("/scene/data/page/Combat/place/foes/0/active", "true"),
                 Has("/scene/data/page/Combat/fight/foe/threat"),
                 Has("/scene/data/page/Combat/blows/0/words"),
             ],
@@ -179,6 +179,22 @@
                 Is("/scene/data/page/Combat/fight", "null"),
                 Is("/scene/data/page/Combat/flee/enabled", "false"),
             ],
+        ),
+        // Ticket 0330: a foe far too strong beats a new player back, who rests
+        // and fights on: an hour away ends in a fight.
+        (
+            name: "a fight goes on by itself while the player is away",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_0"), wait(1.0), debug("cheat_away_1h"), wait(1.0)],
+            expect: [
+                Has("/scene/data/modal/body/Away"),
+                Has("/scene/data/page/Combat/fight/area"),
+            ],
+        ),
+        // Ticket 0331: the bounties wait for Fighting 5.
+        (
+            name: "the bounties say when they open",
+            steps: [act("Confirm"), debug("click_sidebar_combat__tab_1"), wait(0.2)],
+            expect: [Has("/scene/data/page/Bounties/closed")],
         ),
         // Ticket 0601: every page of the slice opens and does its first
         // thing. The whole slice, played from a new world to the next day by

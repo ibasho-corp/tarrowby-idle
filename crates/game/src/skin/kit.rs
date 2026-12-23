@@ -371,8 +371,13 @@ impl<'a> Kit<'a> {
     /// The `BUTTON` hit `item` of a link: `at`, the whole row it is in, which
     /// lights a little under the pointer.
     pub fn link_hit(&mut self, at: PxRect, item: u32) {
+        self.link_to(at, (widget::BUTTON, item));
+    }
+
+    /// [`Kit::link_hit`] of another widget's hit.
+    pub fn link_to(&mut self, at: PxRect, (widget, item): (WidgetKey, u32)) {
         self.buf.hit(at, widget::HEADER, LINK);
-        self.buf.hit(at, widget::BUTTON, item);
+        self.buf.hit(at, widget, item);
     }
 
     /// How wide [`Kit::link`] is.
@@ -406,6 +411,14 @@ impl<'a> Kit<'a> {
             }
         }
         String::new()
+    }
+
+    /// The first of `faces` that `text` fits `width` in, whole, with `text`; cut
+    /// in the last one if none.
+    pub fn fitted_in(&self, faces: &[Face], text: &str, width: i32) -> (Face, String) {
+        let fits = faces.iter().find(|&&face| self.width(face, text) <= width);
+        let face = fits.or(faces.last()).copied().unwrap_or(Face::Note);
+        (face, self.fitted(face, text, width))
     }
 
     /// `text` broken at its spaces into lines no wider than `width`.

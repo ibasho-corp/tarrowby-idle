@@ -764,7 +764,6 @@
 
     // The combat page (ticket 0407): the areas, the fight panel, the loot
     // line; why an area or a fight can't start.
-    "combat.areas": "Areas",
     "combat.you": "You",
     "combat.wounds": "{wounds} / {of}",
     "combat.wounds_label": "Wounds",
@@ -813,8 +812,6 @@
     "combat.gained": "+{count}",
     "combat.next": "Next creature coming",
     "combat.dead": "Back in the fight in",
-    "combat.healing": "Ready to fight in",
-    "combat.healing_how": "Wounds heal by themselves. You can do other work while you wait.",
     "combat.dead_home": "Recovering from death",
     "combat.resting": "Resting",
     "combat.resting_how": "Your wounds heal faster now. The fight goes on at 20 wounds.",
@@ -847,8 +844,6 @@
     "combat.idle": "Pick a creature to fight",
     "combat.flee": "Flee",
     "combat.kills": "Kills: {kills}",
-    "combat.loot": "Last kill: {drops}",
-    "combat.loot_nothing": "nothing",
     "combat.drop_sep": ", ",
     "locked.skill": "Needs {skill} {level}",
     "locked.item": "Needs a {item}",

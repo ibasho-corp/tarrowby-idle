@@ -24,6 +24,7 @@
 //! [`fire`]). Focus and stances are ticket T47's.
 
 pub mod board;
+pub mod pace;
 pub mod rest;
 pub mod spawn;
 pub mod swing;

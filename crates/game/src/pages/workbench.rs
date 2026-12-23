@@ -16,12 +16,14 @@
 //! ([`super::bench_list`], ticket 0412), and only the rows on screen are
 //! planned and in the view.
 
+use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::ids::{ProjectId, TagId};
 use rules::projects::{self, ProjectCmd};
 use rules::refusal::Refusal;
+use rules::settings::SettingCmd;
 use rules::state::{Pick, Until};
-use rules::units::Ql;
+use rules::units::{Chance, Ql};
 use rules::work::plan::Plan;
 use rules::work::quality;
 use rules::{ActionId, Command, Sim};
@@ -253,6 +255,22 @@ pub struct WorkbenchView {
     /// How many recipes of the tab are still to find: a click goes to where
     /// they are found ([`super::kitchen`]).
     pub to_find: Option<String>,
+    /// On the Butchery page: cutting every corpse, and what the character does
+    /// by itself.
+    pub butcher: Option<ButcherView>,
+}
+
+/// What stands over the corpses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct ButcherView {
+    /// Cuts every corpse, one kind after the other.
+    pub all: ButtonView,
+    /// Whether the character cuts between foes: a switch, lit while on.
+    pub switch: ButtonView,
+    /// What the button starts.
+    #[serde(skip)]
+    pub first: Option<ActionId>,
 }
 
 impl WorkbenchView {
@@ -312,7 +330,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
             let def = content.actions.get(action);
             let much = order.of(content, def);
             let much = much.map(|much| super::food::share(much, &fmt));
-            row.much = much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string()));
+            row.much = match (def.kind, def.inputs.first()) {
+                (ActionKind::Butcher, Some(corpse)) => {
+                    let n = held(sim, corpse, Pick::Best);
+                    Some(fmt.count(i64::try_from(n).unwrap_or(i64::MAX)))
+                }
+                _ => much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string())),
+            };
             long_row(&mut row, def, &plan);
         }
         Some(row)
@@ -337,6 +361,28 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         bounds: text.get("bench.bounds"),
         uses: text.get("bench.uses"),
         to_find: None,
+        butcher: actions
+            .first()
+            .filter(|&&a| content.actions.get(a).kind == ActionKind::Butcher)
+            .map(|_| butcher(sim, text)),
+    }
+}
+
+/// What stands over the corpses of `sim`'s world.
+fn butcher(sim: &Sim, text: &Text<'_>) -> ButcherView {
+    let first = rules::butchery::best(sim);
+    ButcherView {
+        all: ButtonView {
+            label: text.get("bench.butcher_all"),
+            enabled: first.is_some(),
+            lit: true,
+        },
+        switch: ButtonView {
+            label: text.get("bench.butcher_between"),
+            enabled: true,
+            lit: !sim.world.settings.no_butcher,
+        },
+        first,
     }
 }
 
@@ -362,7 +408,18 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
         best: (!def.outputs.is_empty()).then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
         toward: why.and_then(|r| toward(sim, r)),
         selected: false,
-        note: why.map_or_else(|| fmt.chance(plan.chance.0), |r| refusal_text(sim, r, text)),
+        note: match (def.kind, why, def.inputs.first()) {
+            // How many wait, before the chance to cut one well.
+            (ActionKind::Butcher, None, Some(input)) => {
+                let n = fmt.count(i64::try_from(held(sim, input, Pick::Best)).unwrap_or(i64::MAX));
+                let chance = fmt.chance(plan.chance.0);
+                text.ctx()
+                    .text_with("bench.corpses", &[("n", &n), ("chance", &chance)])
+            }
+            (ActionKind::Butcher, Some(Refusal::NoInputs(_)), _) => text.get("bench.no_corpses"),
+            (_, None, _) => fmt.chance(plan.chance.0),
+            (_, Some(r), _) => refusal_text(sim, r, text),
+        },
         level: None,
         held: None,
         much: None,
@@ -428,6 +485,10 @@ fn filters(
             "bench.count_at",
             &[("shown", &shown), ("all", &actions.len()), ("ql", &ql)],
         );
+    }
+    let butchers = |&a: &ActionId| content.actions.get(a).kind == ActionKind::Butcher;
+    if actions.first().is_some_and(butchers) {
+        count = ctx.text_with("bench.kinds", &[("shown", &shown), ("all", &actions.len())]);
     }
     FiltersView {
         search: ui.search.words(|| text.get("bench.search_hint")),
@@ -642,6 +703,28 @@ fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Vec<(IconRef, String, Pl
 /// inputs'.
 pub const USES: u32 = 100;
 
+/// All that `def`, a corpse's cut, gives: how many of each and how often.
+fn gives(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> String {
+    let ctx = text.ctx();
+    let each = def.outputs.iter().map(|out| {
+        let name = item_name(content, out.item, text);
+        let name = match out.count {
+            (1, 1) => name,
+            (least, most) => {
+                let count = format!("{least}-{most}");
+                ctx.text_with("pages.count_of", &[("count", &count), ("item", &name)])
+            }
+        };
+        if out.chance == Chance::ONE {
+            return name;
+        }
+        let chance = fmt.chance(out.chance.0);
+        ctx.text_with("bench.at_times", &[("item", &name), ("chance", &chance)])
+    });
+    let all = each.collect::<Vec<_>>().join(&text.get("combat.drop_sep"));
+    ctx.text_with("bench.gives", &[("items", &all)])
+}
+
 /// The detail of recipe `id`, whose plan is `plan`.
 fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeDetail {
     let content = &sim.content;
@@ -651,24 +734,27 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
     let plan_view = plan_view(sim, def, plan, text, fmt);
     let own_name = action_name(def, text);
-    let makes = def
-        .outputs
-        .iter()
-        .map(|o| {
-            let (lo, hi) = o.count;
-            let count = if lo == hi {
-                lo.to_string()
-            } else {
-                format!("{lo}-{hi}")
-            };
-            let name = item_name(content, o.item, text);
-            if name == own_name {
-                // The sheet's title has said it.
-                return ctx.text_with("bench.makes_own", &[("count", &count)]);
-            }
-            ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
-        })
-        .collect();
+    let makes = if def.kind == ActionKind::Butcher {
+        vec![gives(content, def, text, fmt)]
+    } else {
+        def.outputs
+            .iter()
+            .map(|o| {
+                let (lo, hi) = o.count;
+                let count = if lo == hi {
+                    lo.to_string()
+                } else {
+                    format!("{lo}-{hi}")
+                };
+                let name = item_name(content, o.item, text);
+                if name == own_name {
+                    // The sheet's title has said it.
+                    return ctx.text_with("bench.makes_own", &[("count", &count)]);
+                }
+                ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
+            })
+            .collect()
+    };
     let active = run.is_some();
     let load = (def.kind == ActionKind::Burn).then(|| load_view(sim, id, text, fmt));
     let makes = match def.project {
@@ -851,6 +937,10 @@ pub mod item {
     pub const TO_FIND: u32 = 56;
     /// One unit in the station.
     pub const LOAD_ONE: u32 = 57;
+    /// Every corpse, one kind after the other.
+    pub const BUTCHER_ALL: u32 = 57;
+    /// Whether the character cuts corpses between foes.
+    pub const BUTCHER: u32 = 58;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -920,6 +1010,28 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
         let pressed = ui.bench.pressed.take();
         if let Some(picked) = pressed.or_else(|| action(pointer.clicked)) {
             ui.bench.picked.insert(bench_list::place(ui), picked);
+        }
+    }
+    let pressed = item_of(pointer.clicked, widget::BUTTON);
+    let pressed = pressed.and_then(|n| u32::try_from(n).ok());
+    if let Some(butcher) = &view.butcher {
+        match pressed {
+            Some(item::BUTCHER_ALL) => {
+                intents.extend(butcher.first.map(|action| {
+                    Intent::Run(Command::Start {
+                        action,
+                        target: None,
+                        until: Until::Forever,
+                    })
+                }));
+                return intents;
+            }
+            Some(item::BUTCHER) => {
+                let on = SettingCmd::Butcher(!butcher.switch.lit);
+                intents.push(Intent::Run(Command::Setting(on)));
+                return intents;
+            }
+            _ => {}
         }
     }
     match item_of(pointer.clicked, widget::BUTTON) {

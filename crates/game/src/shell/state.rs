@@ -73,6 +73,8 @@ pub struct UiState {
     pub homestead: HomesteadUi,
     /// The last kill and its drops, for the combat page.
     pub loot: LootLine,
+    /// The place picked on the combat page's path; none follows the fight.
+    pub place: Option<u16>,
     /// What the settings page said last.
     pub notice: Option<Notice>,
     /// Why the work stopped by itself, until something runs again.
@@ -119,6 +121,7 @@ impl UiState {
             shop: ShopUi::default(),
             homestead: HomesteadUi::default(),
             loot: LootLine::default(),
+            place: None,
             notice: None,
             stopped: None,
             later: None,

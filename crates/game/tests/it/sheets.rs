@@ -126,6 +126,14 @@ fn on_tab(page: &str, tab: u8) -> UiState {
     ui
 }
 
+/// The combat page's state with `line` remembered of the fight.
+fn after(line: &LootLine) -> UiState {
+    UiState {
+        loot: line.clone(),
+        ..on_tab("combat", 0)
+    }
+}
+
 /// The game's context, and English numbers.
 fn ctx() -> shuyi::prelude::Ctx<game::Data> {
     game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
@@ -155,11 +163,11 @@ fn the_combat_page_follows_the_fight() {
     let fmt = Fmt::of(&ctx);
     let sim = fresh();
     let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
-    assert_eq!(view.areas.len(), 1);
-    assert_eq!(view.areas[0].id, "edge");
-    assert_eq!(view.areas[0].foes[0].id, "large_rat");
-    assert_eq!(view.areas[0].locked, None);
+    let view = combat::build(&sim, &on_tab("combat", 0), &text, &fmt);
+    assert_eq!(view.path.len(), 1);
+    assert_eq!(view.place.id, "edge");
+    assert_eq!(view.place.foes[0].id, "large_rat");
+    assert_eq!(view.place.locked, None);
     assert_eq!(view.fight, None);
     assert!(!view.flee.enabled);
     assert_eq!(view.you.wounds, 0);
@@ -168,14 +176,14 @@ fn the_combat_page_follows_the_fight() {
         (weapon.name.as_str(), weapon.ql.as_str()),
         ("Hatchet", "20.00")
     );
-    assert!(view.areas[0].foes[0].threat.is_some());
+    assert!(view.place.foes[0].threat.is_some());
     golden("combat_fresh", &view);
 
     let sim = fighting();
     let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
+    let view = combat::build(&sim, &on_tab("combat", 0), &text, &fmt);
     assert!(view.flee.enabled);
-    assert!(view.areas[0].active && view.areas[0].foes[0].active);
+    assert!(view.place.active && view.place.foes[0].active);
     let fight = view.fight.clone().expect("a fight");
     let Activity::Fighting(rules_fight) = &sim.world.activity else {
         panic!("not fighting");
@@ -183,10 +191,11 @@ fn the_combat_page_follows_the_fight() {
     match (&fight.foe, &rules_fight.foe) {
         (Some(shown), Some(foe)) => {
             assert_eq!(shown.wounds, foe.wounds.0);
-            assert_eq!(shown.swing.done, foe.swing.elapsed());
+            let swing = shown.swing.as_ref().map(|s| s.done);
+            assert_eq!(swing, Some(foe.swing.elapsed()));
             assert_eq!(shown.name, "Large rat");
             assert_eq!(shown.prefix.is_some(), shown.prefix_word.is_some());
-            assert_eq!(shown.facts.len(), 3, "how often, how hard, how fast");
+            assert_eq!(shown.facts.len(), 3, "how often, how hard, with what");
             assert_eq!(
                 view.you.swing.as_ref().map(|s| s.done),
                 Some(rules_fight.swing.elapsed())
@@ -199,7 +208,7 @@ fn the_combat_page_follows_the_fight() {
 
     let sim = dead();
     let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &LootLine::default(), &text, &fmt);
+    let view = combat::build(&sim, &on_tab("combat", 0), &text, &fmt);
     assert_eq!(view.fight, None);
     let left = view.dead.clone().expect("dead");
     assert_eq!((left.done, left.total), (0, 3_600));
@@ -207,8 +216,38 @@ fn the_combat_page_follows_the_fight() {
 }
 
 #[test]
-fn the_loot_line_is_the_last_kills_drops() {
+fn a_rest_says_how_long_it_takes() {
     let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let mut sim = fresh();
+    sim.world.body.wounds = Ql(700_000);
+    sim.world.body.heal = Countdown::new(sim.content.tuning.body.heal_every);
+    let text = Text::over(&ctx, &ctx.game.own.text);
+    let mut discard = rules::event::Discard;
+    let area = sim.content.areas.names.get("edge").expect("the edge");
+    let engage = Command::Fight(FightCmd::Engage {
+        area,
+        creature: None,
+    });
+    sim.apply_to(&engage, &mut discard).expect("engages");
+    let build = |sim: &Sim| combat::build(sim, &on_tab("combat", 0), &text, &fmt);
+    let fight = build(&sim).fight.expect("a fight");
+    let rest = fight.rest.expect("a rest");
+    assert_eq!((rest.bar.done, rest.bar.total), (0, 500_000));
+    // Fifty wounds, one each seven and a half seconds.
+    assert_eq!(rest.bar.left, fmt.duration_steps(50 * 450));
+    let mut pass = |steps| {
+        let command = Command::Advance { steps };
+        sim.apply_to(&command, &mut discard).expect("time passes");
+        build(&sim).fight.expect("a fight")
+    };
+    assert!(pass(50 * 450 - 1).rest.is_some());
+    let fight = pass(1);
+    assert!(fight.rest.is_none() && fight.foe.is_some());
+}
+
+#[test]
+fn the_loot_line_is_the_last_kills_drops() {
     let sim = fresh();
     let c = &sim.content;
     let rat = c.creatures.names.get("large_rat").expect("the rat");
@@ -244,10 +283,6 @@ fn the_loot_line_is_the_last_kills_drops() {
     combat::note(&mut line, &sim, &[killed.clone(), got(2)]);
     combat::note(&mut line, &sim, &[got(7)]);
     assert_eq!(line.items, [(log, 2, Ql(200_000))]);
-    let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
-    let loot = view.loot.expect("a loot line");
-    assert!(loot.contains("2 × Birch log"), "{loot}");
 }
 
 #[test]
@@ -290,7 +325,7 @@ fn the_spoils_add_up_over_a_fight_and_the_next_one_starts_afresh() {
     );
     combat::note(&mut line, &sim, &[spawned.clone(), killed, got(4)]);
     let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let view = combat::build(&sim, &after(&line), &text, &Fmt::of(&ctx));
     let spoils = &view.spoils.items;
     assert_eq!(spoils.len(), 1, "one tray to an item: {spoils:?}");
     assert_eq!(spoils[0].count, "7");
@@ -328,7 +363,7 @@ fn a_block_is_told_as_one() {
     let mut line = LootLine::default();
     combat::note(&mut line, &sim, &[struck(false), struck(true)]);
     let text = Text::over(&ctx, &sim.content.text);
-    let view = combat::build(&sim, &line, &text, &Fmt::of(&ctx));
+    let view = combat::build(&sim, &after(&line), &text, &Fmt::of(&ctx));
     let blows: Vec<(&str, &str)> = view
         .blows
         .iter()
@@ -344,9 +379,13 @@ fn stronger_creatures_are_the_greater_threat() {
     let content = ctx.game.own.clone();
     let threats = |sim: &Sim| -> Vec<Threat> {
         let text = Text::over(&ctx, &sim.content.text);
-        let view = combat::build(sim, &LootLine::default(), &text, &Fmt::of(&ctx));
-        let woodland = view.areas.iter().find(|a| a.id == "woodland_edge");
-        let foes = &woodland.expect("the woodland").foes;
+        let ui = UiState {
+            place: Some(0),
+            ..on_tab("combat", 0)
+        };
+        let view = combat::build(sim, &ui, &text, &Fmt::of(&ctx));
+        assert_eq!(view.place.id, "woodland_edge");
+        let foes = &view.place.foes;
         ["large_rat", "wild_boar", "black_wolf", "brown_bear"]
             .map(|id| {
                 let foe = foes.iter().find(|f| f.id == id).expect("the creature");
@@ -602,7 +641,7 @@ fn clicking_an_area_engages_and_flee_stops() {
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
         panic!("not the combat page");
     };
-    let first = view.areas.first().expect("an area");
+    let first = &view.place;
     assert_eq!(first.locked, None, "the woodland is open from the start");
     // A click on the area's first creature fights it alone.
     click(&mut h, widget::CREATURE, combat::target(0, 1));

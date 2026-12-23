@@ -167,11 +167,16 @@ pub const HOMESTEAD_TOP: &str = "cheat_homestead_top";
 // check-text: not player text, a debug channel's id
 pub const FULL_BANK: &str = "cheat_no_room";
 
+/// A seasoned fighter, with every kind of corpse to butcher.
+// check-text: not player text, a debug channel's id
+pub const HUNTER: &str = "cheat_hunter";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 22] = [
+pub const ALL: [&str; 23] = [
     MIXED,
     VEINS,
     TREASURE,
+    HUNTER,
     GOODS,
     WORN,
     LOW,
@@ -302,7 +307,7 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 13] = [
+const WIDGETS: [(&str, WidgetKey); 14] = [
     ("sidebar", widget::SIDEBAR),
     ("tab", widget::TAB),
     ("card", widget::CARD),
@@ -313,6 +318,7 @@ const WIDGETS: [(&str, WidgetKey); 13] = [
     ("modal", widget::MODAL),
     ("toast", widget::TOAST),
     ("creature", widget::CREATURE),
+    ("place", widget::PLACE),
     ("header", widget::HEADER),
     ("scroll", widget::SCROLL),
     ("home", widget::HOMESTEAD),
@@ -484,6 +490,23 @@ fn wardrobe(sim: &Sim) -> Vec<Command> {
     content.slots.ids().flat_map(of).collect()
 }
 
+/// What [`HUNTER`] does.
+fn hunter(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let corpse = content.tags.get(rules::content::pantry::CORPSE);
+    let corpses = corpse.and_then(|tag| content.items_with_tag.get(&tag));
+    let grant = |(n, &item): (u32, _)| {
+        Command::Cheat(CheatCmd::Grant {
+            item,
+            count: 3 + n * 7 % 40,
+            ql: Ql(60 * Ql::SCALE),
+        })
+    };
+    let corpses = (0..).zip(corpses.into_iter().flatten()).map(grant);
+    let hunter = Command::Cheat(CheatCmd::Hunter);
+    std::iter::once(hunter).chain(corpses).collect()
+}
+
 /// The commands of cheat `id` on `sim`'s world (none for an id that is no
 /// cheat).
 pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
@@ -516,6 +539,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
         GEAR => wardrobe(sim),
+        HUNTER => hunter(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());

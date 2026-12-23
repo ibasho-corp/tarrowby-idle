@@ -53,6 +53,7 @@ impl Head {
             | PageView::Upgrade(_)
             | PageView::Shop(_)
             | PageView::Combat(_)
+            | PageView::Bounties(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Shrine(_)

@@ -710,3 +710,39 @@ fn a_thing_saved_before_it_stacked_joins_its_stack() {
     assert_eq!(held(&back, "hide"), 1);
     assert!(!back.world.bank.instances.contains_key(&id));
 }
+
+/// The time to the next level that a fight's page shows is what the fight takes,
+/// near enough, whatever the luck.
+#[test]
+fn the_time_to_the_next_level_of_a_fight_is_about_right() {
+    for (level, foe) in [(5, "hare"), (20, "hare"), (20, "boar"), (40, "boar")] {
+        let mut told = 0;
+        let mut took = 0;
+        for seed in 0..12 {
+            let mut sim = fighting(level, seed, Some(foe));
+            let fighting = sim.content.tuning.combat.fighting.unwrap();
+            let Some((next, steps)) = combat::pace::to_next(&sim, fighting) else {
+                panic!("nothing told");
+            };
+            assert_eq!(u32::from(next), level + 1);
+            told += steps;
+            let from = sim.world.now;
+            while sim.world.skill(fighting).whole() < next {
+                advance(&mut sim, 600);
+            }
+            took += sim.world.now.0 - from.0;
+        }
+        let share = told * 100 / took;
+        assert!((70..=140).contains(&share), "{level} {foe}: {share}%");
+    }
+}
+
+#[test]
+fn a_fight_tells_no_time_for_what_it_does_not_teach() {
+    let mut sim = at(20, 1);
+    let fighting = sim.content.tuning.combat.fighting.unwrap();
+    assert_eq!(combat::pace::to_next(&sim, fighting), None, "no fight");
+    sim = self::fighting(20, 1, Some("hare"));
+    let other = sim.content.skills.names.get("woodcutting").unwrap();
+    assert_eq!(combat::pace::to_next(&sim, other), None);
+}

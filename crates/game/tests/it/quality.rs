@@ -54,6 +54,15 @@ fn bank(h: &H) -> BankView {
 #[test]
 fn a_craft_is_told_which_quality_to_use_and_keeps_to_it() {
     let mut h = on("carpentry");
+    // One that takes a single thing: a band of it is all it needs.
+    let one = |h: &H| bench(h).detail.is_some_and(|d| d.inputs.len() == 1);
+    let first = u32::from(bench(&h).first);
+    for row in first..first + 6 {
+        if !one(&h) {
+            click_hit(&mut h, widget::RECIPE, row);
+        }
+    }
+    assert!(one(&h));
     let first = pick(&h);
     assert!(first.menu.is_empty() && !first.chosen);
     let best = bench(&h).detail.unwrap();
@@ -88,7 +97,9 @@ fn a_craft_is_told_which_quality_to_use_and_keeps_to_it() {
     }
     assert_eq!(plan.missing, []);
     let missing = bare.plan(action, None).unwrap().missing;
-    assert!(matches!(missing[..], [Refusal::NoInputsIn(_, lacks), ..] if lacks == band));
+    assert!(
+        matches!(missing[..], [Refusal::NoInputsIn(_, lacks) | Refusal::NoneIn(_, lacks), ..] if lacks == band)
+    );
 }
 
 #[test]
