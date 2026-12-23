@@ -318,6 +318,12 @@ impl AwayReport {
             let have = self.caskets.entry(casket).or_default();
             *have = have.saturating_add(n);
         }
+        for (station, n) in next.loads {
+            let have = self.loads.entry(station).or_default();
+            *have = have.saturating_add(n);
+        }
+        self.built.extend(next.built);
+        self.went_out.extend(next.went_out);
         self.at = next.at;
     }
 
@@ -482,6 +488,9 @@ mod tests {
             veins: BTreeMap::from([(ActionId(0), (1, n))]),
             caskets: BTreeMap::from([(CasketId(0), 1)]),
             trail_steps: 2,
+            built: BTreeSet::from([ProjectId(u16::from(n == 3))]),
+            loads: BTreeMap::from([(ProjectId(0), 2)]),
+            went_out: BTreeSet::from([ProjectId(u16::from(n == 3))]),
             ..AwayReport::default()
         };
         let mut first = of(5, 7, 2);
@@ -494,6 +503,9 @@ mod tests {
         assert_eq!(first.got[&key], (5, 50));
         assert_eq!(first.veins[&ActionId(0)], (2, 5));
         assert_eq!((first.caskets[&CasketId(0)], first.trail_steps), (2, 4));
+        let both = BTreeSet::from([ProjectId(0), ProjectId(1)]);
+        assert_eq!((&first.built, &first.went_out), (&both, &both));
+        assert_eq!(first.loads[&ProjectId(0)], 4);
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
     }
 
