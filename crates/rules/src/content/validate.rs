@@ -29,6 +29,7 @@ pub fn all(
     skill_tree(content, raws, cx);
     curves(content, raws, cx);
     reachable(content, raws, options, cx);
+    sets(content, raws, cx);
     text_keys(content, raws, cx);
     deny(content, raws, text_at, options, cx);
 }
@@ -65,6 +66,22 @@ fn curves(content: &Content, raws: &Raws, cx: &mut Cx) {
         if !ok {
             let message = format!("curve `{name}` must only rise or only fall");
             cx.error(&row.at, Some(name), message);
+        }
+    }
+}
+
+/// Every piece of armour names a set the tuning has.
+fn sets(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let known = &content.tuning.combat.sets;
+    for (id, item) in content.items.iter() {
+        let armour = item.equip.as_ref().and_then(|e| e.armour.as_ref());
+        let Some(set) = armour.and_then(|a| a.set.as_ref()) else {
+            continue;
+        };
+        if known.iter().all(|s| s.id != *set) {
+            let at = &raws.items[usize::from(id.0)].at;
+            let quoted = format!("\"{set}\"");
+            cx.error(at, Some(&quoted), format!("no set of armour `{set}`"));
         }
     }
 }
@@ -181,7 +198,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
         }
     }
     for (id, p) in content.pages.iter() {
-        if p.hosts.is_empty() && p.layout != PageLayout::Character {
+        if p.hosts.is_empty() && !matches!(p.layout, PageLayout::Character | PageLayout::Gear) {
             let message = format!("page `{}` hosts no skill", p.id);
             soft(
                 cx,

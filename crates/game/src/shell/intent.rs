@@ -14,7 +14,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bank, cards, character, combat, kitchen, settings, sheet, shop, treasure, upgrade,
+    Place, bank, cards, character, combat, gear, kitchen, settings, sheet, shop, treasure, upgrade,
     workbench,
 };
 use crate::text::Text;
@@ -200,6 +200,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Treasure => {
                     PageView::Treasure(Box::new(treasure::build(sim, ui, text)))
                 }
+                PageLayout::Gear => PageView::Gear(gear::build(sim, ui, text, &fmt)),
                 PageLayout::Character => {
                     PageView::Character(character::build(sim, id, ui, text, &fmt))
                 }
@@ -246,6 +247,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Character(view) => character::input(view, pointer),
+        PageView::Gear(view) => gear::input(view, ui, pointer),
         PageView::Log(view) => super::toasts::log_input(view, ui, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),

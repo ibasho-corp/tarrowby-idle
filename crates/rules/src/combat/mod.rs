@@ -41,6 +41,7 @@ pub use crate::gear::{shield, weapon};
 use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
+use crate::mods::{Modifier, RawModifier};
 pub(crate) use crate::mods::{char_mods, fold};
 use crate::records;
 use crate::refusal::Refusal;
@@ -241,6 +242,21 @@ pub struct RawCombat {
     /// The quality of a drop whose loot row gives none.
     #[serde(default)]
     pub drop_ql: Option<Dec<Ql>>,
+    /// The sets of armour: an id, how many pieces make it whole, and what a
+    /// whole one gives.
+    #[serde(default)]
+    pub sets: Vec<(String, u32, Vec<RawModifier>)>,
+}
+
+/// A set of armour: what wearing enough of its pieces gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetDef {
+    /// Its id, which its pieces name (`equip.armour.set`).
+    pub id: String,
+    /// The pieces that make it whole.
+    pub pieces: u32,
+    /// What it gives then.
+    pub mods: Vec<Modifier>,
 }
 
 /// The combat tuning, built: swings, wounds, fleeing, death and drops.
@@ -280,6 +296,8 @@ pub struct CombatTuning {
     pub plain_weight: u32,
     /// The quality of a drop whose loot row gives none.
     pub drop_ql: Ql,
+    /// The sets of armour.
+    pub sets: Vec<SetDef>,
 }
 
 impl CombatTuning {
@@ -315,6 +333,7 @@ impl Default for CombatTuning {
             wounds_after_death: Ql(50 * Ql::SCALE),
             plain_weight: 60,
             drop_ql: Ql(20 * Ql::SCALE),
+            sets: Vec::new(),
         }
     }
 }
@@ -334,7 +353,14 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     if crit_mult < Mult::ONE {
         cx.error(at, None, "combat `crit_mult` must be at least 1");
     }
+    let sets = raw.sets.iter().map(|(id, pieces, mods)| SetDef {
+        id: id.clone(),
+        pieces: (*pieces).max(1),
+        mods: cx.mods(at, mods),
+    });
+    let sets = sets.collect();
     CombatTuning {
+        sets,
         fighting,
         normal,
         fighting_divisor: raw.fighting_divisor.unwrap_or(d.fighting_divisor),

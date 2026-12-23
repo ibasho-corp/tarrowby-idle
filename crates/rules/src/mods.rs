@@ -12,6 +12,9 @@
 //! | `Effective` | `work::check::Parts::help`, as a tool's help |
 //! | `Double`, `Refund` | `work::once`, by [`again`] |
 //! | `Damage`, `Accuracy`, `Defense`, `SwingSpeed` | `combat::swing` |
+//! | `Crit`, `Through`, `Shield` | `combat::swing` |
+//! | `Armour`, a share of a blow | [`crate::gear::armour`] |
+//! | `Healing`, a share | `body::heal_every` |
 //! | `Gain(All)`, a share | `body::gain_mults` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //!
@@ -327,11 +330,21 @@ pub fn faster(content: &Content, world: &World, def: &ActionDef, steps: u32) -> 
     quicker(steps, by)
 }
 
-/// The length of a swing of `steps` with the [`lasting`] bonuses.
+/// The length of a swing of `steps` with the [`lasting`] bonuses and what the
+/// worn armour weighs.
 #[must_use]
 pub fn faster_swing(content: &Content, world: &World, steps: u32) -> u32 {
-    let by = shares(lasting(content, world), |t| matches!(t, Target::SwingSpeed));
-    quicker(steps, by)
+    let (less, more) = shares(lasting(content, world), |t| matches!(t, Target::SwingSpeed));
+    let worn = i64::from(gear::slows(content, world).0);
+    quicker(steps, (less, more.saturating_add(worn)))
+}
+
+/// The [`lasting`] shares for the targets `matches` accepts, added up, in
+/// ten-thousandths.
+#[must_use]
+pub fn share(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) -> i64 {
+    let (less, more) = shares(lasting(content, world), matches);
+    less.saturating_add(more)
 }
 
 /// What the [`lasting`] bonuses multiply all skill gained by

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::combat::FightCmd;
-use rules::content::kinds::action::Input;
+use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
@@ -48,9 +48,14 @@ fn at(
     from: u32,
 ) -> (Sim, InstanceId) {
     let mut sim = Sim::new(content.clone(), seed);
-    for name in ["smithing", "blacksmithing", "carpentry"] {
-        let (id, _) = there(content.skills.find(name));
-        sim.world.skills[usize::from(id.0)] = Pts::points(skill);
+    // Every trade that upgrades, and the one it is under.
+    let trades = content.actions.iter();
+    let trades = trades.filter(|(_, def)| def.kind == ActionKind::Improve);
+    for (_, def) in trades {
+        let parent = content.skills.get(def.skill).parent;
+        for id in [Some(def.skill), parent].into_iter().flatten() {
+            sim.world.skills[usize::from(id.0)] = Pts::points(skill);
+        }
     }
     sim.world.bank.slots = 900;
     for held in sim.world.bank.instances.values_mut() {
@@ -135,45 +140,75 @@ fn upgrading_takes_the_time_the_design_says() {
     }
 }
 
+/// Copper an hour of making is worth at quality 50, all it uses made too, by
+/// the skill (docs/design/economy.md).
+const FAIR_HOUR: [(u32, u64); 6] = [
+    (5, 4_200),
+    (15, 5_400),
+    (35, 9_600),
+    (55, 20_700),
+    (80, 42_900),
+    (95, 55_200),
+];
+
 #[test]
-fn upgrading_pays_a_fifth_of_making_nails_at_most() {
+fn upgrading_pays_a_fifth_of_making_at_most() {
     let content = content();
-    // The dearest thing each trade upgrades.
-    let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
-    for (item, def) in content.items.iter() {
-        if let Some(action) = improve::action_for(&content, item) {
-            let profile = improve::profile(&content, content.actions.get(action), item);
-            if profile.is_none_or(|p| p.steps.is_empty()) {
-                continue;
+    // The level of its own skill that opens the work that makes `item`.
+    let opens = |item: rules::ItemId| {
+        let mut makes = content.actions.iter();
+        let made = makes.find(|(_, d)| d.outputs.iter().any(|o| o.item == item));
+        let made = made.map(|(_, d)| d);
+        let asks = made.into_iter().flat_map(|d| {
+            d.requires.iter().filter_map(|r| match r {
+                Req::Skill(skill, level) if *skill == d.skill => Some(*level),
+                _ => None,
+            })
+        });
+        asks.max().unwrap_or(Pts::ZERO)
+    };
+    // The dearest thing of each trade that it can make at `skill`.
+    let dearest = |skill: u32| {
+        let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
+        for (item, def) in content.items.iter() {
+            if let Some(action) = improve::action_for(&content, item) {
+                let profile = improve::profile(&content, content.actions.get(action), item);
+                let steps = profile.is_some_and(|p| !p.steps.is_empty());
+                if !steps || opens(item) > Pts::points(skill) {
+                    continue;
+                }
+                let best = dearest.entry(action).or_insert((def.value, &def.id));
+                *best = (*best).max((def.value, &def.id));
             }
-            let best = dearest.entry(action).or_insert((def.value, &def.id));
-            *best = (*best).max((def.value, &def.id));
         }
-    }
-    assert_eq!(dearest.len(), 2);
-    let nails = content.actions.names.get("smith_nails").expect("nails");
+        dearest
+    };
+    assert!(dearest(5).len() >= 2);
     let sold = |id: &str, q: u32, n| {
         let (item, _) = content.items.find(id).expect(id);
         bank_cmd::sale_value(&content, item, ql(q), n).0
     };
-    for skill in [5, 15, 35, 55, 80, 95] {
+    let mut over = Vec::new();
+    // What an hour of making is worth at a skill, all it uses made too, at
+    // quality 50 (docs/design/economy.md, *What an hour is worth*).
+    for (skill, hour) in FAIR_HOUR {
         let (sim, _) = at(&content, 1, (skill, skill), "hatchet", 10);
-        let hourly = sim.plan(nails, None).expect("a plan").made_per_hour_milli / 1_000;
-        let making = sold("nails", skill, hourly);
-        for (&action, (_, id)) in &dearest {
+        let by_ql = content.tuning.core.price_by_ql.at(i64::from(ql(skill).0));
+        let making = by_ql.apply(hour);
+        for (&action, (_, id)) in &dearest(skill) {
             let most = improve::limit(&content, &sim.world, action).0 / Ql::SCALE - 1;
             for from in (10..most).step_by(20) {
                 let to = (from + 20).min(most);
                 let (_, minutes, _) = upgrade(&content, (skill, skill), id, (from, to));
                 let more = sold(id, to, 1) - sold(id, from, 1);
                 let hourly = more * 60 / minutes.max(1);
-                assert!(
-                    hourly * 5 <= making,
-                    "{id} at {skill}: {hourly}, nails {making}"
-                );
+                if hourly * 5 > making {
+                    over.push(format!("{id} at {skill}: {hourly}, making {making}"));
+                }
             }
         }
     }
+    assert!(over.is_empty(), "{over:#?}");
 }
 
 /// Every tool, weapon and shield, the crude ones too, can be brought back
@@ -184,7 +219,11 @@ fn everything_that_wears_can_be_brought_back() {
     let mut n = 0;
     for (item, def) in content.items.iter() {
         if def.tool.is_none() && def.equip.is_none() {
-            assert!(def.improve.is_none(), "{} never wears", def.id);
+            // Jewelry and strongboxes never wear: upgrading only raises them.
+            if let Some((profile, _)) = def.improve {
+                let steps = &content.improve.get(profile).steps;
+                assert!(!steps.is_empty(), "{} never wears", def.id);
+            }
             continue;
         }
         n += 1;

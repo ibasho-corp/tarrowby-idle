@@ -1,7 +1,9 @@
 // The slice's materials: three woods, rock and three metals. The game's
 // own numbers; no private file replaces them today. `vars`
 // are what templates fill with `{m.<name>}`: the skill an action over the
-// material asks for (`tier_req`) and how long felling or mining it takes.
+// material asks for (`tier_req`) and how long felling or mining it takes; a
+// metal's others are what the smiths' trades reckon with (what each means:
+// docs/design/smithing.md).
 // The high-tier metals are original names and private only.
 (materials: [
     (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "parchment",
@@ -13,9 +15,11 @@
     (id: "rock", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
      vars: {"tier_req": "0", "mine_time": "5s"}),
     (id: "iron", class: Metal, tier: 1, difficulty: "2", improve_difficulty: "0", value: "1.0", ink: "iron",
-     vars: {"tier_req": "1", "mine_time": "7s", "ease": "100%", "least": "10", "most": "12"}),
+     vars: {"tier_req": "1", "mine_time": "7s", "ease": "100%", "least": "10", "most": "12",
+            "rank": "0", "hard": "8", "slow": "1.0", "worth": "24", "edge": "1", "heft": "1", "guard": "1"}),
     (id: "tin", class: Metal, tier: 1, difficulty: "8", improve_difficulty: "2", value: "1.1", ink: "ql_grey",
      vars: {"tier_req": "5", "mine_time": "7s", "ease": "90%", "least": "6", "most": "7"}),
     (id: "copper", class: Metal, tier: 1, difficulty: "10", improve_difficulty: "3", value: "1.2", ink: "ochre",
-     vars: {"tier_req": "8", "mine_time": "8s", "ease": "85%", "least": "8", "most": "10"}),
+     vars: {"tier_req": "8", "mine_time": "8s", "ease": "85%", "least": "8", "most": "10",
+            "rank": "0", "hard": "8", "slow": "1.0", "worth": "20", "gift": "0.1", "points": "0.04"}),
 ])

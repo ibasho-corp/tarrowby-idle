@@ -170,7 +170,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> TreasureView {
     let every = content.caskets.iter().find(|(_, c)| c.from.is_some());
     let every = every.map_or(0, |(_, c)| c.every);
     TreasureView {
-        tabs: tab_views(page, &all, shown, text),
+        tabs: tab_views(sim, page, &all, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         heads: [text.get("treasure.caskets"), text.get("treasure.map")],
         caskets: held.collect(),

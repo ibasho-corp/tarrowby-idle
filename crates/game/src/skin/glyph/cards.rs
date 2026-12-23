@@ -43,7 +43,10 @@ pub fn tab_row(
     buf: &mut GlyphBuffer,
 ) {
     let r = region.px();
-    let named = tabs.iter().map(|tab| (tab.label.as_str(), tab.current));
+    let words = |tab: &TabView| if tab.closed { 0 } else { tab.label.len() };
+    let named = tabs
+        .iter()
+        .map(|tab| (&tab.label[..words(tab)], tab.current));
     Kit::new(skin, look, buf).tabs(named, (r.x, r.y - 6), r.x + r.w);
 }
 

@@ -25,7 +25,8 @@
 //! An ore is mined only from its vein: each success takes one from it, or two
 //! ([`second`]). Unless the player says no, a vein found is mined at once, as an
 //! errand (`Until::Due`) that goes back to the rock when the vein is empty.
-//! A harder ore never found yet is looked for first ([`turn_to`]).
+//! An ore never found yet may turn up while a vein is mined, as at the rock: a
+//! new ore doesn't wait for an old vein to run out.
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
 //!
 //! A find draws from `rng.world`; whether there is one is the attempt's own
@@ -252,13 +253,18 @@ pub(crate) fn turned(
         }
         return;
     }
-    if def.vein.is_some() {
-        sim.world.veins.turns = sim.world.veins.turns.saturating_add(1);
-    }
-    if def.face.is_none() {
+    let face = def.vein.as_ref().map_or(action, |v| v.of);
+    if content.actions.get(face).face.is_none() {
         return;
     }
-    let odds = odds(sim, action, tool);
+    let mut odds = odds(sim, face, tool);
+    if def.vein.is_some() {
+        let found = &sim.world.veins.found;
+        odds.rows.retain(|(ore, _)| !found.contains_key(ore));
+        if odds.rows.is_empty() {
+            sim.world.veins.turns = sim.world.veins.turns.saturating_add(1);
+        }
+    }
     if odds.rows.is_empty() {
         return;
     }
@@ -335,9 +341,7 @@ fn open(content: &Content, world: &mut World, mine: ActionId, sought: bool, sink
 }
 
 /// The vein that work of `action` turns to now: one open that the player
-/// looks for, the hardest ore first; the one it seeks, for a search. While a
-/// harder one that may turn up was never found, the rock goes on: a new ore
-/// doesn't wait for an old vein to run out.
+/// looks for, the hardest ore first; the one it seeks, for a search.
 pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Option<ActionId> {
     let (content, veins) = (&sim.content, &sim.world.veins);
     if veins.leave || veins.open.is_empty() {
@@ -348,13 +352,8 @@ pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Option<ActionId> {
         return veins.open.contains_key(&mine).then_some(mine);
     }
     def.face.as_ref()?;
-    let ores = ores(content, action).into_iter().rev();
-    let mut ores = ores.filter(|id| looked_for(&sim.world, *id));
-    let next = |id: &ActionId| {
-        let new = !veins.found.contains_key(id) && sim.unlocked(*id);
-        new || veins.open.contains_key(id)
-    };
-    ores.find(next).filter(|id| veins.open.contains_key(id))
+    let mut ores = ores(content, action).into_iter().rev();
+    ores.find(|id| veins.open.contains_key(id) && looked_for(&sim.world, *id))
 }
 
 /// The face to go on at once the vein that `action` mines is gone.

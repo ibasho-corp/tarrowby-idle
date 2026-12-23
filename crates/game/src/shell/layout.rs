@@ -63,6 +63,7 @@ impl Head {
             PageView::Sheet(_)
             | PageView::Bank(_)
             | PageView::Character(_)
+            | PageView::Gear(_)
             | PageView::Log(_)
             | PageView::Settings(_)
             | PageView::Almanac(_) => Head::Plain,

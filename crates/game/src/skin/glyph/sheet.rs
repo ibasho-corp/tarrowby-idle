@@ -75,9 +75,25 @@ enum Plan {
     Whole(i32),
 }
 
+/// What the names of the skills still to begin take under the others.
+fn named(view: &SheetView) -> i32 {
+    match rows(view.next.len(), 3) {
+        0 => 0,
+        rows => NAME_H + 2 * S1 + rows * DIM_H,
+    }
+}
+
 /// The plan of `view` in a list `h` tall: the largest that shows every
-/// skill.
+/// skill and, while there is one that does, names those still to begin.
 fn plan(view: &SheetView, h: i32) -> Plan {
+    match plan_in(view, h - named(view)) {
+        Plan::Whole(_) => plan_in(view, h),
+        plan => plan,
+    }
+}
+
+/// The largest plan that shows every skill of `view` in `h`.
+fn plan_in(view: &SheetView, h: i32) -> Plan {
     if as_tiles(view) <= h {
         return Plan::Tiles;
     }
@@ -85,7 +101,10 @@ fn plan(view: &SheetView, h: i32) -> Plan {
         let lines = usize::try_from((h / step).max(1)).unwrap_or(1);
         columns(view, lines).len() <= columns_
     };
-    if let Some(step) = STEPS.into_iter().find(|&step| fits(step, 2)) {
+    // One column while its lines stay tall: it keeps a group whole.
+    let one = STEPS[..3].iter().copied().find(|&step| fits(step, 1));
+    let two = || STEPS.into_iter().find(|&step| fits(step, 2));
+    if let Some(step) = one.or_else(two) {
         return Plan::Beside(step);
     }
     let least = STEPS[STEPS.len() - 1];
@@ -153,9 +172,13 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
     };
     let across = if whole { 3 } else { 2 };
     let w = (r.w - (across - 1) * S4) / across;
-    let lines = usize::try_from((r.h / step).max(1)).unwrap_or(1);
-    for (n, column) in (0..across).zip(columns(view, lines)) {
+    let laid = |h: i32| columns(view, usize::try_from((h / step).max(1)).unwrap_or(1));
+    let short = laid(r.h - named(view));
+    let laid = if short.len() <= 2 { short } else { laid(r.h) };
+    let mut tallest = 0;
+    for (n, column) in (0..across).zip(laid) {
         let x = r.x + n * (w + S4);
+        tallest = tallest.max(i32::try_from(column.len()).unwrap_or(0));
         for (i, line) in (0..).zip(&column) {
             let at = Rect::new(x, r.y + i * step, w, step);
             match line {
@@ -172,6 +195,11 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
                 }
             }
         }
+    }
+    if !whole {
+        let y = r.y + tallest * step + S1;
+        let rest = Rect::new(r.x, y, r.w, r.y + r.h - y);
+        to_come(&mut kit, &view.next_title, &view.next, rest);
     }
 }
 

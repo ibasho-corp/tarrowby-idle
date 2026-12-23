@@ -43,6 +43,12 @@ pub struct RawWeapon {
     pub kind: DmgKind,
     /// Its swing time.
     pub swing: Dec<Steps>,
+    /// Its metal's share of the damage (1 if not written).
+    #[serde(default)]
+    pub mult: Option<Dec<Mult>>,
+    /// It takes both hands: no shield blocks beside it.
+    #[serde(default)]
+    pub two_handed: bool,
 }
 
 /// A weapon.
@@ -56,6 +62,8 @@ pub struct WeaponDef {
     pub kind: DmgKind,
     /// Its swing time, in steps.
     pub swing: u32,
+    /// It takes both hands: no shield blocks beside it.
+    pub two_handed: bool,
 }
 
 /// Armour as content writes it.
@@ -64,9 +72,19 @@ pub struct WeaponDef {
 pub struct RawArmour {
     /// The body zone it covers.
     pub zone: Zone,
-    /// The share of each kind of damage it takes away.
+    /// The share of each kind of damage it takes away, written for a whole
+    /// set at quality 50 (`crate::gear::armour`).
     #[serde(default)]
     pub reduce: BTreeMap<DmgKind, Dec<Mult>>,
+    /// Its metal's share of that (1 if not written).
+    #[serde(default)]
+    pub mult: Option<Dec<Mult>>,
+    /// How much slower a whole set makes the character swing.
+    #[serde(default)]
+    pub slows: Option<Dec<Mult>>,
+    /// The set it is a piece of, one of the tuning's `sets`.
+    #[serde(default)]
+    pub set: Option<String>,
 }
 
 /// Armour.
@@ -74,8 +92,13 @@ pub struct RawArmour {
 pub struct ArmourDef {
     /// The body zone it covers.
     pub zone: Zone,
-    /// The share of each kind of damage it takes away.
+    /// The share of each kind of damage it takes away, a whole set's at
+    /// quality 50.
     pub reduce: BTreeMap<DmgKind, Mult>,
+    /// How much slower a whole set makes the character swing.
+    pub slows: Mult,
+    /// The set it is a piece of, by its id.
+    pub set: Option<String>,
 }
 
 /// How many times a worn thing's `mods` count.
@@ -136,6 +159,9 @@ pub struct HomeDef {
 pub struct RawEquip {
     /// The slot it is worn or held in.
     pub slot: String,
+    /// A second slot it fits as well (a ring's other hand).
+    #[serde(default)]
+    pub also: Option<String>,
     /// What it gives while worn.
     #[serde(default)]
     pub mods: Vec<RawModifier>,
@@ -158,6 +184,8 @@ pub struct RawEquip {
 pub struct EquipDef {
     /// The slot it is worn or held in.
     pub slot: SlotId,
+    /// A second slot it fits as well.
+    pub also: Option<SlotId>,
     /// What it gives while worn.
     pub mods: Vec<Modifier>,
     /// How many times that counts, by its quality.
@@ -308,17 +336,30 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     });
     let equip = raw.equip.as_ref().map(|e| EquipDef {
         slot: cx.slot(at, &e.slot),
+        also: e.also.as_ref().map(|s| cx.slot(at, s)),
         mods: cx.mods(at, &e.mods),
         counts: e.counts,
         weapon: e.weapon.as_ref().map(|w| WeaponDef {
             skill: cx.skill(at, &w.skill),
-            damage: cx.range(at, "damage", (w.damage.0.0, w.damage.1.0)),
+            damage: {
+                let by = Cx::or(w.mult.as_ref(), Mult::ONE);
+                let of = |ql: Ql| Ql(u32::try_from(by.apply(u64::from(ql.0))).unwrap_or(u32::MAX));
+                cx.range(at, "damage", (of(w.damage.0.0), of(w.damage.1.0)))
+            },
             kind: w.kind,
             swing: u32::try_from(w.swing.0.0).unwrap_or(u32::MAX),
+            two_handed: w.two_handed,
         }),
         armour: e.armour.as_ref().map(|a| ArmourDef {
             zone: a.zone,
-            reduce: a.reduce.iter().map(|(k, m)| (*k, m.0)).collect(),
+            reduce: {
+                let by = Cx::or(a.mult.as_ref(), Mult::ONE);
+                let of =
+                    |m: Mult| Mult(u32::try_from(by.apply(u64::from(m.0))).unwrap_or(u32::MAX));
+                a.reduce.iter().map(|(k, m)| (*k, of(m.0))).collect()
+            },
+            slows: Cx::or(a.slows.as_ref(), Mult::ZERO),
+            set: a.set.clone(),
         }),
         shield: cx.opt(at, e.shield.as_ref(), Cx::skill),
     });

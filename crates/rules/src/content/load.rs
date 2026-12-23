@@ -87,7 +87,7 @@ macro_rules! row_kinds {
                         items.iter().filter_map(|r| r.raw.tool.as_ref().map(|t| t.kind.clone())),
                     ),
                     slots: Names::new(
-                        items.iter().filter_map(|r| r.raw.equip.as_ref().map(|e| e.slot.clone())),
+                        items.iter().filter_map(|r| r.raw.equip.as_ref()).flat_map(|e| std::iter::once(e.slot.clone()).chain(e.also.clone())),
                     ),
                 }
             }

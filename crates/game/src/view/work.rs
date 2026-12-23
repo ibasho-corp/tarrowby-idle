@@ -129,6 +129,7 @@ impl Motion {
             (_, "carving_knife") => Motion::Carve,
             (_, "hammer") if fire => Motion::Forge,
             (_, "hammer") => Motion::Nail,
+            ("jewelry" | "locks", "file") => Motion::File,
             ("smelt", _) => Motion::Smelt,
             ("improve", _) if fire => Motion::Forge,
             ("improve", _) => Motion::Carve,

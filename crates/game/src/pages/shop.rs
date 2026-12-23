@@ -356,13 +356,20 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
             }
         })
         .collect();
+    // The words are the shop's that sells bank slots.
+    let mut gives = defs.iter().map(|offer| &offer.give);
+    let slots = gives.any(|give| matches!(give, Give::BankSlots(_)));
     // The free things together, before what costs something.
     offers.sort_by_key(|o| o.copper > 0);
     let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {
         tabs,
         tab,
-        about: text.get("shop.about"),
+        about: if slots {
+            text.get("shop.about")
+        } else {
+            String::new()
+        },
         quality: text.get("shop.quality"),
         offers,
         coins: fmt.coins(sim.world.coins.0),

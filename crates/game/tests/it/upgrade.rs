@@ -139,10 +139,17 @@ fn wear(h: &mut H, id: &str, to: u32) -> InstanceId {
     thing
 }
 
+/// The place of the Upgrade tab among those of the page shown.
+fn upgrade_tab(h: &H) -> u32 {
+    let tabs = shell(h).view().page.tabs();
+    nth(there(tabs.iter().position(|t| t.id == "improve")))
+}
+
 /// The Upgrade tab of the smithy, on item `name`.
 fn on_smithing(h: &mut H, name: &str) {
     open(h, "smithing");
-    click_hit(h, widget::TAB, 2);
+    let tab = upgrade_tab(h);
+    click_hit(h, widget::TAB, tab);
     let row = view(h).things.iter().position(|t| t.name == name);
     let row = nth(row.unwrap_or_else(|| panic!("no {name}")));
     for _ in 0..20 {
@@ -624,17 +631,14 @@ fn a_worn_tool_with_no_lump_leads_to_one_or_is_upgraded_as_it_is() {
 
 #[test]
 fn every_word_of_the_tab_is_whole_for_every_thing() {
-    for (level, page, tab) in [
-        (1, "smithing", 2),
-        (50, "smithing", 2),
-        (50, "carpentry", 1),
-    ] {
+    for (level, page) in [(1, "smithing"), (50, "smithing"), (50, "carpentry")] {
         let mut h = in_the_world();
         skilled(&mut h, level);
         if level > 1 {
             stocked(&mut h);
         }
         open(&mut h, page);
+        let tab = upgrade_tab(&h);
         click_hit(&mut h, widget::TAB, tab);
         let all = view(&h).things;
         for thing in all {

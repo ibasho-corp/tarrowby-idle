@@ -186,6 +186,7 @@ pub fn visible(sim: &Sim, page: &PageDef) -> bool {
     let content = &sim.content;
     match page.layout {
         PageLayout::Sheet | PageLayout::Character => true,
+        PageLayout::Gear => crate::pages::gear::has_any(sim),
         PageLayout::Combat => content
             .areas
             .iter()

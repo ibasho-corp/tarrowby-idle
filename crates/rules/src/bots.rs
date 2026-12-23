@@ -63,8 +63,9 @@ const WORN: Ql = Ql(3 * Ql::SCALE);
 const PASSES: u32 = 10;
 /// How far below the limit a tool is worth upgrading.
 const ROOM: Ql = Ql(8 * Ql::SCALE);
-/// How deep a chain a bot plans (a tool from its ore is five).
-const DEPTH: u8 = 8;
+/// How deep a chain a bot plans (a tool from its ore is five, plate of the
+/// last steel eleven).
+const DEPTH: u8 = 12;
 /// The tool qualities worth a mark.
 const TOOL_QL: [u32; 4] = [20, 40, 60, 80];
 
@@ -542,7 +543,8 @@ impl Bot {
     /// persona wants, then anything at all.
     fn decide(&self, task: u64, batch: u64) -> Option<Command> {
         let job = Job { task, batch };
-        self.tidy()
+        self.dress()
+            .or_else(|| self.tidy())
             .or_else(|| self.upkeep(job))
             .or_else(|| match self.style {
                 Style::Focused(skill) => self.train(skill, job, 0),
@@ -556,6 +558,26 @@ impl Bot {
             .or_else(|| self.train_lowest(ActionKind::Gather, job))
             .or_else(|| self.train_lowest(ActionKind::Make, job))
             .or_else(|| self.fight())
+    }
+
+    /// Puts on what sells for more than what is worn in its place.
+    fn dress(&self) -> Option<Command> {
+        let (content, world) = (&self.sim.content, &self.sim.world);
+        let price = |id: &InstanceId| {
+            let held = world.bank.instances.get(id);
+            held.map(|i| bank_cmd::sale_value(content, i.item, i.ql, 1))
+        };
+        let better = world.bank.instances.iter().find(|(id, i)| {
+            let def = content.items.get(i.item);
+            let Some(equip) = def.equip.as_ref().filter(|_| def.tool.is_none()) else {
+                return false;
+            };
+            let slot = gear::goes_in(content, world, equip);
+            let worn = world.equipped.values().any(|w| w == *id);
+            !worn && world.equipped.get(&slot).and_then(price) < price(id)
+        });
+        let (&id, _) = better?;
+        Some(Command::Gear(gear::GearCmd::Wear(id)))
     }
 
     /// Room in the bank: sells all but the best two of each item that
@@ -726,9 +748,32 @@ impl Bot {
             .filter_map(|&a| Some((self.sim.plan(a, None).ok()?.gain_per_hour, a)))
             .collect();
         open.sort_unstable_by(|a, b| b.cmp(a));
+        if open.is_empty() && depth < DEPTH {
+            return self.open_up(actions, skill, job, depth);
+        }
         // The best one it can run or work towards.
         open.into_iter()
             .find_map(|(_, a)| self.run(a, u64::MAX, job, depth + 1))
+    }
+
+    /// Trains the skill another trade asks for before the first of `actions`,
+    /// all closed, opens: a trade under another starts there.
+    fn open_up(
+        &self,
+        actions: &[ActionId],
+        skill: SkillId,
+        job: Job,
+        depth: u8,
+    ) -> Option<Command> {
+        let waits = |&action: &ActionId| {
+            let def = self.sim.content.actions.get(action);
+            match self.sim.first_unmet(&def.requires)? {
+                Req::Skill(other, level) if *other != skill => Some((*level, *other)),
+                _ => None,
+            }
+        };
+        let (_, first) = actions.iter().filter_map(waits).min()?;
+        self.train(first, job, depth + 1)
     }
 
     /// Trains the lowest skill with an action of `kind`.

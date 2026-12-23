@@ -25,4 +25,15 @@
     // A foe comes plain at weight 60 against its prefixes'; a drop with no
     // quality of its own is QL 20.
     plain_weight: 60, drop_ql: "20",
+    // The sets of armour, whole with six pieces of one weight, any metal and
+    // any quality: what that gives.
+    sets: [
+        ("banded", 6, [(target: SwingSpeed, op: Pct("-3%"))]),
+        ("mail", 6, [(target: Defense, op: Add("3"))]),
+        ("plate", 6, [
+            (target: Armour(Crush), op: Add("4%")), (target: Armour(Slash), op: Add("4%")),
+            (target: Armour(Pierce), op: Add("4%")), (target: Armour(Bite), op: Add("4%")),
+            (target: Armour(Burn), op: Add("4%")), (target: Armour(Cold), op: Add("4%")),
+        ]),
+    ],
 ))])

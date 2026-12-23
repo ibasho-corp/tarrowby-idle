@@ -91,6 +91,8 @@ pub enum PageView {
     Kitchen(Box<KitchenView>),
     /// The character (ticket 0407).
     Character(CharacterView),
+    /// What the character wears and holds (ticket 0322).
+    Gear(GearView),
     /// The log.
     Log(LogView),
     /// The settings (ticket 0407), boxed as the combat page is.
@@ -99,6 +101,19 @@ pub enum PageView {
     Almanac(AlmanacView),
     /// Treasure caskets and the trail (ticket 0388), boxed as the combat page is.
     Treasure(Box<TreasureView>),
+}
+
+impl PageView {
+    /// The tabs of a page of work; none for any other.
+    pub fn tabs(&self) -> &[TabView] {
+        match self {
+            PageView::Cards(view) => &view.tabs,
+            PageView::Workbench(view) => &view.tabs,
+            PageView::Upgrade(view) => &view.tabs,
+            PageView::Kitchen(view) => &view.tabs,
+            _ => &[],
+        }
+    }
 }
 
 impl Default for PageView {
@@ -120,6 +135,7 @@ macro_rules! empty_views {
 }
 
 pub use crate::pages::cards::CardsView;
+pub use crate::pages::gear::GearView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::treasure::TreasureView;
 use crate::pages::upgrade::UpgradeView;
@@ -239,6 +255,10 @@ pub struct TabView {
     pub label: String,
     /// Whether it is the tab shown.
     pub current: bool,
+    /// Nothing on it is open and what opens it is another trade: it isn't
+    /// drawn, but keeps its place among the others.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 /// What the pointer is over: a hit's widget and item
@@ -281,7 +301,11 @@ impl ShellView {
     pub fn rows_are_tall(&self) -> bool {
         matches!(
             self.page,
-            PageView::Cards(_) | PageView::Bank(_) | PageView::Shop(_) | PageView::Kitchen(_)
+            PageView::Cards(_)
+                | PageView::Bank(_)
+                | PageView::Shop(_)
+                | PageView::Kitchen(_)
+                | PageView::Gear(_)
         )
     }
 }

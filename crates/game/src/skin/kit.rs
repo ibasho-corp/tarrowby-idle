@@ -1101,6 +1101,10 @@ impl<'a> Kit<'a> {
     ) -> i32 {
         let mut at = x;
         for (item, (label, current)) in (0..).zip(tabs) {
+            // A closed tab has no words, and keeps its number.
+            if label.is_empty() {
+                continue;
+            }
             let w = self.button_width(label) + S2;
             if at + w > right {
                 break;

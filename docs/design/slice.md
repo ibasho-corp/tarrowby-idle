@@ -16,7 +16,9 @@ it from end to end.
 | Cook from 703 recipes: hot food, baking, drinks, dairy and the mill | Cooking |
 | Find 623 of them by trying ingredients, with free hints | Cooking, *Discover* |
 | Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Pantry |
-| Smelt three metals; smith nails, tool heads and a sword blade; fit heads and blades to shafts and handles | Smithing |
+| Smelt ten metals and mix thirteen more; smith nails, tool heads and a sword blade; fit heads and blades to shafts and handles | Smithing |
+| Forge fourteen weapons, eighteen pieces of armour and three shields in up to five metals; set stones in rings and necklaces; make locks and strongboxes | Smithing |
+| Wear armour and jewelry, and see what it all comes to | Gear |
 | Saw planks, carve handles and shafts, nail crates (Carpentry 5) and shields (6) together | Carpentry |
 | See the quality of everything made, and what sets it | every card and recipe |
 | Search, sort by tab, lock and sell what is held | Bank, Pantry |
@@ -30,6 +32,6 @@ it from end to end.
 | Save, quit and go on later; the game saves by itself every twenty seconds | Menu, the title |
 | Upgrade a tool, a weapon or a shield, a worn one back to its best first; or have it kept up as they work | Smithing and Carpentry, *Upgrade*; Tools and Arms; the Bank |
 
-Not in it: armour, falling in a fight (the
+Not in it: falling in a fight (the
 character flees first), work orders, and every other skill of the
 [roster](roster.md).

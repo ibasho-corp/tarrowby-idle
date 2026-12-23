@@ -112,8 +112,9 @@ result = 60%-100% of target, the low end rising with Familiarity
 ## 5. Upgrading
 
 Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
-on Smithing and Carpentry, from skill 5. It works on the tools, weapons and
-shields those trades make, not on loose heads or crates. A worn thing gets back
+on Smithing and Carpentry, from skill 5. It works on the tools, weapons,
+shields, armour, jewelry and strongboxes those trades make, each by the skill
+that makes it, not on loose heads or crates. A worn thing gets back
 to its best there first, at any skill (§6); basic tools and stone ones do only
 that.
 
@@ -173,7 +174,8 @@ At skill 35, goods of quality 12 take 46 minutes for 30 → 50 and goods of
 quality 48 take 31.
 
 **It is no way to earn**: at any skill, what upgrading adds to a thing's price
-is at most a fifth of what forging nails earns in the same time (a test).
+is at most a fifth of what an hour of making at that level is worth, all it uses
+made too (`economy.md` §2; a test).
 
 Priests: whether they can upgrade is ticket 0004's question, still open.
 

@@ -1,0 +1,237 @@
+//! What a worn or held thing does, in facts (ticket 0322): one place says it
+//! for the bank's sheet, a recipe's and the Gear page.
+
+use rules::Sim;
+use rules::combat::swing::block_with;
+use rules::content::Content;
+use rules::content::kinds::creature::DmgKind;
+use rules::content::kinds::item::EquipDef;
+use rules::gear;
+use rules::ids::ItemId;
+use rules::mods::{Modifier, Op, Sel, Target};
+use rules::units::{Chance, Mult, Pts, Ql, apply_mults};
+
+use super::bank::Fact;
+use crate::fmt::Fmt;
+use crate::text::Text;
+
+/// The kinds of blow, as a sheet lists them, with their text keys.
+// check-text: not player text, text keys
+pub const KINDS: [(DmgKind, &str); 7] = [
+    (DmgKind::Slash, "gear.kind.slash"),
+    (DmgKind::Crush, "gear.kind.crush"),
+    (DmgKind::Pierce, "gear.kind.pierce"),
+    (DmgKind::Bite, "gear.kind.bite"),
+    (DmgKind::Burn, "gear.kind.burn"),
+    (DmgKind::Cold, "gear.kind.cold"),
+    (DmgKind::Venom, "gear.kind.venom"),
+];
+
+/// `share` ten-thousandths, without its sign (`4.5%`).
+pub fn percent(share: i64, fmt: &Fmt) -> String {
+    let ppb = share.unsigned_abs().saturating_mul(100_000);
+    fmt.chance(u32::try_from(ppb).unwrap_or(u32::MAX))
+}
+
+/// `share` ten-thousandths of a time, below 0 for a shorter one: `4% faster`.
+fn pace(share: i64, text: &Text<'_>, fmt: &Fmt) -> String {
+    // check-text: not player text, text keys
+    let key = if share <= 0 {
+        "gear.faster"
+    } else {
+        "gear.slower"
+    };
+    let by = percent(share, fmt);
+    text.ctx().text_with(key, &[("by", &by)])
+}
+
+/// What `target` changed by `op`, all of it added up, gives; none for what no
+/// sheet tells.
+pub fn gift(
+    content: &Content,
+    target: &Target,
+    op: Op,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<Fact> {
+    let by = match op {
+        Op::Add(by) => by,
+        Op::Pct(by) => i64::from(by),
+        Op::Block => return None,
+    };
+    let plus = |by: i64, value: String| format!("{}{value}", if by < 0 { "-" } else { "+" });
+    // Points to a tenth, whole ones without it.
+    let points = || {
+        let tenths = by.unsigned_abs() * 10 / u64::from(Pts::SCALE);
+        let (whole, tenth) = (tenths / 10, tenths % 10);
+        let part = (tenth > 0).then(|| format!("{}{tenth}", fmt.decimal()));
+        plus(by, format!("{whole}{}", part.unwrap_or_default()))
+    };
+    let share = || plus(by, percent(by, fmt));
+    // Parts per billion added to a chance.
+    let odds = || {
+        let ppb = u32::try_from(by.unsigned_abs()).unwrap_or(u32::MAX);
+        plus(by, fmt.chance(ppb))
+    };
+    // check-text: not a data name, text keys
+    let work = |sel: &Sel| match *sel {
+        Sel::Skill(skill) => text.get(&format!("skill.{}", content.skills.get(skill).id)),
+        Sel::Group(group) => text.get(&format!("group.{}", content.groups.get(group).id)),
+        Sel::All | Sel::Kind(_) => text.get("gear.all_work"),
+    };
+    let (label, value) = match target {
+        Target::Speed(sel) => (work(sel), pace(by, text, fmt)),
+        Target::Gain(_) => (text.get("gear.gain"), share()),
+        Target::Chance(_) => (text.get("gear.chance"), odds()),
+        Target::Accuracy => (text.get("gear.accuracy"), points()),
+        Target::Defense => (text.get("gear.defense"), points()),
+        Target::Damage => (text.get("gear.damage"), share()),
+        Target::Crit => (text.get("gear.crit"), odds()),
+        Target::Through => (text.get("gear.through"), percent(by, fmt)),
+        Target::SwingSpeed => (text.get("gear.swings"), pace(by, text, fmt)),
+        Target::Healing => (text.get("gear.healing"), pace(-by, text, fmt)),
+        Target::Shield => (text.get("combat.fact.blocks"), odds()),
+        _ => return None,
+    };
+    Some(Fact::new(label, value))
+}
+
+/// `mods` added up by what they change, in the order they first came.
+pub fn sum<'a>(mods: impl Iterator<Item = (&'a Modifier, i64)>) -> Vec<(Target, Op)> {
+    let mut all: Vec<(Target, Op)> = Vec::new();
+    for (m, times) in mods {
+        let op = match m.op {
+            Op::Add(by) => Op::Add(by.saturating_mul(times)),
+            Op::Pct(by) => {
+                let by = i64::from(by).saturating_mul(times);
+                Op::Pct(i32::try_from(by).unwrap_or(i32::MAX))
+            }
+            Op::Block => continue,
+        };
+        let had = all.iter_mut().find(|(target, _)| *target == m.target);
+        match (had.map(|(_, had)| had), op) {
+            (Some(Op::Add(had)), Op::Add(by)) => *had = had.saturating_add(by),
+            (Some(Op::Pct(had)), Op::Pct(by)) => *had = had.saturating_add(by),
+            _ => all.push((m.target.clone(), op)),
+        }
+    }
+    all
+}
+
+/// The part of every blow that lands where `equip` is worn.
+fn part(content: &Content, equip: &EquipDef) -> Mult {
+    let name = content.slots.name(equip.slot);
+    let part = gear::BODY.iter().find(|(slot, _)| *slot == name);
+    part.map_or(Mult::ZERO, |(_, part)| *part)
+}
+
+/// What a piece of armour takes off a blow of `kind` at quality `ql`, by
+/// itself, in ten-thousandths; 0 for what is no armour.
+pub fn takes(content: &Content, equip: &EquipDef, kind: DmgKind, ql: Ql) -> i64 {
+    let whole = equip.armour.as_ref();
+    let whole = whole.map_or(Mult::ZERO, |armour| gear::takes(armour, kind, ql));
+    let own = part(content, equip).apply(u64::from(whole.0));
+    i64::try_from(own).unwrap_or(i64::MAX)
+}
+
+/// The least and most wounds a hit of `item` deals at quality `ql`, before
+/// what the character and the foe make of it.
+pub fn deals(content: &Content, equip: &EquipDef, ql: Ql) -> Option<(u64, u64)> {
+    let weapon = equip.weapon.as_ref()?;
+    let by = [content.tuning.combat.ql_damage.at(i64::from(ql.0))];
+    let of = |ql: Ql| apply_mults(u64::from(ql.0), &by);
+    Some((of(weapon.damage.0), of(weapon.damage.1)))
+}
+
+/// How often a shield of `equip` at quality `ql` blocks, its own help in;
+/// none for what is no shield.
+pub fn blocks(sim: &Sim, equip: &EquipDef, ql: Ql) -> Option<Chance> {
+    let skill = equip.shield?;
+    let times = equip.counts.at(ql);
+    let helps = sum(equip.mods.iter().map(|m| (m, times)));
+    let more = helps.iter().find_map(|(target, op)| match (target, op) {
+        (Target::Shield, Op::Add(by)) => u32::try_from(*by).ok(),
+        _ => None,
+    });
+    let chance = block_with(&sim.content, &sim.world, skill, ql);
+    Some(Chance(chance.0.saturating_add(more.unwrap_or(0))).min(Chance::ONE))
+}
+
+/// What `item` of quality `ql` does while it is worn or held, the main thing
+/// first; nothing for what goes in no slot.
+// check-text: not a data name, text keys
+pub fn facts(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    let content = &sim.content;
+    let Some(equip) = &content.items.get(item).equip else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
+    if let (Some(weapon), Some(deals)) = (&equip.weapon, deals(content, equip, ql)) {
+        say("combat.fact.deals", super::combat::range(deals, text, fmt));
+        let swing = fmt.duration_steps(u64::from(weapon.swing));
+        say("combat.swing_label", swing);
+        let kind = KINDS.iter().find(|(kind, _)| *kind == weapon.kind);
+        if let Some((_, key)) = kind {
+            say("gear.hurts_by", text.get(key));
+        }
+        if weapon.two_handed {
+            say("gear.hands", text.get("gear.both_hands"));
+        }
+    }
+    if let Some(chance) = blocks(sim, equip, ql) {
+        say("combat.fact.blocks", fmt.chance(chance.0));
+    }
+    if let Some(armour) = &equip.armour {
+        let mut kinds: Vec<(i64, &str)> = KINDS
+            .iter()
+            .map(|&(kind, key)| (takes(content, equip, kind, ql), key))
+            .filter(|&(by, _)| by > 0)
+            .collect();
+        kinds.sort_by_key(|&(by, _)| -by);
+        // The small ones are told on the Gear page, all together.
+        for (by, key) in kinds.into_iter().take(4) {
+            let by = percent(by, fmt);
+            say(key, text.ctx().text_with("gear.less", &[("by", &by)]));
+        }
+        if let Some(set) = &armour.set {
+            say("gear.set", text.get(&format!("set.{set}")));
+        }
+    }
+    let times = equip.counts.at(ql);
+    let gifts = sum(equip.mods.iter().map(|m| (m, times)));
+    out.extend(
+        gifts
+            .iter()
+            .filter(|(target, _)| *target != Target::Shield)
+            .filter_map(|(target, op)| gift(content, target, *op, text, fmt)),
+    );
+    out
+}
+
+/// The first `most` of the same in one line (`Deals 1.4-3.7, Swing 2.7s`);
+/// none for what goes in no slot.
+pub fn line(
+    sim: &Sim,
+    item: ItemId,
+    ql: Ql,
+    most: usize,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let facts = facts(sim, item, ql, text, fmt);
+    let sep = text.get("combat.drop_sep");
+    // What comes to the same is said once: `Refining, Crafting 2% faster`.
+    let mut said: Vec<(String, &str)> = Vec::new();
+    for fact in facts.iter().take(most) {
+        match said.last_mut() {
+            Some((labels, value)) if *value == fact.value => {
+                *labels = format!("{labels}{sep}{}", fact.label);
+            }
+            _ => said.push((fact.label.clone(), &fact.value)),
+        }
+    }
+    let said = said.iter().map(|(label, value)| format!("{label} {value}"));
+    let said = said.collect::<Vec<_>>().join(&sep);
+    (!said.is_empty()).then_some(said)
+}

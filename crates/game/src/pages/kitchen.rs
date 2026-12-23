@@ -277,6 +277,7 @@ fn tab_view(text: &Text<'_>, current: bool) -> TabView {
         id: "discover".to_owned(),
         label: text.get("kitchen.tab"),
         current,
+        closed: false,
     }
 }
 
@@ -527,7 +528,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> KitchenView {
     let known = (tasted, &looked.wanted);
     let trays = trays(sim, &ui.bench.search, known, slots, text, &fmt);
     let (known, all) = kitchen::found(content, &sim.world, page);
-    let mut tabs = super::tab_views(page, &super::tabs(sim, page), usize::MAX, text);
+    let mut tabs = super::tab_views(sim, page, &super::tabs(sim, page), usize::MAX, text);
     tabs.push(tab_view(text, true));
     let off = |words: String| ButtonView {
         label: words,

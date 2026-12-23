@@ -58,6 +58,8 @@ pub enum PageLayout {
     Rock,
     /// Treasure caskets and the trail.
     Treasure,
+    /// What the character wears and holds.
+    Gear,
 }
 
 /// A page's tab as a content file writes it.

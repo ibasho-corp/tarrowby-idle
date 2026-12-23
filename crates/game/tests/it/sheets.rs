@@ -677,6 +677,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         .map(|(_, p)| p.id.clone())
         .collect();
     assert!(sheets.len() >= 2, "{sheets:?}");
+    let mut to_come = 0;
     for id in &sheets {
         open(&mut h, id);
         let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {
@@ -692,9 +693,14 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
             assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
         let left = def.hosts.len() - shown.len();
-        assert!(!shown.is_empty() && left > 0, "{id}");
+        assert!(!shown.is_empty(), "{id}");
+        // A skill for every weapon there is leaves nothing to come on Arms.
         let title = &view.next_title;
-        assert!(title.contains(&left.to_string()), "{id}: {title}");
+        assert!(
+            left == 0 || title.contains(&left.to_string()),
+            "{id}: {title}"
+        );
+        to_come += left;
         assert_eq!(view.next.len(), left.min(game::pages::NEXT), "{id}");
         assert!(view.next.iter().all(|s| !shown.contains(&s.id.as_str())));
         // The page names as many as it counts.
@@ -708,6 +714,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         assert!(view.detail.is_some(), "{id}");
         assert!(!view.held.is_empty(), "{id}: what is held for them");
     }
+    assert!(to_come > 0, "no sheet says what is to come");
     let id = open_layout(&mut h, PageLayout::Character);
     let PageView::Character(view) = the_shell(&h).view().page.clone() else {
         panic!("not the character page");

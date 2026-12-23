@@ -143,7 +143,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
-| `gear.rs` | `GearCmd` (`Wear`), slots, derived stats | 0205 (tools), 0219 (hands), T24 (armour) |
+| `gear.rs` | `GearCmd` (`Wear`, `TakeOff`), slots, armour, sets, two hands | 0205 (tools), 0219 (hands), T24 (armour) |
 | `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
 | `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
@@ -525,9 +525,9 @@ pub struct ItemDef {
     pub keeps_rarity_of: Option<ItemId>,  // a head or blade's rarity carries to the finished tool
 }
 pub struct ToolDef { pub kind: ToolKind, pub skill: Option<SkillId> /* the tool skill */ }
-pub struct EquipDef { pub slot: SlotId, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef>, pub shield: Option<SkillId> }
+pub struct EquipDef { pub slot: SlotId, pub also: Option<SlotId>, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef>, pub shield: Option<SkillId> }
 pub struct WeaponDef { pub skill: SkillId, pub damage: (Ql, Ql), pub kind: DmgKind, pub swing: u32 /* steps */ }
-pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult> }
+pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult>, pub slows: Mult, pub set: Option<String> }
 pub struct FoodDef { pub nutrition: Ql, pub complexity: u8, pub heal: Ql }
 
 pub enum ActionKind { Gather, Make, Improve, Enchant, Rest, Butcher, Build, Tend, Pray, Meditate, Practice }

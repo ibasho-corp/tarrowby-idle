@@ -29,7 +29,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::picks::{self, PickView};
-use super::{Place, item_name, refusal_text, source, toward};
+use super::{Place, gear_facts, item_name, refusal_text, source, toward};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
@@ -517,7 +517,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
         fmt: &fmt,
     };
     UpgradeView {
-        tabs: super::tab_views(page, &tabs, shown, text),
+        tabs: super::tab_views(sim, page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         things: things.iter().filter_map(row).collect(),
         empty: things.is_empty().then(|| text.get("upgrade.none")),
@@ -843,13 +843,15 @@ impl Maker<'_> {
             ];
             return ctx.text_with("upgrade.effect_weapon", &words);
         }
-        let Some(with) = equip.shield else {
-            return String::new();
-        };
         let blocks = |ql: Ql| {
-            let chance = rules::combat::swing::block_with(content, &sim.world, with, ql);
-            fmt.chance(chance.0)
+            let chance = gear_facts::blocks(sim, equip, ql);
+            chance.map_or_default(|chance| fmt.chance(chance.0))
         };
+        if equip.shield.is_none() {
+            let does = gear_facts::line(sim, held.item, goal, 2, text, fmt).unwrap_or_default();
+            let words = [("ql", &to as _), ("to", &does as _)];
+            return ctx.text_with("upgrade.effect_gear", &words);
+        }
         let words = [
             ("ql", &to as _),
             ("to", &blocks(goal) as _),
