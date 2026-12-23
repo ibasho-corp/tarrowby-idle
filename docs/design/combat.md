@@ -281,8 +281,8 @@ Built in ticket 0330.
 - The character butchers **between fights** and all through a rest, unless the
   switch on the Butchery page is off. A corpse with under a 25% chance waits for
   a better hand. **Butcher all** goes through every kind that waits.
-- A drop with no room is left behind and counted in the away report; the fight
-  goes on.
+- A drop with no room is left behind, which is said once, and the away report has
+  how many of each; the fight goes on.
 - Butchery shows in the menu from Fighting 2.
 
 ## 12. Later combat (Breadth phase)

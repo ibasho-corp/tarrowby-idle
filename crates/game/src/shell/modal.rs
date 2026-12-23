@@ -424,6 +424,7 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
 pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> AwayView {
     let finds = !report.veins.is_empty()
         || !report.no_room.is_empty()
+        || !report.left_behind.is_empty()
         || !report.caskets.is_empty()
         || report.trail_steps > 0;
     AwayView {
@@ -640,7 +641,6 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     for (n, key) in [
         (report.rests, "away.rests"),
         (report.bounties, "away.bounties"),
-        (report.left_behind, "away.left_behind"),
     ] {
         if n > 0 {
             summary.push(ctx.text_with(key, &[("n", &count(n.into()))]));
@@ -835,7 +835,19 @@ fn found_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec
             )
         })
     });
-    veins.chain(caskets).chain(steps).chain(left).collect()
+    let behind = report.left_behind.iter().map(|(&item, &n)| {
+        let def = content.items.get(item);
+        let name = text.get(&format!("item.{}", def.id));
+        spent_row(
+            fmt,
+            (&def.id, &def.icon),
+            name,
+            text.get("away.left_behind"),
+            n,
+        )
+    });
+    let found = veins.chain(caskets).chain(steps);
+    found.chain(left).chain(behind).collect()
 }
 
 /// A row of each project finished, then of each station that emptied, and of

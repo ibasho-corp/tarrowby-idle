@@ -874,6 +874,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::Rarity { item, .. }
         | Event::NotPassed { item }
         | Event::RareLeft { item, .. }
+        | Event::LeftBehind { item, .. }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
         | Event::CantRestore { item, .. }
@@ -1181,11 +1182,18 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     }
 }
 
-/// What a toast or the log says of `event`, if it is about luck or rare
-/// things.
+/// What a toast or the log says of `event`, if it is about luck, rare
+/// things or what was left behind.
 fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let item = |id| text.get(&format!("item.{}", sim.content.items.get(id).id));
     Some(match event {
+        Event::LeftBehind { item: id, .. } => {
+            let item = item_in_line(&sim.content, *id, text);
+            let words = text
+                .ctx()
+                .text_with("toast.left_behind", &[("item", &item)]);
+            Part::Gone(words)
+        }
         Event::Rarity {
             tier,
             item: id,

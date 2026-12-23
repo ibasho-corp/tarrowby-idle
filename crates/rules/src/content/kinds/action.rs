@@ -432,6 +432,14 @@ impl ActionDef {
     pub const fn only_finds(&self) -> bool {
         self.outputs.is_empty() && self.extra.is_some()
     }
+
+    /// Whether what it brings with no room is passed by, and it goes on while
+    /// anything it gives has some: gathering, but for ore, which waits in its
+    /// vein. A craft uses things up, so it stops, and a corpse waits.
+    #[must_use]
+    pub fn passes_by(&self) -> bool {
+        (self.kind == ActionKind::Gather && self.vein.is_none()) || self.only_finds()
+    }
 }
 
 /// The default spread of quality made: 60% to 100% of the target.

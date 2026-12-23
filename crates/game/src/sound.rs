@@ -541,7 +541,6 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Spawned { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
-            | CombatEvent::NoRoom
             | CombatEvent::BountyPaid { .. } => return None,
         },
         _ => return None,

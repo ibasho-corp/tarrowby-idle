@@ -57,7 +57,7 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
         content.actions.names.ids().filter(|a| f(*a)).collect()
     };
     let def = |a: ActionId| content.actions.get(a);
-    match rng.next_u32() % 9 {
+    match rng.next_u32() % 11 {
         0 | 1 => {
             let all = of(&|a| sim.check(&action(sim, a)).is_ok());
             Some(action(sim, pick(rng, &all)?))
@@ -111,6 +111,16 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
                 creature: None,
             }))
         }
+        // The bank is full to its last slot, or has room again.
+        8 | 9 => {
+            let used = sim.world.bank.used(&content);
+            sim.world.bank.slots = if sim.world.bank.slots == 400 {
+                used
+            } else {
+                400
+            };
+            None
+        }
         _ => Some(Command::Setting(SettingCmd::MineVeins(
             rng.next_u32().is_multiple_of(2),
         ))),
@@ -122,15 +132,12 @@ fn may_end(sim: &Sim, set: &Activity, why: &StopReason) -> bool {
     let Activity::Working(was) = set else {
         return true;
     };
-    let def = sim.content.actions.get(was.action);
     // Asked for once, or for as long as there is some of it to do.
     if work::is_errand(&sim.world, set) || was.target.is_some() || was.until == Until::Due {
         return true;
     }
-    // A find with no room ends work that only finds.
-    let full = def.only_finds() && *why == StopReason::BankFull;
     let can = work::again(sim, set).is_some_and(|c| sim.check(&c).is_ok());
-    *why != StopReason::UntilMet && (full || !can)
+    *why != StopReason::UntilMet && !can
 }
 
 #[test]

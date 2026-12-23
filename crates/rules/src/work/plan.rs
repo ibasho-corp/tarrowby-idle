@@ -4,7 +4,7 @@
 //! a card can never promise a chance, a time or a quality the rules don't
 //! roll.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bank_cmd;
 use crate::body;
@@ -242,9 +242,9 @@ impl Sim {
         let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
         let (lo, hi) = quality::range(aim, spread);
-        let more = plan.more_ql;
-        let ql = (lo.add_capped(more), hi.add_capped(more));
-        if !has_room(content, &world.bank, &takes, def, ql) {
+        let ql = (lo.add_capped(plan.more_ql), hi.add_capped(plan.more_ql));
+        let room = Room::of(content, &world.bank, &takes);
+        if !room.holds(def, ql) {
             missing.push(Refusal::BankFull);
         }
         if burns {
@@ -257,8 +257,8 @@ impl Sim {
                 // Of a full load, every unit comes out.
                 let units = projects::room_of(self, def);
                 let chance = if burns { Chance::ONE } else { plan.chance };
-                let made = made_per_hour_milli(content, def, chance, plan.steps);
-                let made = made.saturating_mul(units);
+                let made =
+                    made_per_hour_milli(&room, def, chance, (plan.steps, ql)).saturating_mul(units);
                 let more = mul_div(made, double.0.into(), Chance::ONE.0.into());
                 made.saturating_add(more)
             },
@@ -603,61 +603,95 @@ pub(crate) fn weighted(takes: &[Take]) -> Option<Ql> {
         .map(|q| Ql(u32::try_from(q).unwrap_or(u32::MAX)))
 }
 
-/// Whether a success's outputs fit in `bank` once `takes` are out of it: each new stack and each instance takes a slot. Every output
-/// counts at its most, whatever its chance, and a stack in both tiers its
-/// quality range reaches, so a completion never half-applies. Work that
-/// only finds needs room for one of the things it can find: which comes
-/// isn't known, and one with no room stops it then.
-fn has_room(content: &Content, bank: &Bank, takes: &[Take], def: &ActionDef, ql: (Ql, Ql)) -> bool {
-    // The slots the inputs free: stacks used up whole, and instances.
-    let mut spent: BTreeMap<StackKey, u64> = BTreeMap::new();
-    let mut freed = 0u64;
-    for take in takes {
-        match &take.from {
-            Source::Stack(key) => *spent.entry(*key).or_default() += u64::from(take.count),
-            Source::Instances(ids) => freed += ids.len() as u64,
-        }
-    }
-    spent.retain(|key, n| bank.stack(*key).is_some_and(|s| s.count <= *n && !s.locked));
-    let slotted = spent.keys().filter(|key| !content.in_pantry(key.item));
-    freed += slotted.count() as u64;
-    let no_slot = |key: StackKey| {
-        let kept = bank.stacks.contains_key(&key) && !spent.contains_key(&key);
-        kept || content.in_pantry(key.item)
-    };
-    let fits = |n: u64| n <= freed || bank.has_room_for_instances(content, n - freed);
-    let mut new_slots = 0u64;
-    let mut new_keys: Vec<StackKey> = Vec::new();
-    for out in &def.outputs {
-        if content.items.get(out.item).stack {
-            for q in [ql.0, ql.1] {
-                let key = StackKey {
-                    item: out.item,
-                    rarity: Rarity::Common,
-                    tier: bank.tier_of(out.item, q),
-                };
-                if !no_slot(key) && !new_keys.contains(&key) {
-                    new_keys.push(key);
-                    new_slots += 1;
-                }
+/// The room in a bank once an attempt's takes are out of it.
+struct Room<'a> {
+    content: &'a Content,
+    bank: &'a Bank,
+    /// The stacks used up whole.
+    spent: BTreeSet<StackKey>,
+    /// The slots that and the instances used up free.
+    freed: u64,
+}
+
+impl<'a> Room<'a> {
+    fn of(content: &'a Content, bank: &'a Bank, takes: &[Take]) -> Room<'a> {
+        let mut spent: BTreeMap<StackKey, u64> = BTreeMap::new();
+        let mut freed = 0u64;
+        for take in takes {
+            match &take.from {
+                Source::Stack(key) => *spent.entry(*key).or_default() += u64::from(take.count),
+                Source::Instances(ids) => freed += ids.len() as u64,
             }
-        } else {
-            new_slots = new_slots.saturating_add(u64::from(out.count.0.max(out.count.1)));
+        }
+        spent.retain(|key, n| bank.stack(*key).is_some_and(|s| s.count <= *n && !s.locked));
+        let slotted = spent.keys().filter(|key| !content.in_pantry(key.item));
+        freed += slotted.count() as u64;
+        Room {
+            content,
+            bank,
+            spent: spent.into_keys().collect(),
+            freed,
         }
     }
-    let finds = def.extra.filter(|_| def.only_finds());
-    let find_fits = finds.is_none_or(|table| {
-        let table = content.loot.get(table);
-        table.entries.iter().chain(&table.always).any(|row| {
+
+    /// Whether `n` more slots are free.
+    fn slots(&self, n: u64) -> bool {
+        let more = n.saturating_sub(self.freed);
+        self.bank.has_room_for_instances(self.content, more)
+    }
+
+    /// The stacks that `item` made in the range `ql` goes in and that need a
+    /// slot of their own.
+    fn new_keys(&self, item: ItemId, ql: (Ql, Ql)) -> Vec<StackKey> {
+        let mut keys = Vec::new();
+        for ql in [ql.0, ql.1] {
             let key = StackKey {
-                item: row.item,
+                item,
                 rarity: Rarity::Common,
-                tier: bank.tier_of(row.item, ql.1),
+                tier: self.bank.tier_of(item, ql),
             };
-            content.items.get(row.item).stack && no_slot(key)
-        }) || fits(1)
-    });
-    fits(new_slots) && find_fits
+            let kept = self.bank.stacks.contains_key(&key) && !self.spent.contains(&key);
+            if !kept && !self.content.in_pantry(item) && !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+
+    /// Whether some of `item`, at least `least` of it, can come in: in a stack of
+    /// either tier.
+    fn takes(&self, item: ItemId, least: u32, ql: (Ql, Ql)) -> bool {
+        if !self.content.items.get(item).stack {
+            return self.slots(least.max(1).into());
+        }
+        let tiers = [ql.0, ql.1].map(|q| self.bank.tier_of(item, q));
+        let tiers = if tiers[0] == tiers[1] { 1 } else { 2 };
+        self.new_keys(item, ql).len() < tiers || self.slots(1)
+    }
+
+    /// Whether what a success of `def` brings in the range `ql` fits. Every output
+    /// counts at its most, whatever its chance, and a stack in both tiers its
+    /// quality range reaches, so a completion never half-applies. Work that passes
+    /// things by ([`ActionDef::passes_by`]) needs room for one of all it can give.
+    fn holds(&self, def: &ActionDef, ql: (Ql, Ql)) -> bool {
+        if def.passes_by() {
+            let mut outs = def.outputs.iter();
+            let table = def.extra.map(|table| self.content.loot.get(table));
+            let mut rows = table
+                .into_iter()
+                .flat_map(|t| t.entries.iter().chain(&t.always));
+            return outs.any(|out| self.takes(out.item, out.count.0, ql))
+                || rows.any(|row| self.takes(row.item, row.count.0, row.ql.unwrap_or(ql)));
+        }
+        let new = def.outputs.iter().map(|out| {
+            if self.content.items.get(out.item).stack {
+                self.new_keys(out.item, ql).len() as u64
+            } else {
+                out.count.0.max(out.count.1).into()
+            }
+        });
+        self.slots(new.fold(0, u64::saturating_add))
+    }
 }
 
 /// The skill expected per hour: the expected gain of an attempt
@@ -672,18 +706,29 @@ pub(crate) fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) ->
 
 /// The outputs expected per hour, times 1,000: over every output, the
 /// chance of success times its own chance times its average count, times
-/// attempts per hour. Work that only finds counts its finds.
-fn made_per_hour_milli(content: &Content, def: &ActionDef, chance: Chance, steps: u32) -> u64 {
+/// attempts per hour. Work that only finds counts its finds. What has no `room`
+/// and is passed by doesn't count, unless nothing has.
+fn made_per_hour_milli(
+    room: &Room<'_>,
+    def: &ActionDef,
+    chance: Chance,
+    (steps, ql): (u32, (Ql, Ql)),
+) -> u64 {
     let one = u128::from(Chance::ONE.0);
     let c = u128::from(chance.0);
+    let all = !def.passes_by() || !room.holds(def, ql);
     let twice_units: u128 = def
         .outputs
         .iter()
+        .filter(|o| all || room.takes(o.item, o.count.0, ql))
         .map(|o| u128::from(o.chance.0) * (u128::from(o.count.0) + u128::from(o.count.1)))
         .sum();
     if let (true, Some(table)) = (def.only_finds(), def.extra) {
-        let each = u128::from(loot::average_milli(content.loot.get(table)));
-        let milli = c * each * HOUR / (one * u128::from(steps.max(1)));
+        let table = room.content.loot.get(table);
+        let each = loot::average_milli(table, |row| {
+            all || room.takes(row.item, row.count.0, row.ql.unwrap_or(ql))
+        });
+        let milli = c * u128::from(each) * HOUR / (one * u128::from(steps.max(1)));
         return u64::try_from(milli).unwrap_or(u64::MAX);
     }
     let milli = c * twice_units * HOUR * 1_000 / (2 * one * one * u128::from(steps.max(1)));

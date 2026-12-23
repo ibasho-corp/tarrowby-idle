@@ -250,7 +250,14 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
     let events = advance(&mut sim, 2 * HOUR);
     assert!(sim.world.stats.kills > 50);
-    assert_eq!(count(&events, |c| matches!(c, CombatEvent::NoRoom)), 0);
+    let left = |events: &[Event]| -> u64 {
+        let counts = events.iter().map(|e| match e {
+            Event::LeftBehind { count, .. } => *count,
+            _ => 0,
+        });
+        counts.sum()
+    };
+    assert_eq!(left(&events), 0);
     // Venison is no pantry food here: no room to cut, so they wait.
     assert!(
         held(&sim, "corpse_hare") > 20,
@@ -264,7 +271,7 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
     });
     sim.apply(&edge).unwrap();
     let events = advance(&mut sim, 2 * HOUR);
-    assert!(count(&events, |c| matches!(c, CombatEvent::NoRoom)) > 0);
+    assert!(left(&events) > 0);
     assert_eq!(held(&sim, "log_birch"), 0);
     assert!(matches!(sim.world.activity, Activity::Fighting(_)));
 }

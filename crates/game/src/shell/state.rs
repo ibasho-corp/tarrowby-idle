@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rules::ItemId;
 use rules::away::AwayReport;
 use rules::event::StopReason;
 
@@ -85,6 +86,9 @@ pub struct UiState {
     pub notice: Option<Notice>,
     /// Why the work stopped by itself, until something runs again.
     pub stopped: Option<StopReason>,
+    /// What was left behind for want of room, told already: news again once
+    /// some of it came in.
+    pub left_behind: BTreeSet<ItemId>,
     /// What is said in a box once nothing else is open.
     pub later: Option<String>,
     /// Another window has the game: this one holds still.
@@ -132,6 +136,7 @@ impl UiState {
             place: None,
             notice: None,
             stopped: None,
+            left_behind: BTreeSet::new(),
             later: None,
             elsewhere: false,
             opened: None,

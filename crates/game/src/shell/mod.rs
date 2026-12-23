@@ -33,6 +33,7 @@ pub mod scroll;
 pub mod state;
 pub mod toasts;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rules::away::AwayReport;
@@ -41,7 +42,7 @@ use rules::combat::CombatEvent;
 use rules::event::StopReason;
 use rules::state::Activity;
 use rules::units::Pts;
-use rules::{Command, Content, Event, Refusal};
+use rules::{Command, Content, Event, ItemId, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::player_files::Folder;
@@ -684,6 +685,7 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
+        let events = &told_once(&mut ui.left_behind, events)[..];
         let once = |e: &Event| matches!(e, Event::Learned { .. } | Event::Restored { .. });
         let learned = events.iter().any(once);
         for event in events {
@@ -979,4 +981,17 @@ impl Screen<Data> for Shell {
     fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
         Some(self)
     }
+}
+/// `events` without what was left behind for want of room that is `told`
+/// already. It is news again once some of it came in.
+fn told_once(told: &mut BTreeSet<ItemId>, events: &[Event]) -> Vec<Event> {
+    let news = events.iter().filter(|event| match event {
+        Event::LeftBehind { item, .. } => told.insert(*item),
+        Event::Got { key, .. } => {
+            told.remove(&key.item);
+            true
+        }
+        _ => true,
+    });
+    news.cloned().collect()
 }

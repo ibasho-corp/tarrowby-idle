@@ -117,9 +117,9 @@ pub struct AwayReport {
     /// Bounties paid.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub bounties: u32,
-    /// The kills that left a drop behind, for want of room.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub left_behind: u32,
+    /// What was left behind for want of room, and how many.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_behind: BTreeMap<ItemId, u64>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
     /// What they were, the best [`AwayReport::FINDS`] of them, as they came.
@@ -229,8 +229,9 @@ impl Sink for AwayReport {
             Event::Combat(CombatEvent::BountyPaid { .. }) => {
                 self.bounties = self.bounties.saturating_add(1);
             }
-            Event::Combat(CombatEvent::NoRoom) => {
-                self.left_behind = self.left_behind.saturating_add(1);
+            Event::LeftBehind { item, count } => {
+                let n = self.left_behind.entry(item).or_default();
+                *n = n.saturating_add(count);
             }
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
@@ -381,6 +382,10 @@ impl AwayReport {
             let have = self.restored.entry(id).or_default();
             *have = Ql(have.0.saturating_add(back.0));
         }
+        for (item, n) in next.left_behind {
+            let have = self.left_behind.entry(item).or_default();
+            *have = have.saturating_add(n);
+        }
         for (item, n) in next.eaten {
             let have = self.eaten.entry(item).or_default();
             *have = have.saturating_add(n);
@@ -393,7 +398,6 @@ impl AwayReport {
         for (count, more) in [
             (&mut self.rests, next.rests),
             (&mut self.bounties, next.bounties),
-            (&mut self.left_behind, next.left_behind),
             (&mut self.trail_steps, next.trail_steps),
         ] {
             *count = count.saturating_add(more);

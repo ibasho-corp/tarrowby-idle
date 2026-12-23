@@ -2,12 +2,14 @@
 //! the modal of a find, the list of what it goes in, the workbench's trays,
 //! and what an away report says of it.
 
+use game::fmt::Fmt;
 use game::pages::workbench::RecipeDetail;
 use game::shell::Shell;
 use game::shell::finds::{Found, STAYS, hit};
 use game::shell::modal;
 use game::skin::widget;
-use game::view::overlay::{FindView, UsesView};
+use game::text::Text;
+use game::view::overlay::{FindView, ToastKind, UsesView};
 use game::view::sidebar::RowKind;
 use game::view::{ModalBody, PageView, ShellView};
 use rules::rarity::How;
@@ -328,4 +330,51 @@ fn what_was_found_away_leads_the_report_and_no_card_follows() {
     };
     let lines = log.rows.iter().filter(|r| r.text == words).count();
     assert_eq!(lines, 1, "{log:?}");
+}
+
+/// What has no room is left behind and the walk goes on: it is said once for each
+/// thing, and again only after some of it came in.
+#[test]
+fn what_is_left_behind_is_said_once() {
+    let mut h = in_the_world();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let sim = &mut shell.session_mut().sim;
+    sim.world.skills.fill(rules::Pts::points(50));
+    let content = sim.content.clone();
+    sim.world.bank.slots = sim.world.bank.used(&content);
+    let keeps = |action: &rules::content::kinds::action::ActionDef| {
+        let table = action.extra.map(|t| content.loot.get(t));
+        let mut rows = table.into_iter().flat_map(|t| &t.entries);
+        rows.any(|row| !content.in_pantry(row.item) && sim.world.bank.plain(row.item) == 0)
+    };
+    let mut walks = content.actions.iter().filter(|(id, def)| {
+        let plan = sim.plan(*id, None);
+        def.only_finds() && keeps(def) && plan.is_ok_and(|p| p.missing.is_empty())
+    });
+    // Only the private content has a walk that brings food too.
+    let Some((action, _)) = walks.next() else {
+        return;
+    };
+    let start = rules::Command::Start {
+        action,
+        target: None,
+        until: rules::state::Until::Forever,
+    };
+    shell.session_mut().apply(&start).unwrap();
+    for _ in 0..4 {
+        h.steps(1_500);
+    }
+    let shell = h.screen::<Shell>().unwrap();
+    assert_eq!(shell.session().sim.world.activity.action(), Some(action));
+    let text = Text::over(h.ctx(), &content.text);
+    let rows = shell
+        .ui()
+        .toasts
+        .log_rows(&[ToastKind::Stopped], &text, &Fmt::of(h.ctx()));
+    let mut told: Vec<_> = rows.iter().map(|row| row.text.clone()).collect();
+    told.retain(|words| words.ends_with(": left behind"));
+    let all = told.len();
+    told.sort();
+    told.dedup();
+    assert!(all > 0 && all == told.len(), "{rows:?}");
 }

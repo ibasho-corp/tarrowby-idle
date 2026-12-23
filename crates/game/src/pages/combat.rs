@@ -582,11 +582,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 line.drop(*item, 1, *ql, now);
             }
             // They come between a kill's drops.
-            Event::Combat(
-                CombatEvent::NoRoom
-                | CombatEvent::BountyPaid { .. }
-                | CombatEvent::BeastOpened { .. },
-            ) => {}
+            Event::Combat(CombatEvent::BountyPaid { .. } | CombatEvent::BeastOpened { .. }) => {}
             Event::Medicine(MedicineEvent::Used { item, heals, .. }) => {
                 // One used out of a fight is no part of it.
                 if fight_of(&sim.world.activity).is_some() {

@@ -18,7 +18,7 @@ use crate::event::{Event, Sink};
 use crate::ids::{ItemId, LootId};
 use crate::luck::{LOOT_DRAWS_PER_ROLL, draws, pick_weighted, span};
 use crate::records;
-use crate::state::{Instance, Rarity, World};
+use crate::state::{Instance, Rarity, StackKey, World};
 use crate::units::{Chance, Mult, Ql, mul_div};
 
 /// One drop: an item, how many, at what quality.
@@ -150,10 +150,13 @@ pub fn job_chance(content: &Content, def: &ActionDef, chance: Chance) -> Chance 
     })
 }
 
-/// The units `table` gives on average, times 1,000.
-#[must_use]
-pub fn average_milli(table: &LootDef) -> u64 {
-    let units = |r: &LootRow| (u64::from(r.count.0) + u64::from(r.count.1)) * 500;
+/// The units `table` gives on average, times 1,000, of the rows that `fits` says
+/// have room.
+pub fn average_milli(table: &LootDef, fits: impl Fn(&LootRow) -> bool) -> u64 {
+    let units = |r: &LootRow| {
+        let units = (u64::from(r.count.0) + u64::from(r.count.1)) * 500;
+        if fits(r) { units } else { 0 }
+    };
     let rows = table.entries.iter();
     let total = rows.fold(u64::from(table.nothing), |sum, r| sum + u64::from(r.weight));
     let drawn: u64 = table
@@ -176,10 +179,10 @@ pub fn roll(
     loot: LootId,
     with: (Mult, Ql),
     sink: &mut dyn Sink,
-) -> bool {
+) {
     let (bonus, ql) = with;
     let drops = rolled(content, world, loot, bonus, (ql, ql));
-    bring(content, world, drops, false, sink)
+    bring(content, world, drops, false, sink);
 }
 
 /// What table `loot` gives now, still to be brought in.
@@ -197,8 +200,22 @@ pub(crate) fn rolled(
     drops_between(table, bonus, ql, &rolls)
 }
 
-/// Puts `drops` in the bank (`Got` for stacks, `Made` for instances). `false`
-/// when one had no room: it is not given. One that doesn't stack comes in room
+/// Whether the bank has room for all of `drop`.
+pub(crate) fn has_room(content: &Content, world: &World, drop: &Drop) -> bool {
+    let bank = &world.bank;
+    if !content.items.get(drop.item).stack {
+        return bank.has_room_for_instances(content, drop.count);
+    }
+    let key = StackKey {
+        item: drop.item,
+        rarity: Rarity::Common,
+        tier: bank.tier_of(drop.item, drop.ql),
+    };
+    bank.has_room_for(content, key)
+}
+
+/// Puts `drops` in the bank (`Got` for stacks, `Made` for instances). One with
+/// no room is `LeftBehind`, and the others come in. One that doesn't stack comes in room
 /// or not, and locked, where it is `kept`: a great beast's trophy, which is
 /// never left behind or sold unasked.
 pub(crate) fn bring(
@@ -207,19 +224,15 @@ pub(crate) fn bring(
     drops: Vec<Drop>,
     kept: bool,
     sink: &mut dyn Sink,
-) -> bool {
-    let mut room = true;
+) {
     for drop in drops {
+        let trophy = kept && !content.items.get(drop.item).stack;
+        if !trophy && !has_room(content, world, &drop) {
+            let Drop { item, count, .. } = drop;
+            sink.push(Event::LeftBehind { item, count });
+            continue;
+        }
         if content.items.get(drop.item).stack {
-            let key = crate::state::StackKey {
-                item: drop.item,
-                rarity: Rarity::Common,
-                tier: world.bank.tier_of(drop.item, drop.ql),
-            };
-            if !world.bank.has_room_for(content, key) {
-                room = false;
-                continue;
-            }
             let key = world
                 .bank
                 .put(drop.item, Rarity::Common, drop.count, drop.ql);
@@ -231,10 +244,6 @@ pub(crate) fn bring(
                 ql: drop.ql,
             });
         } else {
-            if !kept && !world.bank.has_room_for_instances(content, drop.count) {
-                room = false;
-                continue;
-            }
             for _ in 0..drop.count {
                 let instance = world.new_instance();
                 let mut thing = Instance::new(drop.item, drop.ql);
@@ -250,5 +259,4 @@ pub(crate) fn bring(
             }
         }
     }
-    room
 }

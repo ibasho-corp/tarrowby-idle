@@ -59,3 +59,7 @@ work to come (0430).
   save reads without them.
 - "Out of" is one phrase now, for one item or any of a kind ("out of bait").
 - `cheat_away_3d` shows a gap far past the limit in the gallery.
+- Changed 2026-12-23 (demo 15): gathering, a walk or a cast with no room for one
+  find leaves it behind and goes on; it stops only when nothing it gives has
+  room. Said once on screen and in the log. The report lists how many of each thing were
+  left, also by a fight, in place of how many kills left some (`rules/tests/finds.rs`).

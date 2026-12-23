@@ -495,9 +495,9 @@ pub struct ReportDto {
     /// Bounties paid.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub bounties: u32,
-    /// Drops left behind.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub left: u32,
+    /// What was left behind for want of room, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_behind: BTreeMap<String, u64>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
     /// What they were.
@@ -1743,7 +1743,11 @@ impl SavePart for AwayReport {
             deaths: self.deaths,
             rests: self.rests,
             bounties: self.bounties,
-            left: self.left_behind,
+            left_behind: self
+                .left_behind
+                .iter()
+                .map(|(i, n)| (item(*i), *n))
+                .collect(),
             rarities: self.rarities.to_vec(),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
             coins: self.coins,
@@ -1778,7 +1782,6 @@ impl SavePart for AwayReport {
             deaths: dto.deaths,
             rests: dto.rests,
             bounties: dto.bounties,
-            left_behind: dto.left,
             coins: dto.coins,
             trail_steps: dto.trail_steps,
             from: Steps(dto.from),
@@ -1835,6 +1838,7 @@ impl SavePart for AwayReport {
             }
         }
         report.veins = known(dto.veins, |name| load.action(name));
+        report.left_behind = known(dto.left_behind, |name| load.item(name));
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
         report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
         for (name, n) in dto.kills {

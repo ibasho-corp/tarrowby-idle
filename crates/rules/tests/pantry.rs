@@ -106,18 +106,20 @@ fn gathering_and_cooking_food_go_on_with_a_full_bank() {
 }
 
 #[test]
-fn a_walk_with_a_full_bank_stops_at_a_twig_and_never_at_a_herb() {
+fn a_walk_with_a_full_bank_leaves_the_twigs_and_brings_the_herbs() {
     let mut sim = full();
     let events = work(&mut sim, "forage", 999).unwrap();
-    assert_eq!(stopped(&events), Some(&StopReason::BankFull));
+    assert_eq!(stopped(&events), Some(&StopReason::UntilMet));
+    let left = |e: &&Event| matches!(e, Event::LeftBehind { .. });
+    assert!(events.iter().filter(left).count() > 100);
     let found = held(&sim, "thyme");
-    assert!(found > 0, "{events:?}");
+    assert!(found > 500, "{found}");
     assert_eq!(held(&sim, "twig"), 0);
-    // With a stack of twigs to add to, nothing stops it.
+    // With a stack of twigs to add to, none is left.
     let (twig, content) = (item(&sim, "twig"), sim.content.clone());
     sim.world.grant(&content, twig, 1, QL);
     let events = work(&mut sim, "forage", 200).unwrap();
-    assert_eq!(stopped(&events), Some(&StopReason::UntilMet));
+    assert_eq!(events.iter().filter(left).count(), 0);
     assert_eq!(held(&sim, "thyme") + held(&sim, "twig"), found + 201);
 }
 
@@ -164,7 +166,7 @@ fn a_fight_with_a_full_bank_leaves_behind_only_what_the_bank_keeps() {
         for _ in 0..600 {
             events.extend(sim.apply(&Command::Advance { steps: 60 }).unwrap());
         }
-        let left = |e: &&Event| matches!(e, Event::Combat(rules::combat::CombatEvent::NoRoom));
+        let left = |e: &&Event| matches!(e, Event::LeftBehind { .. });
         assert_eq!(stopped(&events), None);
         (held(&sim, "salt"), events.iter().filter(left).count())
     };
