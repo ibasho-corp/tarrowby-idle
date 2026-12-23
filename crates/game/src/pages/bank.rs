@@ -34,13 +34,13 @@ use rules::gear::GearCmd;
 use rules::improve;
 use rules::state::{Pick, Rarity, StackKey};
 use rules::units::{Band, Ql};
-use rules::{Command, Holding, ItemId, Sim};
+use rules::{Command, Holding, ItemId, Sim, wardrobe};
 use serde::Serialize;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
-use super::search::{CLEAR_SEARCH, SEARCH_W, SearchBox};
+use super::search::{CLEAR_SEARCH, SearchBox};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
 use crate::shell::layout::Region;
@@ -58,16 +58,19 @@ pub const SLOT_H: i32 = 5;
 /// The width of the sheet beside the grid, in pixels.
 pub const SHEET_W: i32 = 332;
 
+/// How wide the search is, beside five tabs.
+const SEARCH: i32 = 148;
+
 /// The bank's tabs' ids, in order: everything, then by the kind of item.
 // check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
 pub const TABS: [&str; 4] = ["all", "materials", "tools", "gear"];
 /// The pantry's; `dish` and `drink` are the tags of what is in them too.
 // check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
-pub const PANTRY_TABS: [&str; 4] = ["all", "dish", "drink", "ingredients"];
+pub const PANTRY_TABS: [&str; 5] = ["all", "dish", "drink", "ingredients", "corpse"];
 
 /// The tabs of the bank, or of the pantry.
-const fn tabs(pantry: bool) -> [&'static str; 4] {
-    if pantry { PANTRY_TABS } else { TABS }
+const fn tabs(pantry: bool) -> &'static [&'static str] {
+    if pantry { &PANTRY_TABS } else { &TABS }
 }
 
 /// The `BUTTON` hit of the search box; the detail pane's buttons are
@@ -449,7 +452,7 @@ impl BankLayout {
         let x = p.x + MARGIN;
         let w = (sheet.x - GAP - x).max(0);
         let drawer = Rect::new(x, top + TAB + 2, w, foot - top - TAB - 2);
-        let search_w = SEARCH_W.min(w);
+        let search_w = SEARCH.min(w);
         // The trays start on a cell, inside the drawer's frame.
         let left = (drawer.x + S3) / cw;
         let first = (drawer.y + GAP) / ch;
@@ -499,7 +502,8 @@ fn tab_of(content: &Content, item: ItemId) -> u8 {
         let named = PANTRY_TABS.iter().position(tagged);
         return named.and_then(|n| u8::try_from(n).ok()).unwrap_or(3);
     }
-    if def.tool.is_some() {
+    // Work clothes are used at work, as tools are.
+    if def.tool.is_some() || wardrobe::is_for_work(content, item) {
         2
     } else if def.equip.is_some() {
         3
@@ -659,10 +663,12 @@ fn shown_tabs(content: &Content, pantry: bool) -> Vec<u8> {
 // check-text: not player text, text keys
 fn kind_key(content: &Content, item: ItemId) -> &'static str {
     match (content.in_pantry(item), tab_of(content, item)) {
+        (false, 2) if wardrobe::is_for_work(content, item) => "bank.kind.clothes",
         (false, 2) => "bank.kind.tool",
         (false, 3) => "bank.kind.gear",
         (true, 1) => "bank.kind.dish",
         (true, 2) => "bank.kind.drink",
+        (true, 4) => "bank.kind.corpse",
         (true, _) => "bank.kind.ingredient",
         _ => "bank.kind.material",
     }
@@ -851,7 +857,7 @@ fn ledger(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> LedgerView {
-    let mut counts = [0_usize; 4];
+    let mut counts = vec![0_usize; tabs(pantry).len()];
     for h in all {
         counts[usize::from(tab_of(&sim.content, h.item))] += 1;
     }
@@ -1189,7 +1195,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
     }
-    out.extend(super::gear_facts::facts(sim, h.item, h.ql, text, fmt));
+    out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));

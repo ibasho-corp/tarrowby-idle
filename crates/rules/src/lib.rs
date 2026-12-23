@@ -57,6 +57,7 @@ pub mod shop;
 pub mod tales;
 pub mod tracks;
 pub mod veins;
+pub mod wardrobe;
 pub mod work;
 
 pub mod bots;

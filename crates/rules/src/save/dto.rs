@@ -469,6 +469,9 @@ pub struct ReportDto {
     /// When the last meal was over with nothing next to eat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meal_over: Option<u64>,
+    /// When the medicine bag ran out, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ran_out: BTreeMap<String, u64>,
     /// Kills, by creature id.
     pub kills: BTreeMap<String, u32>,
     /// Deaths.
@@ -840,6 +843,7 @@ impl WorldDto {
                 self.records.kills.entry(id.to_owned()).or_insert(n);
                 true
             }),
+            "medicine_pick" | "medicine_on" => medicine::adopt(&mut self.medicine, kind, id, text),
             _ => {
                 veins::adopt(&mut self.veins, kind, id, text)
                     || projects::adopt(&mut self.projects, kind, id, text)
@@ -1140,6 +1144,14 @@ impl SavePart for Bank {
                 load.orphan(format!("instance:{}", i.id), &i);
                 continue;
             };
+            if load.content.items.get(item).stack {
+                // It stacks since the save was written.
+                let key = bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
+                if let Some(stack) = bank.stacks.get_mut(&key) {
+                    stack.locked |= i.locked;
+                }
+                continue;
+            }
             let mut enchants = BTreeMap::new();
             for (name, power) in std::mem::take(&mut i.enchants) {
                 match load.content.enchants.names.get(&name) {
@@ -1574,6 +1586,11 @@ impl SavePart for AwayReport {
                 .iter()
                 .map(|(i, tag)| (item(*i), content.tags.name(*tag).to_owned()))
                 .collect(),
+            ran_out: self
+                .ran_out
+                .iter()
+                .map(|(&i, at)| (item(i), at.0))
+                .collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
             meal_over: self.meal_over.map(|at| at.0),
             kills: self
@@ -1664,6 +1681,11 @@ impl SavePart for AwayReport {
             .into_iter()
             .map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))))
             .collect();
+        for (name, at) in dto.ran_out {
+            if let Some(id) = load.item(&name) {
+                report.ran_out.insert(id, Steps(at));
+            }
+        }
         let restored = dto.restored.into_iter();
         report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
         for (name, tag) in dto.cant_restore {

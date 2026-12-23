@@ -76,6 +76,12 @@ pub enum Motion {
     Throw,
     /// A hammer drives a chisel into stone.
     Chisel,
+    /// A needle sews.
+    Sew,
+    /// Strands wind round each other.
+    Twist,
+    /// Something is ground in a mortar.
+    Stir,
 }
 
 impl Motion {
@@ -90,11 +96,12 @@ impl Motion {
         match id {
             "heat" | "temper" | "fire" => Motion::Heat,
             "file" => Motion::File,
-            "quench" => Motion::Quench,
-            "polish" | "sand" | "oil" | "smooth" => Motion::Rub,
+            "quench" | "steam" => Motion::Quench,
+            "polish" | "sand" | "oil" | "smooth" | "press" | "burnish" => Motion::Rub,
             "trim" => Motion::Saw,
+            "scrape" | "pare" => Motion::Carve,
+            "darn" | "hem" | "stitch" => Motion::Sew,
             "pin" => Motion::Nail,
-            "pare" => Motion::Carve,
             // `patch`, and the steps of a trade still to come.
             _ => Motion::Fit,
         }
@@ -123,6 +130,11 @@ impl Motion {
             (_, "frying_pan") => Motion::Pan,
             (_, "cooking_pot") => Motion::Pot,
             (_, "quern") => Motion::Mill,
+            (_, "needle") => Motion::Sew,
+            (_, "spindle" | "loom") | ("rope", _) => Motion::Twist,
+            (_, "mortar") => Motion::Stir,
+            ("substances" | "first_aid" | "healing", _) => Motion::Rub,
+            ("pits" | "jars", _) => Motion::Fit,
             (_, "saw") => Motion::Saw,
             ("beverages", _) => Motion::Pour,
             ("corpses", _) | ("hot_food", "carving_knife") => Motion::Chop,

@@ -625,7 +625,12 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     used.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
     let used = used.into_iter().map(|(of, n)| {
         let (id, icon, name) = item(of);
-        spent(id, icon, name, "away.used", n)
+        let mut row = spent(id, icon, name, "away.used", n);
+        if let Some(at) = report.ran_out.get(&of) {
+            let after = fmt.duration_steps(at.0);
+            row.value = ctx.text_with("away.ran_out", &[("after", &after)]);
+        }
+        row
     });
     let mut eaten: Vec<_> = report.eaten.iter().collect();
     eaten.sort_by_key(|&(_, &n)| std::cmp::Reverse(n));

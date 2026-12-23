@@ -6,6 +6,7 @@ use crate::pages::PlanView;
 use crate::pages::bank::BAND;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
+use crate::pages::loads::LoadsView;
 use crate::pages::picks;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
@@ -160,6 +161,16 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Loads(page) => loads(over, page, text),
+        PageView::Bag(_) if over.widget == widget::CLOTH.0 => {
+            use crate::pages::bag::item::{PICK, USE};
+            // check-text: not player text, text keys
+            Some(text.get(match over.item {
+                PICK.. => "hint.bag_pick",
+                USE.. => "hint.bag_use",
+                _ => "hint.bag_line",
+            }))
+        }
         PageView::Combat(page) => combat(over, page, text),
         PageView::Homestead(page) => homestead(over, page, text),
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
@@ -234,6 +245,28 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         STYLE => "hint.style.footwork",
         n if n == STYLE + 1 => "hint.style.onslaught",
         _ => "hint.style.guard",
+    }))
+}
+
+/// The hint of what is `over` on a tab of pits or jars.
+fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::loads::RoomState;
+    use crate::pages::loads::item::{AGAIN, ROOM, SOURCE};
+    if over.widget == widget::RECIPE.0 {
+        return Some(text.get("hint.load_row"));
+    }
+    if over.widget != widget::CLOTH.0 {
+        return None;
+    }
+    let room = over.item.checked_sub(ROOM);
+    let room = room.and_then(|n| page.rooms.get(usize::try_from(n).ok()?));
+    // check-text: not player text, text keys
+    Some(text.get(match (over.item, room.map(|r| r.state)) {
+        (SOURCE.., _) => "hint.source",
+        (_, Some(RoomState::Done)) => "hint.load_take",
+        (_, Some(_)) => "hint.load_empty",
+        (AGAIN, _) => "hint.load_again",
+        _ => "hint.load_fill",
     }))
 }
 

@@ -468,6 +468,9 @@ pub mod widget {
     pub const HOMESTEAD: WidgetKey = WidgetKey(18);
     /// A place on the combat page's path.
     pub const PLACE: WidgetKey = WidgetKey(16);
+    /// The pits, the jars and the medicine bag (`pages::loads::item`,
+    /// `pages::bag::item`).
+    pub const CLOTH: WidgetKey = WidgetKey(19);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

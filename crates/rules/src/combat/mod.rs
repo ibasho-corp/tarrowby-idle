@@ -47,6 +47,7 @@ use crate::hunt::{self, Lair};
 use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot::{self, Spoils};
+use crate::medicine::{self, Moment};
 use crate::mods::{Modifier, RawModifier};
 pub(crate) use crate::mods::{char_mods, fold};
 use crate::records;
@@ -729,6 +730,7 @@ fn engage(
     buffs::settle(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
     sim.world.back = Activity::Idle;
+    medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
     body::top_up(sim, sink);
     Ok(())
 }
@@ -819,6 +821,7 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
             sink.push(Event::Combat(CombatEvent::Rested));
         }
         if spawn::next(&content, &mut sim.world, fight, sink) {
+            medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
             return After::On;
         }
         return After::Stop(STOPPED_NO_WEAPON);
@@ -838,6 +841,7 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
         return After::On;
     }
     swing::by_foe(&content, &mut sim.world, fight, sink);
+    medicine::tend(&content, &mut sim.world, Moment::Blow, sink);
     let wounds = sim.world.body.wounds;
     if wounds < tuning.flee_at {
         return After::On;
@@ -937,6 +941,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let wait = def.respawn.max(cut).max(1).saturating_add(upkeep);
     fight.between = Countdown::new(wait);
     sim.world.next_foe = sim.world.now.plus(wait.into());
+    medicine::tend(&content, &mut sim.world, Moment::Kill, sink);
 }
 
 /// The character died at the hands of `by` (D04): out for the tuning's
@@ -957,6 +962,7 @@ fn die(sim: &mut Sim, mut fight: Box<Fight>, by: &Foe, sink: &mut dyn Sink) {
     sink.push(Event::Combat(CombatEvent::Died { creature }));
     let over = rest::beaten(sim, &mut fight, by, sink);
     if over {
+        medicine::tend(&content, &mut sim.world, Moment::Rest, sink);
         sink.push(Event::Stopped {
             why: StopReason::Died,
         });

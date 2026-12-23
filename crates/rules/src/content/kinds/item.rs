@@ -9,7 +9,7 @@ use super::creature::{DmgKind, Zone};
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{CreatureId, ImproveId, ItemId, MaterialId, SkillId, SlotId, TagId, ToolKind};
 use crate::mods::{Modifier, RawModifier};
-use crate::units::{Coins, Dec, Grams, Mult, Ql, Steps};
+use crate::units::{Coins, Dec, Grams, Mult, Pts, Ql, Steps};
 
 /// An item's tool part as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -258,6 +258,55 @@ pub struct FuelDef {
     pub burns: u32,
 }
 
+/// What a cure is for (`crate::medicine`).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, Deserialize,
+)]
+pub enum CureKind {
+    /// Takes wounds away at once.
+    Dressing,
+    /// Makes wounds heal faster for a while.
+    Salve,
+    /// Helps in a fight for a while.
+    Tonic,
+}
+
+/// An item's cure part as content writes it:
+/// `cure: (kind: Dressing, level: "3", heals: "10")`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawCure {
+    /// What it is for.
+    pub kind: CureKind,
+    /// How hard it is to use well.
+    pub level: Dec<Pts>,
+    /// The wounds it takes away at quality 50, by a skill of 40.
+    #[serde(default)]
+    pub heals: Option<Dec<Ql>>,
+    /// How long what it gives lasts.
+    #[serde(default)]
+    pub lasts: Option<Dec<Steps>>,
+    /// What it gives while it lasts, each a hundredth of what it does at
+    /// quality 50 (`crate::medicine::times`).
+    #[serde(default)]
+    pub mods: Vec<RawModifier>,
+}
+
+/// An item's cure part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CureDef {
+    /// What it is for.
+    pub kind: CureKind,
+    /// How hard it is to use well.
+    pub level: Pts,
+    /// The wounds it takes away at quality 50, by a skill of 40.
+    pub heals: Ql,
+    /// How long what it gives lasts, in steps (0 for a dressing).
+    pub lasts: u32,
+    /// What it gives while it lasts, a hundredth of it each.
+    pub mods: Vec<Modifier>,
+}
+
 /// An item as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +341,9 @@ pub struct RawItem {
     /// Its food part.
     #[serde(default)]
     pub food: Option<RawFood>,
+    /// Its cure part.
+    #[serde(default)]
+    pub cure: Option<RawCure>,
     /// How it is improved: its profile and the skill.
     #[serde(default)]
     pub improve: Option<(String, String)>,
@@ -332,6 +384,8 @@ pub struct ItemDef {
     pub equip: Option<EquipDef>,
     /// Its food part.
     pub food: Option<FoodDef>,
+    /// Its cure part.
+    pub cure: Option<CureDef>,
     /// How it is improved: its profile and the skill.
     pub improve: Option<(ImproveId, SkillId)>,
     /// The creature it is the corpse of.
@@ -400,6 +454,26 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     if food.is_some() && !raw.stack {
         cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
     }
+    let cure = raw.cure.as_ref().map(|c| CureDef {
+        kind: c.kind,
+        level: c.level.0,
+        heals: Cx::or(c.heals.as_ref(), Ql::ZERO),
+        lasts: c.lasts.map_or(0, |s| s.0.clamp_u32()),
+        mods: cx.mods(at, &c.mods),
+    });
+    if let Some(c) = &cure {
+        let whole = match c.kind {
+            CureKind::Dressing => c.heals > Ql::ZERO,
+            CureKind::Salve | CureKind::Tonic => c.lasts > 0 && !c.mods.is_empty(),
+        };
+        if !raw.stack || !whole {
+            let why = format!(
+                "cure `{}` must stack; a dressing `heals`, and a salve or a tonic `lasts` and has `mods`",
+                raw.id
+            );
+            cx.error(at, Some("cure"), why);
+        }
+    }
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,
@@ -411,6 +485,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
         tool,
         equip,
         food,
+        cure,
         improve: raw
             .improve
             .as_ref()

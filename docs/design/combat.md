@@ -126,6 +126,25 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
+**The medicine bag** (built in ticket 0342; numbers in `tuning/medicine.ron`
+and on each item; all of it the agent's defaults, Nick's to change):
+
+- **Dressings** go on by themselves when a blow brings the wounds to the
+  player's line (30, 50 or 65; 50 at first) and take wounds away at once: 8
+  for a bandage to 35 for the best, x0.6 to x1.4 by quality and x0.8 to x1.3
+  by First aid. Then the hands are busy for 90 seconds. A badly made try, by
+  skill against the dressing's level, heals half.
+- **Salves** go on after a kill, a retreat or a fall from 20 wounds, one at a
+  time: wounds heal 40% to 150% faster for 15 minutes of having wounds.
+- **Tonics** are drunk as a foe comes and last 30 minutes of fighting: swings,
+  aim, defense, damage or healing. None is drunk until the player picks one.
+- For each the player picks *the best I have*, one item or *none*. A locked
+  stack is never used. When the last is gone the game says so once, and the
+  fight goes on.
+- A dressing teaches First aid, a salve Healing. Both are taught too by
+  **callers**, people who come to the Apothecary with a hurt, take a remedy
+  and leave a small gift.
+
 **Built so far:** at 70 wounds you flee and the fight stops. You can start it
 again as soon as you are under 70. After a death you are out for a minute, come
 back with 50 wounds, and the fight stays stopped. **Not built:** going back by
@@ -163,6 +182,21 @@ Protein is eaten first.
 Armour takes a share off every blow by its kind. Metal armour is built
 (`smithing.md` §4): three weights, six pieces each, a bonus for a whole set.
 Cloth and leather come with their own trades and follow the same rule.
+
+Armour of cloth and leather (built in ticket 0341), what a **whole set** takes
+off at quality 50 [tune]. Head 15%, torso 35%, arms 12%, hands 8%, legs 20%
+and feet 10% of it is each slot's. Cloth has no arms or feet, leather no hands:
+the two are worn together.
+
+| Set | Crush | Slash | Pierce | Bite | Burn | Cold | Venom | Defense |
+|---|---|---|---|---|---|---|---|---|
+| Nettle | 3 | 6 | 3 | 5 | 2 | 5 | 3 | +1.5 |
+| Wool | 6 | 7 | 4 | 7 | 4 | 16 | 4 | +2.5 |
+| Silk | 7 | 11 | 15 | 9 | 5 | 10 | 14 | +4 |
+| Leather | 8 | 9 | 6 | 12 | 5 | 6 | 4 | |
+| Boiled | 15 | 12 | 10 | 15 | 8 | 7 | 6 | |
+| Scaled | 15 | 19 | 15 | 26 | 12 | 9 | 14 | |
+| Thick | 22 | 20 | 17 | 24 | 12 | 20 | 10 | |
 
 ### What a new player holds
 

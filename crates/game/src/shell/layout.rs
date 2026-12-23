@@ -51,6 +51,8 @@ impl Head {
             PageView::Cards(_)
             | PageView::Workbench(_)
             | PageView::Upgrade(_)
+            | PageView::Loads(_)
+            | PageView::Bag(_)
             | PageView::Shop(_)
             | PageView::Combat(_)
             | PageView::Bounties(_)

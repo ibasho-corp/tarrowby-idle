@@ -53,7 +53,7 @@ The look's materials, frames, marks, scenes, cards' pictures and fighters
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
 `skin/props.png`, private) and about 110 of the icons (logs, boards, rubble, the whetstone, the file,
 the rake, the scythe, the sickle, repairing, the crude tools, most fish and
-plants) are the game's own: scripts draw
+plants), and all those of rope, cloth, leather and remedies, are the game's own: scripts draw
 every pixel.
 
 The program's icon (`files-src/icon.png`, `crates/game/icon/`) is the game's own:

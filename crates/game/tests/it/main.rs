@@ -5,6 +5,7 @@
 
 mod bank;
 mod bench;
+mod cloth;
 mod combat;
 mod cookbook;
 mod gear;

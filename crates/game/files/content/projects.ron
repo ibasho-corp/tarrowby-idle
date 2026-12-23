@@ -6,4 +6,12 @@
     (id: "campfire", icon: "station.campfire", station: (of: "campfire", heat: "8%")),
     (id: "forge", icon: "station.forge", station: (of: "forge", heat: "8%")),
     (id: "charcoal_yard", icon: "station.charcoal_yard", station: (of: "charcoal_yard", rooms: 1, room: 20)),
+    // Hides in the pits and herbs in the jars go on by themselves for hours.
+    (id: "tanning_pit", icon: "page.tailoring",
+     station: (of: "tanning_pit", rooms: 3, room: 20,
+               opens: [Skill("leatherworking", "5"), Skill("leatherworking", "30"), Skill("leatherworking", "60")])),
+    (id: "jar_shelf", icon: "page.apothecary",
+     station: (of: "jar_shelf", rooms: 4, room: 8,
+               opens: [Skill("dyes_and_salves", "8"), Skill("dyes_and_salves", "25"),
+                       Skill("dyes_and_salves", "45"), Skill("dyes_and_salves", "70")])),
 ])

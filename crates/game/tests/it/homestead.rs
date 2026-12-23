@@ -122,7 +122,10 @@ fn a_new_players_menu_has_no_homestead_and_every_station_shows_later() {
     let ids: Vec<&str> = trays.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids[..3], ["campfire", "forge", "charcoal_yard"]);
     assert!(trays[..3].iter().all(|t| !t.absent));
-    assert!(trays[3..].iter().all(|t| t.absent), "{trays:?}");
+    // The pits and the jars are given too.
+    let given = |id: &str| ["tanning_pit", "jar_shelf"].contains(&id);
+    let rest = &trays[3..];
+    assert!(rest.iter().all(|t| t.absent != given(&t.id)), "{trays:?}");
 }
 
 #[test]

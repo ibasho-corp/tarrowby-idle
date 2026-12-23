@@ -1,0 +1,23 @@
+// Names and descriptions of items/cloth_tools.ron.
+(text: {
+    "item.spindle": "Spindle",
+    "item.spindle.about": "For spinning thread.",
+    "item.lap_loom": "Lap loom",
+    "item.lap_loom.about": "For weaving cloth.",
+    "item.needle": "Needle",
+    "item.needle.about": "For sewing cloth and leather.",
+    "item.flat_iron": "Flat iron",
+    "item.flat_iron.about": "Presses cloth when you upgrade it.",
+    "item.mortar": "Mortar",
+    "item.mortar.about": "For grinding herbs.",
+    "item.crude_spindle": "Crude spindle",
+    "item.crude_spindle.about": "A basic spindle made from a stick and a stone.",
+    "item.crude_loom": "Crude loom",
+    "item.crude_loom.about": "A basic loom made from four sticks.",
+    "item.crude_needle": "Crude needle",
+    "item.crude_needle.about": "A basic needle made from chipped stone.",
+    "item.crude_flat_iron": "Crude flat iron",
+    "item.crude_flat_iron.about": "A basic iron made from a smooth stone.",
+    "item.crude_mortar": "Crude mortar",
+    "item.crude_mortar.about": "A basic mortar made from a hollow stone.",
+})

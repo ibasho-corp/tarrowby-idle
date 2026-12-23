@@ -30,6 +30,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, World};
 use crate::units::{Mult, Ql};
+use crate::wardrobe;
 
 /// The slot a weapon is held in.
 pub const MAIN_HAND: &str = "main_hand";
@@ -73,6 +74,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Resul
     let held = sim.world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
     let equip = sim.content.items.get(held.item).equip.as_ref();
     let equip = equip.ok_or(Refusal::Rule(REFUSED_NOT_WORN))?;
+    if wardrobe::is_for_work(&sim.content, held.item) {
+        // Work clothes put themselves on.
+        return Err(Refusal::Rule(REFUSED_NOT_WORN));
+    }
     if sim.world.equipped.values().any(|&worn| worn == id) {
         return Ok(());
     }
@@ -103,13 +108,16 @@ pub fn goes_in(content: &Content, world: &World, equip: &EquipDef) -> SlotId {
 }
 
 /// Puts `id`, just bought or made, in its slot if it is only for fighting (no tool)
-/// and nothing is worn there.
+/// and nothing is worn there. Work clothes put themselves on
+/// (`crate::wardrobe`).
 pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
     let Some(inst) = world.bank.instances.get(&id) else {
         return;
     };
     let def = content.items.get(inst.item);
-    if let Some(equip) = def.equip.as_ref().filter(|_| def.tool.is_none()) {
+    let for_work = wardrobe::is_for_work(content, inst.item);
+    let equip = def.equip.as_ref();
+    if let Some(equip) = equip.filter(|_| def.tool.is_none() && !for_work) {
         let slot = goes_in(content, world, equip);
         world.equipped.entry(slot).or_insert(id);
     }

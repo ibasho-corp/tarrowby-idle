@@ -105,12 +105,17 @@
      tabs: [
          (id: "cloth", skills: ["tailoring", "cloth_tailoring"]),
          (id: "leather", skills: ["leatherworking"]),
+         (id: "pits", layout: Loads),
+         (id: "improve", kinds: [Improve]),
      ]),
     (id: "apothecary", group: "crafting", layout: Workbench, icon: "page.apothecary", sort: 160,
      hosts: ["remedies", "dyes_and_salves", "healing", "first_aid"],
      tabs: [
          (id: "substances", skills: ["remedies", "dyes_and_salves"]),
-         (id: "first_aid", skills: ["healing", "first_aid"]),
+         (id: "jars", layout: Loads),
+         (id: "first_aid", skills: ["first_aid"]),
+         (id: "healing", skills: ["healing"]),
+         (id: "bag", layout: Bag),
      ]),
     (id: "cooking", group: "kitchen", layout: Kitchen, icon: "page.cooking", sort: 170, pantry: true,
      hosts: ["cooking", "hot_food", "baking", "beverages", "dairy", "milling"],

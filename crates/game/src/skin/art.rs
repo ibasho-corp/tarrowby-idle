@@ -471,7 +471,13 @@ mod tests {
             let sim = rules::Sim::new(data.own.clone(), 1);
             let starts = crate::pages::combat::figure(&sim);
             assert_eq!(starts, "you.swords.shield");
-            let holds = ["you.swords", "you.axes", "you.knives"];
+            let holds = [
+                "you.swords",
+                "you.axes",
+                "you.knives",
+                "you.hammers",
+                "you.polearms",
+            ];
             let with = holds.map(|id| format!("{id}.shield"));
             let ids = holds.iter().copied().chain(with.iter().map(String::as_str));
             for id in ids.chain(["you"]) {
@@ -479,6 +485,10 @@ mod tests {
             }
             assert_eq!(art.portrait("you.clubs"), art.portrait("you"));
             assert_eq!(art.portrait("place.moon"), art.portrait("place.wild"));
+            for (_, area) in data.own.areas.iter() {
+                let face = format!("{}.face", area.id);
+                assert!(art.portraits.contains_key(&face), "{face}");
+            }
         }
     }
 }

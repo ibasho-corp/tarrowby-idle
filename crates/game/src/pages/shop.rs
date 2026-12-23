@@ -9,9 +9,12 @@
 //! shell's modal layer, ticket 0405, wasn't on its base); its close mark,
 //! its Cancel or a click outside it closes it.
 
+use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::{Give, Offer};
+use rules::ids::ItemId;
 use rules::refusal::Refusal;
 use rules::shop::{ShopCmd, fits, left, price_at, total_price};
+use rules::state::ImproveStep;
 use rules::units::Mult;
 use rules::{Command, ShopId, Sim};
 use serde::Serialize;
@@ -206,7 +209,8 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
 }
 
 /// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
-/// free tool, weapon or shield to a player who has one of its kind.
+/// free tool, weapon or shield to a player who has one of its kind, nor one
+/// to who has no work for it yet ([`needed`]).
 fn shown(sim: &Sim, offer: &Offer) -> bool {
     let Give::Item { item, .. } = offer.give else {
         return true;
@@ -215,7 +219,35 @@ fn shown(sim: &Sim, offer: &Offer) -> bool {
     let spare = is_free(offer)
         && kind(item).is_some()
         && (sim.world.bank.instances.values()).any(|i| kind(i.item) == kind(item));
-    super::has_use(&sim.content, item) && !spare
+    super::has_use(&sim.content, item) && !spare && (!is_free(offer) || needed(sim, item))
+}
+
+/// Whether the player has work for the tool `item`: a new world starts with
+/// one of its kind, or work that is open uses it (true for what is no tool).
+fn needed(sim: &Sim, item: ItemId) -> bool {
+    let content = &sim.content;
+    let kind = |item: ItemId| content.items.get(item).tool.as_ref().map(|t| t.kind);
+    let Some(own) = kind(item) else {
+        return true;
+    };
+    let given = &content.tuning.start.tools;
+    if given.iter().any(|&(tool, _)| kind(tool) == Some(own)) {
+        return true;
+    }
+    let open = |a| sim.unlocked(a);
+    let mut upgrades = Vec::new();
+    for (id, def) in content.actions.iter() {
+        if def.kind == ActionKind::Improve && open(id) {
+            upgrades.push(def.skill);
+        } else if def.tool.as_ref().is_some_and(|t| t.kind == own) && open(id) {
+            return true;
+        }
+    }
+    let mut things = content.items.iter().filter_map(|(_, d)| d.improve);
+    things.any(|(profile, skill)| {
+        let mut steps = content.improve.get(profile).steps.iter();
+        upgrades.contains(&skill) && steps.any(|s| s.uses == ImproveStep::Tool(own))
+    })
 }
 
 /// Whether `offer` costs nothing.

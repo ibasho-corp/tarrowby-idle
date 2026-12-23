@@ -690,3 +690,76 @@ pub fn throw(set: &mut Set<'_>) {
         set.prop("hand.down", apart, y - 6 - rise).flip = true;
     }
 }
+
+/// A needle goes through a thing and comes up again, a stitch further each
+/// time, its thread behind it.
+pub fn sew(set: &mut Set<'_>) {
+    const STITCH: i32 = 24;
+    const STITCHES: i32 = 4;
+    board(set);
+    let y = TOP - LIES;
+    set.icon(set.work.makes, 0, y);
+    let n = set.t / STITCH;
+    let from = n * STITCH;
+    let place = |n: i32| -7 + n * 4;
+    // The stitches made, then the thread from the last one to the needle.
+    for done in 0..n {
+        set.dot(Ink::Parchment, place(done), y - 1, 2, 1);
+        set.dot(Ink::Shade, place(done), y, 2, 1);
+    }
+    let last = n == STITCHES - 1;
+    let on = if last { -4 * (STITCHES - 1) } else { 4 };
+    let x = place(n) + set.go(from + 14, from + STITCH, 0, on);
+    let up = 11 - set.go(from, from + 6, 0, 11) + set.go(from + 8, from + 14, 0, 11);
+    let eye = (x + 3, y - up - 5);
+    for step in 0..6 {
+        let ink = if step == 0 { Ink::Glint } else { Ink::Iron };
+        let at = y - up + 1 - step;
+        if at < y {
+            set.dot(ink, x + step / 2, at, 1, 1);
+        }
+    }
+    for step in 1..5 {
+        let (sx, sy) = (place(n - 1) + 1, y - 2);
+        let tx = sx + (eye.0 - sx) * step / 5;
+        let ty = sy + (eye.1 - sy) * step / 5 + [0, 2, 3, 2, 0][at(step, 5)];
+        set.dot(Ink::Parchment, tx, ty, 1, 1);
+    }
+    set.prop("hand.grip", eye.0 + 4, eye.1 - 3);
+}
+
+/// Two strands wind round each other over what they make.
+pub fn twist(set: &mut Set<'_>) {
+    const ROUND: [i32; 12] = [0, 2, 4, 5, 4, 2, 0, -2, -4, -5, -4, -2];
+    let turned = set.t / 3;
+    set.icon(set.work.makes, 0, 9);
+    for (strand, inks) in [(0, [Ink::Tan, Ink::Dim]), (6, [Ink::Parchment, Ink::Tan])] {
+        for n in -12..=12 {
+            let place = at((n + turned + strand).rem_euclid(12), 12);
+            // The one in front is lighter.
+            let ink = inks[usize::from(ROUND[(place + 3) % 12] < 0)];
+            set.dot(ink, n * 2, ROUND[place] - 9, 2, 2);
+        }
+    }
+    let pull = [0, 1, 2, 1][at(set.t / 9, 4)];
+    set.prop("hand.grip", 26 + pull, -11);
+    set.prop("hand.grip", -26 - pull, -11).flip = true;
+}
+
+/// Something drops in a mortar, and is ground.
+pub fn stir(set: &mut Set<'_>) {
+    const PLOP: i32 = 18;
+    const ROUND: [i32; 8] = [0, 2, 3, 2, 0, -2, -3, -2];
+    let bowl = set.work.tool.unwrap_or("item.mortar");
+    let mouth = 0;
+    let goes_in = set.taken(set.turn);
+    if set.t < PLOP {
+        let y = set.fall(0, PLOP, -34, mouth + 2);
+        set.icon(goes_in, 0, y).shown[3] = mouth;
+    }
+    let step = at((set.t - 26).max(0) / 4, 8);
+    let sway = if set.in_(26, 90) { ROUND[step] } else { 0 };
+    set.icon(bowl, sway / 2, 5);
+    set.burst(goes_in, 40, (0, mouth), 12);
+    set.burst(goes_in, 66, (0, mouth), 12);
+}

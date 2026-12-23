@@ -185,7 +185,7 @@ pub struct RecipeDetail {
     /// what has the recipe's own name).
     pub makes: Vec<String>,
     /// What a meal of it is, in a line, for a dish; what gear made now would
-    /// do, for gear.
+    /// do, for gear; what a cure does.
     pub food: Option<String>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
@@ -529,7 +529,13 @@ pub fn held(sim: &Sim, input: &Input, pick: Pick) -> u64 {
 }
 
 /// The inputs of `def` as `plan` takes them, in order.
-fn inputs(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Vec<InputLine> {
+pub fn inputs(
+    sim: &Sim,
+    def: &ActionDef,
+    plan: &Plan,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<InputLine> {
     let content = &sim.content;
     let pick = sim.world.settings.pick(plan.action);
     let mut takes = plan.takes.iter().peekable();
@@ -785,7 +791,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
             .first()
             .and_then(|o| match &content.items.get(o.item).food {
                 Some(food) => Some(super::food::short(food, text, fmt)),
-                None => super::gear_facts::line(sim, o.item, plan.ql.1, 3, text, fmt),
+                None => super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt),
             }),
         uses: uses(sim, def, text),
         pick: None,

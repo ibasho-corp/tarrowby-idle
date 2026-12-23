@@ -15,6 +15,7 @@
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
+pub mod bag;
 pub mod bank;
 pub mod bench_list;
 pub mod cards;
@@ -26,6 +27,7 @@ pub mod gear_facts;
 pub mod homestead;
 pub mod hunt;
 pub mod kitchen;
+pub mod loads;
 pub mod picks;
 pub mod search;
 pub mod settings;
@@ -35,6 +37,7 @@ pub mod standing;
 pub mod treasure;
 pub mod upgrade;
 pub mod veins;
+pub mod wear_facts;
 pub mod workbench;
 
 use std::collections::BTreeSet;

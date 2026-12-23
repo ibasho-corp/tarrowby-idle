@@ -23,6 +23,7 @@ use std::collections::{BTreeSet, VecDeque};
 use rules::away::AwayReport;
 use rules::event::{Event, StopReason};
 use rules::ids::{ActionId, SkillId};
+use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
@@ -135,6 +136,8 @@ pub enum Part {
     Stopped(String),
     /// A meal is over and nothing is next: what it was.
     MealOver(String),
+    /// The medicine bag used the last of a cure.
+    OutOfCure(String),
     /// A command was refused: why, in words.
     Refused(String),
     /// Time away was caught up: its steps, and what ran.
@@ -162,6 +165,7 @@ impl Part {
             Part::Away(..) => "meter.rested",
             Part::Stopped(_)
             | Part::MealOver(_)
+            | Part::OutOfCure(_)
             | Part::Told(..)
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
@@ -188,7 +192,9 @@ impl Part {
             Part::Rare(..) | Part::Vein(..) | Part::Casket(..) | Part::Map(_) | Part::Step(..) => {
                 ToastKind::Rare
             }
-            Part::Stopped(_) | Part::MealOver(_) | Part::Failed(..) => ToastKind::Stopped,
+            Part::Stopped(_) | Part::MealOver(_) | Part::OutOfCure(_) | Part::Failed(..) => {
+                ToastKind::Stopped
+            }
             Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
             Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => ToastKind::Homestead,
@@ -364,6 +370,7 @@ impl Tally {
             | Part::CantRestore(..)
             | Part::Stopped(_)
             | Part::MealOver(_)
+            | Part::OutOfCure(_)
             | Part::Refused(_)
             | Part::Built(_)
             | Part::Waits(_)
@@ -821,6 +828,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::CantRestore { item, .. }
         | Event::MealOver { item }
         | Event::Bought { item, .. }
+        | Event::Medicine(MedicineEvent::Out { item, .. })
         // What it stopped for want of.
         | Event::Stopped {
             why: StopReason::OutOfInputs(item),
@@ -910,6 +918,9 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Coins { .. } if paid.is_some() => None,
             Event::Coins { delta } => Some(Part::Coins(*delta)),
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
+            Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
+                Some(Part::OutOfCure(item(*id)))
+            }
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
@@ -1290,6 +1301,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Out(station, fuel) => {
             ctx.text_with("toast.fire_out", &[("station", station), ("fuel", fuel)])
         }
+        Part::OutOfCure(item) => ctx.text_with("toast.out_of_cure", &[("item", item)]),
         _ => luck_words(part, text),
     }
 }

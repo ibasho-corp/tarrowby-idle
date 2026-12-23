@@ -70,6 +70,10 @@ pub enum PageView {
     Workbench(WorkbenchView),
     /// The things a trade upgrades (ticket 0221).
     Upgrade(Box<UpgradeView>),
+    /// Pits and jars, and what goes in them (ticket 0341).
+    Loads(Box<LoadsView>),
+    /// The medicine bag (ticket 0342).
+    Bag(Box<BagView>),
     /// A sheet of passive skills (ticket 0407).
     Sheet(SheetView),
     /// Areas, foes and the fight (ticket 0407), boxed: the largest body.
@@ -137,12 +141,14 @@ macro_rules! empty_views {
     };
 }
 
+pub use crate::pages::bag::BagView;
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::gear::GearView;
 pub use crate::pages::homestead::HomesteadView;
 pub use crate::pages::kitchen::KitchenView;
+pub use crate::pages::loads::LoadsView;
 pub use crate::pages::treasure::TreasureView;
-use crate::pages::upgrade::UpgradeView;
+pub use crate::pages::upgrade::UpgradeView;
 pub use crate::pages::workbench::WorkbenchView;
 pub use work::Motion;
 
