@@ -16,7 +16,7 @@
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
 //!           x ql_damage(weapon's QL) x Might x the meal x (1 - the foe's armour)
-//!           (the foe's: x its prefix's Damage modifiers)
+//!           (the foe's: x its prefix's Damage modifiers x (1 - worn armour))
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
 //!
@@ -35,7 +35,7 @@ use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::{InstanceId, SkillId};
 use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
-use crate::mods::Target;
+use crate::mods::{self, Target};
 use crate::state::World;
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
@@ -125,6 +125,12 @@ pub fn character(
     let tuning = &content.tuning.combat;
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
     let eff = with(content, world, w.skill, ql).0.saturating_add(fighting);
+    let eff = fold(
+        mods::everything(content, world),
+        |t| matches!(t, Target::Accuracy),
+        i64::from(eff),
+    );
+    let eff = u32::try_from(eff).unwrap_or(u32::MAX);
     let creature = content.creatures.get(foe.creature);
     let prefix = prefix_mods(content, foe);
     let defense = fold(
@@ -134,7 +140,7 @@ pub fn character(
     );
     let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
     let might = fold(
-        char_mods(content, world),
+        mods::everything(content, world),
         |t| matches!(t, Target::Damage),
         i64::from(body::more(body::gives(content, world).damage).0),
     );
@@ -214,7 +220,8 @@ fn quick(content: &Content, world: &World, steps: u32) -> u32 {
         |t| matches!(t, Target::SwingSpeed),
         i64::from(steps),
     );
-    u32::try_from(steps).unwrap_or(u32::MAX).max(1)
+    let steps = u32::try_from(steps).unwrap_or(u32::MAX).max(1);
+    mods::faster_swing(content, world, steps)
 }
 
 /// `foe`'s swing against the character.
@@ -232,7 +239,7 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
     let eff = Pts(u32::try_from(eff).unwrap_or(u32::MAX));
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
     let defense = fold(
-        char_mods(content, world),
+        mods::everything(content, world),
         |t| matches!(t, Target::Defense),
         i64::from(tuning.defense.0.saturating_add(fighting)),
     );
@@ -242,6 +249,11 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         |t| matches!(t, Target::Damage),
         i64::from(Mult::SCALE),
     );
+    let mut mults = vec![Mult(u32::try_from(damage).unwrap_or(u32::MAX))];
+    let armour = gear::armour(content, world, creature.kind);
+    if armour > Mult::ZERO {
+        mults.push(Mult(Mult::SCALE.saturating_sub(armour.0)));
+    }
     Swing {
         eff,
         defense,
@@ -249,7 +261,7 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         block: block(content, world).map_or(Chance::ZERO, |(_, chance)| chance),
         crit: tuning.crit,
         damage: creature.damage,
-        mults: vec![Mult(u32::try_from(damage).unwrap_or(u32::MAX))],
+        mults,
         steps: creature.swing.max(1),
     }
 }

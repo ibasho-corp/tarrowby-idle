@@ -15,6 +15,7 @@ use crate::content::kinds::loot::{LootDef, LootRow};
 use crate::event::{Event, Sink};
 use crate::ids::{ItemId, LootId};
 use crate::luck::{LOOT_DRAWS_PER_ROLL, draws, pick_weighted, span};
+use crate::records;
 use crate::state::{Instance, Rarity, World};
 use crate::units::{Chance, Mult, Ql, mul_div};
 
@@ -153,6 +154,7 @@ pub(crate) fn roll(
                 .bank
                 .put(drop.item, Rarity::Common, drop.count, drop.ql);
             world.stats.got = world.stats.got.saturating_add(drop.count);
+            records::got(world, drop.item, drop.count, drop.ql);
             sink.push(Event::Got {
                 key,
                 count: drop.count,
@@ -170,6 +172,7 @@ pub(crate) fn roll(
                     .instances
                     .insert(instance, Instance::new(drop.item, drop.ql));
                 world.stats.made = world.stats.made.saturating_add(1);
+                records::got(world, drop.item, 1, drop.ql);
                 sink.push(Event::Made {
                     instance,
                     item: drop.item,

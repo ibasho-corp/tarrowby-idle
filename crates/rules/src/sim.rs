@@ -20,8 +20,8 @@ use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
 use crate::state::{Activity, Until, World};
 use crate::{
-    away, bank_cmd, body, combat, farm, gear, kitchen, projects, queue, ranch, settings, shop,
-    time, tracks, work,
+    away, bank_cmd, body, combat, farm, gear, ghosts, grove, kitchen, medicine, pets, projects,
+    queue, ranch, rarity, settings, shelf, shop, tales, time, tracks, work,
 };
 
 /// The live game: the built content and the world it moves.
@@ -57,11 +57,11 @@ impl Sim {
         state_hash(&self.world).unwrap_or_default()
     }
 
-    /// Whether station `p` is built. Until the projects system lands, the
-    /// stations the start part gives are the built ones.
+    /// Whether station or project `p` is there: given at the start or built,
+    /// itself or a grade of it.
     #[must_use]
     pub fn has_station(&self, p: ProjectId) -> bool {
-        self.content.tuning.start.stations.contains(&p)
+        projects::grade(&self.content, &self.world, p).is_some()
     }
 
     /// Whether `req` is met. A track's level comes with the tracks system:
@@ -137,6 +137,13 @@ impl Sim {
             Command::Ranch(c) => ranch::apply(self, c, sink),
             Command::Track(c) => tracks::apply(self, c, sink),
             Command::Kitchen(c) => kitchen::apply(self, c, sink),
+            Command::Rare(c) => rarity::apply(self, c, sink),
+            Command::Pet(c) => pets::apply(self, c, sink),
+            Command::Tale(c) => tales::apply(self, c, sink),
+            Command::Medicine(c) => medicine::apply(self, c, sink),
+            Command::Grove(c) => grove::apply(self, c, sink),
+            Command::Ghost(c) => ghosts::apply(self, c, sink),
+            Command::Shelf(c) => shelf::apply(self, c, sink),
             Command::Setting(c) => settings::apply(self, c, sink),
             #[cfg(feature = "cheats")]
             Command::Cheat(c) => crate::cheat::apply(self, c, sink),

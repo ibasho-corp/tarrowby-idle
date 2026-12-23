@@ -28,6 +28,8 @@ pub enum DmgKind {
     Cold,
     /// Acid.
     Acid,
+    /// Poison.
+    Venom,
 }
 
 /// A body zone.

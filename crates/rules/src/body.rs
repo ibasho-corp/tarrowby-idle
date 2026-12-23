@@ -210,11 +210,13 @@ pub(crate) fn meal_fat(content: &Content, world: &World) -> Mult {
     food.map_or(Mult::ZERO, |food| food.fat)
 }
 
-/// What the meal and Rested multiply every skill's gain by, one each.
-pub(crate) fn gain_mults(content: &Content, world: &World) -> [Mult; 2] {
+/// What the meal, Rested and the lasting bonuses multiply every skill's gain
+/// by, one each: the one list of them, one product, one floor.
+pub(crate) fn gain_mults(content: &Content, world: &World) -> [Mult; 3] {
     [
         more(gives(content, world).gain),
         crate::buffs::gain(content, world),
+        crate::mods::gain(content, world),
     ]
 }
 

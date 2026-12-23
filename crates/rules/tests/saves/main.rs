@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::content::{Content, ContentFile, fixtures};
-use rules::save::dto::{BankDto, InstanceDto, KitchenDto, PassDto, StackDto, WorldDto};
+use rules::save::dto::{BankDto, InstanceDto, PassDto, SavePart, StackDto, WorldDto};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
 use rules::state::Until;
-use rules::{Command, InstanceId, Pts, Ql, Sim};
+use rules::{Command, InstanceId, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -114,17 +114,17 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0x72b9_afe4_4fd2_7b3c,
+        0x2d64_efdb_64f2_4366,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0xa657_33e7_612b_0364,
+        0xa71d_a2f3_788a_c40d,
     ),
     (
         "v1_in_combat",
         include_str!("v1_in_combat.ron"),
-        0xbf9a_5945_bcf5_c8cb,
+        0x23f8_9556_2330_2ded,
     ),
 ];
 
@@ -149,6 +149,15 @@ fn print_fixtures() {
     ] {
         eprintln!("{name} {:#x}\n{}\n", sim.hash().0, save(&sim));
     }
+}
+
+#[test]
+fn a_save_from_before_the_records_is_the_world_it_was() {
+    let text = include_str!("before_0309_no_records.ron");
+    let (sim, _, notes) = load(&fixtures::tiny(), text);
+    assert_eq!(sim.hash().0, 0x72b9_afe4_4fd2_7b3c);
+    assert_eq!(notes, LoadNotes::default());
+    assert_eq!(sim.world.records, rules::records::Records::default());
 }
 
 #[test]
@@ -402,13 +411,25 @@ fn a_vanished_action_leaves_the_character_idle() {
     );
 }
 
+/// A record of every item of a late game.
+fn many_records() -> rules::records::RecordsDto {
+    let had = rules::records::HadDto {
+        count: u64::MAX / 1_000_000,
+        best: 1_000_000,
+    };
+    let things = (0..1_800).map(|i| (format!("item_{i:04}_lump_of_seryll"), had));
+    rules::records::RecordsDto {
+        things: things.collect(),
+        ..rules::records::RecordsDto::default()
+    }
+}
+
 #[test]
 fn a_maxed_save_stays_under_512_kb() {
     // A late save (architecture §12): 130 skills, 500 stacks, 100
     // instances, 300 familiarity rows, with ids as long as real ones.
     let world = WorldDto {
-        kitchen: KitchenDto::default(),
-        back: None,
+        records: many_records(),
         seed: u64::MAX,
         rng: rules::luck::Rngs::new(u64::MAX),
         now: u64::MAX / 3,
@@ -486,6 +507,7 @@ fn a_maxed_save_stays_under_512_kb() {
         },
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),
+        ..World::new(0).to_dto(&fixtures::tiny())
     };
     let file = SaveFile {
         version: SAVE_VERSION,

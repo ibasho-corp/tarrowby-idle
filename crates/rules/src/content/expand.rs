@@ -1,7 +1,8 @@
 //! Template expansion over materials (`docs/architecture.md` §11.2): a row
 //! with `over: ["birch", "oak"]` stands for one row per material, its
 //! strings filled with `{m}` (the material's id), `{m.<var>}` (one of the
-//! material's values or `vars`) and `{M}` (its display text). Text keys and
+//! material's values or `vars`), a sum on one (`{m.rank+12}`,
+//! `{m.worth*7+115}`: [`sum`]) and `{M}` (its display text). Text keys and
 //! their text are filled the same way, over the materials of the template
 //! rows their keys name.
 //!
@@ -33,8 +34,58 @@ pub fn is_template(text: &str) -> bool {
     text.contains("{m}") || text.contains("{m.") || text.contains("{M}")
 }
 
-/// `template` filled for `material`; or the name of a `{m.<var>}` the
-/// material lacks.
+/// `value` times `by`, plus `add`: a decimal number and whole ones, with as
+/// many places as `value` has. `None` when `value` is no plain number.
+fn times_plus(value: &str, by: i128, add: i128) -> Option<String> {
+    let (sign, digits) = match value.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, value),
+    };
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
+    let plain = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !plain(whole) || !plain(part) || digits.ends_with('.') {
+        return None;
+    }
+    let scale = 10i128.checked_pow(u32::try_from(part.len()).ok()?)?;
+    let raw: i128 = format!("{whole}{part}").parse().ok()?;
+    let raw = (sign * raw)
+        .checked_mul(by)?
+        .checked_add(add.checked_mul(scale)?)?;
+    let sign = if raw < 0 { "-" } else { "" };
+    let (whole, rest) = (raw.abs() / scale, raw.abs() % scale);
+    if part.is_empty() {
+        return Some(format!("{sign}{whole}"));
+    }
+    Some(format!("{sign}{whole}.{rest:0width$}", width = part.len()))
+}
+
+/// What `{m.<ask>}` stands for: a material's value, or one times a whole
+/// number, plus or minus a whole number (`rank`, `rank+12`, `slow*18`,
+/// `worth*7+115`), in that order and with no spaces.
+fn sum(ask: &str, info: &MatInfo) -> Option<String> {
+    let end = ask.find(['*', '+', '-']).unwrap_or(ask.len());
+    let (var, rest) = ask.split_at(end);
+    let value = info.vars.get(var)?;
+    if rest.is_empty() {
+        return Some(value.clone());
+    }
+    let (by, rest) = match rest.strip_prefix('*') {
+        Some(rest) => {
+            let end = rest.find(['+', '-']).unwrap_or(rest.len());
+            (rest[..end].parse().ok()?, &rest[end..])
+        }
+        None => (1, rest),
+    };
+    let add = if rest.is_empty() {
+        0
+    } else {
+        rest.parse().ok()?
+    };
+    times_plus(value, by, add)
+}
+
+/// `template` filled for `material`; or the `{m.<var>}` that can't be: the
+/// material lacks the value, or it is no number to reckon with.
 pub fn fill(template: &str, material: &str, info: &MatInfo) -> Result<String, String> {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
@@ -48,7 +99,7 @@ pub fn fill(template: &str, material: &str, info: &MatInfo) -> Result<String, St
         } else if close > 0 && inner == "M" {
             out.push_str(&info.display);
         } else if let (true, Some(var)) = (close > 0, inner.strip_prefix("m.")) {
-            out.push_str(info.vars.get(var).ok_or_else(|| var.to_owned())?);
+            out.push_str(&sum(var, info).ok_or_else(|| var.to_owned())?);
         } else {
             out.push('{');
             rest = &rest[1..];
@@ -293,6 +344,31 @@ mod tests {
         );
         assert_eq!(fill("{m.nope}", "oak", &m["oak"]), Err("nope".into()));
         assert!(is_template("a_{m}") && is_template("{M}") && !is_template("{game}"));
+    }
+
+    #[test]
+    fn sums_reckon_on_a_materials_numbers() {
+        let info = MatInfo {
+            vars: [
+                ("rank", "20"),
+                ("slow", "1.25"),
+                ("cold", "-3"),
+                ("name", "iron"),
+            ]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into(),
+            display: String::new(),
+        };
+        let filled = |t: &str| fill(t, "iron", &info);
+        assert_eq!(filled("{m.rank+12}"), Ok("32".into()));
+        assert_eq!(filled("{m.rank*7+115}c"), Ok("255c".into()));
+        assert_eq!(filled("{m.rank-25}"), Ok("-5".into()));
+        assert_eq!(filled("{m.slow*18}s"), Ok("22.50s".into()));
+        assert_eq!(filled("{m.slow*2-3}"), Ok("-0.50".into()));
+        assert_eq!(filled("{m.cold*2+1}"), Ok("-5".into()));
+        for bad in ["name+1", "rank+", "rank*x", "rank+1*2", "none+1", "rank**2"] {
+            assert_eq!(filled(&format!("{{m.{bad}}}")), Err(bad.into()));
+        }
     }
 
     #[test]

@@ -41,6 +41,7 @@ use crate::ids::{AreaId, CharId, CreatureId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
 use crate::mods::{Modifier, Op, Target};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
@@ -584,6 +585,7 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
         return After::On;
     };
     world.stats.kills = world.stats.kills.saturating_add(1);
+    records::killed(world, foe.creature);
     sink.push(Event::Combat(CombatEvent::Killed {
         creature: foe.creature,
         prefix: foe.prefix,

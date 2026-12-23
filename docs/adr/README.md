@@ -25,3 +25,4 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0012](0012-the-menu-button-opens-the-games-own-menu.md) | The Menu button opens the game's own menu | Accepted |
 | [0013](0013-one-kit-of-primitives-in-pixels.md) | Painters draw with one kit, in pixels | Accepted |
 | [0014](0014-music-is-played-from-a-folder-the-build-lays-out.md) | The music is private files, laid beside the game by the build | Accepted |
+| [0015](0015-one-ground-for-the-systems-to-come.md) | One ground for the systems to come | Accepted |

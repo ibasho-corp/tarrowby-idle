@@ -3,7 +3,7 @@
 //! ```text
 //! eff    = skill + parent / parent_divisor + tool skill / tool_skill_divisor
 //!        + tool_bonus(tool's QL) + char_bonus(primary characteristic)
-//!        + fam_bonus(familiarity level)            (+ Mods, ticket T18)
+//!        + fam_bonus(familiarity level) + the lasting bonuses (`mods`)
 //! margin = eff - difficulty                        (millionths of a point)
 //! chance = success(margin) + characteristics (Reason), clamped to [1%, 99%];
 //!          certain when it never fails
@@ -19,7 +19,7 @@ use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::ids::{InstanceId, SkillId};
-use crate::mods::Target;
+use crate::mods::{self, Target};
 use crate::state::{Bank, World};
 use crate::units::{Chance, Pts, Ql};
 
@@ -54,6 +54,8 @@ pub struct Parts {
     pub char: Pts,
     /// `fam_bonus` of the action's familiarity level.
     pub familiarity: Pts,
+    /// What lasting bonuses add (`Target::Effective`: a station).
+    pub help: Pts,
 }
 
 impl Parts {
@@ -82,6 +84,11 @@ impl Parts {
                 .unwrap_or(Pts::ZERO);
             core.char_bonus.at(i64::from(points.0))
         });
+        let help = combat::fold(
+            mods::for_work(content, world, def),
+            |t| matches!(t, Target::Effective(sel) if sel.reaches(content, def)),
+            0,
+        );
         Parts {
             skill: world.skill(def.skill),
             parent: divided(skill_def.parent, core.parent_divisor),
@@ -89,6 +96,7 @@ impl Parts {
             tool: tool.map_or(Pts::ZERO, |t| tool_bonus(core, t.ql)),
             char,
             familiarity: super::familiarity::bonus(core, fam_level),
+            help: Pts(u32::try_from(help).unwrap_or(u32::MAX)),
         }
     }
 
@@ -102,10 +110,11 @@ impl Parts {
             self.tool,
             self.char,
             self.familiarity,
+            self.help,
         ])
     }
 
-    /// The effective skill without the tool's two parts.
+    /// The effective skill without the tool's two parts and the lasting help.
     #[must_use]
     pub fn pre_tool(&self) -> Pts {
         sum(&[self.skill, self.parent, self.char, self.familiarity])
@@ -162,16 +171,21 @@ pub fn chance_of(content: &Content, world: &World, def: &ActionDef, margin: i64)
     Chance(u32::try_from(with).unwrap_or(u32::MAX)).clamp(CHANCE_MIN, CHANCE_MAX)
 }
 
-/// `chance` with what the meal adds, up to [`CHANCE_MAX`]. Skill is gained
-/// as at the chance without it: most is gained near even odds, and a meal
-/// never costs any.
+/// `chance` with what the meal and the lasting bonuses add, up to
+/// [`CHANCE_MAX`]. Skill is gained as at the chance without them: most is
+/// gained near even odds, and help never costs any.
 #[must_use]
 pub fn fed(content: &Content, world: &World, def: &ActionDef, chance: Chance) -> Chance {
     if def.never_fails {
         return chance;
     }
     let more = body::gives(content, world).chance;
-    Chance(chance.0.saturating_add(more.0)).clamp(CHANCE_MIN, CHANCE_MAX)
+    let with = combat::fold(
+        mods::for_work(content, world, def),
+        |t| matches!(t, Target::Chance(sel) if sel.reaches(content, def)),
+        i64::from(chance.0.saturating_add(more.0)),
+    );
+    Chance(u32::try_from(with).unwrap_or(u32::MAX)).clamp(CHANCE_MIN, CHANCE_MAX)
 }
 
 /// The chance of success at `margin`: `success(margin)` clamped to

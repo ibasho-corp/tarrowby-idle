@@ -82,6 +82,9 @@ pub enum Until {
     /// Once the improved item reaches this quality (an action with no
     /// target never meets it).
     QlAtLeast(Ql),
+    /// An errand: until nothing of it is due (one attempt, for most work),
+    /// then back to what it took the place of (`crate::work::is_errand`).
+    Due,
 }
 
 /// What an item being improved asks for next.

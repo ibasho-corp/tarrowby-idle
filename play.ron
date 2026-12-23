@@ -134,7 +134,7 @@
             expect: [
                 Is("/scene/data/header/page", "shop"),
                 Is("/scene/data/header/coins", "30s"),
-                Is("/scene/data/header/bank/1", "40"),
+                Is("/scene/data/header/bank/1", "72"),
             ],
         ),
         // Ticket 0214: with no tools left (one stack of logs is), the first
@@ -282,7 +282,7 @@
             steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_card_0"), wait(14.0), debug("click_sidebar_log"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "fell_birch"),
-                Is("/scene/data/page/Log/rows/0/text", "Hatchet is back to quality 27.00"),
+                Is("/scene/data/page/Log/rows/1/text", "Hatchet is back to quality 27.00"),
             ],
         ),
         // Ticket 0408: the header's Menu button opens the game's menu, and

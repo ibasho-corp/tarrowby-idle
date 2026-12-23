@@ -570,8 +570,15 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         } else {
             Ink::Script
         };
-        let name = kit.fitted(Face::Body, name, end - x - S2);
-        kit.text(Face::Body, &name, x, y + words, ink);
+        // A long name beside its quality is written small, not cut.
+        let room = end - x - S2;
+        let (face, lower) = if kit.width(Face::Body, name) <= room {
+            (Face::Body, 0)
+        } else {
+            (Face::Note, 2)
+        };
+        let name = kit.fitted(face, name, room);
+        kit.text(face, &name, x, y + words + lower, ink);
         let quiet = if missing { ink } else { Ink::ScriptDim };
         // Under its name; in one line, right of it, and only of what lacks.
         let (from_x, under) = if one_line {

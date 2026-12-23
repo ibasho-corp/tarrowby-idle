@@ -12,7 +12,7 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, rarity clock, projects, farm,
+//! **Later systems.** The queue, rarity clock, farm,
 //! ranch and tracks are stubs with nothing to save yet; the body saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
@@ -35,16 +35,19 @@ use crate::combat::{Fight, FightDto};
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
 use crate::ids::{
-    ActionId, AreaId, CharId, CreatureId, InstanceId, ItemId, Names, SkillId, SlotId, TagId,
+    ActionId, AreaId, CharId, CreatureId, InstanceId, ItemId, Names, ProjectId, SkillId, SlotId,
+    TagId,
 };
 use crate::luck::Rngs;
+use crate::projects::{self, Projects, ProjectsDto};
+use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
     Activity, Bank, ImproveStep, Instance, Pass, PlaySettings, Rarity, Stack, StackKey, Stats,
-    Until, Work, World,
+    Until, Work, World, is_default,
 };
 use crate::units::{Coins, Power, Pts, Ql, Steps};
-use crate::work;
+use crate::{ghosts, grove, hunt, medicine, pets, roads, shelf, tales, veins, work};
 
 use super::LoadNotes;
 
@@ -152,6 +155,18 @@ impl<'a> Loader<'a> {
         self.content.tags.get(id)
     }
 
+    /// The project `id` is now.
+    pub fn project(&mut self, id: &str) -> Option<ProjectId> {
+        let c = self.content;
+        find(
+            &c.projects.names,
+            &c.renames,
+            Some(RenameKind::Project),
+            id,
+            &mut self.notes,
+        )
+    }
+
     /// The combat area `id` is now.
     pub fn area(&mut self, id: &str) -> Option<AreaId> {
         let c = self.content;
@@ -241,7 +256,7 @@ pub struct WorldDto {
     pub coins: u64,
     /// What the character is doing.
     pub activity: ActivityDto,
-    /// What a catching up goes back to (ticket 0220; left out while nothing).
+    /// What an errand goes back to (ticket 0220; left out while nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<ActivityDto>,
     /// Wounds.
@@ -262,6 +277,39 @@ pub struct WorldDto {
     /// Purchases by shop id and offer place (left out while none).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shops: BTreeMap<String, BTreeMap<u16, u32>>,
+    /// Projects, stations and their loads (ticket 0309).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub projects: ProjectsDto,
+    /// What was done, counted (ticket 0309).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub records: RecordsDto,
+    /// Pets, and the hours worked in each skill.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pets: pets::PetsDto,
+    /// Tales and cheer.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tales: tales::TalesDto,
+    /// The medicine bag.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub medicine: medicine::MedicineDto,
+    /// Great beasts and bounties.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hunt: hunt::HuntDto,
+    /// The grove.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grove: grove::GroveDto,
+    /// Veins found.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub veins: veins::VeinsDto,
+    /// Ghost hunting.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ghosts: ghosts::GhostsDto,
+    /// Roads laid.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub roads: roads::RoadsDto,
+    /// The shelf.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub shelf: shelf::ShelfDto,
     /// The next instance's number.
     pub next_instance: u32,
     /// The open away run, if any.
@@ -576,6 +624,9 @@ pub struct WorkDto {
     pub count: Option<u32>,
     /// Stops once the target reaches this quality (ten-thousandths).
     pub ql_at_least: Option<u32>,
+    /// An errand: until nothing of it is due.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub due: bool,
     /// Completions since it started.
     pub done: u32,
     /// Improving: what this attempt uses.
@@ -709,7 +760,15 @@ impl WorldDto {
                 self.settings.pins.push(p);
                 true
             }),
-            _ => false,
+            "thing" => ron::from_str::<HadDto>(text).is_ok_and(|had| {
+                self.records.things.entry(id.to_owned()).or_insert(had);
+                true
+            }),
+            "kills" => ron::from_str::<u64>(text).is_ok_and(|n| {
+                self.records.kills.entry(id.to_owned()).or_insert(n);
+                true
+            }),
+            _ => projects::adopt(&mut self.projects, kind, id, text),
         }
     }
 
@@ -793,6 +852,17 @@ impl SavePart for World {
                 .iter()
                 .map(|(s, o)| (content.shops.names.name(*s).to_owned(), o.clone()))
                 .collect(),
+            projects: self.projects.to_dto(content),
+            records: self.records.to_dto(content),
+            pets: self.pets.to_dto(content),
+            tales: self.tales.to_dto(content),
+            medicine: self.medicine.to_dto(content),
+            hunt: self.hunt.to_dto(content),
+            grove: self.grove.to_dto(content),
+            veins: self.veins.to_dto(content),
+            ghosts: self.ghosts.to_dto(content),
+            roads: self.roads.to_dto(content),
+            shelf: self.shelf.to_dto(content),
             next_instance: self.next_instance,
             away: self.away.as_ref().map(|run| run.to_dto(content)),
         }
@@ -839,8 +909,8 @@ impl SavePart for World {
         world.coins = Coins(dto.coins);
         world.activity = Activity::from_dto(dto.activity, load);
         let back = dto.back.map(|back| Activity::from_dto(back, load));
-        // Only a catching up goes back to anything.
-        if work::catches_up(&world, &world.activity) {
+        // Only an errand goes back to anything.
+        if work::is_errand(&world, &world.activity) {
             world.back = back.unwrap_or_default();
         }
         world.body = Body::from_dto(dto.body, load);
@@ -874,6 +944,17 @@ impl SavePart for World {
                 }
             }
         }
+        world.projects = Projects::from_dto(dto.projects, load);
+        world.records = Records::from_dto(dto.records, load);
+        world.pets = pets::Pets::from_dto(dto.pets, load);
+        world.tales = tales::Tales::from_dto(dto.tales, load);
+        world.medicine = medicine::Medicine::from_dto(dto.medicine, load);
+        world.hunt = hunt::Hunt::from_dto(dto.hunt, load);
+        world.grove = grove::Grove::from_dto(dto.grove, load);
+        world.veins = veins::Veins::from_dto(dto.veins, load);
+        world.ghosts = ghosts::Ghosts::from_dto(dto.ghosts, load);
+        world.roads = roads::Roads::from_dto(dto.roads, load);
+        world.shelf = shelf::Shelf::from_dto(dto.shelf, load);
         // Never hand out a number an instance has.
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);
@@ -1061,11 +1142,12 @@ impl SavePart for Activity {
 /// `w`, saved.
 fn work_dto(w: &Work, content: &Content) -> WorkDto {
     let (count, ql_at_least) = match w.until {
-        Until::Forever => (None, None),
+        Until::Forever | Until::Due => (None, None),
         Until::Count(n) => (Some(n), None),
         Until::QlAtLeast(q) => (None, Some(q.0)),
     };
     WorkDto {
+        due: w.until == Until::Due,
         action: content.actions.names.name(w.action).to_owned(),
         target: w.target.map(|t| t.0),
         timer: TimerDto::of(w.timer),
@@ -1109,6 +1191,7 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
     let until = match (w.count, w.ql_at_least) {
         (Some(n), _) => Until::Count(n),
         (None, Some(q)) => Until::QlAtLeast(Ql(q)),
+        (None, None) if w.due => Until::Due,
         (None, None) => Until::Forever,
     };
     Some(Work {

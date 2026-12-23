@@ -28,7 +28,8 @@ pub struct Bank {
     pub instances: BTreeMap<InstanceId, Instance>,
     /// Each item's split: units below this quality go to tier 1.
     pub splits: BTreeMap<ItemId, Ql>,
-    /// How many stacks and instances the bank holds, the pantry's aside.
+    /// How many stacks and instances the bank holds by itself, the pantry's
+    /// aside ([`Bank::room`] has the chests' too).
     pub slots: u16,
 }
 
@@ -202,10 +203,17 @@ impl Bank {
         u16::try_from(n).unwrap_or(u16::MAX)
     }
 
+    /// The slots there are: its own, and what the chests at home hold
+    /// (`crate::home`). A bank over it keeps all it has and takes nothing new.
+    #[must_use]
+    pub fn room(&self, content: &Content) -> u16 {
+        self.slots.saturating_add(crate::home::holds(content, self))
+    }
+
     /// The slots nothing takes.
     #[must_use]
     pub fn free(&self, content: &Content) -> u16 {
-        self.slots.saturating_sub(self.used(content))
+        self.room(content).saturating_sub(self.used(content))
     }
 
     /// Whether units of `key` fit: the pantry keeps them, their stack is
@@ -219,7 +227,7 @@ impl Bank {
     /// full (one of an old save whose items the bank now keeps).
     #[must_use]
     pub fn has_room_for_instances(&self, content: &Content, n: u64) -> bool {
-        n == 0 || u64::from(self.used(content)).saturating_add(n) <= u64::from(self.slots)
+        n == 0 || u64::from(self.used(content)).saturating_add(n) <= u64::from(self.room(content))
     }
 
     /// The stack of `key`, if kept.

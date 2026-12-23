@@ -19,7 +19,16 @@ use crate::content::Content;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
-use crate::{body, buffs, farm, kitchen, projects, queue, ranch, rarity, shop, tracks};
+use crate::{
+    body, buffs, farm, ghosts, grove, hunt, kitchen, medicine, pets, projects, queue, ranch,
+    rarity, records, roads, shelf, shop, tales, tracks, veins,
+};
+
+/// Whether `part` is as a new world has it: such a part is left out of the
+/// hash and the save, so a world from before its system is as it was.
+pub(crate) fn is_default<T: Default + PartialEq>(part: &T) -> bool {
+    *part == T::default()
+}
 
 /// The saved, hashed state of one game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +53,8 @@ pub struct World {
     pub coins: Coins,
     /// What the character is doing.
     pub activity: Activity,
-    /// What bringing a thing back to its best took the place of, and goes back
-    /// to when it is over (`work::again`): idle but while one runs. Left out
+    /// What an errand (bringing a thing back to its best, a round of something
+    /// due) took the place of, and goes back to when it is over (`work::again`): idle but while one runs. Left out
     /// then, so such a world hashes as before.
     #[serde(default, skip_serializing_if = "Activity::is_idle")]
     pub back: Activity,
@@ -77,6 +86,36 @@ pub struct World {
     /// so a world that never bought hashes as before shops counted.
     #[serde(default, skip_serializing_if = "shop::Shops::is_empty")]
     pub shops: shop::Shops,
+    /// What the character has done, counted.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub records: records::Records,
+    /// Pets, and the hours worked in each skill.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pets: pets::Pets,
+    /// Tales and cheer.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tales: tales::Tales,
+    /// The medicine bag.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub medicine: medicine::Medicine,
+    /// Great beasts and bounties.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hunt: hunt::Hunt,
+    /// The grove.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grove: grove::Grove,
+    /// Veins found.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub veins: veins::Veins,
+    /// Ghost hunting.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ghosts: ghosts::Ghosts,
+    /// Roads laid.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub roads: roads::Roads,
+    /// The shelf.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub shelf: shelf::Shelf,
     /// The next item instance's number.
     pub next_instance: u32,
     /// An open away run, while away time is being caught up.
@@ -112,6 +151,16 @@ impl World {
             stats: Stats::default(),
             upgrades: BTreeSet::new(),
             shops: shop::Shops::default(),
+            records: records::Records::default(),
+            pets: pets::Pets::default(),
+            tales: tales::Tales::default(),
+            medicine: medicine::Medicine::default(),
+            hunt: hunt::Hunt::default(),
+            grove: grove::Grove::default(),
+            veins: veins::Veins::default(),
+            ghosts: ghosts::Ghosts::default(),
+            roads: roads::Roads::default(),
+            shelf: shelf::Shelf::default(),
             next_instance: 0,
             away: None,
         }
@@ -120,8 +169,7 @@ impl World {
     /// A new world on `content`, made with `seed`: every skill and
     /// characteristic at its own start (or the start part's), and the
     /// start part's bank, tools, worn gear and coins. The start part's stations need
-    /// no state: until the projects system lands, a station is built when
-    /// the start part gives it (`Sim::has_station`).
+    /// no state (`Sim::has_station`).
     #[must_use]
     pub fn start(content: &Content, seed: u64) -> World {
         let start = &content.tuning.start;

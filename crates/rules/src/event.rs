@@ -11,7 +11,10 @@ use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
 use crate::state::{Rarity, StackKey};
 use crate::units::{Pts, Ql, Steps};
-use crate::{combat, farm, projects, ranch, tracks};
+use crate::{
+    combat, farm, ghosts, grove, medicine, pets, projects, ranch, roads, shelf, tales, tracks,
+    veins,
+};
 
 /// What happened.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -168,6 +171,22 @@ pub enum Event {
     Ranch(ranch::RanchEvent),
     /// Something on a track.
     Track(tracks::TrackEvent),
+    /// Something about a pet.
+    Pet(pets::PetEvent),
+    /// Something about a tale.
+    Tale(tales::TaleEvent),
+    /// Something from the medicine bag.
+    Medicine(medicine::MedicineEvent),
+    /// Something in the grove.
+    Grove(grove::GroveEvent),
+    /// Something about a vein.
+    Vein(veins::VeinEvent),
+    /// Something on a ghost hunt.
+    Ghost(ghosts::GhostEvent),
+    /// Something about a road.
+    Road(roads::RoadEvent),
+    /// Something about the shelf.
+    Shelf(shelf::ShelfEvent),
     /// An away run was caught up.
     AwayOver(Box<AwayReport>),
 }

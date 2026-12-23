@@ -1,40 +1,976 @@
-//! Stations and assemblies: their parts, the modifiers they give, their fuel.
+//! Projects (ticket 0309): what is built piece by piece, the stations among
+//! them, and the loads that burn in a station's rooms by themselves.
 //!
-//! Declared by ticket 0201 as a stub (`docs/architecture.md` §3); filled by
-//! its system's ticket (§2.1).
+//! **Building.** An action of kind `Build` that names a `project` sets one
+//! piece of it with each success, of the first part not finished; a miss
+//! uses nothing. Work can stop and go on. The last piece finishes it, at the
+//! average quality of its pieces: its `slots` are added to the bank and its
+//! `mods` count from then on ([`mods`], one source of `mods::lasting`).
+//!
+//! **Stations.** A project with a `station` part is a grade of the station it
+//! is `of`, which is what work asks for (`station: "kiln"`). The highest grade
+//! built stands; the start part gives some. A grade may be skipped, one below
+//! what stands is never built, and the one that stands can be built again: the
+//! better quality of the two is kept.
+//!
+//! **Loads.** Work of kind `Burn` is put in a station's room by
+//! [`ProjectCmd::Load`]: its inputs are used up at once, and after the
+//! action's own `time`, whatever the skill or the number of units, each unit
+//! comes out. It goes on whatever the character does, live or away. A unit
+//! that misses comes out at half its quality: nothing is lost. What has no
+//! room in the bank waits in the station. The same work is loaded again, as
+//! much as fits and is held, unless the player said no.
+//!
+//! ```text
+//! quality = roll(min(ql_cap_make(eff), what went in), spread)      a miss: x 0.5, at least 1
+//! gain    = the action's for its length x units / room              capped as any attempt's
+//! ```
+//!
+//! Each unit draws exactly [`BURN_DRAWS`] from `rng.world`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use shuyi_core::timer::Countdown;
 
-use crate::event::Sink;
+use crate::content::Content;
+use crate::content::kinds::action::{ActionDef, ActionKind, Input};
+use crate::event::{Event, Sink};
+use crate::ids::{ActionId, ItemId, ProjectId};
+use crate::luck::{BURN_DRAWS, draws, ppb_hit, span};
+use crate::mods::Modifier;
+use crate::records;
 use crate::refusal::Refusal;
+use crate::save::dto::{Loader, SavePart, TimerDto};
 use crate::sim::Sim;
+use crate::state::{Bank, Instance, Rarity, StackKey, World};
 use crate::time::Hooks;
+use crate::units::{Mult, Pts, Ql, mul_div};
+use crate::work::gain::{self, Gains};
+use crate::work::plan::{Pace, attempt};
+use crate::work::quality;
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// The share of its quality a unit that misses comes out with.
+pub const MISSED: Mult = Mult(5_000);
+/// The text key of a `Build` refused because the project is finished.
+pub const REFUSED_BUILT: &str = "refused.built";
+/// The text key of a `Build` refused because a better grade stands.
+pub const REFUSED_BETTER_STANDS: &str = "refused.better_stands";
+/// The text key of a `Start` of work that is loaded instead.
+pub const REFUSED_LOAD_IT: &str = "refused.load_it";
+/// The text key of a load refused because no room is free.
+pub const REFUSED_ROOMS_FULL: &str = "refused.rooms_full";
+/// The text key of a room with nothing in it.
+pub const REFUSED_NOTHING_THERE: &str = "refused.nothing_there";
+
+/// What the player asks of this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ProjectCmd {}
+pub enum ProjectCmd {
+    /// Puts a load in the first free room of the action's station.
+    Load {
+        /// The `Burn` action.
+        action: ActionId,
+        /// How many units; 0 for as many as fit and are held.
+        units: u32,
+    },
+    /// Takes out what is done and waits, as far as there is room.
+    Take {
+        /// The station.
+        station: ProjectId,
+    },
+    /// Takes a load out before it is done: all that went in comes back.
+    Unload {
+        /// The station.
+        station: ProjectId,
+        /// The room, from 0.
+        room: u8,
+    },
+    /// Whether what is done is loaded again by itself.
+    Again {
+        /// The station.
+        station: ProjectId,
+        /// On or off.
+        on: bool,
+    },
+}
+
+/// How far an unfinished project is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    /// The pieces set.
+    pub done: u32,
+    /// Their raw qualities, summed.
+    pub ql_sum: u64,
+}
+
+/// Units of one item in a load: what went in, or what came out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Units {
+    /// The item.
+    pub item: ItemId,
+    /// How many (1 for what doesn't stack).
+    pub count: u64,
+    /// Their raw qualities, summed.
+    pub ql_sum: u64,
+}
+
+impl Units {
+    /// Their average quality, floored.
+    #[must_use]
+    pub fn ql(&self) -> Ql {
+        let ql = self.ql_sum.checked_div(self.count).unwrap_or(0);
+        Ql(u32::try_from(ql).unwrap_or(u32::MAX))
+    }
+}
+
+/// A load in a station's room.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Load {
+    /// The `Burn` action.
+    pub action: ActionId,
+    /// How many units of it.
+    pub units: u32,
+    /// What went in.
+    pub taken: Vec<Units>,
+    /// Until it is done.
+    pub left: Countdown,
+    /// Whether it is done, and waits for room in the bank.
+    pub done: bool,
+    /// What came out and waits.
+    pub out: Vec<Units>,
+}
+
+/// A station's rooms.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rooms {
+    /// Each room's load, up to the last one with any.
+    pub loads: Vec<Option<Load>>,
+    /// Whether it is loaded again by itself, where the player said.
+    pub again: Option<bool>,
+}
 
 /// This system's part of the world.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Projects {}
+pub struct Projects {
+    /// The projects begun and not finished.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub going: BTreeMap<ProjectId, Progress>,
+    /// The projects built, and their quality.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub built: BTreeMap<ProjectId, Ql>,
+    /// The rooms of each station with a load, or whose switch was set.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rooms: BTreeMap<ProjectId, Rooms>,
+}
 
-/// What happened in this system: nothing yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the events"
-)]
+/// What happened in this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub enum ProjectEvent {}
+pub enum ProjectEvent {
+    /// A piece was set.
+    Piece {
+        /// The project.
+        project: ProjectId,
+        /// The pieces set now.
+        done: u32,
+    },
+    /// A project is finished.
+    Built {
+        /// The project.
+        project: ProjectId,
+        /// Its quality.
+        ql: Ql,
+    },
+    /// A load is done.
+    Burnt {
+        /// Its station.
+        station: ProjectId,
+        /// Its action.
+        action: ActionId,
+        /// Its units.
+        units: u32,
+        /// Whether some of it waits for room in the bank.
+        waits: bool,
+    },
+}
 
-/// This system's clocks in the time loop: none yet.
-pub(crate) const HOOKS: Hooks = Hooks::IDLE;
+/// Whether `p` is given at the start or built.
+#[must_use]
+pub fn standing(content: &Content, world: &World, p: ProjectId) -> bool {
+    content.tuning.start.stations.contains(&p) || world.projects.built.contains_key(&p)
+}
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here; its ticket refuses with `Refusal::NotYet` until it lands.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &ProjectCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// The grade of station `p` that stands, and its number: `None` when none
+/// does. A station with no grades of its own is its own grade 1.
+#[must_use]
+pub fn grade(content: &Content, world: &World, p: ProjectId) -> Option<(ProjectId, u8)> {
+    let grades = content.projects.iter().filter_map(|(id, def)| {
+        let station = def.station.as_ref().filter(|s| s.of == p)?;
+        standing(content, world, id).then_some((id, station.grade))
+    });
+    let best = grades.max_by_key(|&(_, grade)| grade);
+    best.or_else(|| standing(content, world, p).then_some((p, 1)))
+}
+
+/// What the projects built give, each modifier with its times: a station
+/// by the grade that stands alone.
+pub(crate) fn mods<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    world.projects.built.iter().flat_map(move |(&id, ql)| {
+        let def = content.projects.get(id);
+        let whole = i64::from(ql.0 / Ql::SCALE);
+        let times = match &def.station {
+            _ if def.mods.is_empty() => 0,
+            None => whole / 10,
+            Some(s) if grade(content, world, s.of).is_some_and(|(top, _)| top == id) => {
+                5 + whole / 20
+            }
+            Some(_) => 0,
+        };
+        let mods = def.mods.iter().filter(move |_| times > 0);
+        mods.map(move |m| (m, times))
+    })
+}
+
+/// What an attempt of `def` takes now: its own inputs, or those of the next
+/// piece of its project.
+#[must_use]
+pub fn inputs<'a>(content: &'a Content, world: &World, def: &'a ActionDef) -> &'a [Input] {
+    let Some(project) = def.project else {
+        return &def.inputs;
+    };
+    let row = content.projects.get(project);
+    let done = world.projects.going.get(&project).map_or(0, |p| p.done);
+    let part = row.part_at(done).and_then(|(at, _)| row.parts.get(at));
+    part.map_or(&[], |p| &p.inputs)
+}
+
+/// Why `project` can't be built on, if it can't.
+pub(crate) fn barred(content: &Content, world: &World, project: ProjectId) -> Option<Refusal> {
+    let def = content.projects.get(project);
+    let Some(station) = &def.station else {
+        let built = def.parts.is_empty() || world.projects.built.contains_key(&project);
+        return built.then_some(Refusal::Rule(REFUSED_BUILT));
+    };
+    let stands = grade(content, world, station.of).map_or(0, |(_, grade)| grade);
+    if def.parts.is_empty() {
+        return Some(Refusal::Rule(REFUSED_BUILT));
+    }
+    (stands > station.grade).then_some(Refusal::Rule(REFUSED_BETTER_STANDS))
+}
+
+/// The bank slots `project` adds over what the grade under it added.
+fn more_slots(content: &Content, world: &World, project: ProjectId) -> u16 {
+    if world.projects.built.contains_key(&project) {
+        return 0;
+    }
+    let def = content.projects.get(project);
+    let under = def.station.as_ref().map_or(0, |s| {
+        let built = world.projects.built.keys();
+        let same = built.map(|&p| content.projects.get(p));
+        let same = same.filter(|p| p.station.as_ref().is_some_and(|o| o.of == s.of));
+        same.map(|p| p.slots).max().unwrap_or(0)
+    });
+    def.slots.saturating_sub(under)
+}
+
+/// Sets one piece of quality `ql` of `project`; says whether that finished it.
+pub(crate) fn set_piece(
+    content: &Content,
+    world: &mut World,
+    project: ProjectId,
+    ql: Ql,
+    sink: &mut dyn Sink,
+) -> bool {
+    let pieces = content.projects.get(project).pieces();
+    let going = world.projects.going.entry(project).or_default();
+    going.done = going.done.saturating_add(1);
+    going.ql_sum = going.ql_sum.saturating_add(u64::from(ql.0));
+    let done = going.done;
+    sink.push(Event::Project(ProjectEvent::Piece { project, done }));
+    if done < pieces {
+        return false;
+    }
+    let average = going.ql_sum / u64::from(done.max(1));
+    let ql = Ql(u32::try_from(average).unwrap_or(u32::MAX)).min(Ql::MAX);
+    world.projects.going.remove(&project);
+    let slots = more_slots(content, world, project);
+    world.bank.slots = world.bank.slots.saturating_add(slots);
+    let kept = world.projects.built.entry(project).or_insert(ql);
+    *kept = (*kept).max(ql);
+    let ql = *kept;
+    sink.push(Event::Project(ProjectEvent::Built { project, ql }));
+    true
+}
+
+/// The rooms of station `p` as it stands: for each, whether it is open.
+/// None for a station that isn't there, or that nothing burns in.
+#[must_use]
+pub fn rooms(sim: &Sim, p: ProjectId) -> Vec<bool> {
+    let station = station(&sim.content, &sim.world, p);
+    station.map_or_else(Vec::new, |s| {
+        let open = |room: usize| s.opens.get(room).is_none_or(|req| sim.met(req));
+        (0..usize::from(s.rooms)).map(open).collect()
+    })
+}
+
+/// The station part of `p` as it stands.
+#[must_use]
+pub fn station<'a>(
+    content: &'a Content,
+    world: &World,
+    p: ProjectId,
+) -> Option<&'a crate::content::kinds::project::StationDef> {
+    let (top, _) = grade(content, world, p)?;
+    content.projects.get(top).station.as_ref()
+}
+
+/// Whether station `p` is loaded again by itself.
+#[must_use]
+pub fn loads_again(content: &Content, world: &World, p: ProjectId) -> bool {
+    let said = world.projects.rooms.get(&p).and_then(|r| r.again);
+    said.unwrap_or_else(|| station(content, world, p).is_none_or(|s| s.again))
+}
+
+/// The plain, unlocked stacks `input` can take from, in the order it does:
+/// of a kind, the plainest first; of one item, the best.
+fn stacks(content: &Content, bank: &Bank, input: &Input) -> Vec<(StackKey, u64)> {
+    let free = |(key, s): (&StackKey, &crate::state::Stack)| {
+        let plain = key.rarity == Rarity::Common && !s.locked && s.count > 0;
+        plain.then_some((*key, s.count, s.ql()))
+    };
+    let held = bank.stacks.iter().filter_map(free);
+    let mut all: Vec<(StackKey, u64, Ql)> = match *input {
+        Input::Item { item, min_ql, .. } => held
+            .filter(|(key, _, ql)| key.item == item && min_ql.is_none_or(|m| *ql >= m))
+            .collect(),
+        Input::Tag { tag, min_ql, .. } => held
+            .filter(|(key, _, ql)| {
+                let tagged = content.items.get(key.item).tags.contains(&tag);
+                tagged && min_ql.is_none_or(|m| *ql >= m)
+            })
+            .collect(),
+    };
+    match input {
+        Input::Item { .. } => all.sort_by_key(|(key, _, ql)| (std::cmp::Reverse(*ql), *key)),
+        Input::Tag { .. } => {
+            all.sort_by_key(|(key, _, ql)| (content.items.get(key.item).value, *ql, *key));
+        }
+    }
+    all.into_iter().map(|(key, n, _)| (key, n)).collect()
+}
+
+/// How many of `input` a unit takes, and why it can't be had.
+fn asks(input: &Input) -> (u64, Refusal) {
+    match *input {
+        Input::Item { item, count, .. } => (u64::from(count), Refusal::NoInputs(item)),
+        Input::Tag { tag, count, .. } => (u64::from(count), Refusal::NoneOf(tag)),
+    }
+}
+
+/// Each of `def`'s inputs, with the stacks it can take from.
+fn sources<'a>(
+    content: &Content,
+    bank: &Bank,
+    def: &'a ActionDef,
+) -> Vec<(&'a Input, Vec<(StackKey, u64)>)> {
+    let inputs = def.inputs.iter();
+    inputs.map(|i| (i, stacks(content, bank, i))).collect()
+}
+
+/// What `units` units take, input by input, each stack counted once however
+/// many inputs want it; or the first input there isn't enough for.
+fn share_out(
+    sources: &[(&Input, Vec<(StackKey, u64)>)],
+    units: u32,
+) -> Result<Vec<(StackKey, u64)>, Refusal> {
+    let mut used: BTreeMap<StackKey, u64> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (input, stacks) in sources {
+        let (each, lacks) = asks(input);
+        let mut left = each.saturating_mul(u64::from(units));
+        for &(key, held) in stacks {
+            let used = used.entry(key).or_default();
+            let n = held.saturating_sub(*used).min(left);
+            if n > 0 {
+                *used += n;
+                left -= n;
+                out.push((key, n));
+            }
+        }
+        if left > 0 {
+            return Err(lacks);
+        }
+    }
+    Ok(out)
+}
+
+/// The most units of `action` one load can have now: what the room holds, or
+/// what there is to load.
+#[must_use]
+pub fn most_units(sim: &Sim, action: ActionId) -> u32 {
+    let content = &*sim.content;
+    let def = content.actions.get(action);
+    let room = def.station.and_then(|p| station(content, &sim.world, p));
+    let sources = sources(content, &sim.world.bank, def);
+    // More units never fit where fewer don't: halve the span between.
+    let (mut fits, mut most) = (0, room.map_or(0, |s| s.room));
+    while fits < most {
+        let half = most - (most - fits) / 2;
+        if share_out(&sources, half).is_ok() {
+            fits = half;
+        } else {
+            most = half - 1;
+        }
+    }
+    fits
+}
+
+/// Why `action` can't be loaded now, changing nothing; the room it would go
+/// in if it can.
+pub fn loadable(sim: &Sim, action: ActionId) -> Result<usize, Refusal> {
+    let content = &*sim.content;
+    if action.0 >= content.actions.len() {
+        return Err(Refusal::Unknown);
+    }
+    let def = content.actions.get(action);
+    let (ActionKind::Burn, Some(at)) = (def.kind, def.station) else {
+        return Err(Refusal::Unknown);
+    };
+    if let Some(why) = sim.barred(def).into_iter().next() {
+        return Err(why);
+    }
+    let taken = sim.world.projects.rooms.get(&at);
+    let free = |room: usize| taken.is_none_or(|r| r.loads.get(room).is_none_or(Option::is_none));
+    let mut rooms = rooms(sim, at).into_iter().enumerate();
+    let room = rooms.find(|&(room, open)| open && free(room));
+    let (room, _) = room.ok_or(Refusal::Rule(REFUSED_ROOMS_FULL))?;
+    share_out(&sources(content, &sim.world.bank, def), 1)?;
+    Ok(room)
+}
+
+/// Puts `units` of `action` (0: the most) in a free room.
+fn load(sim: &mut Sim, action: ActionId, units: u32, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let room = loadable(sim, action)?;
+    let most = most_units(sim, action);
+    let units = if units == 0 { most } else { units.min(most) };
+    let content = Arc::clone(&sim.content);
+    let def = content.actions.get(action);
+    let Some(station) = def.station else {
+        return Err(Refusal::Unknown);
+    };
+    let world = &mut sim.world;
+    let mut taken: Vec<Units> = Vec::new();
+    for (key, n) in share_out(&sources(&content, &world.bank, def), units)? {
+        let before = world.bank.stacks.get(&key).map_or(0, |s| s.ql_sum);
+        world.bank.take(key, n);
+        let after = world.bank.stacks.get(&key).map_or(0, |s| s.ql_sum);
+        sink.push(Event::Used { key, count: n });
+        taken.push(Units {
+            item: key.item,
+            count: n,
+            ql_sum: before.saturating_sub(after),
+        });
+    }
+    let rooms = world.projects.rooms.entry(station).or_default();
+    if rooms.loads.len() <= room {
+        rooms.loads.resize(room + 1, None);
+    }
+    rooms.loads[room] = Some(Load {
+        action,
+        units,
+        taken,
+        left: Countdown::new(def.time.max(1)),
+        done: false,
+        out: Vec::new(),
+    });
+    Ok(())
+}
+
+/// Puts `units` in the bank as far as there is room; what is left has none.
+fn put_away(
+    content: &Content,
+    world: &mut World,
+    units: Vec<Units>,
+    got: bool,
+    sink: &mut dyn Sink,
+) -> Vec<Units> {
+    let mut left = Vec::new();
+    for u in units {
+        let ql = u.ql();
+        let made = if content.items.get(u.item).stack {
+            let key = StackKey {
+                tier: world.bank.tier_of(u.item, ql),
+                ..StackKey::common(u.item)
+            };
+            if !world.bank.has_room_for(content, key) {
+                left.push(u);
+                continue;
+            }
+            let stack = world.bank.stacks.entry(key).or_default();
+            stack.count = stack.count.saturating_add(u.count);
+            stack.ql_sum = stack.ql_sum.saturating_add(u.ql_sum);
+            let count = u.count;
+            Event::Got { key, count, ql }
+        } else {
+            if !world.bank.has_room_for_instances(content, 1) {
+                left.push(u);
+                continue;
+            }
+            let instance = world.new_instance();
+            let thing = Instance::new(u.item, ql);
+            world.bank.instances.insert(instance, thing);
+            crate::gear::take_up(content, world, instance);
+            let item = u.item;
+            Event::Made { instance, item, ql }
+        };
+        if got {
+            match made {
+                Event::Got { count, .. } => {
+                    world.stats.got = world.stats.got.saturating_add(count);
+                }
+                _ => world.stats.made = world.stats.made.saturating_add(1),
+            }
+            records::got(world, u.item, u.count, ql);
+        }
+        sink.push(made);
+    }
+    left
+}
+
+/// The load in room `room` of `station` is done: every unit comes out, what
+/// it teaches is learned, and the same goes in again.
+fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
+    let content = Arc::clone(&sim.content);
+    let rooms = sim.world.projects.rooms.get_mut(&station);
+    let Some(load) = rooms
+        .and_then(|r| r.loads.get_mut(room))
+        .and_then(Option::take)
+    else {
+        return;
+    };
+    let action = load.action;
+    let def = content.actions.get(action);
+    let core = &content.tuning.core;
+    let plan = attempt(sim, action, None, def.difficulty, Pace::Fixed(def.time));
+    let count: u64 = load.taken.iter().map(|u| u.count).sum();
+    let sum: u64 = load.taken.iter().map(|u| u.ql_sum).sum();
+    let went_in = Ql(u32::try_from(sum.checked_div(count).unwrap_or(0)).unwrap_or(u32::MAX));
+    let aim = quality::target(core, def, plan.eff, Some(went_in), Ql::ZERO);
+    let spread = quality::spread(core, def, plan.familiarity);
+    let mut out: Vec<Units> = Vec::new();
+    for _ in 0..load.units {
+        let d = draws::<BURN_DRAWS>(&mut sim.world.rng.world).0;
+        let good = def.never_fails || ppb_hit(d[0], plan.chance);
+        let ql = quality::roll(aim, spread, d[1]);
+        let ql = if good { ql } else { quality::made(ql, MISSED) };
+        for row in &def.outputs {
+            let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
+            let stacks = content.items.get(row.item).stack;
+            let have = out.iter_mut().find(|u| stacks && u.item == row.item);
+            let sum = n.saturating_mul(u64::from(ql.0));
+            match have {
+                Some(u) => {
+                    u.count = u.count.saturating_add(n);
+                    u.ql_sum = u.ql_sum.saturating_add(sum);
+                }
+                None if stacks && n > 0 => out.push(Units {
+                    item: row.item,
+                    count: n,
+                    ql_sum: sum,
+                }),
+                None => out.extend((0..n).map(|_| Units {
+                    item: row.item,
+                    count: 1,
+                    ql_sum: u64::from(ql.0),
+                })),
+            }
+        }
+    }
+    let size = self::station(&content, &sim.world, station).map_or(load.units, |s| s.room);
+    let size = u64::from(size.max(load.units).max(1));
+    let share = |p: Pts| {
+        let part = mul_div(u64::from(p.0), u64::from(load.units), size);
+        Pts(u32::try_from(part).unwrap_or(u32::MAX))
+    };
+    let gains = Gains {
+        skill: share(plan.gain),
+        pre_tool: share(plan.pre_tool.0),
+    };
+    let world = &mut sim.world;
+    gain::award(&content, world, def.skill, None, gains, sink);
+    let fam = world.familiarity.entry(action).or_insert(0);
+    *fam = fam.saturating_add(load.units);
+    let out = put_away(&content, world, out, true, sink);
+    let waits = !out.is_empty();
+    sink.push(Event::Project(ProjectEvent::Burnt {
+        station,
+        action,
+        units: load.units,
+        waits,
+    }));
+    if waits {
+        if let Some(rooms) = world.projects.rooms.get_mut(&station) {
+            rooms.loads[room] = Some(Load {
+                taken: Vec::new(),
+                left: Countdown::new(1),
+                done: true,
+                out,
+                ..load
+            });
+        }
+    } else if loads_again(&content, world, station) {
+        reload(sim, action, sink);
+    }
+    tidy(&mut sim.world, station);
+}
+
+/// Loads `action` again with what there is, if it can be.
+fn reload(sim: &mut Sim, action: ActionId, sink: &mut dyn Sink) {
+    // Refused, it changes nothing: there is nothing left to load.
+    let _ = load(sim, action, 0, sink);
+}
+
+/// Forgets the empty rooms after `station`'s last load, and the station with
+/// none and nothing said of it: a save has only loads, and the world it
+/// brings back is this one.
+fn tidy(world: &mut World, station: ProjectId) {
+    if let Some(rooms) = world.projects.rooms.get_mut(&station) {
+        let last = rooms.loads.iter().rposition(Option::is_some);
+        rooms.loads.truncate(last.map_or(0, |at| at + 1));
+        if *rooms == Rooms::default() {
+            world.projects.rooms.remove(&station);
+        }
+    }
+}
+
+/// `ProjectCmd::Take`: what waits in `station` goes in the bank.
+fn take(sim: &mut Sim, station: ProjectId, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let content = Arc::clone(&sim.content);
+    let rooms = sim.world.projects.rooms.get(&station);
+    let done = |load: &Option<Load>| load.as_ref().is_some_and(|l| l.done);
+    let waiting: Vec<usize> = rooms.map_or_else(Vec::new, |r| {
+        let all = r.loads.iter().enumerate();
+        all.filter(|(_, l)| done(l)).map(|(n, _)| n).collect()
+    });
+    if waiting.is_empty() {
+        return Err(Refusal::Rule(REFUSED_NOTHING_THERE));
+    }
+    let mut moved = false;
+    for room in waiting {
+        let rooms = sim.world.projects.rooms.get_mut(&station);
+        let Some(load) = rooms.and_then(|r| r.loads[room].take()) else {
+            continue;
+        };
+        let before: u64 = load.out.iter().map(|u| u.count).sum();
+        let out = put_away(&content, &mut sim.world, load.out.clone(), true, sink);
+        moved |= out.iter().map(|u| u.count).sum::<u64>() < before;
+        if out.is_empty() {
+            if loads_again(&content, &sim.world, station) {
+                reload(sim, load.action, sink);
+            }
+        } else if let Some(rooms) = sim.world.projects.rooms.get_mut(&station) {
+            rooms.loads[room] = Some(Load { out, ..load });
+        }
+    }
+    tidy(&mut sim.world, station);
+    if moved {
+        Ok(())
+    } else {
+        Err(Refusal::BankFull)
+    }
+}
+
+/// `ProjectCmd::Unload`: what went in comes back, and the time is lost.
+fn unload(sim: &mut Sim, station: ProjectId, room: u8, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let content = Arc::clone(&sim.content);
+    let world = &mut sim.world;
+    let rooms = world.projects.rooms.get_mut(&station);
+    let slot = rooms.and_then(|r| r.loads.get_mut(usize::from(room)));
+    let load = slot.and_then(|l| if l.as_ref()?.done { None } else { l.take() });
+    let load = load.ok_or(Refusal::Rule(REFUSED_NOTHING_THERE))?;
+    let left = put_away(&content, world, load.taken, false, sink);
+    tidy(world, station);
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(Refusal::BankFull)
+    }
+}
+
+/// Applies `cmd`.
+pub(crate) fn apply(sim: &mut Sim, cmd: &ProjectCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let known = |p: ProjectId| {
+        let there = p.0 < sim.content.projects.len();
+        if there { Ok(()) } else { Err(Refusal::Unknown) }
+    };
+    match *cmd {
+        ProjectCmd::Load { action, units } => load(sim, action, units, sink),
+        ProjectCmd::Take { station } => {
+            known(station)?;
+            take(sim, station, sink)
+        }
+        ProjectCmd::Unload { station, room } => {
+            known(station)?;
+            unload(sim, station, room, sink)
+        }
+        ProjectCmd::Again { station, on } => {
+            known(station)?;
+            let rooms = sim.world.projects.rooms.entry(station).or_default();
+            rooms.again = Some(on);
+            Ok(())
+        }
+    }
+}
+
+/// This system's clocks in the time loop: the loads burning.
+pub(crate) const HOOKS: Hooks = Hooks {
+    next_due,
+    elapse,
+    fire,
+};
+
+/// Every load burning, with its station and its room.
+fn burning(world: &World) -> impl Iterator<Item = (ProjectId, usize, &Load)> {
+    world.projects.rooms.iter().flat_map(|(&station, rooms)| {
+        let loads = rooms.loads.iter().enumerate();
+        let loads = loads.filter_map(|(n, l)| Some((n, l.as_ref()?)));
+        loads
+            .filter(|(_, l)| !l.done)
+            .map(move |(n, l)| (station, n, l))
+    })
+}
+
+fn next_due(sim: &Sim) -> u64 {
+    let left = burning(&sim.world).map(|(_, _, l)| u64::from(l.left.remaining()));
+    left.min().unwrap_or(u64::MAX)
+}
+
+fn elapse(sim: &mut Sim, n: u64) {
+    let n = u32::try_from(n).unwrap_or(u32::MAX);
+    let rooms = sim.world.projects.rooms.values_mut();
+    for load in rooms.flat_map(|r| r.loads.iter_mut().flatten()) {
+        if !load.done {
+            load.left.advance(n);
+        }
+    }
+}
+
+/// The first load that is done, by station then by room; the loop asks again
+/// for the next.
+fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
+    let done = burning(&sim.world).find(|(_, _, l)| l.left.ready());
+    if let Some((station, room)) = done.map(|(p, n, _)| (p, n)) {
+        finish(sim, station, room, sink);
+    }
+}
+
+/// Units of an item in a load, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitsDto {
+    /// The item id.
+    pub item: String,
+    /// How many.
+    pub count: u64,
+    /// Their raw qualities, summed.
+    pub ql_sum: u64,
+}
+
+/// A load, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoadDto {
+    /// Its room, from 0.
+    pub room: u8,
+    /// The action id.
+    pub action: String,
+    /// Its units.
+    pub units: u32,
+    /// What went in.
+    pub taken: Vec<UnitsDto>,
+    /// Until it is done.
+    pub left: TimerDto,
+    /// Whether it is done and waits.
+    pub done: bool,
+    /// What waits.
+    pub out: Vec<UnitsDto>,
+}
+
+/// A station's rooms, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoomsDto {
+    /// The loads.
+    pub loads: Vec<LoadDto>,
+    /// Whether it is loaded again, where the player said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
+}
+
+/// The projects, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectsDto {
+    /// Pieces set and their qualities summed, by project id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub going: BTreeMap<String, Progress>,
+    /// Quality in ten-thousandths, by project id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub built: BTreeMap<String, u32>,
+    /// The rooms, by station id.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub rooms: BTreeMap<String, RoomsDto>,
+}
+
+impl SavePart for Projects {
+    type Dto = ProjectsDto;
+
+    fn to_dto(&self, content: &Content) -> ProjectsDto {
+        let name = |p: &ProjectId| content.projects.names.name(*p).to_owned();
+        let units = |all: &[Units]| {
+            let of = all.iter().map(|u| UnitsDto {
+                item: content.items.names.name(u.item).to_owned(),
+                count: u.count,
+                ql_sum: u.ql_sum,
+            });
+            of.collect()
+        };
+        let rooms = |r: &Rooms| RoomsDto {
+            loads: (0u8..)
+                .zip(&r.loads)
+                .filter_map(|(room, load)| {
+                    let load = load.as_ref()?;
+                    Some(LoadDto {
+                        room,
+                        action: content.actions.names.name(load.action).to_owned(),
+                        units: load.units,
+                        taken: units(&load.taken),
+                        left: TimerDto::of(load.left),
+                        done: load.done,
+                        out: units(&load.out),
+                    })
+                })
+                .collect(),
+            again: r.again,
+        };
+        ProjectsDto {
+            going: self.going.iter().map(|(p, g)| (name(p), *g)).collect(),
+            built: self.built.iter().map(|(p, q)| (name(p), q.0)).collect(),
+            rooms: self
+                .rooms
+                .iter()
+                .map(|(p, r)| (name(p), rooms(r)))
+                .collect(),
+        }
+    }
+
+    fn from_dto(dto: ProjectsDto, load: &mut Loader<'_>) -> Projects {
+        let mut projects = Projects::default();
+        for (name, going) in dto.going {
+            match load.project(&name) {
+                Some(p) => {
+                    // At least one piece is left, however short it is now.
+                    let most = load.content.projects.get(p).pieces().saturating_sub(1);
+                    let done = going.done.min(most);
+                    let ql_sum = mul_div(going.ql_sum, done.into(), going.done.max(1).into());
+                    if done > 0 {
+                        projects.going.insert(p, Progress { done, ql_sum });
+                    }
+                }
+                None => load.orphan(format!("project_going:{name}"), &going),
+            }
+        }
+        for (name, ql) in dto.built {
+            match load.project(&name) {
+                Some(p) => {
+                    projects.built.insert(p, Ql(ql).min(Ql::MAX));
+                }
+                None => load.orphan(format!("project_built:{name}"), &ql),
+            }
+        }
+        for (name, rooms) in dto.rooms {
+            let Some(p) = load.project(&name) else {
+                load.orphan(format!("project_rooms:{name}"), &rooms);
+                continue;
+            };
+            let mut here = Rooms {
+                again: rooms.again,
+                ..Rooms::default()
+            };
+            for row in rooms.loads {
+                let Some(found) = load_back(&row, load) else {
+                    load.orphan(format!("project_load:{name}:{}", row.room), &row);
+                    continue;
+                };
+                let at = usize::from(row.room);
+                if here.loads.len() <= at {
+                    here.loads.resize(at + 1, None);
+                }
+                here.loads[at] = Some(found);
+            }
+            if here != Rooms::default() {
+                projects.rooms.insert(p, here);
+            }
+        }
+        projects
+    }
+}
+
+/// The load of `row`; `None` when this content lacks its work or a thing in
+/// it, or its clock has no length.
+fn load_back(row: &LoadDto, load: &mut Loader<'_>) -> Option<Load> {
+    let action = load.action(&row.action)?;
+    let mut units = |all: &[UnitsDto]| -> Option<Vec<Units>> {
+        let of = all.iter().map(|u| {
+            Some(Units {
+                item: load.item(&u.item)?,
+                count: u.count,
+                ql_sum: u.ql_sum,
+            })
+        });
+        of.collect()
+    };
+    let (taken, out) = (units(&row.taken)?, units(&row.out)?);
+    (row.left.length > 0).then(|| Load {
+        action,
+        units: row.units,
+        taken,
+        left: row.left.countdown(),
+        done: row.done,
+        out,
+    })
+}
+
+/// Places the orphan `kind` `id` of an earlier load back in `dto`; `false`
+/// for one that isn't this system's or doesn't read.
+pub(crate) fn adopt(dto: &mut ProjectsDto, kind: &str, id: &str, text: &str) -> bool {
+    match kind {
+        "project_going" => ron::from_str(text).is_ok_and(|going| {
+            dto.going.entry(id.to_owned()).or_insert(going);
+            true
+        }),
+        "project_built" => ron::from_str(text).is_ok_and(|ql| {
+            dto.built.entry(id.to_owned()).or_insert(ql);
+            true
+        }),
+        "project_rooms" => ron::from_str(text).is_ok_and(|rooms| {
+            dto.rooms.entry(id.to_owned()).or_insert(rooms);
+            true
+        }),
+        "project_load" => {
+            let station = id.rsplit_once(':').map(|(station, _)| station);
+            let row = ron::from_str::<LoadDto>(text).ok();
+            station.zip(row).is_some_and(|(station, row)| {
+                let rooms = dto.rooms.entry(station.to_owned()).or_default();
+                let free = rooms.loads.iter().all(|l| l.room != row.room);
+                if free {
+                    rooms.loads.push(row);
+                }
+                free
+            })
+        }
+        _ => false,
+    }
 }

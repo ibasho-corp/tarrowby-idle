@@ -90,7 +90,7 @@ Bank tools (meeting what Melvor Idle 2 added, from day one):
 
 Decided: 2026-12-22. Source: ticket 0217. Nick's words: "Ok sure", to "I'd give
 food and ingredients their own space, separate from the bank". The game has
-about 700 foods, and the bank opens with 32 slots.
+about 700 foods, and the bank opened with 32 slots then.
 
 - Food and ingredients are kept in the **pantry**, its own row under Bank. It
   has **no limit** and takes no bank slot, so food never stops work, a

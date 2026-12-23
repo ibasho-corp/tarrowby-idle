@@ -4,7 +4,9 @@
 //! its system's ticket (§2.1). Ticket 0205 adds the tool part (§9.5): which
 //! owned tool an action uses. Ticket 0219 adds `GearCmd::Wear` and the hands:
 //! what is worn in a slot is used there, and with nothing worn the best owned
-//! thing for it is. Armour comes with ticket T24.
+//! thing for it is. Ticket 0309 adds the body's slots and rings, what worn
+//! armour takes off a blow ([`armour`]) and what worn things give
+//! ([`worn_mods`]).
 //!
 //! Use lowers a thing's quality slowly ([`wear`], ticket 0231): after each
 //! `wear_every` of use, by `wear_share` of what it has, down to
@@ -17,19 +19,33 @@
 use serde::{Deserialize, Serialize};
 
 use crate::content::Content;
+use crate::content::kinds::creature::DmgKind;
 use crate::content::kinds::item::ItemDef;
 use crate::event::{Event, Sink};
-use crate::ids::{InstanceId, ItemId, SkillId, ToolKind};
+use crate::ids::{InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::improve;
+use crate::mods::Modifier;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, World};
-use crate::units::Ql;
+use crate::units::{Mult, Ql};
 
 /// The slot a weapon is held in.
 pub const MAIN_HAND: &str = "main_hand";
 /// The slot a shield is held in.
 pub const OFF_HAND: &str = "off_hand";
+/// The slots of armour, each with the share of every blow it takes: a head's
+/// 15%, and so on; a whole set takes it all.
+pub const BODY: [(&str, Mult); 6] = [
+    ("head", Mult(1_500)),
+    ("torso", Mult(3_500)),
+    ("arms", Mult(1_200)),
+    ("hands", Mult(800)),
+    ("legs", Mult(2_000)),
+    ("feet", Mult(1_000)),
+];
+/// The most worn armour takes off a blow.
+pub const ARMOUR_MOST: Mult = Mult(6_000);
 /// The text key of a `Wear` refused because the item goes in no slot.
 pub const REFUSED_NOT_WORN: &str = "refused.not_worn";
 
@@ -39,12 +55,20 @@ pub enum GearCmd {
     /// Wears or holds this owned thing in its slot, in place of what is
     /// there (which stays in the bank).
     Wear(InstanceId),
+    /// Takes off what is worn or held in this slot; it stays in the bank.
+    TakeOff(SlotId),
 }
 
-/// Applies `cmd`: an instance this world lacks is `Unknown`, and one that
-/// goes in no slot a `Rule` refusal.
+/// Applies `cmd`: an instance this world lacks and an empty slot are
+/// `Unknown`, and a thing that goes in no slot a `Rule` refusal.
 pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    let GearCmd::Wear(id) = *cmd;
+    let id = match *cmd {
+        GearCmd::Wear(id) => id,
+        GearCmd::TakeOff(slot) => {
+            let worn = sim.world.equipped.remove(&slot);
+            return worn.map(|_| ()).ok_or(Refusal::Unknown);
+        }
+    };
     let held = sim.world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
     let equip = sim.content.items.get(held.item).equip.as_ref();
     let slot = equip.ok_or(Refusal::Rule(REFUSED_NOT_WORN))?.slot;
@@ -52,7 +76,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Resul
     Ok(())
 }
 
-/// Puts `id`, just bought, in its slot if it is only for fighting (no tool)
+/// Puts `id`, just bought or made, in its slot if it is only for fighting (no tool)
 /// and nothing is worn there.
 pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
     let Some(inst) = world.bank.instances.get(&id) else {
@@ -135,16 +159,69 @@ pub fn group(content: &Content, skill: SkillId) -> SkillId {
     content.skills.get(skill).parent.unwrap_or(skill)
 }
 
-/// What the character fights with: the weapon, the shield and all it wears,
-/// each once.
+/// Whether `item` is worn by a fight: a weapon, a shield or armour, and no
+/// ring, charm or work clothes.
+fn fights(content: &Content, item: ItemId) -> bool {
+    let equip = content.items.get(item).equip.as_ref();
+    equip.is_some_and(|e| e.weapon.is_some() || e.shield.is_some() || e.armour.is_some())
+}
+
+/// What the character fights with: the weapon, the shield and the armour it
+/// wears, each once.
 #[must_use]
 pub fn fights_with(content: &Content, world: &World) -> Vec<InstanceId> {
     let hands = [weapon(content, world), shield(content, world)];
     let hands = hands.into_iter().flatten().map(|(id, _)| id);
-    let mut all: Vec<InstanceId> = world.equipped.values().copied().chain(hands).collect();
+    let worn = world.equipped.values().copied().filter(|id| {
+        let held = world.bank.instances.get(id);
+        held.is_some_and(|i| fights(content, i.item))
+    });
+    let mut all: Vec<InstanceId> = worn.chain(hands).collect();
     all.sort_unstable();
     all.dedup();
     all
+}
+
+/// What worn things give, each modifier with how many times it counts.
+pub(crate) fn worn_mods<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    let worn = world.equipped.values();
+    let worn = worn.filter_map(|id| world.bank.instances.get(id));
+    worn.flat_map(|i| {
+        let equip = content.items.get(i.item).equip.iter();
+        equip.flat_map(|e| {
+            let times = e.counts.at(i.ql);
+            e.mods.iter().map(move |m| (m, times))
+        })
+    })
+}
+
+/// The share of a blow of `kind` the worn armour takes away: every piece
+/// counts for its part of every blow, so nothing is drawn.
+///
+/// ```text
+/// sum of part(slot) x reduce[kind] x (0.5 + quality / 100)      at most 60%, one floor
+/// ```
+///
+/// `reduce` is written for a whole set at quality 50.
+#[must_use]
+pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
+    let scale = u64::from(Mult::SCALE);
+    let of = |(slot, part): &(&str, Mult)| {
+        let worn = content.slots.get(slot);
+        let worn = worn.and_then(|s| world.equipped.get(&s));
+        let held = worn.and_then(|id| world.bank.instances.get(id))?;
+        let equip = content.items.get(held.item).equip.as_ref()?;
+        let reduce = equip.armour.as_ref()?.reduce.get(&kind)?;
+        // 0.5 at quality 0, 1.5 at 100.
+        let by_ql = scale / 2 + u64::from(held.ql.0) * scale / u64::from(Ql::MAX.0);
+        Some(u64::from(part.0) * u64::from(reduce.0) * by_ql)
+    };
+    let sum: u64 = BODY.iter().filter_map(of).sum();
+    let taken = u32::try_from(sum / (scale * scale)).unwrap_or(u32::MAX);
+    Mult(taken).min(ARMOUR_MOST)
 }
 
 /// The tool of `kind` an action uses: of the owned instances whose item is

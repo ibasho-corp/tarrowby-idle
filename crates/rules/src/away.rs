@@ -17,7 +17,7 @@ use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, CharId, CreatureId, InstanceId, ItemId, SkillId};
-use crate::mods::Target;
+use crate::mods::{self, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey};
@@ -211,7 +211,7 @@ fn settle_into<K: Ord>(
 pub fn cap_seconds(sim: &Sim) -> u64 {
     let base = Steps::secs(sim.content.tuning.core.offline_cap).0;
     let steps = combat::fold(
-        combat::char_mods(&sim.content, &sim.world),
+        mods::everything(&sim.content, &sim.world),
         |t| matches!(t, Target::OfflineCap),
         i64::try_from(base).unwrap_or(i64::MAX),
     );
@@ -227,7 +227,7 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
     let world = &sim.world;
-    let brief = work::catches_up(world, &world.activity) && !world.back.is_idle();
+    let brief = work::is_errand(world, &world.activity) && !world.back.is_idle();
     let doing = if brief { &world.back } else { &world.activity };
     let activity_at_start = doing.action();
     let (total, beyond_cap) = (Steps::secs(credited), Steps::secs(beyond));

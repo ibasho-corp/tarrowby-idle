@@ -145,7 +145,8 @@ pub enum Intent {
     Credits,
 }
 
-/// The body page `page` shows, by its layout (a fixed page by its kind).
+/// The body page `page` shows, by the layout of its tab (a fixed page by its
+/// kind).
 /// Each page ticket swaps its line's empty view for its `build`.
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
     let fmt = Fmt::of(text.ctx());
@@ -160,10 +161,10 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
             PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
         }
         PageRef::Page(id) => {
-            let Some((page, def)) = sim.content.pages.find(id) else {
+            let Some((page, _)) = sim.content.pages.find(id) else {
                 return PageView::Cards(cards::build(sim, ui, text));
             };
-            match def.layout {
+            match crate::pages::layout(sim, ui).unwrap_or_default() {
                 PageLayout::Cards => PageView::Cards(cards::build(sim, ui, text)),
                 PageLayout::Workbench => match upgrade::shown(sim, ui) {
                     Some(action) => {

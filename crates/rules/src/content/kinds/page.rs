@@ -71,6 +71,9 @@ pub struct RawTab {
     /// A sub-heading it groups under.
     #[serde(default)]
     pub group: Option<String>,
+    /// Its own layout, over the page's.
+    #[serde(default)]
+    pub layout: Option<PageLayout>,
 }
 
 /// A page's tab, built.
@@ -84,6 +87,8 @@ pub struct TabDef {
     pub kinds: Vec<ActionKind>,
     /// A sub-heading it groups under.
     pub group: Option<String>,
+    /// Its own layout, over the page's: such a tab shows with no action too.
+    pub layout: Option<PageLayout>,
 }
 
 /// A sidebar page as a content file writes it.
@@ -159,6 +164,7 @@ pub fn resolve(raw: &RawPage, at: &Origin, cx: &mut Cx) -> PageDef {
             skills: tab.skills.iter().map(|s| cx.skill(at, s)).collect(),
             kinds: tab.kinds.clone(),
             group: tab.group.clone(),
+            layout: tab.layout,
         });
     }
     PageDef {

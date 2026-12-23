@@ -154,10 +154,10 @@ quality.
 
 | From → to | At skill | Passes | Time | Teaches |
 |---|---|---|---|---|
-| 10 → 30 | 15 | 16 | 21 min | +4.8 |
-| 30 → 50 | 35 | 33 | 35 min | +4.8 |
-| 50 → 70 | 55 | 103 | 1 h 30 | +6.6 |
-| 70 → 90 | 80 | 271 | 3 h | +3.8 |
+| 10 → 30 | 15 | 16 | 21 min | +4.5 |
+| 30 → 50 | 35 | 33 | 35 min | +2.5 |
+| 50 → 70 | 55 | 103 | 1 h 30 | +2.8 |
+| 70 → 90 | 80 | 271 | 3 h | +1.1 |
 
 At skill 35, goods of quality 12 take 46 minutes for 30 → 50 and goods of
 quality 48 take 31.

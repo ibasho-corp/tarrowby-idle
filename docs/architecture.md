@@ -830,14 +830,19 @@ rules don't roll.
 
 ### 9.2 One completion, in a fixed order (`work::complete`)
 
+Steps 1 to 10 are `work::once(sim, job, length, sink)`, which other systems call for an attempt made
+while the character does something else (a cut between two fights).
+
 1. Plan the attempt that just ended (`Plan` with the tool and takes as they are now).
 2. Inputs and tool present? If not: `Stopped { OutOfInputs | NoTool }` before any draw; the queue's
    next order starts, else `Idle`.
 3. Draw `Draws<6>` from `rng.work`.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
-5. Consume inputs (all on success; on failure `fail_consumes` of them, floored).
-6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), `extra` loot from `rng.loot`;
-   effects (buff, project part, faith…). An upgrade works on its item instead,
+5. Consume inputs (all on success; on failure `fail_consumes` of them, floored; none on a success
+   whose `d[3]`, read from its top, hits the plan's `refund`).
+6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), twice what stacks when `d[3]` hits
+   the plan's `double`; `extra` loot from `rng.loot`. A `Build` of a project sets a piece of it
+   instead (§10.6). An upgrade works on its item instead,
    success or not (`improve::apply`, §9.6).
 7. Rarity: an open spark and `rarity: true` → tier from `d[2]` (§10.3), the window closes.
 8. Gain (§9.3) for the skill, its parent, its characteristics and the tool skill; `Whole` events.
@@ -965,28 +970,25 @@ the tool in hand; a failure uses up the worst of them first. A full bank stops g
 
 ### 10.2 Modifiers (`mods.rs`)
 
+A modifier is a target and how it changes (`Modifier { target, op }`), as content writes it:
+`(target: Speed(Skill("mining")), op: Pct("-2%"))`. Every source gives an iterator of
+`(&Modifier, times)`; a bonus that grows with quality is one row counted more times.
+
 ```rust
-pub enum Sel { All, Skill(SkillId), Group(GroupId), Kind(ActionKind) }
-pub enum Target { Effective(Sel), Chance(Sel), Gain(Sel), GainBase(Sel), Speed(Sel), Ql(Sel), Refund(Sel),
-                  Double(Sel), Wear(Sel), Blocks(ActionKind), Nutrition,
-                  OfflineCap, RarityGap, Damage, Accuracy, Defense, Armour(DmgKind), SwingSpeed, FavorMax, FavorRegen }
-pub enum Op { Add(i64) /* at the target's scale */, Pct(i32) /* 1e-4: 500 = +5% */, Block }
-pub struct Modifier { pub target: Target, pub op: Op }
-pub enum Source { Char(CharId), Gear(InstanceId), Rarity(InstanceId), Enchant(InstanceId, EnchantId), Buff(BuffId),
-                  Station(ProjectId), Track(TrackId, u8), Familiarity(ActionId), Upgrade(String), Prefix(PrefixId) }
-pub struct Query { pub target: TargetKind, pub skill: Option<SkillId>, pub group: Option<GroupId>, pub kind: Option<ActionKind> }
-pub struct Mods { entries: Vec<(Source, Modifier)> }
-impl Mods {
-    pub fn of(sim: &Sim) -> Mods;                          // folds every source; recomputed per plan (no cache in v1)
-    pub fn value(&self, q: &Query, base: i64) -> i64;      // (base + Σ Add) x Π (1 + Pct), one floor
-    pub fn mult(&self, q: &Query) -> Mult;
-    pub fn blocks(&self, kind: ActionKind) -> bool;
-    pub fn why(&self, q: &Query) -> Vec<(Source, Op)>;     // the tooltip breakdown
-}
+pub fn lasting(content, world) -> impl Iterator<Item = (&Modifier, i64)>;    // projects, home, worn things, ...
+pub fn everything(content, world) -> ...;                                    // the characteristics, then lasting
+pub fn for_work(content, world, def) -> ...;                                 // lasting, and what helps this work by itself
+pub fn faster(content, world, def, steps) -> u32;                            // steps x (1 + slower) / (1 + faster)
+pub fn faster_swing(content, world, steps) -> u32;
+pub fn again(content, world, def, |t| ..) -> Chance;                         // Double, Refund: at most half
 ```
 
-Characteristics act through data (`CharDef.per_point`). Before T18 lands, `Mods::of` returns
-no entries.
+`lasting` is the one list (ADR-0015): a system chains one line there. `Pct("-2%")` on a time is
+2% faster: 2% more jobs an hour, whatever else helps. It goes under the action's shortest time,
+and skill an hour stays the same, as gain is linear in time. A chance from here is added where a
+meal's is, after the skill gained is worked out. The characteristics act through data
+(`CharDef.per_point`), before the shortest time. `mods.rs`'s table says who reads each target; a
+target nobody reads yet waits for its system.
 
 ### 10.3 Rarity sparks (`rarity.rs`)
 
@@ -1051,15 +1053,28 @@ As built in 0219: `gear::{weapon, shield}` say what each hand uses (what is worn
 (`tuning.combat.block` by the effective skill with it) and takes it from `d[3]`, so the draws a swing
 takes are as before; a block awards the shield's skill `block_gain`.
 
-### 10.6 Passive systems
+### 10.6 Projects, loads, errands, records (ticket 0309) and the systems to come
 
-Stations/projects (parts are actions; done sets a station with QL as a `Mods` source; fuel as an
-`Every`), farm plots (sow, tend, grow on `Countdown`s, harvest, rot), ranch (pens, care and product
-actions, breeding with traits capped by Livestock), tracks (deity, ordination at 30 faith,
-meditation path levels on real-time cooldowns, renounce penalties), kitchen discovery (containers
-x ingredient groups → recipe reveal). Each has its own `HOOKS` in the `Passive` channel slots of
-`ORDER` and runs in parallel with the main activity: Melvor's "passive" skills fall out of the one
-loop.
+- **Projects** (`projects.rs`, content `projects`): parts with pieces and what each takes; an
+  action `(kind: Build, project: "shed")` sets one piece a success, and a miss uses nothing. Built:
+  its `slots` join the bank, its `mods` count `quality / 10` times.
+- **Stations** are projects with `station: (of: "kiln", grade: 2, rooms: 1, room: 80)`. Work asks
+  for `kiln`; the highest grade built stands, and its `mods` count `5 + quality / 20` times.
+- **Loads**: an action `(kind: Burn, station: "kiln")` is put in a room by `ProjectCmd::Load`
+  and is done after its own `time`, whatever the character does. A miss is half as good, a full bank
+  waits, and the same work is loaded again, as much as fits, unless the player says no.
+- **Errands** (`work::errand`): work started `Until::Due` goes back to what it took the place of.
+  One attempt is all of it; `Build` goes on to its end, and `Tend` until its plan is refused with
+  `refused.nothing_due`.
+- **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;
+  eight chests do. `Bank::room` is the slots and what they hold.
+- **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
+  share of a blow the six body slots take, at most 60%.
+- **Records** (`records.rs`): `got`, `killed`, `did`.
+
+Farm plots, the ranch, tracks, pets, tales, the medicine bag, great beasts, the grove, veins, ghosts,
+roads and the shelf are stubs with a file, a place in the world and a clock where they need one. Each
+runs beside the main activity in the one loop.
 
 ### 10.7 Away run and report (`away.rs`)
 

@@ -78,6 +78,58 @@ pub struct ArmourDef {
     pub reduce: BTreeMap<DmgKind, Mult>,
 }
 
+/// How many times a worn thing's `mods` count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Counts {
+    /// Once, whatever its quality.
+    #[default]
+    Once,
+    /// Once, and once more for each so many whole points of quality:
+    /// `Every(10)` is 1 at quality 0, 11 at 100.
+    Every(u32),
+    /// Once for each whole point of its quality.
+    Points,
+}
+
+impl Counts {
+    /// The times at quality `ql`.
+    #[must_use]
+    pub fn at(self, ql: Ql) -> i64 {
+        let whole = ql.0 / Ql::SCALE;
+        match self {
+            Counts::Once => 1,
+            Counts::Every(points) => 1 + i64::from(whole / points.max(1)),
+            Counts::Points => i64::from(whole),
+        }
+    }
+}
+
+/// What an item does at home while it is owned, as content writes it:
+/// `home: (spot: "chest", holds: 4)`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawHome {
+    /// Its spot: of a spot, only the best thing owned counts (`crate::home`).
+    pub spot: String,
+    /// What it gives, for each ten points of its quality.
+    #[serde(default)]
+    pub mods: Vec<RawModifier>,
+    /// The bank slots it adds, whatever its quality.
+    #[serde(default)]
+    pub holds: u16,
+}
+
+/// What an item does at home while it is owned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomeDef {
+    /// Its spot.
+    pub spot: String,
+    /// What it gives, for each ten points of its quality.
+    pub mods: Vec<Modifier>,
+    /// The bank slots it adds.
+    pub holds: u16,
+}
+
 /// An item's equipment part as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +139,9 @@ pub struct RawEquip {
     /// What it gives while worn.
     #[serde(default)]
     pub mods: Vec<RawModifier>,
+    /// How many times that counts, by its quality.
+    #[serde(default)]
+    pub counts: Counts,
     /// Its weapon part.
     #[serde(default)]
     pub weapon: Option<RawWeapon>,
@@ -105,6 +160,8 @@ pub struct EquipDef {
     pub slot: SlotId,
     /// What it gives while worn.
     pub mods: Vec<Modifier>,
+    /// How many times that counts, by its quality.
+    pub counts: Counts,
     /// Its weapon part.
     pub weapon: Option<WeaponDef>,
     /// Its armour part.
@@ -196,6 +253,9 @@ pub struct RawItem {
     /// The part whose rarity the finished item keeps.
     #[serde(default)]
     pub keeps_rarity_of: Option<String>,
+    /// What it does at home while it is owned.
+    #[serde(default)]
+    pub home: Option<RawHome>,
 }
 
 /// An item, built and resolved to dense ids.
@@ -227,6 +287,8 @@ pub struct ItemDef {
     pub corpse_of: Option<CreatureId>,
     /// The part whose rarity the finished item keeps.
     pub keeps_rarity_of: Option<ItemId>,
+    /// What it does at home while it is owned.
+    pub home: Option<HomeDef>,
 }
 
 impl ItemDef {
@@ -247,6 +309,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     let equip = raw.equip.as_ref().map(|e| EquipDef {
         slot: cx.slot(at, &e.slot),
         mods: cx.mods(at, &e.mods),
+        counts: e.counts,
         weapon: e.weapon.as_ref().map(|w| WeaponDef {
             skill: cx.skill(at, &w.skill),
             damage: cx.range(at, "damage", (w.damage.0.0, w.damage.1.0)),
@@ -288,6 +351,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             .map(|(profile, skill)| (cx.improve(at, profile), cx.skill(at, skill))),
         corpse_of: cx.opt(at, raw.corpse_of.as_ref(), Cx::creature),
         keeps_rarity_of: cx.opt(at, raw.keeps_rarity_of.as_ref(), Cx::item),
+        home: raw.home.as_ref().map(|h| HomeDef {
+            spot: h.spot.clone(),
+            mods: cx.mods(at, &h.mods),
+            holds: h.holds,
+        }),
     }
 }
 

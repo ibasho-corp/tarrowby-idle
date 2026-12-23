@@ -36,6 +36,9 @@ pub enum ActionKind {
     Meditate,
     /// Practises a skill.
     Practice,
+    /// Goes on by itself for hours in a station's room, beside whatever the
+    /// character does: put in by a load, never started (`crate::projects`).
+    Burn,
 }
 
 /// A requirement as content writes it: `Skill("woodcutting", "5")`.
@@ -250,6 +253,10 @@ pub struct RawAction {
     /// Its own icon id, over its first output's.
     #[serde(default)]
     pub icon: Option<String>,
+    /// For a `Build`: the project each success sets a piece of. What it takes
+    /// is the project's, piece by piece, and a miss uses nothing.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// An action, built and resolved to dense ids.
@@ -299,6 +306,8 @@ pub struct ActionDef {
     pub hidden: bool,
     /// Its own icon id.
     pub icon: Option<String>,
+    /// For a `Build`: the project it sets pieces of.
+    pub project: Option<ProjectId>,
 }
 
 impl ActionDef {
@@ -339,6 +348,28 @@ fn steps(d: Dec<Steps>) -> u32 {
     u32::try_from(d.0.0).unwrap_or(u32::MAX)
 }
 
+/// Built inputs.
+pub fn resolve_inputs(raw: &[RawInput], at: &Origin, cx: &mut Cx) -> Vec<Input> {
+    raw.iter()
+        .map(|i| match i {
+            RawInput::Item {
+                item,
+                count,
+                min_ql,
+            } => Input::Item {
+                item: cx.item(at, item),
+                count: *count,
+                min_ql: min_ql.map(|q| q.0),
+            },
+            RawInput::Tag { tag, count, min_ql } => Input::Tag {
+                tag: cx.tag(at, tag),
+                count: *count,
+                min_ql: min_ql.map(|q| q.0),
+            },
+        })
+        .collect()
+}
+
 /// Builds `raw`; checks its times, counts and that a `Make` consumes
 /// something.
 pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
@@ -376,26 +407,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
             );
         }
     }
-    let inputs = raw
-        .inputs
-        .iter()
-        .map(|i| match i {
-            RawInput::Item {
-                item,
-                count,
-                min_ql,
-            } => Input::Item {
-                item: cx.item(at, item),
-                count: *count,
-                min_ql: min_ql.map(|q| q.0),
-            },
-            RawInput::Tag { tag, count, min_ql } => Input::Tag {
-                tag: cx.tag(at, tag),
-                count: *count,
-                min_ql: min_ql.map(|q| q.0),
-            },
-        })
-        .collect();
+    let inputs = resolve_inputs(&raw.inputs, at, cx);
     let outputs = raw
         .outputs
         .iter()
@@ -410,6 +422,32 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         need: t.need,
     });
     let spread = raw.ql_spread.map_or(QL_SPREAD, |(a, b)| (a.0, b.0));
+    if raw.project.is_some() && (raw.kind != ActionKind::Build || !raw.inputs.is_empty()) {
+        cx.error(
+            at,
+            Some("project"),
+            format!(
+                "action `{}` sets pieces of a project: it must be a `Build` with no \
+                 `inputs`, which are the project's",
+                raw.id
+            ),
+        );
+    }
+    if raw.kind == ActionKind::Burn && (raw.station.is_none() || raw.inputs.is_empty()) {
+        cx.error(
+            at,
+            None,
+            format!(
+                "action `{}` goes on by itself: give it a `station` and `inputs`",
+                raw.id
+            ),
+        );
+    }
+    let none_lost = if raw.project.is_some() {
+        Mult::ZERO
+    } else {
+        Mult::ONE
+    };
     ActionDef {
         id: raw.id.clone(),
         skill: cx.skill(at, &raw.skill),
@@ -422,7 +460,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         tool,
         station: cx.opt(at, raw.station.as_ref(), Cx::project),
         inputs,
-        fail_consumes: Cx::or(raw.fail_consumes.as_ref(), Mult::ONE),
+        fail_consumes: Cx::or(raw.fail_consumes.as_ref(), none_lost),
         outputs,
         extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),
         source_cap: raw.source_cap.map(|q| q.0),
@@ -433,5 +471,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         never_fails: raw.never_fails,
         hidden: raw.hidden,
         icon: raw.icon.clone(),
+        project: cx.opt(at, raw.project.as_ref(), Cx::project),
     }
 }

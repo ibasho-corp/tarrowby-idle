@@ -126,6 +126,7 @@ fn felling_birch_worked_example() {
     assert_eq!(
         plan.parts,
         Parts {
+            help: Pts::ZERO,
             skill: Pts::ONE,
             parent: Pts::ZERO,
             tool_skill: Pts::ZERO,

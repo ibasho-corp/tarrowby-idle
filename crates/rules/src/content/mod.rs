@@ -220,9 +220,7 @@ impl Content {
             areas: table(&raws.areas, &mut cx, kinds::area::resolve),
             prefixes: table(&raws.prefixes, &mut cx, kinds::creature::resolve_prefix),
             shops: table(&raws.shops, &mut cx, kinds::shop::resolve),
-            projects: table(&raws.projects, &mut cx, |r, _, _| ProjectDef {
-                id: r.id.clone(),
-            }),
+            projects: table(&raws.projects, &mut cx, kinds::project::resolve),
             tracks: table(&raws.tracks, &mut cx, |r, _, _| TrackDef {
                 id: r.id.clone(),
             }),
