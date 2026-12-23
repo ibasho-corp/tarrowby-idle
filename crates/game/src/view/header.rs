@@ -319,7 +319,9 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             strip
         }
         Activity::Fighting(fight) => {
-            let (name, timer) = if let Some(foe) = &fight.foe {
+            let (name, timer) = if fight.resting {
+                (text.get("combat.resting"), fight.between)
+            } else if let Some(foe) = &fight.foe {
                 let id = &content.creatures.get(foe.creature).id;
                 (text.get(&format!("creature.{id}")), fight.swing)
             } else {
@@ -328,7 +330,9 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             };
             strip(ActiveKind::Fighting, name, timer, fmt)
         }
-        Activity::Dead { timer } => strip(ActiveKind::Dead, text.get("shell.dead"), *timer, fmt),
+        Activity::Dead { timer, .. } => {
+            strip(ActiveKind::Dead, text.get("shell.dead"), *timer, fmt)
+        }
     };
     if shown.kind != ActiveKind::Dead {
         shown.stop = Some(text.get("shell.stop"));

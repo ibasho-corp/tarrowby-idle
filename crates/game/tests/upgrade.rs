@@ -306,7 +306,7 @@ fn a_night_away_takes_a_tenth_of_a_things_quality_at_most() {
         }
         done(sim.apply(&off));
         done(sim.apply(&Command::Fight(FightCmd::Engage {
-            area: rules::AreaId(0),
+            area: rules::combat::first_area(&content).unwrap(),
             creature: None,
         })));
         done(sim.apply(&Command::Advance { steps }));

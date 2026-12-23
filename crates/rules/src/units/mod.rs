@@ -41,6 +41,9 @@ scaled! {
     Chance(u32);
     /// A multiplier in ten-thousandths: `Mult::ONE` is x1.0.
     Mult(u32);
+    /// How content writes the wounds that kill a creature: ten-thousandths,
+    /// as [`Ql`] keeps them, past 100.
+    Health(u32);
     /// Time in engine steps (60 a second).
     Steps(u64);
     /// Weight in grams.
@@ -170,6 +173,12 @@ impl Wounds {
     #[must_use]
     pub const fn hurt(self, by: Ql) -> Wounds {
         Wounds(self.0.saturating_add(by.0))
+    }
+
+    /// `self` without `healed`, not below none.
+    #[must_use]
+    pub const fn less(self, healed: Wounds) -> Wounds {
+        Wounds(self.0.saturating_sub(healed.0))
     }
 }
 

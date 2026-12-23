@@ -113,6 +113,7 @@ fn dead() -> Sim {
     let mut sim = fresh();
     sim.world.activity = Activity::Dead {
         timer: Countdown::new(3_600),
+        fight: None,
     };
     sim.world.stats.deaths = 1;
     sim
@@ -203,32 +204,6 @@ fn the_combat_page_follows_the_fight() {
     let left = view.dead.clone().expect("dead");
     assert_eq!((left.done, left.total), (0, 3_600));
     golden("combat_dead", &view);
-}
-
-#[test]
-fn too_wounded_to_fight_says_when_the_wounds_have_healed_enough() {
-    let ctx = ctx();
-    let fmt = Fmt::of(&ctx);
-    let mut sim = fresh();
-    let line = sim.content.tuning.combat.flee_at.0;
-    sim.world.body.wounds = Ql(line + 20_600);
-    sim.world.body.heal = Countdown::new(sim.content.tuning.body.heal_every);
-    let text = Text::over(&ctx, &ctx.game.own.text);
-    let build = |sim: &Sim| combat::build(sim, &LootLine::default(), &text, &fmt);
-    let view = build(&sim);
-    assert!(!view.able);
-    let wait = view.healing.expect("a wait");
-    assert!(wait.done < wait.total);
-    // The very step it says, and not the one before.
-    let steps = wait.total - wait.done;
-    let mut discard = rules::event::Discard;
-    let before = Command::Advance { steps: steps - 1 };
-    sim.apply_to(&before, &mut discard).expect("time passes");
-    assert!(!build(&sim).able, "{:?}", sim.world.body);
-    sim.apply_to(&Command::Advance { steps: 1 }, &mut discard)
-        .expect("time passes");
-    let view = build(&sim);
-    assert!(view.able && view.healing.is_none(), "{:?}", sim.world.body);
 }
 
 #[test]

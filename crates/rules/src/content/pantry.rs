@@ -6,7 +6,8 @@
 //! marked `pantry`); a kind of thing only its recipes ask for (any herb, any
 //! fish); and any other thing only they use up. What other work uses too, a
 //! branch, stays in the bank, as does what doesn't stack. Making a tool is
-//! other work, whatever the skill: a quern's stones are no food.
+//! other work, whatever the skill: a quern's stones are no food. A corpse
+//! ([`CORPSE`]) is kept there too, so a night's kills never fill the bank.
 
 use std::collections::BTreeSet;
 
@@ -15,6 +16,9 @@ use super::kinds::action::{ActionDef, Input};
 use super::kinds::item::ItemDef;
 use crate::ids::{ItemId, TagId};
 use crate::state::ImproveStep;
+
+/// The tag of what a kill leaves to butcher.
+pub const CORPSE: &str = "corpse";
 
 /// What some of the game's work uses up: items by name, and kinds of them.
 #[derive(Default)]
@@ -70,9 +74,11 @@ pub(super) fn of(content: &Content) -> Vec<bool> {
         }
     }
     let kitchen_kind = |tag: &TagId| kitchen.kinds.contains(tag) && !other.kinds.contains(tag);
+    let corpse = content.tags.get(CORPSE);
     let kept = |(id, def): (ItemId, &ItemDef)| {
         def.stack
-            && (def.food.is_some()
+            && (corpse.is_some_and(|tag| def.tags.contains(&tag))
+                || def.food.is_some()
                 || cooked.contains(&id)
                 || def.tags.iter().any(kitchen_kind)
                 || (kitchen.has(id, def) && !other.has(id, def)))

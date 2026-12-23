@@ -16,6 +16,7 @@
 //! | `Armour`, a share of a blow | [`crate::gear::armour`] |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `Gain(All)`, a share | `body::gain_mults` |
+//! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //!
 //! A target no table row names waits for its system.
@@ -29,7 +30,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{fires, gear, home, projects};
+use crate::{fires, gear, home, hunt, projects};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -259,6 +260,7 @@ pub fn lasting<'a>(
     projects::mods(content, world)
         .chain(home::mods(content, world))
         .chain(gear::worn_mods(content, world))
+        .chain(hunt::mods(content, world))
 }
 
 /// The characteristics' modifiers and the [`lasting`] ones.
@@ -352,9 +354,18 @@ pub fn share(content: &Content, world: &World, matches: impl Fn(&Target) -> bool
 /// (`Target::Gain(All)`, the only one read).
 #[must_use]
 pub fn gain(content: &Content, world: &World) -> Mult {
-    let (less, more) = shares(lasting(content, world), |t| {
-        matches!(t, Target::Gain(Sel::All))
-    });
+    one_and(content, world, |t| matches!(t, Target::Gain(Sel::All)))
+}
+
+/// How much faster the [`lasting`] bonuses heal wounds (`Target::Healing`).
+#[must_use]
+pub fn healing(content: &Content, world: &World) -> Mult {
+    one_and(content, world, |t| matches!(t, Target::Healing))
+}
+
+/// One and the [`lasting`] shares for the targets `matches` accepts.
+fn one_and(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) -> Mult {
+    let (less, more) = shares(lasting(content, world), matches);
     let factor = i64::from(Mult::SCALE)
         .saturating_add(more)
         .saturating_add(less)

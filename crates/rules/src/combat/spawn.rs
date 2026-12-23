@@ -10,6 +10,7 @@ use super::{CombatEvent, Fight, Foe, swing};
 use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
+use crate::hunt;
 use crate::ids::{CreatureId, PrefixId};
 use crate::luck::{SPAWN_DRAWS, draws, pick_weighted};
 use crate::state::World;
@@ -58,10 +59,15 @@ pub(crate) fn next(
         return false;
     };
     let foe_steps = content.creatures.get(creature).swing.max(1);
+    let wounds = if fight.beast(content) == Some(creature) {
+        hunt::wounds(content, world, creature)
+    } else {
+        Wounds::ZERO
+    };
     fight.foe = Some(Foe {
         creature,
         prefix,
-        wounds: Wounds::ZERO,
+        wounds,
         swing: Countdown::new(foe_steps),
     });
     fight.swing = Countdown::new(steps);

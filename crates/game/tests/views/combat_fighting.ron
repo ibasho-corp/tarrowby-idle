@@ -70,7 +70,7 @@
                 value: "3.0s",
             ),
             (
-                label: "Flee at",
+                label: "Rests at",
                 value: "70.00",
             ),
         ],
@@ -123,7 +123,7 @@
         next_text: "Next creature coming",
     )),
     dead: None,
-    dead_text: "Recovering from death",
+    dead_text: "Back in the fight in",
     able: true,
     healing: None,
     healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),

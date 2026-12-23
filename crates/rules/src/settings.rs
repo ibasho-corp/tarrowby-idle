@@ -50,6 +50,8 @@ pub enum SettingCmd {
         /// Looked for or not.
         on: bool,
     },
+    /// Cuts up corpses between fights, or not.
+    Butcher(bool),
 }
 
 /// Whether the player chooses which units `action` takes: it makes, burns,
@@ -113,6 +115,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
             let content = std::sync::Arc::clone(&sim.content);
             let known = veins::look(&content, &mut sim.world, action, on);
             known.then_some(()).ok_or(Refusal::Unknown)
+        }
+        SettingCmd::Butcher(on) => {
+            sim.world.settings.no_butcher = !on;
+            Ok(())
         }
         SettingCmd::Pin { action, tag, stack } => {
             let content = &sim.content;

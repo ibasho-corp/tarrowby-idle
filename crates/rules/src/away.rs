@@ -23,6 +23,7 @@ use crate::mods::{self, Target};
 use crate::projects::ProjectEvent;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::activity::is_zero;
 use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
@@ -104,6 +105,15 @@ pub struct AwayReport {
     pub kills: BTreeMap<CreatureId, u32>,
     /// Deaths.
     pub deaths: u32,
+    /// How often the character stepped back to heal.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rests: u32,
+    /// Bounties paid.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bounties: u32,
+    /// The kills that left a drop behind, for want of room.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_behind: u32,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
     /// Money gained (or lost), in the smallest coin.
@@ -130,14 +140,6 @@ pub struct AwayReport {
     pub from: Steps,
     /// The time of the latest events, from the time loop.
     pub at: Steps,
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes a reference"
-)]
-const fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 impl Sink for AwayReport {
@@ -205,6 +207,13 @@ impl Sink for AwayReport {
             }
             Event::Vein(VeinEvent::Step { .. }) => {
                 self.trail_steps = self.trail_steps.saturating_add(1);
+            }
+            Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
+            Event::Combat(CombatEvent::BountyPaid { .. }) => {
+                self.bounties = self.bounties.saturating_add(1);
+            }
+            Event::Combat(CombatEvent::NoRoom) => {
+                self.left_behind = self.left_behind.saturating_add(1);
             }
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));

@@ -28,6 +28,7 @@ pub mod away;
 pub mod bank_cmd;
 pub mod body;
 pub mod buffs;
+pub mod butchery;
 pub mod caskets;
 #[cfg(feature = "cheats")]
 pub mod cheat;

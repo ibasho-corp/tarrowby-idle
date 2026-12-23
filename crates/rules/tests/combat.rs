@@ -15,7 +15,6 @@ use rules::gear::GearCmd;
 use rules::state::{Activity, StackKey};
 use rules::{
     AreaId, Chance, Command, CreatureId, Event, ItemId, Mult, Pts, Ql, Refusal, Sim, Sink, SkillId,
-    StopReason,
 };
 use shuyi_core::{SimRng, TurnRules};
 
@@ -453,28 +452,54 @@ fn what_is_worn_is_used_and_kept() {
 }
 
 #[test]
-fn the_flee_line_stops_the_fight() {
+fn at_the_flee_line_the_character_steps_back_and_goes_on() {
     let mut sim = fighting(3);
-    let flee_at = sim.content.tuning.combat.flee_at;
+    let tuning = &sim.content.tuning.combat;
+    let (flee_at, return_at) = (tuning.flee_at, tuning.return_at);
     sim.world.body.wounds = Ql(flee_at.0 - 1);
-    let events = until_not_fighting(&mut sim);
-    assert!(sim.world.body.wounds >= flee_at);
-    assert!(sim.world.body.wounds < Ql::MAX);
-    assert_eq!(sim.world.activity, Activity::Idle);
-    assert!(events.contains(&Event::Combat(CombatEvent::Fled)));
-    assert_eq!(
-        events.last(),
-        Some(&Event::Stopped {
-            why: StopReason::Rule(combat::STOPPED_FLED.into())
-        })
-    );
-    // At the line, a new fight is refused until healing brings it under.
-    assert_eq!(
-        sim.check(&engage(None)),
-        Err(Refusal::Rule(combat::REFUSED_TOO_WOUNDED))
-    );
-    advance(&mut sim, 5 * 60 * 60);
-    assert_eq!(sim.check(&engage(None)), Ok(()));
+    let (mut fled, mut rested) = (false, false);
+    for _ in 0..60 * 60 * 60 {
+        let wounds = sim.world.body.wounds;
+        for event in advance(&mut sim, 1) {
+            assert!(!matches!(event, Event::Stopped { .. }), "{event:?}");
+            match event {
+                Event::Combat(CombatEvent::Fled) => {
+                    assert!(sim.world.body.wounds >= flee_at);
+                    fled = true;
+                }
+                Event::Combat(CombatEvent::Rested) => {
+                    assert!(fled && sim.world.body.wounds <= return_at, "{wounds:?}");
+                    rested = true;
+                }
+                _ => {}
+            }
+        }
+        let Activity::Fighting(fight) = &sim.world.activity else {
+            panic!("the fight ended: {:?}", sim.world.activity);
+        };
+        assert!(!(fight.resting && fight.foe.is_some()), "a foe in a rest");
+        if rested {
+            assert!(fight.foe.is_some(), "the next one comes at once");
+            return;
+        }
+    }
+    panic!("no rest in an hour");
+}
+
+#[test]
+fn a_fight_can_begin_with_a_rest() {
+    let mut sim = Sim::new(tiny(), 3);
+    sim.world.body.wounds = Ql(80 * Ql::SCALE);
+    sim.apply(&engage(None)).expect("engage");
+    let Activity::Fighting(fight) = &sim.world.activity else {
+        panic!("not fighting");
+    };
+    assert!(fight.resting && fight.foe.is_none());
+    // From 80 to 20 at twice the pace, one wound each 7.5 s; none after the
+    // last.
+    let events = advance(&mut sim, 60 * 450);
+    assert!(events.contains(&Event::Combat(CombatEvent::Rested)));
+    assert_eq!(sim.world.body.wounds, sim.content.tuning.combat.return_at);
 }
 
 #[test]
@@ -486,7 +511,7 @@ fn death_wears_gear_and_keeps_coins_and_items() {
     let coins = sim.world.coins;
     let before = sim.world.bank.instances.clone();
     let events = until_not_fighting(&mut sim);
-    let Activity::Dead { timer } = sim.world.activity else {
+    let Activity::Dead { timer, .. } = sim.world.activity else {
         panic!("not dead: {:?}", sim.world.activity);
     };
     assert_eq!(timer.length(), 60 * 60);
@@ -508,9 +533,7 @@ fn death_wears_gear_and_keeps_coins_and_items() {
             .filter(|(id, _)| **id != weapon)
             .all(|(id, i)| *i == before[id])
     );
-    assert!(events.contains(&Event::Stopped {
-        why: StopReason::Died
-    }));
+    assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
     assert!(
         events
             .iter()
@@ -519,9 +542,18 @@ fn death_wears_gear_and_keeps_coins_and_items() {
     // Dead, nothing can start; a minute later the character is back.
     assert_eq!(sim.check(&engage(None)), Err(Refusal::Busy));
     assert_eq!(sim.check(&Command::Stop), Err(Refusal::Busy));
+    let mut home = sim.clone();
     advance(&mut sim, 60 * 60);
-    assert_eq!(sim.world.activity, Activity::Idle);
-    assert_eq!(sim.check(&engage(None)), Ok(()));
+    // In the fight it fell in, healing first.
+    let Activity::Fighting(fight) = &sim.world.activity else {
+        panic!("not back: {:?}", sim.world.activity);
+    };
+    assert!(fight.resting && fight.beaten == 1);
+    // Unless the player says no.
+    home.apply(&Command::Fight(FightCmd::Flee)).expect("home");
+    advance(&mut home, 60 * 60);
+    assert_eq!(home.world.activity, Activity::Idle);
+    assert_eq!(home.check(&engage(None)), Ok(()));
 }
 
 #[test]
@@ -530,9 +562,12 @@ fn a_fight_to_the_death_happens_without_help() {
     sim.apply(&engage(None)).expect("engage");
     let events = until_not_fighting(&mut sim);
     assert!(matches!(sim.world.activity, Activity::Dead { .. }));
-    assert!(events.contains(&Event::Stopped {
-        why: StopReason::Died
-    }));
+    let died = |e: &&Event| matches!(e, Event::Combat(CombatEvent::Died { .. }));
+    assert_eq!(events.iter().filter(died).count(), 1);
+    // It goes back, and falls again.
+    let events = advance(&mut sim, 6 * 60 * 60 * 60);
+    assert!(events.iter().filter(died).count() > 1);
+    assert_ne!(sim.world.activity, Activity::Idle);
 }
 
 #[test]

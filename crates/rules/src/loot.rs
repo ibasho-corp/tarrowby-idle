@@ -1,6 +1,7 @@
 //! What a loot table gives (`docs/architecture.md` §8, §9.2, §10.5): a
 //! kill's drops, and what a walk, a dig or a cast finds (an action's
-//! `extra`), into the bank (corpses and butchering are ticket T24's).
+//! `extra`), into the bank. A corpse is a drop as any other, which
+//! `crate::butchery` cuts up.
 //!
 //! A table rolls `rolls` times, each drawing exactly
 //! [`LOOT_DRAWS_PER_ROLL`] from `rng.loot`, used or not: `d[0]` picks a row
@@ -39,6 +40,17 @@ pub fn drops(
     drop_ql: Ql,
     rolls: &[[u32; LOOT_DRAWS_PER_ROLL]],
 ) -> Vec<Drop> {
+    drops_between(table, bonus, (drop_ql, drop_ql), rolls)
+}
+
+/// [`drops`], a row with no quality range between `drop_ql`'s two, by its
+/// count's draw.
+fn drops_between(
+    table: &LootDef,
+    bonus: Mult,
+    drop_ql: (Ql, Ql),
+    rolls: &[[u32; LOOT_DRAWS_PER_ROLL]],
+) -> Vec<Drop> {
     let nothing = mul_div(
         u64::from(table.nothing),
         u64::from(Mult::SCALE),
@@ -50,9 +62,9 @@ pub fn drops(
     let mut out = Vec::new();
     let give = |out: &mut Vec<Drop>, row: &LootRow, x: u32| {
         let count = span(x, u64::from(row.count.0), u64::from(row.count.1));
-        let ql = row.ql.map_or(drop_ql, |(lo, hi)| {
-            Ql(u32::try_from(span(x, u64::from(lo.0), u64::from(hi.0))).unwrap_or(u32::MAX))
-        });
+        let (lo, hi) = row.ql.unwrap_or(drop_ql);
+        let ql = span(x, u64::from(lo.0), u64::from(hi.0));
+        let ql = Ql(u32::try_from(ql).unwrap_or(u32::MAX));
         if count > 0 {
             out.push(Drop {
                 item: row.item,
@@ -134,12 +146,41 @@ pub(crate) fn roll(
     (bonus, ql): (Mult, Ql),
     sink: &mut dyn Sink,
 ) -> bool {
+    let of = Spoils {
+        bonus,
+        ql: (ql, ql),
+        kept: false,
+    };
+    roll_spoils(content, world, loot, of, sink)
+}
+
+/// How a kill's table is rolled.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spoils {
+    /// Its loot against a plain foe's.
+    pub bonus: Mult,
+    /// The least and most quality of a row that gives none.
+    pub ql: (Ql, Ql),
+    /// Whether a thing that doesn't stack comes in room or not, and locked:
+    /// a great beast's trophy, which is never left behind or sold unasked.
+    pub kept: bool,
+}
+
+/// [`roll`] by a kill's `of`.
+pub(crate) fn roll_spoils(
+    content: &Content,
+    world: &mut World,
+    loot: LootId,
+    of: Spoils,
+    sink: &mut dyn Sink,
+) -> bool {
+    let Spoils { bonus, ql, kept } = of;
     let table = content.loot.get(loot);
     let rolls: Vec<[u32; LOOT_DRAWS_PER_ROLL]> = (0..table.rolls)
         .map(|_| draws::<LOOT_DRAWS_PER_ROLL>(&mut world.rng.loot).0)
         .collect();
     let mut room = true;
-    for drop in drops(table, bonus, ql, &rolls) {
+    for drop in drops_between(table, bonus, ql, &rolls) {
         if content.items.get(drop.item).stack {
             let key = crate::state::StackKey {
                 item: drop.item,
@@ -161,16 +202,15 @@ pub(crate) fn roll(
                 ql: drop.ql,
             });
         } else {
-            if !world.bank.has_room_for_instances(content, drop.count) {
+            if !kept && !world.bank.has_room_for_instances(content, drop.count) {
                 room = false;
                 continue;
             }
             for _ in 0..drop.count {
                 let instance = world.new_instance();
-                world
-                    .bank
-                    .instances
-                    .insert(instance, Instance::new(drop.item, drop.ql));
+                let mut thing = Instance::new(drop.item, drop.ql);
+                thing.locked = kept;
+                world.bank.instances.insert(instance, thing);
                 world.stats.made = world.stats.made.saturating_add(1);
                 records::got(world, drop.item, 1, drop.ql);
                 sink.push(Event::Made {

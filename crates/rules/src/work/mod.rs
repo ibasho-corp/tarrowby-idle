@@ -23,6 +23,7 @@ use shuyi_core::timer::Countdown;
 
 use crate::body;
 use crate::buffs;
+use crate::butchery;
 use crate::combat::{self, FightCmd};
 use crate::command::Command;
 use crate::content::Content;
@@ -68,7 +69,7 @@ pub const STOPPED_VEIN_EMPTY: &str = "stopped.vein_empty";
 fn next_due(sim: &Sim) -> u64 {
     match &sim.world.activity {
         Activity::Working(w) => u64::from(w.timer.remaining()),
-        Activity::Dead { timer } => u64::from(timer.remaining()),
+        Activity::Dead { timer, .. } => u64::from(timer.remaining()),
         Activity::Fighting(fight) => combat::next_due(fight),
         Activity::Idle => u64::MAX,
     }
@@ -82,7 +83,7 @@ fn elapse(sim: &mut Sim, n: u64) {
         Activity::Working(w) => {
             w.timer.advance(n);
         }
-        Activity::Dead { timer } => {
+        Activity::Dead { timer, .. } => {
             timer.advance(n);
         }
         Activity::Fighting(fight) => combat::elapse(fight, n),
@@ -91,14 +92,19 @@ fn elapse(sim: &mut Sim, n: u64) {
 }
 
 /// What ran out: an attempt completes; a fight's swing or spawn fires; a
-/// dead character is back, idle.
+/// dead character is back, in the fight it fell in or idle.
 fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
     match std::mem::take(&mut sim.world.activity) {
         working @ Activity::Working(_) => {
             sim.world.activity = working;
             complete(sim, sink);
         }
-        Activity::Dead { .. } | Activity::Idle => {}
+        Activity::Dead { fight, .. } => {
+            if let Some(fight) = fight {
+                combat::rise(sim, fight, sink);
+            }
+        }
+        Activity::Idle => {}
         fighting @ Activity::Fighting(_) => {
             sim.world.activity = fighting;
             combat::fire(sim, sink);
@@ -626,7 +632,8 @@ fn give(
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or
 /// when the next attempt can't run; else start it, after keeping up the tool
-/// of `was`, the attempt that ended.
+/// of `was`, the attempt that ended. Butchering with no end goes on with the
+/// next kind of corpse when one runs out.
 fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
@@ -651,9 +658,16 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         return;
     }
     let upkeep = improve::upkeep(sim, was.tool, sink);
+    let mut action = was.action;
+    if sim.content.actions.get(action).kind == ActionKind::Butcher
+        && until == Until::Forever
+        && sim.plan(action, None).is_ok_and(|p| !p.missing.is_empty())
+    {
+        action = butchery::best(sim).unwrap_or(action);
+    }
     let content = Arc::clone(&sim.content);
-    fires::stoke(sim, content.actions.get(was.action), sink);
-    let Ok(plan) = sim.plan_until(was.action, target, until) else {
+    fires::stoke(sim, content.actions.get(action), sink);
+    let Ok(plan) = sim.plan_until(action, target, until) else {
         return halt(
             sim,
             StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
@@ -666,6 +680,7 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     let Activity::Working(mut work) = std::mem::take(&mut sim.world.activity) else {
         return;
     };
+    work.action = action;
     work.timer = Countdown::new(plan.steps.saturating_add(upkeep));
     work.step = plan.upgrade.map(|u| u.uses);
     work.upkeep = upkeep;

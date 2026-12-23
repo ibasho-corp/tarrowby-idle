@@ -278,6 +278,10 @@ pub struct PlaySettings {
     /// where not.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub picks: BTreeMap<ActionId, Pick>,
+    /// Whether corpses are left for the Butchery page: the character cuts
+    /// them between fights unless the player says no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_butcher: bool,
 }
 
 impl PlaySettings {

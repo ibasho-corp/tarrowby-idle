@@ -368,41 +368,34 @@ fn sell_and_buy(p: &mut Player) {
     assert_eq!(p.coins(), sold - price);
 }
 
-/// Kills a rat, flees from the bear at the flee line, and falls to it when
-/// it stands over a player all but dead.
+/// Kills a rat, steps back from the bear at the flee line and goes on by
+/// itself, and falls to it when it stands over a player all but dead.
 fn fight_flee_and_fall(p: &mut Player) {
     use game::pages::combat::target;
     p.open("combat");
     p.click(widget::CREATURE, target(0, 1));
     p.until("a kill", 600, |p| p.sim().world.stats.kills > 0);
-    let fight = |p: &Player| matches!(p.sim().world.activity, Activity::Fighting(_));
+    let rests = |p: &Player| matches!(&p.sim().world.activity, Activity::Fighting(f) if f.resting);
+    let stands =
+        |p: &Player| matches!(&p.sim().world.activity, Activity::Fighting(f) if f.foe.is_some());
     p.click(widget::CREATURE, target(0, 4));
-    p.until("the bear wins", 900, |p| !fight(p));
+    p.until("the bear wins", 900, rests);
     assert!(p.sim().world.body.wounds >= p.sim().content.tuning.combat.flee_at);
-    let PageView::Combat(page) = &p.view().page else {
-        panic!("not the fight")
-    };
-    assert!(page.healing.is_some(), "says when it can go back");
-    // Too hurt to go back in.
-    p.click(widget::CREATURE, target(0, 1));
-    assert!(!fight(p));
     // It heals by itself, and goes back in.
-    p.until("healed", 600, |p| {
-        p.sim().world.body.wounds < p.sim().content.tuning.combat.flee_at
-    });
-    p.click(widget::CREATURE, target(0, 4));
-    assert!(fight(p));
+    p.until("healed", 900, stands);
     // No blow of the slice's foes reaches from the flee line to death, so
-    // the wounds are put there by hand; a blow that misses is fled from.
+    // the wounds are put there by hand; a blow that misses is stepped back
+    // from.
     let hurt = |p: &mut Player, wounds: Ql| {
         let shell = some(p.h.screen_mut::<Shell>(), "shell");
         shell.session_mut().sim.world.body.wounds = wounds;
     };
     let dead = |p: &Player| matches!(p.sim().world.activity, Activity::Dead { .. });
-    let owned = (p.coins(), p.sim().world.bank.used(&p.sim().content));
+    let owned = |p: &Player| p.sim().world.bank.used(&p.sim().content);
+    let had = owned(p);
     for _ in 0..20 {
         hurt(p, Ql(Ql::MAX.0 - 1));
-        p.until("a blow", 120, |p| !fight(p));
+        p.until("a blow", 120, |p| !stands(p));
         if dead(p) {
             break;
         }
@@ -417,11 +410,11 @@ fn fight_flee_and_fall(p: &mut Player) {
     p.click(widget::CREATURE, target(0, 1));
     assert!(dead(p), "nothing starts while out");
     p.until("up again", 70, |p| !dead(p));
-    assert_eq!(
-        (p.coins(), p.sim().world.bank.used(&p.sim().content)),
-        owned
-    );
+    assert!(owned(p) >= had, "nothing is lost");
     assert!(p.sim().world.body.wounds < Ql(51 * Ql::SCALE));
+    assert!(rests(p), "back in the fight, healing first");
+    p.click(widget::BUTTON, game::pages::combat::FLEE);
+    assert!(!rests(p));
 }
 
 /// The away report shown, closed by its Continue: its credited steps.

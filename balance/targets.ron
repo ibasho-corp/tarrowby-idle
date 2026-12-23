@@ -58,6 +58,17 @@
         (persona: "casual", mark: "burnt", to: "1d"),
         (persona: "chain", mark: "built.oven_1", to: "2d"),
         (persona: "chain", mark: "built.forge_2", to: "4d"),
+        (persona: "casual", mark: "corpse", to: "40m"),
+        // Fights day and night with the starting sword and no food: slower
+        // than a fighter who keeps both up.
+        (persona: "fighter", mark: "skill.fighting.10", from: "45m", to: "3h"),
+        (persona: "fighter", mark: "bounty", to: "3h"),
+        (persona: "fighter", mark: "area.old_forest", from: "1.5h", to: "6h"),
+        (persona: "fighter", mark: "area.fen_and_riverbank", from: "4h", to: "16h"),
+        (persona: "fighter", mark: "area.highland_crags", from: "7h", to: "36h"),
+        (persona: "fighter", mark: "skill.fighting.50", from: "10h", to: "60h"),
+        (persona: "fighter", mark: "kill.grey_matriarch", from: "6h", to: "48h"),
+        (persona: "fighter", mark: "skill.fighting.70", from: "27h", to: "150h"),
     ],
     dull: [
         (window: "10m", most: "3m"),

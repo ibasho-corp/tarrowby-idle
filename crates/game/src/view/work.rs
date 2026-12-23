@@ -125,7 +125,7 @@ impl Motion {
             (_, "quern") => Motion::Mill,
             (_, "saw") => Motion::Saw,
             ("beverages", _) => Motion::Pour,
-            ("hot_food", "carving_knife") => Motion::Chop,
+            ("corpses", _) | ("hot_food", "carving_knife") => Motion::Chop,
             ("baking", _) if fire => Motion::Bake,
             ("baking", _) => Motion::Knead,
             ("hot_food" | "dairy", _) if fire => Motion::Roast,

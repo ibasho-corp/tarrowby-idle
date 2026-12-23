@@ -63,7 +63,11 @@ fn world(
         .insert(TagId(0), key);
     sim.world.familiarity.insert(pin_action, steps);
     let id = sim.world.new_instance();
-    let mut instance = Instance::new(item, Ql(split.max(10_000)));
+    // Of what doesn't stack: a stacking one would load onto its stack.
+    let singles = sim.content.items.iter().filter(|(_, def)| !def.stack);
+    let singles: Vec<ItemId> = singles.map(|(id, _)| id).collect();
+    let single = singles[usize::from(r) % singles.len()];
+    let mut instance = Instance::new(single, Ql(split.max(10_000)));
     instance.best = instance.ql.add_capped(Ql(lost));
     instance.used = lost;
     instance.rarity = rarity(r / 4);
@@ -77,7 +81,10 @@ fn world(
     };
     sim.world.activity = match wrap % 2 {
         0 => sim.world.activity.clone(),
-        _ => Activity::Dead { timer: clock },
+        _ => Activity::Dead {
+            timer: clock,
+            fight: None,
+        },
     };
     sim
 }

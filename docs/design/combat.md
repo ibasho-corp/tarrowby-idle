@@ -54,31 +54,39 @@ tenth of it Easy, under 35% Fair, under all of it Hard, else Deadly.
 
 ## 2. Your numbers
 
+As built (ticket 0330); every number is in `tuning/combat.ron` [tune].
+
 ```
-to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL bonus
-            versus the creature's defense
-damage    = weapon damage range
-            × weapon QL (×0.5 at QL 0, ×1.5 at QL 100)
-            × Might (+0.5% per point above 10)
-            × mode × focus
-            × 1.6 on a critical hit
-            − the creature's armour against that damage kind
-your defense = Finesse + Defensive fighting ÷ 10 + shield skill + mode + armour
+trained(s) = the skill s, at least 60% of Fighting
+to hit     = trained(weapon's skill) + its group ÷ 10 + Fighting ÷ 10
+             + weapon QL bonus + Finesse + the style's
+             versus the creature's defense
+damage     = weapon damage range
+             × weapon QL (×0.5 at QL 0, ×1.5 at QL 100)
+             × Might × the meal × the style × the great beasts' gift
+             × 1.6 on a critical hit
+             × (1 − what the creature takes less of that kind + what it takes more)
+defense    = 25 + Fighting ÷ 10 + half of trained(the style's skill)
+             + Finesse + the style's
 ```
 
-Critical hits: **7%** base, **+10%** when your stance matches the creature's
-weak zone [tune].
+A weapon never used is three fifths as good as its fighter, so a club can be
+tried at Fighting 40; its skill is still gained from where it stands. Each
+swing trains the weapon's skill, the style's, and Fighting itself.
 
-## 3. Fight modes
+Critical hits: **7%** base. The weak zone's **+10%** waits for stances.
 
-| Mode | Unlocks | Effect [tune] | Trains |
-|---|---|---|---|
-| Normal | from the start | balanced | Footwork |
-| Aggressive | Fighting 5 | +15% damage, +10% to hit, −20% defense | Onslaught |
-| Defensive | Fighting 15 | −25% damage, −10% to hit, +30% defense, +10% parry | Guard |
+## 3. Fighting styles
 
-The mode is Melvor's "attack style" choice with Wurm's names and rules. The
-slice has Normal only.
+| Style | Opens | Aim | Damage | Defense | Trains |
+|---|---|---|---|---|---|
+| Footwork | from the start | 0 | 0 | 0 | Footwork |
+| Onslaught | Fighting 5 | +5 | +20% | −10 | Onslaught |
+| Guard | Fighting 15 | −3 | −20% | +10 | Guard |
+
+Three buttons under your side of the page. The choice is kept, and can change
+in a fight: it counts from the next swing. Onslaught fells more Hard foes,
+Guard takes fewer wounds from Easy ones; neither is best everywhere.
 
 ## 4. Focus
 
@@ -114,7 +122,8 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
-| Retreat line | **70%** wounds: you flee |
+| Retreat line | **70** wounds: you step back, heal to 20, and go on by yourself |
+| Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
 **Built so far:** at 70 wounds you flee and the fight stops. You can start it
@@ -125,14 +134,20 @@ itself (once healed to 20), the retreat setting, the three-deaths rule.
 Going back by itself is what would make idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral.
 
+**Too hard a foe** (ticket 0330). Beaten back three times with no kill between,
+the character goes for the first creature of that place; beaten by that one
+too, for the first of the place before; only the very first creature of all
+stops it. So a night is never wasted. In a fight the food with the most
+Protein is eaten first.
+
 ## 8. Death (D04)
 
 - At 100 wounds you fall. You wake at the homestead **60 seconds** later at
   half health.
 - **Every worn item and your weapon wear as by an hour of use** (`quality.md` §6). No items, coins or
   skill are lost.
-- *Not built:* with "keep fighting" on, you go back. **Three deaths within an hour stop
-  combat** (safety, especially while away), with a note in the Log.
+- You go back to the fight by yourself, and rest first. A fall counts as being
+  beaten back (§7), so a hopeless fight turns into an easier one.
 
 ## 9. Gear
 
@@ -186,60 +201,78 @@ Carpentry and Tailoring.
 Generic animals keep their names; Wurm-coined monsters and named uniques
 are replaced by our own (`naming.md`). All numbers [tune].
 
-| Area | Fighting band | Creatures (health · defense · damage kind) | Unlock |
-|---|---|---|---|
-| **The treeline** | 1-25 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | start (slice) |
-| **Old Forest** | 15-35 | wild dog (60 · 15 · bite), black bear (120 · 22 · slash), huge spider (90 · 20 · pierce + venom), mountain lion (110 · 26 · slash) | Fighting 15 |
-| **Fen and Riverbank** | 25-45 | crab (100 · 45 · crush, armoured), anaconda (160 · 30 · crush), crocodile (180 · 34 · bite) | Fighting 25 |
-| **Highland Crags** | 35-60 | goblin (120 · 38 · slash), cave bug (150 · 50 · pierce), troll (260 · 40 · crush), grizzly bear (240 · 44 · slash) | Fighting 35 + Climbing 10 |
-| **Deep Caves** | 50-75 | deep troll (360 · 52 · crush), ember spider (260 · 50 · burn), stone-eye (480 · 55 · crush) | Fighting 50 + a lamp |
-| **The Sunderings** | 65-90 | sunder-hound (320 · 66 · bite), sunder-caller (300 · 60 · cold, casts), sunder-brute (600 · 70 · crush), sunder-warlord (900 · 80 · slash) | Fighting 65 |
-| **Great Beasts** (one at a time, a long respawn) | 55-100 | the Grey Matriarch (600), the Saltmaw (1,000), the Mossback Chieftain (1,200), the Stone-eye Elder (1,600), the Sunder King (2,500) | an area's kill count |
+Six places on a path; Fighting opens each. Five creatures live in each (four at
+the treeline), the first is the easiest, and a great beast is last. Each says
+Easy to Deadly against you, what it hits with, what it is weak to and what it
+resists (ticket 0330).
 
-Creature **attack** roughly equals its defense ± 8, and its **swing** is
-2.2-3.5 s.
+| Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), after kills there |
+|---|---|---|---|
+| **The treeline** | 1 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | |
+| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (650), 100 |
+| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (900), 150 |
+| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,400), 200 |
+| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,500), 250 |
+| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (2,600), 300 |
+
+**Weapons and kinds.** Shells and stone take 30 to 45% less from a blade and 15
+to 25% more from something that crushes. A club and a sharpened spear come from
+the carpenter's bench (Carpentry 7 and 10), so a fighter has one of each kind.
+
+### Great beasts
+
+A great beast has far more health than one bout takes. It keeps its wounds
+while the character rests, and heals 1% of its health a minute; left for over
+an hour it is whole again. Beaten, it leaves its trophy (locked, so it isn't
+sold by accident) and a great corpse, and pays (5s to 3g). The first win over
+each gives **2% more damage for good**. It is back after 20 hours. A character
+whose bouts do it no new harm ten times over gives it up.
 
 ### Creature variants
 
-Each spawn may roll a variant (our list, in the spirit of Wurm's creature
-types) [tune]. The treeline has Hardy and Sickly; the others are not built:
-
-| Variant | Weight | Effect | Loot |
-|---|---|---|---|
-| (none) | 60 | | normal |
-| Young | 10 | −30% health and damage | less meat, lower QL |
-| Hardy | 20 | +20% defense | ×1.1 |
-| Wary | 8 | +20% defense | ×1.1 |
-| Frenzied | 6 | +20% swing speed, −15% defense | ×1.2 |
-| Sickly | 15 | −20% damage, −10% defense | ×0.9 |
-| Old | 2 | +10% everything | better hide and bone QL |
-| Alpha | 1 | +50% everything | double, plus a rare drop chance |
+Built (tickets 0301, 0330): a foe may be **Hardy** (+20% defense, a little more
+loot), **Sickly** (−20% damage, −10% defense, a little less) or, about one in
+95, an **Alpha**: half as much again in health and damage, twice the loot and
+its ear, which sells well. No others are planned.
 
 ## 11. Loot and butchering
 
-- **Slice**: each kill drops a small fixed bundle (meat, sometimes a pelt or
-  bone) at a QL from the creature.
-- **Homestead phase**: kills leave a **corpse**. With **auto-butcher** on,
-  you spend a Butchering action on it between fights (slower overall, but
-  full yields: 2-6 meat, a hide or pelt, fat, bones, horns, teeth or
-  feathers, QL from Butchering skill, knife QL and the creature). The
-  **corpse queue** holds 10; past that, kills give the small fixed bundle.
-  Nothing is lost for being away.
-- Some creatures drop **recipe scraps** (Wurm: trolls and goblins carry their
-  own recipes), coins, or for Alphas and Great Beasts a rare material.
+Built in ticket 0330.
+
+- A kill leaves a **corpse**, at a quality from its place, and now and then
+  something loose. There are 13 kinds of corpse, shared by the creatures.
+- Corpses are kept with the food: they take no bank slot and never spoil, and
+  any number may wait.
+- **Butchering** a corpse gives all it has at once: meat, hide or pelt, fat,
+  bone, sinew, horn, silk, venom, shell, feathers. The skill and the corpse's
+  quality bound the quality; the **carving knife** helps. A miss costs the time
+  and keeps the corpse.
+- The character butchers **between fights** and all through a rest, unless the
+  switch on the Butchery page is off. A corpse with under a 25% chance waits for
+  a better hand. **Butcher all** goes through every kind that waits.
+- A drop with no room is left behind and counted in the away report; the fight
+  goes on.
+- Butchery shows in the menu from Fighting 2.
 
 ## 12. Later combat (Breadth phase)
 
 - **Archery**: a bow opens each fight with 2-3 shots before the creature
   closes; uses arrows (Fletching).
 - **Tamed companions** (Taming): one fights beside you.
-- **Hunt contracts** on the notice board (`economy.md` §5).
 - **Ghost Hunting** (ticket 0228), a skill of its own beside Combat: weapons
   do nothing to spirits; the player prepares candles, salt, bells and herbs
   (`skills.md` §5.2).
 
 Siege engines and taunting were cut with their skills (Nick, 2026-12-22,
 ticket 0222: "ok so we prob cut SOME").
+
+## 13. Bounties
+
+Built in ticket 0331. Three at a time, from Fighting 5: each asks for 6 to 30
+kills of one creature of a place that is open, more often of the newest. Every
+kill counts, however the fight began. A finished one **pays at once**, live and
+away; a new one takes its place after 2 hours. One can be swapped for another
+every 4 hours. Fight on a bounty goes for its creature.
 
 ## Where this came from
 

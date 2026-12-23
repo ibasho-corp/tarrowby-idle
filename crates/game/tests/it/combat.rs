@@ -108,7 +108,8 @@ fn wins(creature: &str, with: With) -> (u32, u32) {
             creature: Some(foe),
         });
         run(&mut sim, engage, &mut kills);
-        while kills.1 == 0 && matches!(sim.world.activity, Activity::Fighting(_)) {
+        let fights = |sim: &Sim| matches!(&sim.world.activity, Activity::Fighting(f) if !f.resting);
+        while kills.1 == 0 && fights(&sim) {
             run(&mut sim, Command::Advance { steps: 30 }, &mut kills);
         }
         (u32::from(kills.1 > 0), sim.world.body.wounds.0 / Ql::SCALE)

@@ -942,7 +942,7 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
     let world = &sim.world;
     let fight = fight_of(&world.activity);
     let dead = match &world.activity {
-        Activity::Dead { timer } => Some(BarView::of(*timer, fmt)),
+        Activity::Dead { timer, .. } => Some(BarView::of(*timer, fmt)),
         _ => None,
     };
     let idle = match content.areas.iter().next() {

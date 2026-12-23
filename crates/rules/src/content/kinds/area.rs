@@ -6,6 +6,7 @@ use serde::Deserialize;
 use super::action::{RawReq, Req};
 use crate::content::cx::{Cx, Origin};
 use crate::ids::CreatureId;
+use crate::units::{Dec, Pts, Ql};
 
 /// A combat area as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -18,6 +19,13 @@ pub struct RawArea {
     pub requires: Vec<RawReq>,
     /// Its creatures and how often each comes.
     pub foes: Vec<(String, u32)>,
+    /// The lowest and highest quality of a drop whose loot row gives none
+    /// (the combat tuning's `drop_ql` if not written).
+    #[serde(default)]
+    pub ql: Option<(Dec<Ql>, Dec<Ql>)>,
+    /// Its great beast, and the kills in the area that open it.
+    #[serde(default)]
+    pub beast: Option<(String, u32)>,
     /// Its icon id.
     pub icon: String,
 }
@@ -31,8 +39,25 @@ pub struct AreaDef {
     pub requires: Vec<Req>,
     /// Its creatures and how often each comes.
     pub foes: Vec<(CreatureId, u32)>,
+    /// The quality of a drop whose loot row gives none.
+    pub ql: Option<(Ql, Ql)>,
+    /// Its great beast, and the kills in the area that open it.
+    pub beast: Option<(CreatureId, u32)>,
     /// Its icon id.
     pub icon: String,
+}
+
+impl AreaDef {
+    /// The level of skill it asks for: 0 for one open from the start.
+    #[must_use]
+    pub fn level(&self) -> Pts {
+        let mut asks = self.requires.iter();
+        let level = asks.find_map(|r| match r {
+            Req::Skill(_, level) => Some(*level),
+            _ => None,
+        });
+        level.unwrap_or(Pts::ZERO)
+    }
 }
 
 /// Builds `raw`; an area with no foe that can come is a problem.
@@ -52,6 +77,8 @@ pub fn resolve(raw: &RawArea, at: &Origin, cx: &mut Cx) -> AreaDef {
             .iter()
             .map(|(c, w)| (cx.creature(at, c), *w))
             .collect(),
+        ql: raw.ql.map(|(lo, hi)| cx.range(at, "ql", (lo.0, hi.0))),
+        beast: raw.beast.as_ref().map(|(c, n)| (cx.creature(at, c), *n)),
         icon: raw.icon.clone(),
     }
 }

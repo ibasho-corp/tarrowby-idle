@@ -21,10 +21,13 @@ pub enum Activity {
     Working(Work),
     /// Fighting in an area (ticket 0208 fills the fight).
     Fighting(Box<combat::Fight>),
-    /// Dead: back to idle when the timer runs out.
+    /// Dead: back when the timer runs out.
     Dead {
         /// Until the character is back.
         timer: Countdown,
+        /// The fight it goes back to; none and it is idle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fight: Option<Box<combat::Fight>>,
     },
 }
 

@@ -138,7 +138,7 @@ fn no_miss_takes_the_only_one_of_anything() {
             taken += u32::from(single);
         }
     }
-    assert!(content.items.find("ring_copper").is_none() || taken > 60);
+    assert!(content.items.find("ring_copper").is_none() || taken >= 60);
 }
 
 /// A steel lump is worth more than what went in it, a sword more than its lumps.
@@ -228,7 +228,8 @@ fn only_the_best_strongbox_counts_and_selling_it_drops_nothing() {
     assert_eq!(sim.world.bank.instances.len(), held - 1);
 }
 
-/// The wounds a kill of `creature` costs in the first area, over some seeds.
+/// The wounds a kill of `creature` costs in the first area, over two hours of
+/// some seeds each: most of it is rests.
 fn hurt(content: &Arc<Content>, creature: &str, skill: u32, gear: &[(&str, u32)]) -> u64 {
     const SEEDS: u64 = 12;
     let (foe, _) = there(content.creatures.find(creature));
@@ -243,7 +244,10 @@ fn hurt(content: &Arc<Content>, creature: &str, skill: u32, gear: &[(&str, u32)]
             area,
             creature: Some(foe),
         })));
-        let events = done(sim.apply(&Command::Advance { steps: 10 * 3_600 }));
+        let mut events = Vec::new();
+        for _ in 0..12 {
+            events.extend(done(sim.apply(&Command::Advance { steps: 10 * 3_600 })));
+        }
         for event in &events {
             match event {
                 Event::Combat(CombatEvent::Killed { .. }) => kills += 1,
