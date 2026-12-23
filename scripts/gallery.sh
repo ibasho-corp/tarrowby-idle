@@ -238,7 +238,7 @@ combat-sunderings|cheat_hunter,click_sidebar_combat__place_5|0.2
 bounties-closed|click_sidebar_combat__tab_1|0.2
 bounties|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
 butchery|cheat_hunter,click_sidebar_butchery|0.2
-butchery-running|cheat_hunter,click_sidebar_butchery__button_57|3
+butchery-running|cheat_hunter,click_sidebar_butchery__button_59|3
 arms|click_sidebar_arms|0.2
 arms-shield|click_sidebar_arms__recipe_4|0.2
 arms-change|click_sidebar_arms__recipe_1|0.2

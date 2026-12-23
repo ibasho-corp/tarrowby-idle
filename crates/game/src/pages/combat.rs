@@ -1279,18 +1279,16 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
         return match hit.item {
             FLEE if view.flee.enabled => run(FightCmd::Flee),
             FOOD => vec![Intent::Open(PageRef::Pantry)],
+            GEAR => {
+                let page = view.you.gear.clone();
+                let open = page.map(|id| Intent::Open(PageRef::Page(id)));
+                open.into_iter().collect()
+            }
             _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
                 Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),
                 _ => Vec::new(),
             },
         };
-    }
-    if hit.widget == widget::BUTTON && hit.item == GEAR {
-        let page = view.you.gear.clone();
-        return page
-            .map(|id| Intent::Open(PageRef::Page(id)))
-            .into_iter()
-            .collect();
     }
     if hit.widget != widget::CREATURE {
         return Vec::new();
