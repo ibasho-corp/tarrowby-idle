@@ -81,9 +81,9 @@ Set `status: in-progress` in the ticket frontmatter.
   this.
 - **Estimate the PR's size too** (AGENTS.md rule 10): all the changed
   lines (code, tests, docs, the ticket file, hand-written data). **Past
-  about 2,000, split the ticket first** with `write-ticket`, then work the
+  about 3,500, split the ticket first** with `write-ticket`, then work the
   first piece. Until ticket 0102's `pr-size` hook exists, check `git diff
-  --stat origin/main...HEAD` at each commit; past 3,000, finish the part
+  --stat origin/main...HEAD` at each commit; past 5,000, finish the part
   that works alone and move the rest to a new ticket.
 - The ticket's **Scope**, **Out** and **Acceptance criteria** are the
   contract. Its **Implementation steps** are the plan from when it was

@@ -160,7 +160,10 @@ fn ten_minutes_by_the_guide_bring_something_every_minute() {
         }
         before = now;
     }
+    // The last waits for a level that takes longer.
     let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
+    let (last, all) = all.split_last().unwrap_or_else(|| panic!("no goals"));
+    assert_eq!(*last, "upgrade");
     assert_eq!(said, all, "the goals come in order: {diary:#?}");
     assert!(
         news.iter().all(|&n| n > 0),

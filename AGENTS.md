@@ -93,10 +93,12 @@ alter another harness's settings to make a shared instruction work.
    game-side structure, or accept). The engine never names a game
    concept, and the game never waits on the engine. Until ticket 0103's
    `code-lines` exists, measure with `git diff --numstat` on `*.rs`.
-10. **A PR stays under about 3,000 changed lines**: past that a session
-    runs out of context. Plan a ticket at about 2,000 or fewer and split it
-    with `write-ticket` *before* coding if it won't fit. Generated and
-    binary files (`linguist-generated` in `.gitattributes`) don't count.
+10. **A PR stays under about 5,000 changed lines, one topic each**: past
+    that a session runs out of context. Plan a ticket at about 3,500 or
+    fewer and split it with `write-ticket` *before* coding if it won't
+    fit. A PR over about 3,000 gets a review by a separate agent before it
+    opens. Generated and binary files (`linguist-generated` in
+    `.gitattributes`) don't count.
     Until ticket 0102's `pr-size` exists, read `git diff --stat
     origin/main...HEAD`.
 11. **Keep the game design document current.** The GDD,

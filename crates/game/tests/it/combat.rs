@@ -143,3 +143,26 @@ fn a_new_character_is_safer_with_the_sword_and_the_shield_but_not_safe() {
         assert!(safer, "{start:?} against {before:?}");
     }
 }
+
+/// Every word of `words` is painted, whatever lines they are on.
+fn painted(h: &crate::H, words: &str) -> bool {
+    let runs = h.game().buffer().texts();
+    let all: String = runs.iter().flat_map(|run| [&*run.text, " "]).collect();
+    all.contains(words)
+}
+
+#[test]
+fn the_list_shows_all_that_a_creature_leaves() {
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(3);
+    let shell = h.screen::<game::shell::Shell>().expect("the shell");
+    let game::view::PageView::Combat(view) = &shell.view().page else {
+        panic!("not combat");
+    };
+    let foes: Vec<_> = view.areas[0].foes.clone();
+    assert!(foes.len() > 3);
+    for foe in &foes {
+        assert!(painted(&h, &foe.drops), "{}: {}", foe.name, foe.drops);
+    }
+}

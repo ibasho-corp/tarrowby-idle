@@ -2,8 +2,9 @@
 //! pages, whose skills gain from use elsewhere (a weapon's in a fight, a
 //! tool's in the work it does), grouped under the page's tabs. A click
 //! picks a skill, and the sheet beside them ([`SkillDetail`]) tells of it:
-//! its level, what is held for it, and where it rises, a click away; a
-//! weapon or a shield held can be put in hand there (`GearCmd::Wear`). The
+//! its level, what is held for it, and where it rises, a click away; what is
+//! held can be upgraded, and a weapon or a shield put in hand
+//! (`GearCmd::Wear`), from there. The
 //! character page's skill tree has the same sheet.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rules::content::kinds::page::PageLayout;
 use rules::gear::{self, GearCmd};
 use rules::ids::{InstanceId, PageId, SkillId};
+use rules::improve;
 use rules::settings::SettingCmd;
 use rules::units::Ql;
 use rules::{ActionId, Command, Sim};
@@ -89,6 +91,8 @@ pub struct HeldView {
     pub band: u8,
     /// The best it has been, while it is worn.
     pub best: Option<String>,
+    /// Whether its Upgrade tab has a button here.
+    pub upgrades: bool,
     /// It, for commands.
     pub instance: Option<InstanceId>,
     /// For a weapon or a shield, whether it is the one in hand.
@@ -100,6 +104,8 @@ pub struct HeldView {
 pub const WEAR: u32 = 1_000;
 /// The `BUTTON` item that switches keeping gear up as the character works.
 pub const UPKEEP: u32 = 1_001;
+/// The `BUTTON` item that shows the picked skill's thing on its Upgrade tab.
+pub const UPGRADE: u32 = 1_002;
 
 /// A skill told of on the sheet beside the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -109,6 +115,8 @@ pub struct SkillDetail {
     pub skill: SkillRow,
     /// What is held for it.
     pub held: Option<HeldView>,
+    /// The label of the button that upgrades it.
+    pub upgrade: String,
     /// The words of a weapon or a shield not in hand (a button) and in hand.
     pub wear: [String; 2],
     /// What the best thing held is headed, or that there is none.
@@ -233,6 +241,7 @@ pub fn picked(
     Some(SkillDetail {
         skill: skill_row(sim, skill, 0, text, fmt),
         held: held.map(|id| held_view(sim, id, text, fmt)),
+        upgrade: text.get("bank.upgrade"),
         wear: [text.get("sheet.wear"), text.get("sheet.worn")],
         held_title: text.get(title),
         rises_title: text.get("sheet.rises"),
@@ -354,6 +363,7 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
         ql: fmt.ql(inst.ql.0),
         band: ql_band(inst.ql.0),
         best: best(inst, text, fmt),
+        upgrades: improve::action_for(&sim.content, inst.item).is_some(),
     }
 }
 
@@ -368,15 +378,18 @@ pub fn pointer(view: &SheetView, pointer: &PointerInput) -> Vec<Intent> {
 }
 
 /// What the pointer asks of `count` skills and the sheet `detail` beside
-/// them: a skill to be told of, to go where it rises, or to put what is held
-/// for it in hand.
+/// them: a skill to be told of, to go where it rises, or to upgrade what is
+/// held for it or put it in hand.
 pub fn input(count: usize, detail: Option<&SkillDetail>, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(n) = item_of(pointer.clicked, widget::RECIPE).filter(|&n| n < count) {
         let n = u16::try_from(n).unwrap_or(u16::MAX);
         return vec![Intent::Select(SelectRef::Body(n))];
     }
+    let id = detail.and_then(|d| d.held.as_ref()?.instance);
+    if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(UPGRADE).ok() {
+        return id.map(Intent::Upgrade).into_iter().collect();
+    }
     if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(WEAR).ok() {
-        let id = detail.and_then(|d| d.held.as_ref()?.instance);
         let wear = id.map(|id| Intent::Run(Command::Gear(GearCmd::Wear(id))));
         return wear.into_iter().collect();
     }

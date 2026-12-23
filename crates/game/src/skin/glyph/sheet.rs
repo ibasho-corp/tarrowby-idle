@@ -10,7 +10,7 @@ use shuyi::ui::frame::PxRect;
 
 use super::bank::press;
 use crate::pages::SkillRow;
-use crate::pages::sheet::{HeldView, SheetView, SkillDetail, UPKEEP, UpkeepView};
+use crate::pages::sheet::{HeldView, SheetView, SkillDetail, UPGRADE, UPKEEP, UpkeepView};
 use crate::shell::layout::Region;
 use crate::skin::space::{BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, Tone, widget};
@@ -241,6 +241,13 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
             let right = inside.x + inside.w;
             kit.text_right(Face::Note, best, right, y, Ink::ScriptDim);
             y += LINE;
+        }
+        if held.upgrades {
+            y += S1;
+            let at = Rect::new(inside.x, y, inside.w, BUTTON);
+            let hit = (widget::BUTTON, UPGRADE);
+            kit.button(&view.upgrade, at, Press::Quiet, hit);
+            y += BUTTON + S1;
         }
         let [wear, worn] = &view.wear;
         match held.in_hand {

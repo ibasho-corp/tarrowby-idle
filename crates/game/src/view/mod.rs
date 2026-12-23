@@ -67,6 +67,8 @@ pub enum PageView {
     Cards(CardsView),
     /// A recipe list and its detail (ticket 0404).
     Workbench(WorkbenchView),
+    /// The things a trade upgrades (ticket 0221).
+    Upgrade(Box<UpgradeView>),
     /// A sheet of passive skills (ticket 0407).
     Sheet(SheetView),
     /// Areas, foes and the fight (ticket 0407), boxed: the largest body.
@@ -117,6 +119,7 @@ macro_rules! empty_views {
 
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::kitchen::KitchenView;
+pub use crate::pages::upgrade::UpgradeView;
 pub use crate::pages::workbench::WorkbenchView;
 pub use work::Motion;
 

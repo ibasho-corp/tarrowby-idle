@@ -53,9 +53,8 @@ use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
-/// The kinds of action whose system hasn't landed on the skill pages:
-/// upgrading a thing by hand comes with its tab (ticket T19).
-const LATER: [ActionKind; 2] = [ActionKind::Improve, ActionKind::Enchant];
+/// The kinds of action whose system hasn't landed on the skill pages.
+const LATER: [ActionKind; 1] = [ActionKind::Enchant];
 
 /// Whether the player can do anything with the tool `item` yet: some
 /// action the pages show works with its kind, or some step of an upgrade
@@ -255,7 +254,8 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
 /// action goes on the tab its content names, else on the first tab of its
 /// skill or its kind; a page with no tabs lists everything on one. A tab
 /// with nothing to list is left out, and so are recipes not found yet
-/// and the kinds whose system hasn't landed.
+/// and the kinds whose system hasn't landed. Upgrading goes on a tab of its
+/// own kind alone ([`upgrade`]).
 pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     let content = &sim.content;
     let mut out: Vec<(Option<usize>, Vec<ActionId>)> = if page.tabs.is_empty() {
@@ -267,6 +267,10 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     };
     for (id, def) in content.actions.iter() {
         if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) {
+            continue;
+        }
+        let own_tab = || page.tabs.iter().any(|t| t.kinds.contains(&def.kind));
+        if def.kind == ActionKind::Improve && !own_tab() {
             continue;
         }
         if !rules::kitchen::knows(content, &sim.world, id) {
@@ -693,6 +697,7 @@ pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
     let raised = content
         .actions
         .iter()
+        .filter(|(_, def)| !LATER.contains(&def.kind))
         .map(|(_, def)| def.skill)
         .chain(tools)
         .chain(weapons)

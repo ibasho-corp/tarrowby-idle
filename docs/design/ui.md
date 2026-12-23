@@ -152,15 +152,36 @@ Hatchet head ──────────────────────�
 Expected QL 18-27  (skill allows 31 · lumps 26.4 · hammer +1.2)
 Success 58%  · ▪▪▪▪▪ · 11.2s · Familiarity 6
 Uses   2 × iron lump  (stack QL 26.4, 140 in bank)
-       hammer QL 22.0 (damage 14) · forge hot 12 min
+       hammer QL 22.0 (best 23.0) · forge hot 12 min
 Makes  1 × hatchet head
 Gain   +0.0310 Blacksmithing · +0.0062 Smithing · Hammer, Might
 [ Make ]  [ Make 10 ]  [ Add to work orders ]
 ```
 
-Tabs: **Make / Improve / Repair** on every crafting page. Improve shows the
-item, its next required step as an icon, the sweet-spot marker and the
-target ("until QL 50").
+**Upgrade** is the last tab on Smithing and Carpentry (ticket 0221; the rules
+are `quality.md` §5). On the left, the tools, weapons and shields the trade
+works on: what is in use, then spares, in an order that never moves as they get
+better or worn. On the right, the one picked:
+
+- its quality, the best it was while it is worn ("Quality 47.00 best 52.00"),
+  and *Your limit*, on one rule: a copper mark where it is, a pale
+  one at the goal, dark past the limit; and in a line what the goal is good for
+  ("At quality 24.00: +1.40 skill, 3% faster");
+- how far to go: **+5**, **+10**, **My limit**, **Keep going**, and
+  for a worn thing **Its best**. It can be changed while the work runs;
+- the five steps in a row, each with its chance and what it uses. One done has
+  a green line, and asks for nothing more. One still to come that lacks
+  something is red, and a click goes where it is had;
+- under it, before Start: the quality it gets to and how long that takes, and
+  what it uses, or in red what runs out first and at what quality. While it
+  runs, the step's name over its bar. The tray shows the step's own work.
+
+A worn thing goes back to its best first, in the same work (ticket 0231): the
+line under the steps says so, and what is said before Start covers both parts. A
+player whose skill is too low to raise it can still choose **Its best**. A crude
+thing has no steps, and says that its best is as good as it gets. The Bank's
+sheet and the Tools and Arms pages have one button for all of this, **Upgrade**,
+which opens this tab on the thing.
 
 **Long lists** (ticket 0412). A tab with more than 12 recipes gets a way to
 find one; a shorter tab keeps its plain list. Everything is a click but the
@@ -219,7 +240,7 @@ and in look.
 | Page | Layout |
 |---|---|
 | **Combat** | area picker; your panel (wounds by kind, focus bar, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
-| **Bank** | slot grid (icon, count, QL bar, rarity frame, damage bar), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
+| **Bank** | slot grid (icon, count, QL bar, rarity frame), search, tag tabs, sort, filters, and an item panel with actions (sell, lock, split, equip, eat, where from, what uses) |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
@@ -227,7 +248,7 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim; the Repair queue |
+| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Keep my gear up as I work** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | number style (`1,234,567` or `1.23M`), toast kinds, rest and retreat lines, save export and import (no keys: §5) |
@@ -242,7 +263,7 @@ and in look.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from.
 - **Stops are explained**: when the action stops, the header says why ("out
-  of iron ore", "bank full", "hammer broke") and the Log keeps it.
+  of iron ore", "bank full", "no hammer") and the Log keeps it.
 - **The away card** (`actions-and-time.md` §7).
 
 ## 5. Controls
@@ -274,7 +295,7 @@ keys from the player's keymap.
 |---|---|
 | Left skill sidebar with levels | Same idea; our 8 groups and order; level as a decimal with a fractional bar; no `42 / 99` pill |
 | Action cards with interval and XP | Cards lead with **success chance, gain pips, QL range**, plus items/h and skill/h |
-| Two-column artisan panel | Workbench detail leads with the **QL story**; Make / Improve / Repair tabs |
+| Two-column artisan panel | Workbench detail leads with the **QL story**; an Upgrade tab |
 | Mastery level and pool bar | **Familiarity** per action, never spent, no pool, no checkpoints |
 | HP bar, eat food in combat | **Wounds** by kind, healing covers, retreat line; a meal is a bonus |
 | Slate blue dashboard, rounded cards | Soot and bark sidebar, **parchment** panels, square iron frames |

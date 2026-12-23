@@ -50,6 +50,7 @@ impl Head {
         match page {
             PageView::Cards(_)
             | PageView::Workbench(_)
+            | PageView::Upgrade(_)
             | PageView::Shop(_)
             | PageView::Combat(_)
             | PageView::Homestead(_)

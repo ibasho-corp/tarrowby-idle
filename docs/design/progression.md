@@ -9,7 +9,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 ## Summary
 
 The game opens small (one clearing, a few tools, about 9 sidebar rows) and
-grows into a homestead with 85 skills. The first hour teaches the core
+grows into a homestead with 84 skills. The first hour teaches the core
 chain (**gather → refine → make → improve**) and the first meal; the first
 day teaches **time away**; the first week brings the **big choices**
 (priest or improver, a deity, a meditation path); months go to **QL 90+,
@@ -22,7 +22,7 @@ balance bots measure.
 |---|---|
 | Place | a clearing at the edge of a wood, with a stream (water is free) |
 | Stations, already built | a campfire, a small forge with an anvil, a cooking pot |
-| Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, whetstone |
+| Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, file |
 | Coins | 50s |
 | Bank | 64 slots |
 | Talent | one permanent Talent in a random skill |
@@ -40,6 +40,7 @@ from what the world has done:
 | A fight | the first kill |
 | What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
 | Away | leave work running and close the game |
+| At Blacksmithing 5 | a first pass of upgrading a tool (0221), after which the guide is done |
 
 A step whose goods ran out is asked again; a chain done is not. The first
 skills start a few attempts short of a whole number, so the first work of
@@ -70,7 +71,7 @@ Smithing 1.5. [tune]
 | 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
-| 35 min | The **Improve** tab opens (Blacksmithing 5). The pickaxe asks for: hammer, whetstone, **pelt** (from the rat), water, a lump. Improve it from 12 to 20 |
+| 35 min | The **Upgrade** tab opens (Blacksmithing 5). A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
 | 50 min | Buy the first bank expansion (10s) or save for a better saw |
 | 60 min | A **Spark** may have opened (one every ~3 hours of work); the guide explains it the first time |
@@ -133,7 +134,7 @@ The first playable build proves the core loop end to end.
 | Skills that rise passively (11, and the 7 characteristics) | Smithing, Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw |
 | Pages | Woodcutting, Mining, Foraging, Firemaking, Carpentry, Smithing, Cooking, Combat, Character; Arms and Tools as read-only sheets; Bank, Shop, Log, Settings |
 | Content | 3 trees (birch, pine, oak) in 3 ages; rock and 3 ores (iron, copper, tin); planks, shafts, handles, a crate and a stool; smelting 3 metals, nails, 4 tool heads, 4 assembled tools; metal improving; 12 hot-food recipes; Woodland Edge with 4 creatures (Normal mode, fixed drops); the Trader |
-| Systems | QL everywhere, tool wear and breaking, Familiarity, work orders (3 slots), the save, time away with the summary card |
+| Systems | QL everywhere, tool wear, Familiarity, work orders (3 slots), the save, time away with the summary card |
 | Look | the glyph look (no bought art yet), the palette and frames of `ui.md` |
 
 **Not in it:** projects (stations are given), Rested (no bed yet), Sparks

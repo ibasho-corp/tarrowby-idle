@@ -103,8 +103,19 @@ long-typing|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__bu
 long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__type_pizza|0.2
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
+upgrade|cheat_goods,cheat_skill_50,cheat_worn,click_sidebar_smithing__tab_2__recipe_5|0.2
+upgrade-fresh|click_sidebar_smithing__tab_2|0.2
+upgrade-low|cheat_low,click_sidebar_smithing__tab_2|0.2
+upgrade-half|cheat_low,click_sidebar_smithing__tab_2__button_0|30 30 30 30 30 30 30 30 30 30
+upgrade-running|cheat_goods,cheat_skill_50,click_sidebar_smithing__tab_2__button_0|24
 upgrade-steps|cheat_goods,cheat_skill_50,look_work_4|0.5
 upgrade-steps-later|cheat_goods,cheat_skill_50,look_work_4|1.05
+upgrade-worn|cheat_goods,cheat_skill_50,cheat_worn,click_sidebar_smithing__tab_2__recipe_6|0.2
+upgrade-worn-new|cheat_goods,cheat_worn,click_sidebar_smithing__tab_2__recipe_6|0.2
+upgrade-restoring|cheat_goods,cheat_worn,click_sidebar_smithing__tab_2__recipe_6__button_0|2
+upgrade-crude|cheat_sell_tools,click_sidebar_shop__offer_0__modal_4__sidebar_smithing__tab_2__recipe_0|0.2
+upgrade-away|cheat_goods,cheat_skill_50,cheat_worn,click_sidebar_smithing__tab_2__recipe_6__button_0,cheat_away_1h|0.8
+upgrade-wood|cheat_goods,cheat_skill_50,click_sidebar_carpentry__tab_1__button_10|0.2
 tools-worn|cheat_goods,cheat_worn,click_sidebar_tools|0.2
 tools-worn-pickaxe|cheat_goods,cheat_worn,click_sidebar_tools__recipe_1|0.2
 bank-worn|cheat_worn,click_sidebar_bank__tab_2__slot_9|0.2

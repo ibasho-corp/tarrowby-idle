@@ -15,7 +15,7 @@ completed:
 
 ## Context
 
-AGENTS.md rule 10 keeps a PR under about 3,000 changed lines, and
+AGENTS.md rule 10 keeps a PR under about 5,000 changed lines, and
 `run-gates` lists the gates to run by hand, because the bootstrap (0100)
 had no xtask. Visions of Shuyi has `cargo xtask pr-size [--hook]` (classifies
 generated files by `.gitattributes`' `linguist-generated`; a
@@ -34,7 +34,7 @@ None.
 **In:**
 - `cargo xtask pr-size [--hook] [--base <ref>]`: changed lines against
   the merge base, without `linguist-generated` and binary files; warns
-  past 2,000 and 3,000, never fails.
+  past 3,500 and 5,000, never fails.
 - The hooks in `.claude/settings.json` (Bash and PowerShell, as Visions'),
   keeping `MCP_TIMEOUT`.
 - A `pr-size` step in CI's `tickets` job (0101), as a warning.

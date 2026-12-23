@@ -31,6 +31,7 @@ use rules::bank_cmd::{BankCmd, in_use, sale_value};
 use rules::body::BodyCmd;
 use rules::combat::swing::block_with;
 use rules::content::Content;
+use rules::improve;
 use rules::state::{Rarity, StackKey};
 use rules::units::{Ql, apply_mults};
 use rules::{Command, Holding, ItemId, Sim};
@@ -89,18 +90,25 @@ pub enum Do {
     Eat,
     /// Lets the character eat it by itself, or stops it, for food.
     AutoEat,
+    /// Shows it on the Upgrade tab, for what a trade upgrades.
+    Upgrade,
 }
 
 impl Do {
-    /// Every one, in order; the last two only for food.
-    pub const ALL: [Do; 6] = [
-        Do::SellOne,
-        Do::SellAll,
-        Do::SellBelow,
-        Do::Lock,
-        Do::Eat,
-        Do::AutoEat,
-    ];
+    /// What every item has, in order.
+    const EVERY: [Do; 4] = [Do::SellOne, Do::SellAll, Do::SellBelow, Do::Lock];
+
+    /// What the holding `h` has, in order.
+    fn of(content: &Content, h: &Held) -> Vec<Do> {
+        let mut all = Do::EVERY.to_vec();
+        if content.items.get(h.item).food.is_some() {
+            all.extend([Do::Eat, Do::AutoEat]);
+        }
+        if improve::action_for(content, h.item).is_some() {
+            all.push(Do::Upgrade);
+        }
+        all
+    }
 }
 
 /// The bank page's own state in the shell; the pantry's has another.
@@ -161,6 +169,8 @@ pub struct SlotView {
     pub auto_eat: Option<bool>,
     /// What is asked before it is eaten: another meal isn't over yet.
     pub eat_ask: Option<String>,
+    /// What its buttons and its menu's rows do, in order.
+    pub does: Vec<Do>,
 }
 
 impl SlotView {
@@ -581,11 +591,12 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::SellBelow => "bank.sell_below",
         Do::Lock if locked => "bank.unlock",
         Do::Lock => "bank.lock",
+        Do::Upgrade => "bank.upgrade",
     }
 }
 
-/// The command `what` asks for of `slot`.
-pub fn command(what: Do, slot: &SlotView) -> Command {
+/// The command `what` asks for of `slot`, if it is one.
+pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
     let holding = slot.holding;
     let bank = match what {
         Do::Eat => {
@@ -594,14 +605,15 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
                 // Food stacks: the rules refuse a stack that isn't there.
                 Holding::Instance(_) => StackKey::common(slot.item_id),
             };
-            return Command::Body(BodyCmd::Eat { food });
+            return Some(Command::Body(BodyCmd::Eat { food }));
         }
         Do::AutoEat => {
-            return Command::Body(BodyCmd::AutoEat {
+            return Some(Command::Body(BodyCmd::AutoEat {
                 item: slot.item_id,
                 on: slot.auto_eat == Some(false),
-            });
+            }));
         }
+        Do::Upgrade => return None,
         Do::SellOne => BankCmd::Sell {
             what: holding,
             count: 1,
@@ -619,7 +631,7 @@ pub fn command(what: Do, slot: &SlotView) -> Command {
             on: !slot.has(SlotMark::Locked),
         },
     };
-    Command::Bank(bank)
+    Some(Command::Bank(bank))
 }
 
 /// The bank of `sim`'s world as the player looks at it, or on its page the
@@ -653,6 +665,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
             ask: ask(sim, h, text, fmt),
             auto_eat: auto_eat(sim, h.item),
             eat_ask: eat_ask(sim, h, text, fmt),
+            does: Do::of(content, h),
             ..slot_view(sim, ui, h, fmt)
         })
         .collect();
@@ -803,6 +816,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         ask: None,
         auto_eat: None,
         eat_ask: None,
+        does: Vec::new(),
     }
 }
 
@@ -898,19 +912,18 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
         .iter()
         .any(|o| o.item == h.item && o.best < h.best && sellable(sim, o));
     let food = auto_eat(sim, h.item);
-    Do::ALL
-        .iter()
-        .filter(|what| food.is_some() || !matches!(what, Do::Eat | Do::AutoEat))
-        .map(|&what| ButtonView {
+    Do::of(&sim.content, h)
+        .into_iter()
+        .map(|what| ButtonView {
             label: text.get(do_key(what, h.locked, food == Some(true))),
             enabled: match what {
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
                 Do::SellAll => can_sell,
                 Do::SellBelow => lower,
-                Do::Lock | Do::Eat | Do::AutoEat => true,
+                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
             },
             // No sale is the one to press: it can't be undone.
-            lit: what == Do::Eat,
+            lit: matches!(what, Do::Eat | Do::Upgrade),
         })
         .collect()
 }
@@ -1041,7 +1054,12 @@ fn act(view: &BankView, n: u16, what: Do) -> Vec<Intent> {
     let Some(slot) = view.slot(n) else {
         return Vec::new();
     };
-    let command = command(what, slot);
+    if let (Do::Upgrade, Holding::Instance(id)) = (what, slot.holding) {
+        return vec![Intent::Upgrade(id)];
+    }
+    let Some(command) = command(what, slot) else {
+        return Vec::new();
+    };
     if let (Do::Eat, Some(question)) = (what, &slot.eat_ask) {
         return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: view.ask.eat.clone(),
@@ -1078,9 +1096,10 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     if let Some(menu) = &view.menu {
         if let Some(row) = hit(p.clicked, widget::MODAL) {
             ui.room_mut().menu = None;
-            return Do::ALL
-                .get(usize::from(row))
-                .filter(|_| menu.rows.get(usize::from(row)).is_some_and(|b| b.enabled))
+            let enabled = menu.rows.get(usize::from(row)).is_some_and(|b| b.enabled);
+            let slot = view.slot(menu.slot).filter(|_| enabled);
+            return slot
+                .and_then(|slot| slot.does.get(usize::from(row)))
                 .map_or_else(Vec::new, |&what| act(view, menu.slot, what));
         }
         if p.clicked.is_some() || p.released {
@@ -1132,12 +1151,15 @@ fn press(view: &BankView, ui: &UiState, n: u32) -> Vec<Intent> {
         .slots
         .iter()
         .position(|s| Some(s.holding) == ui.room().picked);
-    match (Do::ALL.get(usize::try_from(n).unwrap_or(usize::MAX)), at) {
-        (Some(&what), Some(at)) if enabled => {
-            act(view, u16::try_from(at).unwrap_or(u16::MAX), what)
-        }
-        _ => Vec::new(),
-    }
+    let Some(at) = at.filter(|_| enabled) else {
+        return Vec::new();
+    };
+    let what = usize::try_from(n)
+        .ok()
+        .and_then(|n| view.slots[at].does.get(n));
+    what.map_or_else(Vec::new, |&what| {
+        act(view, u16::try_from(at).unwrap_or(u16::MAX), what)
+    })
 }
 
 /// Opens the item menu of the slot `n` the pointer is on (a right-click).

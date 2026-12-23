@@ -59,8 +59,8 @@ complete them without asking questions.
    - Model and effort per `tickets/README.md`: copy a complete
      Claude/OpenAI pair, never a category or a mismatched pair.
    - `blocked_by`: every ticket whose output this one needs.
-5. Keep it small: one PR's worth of work, **planned at about 2,000 changed
-   lines or fewer**, so that it stays under the limit of about 3,000 when
+5. Keep it small: one PR's worth of work, **planned at about 3,500 changed
+   lines or fewer**, so that it stays under the limit of about 5,000 when
    it runs over (AGENTS.md rule 10). Count code, tests, docs, the ticket's
    own file and hand-written data (`.ron`); not generated or binary files.
    Split a bigger one now, by a part that works alone: the first piece

@@ -120,6 +120,7 @@
             page: None,
         ),
         held: None,
+        upgrade: "Upgrade",
         wear: ("Use in fights", "Used in fights"),
         held_title: "You have nothing that uses it",
         rises_title: "Trained by",

@@ -10,7 +10,7 @@
 //!
 //! A click on a recipe picks it; on the button starts or stops it; on a
 //! tab shows it (ADR-0011: the pointer only). The shell scrolls the list
-//! ([`crate::shell::scroll`]). A trade's Upgrade tab comes with ticket 0221.
+//! ([`crate::shell::scroll`]). A trade's Upgrade tab is another body ([`super::upgrade`]).
 //!
 //! A tab with many recipes has a search and filters over its list
 //! ([`super::bench_list`], ticket 0412), and only the rows on screen are

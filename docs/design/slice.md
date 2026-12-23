@@ -27,7 +27,8 @@ it from end to end.
 | Leave: up to 12 hours go on without them, and a report says what came of it | the away report |
 | Set the volumes and the notices, fill the screen, export and import the save | Settings |
 | Save, quit and go on later; the game saves by itself every twenty seconds | Menu, the title |
+| Upgrade a tool, a weapon or a shield, a worn one back to its best first; or have it kept up as they work | Smithing and Carpentry, *Upgrade*; Tools and Arms; the Bank |
 
-Not in it: improving an item, armour, falling in a fight (the
+Not in it: armour, falling in a fight (the
 character flees first), work orders, and every other skill of the
 [roster](roster.md).
