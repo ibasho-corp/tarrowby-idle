@@ -48,6 +48,10 @@
         (id: "dough", files: ["sfx/dough_1.ogg", "sfx/dough_2.ogg", "sfx/dough_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
         (id: "grind", files: ["sfx/grind_1.ogg", "sfx/grind_2.ogg", "sfx/grind_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 120, group: "work"),
         (id: "splash", files: ["sfx/splash_1.ogg", "sfx/splash_2.ogg", "sfx/splash_3.ogg"], volume: 80, credit: Own, volume_min: 60, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "bellows", files: ["sfx/bellows_1.ogg", "sfx/bellows_2.ogg", "sfx/bellows_3.ogg"], volume: 75, credit: Own, volume_min: 55, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "file", files: ["sfx/file_1.ogg", "sfx/file_2.ogg", "sfx/file_3.ogg"], volume: 65, credit: Own, volume_min: 45, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "hiss", files: ["sfx/hiss_1.ogg", "sfx/hiss_2.ogg"], volume: 70, credit: Own, volume_min: 50, pick: NoRepeat, min_gap_ms: 120, group: "work"),
+        (id: "rub", files: ["sfx/rub_1.ogg", "sfx/rub_2.ogg", "sfx/rub_3.ogg"], volume: 65, credit: Own, volume_min: 45, pick: NoRepeat, min_gap_ms: 120, group: "work"),
         (id: "knock", files: ["sfx/knock.ogg"], volume: 70, credit: Credit("kenney"), volume_min: 55, min_gap_ms: 120, group: "work"),
         (id: "botched", files: ["sfx/botched.ogg"], volume: 70, credit: Credit("kenney"), min_gap_ms: 300, group: "work"),
         // What is gained and lost.

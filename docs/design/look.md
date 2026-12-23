@@ -222,11 +222,15 @@ tool and station; `skin/glyph/work` moves it. Work that fits none swings.
   churns, a quern sifts flour.
 - A saw goes through a board, a knife draws shavings, a hammer drives nails or
   strikes sparks, ore melts in a crucible, parts are knocked together.
+- An upgrade's step (`Motion::of_step`, 0221) works on the thing itself: it lies
+  in the coals, bellows blowing; a file goes back and forth over it; it goes
+  down glowing into a tub of oil and comes up cold; a hand rubs it with a cloth
+  till it shines.
 
 A tool's working end meets the work: those that turn are drawn for the hand, a
 picture an angle, in iron and in stone. Only a swing jolts the place. Nothing
 leaves its window. `bash scripts/gallery.sh <folder> motions-gathering
-motions-more motions-tall motions-bench` shows them all.
+motions-more motions-tall motions-bench upgrade-steps` shows them all.
 
 To come with the pages: the lamp fading in and out, the level struck like a
 stamp with sparks, a bar that cools when an attempt fails, and a setting

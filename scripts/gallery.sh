@@ -103,6 +103,8 @@ long-typing|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__bu
 long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__type_pizza|0.2
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
+upgrade-steps|cheat_goods,cheat_skill_50,look_work_4|0.5
+upgrade-steps-later|cheat_goods,cheat_skill_50,look_work_4|1.05
 tools-worn|cheat_goods,cheat_worn,click_sidebar_tools|0.2
 tools-worn-pickaxe|cheat_goods,cheat_worn,click_sidebar_tools__recipe_1|0.2
 bank-worn|cheat_worn,click_sidebar_bank__tab_2__slot_9|0.2

@@ -132,7 +132,7 @@ pub struct Instance {
     pub item: ItemId,
     /// Its quality now: use lowers it a little.
     pub ql: Ql,
-    /// The best it has been, which it is brought back to cheaply.
+    /// The best it has been, which upgrading brings it back to cheaply.
     /// Never below `ql`.
     pub best: Ql,
     /// Its use since it last lost quality, in steps.
@@ -144,6 +144,29 @@ pub struct Instance {
     pub enchants: BTreeMap<EnchantId, Power>,
     /// Never sold while locked.
     pub locked: bool,
+    /// The upgrade pass under way on it. Left out while there is none, so a
+    /// world from before upgrading hashes the same.
+    #[serde(default, skip_serializing_if = "Pass::is_none")]
+    pub pass: Pass,
+}
+
+/// An upgrade pass part way (`crate::improve`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pass {
+    /// The steps done.
+    pub at: u8,
+    /// Whether one of them missed.
+    pub missed: bool,
+    /// The quality its good steps add at its end.
+    pub gained: Ql,
+}
+
+impl Pass {
+    /// Whether none is under way.
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        *self == Pass::default()
+    }
 }
 
 impl Instance {
@@ -158,6 +181,7 @@ impl Instance {
             rarity: Rarity::Common,
             enchants: BTreeMap::new(),
             locked: false,
+            pass: Pass::default(),
         }
     }
 

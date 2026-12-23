@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::kinds::action::Input;
 use crate::event::Sink;
 use crate::ids::{ActionId, TagId};
+use crate::improve;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::StackKey;
@@ -52,7 +53,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
                 .inputs
                 .iter()
                 .any(|i| matches!(i, Input::Tag { tag: t, .. } if *t == tag));
-            if !takes_tag {
+            if !takes_tag && !improve::takes(content, action, tag) {
                 return Err(Refusal::Unknown);
             }
             let pins = &mut sim.world.settings.pins;

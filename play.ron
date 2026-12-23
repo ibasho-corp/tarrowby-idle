@@ -113,7 +113,7 @@
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "14"),
+                Is("/scene/data/page/Bank/used/0", "15"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
             ],
@@ -122,15 +122,15 @@
             name: "selling from the item menu pays",
             steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "13"),
-                Is("/scene/data/header/bank/0", "13"),
+                Is("/scene/data/page/Bank/used/0", "14"),
+                Is("/scene/data/header/bank/0", "14"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
         // fifth button) buys one lot of bank slots.
         (
             name: "the shop buys one of an offer",
-            steps: [act("Confirm"), debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2)],
+            steps: [act("Confirm"), debug("click_sidebar_shop__offer_1__modal_4"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "shop"),
                 Is("/scene/data/header/coins", "30s"),
@@ -188,7 +188,7 @@
             steps: [act("Confirm"), debug("click_sidebar_mining__card_1"), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "15"),
+                Is("/scene/data/header/bank/0", "16"),
             ],
         ),
         (
@@ -197,7 +197,7 @@
             expect: [
                 Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
                 Is("/scene/data/page/Workbench/detail/active", "true"),
-                Is("/scene/data/header/bank/0", "15"),
+                Is("/scene/data/header/bank/0", "16"),
             ],
         ),
         (

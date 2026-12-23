@@ -12,7 +12,7 @@ pub mod activity;
 pub mod bank;
 
 pub use activity::{Activity, ImproveStep, Until, Work};
-pub use bank::{Bank, Instance, Rarity, Stack, StackKey};
+pub use bank::{Bank, Instance, Pass, Rarity, Stack, StackKey};
 
 use crate::away::AwayRun;
 use crate::content::Content;
@@ -44,6 +44,11 @@ pub struct World {
     pub coins: Coins,
     /// What the character is doing.
     pub activity: Activity,
+    /// What bringing a thing back to its best took the place of, and goes back
+    /// to when it is over (`work::again`): idle but while one runs. Left out
+    /// then, so such a world hashes as before.
+    #[serde(default, skip_serializing_if = "Activity::is_idle")]
+    pub back: Activity,
     /// Work orders after the current one.
     pub queue: queue::Queue,
     /// Wounds.
@@ -93,6 +98,7 @@ impl World {
             equipped: BTreeMap::new(),
             coins: Coins::default(),
             activity: Activity::default(),
+            back: Activity::default(),
             queue: queue::Queue::default(),
             body: body::Body::default(),
             buffs: buffs::Buffs::default(),

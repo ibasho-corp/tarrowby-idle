@@ -78,6 +78,8 @@
     "menu.not_saved": "The game couldn't be saved",
     "shell.bank": "bank {used}/{slots}",
     "shell.stop": "Stop",
+    "shell.upgrading": "Upgrading {item}",
+    "shell.restoring_tool": "Restoring a tool",
     "shell.restoring": "Restoring {item}",
     "shell.idle": "Nothing running: pick something to do",
     "shell.dead": "Recovering",
@@ -247,6 +249,8 @@
     "toast.learned": "New recipe: {dish}",
     "toast.coins_got": "+{coins}",
     "toast.coins_spent": "-{coins}",
+    "toast.upgraded": "{item} is now quality {ql}",
+    "toast.upgraded_clean": "{item} is now quality {ql}. No step failed: bonus!",
     "toast.restored": "{item} is back to quality {ql}",
     "toast.cant_restore": "Your {item} is worn, and you have no {what} to restore it",
     "toast.meal_over": "Meal over: {item}",
@@ -260,12 +264,13 @@
     "stop.out_of": "out of {item}",
     "stop.needs": "needs {item}",
     "stop.no_tool": "no {tool} to work with",
-    "stop.until_met": "finished the amount you set",
+    "stop.until_met": "finished what you set",
     "stop.bank_full": "the bank is full",
     "stop.died": "you died",
     // Why the rules stopped it (`StopReason::Rule`).
     "stopped.fled": "you fled, too wounded to go on",
     "stopped.no_weapon": "no weapon left to fight with",
+    "stopped.at_limit": "this is as good as your skill allows",
     "stopped.requirement_lost": "it isn't unlocked anymore",
     // Why something asked for was refused.
     "refused.unknown": "that doesn't exist",
@@ -279,6 +284,9 @@
     "refused.catching_up": "still catching up",
     "refused.busy": "busy with something else",
     "refused.not_yet": "not in the game yet",
+    // Upgrading.
+    "refused.not_upgradable": "it can't be upgraded",
+    "refused.at_limit": "this is as good as your skill allows",
     // The log page.
     "log.title": "Recent events",
     "log.empty": "Nothing yet",
@@ -324,6 +332,7 @@
     "away.stopped": "Stopped after {when}: {why}",
     "away.kept_on": "Worked the whole time",
     "away.attempts": "{attempts} attempts · {made} made",
+    "away.steps": "{attempts} steps",
     "away.deaths": "Deaths: {deaths}",
     "away.coins_got": "Coins: +{coins}",
     "away.coins_spent": "Coins: -{coins}",
@@ -343,7 +352,7 @@
     "away.section.used": "Items out",
     "away.section.eaten": "Food eaten",
     "away.section.kills": "Kills",
-    "away.section.restored": "Restored",
+    "away.section.upgraded": "Upgraded",
 
     // The bank (ticket 0406): its search box, tabs, slots and the picked
     // slot's detail and item menu.

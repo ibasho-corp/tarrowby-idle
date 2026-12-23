@@ -122,7 +122,7 @@ impl AwayView {
     /// The lists told on the left: what came in, went out and was
     /// fought. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 5] = ["restored", "got", "kills", "used", "eaten"];
+    const THINGS: [&'static str; 5] = ["upgraded", "got", "kills", "used", "eaten"];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
@@ -212,7 +212,7 @@ pub struct AwayView {
     pub summary: Vec<String>,
     /// What stands over the things, and over what was learned.
     pub heads: [String; 2],
-    /// The lists: things restored, items in and out, food eaten, kills,
+    /// The lists: things upgraded, items in and out, food eaten, kills,
     /// skills, characteristics (each only when
     /// it has a row).
     pub sections: Vec<AwaySection>,
@@ -223,7 +223,7 @@ pub struct AwayView {
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AwaySection {
     /// Its id: `skills`, `chars`, `got`, `used`, `eaten`, `kills`,
-    /// `restored`.
+    /// `upgraded`.
     pub id: String,
     /// Its heading.
     pub title: String,

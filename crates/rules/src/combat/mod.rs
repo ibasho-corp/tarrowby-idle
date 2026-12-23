@@ -423,6 +423,7 @@ fn engage(
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     sim.world.activity = Activity::Fighting(Box::new(fight));
+    sim.world.back = Activity::Idle;
     body::top_up(sim, sink);
     Ok(())
 }

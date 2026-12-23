@@ -16,9 +16,10 @@
 //! which file and how often at most are the manifest's.
 
 use rules::combat::{CombatEvent, FightCmd};
+use rules::content::kinds::action::ActionKind;
 use rules::event::Event;
-use rules::state::Rarity;
-use rules::{Command, Content};
+use rules::state::{Activity, Rarity};
+use rules::{Command, Sim, improve};
 use shuyi::prelude::{Ctx, GameData};
 use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX};
 use shuyi::ui::frame::Hit;
@@ -77,6 +78,16 @@ pub mod phrase {
     pub const CARVE: Phrase = &[(0, "carve"), (11, "carve")];
     /// Smithing, and every work of a hammer.
     pub const ANVIL: Phrase = &[(0, "anvil"), (19, "anvil")];
+    /// The fire blown up round what lies in it.
+    pub const HEAT: Phrase = &[(0, "bellows"), (30, "bellows")];
+    /// Filing.
+    pub const FILE: Phrase = &[(0, "file"), (16, "file"), (32, "file")];
+    /// Something hot goes into the tub.
+    pub const QUENCH: Phrase = &[(0, "splash"), (4, "hiss")];
+    /// Rubbing with a cloth.
+    pub const RUB: Phrase = &[(0, "rub"), (15, "rub"), (30, "rub")];
+    /// A pass over a thing is done: it is better.
+    pub const BETTER: Phrase = &[(10, "glint")];
     /// Any other craft.
     pub const CRAFT: Phrase = &[(0, "knock")];
     /// An attempt failed.
@@ -110,10 +121,10 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 30] = [
-        DIG, RUSTLE, SPLASH, PAN, DOUGH, GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP,
-        PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, CRIT, MISS, BLOCK,
-        HURT, FELLED, DIED,
+    pub const ALL: [Phrase; 35] = [
+        HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH, GRIND, CLICK, PAGE,
+        CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT, BOTCHED, LEVEL, RARE,
+        COIN, LOOT, HIT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
     ];
 }
 
@@ -234,9 +245,10 @@ impl Sounds {
     }
 
     /// The sounds of `events`, each kind once however many there are.
-    pub fn events(&mut self, content: &Content, events: &[Event]) {
+    pub fn events(&mut self, sim: &Sim, events: &[Event]) {
+        let step = step_done(sim, events);
         let mut said: Vec<Phrase> = Vec::new();
-        for phrase in events.iter().filter_map(|e| of_event(content, e)) {
+        for phrase in events.iter().filter_map(|e| of_event(sim, step, e)) {
             if !said.contains(&phrase) {
                 said.push(phrase);
             }
@@ -331,14 +343,46 @@ pub fn sample(group: &str) -> Phrase {
     }
 }
 
-/// The sound of `event`, if it has one.
-fn of_event(content: &Content, event: &Event) -> Option<Phrase> {
+/// How the last step of the upgrade that `events` tell of moved, if they do:
+/// bringing its thing back to its best, or the one before the step it is at
+/// now.
+fn step_done(sim: &Sim, events: &[Event]) -> Option<Motion> {
+    let content = &sim.content;
+    let ended = events.iter().find_map(|e| match e {
+        Event::Improved { instance, .. } => Some(*instance),
+        _ => None,
+    });
+    let on = match &sim.world.activity {
+        Activity::Working(work) => work.target,
+        _ => None,
+    };
+    let on = ended.or(on)?;
+    let back = |e: &Event| matches!(e, Event::Restored { instance, .. } if *instance == on);
+    if events.iter().any(back) {
+        return Some(Motion::Fit);
+    }
+    let held = sim.world.bank.instances.get(&on)?;
+    let action = improve::action_for(content, held.item)?;
+    let profile = improve::profile(content, content.actions.get(action), held.item)?;
+    let at = usize::from(held.pass.at);
+    let step = match at {
+        0 => profile.steps.last(),
+        at => profile.steps.get(at - 1),
+    };
+    Some(Motion::of_step(&step?.id))
+}
+
+/// The sound of `event`, if it has one; an upgrade's by the `step` done.
+fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
+    let content = &sim.content;
     Some(match event {
         Event::Completed { success: false, .. } => phrase::BOTCHED,
         Event::Completed { action, .. } => {
-            stroke(Motion::of(content, content.actions.get(*action), true))
+            let def = content.actions.get(*action);
+            let step = step.filter(|_| def.kind == ActionKind::Improve);
+            stroke(step.unwrap_or_else(|| Motion::of(content, def, true)))
         }
-        Event::Improved { .. } => phrase::ANVIL,
+        Event::Improved { from, ql, .. } if ql > from => phrase::BETTER,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
         Event::Coins { .. } => phrase::COIN,
@@ -379,6 +423,10 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Mill => phrase::GRIND,
         Motion::Saw => phrase::SAW,
         Motion::Nail | Motion::Forge | Motion::Smelt => phrase::ANVIL,
+        Motion::Heat => phrase::HEAT,
+        Motion::File => phrase::FILE,
+        Motion::Quench => phrase::QUENCH,
+        Motion::Rub => phrase::RUB,
         Motion::Fit | Motion::Swing => phrase::CRAFT,
     }
 }

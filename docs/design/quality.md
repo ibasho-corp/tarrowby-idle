@@ -101,8 +101,81 @@ result = 60%-100% of target, the low end rising with Familiarity
 
 ## 5. Upgrading
 
-Raising a thing past its best, in passes of steps with the right tools and
-materials, comes with ticket 0220, which writes its rules here.
+Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
+on Smithing and Carpentry, from skill 5. It works on the tools, weapons and
+shields those trades make, not on loose heads or crates. A worn thing gets back
+to its best there first, at any skill (§6); crude tools and stone ones do only
+that.
+
+Work goes in **passes** over one thing. A pass is five steps, always in the
+same order. Each step uses a tool or one unit of a material:
+
+| Pass | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Metal | Heat (any fuel) | File (a file) | Quench (any fat or oil) | Temper (any fuel) | Polish (any grit) |
+| Wood | Trim (a saw) | Patch (a plank) | Pin (a hammer) | Sand (any grit) | Oil (any fat or oil) |
+
+Grit is rock shards, sand or chalk. Fat or oil is animal fat, which the
+Trader sells too, lard or nut oil.
+
+- **A step works or misses.** One that works sets its part aside. The
+  quality rises **once, at the end of the pass**. With no miss it is a
+  **clean pass**, worth a quarter more.
+- **A miss** loses its part, the clean bonus and the material. It never
+  takes quality.
+- **Your limit** comes from your skill alone. Better tools and materials make
+  each pass worth more and poor ones less; none is ever refused.
+- A pass left half done waits on the thing.
+- Work stops for a reason it names: the quality asked for, your limit, out of
+  a material, no tool of a kind. Work with no end goes on at the limit,
+  which its own skill gain raises.
+
+**The numbers**, all ours, in `tuning/core.ron`. `Q` is the thing's
+quality.
+
+| Your skill (its parent, characteristic and Familiarity in; no tool) | 0 | 20 | 50 | 80 | 95 |
+|---|---|---|---|---|---|
+| Your limit | 15 | 40 | 68 | 92 | 100 |
+
+| `Q` | 0 | 20 | 30 | 40 | 60 | 80 | 100 |
+|---|---|---|---|---|---|---|---|
+| A step's difficulty | 2 | | 18 | | 46 | | 92 |
+| A whole pass adds | 3.2 | 2.2 | | 0.8 | 0.22 | 0.07 | 0.04 |
+
+- Within 8 of the limit a pass adds less, down to a quarter of it.
+- A tool or material as good as the thing counts in full; 20 better ×1.2, 20
+  worse ×0.8, 60 worse ×0.4.
+- A step takes 16 s, 6 s at the least; it teaches 0.06 a 10 s, as the best
+  smithing recipe does. There is no better or worse quality to train on: the
+  chance of success already teaches most near what you can just do.
+
+**What it comes to**, with tools and materials about as good as your skill
+(measured; `crates/game/tests/upgrade.rs` holds the game to it):
+
+| From → to | At skill | Passes | Time | Teaches |
+|---|---|---|---|---|
+| 10 → 30 | 15 | 16 | 21 min | +4.8 |
+| 30 → 50 | 35 | 33 | 35 min | +4.8 |
+| 50 → 70 | 55 | 103 | 1 h 30 | +6.6 |
+| 70 → 90 | 80 | 271 | 3 h | +3.8 |
+
+At skill 35, goods of quality 12 take 46 minutes for 30 → 50 and goods of
+quality 48 take 31.
+
+**It is no way to earn**: at any skill, what upgrading adds to a thing's price
+is at most a fifth of what forging nails earns in the same time (a test).
+
+Priests: whether they can upgrade is ticket 0004's question, still open.
+
+**Later trades** (rows come with each trade; the kettle, the iron and the like
+come with them):
+
+| Trade | Steps |
+|---|---|
+| Cloth | steam (kettle), darn (yarn), brush (brush), press (flat iron) |
+| Leather | scrape (scraper), stitch (sinew), grease (fat or oil), burnish (bone) |
+| Stone | score (punch), dress (maul), grind (grit), seal (fat or oil) |
+| Clay | pare (cutting wire), glaze (wood ash), fire (fuel) |
 
 ## 6. Wear, and getting back to the best
 

@@ -69,7 +69,7 @@ Wurm:
 | Ordained | Effect |
 |---|---|
 | Gains | the **Channeling** tab: enchants; the deity's **Rite** (below) |
-| Loses | **the Improve tab on every page** (Wurm: priests can't improve) |
+| Loses | **the Upgrade tab** (Wurm: priests can't improve) |
 | Drops below 30 faith | priesthood is lost and faith falls to 20 (Wurm) |
 | Renounce | any time: back to follower, faith falls to 20, **7 game days** before ordaining again |
 

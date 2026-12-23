@@ -29,6 +29,12 @@ pub enum Activity {
 }
 
 impl Activity {
+    /// Whether it is nothing.
+    #[must_use]
+    pub const fn is_idle(&self) -> bool {
+        matches!(self, Activity::Idle)
+    }
+
     /// The action being worked, if any.
     #[must_use]
     pub fn action(&self) -> Option<ActionId> {
@@ -53,7 +59,7 @@ pub struct Work {
     pub until: Until,
     /// Attempts completed since it started.
     pub done: u32,
-    /// Improving: what the item asks for next.
+    /// Improving: what this attempt uses.
     pub step: Option<ImproveStep>,
     /// The steps at the front of this attempt spent keeping up what it uses.
     #[serde(default, skip_serializing_if = "is_zero")]

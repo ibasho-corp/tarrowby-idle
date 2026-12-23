@@ -1,5 +1,6 @@
-// The trader: a crude tool of each kind, a crude sword and a crude shield for nothing, the tools improving
-// asks for, and bank slots. The crude ones are the way out of a broken tool:
+// The trader: a crude tool of each kind, a crude sword and a crude shield
+// for nothing, fat for upgrading, two old tools nothing uses (never shown),
+// and bank slots. The crude ones are for a player with none of a kind:
 // with no tool, no weapon and no coins nothing earns, and making a tool
 // needs others. So they cost nothing and sell for nothing, and the shop page
 // shows one only to a player with nothing of its kind. Stand-in prices,
@@ -7,8 +8,8 @@
 (shops: [
     (id: "trader", offers: [
         (give: Item(item: "crude_saw", ql: "5"), price: "0"),
-        (give: Item(item: "whetstone", ql: "15"), price: "60c"),
-        (give: Item(item: "file", ql: "15"), price: "90c"),
+        (give: Item(item: "animal_fat", ql: "20"), price: "8c"),
+        (give: Item(item: "crude_file", ql: "5"), price: "0"),
         (give: Item(item: "mallet", ql: "15"), price: "60c"),
         (give: Item(item: "water_bucket", ql: "15"), price: "30c"),
         (give: BankSlots(8), price: "20s", growth: "150%", limit: 20),

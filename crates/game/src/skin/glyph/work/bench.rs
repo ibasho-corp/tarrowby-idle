@@ -499,3 +499,112 @@ pub fn fit(set: &mut Set<'_>) {
     set.icon(set.work.makes, 0, y - hop - gone);
     set.splash([Ink::HeatTip, Ink::Vellum], KNOCK, (0, y));
 }
+
+/// How a thing lies on the bench or in the fire: its icon's middle over the
+/// board's top.
+const LIES: i32 = 7;
+
+/// A thing lies in the coals and glows, bellows blowing; what burns drops in
+/// beside it.
+pub fn heat(set: &mut Set<'_>) {
+    const PUFFS: [&str; 3] = ["bellows.2", "bellows.1", "bellows.0"];
+    const PLOP: i32 = 20;
+    let breath = at(set.t % 30 / 5, 6);
+    let blown = (1..4).contains(&breath);
+    let x = 7;
+    set.fire(15);
+    if set.t < PLOP {
+        let y = set.fall(0, PLOP, -34, 12);
+        set.icon(set.taken(0), x + 7, y).shown[3] = 12;
+    }
+    set.icon(set.work.makes, x, 4);
+    // Brighter with each breath.
+    set.add(What::Glow(if blown { 72 } else { 48 }, 230), x, 5);
+    set.prop(PUFFS[breath.min(5 - breath)], -9, 14);
+    set.splash([Ink::Heat2, Ink::HeatTip], PLOP, (x + 7, 10));
+    for n in 0..4 {
+        // Sparks go up past it.
+        let age = (set.t + n * 11) % 44;
+        let sway = [0, 1, 0, -1][at(age / 6, 4)];
+        let ink = if n % 2 == 0 { Ink::HeatTip } else { Ink::Heat2 };
+        set.dot(ink, x - 8 + n * 5 + sway, 8 - age * 2 / 3, 1, 1);
+    }
+}
+
+/// A file goes back and forth over a thing on the bench, dust falling.
+pub fn file(set: &mut Set<'_>) {
+    const ALONG: [i32; 16] = [0, 3, 6, 8, 9, 8, 6, 3, 0, -3, -6, -8, -9, -8, -6, -3];
+    board(set);
+    let top = TOP - LIES - 8;
+    set.icon(set.work.makes, 2, TOP - LIES);
+    let along = ALONG[at(set.t / 5 * 2, 16)] - 2;
+    // It bites on the way out, and is lifted a little on the way back.
+    let back = i32::from(at(set.t / 5 * 2, 16) > 7);
+    set.tool("item.file", "", 0, (along, top + 4 - back));
+    for n in 0..8 {
+        let age = (set.t + n * 10) % 40;
+        if age < 26 {
+            let ink = if n % 3 == 0 { Ink::Glint } else { Ink::Iron };
+            let y = top + 6 + age * age / 44;
+            set.dot(ink, 2 + (n % 5 - 2) * (8 + age / 2) / 4, y, 1, 1);
+        }
+    }
+}
+
+/// A glowing thing goes down into a tub, and comes up cold.
+pub fn quench(set: &mut Set<'_>) {
+    const IN: i32 = 30;
+    const OUT: i32 = 66;
+    let mouth = 3;
+    let y = -17 + set.fall(18, IN, 0, 26) - set.go(OUT, 84, 0, 26);
+    set.prop("tub.back", 0, mouth);
+    let hot = u8::try_from(230 - set.go(IN - 4, IN + 16, 0, 230)).unwrap_or(0);
+    let away = set.fall(92, 108, 0, 46) - set.go(0, 14, 46, 0);
+    set.icon(set.work.makes, away, y).shown[3] = mouth + 3;
+    if set.t < IN + 16 {
+        set.add(What::Glow(44, hot), away, y.min(mouth));
+    }
+    set.prop("tub.front", 0, mouth);
+    set.splash([Ink::Heat1, Ink::Parchment], IN - 2, (-4, mouth));
+    set.splash([Ink::Heat2, Ink::Heat1], IN + 2, (5, mouth));
+    if set.in_(IN, 96) {
+        for x in [-9, 0, 9] {
+            set.steam(x, mouth - 5);
+        }
+    }
+}
+
+/// A hand rubs a thing with a cloth, round and round, till it shines.
+pub fn rub(set: &mut Set<'_>) {
+    const ACROSS: [i32; 12] = [8, 7, 4, 0, -4, -7, -8, -7, -4, 0, 4, 7];
+    const DOWN: [i32; 12] = [0, 1, 2, 2, 2, 1, 0, -1, -2, -2, -2, -1];
+    const FROM: i32 = 22;
+    const TO: i32 = 82;
+    board(set);
+    let y = TOP - LIES;
+    set.icon(set.work.makes, 0, y);
+    // First a little of what it is rubbed with.
+    let id = set.taken(0);
+    for n in 0..5 {
+        let from = n * 3;
+        if set.in_(from, from + 14) {
+            let fall = set.fall(from, from + 14, -26, y - 6);
+            set.add(What::Crumb(id, n), n * 3 - 6, fall);
+        }
+    }
+    let step = at((set.t - FROM).max(0) / 3, 12);
+    let away = set.go(8, FROM, 34, 0) + set.go(TO, 94, 0, 34);
+    if set.in_(8, 94) {
+        let (dx, dy) = (ACROSS[step], DOWN[step]);
+        set.prop("cloth", dx, y - 5 + dy - away);
+        set.prop("hand.down", dx, y - 6 + dy - away);
+    }
+    // It shines where the cloth has been.
+    for (n, (from, x)) in (0..).zip([(40, -6), (58, 5), (74, -1)]) {
+        if set.in_(from, from + 14) {
+            let long = 1 + set.arc(from, from + 14, 3);
+            set.dot(Ink::Glint, x, y - 8 + n * 3, long, 1);
+            set.dot(Ink::Glint, x, y - 8 + n * 3, 1, long);
+        }
+    }
+}

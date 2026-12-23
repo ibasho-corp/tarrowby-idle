@@ -1,11 +1,13 @@
 """The game's recorded sounds, cut and mixed from two of Kenney's packs (CC0).
 
     python files-src/sfx/make.py <folder with both packs unpacked>
+    python files-src/sfx/make.py own     only those made here, from noise
 
 Needs numpy and soundfile. Each sound of SOUNDS is a mix of parts: a file of a
 pack, how loud, how fast (0.9 is a little lower) and when it starts. All come
 out mono, trimmed, faded and as loud as each other, in crates/game/files/sfx.
-The water is made here, from noise: neither pack has any. No part may ring
+The water, the bellows, the file, the hiss and the cloth are made here, from
+noise. No part may ring
 with a note of its own but metal's: a note under a blow sounds like a horn.
 """
 import glob
@@ -56,6 +58,45 @@ def water(seed, plop):
     return out / np.abs(out).max()
 
 
+def breath(seed):
+    """Bellows: air that swells and falls, and the fire answering it."""
+    r, n = np.random.default_rng(seed), int(SR * 0.62)
+    t = np.arange(n) / SR
+    out = band(r.normal(size=n), 180, 900) * np.sin(np.minimum(t / 0.46, 1) * np.pi) ** 1.5
+    out = out / np.abs(out).max()
+    for _ in range(9):
+        s, k = int(r.uniform(0.12, 0.5) * SR), int(0.012 * SR)
+        out[s:s + k] += band(r.normal(size=k), 900, 5000) * np.exp(-np.arange(k) / k * 6) * r.uniform(0.1, 0.3)
+    return out / np.abs(out).max()
+
+
+def rasp(seed):
+    """A stroke of a file: its teeth pass one after another, slower at the end."""
+    r, n = np.random.default_rng(seed), int(SR * 0.24)
+    t = np.arange(n) / SR
+    teeth = 0.45 + 0.55 * np.abs(np.sin(np.pi * (r.uniform(105, 125) * t - 70 * t * t)))
+    out = band(r.normal(size=n), 1400, 4600) * teeth * np.sin(np.minimum(t / 0.22, 1) * np.pi) ** 0.7
+    return out / np.abs(out).max()
+
+
+def hiss(seed):
+    """Something hot in water: a burst of steam that dies away, bubbling."""
+    r, n = np.random.default_rng(seed), int(SR * 0.95)
+    t = np.arange(n) / SR
+    bubbles = 0.65 + 0.35 * band(r.normal(size=n), 8, 26) / 0.03
+    out = band(r.normal(size=n), 1800, 6500) * np.exp(-t * 4.2) * np.minimum(t / 0.02, 1)
+    out *= np.clip(bubbles, 0.2, 1.4)
+    return out / np.abs(out).max()
+
+
+def cloth(seed):
+    """A stroke of a cloth over something hard."""
+    r, n = np.random.default_rng(seed), int(SR * 0.26)
+    t = np.arange(n) / SR
+    out = band(r.normal(size=n), 500, 2300) * np.sin(np.minimum(t / 0.25, 1) * np.pi) ** 1.2
+    return out / np.abs(out).max()
+
+
 # name: seconds, parts of (file, loudness, speed, start in seconds).
 S = {}
 for i, (a, b, v) in enumerate(((0, 0, 1.0), (1, 2, 0.94), (3, 4, 1.05)), 1):
@@ -84,10 +125,11 @@ for i in (1, 2, 3):
 
 
 def main():
+    own = sys.argv[1] == "own"
     for f in glob.glob(os.path.join(sys.argv[1], "**", "*.ogg"), recursive=True):
         FILES[os.path.basename(f)[:-4]] = f
     made = {}
-    for name, (length, parts) in S.items():
+    for name, (length, parts) in ({} if own else S).items():
         out = np.zeros(int(SR * length))
         for file, loud, speed, start in parts:
             a = at_speed(load(file), speed) * loud
@@ -96,7 +138,10 @@ def main():
             out[s:s + len(a)] += a
         made[name] = out
     for i, plop in enumerate((0.5, 0.8, 0.3), 1):
-        made[f"splash_{i}"] = water(i, plop)
+        if not own:
+            made[f"splash_{i}"] = water(i, plop)
+        made[f"bellows_{i}"], made[f"file_{i}"], made[f"rub_{i}"] = breath(i), rasp(i), cloth(i)
+    made["hiss_1"], made["hiss_2"] = hiss(1), hiss(2)
     for name, a in made.items():
         fade = np.ones(len(a))
         k = int(len(a) * 0.35)

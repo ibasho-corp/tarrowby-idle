@@ -399,6 +399,7 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
             "item.crude_buckler",
             "item.crude_carving_knife",
             "item.crude_cooking_pot",
+            "item.crude_file",
             "item.crude_fishing_rod",
             "item.crude_frying_pan",
             "item.crude_hammer",
