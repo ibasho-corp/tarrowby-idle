@@ -1,6 +1,6 @@
 //! Bounds (`docs/architecture.md` §14): whatever the commands, skills and
 //! characteristics stay at most 100, every quality in the bank stays in
-//! [1, 100], damage at most 100 (debug builds check every overflow), and
+//! [1, 100], the best at least that (debug builds check every overflow), and
 //! wounds in [0, 100]. A stack's average is exact after
 //! any sequence of puts and takes.
 
@@ -28,7 +28,7 @@ fn assert_bounds(sim: &Sim) -> Result<(), TestCaseError> {
     }
     for inst in w.bank.instances.values() {
         prop_assert!((Ql::MIN_MADE..=Ql::MAX).contains(&inst.ql));
-        prop_assert!(inst.damage <= Ql::MAX);
+        prop_assert!((inst.ql..=Ql::MAX).contains(&inst.best));
     }
     let used = w.bank.used(&sim.content);
     prop_assert!(used <= w.bank.slots.max(used));

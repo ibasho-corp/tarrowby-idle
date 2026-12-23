@@ -5,6 +5,7 @@
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
+use crate::pages::sheet::UPKEEP;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
 use crate::text::Text;
@@ -119,6 +120,9 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
     match page {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
+        PageView::Sheet(_) if over.widget == widget::BUTTON.0 => {
+            (over.item == UPKEEP).then(|| text.get("hint.upkeep"))
+        }
         _ => None,
     }
 }

@@ -16,7 +16,7 @@ use crate::content::kinds::tuning::CoreTuning;
 use crate::luck::span;
 use crate::units::{Mult, Pts, Ql};
 
-/// The quality a tool of effective quality `tool_ql` adds to what is made.
+/// The quality a tool of quality `tool_ql` adds to what is made.
 #[must_use]
 pub fn tool_term(core: &CoreTuning, tool_ql: Ql) -> Ql {
     let points = super::check::tool_bonus(core, tool_ql);
@@ -26,7 +26,7 @@ pub fn tool_term(core: &CoreTuning, tool_ql: Ql) -> Ql {
 
 /// The quality one attempt of `def` aims at, at effective skill `eff`,
 /// from inputs of weighted average quality `inputs` (none for an action
-/// without inputs) with a tool of effective quality `tool_ql`.
+/// without inputs) with a tool of quality `tool_ql`.
 #[must_use]
 pub fn target(core: &CoreTuning, def: &ActionDef, eff: Pts, inputs: Option<Ql>, tool_ql: Ql) -> Ql {
     let eff = i64::from(eff.0);

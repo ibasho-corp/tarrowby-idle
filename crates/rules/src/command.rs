@@ -32,7 +32,7 @@ pub enum Command {
     Start {
         /// The action.
         action: ActionId,
-        /// The item it works on (improve, repair, enchant).
+        /// The item it works on (improve, enchant).
         target: Option<InstanceId>,
         /// When it stops by itself.
         until: Until,

@@ -48,7 +48,6 @@ Income targets [tune]:
 price = base value of the item
       × QL factor
       × rarity factor
-      × (100 − damage) ÷ 100
 ```
 
 | QL | 1 | 10 | 20 | 30 | 50 | 70 | 80 | 90 | 95 | 100 |
@@ -82,11 +81,10 @@ Bank tools (meeting what Melvor Idle 2 added, from day one):
 - **Sell below QL...**: sell every unit of an item under a QL line in one go
   (respecting locks).
 - **Split stack** at a QL line (see `quality.md` §4).
-- An **item panel**: QL, damage, rarity, enchants, maker, value, "where from"
+- An **item panel**: QL (and the best it was, while worn), rarity, enchants, maker, value, "where from"
   and "what uses it" links to the Almanac.
 - Badges: QL as a coloured bar under the icon (grey under 20, green 20-40,
-  blue 40-60, purple 60-80, orange 80-95, gold 95+); rarity as the frame;
-  damage as a thin red bar.
+  blue 40-60, purple 60-80, orange 80-95, gold 95+); rarity as the frame.
 
 ### The pantry
 
@@ -120,8 +118,8 @@ quantity box, "all", "all but 1".
 
 **Gives away** a crude tool of each kind that work needs (hatchet, pickaxe,
 hammer, carving knife, saw...), a crude sword and a crude shield, all QL 5, free, worth nothing when sold, and
-shown only to a player with nothing of that kind, so a broken tool never
-strands you. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
+shown only to a player with nothing of that kind, so no one is stranded
+without a tool. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
 (the sword and the shield: ticket 0219).
 Nick's words: "just make them uniform across the board in QL and being free".
 
@@ -129,7 +127,7 @@ Nick's words: "just make them uniform across the board in QL and being free".
 
 | Stock | Notes |
 |---|---|
-| What improving uses | whetstone, file, mallet, a bucket of water |
+| What upgrading uses | animal fat at QL 20; a crude file for nothing |
 | Basic supplies | salt, string, nails (until you make your own), seeds for the first crops |
 | Bank slots | as above |
 | Plain gear | cloth hood, cloth shirt (the slice has no armour crafting) |
@@ -162,7 +160,7 @@ the Homestead phase.
 | Replacement tools early | until you can make good ones |
 | Merchant offers | rare seeds, rugs, recipe scraps |
 | Hiring help on projects [later, optional] | pay coins to skip a project part's labour, never its materials |
-| Repair is free | (the QL cost of repair is the sink) |
+| Keeping gear up | a lump, a plank or a stone for each QL or so that use takes |
 
 Not proposed: upkeep or rent (Wurm's deed upkeep). It punishes absence and
 breaks pillar 3.

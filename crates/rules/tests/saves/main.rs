@@ -19,7 +19,7 @@ use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
 use rules::state::Until;
-use rules::{Command, InstanceId, Pts, Sim};
+use rules::{Command, InstanceId, Pts, Ql, Sim};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -109,22 +109,22 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v1_fresh",
         include_str!("v1_fresh.ron"),
-        0xcaf5_1f52_34b6_8306,
+        0xc617_cc61_ab8b_2932,
     ),
     (
         "v1_mid_gather",
         include_str!("v1_mid_gather.ron"),
-        0xcccf_2555_cdb0_e6fa,
+        0x72b9_afe4_4fd2_7b3c,
     ),
     (
         "v1_mid_away",
         include_str!("v1_mid_away.ron"),
-        0xc354_3607_36a5_9810,
+        0xa657_33e7_612b_0364,
     ),
     (
         "v1_in_combat",
         include_str!("v1_in_combat.ron"),
-        0x196f_57ed_7dc5_7712,
+        0xbf9a_5945_bcf5_c8cb,
     ),
 ];
 
@@ -179,7 +179,31 @@ fn a_save_that_rested_goes_on_working() {
     let (sim, _, notes) = load(&content, include_str!("before_0212_resting.ron"));
     assert!(!notes.stopped, "{notes:?}");
     assert_eq!(sim.world.activity, mid_gather().world.activity);
-    assert_eq!(sim.world.skills, mid_gather().world.skills);
+    let (felling, _) = content.skills.find("woodcutting").unwrap();
+    assert_eq!(sim.world.skill(felling), Pts(1_131_926), "as it was saved");
+}
+
+/// Ticket 0231: damage is dropped, a broken thing is a usable one at its
+/// quality, and that quality is its best; the Repairing skill waits with the
+/// orphans.
+#[test]
+fn a_save_with_damaged_and_broken_things_has_them_whole() {
+    let content = fixtures::tiny();
+    let text = include_str!("before_0231_damage.ron");
+    let (sim, meta, notes) = load(&content, text);
+    assert!(!notes.stopped, "{notes:?}");
+    assert_eq!(sim.world.bank.instances.len(), 2);
+    for held in sim.world.bank.instances.values() {
+        assert_eq!((held.ql, held.best), (Ql(200_000), Ql(200_000)));
+        assert_eq!(held.used, 0);
+    }
+    let saw = content.tool_kinds.get("saw").unwrap();
+    assert!(rules::gear::best_tool(&content, &sim.world.bank, saw).is_some());
+    assert!(!sim.world.settings.no_upkeep, "on, as in a new world");
+    let run = sim.world.away.as_ref().unwrap();
+    assert_eq!(run.report.stopped, None, "a reason there is no more");
+    assert!(meta.orphans.contains_key("skill:repairing"), "{meta:?}");
+    assert!(!text.contains("best:") && save(&sim).contains("ql:200000,rarity"));
 }
 
 #[test]
@@ -412,7 +436,8 @@ fn a_maxed_save_stays_under_512_kb() {
                     id: u32::MAX - i,
                     item: format!("item_{i:03}_large_maul_of_glimmer"),
                     ql: 1_000_000,
-                    damage: 999_999,
+                    best: Some(1_000_000),
+                    used: u32::MAX,
                     rarity: "fantastic".to_owned(),
                     enchants: (0..3)
                         .map(|e| (format!("enchant_{e}_blessing_of_storms"), 2_000_000))

@@ -1,11 +1,13 @@
 // The slice's tools: the seven the smithy assembles (hatchet, pickaxe,
-// hammer, carving knife, saw, shovel, sickle), fishing tackle and what improving asks for (whetstone, file,
-// mallet, a bucket of water; the pelt is a creature's drop). Stand-in
-// numbers, invented. The hatchet and the carving knife are weapons too; the
-// sword and the shield (ticket 0219) are no tools, and have crude ones too.
-// Each of the seven, the rod and the kitchen's three has a crude one, the way out of a broken tool (tickets
-// 0211, 0214): the trader gives them away, so they are worth nothing and
-// can't be improved.
+// hammer, carving knife, saw, shovel, sickle), its file, fishing tackle, and
+// three nothing uses (the whetstone, the mallet and the bucket, kept for old
+// saves). Stand-in numbers, invented. The hatchet and the carving knife are
+// weapons too; the sword and the shield (ticket 0219) are no tools, and have
+// crude ones too. Each of the seven, the file, the rod and the kitchen's
+// three has a crude one for a player with none (tickets 0211, 0214): the
+// trader gives them away, so they are worth nothing and get no better than
+// they came. Every tool, weapon and shield names what brings it back to its
+// best (ticket 0231); a stone one is seen to at the smithy.
 (items: [
     (id: "hatchet", tags: ["tool"], material: "iron", weight: "2kg", value: "1s 20c", icon: "item.hatchet",
      tool: (kind: "felling", skill: "axes"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "hatchet_head",
@@ -13,16 +15,21 @@
     (id: "pickaxe", tags: ["tool"], material: "iron", weight: "2.6kg", value: "1s 20c", icon: "item.pickaxe",
      tool: (kind: "mining", skill: "pickaxe"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "pickaxe_head"),
     (id: "crude_hatchet", tags: ["tool"], material: "rock", weight: "2kg", value: "0", icon: "item.crude_hatchet",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "felling", skill: "axes"),
      equip: (slot: "main_hand", weapon: (skill: "axes", damage: ("1", "4"), kind: Slash, swing: "3s"))),
     (id: "crude_pickaxe", tags: ["tool"], material: "rock", weight: "2.4kg", value: "0", icon: "item.crude_pickaxe",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "mining", skill: "pickaxe")),
     (id: "crude_hammer", tags: ["tool"], material: "rock", weight: "1.5kg", value: "0", icon: "item.crude_hammer",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "hammer", skill: "hammer")),
     (id: "crude_carving_knife", tags: ["tool"], material: "rock", weight: "350g", value: "0",
+     improve: ("stone", "blacksmithing"),
      icon: "item.crude_carving_knife", tool: (kind: "carving_knife", skill: "carving_knife"),
      equip: (slot: "main_hand", weapon: (skill: "carving_knife", damage: ("1", "2"), kind: Pierce, swing: "2s"))),
     (id: "crude_saw", tags: ["tool"], material: "rock", weight: "1.1kg", value: "0", icon: "item.crude_saw",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "saw", skill: "saw")),
     (id: "hammer", tags: ["tool"], material: "iron", weight: "1.2kg", value: "90c", icon: "item.hammer",
      tool: (kind: "hammer", skill: "hammer"), improve: ("metal", "blacksmithing"), keeps_rarity_of: "hammer_head"),
@@ -44,10 +51,13 @@
     (id: "fishing_spear", tags: ["tool"], material: "iron", weight: "1.8kg", value: "90c", icon: "item.fishing_spear",
      tool: (kind: "fishing_spear"), improve: ("metal", "blacksmithing")),
     (id: "crude_shovel", tags: ["tool"], material: "rock", weight: "2.2kg", value: "0", icon: "item.crude_shovel",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "shovel", skill: "shovel")),
     (id: "crude_sickle", tags: ["tool"], material: "rock", weight: "600g", value: "0", icon: "item.crude_sickle",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "sickle", skill: "sickle")),
     (id: "crude_fishing_rod", tags: ["tool"], weight: "1kg", value: "0", icon: "item.crude_fishing_rod",
+     improve: ("rough_wood", "carpentry"),
      tool: (kind: "fishing_rod")),
     // The kitchen's: the pan and the pot from the smith, the quern cut at the
     // mill.
@@ -56,30 +66,37 @@
     (id: "cooking_pot", tags: ["tool"], material: "iron", weight: "3kg", value: "1s 10c", icon: "item.cooking_pot",
      tool: (kind: "cooking_pot"), improve: ("metal", "blacksmithing")),
     (id: "quern", tags: ["tool"], material: "rock", weight: "20kg", value: "60c", icon: "item.quern",
-     tool: (kind: "quern")),
+     tool: (kind: "quern"), improve: ("stone", "blacksmithing")),
     (id: "crude_frying_pan", tags: ["tool"], material: "rock", weight: "2kg", value: "0", icon: "item.crude_frying_pan",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "frying_pan")),
     (id: "crude_cooking_pot", tags: ["tool"], weight: "3kg", value: "0", icon: "item.crude_cooking_pot",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "cooking_pot")),
     (id: "crude_quern", tags: ["tool"], material: "rock", weight: "18kg", value: "0", icon: "item.crude_quern",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "quern")),
     // To fight with: the sword from the smith, the shield from the carpenter.
     (id: "shortsword", tags: ["weapon"], material: "iron", weight: "1.6kg", value: "1s 20c", icon: "item.shortsword",
      improve: ("metal", "blacksmithing"), keeps_rarity_of: "shortsword_blade",
      equip: (slot: "main_hand", weapon: (skill: "swords", damage: ("2", "6"), kind: Slash, swing: "2.4s"))),
     (id: "crude_shortsword", tags: ["weapon"], material: "rock", weight: "1.8kg", value: "0",
+     improve: ("stone", "blacksmithing"),
      icon: "item.crude_shortsword",
      equip: (slot: "main_hand", weapon: (skill: "swords", damage: ("1", "5"), kind: Slash, swing: "2.4s"))),
     (id: "wooden_buckler", tags: ["shield"], weight: "2kg", value: "40c", icon: "item.wooden_buckler",
      improve: ("wood", "carpentry"), equip: (slot: "off_hand", shield: "shields")),
     (id: "crude_buckler", tags: ["shield"], weight: "2.5kg", value: "0", icon: "item.crude_buckler",
+     improve: ("rough_wood", "carpentry"),
      equip: (slot: "off_hand", shield: "shields")),
     (id: "whetstone", tags: ["tool"], material: "rock", weight: "1kg", value: "40c", icon: "item.whetstone",
+     improve: ("stone", "blacksmithing"),
      tool: (kind: "whetstone")),
     (id: "file", tags: ["tool"], material: "iron", weight: "300g", value: "60c", icon: "item.file",
      tool: (kind: "file"), improve: ("metal", "blacksmithing")),
     (id: "mallet", tags: ["tool"], material: "oak", weight: "800g", value: "40c", icon: "item.mallet",
      tool: (kind: "mallet"), improve: ("wood", "carpentry")),
     (id: "water_bucket", tags: ["tool"], weight: "8kg", value: "20c", icon: "item.water_bucket",
+     improve: ("rough_wood", "carpentry"),
      tool: (kind: "water")),
 ])

@@ -2,9 +2,8 @@
 //! selling, selling everything below a quality, locking, splitting a
 //! stack at a quality line; and what an item sells for.
 //!
-//! A sale pays `ItemDef.value × price_by_ql(ql) × sell_ratio` (and, for a
-//! damaged instance, × the share it isn't damaged), with one floor at the
-//! end (`apply_mults`). A locked stack or instance never sells, nor does
+//! A sale pays `ItemDef.value × price_by_ql(ql) × sell_ratio`, with one
+//! floor at the end (`apply_mults`); a worn instance's `ql` is what it has now. A locked stack or instance never sells, nor does
 //! an instance being worn or worked on. Every sale says what went
 //! (`Event::Sold`) and what it paid (`Event::Coins`).
 //!
@@ -20,7 +19,7 @@ use crate::ids::{InstanceId, ItemId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, World};
-use crate::units::{Coins, Mult, Ql, apply_mults};
+use crate::units::{Coins, Ql, apply_mults};
 
 /// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,8 +33,8 @@ pub enum BankCmd {
         count: u64,
     },
     /// Sells every unlocked stack whose average quality is below `below`
-    /// and every unlocked instance of lower quality: of `item` only, or of
-    /// every item with `None`.
+    /// and every unlocked instance whose best is: a good tool that is worn
+    /// isn't a poor one. Of `item` only, or of every item with `None`.
     SellBelow {
         /// The item, or every item.
         item: Option<ItemId>,
@@ -62,17 +61,14 @@ pub enum BankCmd {
     },
 }
 
-/// What `count` units of `item` at quality `ql`, damaged `damage`, sell
-/// for: the item's value × the price by quality × the sell ratio × the
-/// share it isn't damaged (cut to a `Mult`), floored once.
+/// What `count` units of `item` at quality `ql` sell for: the item's value ×
+/// the price by quality × the sell ratio, floored once.
 #[must_use]
-pub fn sale_value(content: &Content, item: ItemId, ql: Ql, damage: Ql, count: u64) -> Coins {
+pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins {
     let core = &content.tuning.core;
     let base = content.items.get(item).value.0.saturating_mul(count);
     let by_ql = core.price_by_ql.at(i64::from(ql.0));
-    let whole = Ql::MAX.0.saturating_sub(damage.0.min(Ql::MAX.0));
-    let undamaged = Mult(whole / (Ql::MAX.0 / Mult::SCALE));
-    Coins(apply_mults(base, &[by_ql, undamaged, core.sell_ratio]))
+    Coins(apply_mults(base, &[by_ql, core.sell_ratio]))
 }
 
 /// Whether instance `id` is worn, or the item the activity works on.
@@ -166,7 +162,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
                 count: n,
                 ql,
             });
-            Ok(sale_value(&content, key.item, ql, Ql::ZERO, n))
+            Ok(sale_value(&content, key.item, ql, n))
         }
         Holding::Instance(id) => {
             let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
@@ -176,10 +172,10 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
             if in_use(world, id) {
                 return Err(Refusal::Rule("refused.in_use"));
             }
-            let (item, ql, damage) = (instance.item, instance.ql, instance.damage);
+            let (item, ql) = (instance.item, instance.ql);
             world.bank.instances.remove(&id);
             sink.push(Event::Sold { item, count: 1, ql });
-            Ok(sale_value(&content, item, ql, damage, 1))
+            Ok(sale_value(&content, item, ql, 1))
         }
     }
 }
@@ -207,7 +203,7 @@ fn sell_below(
         bank.instances
             .iter()
             .filter(|(id, i)| {
-                of_item(i.item) && !i.locked && i.ql < below && !in_use(&sim.world, **id)
+                of_item(i.item) && !i.locked && i.best < below && !in_use(&sim.world, **id)
             })
             .map(|(id, _)| Holding::Instance(*id)),
     );
@@ -259,20 +255,16 @@ mod tests {
         let log = item(&sim, "log_birch"); // 2c at QL 50
         let c = &sim.content;
         // QL 50: x1.0, ratio 40%: 10 logs = 20c x 0.4 = 8c.
-        assert_eq!(sale_value(c, log, Ql(500_000), Ql::ZERO, 10), Coins(8));
+        assert_eq!(sale_value(c, log, Ql(500_000), 10), Coins(8));
         // QL 75: x2.5 -> 3 logs = 6c x 2.5 x 0.4 = 6c.
-        assert_eq!(sale_value(c, log, Ql(750_000), Ql::ZERO, 3), Coins(6));
+        assert_eq!(sale_value(c, log, Ql(750_000), 3), Coins(6));
         // QL 25: x0.55 -> 1 log = 2 x 0.55 x 0.4 = 0.44: floored to 0;
         // 100 of them 44c, not 100 x 0.
-        assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 1), Coins(0));
-        assert_eq!(sale_value(c, log, Ql(250_000), Ql::ZERO, 100), Coins(44));
-        // A hatchet (1s 20c) at QL 50, half damaged: 120 x 0.5 x 0.4 = 24c.
+        assert_eq!(sale_value(c, log, Ql(250_000), 1), Coins(0));
+        assert_eq!(sale_value(c, log, Ql(250_000), 100), Coins(44));
+        // A hatchet (1s 20c) at QL 50: 120 x 0.4 = 48c.
         let hatchet = item(&sim, "hatchet");
-        assert_eq!(
-            sale_value(c, hatchet, Ql(500_000), Ql(500_000), 1),
-            Coins(24)
-        );
-        assert_eq!(sale_value(c, hatchet, Ql(500_000), Ql::MAX, 1), Coins(0));
+        assert_eq!(sale_value(c, hatchet, Ql(500_000), 1), Coins(48));
     }
 
     #[test]

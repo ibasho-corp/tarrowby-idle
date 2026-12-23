@@ -7,14 +7,14 @@
 
 use rules::Sim;
 use rules::kitchen;
-use rules::state::Activity;
+use rules::state::{Activity, Work};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
-use crate::pages::food;
+use crate::pages::{food, item_name};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -211,6 +211,18 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
     }
 }
 
+/// The words of `work` that stops a moment to bring its tool back to its
+/// best; none for any other.
+fn on_thing(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
+    if work.timer.elapsed() >= work.upkeep {
+        return None;
+    }
+    let tool = sim.plan(work.action, work.target).ok()?.tool?;
+    let held = sim.world.bank.instances.get(&tool)?;
+    let item = item_name(&sim.content, held.item, text);
+    Some(text.ctx().text_with("shell.restoring", &[("item", &item)]))
+}
+
 /// The active strip of `sim`'s world, if anything runs.
 fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
     let content = &sim.content;
@@ -220,7 +232,9 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             let id = &content.actions.get(work.action).id;
             let known = kitchen::knows(&sim.content, &sim.world, work.action);
             // A dish cooked to learn it isn't told before it is.
-            let name = if known {
+            let name = if let Some(name) = on_thing(sim, work, text) {
+                name
+            } else if known {
                 text.get(&format!("action.{id}"))
             } else {
                 text.get("kitchen.unknown")

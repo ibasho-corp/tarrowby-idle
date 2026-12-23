@@ -381,7 +381,7 @@ impl Shell {
             return;
         };
         if let Err(why) = self.session.apply(&back) {
-            self.ui.stopped = Some(rules::work::stop_of(&why, None));
+            self.ui.stopped = Some(rules::work::stop_of(&why));
         }
     }
 

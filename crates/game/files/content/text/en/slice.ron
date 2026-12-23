@@ -16,6 +16,12 @@
     "tag.plank": "Any plank",
     "tag.fuel": "Any fuel",
     "tag.bait": "Any bait",
+    "tag.lump": "Any lump",
+    "tag.stone": "Any stone",
+    // The same in a count of it.
+    "tag.plank.some": "planks",
+    "tag.lump.some": "lumps",
+    "tag.stone.some": "stones",
 
     // Wooden goods.
     "item.log_{m}": "{M} log",
@@ -165,6 +171,18 @@
     "action.assemble_sickle": "Fit a sickle",
     "action.assemble_shortsword": "Fit a shortsword",
     "action.improve_metal": "Improve metal goods",
+
+    // The steps of upgrading a thing.
+    "step.heat": "Heat",
+    "step.file": "File",
+    "step.quench": "Quench",
+    "step.temper": "Temper",
+    "step.polish": "Polish",
+    "step.trim": "Trim",
+    "step.patch": "Patch",
+    "step.pin": "Pin",
+    "step.sand": "Sand",
+    "step.oil": "Oil",
 
     // What a skill's work does to things, for "Mined / hr"; a skill with no
     // word of its own says "Items / hr".

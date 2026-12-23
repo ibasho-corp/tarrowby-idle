@@ -26,7 +26,9 @@ use crate::combat;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::event::{Event, Sink, StopReason};
-use crate::ids::{ActionId, InstanceId, ItemId};
+use crate::gear;
+use crate::ids::{ActionId, InstanceId};
+use crate::improve;
 use crate::kitchen;
 use crate::loot;
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
@@ -157,6 +159,7 @@ pub(crate) fn begin(
         until,
         done: 0,
         step: None,
+        upkeep: 0,
     });
     body::top_up(sim, sink);
     Ok(())
@@ -179,12 +182,11 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     sink.push(Event::Stopped { why });
 }
 
-/// Why work stops when its next attempt can't run: a missing tool after
-/// a break says the tool broke.
+/// Why work stops when its next attempt can't run.
 #[must_use]
-pub fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
+pub fn stop_of(refusal: &Refusal) -> StopReason {
     match *refusal {
-        Refusal::NoTool(kind) => broke.map_or(StopReason::NoTool(kind), StopReason::ToolBroke),
+        Refusal::NoTool(kind) => StopReason::NoTool(kind),
         Refusal::NoInputs(item) => StopReason::OutOfInputs(item),
         Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
         Refusal::BankFull => StopReason::BankFull,
@@ -209,17 +211,17 @@ pub fn stop_of(refusal: &Refusal, broke: Option<ItemId>) -> StopReason {
 /// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`; a recipe not known until now is learned.
-/// 10. Tool wear; at 100 damage the tool breaks.
+/// 10. Tool wear, by the attempt's length (`gear::wear`).
 /// 11. Next: `until` met stops; so does work that only finds, with no
-///     room for one; else a fresh
-///     plan, which stops work that
-///     can't go on (a broken tool with no other of its kind says
-///     `ToolBroke`) or starts the next attempt.
+///     room for one; else the tool is kept up if it is due, and a fresh plan
+///     stops work that can't go on or starts the next attempt.
 pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Working(work) = &sim.world.activity else {
         return;
     };
-    let (action, target, length) = (work.action, work.target, work.timer.length());
+    let (action, target) = (work.action, work.target);
+    // Keeping its tool up, at its front, taught its own skill.
+    let length = work.timer.length().saturating_sub(work.upkeep);
     let content = Arc::clone(&sim.content);
     let def = content.actions.get(action);
     // 1. (Start refused an id the plan refuses: never here.)
@@ -229,7 +231,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
     };
     // 2.
     if let Some(refusal) = plan.missing.first() {
-        return halt(sim, stop_of(refusal, None), sink);
+        return halt(sim, stop_of(refusal), sink);
     }
     if let Some(item) = kitchen::chosen_gone(sim, &plan) {
         return halt(sim, StopReason::OutOfInputs(item), sink);
@@ -290,21 +292,18 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         kitchen::learned(world, action, sink);
     }
     // 10.
-    let broke = match (plan.tool, &def.tool) {
-        (Some(tool), Some(used)) => {
-            tools::wear_out(&content.tuning.core, world, tool, used.wear, sink)
-        }
-        _ => None,
-    };
+    if let Some(tool) = plan.tool {
+        gear::wear(&content, world, tool, length, sink);
+    }
     // A meal cooked, if there was none.
     body::top_up(sim, sink);
     // 11.
-    next(sim, action, broke, room, sink);
+    next(sim, &plan, room, sink);
 }
 
 /// Step 5: uses up `n` units of one input. Of instances a failure takes
 /// the worst: they are picked best first.
-fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
+pub(crate) fn use_up(world: &mut World, from: &Source, n: u64, sink: &mut dyn Sink) {
     match from {
         Source::Stack(key) => {
             world.bank.take(*key, n);
@@ -376,8 +375,9 @@ fn give(
 }
 
 /// Step 11: count the completion; stop when `until` is met, a find had no
-/// `room` or the next attempt can't run; else start it.
-fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, room: bool, sink: &mut dyn Sink) {
+/// `room` or the next attempt can't run; else start it, after keeping up the
+/// tool of `was`, the attempt that ended.
+fn next(sim: &mut Sim, was: &Plan, room: bool, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
     };
@@ -391,7 +391,8 @@ fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, room: bool, sink
         return halt(sim, StopReason::BankFull, sink);
     }
     let target = work.target;
-    let Ok(plan) = sim.plan(action, target) else {
+    let upkeep = improve::upkeep(sim, was.tool, sink);
+    let Ok(plan) = sim.plan(was.action, target) else {
         return halt(
             sim,
             StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),
@@ -399,11 +400,12 @@ fn next(sim: &mut Sim, action: ActionId, broke: Option<ItemId>, room: bool, sink
         );
     };
     if let Some(refusal) = plan.missing.first() {
-        return halt(sim, stop_of(refusal, broke), sink);
+        return halt(sim, stop_of(refusal), sink);
     }
     let Activity::Working(mut work) = std::mem::take(&mut sim.world.activity) else {
         return;
     };
-    work.timer = Countdown::new(plan.steps);
+    work.timer = Countdown::new(plan.steps.saturating_add(upkeep));
+    work.upkeep = upkeep;
     sim.world.activity = Activity::Working(work);
 }

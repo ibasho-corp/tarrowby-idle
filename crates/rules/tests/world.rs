@@ -265,7 +265,7 @@ fn a_cheat_gives_food_to_a_full_bank_and_nothing_else() {
             rarity,
             count: 2,
             ql,
-            damage: Ql::ZERO,
+            best: ql,
         };
         for cheat in [grant, stock] {
             let done = sim.apply(&Command::Cheat(cheat)).map(|_| ());

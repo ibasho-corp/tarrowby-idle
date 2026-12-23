@@ -27,7 +27,7 @@ happen on timers), shaped by Wurm:
 - Kills leave **corpses**: butcher them for meat, hide, fat and bone, which
   feed Cooking, Leatherworking and the Apothecary. Combat is part of the
   crafting web, not a separate game.
-- Death is mild: your gear takes damage, nothing is lost (D04).
+- Death is mild: your gear wears a little, nothing is lost (D04).
 
 ## 1. The fight loop
 
@@ -58,7 +58,7 @@ tenth of it Easy, under 35% Fair, under all of it Hard, else Deadly.
 to hit    = effective weapon skill + Fighting ÷ 10 + focus + mode + weapon QL bonus
             versus the creature's defense
 damage    = weapon damage range
-            × weapon QL (×0.5 at QL 0, ×1.5 at QL 100, after damage)
+            × weapon QL (×0.5 at QL 0, ×1.5 at QL 100)
             × Might (+0.5% per point above 10)
             × mode × focus
             × 1.6 on a critical hit
@@ -124,7 +124,7 @@ a slow loop of fight, retreat, heal, not a death spiral.
 
 - At 100 wounds you fall. You wake at the homestead **60 seconds** later at
   half health.
-- **Every worn item and your weapon take 10 damage.** No items, coins or
+- **Every worn item and your weapon wear as by an hour of use** (`quality.md` §6). No items, coins or
   skill are lost.
 - With "keep fighting" on, you go back. **Three deaths within an hour stop
   combat** (safety, especially while away), with a note in the Log.
@@ -181,8 +181,8 @@ QL (about 10% at skill 20, 35% at 90 [tune]; built in ticket 0219: 7% for a new
 player, the skill helped by the shield's QL as a tool's is). Only a block
 trains the shield's skill, and it teaches much, as blocks are few. In the
 slice a shield does nothing else: its skill isn't in your defense yet. Shield
-bashing adds a small stun chance. Gear wears with use and needs repair and improving, which ties
-fighters into Smithing, Tailoring and Repairing.
+bashing adds a small stun chance. Gear wears with use and is upgraded, which ties fighters into Smithing,
+Carpentry and Tailoring.
 
 ## 10. Areas and creatures
 
@@ -248,7 +248,6 @@ ticket 0222: "ok so we prob cut SOME").
 
 The ideas of fight modes, a focus that builds and critical hits came from
 Wurmpedia *Fighting* and the fight-mode skills; when the modes open, how focus
-fills and what a critical hit does are ours since ticket 0223. Also
-*Quality level* (the low-QL lift for weapons and armour), Wurm's creature
-types and butchering. Melvor's auto-combat loop as the genre base. Numbers
+fills and what a critical hit does are ours since ticket 0223. Also Wurm's
+creature types and butchering. Melvor's auto-combat loop as the genre base. Numbers
 and names are ours.

@@ -94,9 +94,9 @@ fn picked(sim: &Sim) -> Option<(Vec<InstanceId>, Ql)> {
 fn the_best_blade_goes_and_never_a_locked_or_worn_one() {
     let (mut sim, ids) = world(9, &[200_000, 500_000, 400_000, 400_000, 300_000]);
     assert_eq!(picked(&sim), Some((vec![ids[1]], Ql(500_000))));
-    // Damage counts: a battered QL 50 blade is worse than a sound QL 40.
+    // What it has now counts: worn to 25, the QL 50 blade is worse than a 40.
     if let Some(blade) = sim.world.bank.instances.get_mut(&ids[1]) {
-        blade.damage = Ql(500_000);
+        blade.ql = Ql(250_000);
     }
     assert_eq!(
         picked(&sim),

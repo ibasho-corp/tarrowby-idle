@@ -44,7 +44,7 @@ impl Activity {
 pub struct Work {
     /// The action.
     pub action: ActionId,
-    /// The item it works on (improve, repair, enchant).
+    /// The item it works on (improve, enchant).
     pub target: Option<InstanceId>,
     /// This attempt: its length was fixed when it started (§4.4,
     /// invariant 5), and is never 0 (invariant 4).
@@ -55,6 +55,15 @@ pub struct Work {
     pub done: u32,
     /// Improving: what the item asks for next.
     pub step: Option<ImproveStep>,
+    /// The steps at the front of this attempt spent keeping up what it uses.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub upkeep: u32,
+}
+
+/// For what a world is hashed without while it is 0.
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for one")]
+pub(crate) const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// When a started action stops by itself.

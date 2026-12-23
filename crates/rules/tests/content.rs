@@ -3,13 +3,13 @@
 //! each kind of bad file is reported with its file and line, all at once.
 
 use rules::content::fixtures::{TINY, tiny};
-use rules::content::kinds::action::Req;
+use rules::content::kinds::action::{Need, Req};
 use rules::content::kinds::creature::DmgKind;
 use rules::content::kinds::page::PageLayout;
 use rules::content::kinds::shop::Give;
 use rules::content::{BuildOptions, Content, ContentError, ContentFile, RenameKind};
 use rules::mods::Op;
-use rules::{Coins, Grams, Mult, Pts, Ql, SkillId};
+use rules::{Coins, Grams, Mult, Pts, SkillId};
 
 /// The tiny content with `bad` (named `bad.ron`) laid beside it.
 fn with(bad: &str) -> Result<Content, Vec<ContentError>> {
@@ -87,7 +87,7 @@ fn every_kind_resolves() {
         (woodcutting.start, woodcutting.fail_gain),
         (Pts::ONE, Mult::ONE)
     );
-    assert_eq!(c.tuning.core.sweet_spot, (77, Pts::points(23)));
+    assert_eq!(c.tuning.core.restore_time, 360);
     assert_eq!(c.text["skill.carpentry"], "Carpentry");
 }
 
@@ -387,7 +387,9 @@ fn items_actions_and_creatures_resolve() {
     assert_eq!(kind, Some("saw"));
     let (wood, profile) = c.improve.find("wood").expect("wood");
     assert_eq!(saw.improve.map(|(p, _)| p), Some(wood));
-    assert_eq!(profile.margin, Ql(100_000));
+    let steps: Vec<&str> = profile.steps.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(steps, ["trim", "patch"]);
+    assert_eq!(c.tags.name(profile.restore), "plank");
     let (_, rat) = c.creatures.find("large_rat").expect("large_rat");
     assert_eq!((rat.swing, rat.respawn), (144, 180));
     assert_eq!(rat.armour[&DmgKind::Crush], Mult(500));
@@ -401,7 +403,7 @@ fn items_actions_and_creatures_resolve() {
     let (_, fell) = c.actions.find("fell_oak").expect("fell_oak");
     let woodcutting = c.skills.names.get("woodcutting").expect("wc");
     assert_eq!(fell.requires, [Req::Skill(woodcutting, Pts::points(10))]);
-    assert_eq!(fell.tool.as_ref().map(|t| t.wear), Some(Ql(200)));
+    assert_eq!(fell.tool.as_ref().map(|t| t.need), Some(Need::Required));
 }
 
 #[test]

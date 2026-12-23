@@ -13,13 +13,14 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
+use crate::improve::RestorePlan;
 use crate::loot;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Rarity, StackKey};
 use crate::units::{Chance, Mult, Pts, Ql, Steps};
 
-use super::check::{self, Parts};
+use super::check::{self, Parts, ToolInHand};
 use super::gain::{self, Basis};
 use super::{familiarity, quality, tools};
 
@@ -60,11 +61,11 @@ pub struct Plan {
     pub takes: Vec<Take>,
     /// Why it can't run now, in the order a start refuses (empty: it can).
     pub missing: Vec<Refusal>,
-    /// Improving near `0.77 x skill + 23` (ticket T19: never yet).
-    pub sweet_spot: bool,
+    /// What this attempt brings back, when its item is worn.
+    pub restore: Option<RestorePlan>,
     /// The effective skill's parts, for the breakdown.
     pub parts: Parts,
-    /// The tool's effective quality (0 without one).
+    /// The tool's quality (0 without one).
     pub tool_ql: Ql,
     /// The tool's tool skill.
     pub tool_skill: Option<SkillId>,
@@ -88,7 +89,7 @@ pub struct Take {
     pub from: Source,
     /// How many.
     pub count: u32,
-    /// Their average quality (an instance's is its effective quality).
+    /// Their average quality.
     pub ql: Ql,
 }
 
@@ -115,10 +116,7 @@ impl Sim {
         let world = &self.world;
         let core = &content.tuning.core;
         let def = content.actions.get(action);
-        if matches!(
-            def.kind,
-            ActionKind::Improve | ActionKind::Repair | ActionKind::Enchant
-        ) {
+        if matches!(def.kind, ActionKind::Improve | ActionKind::Enchant) {
             // Working on an item comes with its system (ticket T19).
             return Err(Refusal::NotYet);
         }
@@ -152,64 +150,97 @@ impl Sim {
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
         let takes = take_inputs(self, action, def, &kept, &mut bank, &mut missing);
 
-        let fam = familiarity::level(core, familiarity::completions(world, action));
-        let parts = Parts::of(content, world, def, hand, fam);
-        let eff = parts.eff();
-        let margin = check::margin(eff, def.difficulty);
-        let unfed = check::chance_of(content, world, def, margin);
-        let chance = check::fed(content, world, def, unfed);
-        let pre_margin = check::margin(parts.pre_tool(), def.difficulty);
-        let pre_chance = check::chance_of(content, world, def, pre_margin);
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
-        let quick = tools::quickness(content, world, def);
-        let steps = tools::steps(core, def, eff, tool_ql, fam, quick);
-        let target_ql = quality::target(core, def, eff, weighted(&takes), tool_ql);
-        let spread = quality::spread(core, def, fam);
-        let ql = quality::range(target_ql, spread);
+        let plan = attempt(self, action, hand, def.difficulty, Pace::Tool(tool_ql));
+        let aim = quality::target(core, def, plan.eff, weighted(&takes), tool_ql);
+        let spread = quality::spread(core, def, plan.familiarity);
+        let ql = quality::range(aim, spread);
         if !has_room(content, &world.bank, &takes, def, ql) {
             missing.push(Refusal::BankFull);
         }
-
-        let basis = Basis {
-            base_gain: def.base_gain,
-            steps,
-            skill: parts.skill,
-            fail_gain: def
-                .fail_gain
-                .unwrap_or(content.skills.get(def.skill).fail_gain),
-        };
-        let fed = body::gain_mults(content, world);
-        let gain = gain::per_attempt(core, &basis, unfed, true, &fed);
-        let gain_fail = gain::per_attempt(core, &basis, unfed, false, &fed);
-        let pre_tool = (
-            gain::per_attempt(core, &basis, pre_chance, true, &fed),
-            gain::per_attempt(core, &basis, pre_chance, false, &fed),
-        );
         Ok(Plan {
-            action,
-            eff,
-            difficulty: def.difficulty,
-            margin,
-            chance,
-            steps,
             ql,
-            gain,
-            gain_fail,
-            gain_per_hour: per_hour(chance, gain, gain_fail, steps),
-            made_per_hour_milli: made_per_hour_milli(content, def, chance, steps),
-            stars: gain::stars(core, unfed, parts.skill),
-            tool: tool.map(|(id, _)| id),
+            made_per_hour_milli: made_per_hour_milli(content, def, plan.chance, plan.steps),
             takes,
             missing,
-            sweet_spot: false,
-            parts,
-            tool_ql,
-            tool_skill: hand.and_then(|t| t.skill),
-            familiarity: fam,
-            target: target_ql,
+            target: aim,
             spread,
-            pre_tool,
+            ..plan
         })
+    }
+}
+
+/// How long an attempt takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pace {
+    /// The action's time, at the speed of a tool of this quality.
+    Tool(Ql),
+    /// These steps, whatever the skill.
+    Fixed(u32),
+}
+
+/// One attempt of `action` with `hand` at `difficulty`: its chance, length
+/// and gains. It makes and takes nothing.
+pub(crate) fn attempt(
+    sim: &Sim,
+    action: ActionId,
+    hand: Option<ToolInHand>,
+    difficulty: Pts,
+    pace: Pace,
+) -> Plan {
+    let (content, world) = (&*sim.content, &sim.world);
+    let core = &content.tuning.core;
+    let def = content.actions.get(action);
+    let fam = familiarity::level(core, familiarity::completions(world, action));
+    let parts = Parts::of(content, world, def, hand, fam);
+    let eff = parts.eff();
+    let margin = check::margin(eff, difficulty);
+    let unfed = check::chance_of(content, world, def, margin);
+    let chance = check::fed(content, world, def, unfed);
+    let pre_margin = check::margin(parts.pre_tool(), difficulty);
+    let pre_chance = check::chance_of(content, world, def, pre_margin);
+    let steps = match pace {
+        Pace::Tool(ql) => {
+            let quick = tools::quickness(content, world, def);
+            tools::steps(core, def, eff, ql, fam, quick)
+        }
+        Pace::Fixed(steps) => steps.max(1),
+    };
+    let basis = Basis {
+        base_gain: def.base_gain,
+        steps,
+        skill: parts.skill,
+        fail_gain: def
+            .fail_gain
+            .unwrap_or(content.skills.get(def.skill).fail_gain),
+    };
+    let fed = body::gain_mults(content, world);
+    let gain = |chance, success| gain::per_attempt(core, &basis, chance, success, &fed);
+    let (won, lost) = (gain(unfed, true), gain(unfed, false));
+    Plan {
+        action,
+        eff,
+        difficulty,
+        margin,
+        chance,
+        steps,
+        ql: (Ql::ZERO, Ql::ZERO),
+        gain: won,
+        gain_fail: lost,
+        gain_per_hour: per_hour(chance, won, lost, steps),
+        made_per_hour_milli: 0,
+        stars: gain::stars(core, unfed, parts.skill),
+        tool: hand.map(|t| t.instance),
+        takes: Vec::new(),
+        missing: Vec::new(),
+        restore: None,
+        parts,
+        tool_ql: hand.map_or(Ql::ZERO, |t| t.ql),
+        tool_skill: hand.and_then(|t| t.skill),
+        familiarity: fam,
+        target: Ql::ZERO,
+        spread: (Mult::ZERO, Mult::ZERO),
+        pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }
 
@@ -299,7 +330,7 @@ fn take_inputs(
 }
 
 /// `count` units of the stack of `key`, which holds them.
-fn of_stack(bank: &Bank, key: StackKey, count: u32) -> Take {
+pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32) -> Take {
     let mut stack = bank.stack(key).copied().unwrap_or_default();
     Take {
         item: key.item,
@@ -310,8 +341,8 @@ fn of_stack(bank: &Bank, key: StackKey, count: u32) -> Take {
 }
 
 /// The best `count` instances of `item` in `bank` at or above `min_ql`:
-/// the highest effective quality, then the lowest `InstanceId`. Never one
-/// that is `kept`, locked, worn or worked on.
+/// the highest quality, then the lowest `InstanceId`. Never one that is
+/// `kept`, locked, worn or worked on.
 fn best_instances(
     sim: &Sim,
     bank: &Bank,
@@ -325,7 +356,7 @@ fn best_instances(
         .iter()
         .filter(|(id, i)| i.item == item && !i.locked && !kept.contains(id))
         .filter(|(id, _)| !bank_cmd::in_use(&sim.world, **id))
-        .map(|(id, i)| (Reverse(gear::effective_ql(&sim.content, i)), *id))
+        .map(|(id, i)| (Reverse(i.ql), *id))
         .filter(|(ql, _)| min_ql.is_none_or(|m| ql.0 >= m))
         .collect();
     free.sort_unstable();
@@ -410,7 +441,7 @@ fn has_room(content: &Content, bank: &Bank, takes: &[Take], def: &ActionDef, ql:
 
 /// The skill expected per hour: the expected gain of an attempt
 /// (`chance x gain + (1 - chance) x gain_fail`) times attempts per hour.
-fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) -> Pts {
+pub(crate) fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) -> Pts {
     let one = u128::from(Chance::ONE.0);
     let c = u128::from(chance.0);
     let expected = c * u128::from(gain.0) + (one - c) * u128::from(gain_fail.0);

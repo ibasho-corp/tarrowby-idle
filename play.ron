@@ -227,6 +227,15 @@
             steps: [act("Confirm"), debug("click_sidebar_character"), wait(0.1)],
             expect: [Is("/scene/data/header/page", "character"), Has("/scene/data/page/Character")],
         ),
+        // Ticket 0231: a worn tool goes back to its best by itself as it is used.
+        (
+            name: "a worn tool is kept up at work",
+            steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_card_0"), wait(14.0), debug("click_sidebar_log"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/active/action", "fell_birch"),
+                Is("/scene/data/page/Log/rows/0/text", "Hatchet is back to quality 27.00"),
+            ],
+        ),
         // Ticket 0408: the header's Menu button opens the game's menu, and
         // no key does anything in the world.
         (

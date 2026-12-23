@@ -91,6 +91,5 @@
     (id: "scythe", kind: Tool, chars: [("might", "2%"), ("endurance", "1%")], page: "tools", icon: "skill.scythe", phase: 2),
     (id: "sickle", kind: Tool, chars: [("quickness", "2%"), ("endurance", "1%")], page: "tools", icon: "skill.sickle", phase: 2),
     (id: "stone_chisel", kind: Tool, chars: [("finesse", "2%"), ("resolve", "1%")], page: "tools", icon: "skill.stone_chisel", phase: 2),
-    (id: "repairing", kind: Main, chars: [("reason", "2%"), ("finesse", "1%")], page: "tools", icon: "skill.repairing", phase: 2),
     (id: "storytelling", kind: Main, chars: [("reason", "2%"), ("quickness", "1%")], page: "storytelling", icon: "skill.storytelling", phase: 1),
 ])

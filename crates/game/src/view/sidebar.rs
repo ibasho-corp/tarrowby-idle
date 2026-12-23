@@ -422,8 +422,8 @@ mod tests {
                 r#"requires: [Skill("woodcutting", "90")],"#,
             )
             .replace(
-                r#"tool: (kind: "saw", need: Required, wear: "0.01"),"#,
-                r#"requires: [Skill("woodcutting", "90")], tool: (kind: "saw", need: Required, wear: "0.01"),"#,
+                r#"tool: (kind: "saw", need: Required),"#,
+                r#"requires: [Skill("woodcutting", "90")], tool: (kind: "saw", need: Required),"#,
             );
         let file = rules::content::ContentFile {
             path: "locked.ron",

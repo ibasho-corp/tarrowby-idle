@@ -70,7 +70,6 @@ impl Sink for Ledger {
             Event::Got { key, count, .. } => (key.item, i128::from(count)),
             Event::Made { item, .. } => (item, 1),
             Event::Used { key, count } => (key.item, -i128::from(count)),
-            Event::Broke { item } => (item, -1),
             _ => return,
         };
         *self.0.entry(item).or_insert(0) += n;

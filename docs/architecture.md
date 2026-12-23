@@ -144,7 +144,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `gear.rs` | `GearCmd` (`Wear`), slots, derived stats | 0205 (tools), 0219 (hands), T24 (armour) |
-| `improve.rs` | improve and repair completions, steps, sweet spot | T19 |
+| `improve.rs` | back to the best: keeping gear up as the character works; upgrading | 0231, 0220 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
 | `buffs.rs` | `Buff`, `BuffKey`, timed buffs, Rested drain; `HOOKS` | T41 |
 | `rarity.rs` | `RarityClock`, sparks, tiers; `HOOKS` | T40 |
@@ -348,7 +348,7 @@ impl Pts {
     pub fn add_capped(self, by: Pts) -> Pts;         // never above MAX
     pub fn diff(self, other: Pts) -> i64;            // self - other, micro-points
 }
-/// Quality, damage, nutrition, wounds, faith, favor: ten-thousandths, 0..=1_000_000.
+/// Quality, nutrition, wounds, faith, favor: ten-thousandths, 0..=1_000_000.
 pub struct Ql(pub u32);
 impl Ql { pub const SCALE: u32 = 10_000; pub const MAX: Ql = Ql(1_000_000); pub const MIN_MADE: Ql = Ql(10_000);
           pub fn add_capped(self, by: Ql) -> Ql; pub fn sub_floor(self, by: Ql) -> Ql; }
@@ -528,7 +528,7 @@ pub struct WeaponDef { pub skill: SkillId, pub damage: (Ql, Ql), pub kind: DmgKi
 pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult> }
 pub struct FoodDef { pub nutrition: Ql, pub complexity: u8, pub heal: Ql }
 
-pub enum ActionKind { Gather, Make, Improve, Repair, Enchant, Rest, Butcher, Build, Tend, Pray, Meditate, Practice }
+pub enum ActionKind { Gather, Make, Improve, Enchant, Rest, Butcher, Build, Tend, Pray, Meditate, Practice }
 pub struct ActionDef {
     pub id: String, pub skill: SkillId, pub kind: ActionKind, pub tab: Option<String>,
     pub time: u32, pub min_time: u32,                 // steps (>= 1)
@@ -539,17 +539,17 @@ pub struct ActionDef {
     pub ql_spread: (Mult, Mult),                      // e.g. (0.60, 1.00) of the target
     pub base_gain: Pts /* per 10 s of attempt */, pub fail_gain: Option<Mult>,
     pub rarity: bool, pub never_fails: bool, pub hidden: bool,
-    pub effects: Vec<Effect>, pub daily: Option<Daily>, pub wear: Ql, pub icon: Option<String>,
+    pub effects: Vec<Effect>, pub daily: Option<Daily>, pub icon: Option<String>,
 }
 pub enum Req { Skill(SkillId, Pts), Station(ProjectId), Track(TrackId, u8), Item(ItemId), Upgrade(String) }
 pub enum Input { Item { item: ItemId, count: u32, min_ql: Option<Ql> }, Tag { tag: TagId, count: u32, min_ql: Option<Ql> } }
-pub struct ToolUse { pub kind: ToolKind, pub need: Need /* Required | Helps */, pub wear: Ql }
+pub struct ToolUse { pub kind: ToolKind, pub need: Need /* Required | Helps */ }
 pub struct Output { pub item: ItemId, pub count: (u32, u32), pub chance: Chance }
 pub enum Effect { Buff(BuffId), ProjectPart(ProjectId), Faith(Ql), Favor(Ql), Discover(ActionId), Rested(u32) }
 pub struct Daily { pub free: u16, pub then: Mult }      // completions per game day at full effect, then this
 
-pub struct ImproveDef { pub id: String, pub steps: Vec<ImproveStepDef>, pub margin: Ql }
-pub enum ImproveStepDef { Tool(ToolKind), Material(TagId) }
+pub struct ImproveDef { pub id: String, pub steps: Vec<ImproveStepDef> /* one pass, in order */, pub restore: TagId }
+pub struct ImproveStepDef { pub id: String /* text step.<id> */, pub uses: ImproveStep }
 
 pub struct LootDef { pub id: String, pub rolls: u8, pub nothing: u32, pub entries: Vec<LootRow>, pub always: Vec<LootRow> }
 pub struct LootRow { pub item: ItemId, pub weight: u32, pub count: (u32, u32), pub ql: Option<(Ql, Ql)> }
@@ -592,12 +592,12 @@ pub struct CoreTuning {
     pub char_bonus: Curve<Pts, Pts>,        // linked characteristic -> effective skill
     pub fam_level: Curve<Pts /* completions as whole points */, Pts /* level 0..100 */>,
     pub fam_bonus: Curve<Pts, Pts>, pub fam_speed: Curve<Pts, Mult>, pub fam_floor: Curve<Pts, Mult>,
-    pub wear_by_ql: Curve<Ql, Mult>, pub damage_penalty: Curve<Ql, Mult>,
+    pub wear_every: u32 /* steps of use */, pub wear_share: Mult,                                    // §9.5
     pub parent_divisor: u32, pub tool_skill_divisor: u32, pub tool_skill_share: Mult, pub char_headroom: Curve<Pts, Mult>,
     pub gain_cap: Pts,                      // Wurmpedia: one attempt gains at most 1.00
-    pub improve_difficulty: Curve<Ql, Pts>, pub improve_cap: Curve<Pts, Ql>, pub improve_step: Curve<Pts, Ql>,
-    pub sweet_spot: (u32, Pts),             // item QL >= skill * 65/100 + 30 -> gain x sweet_mult
-    pub sweet_mult: Mult, pub fail_damage: Ql, pub crit_fail: Chance, pub crit_loss: Ql,
+    pub upgrade_limit: Curve<Pts, Ql>, pub upgrade_difficulty: Curve<Ql, Pts>, pub upgrade_gain: Curve<Ql, Ql>,
+    pub upgrade_room: Curve<Ql, Mult>, pub upgrade_help: Curve<Ql, Mult>, pub clean_bonus: Mult,      // §9.6
+    pub restore_by: Ql, pub restore_time: u32 /* steps */, pub upkeep_from: Ql,                       // §9.6
     pub offline_cap: u64 /* seconds */, pub price_by_ql: Curve<Ql, Mult>, pub sell_ratio: Mult,
 }
 ```
@@ -668,11 +668,12 @@ pub enum Activity {
 }
 pub struct Work {
     pub action: ActionId,
-    pub target: Option<InstanceId>,      // improve, repair, enchant
+    pub target: Option<InstanceId>,      // improve, enchant
     pub timer: Countdown,                // this attempt; its length fixed when it started
     pub until: Until,
     pub done: u32,
     pub step: Option<ImproveStep>,       // improving: what the item asks for next
+    pub upkeep: u32,                     // steps at its front spent keeping up its tool
 }
 pub enum Until { Forever, Count(u32), QlAtLeast(Ql) }
 pub enum ImproveStep { Tool(ToolKind), Material(TagId) }
@@ -706,8 +707,8 @@ pub enum Command {
 pub enum Holding { Stack(StackKey), Instance(InstanceId) }
 ```
 
-Prayer, meditation, butchering, building a project part, tending a plot, enchanting and
-repairing are **actions** started with `Start`: they share the one engine, its timers and its
+Prayer, meditation, butchering, building a project part, tending a plot and
+enchanting are **actions** started with `Start`: they share the one engine, its timers and its
 offline behaviour.
 
 ### 7.4 Events and sinks
@@ -723,8 +724,8 @@ pub enum Event {
     Made { instance: InstanceId, item: ItemId, ql: Ql },
     Used { key: StackKey, count: u64 },
     Improved { instance: InstanceId, ql: Ql, next: Option<ImproveStep> },
-    Damaged { instance: InstanceId, damage: Ql },
-    Broke { item: ItemId },
+    Restored { instance: InstanceId, item: ItemId, ql: Ql },   // up to its best
+    CantRestore { item: ItemId, tag: TagId },
     Spark { open: bool },
     Rarity { tier: Rarity, item: ItemId },
     Ate { item: ItemId, ql: Ql },
@@ -735,7 +736,7 @@ pub enum Event {
     Project(projects::ProjectEvent), Farm(farm::FarmEvent), Ranch(ranch::RanchEvent), Track(tracks::TrackEvent),
     AwayOver(Box<AwayReport>),
 }
-pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), ToolBroke(ItemId), UntilMet, BankFull, Died, Rule(Cow<'static, str>) }   // Deserialize too: saved in an open away run's report
+pub enum StopReason { OutOfInputs(ItemId), NoTool(ToolKind), OutOfAny(TagId), UntilMet, BankFull, Died, Rule(Cow<'static, str>) }   // Deserialize too: saved in an open away run's report
 
 pub trait Sink { fn push(&mut self, e: Event); fn now(&mut self, _now: Steps) {} }   // `now`: advance_by's time before each pass's firings (the report's stop time)
 /// Live sink: coalesces Gained/Got/Used of the same key within one command, keeps at most `cap`.
@@ -816,7 +817,7 @@ pub struct Plan {
     pub tool: Option<InstanceId>,         // the best owned tool of the kind
     pub takes: Vec<Take>,                 // what each input takes, and its QL
     pub missing: Vec<Refusal>,            // why it can't run (empty: it can)
-    pub sweet_spot: bool,                 // improving near 0.65 x skill + 30
+    pub restore: Option<RestorePlan>,     // a worn thing: the quality it is brought back to
 }
 pub struct Take { pub item: ItemId, pub from: Source, pub count: u32, pub ql: Ql }
 pub enum Source { Stack(StackKey), Instances(Vec<InstanceId>) }   // instances: a tool's head
@@ -834,14 +835,14 @@ rules don't roll.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
 5. Consume inputs (all on success; on failure `fail_consumes` of them, floored).
 6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), `extra` loot from `rng.loot`;
-   effects (buff, project part, faith…). Failure → improve failure effects (§9.6).
+   effects (buff, project part, faith…).
 7. Rarity: an open spark and `rarity: true` → tier from `d[2]` (§10.3), the window closes.
 8. Gain (§9.3) for the skill, its parent, its characteristics and the tool skill; `Whole` events.
 9. Familiarity `+1`.
-10. Tool wear (§9.5); a break emits `Broke` and stops unless another tool of the kind is owned.
+10. Tool wear, by the attempt's length (§9.5).
 11. The next attempt.
-12. Next attempt: `until` met → `Stopped { UntilMet }` and the queue; else a new
-    `Countdown::new(plan.steps)` from a fresh plan.
+12. Next attempt: `until` met → `Stopped { UntilMet }` and the queue; else the tool is kept up
+    if it is due (`improve::upkeep`), and a new `Countdown::new(plan.steps + upkeep)` from a fresh plan.
 
 ### 9.3 Effective skill, chance and gain
 
@@ -849,7 +850,7 @@ rules don't roll.
 eff  = skill
      + parent / tuning.parent_divisor                     (10)   [Wurm: parents help children]
      + tool_skill / tuning.tool_skill_divisor             (10)
-     + tool_bonus(tool effective QL)                      Curve; effective QL = ql x damage_penalty(damage)
+     + tool_bonus(tool QL)                                Curve
      + char_bonus(linked characteristic, primary)         Curve: 0 at 10, +2 at 40, +5 at 100 [tune]
      + fam_bonus(familiarity level)                       Curve: up to +2 [tune]
      + Mods.value(Effective(skill))                       rarity, enchants, stations, tracks
@@ -861,7 +862,7 @@ gain = base_gain x steps/600                    linear in attempt time (Wurmpedi
      x headroom(skill)
      x (success ? 1 : fail_gain)                0 for no-gain-on-fail skills
      x Mods.mult(Gain(skill))                   Rested x1.5, talents, the meal,
-                                                sweet spot x2 when improving, rarity tick
+                                                rarity tick
 gain = min(gain, tuning.gain_cap)               1.000000 per attempt (Wurmpedia)
 ```
 
@@ -879,29 +880,30 @@ spread:  lo = max(ql_spread.0, fam_floor(level)), hi = ql_spread.1
 ql     = clamp(target x span(d[1], lo, hi), Ql::MIN_MADE, Ql::MAX)       one floor
 ```
 
-A new item starts below its potential on purpose; improving raises it.
+A new item starts below its potential on purpose; upgrading raises it.
 
 ### 9.5 Tools and wear
 
-- The rules use the best owned instance whose `ToolDef.kind` matches (highest effective QL, then
+- The rules use the best owned instance whose `ToolDef.kind` matches (highest QL, then
   lowest `InstanceId`); `Need::Required` refuses without one, `Need::Helps` runs slower without.
-- `damage += wear x wear_by_ql(ql) x Mods(Wear)`; at `Ql::MAX` the instance breaks.
+- Wear is by time, in one place (`gear::wear`): `Instance.used` counts the steps of use, and each
+  `wear_every` of them takes `wear_share` of the quality the thing has, never below `Ql::MIN_MADE`.
+  A tool counts its attempt, a weapon its swing, a shield and worn armour the foe's swing, and death
+  `death_wear`. So no content, speed or skill can wear a thing faster: 12 hours take 7%.
+- `Instance.best` is the best quality it has been; nothing breaks, and no work stops for wear.
 - Time: `steps = max(min_time, time x speed(eff) x tool_speed(tool QL) x fam_speed x Mods(Speed))`.
   Gain is linear in steps, so speed raises items per hour, not gain per hour (Wurm).
-- Repair (an action on an instance): `damage -= repair_amount(eff)`, `ql -= 0.01` (a QL sink) [tune].
-
 ### 9.6 Improving
 
-- Start: `Start { action: improve_<profile>, target: Some(instance), until: QlAtLeast(q) | Forever }`;
-  refused when `Mods.blocks(Improve)` (an ordained priest, `Refusal::Rule("refused.priest_cannot_improve")`) [D03].
-- The item shows its next required step (`Work.step`): `Tool(kind)` needs an owned tool of that kind;
-  `Material(tag)` consumes 1 unit of a tagged stack with `stack QL >= item QL - margin`.
-- `difficulty = improve_difficulty(item QL) + material.improve_difficulty`;
-  `cap = improve_cap(eff) + tool term`; success: `ql += improve_step(eff) x (cap - ql) / cap`, next
-  step drawn from the profile with `d[3]`; failure: `damage += fail_damage`, and a critical failure
-  (`d[3] < crit_fail`) loses `crit_loss` QL.
-- Sweet spot: `item QL >= skill x 65/100 + 30` → gain x `sweet_mult`.
-- Rarity passes from a rare material on improve with `tuning.rarity.inherit` (1/100).
+- **Back to its best**: while `ql < best` an attempt is a `RestorePlan`: one unit of the
+  profile's `restore` (the plainest), `restore_time` at any skill, up to `restore_by` quality, no
+  requirement asked, no failure, no familiarity; its gain is scaled by what it brings back. Every
+  tool, weapon and shield has a profile.
+- As the character works (`improve::upkeep`, off by `PlaySettings.no_upkeep`): a tool or a thing
+  fought with that lost `upkeep_from` gets one unit's worth back before the next attempt, or between
+  two foes, and the time goes on the front of it (`Work.upkeep`). `CantRestore` is said once, as the
+  loss passes the line.
+- Raising a thing past its best, by the profile's steps, is ticket 0220's.
 
 ### 9.7 Familiarity (our per-action proficiency)
 
@@ -925,7 +927,7 @@ impl Stack {
     pub fn put(&mut self, n: u64, ql: Ql);    // Wurm combines by weight; every unit of an item weighs the same
     pub fn take(&mut self, n: u64) -> Ql;     // proportional: ql_sum -= ql_sum x n / count (one floor); returns the average taken
 }
-pub struct Instance { pub item: ItemId, pub ql: Ql, pub damage: Ql, pub rarity: Rarity,
+pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
 pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: BTreeMap<InstanceId, Instance>,
                   pub splits: BTreeMap<ItemId, Ql>, pub slots: u16 }
@@ -937,7 +939,7 @@ The pantry (0217) is no second store: its stacks are in `stacks` too, and only t
 
 Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`), else the
 highest QL (then lowest `ItemId`). An input that doesn't stack (a tool's head) takes the instances of
-the highest effective QL, then the lowest `InstanceId`: never one that is locked, worn, worked on or
+the highest QL, then the lowest `InstanceId`: never one that is locked, worn, worked on or
 the tool in hand; a failure uses up the worst of them first. A full bank stops gathering with `Stopped { BankFull }`.
 
 ### 10.2 Modifiers (`mods.rs`)
@@ -975,8 +977,7 @@ pub struct RarityClock { pub next: Countdown /* active-work steps to the next sp
 length is drawn from `rng.rarity` through `tuning.rarity.gap` (an inverse-CDF curve, mean 1 h
 [tune]). In an open window the next `rarity: true` completion rolls `d[2]` against nested
 thresholds (rare; supreme 1/30 of those; fantastic 1/30 of those [tune]) and closes the window.
-Effects: output marked; rare/supreme/fantastic tools add `+1.5 / +3 / +6` QL to products (scaled down
-above QL 90) and speed; bonus gain tick x(2, 5, 50) [tune]. UI: "Spark" (ours, not Wurm's phrase).
+Effects: output marked; what each tier gives is to set (`quality.md` §7). UI: "Spark" (ours, not Wurm's phrase).
 
 ### 10.4 Body, food, Rested (`body.rs`, `buffs.rs`)
 
@@ -1050,7 +1051,7 @@ pub struct AwayReport {
     pub stopped: Option<(StopReason, Steps /* when, from the start */)>,
     pub skills: BTreeMap<SkillId, (Pts, Pts)>, pub chars: BTreeMap<CharId, (Pts, Pts)>,
     pub got: BTreeMap<StackKey, (u64, u64 /* ql_sum */)>, pub used: BTreeMap<StackKey, u64>,
-    pub completions: u64, pub made: u64, pub broke: Vec<ItemId>, pub eaten: BTreeMap<ItemId, u32>,
+    pub completions: u64, pub made: u64, pub restored: BTreeMap<InstanceId, Ql>, pub eaten: BTreeMap<ItemId, u32>,
     pub kills: BTreeMap<CreatureId, u32>, pub deaths: u32, pub rarities: [u32; 3], pub coins: i64,
     pub from: Steps /* World.now at Away */, pub at: Steps /* the latest events' time (Sink::now) */,
 }
@@ -1064,7 +1065,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 85 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 84 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1117,7 +1118,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page_smithing", sort: 140,
      hosts: ["smithing", "blacksmithing", "metallurgy", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
      tabs: [(id: "smelt", skills: ["smithing", "metallurgy"]), (id: "blacksmithing", skills: ["blacksmithing"]),
-            (id: "improve", kinds: [Improve, Repair])]),
+            (id: "improve", kinds: [Improve])]),
 ])
 
 // tree/skills.ron  (every roster id; `phase` gates actions, never ids)
@@ -1155,7 +1156,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
      tool: (kind: "felling", skill: "axes"), improve: ("metal", "blacksmithing"),
      equip: (slot: "main_hand", weapon: (skill: "axes", damage: ("3", "7"), kind: Slash, swing: "2.8s"))),
     (id: "hatchet_head", stack: false, tags: ["tool_head"], material: "iron", weight: "1kg", value: "60c",
-     icon: "hatchet_head", improve: ("metal", "blacksmithing")),
+     icon: "hatchet_head"),
 ])
 
 // actions/woodcutting.ron
@@ -1163,7 +1164,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "fell_{m}", over: ["birch", "oak"], skill: "woodcutting", kind: Gather, tab: "fell",
      time: "6s", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
      requires: [Skill("woodcutting", "{m.tier_req}")],
-     tool: (kind: "felling", need: Required, wear: "0.02"),
+     tool: (kind: "felling", need: Required),
      outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40", extra: "woodland_finds",
      rarity: true),
 ])
@@ -1172,10 +1173,10 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 (actions: [
     (id: "saw_plank_{m}", over: ["birch", "oak"], skill: "carpentry", kind: Make, tab: "carpentry",
      time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
-     tool: (kind: "saw", need: Required, wear: "0.01"),
+     tool: (kind: "saw", need: Required),
      inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (4, 4))]),
     (id: "carve_shaft", skill: "carpentry", kind: Make, time: "5s", min_time: "2s", difficulty: "5", base_gain: "0.03",
-     tool: (kind: "carving_knife", need: Required, wear: "0.01"),
+     tool: (kind: "carving_knife", need: Required),
      inputs: [Tag(tag: "log", count: 1)], outputs: [(item: "shaft", count: (2, 3))]),
 ])
 
@@ -1186,19 +1187,23 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
      inputs: [Item(item: "ore_{m}", count: 1), Tag(tag: "fuel", count: 1)], outputs: [(item: "lump_{m}", count: (1, 1))], rarity: true),
     (id: "smith_hatchet_head", skill: "blacksmithing", kind: Make, tab: "blacksmithing",
      time: "12s", min_time: "4s", difficulty: "15", base_gain: "0.06", station: "forge",
-     requires: [Skill("blacksmithing", "5")], tool: (kind: "hammer", need: Required, wear: "0.05"),
+     requires: [Skill("blacksmithing", "5")], tool: (kind: "hammer", need: Required),
      inputs: [Item(item: "lump_iron", count: 2)], outputs: [(item: "hatchet_head", count: (1, 1))], rarity: true),
     (id: "assemble_hatchet", skill: "blacksmithing", kind: Make, tab: "blacksmithing",
      time: "4s", min_time: "2s", difficulty: "3", base_gain: "0.02",
      inputs: [Item(item: "hatchet_head", count: 1), Item(item: "shaft", count: 1)], outputs: [(item: "hatchet", count: (1, 1))]),
     (id: "improve_metal", skill: "blacksmithing", kind: Improve, tab: "improve",
-     time: "5s", min_time: "2s", difficulty: "0", base_gain: "0.12", station: "forge", rarity: true),
+     time: "16s", min_time: "6s", difficulty: "0", base_gain: "0.06", station: "forge",
+     requires: [Skill("blacksmithing", "5")], rarity: true),
 ])
 
-// improve.ron  (Wurmpedia: smithing improves with hammer, whetstone, pelt, water and lumps)
+// improve.ron  (our own steps: docs/design/quality.md §5)
 (improve: [
-    (id: "metal", steps: [Tool("hammer"), Tool("whetstone"), Tool("pelt"), Tool("water"), Material("lump")], margin: "10"),
-    (id: "wood",  steps: [Tool("carving_knife"), Tool("file"), Tool("mallet"), Material("log")], margin: "10"),
+    (id: "metal", restore: "lump", steps: [
+        (id: "heat", uses: Material("fuel")), (id: "file", uses: Tool("file")),
+        (id: "quench", uses: Material("grease")), (id: "temper", uses: Material("fuel")),
+        (id: "polish", uses: Material("grit"))]),
+    (id: "stone", restore: "stone"),       // only back to its best
 ])
 
 // creatures/woodland.ron + loot/woodland.ron  (generic animals; Wurm-coined monsters are renamed)
@@ -1229,7 +1234,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     success:       [("-40", "2%"), ("-20", "15%"), ("-10", "30%"), ("0", "50%"), ("10", "70%"), ("20", "85%"), ("40", "98%")],
     chance_factor: [("0%", "0.2"), ("50%", "1.0"), ("100%", "0.2")],
     headroom:      [("0", "1.0"), ("50", "0.5"), ("70", "0.25"), ("90", "0.06"), ("99", "0.01"), ("100", "0")],
-    gain_cap: "1.0", sweet_spot: (65, "30"), sweet_mult: "2.0", offline_cap: "12h",
+    gain_cap: "1.0", clean_bonus: "1.25", wear_every: "10m", wear_share: "0.1%", offline_cap: "12h",
     // ... every CoreTuning field
 ))])
 
@@ -1497,7 +1502,7 @@ pub struct WorkbenchView { pub tabs: Vec<TabView>, pub tab: u8,
                            pub labels: PlanLabels, pub takes: String, pub bounds: String }
 pub struct RecipeDetail { #[serde(skip)] pub id: u16, pub action: String, pub name: String, pub icon: IconRef,
                           pub bounds: Vec<BoundView>,   // what sets the quality: skill cap · inputs · tool
-                          pub plan: PlanView, pub inputs: Vec<InputLine>, pub tool_damage: Option<String>,
+                          pub plan: PlanView, pub inputs: Vec<InputLine>,
                           pub toward: Option<(u32, u32)>,
                           pub station: Option<String>, pub makes: Vec<String>, pub locked: Option<String>,
                           pub button: ButtonView /* Start/Stop under the bar */, pub progress: Option<(u32, u32)>,
@@ -1506,7 +1511,7 @@ pub struct TabView { pub id: String, pub label: String, pub current: bool }
 pub struct BankView { pub search: String, pub tabs: Vec<TabView>, pub tab: u8, pub slots: Vec<SlotView>, pub cols: u8,
                       pub used: (u16, u16), pub value: String, pub detail: Option<ItemDetailView> }
 pub struct SlotView { pub holding: Holding, pub item: String, pub item_id: ItemId, pub icon: IconRef, pub count: String,
-                      pub ql: String, pub ql_raw: u32, pub ql_band: u8, pub rarity: u8, pub damage: Option<u8>,
+                      pub ql: String, pub ql_raw: u32, pub ql_band: u8, pub rarity: u8,
                       pub marks: Vec<SlotMark> /* Locked, New, Selected */ }
 // 0406 (pages/bank.rs, pages/shop.rs): BankView also has `searching`, `rows` shown, `used_text` and `menu` (the item
 // menu, drawn by the bank's painter beside its slot); ShopView { tabs, tab, offers, coins, pick } has its quantity
@@ -1587,13 +1592,13 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 - Title: Continue (when `save_head` exists, with its summary line), New game (seed from the clock,
   or fixed under tools; over a save it asks first, its answers to click), Quit where `ctx.platform.can_quit()`. No Options row: the engine's Options screen is left only by a key; volume and fullscreen are on the Settings page. Its text writes `{game}`.
 - Toasts: merged by key within 60 frames ("+7 birch log QL 31.2"), life 180 frames (600 for Rare,
-  ToolBroke), at most 5, each kind can be turned off; floaters "+0.022230" rise over the active card.
+  CantRestore), at most 5, each kind can be turned off; floaters "+0.022230" rise over the active card.
   Ages count ticks (a look, not a rule).
 - Away card (our title, "While you were away"): during catch-up a bar (`done / total`); after, the
   report: time away and simulated, what ran and when/why it stopped, per-skill before→after with
   decimals and whole points crossed, items in/out with average QL, food eaten, kills, deaths,
   sparks and rares, Rested earned; Continue. Shown for gaps ≥ 5 min; shorter ones are a toast.
-- As built (ticket 0405): toast kinds `Got`, `Level`, `Coins`, `Broke`, `Rare`, `Stopped`, `Refused`,
+- As built (ticket 0405): toast kinds `Got`, `Level`, `Coins`, `Rare`, `Stopped`, `Refused`,
   `Away` (`view/overlay.rs`); skill gains are floaters only, rising over the page's corner above the
   toasts until the cards' painter anchors them over the active card. A click on a toast dismisses
   it. A modal's hits are `MODAL` items: its buttons by index, `hit::BOX`, `hit::OUTSIDE` (the
@@ -1634,7 +1639,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Shrine | Faith | Shrine | devotion, prayer, channeling | M2 |
 | Meditation | Faith | Meditation | meditation | M2 |
 | Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
-| Tools | Character | Sheet | tool skills, repairing (Repair queue) | M1 (sheet), M2 |
+| Tools | Character | Sheet | tool skills, the switch that keeps gear up | M1 (sheet), M2 |
 | Storytelling | Character | Cards for now | storytelling (ticket 0229) | M2 |
 | Bank, Pantry, Shop | fixed | Bank / Bank / Shop | | M1 |
 | Homestead | fixed | Homestead | projects and stations | M2 |
@@ -1737,7 +1742,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | D01 | 0002 | Offline cap; Rested cap and accrual | 12 h; 8 h at +50% (decided 2026-12-22, 0224); 1 min Rested per 6 min beyond the cap, bed required |
 | D02 | 0003 | Console and scale | 960×540 at 6×12, integer (fallback 1280×720 fit) |
 | D03 | 0004 | Ordination: priests can't improve | strict Wurm rule |
-| D04 | 0005 | Death's cost | gear damage only, coins and items kept |
+| D04 | 0005 | Death's cost | gear wear only, coins and items kept |
 | D05 | 0006 | One character or a household | one character per engine profile |
 | D06 | 0007 | Final `app.id`/`storage` and title | decided: `com.ibasho.tarrowby`, `tarrowby`, "Tarrowby Idle" |
 | D07 | 0008 | Art family | Raven Fantasy (itch-art §2 #1) via the picture skin; glyph skin until it lands |

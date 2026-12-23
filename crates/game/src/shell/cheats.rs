@@ -13,6 +13,7 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::event::StopReason;
 use rules::ids::Table;
+use rules::state::ImproveStep;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -96,7 +97,7 @@ pub fn pretended(id: &str) -> Option<(HoverRef, bool)> {
 }
 
 /// A bank to look at: every item, in every quality band and rarity, one
-/// tool worn down.
+/// tool in four worn.
 // check-text: not player text, a debug channel's id
 pub const HOARD: &str = "cheat_hoard";
 
@@ -116,6 +117,13 @@ pub const FEAST: &str = "cheat_feast";
 // check-text: not player text, a debug channel's id
 pub const RESTED: &str = "cheat_rested";
 
+/// Plenty of what upgrades take.
+// check-text: not player text, a debug channel's id
+pub const GOODS: &str = "cheat_goods";
+/// Worn things to bring back to their best.
+// check-text: not player text, a debug channel's id
+pub const WORN: &str = "cheat_worn";
+
 /// The longest list of recipes the game will have: [`long_list`].
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
@@ -129,7 +137,9 @@ pub const FIND_ALL: &str = "cheat_find_all";
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 11] = [
+pub const ALL: [&str; 13] = [
+    GOODS,
+    WORN,
     AWAY_1H,
     KIT_SLICE,
     SKILL_50,
@@ -198,7 +208,7 @@ pub fn long_list(content: &Content) -> Content {
 }
 
 /// What [`HOARD`] puts in the bank: each item once, its quality, rarity,
-/// count and damage going round lists of their own lengths.
+/// count and wear going round lists of their own lengths.
 fn hoard(sim: &Sim) -> Vec<Command> {
     use rules::state::Rarity::{Common, Fantastic, Rare, Supreme};
     const QL: [u32; 7] = [
@@ -217,7 +227,7 @@ fn hoard(sim: &Sim) -> Vec<Command> {
                 rarity: RARITY[n % RARITY.len()],
                 count: if def.stack { COUNT[n % COUNT.len()] } else { 1 },
                 ql: Ql(QL[n % QL.len()]),
-                damage: Ql(if n % 4 == 0 { 38 * Ql::SCALE } else { 0 }),
+                best: Ql(QL[n % QL.len()] + if n % 4 == 0 { 30_000 } else { 0 }),
             })
         })
         .collect()
@@ -309,6 +319,52 @@ const KIT_STOCK: u32 = 20;
 /// The quality of what the kit gives.
 const KIT_QL: Ql = Ql(20 * Ql::SCALE);
 
+/// What [`GOODS`] gives: the first of each kind of thing upgrades take.
+fn goods(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let all = content.improve.iter().flat_map(|(_, profile)| {
+        let steps = profile.steps.iter().filter_map(|s| match s.uses {
+            ImproveStep::Material(tag) => Some(tag),
+            ImproveStep::Tool(_) => None,
+        });
+        steps.chain([profile.restore])
+    });
+    let first = |tag| content.items_with_tag.get(&tag)?.first().copied();
+    let items: std::collections::BTreeSet<_> = all.filter_map(first).collect();
+    let grant = |item| {
+        let ql = Ql(40 * Ql::SCALE);
+        Command::Cheat(CheatCmd::Grant {
+            item,
+            count: 400,
+            ql,
+        })
+    };
+    items.into_iter().map(grant).collect()
+}
+
+/// What [`WORN`] gives: items by id, each with its quality and its best.
+// check-text: not player text, items' ids
+fn worn(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+
+    let all = [
+        ("pickaxe", 19, 31),
+        ("hatchet", 24, 27),
+        ("shortsword", 27, 33),
+    ];
+    let stock = |(id, ql, best): (&str, u32, u32)| {
+        let (item, _) = content.items.find(id)?;
+        Some(Command::Cheat(CheatCmd::Stock {
+            item,
+            rarity: rules::state::Rarity::Common,
+            count: 1,
+            ql: Ql(ql * Ql::SCALE),
+            best: Ql(best * Ql::SCALE),
+        }))
+    };
+    all.into_iter().filter_map(stock).collect()
+}
+
 /// The commands of cheat `id` on `sim`'s world (none for an id that is no
 /// cheat).
 pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
@@ -331,6 +387,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             };
             foods.max().map(grant).into_iter().collect()
         }
+        GOODS => goods(sim),
+        WORN => worn(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
@@ -424,7 +482,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("toasts") => {
             for (part, id) in [
                 (Part::Rare(1, item("log_birch")), "log_birch"),
-                (Part::Broke(item("hatchet")), "hatchet"),
+                (Part::Restored(item("hatchet"), 312_000), "hatchet"),
                 (
                     Part::Got {
                         item: item("log_birch"),
@@ -469,7 +527,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
                 got("lump_iron", 7, 238_000),
                 level("smithing", 4),
                 got("nails", 40, 305_000),
-                (Part::Broke(item("pickaxe")), icon("pickaxe")),
+                (Part::Restored(item("pickaxe"), 312_000), icon("pickaxe")),
                 (Part::Coins(-150), "coins".to_owned()),
                 got("plank_oak", 18, 648_000),
                 (Part::Rare(2, item("small_crate")), icon("small_crate")),

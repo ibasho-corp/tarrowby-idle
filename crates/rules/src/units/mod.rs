@@ -107,7 +107,7 @@ impl Ql {
 
     /// `self - by`, never below 0.
     #[must_use]
-    pub fn sub_floor(self, by: Ql) -> Ql {
+    pub const fn sub_floor(self, by: Ql) -> Ql {
         Ql(self.0.saturating_sub(by.0))
     }
 }

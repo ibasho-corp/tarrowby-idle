@@ -1,66 +1,82 @@
-//! Improve profiles: the steps an item asks for as it is improved.
-//! Declared by ticket 0201; ticket 0203 gives the shape (the system is
-//! its own ticket's).
+//! Improve profiles: the steps of one pass over an item as its quality is
+//! raised, and what brings back the quality use took (`crate::improve`).
 
 use serde::Deserialize;
 
 use crate::content::cx::{Cx, Origin};
-use crate::ids::{TagId, ToolKind};
-use crate::units::{Dec, Ql};
+use crate::ids::TagId;
+use crate::state::ImproveStep;
 
-/// A step as content writes it: `Tool("hammer")`, `Material("lump")`.
+/// What a step uses, as content writes it: `Tool("saw")`, `Material("plank")`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum RawImproveStep {
-    /// A kind of tool.
+    /// A kind of tool, which wears.
     Tool(String),
-    /// An item with a tag, used up.
+    /// One item with a tag, used up.
     Material(String),
 }
 
-/// One step an improvement may ask for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImproveStepDef {
-    /// A kind of tool.
-    Tool(ToolKind),
-    /// An item with a tag, used up.
-    Material(TagId),
+/// A step as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawStep {
+    /// Its id, whose name is the text `step.<id>`.
+    pub id: String,
+    /// What it uses.
+    pub uses: RawImproveStep,
 }
 
-/// A improve profile as a content file writes it.
+/// One step of a pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImproveStepDef {
+    /// Its id.
+    pub id: String,
+    /// What it uses.
+    pub uses: ImproveStep,
+}
+
+/// An improve profile as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawImprove {
     /// Its id.
     pub id: String,
-    /// The steps it asks for.
-    pub steps: Vec<RawImproveStep>,
-    /// How far above the material's quality an item can be improved.
-    pub margin: Dec<Ql>,
+    /// The steps of a pass, in order (none: such things only get back to
+    /// their best).
+    #[serde(default)]
+    pub steps: Vec<RawStep>,
+    /// The tag of what brings it back to its best.
+    pub restore: String,
 }
 
-/// A improve profile, built and resolved to dense ids.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// An improve profile, built and resolved to dense ids.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImproveDef {
     /// Its id.
     pub id: String,
-    /// The steps it asks for.
+    /// The steps of a pass, in order (none: such things only get back to
+    /// their best).
     pub steps: Vec<ImproveStepDef>,
-    /// How far above the material's quality an item can be improved.
-    pub margin: Ql,
+    /// The tag of what brings it back to its best.
+    pub restore: TagId,
 }
 
 /// Builds `raw`.
 pub fn resolve(raw: &RawImprove, at: &Origin, cx: &mut Cx) -> ImproveDef {
+    let mut step = |s: &RawStep| ImproveStepDef {
+        id: s.id.clone(),
+        uses: match &s.uses {
+            RawImproveStep::Tool(kind) => ImproveStep::Tool(cx.tool_kind(at, kind)),
+            RawImproveStep::Material(tag) => ImproveStep::Material(cx.tag(at, tag)),
+        },
+    };
+    let steps = raw.steps.iter().map(&mut step).collect();
+    if raw.steps.len() > usize::from(u8::MAX) {
+        cx.error(at, None, format!("profile `{}` has too many steps", raw.id));
+    }
     ImproveDef {
         id: raw.id.clone(),
-        steps: raw
-            .steps
-            .iter()
-            .map(|s| match s {
-                RawImproveStep::Tool(k) => ImproveStepDef::Tool(cx.tool_kind(at, k)),
-                RawImproveStep::Material(t) => ImproveStepDef::Material(cx.tag(at, t)),
-            })
-            .collect(),
-        margin: raw.margin.0,
+        steps,
+        restore: cx.tag(at, &raw.restore),
     }
 }

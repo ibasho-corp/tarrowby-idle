@@ -207,8 +207,8 @@ pub struct ToolChip {
     pub name: String,
     /// Its quality.
     pub ql: String,
-    /// Its damage, in whole points.
-    pub damage: u8,
+    /// The best it has been, in words, while it is worn; else empty.
+    pub best: String,
 }
 
 /// A button (filled by the page tickets).

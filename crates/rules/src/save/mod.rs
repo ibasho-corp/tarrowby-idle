@@ -18,7 +18,10 @@
 //! row, which would mark every save edited after a content change, while
 //! the DTO is what the text holds. A save of the current version whose
 //! DTO doesn't hash to it was edited (it still loads). A migrated save's
-//! hash is of its old shape, so it isn't checked.
+//! hash is of its old shape, so it isn't checked. Nor does a save hash right
+//! once a field of the DTO is dropped without a migration, as ticket 0231
+//! dropped an instance's `damage`: it loads whole, marked edited, until it is
+//! saved again. Only the storage's head keeps that mark; no rule reads it.
 //!
 //! **Version 1 is not frozen** until the first playtest build Nick keeps
 //! (ticket 0006): until then a saved shape may change without a

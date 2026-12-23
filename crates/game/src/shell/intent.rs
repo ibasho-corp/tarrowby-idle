@@ -215,9 +215,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),
-        PageView::Sheet(view) => {
-            sheet::input(view.skill_ids().count(), view.detail.as_ref(), pointer)
-        }
+        PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Character(view) => character::input(view, pointer),
         PageView::Log(view) => super::toasts::log_input(view, pointer),
         PageView::Settings(view) => settings::input(view, pointer),

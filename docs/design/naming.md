@@ -26,18 +26,9 @@ agent proposal.)
 - The title is **"Tarrowby Idle"**, a made-up village name plus the genre; the
   logo and the title screen's art may say just "Tarrowby". The app id
   (`com.ibasho.tarrowby`) and the save folder (`tarrowby`) are named after it.
-- The old working title, "Wurmvor Idle", **does not ship**: "Wurm" is
-  Code Club AB's trademark, and the name leans on Melvor's.
+- The old working title, "Wurmvor Idle", **does not ship** (AGENTS.md rule 14).
 - The app id and the save folder never change from here: a change orphans
   players' saves (D06).
-
-### What was checked, 2026-12-21
-
-No game or app called Tarrowby on Steam, the App Store, Google Play or
-itch.io, and no US trademark with that exact word. "Tarrowby Holdings" has a
-website about investments, outside games. Not checked: trademarks outside the
-US, and similar-sounding ones. A lawyer's search is still worth having before
-the store page is public (ticket 0112).
 
 ### The first list for the title brainstorm
 
@@ -69,7 +60,7 @@ are not.
 | Their groups | Body, Mind, Soul | **Brawn, Craft, Spirit** (and our own sharing: Finesse is in Craft; ticket 0223) |
 | Skill display names | Cartography, Meditating, Dairy food making; Fine carpentry, Ship building, Coal-making, Botanizing, Alchemy, Natural substances, Animal husbandry, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation, Dairy; Joinery, Boatbuilding, Charcoal burning, Herb picking, Remedies, Dyes and salves, Livestock, Taming, Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm) |
 | The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Footwork, Onslaught, Guard, Bare hands; Shield blows; Skinning knife** (ticket 0512; proposed). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
-| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **85 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
+| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **84 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
 | Rarity moment | "Moment of inspiration" | **Spark** |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Talent** |

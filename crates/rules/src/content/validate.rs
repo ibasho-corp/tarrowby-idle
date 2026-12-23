@@ -14,7 +14,8 @@ use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
 use super::load::Raws;
 use super::{BuildOptions, Content};
-use crate::ids::ItemId;
+use crate::ids::{ItemId, TagId};
+use crate::state::ImproveStep;
 
 /// Every check, in order.
 pub fn all(
@@ -102,6 +103,10 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             .map(|b| b.0)
             .chain(start.tools.iter().chain(&start.worn).map(|t| t.0)),
     );
+    let tagged = |tag: TagId| {
+        let items = content.items_with_tag.get(&tag);
+        items.is_some_and(|all| all.iter().any(|i| had.contains(i)))
+    };
     for (id, a) in content.actions.iter() {
         let at = &raws.actions[usize::from(id.0)].at;
         for input in &a.inputs {
@@ -109,21 +114,35 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
                 Input::Item { item, .. } => {
                     (had.contains(item), content.items.get(*item).id.clone())
                 }
-                Input::Tag { tag, .. } => {
-                    let items = content
-                        .items_with_tag
-                        .get(tag)
-                        .map_or(&[][..], Vec::as_slice);
-                    (
-                        items.iter().any(|i| had.contains(i)),
-                        content.tags.name(*tag).to_owned(),
-                    )
-                }
+                Input::Tag { tag, .. } => (tagged(*tag), content.tags.name(*tag).to_owned()),
             };
             if !ok {
                 let message = format!("action `{}` needs `{name}`, which nothing gives", a.id);
                 let quoted = format!("\"{name}\"");
                 soft(cx, options, at, Some(&quoted), message);
+            }
+        }
+    }
+    for (id, profile) in content.improve.iter() {
+        let at = &raws.improve[usize::from(id.0)].at;
+        let steps = profile.steps.iter().map(|s| s.uses);
+        for uses in steps.chain([ImproveStep::Material(profile.restore)]) {
+            let (ok, name) = match uses {
+                ImproveStep::Material(tag) => (tagged(tag), content.tags.name(tag)),
+                ImproveStep::Tool(kind) => {
+                    let of_kind = |i: &ItemId| {
+                        let tool = content.items.get(*i).tool.as_ref();
+                        tool.is_some_and(|t| t.kind == kind)
+                    };
+                    (had.iter().any(of_kind), content.tool_kinds.name(kind))
+                }
+            };
+            if !ok {
+                let message = format!(
+                    "profile `{}` needs `{name}`, which nothing gives",
+                    profile.id
+                );
+                soft(cx, options, at, Some(&format!("\"{name}\"")), message);
             }
         }
     }
@@ -156,6 +175,16 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
 
 /// Every row's derived text key is in the text.
 fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
+    for (id, profile) in content.improve.iter() {
+        for step in &profile.steps {
+            let key = format!("step.{}", step.id);
+            if !content.text.contains_key(&key) {
+                let quoted = format!("\"{}\"", step.id);
+                let at = &raws.improve[usize::from(id.0)].at;
+                cx.error(at, Some(&quoted), format!("no text `{key}`"));
+            }
+        }
+    }
     let mut need = |prefix: &str, rows: &mut dyn Iterator<Item = (&str, &Origin)>, suffix: &str| {
         for (id, at) in rows {
             let key = format!("{prefix}.{id}{suffix}");

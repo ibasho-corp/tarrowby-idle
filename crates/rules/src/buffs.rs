@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::body;
 use crate::content::Content;
-use crate::gear;
 use crate::sim::Sim;
 use crate::state::World;
 use crate::time::Hooks;
@@ -91,7 +90,7 @@ pub fn bed(content: &Content, world: &World) -> Option<Ql> {
     let owned = world.bank.instances.values();
     owned
         .filter(|i| content.items.get(i.item).tags.contains(&tag))
-        .map(|i| gear::effective_ql(content, i))
+        .map(|i| i.ql)
         .max()
 }
 

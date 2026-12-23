@@ -21,8 +21,6 @@ pub enum ToastKind {
     Level,
     /// Money gained or spent.
     Coins,
-    /// A tool broke.
-    Broke,
     /// A rare (or better) find.
     Rare,
     /// The work stopped by itself.
@@ -35,11 +33,10 @@ pub enum ToastKind {
 
 impl ToastKind {
     /// Every kind, in order.
-    pub const ALL: [ToastKind; 8] = [
+    pub const ALL: [ToastKind; 7] = [
         ToastKind::Got,
         ToastKind::Level,
         ToastKind::Coins,
-        ToastKind::Broke,
         ToastKind::Rare,
         ToastKind::Stopped,
         ToastKind::Refused,
@@ -122,10 +119,10 @@ pub struct ModalView {
 }
 
 impl AwayView {
-    /// The lists told on the left: what came in, went out, was fought and
-    /// broke. The others, what was learned, are on the right.
+    /// The lists told on the left: what came in, went out and was
+    /// fought. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 5] = ["got", "kills", "used", "eaten", "broke"];
+    const THINGS: [&'static str; 5] = ["restored", "got", "kills", "used", "eaten"];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
@@ -215,8 +212,9 @@ pub struct AwayView {
     pub summary: Vec<String>,
     /// What stands over the things, and over what was learned.
     pub heads: [String; 2],
-    /// The lists: skills, characteristics, items in and out, food eaten,
-    /// kills, tools broken (each only when it has a row).
+    /// The lists: things restored, items in and out, food eaten, kills,
+    /// skills, characteristics (each only when
+    /// it has a row).
     pub sections: Vec<AwaySection>,
 }
 
@@ -225,7 +223,7 @@ pub struct AwayView {
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AwaySection {
     /// Its id: `skills`, `chars`, `got`, `used`, `eaten`, `kills`,
-    /// `broke`.
+    /// `restored`.
     pub id: String,
     /// Its heading.
     pub title: String,

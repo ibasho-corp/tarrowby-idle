@@ -56,15 +56,16 @@ pub const TINY: &str = r#"(
         (id: "fell_{m}", over: ["birch", "oak"], skill: "woodcutting", kind: Gather, tab: "fell",
          time: "6s", min_time: "2.5s", difficulty: "{m.difficulty}", base_gain: "0.05",
          requires: [Skill("woodcutting", "{m.tier_req}")],
-         tool: (kind: "felling", need: Required, wear: "0.02"),
+         tool: (kind: "felling", need: Required),
          outputs: [(item: "log_{m}", count: (1, 1))], source_cap: "40",
          rarity: true),
         (id: "saw_plank_{m}", over: ["birch", "oak"], skill: "carpentry", kind: Make, tab: "saw",
          time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
-         tool: (kind: "saw", need: Required, wear: "0.01"),
+         tool: (kind: "saw", need: Required),
          inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (4, 4))]),
     ],
-    improve: [(id: "wood", steps: [Tool("saw"), Material("log")], margin: "10")],
+    improve: [(id: "wood", restore: "plank", steps: [
+        (id: "trim", uses: Tool("saw")), (id: "patch", uses: Material("log"))])],
     loot: [(id: "rat", rolls: 1, nothing: 50, entries: [(item: "log_birch", weight: 10)])],
     creatures: [
         (id: "large_rat", wounds_max: "20", attack: "4", defense: "3", swing: "2.4s",
@@ -92,21 +93,22 @@ pub const TINY: &str = r#"(
             fam_bonus: [("0", "0"), ("100", "5")],
             fam_speed: [("0", "1.0"), ("100", "0.9")],
             fam_floor: [("0", "0.6"), ("100", "0.8")],
-            wear_by_ql: [("0", "2.0"), ("100", "0.5")],
-            damage_penalty: [("0", "1.0"), ("100", "0")],
+            wear_every: "1m",
+            wear_share: "1%",
             parent_divisor: 10,
             tool_skill_divisor: 10,
             tool_skill_share: "50%",
             char_headroom: [("0", "1.0"), ("100", "0")],
             gain_cap: "1.0",
-            improve_difficulty: [("0", "0"), ("100", "100")],
-            improve_cap: [("0", "1"), ("100", "100")],
-            improve_step: [("0", "1"), ("100", "0.1")],
-            sweet_spot: (77, "23"),
-            sweet_mult: "2.0",
-            fail_damage: "0.5",
-            crit_fail: "1%",
-            crit_loss: "1",
+            upgrade_limit: [("0", "20"), ("100", "100")],
+            upgrade_difficulty: [("0", "0"), ("100", "100")],
+            upgrade_gain: [("0", "4"), ("100", "2")],
+            upgrade_room: [("0", "0.5"), ("10", "1")],
+            upgrade_help: [("-50", "0.5"), ("0", "1"), ("50", "1.5")],
+            clean_bonus: "1.5",
+            restore_by: "5",
+            restore_time: "6s",
+            upkeep_from: "1",
             offline_cap: "12h",
             price_by_ql: [("0", "0.1"), ("50", "1.0"), ("100", "4.0")],
             sell_ratio: "40%",
@@ -116,7 +118,7 @@ pub const TINY: &str = r#"(
             fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10, defense: "30",
             base_gain: "0.03", crit: "5%", crit_mult: "1.6",
             ql_damage: [("0", "0.5"), ("100", "1.5")], flee_at: "70", death: "1m",
-            death_damage: "10", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
+            death_wear: "10m", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
         )),
     ],
     text: {
@@ -132,9 +134,33 @@ pub const TINY: &str = r#"(
         "item.saw": "Saw", "item.saw.about": "Cuts logs to planks.",
         "action.fell_{m}": "Fell {M}", "action.saw_plank_{m}": "Saw {M} planks",
         "creature.large_rat": "Large rat", "area.edge": "The edge of the wood",
-        "shop.trader": "Trader",
+        "shop.trader": "Trader", "step.trim": "Trim", "step.patch": "Patch",
     },
 )"#;
+
+/// A file beside [`TINY`]: upgrading its saw (ticket 0220), and a crude one,
+/// which gets back to its best and no better (ticket 0231).
+pub const UPGRADE: &str = r#"(
+    items: [(id: "crude_saw", tags: ["tool"], weight: "1kg", value: "0", icon: "saw",
+             tool: (kind: "saw"), improve: ("plain", "carpentry"))],
+    improve: [(id: "plain", restore: "plank")],
+    shops: [(id: "giver", offers: [(give: Item(item: "crude_saw", ql: "5"), price: "0")])],
+    actions: [
+        (id: "improve_wood", skill: "carpentry", kind: Improve, tab: "saw", time: "16s",
+         min_time: "6s", difficulty: "0", base_gain: "0.06"),
+    ],
+    text: {
+        "shop.giver": "Giver",
+        "item.crude_saw": "Crude saw", "item.crude_saw.about": "Cuts badly.",
+        "action.improve_wood": "Improve wood",
+    },
+)"#;
+
+/// The tiny content with [`UPGRADE`], built.
+#[must_use]
+pub fn with_upgrade() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("upgrade.ron", UPGRADE)])
+}
 
 /// A second file beside [`TINY`]: a tool made of a part that doesn't stack
 /// (ticket 0211), a saw blade cut from planks and fitted to one.
@@ -145,7 +171,7 @@ pub const PARTS: &str = r#"(
     ],
     actions: [
         (id: "cut_saw_blade", skill: "carpentry", kind: Make, tab: "saw", time: "5s",
-         difficulty: "3", base_gain: "0.03", tool: (kind: "saw", need: Required, wear: "0.01"),
+         difficulty: "3", base_gain: "0.03", tool: (kind: "saw", need: Required),
          inputs: [Tag(tag: "plank", count: 2)], outputs: [(item: "saw_blade")]),
         (id: "fit_saw", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
          difficulty: "3", base_gain: "0.02",

@@ -4,7 +4,7 @@
 //! - **Toasts** at the right of the page's head: one per thing that happened, the same
 //!   thing again within [`MERGE_TICKS`] growing the toast already shown
 //!   (`+7 birch log, quality 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
-//!   for a rare find and a broken tool); at most [`MAX_TOASTS`] show, the
+//!   for a rare find); at most [`MAX_TOASTS`] show, the
 //!   next waiting for one to leave ([`MAX_WAITING`] at most). None shows
 //!   while [`Toasts::hold`] is on, under the away report. Each [`ToastKind`] can be turned off; the log
 //!   keeps every one.
@@ -27,6 +27,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
+use crate::pages::upgrade::stuff;
 use crate::pages::{action_icon, action_name, any_of, tool_name};
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
@@ -40,7 +41,7 @@ use super::state::UiState;
 pub const MERGE_TICKS: u32 = 60;
 /// How long a toast shows.
 pub const LIFE_TICKS: u32 = 180;
-/// How long a rare find's or a broken tool's toast shows.
+/// How long a rare find's toast shows, and one of gear nothing keeps up.
 pub const LONG_LIFE_TICKS: u32 = 600;
 /// The most toasts that show at once.
 pub const MAX_TOASTS: usize = 2;
@@ -80,8 +81,11 @@ pub enum Part {
     Learned(String),
     /// Money changed, in copper coins.
     Coins(i64),
-    /// A tool broke.
-    Broke(String),
+    /// A worn thing got quality back: its name and its quality now.
+    Restored(String, u32),
+    /// A thing in use is worn, and there is nothing to bring it back with:
+    /// its name, and what it takes.
+    CantRestore(String, String),
     /// A rare find: its tier (1 rare, 2 supreme, 3 fantastic) and item.
     Rare(u8, String),
     /// The work stopped by itself: why, in words.
@@ -101,7 +105,7 @@ impl Part {
         match self {
             Part::Coins(_) => "coins",
             Part::Rare(..) => "spark",
-            Part::Broke(_) => "skill.repairing",
+            Part::Restored(..) | Part::CantRestore(..) => "page.tools",
             Part::Stopped(_) | Part::MealOver(_) => "page.log",
             Part::Away(_) => "meter.rested",
             Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Refused(_) => {
@@ -121,13 +125,12 @@ impl Part {
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
-            Part::Got { .. } => ToastKind::Got,
+            Part::Got { .. } | Part::Restored(..) => ToastKind::Got,
             Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
             Part::Coins(_) => ToastKind::Coins,
-            Part::Broke(_) => ToastKind::Broke,
             Part::Rare(..) => ToastKind::Rare,
             Part::Stopped(_) | Part::MealOver(_) => ToastKind::Stopped,
-            Part::Refused(_) => ToastKind::Refused,
+            Part::Refused(_) | Part::CantRestore(..) => ToastKind::Refused,
             Part::Away(_) => ToastKind::Away,
         }
     }
@@ -135,7 +138,7 @@ impl Part {
     /// How long its toast shows.
     pub fn life(&self) -> u32 {
         match self {
-            Part::Rare(..) | Part::Broke(_) => LONG_LIFE_TICKS,
+            Part::Rare(..) | Part::CantRestore(..) => LONG_LIFE_TICKS,
             _ => LIFE_TICKS,
         }
     }
@@ -147,6 +150,7 @@ impl Part {
             (Part::Got { item, .. }, Part::Got { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_)) => true,
+            (Part::Restored(a, _), Part::Restored(b, _)) => a == b,
             _ => false,
         }
     }
@@ -171,6 +175,7 @@ impl Part {
             }
             (Part::Level { level, .. }, Part::Level { level: l, .. }) => *level = (*level).max(*l),
             (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
+            (Part::Restored(_, ql), Part::Restored(_, now)) => *ql = *now,
             _ => {}
         }
         true
@@ -197,8 +202,6 @@ pub struct Tally {
     pub levels: u64,
     /// Rare finds.
     pub rare: u64,
-    /// Tools broken.
-    pub broke: u64,
     /// Copper coins earned.
     pub earned: u64,
     /// Copper coins spent.
@@ -224,8 +227,9 @@ impl Tally {
             }
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
-            Part::Broke(_) => &mut self.broke,
             Part::Learned(_)
+            | Part::Restored(..)
+            | Part::CantRestore(..)
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::Refused(_)
@@ -242,10 +246,7 @@ pub const LOG_TABS: [(&str, &[ToastKind]); 5] = [
     ("gains", &[ToastKind::Got, ToastKind::Rare]),
     ("levels", &[ToastKind::Level]),
     ("coins", &[ToastKind::Coins]),
-    (
-        "trouble",
-        &[ToastKind::Broke, ToastKind::Stopped, ToastKind::Refused],
-    ),
+    ("trouble", &[ToastKind::Stopped, ToastKind::Refused]),
 ];
 
 /// A toast showing.
@@ -345,14 +346,17 @@ impl Toasts {
         } else {
             1
         };
-        for (n, line) in self.log.iter_mut().take(among).enumerate() {
-            if n > 0 && line.part.kind() != ToastKind::Got {
-                break;
-            }
-            if line.part.merge(part) {
-                line.at = now;
-                return;
-            }
+        let gain = part.kind() == ToastKind::Got;
+        let newest = self.log.iter_mut().take(among);
+        let mut joined = newest
+            .take_while(|line| !gain || line.part.kind() == ToastKind::Got)
+            .enumerate();
+        let joined = joined.find_map(|(n, line)| line.part.merge(part).then_some(n));
+        // It is the newest now.
+        if let Some(mut line) = joined.and_then(|n| self.log.remove(n)) {
+            line.at = now;
+            self.log.push_front(line);
+            return;
         }
         self.log.push_front(Entry {
             part: part.clone(),
@@ -557,7 +561,6 @@ pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
             count("log.tally.got", tally.got),
             count("log.tally.levels", tally.levels),
             count("log.tally.rare", tally.rare),
-            count("log.tally.broke", tally.broke),
             coins("log.tally.earned", tally.earned),
             coins("log.tally.spent", tally.spent),
         ],
@@ -589,6 +592,10 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Stopped {
                 why: StopReason::UntilMet,
             } if learned => None,
+            Event::Restored { item: id, ql, .. } => Some(Part::Restored(item(*id), ql.0)),
+            Event::CantRestore { item: id, tag } => {
+                Some(Part::CantRestore(item(*id), stuff(content, *tag, text)))
+            }
             Event::Learned { action } => Some(Part::Learned(action_name(
                 content.actions.get(*action),
                 text,
@@ -608,7 +615,6 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
                 level: *level,
             }),
             Event::Coins { delta } => Some(Part::Coins(*delta)),
-            Event::Broke { item: id } => Some(Part::Broke(item(*id))),
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
@@ -618,11 +624,12 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
             Event::Made { item, .. }
             | Event::Rarity { item, .. }
-            | Event::Broke { item }
+            | Event::Restored { item, .. }
+            | Event::CantRestore { item, .. }
             | Event::MealOver { item }
             // What it stopped for want of.
             | Event::Stopped {
-                why: StopReason::OutOfInputs(item) | StopReason::ToolBroke(item),
+                why: StopReason::OutOfInputs(item),
             } => Some(&content.items.get(*item).icon),
             Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
             _ => None,
@@ -681,7 +688,6 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
             let tool = tool_name(content, *kind, text);
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
         }
-        StopReason::ToolBroke(id) => ctx.text_with("stop.tool_broke", &[("item", &item(*id))]),
         StopReason::UntilMet => text.get("stop.until_met"),
         StopReason::BankFull => text.get("stop.bank_full"),
         StopReason::Died => text.get("stop.died"),
@@ -748,7 +754,12 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             };
             ctx.text_with(key, &[("coins", &coins)])
         }
-        Part::Broke(item) => ctx.text_with("toast.broke", &[("item", item)]),
+        Part::Restored(item, ql) => {
+            ctx.text_with("toast.restored", &[("item", item), ("ql", &fmt.ql(*ql))])
+        }
+        Part::CantRestore(item, what) => {
+            ctx.text_with("toast.cant_restore", &[("item", item), ("what", what)])
+        }
         Part::Rare(tier, item) => {
             let key = match tier {
                 3 => "toast.fabled",
@@ -811,16 +822,16 @@ mod tests {
         let mut toasts = Toasts::default();
         for level in 1..=9 {
             // check-text: not player text, test names
-            toasts.add(Part::Broke(format!("tool {level}")));
+            toasts.add(Part::Rare(1, format!("find {level}")));
         }
         assert_eq!((toasts.shown.len(), toasts.waiting.len()), (2, MAX_WAITING));
         // check-text: not player text, test names
-        assert_eq!(toasts.shown[0].part, Part::Broke("tool 1".to_owned()));
+        assert_eq!(toasts.shown[0].part, Part::Rare(1, "find 1".to_owned()));
         assert_eq!(toasts.log.len(), 9);
         // A long one makes room sooner while others wait.
         toasts.tick(LIFE_TICKS);
         // check-text: not player text, test names
-        assert_eq!(toasts.shown[1].part, Part::Broke("tool 7".to_owned()));
+        assert_eq!(toasts.shown[1].part, Part::Rare(1, "find 7".to_owned()));
         assert_eq!(toasts.waiting.len(), MAX_WAITING - 2);
         toasts.dismiss(0);
         assert_eq!(toasts.shown.len(), 2, "the next takes its place");
@@ -876,6 +887,27 @@ mod tests {
         toasts.dismiss(0);
         toasts.dismiss(3);
         assert_eq!(toasts.shown.len(), 0);
+    }
+
+    #[test]
+    fn the_log_keeps_the_newest_first() {
+        // check-text: not player text, test names
+        let name = |s: &str| s.to_owned();
+        let level = |level| Part::Level {
+            skill: name("Blacksmithing"),
+            level,
+        };
+        let knife = |ql| Part::Restored(name("knife"), ql);
+        let mut toasts = Toasts::default();
+        for part in [knife(2), level(9), knife(3), log(1, 0), knife(4)] {
+            toasts.add(part);
+            toasts.tick(10);
+        }
+        // The first is told of before the level; the last joins its line
+        // over the logs, and is the newest.
+        let parts: Vec<Part> = toasts.log.iter().map(|e| e.part.clone()).collect();
+        assert_eq!(parts, [knife(4), log(1, 0), level(9), knife(2)]);
+        assert!(toasts.log.iter().is_sorted_by(|a, b| a.at >= b.at));
     }
 
     #[test]

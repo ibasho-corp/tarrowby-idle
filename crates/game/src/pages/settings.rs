@@ -206,7 +206,6 @@ const fn kind_key(kind: ToastKind) -> &'static str {
         ToastKind::Got => "settings.toast.got",
         ToastKind::Level => "settings.toast.level",
         ToastKind::Coins => "settings.toast.coins",
-        ToastKind::Broke => "settings.toast.broke",
         ToastKind::Rare => "settings.toast.rare",
         ToastKind::Stopped => "settings.toast.stopped",
         ToastKind::Refused => "settings.toast.refused",

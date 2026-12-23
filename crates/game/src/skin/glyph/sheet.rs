@@ -8,8 +8,9 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::bank::press;
 use crate::pages::SkillRow;
-use crate::pages::sheet::{HeldView, SheetView, SkillDetail};
+use crate::pages::sheet::{HeldView, SheetView, SkillDetail, UPKEEP, UpkeepView};
 use crate::shell::layout::Region;
 use crate::skin::space::{BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, Tone, widget};
@@ -104,8 +105,10 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
     // Clear of the page's stitches.
     let r = Rect::new(r.x + S2, r.y, r.w - S3, r.h);
     let mut kit = Kit::new(skin, look, buf);
+    // Keeping gear up takes the foot of the list, not of the sheet beside it.
+    let under = FOOT;
     let line = kit.line_height(Face::Note);
-    let plan = plan(view, r.h - line - S1);
+    let plan = plan(view, r.h - under - line - S1);
     let whole = matches!(plan, Plan::Whole(_));
     let (list, sheet) = if whole { (r, None) } else { halves(r) };
     if let Some((detail, at)) = view.detail.as_ref().zip(sheet) {
@@ -117,7 +120,9 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
     if !whole {
         kit.text(Face::Note, &view.pick, end + S1, list.y, Ink::Tan);
     }
-    let r = Rect::new(list.x, list.y + line, list.w, list.h - line - S1);
+    let at = Rect::new(list.x, list.y + list.h - under, list.w, under - S2);
+    upkeep(&mut kit, &view.upkeep, at);
+    let r = Rect::new(list.x, list.y + line, list.w, list.h - under - line - S1);
     let mut item = 0;
     let step = match plan {
         Plan::Tiles => {
@@ -170,6 +175,22 @@ pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf:
     }
 }
 
+/// What keeping gear up takes at the list's foot.
+const FOOT: i32 = 56;
+
+/// Keeping gear up, over `r`: its switch, and beside it what that does.
+fn upkeep(kit: &mut Kit<'_>, view: &UpkeepView, r: PxRect) {
+    kit.rule(r.x, r.y, r.w);
+    let w = kit.button_width(&view.switch.label);
+    let at = Rect::new(r.x, r.y + GAP, w, BUTTON);
+    let look = press(&view.switch);
+    kit.button(&view.switch.label, at, look, (widget::BUTTON, UPKEEP));
+    let x = at.x + at.w + S3;
+    let y = kit.middle(Face::Note, at);
+    let note = kit.fitted(Face::Note, &view.note, r.x + r.w - x);
+    kit.text(Face::Note, &note, x, y, Ink::Tan);
+}
+
 /// The width of a picked skill's sheet.
 pub const SHEET_W: i32 = 332;
 
@@ -216,9 +237,11 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         kit.text(Face::Body, &name, line.x, at, Ink::Script);
         kit.quality_in(Face::Body, held.band, &held.ql, (from, at), Ink::Script);
         y += LINE;
-        let line = Rect::new(inside.x, y, inside.w, LINE);
-        kit.fact(&view.labels[1], &held.damage, line, Ink::Script);
-        y += LINE;
+        if let Some(best) = &held.best {
+            let right = inside.x + inside.w;
+            kit.text_right(Face::Note, best, right, y, Ink::ScriptDim);
+            y += LINE;
+        }
         let [wear, worn] = &view.wear;
         match held.in_hand {
             Some(true) => {
@@ -250,7 +273,8 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
 }
 
 /// What is still to begin, `skills` under `title`, in what `r` has left:
-/// low tiles, dim, as many as fit.
+/// low tiles, dim, as many as fit: three to a row, their padlocks left out,
+/// if two leave some out.
 pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
     let fit = (r.h - NAME_H - S1) / DIM_H;
     if skills.is_empty() || fit <= 0 {
@@ -258,18 +282,22 @@ pub fn to_come(kit: &mut Kit<'_>, title: &str, skills: &[SkillRow], r: PxRect) {
     }
     heading(kit, title, Rect::new(r.x, r.y, r.w, NAME_H));
     let top = r.y + NAME_H + S1;
-    for (n, skill) in (0..fit * 2).zip(skills) {
-        let at = cell(n, 2, DIM_H, (r.x, top), r.w);
+    let across = if rows(skills.len(), 2) > fit { 3 } else { 2 };
+    let lock = if across == 2 { 40 } else { S2 };
+    for (n, skill) in (0..fit * across).zip(skills) {
+        let at = cell(n, across, DIM_H, (r.x, top), r.w);
         let at = Rect::new(at.x, at.y, at.w, DIM_H - S2);
         kit.tag(at, false);
         let tray = Rect::new(at.x + S1, at.y + (at.h - 40) / 2, 40, 40);
         kit.item(&skill.icon.id, true, tray, Rim::Empty);
         let x = tray.x + 40 + GAP;
         // check-text: not a data name, the row's words
-        let name = kit.fitted(Face::Body, &skill.name, at.x + at.w - 40 - x);
+        let name = kit.fitted(Face::Body, &skill.name, at.x + at.w - lock - x);
         let y = kit.middle(Face::Body, at) - 1;
         kit.text(Face::Body, &name, x, y, Ink::Dim);
-        kit.padlock(at.x + at.w - 26, at.y + (at.h - 18) / 2, 1);
+        if across == 2 {
+            kit.padlock(at.x + at.w - 26, at.y + (at.h - 18) / 2, 1);
+        }
     }
 }
 

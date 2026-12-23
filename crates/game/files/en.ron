@@ -59,6 +59,7 @@
     "hint.vessel": "Click to cook in this",
     "hint.skill": "Click to read about this skill",
     "hint.rises": "Click to go to where you train it",
+    "hint.upkeep": "Click to turn this on or off",
     "hint.slot": "Click to select, right-click for options",
     "hint.offer": "Click to choose how many",
     "hint.fight": "Click to fight here",
@@ -77,6 +78,7 @@
     "menu.not_saved": "The game couldn't be saved",
     "shell.bank": "bank {used}/{slots}",
     "shell.stop": "Stop",
+    "shell.restoring": "Restoring {item}",
     "shell.idle": "Nothing running: pick something to do",
     "shell.dead": "Recovering",
     "shell.meter.rested": "rested",
@@ -88,6 +90,8 @@
 
     // The skill pages' cards and workbenches (`pages/`): numbers come
     // filled in as text, each from the action's plan.
+    // Of a worn thing, beside the quality it has now.
+    "pages.best": "best {ql}",
     "pages.ql_range": "Quality {lo}-{hi}",
     "pages.count_of": "{count} × {item}",
     "pages.per_hour": "{n}/h",
@@ -127,7 +131,6 @@
     "bench.source": "{held} in {room} · from {page}",
     "bench.room.bank": "bank",
     "bench.room.pantry": "pantry",
-    "bench.damage": "damage {damage}",
     // Over and under a long list of recipes (ticket 0412).
     "bench.search_hint": "search recipes",
     "bench.can_make": "Can make",
@@ -244,7 +247,8 @@
     "toast.learned": "New recipe: {dish}",
     "toast.coins_got": "+{coins}",
     "toast.coins_spent": "-{coins}",
-    "toast.broke": "Your {item} broke",
+    "toast.restored": "{item} is back to quality {ql}",
+    "toast.cant_restore": "Your {item} is worn, and you have no {what} to restore it",
     "toast.meal_over": "Meal over: {item}",
     "toast.rare": "A rare {item}!",
     "toast.masterwork": "A masterwork {item}!",
@@ -256,7 +260,6 @@
     "stop.out_of": "out of {item}",
     "stop.needs": "needs {item}",
     "stop.no_tool": "no {tool} to work with",
-    "stop.tool_broke": "the {item} broke",
     "stop.until_met": "finished the amount you set",
     "stop.bank_full": "the bank is full",
     "stop.died": "you died",
@@ -294,7 +297,6 @@
     "log.tally.got": "Items gained",
     "log.tally.levels": "Levels gained",
     "log.tally.rare": "Rare finds",
-    "log.tally.broke": "Tools broken",
     "log.tally.earned": "Earned",
     "log.tally.spent": "Spent",
 
@@ -330,18 +332,18 @@
     "away.learned": "Skills",
     "away.change": "{before} → {after}",
     "away.gained": "+{gained}",
+    "away.restored": "Worn, brought back",
     "away.ql": "Quality {ql}",
     "away.used": "used up",
     "away.eaten": "eaten",
     "away.killed": "killed",
-    "away.broke": "broke",
     "away.section.skills": "Skills",
     "away.section.chars": "Characteristics",
     "away.section.got": "Items in",
     "away.section.used": "Items out",
     "away.section.eaten": "Food eaten",
     "away.section.kills": "Kills",
-    "away.section.broke": "Tools broken",
+    "away.section.restored": "Restored",
 
     // The bank (ticket 0406): its search box, tabs, slots and the picked
     // slot's detail and item menu.
@@ -396,7 +398,7 @@
     "food.chance": "+{n} success",
     "bank.fact.quality": "Quality",
     "bank.fact.held": "You have",
-    "bank.fact.damage": "Damage",
+    "bank.fact.best": "Best quality",
     "bank.fact.material": "Made of",
     "bank.fact.trains": "Trains",
     "bank.fact.improve": "Improved by",
@@ -536,6 +538,9 @@
     "sheet.held": "You use",
     "sheet.held_none": "You have nothing that uses it",
     "sheet.rises": "Trained by",
+    "sheet.upkeep_on": "Keep my gear up as I work: on",
+    "sheet.upkeep_off": "Keep my gear up as I work: off",
+    "sheet.upkeep_how": "Restores worn gear with lumps, planks or stones",
     "sheet.wear": "Use in fights",
     "sheet.worn": "Used in fights",
 
@@ -567,7 +572,6 @@
     "settings.toast.got": "Items gained",
     "settings.toast.level": "Level ups",
     "settings.toast.coins": "Coins gained and spent",
-    "settings.toast.broke": "Broken tools",
     "settings.toast.rare": "Rare finds",
     "settings.toast.stopped": "When work stops",
     "settings.toast.refused": "Why something can't be done",

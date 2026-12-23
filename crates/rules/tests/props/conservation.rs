@@ -1,7 +1,7 @@
 //! Conservation (`docs/architecture.md` §14, tickets 0205 and 0406):
 //! whatever is worked, sold or bought, each item's units at the start plus
 //! those produced and bought equal those at the end plus those consumed
-//! (inputs used, tools broken) and sold.
+//! (inputs used) and sold.
 
 use std::collections::BTreeMap;
 
@@ -33,7 +33,6 @@ fn book(ledger: &mut BTreeMap<ItemId, i128>, events: &[Event]) {
             Event::Got { key, count, .. } => (key.item, i128::from(*count)),
             Event::Made { item, .. } => (*item, 1),
             Event::Used { key, count } => (key.item, -i128::from(*count)),
-            Event::Broke { item } => (*item, -1),
             Event::Sold { item, count, .. } => (*item, -i128::from(*count)),
             Event::Bought { item, count, .. } => (*item, i128::from(*count)),
             _ => continue,

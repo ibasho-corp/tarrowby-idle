@@ -9,8 +9,7 @@
 //!
 //! A slot is a tray: its rim is the item's rarity, and the pick a line of
 //! light round it, so one never hides the other; in it the icon, the count
-//! at its top right and the quality at its foot, a red line under it for
-//! damage; its top left corner turned down for what is new, a padlock for a
+//! at its top right and the quality at its foot; its top left corner turned down for what is new, a padlock for a
 //! lock.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
@@ -193,12 +192,6 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
     if !slot.count.is_empty() {
         kit.count(&slot.count, at.x + TRAY - 4, at.y + 4);
-    }
-    if let Some(damage) = slot.damage {
-        let whole = TRAY - S2;
-        let w = whole * i32::from(damage).min(100) / 100;
-        kit.fill(Rect::new(at.x + S1, at.y + 66, whole, 2), Ink::Shade);
-        kit.fill(Rect::new(at.x + S1, at.y + 66, w, 2), Ink::Danger);
     }
     if slot.has(SlotMark::Locked) {
         kit.padlock(at.x + 6, at.y + 28, 1);

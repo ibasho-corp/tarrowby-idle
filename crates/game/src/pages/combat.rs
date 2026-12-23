@@ -744,7 +744,7 @@ pub fn figure(sim: &Sim) -> String {
     id
 }
 
-/// The owned `instance` of effective quality `ql`, in a hand.
+/// The owned `instance` of quality `ql`, in a hand.
 fn in_hand(
     sim: &Sim,
     (instance, ql): (InstanceId, Ql),

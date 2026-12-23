@@ -138,7 +138,6 @@
     "skill.scythe": ('s', "iron"),
     "skill.sickle": ('s', "iron"),
     "skill.stone_chisel": ('s', "iron"),
-    "skill.repairing": ('r', "iron"),
 
     // The slice's stand-in content (ticket 0301): items, creatures, the area.
     "item.log": ('=', "bark"),
@@ -203,6 +202,7 @@
     "item.crude_buckler": ('◙', "ash"),
     "item.whetstone": ('◘', "ash"),
     "item.file": ('#', "iron"),
+    "item.crude_file": ('#', "ash"),
     "item.mallet": ('⊥', "bark"),
     "item.water_bucket": ('Ü', "ql_blue"),
     "item.raw_meat": ('%', "warning"),
@@ -1095,4 +1095,6 @@
     "prop.curl": ('~', "vellum"),
     "prop.nail": ('|', "iron"),
     "prop.anvil": ('T', "iron"),
+    "prop.tub": ('■', "bark"),
+    "prop.cloth": ('~', "parchment"),
 }
