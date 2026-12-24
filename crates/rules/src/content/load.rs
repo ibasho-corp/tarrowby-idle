@@ -15,9 +15,9 @@ use super::cx::{AllNames, Cx, Origin, Row, Source};
 use super::expand::{MatInfo, Mats, Template, expand_rows, fill, is_template};
 use super::kinds::{
     action::RawAction, area::RawArea, casket::RawCasket, char::RawChar, creature::RawCreature,
-    creature::RawPrefix, improve::RawImprove, item::RawItem, loot::RawLoot, material::RawMaterial,
-    page::RawGroup, page::RawPage, project::RawProject, shop::RawShop, skill::RawSkill,
-    track::RawTrack, tuning::RawTuning,
+    creature::RawPrefix, crop::RawCrop, improve::RawImprove, item::RawItem, loot::RawLoot,
+    material::RawMaterial, page::RawGroup, page::RawPage, project::RawProject, shop::RawShop,
+    skill::RawSkill, track::RawTrack, tuning::RawTuning,
 };
 use super::pack::{Pack, RawGone, RawRename};
 use super::scan::row_lines;
@@ -121,6 +121,7 @@ row_kinds! {
     shops: RawShop, "shop";
     projects: RawProject, "project";
     tracks: RawTrack, "track";
+    crops: RawCrop, "crop";
     caskets: RawCasket, "casket";
 }
 

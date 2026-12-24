@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use crate::body::BodyTuning;
 use crate::combat::{CombatTuning, RawCombat};
 use crate::content::cx::{Cx, Origin};
-use crate::farm::FarmTuning;
+use crate::farm::{FarmTuning, RawFarm};
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
 use crate::medicine::{MedicineTuning, RawMedicine};
 use crate::ranch::RanchTuning;
@@ -283,7 +283,7 @@ pub enum RawTuning {
     /// The faith part.
     Faith(FaithTuning),
     /// The farm part.
-    Farm(FarmTuning),
+    Farm(Box<RawFarm>),
     /// The ranch part.
     Ranch(RanchTuning),
     /// The start part.

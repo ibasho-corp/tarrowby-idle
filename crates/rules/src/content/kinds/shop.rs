@@ -80,6 +80,9 @@ pub struct Offer {
 pub struct RawShop {
     /// Its id.
     pub id: String,
+    /// Its place among the shops (smaller first, then by id).
+    #[serde(default)]
+    pub sort: u16,
     /// Its offers.
     pub offers: Vec<RawOffer>,
 }
@@ -89,6 +92,8 @@ pub struct RawShop {
 pub struct ShopDef {
     /// Its id.
     pub id: String,
+    /// Its place among the shops.
+    pub sort: u16,
     /// Its offers.
     pub offers: Vec<Offer>,
 }
@@ -115,6 +120,7 @@ pub fn resolve(raw: &RawShop, at: &Origin, cx: &mut Cx) -> ShopDef {
         .collect();
     ShopDef {
         id: raw.id.clone(),
+        sort: raw.sort,
         offers,
     }
 }

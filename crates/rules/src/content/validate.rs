@@ -136,6 +136,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             _ => None,
         }));
     }
+    had.extend(content.crops.iter().map(|(_, c)| c.item));
     had.extend(content.creatures.iter().filter_map(|(_, c)| c.corpse));
     let start = &content.tuning.start;
     had.extend(

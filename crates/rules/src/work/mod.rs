@@ -29,6 +29,7 @@ use crate::command::{Command, Holding};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::event::{Event, Sink, StopReason};
+use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::grove;
@@ -571,7 +572,7 @@ pub(crate) struct Once {
 ///    range, twice what stacks when `d[3]` hits the plan's `double`; then its
 ///    `extra` table's finds at the same quality, from `rng.loot`. A `Build`
 ///    of a project sets a piece of it instead, the grove's round does its job
-///    (`grove::work`), and an upgrade works on its
+///    (`grove::work`), so does a job on a plot (`farm::done`), and an upgrade works on its
 ///    item (`improve::apply`), a miss too.
 ///    An attempt at a rock face may uncover a vein, a search finds one
 ///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
@@ -629,7 +630,10 @@ pub(crate) fn once(
     // 5.
     spend(&content, world, &plan, (success, d[3]), sink);
     // 6.
-    let stop = if plan.upgrade.is_some() || restores {
+    let stop = if let Some(job) = plan.plot {
+        gave = success && farm::done(&content, world, &plan, (job, d), rare, sink);
+        None
+    } else if plan.upgrade.is_some() || restores {
         let stop = improve::apply(&content, world, &plan, (target, until), success, sink);
         if let (Some((tier, _)), Some(id), Some(up)) = (rare, target, plan.upgrade) {
             rarity::raise(&content, world, (id, up.limit), tier, sink);
@@ -702,7 +706,11 @@ fn rare_tier(
 ) -> Option<(Rarity, How)> {
     let def = content.actions.get(plan.action);
     let luck = luck.map(|draw| {
-        let chance = loot::job_chance(content, def, plan.chance);
+        // A job on a plot always has something to give.
+        let chance = match plan.plot {
+            Some(_) => plan.chance,
+            None => loot::job_chance(content, def, plan.chance),
+        };
         (rarity::tier(content, chance, draw), How::Luck)
     });
     let passed = x.and_then(|x| Some((pass::roll(plan.rare.passes, x)?, How::Passed)));
@@ -935,7 +943,16 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         action = butchery::best(sim).unwrap_or(action);
     }
     fires::stoke(sim, content.actions.get(action), sink);
-    let Ok(plan) = sim.plan_job((action, target, until), &rare) else {
+    let mut plan = sim.plan_job((action, target, until), &rare);
+    if until == Until::Due
+        && plan.as_ref().is_ok_and(|p| !p.missing.is_empty())
+        && let Some(other) = farm::turn(sim, action)
+    {
+        // A round of the fields goes on in the garden, and back.
+        action = other;
+        plan = sim.plan_job((action, target, until), &rare);
+    }
+    let Ok(plan) = plan else {
         return halt(
             sim,
             StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),

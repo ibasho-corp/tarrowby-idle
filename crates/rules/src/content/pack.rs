@@ -128,4 +128,6 @@ pub enum RenameKind {
     Project,
     /// A track.
     Track,
+    /// A crop.
+    Crop,
 }

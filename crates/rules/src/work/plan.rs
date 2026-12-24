@@ -11,6 +11,7 @@ use crate::body;
 use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
+use crate::farm;
 use crate::gear;
 use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
@@ -71,6 +72,8 @@ pub struct Plan {
     pub upgrade: Option<UpgradePlan>,
     /// What this attempt brings back, when its item is worn.
     pub restore: Option<RestorePlan>,
+    /// The job on a plot this attempt is.
+    pub plot: Option<farm::Job>,
     /// The effective skill's parts, for the breakdown.
     pub parts: Parts,
     /// The tool's quality (0 without one).
@@ -160,6 +163,14 @@ impl Sim {
         self.plan_job((action, None, Until::Due), rare)
     }
 
+    /// The plan of the next job of a round, by the system whose work it is.
+    fn round(&self, action: ActionId, def: &ActionDef, until: Until) -> Option<Plan> {
+        if farm::plans(&self.content, action) {
+            return Some(farm::plan(self, action, def, until));
+        }
+        grove::tends(&self.content, def).then(|| grove::plan(self, action, def))
+    }
+
     /// Every plan there is.
     pub(crate) fn plan_job(
         &self,
@@ -173,12 +184,12 @@ impl Sim {
         let world = &self.world;
         let core = &content.tuning.core;
         let def = content.actions.get(action);
+        if let Some(plan) = self.round(action, def, until) {
+            return Ok(plan);
+        }
         match def.kind {
             ActionKind::Improve => {
                 return Ok(improve::plan(self, action, def, target, until));
-            }
-            ActionKind::Tend if grove::tends(content, def) => {
-                return Ok(grove::plan(self, action, def));
             }
             // Its system's ticket.
             ActionKind::Enchant => return Err(Refusal::NotYet),
@@ -355,6 +366,7 @@ pub(crate) fn attempt(
         missing: Vec::new(),
         upgrade: None,
         restore: None,
+        plot: None,
         parts,
         tool_ql: hand.map_or(Ql::ZERO, |t| t.ql),
         tool_skill: hand.and_then(|t| t.skill),

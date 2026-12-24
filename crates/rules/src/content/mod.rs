@@ -125,7 +125,7 @@ pub struct Content {
     pub tracks: Table<TrackId, TrackDef>,
     /// Treasure caskets.
     pub caskets: Table<CasketId, CasketDef>,
-    /// Crops (their ticket fills them).
+    /// Crops.
     pub crops: Table<CropId, CropDef>,
     /// Animal species (their ticket fills them).
     pub species: Table<SpeciesId, SpeciesDef>,
@@ -230,6 +230,7 @@ impl Content {
             tracks: table(&raws.tracks, &mut cx, |r, _, _| TrackDef {
                 id: r.id.clone(),
             }),
+            crops: table(&raws.crops, &mut cx, kinds::crop::resolve),
             caskets: table(&raws.caskets, &mut cx, kinds::casket::resolve),
             text,
             fingerprint: fingerprint(files),
@@ -308,7 +309,9 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
                 tuning.combat = crate::combat::resolve_tuning(raw, &row.at, cx);
             }
             RawTuning::Faith(t) => tuning.faith = t.clone(),
-            RawTuning::Farm(t) => tuning.farm = t.clone(),
+            RawTuning::Farm(raw) => {
+                tuning.farm = crate::farm::resolve_tuning(raw, &row.at, cx);
+            }
             RawTuning::Ranch(t) => tuning.ranch = t.clone(),
             RawTuning::Fires(t) => tuning.fires = t.clone(),
             RawTuning::Medicine(raw) => {
@@ -360,6 +363,7 @@ fn renames(rows: &[Row<pack::RawRename>], cx: &mut Cx) -> Renames {
             RenameKind::Area => n.areas.get(id).is_some(),
             RenameKind::Project => n.projects.get(id).is_some(),
             RenameKind::Track => n.tracks.get(id).is_some(),
+            RenameKind::Crop => n.crops.get(id).is_some(),
         };
         let (to_exists, from_exists) = (has(&r.to), has(&r.from));
         if !to_exists {

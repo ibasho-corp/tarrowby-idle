@@ -395,6 +395,84 @@ pub fn with_kitchen() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("kitchen.ron", KITCHEN)])
 }
 
+/// A file beside [`TINY`]: a farm (ticket 0350) of three fields and one bed,
+/// with two crops of a family and one of another, a fibre the bank keeps, and
+/// two garden plants, one of them grown from a sapling.
+pub const FARM: &str = r#"(
+    pages: [(id: "farm", group: "gathering", layout: Plots, hosts: ["farming"],
+             icon: "page_farm", sort: 30,
+             tabs: [(id: "fields", skills: ["farming"]), (id: "garden", skills: ["farming"])])],
+    skills: [
+        (id: "farming", kind: Main, chars: [("might", "1%")], page: "farm", icon: "skill_farming"),
+    ],
+    items: [
+        (id: "oats", stack: true, weight: "1kg", value: "1c", icon: "oats", food: (lasts: "9m", carbs: "9%")),
+        (id: "rye", stack: true, weight: "1kg", value: "1c", icon: "rye", food: (lasts: "9m", carbs: "9%")),
+        (id: "bean", stack: true, weight: "1kg", value: "2c", icon: "bean", food: (lasts: "9m", carbs: "9%")),
+        (id: "flax", stack: true, weight: "1kg", value: "2c", icon: "flax"),
+        (id: "mint", stack: true, weight: "1kg", value: "1c", icon: "mint", food: (lasts: "9m", carbs: "9%")),
+        (id: "lemon", stack: true, weight: "1kg", value: "9c", icon: "lemon", food: (lasts: "9m", carbs: "9%")),
+        (id: "sapling", stack: true, weight: "1kg", value: "9c", icon: "sapling"),
+        (id: "dung", stack: true, tags: ["compost"], weight: "1kg", value: "1c", icon: "dung"),
+        (id: "shard", stack: true, weight: "1kg", value: "1c", icon: "shard"),
+        (id: "rake", tags: ["tool"], weight: "1kg", value: "9c", icon: "rake", tool: (kind: "rake")),
+        (id: "scythe", tags: ["tool"], weight: "1kg", value: "9c", icon: "scythe", tool: (kind: "scythe")),
+    ],
+    loot: [(id: "field_finds", rolls: 1, nothing: 9, entries: [(item: "shard", weight: 1)])],
+    crops: [
+        (id: "oats", level: "1", grow: "1h", care: 3, seed: 4, gives: (40, 60), family: "grain", tool: "scythe"),
+        (id: "rye", level: "20", grow: "2h", care: 1, seed: 4, gives: (40, 60), family: "grain", tool: "scythe"),
+        (id: "bean", level: "1", grow: "30m", care: 1, seed: 2, gives: (10, 20), family: "bean"),
+        (id: "flax", level: "1", grow: "45m", care: 2, seed: 2, gives: (10, 20), family: "fibre"),
+        (id: "mint", level: "1", grow: "40m", care: 2, seed: 2, gives: (20, 20), garden: true),
+        (id: "citrus", level: "1", grow: "3h", care: 1, seed: 1, gives: (20, 30), garden: true,
+         item: "lemon", plant: "sapling"),
+    ],
+    actions: [
+        (id: "work_fields", skill: "farming", kind: Tend, tab: "fields", time: "8s", min_time: "3s",
+         difficulty: "1", base_gain: "0.035", fail_gain: "0.5", fail_consumes: "0%",
+         requires: [Skill("woodcutting", "1")], tool: (kind: "rake", need: Helps),
+         extra: "field_finds", ql_spread: ("80%", "100%")),
+        (id: "work_garden", skill: "farming", kind: Tend, tab: "garden", time: "8s", min_time: "3s",
+         difficulty: "1", base_gain: "0.035", fail_gain: "0.5", fail_consumes: "0%",
+         requires: [Skill("woodcutting", "1")], ql_spread: ("80%", "100%")),
+    ],
+    shops: [(id: "seeds", offers: [
+        (give: Item(item: "oats", ql: "20"), price: "2c"), (give: Item(item: "rye", ql: "20"), price: "2c"),
+        (give: Item(item: "bean", ql: "20"), price: "2c"), (give: Item(item: "flax", ql: "20"), price: "2c"),
+        (give: Item(item: "mint", ql: "20"), price: "2c"), (give: Item(item: "sapling", ql: "20"), price: "2c"),
+        (give: Item(item: "dung", ql: "20"), price: "2c"), (give: Item(item: "rake", ql: "20"), price: "2c"),
+        (give: Item(item: "scythe", ql: "20"), price: "2c"),
+    ])],
+    tuning: [Farm((
+        fields: (work: "work_fields", start: 3, more: [
+            (level: "10", coins: "2s", inputs: [Tag(tag: "plank", count: 6), Item(item: "shard", count: 2)]),
+            (level: "20", coins: "5s"),
+        ]),
+        beds: (work: "work_garden", start: 1, more: [(level: "5", coins: "1s")]),
+        soil: "10", soil_gain: [("0", "0.24"), ("20", "0.10"), ("40", "0.04"), ("100", "0.003")],
+        soil_care: "6", compost: ("compost", "3"),
+        care_more: "10%", care_ql: "2", soil_more: "0.5%", turned: "15%", young: "50%", older: ("10%", 10),
+        harder: "2", crop_gain: "0.1", crop_gain_hour: "0.024",
+    ))],
+    text: {
+        "page.farm": "Farm", "skill.farming": "Farming",
+        "item.oats": "Oats", "item.oats.about": "Oats.", "item.rye": "Rye", "item.rye.about": "Rye.",
+        "item.bean": "Beans", "item.bean.about": "Beans.", "item.flax": "Flax", "item.flax.about": "Flax.",
+        "item.mint": "Mint", "item.mint.about": "Mint.", "item.lemon": "Lemon", "item.lemon.about": "A lemon.",
+        "item.sapling": "Sapling", "item.sapling.about": "A young tree.", "item.dung": "Dung", "item.dung.about": "Dung.",
+        "item.shard": "Shard", "item.shard.about": "A shard.", "item.rake": "Rake", "item.rake.about": "A rake.",
+        "item.scythe": "Scythe", "item.scythe.about": "A scythe.",
+        "action.work_fields": "Work the fields", "action.work_garden": "Work the garden", "shop.seeds": "Seeds",
+    },
+)"#;
+
+/// The tiny content with [`FARM`], built.
+#[must_use]
+pub fn with_farm() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("farm.ron", FARM)])
+}
+
 /// A file beside [`TINY`]: a second place with corpses to butcher and a
 /// great beast (tickets 0330 and 0331). The hare has a price as the private
 /// files still write it, which does nothing.

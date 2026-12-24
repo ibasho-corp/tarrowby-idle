@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **78 skills** (129 until ticket 0222, 84 until 0390 to 0393) plus **7 characteristics**, all
+- **77 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -112,7 +112,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-78 of them, most rise passively alongside others, and the steps that
+77 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -193,7 +193,6 @@ branches. Every other skill has work that trains it.
 | Tailoring | Cloth tailoring, Leatherworking |
 | Alchemy | Healing |
 | Cooking | Hot food, Baking, Beverages, Dairy, Milling |
-| Farming | Gardening |
 | Livestock | Milking, Taming |
 | Devotion | Prayer, Channeling |
 | Fighting | Onslaught, Footwork, Guard |
@@ -243,6 +242,7 @@ one a player would name:
 | Dyes and salves, Remedies | **Alchemy**: "maybe just alchemy" |
 | First aid | **Healing**: "combine to Healing" |
 | Bowyery, Fletching | **Bowcraft**: "Combine them" |
+| Gardening | **Farming**, on a tab of its own (ticket 0350, the agent's default) |
 
 An old save keeps the higher of two levels that became one. Things that are no
 more are paid for, with a line in the log.
@@ -327,7 +327,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 78 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 77 skills fit on **30 pages
 in 8 groups**. A page appears once one of its skills has an unlocked action.
 
 **What opens is told of** (ticket 0392): a skill or a page that can be worked for
@@ -345,7 +345,7 @@ padlock ("Opens at Carpentry 8").
 | Refining | Firemaking, Masonry (+ Stone cutting), Pottery |
 | Crafting | Carpentry (+ Joinery, Boatbuilding), Bowcraft, Smithing (Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing), Tailoring (Cloth, Leather), Alchemy (+ Healing) |
 | Kitchen | Cooking (Hot food, Baking, Beverages, Dairy, Milling), Butchery |
-| Husbandry | Farming (+ Gardening), Ranch (Livestock, Milking, Taming) |
+| Husbandry | Farming, Ranch (Livestock, Milking, Taming) |
 | Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
 | Character | Character (characteristics, the skill tree, Talents), Tools (tool skills), **Storytelling** |

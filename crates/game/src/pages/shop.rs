@@ -115,6 +115,9 @@ pub struct ShopView {
     pub tabs: Vec<ShopTab>,
     /// The shop shown.
     pub tab: u8,
+    /// Its dense id, for its command (not shown).
+    #[serde(skip)]
+    pub shop: u16,
     /// The words of the shop shown.
     pub about: String,
     /// What an item's quality is called.
@@ -125,6 +128,17 @@ pub struct ShopView {
     pub coins: String,
     /// The open picker.
     pub pick: Option<QuantityPick>,
+}
+
+/// The shops that sell the player something yet, in the order of their tabs.
+fn order(sim: &Sim) -> Vec<ShopId> {
+    let mut all: Vec<ShopId> = sim.content.shops.names.ids().collect();
+    all.retain(|&shop| {
+        let mut offers = sim.content.shops.get(shop).offers.iter();
+        offers.any(|offer| sim.first_unmet(&offer.requires).is_none())
+    });
+    all.sort_by_key(|&shop| (sim.content.shops.get(shop).sort, shop));
+    all
 }
 
 /// A multiplier in words: its whole part and up to four decimals,
@@ -338,21 +352,20 @@ fn picker(
 // check-text: not a data name, the view's words in the player's language
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     let content = &sim.content;
-    let shops = content.shops.len();
-    let tab = ui
-        .tab()
-        .min(u8::try_from(shops.saturating_sub(1)).unwrap_or(0));
-    let shop = ShopId(u16::from(tab));
-    let tabs = content
-        .shops
+    let shops = order(sim);
+    let last = shops.len().saturating_sub(1);
+    let tab = ui.tab().min(u8::try_from(last).unwrap_or(0));
+    let shop = shops.get(usize::from(tab)).copied().unwrap_or(ShopId(0));
+    let tabs = shops
         .iter()
-        .map(|(_, s)| ShopTab {
+        .map(|&s| content.shops.get(s))
+        .map(|s| ShopTab {
             id: s.id.clone(),
             label: text.get(&format!("shop.{}", s.id)),
         })
         .collect();
     let ctx = text.ctx();
-    let defs: &[Offer] = if shops == 0 {
+    let defs: &[Offer] = if shops.is_empty() {
         &[]
     } else {
         &content.shops.get(shop).offers
@@ -397,6 +410,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     ShopView {
         tabs,
         tab,
+        shop: shop.0,
         about: if slots {
             text.get("shop.about")
         } else {
@@ -421,7 +435,7 @@ fn press(view: &ShopView, ui: &mut UiState, at: u8) -> Vec<Intent> {
     let count = match at {
         BUY => {
             ui.shop.pick = None;
-            let shop = ShopId(u16::from(view.tab));
+            let shop = ShopId(view.shop);
             return vec![Intent::Run(Command::Shop(ShopCmd::Buy {
                 shop,
                 offer: pick.offer,
