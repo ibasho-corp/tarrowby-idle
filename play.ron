@@ -388,6 +388,28 @@
                 Is("/scene/data/page/Homestead/detail/loads/rooms/0/button/label", "Take out"),
             ],
         ),
+        // Ticket 0392: Forestry is told of once the first birches are down; its
+        // tab and Woodcutting's row in the menu say so until it is looked at.
+        (
+            name: "a skill beside the first one is told of",
+            steps: [act("Confirm"), debug("click_card_0"), wait(33.0), wait(7.0)],
+            expect: [
+                Is("/scene/data/page/Cards/tabs/1/id", "woodland"),
+                Is("/scene/data/page/Cards/tabs/1/mark", "New"),
+                Is("/scene/data/sidebar/rows/4/id", "woodcutting"),
+                Is("/scene/data/sidebar/rows/4/mark", "New"),
+            ],
+        ),
+        // Ticket 0392: a tab that waits for another trade is there, and says
+        // what opens it.
+        (
+            name: "a closed tab says what opens it",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Workbench/tabs/1/id", "joinery"),
+                Is("/scene/data/page/Workbench/tabs/1/closed", "Opens at Carpentry 8"),
+            ],
+        ),
         // Ticket 0408: the header's Menu button opens the game's menu, and
         // no key does anything in the world.
         (

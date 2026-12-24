@@ -25,7 +25,7 @@ pub type Own = std::sync::Arc<rules::Content>;
 /// Reads the content from the game's files ([`crate::content_files`]):
 /// every problem of every content file, or the content.
 pub fn own(bundle: &Bundle) -> Result<Own, Vec<ContentError>> {
-    crate::content_files::build(bundle).map(std::sync::Arc::new)
+    crate::content_files::build_once(bundle).map(std::sync::Arc::new)
 }
 
 /// The title's line that says how to play: none, with no stage.

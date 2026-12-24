@@ -1,0 +1,23 @@
+// Skills that are part of another now (tickets 0390 to 0393): an old save's
+// level goes to that one, if it is the higher. `was.<id>` is what each was
+// called.
+(renames: [
+    (kind: Skill, from: "charcoal_burning", to: "firemaking"),
+    (kind: Skill, from: "ropemaking", to: "cloth_tailoring"),
+    (kind: Skill, from: "remedies", to: "alchemy"),
+    (kind: Skill, from: "dyes_and_salves", to: "alchemy"),
+    (kind: Skill, from: "first_aid", to: "healing"),
+    (kind: Skill, from: "metallurgy", to: "smithing"),
+    (kind: Skill, from: "bowyery", to: "bowcraft"),
+    (kind: Skill, from: "fletching", to: "bowcraft"),
+],
+ text: {
+    "was.charcoal_burning": "Charcoal burning",
+    "was.ropemaking": "Ropemaking",
+    "was.remedies": "Remedies",
+    "was.dyes_and_salves": "Dyes and salves",
+    "was.first_aid": "First aid",
+    "was.metallurgy": "Metallurgy",
+    "was.bowyery": "Bowyery",
+    "was.fletching": "Fletching",
+})

@@ -10,7 +10,7 @@ blocks: `00xx` design, `01xx` process, `02xx` rules and simulation, `03xx` conte
 `04xx` screens and UI, `05xx` art and audio, `06xx` balance and bots, `07xx` tools, `08xx`
 release).
 
-Ticket 0222 (2026-12-22) cut and merged the skills: 85 instead of 129 (84 since 0231), on 31 pages. The content packs
+Ticket 0222 (2026-12-22) cut and merged the skills: 85 instead of 129 (84 since 0231, 78 since 0393), on 30 pages. The content packs
 below are written for the new list; what a done ticket says it built is left as it was.
 
 Rules for every ticket: one ticket = one branch = one PR unless a PR below groups two; PR ≤ ~3,500

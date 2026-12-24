@@ -64,6 +64,10 @@ pub struct SidebarRow {
     /// A page: something on it is done and waits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ready: bool,
+    /// The word that says something on it is new, until it is looked at; else
+    /// nothing.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
 }
 
 /// A characteristics' set at the sidebar's foot.

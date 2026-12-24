@@ -44,6 +44,7 @@ pub use migrate::migrate;
 use crate::content::Content;
 use crate::sim::Sim;
 use crate::state::World;
+use crate::units::Coins;
 
 /// The save format's version: it rises when a saved shape or meaning
 /// changes, including `ORDER` and the draw counts. A new field with
@@ -74,6 +75,10 @@ pub struct SaveFile {
     /// of its DTO: kept, so a content rollback restores them.
     #[serde(default)]
     pub orphans: BTreeMap<String, String>,
+    /// What the player was told is open, and what of it they looked at: the
+    /// game's own words too.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub opened: String,
     /// Where the game's guide stood: the game's own words, which the rules
     /// don't read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -98,6 +103,7 @@ impl SaveFile {
             hash: hash_of(&world),
             world,
             orphans: meta.orphans.clone(),
+            opened: meta.opened.clone(),
             guide: meta.guide.clone(),
         }
     }
@@ -176,6 +182,8 @@ pub struct SaveMeta {
     pub newest_wall_ms: u64,
     /// Rows this content doesn't know, written back by the next save.
     pub orphans: BTreeMap<String, String>,
+    /// What was told of as open, in the game's own words.
+    pub opened: String,
     /// Where the game's guide stands, in the game's own words.
     pub guide: String,
 }
@@ -185,6 +193,12 @@ pub struct SaveMeta {
 pub struct LoadNotes {
     /// The keys of the orphans kept (`"stack:log_ash:common:0"`).
     pub orphaned: Vec<String>,
+    /// Skills this build has no more, with what was learned in each: its old
+    /// id, and the skill it is part of now.
+    pub joined: Vec<(String, String)>,
+    /// Items this build has no more, which were paid for: the old id, how
+    /// many, and the coins.
+    pub gone: Vec<(String, u64, Coins)>,
     /// Old ids mapped to new ones by the content's renames.
     pub renamed: Vec<(String, String)>,
     /// The saved world doesn't match its hash: the text was edited.
@@ -262,6 +276,7 @@ pub fn from_text_made(
         saved_at_ms: file.saved_at_ms,
         newest_wall_ms: file.newest_wall_ms,
         orphans,
+        opened: file.opened,
         guide: file.guide,
     };
     Ok((Sim { content, world }, meta, notes))

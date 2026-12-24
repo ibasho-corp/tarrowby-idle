@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **84 skills** (129 until ticket 0222; 85 until 0231 took Repairing away) plus **7 characteristics**, all
+- **78 skills** (129 until ticket 0222, 84 until 0390 to 0393) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -112,7 +112,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-84 of them, most rise passively alongside others, and the steps that
+78 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -177,7 +177,7 @@ Every skill has at most one parent. A child's gain also gives its parent
 parent). The parent then helps every child through effective skill (+ parent
 ÷ 10).
 
-A family is one kind of work and its branches. Cooking, Tailoring, Remedies,
+A family is one kind of work and its branches. Cooking, Tailoring,
 Devotion and Thievery have no work of their own: they rise through their
 branches. Every other skill has work that trains it.
 
@@ -187,14 +187,11 @@ branches. Every other skill has work that trains it.
 | Mining | Prospecting |
 | Foraging | Herb picking |
 | Archaeology | Restoration |
-| Firemaking | Charcoal burning |
 | Masonry | Stone cutting |
 | Carpentry | Joinery, Boatbuilding |
-| Bowyery | Fletching |
-| Smithing | Blacksmithing, Weaponsmithing, Armoursmithing, Locksmithing |
-| Metallurgy | Jewelry making |
+| Smithing | Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing |
 | Tailoring | Cloth tailoring, Leatherworking |
-| Remedies | Dyes and salves, Healing, First aid |
+| Alchemy | Healing |
 | Cooking | Hot food, Baking, Beverages, Dairy, Milling |
 | Farming | Gardening |
 | Livestock | Milking, Taming |
@@ -205,7 +202,7 @@ branches. Every other skill has work that trains it.
 | Thievery | Lockpicking, Stealing, Traps |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Climbing,
-Tracking, Mapmaking, **Roadbuilding**, Pottery, Ropemaking,
+Tracking, Mapmaking, **Roadbuilding**, Firemaking, Pottery, Bowcraft,
 Meditation, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
 Hunting**, **Storytelling** and the tools' skills (Hammer, Pickaxe,
 Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
@@ -234,6 +231,21 @@ Only the skills are merged: a longsword and a shortsword are still two
 swords, trained as one skill. The agent took two more away with the shape of
 the tree, *Nature* and *Tools*: they had no work of their own and were only
 parents (11 and 9 children).
+
+**Joined later** (Nick, 2026-12-23, tickets 0390 to 0393), so that every skill is
+one a player would name:
+
+| Skill | Now |
+|---|---|
+| Charcoal burning | **Firemaking**: "one of those useless flavor skills we should discard like yoyoing" |
+| Ropemaking | **Cloth tailoring**: string, cord, rope and the net bag. The brooms, mats and nets went |
+| Metallurgy | **Smithing**: "part of generic smithing skill or whatever the process for turning iron ore to lump is" |
+| Dyes and salves, Remedies | **Alchemy**: "maybe just alchemy" |
+| First aid | **Healing**: "combine to Healing" |
+| Bowyery, Fletching | **Bowcraft**: "Combine them" |
+
+An old save keeps the higher of two levels that became one. Things that are no
+more are paid for, with a line in the log.
 
 ### 5.2 The three new skills
 
@@ -315,14 +327,23 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 84 skills fit on **31 pages
+Child skills are **tabs on their host page**, so 78 skills fit on **30 pages
 in 8 groups**. A page appears once one of its skills has an unlocked action.
+
+**What opens is told of** (ticket 0392): a skill or a page that can be worked for
+the first time is news, once. A notice says what it is and where, and a click on
+it goes there; the log and the away report have a line; its row in the menu and
+its tab say New until the player looks. Several at once are one notice. What a
+new world has open is no news, but a skill beside a page's first one, such as
+Forestry, is told of after six jobs on that page, once the guide has moved on.
+What is closed says what opens it: on the skill tree, and on a tab with a
+padlock ("Opens at Carpentry 8").
 
 | Group | Pages |
 |---|---|
 | Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging (+ Herb picking), Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking), **Roadbuilding** |
-| Refining | Firemaking (+ Charcoal burning), Masonry (+ Stone cutting), Pottery, Ropemaking |
-| Crafting | Carpentry (+ Joinery, Boatbuilding), Bowcraft (Bowyery, Fletching), Smithing (Smithing and Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing), Tailoring (Cloth, Leather), Apothecary (Remedies, Dyes and salves, Healing, First aid) |
+| Refining | Firemaking, Masonry (+ Stone cutting), Pottery |
+| Crafting | Carpentry (+ Joinery, Boatbuilding), Bowcraft, Smithing (Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing), Tailoring (Cloth, Leather), Alchemy (+ Healing) |
 | Kitchen | Cooking (Hot food, Baking, Beverages, Dairy, Milling), Butchery |
 | Husbandry | Farming (+ Gardening), Ranch (Livestock, Milking, Taming) |
 | Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |

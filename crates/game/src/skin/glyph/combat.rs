@@ -99,11 +99,7 @@ pub fn paint(
     };
     let mut kit = Kit::new(skin, look, buf);
     let list = left.px();
-    let named = view
-        .tabs
-        .iter()
-        .map(|tab| (tab.label.as_str(), tab.current));
-    kit.tabs(named, (list.x, list.y - 6), list.x + list.w);
+    kit.tabs(&view.tabs, (list.x, list.y - 6), list.x + list.w);
     let top = list.y + if view.tabs.is_empty() { 0 } else { TAB };
     path(&mut kit, &view.path, Rect::new(list.x, top, list.w, PLACE));
     let top = top + PLACE + S2;

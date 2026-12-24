@@ -22,6 +22,7 @@ use crate::view::HoverRef;
 use super::finds::Finds;
 use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
+use super::news::News;
 use super::scroll::Grab;
 use super::toasts::Toasts;
 
@@ -60,6 +61,8 @@ pub struct UiState {
     pub toasts: Toasts,
     /// What was found rare and not looked at yet.
     pub finds: Finds,
+    /// What opened, and what of it was not looked at yet.
+    pub news: News,
     /// The first steps' guide.
     pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
@@ -123,6 +126,7 @@ impl UiState {
             modal_age: 0,
             toasts: Toasts::default(),
             finds: Finds::default(),
+            news: News::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
             pantry: BankUi::default(),

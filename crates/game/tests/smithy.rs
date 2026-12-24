@@ -18,7 +18,7 @@ use shuyi::core::made::{ContentHash, Made};
 
 /// The trades that came with the tickets, and where their ladder ends.
 const TRADES: [(&str, u32); 5] = [
-    ("metallurgy", 80),
+    ("smithing", 80),
     ("weaponsmithing", 90),
     ("armoursmithing", 90),
     ("jewelry_making", 90),
@@ -148,7 +148,10 @@ fn what_is_made_is_worth_more_than_what_it_takes() {
     let value = |item: ItemId| content.items.get(item).value.0;
     for (trade, _) in TRADES {
         let (skill, _) = there(content.skills.find(trade));
-        for (_, def) in content.actions.iter().filter(|(_, d)| d.skill == skill) {
+        let ours = content.actions.iter().filter(|(_, d)| d.skill == skill);
+        // Melting ore is the game's own, from before the trades.
+        let ours = ours.filter(|(_, d)| !d.id.starts_with("smelt_"));
+        for (_, def) in ours {
             let cost: u64 = def
                 .inputs
                 .iter()

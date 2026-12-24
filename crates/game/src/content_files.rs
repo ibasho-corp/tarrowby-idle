@@ -10,6 +10,7 @@
 //! action) into errors.
 
 use std::borrow::Cow;
+use std::sync::{Mutex, PoisonError};
 
 use rules::content::{BuildOptions, Content, ContentFile};
 use shuyi::assets::bundle::NotText;
@@ -32,14 +33,45 @@ pub fn build(bundle: &Bundle) -> Result<Content, Vec<ContentError>> {
     build_without(bundle, vec![APP.name.to_owned()])
 }
 
-/// [`build`], refusing an id or a text that holds a `forbidden` term. The
-/// tests hand it the other games' names, a list that must not ship.
-pub fn build_without(
-    bundle: &Bundle,
-    forbidden: Vec<String>,
-) -> Result<Content, Vec<ContentError>> {
+/// The files a content is built from: the path each is shown by, and its text.
+type Files = Vec<(String, Cow<'static, str>)>;
+
+/// A content built, and the files it came from.
+struct Kept(Mutex<Option<(Files, Content)>>);
+
+impl Kept {
+    /// What it kept if every file of `bundle` is still the same, else
+    /// [`build`]'s answer, kept if it is a content. A copy each time, never
+    /// the same one: a content of its own is how the skin and an open world
+    /// tell one game's files from another's.
+    fn get(&self, bundle: &Bundle) -> Result<Content, Vec<ContentError>> {
+        let (files, bad) = read(bundle);
+        if !bad.is_empty() {
+            return build(bundle);
+        }
+        // Held while it builds: who asks meanwhile waits for this one.
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, content)) = kept.as_ref().filter(|(from, _)| *from == files) {
+            return Ok(content.clone());
+        }
+        let content = build(bundle)?;
+        *kept = Some((files, content.clone()));
+        Ok(content)
+    }
+}
+
+/// [`build`], or what it built last if the files are the same: a game opened
+/// again in one process (each of the tests' Harnesses) doesn't read and
+/// check them all again.
+pub fn build_once(bundle: &Bundle) -> Result<Content, Vec<ContentError>> {
+    static LAST: Kept = Kept(Mutex::new(None));
+    LAST.get(bundle)
+}
+
+/// Every content file of `bundle`, in path order, and those that aren't text.
+fn read(bundle: &Bundle) -> (Files, Vec<ContentError>) {
     let mut errors: Vec<ContentError> = Vec::new();
-    let mut read: Vec<(String, Cow<'static, str>)> = Vec::new();
+    let mut read: Files = Vec::new();
     for path in bundle.files_under(DIR) {
         if !path.ends_with(EXT) {
             continue;
@@ -50,6 +82,16 @@ pub fn build_without(
             None => errors.push(NotText { path: shown }.into()),
         }
     }
+    (read, errors)
+}
+
+/// [`build`], refusing an id or a text that holds a `forbidden` term. The
+/// tests hand it the other games' names, a list that must not ship.
+pub fn build_without(
+    bundle: &Bundle,
+    forbidden: Vec<String>,
+) -> Result<Content, Vec<ContentError>> {
+    let (read, mut errors) = read(bundle);
     let files: Vec<ContentFile<'_>> = read
         .iter()
         .map(|(path, text)| ContentFile { path, text })
@@ -109,6 +151,37 @@ mod tests {
         let content = build(&bundle(GOOD)).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(content.groups.len(), 1);
         assert_eq!(content.text.len(), 1);
+    }
+
+    #[test]
+    fn a_content_is_built_again_only_when_a_file_changed() {
+        // check-text: not player text, test files
+        static OTHER: &[(&str, &[u8])] = &[(
+            "content/a.ron",
+            b"(text: {\"group.x\": \"X\", \"group.y\": \"Y\"})",
+        )];
+        let kept = Kept(Mutex::new(None));
+        let get = |files| kept.get(&bundle(files));
+        let texts = |files| get(files).map_or(0, |c| c.text.len());
+        assert_eq!((texts(GOOD), texts(GOOD)), (1, 1));
+        let from = |files| {
+            let kept = kept.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let (files, _) = read(&bundle(files));
+            kept.as_ref().is_some_and(|(from, _)| *from == files)
+        };
+        assert!(from(GOOD) && !from(OTHER));
+        assert_eq!(texts(OTHER), 2);
+        assert!(from(OTHER) && !from(GOOD));
+        // One more file that isn't text is told of, though the rest is as kept.
+        // check-text: not player text, a test's names
+        let more = Layer::table("more", &[("content/c.ron", b"\xff\xfe")]);
+        let mut with = vec![Layer::table("files", OTHER)];
+        with.push(more);
+        assert!(kept.get(&Bundle::new(with)).is_err());
+        // Bad files say so each time, whatever was kept.
+        for _ in 0..2 {
+            assert_eq!(get(BAD).err().unwrap_or_default().len(), 2);
+        }
     }
 
     #[test]

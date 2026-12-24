@@ -106,8 +106,7 @@ Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
 
 | Skill | Opens | What it is for |
 | --- | --- | --- |
-| Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; fuel lasts longer |
-| Charcoal burning | Woodcutting 7 | charcoal by hand in a pit, tar, pitch, and the piles |
+| Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; charcoal by hand from Woodcutting 7, tar, pitch, and the piles; fuel lasts longer |
 | Pottery | Digging 3 | bricks, bowls, jars, lamps, tiles, crucibles and porcelain: shaped by hand, then fired |
 | Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell |
 | Stone cutting | Mining 7 | blocks, flagstones, slates and carved marble |

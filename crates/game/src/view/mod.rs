@@ -123,7 +123,25 @@ impl PageView {
             PageView::Upgrade(view) => &view.tabs,
             PageView::Kitchen(view) => &view.tabs,
             PageView::Grove(view) => &view.tabs,
+            PageView::Loads(view) => &view.tabs,
+            PageView::Bag(view) => &view.tabs,
+            PageView::Treasure(view) => &view.tabs,
             _ => &[],
+        }
+    }
+
+    /// The same, to mark.
+    pub fn tabs_mut(&mut self) -> &mut [TabView] {
+        match self {
+            PageView::Cards(view) => &mut view.tabs,
+            PageView::Workbench(view) => &mut view.tabs,
+            PageView::Upgrade(view) => &mut view.tabs,
+            PageView::Kitchen(view) => &mut view.tabs,
+            PageView::Grove(view) => &mut view.tabs,
+            PageView::Loads(view) => &mut view.tabs,
+            PageView::Bag(view) => &mut view.tabs,
+            PageView::Treasure(view) => &mut view.tabs,
+            _ => &mut [],
         }
     }
 }
@@ -269,10 +287,13 @@ pub struct TabView {
     pub label: String,
     /// Whether it is the tab shown.
     pub current: bool,
-    /// Nothing on it is open and what opens it is another trade: it isn't
-    /// drawn, but keeps its place among the others.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub closed: bool,
+    /// What opens it, in words, while nothing on it is open and it waits for
+    /// another trade: it has a padlock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
+    /// The word that says it is new, until it is looked at; else nothing.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
 }
 
 /// What the pointer is over: a hit's widget and item

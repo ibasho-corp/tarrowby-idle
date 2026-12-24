@@ -47,8 +47,9 @@ use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
 use crate::view::{ButtonView, IconRef, TabView};
 
-use super::intent::{Intent, ModalOpen};
+use super::intent::{Intent, ModalOpen, PageRef};
 use super::modal::AWAY_CARD_STEPS;
+use super::news::{self, Opening};
 use super::state::UiState;
 
 /// A part within this many ticks of the toast it matches grows it.
@@ -111,6 +112,8 @@ pub enum Part {
     },
     /// A recipe was learned: its name.
     Learned(String),
+    /// Pages and skills that can be worked for the first time.
+    Opened(Vec<Opening>),
     /// Something of the hunt, in words: a place or a great beast that can be
     /// fought, an alpha or a beast beaten, an easier foe picked.
     Hunt(String),
@@ -194,7 +197,11 @@ impl Part {
             | Part::Failed(..) => "page.log",
             Part::Bought { .. } => "page.shop",
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => "page.homestead",
-            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) => "unknown",
+            Part::Got { .. }
+            | Part::Level { .. }
+            | Part::Learned(_)
+            | Part::Hunt(_)
+            | Part::Opened(_) => "unknown",
         }
     }
 
@@ -210,7 +217,9 @@ impl Part {
     pub fn kind(&self) -> ToastKind {
         match self {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
-            Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) => ToastKind::Level,
+            Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) | Part::Opened(_) => {
+                ToastKind::Level
+            }
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
             | Part::Vein(..)
@@ -261,6 +270,7 @@ impl Part {
             | Part::Built(_)
             | Part::Waits(_)
             | Part::Out(..)
+            | Part::Opened(_)
             | Part::Told(..) => LONG_LIFE_TICKS,
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
             _ => LIFE_TICKS,
@@ -270,7 +280,7 @@ impl Part {
     /// The longest its toast shows while others wait.
     fn least(&self) -> u32 {
         match self {
-            Part::Refused(_) | Part::MealOver(_) | Part::Told(..) => self.life(),
+            Part::Refused(_) | Part::MealOver(_) | Part::Told(..) | Part::Opened(_) => self.life(),
             _ => LIFE_TICKS,
         }
     }
@@ -287,7 +297,7 @@ impl Part {
             (Part::Got { item, .. }, Part::Got { item: i, .. })
             | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
-            (Part::Coins(_), Part::Coins(_)) => true,
+            (Part::Coins(_), Part::Coins(_)) | (Part::Opened(_), Part::Opened(_)) => true,
             (Part::Failed(a, _), Part::Failed(b, _))
             | (Part::Told(a, _), Part::Told(b, _))
             | (Part::Restored(a, _), Part::Restored(b, _))
@@ -327,6 +337,7 @@ impl Part {
                 *level = (*level).max(*l);
                 new.extend(n.iter().cloned());
             }
+            (Part::Opened(all), Part::Opened(more)) => all.extend(more.iter().cloned()),
             (Part::Failed(_, a), Part::Failed(_, b)) => *a = a.saturating_add(*b),
             (
                 Part::Bought { count, copper, .. },
@@ -402,6 +413,7 @@ impl Tally {
             Part::Level { .. } => &mut self.levels,
             Part::Rare(..) => &mut self.rare,
             Part::Learned(_)
+            | Part::Opened(_)
             | Part::Vein(..)
             | Part::Casket(..)
             | Part::Map(_)
@@ -647,6 +659,20 @@ impl Toasts {
         false
     }
 
+    /// Where a click on the toast at `index` goes, if it leads anywhere.
+    pub fn goes(&self, index: usize) -> Option<Intent> {
+        let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
+        let Part::Opened(all) = &self.shown.get(index)?.part else {
+            return None;
+        };
+        let place = &all.first()?.place;
+        Some(if place.action.is_empty() {
+            Intent::Open(PageRef::from_id(&place.page))
+        } else {
+            Intent::Go(place.clone())
+        })
+    }
+
     /// Takes away every toast of `kind`.
     pub fn drop_kind(&mut self, kind: ToastKind) {
         self.shown.retain(|t| t.part.kind() != kind);
@@ -671,6 +697,7 @@ impl Toasts {
             icon: IconRef::new(icon),
             text: words(part, text, fmt),
             tail: tail(part, text, fmt),
+            lines: lines(part, text),
             copper: part.copper(),
             age,
             life: part.life(),
@@ -717,6 +744,11 @@ impl Toasts {
                     .ctx()
                     .text_with("log.count", &[("count", &n), ("item", item)]);
                 (said, Some((fmt.ql(ql), ql_band(ql))))
+            }
+            Part::Opened(all) => {
+                let [what, at] = news::words(all, text);
+                let words = [("what", &what as _), ("at", &at as _)];
+                (text.ctx().text_with("open.log", &words), None)
             }
             part => (words(part, text, fmt), None),
         };
@@ -818,7 +850,8 @@ pub fn log_view(ui: &UiState, text: &Text<'_>) -> LogView {
                 id: (*id).to_owned(),
                 label: text.get(&format!("log.tab.{id}")),
                 current: n == tab,
-                closed: false,
+                closed: None,
+                mark: String::new(),
             })
             .collect(),
         rows: toasts.log_rows(LOG_TABS[tab].1, text, &fmt),
@@ -1348,6 +1381,20 @@ fn tail(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     text.ctx().text_with("toast.got_ql", &[("ql", &fmt.ql(ql))])
 }
 
+/// The lines under a toast's words, which make it a larger one: where what
+/// opened is, and what it is.
+fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
+    let Part::Opened(all) = part else {
+        return Vec::new();
+    };
+    let [_, at] = news::words(all, text);
+    let about = match &all[..] {
+        [one] => one.about.clone(),
+        _ => String::new(),
+    };
+    [at, about].into_iter().filter(|l| !l.is_empty()).collect()
+}
+
 /// `part` in words.
 pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
@@ -1399,6 +1446,10 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 (_, false) => "toast.bought",
             };
             ctx.text_with(key, &words)
+        }
+        Part::Opened(all) => {
+            let [what, _] = news::words(all, text);
+            what
         }
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
         Part::Hunt(words) | Part::Gone(words) | Part::Told(words, _) => words.clone(),

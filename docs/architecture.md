@@ -1159,7 +1159,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 84 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 78 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1205,13 +1205,13 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "attunement", group: "spirit", start: "10", base: "10", per_point: [(target: FavorMax, op: Pct("1%"))]),
 ])
 
-// tree/pages.ron  (roster.md §3: 31 pages in 8 groups)
+// tree/pages.ron  (roster.md §3: 30 pages in 8 groups)
 (pages: [
     (id: "woodcutting", group: "gathering", layout: Cards, hosts: ["woodcutting", "forestry"], icon: "page_woodcutting", sort: 10,
      tabs: [(id: "fell", skills: ["woodcutting"]), (id: "grove", skills: ["forestry"])]),
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page_smithing", sort: 140,
-     hosts: ["smithing", "blacksmithing", "metallurgy", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
-     tabs: [(id: "smelt", skills: ["smithing", "metallurgy"]), (id: "blacksmithing", skills: ["blacksmithing"]),
+     hosts: ["smithing", "blacksmithing", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
+     tabs: [(id: "smelt", skills: ["smithing"]), (id: "blacksmithing", skills: ["blacksmithing"]),
             (id: "improve", kinds: [Improve])]),
 ])
 
@@ -1410,7 +1410,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (84 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (78 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1706,7 +1706,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 
 | Page | Group | Layout | Hosts (tabs) | First in |
 |---|---|---|---|---|
-| Woodcutting | Gathering | Cards | woodcutting (Fell), forestry (Woodland, Grove) | M1 |
+| Woodcutting | Gathering | Cards | woodcutting (Fell), forestry (Forestry, Grove) | M1 |
 | Mining | Gathering | Cards, Rock on Veins | mining (Veins), prospecting (Prospect) | M1 |
 | Digging | Gathering | Cards, Treasure on its tab | digging | M2 |
 | Fishing | Gathering | Cards | fishing (Waters) | M2 |
@@ -1714,15 +1714,14 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Archaeology | Gathering | Cards | archaeology, restoration | M2 |
 | Wayfaring | Gathering | Cards | climbing, tracking, mapmaking | M2 |
 | Roadbuilding | Gathering | Cards for now | roadbuilding (ticket 0227) | M2 |
-| Firemaking | Refining | Workbench | firemaking, charcoal_burning | M2 |
+| Firemaking | Refining | Workbench | firemaking | M2 |
 | Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
-| Ropemaking | Refining | Workbench | ropemaking | M2 |
 | Carpentry | Crafting | Workbench | carpentry, joinery, boatbuilding | M1 (carpentry) |
-| Bowcraft | Crafting | Workbench | bowyery, fletching | M2 |
-| Smithing | Crafting | Workbench | smithing, metallurgy, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
+| Bowcraft | Crafting | Workbench | bowcraft | M2 |
+| Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
 | Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
-| Apothecary | Crafting | Workbench | remedies, dyes_and_salves, healing, first_aid | M2 |
+| Alchemy | Crafting | Workbench | alchemy, healing | M2 |
 | Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming, gardening | M2 |

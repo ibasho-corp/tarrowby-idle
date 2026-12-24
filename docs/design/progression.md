@@ -9,7 +9,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 ## Summary
 
 The game opens small (one clearing, a few tools, about 9 sidebar rows) and
-grows into a homestead with 84 skills. The first hour teaches the core
+grows into a homestead with 78 skills. The first hour teaches the core
 chain (**gather → refine → make → improve**) and the first meal; the first
 day teaches **time away**; the first week brings the **big choices**
 (priest or improver, a deity, a meditation path); months go to **QL 90+,
@@ -43,6 +43,9 @@ from what the world has done:
 | What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
 | At Blacksmithing 3, with the blade | a first pass of upgrading a tool (0221) |
 | Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away; then the guide is done |
+
+When the guide leaves a page, that page's other skills are told of: Forestry
+after the first birches, Prospecting after the first ore (`skills.md` §9).
 
 A step whose goods ran out is asked again; a chain done is not. The first
 skills start a few attempts short of a whole number, so the first work of

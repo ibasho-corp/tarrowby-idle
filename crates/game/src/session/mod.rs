@@ -308,6 +308,17 @@ impl Session {
         self.meta.guide = guide;
     }
 
+    /// What was told of as open when the save was written, as the shell's
+    /// ([`crate::shell::news::News::text`]); nothing in an older one.
+    pub fn opened(&self) -> &str {
+        &self.meta.opened
+    }
+
+    /// Has the next saves say `opened` was told of.
+    pub fn keep_opened(&mut self, opened: String) {
+        self.meta.opened = opened;
+    }
+
     /// The save text of the world now, stamped with the wall time it has been
     /// played up to at `now_ms` (the last one known, with no clock).
     pub fn save_text(&self, now_ms: Option<u64>) -> String {
@@ -397,6 +408,7 @@ impl Session {
             saved_at_ms,
             newest_wall_ms,
             orphans: self.meta.orphans.clone(),
+            opened: self.meta.opened.clone(),
             guide: self.meta.guide.clone(),
         }
     }

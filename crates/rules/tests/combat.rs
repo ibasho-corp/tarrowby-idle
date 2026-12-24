@@ -642,6 +642,7 @@ fn a_fight_saves_and_loads_mid_swing() {
         saved_at_ms: 0,
         newest_wall_ms: 0,
         orphans: std::collections::BTreeMap::default(),
+        opened: String::new(),
         guide: String::new(),
     };
     let text = rules::save::to_text(&sim, &made, &meta);

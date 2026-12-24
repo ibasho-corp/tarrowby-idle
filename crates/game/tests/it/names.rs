@@ -1,6 +1,7 @@
 //! No other game's name ships (ADR-0010). The names are in `deny.ron`
 //! beside these tests, not among the game's files, which are packed whole:
-//! a list there would put every name in the package.
+//! a list there would put every name in the package. And all a player reads is
+//! in American English.
 
 use shuyi::prelude::Bundle;
 
@@ -113,4 +114,63 @@ fn no_two_places_of_a_list_start_with_the_same_word() {
     let all = first.len();
     first.dedup();
     assert_eq!(first.len(), all, "{first:?}");
+}
+
+/// British spellings and words, each the start of one or a whole one (with a
+/// space after it). `spelt` is a grain, and `pease pudding` a dish.
+const BRITISH: &str = "armour colour flavour harbour honour favour labour \
+    neighbour humour rumour vapour odour savour parlour vigour behaviour \
+    splendour endeavour smoulder mould plough grey centre metre litre fibre \
+    theatre sombre lustre defence offence pretence licence practise cosy tyre \
+    kerb storey draught cheque catalogue programme towards_ afterwards_ \
+    backwards_ forwards_ upwards_ downwards_ whilst_ amongst_ learnt_ dreamt_ \
+    leant_ leapt_ spoilt_ travelled travelling traveller cancelled cancelling \
+    jeweller jewelled marvellous labelled levelled modelled woollen skilful \
+    wilful fulfil_ fulfils_ enrol_ aluminium sceptic pyjama devilled ochre \
+    organis recognis realis specialise customis minimis maximis optimis \
+    apologis summaris analyse paralyse biscuit beetroot courgette aubergine \
+    swede sultana treacle gammon rasher rubbish fortnight mince_ minced_meat \
+    plait broad_bean";
+
+/// The names that keep a British spelling: a great beast's, and a goose's.
+const PROPER: [&str; 2] = ["grey matriarch", "greylag"];
+
+/// What of [`BRITISH`] is in `text`.
+fn british(text: &str) -> Vec<String> {
+    let mut text = text.to_lowercase();
+    for name in PROPER {
+        text = text.replace(name, "");
+    }
+    // Words alone, a space before and after each.
+    let words = text.split(|c: char| !c.is_alphabetic());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    let text = format!(" {} ", words.join(" "));
+    let all = BRITISH.split_whitespace().map(|w| w.replace('_', " "));
+    all.filter(|w| text.contains(&format!(" {w}"))).collect()
+}
+
+/// Nick, 2026-12-23: "unless it is a proper noun use American English".
+/// Ids keep their spelling: only what is read is looked at.
+#[test]
+fn all_a_player_reads_is_american_english() {
+    let content = game::stages::own(&shipped()).unwrap_or_else(|e| panic!("{e:?}"));
+    let own = own_words();
+    assert!(own.len() > 900 && content.text.len() > 250, "all of it");
+    let mut found = Vec::new();
+    for (key, text) in own.iter().chain(&content.text) {
+        let words = british(text);
+        if !words.is_empty() {
+            found.push(format!("{key}: {text} ({words:?})"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_british_word_is_found_and_an_american_one_is_not() {
+    assert_eq!(british("Light armour."), ["armour"]);
+    assert_eq!(british("Goes towards home"), ["towards "]);
+    assert_eq!(british("Broad beans"), ["broad bean"]);
+    assert_eq!(british("The Grey Matriarch's gray pelt"), [""; 0]);
+    assert_eq!(british("Armor, spelt bread, minced garlic"), [""; 0]);
 }

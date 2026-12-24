@@ -17,6 +17,7 @@ mod look;
 mod modal;
 mod mouse;
 mod names;
+mod news;
 mod opening;
 mod pages;
 mod picture;

@@ -1,14 +1,14 @@
 // Charcoal, by hand in a pit and by itself in the yard (ticket 0336).
 // Stand-in numbers, invented.
 (actions: [
-    (id: "burn_charcoal_pit", skill: "charcoal_burning", kind: Make, tab: "charcoal",
+    (id: "burn_charcoal_pit", skill: "firemaking", kind: Make, tab: "charcoal",
      time: "10s", min_time: "4s", difficulty: "2", base_gain: "0.05",
      requires: [Skill("woodcutting", "7")],
      inputs: [Tag(tag: "log", count: 2)], fail_consumes: "50%",
      outputs: [(item: "charcoal", count: (1, 2))], rarity: true),
-    (id: "pile_small", skill: "charcoal_burning", kind: Burn, tab: "charcoal",
+    (id: "pile_small", skill: "firemaking", kind: Burn, tab: "charcoal",
      time: "2h", difficulty: "4", base_gain: "0.001", station: "charcoal_yard",
-     requires: [Skill("charcoal_burning", "4")],
+     requires: [Skill("firemaking", "3")],
      inputs: [Tag(tag: "log", count: 6)],
      outputs: [(item: "charcoal", count: (4, 4))]),
 ])

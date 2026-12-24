@@ -136,7 +136,7 @@
                     value: "0.5-2.0",
                 ),
                 (
-                    label: "Hits with",
+                    label: "Type",
                     value: "bite",
                 ),
             ],

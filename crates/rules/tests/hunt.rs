@@ -601,6 +601,7 @@ fn save_text(sim: &Sim) -> String {
         saved_at_ms: 0,
         newest_wall_ms: 0,
         orphans: std::collections::BTreeMap::default(),
+        opened: String::new(),
         guide: String::new(),
     };
     rules::save::to_text(sim, &made, &meta)

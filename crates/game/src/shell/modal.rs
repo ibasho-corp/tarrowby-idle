@@ -158,7 +158,8 @@ pub fn shown(
         return Some(catching_up_view(done, total, text, fmt));
     }
     let mut view = build(ui.modal.as_ref()?, sim, text, fmt);
-    if let ModalBody::Away(away) = &view.body {
+    if let ModalBody::Away(away) = &mut view.body {
+        add_opened(away, ui.news.away_rows(text), text);
         let shown = crate::skin::glyph::modal::away_rows(away, region);
         view.scroll = ScrollView::new(ui.modal_scroll, shown, away.lines());
     }
@@ -167,6 +168,26 @@ pub fn shown(
         view.scroll = ScrollView::new(ui.modal_scroll, shown, uses.rows.len());
     }
     Some(view)
+}
+
+/// Puts `rows`, what opened in the time away, in its report, over what the
+/// skills gained.
+// check-text: not player text, the lists' ids
+fn add_opened(away: &mut AwayView, rows: Vec<AwayRow>, text: &Text<'_>) {
+    const LEARNED: [&str; 2] = ["skills", "chars"];
+    const OPENED: &str = "opened";
+    if rows.is_empty() {
+        return;
+    }
+    let opened = AwaySection {
+        id: OPENED.to_owned(),
+        title: text.get("away.section.opened"),
+        rows,
+    };
+    let learned = |s: &AwaySection| LEARNED.contains(&s.id.as_str());
+    let at = away.sections.iter().position(learned);
+    let at = at.unwrap_or(away.sections.len());
+    away.sections.insert(at, opened);
 }
 
 /// The open away run's steps simulated and credited.

@@ -1,4 +1,4 @@
-//! The content of cloth, leather, rope and remedies (tickets 0340 to 0343),
+//! The content of cloth, leather and alchemy (tickets 0340 to 0343),
 //! as the game builds it: what it costs, what it gives, and what it leaves
 //! alone. Without the private files there is none of it, and nothing to say.
 
@@ -11,14 +11,7 @@ use rules::ids::Table;
 use rules::units::{Mult, Ql};
 use rules::{Content, ItemId, Sim, gear, improve, wardrobe};
 
-const SKILLS: [&str; 6] = [
-    "ropemaking",
-    "cloth_tailoring",
-    "leatherworking",
-    "dyes_and_salves",
-    "first_aid",
-    "healing",
-];
+const SKILLS: [&str; 4] = ["cloth_tailoring", "leatherworking", "alchemy", "healing"];
 /// What only a fight brings, and what is bought or grown elsewhere.
 const FROM_FIGHTS: [&str; 4] = ["spider_silk", "scaled_hide", "thick_hide", "hide"];
 
@@ -73,12 +66,10 @@ fn every_recipe_makes_more_than_it_takes() {
 fn a_trade_has_something_new_every_few_levels() {
     let Some(content) = content() else { return };
     for (id, most) in [
-        ("ropemaking", 12),
         ("cloth_tailoring", 11),
         ("leatherworking", 6),
-        ("dyes_and_salves", 9),
-        ("first_aid", 14),
-        ("healing", 16),
+        ("alchemy", 9),
+        ("healing", 9),
     ] {
         let (skill, _) = content.skills.find(id).unwrap();
         let mut levels: Vec<u8> = content.actions_of_skill[&skill]
@@ -142,14 +133,14 @@ fn it_all_starts_from_things_the_player_can_get() {
         "wool_jacket",
         "honey_dressing",
         "strong_salve",
-        "cargo_net",
+        "rope",
     ] {
         let (item, _) = content.items.find(id).unwrap();
         assert!(had.contains(&item), "{id} without a fight");
     }
 }
 
-/// The kitchen's things stay in the pantry though cloth and remedies take
+/// The kitchen's things stay in the pantry though cloth and alchemy take
 /// some of them too.
 #[test]
 fn nothing_leaves_the_pantry_for_it() {

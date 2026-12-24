@@ -28,6 +28,7 @@ use crate::ids::{
     ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId,
     SlotId, SpeciesId, Table, TagId, ToolKind, TrackId,
 };
+use crate::units::Coins;
 use cx::{Cx, Origin, Row};
 use kinds::tuning::RawTuning;
 pub use kinds::tuning::Tuning;
@@ -138,6 +139,8 @@ pub struct Content {
     pub tuning: Tuning,
     /// Renamed ids, so old saves still load.
     pub renames: Renames,
+    /// What one of each item cut from the game was worth, by its old id.
+    pub gone: BTreeMap<String, Coins>,
     /// Content display text, English, templates filled.
     pub text: BTreeMap<String, String>,
     /// Each skill's actions.
@@ -234,6 +237,7 @@ impl Content {
         };
         content.tuning = tuning(&raws.tuning, &mut cx);
         content.renames = renames(&raws.renames, &mut cx);
+        content.gone = gone(&raws.gone, &content.text, &mut cx);
         content.index();
         validate::all(&content, &raws, &text_at, options, &mut cx);
         if cx.errors.is_empty() {
@@ -316,6 +320,28 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
         }
     }
     tuning
+}
+
+/// The items cut: each by an id no item has, with a name to tell of it by.
+fn gone(
+    rows: &[Row<pack::RawGone>],
+    text: &BTreeMap<String, String>,
+    cx: &mut Cx,
+) -> BTreeMap<String, Coins> {
+    let mut gone = BTreeMap::new();
+    for row in rows {
+        let id = &row.raw.item;
+        if cx.names.items.get(id).is_some() {
+            let message = format!("item `{id}` is `gone`, and still there");
+            cx.error(&row.at, Some(id), message);
+        }
+        let key = format!("gone.{id}");
+        if !text.contains_key(&key) {
+            cx.error(&row.at, Some(id), format!("no text `{key}`"));
+        }
+        gone.insert(id.clone(), row.raw.value.0);
+    }
+    gone
 }
 
 /// The renames: each to an id that exists, from one that doesn't.

@@ -12,6 +12,6 @@
                opens: [Skill("leatherworking", "5"), Skill("leatherworking", "30"), Skill("leatherworking", "60")])),
     (id: "jar_shelf", icon: "item.mint_tonic",
      station: (of: "jar_shelf", rooms: 4, room: 8,
-               opens: [Skill("dyes_and_salves", "8"), Skill("dyes_and_salves", "25"),
-                       Skill("dyes_and_salves", "45"), Skill("dyes_and_salves", "70")])),
+               opens: [Skill("alchemy", "8"), Skill("alchemy", "25"),
+                       Skill("alchemy", "45"), Skill("alchemy", "70")])),
 ])

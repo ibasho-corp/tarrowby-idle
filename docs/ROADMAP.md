@@ -23,7 +23,8 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 - Decided by Nick: 0007 the title, 0008 the art family, 0010 mouse only
   ([ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)), 0212 no stamina
   or hunger, 0222 the skills, 0224 three coins and Rested's bonus, 0231
-  nothing breaks.
+  nothing breaks, 0390 to 0393 eight skills joined into others (78 now), 0394
+  American English.
 - Still to ask, each with the agent's default (work proceeds on the
   defaults): 0002 the cap on time away and whether Rested needs a bed, 0003
   the screen's size, 0004 priests and upgrading, 0005 the cost of death, 0006

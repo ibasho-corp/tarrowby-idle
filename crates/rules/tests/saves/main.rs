@@ -34,6 +34,7 @@ fn meta() -> SaveMeta {
         saved_at_ms: 1_797_000_000_000,
         newest_wall_ms: 1_797_000_000_000,
         orphans: BTreeMap::new(),
+        opened: String::new(),
         guide: String::new(),
     }
 }
@@ -737,6 +738,7 @@ fn a_maxed_save_stays_under_512_kb() {
             .map(|i| format!("stack:item_{i:03}_old:common:0"))
             .map(|key| (key, "(item:\"x\")".to_owned()))
             .collect(),
+        opened: String::new(),
         guide: String::new(),
     };
     let text = file.to_text();

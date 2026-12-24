@@ -146,6 +146,10 @@ fn every_track_is_credited_as_its_licence_asks() {
         assert_eq!(entry.author, credit.author);
         assert_eq!(entry.license, credit.license);
     }
+    // The bought figures are credited where the game has them.
+    let figures = ctx.game.bundle.file(game::skin::art::FIGURES_FILE);
+    let credited = shown.iter().any(|e| e.author.starts_with("Megatiles"));
+    assert_eq!(credited, figures.is_some());
     // Every work of the list is on one of the sheets its buttons turn, its
     // licence with its address.
     let mut h = in_the_world();

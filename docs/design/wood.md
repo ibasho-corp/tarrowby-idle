@@ -70,7 +70,8 @@ Each makes fishing up to 3% faster and opens two places:
 
 ## 6. Bows, arrows and Archery
 
-- Bowyery and Fletching open at Carpentry 10. Nine bows, seven arrows.
+- Bowcraft opens at Carpentry 10, with a first bow, its string and arrows. Nine
+  bows and seven arrows, on one ladder to 90.
 - Archery has targets, which use no arrows up, and hunts, which use one each and
   bring meat, feathers, pelts and antlers.
 - With a bow and arrows owned, a fight opens with shots: a foe takes six seconds to

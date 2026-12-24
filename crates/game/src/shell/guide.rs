@@ -435,6 +435,12 @@ impl GuideUi {
         self.age = 0;
     }
 
+    /// The page the goal shown is done on; none once it is put away.
+    pub fn page(&self) -> Option<&'static str> {
+        let at = self.done.or(self.at).filter(|_| !self.kept.away)?;
+        Some(goals().nth(at)?.page)
+    }
+
     /// The note, unless it was put away or there is nothing left to say.
     pub fn view(&self, sim: &Sim, text: &Text<'_>) -> Option<GuideView> {
         if self.kept.away {

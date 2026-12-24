@@ -25,6 +25,7 @@ use super::kinds::skill::RawSkill;
 use super::kinds::track::RawTrack;
 use super::kinds::tuning::RawTuning;
 use crate::buffs::RawBuff;
+use crate::units::{Coins, Dec};
 
 /// One content file: every kind optional, merged with the others in path
 /// order.
@@ -77,6 +78,8 @@ pub struct Pack {
     pub tuning: Option<Vec<RawTuning>>,
     /// Renamed ids, so old saves still load.
     pub renames: Option<Vec<RawRename>>,
+    /// Items cut from the game, so old saves are paid for them.
+    pub gone: Option<Vec<RawGone>>,
     /// Content display text, English, by key.
     pub text: Option<BTreeMap<String, String>>,
 }
@@ -91,6 +94,17 @@ pub struct RawRename {
     pub from: String,
     /// Its id now.
     pub to: String,
+}
+
+/// An item that is no more: `(item: "broom", value: "20c")`. A save that has
+/// some is paid what they sold for; its name is the text `gone.<id>`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawGone {
+    /// The id it had.
+    pub item: String,
+    /// What one was worth.
+    pub value: Dec<Coins>,
 }
 
 /// The kinds of row whose ids saves hold, so a rename keeps them loading.

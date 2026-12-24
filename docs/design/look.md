@@ -177,7 +177,10 @@ and the homestead for every page still to come.
 
 - **A fighter** stands whole, in a copper window, before the wood: the
   character in a hooded cloak with a lamp and what is in hand (a sword, an axe
-  or a knife, a shield), each creature as itself. A blow leans in; what it hits goes white for a tenth of a second
+  or a knife, a shield), each creature as itself. Ten creatures have two figures, a bought one and our own
+  (0530); one line each in the private `skin/figures.ron` says which is shown. Both
+  face the character, stand in our places and take the same dusk light on their
+  right side. A blow leans in; what it hits goes white for a tenth of a second
   under a bright cut, is knocked back, and its wounds rise. The same figure,
   at home by the shelves, is the character's portrait.
 - **The log** has a line to each thing that happened: its picture, its words
@@ -251,9 +254,10 @@ numbers still move (`Look::still`, ticket 0422).
 
 ## Originality
 
-Every material, frame, mark, scene and figure is drawn by the project's own
-scripts from noise and shapes; the icons are bought (Clockwork Raven), but
-for the logs, boards, stones and a few tools, which are drawn or recoloured
-so that each wood and metal looks like itself. Nothing was
-traced or sampled. The sidebar of skills and the slot grid are the genre's;
+Every material, frame, mark and scene, and every figure but eight creatures', is
+drawn by the project's own scripts from noise and shapes. The eight are Megatiles'
+battlers, graded to the lamplight (0530, 0531). An item's icon is a bought one
+(Clockwork Raven) where the packs have it and its set stays easy to tell apart,
+in a color for each metal, cloth and clay (0532); dishes, herbs, ores, woods and
+what the packs lack are ours. Nothing was traced. The sidebar of skills and the slot grid are the genre's;
 the lamp, the hallmarks, the vellum and the boarded slots are ours.
