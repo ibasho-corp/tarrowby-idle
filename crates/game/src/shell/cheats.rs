@@ -11,9 +11,11 @@ use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::event::StopReason;
+use rules::draughts::DraughtCmd;
+use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
+use rules::hunt::uniques::BeastEvent;
 use rules::ids::Table;
 use rules::state::{ImproveStep, Rarity, Until};
 use rules::units::{Pts, Ql};
@@ -33,7 +35,7 @@ use crate::view::{HoverRef, ShellView};
 use super::intent::{Intent, ModalOpen};
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
 use super::state::UiState;
-use super::toasts::{Part, stop_icon};
+use super::toasts::{self, Part, stop_icon};
 
 /// An hour away: one `Away` of 3,600 seconds, caught up over the next
 /// frames.
@@ -235,6 +237,24 @@ pub const FULL_BANK: &str = "cheat_no_room";
 /// A seasoned fighter, with every kind of corpse to butcher.
 // check-text: not player text, a debug channel's id
 pub const HUNTER: &str = "cheat_hunter";
+/// Blood, draughts of it and wishbones, one of the draughts drunk.
+// check-text: not player text, a debug channel's id
+pub const DRAUGHTS: &str = "cheat_draughts";
+/// The first great beast turns up, by the level each does from, or the one whose
+/// creature's id comes after it.
+// check-text: not player text, debug channels' ids
+pub const BEAST: &str = "cheat_beast";
+/// The last of the great beasts.
+// check-text: not player text, a debug channel's id
+pub const KING: &str = "cheat_beast_sunder_king";
+/// A young dragon and the three grown ones.
+// check-text: not player text, debug channels' ids
+pub const DRAGONS: [&str; 4] = [
+    "cheat_beast_hollow_whelp",
+    "cheat_beast_cinder_dragon",
+    "cheat_beast_hollow_dragon",
+    "cheat_beast_rime_dragon",
+];
 
 /// Skill for cloth, leather and alchemy, and things to look at on their
 /// pages.
@@ -266,7 +286,7 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 46] = [
+pub const ALL: [&str; 53] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -280,6 +300,13 @@ pub const ALL: [&str; 46] = [
     VEINS,
     TREASURE,
     HUNTER,
+    DRAUGHTS,
+    BEAST,
+    KING,
+    DRAGONS[0],
+    DRAGONS[1],
+    DRAGONS[2],
+    DRAGONS[3],
     CLOTH,
     LUCKY,
     LUCKY_MASTERWORK,
@@ -871,6 +898,65 @@ fn hunter(sim: &Sim) -> Vec<Command> {
     std::iter::once(hunter).chain(corpses).collect()
 }
 
+/// The toast of the great beast that is here, as if it came now.
+fn show_beast(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+    let here = sim.world.hunt.uniques.here;
+    let came = here.map(|h| BeastEvent::Came {
+        beast: h.creature,
+        area: h.area,
+    });
+    let came: Vec<_> = came.map(Event::Beast).into_iter().collect();
+    for (part, icon) in toasts::parts(&came, sim, text) {
+        ui.toasts.add_with(part, icon);
+    }
+}
+
+/// What [`DRAUGHTS`] does.
+fn draughts(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let tagged = |id: &str| {
+        let tag = content.tags.get(id);
+        let items = tag.and_then(|tag| content.items_with_tag.get(&tag));
+        items.cloned().unwrap_or_default()
+    };
+    // check-text: not player text, tags
+    let all = ["blood", "draught", "wishbone"].map(tagged).concat();
+    let grant = |&item: &rules::ids::ItemId| {
+        Command::Cheat(CheatCmd::Grant {
+            item,
+            count: 2,
+            ql: KIT_QL,
+        })
+    };
+    // check-text: not player text, an item's id
+    let first = content.items.names.get("draught_woodcutting");
+    let drink = first.map(|item| {
+        let tier = sim.world.bank.tier_of(item, KIT_QL);
+        let rarity = Rarity::Common;
+        Command::Draught(DraughtCmd::Drink(rules::state::StackKey {
+            item,
+            rarity,
+            tier,
+        }))
+    });
+    all.iter().map(grant).chain(drink).collect()
+}
+
+/// What [`BEAST`] and the channels that begin with it do.
+fn beast(sim: &Sim, id: &str) -> Vec<Command> {
+    let areas = sim.content.areas.iter();
+    let all = areas.flat_map(|(_, def)| &def.beasts);
+    let named = id
+        .strip_prefix(BEAST)
+        .and_then(|rest| rest.strip_prefix('_'));
+    let which = match named {
+        Some(creature) => sim.content.creatures.names.get(creature),
+        None => all.min_by_key(|(_, from)| *from).map(|(c, _)| *c),
+    };
+    let turn_up = which.map(|c| Command::Cheat(CheatCmd::Beast(c)));
+    turn_up.into_iter().collect()
+}
+
 /// What [`KIT_SLICE`] gives.
 fn kit(sim: &Sim) -> Vec<Command> {
     let content = &sim.content;
@@ -1049,6 +1135,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         CAMP_CHESTS => vec![Command::Cheat(CheatCmd::Camp(3))],
         GEAR => wardrobe(sim),
         HUNTER => hunter(sim),
+        DRAUGHTS => draughts(sim),
+        _ if id.starts_with(BEAST) => beast(sim, id),
         CLOTH => cloth(sim),
         OPENS => {
             // check-text: not player text, a skill's id
@@ -1113,6 +1201,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
             then: QuantityFor::Start(action),
         })),
         Some("full") => ui.open(ModalOpen::StorageFull),
+        Some("beast") => show_beast(ui, sim, text),
         Some("toasts") => {
             for (part, id) in [
                 (Part::Rare(1, item("log_birch")), "log_birch"),

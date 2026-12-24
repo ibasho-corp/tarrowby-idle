@@ -1136,9 +1136,18 @@ takes are as before; a block awards the shield's skill `block_gain`.
   `SimRng::stream(seed, "pet.<skill>")`, never stored; `next_due` is what is left to it. What came is a
   source of `lasting`.
 
-Tracks, tales, the medicine bag, great beasts, veins, ghosts and the shelf
+Tracks, tales, the medicine bag, veins, ghosts and the shelf
 are stubs with a file, a place in the world and a clock where they need one. Each
 runs beside the main activity in the one loop.
+
+- **Great beasts** (`hunt/uniques.rs`, areas' `beasts`, ticket 0333): one is `here` or the next has a
+  moment to come (`next_at`), both compared with `World.now`, so nothing elapses. A wait not drawn yet and a fight
+  an older save has with one that isn't here are due at once. The wait and the choice of visit `n` are
+  two draws from `SimRng::stream(seed, "beast.<n>")`. `hunt::hurt` notes a beast's wounds when it strikes, never
+  when it is struck.
+- **Draughts** (`draughts.rs`, items' `draught`, ticket 0395): the one at work is in `World.buffs`, a source of
+  `lasting`, and its `Countdown` moves only while `pets::at_work` is its skill. A wishbone (`rarity::pass`, known by its tag)
+  raises an instance's tier up to the tuning's `raise_to`.
 
 **The ranch** (`ranch/`) keeps no clock for what fills up: a pen has the moment it was last settled, its
 trough and each store as they were then, and `herd` works out what they are now from `world.now`. The sums

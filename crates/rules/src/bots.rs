@@ -71,7 +71,6 @@ use crate::fires;
 use crate::gear;
 use crate::grove::{self, GroveCmd, GroveEvent};
 use crate::hunt::camps::{self, CampCmd, CampEvent};
-use crate::hunt::{self, Lair};
 use crate::ids::{
     ActionId, CreatureId, CropId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind,
 };
@@ -117,8 +116,8 @@ const PLOTS: usize = 16;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
 /// last steel eleven, a bite dressed with salt twelve).
 const DEPTH: u8 = 12;
-/// What a great beast may cost, in percent of the retreat line, to be tried.
-const BEAST: u64 = 1_200;
+/// How long a great beast may take to beat, to be tried: four hours.
+const BEAST: u64 = 4 * 3_600 * Steps::PER_SECOND;
 /// The tool qualities worth a mark.
 const TOOL_QL: [u32; 4] = [20, 40, 60, 80];
 
@@ -1525,10 +1524,9 @@ impl Bot {
         }
     }
 
-    /// A fight in the newest place with a foe the character is up to: its
-    /// great beast, or by turns the weakest creature never beaten, the
-    /// hardest it is up to and, in the first place whose great beast has not
-    /// shown itself, any it is up to.
+    /// A fight with the great beast that is here, if the character is up to it,
+    /// else in the newest place with a foe it is up to: by turns the weakest
+    /// creature never beaten, the hardest it is up to, and any.
     fn fight(&self) -> Option<Command> {
         let content = &self.sim.content;
         let beaten = |c| {
@@ -1544,25 +1542,14 @@ impl Bot {
         let mut open: Vec<_> = open.map(|(a, def)| (def.level(), a, def)).collect();
         open.sort_unstable_by_key(|&(level, a, _)| (level, a));
         let engage = |area, creature| Command::Fight(FightCmd::Engage { area, creature });
-        let beasts = open.iter().rev().filter_map(|&(_, area, def)| {
-            let (beast, _) = def.beast.filter(|(c, _)| up_to(c, BEAST))?;
-            Some(engage(area, Some(beast)))
+        let here = self.sim.world.hunt.uniques.here;
+        let here = here.filter(|h| {
+            let takes = combat::pace::to_beat(&self.sim, h.creature);
+            takes.is_some_and(|steps| steps <= BEAST)
         });
-        let mut hunts = beasts.filter(|hunt| self.sim.check(hunt).is_ok());
-        if let Some(hunt) = hunts.next() {
+        let hunt = here.map(|h| engage(h.area, Some(h.creature)));
+        if let Some(hunt) = hunt.filter(|hunt| self.sim.check(hunt).is_ok()) {
             return Some(hunt);
-        }
-        // The kills a great beast still asks for, in a place left behind.
-        if self.fights % 3 == 2 {
-            let closed = open.iter().find(|&&(_, area, _)| {
-                let lair = hunt::lair(content, &self.sim.world, area);
-                matches!(lair, Some((_, Lair::Closed { .. })))
-            });
-            if let Some(&(_, area, def)) = closed
-                && def.foes.iter().all(|(c, _)| up_to(c, 100))
-            {
-                return Some(engage(area, None));
-            }
         }
         for &(_, area, def) in open.iter().rev() {
             let foes = def.foes.iter().map(|&(c, _)| c).filter(|c| up_to(c, 100));

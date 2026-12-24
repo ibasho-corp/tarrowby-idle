@@ -150,6 +150,7 @@
      tabs: [
          (id: "areas", layout: Combat),
          (id: "beasts", layout: Beasts),
+         (id: "camps", layout: Camps),
      ]),
     // What is worn and held; shown once something for the body is owned.
     (id: "gear", group: "combat", layout: Gear, icon: "page.gear", sort: 215),

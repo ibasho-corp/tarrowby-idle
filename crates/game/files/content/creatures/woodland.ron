@@ -16,6 +16,9 @@
 ],
  areas: [
     (id: "woodland_edge", foes: [("large_rat", 5), ("wild_boar", 3), ("black_wolf", 2), ("brown_bear", 1)],
+     camp: (count: (4, 6), foes: [("thicket_goblin_fighter", 3), ("thicket_goblin_thrower", 2)],
+            chief: "thicket_goblin_chief",
+            chests: ("chest_woodland_edge_small", "chest_woodland_edge_middle", "chest_woodland_edge_stronghold")),
      icon: "area.woodland_edge"),
 ],
  prefixes: [

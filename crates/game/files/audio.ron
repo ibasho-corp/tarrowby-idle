@@ -69,6 +69,8 @@
         (id: "camp_cleared", files: ["sfx/camp_cleared.sfx.ron"], volume: 80, credit: Own, priority: 210),
         (id: "chest_open", files: ["sfx/chest_open.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
         (id: "loot_note", files: ["sfx/loot_note.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 120),
+        (id: "beast_came", files: ["sfx/beast_came.sfx.ron"], volume: 80, credit: Own, priority: 215),
+        (id: "draught", files: ["sfx/draught.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 80),
         // The fight, in its own group as the work is: it too can run for hours.
         (id: "hit", files: ["sfx/hit_1.ogg", "sfx/hit_2.ogg", "sfx/hit_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 80, group: "fight"),
         (id: "block", files: ["sfx/block.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, min_gap_ms: 80, group: "fight"),

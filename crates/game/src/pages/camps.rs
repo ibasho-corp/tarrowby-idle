@@ -2,8 +2,8 @@
 //! 0332 and 0312). The Places tab has [`CampView`]: the defenders in the
 //! creatures' place while the character is among them, else one line for a
 //! camp that waits in the place shown or for chests held. The Camps tab,
-//! there from the first camp on, is [`CampsView`]: the camp with its
-//! defenders and the switch that goes in by itself, and the chests with what
+//! with a padlock until Fighting is high enough for one, is [`CampsView`]: the
+//! camp with its defenders and the switch that goes in by itself, and the chests with what
 //! the last ones opened held.
 
 use rules::away::AwayReport;

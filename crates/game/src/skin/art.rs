@@ -599,6 +599,8 @@ mod tests {
             }
             assert_eq!(art.portrait("you.clubs"), art.portrait("you"));
             assert_eq!(art.portrait("place.moon"), art.portrait("place.wild"));
+            // A camp's defenders stand on ground of their own.
+            assert!(art.portraits.contains_key("place.camp"));
             for (_, area) in data.own.areas.iter() {
                 let face = format!("{}.face", area.id);
                 assert!(art.portraits.contains_key(&face), "{face}");

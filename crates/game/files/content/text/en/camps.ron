@@ -1,0 +1,12 @@
+// The treeline's goblin camp (ticket 0332).
+(text: {
+    "prefix.camp_small": "Small camp",
+    "prefix.camp_middle": "Camp",
+    "prefix.camp_stronghold": "Stronghold",
+    "creature.thicket_goblin_fighter": "Thicket goblin fighter",
+    "creature.thicket_goblin_thrower": "Thicket goblin thrower",
+    "creature.thicket_goblin_chief": "Thicket goblin chief",
+    "casket.chest_woodland_edge_small": "Small Treeline chest",
+    "casket.chest_woodland_edge_middle": "Treeline chest",
+    "casket.chest_woodland_edge_stronghold": "Great Treeline chest",
+})

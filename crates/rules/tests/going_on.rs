@@ -12,6 +12,7 @@ use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
 use rules::farm::{self, FarmCmd};
 use rules::hunt::camps::CampCmd;
+use rules::hunt::uniques::Here;
 use rules::kitchen::{KitchenCmd, Vessel};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
@@ -70,8 +71,13 @@ const GROUND: &str = r#"(
          base_gain: "0.05", hidden: true, outputs: [(item: "juice")],
          inputs: [Item(item: "root", count: 1), Item(item: "berry", count: 1)]),
     ],
+    creatures: [
+        (id: "old_rat", wounds_max: "400", attack: "30", defense: "5", swing: "2.6s",
+         damage: ("1", "4"), kind: Bite, loot: "rat", respawn: "4s", prize: "1s", icon: "rat"),
+    ],
     caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("1c", "2c"), loot: "rat")],
-    areas: [(id: "warren", foes: [("large_rat", 1)], icon: "warren",
+    // A camp and a great beast in one place.
+    areas: [(id: "warren", foes: [("large_rat", 1)], beasts: [("old_rat", "0")], icon: "warren",
              camp: (count: (3, 4), foes: [("large_rat", 1)], chief: "large_rat",
                     chests: ("chest", "chest", "chest")))],
     tuning: [Pets((one_in: 2, certain: "4h", faster: "3%")),
@@ -84,6 +90,7 @@ const GROUND: &str = r#"(
         "pet.cooking": "C", "pet.cooking.kind": "C", "pet.cooking.about": "C.",
         "pet.woodcutting": "D", "pet.woodcutting.kind": "D", "pet.woodcutting.about": "D.",
         "pet.fighting": "E", "pet.fighting.kind": "E", "pet.fighting.about": "E.",
+        "creature.old_rat": "Old rat",
         "page.pit": "Pit", "page.hearth": "Hearth", "skill.mining": "Mining",
         "skill.prospecting": "Prospecting", "skill.cooking": "Cooking",
         "item.stone": "Stone", "item.stone.about": "Stone.", "item.iron": "Iron", "item.iron.about": "Iron.",
@@ -438,6 +445,22 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
         // Into a camp, whatever is under way.
         18 | 19 => Command::Camp(CampCmd::Clear),
         20 => Command::Camp(CampCmd::ByItself(n.is_multiple_of(2))),
+        // The great beast that is here, or one that turns up now.
+        21 | 22 => {
+            let hunt = &sim.world.hunt.uniques;
+            let area = sim.content.areas.names.get("warren")?;
+            let creature = sim.content.creatures.names.get("old_rat")?;
+            if hunt.here.is_none() {
+                let leaves_at = sim.world.now.plus(u64::from(n) * 600);
+                sim.world.hunt.uniques.here = Some(Here {
+                    creature,
+                    area,
+                    leaves_at,
+                });
+            }
+            let creature = Some(creature);
+            Command::Fight(FightCmd::Engage { area, creature })
+        }
         _ => return None,
     })
 }
@@ -483,7 +506,7 @@ proptest! {
     #[test]
     fn work_goes_on_or_says_why_not(
         seed in any::<u64>(),
-        plays in proptest::collection::vec((0u8..21, any::<u16>(), 0u32..9_000), 1..14),
+        plays in proptest::collection::vec((0u8..23, any::<u16>(), 0u32..9_000), 1..14),
         hours in 1u32..9,
         away in any::<bool>(),
     ) {
@@ -551,4 +574,22 @@ proptest! {
             }
         }
     }
+}
+
+/// A great beast that moved on while the character did an errand: it hunts on in
+/// that place, as after a win.
+#[test]
+fn a_fight_whose_great_beast_left_during_an_errand_hunts_on_in_its_place() {
+    let mut sim = sim(6);
+    let beast = play(&mut sim, (21, 1_000)).unwrap_or(Command::Stop);
+    run(&mut sim, &beast);
+    press(&mut sim, &["berry"]);
+    sim.world.hunt.uniques.here = None;
+    sim.world.hunt.uniques.next_at = sim.world.now.plus(1 << 40);
+    let events = pass(&mut sim, 60);
+    assert!(stops(&events).is_empty(), "{events:?}");
+    let Activity::Fighting(fight) = &sim.world.activity else {
+        panic!("{:?}", sim.world.activity);
+    };
+    assert_eq!((fight.pick, fight.camp), (None, false));
 }

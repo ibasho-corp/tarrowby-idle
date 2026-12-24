@@ -1,0 +1,10 @@
+// A draught is drunk: one gulp.
+(
+    wave: Sine,
+    hz: 196,
+    to_hz: 330,
+    attack_ms: 8,
+    hold_ms: 40,
+    fade_ms: 90,
+    volume: 44,
+)

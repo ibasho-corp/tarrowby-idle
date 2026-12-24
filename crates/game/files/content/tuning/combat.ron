@@ -52,5 +52,16 @@
             (target: Armour(Pierce), op: Add("4%")), (target: Armour(Bite), op: Add("4%")),
             (target: Armour(Burn), op: Add("4%")), (target: Armour(Cold), op: Add("4%")),
         ]),
+        // Of dragons (ticket 0334).
+        ("dragon_hide", 6, [
+            (target: Armour(Crush), op: Add("2%")), (target: Armour(Slash), op: Add("2%")), (target: Armour(Pierce), op: Add("2%")),
+            (target: Armour(Bite), op: Add("2%")), (target: Armour(Burn), op: Add("2%")), (target: Armour(Cold), op: Add("2%")),
+            (target: Armour(Venom), op: Add("2%")),
+        ]),
+        ("dragon_scale", 6, [
+            (target: Armour(Crush), op: Add("4%")), (target: Armour(Slash), op: Add("4%")), (target: Armour(Pierce), op: Add("4%")),
+            (target: Armour(Bite), op: Add("4%")), (target: Armour(Burn), op: Add("4%")), (target: Armour(Cold), op: Add("4%")),
+            (target: Armour(Venom), op: Add("4%")),
+        ]),
     ],
 ))])

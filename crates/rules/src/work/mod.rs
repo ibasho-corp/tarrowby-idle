@@ -33,7 +33,7 @@ use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::grove;
-use crate::hunt::camps;
+use crate::hunt::{self, camps};
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
 use crate::kitchen;
@@ -211,8 +211,9 @@ const fn one_is_all(def: &ActionDef) -> bool {
 }
 
 /// The command that goes on with `activity`, for what is left of it: its work
-/// from a fresh attempt, its fight from a new foe. None for a dish being
-/// learned, which is done once, and for what is no work.
+/// from a fresh attempt, its fight from a new foe: with the great beast it was for
+/// gone, from any of the place's, as after a win. None for a dish being learned,
+/// which is done once, and for what is no work.
 #[must_use]
 pub fn again(sim: &Sim, activity: &Activity) -> Option<Command> {
     match activity {
@@ -235,7 +236,10 @@ pub fn again(sim: &Sim, activity: &Activity) -> Option<Command> {
         }
         Activity::Fighting(fight) => Some(Command::Fight(FightCmd::Engage {
             area: fight.area,
-            creature: fight.pick,
+            creature: fight.pick.filter(|&c| {
+                let beast = hunt::fightable(&sim.content, &sim.world, (fight.area, c));
+                beast.is_none_or(|here| here.is_ok())
+            }),
         })),
         Activity::Idle | Activity::Dead { .. } => None,
     }

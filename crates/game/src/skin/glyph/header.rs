@@ -299,4 +299,13 @@ fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, 
     if let Some(next) = &skill.next {
         kit.text_on_scene(Face::Note, next, bar.x + 2, bar.y - 20, Ink::Parchment);
     }
+    if let Some(draught) = &skill.draught {
+        kit.text_on_scene(
+            Face::Note,
+            draught,
+            bar.x + 2,
+            bar.y + BAR + 1,
+            Ink::Parchment,
+        );
+    }
 }

@@ -10,6 +10,7 @@ use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::fixtures::{FOOD, HUNT, TINY};
 use rules::content::{Content, ContentFile};
 use rules::hunt::camps::{self, Camp, CampCmd, CampEvent};
+use rules::hunt::uniques::Here;
 use rules::save::{self, SaveMeta};
 use rules::state::{Activity, Until};
 use rules::units::{Pts, Ql, Steps};
@@ -403,8 +404,12 @@ fn the_next_camp_takes_the_place_of_one_that_waits() {
 #[test]
 fn a_great_beast_is_never_left_for_a_camp() {
     let mut sim = at(50, 3);
-    let (hare, old) = (creature(&sim, "hare"), creature(&sim, "old_boar"));
-    sim.world.records.kills.insert(hare, 5);
+    let old = creature(&sim, "old_boar");
+    sim.world.hunt.uniques.here = Some(Here {
+        creature: old,
+        area: sim.content.areas.names.get("wood").unwrap_or_default(),
+        leaves_at: Steps(u64::from(72 * HOUR)),
+    });
     let hunt = engage(&sim, Some("old_boar"));
     run(&mut sim, &hunt);
     soon(&mut sim);

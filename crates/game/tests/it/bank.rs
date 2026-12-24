@@ -787,3 +787,66 @@ fn the_best_tool_of_its_kind_is_not_sold_unasked() {
         "{asks:?}"
     );
 }
+
+/// A draught is asked about only when it takes the place of another kind, and a
+/// wishbone always; both are done by the bank's own buttons.
+#[test]
+fn a_draught_and_a_wishbone_ask_before_what_cant_be_undone() {
+    use game::pages::draughts;
+    use rules::cheat::CheatCmd;
+    use rules::draughts::DraughtCmd;
+    use rules::state::StackKey;
+    use rules::{Command, Holding, Sim, Steps};
+    use shuyi::core::TurnRules;
+
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = game::content_files::build(&game::game().bundle());
+    let content = std::sync::Arc::new(content.unwrap_or_else(|e| panic!("{e:?}")));
+    let text = game::text::Text::over(&ctx, &content.text);
+    let fmt = game::fmt::Fmt::of(&ctx);
+    let mut sim = Sim::new(content.clone(), 1);
+    let Some((bone, _)) = content.items.find("wishbone") else {
+        return;
+    };
+    let id = |name: &str| content.items.find(name).expect("an item").0;
+    let (wood, saw) = (id("draught_woodcutting"), id("draught_carpentry"));
+    let ql = rules::Ql(500_000);
+    for item in [wood, wood, saw] {
+        let count = 1;
+        let grant = Command::Cheat(CheatCmd::Grant { item, count, ql });
+        assert!(sim.apply(&grant).is_ok());
+    }
+    let key = |sim: &Sim, item| {
+        let mut held = sim.world.bank.stacks_of(item);
+        held.next().map_or(StackKey::common(item), |(key, _)| key)
+    };
+    let sure = |sim: &Sim, item| {
+        let held = Holding::Stack(key(sim, item));
+        draughts::sure(sim, (item, held), &text, &fmt)
+    };
+    assert_eq!(sure(&sim, wood), None);
+    let drink = Command::Draught(DraughtCmd::Drink(key(&sim, wood)));
+    assert!(sim.apply(&drink).is_ok());
+    assert_eq!(sure(&sim, wood), None, "more of the same loses nothing");
+    let asked = sure(&sim, saw).expect("another kind asks").question;
+    let left = fmt.duration_steps(Steps::secs(12 * 3_600).0);
+    assert!(asked.contains(&left), "{asked}");
+    let skill = content.skills.find("woodcutting").expect("a skill").0;
+    let banner = draughts::banner(&sim, skill, &text, &fmt);
+    assert_eq!(banner, Some(format!("Elixir: +8 for {left} more")));
+    // No wishbone, no button; with one, the thing says what it becomes.
+    let (thing, held) = sim.world.bank.instances.iter().next().expect("a thing");
+    let (thing, item) = (Holding::Instance(*thing), held.item);
+    assert!(!draughts::can_be_raised(&sim, thing));
+    let count = 1;
+    let grant = Command::Cheat(CheatCmd::Grant {
+        item: bone,
+        count,
+        ql,
+    });
+    assert!(sim.apply(&grant).is_ok());
+    assert!(draughts::can_be_raised(&sim, thing));
+    let asked = draughts::sure(&sim, (item, thing), &text, &fmt);
+    let asked = asked.expect("a wishbone asks").question;
+    assert!(asked.contains("becomes Rare"), "{asked}");
+}

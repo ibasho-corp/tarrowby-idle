@@ -369,6 +369,16 @@ pub(crate) fn raise(
     });
 }
 
+/// A wishbone makes the thing `id` of `tier`. It counts as found, as any other.
+fn raise_to(world: &mut World, id: InstanceId, tier: Rarity, sink: &mut dyn Sink) {
+    let Some(held) = world.bank.instances.get_mut(&id) else {
+        return;
+    };
+    held.rarity = tier;
+    let item = held.item;
+    found(world, (item, tier), Some(id), How::Raised, sink);
+}
+
 /// The job under way is the lucky one, and gives `tier` if it can: the luck
 /// is moved on to where it works and rolls that. For tests and tools.
 #[cfg(feature = "cheats")]

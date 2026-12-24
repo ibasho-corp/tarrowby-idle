@@ -1,0 +1,21 @@
+// The goblins of the treeline's camp and how strong a camp is (ticket 0332). Stand-in
+// numbers, invented.
+(creatures: [
+    (id: "thicket_goblin_fighter", wounds_max: "40", attack: "10", defense: "8", swing: "2.4s", damage: ("1", "4"),
+     kind: Slash, armour: {Slash: "10%"}, loot: "goblin_woodland_edge", respawn: "4s", role: Fighter, teaches: "1.25",
+     icon: "creature.thicket_goblin_fighter"),
+    (id: "thicket_goblin_thrower", wounds_max: "30", attack: "11", defense: "6", swing: "3s", damage: ("1", "5"),
+     kind: Burn, more: {Pierce: "10%"}, loot: "goblin_woodland_edge", respawn: "4s", role: Thrower, teaches: "1.25",
+     icon: "creature.thicket_goblin_thrower"),
+    (id: "thicket_goblin_chief", wounds_max: "70", attack: "16", defense: "12", swing: "2.8s", damage: ("2", "5"),
+     kind: Slash, armour: {Crush: "10%", Slash: "15%"}, loot: "goblin_woodland_edge", respawn: "5s", role: Chief, teaches: "1.25",
+     icon: "creature.thicket_goblin_chief"),
+],
+ prefixes: [
+    // How strong a camp is: every defender of it comes with one. Their weight is 0,
+    // so no creature draws them by itself.
+    (id: "camp_small", weight: 0),
+    (id: "camp_middle", weight: 0, mods: [(target: Defense, op: Add("3"))], health: "1.15"),
+    (id: "camp_stronghold", weight: 0, mods: [(target: Damage, op: Pct("15%")), (target: Defense, op: Add("5"))],
+     health: "1.3"),
+])

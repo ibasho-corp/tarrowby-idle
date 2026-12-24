@@ -38,7 +38,7 @@ fn points(m: &Modifier, times: i64, fmt: &Fmt) -> String {
 
 /// What a worn thing or a cure gives in a fight by `m`, counted `times`.
 // check-text: not a data name, text keys
-fn in_fight(m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+pub fn in_fight(m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     let (key, n) = match m.target {
         Target::SwingSpeed => ("wear.swing", percent(m, times, fmt)),
         Target::Damage => ("wear.damage", percent(m, times, fmt)),

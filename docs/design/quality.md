@@ -283,6 +283,7 @@ hour.
 | Bed: Rested earned | +25% | +50% | +100% |
 | Meal: all it gives | ×1.5 | ×2 | ×3 |
 | Meal: lasts | 6 h | 12 h | 48 h |
+| Elixir: lasts | ×1.5 | ×2 | ×3 |
 | Sells for: what stacks | ×50 | ×500 | ×5,000 |
 | Sells for: single things and food | ×10 | ×100 | ×1,000 |
 
@@ -310,6 +311,12 @@ place of goes on.
 10 levels a job (without it a Fabled log takes a beginner from 20 to 92); small
 things like planks and nails can be rare too; the names of the tiers (Q14); the
 odds of 20% and 80%.
+
+**The wishbone** (ticket 0395). A great corpse holds one 1 time in 10, about one in
+three weeks for a fighter. Used on a single thing that isn't locked, it makes it one tier
+rarer for certain, and is used up. It goes up to **Masterwork** (`raise_to` in the
+tuning), so that a Fabled thing comes from luck alone. It is never sold, and the bank
+asks before one is used.
 
 ## 8. Stations
 

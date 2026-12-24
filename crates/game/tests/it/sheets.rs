@@ -21,6 +21,7 @@ use game::text::Text;
 use game::view::PageView;
 use game::view::overlay::ToastKind;
 use game::view::sidebar::RowKind;
+use rules::cheat::CheatCmd;
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::ContentFile;
 use rules::content::fixtures::TINY;
@@ -160,14 +161,13 @@ fn golden(name: &str, view: &impl Serialize) {
     assert_eq!(text, want.replace("\r\n", "\n"), "{name}");
 }
 
-/// The great beast's strap says what is in the way, then lets a click fight
-/// it, and once it is fought there is nothing left to click.
+/// The great beast that is here is told of with all there is to know, and a click
+/// fights it; once it is fought there is nothing left to click.
 #[test]
-fn a_great_beast_can_be_fought_once_it_shows_itself() {
+fn a_great_beast_can_be_fought_while_it_is_here() {
     let ctx = ctx();
     let fmt = Fmt::of(&ctx);
     let mut sim = Sim::new(rules::content::fixtures::with_hunt(), 7);
-    sim.world.skills.fill(rules::Pts::points(20));
     let content = Arc::clone(&sim.content);
     let text = Text::over(&ctx, &content.text);
     let build = |sim: &Sim| hunt::build(sim, &on_tab("combat", 1), &text, &fmt);
@@ -180,27 +180,51 @@ fn a_great_beast_can_be_fought_once_it_shows_itself() {
     let view = build(&sim);
     let beast = &view.beasts[0];
     assert_eq!((view.beasts.len(), beast.id.as_str()), (1, "old_boar"));
-    assert_eq!(beast.note, "0 of 5 kills here");
-    assert_eq!(beast.prize, 500);
-    assert!(!beast.known && !beast.fight.enabled);
+    assert_eq!(
+        (beast.note.as_str(), beast.prize),
+        ("From Fighting 10", 500)
+    );
+    assert!(!beast.known && view.here.is_none());
+    assert_eq!(
+        view.none,
+        "None about now. The first turns up from Fighting 10."
+    );
     assert_eq!(click(&view), []);
 
-    let hare = content.creatures.names.get("hare").expect("a hare");
-    sim.world.records.kills.insert(hare, 5);
+    sim.world.skills.fill(rules::Pts::points(20));
     let view = build(&sim);
-    assert!(view.beasts[0].known && view.beasts[0].fight.enabled);
+    assert!(view.beasts[0].known);
+    assert_eq!(view.beasts[0].note, "Not beaten yet");
+    assert_eq!(view.none, "None about now. One turns up every few days.");
+    let boar = content.creatures.names.get("old_boar").expect("a boar");
+    let come = Command::Cheat(CheatCmd::Beast(boar));
+    sim.apply_to(&come, &mut rules::event::Discard)
+        .unwrap_or_else(|e| panic!("refused: {e:?}"));
+    let view = build(&sim);
+    assert!(view.beasts.is_empty() && view.none.is_empty());
+    let here = view.here.as_ref().expect("it is here");
+    let facts: Vec<_> = here.facts.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(
+        facts,
+        ["Type", "Stays", "Time to beat", "First win, for good"]
+    );
+    assert_eq!(here.facts[1].value, "about 3 days");
+    assert_eq!(here.facts[3].value, "2.0% more damage");
+    assert_eq!(here.health, "Health left: 650 of 650");
     let [Intent::Run(command)] = &click(&view)[..] else {
         panic!("no command");
     };
     sim.apply_to(command, &mut rules::event::Discard)
         .unwrap_or_else(|e| panic!("refused: {e:?}"));
     let view = build(&sim);
-    assert!(!view.beasts[0].fight.enabled, "it is fought already");
+    let here = view.here.as_ref().expect("it is here");
+    assert!(!here.fight.enabled, "it is fought already");
+    assert_eq!(here.facts[1].value, "while you fight it");
     assert_eq!(click(&view), []);
     // The other content has none.
     let bare = fresh();
     let view = hunt::build(&bare, &on_tab("combat", 1), &text, &fmt);
-    assert!(view.beasts.is_empty() && !view.about.is_empty());
+    assert!(view.beasts.is_empty() && view.here.is_none() && !view.about.is_empty());
 }
 
 #[test]

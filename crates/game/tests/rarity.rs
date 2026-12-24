@@ -5,7 +5,7 @@
 use rules::content::kinds::action::{ActionDef, ActionKind};
 use rules::rarity::{self, gives};
 use rules::state::Rarity;
-use rules::{Chance, Content, ItemId, Mult};
+use rules::{Chance, Content, ItemId, Mult, Ql};
 
 fn content() -> Content {
     game::content_files::build(&game::game().bundle()).unwrap_or_else(|e| panic!("{e:?}"))
@@ -138,5 +138,61 @@ fn a_tier_is_worth_more_than_the_one_under_it() {
         assert!(price(Rarity::Common) < price(Rarity::Rare));
         assert!(price(Rarity::Rare) < price(Rarity::Supreme));
         assert!(price(Rarity::Supreme) < price(Rarity::Fantastic));
+    }
+}
+
+/// A wishbone used on any single thing brings in less than a week of making things
+/// at the level it can be had at, all the hours of the week.
+#[test]
+fn a_wishbone_pays_less_than_a_weeks_work() {
+    let content = content();
+    // Copper a minute is worth at quality 50, by level (`examples/worth.rs`).
+    let fair = [
+        (0, 60),
+        (10, 80),
+        (20, 100),
+        (35, 160),
+        (50, 290),
+        (70, 510),
+        (90, 920),
+    ];
+    let raise_to = content.tuning.rarity.raise_to;
+    for (item, def) in content.items.iter().filter(|(_, def)| !def.stack) {
+        let makes = content.actions.iter().map(|(_, a)| a);
+        let makes = makes.filter(|a| a.outputs.iter().any(|o| o.item == item));
+        let level = makes.map(|a| a.difficulty.whole()).min();
+        // What only a great beast leaves is had from the level it turns up from.
+        let level = level.or_else(|| {
+            let beasts = content.areas.iter().flat_map(|(_, area)| &area.beasts);
+            let of = beasts.filter(|(beast, _)| {
+                let loot = content.loot.get(content.creatures.get(*beast).loot);
+                loot.always.iter().any(|row| row.item == item)
+            });
+            of.map(|(_, from)| from.whole()).min()
+        });
+        // What only the chests of camps hold is had from the level its place opens at.
+        let level = level.or_else(|| {
+            let camps = content.areas.iter().filter(|(_, area)| {
+                let chests = area.camp.iter().flat_map(|camp| camp.chests);
+                let mut only = chests.filter_map(|c| content.caskets.get(c).only);
+                only.any(|(_, table)| {
+                    let mut rows = content.loot.get(table).entries.iter();
+                    rows.any(|row| row.item == item)
+                })
+            });
+            camps.map(|(_, area)| area.level().whole()).min()
+        });
+        let level = level.unwrap_or(0);
+        let minute = fair.iter().rev().find(|(from, _)| level >= *from);
+        let week = minute.map_or(60, |(_, fair)| *fair) * 60 * 24 * 7;
+        let worth = |tier| rules::rarity::worth(&content, item, tier, Ql(Ql::SCALE * 90), 1).0;
+        let steps = [
+            (Rarity::Common, Rarity::Rare),
+            (Rarity::Rare, Rarity::Supreme),
+        ];
+        for (from, to) in steps.into_iter().filter(|(_, to)| *to <= raise_to) {
+            let more = worth(to) - worth(from);
+            assert!(more < week, "{} {to:?}: {more}, a week {week}", def.id);
+        }
     }
 }

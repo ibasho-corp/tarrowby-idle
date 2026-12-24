@@ -1,25 +1,30 @@
 //! What a fighter comes back for (`docs/design/combat.md` §10, §12; tickets
-//! 0330 and 0331): the path of places at the head of the combat page
-//! ([`PlaceView`]), and its Great beasts tab ([`BeastsView`]): the places'
-//! great beasts, along the path.
+//! 0330, 0331 and 0333): the path of places at the head of the combat page
+//! ([`PlaceView`]), and its Great beasts tab ([`BeastsView`]): the one that is
+//! here, and all others by the level each turns up from.
 //!
-//! A click on a place shows it (`PLACE` hits); a click on a great beast
-//! fights it (`CREATURE` hits).
+//! A click on a place shows it (`PLACE` hits); a click on the great beast that is
+//! here fights it (a `CREATURE` hit).
 
 use rules::away::AwayReport;
 use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::kinds::action::Req;
-use rules::hunt::{self, Lair};
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::hunt;
+use rules::hunt::uniques::{self, BeastEvent, Here};
 use rules::ids::{AreaId, CreatureId};
-use rules::units::Steps;
+use rules::units::{Pts, Steps};
 use rules::{Command, Event, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::camps;
 use super::cards::item_of;
-use super::combat::{ThreatView, fight_of, foe_name, req_text, threat_view};
-use super::{page_of, shown_tab, tab_views, tabs};
+use super::combat::{
+    FactView, ThreatView, fact, fight_of, foe_name, kind_facts, req_text, threat_view,
+};
+use super::wear_facts::in_fight;
+use super::{Place, page_of, shown_tab, tab_views, tabs};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -54,9 +59,9 @@ pub struct PlaceView {
     /// A goblin camp waits in it (ticket 0332).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
-    /// The great beast that is in it (ticket 0333).
+    /// The great beast that is in it (ticket 0333): its id and its icon.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub beast: Option<IconRef>,
+    pub beast: Option<(String, IconRef)>,
 }
 
 /// The place in the path of the area that is shown: the one picked, else the
@@ -87,6 +92,8 @@ pub fn path(sim: &Sim) -> Vec<AreaId> {
 /// The path, the place at `shown` lit.
 pub fn places(sim: &Sim, shown: usize, text: &Text<'_>, fmt: &Fmt) -> Vec<PlaceView> {
     let fought = fight_of(&sim.world.activity).map(|f| f.area);
+    let kills = &sim.world.records.kills;
+    let here = sim.world.hunt.uniques.here;
     let view = |(n, area): (usize, AreaId)| {
         let def = sim.content.areas.get(area);
         let needs = sim.first_unmet(&def.requires);
@@ -105,16 +112,19 @@ pub fn places(sim: &Sim, shown: usize, text: &Text<'_>, fmt: &Fmt) -> Vec<PlaceV
             open,
             shown: n == shown,
             fought: fought == Some(area),
-            fresh: open && hunt::kills_in(&sim.content, &sim.world, area) == 0,
+            fresh: open && !def.foes.iter().any(|(c, _)| kills.contains_key(c)),
             camp: camps::waits_in(sim, area),
-            beast: None,
+            beast: here.filter(|h| h.area == area).map(|h| {
+                let def = sim.content.creatures.get(h.creature);
+                (def.id.clone(), IconRef::new(def.icon.clone()))
+            }),
         }
     };
     path(sim).into_iter().enumerate().map(view).collect()
 }
 
 /// What `event` is in the hunt's words, with its icon: a place that opened,
-/// a great beast that can be fought, an alpha or a beast beaten, an easier foe
+/// a great beast that came or went, an alpha or a beast beaten, an easier foe
 /// picked.
 pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
     let content = &sim.content;
@@ -138,7 +148,8 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
             let alpha = prefix.is_some_and(|p| content.prefixes.get(p).extra.is_some());
             alpha.then(|| named("toast.alpha", *creature))
         }
-        Event::Combat(CombatEvent::BeastOpened { beast }) => Some(named("toast.beast", *beast)),
+        Event::Beast(BeastEvent::Came { beast, .. }) => Some(named("toast.beast", *beast)),
+        Event::Beast(BeastEvent::Left { beast, .. }) => Some(named("toast.beast_left", *beast)),
         Event::Combat(CombatEvent::BeastBeaten { beast, .. }) => {
             Some(named("toast.beast_beaten", *beast))
         }
@@ -147,32 +158,109 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
     }
 }
 
-/// The away report's lines on great beasts that turned up (ticket 0333).
-pub fn told(_report: &AwayReport, _sim: &Sim, _text: &Text<'_>) -> Vec<String> {
-    Vec::new()
+/// The away report's line on a great beast that turned up and is still here.
+pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
+    let here = sim.world.hunt.uniques.here;
+    let here = here.filter(|h| report.hunt.beasts.came.contains(&h.creature));
+    let words = here.map(|here| {
+        let (name, place) = names(sim, &here, text);
+        let stays = stays(sim, &here, text);
+        let words = [
+            ("name", &name as _),
+            ("place", &place as _),
+            ("stays", &stays as _),
+        ];
+        text.ctx().text_with("away.beast", &words)
+    });
+    words.into_iter().collect()
 }
 
-/// What stands in the way of the great beast that is as `lair`, in words.
-pub fn lair_text(lair: Lair, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
-    let ctx = text.ctx();
-    match lair {
-        Lair::Open => None,
-        Lair::Closed { kills, of } => {
-            Some(ctx.text_with("combat.beast.closed", &[("kills", &kills), ("of", &of)]))
-        }
-        Lair::Away(left) => {
-            Some(ctx.text_with("combat.beast.away", &[("time", &hours(left, fmt))]))
-        }
-    }
+/// The names of the great beast that is `here` and of its place.
+fn names(sim: &Sim, here: &Here, text: &Text<'_>) -> (String, String) {
+    let area = &sim.content.areas.get(here.area).id;
+    let place = text.get(&format!("area.{area}"));
+    (foe_name(sim, here.creature, text), place)
 }
 
-/// `left` to the minute.
-fn hours(left: Steps, fmt: &Fmt) -> String {
-    let minute = Steps::secs(60).0;
-    fmt.duration_steps(left.0.div_ceil(minute) * minute)
+/// How long the great beast that is `here` stays, in words.
+fn stays(sim: &Sim, here: &Here, text: &Text<'_>) -> String {
+    let until = uniques::leaves_at(&sim.content, &sim.world, here);
+    let left = until.0.saturating_sub(sim.world.now.0);
+    let hour = Steps::secs(3_600).0;
+    // In days from a day and a half on, then in hours.
+    let (key, n) = if left >= 36 * hour {
+        ("combat.beast.days", (left + 12 * hour) / (24 * hour))
+    } else {
+        ("combat.beast.hours", left.div_ceil(hour).max(1))
+    };
+    text.ctx().text_with(key, &[("n", &n)])
 }
 
-/// A great beast.
+/// The number of the visit of the great beast that is here.
+pub fn visit(sim: &Sim) -> Option<u32> {
+    let uniques = &sim.world.hunt.uniques;
+    uniques.here.map(|_| uniques.shown)
+}
+
+/// Whether the great beast that is here is fought.
+pub fn fought(sim: &Sim) -> bool {
+    let here = sim.world.hunt.uniques.here.map(|h| h.creature);
+    let fight = fight_of(&sim.world.activity);
+    here.is_some() && fight.is_some_and(|f| f.pick == here)
+}
+
+/// The tab of `page` with the great beasts, if it has one.
+pub fn tab_of(page: &PageDef) -> Option<u8> {
+    let mut tabs = page.tabs.iter();
+    let at = tabs.position(|t| t.layout == Some(PageLayout::Beasts))?;
+    u8::try_from(at).ok()
+}
+
+/// The page and the tab with the great beasts.
+pub fn page(content: &rules::Content) -> Option<Place> {
+    let mut pages = content.pages.iter();
+    pages.find_map(|(_, page)| {
+        Some(Place {
+            page: page.id.clone(),
+            tab: tab_of(page)?,
+            ..Place::default()
+        })
+    })
+}
+
+/// The great beast that is here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct HereView {
+    /// Its creature's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its place's id, for what is behind it.
+    pub place_id: String,
+    /// Its place's name.
+    pub place: String,
+    /// How it measures up to the character.
+    pub threat: Option<ThreatView>,
+    /// Its wounds and the health they are of.
+    pub wounds: (u32, u32),
+    /// The same in words.
+    pub health: String,
+    /// What it hits with, what it takes more and less of, how long it stays, how
+    /// long it takes to beat, what the first win gives.
+    pub facts: Vec<FactView>,
+    /// What beating it pays, in copper.
+    pub prize: u64,
+    /// Goes and fights it: disabled while it can't be, or is fought already.
+    pub fight: ButtonView,
+    /// Its place and itself, for the command.
+    #[serde(skip)]
+    pub at: Option<(AreaId, CreatureId)>,
+}
+
+/// A great beast that isn't here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct BeastView {
@@ -184,21 +272,12 @@ pub struct BeastView {
     pub icon: IconRef,
     /// Its place's name.
     pub place: String,
-    /// It has shown itself: enough was killed in its place.
+    /// It may turn up, or did.
     pub known: bool,
-    /// What is in the way, or how it stands.
+    /// How often it was beaten, or the level it turns up from.
     pub note: String,
-    /// How often it was beaten, in words, once it was.
-    pub beaten: Option<String>,
-    /// How it measures up to the character.
-    pub threat: Option<ThreatView>,
     /// What beating it pays, in copper.
     pub prize: u64,
-    /// Goes and fights it: disabled while it can't be, or is fought already.
-    pub fight: ButtonView,
-    /// Its place and itself, for the command.
-    #[serde(skip)]
-    pub at: Option<(AreaId, CreatureId)>,
 }
 
 /// The Great beasts tab.
@@ -207,10 +286,14 @@ pub struct BeastView {
 pub struct BeastsView {
     /// The page's tabs.
     pub tabs: Vec<TabView>,
-    /// How they come and what beating one gives; that there are none yet
-    /// where the content has none.
+    /// How they come, or that there are none where the content has none; empty
+    /// while one is here.
     pub about: String,
-    /// The great beasts, along the path.
+    /// The one that is here.
+    pub here: Option<HereView>,
+    /// That none is, while none is.
+    pub none: String,
+    /// The others, by the level each turns up from.
     pub beasts: Vec<BeastView>,
     /// The label of what one pays.
     pub pays_label: String,
@@ -227,62 +310,147 @@ pub fn page_tabs(sim: &Sim, ui: &UiState, text: &Text<'_>) -> Vec<TabView> {
 
 /// The Great beasts tab of the page `ui` shows.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView {
-    let areas = path(sim).into_iter();
-    let beasts: Vec<_> = areas.filter_map(|a| beast(sim, a, text, fmt)).collect();
-    let about = if beasts.is_empty() {
-        "combat.beast.none"
+    let areas = sim.content.areas.iter();
+    let all =
+        areas.flat_map(|(area, def)| def.beasts.iter().map(move |&(c, from)| (from, area, c)));
+    let mut all: Vec<_> = all.collect();
+    all.sort_unstable();
+    let here = sim.world.hunt.uniques.here;
+    let others = all.iter().filter(|&&(_, area, creature)| {
+        here.is_none_or(|h| (h.area, h.creature) != (area, creature))
+    });
+    let about = if all.is_empty() {
+        "combat.beast.nowhere"
     } else {
         "combat.beast.about"
     };
+    let fighting = sim.content.tuning.combat.fighting;
+    let level = fighting.map_or(Pts::ZERO, |s| sim.world.skill(s));
+    let none = match all.first().map(|&(from, ..)| from) {
+        Some(from) if from > level => {
+            let ctx = text.ctx();
+            ctx.text_with("combat.beast.first_from", &[("level", &from.whole())])
+        }
+        Some(_) if here.is_none() => text.get("combat.beast.none"),
+        _ => String::new(),
+    };
     BeastsView {
         tabs: page_tabs(sim, ui, text),
-        about: text.get(about),
-        beasts,
+        about: if here.is_some() {
+            String::new()
+        } else {
+            text.get(about)
+        },
+        here: here.map(|here| here_view(sim, &here, text, fmt)),
+        none: if here.is_some() { String::new() } else { none },
+        beasts: others.map(|&at| beast(sim, at, level, text)).collect(),
         pays_label: text.get("combat.beast.pays"),
     }
 }
 
-/// The great beast of `area`, if it has one.
-fn beast(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> Option<BeastView> {
+/// The great beast that is `here`.
+fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
     let (content, world) = (&sim.content, &sim.world);
     let ctx = text.ctx();
-    let (creature, lair) = hunt::lair(content, world, area)?;
-    let def = content.creatures.get(creature);
-    let area_def = content.areas.get(area);
-    let locked = sim.first_unmet(&area_def.requires);
-    let beaten = world.hunt.beasts.get(&creature).map_or(0, |b| b.beaten);
-    let note = match (locked, lair_text(lair, text, fmt)) {
-        (Some(req), _) => req_text(sim, req, text, fmt),
-        (None, Some(words)) => words,
-        (None, None) => {
-            let left = def.wounds_max.less(hunt::wounds(content, world, creature));
-            let health = fmt.count(i64::from(left.0 / rules::Ql::SCALE));
-            ctx.text_with("combat.beast.health", &[("health", &health)])
-        }
-    };
-    let on = fight_of(&world.activity).is_some_and(|f| f.pick == Some(creature));
-    let label = if on {
-        "combat.beast.fighting"
+    let def = content.creatures.get(here.creature);
+    let (name, place) = names(sim, here, text);
+    let fight = fight_of(&world.activity).filter(|f| f.pick == Some(here.creature));
+    let foe = fight.and_then(|f| f.foe.as_ref());
+    let foe = foe.filter(|foe| foe.creature == here.creature);
+    let wounds = foe.map_or_else(
+        || hunt::wounds(content, world, here.creature),
+        |foe| foe.wounds,
+    );
+    let on = fight.is_some();
+    let mut facts = kind_facts(def, text);
+    let stays = if on {
+        text.get("combat.beast.stays_fought")
     } else {
-        "combat.beast.fight"
+        stays(sim, here, text)
     };
-    Some(BeastView {
+    facts.push(fact("combat.beast.stays", stays, text));
+    let takes = combat::pace::to_beat(sim, here.creature);
+    let takes = takes.map_or_else(
+        || text.get("combat.beast.too_strong"),
+        |steps| {
+            let minute = Steps::secs(60).0;
+            match steps.div_ceil(minute) {
+                n @ ..60 => ctx.text_with("food.minutes", &[("n", &n)]),
+                n => fmt.duration_steps(n * minute),
+            }
+        },
+    );
+    facts.push(fact("combat.beast.takes", takes, text));
+    let beaten = world
+        .hunt
+        .beasts
+        .get(&here.creature)
+        .map_or(0, |b| b.beaten);
+    if beaten > 0 {
+        facts.push(fact("combat.beast.wins", beaten.to_string(), text));
+    } else {
+        let gives = def.mods.iter().filter_map(|m| in_fight(m, 1, text, fmt));
+        for gives in gives {
+            facts.push(fact("combat.beast.first_win", gives, text));
+        }
+    }
+    let health = def.wounds_max.less(wounds);
+    let (left, of) = [health, def.wounds_max]
+        .map(|w| w.0 / rules::Ql::SCALE)
+        .into();
+    let words = [("left", &left as _), ("of", &of as _)];
+    HereView {
+        id: def.id.clone(),
+        name,
+        icon: IconRef::new(def.icon.clone()),
+        place_id: content.areas.get(here.area).id.clone(),
+        place,
+        threat: threat_view(sim, here.creature, None, text),
+        wounds: (wounds.0, def.wounds_max.0),
+        health: ctx.text_with("combat.beast.health", &words),
+        facts,
+        prize: def.prize.0,
+        fight: ButtonView {
+            label: text.get(if on {
+                "combat.beast.fighting"
+            } else {
+                "combat.beast.fight"
+            }),
+            enabled: !on && combat::engageable(sim, here.area, Some(here.creature)).is_ok(),
+            lit: true,
+        },
+        at: Some((here.area, here.creature)),
+    }
+}
+
+/// The great beast `creature` of `area`, which turns up from the level `from`,
+/// to a character of `level`.
+fn beast(
+    sim: &Sim,
+    (from, area, creature): (Pts, AreaId, CreatureId),
+    level: Pts,
+    text: &Text<'_>,
+) -> BeastView {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let def = content.creatures.get(creature);
+    let place = &content.areas.get(area).id;
+    let beaten = sim.world.hunt.beasts.get(&creature);
+    let beaten = beaten.map_or(0, |b| b.beaten);
+    let note = match beaten {
+        0 if level < from => ctx.text_with("combat.beast.from", &[("level", &from.whole())]),
+        0 => text.get("combat.beast.unbeaten"),
+        times => ctx.text_with("combat.beast.beaten", &[("times", &times)]),
+    };
+    BeastView {
         id: def.id.clone(),
         name: foe_name(sim, creature, text),
         icon: IconRef::new(def.icon.clone()),
-        place: text.get(&format!("area.{}", area_def.id)),
-        known: beaten > 0 || (locked.is_none() && !matches!(lair, Lair::Closed { .. })),
+        place: text.get(&format!("area.{place}")),
+        known: beaten > 0 || level >= from,
         note,
-        beaten: (beaten > 0).then(|| ctx.text_with("combat.beast.beaten", &[("times", &beaten)])),
-        threat: threat_view(sim, creature, None, text),
         prize: def.prize.0,
-        fight: ButtonView {
-            label: text.get(label),
-            enabled: !on && combat::engageable(sim, area, Some(creature)).is_ok(),
-            lit: true,
-        },
-        at: Some((area, creature)),
-    })
+    }
 }
 
 /// What a click on the Great beasts tab asks for.
@@ -290,11 +458,11 @@ pub fn input(view: &BeastsView, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
     }
-    let beast = item_of(pointer.clicked, widget::CREATURE).and_then(|n| view.beasts.get(n));
-    let at = beast.filter(|b| b.fight.enabled).and_then(|b| b.at);
+    let clicked = item_of(pointer.clicked, widget::CREATURE).is_some();
+    let here = view.here.as_ref().filter(|b| clicked && b.fight.enabled);
     let engage = |(area, creature)| {
         let creature = Some(creature);
         Intent::Run(Command::Fight(FightCmd::Engage { area, creature }))
     };
-    at.map(engage).into_iter().collect()
+    here.and_then(|b| b.at).map(engage).into_iter().collect()
 }

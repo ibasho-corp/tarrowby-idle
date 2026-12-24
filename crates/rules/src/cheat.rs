@@ -49,7 +49,8 @@ pub enum CheatCmd {
     /// Gives this much Rested.
     Rested(Steps),
     /// A seasoned fighter: every skill at 78 or more, 300 kills of every
-    /// creature, the first great beast beaten and the second hurt.
+    /// creature, the first place's great beast beaten and the second's here,
+    /// hurt.
     Hunter,
     /// Makes the job under way the lucky one: it works and gives this tier.
     Lucky(Rarity),
@@ -87,7 +88,7 @@ fn disarm(sim: &mut Sim) {
 }
 
 /// What [`CheatCmd::Hunter`] does.
-fn hunter(sim: &mut Sim) {
+fn hunter(sim: &mut Sim, sink: &mut dyn Sink) {
     let world = &mut sim.world;
     for points in &mut world.skills {
         *points = (*points).max(Pts::points(78));
@@ -96,15 +97,16 @@ fn hunter(sim: &mut Sim) {
     world.records.kills.extend(kills);
     let mut areas: Vec<_> = sim.content.areas.iter().map(|(_, def)| def).collect();
     areas.sort_by_key(|def| def.level());
-    let mut beasts = areas.iter().filter_map(|def| def.beast);
-    let now = world.now;
-    if let Some((beast, _)) = beasts.next() {
-        let known = world.hunt.beasts.entry(beast).or_default();
-        (known.beaten, known.back_at) = (2, now.plus(hunt::AWAY.0 / 3));
+    let mut beasts = areas.iter().filter_map(|def| def.beasts.first());
+    let (first, second) = (beasts.next(), beasts.next());
+    if let Some(&(beast, _)) = first {
+        world.hunt.beasts.entry(beast).or_default().beaten = 2;
     }
-    if let Some((beast, _)) = beasts.next() {
+    if let Some(&(beast, _)) = second.or(first) {
         let known = world.hunt.beasts.entry(beast).or_default();
-        (known.wounds, known.left_at) = (Wounds(250 * Wounds::SCALE), now);
+        (known.wounds, known.left_at) = (Wounds(250 * Wounds::SCALE), world.now);
+        // Its place is one of the content's.
+        let _ = hunt::uniques::cheat(sim, beast, sink);
     }
 }
 
@@ -167,7 +169,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             Ok(())
         }
         CheatCmd::Hunter => {
-            hunter(sim);
+            hunter(sim, sink);
             Ok(())
         }
         CheatCmd::Disarm => {
@@ -183,7 +185,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             Ok(())
         }
         CheatCmd::Camp(what) => hunt::camps::cheat(sim, what, sink),
-        CheatCmd::Beast(creature) => hunt::uniques::cheat(sim, creature),
+        CheatCmd::Beast(creature) => hunt::uniques::cheat(sim, creature, sink),
         CheatCmd::Rested(steps) => {
             sim.world.buffs.rest(steps);
             Ok(())

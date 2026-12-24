@@ -531,7 +531,7 @@ pub fn with_roads() -> Arc<Content> {
 }
 
 /// A file beside [`TINY`]: a second place with corpses to butcher and a
-/// great beast (tickets 0330 and 0331). The hare has a price as content
+/// great beast (tickets 0330 and 0333). The hare has a price as content
 /// from when there were bounties wrote it, which does nothing.
 pub const HUNT: &str = r#"(
     pages: [(id: "block", group: "gathering", layout: Workbench, hosts: ["butchering"],
@@ -580,7 +580,7 @@ pub const HUNT: &str = r#"(
          mods: [(target: Damage, op: Pct("2%"))]),
     ],
     areas: [(id: "wood", requires: [Skill("fighting", "2")], foes: [("hare", 3), ("boar", 2)],
-             ql: ("30", "40"), beast: ("old_boar", 5), icon: "area_wood")],
+             ql: ("30", "40"), beasts: [("old_boar", "10")], icon: "area_wood")],
     text: {
         "page.block": "The block", "skill.butchering": "Butchering",
         "skill.onslaught": "Onslaught", "skill.guard": "Guard",

@@ -22,12 +22,12 @@ use crate::bank_cmd;
 use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
-use crate::event::Sink;
+use crate::event::{Event, Sink};
 use crate::ids::{ActionId, InstanceId, ItemId};
 use crate::kitchen;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, Rarity, Until, World};
+use crate::state::{Bank, Rarity, StackKey, Until, World};
 use crate::units::{Chance, Pts, Ql, mul_div};
 use crate::work::gain::{self, Basis, Gains};
 use crate::work::{self, Plan, check};
@@ -65,8 +65,7 @@ pub enum RareCmd {
 pub(crate) fn apply(sim: &mut Sim, cmd: &RareCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     let (action, with) = match cmd {
         RareCmd::Use { action, with } => (action, with),
-        // Ticket 0395.
-        RareCmd::Raise(_) => return Err(Refusal::NotYet),
+        RareCmd::Raise(id) => return raise(sim, *id, sink),
     };
     if action.0 >= sim.content.actions.len() {
         return Err(Refusal::Unknown);
@@ -101,6 +100,62 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &RareCmd, sink: &mut dyn Sink) -> Result
         return Err(Refusal::Rule(kitchen::NOT_LEARNED));
     }
     work::begin_with(sim, (*action, None, Until::Due), with.clone(), sink)
+}
+
+/// The tag of what makes a thing rarer for certain: a wishbone.
+// check-text: not player text, a tag
+const WISHBONE: &str = "wishbone";
+/// The text key of a wishbone asked for with none held.
+pub const REFUSED_NO_WISHBONE: &str = "refused.no_wishbone";
+/// The text key of a wishbone for a thing as rare as one makes it.
+pub const REFUSED_RAISED: &str = "refused.raised";
+
+/// Whether `item` is a wishbone: it is used, never sold.
+#[must_use]
+pub fn is_wishbone(content: &Content, item: ItemId) -> bool {
+    let tag = content.tags.get(WISHBONE);
+    tag.is_some_and(|tag| content.items.get(item).tags.contains(&tag))
+}
+
+/// The wishbone used next, if an unlocked one is held.
+#[must_use]
+pub fn wishbone(content: &Content, bank: &Bank) -> Option<StackKey> {
+    // By the items that are one: the bank page asks for each slot of each frame.
+    let bones = content.items_with_tag.get(&content.tags.get(WISHBONE)?)?;
+    let mut held = bones.iter().flat_map(|&bone| bank.stacks_of(bone));
+    let free = held.find(|(_, s)| s.count > 0 && !s.locked);
+    free.map(|(key, _)| key)
+}
+
+/// The tier a wishbone makes the single thing `id`, or why it can't: it is
+/// locked, or as rare already as the tuning's `raise_to`.
+pub fn raised(sim: &Sim, id: InstanceId) -> Result<Rarity, Refusal> {
+    let bank = &sim.world.bank;
+    let held = bank.instances.get(&id).ok_or(Refusal::Unknown)?;
+    if held.locked {
+        return Err(Refusal::Rule("refused.raise_locked"));
+    }
+    let next = match held.rarity {
+        Rarity::Common => Rarity::Rare,
+        Rarity::Rare => Rarity::Supreme,
+        Rarity::Supreme | Rarity::Fantastic => Rarity::Fantastic,
+    };
+    if held.rarity == Rarity::Fantastic || next > sim.content.tuning.rarity.raise_to {
+        return Err(Refusal::Rule(REFUSED_RAISED));
+    }
+    Ok(next)
+}
+
+/// `RareCmd::Raise`: a wishbone is used up, and the thing is a tier rarer, in
+/// use or not.
+fn raise(sim: &mut Sim, id: InstanceId, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let tier = raised(sim, id)?;
+    let bone = wishbone(&sim.content, &sim.world.bank);
+    let key = bone.ok_or(Refusal::Rule(REFUSED_NO_WISHBONE))?;
+    sim.world.bank.take(key, 1);
+    sink.push(Event::Used { key, count: 1 });
+    super::raise_to(&mut sim.world, id, tier, sink);
+    Ok(())
 }
 
 /// The item `what` is, if `bank` has it.

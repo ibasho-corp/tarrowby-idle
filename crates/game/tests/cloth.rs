@@ -54,9 +54,12 @@ fn every_recipe_makes_more_than_it_takes() {
         });
         let made: u64 = made.sum::<u64>() / 2;
         assert!(made > cost(&content, def), "{}: {made}", def.id);
-        // A miss keeps three quarters, and never takes a single thing.
+        // A miss keeps three quarters, and never takes a single thing: nor any of
+        // what a great beast leaves.
         if def.kind == ActionKind::Make {
-            assert_eq!(def.fail_consumes, Mult(2_500), "{}", def.id);
+            let dear = def.id.contains("dragonhide") || def.id.contains("draught");
+            let lost = if dear { Mult::ZERO } else { Mult(2_500) };
+            assert_eq!(def.fail_consumes, lost, "{}", def.id);
         }
     }
     assert!(n > 100, "{n}");

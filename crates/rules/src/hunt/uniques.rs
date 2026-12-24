@@ -1,47 +1,57 @@
-//! Great beasts (ticket 0331), and the ground for ticket 0333, by which one of
-//! them turns up somewhere now and then: [`Uniques`], its clock and its news
-//! are here, and nothing turns up yet.
+//! Great beasts (tickets 0331 and 0333): each has a name, and more health than
+//! one bout takes. One at a time turns up in a place of its own
+//! (`AreaDef::beasts`) and waits for the player: the character never goes for
+//! one by itself.
 //!
-//! An area's great beast opens after a number of kills there
-//! ([`kills_in`]). It has more health than one bout takes, and keeps its
-//! wounds while the character rests, healing [`HEALS`] of its health a
-//! minute; left for over [`FORGETS`] it is whole again. Beaten, it pays its
-//! prize and is away for [`AWAY`], and the first win gives what its
-//! creature's `mods` say for good.
+//! ```text
+//! wait     6 to 18 hours to the first, then 24 to 60 after the last is gone
+//! comes    one the character's Fighting is high enough for, of those not seen
+//!          for the longest ([`Beast::last`])
+//! stays    72 hours of game time, never less than 12 after its last bout, and
+//!          as long as it is fought
+//! ```
+//!
+//! The wait and the beast of visit `n` are drawn from a stream of their own,
+//! `beast.<n>`, so a save loaded again finds the same one and no other luck moves.
+//!
+//! It keeps the wounds it had when it last struck ([`hurt`]), so leaving a fight
+//! before it strikes gains nothing. While the character rests it heals [`HEALS`]
+//! of its health a minute; left for over [`FORGETS`] it is whole again. Beaten, it
+//! pays its prize, and the first win gives what its creature's `mods` say for
+//! good.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use shuyi_core::SimRng;
+
 use crate::combat::{self, CombatEvent};
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{AreaId, CreatureId};
+use crate::luck::{draws, pick_weighted, span};
 use crate::mods::Modifier;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
-use crate::state::{World, is_default};
-use crate::units::{Coins, Dec, Mult, Steps, Wounds, mul_div};
+use crate::state::{Activity, World, is_default};
+use crate::units::{Coins, Dec, Mult, Pts, Steps, Wounds, mul_div};
 
 /// The share of its health a beast heals a minute.
-const HEALS: Mult = Mult(100);
+pub(crate) const HEALS: Mult = Mult(100);
 /// How long it keeps its wounds once left.
 const FORGETS: Steps = Steps::secs(60 * 60);
-/// How long it is away once beaten.
-pub const AWAY: Steps = Steps::secs(20 * 60 * 60);
 
 /// What is known of a great beast.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Beast {
     /// How often it was beaten.
     pub beaten: u32,
-    /// Its wounds as it was last hurt.
+    /// Its wounds as it last struck.
     pub wounds: Wounds,
     /// When that was.
     pub left_at: Steps,
-    /// When it is back after its last defeat.
-    pub back_at: Steps,
     /// The number of its last visit ([`Uniques::shown`]); 0 for none.
     #[serde(default, skip_serializing_if = "is_default")]
     pub last: u32,
@@ -65,7 +75,7 @@ pub struct Here {
     pub creature: CreatureId,
     /// Where: a place may have more than one.
     pub area: AreaId,
-    /// When it moves on.
+    /// When it moves on, if it isn't fought later than that ([`leaves_at`]).
     pub leaves_at: Steps,
 }
 
@@ -115,28 +125,157 @@ impl Default for UniquesTuning {
     }
 }
 
-/// Steps until a great beast comes or goes.
-pub(crate) fn next_due(_sim: &Sim) -> u64 {
-    u64::MAX
+/// The great beast the character is at: the foe standing, or the one the fight
+/// is for, rests and death included.
+fn fought(content: &Content, world: &World) -> Option<(AreaId, CreatureId)> {
+    let fight = match &world.activity {
+        Activity::Fighting(fight) => fight,
+        Activity::Dead { fight, .. } => fight.as_ref()?,
+        _ => return None,
+    };
+    let foe = fight.foe.as_ref().map(|foe| foe.creature);
+    let mut at = foe.into_iter().chain(fight.pick);
+    at.find(|&c| is_beast(content, fight.area, c))
+        .map(|c| (fight.area, c))
+}
+
+/// When the great beast that is `here` moves on: not within a while of its
+/// last bout.
+#[must_use]
+pub fn leaves_at(content: &Content, world: &World, here: &Here) -> Steps {
+    let stays = content.tuning.hunt.uniques.stays_hurt.0;
+    let known = world.hunt.beasts.get(&here.creature);
+    let bout = known.filter(|b| b.left_at > Steps(0));
+    let bout = bout.map_or(Steps(0), |b| b.left_at.plus(stays.0));
+    here.leaves_at.max(bout)
+}
+
+/// The great beasts that may turn up now: the character's Fighting is high
+/// enough, and their place is open.
+fn may_come(sim: &Sim) -> impl Iterator<Item = (AreaId, CreatureId)> + '_ {
+    let fighting = sim.content.tuning.combat.fighting;
+    let level = fighting.map_or(Pts::ZERO, |s| sim.world.skill(s));
+    let all = sim.content.areas.iter();
+    let open = all.filter(move |(_, def)| {
+        def.beasts.iter().any(|&(_, from)| level >= from)
+            && sim.first_unmet(&def.requires).is_none()
+    });
+    open.flat_map(move |(area, def)| {
+        let able = def.beasts.iter().filter(move |&&(_, from)| level >= from);
+        able.map(move |&(creature, _)| (area, creature))
+    })
+}
+
+/// Steps until a great beast comes or goes. Due at once: a wait to draw, and
+/// a fight an older save has under way with one that isn't here.
+pub(crate) fn next_due(sim: &Sim) -> u64 {
+    let world = &sim.world;
+    let Uniques { next_at, here, .. } = &world.hunt.uniques;
+    let until = |at: Steps| at.0.saturating_sub(world.now.0);
+    let fought = fought(&sim.content, world).is_some();
+    match here {
+        Some(here) if !fought => until(leaves_at(&sim.content, world, here)),
+        None if fought => 0,
+        None if *next_at > Steps(0) => until(*next_at),
+        None if may_come(sim).next().is_some() => 0,
+        // As long as it is fought, or none may come yet.
+        _ => u64::MAX,
+    }
 }
 
 /// Nothing to move: a great beast comes and goes at fixed moments.
 pub(crate) fn elapse(_sim: &mut Sim, _n: u64) {}
 
-/// A great beast comes or goes.
-pub(crate) fn fire(_sim: &mut Sim, _sink: &mut dyn Sink) {}
+/// The wait and the choice of the next visit, as raw draws.
+fn luck(world: &World) -> [u32; 2] {
+    let next = world.hunt.uniques.shown.saturating_add(1);
+    draws(&mut SimRng::stream(world.seed, &format!("beast.{next}"))).0
+}
 
-/// `creature` turns up now, for the tools.
+/// A great beast comes or goes, or the wait for the next one is drawn.
+pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
+    if let Some(here) = sim.world.hunt.uniques.here.take() {
+        let (beast, area) = (here.creature, here.area);
+        sim.world.hunt.uniques.next_at = Steps(0);
+        sink.push(Event::Beast(BeastEvent::Left { beast, area }));
+        return;
+    }
+    if let Some((area, creature)) = fought(&sim.content, &sim.world) {
+        comes(sim, (area, creature), sink);
+        return;
+    }
+    let [wait, which] = luck(&sim.world);
+    if sim.world.hunt.uniques.next_at == Steps(0) {
+        let tuning = &sim.content.tuning.hunt.uniques;
+        let first = sim.world.hunt.uniques.shown == 0;
+        let (least, most) = if first { tuning.first } else { tuning.wait };
+        let wait = span(wait, least.0.0, most.0.0).max(1);
+        sim.world.hunt.uniques.next_at = sim.world.now.plus(wait);
+        return;
+    }
+    let last = |c: CreatureId| sim.world.hunt.beasts.get(&c).map_or(0, |b| b.last);
+    let all: Vec<_> = may_come(sim).collect();
+    // The half that was seen the longest ago, and all seen no later.
+    let mut seen: Vec<u32> = all.iter().map(|&(_, c)| last(c)).collect();
+    seen.sort_unstable();
+    let half = seen.get(all.len().div_ceil(2).saturating_sub(1)).copied();
+    let weights: Vec<u32> = all
+        .iter()
+        .map(|&(_, c)| u32::from(half.is_some_and(|half| last(c) <= half)))
+        .collect();
+    match pick_weighted(which, &weights).and_then(|n| all.get(n)) {
+        Some(&at) => comes(sim, at, sink),
+        // Content that asks for more than it did: the wait starts over.
+        None => sim.world.hunt.uniques.next_at = Steps(0),
+    }
+}
+
+/// `creature` is in `area` from now on.
+fn comes(sim: &mut Sim, (area, creature): (AreaId, CreatureId), sink: &mut dyn Sink) {
+    let leaves_at = sim
+        .world
+        .now
+        .plus(sim.content.tuning.hunt.uniques.stays.0.0);
+    let hunt = &mut sim.world.hunt;
+    hunt.uniques.shown = hunt.uniques.shown.saturating_add(1);
+    hunt.uniques.next_at = Steps(0);
+    hunt.uniques.here = Some(Here {
+        creature,
+        area,
+        leaves_at,
+    });
+    hunt.beasts.entry(creature).or_default().last = hunt.uniques.shown;
+    sink.push(Event::Beast(BeastEvent::Came {
+        beast: creature,
+        area,
+    }));
+}
+
+/// `creature` turns up now in place of any that is here, for the tools.
 #[cfg(feature = "cheats")]
-pub(crate) fn cheat(_sim: &mut Sim, _creature: CreatureId) -> Result<(), Refusal> {
-    Err(Refusal::NotYet)
+pub(crate) fn cheat(
+    sim: &mut Sim,
+    creature: CreatureId,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
+    let area = home(&sim.content, creature).ok_or(Refusal::Unknown)?;
+    comes(sim, (area, creature), sink);
+    Ok(())
 }
 
 /// Whether `creature` is a great beast of `area`.
 #[must_use]
 pub fn is_beast(content: &Content, area: AreaId, creature: CreatureId) -> bool {
-    let beast = content.areas.get(area).beast;
-    beast.is_some_and(|(beast, _)| beast == creature)
+    let beasts = &content.areas.get(area).beasts;
+    beasts.iter().any(|&(beast, _)| beast == creature)
+}
+
+/// The place `creature` turns up in, if it is a great beast.
+#[must_use]
+pub fn home(content: &Content, creature: CreatureId) -> Option<AreaId> {
+    let mut areas = content.areas.iter();
+    let home = areas.find(|&(area, _)| is_beast(content, area, creature));
+    home.map(|(area, _)| area)
 }
 
 /// Whether `creature` can be fought in `area` now, if it is a great beast
@@ -146,53 +285,14 @@ pub(crate) fn fightable(
     world: &World,
     (area, creature): (AreaId, CreatureId),
 ) -> Option<Result<(), Refusal>> {
-    let (_, lair) = lair(content, world, area).filter(|&(beast, _)| beast == creature)?;
-    Some(match lair {
-        Lair::Open => Ok(()),
-        Lair::Closed { .. } => Err(Refusal::Rule(combat::REFUSED_CLOSED)),
-        Lair::Away(_) => Err(Refusal::Rule(combat::REFUSED_AWAY)),
+    let here = |h: Here| (h.area, h.creature) == (area, creature);
+    is_beast(content, area, creature).then(|| {
+        if world.hunt.uniques.here.is_some_and(here) {
+            Ok(())
+        } else {
+            Err(Refusal::Rule(combat::REFUSED_AWAY))
+        }
     })
-}
-
-/// Whether a great beast can be fought.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lair {
-    /// Not yet: after `of` kills in its area.
-    Closed {
-        /// The kills so far.
-        kills: u64,
-        /// The kills it takes.
-        of: u32,
-    },
-    /// Beaten: back in this long.
-    Away(Steps),
-    /// Yes.
-    Open,
-}
-
-/// The kills of `area`'s creatures so far.
-#[must_use]
-pub fn kills_in(content: &Content, world: &World, area: AreaId) -> u64 {
-    let foes = content.areas.get(area).foes.iter();
-    let kills = foes.map(|(c, _)| world.records.kills.get(c).copied().unwrap_or(0));
-    kills.fold(0, u64::saturating_add)
-}
-
-/// The great beast of `area` and whether it can be fought now.
-#[must_use]
-pub fn lair(content: &Content, world: &World, area: AreaId) -> Option<(CreatureId, Lair)> {
-    let (creature, of) = content.areas.get(area).beast?;
-    let kills = kills_in(content, world, area);
-    let known = world.hunt.beasts.get(&creature);
-    let back_at = known.map_or(Steps(0), |b| b.back_at);
-    let lair = if kills < u64::from(of) {
-        Lair::Closed { kills, of }
-    } else if world.now < back_at {
-        Lair::Away(Steps(back_at.0 - world.now.0))
-    } else {
-        Lair::Open
-    };
-    Some((creature, lair))
 }
 
 /// The wounds `creature`, a great beast, has now.
@@ -213,7 +313,9 @@ pub fn wounds(content: &Content, world: &World, creature: CreatureId) -> Wounds 
         .less(Wounds(u32::try_from(healed).unwrap_or(u32::MAX)))
 }
 
-/// Notes the wounds of `creature`, a great beast hurt just now.
+/// Notes the wounds of `creature`, a great beast that struck just now: what it
+/// has if it is left. What the character did since doesn't count then, so that
+/// no quick blow and flight wears it down.
 pub(crate) fn hurt(world: &mut World, creature: CreatureId, wounds: Wounds) {
     let now = world.now;
     let beast = world.hunt.beasts.entry(creature).or_default();
@@ -222,33 +324,29 @@ pub(crate) fn hurt(world: &mut World, creature: CreatureId, wounds: Wounds) {
 }
 
 /// A kill of `creature` in `area`, counted in the records already: a great
-/// beast pays and goes away for a while, and the last kill its lair takes says that it
-/// can be fought.
+/// beast pays, and is gone.
 pub(crate) fn killed(
     content: &Content,
     world: &mut World,
     (area, creature): (AreaId, CreatureId),
     sink: &mut dyn Sink,
 ) {
-    let Some((beast, of)) = content.areas.get(area).beast else {
+    if !is_beast(content, area, creature) {
         return;
-    };
-    if creature == beast {
-        let back_at = world.now.plus(AWAY.0);
-        let known = world.hunt.beasts.entry(beast).or_default();
-        known.beaten = known.beaten.saturating_add(1);
-        known.wounds = Wounds::ZERO;
-        known.back_at = back_at;
-        let coins = content.creatures.get(beast).prize;
-        if coins > Coins(0) {
-            world.coins = Coins(world.coins.0.saturating_add(coins.0));
-            let delta = i64::try_from(coins.0).unwrap_or(i64::MAX);
-            sink.push(Event::Coins { delta });
-        }
-        sink.push(Event::Combat(CombatEvent::BeastBeaten { beast, coins }));
-    } else if kills_in(content, world, area) == u64::from(of) {
-        sink.push(Event::Combat(CombatEvent::BeastOpened { beast }));
     }
+    let known = world.hunt.beasts.entry(creature).or_default();
+    known.beaten = known.beaten.saturating_add(1);
+    known.wounds = Wounds::ZERO;
+    world.hunt.uniques.here = None;
+    world.hunt.uniques.next_at = Steps(0);
+    let coins = content.creatures.get(creature).prize;
+    if coins > Coins(0) {
+        world.coins = Coins(world.coins.0.saturating_add(coins.0));
+        let delta = i64::try_from(coins.0).unwrap_or(i64::MAX);
+        sink.push(Event::Coins { delta });
+    }
+    let beast = creature;
+    sink.push(Event::Combat(CombatEvent::BeastBeaten { beast, coins }));
 }
 
 /// What the great beasts beaten give, once each: a source of `mods::lasting`.
@@ -260,7 +358,8 @@ pub(crate) fn mods<'a>(
     beaten.flat_map(|(&c, _)| content.creatures.get(c).mods.iter().map(|m| (m, 1)))
 }
 
-/// A great beast, saved.
+/// A great beast, saved. A save from before 2026-12-24 may say when it is
+/// back, which is passed over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BeastDto {
@@ -268,10 +367,8 @@ pub struct BeastDto {
     pub beaten: u32,
     /// Its wounds, in ten-thousandths.
     pub wounds: u32,
-    /// When it was last hurt, in steps.
+    /// When it last struck, in steps.
     pub left_at: u64,
-    /// When it is back, in steps.
-    pub back_at: u64,
     /// The number of its last visit.
     #[serde(skip_serializing_if = "is_default")]
     pub last: u32,
@@ -296,7 +393,6 @@ pub(crate) fn beasts_dto(
             beaten: b.beaten,
             wounds: b.wounds.0,
             left_at: b.left_at.0,
-            back_at: b.back_at.0,
             last: b.last,
         };
         (content.creatures.names.name(*c).to_owned(), row)
@@ -319,7 +415,6 @@ pub(crate) fn beasts_from(
             beaten: b.beaten,
             wounds: Wounds(b.wounds),
             left_at: Steps(b.left_at),
-            back_at: Steps(b.back_at),
             last: b.last,
         };
         beasts.insert(creature, beast);

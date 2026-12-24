@@ -222,6 +222,15 @@
                 Has("/scene/data/page/Combat/fight/area"),
             ],
         ),
+        // Ticket 0332: a camp found is on its place, and Clear goes in.
+        (
+            name: "a goblin camp is found and gone into",
+            steps: [act("Confirm"), debug("cheat_skill_50"), wait(0.1), debug("click_sidebar_combat__place_0__creature_1"), wait(0.5), debug("cheat_camp"), wait(0.2), debug("click_button_40"), wait(1.0)],
+            expect: [
+                Is("/scene/data/page/Combat/path/0/camp", "true"),
+                Is("/scene/data/page/Combat/camp/defenders/0/now", "true"),
+            ],
+        ),
         // Ticket 0331: the great beasts have a tab beside the places.
         (
             name: "the great beasts have a page",

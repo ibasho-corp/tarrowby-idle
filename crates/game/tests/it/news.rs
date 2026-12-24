@@ -311,3 +311,89 @@ fn what_opens_is_told_in_a_line_that_fits_its_toast() {
     }
     assert!(told >= 5, "{told}");
 }
+
+/// A great beast that turned up while the game runs: its toast stays until it is
+/// read, a click on it goes to the beasts' tab, and Combat is marked until then.
+#[test]
+fn a_great_beast_is_told_of_until_it_is_looked_at() {
+    let mut h = alone();
+    learn(&mut h, "fighting", 30);
+    h.wait(1.0);
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let next = sim.world.hunt.uniques.next_at;
+    if next.0 == 0 {
+        // The public files have no great beast.
+        return;
+    }
+    sim.world.hunt.uniques.next_at = sim.world.now.plus(60);
+    let beast = |h: &H| {
+        let mut toasts = view(h).toasts.into_iter();
+        toasts.position(|t| t.text.starts_with("Great beast: "))
+    };
+    assert_eq!(beast(&h), None);
+    h.wait(2.0);
+    assert!(beast(&h).is_some());
+    h.wait(30.0);
+    let at = beast(&h).expect("it stays");
+    let here = view(&h).toasts[at].lines[0].clone();
+    assert!(["Wildwood", "The Fen"].contains(&here.as_str()), "{here}");
+    // The group of that name comes before the page.
+    let mark = |h: &H| {
+        let rows = view(h).sidebar.rows;
+        there(rows.into_iter().rfind(|r| r.id == "combat")).mark
+    };
+    assert_eq!(mark(&h), "New");
+    click_hit(&mut h, widget::TOAST, u32::try_from(at).unwrap());
+    h.wait(0.1);
+    let v = view(&h);
+    let PageView::Beasts(page) = &v.page else {
+        panic!("not there");
+    };
+    assert_eq!(there(page.here.as_ref()).place, here);
+    assert_eq!(beast(&h), None);
+    assert_eq!(mark(&h), "");
+    // The log has it, once.
+    let log = &shell(&h).ui().toasts.log;
+    let lines = log.iter().filter(|e| matches!(e.part, Part::Beast(..)));
+    assert_eq!(lines.count(), 1);
+    // One the player comes upon alone leaves no toast behind either.
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    sim.world.hunt.uniques.here = None;
+    sim.world.hunt.uniques.next_at = sim.world.now.plus(1);
+    h.wait(2.0);
+    assert_eq!(beast(&h), None, "it is looked at already");
+    // One that is gone unread takes its toast with it.
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.ui_mut().page = PageRef::Bank;
+    let sim = &mut shell.session_mut().sim;
+    sim.world.hunt.uniques.here = None;
+    sim.world.hunt.uniques.next_at = sim.world.now.plus(1);
+    h.wait(2.0);
+    assert!(beast(&h).is_some());
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    sim.world.now = sim.world.now.plus(80 * 216_000);
+    h.wait(1.0);
+    assert_eq!(beast(&h), None);
+    assert_eq!(mark(&h), "");
+}
+
+/// The away report says that one turned up, and how long it stays.
+#[test]
+fn the_away_report_tells_of_a_great_beast() {
+    let mut h = alone();
+    learn(&mut h, "fighting", 30);
+    h.wait(0.1);
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    if sim.world.hunt.uniques.next_at.0 == 0 {
+        return;
+    }
+    sim.world.hunt.uniques.next_at = sim.world.now.plus(3_600);
+    run(&mut h, &Command::Away { seconds: 3_600 });
+    h.wait(5.0);
+    let Some(ModalBody::Away(away)) = view(&h).modal.map(|m| m.body) else {
+        panic!("no report");
+    };
+    let line = away.summary.iter().find(|l| l.contains("great beast"));
+    let line = line.unwrap_or_else(|| panic!("{:?}", away.summary));
+    assert!(line.ends_with("It stays about 3 days."), "{line}");
+}
