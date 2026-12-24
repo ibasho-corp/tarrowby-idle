@@ -389,7 +389,10 @@ fn no_frame_on_the_way_shows_what_was_there_before() {
                 assert_same(&format!("{channels}, frame {n}"), &painter, &on, &[1]);
             }
         }
-        assert!(!on.buf.painted_sprites().is_empty(), "{channels}: no ground");
+        assert!(
+            !on.buf.painted_sprites().is_empty(),
+            "{channels}: no ground"
+        );
     }
 }
 
