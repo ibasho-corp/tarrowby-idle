@@ -7,6 +7,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use crate::pages::combat::{CONDITION, FOCUS};
 use crate::shell::modal::hit;
 use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
@@ -83,6 +84,8 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
             kit.outline(found.rect);
         }
         widget::HEADER if matches!(found.item, 0 | COINS | MEAL | PRICE..) => {}
+        // They only tell of themselves.
+        widget::BUTTON if matches!(found.item, CONDITION | FOCUS) => {}
         // Beside the grove's open list: a click there only closes it.
         widget::GROVE if found.item == crate::pages::grove::item::CLOSE => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}

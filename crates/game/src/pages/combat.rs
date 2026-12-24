@@ -22,13 +22,14 @@
 use std::collections::VecDeque;
 
 use rules::combat::swing::{self, Swing};
-use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, volley};
+use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, focus, volley};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
 use rules::hunt::{self, Lair};
 use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::medicine::MedicineEvent;
+use rules::mods::{Op, Target};
 use rules::ranch::RanchEvent;
 use rules::state::Activity;
 use rules::units::{Mult, Ql, Wounds, apply_mults};
@@ -37,6 +38,7 @@ use serde::Serialize;
 use shuyi::core::timer::Countdown;
 use shuyi::ui::input::PointerInput;
 
+use super::camps::{self, CampView};
 use super::cards::item_of;
 use super::hunt::{self as places, PlaceView};
 use super::ranch::{self, RanchUi};
@@ -58,6 +60,11 @@ pub const STYLE: u32 = 2;
 pub const GEAR: u32 = 20;
 /// The `BUTTON` item of the beast beside the character.
 pub const BESIDE: u32 = 21;
+/// The `BUTTON` item of the focus bar, which only tells of itself: no page has
+/// another so high.
+pub const FOCUS: u32 = u32::MAX;
+/// The `BUTTON` item of the word of the foe's condition, which only tells too.
+pub const CONDITION: u32 = u32::MAX - 1;
 
 /// The `CREATURE` item of the place at `row` of the path, slot `slot`: 0 for
 /// any of its creatures, `n` for its `n`th creature (at most 255), its great
@@ -226,6 +233,9 @@ pub struct YouView {
     pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
+    /// Its focus; none where the rules have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<FocusView>,
     /// The ways to fight, the one it fights lit; none where there is one.
     pub styles: Vec<ButtonView>,
     /// What it eats.
@@ -233,6 +243,22 @@ pub struct YouView {
     /// The beast that fights beside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beside: Option<BesideView>,
+}
+
+/// The character's focus on the foe standing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FocusView {
+    /// What the bar measures.
+    pub label: String,
+    /// How full it is, in steps.
+    pub done: u32,
+    /// The steps it takes to fill.
+    pub total: u32,
+    /// What it adds to the aim and the damage now (`+7%`).
+    pub gives: String,
+    /// What it does, in words.
+    pub words: String,
 }
 
 /// The beast beside the character, as the fight shows it.
@@ -272,6 +298,9 @@ pub struct FoeView {
     pub prefix: Option<String>,
     /// The prefix's word.
     pub prefix_word: Option<String>,
+    /// What the prefix changes, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix_about: Option<String>,
     /// Its name.
     pub name: String,
     /// Its icon.
@@ -412,6 +441,9 @@ pub struct CombatView {
     pub row: usize,
     /// The place shown.
     pub place: AreaRow,
+    /// The goblin camp there is, and the chests held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camp: Option<CampView>,
     /// What a click on a place's button fights: any of its creatures.
     pub any: String,
     /// What the creatures' shares are.
@@ -570,6 +602,17 @@ impl LootLine {
     }
 }
 
+/// A side's blow, of whether it hit, was critical and was blocked, and its
+/// wounds.
+const fn blow_of((hit, crit, blocked, damage): (bool, bool, bool, Ql)) -> swing::Blow {
+    swing::Blow {
+        hit,
+        crit,
+        blocked,
+        damage,
+    }
+}
+
 /// Notes `events` in `line`: a kill starts a new line, the drops right
 /// after it join it, and anything else in a fight closes it. A corpse cut in
 /// the fight gives its place to what came of it. A kill's
@@ -632,14 +675,14 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
             Event::Combat(other) => {
                 line.open = false;
                 match *other {
-                    CombatEvent::Swung { hit, crit, damage } => {
-                        let blow = swing::Blow {
-                            hit,
-                            crit,
-                            blocked: false,
-                            damage,
-                        };
-                        line.blow(true, blow, now);
+                    CombatEvent::Swung {
+                        hit,
+                        crit,
+                        blocked,
+                        damage,
+                    } => {
+                        let blow = (hit, crit, blocked, damage);
+                        line.blow(true, blow_of(blow), now);
                     }
                     CombatEvent::Shot { hit, crit, damage } => {
                         let blow = swing::Blow {
@@ -659,13 +702,8 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                         blocked,
                         damage,
                     } => {
-                        let blow = swing::Blow {
-                            hit,
-                            crit,
-                            blocked,
-                            damage,
-                        };
-                        line.blow(false, blow, now);
+                        let blow = (hit, crit, blocked, damage);
+                        line.blow(false, blow_of(blow), now);
                     }
                     CombatEvent::Spawned { .. } if line.over => *line = LootLine::default(),
                     _ => {}
@@ -688,6 +726,48 @@ pub fn foe_name(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
 fn prefix_word(sim: &Sim, prefix: Option<PrefixId>, text: &Text<'_>) -> Option<String> {
     let id = &sim.content.prefixes.get(prefix?).id;
     Some(text.get(&format!("prefix.{id}")))
+}
+
+/// What prefix `prefix` changes on a creature, in words, by its own numbers:
+/// `Frenzied: attacks 20% faster, 10% less defense`.
+fn prefix_about(sim: &Sim, prefix: Option<PrefixId>, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let name = prefix_word(sim, prefix, text)?;
+    let def = sim.content.prefixes.get(prefix?);
+    let health = i64::from(def.health.0) - i64::from(Mult::SCALE);
+    // check-text: not player text, text keys
+    let mut all = vec![(
+        health,
+        ["combat.prefix.less_health", "combat.prefix.more_health"],
+    )];
+    for (target, op) in super::gear_facts::sum(def.mods.iter().map(|m| (m, 1))) {
+        // check-text: not player text, text keys
+        let keys = match target {
+            Target::Damage => ["combat.prefix.less_damage", "combat.prefix.more_damage"],
+            Target::Defense => ["combat.prefix.less_defense", "combat.prefix.more_defense"],
+            Target::Accuracy => ["combat.prefix.less_aim", "combat.prefix.more_aim"],
+            Target::SwingSpeed => ["combat.prefix.faster", "combat.prefix.slower"],
+            _ => continue,
+        };
+        if let Op::Pct(by) = op {
+            all.push((by.into(), keys));
+        }
+    }
+    let word = |(by, [less, more]): (i64, [&str; 2])| {
+        let percent = super::gear_facts::percent(by, fmt);
+        let key = if by < 0 { less } else { more };
+        text.ctx().text_with(key, &[("by", &percent)])
+    };
+    let mut words: Vec<String> = all
+        .into_iter()
+        .filter(|(by, _)| *by != 0)
+        .map(word)
+        .collect();
+    if def.rolls > 1 {
+        words.push(text.get("combat.prefix.rolls"));
+    }
+    let what = words.join(&text.get("combat.drop_sep"));
+    let words = [("name", &name as _), ("what", &what as _)];
+    Some(text.ctx().text_with("combat.prefix.about", &words))
 }
 
 /// Why `req` isn't met, as text.
@@ -920,6 +1000,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         id: def.id.clone(),
         prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
         prefix_word: prefix_word(sim, foe.prefix, text),
+        prefix_about: prefix_about(sim, foe.prefix, text, fmt),
         name: foe_name(sim, foe.creature, text),
         icon: IconRef::new(def.icon.clone()),
         wounds: foe.wounds.0,
@@ -1034,7 +1115,10 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         let foe = f.foe.as_ref()?;
         let shot = || volley::shot(content, world, foe, volley::arrow(content, world)?);
         let shot = f.volley.and_then(|_| shot());
-        shot.or_else(|| swing::character(content, world, foe).map(|(s, ..)| s))
+        shot.or_else(|| {
+            let (swing, ..) = swing::character(content, world, foe)?;
+            Some(focus::sharpen(content, f, swing))
+        })
     });
     let mut facts = if let Some(swing) = &swing {
         swing_facts(swing, text, fmt)
@@ -1086,10 +1170,37 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         facts,
         // The bow's draw, while the foe is on its way.
         swing: standing.map(|f| BarView::of(f.volley.map_or(f.swing, |v| v.draw), fmt)),
+        focus: focus_view(sim, text, fmt),
         styles: styles(sim, text),
         food: food(sim, text, fmt),
         beside: ranch::beside(sim, text, fmt),
     }
+}
+
+/// How far the character's focus on the foe standing has come: empty with none
+/// there. None where the rules have no focus.
+fn focus_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<FocusView> {
+    let (total, most) = sim.content.tuning.combat.focus;
+    if total == 0 {
+        return None;
+    }
+    let fight = fight_of(&sim.world.activity).filter(|f| f.foe.is_some());
+    let clock = fight.and_then(|f| f.focus);
+    let gives = fight.map_or(Mult::ZERO, |f| focus::gives(&sim.content, f));
+    let percent = |m: Mult| super::gear_facts::percent(m.0.into(), fmt);
+    // Whole ones: it grows with every step.
+    let gives = fmt.count(i64::from(gives.0 / 100));
+    let time = fmt.duration_steps(total.into());
+    let words = [("gives", &percent(most) as _), ("time", &time as _)];
+    Some(FocusView {
+        label: text.get("combat.focus"),
+        done: clock.map_or(0, |c| c.elapsed()),
+        total: clock.map_or(total, |c| c.length()),
+        gives: text
+            .ctx()
+            .text_with("combat.focus_gives", &[("gives", &gives)]),
+        words: text.ctx().text_with("combat.focus_words", &words),
+    })
 }
 
 /// The panel of `fight` in `sim`'s world, `line` what is remembered of it.
@@ -1383,6 +1494,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
             lit: false,
         },
         place,
+        camp: camps::build(sim, text, fmt),
         dead,
         spoils: spoils(sim, loot, text, fmt),
         blows: blows(sim, loot, text, fmt),
@@ -1423,6 +1535,9 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     let Some(hit) = pointer.clicked else {
         return Vec::new();
     };
+    if let Some(asked) = view.camp.as_ref().and_then(|c| camps::input(c, hit)) {
+        return vec![asked];
+    }
     let run = |command: FightCmd| vec![Intent::Run(Command::Fight(command))];
     if hit.widget == widget::BUTTON {
         let style = hit

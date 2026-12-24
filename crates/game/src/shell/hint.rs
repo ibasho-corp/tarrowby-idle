@@ -335,7 +335,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of a creature, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, FLEE, FOOD, GEAR, STYLE};
+    use crate::pages::combat::{BESIDE, CONDITION, FLEE, FOCUS, FOOD, GEAR, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
@@ -353,6 +353,12 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
     Some(text.get(match over.item {
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
+        CONDITION => {
+            let foe = page.preview.as_ref();
+            let foe = foe.or_else(|| page.fight.as_ref()?.foe.as_ref());
+            return foe?.prefix_about.clone();
+        }
+        FOCUS => return Some(page.you.focus.as_ref()?.words.clone()),
         GEAR => "hint.gear",
         FOOD => "hint.fight_food",
         STYLE => "hint.style.footwork",

@@ -142,7 +142,9 @@ fn the_first_blows_of_seed_7_are_frozen() {
     let blows: Vec<String> = combat_events(&events)
         .into_iter()
         .map(|c| match c {
-            CombatEvent::Swung { hit, crit, damage } => format!("me {hit} {crit} {}", damage.0),
+            CombatEvent::Swung {
+                hit, crit, damage, ..
+            } => format!("me {hit} {crit} {}", damage.0),
             CombatEvent::Struck {
                 hit, crit, damage, ..
             } => {

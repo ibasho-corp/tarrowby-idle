@@ -41,8 +41,13 @@
 //! buy, makes one more plot when that is cheap for it, and does a round once
 //! five jobs are due or it leaves ([`Bot::farm`]).
 //!
+//! A new player follows the guide first ([`guide`]): a persona with one does its
+//! goals in order before what it likes.
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
+
+pub mod guide;
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -87,6 +92,8 @@ use crate::veins;
 use crate::wardrobe;
 use crate::work;
 
+pub use guide::Lesson;
+
 /// How often a bot at the screen looks up.
 const LOOK: u64 = Steps::secs(30).0;
 /// How long a job a bot at the screen picks lasts, at most.
@@ -123,6 +130,8 @@ pub struct Persona {
     pub day: Vec<(u64, u64)>,
     /// What it wants.
     pub style: Style,
+    /// What the guide has it do first, in order.
+    pub guide: Vec<Lesson>,
 }
 
 /// What a persona wants.
@@ -147,6 +156,7 @@ impl Persona {
             name,
             day: vec![(4 * 3_600, 8 * 3_600), (2 * 3_600, 10 * 3_600)],
             style: Style::Focused(skill),
+            guide: Vec::new(),
         }
     }
 
@@ -157,6 +167,7 @@ impl Persona {
             name: "chain".to_owned(),
             day: vec![(2 * 3_600, 10 * 3_600), (3_600, 11 * 3_600)],
             style: Style::Chain,
+            guide: Vec::new(),
         }
     }
 
@@ -183,6 +194,7 @@ impl Persona {
                 (visit, 37_800),
             ],
             style: Style::Casual,
+            guide: Vec::new(),
         }
     }
 }
@@ -341,6 +353,8 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
         sim,
         log,
         style: persona.style,
+        guide: persona.guide.clone(),
+        lesson: 0,
         windows: windows.to_vec(),
         locked,
         turn: 0,
@@ -560,6 +574,10 @@ struct Bot {
     sim: Sim,
     log: Log,
     style: Style,
+    /// What the guide has it do first.
+    guide: Vec<Lesson>,
+    /// The goal of it that it is at.
+    lesson: usize,
     windows: Vec<Steps>,
     /// Actions not open yet.
     locked: Vec<ActionId>,
@@ -793,7 +811,7 @@ impl Bot {
     fn idle(&self) -> bool {
         match self.sim.world.activity {
             Activity::Idle => true,
-            Activity::Fighting(_) => self.sim.world.now.0 >= self.since.0 + TASK,
+            Activity::Fighting(_) => self.has_won() || self.sim.world.now.0 >= self.since.0 + TASK,
             // A vein that turned up may hold what it digs for its skill for hours.
             Activity::Working(_) => self.astray() && self.sim.world.now.0 >= self.since.0 + TASK,
             Activity::Dead { .. } => false,
@@ -816,6 +834,7 @@ impl Bot {
     /// attempts; selling and buying on the way take no time.
     fn pick(&mut self, task: u64, batch: u64) {
         for _ in 0..40 {
+            self.learn();
             let Some(command) = self.decide(task, batch) else {
                 self.log.mark("stuck".to_owned(), false);
                 return;
@@ -824,7 +843,7 @@ impl Bot {
                 command,
                 Command::Start { .. } | Command::Fight(_) | Command::Kitchen(_)
             );
-            let routine = batch != u64::MAX && self.untried().is_none();
+            let routine = batch != u64::MAX && (self.goes_on() || self.untried().is_none());
             if self.sim.apply_to(&command, &mut self.log).is_err() {
                 self.log.mark("stuck".to_owned(), false);
                 return;
@@ -845,6 +864,10 @@ impl Bot {
         let job = Job { task, batch };
         self.dress()
             .or_else(|| self.tidy())
+            .or_else(|| {
+                let here = batch != u64::MAX;
+                here.then(|| self.guided(job)).flatten()
+            })
             .or_else(|| self.fill())
             .or_else(|| self.farm(5))
             .or_else(|| self.grove())
@@ -1214,8 +1237,14 @@ impl Bot {
     /// Upgrades the worst of the tools it uses that is well below the limit,
     /// or gets what [`PASSES`] passes over it take.
     fn upgrade(&self, job: Job) -> Option<Command> {
+        self.better(job, false)
+    }
+
+    /// [`Bot::upgrade`], or with `best` the best tool that can still get better.
+    fn better(&self, job: Job, best: bool) -> Option<Command> {
         let (content, bank) = (&self.sim.content, &self.sim.world.bank);
-        let mut worst: Option<(Ql, InstanceId, ActionId, ItemId)> = None;
+        let least = if best { Ql::ZERO } else { ROOM };
+        let mut picked: Option<(Ql, InstanceId, ActionId, ItemId)> = None;
         for kind in content.tool_kinds.ids() {
             let Some((id, _)) = gear::best_tool(content, bank, kind) else {
                 continue;
@@ -1227,12 +1256,12 @@ impl Bot {
             let steps = improve::profile(content, content.actions.get(action), held.item);
             let raises = steps.is_some_and(|p| !p.steps.is_empty());
             let limit = improve::limit(content, &self.sim.world, action);
-            let room = limit.sub_floor(held.best) > ROOM && self.sim.unlocked(action) && raises;
-            if room && worst.is_none_or(|(ql, ..)| held.ql < ql) {
-                worst = Some((held.ql, id, action, held.item));
+            let room = limit.sub_floor(held.best) > least && self.sim.unlocked(action) && raises;
+            if room && picked.is_none_or(|(ql, ..)| (held.ql > ql) == best && held.ql != ql) {
+                picked = Some((held.ql, id, action, held.item));
             }
         }
-        let (_, target, action, item) = worst?;
+        let (_, target, action, item) = picked?;
         let (profile, _) = content.items.get(item).improve?;
         let steps = &content.improve.get(profile).steps;
         for step in steps {
@@ -1422,14 +1451,37 @@ impl Bot {
         Some(Command::Kitchen(KitchenCmd::Cook { vessel, items }))
     }
 
-    /// Something never done or never cooked; else, in turn, a fight, a
-    /// good, and the lowest gathering and making skills, or a dish to find.
+    /// Whether the next job goes on with what it knows, however much is new:
+    /// one in three does.
+    fn goes_on(&self) -> bool {
+        self.jobs % 3 == 2
+    }
+
+    /// The step towards the first station of a kind it has none of, once its
+    /// level is there: what the work that waits for one leads to.
+    fn new_station(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let builds = content.actions.iter().filter(|(_, d)| {
+            let station = d
+                .project
+                .and_then(|p| content.projects.get(p).station.as_ref());
+            let none = station.is_some_and(|s| !self.sim.has_station(s.of));
+            none && self.sim.first_unmet(&d.requires).is_none()
+        });
+        let (build, _) = builds.min_by_key(|&(a, d)| (d.difficulty, a))?;
+        self.run(build, u64::MAX, job, 0)
+    }
+
+    /// Something never done or never cooked, or a first station; one job in three,
+    /// and with nothing new, by turns a fight, a good, and the lowest gathering
+    /// and making skills, or a dish to find.
     fn bit_of_everything(&self, job: Job) -> Option<Command> {
-        if let Some(action) = self.untried() {
-            return Some(start(action, 5));
-        }
-        if let Some(cook) = self.new_dish() {
-            return Some(cook);
+        if !self.goes_on() {
+            let new = self.untried().map(|action| start(action, 5));
+            let new = new.or_else(|| self.new_dish());
+            if let Some(new) = new.or_else(|| self.new_station(job)) {
+                return Some(new);
+            }
         }
         match self.turn % 4 {
             0 => self.fight(),
@@ -1636,8 +1688,9 @@ impl Bot {
         for missing in &plan.missing {
             match missing {
                 Refusal::NoTool(kind) => return self.tool(*kind, job, depth + 1),
-                // A road laid already: nothing it gets would let it start.
-                Refusal::Rule(_) => return None,
+                // A road laid already: nothing it gets would let it start. A vein
+                // not found yet is looked for, below.
+                Refusal::Rule(_) if def.vein.is_none() => return None,
                 _ => {}
             }
         }
@@ -1803,6 +1856,8 @@ mod tests {
                 live: true,
             },
             style: Style::Chain,
+            guide: Vec::new(),
+            lesson: 0,
             windows: Vec::new(),
             locked: Vec::new(),
             turn: 0,
@@ -2005,6 +2060,7 @@ mod tests {
             name: "gone".to_owned(),
             day: vec![(60, cap * 2)],
             style: Style::Chain,
+            guide: Vec::new(),
         };
         let end = Steps::secs(60 + cap * 2);
         let report = play(&content, &persona, 3, &[end]);
@@ -2020,6 +2076,7 @@ mod tests {
             name: "none".to_owned(),
             day: vec![(0, 0)],
             style: Style::Casual,
+            guide: Vec::new(),
         };
         let report = play(&fixtures::tiny(), &persona, 1, &[HOUR]);
         assert_eq!(report.checkpoints, []);

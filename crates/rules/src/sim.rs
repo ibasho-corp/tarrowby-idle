@@ -20,8 +20,8 @@ use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
 use crate::state::{Activity, Until, World};
 use crate::{
-    away, bank_cmd, body, combat, farm, gear, ghosts, grove, kitchen, medicine, pets, projects,
-    queue, ranch, rarity, settings, shelf, shop, tales, time, tracks, work,
+    away, bank_cmd, body, combat, draughts, farm, gear, ghosts, grove, hunt, kitchen, medicine,
+    pets, projects, queue, ranch, rarity, settings, shelf, shop, tales, time, tracks, work,
 };
 
 /// The live game: the built content and the world it moves.
@@ -144,6 +144,8 @@ impl Sim {
             Command::Grove(c) => grove::apply(self, c, sink),
             Command::Ghost(c) => ghosts::apply(self, c, sink),
             Command::Shelf(c) => shelf::apply(self, c, sink),
+            Command::Camp(c) => hunt::camps::apply(self, c, sink),
+            Command::Draught(c) => draughts::apply(self, c, sink),
             Command::Setting(c) => settings::apply(self, c, sink),
             #[cfg(feature = "cheats")]
             Command::Cheat(c) => crate::cheat::apply(self, c, sink),

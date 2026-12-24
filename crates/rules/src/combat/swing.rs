@@ -42,7 +42,7 @@ use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
 use crate::event::{Event, Sink};
 use crate::gear;
-use crate::ids::{InstanceId, SkillId};
+use crate::ids::{CreatureId, InstanceId, PrefixId, SkillId};
 use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
 use crate::mods::{self, Modifier, Target};
 use crate::rarity;
@@ -51,7 +51,7 @@ use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
 use crate::work::gain::{self, Basis, Gains};
 
-use super::CombatEvent;
+use super::{CombatEvent, focus, roles};
 
 /// One side's swing, planned: the chances and the damage it can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,7 +165,6 @@ pub fn at_foe(
     (damage, kind): ((Ql, Ql), DmgKind),
     steps: u32,
 ) -> Swing {
-    let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
     let lasting: Vec<_> = mods::lasting(content, world).collect();
@@ -198,8 +197,8 @@ pub fn at_foe(
     Swing {
         eff: Pts(eff),
         defense,
-        hit: chance(core, margin(Pts(eff), defense), false),
-        block: Chance::ZERO,
+        hit: hits(content, Pts(eff), defense),
+        block: roles::block(content, foe),
         crit,
         damage,
         mults: vec![
@@ -209,6 +208,11 @@ pub fn at_foe(
         ],
         steps,
     }
+}
+
+/// The chance a blow of `eff` hits against `defense`.
+pub(super) fn hits(content: &Content, eff: Pts, defense: Pts) -> Chance {
+    chance(&content.tuning.core, margin(eff, defense), false)
 }
 
 /// `s`'s points divided by `by`; 0 with no skill.
@@ -325,7 +329,6 @@ fn quick(content: &Content, world: &World, steps: u32) -> u32 {
 /// `foe`'s swing against the character.
 #[must_use]
 pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
-    let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     let creature = content.creatures.get(foe.creature);
     let prefix = prefix_mods(content, foe);
@@ -360,14 +363,23 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
     Swing {
         eff,
         defense,
-        hit: chance(core, margin(eff, defense), false),
+        hit: hits(content, eff, defense),
         block: block_by(content, world, lasting.iter().copied())
             .map_or(Chance::ZERO, |(_, chance)| chance),
         crit: tuning.crit,
         damage: creature.damage,
         mults,
-        steps: creature.swing.max(1),
+        steps: foe_steps(content, (foe.creature, foe.prefix)),
     }
+}
+
+/// The length of the swing of a foe of a creature and a prefix (at least 1):
+/// the prefix's `SwingSpeed` makes it quicker or slower.
+#[must_use]
+pub fn foe_steps(content: &Content, (creature, prefix): (CreatureId, Option<PrefixId>)) -> u32 {
+    let steps = content.creatures.get(creature).swing;
+    let mods = prefix.map(|p| &content.prefixes.get(p).mods);
+    mods::swing_by(mods.into_iter().flatten(), steps)
 }
 
 /// The defense of `foe`, with its prefix's modifiers.
@@ -397,16 +409,22 @@ pub(crate) fn by_character(
     sink: &mut dyn Sink,
 ) -> Option<bool> {
     let foe = fight.foe.as_ref()?;
+    let creature = foe.creature;
     let (swing, held, skill) = character(content, world, foe)?;
+    // It teaches by what the character can do alone: surer blows don't teach less.
+    let alone = swing.hit;
+    let swing = focus::sharpen(content, fight, swing);
     let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
     let tuning = &content.tuning.combat;
     let blow = swing.roll(tuning.crit_mult, d);
     sink.push(Event::Combat(CombatEvent::Swung {
         hit: blow.hit,
         crit: blow.crit,
+        blocked: blow.blocked,
         damage: blow.damage,
     }));
-    train(content, world, &swing, skill, blow.hit, sink);
+    let taught = (skill, creature);
+    train(content, world, (swing.steps, alone), taught, blow.hit, sink);
     gear::wear(content, world, held, swing.steps, sink);
     let dead = wounded(content, world, fight, blow.damage);
     fight.swing =
@@ -417,38 +435,42 @@ pub(crate) fn by_character(
 
 /// The gains of one of the character's swings: the weapon's skill, the
 /// style's and Fighting's own, each by the actions' formula at the swing's
-/// chance and length (the first two's parents take their shares in `award`).
+/// `chance` and length (the first two's parents take their shares in `award`),
+/// as much as the creature swung at teaches.
 pub(crate) fn train(
     content: &Content,
     world: &mut World,
-    swing: &Swing,
-    weapon_skill: SkillId,
+    (steps, chance): (u32, Chance),
+    taught: (SkillId, CreatureId),
     hit: bool,
     sink: &mut dyn Sink,
 ) {
-    for (skill, base_gain) in trains(content, world, weapon_skill) {
+    for (skill, base_gain) in trains(content, world, taught) {
         let basis = Basis {
             base_gain,
-            steps: swing.steps,
+            steps,
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
         };
-        raise(content, world, (skill, &basis), (swing.hit, hit), sink);
+        raise(content, world, (skill, &basis), (chance, hit), sink);
     }
 }
 
-/// The skills a swing with a weapon of `weapon_skill` trains, with the gain of
-/// each per ten seconds of it.
+/// The skills a swing with a weapon of `weapon_skill` at `creature` trains, with
+/// the gain of each per ten seconds of it.
 pub(crate) fn trains(
     content: &Content,
     world: &World,
-    weapon_skill: SkillId,
+    (weapon_skill, creature): (SkillId, CreatureId),
 ) -> impl Iterator<Item = (SkillId, Pts)> + use<> {
     let tuning = &content.tuning.combat;
     let style = tuning.mode_skill(world.hunt.style);
     let gain = tuning.base_gain;
     let trains = std::iter::once(weapon_skill).chain(style);
-    let fighting = tuning.fighting.map(|skill| (skill, tuning.fighting_gain));
+    let teaches = content.creatures.get(creature).teaches;
+    let own = teaches.apply(u64::from(tuning.fighting_gain.0));
+    let own = Pts(u32::try_from(own).unwrap_or(u32::MAX));
+    let fighting = tuning.fighting.map(|skill| (skill, own));
     let fighting = fighting.filter(|&(_, gain)| gain > Pts::ZERO);
     trains.map(move |skill| (skill, gain)).chain(fighting)
 }
@@ -503,6 +525,7 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
         }
     }
     crate::body::wound(content, world, blow.damage);
+    roles::after_blow(content, world, fight, blow, sink);
 }
 
 #[cfg(test)]

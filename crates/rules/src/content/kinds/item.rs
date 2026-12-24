@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use super::creature::{DmgKind, Zone};
 use crate::content::cx::{Cx, Origin};
+use crate::draughts::{self, DraughtDef, RawDraught};
 use crate::ids::{CreatureId, ImproveId, ItemId, MaterialId, SkillId, SlotId, TagId, ToolKind};
 use crate::mods::{Modifier, RawModifier};
 use crate::units::{Coins, Dec, Grams, Mult, Pts, Ql, Steps};
@@ -392,6 +393,9 @@ pub struct RawItem {
     /// How it shoots, for a bow and an arrow.
     #[serde(default)]
     pub shoots: Option<RawShoots>,
+    /// What drinking it does for a skill, for a blood draught.
+    #[serde(default)]
+    pub draught: Option<RawDraught>,
 }
 
 /// An item, built and resolved to dense ids.
@@ -433,6 +437,8 @@ pub struct ItemDef {
     pub fuel: Option<FuelDef>,
     /// How it shoots, for a bow and an arrow.
     pub shoots: Option<ShootsDef>,
+    /// What drinking it does for a skill, for a blood draught.
+    pub draught: Option<DraughtDef>,
 }
 
 impl ItemDef {
@@ -568,6 +574,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             damage: cx.range(at, "damage", (s.damage.0.0, s.damage.1.0)),
             draw: s.draw.map(|d| d.0.clamp_u32().max(1)),
         }),
+        draught: raw.draught.as_ref().map(|d| draughts::resolve(d, at, cx)),
     }
 }
 

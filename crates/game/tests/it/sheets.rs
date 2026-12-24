@@ -360,6 +360,7 @@ fn the_spoils_add_up_over_a_fight_and_the_next_one_starts_afresh() {
         Event::Combat(CombatEvent::Swung {
             hit: damage > 0,
             crit: false,
+            blocked: false,
             damage: Ql(damage),
         })
     };

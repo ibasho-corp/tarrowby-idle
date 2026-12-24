@@ -42,20 +42,44 @@ Seen in review of 0231, over 1,000 weeks of the casual bot, and not fixed:
   the biggest stack, which can be the ore just mined for a tool; the bot mines
   it again, for days (seeds 294, 601 and 804). Leaving out what it got last
   still left 2 weeks stuck in 1,000.
-- Only the chain bot upgrades, so the casual's `tool_ql.20` can't come from
-  upgrading: give the casual a turn at it, or read that target as not measured.
 - Gear is kept up once 1 quality is lost. That is a tenth of a quality 10 tool,
   so the switch does little for a new gatherer: a share of the quality would
   help weak tools. It is Nick's to decide.
 - Ten tries can't measure a p90: use hundreds.
-- With 75 skills (2026-12-23, 8 tries of 7 days) the casual bot has its first iron
-  lump at 21 min, a tool of quality 20 at 3 d 9 h, its first kiln at 5 d 4 h and
-  the first load at 6 d. Opening Farming at Foraging 10 and Ranching at
-  Carpentry 12 moved none of them (21 min, 3 d 9 h, 6 d 4 h, 5 d 14 h). The bot tries
-  all that is new before it upgrades anything, so each page more puts that off; a
-  player has the guide, which leads to an upgrade in the first hour.
 - The balance example's `--over` doesn't lay a file over one of the private
   checkout's: change `private/files/` in a scratch copy to try a number there.
+
+## Done on 2026-12-24: the first hours
+
+The casual bot was at fault, and the guide stopped too early. No number changed.
+
+- **The bot could not look for a vein.** It read "no vein found yet" as "can't be
+  done", so it got iron only by luck. It looks for one now, and so does the crafter.
+- **The bot played as nobody does**: whatever was new came before anything it had
+  begun, over 75 skills. It follows the guide first now (`bots/guide.rs`; the goals
+  are the game's own), then goes on with what it knows one job in three, and
+  builds a first station of a kind once its level is there.
+- **The first hour is measured at the screen** (`played` in `balance/targets.ron`):
+  a casual's second visit begins four hours after the first.
+- **The guide goes further**: the knife blade becomes a knife; a tool goes to
+  quality 20; then a pit kiln with bricks in it. It says so when an upgrade lacks
+  a material. Every note is tested to fit its slip.
+
+| Casual, 24 worlds of 7 days (median) | Before | After | Target |
+|---|---|---|---|
+| First iron lump, at the screen | 21 min | 5 min | 10 min |
+| First kill, at the screen | 23 min | 8 min | 25 min |
+| First upgrade | 9 h 07 | 22 min | 40 min at the screen |
+| A tool of quality 20 | 3 d 9 h | 37 min at the screen (4 h 06) | 60 min at the screen |
+| First kiln | 5 d 9 h | 9 h 03 | 1 day |
+| First load burnt | 6 d 1 h | 10 h 04 | 1 day |
+
+A person who clicks what the guide lights has the lump at 2 minutes, the knife at 10,
+the first upgrade at 12, and the kiln 18 minutes after its chain begins
+(`tests/it/opening.rs`). `tests/first_day.rs` holds the bot to the table.
+
+Left here: the early curve (below), the crafter's oven (4 d 12 h, target 2 d) and
+second forge (5 d 12 h, target 4 d).
 
 ## Nick input
 

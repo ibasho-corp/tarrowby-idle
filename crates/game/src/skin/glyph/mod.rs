@@ -7,6 +7,7 @@
 
 pub mod bag;
 pub mod bank;
+pub mod camps;
 pub mod cards;
 pub mod character;
 pub mod collection;

@@ -206,7 +206,15 @@ pub(crate) fn step(
             damage: hit.damage,
         }));
         if let Some(skill) = skill {
-            swing::train(content, world, &shot, skill, hit.hit, sink);
+            let taught = (skill, foe.creature);
+            swing::train(
+                content,
+                world,
+                (shot.steps, shot.hit),
+                taught,
+                hit.hit,
+                sink,
+            );
         }
         gear::wear(content, world, id, shot.steps, sink);
         let last = arrow(content, world).is_none();

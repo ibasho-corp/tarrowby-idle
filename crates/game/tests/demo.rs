@@ -399,6 +399,7 @@ fn fight_flee_and_fall(p: &mut Player) {
     let owned = |p: &Player| p.sim().world.bank.used(&p.sim().content);
     let had = owned(p);
     for _ in 0..20 {
+        p.until("a foe", 900, stands);
         hurt(p, Ql(Ql::MAX.0 - 1));
         p.until("a blow", 120, |p| !stands(p));
         if dead(p) {

@@ -76,7 +76,7 @@ fn follow(h: &mut H, goal: &str) {
             PageView::Cards(cards) => {
                 let action = match goal {
                     // Ore is found at the rock; a vein is mined by itself.
-                    "vein" | "ore" | "again" | "more" | "tin" => {
+                    "vein" | "ore" | "again" | "more" | "tin" | "shards" => {
                         let ore = if goal == "tin" {
                             "mine_tin"
                         } else {
@@ -87,6 +87,21 @@ fn follow(h: &mut H, goal: &str) {
                     }
                     // The wood the first levels opened.
                     "pine" => "fell_pine",
+                    // What the ground gives once the skill is there.
+                    "clay" | "sand" => {
+                        let own = format!("dig_{goal}");
+                        let card = cards.cards.iter().find(|c| c.action == own);
+                        let open = card.is_some_and(|c| c.locked.is_none());
+                        if open {
+                            if goal == "clay" {
+                                "dig_clay"
+                            } else {
+                                "dig_sand"
+                            }
+                        } else {
+                            "dig_dirt"
+                        }
+                    }
                     _ => "fell_birch",
                 };
                 let card = place(&cards.cards, |c| c.action == action);
@@ -127,9 +142,14 @@ fn pass_a_second(h: &mut H) {
     h.steps(1);
 }
 
-/// Whether the recipe goal `id` asks for, if any, can be started.
+/// Whether the recipe or the digging goal `id` asks for, if any, is open.
 fn open(h: &H, id: &str) -> bool {
     let recipe = guide::goals().find(|g| g.id == id).and_then(|g| g.recipe);
+    let recipe = recipe.or(match id {
+        "clay" => Some("dig_clay"),
+        "sand" => Some("dig_sand"),
+        _ => None,
+    });
     let sim = sim(h);
     recipe.is_none_or(|recipe| {
         let found = sim.content.actions.find(recipe);
@@ -150,17 +170,40 @@ struct Played {
     diary: Vec<String>,
     /// How much new each minute brought.
     news: Vec<u32>,
-    /// The second it asked for a first upgrade.
+    /// The second it asked for a first upgrade, or was done.
     upgrade: Option<u32>,
+}
+
+/// The place of the guide's chain that begins with `goal`.
+fn chain_of(goal: &str) -> usize {
+    let at = guide::CHAINS.iter().position(|c| c[0].id == goal);
+    at.unwrap_or_else(|| panic!("no {goal}"))
 }
 
 /// Follows the guide in the world of `seed` until it asks for a first upgrade,
 /// `minutes` at most.
 fn play(seed: u64, minutes: u32) -> Played {
+    play_from(seed, minutes, 0)
+}
+
+/// [`play`] with the guide at its chain `first`, to its end if that is past the
+/// upgrades.
+fn play_from(seed: u64, minutes: u32, first: usize) -> Played {
     let mut h = in_the_world();
     if let Some(shell) = h.screen_mut::<Shell>() {
         let sim = &mut shell.session_mut().sim;
         *sim = Sim::new(sim.content.clone(), seed);
+        if first > 0 {
+            // What a first visit's mining leaves.
+            let content = sim.content.clone();
+            let (shard, _) = content
+                .items
+                .find("rock_shard")
+                .unwrap_or_else(|| panic!("no shards"));
+            let ql = content.tuning.combat.drop_ql;
+            sim.world.grant(&content, shard, 40, ql);
+        }
+        shell.ui_mut().guide.kept.chain = first;
     }
     h.steps(1);
     let mut said: Vec<String> = Vec::new();
@@ -176,6 +219,11 @@ fn play(seed: u64, minutes: u32) -> Played {
         let running = view(&h).header.active.is_some();
         let guide = view(&h).guide.filter(|g| !g.done);
         if guide.as_ref().is_some_and(|g| g.id == "upgrade") {
+            upgrade = Some(second);
+            break;
+        }
+        if second > 0 && view(&h).guide.is_none() {
+            // Past its last goal.
             upgrade = Some(second);
             break;
         }
@@ -231,9 +279,11 @@ fn the_guides_first_minutes_bring_something_every_minute() {
         diary,
         news,
         upgrade,
-    } = play(1, MINUTES);
+    } = play(2, MINUTES);
     let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
-    assert_eq!(all[all.len() - 2..], ["upgrade", "leave"]);
+    // What follows is for the first day, not for the first minutes.
+    let upgrade_at = all.iter().position(|&id| id == "upgrade");
+    assert!(upgrade_at.is_some_and(|at| all[at + 1] == "leave"));
     let blade = all.iter().position(|&id| id == "blade");
     assert!(blade.is_some_and(|at| said.len() > at), "{said:?}");
     // Ore of a vein found by the way may be there before it is asked for.
@@ -250,7 +300,7 @@ fn the_guides_first_minutes_bring_something_every_minute() {
 #[test]
 fn no_world_waits_long_for_the_first_upgrade() {
     let mut all: Vec<u32> = Vec::new();
-    for seed in 2..14 {
+    for seed in 3..15 {
         let Played { diary, upgrade, .. } = play(seed, 20);
         let at = upgrade.unwrap_or_else(|| panic!("seed {seed}: {diary:#?}"));
         all.push(at);
@@ -316,6 +366,33 @@ fn the_note_is_in_the_sidebar_on_every_page_and_over_none() {
         let edge = layout.sidebar.px().w;
         for note in notes {
             assert!(note.rect.x + note.rect.w <= edge, "{page}");
+        }
+    }
+}
+
+#[test]
+fn the_guide_leads_to_a_kiln_with_bricks_in_it() {
+    let h = in_the_world();
+    let content = sim(&h).content.clone();
+    if content.actions.find("raise_kiln_1").is_none() {
+        // The public files have no kiln to build.
+        return;
+    }
+    let first = chain_of("shards");
+    // The shards are there already.
+    let goals: Vec<&str> = guide::CHAINS[first][1..].iter().map(|g| g.id).collect();
+    for seed in 1..3 {
+        let Played {
+            said,
+            diary,
+            upgrade,
+            ..
+        } = play_from(seed, 40, first);
+        let last = said.last().map(String::as_str);
+        assert_eq!(last, goals.last().copied(), "{diary:#?}");
+        assert!(upgrade.is_some(), "not done in 40 minutes: {diary:#?}");
+        for goal in &goals {
+            assert!(said.iter().any(|s| s == goal), "no {goal}: {diary:#?}");
         }
     }
 }

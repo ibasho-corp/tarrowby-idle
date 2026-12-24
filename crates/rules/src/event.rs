@@ -13,8 +13,8 @@ use crate::rarity::How;
 use crate::state::{Rarity, StackKey};
 use crate::units::{Band, Pts, Ql, Steps};
 use crate::{
-    combat, farm, ghosts, grove, medicine, pets, projects, ranch, roads, shelf, tales, tracks,
-    veins,
+    combat, draughts, farm, ghosts, grove, hunt, medicine, pets, projects, ranch, roads, shelf,
+    tales, tracks, veins,
 };
 
 /// What happened.
@@ -205,6 +205,12 @@ pub enum Event {
     Tale(tales::TaleEvent),
     /// Something from the medicine bag.
     Medicine(medicine::MedicineEvent),
+    /// Something with a goblin camp.
+    Camp(hunt::camps::CampEvent),
+    /// A great beast came or went.
+    Beast(hunt::uniques::BeastEvent),
+    /// Something with a blood draught.
+    Draught(draughts::DraughtEvent),
     /// Something in the grove.
     Grove(grove::GroveEvent),
     /// Something about a vein.

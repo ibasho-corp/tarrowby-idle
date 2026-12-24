@@ -1,4 +1,4 @@
-//! What a bow is worth (tickets 0328 and 0423): the kills an hour of a fight
+//! What a bow (tickets 0328 and 0423) and focus (0396) are worth. A bow: the kills an hour of a fight
 //! opened with a good bow of the fighter's level against those of the same fight
 //! without one, in armor of the level, the time its arrows take to make taken off.
 
@@ -10,7 +10,7 @@ use rules::event::Discard;
 use rules::gear::GearCmd;
 use rules::settings::SettingCmd;
 use rules::state::Rarity;
-use rules::{Command, Content, InstanceId, ItemId, Pts, Ql, Sim};
+use rules::{Command, Content, InstanceId, ItemId, Mult, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 
 /// A fighter of each place: the level, the place, sword and shield, the armor's
@@ -90,8 +90,9 @@ const FIGHTERS: [Fighter; 8] = [
         17,
     ),
 ];
-/// The hours fought each way, each with its own seed.
-const HOURS: u64 = 40;
+/// The hours fought each way, each with its own seed: with 40 a level's figure
+/// was up to four points off by luck.
+const HOURS: u64 = 200;
 const HOUR: u64 = 3_600;
 /// More arrows than an hour shoots.
 const ARROWS: u64 = 10_000;
@@ -122,8 +123,27 @@ fn opens(content: &Content, id: &str) -> u32 {
     levels.min().unwrap_or(0)
 }
 
-/// The kills of an hour's fight as `who`, and the arrows it used up.
-fn hour(content: &Arc<Content>, who: &Fighter, seed: u64, with_bow: bool) -> (u64, u64) {
+/// What an hour's fight came to.
+#[derive(Clone, Copy, Default)]
+struct Hour {
+    kills: u64,
+    arrows: u64,
+    /// What Fighting gained.
+    learned: u64,
+}
+
+impl std::iter::Sum for Hour {
+    fn sum<I: Iterator<Item = Hour>>(hours: I) -> Hour {
+        hours.fold(Hour::default(), |sum, one| Hour {
+            kills: sum.kills + one.kills,
+            arrows: sum.arrows + one.arrows,
+            learned: sum.learned + one.learned,
+        })
+    }
+}
+
+/// An hour's fight as `who`.
+fn hour(content: &Arc<Content>, who: &Fighter, seed: u64, with_bow: bool) -> Hour {
     let &(level, place, hands, (weight, metal), [bow, arrow], _) = who;
     let mut sim = Sim::new(content.clone(), seed);
     sim.world.skills.fill(Pts::points(level));
@@ -169,7 +189,53 @@ fn hour(content: &Arc<Content>, who: &Fighter, seed: u64, with_bow: bool) -> (u6
     let passed = sim.apply_to(&Command::Advance { steps: 60 * 3_600 }, &mut Discard);
     assert_eq!(passed, Ok(()));
     let left = sim.world.bank.stacks_of(arrow).map(|(_, s)| s.count);
-    (sim.world.stats.kills, ARROWS - left.sum::<u64>())
+    let fighting = content.tuning.combat.fighting.map(|s| sim.world.skill(s).0);
+    Hour {
+        kills: sim.world.stats.kills,
+        arrows: ARROWS - left.sum::<u64>(),
+        learned: u64::from(fighting.unwrap_or(0) - Pts::points(level).0),
+    }
+}
+
+/// `share` of every fighter, side by side.
+fn of_each<T: Send>(share: impl Fn(&'static Fighter) -> T + Sync) -> Vec<T> {
+    let share = &share;
+    std::thread::scope(|scope| {
+        let each = FIGHTERS.iter().map(|who| scope.spawn(move || share(who)));
+        let each: Vec<_> = each.collect();
+        let each = each.into_iter().map(std::thread::ScopedJoinHandle::join);
+        each.map(|one| one.unwrap_or_else(|_| panic!("a level failed")))
+            .collect()
+    })
+}
+
+/// Focus fells more of what the fighter meets, most of what lives long, and
+/// teaches as much an hour as without it.
+#[test]
+fn focus_fells_more_and_teaches_as_much() {
+    let Some(content) = content() else {
+        return;
+    };
+    let mut without = (*content).clone();
+    without.tuning.combat.focus = (0, Mult::ZERO);
+    let without = Arc::new(without);
+    let all = of_each(|who| {
+        let of = |content| {
+            (0..HOURS)
+                .map(|seed| hour(content, who, seed, false))
+                .sum::<Hour>()
+        };
+        let (with, without) = (of(&content), of(&without));
+        let percent = |a: u64, b: u64| a * 100 / b.max(1);
+        let kills = percent(with.kills, without.kills);
+        (who.0, kills, percent(with.learned, without.learned))
+    });
+    let mean = all.iter().map(|(_, kills, _)| kills).sum::<u64>() / FIGHTERS.len() as u64;
+    assert!((105..=125).contains(&mean), "{mean}: {all:?}");
+    for (level, kills, learned) in &all {
+        assert!((97..=145).contains(kills), "level {level}: {all:?}");
+        assert!((92..=108).contains(learned), "level {level}: {all:?}");
+    }
 }
 
 /// About 10 to 30% more at every level, over many hours. One level's figure is
@@ -183,22 +249,17 @@ fn a_good_bow_is_worth_ten_to_thirty_percent_more_kills_at_every_level() {
         assert!(opens(&content, who.4[0]) <= who.0.max(10), "{}", who.4[0]);
         let of = |with_bow| {
             let hours = (0..HOURS).map(|seed| hour(&content, who, seed, with_bow));
-            hours.fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1))
+            hours.sum::<Hour>()
         };
-        let ((plain, _), (shot, arrows)) = (of(false), of(true));
+        let (plain, shot) = (of(false), of(true));
         // The kills an hour, fought or making arrows, in percent of those without.
-        let seconds = HOURS * HOUR + arrows * who.5;
-        (who.0, shot * HOURS * HOUR * 100 / seconds / plain)
+        let seconds = HOURS * HOUR + shot.arrows * who.5;
+        (
+            who.0,
+            shot.kills * HOURS * HOUR * 100 / seconds / plain.kills,
+        )
     };
-    let all: Vec<(u32, u64)> = std::thread::scope(|scope| {
-        let each: Vec<_> = FIGHTERS
-            .iter()
-            .map(|who| scope.spawn(|| share(who)))
-            .collect();
-        let each = each.into_iter().map(std::thread::ScopedJoinHandle::join);
-        each.map(|one| one.unwrap_or_else(|_| panic!("a level failed")))
-            .collect()
-    });
+    let all = of_each(share);
     let mean = all.iter().map(|(_, share)| share).sum::<u64>() / FIGHTERS.len() as u64;
     assert!((112..=128).contains(&mean), "{mean}: {all:?}");
     for (level, share) in &all {

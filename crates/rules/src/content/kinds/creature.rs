@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, LootId, PrefixId};
 use crate::mods::{Modifier, RawModifier};
-use crate::units::{Coins, Dec, Mult, Pts, Ql, Steps, Wounds};
+use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps, Wounds};
 
 /// A kind of damage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -42,6 +42,25 @@ pub enum Zone {
     Mid,
     /// Legs and feet.
     Low,
+}
+
+/// What a creature does among a camp's defenders (`crate::combat::roles`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Role {
+    /// Fights.
+    Fighter,
+    /// Throws from a tower.
+    Thrower,
+    /// Stands before the others and blocks.
+    Shield,
+    /// Heals the others while it stands.
+    Healer,
+    /// Slow and heavy: its critical hits stun.
+    Brute,
+    /// Quick, with a poisoned blade.
+    Poisoner,
+    /// Leads them, and comes last.
+    Chief,
 }
 
 /// A creature as a content file writes it.
@@ -90,6 +109,24 @@ pub struct RawCreature {
     /// For an area's great beast: what beating it once gives for good.
     #[serde(default)]
     pub mods: Vec<RawModifier>,
+    /// Its role among a camp's defenders.
+    #[serde(default)]
+    pub role: Option<Role>,
+    /// What it teaches Fighting itself, as a share of another's (the same if
+    /// not written).
+    #[serde(default)]
+    pub teaches: Option<Dec<Mult>>,
+    /// The chance it blocks a blow that hits (none if not written).
+    #[serde(default)]
+    pub block: Option<Dec<Chance>>,
+    /// The share of its own health each foe in hand gets back at a swing
+    /// while this one stands (none if not written).
+    #[serde(default)]
+    pub mends: Option<Dec<Mult>>,
+    /// How much later the character's swing starts after its critical hit
+    /// (none if not written).
+    #[serde(default)]
+    pub stuns: Option<Dec<Steps>>,
     /// Its icon id.
     pub icon: String,
 }
@@ -129,6 +166,18 @@ pub struct CreatureDef {
     pub prize: Coins,
     /// What beating it once gives for good.
     pub mods: Vec<Modifier>,
+    /// Its role among a camp's defenders.
+    pub role: Option<Role>,
+    /// What it teaches Fighting itself, as a share of another's.
+    pub teaches: Mult,
+    /// The chance it blocks a blow that hits.
+    pub block: Chance,
+    /// The share of its own health each foe in hand gets back at a swing
+    /// while this one stands.
+    pub mends: Mult,
+    /// How much later the character's swing starts after its critical hit,
+    /// in steps.
+    pub stuns: u32,
     /// Its icon id.
     pub icon: String,
 }
@@ -156,6 +205,11 @@ pub fn resolve(raw: &RawCreature, at: &Origin, cx: &mut Cx) -> CreatureDef {
         prefixes: raw.prefixes.iter().map(|p| cx.prefix(at, p)).collect(),
         prize: Cx::or(raw.prize.as_ref(), Coins(0)),
         mods: cx.mods(at, &raw.mods),
+        role: raw.role,
+        teaches: Cx::or(raw.teaches.as_ref(), Mult::ONE),
+        block: Cx::or(raw.block.as_ref(), Chance::ZERO),
+        mends: Cx::or(raw.mends.as_ref(), Mult::ZERO),
+        stuns: raw.stuns.map_or(0, steps),
         icon: raw.icon.clone(),
     }
 }

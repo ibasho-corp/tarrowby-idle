@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::body;
 use crate::content::Content;
+use crate::draughts::Draught;
 use crate::ids::InstanceId;
 use crate::rarity;
 use crate::sim::Sim;
@@ -35,6 +36,9 @@ pub struct Buffs {
     /// that costs nor what it gives.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
+    /// The blood draught at work (`crate::draughts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draught: Option<Draught>,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]

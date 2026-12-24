@@ -6,7 +6,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{CombatEvent, Fight, Foe, swing, volley};
+use super::{CombatEvent, Fight, Foe, focus, swing, volley};
 use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -58,11 +58,12 @@ pub(crate) fn next(
     };
     let d = draws::<SPAWN_DRAWS>(&mut world.rng.world).0;
     // Validation keeps every area's weights above 0: a pick never fails.
-    let Some((creature, prefix)) = pick(content, fight, d) else {
+    let defender = hunt::camps::defender(world, fight);
+    let Some((creature, prefix)) = defender.or_else(|| pick(content, fight, d)) else {
         return false;
     };
-    let foe_steps = content.creatures.get(creature).swing.max(1);
-    let beast = fight.beast(content) == Some(creature);
+    let foe_steps = swing::foe_steps(content, (creature, prefix));
+    let beast = fight.is_beast(content, creature);
     let wounds = if beast {
         hunt::wounds(content, world, creature)
     } else {
@@ -75,6 +76,7 @@ pub(crate) fn next(
         swing: Countdown::new(foe_steps),
     });
     fight.swing = Countdown::new(steps);
+    focus::begin(content, fight);
     buffs::settle(world);
     fight.volley = if beast && !rested && wounds > Wounds::ZERO {
         None

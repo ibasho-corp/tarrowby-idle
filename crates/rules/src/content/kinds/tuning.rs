@@ -8,6 +8,7 @@ use crate::body::BodyTuning;
 use crate::combat::{CombatTuning, RawCombat};
 use crate::content::cx::{Cx, Origin};
 use crate::farm::{FarmTuning, RawFarm};
+use crate::hunt::{HuntTuning, RawHunt};
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
 use crate::medicine::{MedicineTuning, RawMedicine};
 use crate::pets::{PetsTuning, RawPets};
@@ -41,6 +42,8 @@ pub struct Tuning {
     pub start: StartTuning,
     /// The medicine bag's.
     pub medicine: MedicineTuning,
+    /// Camps and great beasts.
+    pub hunt: HuntTuning,
 }
 
 /// A unit read as content writes it ([`Dec`]), for a field of a built
@@ -297,6 +300,8 @@ pub enum RawTuning {
     Fires(FireTuning),
     /// The medicine bag's.
     Medicine(RawMedicine),
+    /// Camps and great beasts.
+    Hunt(Box<RawHunt>),
 }
 
 impl RawTuning {
@@ -315,6 +320,7 @@ impl RawTuning {
             RawTuning::Start(_) => "Start",
             RawTuning::Fires(_) => "Fires",
             RawTuning::Medicine(_) => "Medicine",
+            RawTuning::Hunt(_) => "Hunt",
         }
     }
 }

@@ -15,11 +15,12 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::camps;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView,
-    FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FocusView, FoeRow,
+    FoeView, FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
@@ -38,7 +39,7 @@ const INSET: i32 = 14;
 /// A fighter's portrait: its tray, the icon in it 160 pixels square.
 const PORTRAIT: i32 = 168;
 /// A fighter's patch's height.
-const FIGHTER_H: i32 = 322;
+const FIGHTER_H: i32 = 326;
 /// A line of a side's facts: closer than a page's, to fit by its portrait.
 const FACT: i32 = 20;
 /// The spoils' trays, their icons at three times.
@@ -50,6 +51,9 @@ const WAYS: i32 = 28;
 /// The icon that stands in for the character's picture.
 // check-text: not player text, an icon id
 pub const YOU_ICON: &str = "page.character";
+/// The widest time left of a swing: its room at the bar's end.
+// check-text: not player text, a width to measure
+const SWING_LEFT: &str = "00.0s";
 /// The ticks a figure is white as a blow lands on it, and those the blow's
 /// cut shows for.
 const FLASH_TICKS: (u32, u32) = (6, 16);
@@ -102,7 +106,11 @@ pub fn paint(
     kit.tabs(&view.tabs, (list.x, list.y - 6), list.x + list.w);
     let top = list.y + if view.tabs.is_empty() { 0 } else { TAB };
     path(&mut kit, &view.path, Rect::new(list.x, top, list.w, PLACE));
-    let top = top + PLACE + S2;
+    let mut top = top + PLACE + S2;
+    if let Some(camp) = &view.camp {
+        let r = Rect::new(list.x, top, list.w, list.y + list.h - top);
+        top += camps::paint(&mut kit, camp, r);
+    }
     place(
         &mut kit,
         view,
@@ -502,7 +510,7 @@ fn bars(
     }
     let from = kit.text(Face::Note, &view.swing_label, r.x, quiet, Ink::Dim) + S2;
     // The time left keeps its room, so the bar doesn't move with it.
-    let room = kit.width(Face::Body, "00.0s");
+    let room = kit.width(Face::Body, SWING_LEFT);
     let w = (r.x + r.w - room - S2 - from) / 2 * 2;
     let at = Rect::new(from, y + 2, w, BAR - 4);
     let Some((swing, tone)) = swing else {
@@ -513,6 +521,26 @@ fn bars(
     kit.bar(at, u64::from(swing.done), u64::from(swing.total), tone);
     let top = kit.middle(Face::Body, Rect::new(r.x, y, r.w, BAR));
     kit.text_right(Face::Body, &swing.left, r.x + r.w, top, Ink::Parchment);
+}
+
+/// The character's `focus` under its swing's bar in `r`, that one as wide: its
+/// name, how full it is, and what it adds.
+fn focused(kit: &mut Kit<'_>, view: &CombatView, focus: &FocusView, r: PxRect) {
+    let line = Rect::new(r.x, r.y + 24 + 2 * BAR + S2, r.w, BAR);
+    let y = kit.middle(Face::Note, line);
+    kit.text(Face::Note, &focus.label, line.x, y, Ink::Dim);
+    let from = line.x + kit.width(Face::Note, &view.swing_label) + S2;
+    let w = (line.x + line.w - kit.width(Face::Body, SWING_LEFT) - S2 - from) / 2 * 2;
+    let at = Rect::new(from, line.y + 3, w, BAR - 6);
+    let tone = if focus.done >= focus.total {
+        Tone::Flat(Ink::Ochre)
+    } else {
+        Tone::Flat(Ink::Copper)
+    };
+    kit.bar(at, focus.done.into(), focus.total.into(), tone);
+    let right = line.x + line.w;
+    kit.text_right(Face::Note, &focus.gives, right, y, Ink::Parchment);
+    kit.buf.hit(line, widget::BUTTON, combat::FOCUS);
 }
 
 /// A fighter's patch over `r` with its name at its head; says where its
@@ -599,7 +627,11 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         flee_at: Some(you.flee_at),
     };
     let swing = you.swing.as_ref().map(|s| (s, Tone::Work));
-    bars(kit, view, &wounds, swing, None, under(inside, at.1));
+    let low = under(inside, at.1);
+    bars(kit, view, &wounds, swing, None, low);
+    if let Some(focus) = &you.focus {
+        focused(kit, view, focus, low);
+    }
     mark(kit, latest(view, false, RISE_TICKS), at);
 }
 
@@ -649,7 +681,10 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     let (at, inside) = fighter(kit, &foe.name, Patch::Rest, r);
     if let Some(prefix) = &foe.prefix_word {
         let y = inside.y - S1 + 6;
-        kit.text_right(Face::Note, prefix, inside.x + inside.w, y, Ink::Tan);
+        let right = inside.x + inside.w;
+        let from = kit.text_right(Face::Note, prefix, right, y, Ink::Tan);
+        let word = Rect::new(from, y, right - from, kit.line_height(Face::Note));
+        kit.buf.hit(word, widget::BUTTON, combat::CONDITION);
     }
     // One the pointer is over takes no blows.
     let here = foe.swing.is_some();
