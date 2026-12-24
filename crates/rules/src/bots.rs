@@ -57,6 +57,7 @@ use crate::event::{Event, Sink, StopReason};
 use crate::fires;
 use crate::gear;
 use crate::grove::{self, GroveCmd, GroveEvent};
+use crate::hunt::{self, Lair};
 use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
@@ -218,7 +219,7 @@ pub struct Report {
     /// When each thing first happened: `whole` (any whole point),
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
     /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `area.<id>`,
-    /// `corpse`, `bounty`, `settled`, `stuck`
+    /// `corpse`, `settled`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
     /// `learned.<action>`, `built.<project>`, `burnt` (a load done).
     pub firsts: BTreeMap<String, Beat>,
@@ -455,7 +456,6 @@ impl Sink for Log {
                 self.mark(key, true);
             }
             Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
-            Event::Combat(CombatEvent::BountyPaid { .. }) => self.mark("bounty".to_owned(), false),
             Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
             Event::Medicine(MedicineEvent::Used { kind, .. }) => {
                 self.mark(format!("used.{}", medicine::name(kind)), false);
@@ -1183,7 +1183,8 @@ impl Bot {
 
     /// A fight in the newest place with a foe the character is up to: its
     /// great beast, or by turns the weakest creature never beaten, the
-    /// hardest it is up to and what a bounty asks for.
+    /// hardest it is up to and, in the first place whose great beast has not
+    /// shown itself, any it is up to.
     fn fight(&self) -> Option<Command> {
         let content = &self.sim.content;
         let beaten = |c| {
@@ -1207,16 +1208,16 @@ impl Bot {
         if let Some(hunt) = hunts.next() {
             return Some(hunt);
         }
+        // The kills a great beast still asks for, in a place left behind.
         if self.fights % 3 == 2 {
-            let board = self.sim.world.hunt.board.iter().filter_map(|s| s.bounty);
-            let asked = board.map(|b| b.creature).filter(|c| up_to(c, 100));
-            let asked: Vec<_> = asked.collect();
-            let mut foes = open
-                .iter()
-                .rev()
-                .flat_map(|&(_, area, def)| def.foes.iter().map(move |&(c, _)| (area, c)));
-            if let Some((area, c)) = foes.find(|(_, c)| asked.contains(c)) {
-                return Some(engage(area, Some(c)));
+            let closed = open.iter().find(|&&(_, area, _)| {
+                let lair = hunt::lair(content, &self.sim.world, area);
+                matches!(lair, Some((_, Lair::Closed { .. })))
+            });
+            if let Some(&(_, area, def)) = closed
+                && def.foes.iter().all(|(c, _)| up_to(c, 100))
+            {
+                return Some(engage(area, None));
             }
         }
         for &(_, area, def) in open.iter().rev() {

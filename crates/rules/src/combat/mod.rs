@@ -17,13 +17,12 @@
 //! at 100 it dies (`Activity::Dead`, gear worn a little, nothing lost: D04).
 //! Both go back to the fight by themselves (`rest.rs`); between foes the
 //! character cuts up what they left (`crate::butchery`). A place's great
-//! beast is `crate::hunt`'s, the bounties `board.rs`'s.
+//! beast is `crate::hunt`'s.
 //!
 //! The fight's clocks run in the activity's slot of the time loop
 //! (`work::HOOKS`, which hands a fight to [`next_due`], [`elapse`] and
 //! [`fire`]). Focus and stances are ticket T47's.
 
-pub mod board;
 pub mod pace;
 pub mod rest;
 pub mod spawn;
@@ -95,8 +94,6 @@ pub enum FightCmd {
     Flee,
     /// Fights this way from the next swing on.
     Style(FightMode),
-    /// Takes the bounty in this place of the board off for another.
-    Swap(u8),
 }
 
 /// How the character fights: what each style gives, trains and asks for is
@@ -276,10 +273,10 @@ pub enum CombatEvent {
         /// The beast.
         beast: CreatureId,
     },
-    /// A bounty was done and paid.
-    BountyPaid {
-        /// The creature it was for.
-        creature: CreatureId,
+    /// The area's great beast was beaten, and paid its prize.
+    BeastBeaten {
+        /// The beast.
+        beast: CreatureId,
         /// What it paid.
         coins: Coins,
     },
@@ -614,7 +611,6 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             sim.world.hunt.style = mode;
             Ok(())
         }
-        FightCmd::Swap(at) => board::swap(sim, at),
     }
 }
 
@@ -627,7 +623,7 @@ pub fn first_area(content: &Content) -> Option<AreaId> {
 
 /// Whether the character has Fighting `level`.
 #[must_use]
-pub fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
+fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
     let fighting = content.tuning.combat.fighting;
     fighting.is_some_and(|s| world.skill(s) >= level)
 }
@@ -813,7 +809,6 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Fighting(mut fight) = std::mem::take(&mut sim.world.activity) else {
         return;
     };
-    board::open(sim);
     match step(sim, &mut fight, sink) {
         After::On => sim.world.activity = Activity::Fighting(fight),
         After::Stop(why) => {
@@ -963,7 +958,6 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     if let Some(prefix) = prefix.filter(|p| p.extra.is_some()) {
         records::did(world, &prefix.id);
     }
-    board::killed(&content, world, foe.creature, sink);
     hunt::killed(&content, world, (fight.area, foe.creature), sink);
     (fight.beaten, fight.bout) = (0, None);
     if beast {

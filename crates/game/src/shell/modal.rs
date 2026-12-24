@@ -510,7 +510,6 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     }
     for (n, key) in [
         (report.rests, "away.rests"),
-        (report.bounties, "away.bounties"),
         (report.left_behind, "away.left_behind"),
     ] {
         if n > 0 {
