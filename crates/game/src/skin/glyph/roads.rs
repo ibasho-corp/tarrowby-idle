@@ -224,13 +224,19 @@ fn paint_sheet(kit: &mut Kit<'_>, d: &RoadDetail, r: PxRect) {
     } else {
         Ink::ScriptDim
     };
-    let gives = kit.fitted(Face::Note, &d.gives, right - after);
-    kit.text(Face::Note, &gives, after, r.y + 42, ink);
+    // Two skills take a second line, and what is under it moves down.
+    let gives = kit.lines(Face::Note, &d.gives, right - after);
+    let (first, under) = if gives.len() > 1 { (36, 78) } else { (42, 68) };
+    for (n, line) in (0..).zip(gives.iter().take(2)) {
+        let y = r.y + first + n * kit.line_height(Face::Note);
+        kit.text(Face::Note, line, after, y, ink);
+    }
+    let top = r.y + under;
     for (n, grade) in (0..).zip(&d.grades) {
-        let line = Rect::new(x, r.y + 68 + n * ROW, right - x, ROW);
+        let line = Rect::new(x, top + n * ROW, right - x, ROW);
         paint_grade(kit, grade, line);
     }
-    let y = r.y + 68 + 3 * ROW + S1;
+    let y = top + 3 * ROW + S1;
     kit.fill(Rect::new(x, y, right - x, 2), Ink::ScriptRule);
     let Some(stretch) = &d.stretch else {
         if let Some(why) = &d.why {
