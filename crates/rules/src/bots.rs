@@ -28,6 +28,11 @@
 //! ([`Bot::upkeep`]). The crafter spends one job in six on
 //! the worst tool it uses, with material for a few passes ([`Bot::upgrade`]).
 //!
+//! What goes on by itself for hours (hides in a pit, herbs in a jar) it puts
+//! in when there is enough of it to be worth it ([`Bot::fill`]), and what only
+//! that gives comes later: it gets what goes in, and does other things
+//! meanwhile. Armour better than what it wears it puts on ([`Bot::dress`]).
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
@@ -52,6 +57,7 @@ use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, T
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
+use crate::medicine::{self, MedicineEvent};
 use crate::projects::{self, ProjectCmd, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::settings::SettingCmd;
@@ -60,6 +66,7 @@ use crate::sim::Sim;
 use crate::state::{Activity, ImproveStep, Until};
 use crate::units::{Chance, Coins, Pts, Ql, Steps};
 use crate::veins;
+use crate::wardrobe;
 
 /// How often a bot at the screen looks up.
 const LOOK: u64 = Steps::secs(30).0;
@@ -78,7 +85,7 @@ const ROOM: Ql = Ql(8 * Ql::SCALE);
 /// The units of a fuel worth lighting a fire with.
 const PLENTY: u64 = 20;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
-/// last steel eleven).
+/// last steel eleven, a bite dressed with salt twelve).
 const DEPTH: u8 = 12;
 /// What a great beast may cost, in percent of the retreat line, to be tried.
 const BEAST: u64 = 1_200;
@@ -444,6 +451,9 @@ impl Sink for Log {
             }
             Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
             Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
+            Event::Medicine(MedicineEvent::Used { kind, .. }) => {
+                self.mark(format!("used.{}", medicine::name(kind)), false);
+            }
             Event::Stopped { why } => {
                 let why = match why {
                     StopReason::UntilMet => return,
@@ -687,6 +697,7 @@ impl Bot {
         let job = Job { task, batch };
         self.dress()
             .or_else(|| self.tidy())
+            .or_else(|| self.fill())
             // A fighter works at nothing: its gear is kept up as it fights.
             .or_else(|| {
                 (self.style != Style::Fighter)
@@ -721,7 +732,8 @@ impl Bot {
         };
         let better = world.bank.instances.iter().find(|(id, i)| {
             let def = content.items.get(i.item);
-            let Some(equip) = def.equip.as_ref().filter(|_| def.tool.is_none()) else {
+            let puts_on = def.tool.is_none() && !wardrobe::is_for_work(content, i.item);
+            let Some(equip) = def.equip.as_ref().filter(|_| puts_on) else {
                 return false;
             };
             let slot = gear::goes_in(content, world, equip);
@@ -730,6 +742,22 @@ impl Bot {
         });
         let (&id, _) = better?;
         Some(Command::Gear(gear::GearCmd::Wear(id)))
+    }
+
+    /// Work that goes on by itself put in its station: the hardest of what
+    /// there is enough of for half a room.
+    fn fill(&self) -> Option<Command> {
+        let content = &self.sim.content;
+        let burns = content.actions.iter();
+        let burns = burns.filter(|(_, d)| d.kind == ActionKind::Burn);
+        let worth = burns.filter(|&(a, d)| {
+            let room = d.station;
+            let room = room.and_then(|p| projects::station(content, &self.sim.world, p));
+            let half = room.map_or(u32::MAX, |s| s.room.div_ceil(2));
+            projects::loadable(&self.sim, a).is_ok() && projects::most_units(&self.sim, a) >= half
+        });
+        let (action, _) = worth.max_by_key(|&(a, d)| (d.difficulty, a))?;
+        Some(Command::Project(ProjectCmd::Load { action, units: 0 }))
     }
 
     /// Room in the bank: sells all but the best two of each item that
@@ -780,6 +808,33 @@ impl Bot {
                 })
             })
             .find(|buy| self.sim.check(buy).is_ok())
+    }
+
+    /// Too poor for `item`, which a shop sells: sells what is worth most, of
+    /// what no work takes first.
+    fn earn(&self, item: ItemId) -> Option<Command> {
+        let content = &self.sim.content;
+        let mut offers = content.shops.iter().flat_map(|(_, s)| &s.offers);
+        if !offers.any(|o| matches!(o.give, Give::Item { item: i, .. } if i == item)) {
+            return None;
+        }
+        let taken = |own: ItemId| {
+            let mut inputs = content.actions.iter().flat_map(|(_, d)| &d.inputs);
+            inputs.any(|i| match *i {
+                Input::Item { item, .. } => item == own,
+                Input::Tag { tag, .. } => content.items.get(own).tags.contains(&tag),
+            })
+        };
+        let stacks = self.sim.world.bank.stacks.iter();
+        let stacks = stacks.filter(|(key, s)| key.item != item && !s.locked);
+        let worth = stacks.map(|(key, s)| {
+            let worth = bank_cmd::sale_value(content, key.item, s.ql(), s.count);
+            (!taken(key.item), worth, *key, s.count)
+        });
+        // Less buys nothing.
+        let (_, _, key, count) = worth.filter(|w| w.1 >= Coins(100)).max()?;
+        let what = Holding::Stack(key);
+        Some(Command::Bank(BankCmd::Sell { what, count }))
     }
 
     /// The first kind of tool it uses that it has none of, got; or whose best
@@ -916,35 +971,38 @@ impl Bot {
         let mut open: Vec<(Pts, ActionId)> = actions
             .iter()
             .filter(|&&a| self.sim.unlocked(a))
+            // What goes on by itself is loaded, and teaches as it is made.
+            .filter(|&&a| self.sim.content.actions.get(a).kind != ActionKind::Burn)
             .filter_map(|&a| Some((self.sim.plan(a, None).ok()?.gain_per_hour, a)))
             .collect();
         open.sort_unstable_by(|a, b| b.cmp(a));
         if open.is_empty() && depth < DEPTH {
-            return self.open_up(actions, skill, job, depth);
+            return self.unlock(skill, job, depth);
         }
         // The best one it can run or work towards.
         open.into_iter()
             .find_map(|(_, a)| self.run(a, u64::MAX, job, depth + 1))
     }
 
-    /// Trains the skill another trade asks for before the first of `actions`,
-    /// all closed, opens: a trade under another starts there.
-    fn open_up(
-        &self,
-        actions: &[ActionId],
-        skill: SkillId,
-        job: Job,
-        depth: u8,
-    ) -> Option<Command> {
-        let waits = |&action: &ActionId| {
-            let def = self.sim.content.actions.get(action);
-            match self.sim.first_unmet(&def.requires)? {
-                Req::Skill(other, level) if *other != skill => Some((*level, *other)),
+    /// The step that opens the first work of `skill`, where another skill
+    /// does: by its work, or by fighting. None once some of it is open.
+    fn unlock(&self, skill: SkillId, job: Job, depth: u8) -> Option<Command> {
+        let content = &self.sim.content;
+        let actions = content.actions_of_skill.get(&skill)?;
+        if depth > DEPTH || actions.iter().any(|&a| self.sim.unlocked(a)) {
+            return None;
+        }
+        let needs = actions.iter().filter_map(|&a| {
+            match self.sim.first_unmet(&content.actions.get(a).requires)? {
+                Req::Skill(other, at) if *other != skill => Some((*at, *other)),
                 _ => None,
             }
-        };
-        let (_, first) = actions.iter().filter_map(waits).min()?;
-        self.train(first, job, depth + 1)
+        });
+        let (_, other) = needs.min()?;
+        if !content.actions_of_skill.contains_key(&other) {
+            return self.fight();
+        }
+        self.train(other, job, depth + 1)
     }
 
     /// Trains the lowest skill with an action of `kind`.
@@ -1163,7 +1221,9 @@ impl Bot {
         });
         let sold = || self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
         let Some((action, def)) = made else {
-            return sold().or_else(|| self.hunt(item));
+            return sold()
+                .or_else(|| self.hunt(item))
+                .or_else(|| self.earn(item));
         };
         // What a corpse gives is bought where it can be: a fight is no errand.
         if def.kind == ActionKind::Butcher

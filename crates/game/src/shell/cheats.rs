@@ -171,12 +171,18 @@ pub const FULL_BANK: &str = "cheat_no_room";
 // check-text: not player text, a debug channel's id
 pub const HUNTER: &str = "cheat_hunter";
 
+/// Skill for cloth, leather and remedies, and things to look at on their
+/// pages.
+// check-text: not player text, a debug channel's id
+pub const CLOTH: &str = "cheat_cloth";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 23] = [
+pub const ALL: [&str; 24] = [
     MIXED,
     VEINS,
     TREASURE,
     HUNTER,
+    CLOTH,
     GOODS,
     WORN,
     LOW,
@@ -307,7 +313,7 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 14] = [
+const WIDGETS: [(&str, WidgetKey); 15] = [
     ("sidebar", widget::SIDEBAR),
     ("tab", widget::TAB),
     ("card", widget::CARD),
@@ -322,6 +328,7 @@ const WIDGETS: [(&str, WidgetKey); 14] = [
     ("header", widget::HEADER),
     ("scroll", widget::SCROLL),
     ("home", widget::HOMESTEAD),
+    ("cloth", widget::CLOTH),
 ];
 
 /// A click of a click channel, not yet played.
@@ -442,6 +449,68 @@ fn low(sim: &Sim) -> Vec<Command> {
     raised.chain(few).collect()
 }
 
+/// What [`CLOTH`] does.
+// check-text: not player text, skills' and items' ids
+fn cloth(sim: &Sim) -> Vec<Command> {
+    const SKILLS: [(&str, u32); 8] = [
+        ("herb_picking", 12),
+        ("fighting", 12),
+        ("ropemaking", 24),
+        ("cloth_tailoring", 26),
+        ("leatherworking", 32),
+        ("dyes_and_salves", 30),
+        ("first_aid", 24),
+        ("healing", 18),
+    ];
+    const THINGS: [(&str, u32, u32); 33] = [
+        ("spindle", 1, 34),
+        ("lap_loom", 1, 31),
+        ("needle", 1, 36),
+        ("flat_iron", 1, 28),
+        ("mortar", 1, 30),
+        ("nettles", 90, 31),
+        ("string", 60, 33),
+        ("cord", 24, 32),
+        ("rope", 9, 30),
+        ("cloth_nettle", 30, 35),
+        ("thread_nettle", 40, 34),
+        ("cloth_wool", 12, 29),
+        ("thread_wool", 9, 28),
+        ("wool", 30, 40),
+        ("rawhide", 34, 33),
+        ("log_oak", 50, 30),
+        ("leather", 26, 31),
+        ("laces", 40, 32),
+        ("bandage", 210, 30),
+        ("sage_dressing", 120, 28),
+        ("honey_dressing", 412, 33),
+        ("nettle_salve", 30, 30),
+        ("chamomile_salve", 14, 27),
+        ("mint_tonic", 6, 29),
+        ("sage_tonic", 3, 31),
+        ("mint", 40, 32),
+        ("honey", 20, 34),
+        ("sage", 60, 33),
+        ("leather_jerkin", 1, 26),
+        ("leather_boots", 1, 22),
+        ("nettle_cap", 1, 24),
+        ("kitchen_apron", 1, 27),
+        ("net_bag", 1, 25),
+    ];
+    let content = &sim.content;
+    let raised = SKILLS.into_iter().filter_map(|(id, to)| {
+        let (skill, _) = content.skills.find(id)?;
+        let to = Pts::points(to);
+        Some(Command::Cheat(CheatCmd::SetSkill { skill, to }))
+    });
+    let given = THINGS.into_iter().filter_map(|(id, count, ql)| {
+        let (item, _) = content.items.find(id)?;
+        let ql = Ql(ql * Ql::SCALE);
+        Some(Command::Cheat(CheatCmd::Grant { item, count, ql }))
+    });
+    raised.chain(given).collect()
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
 fn worn(sim: &Sim) -> Vec<Command> {
@@ -540,6 +609,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
         GEAR => wardrobe(sim),
         HUNTER => hunter(sim),
+        CLOTH => cloth(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());

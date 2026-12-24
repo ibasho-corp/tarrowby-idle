@@ -62,6 +62,10 @@ pub enum PageLayout {
     Gear,
     /// Great beasts (a tab of the combat page).
     Beasts,
+    /// What goes on by itself in a station's rooms: pits and jars.
+    Loads,
+    /// The medicine bag.
+    Bag,
 }
 
 /// A page's tab as a content file writes it.

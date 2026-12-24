@@ -42,6 +42,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
+use crate::wardrobe;
 
 use crate::units::{Mult, Pts, mul_div};
 use crate::{caskets, veins};
@@ -532,7 +533,8 @@ pub(crate) struct Once {
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`, except for bringing a thing back to its best; a recipe
 ///    not known until now is learned.
-/// 10. Tool wear, by the attempt's length (`gear::wear`).
+/// 10. The tool and the work clothes wear, by the attempt's length
+///     (`gear::wear`).
 pub(crate) fn once(
     sim: &mut Sim,
     job: Job,
@@ -633,8 +635,9 @@ pub(crate) fn once(
         kitchen::learned(world, action, sink);
     }
     // 10.
-    if let Some(tool) = plan.tool {
-        gear::wear(&content, world, tool, length, sink);
+    let clothes = wardrobe::worn(&content, world, def);
+    for id in plan.tool.into_iter().chain(clothes) {
+        gear::wear(&content, world, id, length, sink);
     }
     Ok(Once { plan, stop })
 }
@@ -728,8 +731,8 @@ fn give(
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or
 /// when the next attempt can't run; else start it, after keeping up the tool
-/// of `was`, the attempt that ended. Butchering with no end goes on with the
-/// next kind of corpse when one runs out.
+/// of `was`, the attempt that ended, and the work clothes. Butchering with no
+/// end goes on with the next kind of corpse when one runs out.
 fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
@@ -751,7 +754,9 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     if turn(sim, (was.action, Until::Due), sink) {
         return;
     }
-    let upkeep = improve::upkeep(sim, was.tool, sink);
+    let content = Arc::clone(&sim.content);
+    let clothes = wardrobe::worn(&content, &sim.world, content.actions.get(was.action));
+    let upkeep = improve::upkeep(sim, was.tool.into_iter().chain(clothes), sink);
     let mut action = was.action;
     if sim.content.actions.get(action).kind == ActionKind::Butcher
         && until == Until::Forever
@@ -759,7 +764,6 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     {
         action = butchery::best(sim).unwrap_or(action);
     }
-    let content = Arc::clone(&sim.content);
     fires::stoke(sim, content.actions.get(action), sink);
     let Ok(plan) = sim.plan_until(action, target, until) else {
         return halt(

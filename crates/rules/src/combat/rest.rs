@@ -22,6 +22,7 @@ use super::{CombatEvent, Fight, Foe};
 use crate::body;
 use crate::butchery;
 use crate::event::{Event, Sink};
+use crate::medicine::{self, Moment};
 use crate::sim::Sim;
 
 /// The defeats after which a foe is given up.
@@ -36,6 +37,8 @@ pub const BEAST_TRIES: u8 = 10;
 pub(crate) fn begin(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     fight.foe = None;
     fight.resting = true;
+    let content = std::sync::Arc::clone(&sim.content);
+    medicine::tend(&content, &mut sim.world, Moment::Rest, sink);
     let every = body::heal_every_when(&sim.content, &sim.world, true);
     let heal = &mut sim.world.body.heal;
     if every < heal.remaining() {

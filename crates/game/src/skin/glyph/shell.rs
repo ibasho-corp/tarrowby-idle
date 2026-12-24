@@ -84,6 +84,8 @@ pub fn paint(
         PageView::Upgrade(page) => {
             super::upgrade::paint(skin, page, view.scroll, &body, look, buf);
         }
+        PageView::Loads(page) => super::loads::paint(skin, page, &body, look, buf),
+        PageView::Bag(page) => super::bag::paint(skin, page, &body, look, buf),
         PageView::Kitchen(page) => {
             super::kitchen::paint(skin, page, view.scroll, &body, look, buf);
         }

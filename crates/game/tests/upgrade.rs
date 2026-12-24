@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::combat::FightCmd;
-use rules::content::kinds::action::{ActionKind, Input, Req};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
-use rules::{Coins, Command, Content, Event, InstanceId, Pts, Ql, Sim, bank_cmd, improve};
+use rules::{Coins, Command, Content, Event, InstanceId, Pts, Ql, Sim, bank_cmd, gear, improve};
 use shuyi::core::TurnRules;
 
 const HOUR: u64 = 3_600 * 60;
@@ -61,7 +62,17 @@ fn at(
     for held in sim.world.bank.instances.values_mut() {
         (held.ql, held.best) = (ql(goods), ql(goods));
     }
+    // A tool of each kind an upgrade uses that no new world starts with.
     for (_, profile) in content.improve.iter() {
+        for step in &profile.steps {
+            if let ImproveStep::Tool(kind) = step.uses
+                && gear::best_tool(content, &sim.world.bank, kind).is_none()
+            {
+                let of_kind = |d: &ItemDef| d.tool.as_ref().is_some_and(|t| t.kind == kind);
+                let (item, _) = there(content.items.iter().find(|(_, d)| of_kind(d)));
+                sim.world.grant(content, item, 1, ql(goods));
+            }
+        }
         let steps = profile.steps.iter().filter_map(|s| match s.uses {
             ImproveStep::Material(tag) => Some(tag),
             ImproveStep::Tool(_) => None,
@@ -154,27 +165,25 @@ const FAIR_HOUR: [(u32, u64); 6] = [
 #[test]
 fn upgrading_pays_a_fifth_of_making_at_most() {
     let content = content();
-    // The level of its own skill that opens the work that makes `item`.
-    let opens = |item: rules::ItemId| {
-        let mut makes = content.actions.iter();
-        let made = makes.find(|(_, d)| d.outputs.iter().any(|o| o.item == item));
-        let made = made.map(|(_, d)| d);
-        let asks = made.into_iter().flat_map(|d| {
-            d.requires.iter().filter_map(|r| match r {
-                Req::Skill(skill, level) if *skill == d.skill => Some(*level),
-                _ => None,
-            })
-        });
-        asks.max().unwrap_or(Pts::ZERO)
+    let sells = |item| {
+        let mut offers = content.shops.iter().flat_map(|(_, s)| &s.offers);
+        offers.any(|o| matches!(o.give, Give::Item { item: i, .. } if i == item))
     };
-    // The dearest thing of each trade that it can make at `skill`.
+    let had = |item, skill: u32| {
+        let gives = |d: &&ActionDef| d.outputs.iter().any(|o| o.item == item);
+        let within = |r: &Req| !matches!(r, Req::Skill(_, at) if *at > Pts::points(skill));
+        let mut makers = content.actions.iter().map(|(_, d)| d).filter(gives);
+        sells(item) || makers.any(|d| d.requires.iter().all(within))
+    };
+    // The dearest thing of each trade that a maker of `skill` can have: made
+    // at that level, or bought.
     let dearest = |skill: u32| {
         let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
-        for (item, def) in content.items.iter() {
+        for (item, def) in content.items.iter().filter(|(item, _)| had(*item, skill)) {
             if let Some(action) = improve::action_for(&content, item) {
                 let profile = improve::profile(&content, content.actions.get(action), item);
                 let steps = profile.is_some_and(|p| !p.steps.is_empty());
-                if !steps || opens(item) > Pts::points(skill) {
+                if !steps {
                     continue;
                 }
                 let best = dearest.entry(action).or_insert((def.value, &def.id));
@@ -255,7 +264,12 @@ fn a_night_away_takes_a_tenth_of_a_things_quality_at_most() {
     for (action, def) in content.actions.iter() {
         // One action of each kind of tool, and the quickest.
         let Some(tool) = &def.tool else { continue };
-        nights.push((tool.kind, def.min_time, action));
+        // What takes single things would need thousands of them in the bank.
+        let single = def.inputs.iter().any(|input| match input {
+            Input::Item { item, .. } => !content.items.get(*item).stack,
+            Input::Tag { .. } => false,
+        });
+        nights.push((tool.kind, (single, def.min_time), action));
     }
     nights.sort_unstable();
     nights.dedup_by_key(|(kind, ..)| *kind);

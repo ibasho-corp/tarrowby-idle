@@ -20,6 +20,7 @@ use crate::event::{Event, Sink, StopReason};
 use crate::ids::{
     ActionId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId,
 };
+use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
 use crate::projects::ProjectEvent;
 use crate::refusal::Refusal;
@@ -101,6 +102,10 @@ pub struct AwayReport {
     /// run's start).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meal_over: Option<Steps>,
+    /// Cures the medicine bag ran out of, and when (steps from the run's
+    /// start).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ran_out: BTreeMap<ItemId, Steps>,
     /// Kills, by creature (the combat system folds its events here).
     pub kills: BTreeMap<CreatureId, u32>,
     /// Deaths.
@@ -150,6 +155,8 @@ impl Sink for AwayReport {
             Event::Used { key, count } => {
                 let n = self.used.entry(key).or_default();
                 *n = n.saturating_add(count);
+                // There was more of it: a jar was done.
+                self.ran_out.remove(&key.item);
             }
             Event::Made { item, ql, .. } => {
                 self.made = self.made.saturating_add(1);
@@ -190,21 +197,7 @@ impl Sink for AwayReport {
                 *n = n.saturating_add(1);
             }
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
-            Event::Vein(VeinEvent::Found { action, .. }) => {
-                let row = self.veins.entry(action).or_default();
-                row.0 = row.0.saturating_add(1);
-            }
-            Event::Vein(VeinEvent::Taken { action, count }) => {
-                let row = self.veins.entry(action).or_default();
-                row.1 = row.1.saturating_add(count.into());
-            }
-            Event::Vein(VeinEvent::Casket { casket, .. }) => {
-                let n = self.caskets.entry(casket).or_default();
-                *n = n.saturating_add(1);
-            }
-            Event::Vein(VeinEvent::Step { .. }) => {
-                self.trail_steps = self.trail_steps.saturating_add(1);
-            }
+            Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
             Event::Combat(CombatEvent::NoRoom) => {
                 self.left_behind = self.left_behind.saturating_add(1);
@@ -222,6 +215,9 @@ impl Sink for AwayReport {
             Event::Project(ProjectEvent::Out { station, .. }) => {
                 self.went_out.insert(station);
             }
+            Event::Medicine(MedicineEvent::Out { item, .. }) => {
+                self.ran_out.insert(item, self.since());
+            }
             // Skills and characteristics are read from the world after each
             // slice.
             Event::Gained { .. }
@@ -236,7 +232,8 @@ impl Sink for AwayReport {
             | Event::Farm(_)
             | Event::Ranch(_)
             | Event::Track(_)
-            | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Map { .. })
+            // What it used is counted with the rest.
+            | Event::Medicine(_)
             | Event::AwayOver(_) => {}
         }
     }
@@ -252,6 +249,28 @@ impl AwayReport {
         let (n, sum) = self.got.entry(key).or_default();
         *n = n.saturating_add(count);
         *sum = sum.saturating_add(count.saturating_mul(u64::from(ql.0)));
+    }
+
+    /// Notes what came of digging: veins, their ore, caskets and trails.
+    fn dug(&mut self, event: &VeinEvent) {
+        match event {
+            VeinEvent::Found { action, .. } => {
+                let row = self.veins.entry(*action).or_default();
+                row.0 = row.0.saturating_add(1);
+            }
+            VeinEvent::Taken { action, count } => {
+                let row = self.veins.entry(*action).or_default();
+                row.1 = row.1.saturating_add((*count).into());
+            }
+            VeinEvent::Casket { casket, .. } => {
+                let n = self.caskets.entry(*casket).or_default();
+                *n = n.saturating_add(1);
+            }
+            VeinEvent::Step { .. } => {
+                self.trail_steps = self.trail_steps.saturating_add(1);
+            }
+            VeinEvent::Dry { .. } | VeinEvent::Map { .. } => {}
+        }
     }
 
     /// The steps from the run's start to the latest events.
@@ -295,6 +314,9 @@ impl AwayReport {
             let have = self.got.entry(key).or_default();
             *have = (have.0.saturating_add(n), have.1.saturating_add(sum));
         }
+        for key in next.used.keys() {
+            self.ran_out.remove(&key.item);
+        }
         for (key, n) in next.used {
             let have = self.used.entry(key).or_default();
             *have = have.saturating_add(n);
@@ -318,6 +340,10 @@ impl AwayReport {
             (&mut self.trail_steps, next.trail_steps),
         ] {
             *count = count.saturating_add(more);
+        }
+        let later = |at: Steps| Steps(first.saturating_add(at.0));
+        for (item, at) in next.ran_out {
+            self.ran_out.insert(item, later(at));
         }
         for (action, (found, ore)) in next.veins {
             let have = self.veins.entry(action).or_default();

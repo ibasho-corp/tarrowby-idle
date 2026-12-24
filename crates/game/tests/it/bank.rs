@@ -625,7 +625,7 @@ fn the_pantry_shows_food_and_the_bank_everything_else() {
     assert!(view.pantry && view.used.is_none());
     assert!(view.slots.is_empty() && view.empty.is_some());
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(tabs, ["all", "dish", "drink", "ingredients"]);
+    assert_eq!(tabs, ["all", "dish", "drink", "ingredients", "corpse"]);
     let used = shell_used(&h);
     let food = ["ale_posset", "blackberry", "meat_stew", "salt"];
     grant(&mut h, &food, 3);

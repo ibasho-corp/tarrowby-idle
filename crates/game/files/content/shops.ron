@@ -37,5 +37,13 @@
         (give: Item(item: "crude_shortsword", ql: "5"), price: "0"),
         (give: Item(item: "crude_buckler", ql: "5"), price: "0"),
         (give: Item(item: "crude_stone_chisel", ql: "5"), price: "0"),
+        // For cloth, leather and remedies.
+        (give: Item(item: "crude_spindle", ql: "5"), price: "0"),
+        (give: Item(item: "crude_loom", ql: "5"), price: "0"),
+        (give: Item(item: "crude_needle", ql: "5"), price: "0"),
+        (give: Item(item: "crude_flat_iron", ql: "5"), price: "0"),
+        (give: Item(item: "crude_mortar", ql: "5"), price: "0"),
+        (give: Item(item: "wool", ql: "40"), price: "18c"),
+        (give: Item(item: "pelt", ql: "30"), price: "25c"),
     ]),
 ])

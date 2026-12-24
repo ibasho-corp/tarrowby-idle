@@ -194,6 +194,8 @@ impl Mood {
             PageView::Cards(_)
             | PageView::Workbench(_)
             | PageView::Upgrade(_)
+            | PageView::Loads(_)
+            | PageView::Bag(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Treasure(_)
@@ -525,13 +527,13 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop | Motion::Pour => phrase::SPLASH,
         Motion::Pan | Motion::Pot | Motion::Roast => phrase::PAN,
         Motion::Bake | Motion::Knead | Motion::Churn | Motion::Throw => phrase::DOUGH,
-        Motion::Mill => phrase::GRIND,
+        Motion::Mill | Motion::Stir => phrase::GRIND,
         Motion::Saw => phrase::SAW,
         Motion::Nail | Motion::Forge => phrase::ANVIL,
         Motion::Heat | Motion::Smelt => phrase::HEAT,
         Motion::File => phrase::FILE,
         Motion::Quench => phrase::QUENCH,
-        Motion::Rub => phrase::RUB,
+        Motion::Rub | Motion::Twist | Motion::Sew => phrase::RUB,
         Motion::Fit | Motion::Swing => phrase::CRAFT,
     }
 }

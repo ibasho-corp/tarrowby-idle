@@ -373,6 +373,9 @@ impl Motion {
             Motion::Rub => (96, bench::rub),
             Motion::Throw => (108, bench::throw),
             Motion::Chisel => (90, bench::chisel),
+            Motion::Sew => (96, bench::sew),
+            Motion::Twist => (72, bench::twist),
+            Motion::Stir => (96, bench::stir),
         }
     }
 

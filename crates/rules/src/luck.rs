@@ -34,6 +34,8 @@ pub const LOOT_DRAWS_PER_ROLL: usize = 2;
 pub const SPARK_DRAWS: usize = 1;
 /// Raw draws of a unit burnt in a station.
 pub const BURN_DRAWS: usize = 2;
+/// Draws for a dressing or a salve used (from `rng.world`): whether it goes on well.
+pub const CURE_DRAWS: usize = 1;
 /// Raw draws of a spawn.
 pub const SPAWN_DRAWS: usize = 2;
 

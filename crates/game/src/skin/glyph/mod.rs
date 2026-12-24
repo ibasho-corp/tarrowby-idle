@@ -5,6 +5,7 @@
 //! page's painter (tickets 0403 on) lives beside this file and paints its
 //! view with these.
 
+pub mod bag;
 pub mod bank;
 pub mod cards;
 pub mod character;
@@ -18,6 +19,7 @@ pub mod hover;
 pub mod hunt;
 pub mod kitchen;
 pub mod live;
+pub mod loads;
 pub mod modal;
 pub mod pause;
 pub mod picks;

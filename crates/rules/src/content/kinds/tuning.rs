@@ -9,6 +9,7 @@ use crate::combat::{CombatTuning, RawCombat};
 use crate::content::cx::{Cx, Origin};
 use crate::farm::FarmTuning;
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
+use crate::medicine::{MedicineTuning, RawMedicine};
 use crate::ranch::RanchTuning;
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
@@ -35,6 +36,8 @@ pub struct Tuning {
     pub fires: FireTuning,
     /// What a new world starts with.
     pub start: StartTuning,
+    /// The medicine bag's.
+    pub medicine: MedicineTuning,
 }
 
 /// A unit read as content writes it ([`Dec`]), for a field of a built
@@ -287,6 +290,8 @@ pub enum RawTuning {
     Start(RawStart),
     /// The part of fires.
     Fires(FireTuning),
+    /// The medicine bag's.
+    Medicine(RawMedicine),
 }
 
 impl RawTuning {
@@ -303,6 +308,7 @@ impl RawTuning {
             RawTuning::Ranch(_) => "Ranch",
             RawTuning::Start(_) => "Start",
             RawTuning::Fires(_) => "Fires",
+            RawTuning::Medicine(_) => "Medicine",
         }
     }
 }

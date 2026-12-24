@@ -1,0 +1,24 @@
+// The tools of cloth, leather and remedies (ticket 0340), and a crude one of
+// each, which the trader gives away. Stand-in numbers, invented.
+(items: [
+    (id: "spindle", tags: ["tool"], weight: "120g", value: "20c", icon: "item.spindle",
+     tool: (kind: "spindle"), improve: ("wood", "carpentry")),
+    (id: "lap_loom", tags: ["tool"], weight: "1.5kg", value: "60c", icon: "item.lap_loom",
+     tool: (kind: "loom"), improve: ("wood", "carpentry")),
+    (id: "needle", tags: ["tool"], material: "iron", weight: "5g", value: "30c", icon: "item.needle",
+     tool: (kind: "needle"), improve: ("metal", "blacksmithing")),
+    (id: "flat_iron", tags: ["tool"], material: "iron", weight: "2kg", value: "90c", icon: "item.flat_iron",
+     tool: (kind: "flat_iron"), improve: ("metal", "blacksmithing")),
+    (id: "mortar", tags: ["tool"], weight: "900g", value: "40c", icon: "item.mortar",
+     tool: (kind: "mortar"), improve: ("wood", "carpentry")),
+    (id: "crude_spindle", tags: ["tool"], weight: "150g", value: "0", icon: "item.crude_spindle",
+     tool: (kind: "spindle"), improve: ("rough_wood", "carpentry")),
+    (id: "crude_loom", tags: ["tool"], weight: "2kg", value: "0", icon: "item.crude_loom",
+     tool: (kind: "loom"), improve: ("rough_wood", "carpentry")),
+    (id: "crude_needle", tags: ["tool"], material: "rock", weight: "5g", value: "0", icon: "item.crude_needle",
+     tool: (kind: "needle"), improve: ("stone", "blacksmithing")),
+    (id: "crude_flat_iron", tags: ["tool"], material: "rock", weight: "2.5kg", value: "0", icon: "item.crude_flat_iron",
+     tool: (kind: "flat_iron"), improve: ("stone", "blacksmithing")),
+    (id: "crude_mortar", tags: ["tool"], material: "rock", weight: "1.2kg", value: "0", icon: "item.crude_mortar",
+     tool: (kind: "mortar"), improve: ("stone", "blacksmithing")),
+])

@@ -28,6 +28,7 @@ use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
 use rules::hunt::{self, Lair};
 use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
+use rules::medicine::MedicineEvent;
 use rules::state::Activity;
 use rules::units::{Mult, Ql, Wounds, apply_mults};
 use rules::{Command, Event, Refusal, Sim};
@@ -312,10 +313,23 @@ pub struct RestView {
     pub bar: BarView,
 }
 
+/// What a line of the combat log tells of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum BlowKind {
+    /// A blow, or one that missed.
+    #[default]
+    Blow,
+    /// Something from the medicine bag, used by the character.
+    Cure,
+}
+
 /// One of the fight's latest blows.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct BlowView {
+    /// What it is.
+    pub kind: BlowKind,
     /// The character's, not the foe's.
     pub mine: bool,
     /// It hit.
@@ -422,6 +436,9 @@ pub struct Blow {
     pub blow: swing::Blow,
     /// The world's time when it was seen, in steps.
     pub at: u64,
+    /// The dressing, salve or tonic the character used, where it is no blow
+    /// at all: `blow.damage` is then the wounds it took away.
+    pub cure: Option<ItemId>,
 }
 
 /// An item of the fight's spoils, as [`LootLine`] keeps it.
@@ -501,7 +518,23 @@ impl LootLine {
             mine,
             blow,
             at: now,
+            cure: None,
         });
+    }
+
+    /// Adds a cure the character used, seen at `now`, which took `heals`
+    /// away.
+    fn cure(&mut self, item: ItemId, heals: Ql, now: u64) {
+        let blow = swing::Blow {
+            hit: false,
+            crit: false,
+            blocked: false,
+            damage: heals,
+        };
+        self.blow(true, blow, now);
+        if let Some(line) = self.blows.front_mut() {
+            line.cure = Some(item);
+        }
     }
 }
 
@@ -549,6 +582,12 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 | CombatEvent::BeastBeaten { .. }
                 | CombatEvent::BeastOpened { .. },
             ) => {}
+            Event::Medicine(MedicineEvent::Used { item, heals, .. }) => {
+                // One used out of a fight is no part of it.
+                if fight_of(&sim.world.activity).is_some() {
+                    line.cure(*item, *heals, now);
+                }
+            }
             Event::Combat(other) => {
                 line.open = false;
                 match *other {
@@ -1134,7 +1173,26 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
             (false, false, _) => "combat.blow.dodged",
         };
         let wounds = fmt.ql(damage.0);
+        if let Some(item) = b.cure {
+            let name = super::item_name(&sim.content, item, text);
+            // check-text: not player text, text keys
+            let key = if damage > Ql::ZERO {
+                "combat.cure.healed"
+            } else {
+                "combat.cure.used"
+            };
+            return BlowView {
+                kind: BlowKind::Cure,
+                mine: true,
+                words: text
+                    .ctx()
+                    .text_with(key, &[("item", &name), ("wounds", &wounds)]),
+                age: age(now, b.at),
+                ..BlowView::default()
+            };
+        }
         BlowView {
+            kind: BlowKind::Blow,
             mine: b.mine,
             hit,
             crit,

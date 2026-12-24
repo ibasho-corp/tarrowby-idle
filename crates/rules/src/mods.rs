@@ -18,6 +18,7 @@
 //! | `Gain(All)`, a share | `body::gain_mults` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
+//! | `Healing` | `body::heal_every` |
 //!
 //! A target no table row names waits for its system.
 
@@ -30,7 +31,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{fires, gear, home, hunt, projects};
+use crate::{fires, gear, home, hunt, medicine, projects, wardrobe};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -261,6 +262,7 @@ pub fn lasting<'a>(
         .chain(home::mods(content, world))
         .chain(gear::worn_mods(content, world))
         .chain(hunt::mods(content, world))
+        .chain(medicine::mods(content, world))
 }
 
 /// The characteristics' modifiers and the [`lasting`] ones.
@@ -271,15 +273,17 @@ pub fn everything<'a>(
     char_mods(content, world).chain(lasting(content, world))
 }
 
-/// The [`lasting`] bonuses that count for the work `def`, and what the
-/// station that serves it gives. What helps by itself where it is needed (work
-/// clothes) is chained here.
+/// The [`lasting`] bonuses that count for the work `def`, what the station
+/// that serves it gives, and the work clothes that help it, which put
+/// themselves on.
 pub fn for_work<'a>(
     content: &'a Content,
     world: &'a World,
     def: &'a ActionDef,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
-    lasting(content, world).chain(fires::helps(content, world, def))
+    lasting(content, world)
+        .chain(fires::helps(content, world, def))
+        .chain(wardrobe::mods(content, world, def))
 }
 
 /// The shares of `mods` for the targets `matches` accepts, in ten-thousandths

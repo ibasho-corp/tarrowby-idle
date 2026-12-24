@@ -114,7 +114,8 @@ fn a_click_elsewhere_only_shuts_the_menu() {
     let mut h = on("carpentry");
     click_hit(&mut h, widget::BUTTON, ITEM);
     let before = bench(&h).selected;
-    let other = (0..3)
+    let first = u32::from(bench(&h).first);
+    let other = (first..first + 6)
         .find(|n| hit_px(&h, widget::RECIPE, *n).is_some() && before.map(u32::from) != Some(*n));
     click_hit(&mut h, widget::RECIPE, other.unwrap());
     assert_eq!(bench(&h).selected, before);

@@ -18,8 +18,8 @@ use shuyi::ui::frame::PxRect;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, FoodView, GEAR,
-    RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, FoodView,
+    GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
@@ -323,7 +323,8 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
 /// The latest blow of a side, the character's if `mine`, if it is younger
 /// than `ticks`.
 fn latest(view: &CombatView, mine: bool, ticks: u32) -> Option<&BlowView> {
-    let blow = view.blows.iter().find(|b| b.mine == mine)?;
+    let mut blows = view.blows.iter().filter(|b| b.kind == BlowKind::Blow);
+    let blow = blows.find(|b| b.mine == mine)?;
     (blow.age < ticks).then_some(blow)
 }
 

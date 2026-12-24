@@ -1,0 +1,8 @@
+// STAND-IN: until the ranch brings wool (ticket 0355); the Trader sells it.
+(items: [
+    (id: "wool", stack: true, tags: ["wool", "fibre"], weight: "300g", value: "8c", icon: "item.wool"),
+],
+ text: {
+    "item.wool": "Wool",
+    "item.wool.about": "Sheared from sheep. Spin it into thread.",
+})
