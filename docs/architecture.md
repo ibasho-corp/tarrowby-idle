@@ -152,7 +152,8 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `queue.rs` | `QueueCmd`, work orders | T42 |
 | `loot.rs` | a loot table's rolls into the bank: a kill's drops, and what work finds (an action's `extra`) | 0208, 0304 |
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
-| `projects.rs` | stations and assemblies, `ProjectCmd`, fuel clock; `HOOKS` | T20 |
+| `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
+| `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
 | `farm.rs` | plots, `FarmCmd`; `HOOKS` | T21 |
 | `ranch.rs` | pens, animals, traits, breeding; `RanchCmd`; `HOOKS` | T22, T45 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
@@ -1092,6 +1093,13 @@ takes are as before; a block awards the shield's skill `block_gain`.
 - **Loads**: an action `(kind: Burn, station: "kiln")` is put in a room by `ProjectCmd::Load`
   and is done after its own `time`, whatever the character does. A miss is half as good, a full bank
   waits, and the same work is loaded again, as much as fits, unless the player says no.
+- **Where work is done** (`fires.rs`, ticket 0336): `fires::at` is the station that serves an action:
+  a built one whose `serves` has its skill, else the one it names. Its grade's `helps` count for the
+  work at it alone, through `mods::for_work`, as its fire's heat does.
+- **Fires**: `ProjectCmd::Feed` picks a fuel (an item's `fuel: (heat, burns)`, or the plain numbers of
+  `tuning/fires.ron` for the tag of fuels). `fires::stoke` lights the next unit as an attempt starts,
+  and `projects`' `elapse` burns it down while the character works there: no event of its own, so no
+  attempt changes its length under way.
 - **Errands** (`work::errand`): work started `Until::Due` goes back to what it took the place of,
   another errand too (`World::waiting`, the next first). `work::halt` is the one place where work
   ends: the first of what waits that can go on does, and with none an `Event::Stopped` says why.

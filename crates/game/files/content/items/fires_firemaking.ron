@@ -1,0 +1,6 @@
+// Charcoal. It has no `fuel` tag, or recipes that take any fuel would eat it.
+// Stand-in numbers, invented.
+(items: [
+    (id: "charcoal", stack: true, weight: "1kg", value: "6c", icon: "item.charcoal",
+     fuel: (heat: "10%", burns: "8m")),
+])

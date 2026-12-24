@@ -59,6 +59,7 @@
     (id: "masonry", group: "refining", layout: Workbench, icon: "page.masonry", sort: 90,
      hosts: ["masonry", "stone_cutting"],
      tabs: [
+         (id: "stations", skills: ["masonry"]),
          (id: "masonry", skills: ["masonry"]),
          (id: "stone_cutting", skills: ["stone_cutting"]),
      ]),
@@ -67,6 +68,7 @@
      tabs: [
          (id: "shape", skills: ["pottery"]),
          (id: "fire", skills: ["pottery"]),
+         (id: "improve", kinds: [Improve]),
      ]),
     (id: "ropemaking", group: "refining", layout: Workbench, icon: "page.ropemaking", sort: 110,
      hosts: ["ropemaking"],

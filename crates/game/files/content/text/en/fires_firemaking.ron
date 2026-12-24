@@ -1,0 +1,8 @@
+// Charcoal's words. Stand-in.
+(text: {
+    "item.charcoal": "Charcoal",
+    "item.charcoal.about": "Burns hotter than wood. Makes work at a fire faster.",
+    "action.burn_charcoal_pit": "Charcoal",
+    "action.pile_small": "Small pile",
+    "made.charcoal_burning": "Burnt",
+})

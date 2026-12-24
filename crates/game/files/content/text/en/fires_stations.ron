@@ -1,0 +1,7 @@
+// The better forge's name. Stand-in.
+(text: {
+    "part.course": "Courses",
+    "project.forge_2": "Stone forge",
+    "action.raise_forge_2": "Stone forge",
+    "made.masonry": "Built",
+})

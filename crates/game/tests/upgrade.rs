@@ -183,7 +183,7 @@ fn upgrading_pays_a_fifth_of_making_at_most() {
         }
         dearest
     };
-    assert!(dearest(5).len() >= 2);
+    assert!(dearest(5).len() >= 3);
     let sold = |id: &str, q: u32, n| {
         let (item, _) = content.items.find(id).expect(id);
         bank_cmd::sale_value(&content, item, ql(q), n).0

@@ -30,11 +30,13 @@ pub enum ToastKind {
     Refused,
     /// A short time away, caught up.
     Away,
+    /// News of a station: one built, one full, a fire gone out.
+    Homestead,
 }
 
 impl ToastKind {
     /// Every kind, in order.
-    pub const ALL: [ToastKind; 7] = [
+    pub const ALL: [ToastKind; 8] = [
         ToastKind::Got,
         ToastKind::Level,
         ToastKind::Coins,
@@ -42,6 +44,7 @@ impl ToastKind {
         ToastKind::Stopped,
         ToastKind::Refused,
         ToastKind::Away,
+        ToastKind::Homestead,
     ];
 
     /// Its own name, which what is stored knows it by.
@@ -55,6 +58,7 @@ impl ToastKind {
             ToastKind::Stopped => "stopped",
             ToastKind::Refused => "refused",
             ToastKind::Away => "away",
+            ToastKind::Homestead => "homestead",
         }
     }
 }
@@ -140,7 +144,7 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 4] = ["upgraded", "got", "used", "eaten"];
+    const THINGS: [&'static str; 6] = ["homestead", "upgraded", "found", "got", "used", "eaten"];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {

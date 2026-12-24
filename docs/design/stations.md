@@ -1,0 +1,116 @@
+# Stations, fires and what burns by itself
+
+Status: Proposed by the agent, 2026-12-22 (tickets 0335 to 0339); Nick to confirm
+
+Where the numbers live: `projects.ron`, `tuning/fires.ron` and the private
+`projects/fires_stations.ron`. The questions are in
+[`open-questions.md`](open-questions.md), Q22 to Q26.
+
+## 1. Nobody is blocked
+
+The campfire, the forge, the anvil and the charcoal yard stand from the start.
+Smithing and cooking need nothing else. A better station or a lit fire only
+adds. The one thing that needs a building is firing pottery, and the pit kiln
+takes minutes.
+
+## 2. Building
+
+- Each grade of a station is a project of its own on Masonry's **Stations** tab
+  and on the **Homestead** page, laid a course at a time. A miss costs the time
+  and no material.
+- Building is an errand: when the station is finished, or the material runs
+  out, the character goes back to the work before.
+- The old grade works until the new one is finished. A grade may be skipped;
+  only the Masonry level counts. The same grade may be built again, and the
+  better quality of the two is kept.
+- A station's quality is the average of its courses. What it gives counts from
+  half, at the worst, to all of the number below at quality 100.
+
+| Station | Grade | Masonry | Courses | A course takes | Gives at quality 100 |
+| --- | --- | --- | --- | --- | --- |
+| Campfire | campfire 1 | given | - | - | fire up to 8% |
+| Stone hearth | campfire 2 | 8 | 16 x 12 s | 2 stone block, 1 daub | 4% faster, +0.5 skill, fire up to 10% |
+| Brick hearth | campfire 3 | 28 | 30 x 18 s | 6 brick, 1 lime mortar | 8% faster, +1 skill, fire up to 13% |
+| Tiled hearth | campfire 4 | 52 | 60 x 24 s | 4 brick, 4 glazed tile, 2 lime mortar | 12% faster, +2 skill, fire up to 16% |
+| Marble hearth | campfire 5 | 78 | 120 x 30 s | 2 marble block, 4 glazed tile, 2 lime mortar | 16% faster, +3 skill, fire up to 20% |
+| Small forge | forge 1 | given | - | - | fire up to 8% |
+| Stone forge | forge 2 | 15 | 20 x 15 s | 3 stone block, 2 daub | 4% faster, +1 skill, fire up to 10% |
+| Brick forge | forge 3 | 35 | 36 x 20 s | 8 brick, 2 lime mortar | 8% faster, +2 skill, fire up to 13% |
+| Great forge | forge 4 | 60 | 80 x 28 s | 6 firebrick, 2 lime mortar, 1 lump iron | 12% faster, +3 skill, fire up to 16% |
+| Master forge | forge 5 | 85 | 150 x 36 s | 8 firebrick, 2 sandstone block, 3 lime mortar | 16% faster, +4 skill, fire up to 20% |
+| Pit kiln | kiln 1 | 1 | 8 x 10 s | 3 rock shard, 1 daub | a load of 40 |
+| Stone kiln | kiln 2 | 18 | 24 x 15 s | 3 stone block, 2 daub | +1 skill, a load of 80 |
+| Brick kiln | kiln 3 | 40 | 40 x 22 s | 8 brick, 2 lime mortar | +2 skill, a load of 140 |
+| Domed kiln | kiln 4 | 64 | 90 x 30 s | 6 firebrick, 1 arch stone, 2 lime mortar | +4 skill, a load of 220 |
+| Clay oven | oven 1 | 5 | 10 x 12 s | 3 rock shard, 3 daub | 4% faster, 4% one more, fire up to 8% |
+| Stone oven | oven 2 | 22 | 24 x 16 s | 3 stone block, 3 daub | 8% faster, 8% one more, fire up to 12% |
+| Brick oven | oven 3 | 44 | 40 x 22 s | 8 brick, 2 lime mortar | 12% faster, 12% one more, fire up to 16% |
+| Vaulted oven | oven 4 | 68 | 90 x 30 s | 5 firebrick, 2 arch stone, 2 lime mortar | 16% faster, 16% one more, fire up to 20% |
+| Clay smelter | smelter 1 | 12 | 16 x 14 s | 4 rock shard, 4 daub | 4% faster, 4% one more, fire up to 10% |
+| Stone smelter | smelter 2 | 30 | 30 x 18 s | 4 stone block, 1 lime mortar | 8% faster, 8% one more, fire up to 13% |
+| Brick smelter | smelter 3 | 54 | 60 x 25 s | 5 firebrick, 2 lime mortar | 12% faster, 12% one more, fire up to 16% |
+| Tall smelter | smelter 4 | 74 | 120 x 32 s | 8 firebrick, 1 arch stone, 3 lime mortar | 16% faster, 16% one more, fire up to 20% |
+| Charcoal yard | charcoal yard 1 | given | - | - | a load of 20 |
+| Turfed yard | charcoal yard 2 | 18 | 12 x 15 s | 6 dirt, 2 turf | 2 loads of 30 |
+| Walled yard | charcoal yard 3 | 42 | 30 x 20 s | 3 stone block, 2 gravel, 2 turf | 3 loads of 40 |
+| Stone store | stone store 1 | 25 | 30 x 20 s | 3 stone block, 1 flagstone, 1 lime mortar | 16 bank slots |
+| Slate store | stone store 2 | 48 | 60 x 25 s | 6 brick, 4 roof slate, 2 lime mortar | 32 bank slots |
+
+"Faster" is more jobs an hour, and never more skill an hour. "One more" is a
+chance that a job makes one more of what stacks. The oven takes over baking and
+the smelter takes over smelting; before they stand, bread bakes at the campfire
+and ore is smelted at the forge.
+
+## 3. Fires
+
+- The campfire, the forge, the oven and the smelter have a hearth. The player
+  picks a fuel for each, or none. **None at first.**
+- A fire burns only while the character works at it, live or away, a piece at a
+  time, the plainest first. It is never wasted, and never takes what the work
+  itself needs.
+- While it burns, work there is faster by the fuel's heat, or by the most the
+  station's grade can use.
+- Better quality and a higher Firemaking make a piece last longer: from half
+  the time at quality 0 to one and a half at 100, and up to twice at
+  Firemaking 100.
+- With none left the fire goes out, says so once, and the work goes on. It
+  lights again when there is more of that fuel.
+- Work by a fire teaches Firemaking a tenth of what it teaches.
+
+| Fuel | Heat | A piece of quality 50 lasts |
+| --- | --- | --- |
+| Any log | 4% | 4 min |
+| Peat | 7% | 8 min |
+| Briquette | 9% | 14 min |
+| Charcoal | 10% | 8 min |
+| Pit coal | 11% | 12 min |
+| Hard charcoal | 13% | 12 min |
+| White charcoal | 20% | 15 min |
+
+Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
+
+## 4. Loads
+
+- The kiln fires clay ware and the charcoal yard burns wood by themselves,
+  beside whatever the character does, live or away. A load takes 1 to 10 hours,
+  however full it is.
+- **Nothing cracks and nothing is lost.** A bad firing comes out at half its
+  quality.
+- A load goes in again by itself with what is held; a switch turns that off.
+  What doesn't stack, a cooking pot, is fired one at a time and once.
+- What has no room in the bank waits in the station.
+- Taking a load out early gives everything back.
+- A load teaches a little, once, when it is done.
+
+## 5. The skills
+
+| Skill | Opens | What it is for |
+| --- | --- | --- |
+| Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; fuel lasts longer |
+| Charcoal burning | Woodcutting 7 | charcoal by hand in a pit, tar, pitch, and the piles |
+| Pottery | Digging 3 | bricks, bowls, jars, lamps, tiles, crucibles and porcelain: shaped by hand, then fired |
+| Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell |
+| Stone cutting | Mining 7 | blocks, flagstones, slates and carved marble |
+
+Clay ware is a trade that upgrades: it is pared, smoothed and fired again
+([`quality.md`](quality.md) §5).

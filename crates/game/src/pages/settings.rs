@@ -227,6 +227,7 @@ const fn kind_key(kind: ToastKind) -> &'static str {
         ToastKind::Stopped => "settings.toast.stopped",
         ToastKind::Refused => "settings.toast.refused",
         ToastKind::Away => "settings.toast.away",
+        ToastKind::Homestead => "settings.toast.homestead",
     }
 }
 

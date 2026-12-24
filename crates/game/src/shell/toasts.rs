@@ -23,10 +23,11 @@ use std::collections::{BTreeSet, VecDeque};
 use rules::away::AwayReport;
 use rules::event::{Event, StopReason};
 use rules::ids::{ActionId, SkillId};
+use rules::projects::ProjectEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
-use rules::{Refusal, Sim};
+use rules::{ProjectId, Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
@@ -137,6 +138,12 @@ pub enum Part {
     /// Something to know of the save or the clock, in words, and whether it
     /// is good news. No switch turns it off, and no report takes its place.
     Told(String, bool),
+    /// A station is finished: its name.
+    Built(String),
+    /// What a station made has no room in the bank: the station's name.
+    Waits(String),
+    /// A fire went out: the station's name, and what it burnt.
+    Out(String, String),
 }
 
 impl Part {
@@ -156,6 +163,7 @@ impl Part {
             | Part::Failed(..) => "page.log",
             Part::Bought { .. } => "page.shop",
             Part::Got { .. } | Part::Level { .. } | Part::Learned(_) => "unknown",
+            Part::Built(_) | Part::Waits(_) | Part::Out(..) => "page.homestead",
         }
     }
 
@@ -179,6 +187,7 @@ impl Part {
             Part::Stopped(_) | Part::MealOver(_) | Part::Failed(..) => ToastKind::Stopped,
             Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
             Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
+            Part::Built(_) | Part::Waits(_) | Part::Out(..) => ToastKind::Homestead,
         }
     }
 
@@ -199,9 +208,13 @@ impl Part {
     /// How long its toast shows.
     pub fn life(&self) -> u32 {
         match self {
-            Part::Rare(..) | Part::Casket(..) | Part::CantRestore(..) | Part::Told(..) => {
-                LONG_LIFE_TICKS
-            }
+            Part::Rare(..)
+            | Part::Casket(..)
+            | Part::CantRestore(..)
+            | Part::Built(_)
+            | Part::Waits(_)
+            | Part::Out(..)
+            | Part::Told(..) => LONG_LIFE_TICKS,
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
             _ => LIFE_TICKS,
         }
@@ -223,14 +236,14 @@ impl Part {
             | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_)) => true,
-            (Part::Failed(a, _), Part::Failed(b, _)) | (Part::Told(a, _), Part::Told(b, _)) => {
-                a == b
-            }
+            (Part::Failed(a, _), Part::Failed(b, _))
+            | (Part::Told(a, _), Part::Told(b, _))
+            | (Part::Restored(a, _), Part::Restored(b, _))
+            | (Part::Waits(a), Part::Waits(b)) => a == b,
             // One that goes on from where the other ended.
             (Part::Upgraded(a, (_, to), _), Part::Upgraded(b, (from, _), _)) => {
                 a == b && to == from
             }
-            (Part::Restored(a, _), Part::Restored(b, _)) => a == b,
             _ => false,
         }
     }
@@ -347,6 +360,9 @@ impl Tally {
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::Refused(_)
+            | Part::Built(_)
+            | Part::Waits(_)
+            | Part::Out(..)
             | Part::Failed(..)
             | Part::Told(..)
             | Part::Away(..) => return,
@@ -788,6 +804,42 @@ pub fn log_input(view: &LogView, ui: &UiState, pointer: &PointerInput) -> Vec<In
         .collect()
 }
 
+/// The icon id of what `event` is about, if it is about one thing.
+// check-text: not player text, icon ids
+fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
+    let icon = match event {
+        Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
+        Event::Made { item, .. }
+        | Event::Rarity { item, .. }
+        | Event::Improved { item, .. }
+        | Event::Restored { item, .. }
+        | Event::CantRestore { item, .. }
+        | Event::MealOver { item }
+        | Event::Bought { item, .. }
+        // What it stopped for want of.
+        | Event::Stopped {
+            why: StopReason::OutOfInputs(item),
+        } => Some(&content.items.get(*item).icon),
+        Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
+        Event::Vein(VeinEvent::Casket { casket, .. }) => {
+            Some(&content.caskets.get(*casket).icon)
+        }
+        _ => None,
+    };
+    if let Some(icon) = icon {
+        return Some(icon.clone());
+    }
+    match event {
+        Event::Learned { action }
+        | Event::Vein(VeinEvent::Found { action, .. })
+        | Event::Completed {
+            action,
+            success: false,
+        } => Some(action_icon(content, content.actions.get(*action)).id),
+        _ => None,
+    }
+}
+
 /// The parts of `events` a toast shows, named from `sim`'s content, each
 /// with its picture's icon id.
 pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)> {
@@ -856,42 +908,16 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
+            Event::Project(news) => homestead(news, sim, text),
             _ => None,
         };
-        let icon = match event {
-            Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
-            Event::Made { item, .. }
-            | Event::Rarity { item, .. }
-            | Event::Improved { item, .. }
-            | Event::Restored { item, .. }
-            | Event::CantRestore { item, .. }
-            | Event::MealOver { item }
-            | Event::Bought { item, .. }
-            // What it stopped for want of.
-            | Event::Stopped {
-                why: StopReason::OutOfInputs(item),
-            } => Some(&content.items.get(*item).icon),
-            Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
-            Event::Vein(VeinEvent::Casket { casket, .. }) => {
-                Some(&content.caskets.get(*casket).icon)
-            }
-            _ => None,
-        };
-        let dish = match event {
-            Event::Learned { action }
-            | Event::Vein(VeinEvent::Found { action, .. })
-            | Event::Completed {
-                action,
-                success: false,
-            } => Some(action_icon(content, content.actions.get(*action)).id),
-            _ => None,
-        };
+        let icon = event_icon(event, content);
         parts.extend(part.map(|part| {
             let own = || match event {
                 Event::Stopped { why } => stop_icon(why).to_owned(),
                 _ => part.icon().to_owned(),
             };
-            let icon = icon.cloned().or(dish).unwrap_or_else(own);
+            let icon = icon.unwrap_or_else(own);
             (part, icon)
         }));
     }
@@ -1030,6 +1056,28 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
         VeinEvent::Step { done, of } => Part::Step(*done, *of),
         VeinEvent::Taken { .. } | VeinEvent::Dry { .. } => return None,
     })
+}
+
+/// The news of a station that a toast shows: what a load made shows as any
+/// thing that comes in.
+fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    let content = &sim.content;
+    let name = |p: ProjectId| text.get(&format!("project.{}", content.projects.get(p).id));
+    // A station by the grade that stands, as its page names it.
+    let stands = |p| name(rules::projects::grade(content, &sim.world, p).map_or(p, |(top, _)| top));
+    match *news {
+        ProjectEvent::Built { project, .. } => Some(Part::Built(name(project))),
+        ProjectEvent::Burnt {
+            station,
+            waits: true,
+            ..
+        } => Some(Part::Waits(stands(station))),
+        ProjectEvent::Out { station, fuel } => {
+            let fuel = text.get(&format!("item.{}", content.items.get(fuel).id));
+            Some(Part::Out(stands(station), fuel))
+        }
+        ProjectEvent::Piece { .. } | ProjectEvent::Burnt { .. } => None,
+    }
 }
 
 /// The icon of why the work stopped, for a reason that is about no item.
@@ -1237,6 +1285,11 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 Some(what) => ctx.text_with("toast.away", &[("time", &time), ("what", what)]),
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
+        }
+        Part::Built(what) => ctx.text_with("toast.built", &[("what", what)]),
+        Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
+        Part::Out(station, fuel) => {
+            ctx.text_with("toast.fire_out", &[("station", station), ("fuel", fuel)])
         }
         _ => luck_words(part, text),
     }

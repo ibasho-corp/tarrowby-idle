@@ -194,8 +194,8 @@ These run alongside the main action, live and away:
 |---|---|
 | Farm plots | growth stages over hours; tending raises QL and yield; a ripe crop waits for you (Wurm's rot is off by default, see `open-questions.md`) |
 | Ranch | animal care needs, pregnancies, eggs and milk |
-| Fires and stations | fuel burns over time; a lit forge stays hot |
-| Charcoal piles | burn for hours, then yield charcoal |
+| Fires | burn only while you work at them ([`stations.md`](stations.md) §3) |
+| Kilns and charcoal piles | go on for 1 to 10 hours, then load themselves again ([`stations.md`](stations.md) §4) |
 | Prayers | a daily allowance in simulated days |
 | Meditation | sessions and path levels on real-time cooldowns |
 | Rarity | the Spark clock (active working time only) |

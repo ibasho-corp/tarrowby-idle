@@ -238,7 +238,7 @@ and in look.
 | **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
-| **Homestead** | projects as part checklists; built stations with their QL and fuel; the notice board of contracts |
+| **Homestead** | every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, its fire or its loads, and its next grade: what the rest takes, how far it is, Build. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
 | **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |

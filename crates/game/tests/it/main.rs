@@ -8,6 +8,7 @@ mod bench;
 mod combat;
 mod cookbook;
 mod gear;
+mod homestead;
 mod kitchen;
 mod look;
 mod modal;

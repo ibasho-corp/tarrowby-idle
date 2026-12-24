@@ -14,14 +14,12 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bank, cards, character, combat, gear, kitchen, settings, sheet, shop, treasure, upgrade,
-    workbench,
+    Place, bank, cards, character, combat, gear, homestead, kitchen, settings, sheet, shop,
+    treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
-use crate::view::{
-    AlmanacView, HomesteadView, MeditationView, PageView, PensView, PlotsView, ShrineView,
-};
+use crate::view::{AlmanacView, MeditationView, PageView, PensView, PlotsView, ShrineView};
 
 use super::layout::Head;
 use super::modal::{ConfirmOpen, QuantityOpen};
@@ -39,6 +37,8 @@ pub enum PageRef {
     Pantry,
     /// The shop.
     Shop,
+    /// The homestead: every station, its fire and its loads.
+    Homestead,
     /// The log.
     Log,
     /// The settings.
@@ -47,10 +47,11 @@ pub enum PageRef {
 
 impl PageRef {
     /// The fixed pages, in the sidebar's order.
-    pub const FIXED: [PageRef; 5] = [
+    pub const FIXED: [PageRef; 6] = [
         PageRef::Bank,
         PageRef::Pantry,
         PageRef::Shop,
+        PageRef::Homestead,
         PageRef::Log,
         PageRef::Settings,
     ];
@@ -63,6 +64,7 @@ impl PageRef {
             PageRef::Bank => "bank",
             PageRef::Pantry => "pantry",
             PageRef::Shop => "shop",
+            PageRef::Homestead => "homestead",
             PageRef::Log => "log",
             PageRef::Settings => "settings",
         }
@@ -170,6 +172,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
             PageView::Bank(Box::new(bank::build(sim, ui, text, &fmt, &layout)))
         }
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
+        PageRef::Homestead => PageView::Homestead(homestead::build(sim, ui, text, &fmt)),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
         PageRef::Settings => {
             PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
@@ -210,12 +213,9 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
 }
 
 /// Bodies no layout of content shows yet, named so the match above stays
-/// complete when they arrive (Homestead, the Almanac).
-pub fn later_views() -> [PageView; 2] {
-    [
-        PageView::Homestead(HomesteadView::default()),
-        PageView::Almanac(AlmanacView::default()),
-    ]
+/// complete when they arrive (the Almanac).
+pub fn later_views() -> [PageView; 1] {
+    [PageView::Almanac(AlmanacView::default())]
 }
 
 /// Opens the item menu of what the pointer is `over` on `page` (a
@@ -243,6 +243,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Kitchen(view) => kitchen::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
+        PageView::Homestead(view) => homestead::input(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),

@@ -1,0 +1,7 @@
+// Raising the better forge: each course is one attempt; a miss uses nothing.
+// Stand-in, invented.
+(actions: [
+    (id: "raise_forge_2", skill: "masonry", kind: Build, tab: "stations", project: "forge_2", icon: "station.forge_2",
+     time: "15s", min_time: "6s", difficulty: "6", base_gain: "0.05",
+     requires: [Skill("mining", "7")], tool: (kind: "hammer", need: Required)),
+])

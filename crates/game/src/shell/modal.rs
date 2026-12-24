@@ -41,8 +41,15 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 7] = [
-    "upgraded", "found", "got", "used", "eaten", "skills", "chars",
+const SECTIONS: [&str; 8] = [
+    "homestead",
+    "upgraded",
+    "found",
+    "got",
+    "used",
+    "eaten",
+    "skills",
+    "chars",
 ];
 
 /// The new actions the report names before it counts the rest.
@@ -619,7 +626,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let (id, icon, name) = item(food);
         spent(id, icon, name, "away.eaten", u64::from(n))
     });
-    let lists: [Vec<AwayRow>; 7] = [
+    let lists: [Vec<AwayRow>; 8] = [
+        homestead_rows(report, sim, text, fmt),
         upgraded_rows(report, sim, text, fmt),
         found_rows(report, sim, text, fmt),
         got.collect(),
@@ -675,6 +683,32 @@ fn found_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec
         )
     });
     veins.chain(caskets).chain(steps).collect()
+}
+
+/// A row of each project finished, then of each station that emptied, and of
+/// each fire that went out.
+fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let row = |id: rules::ProjectId, what: &str, n: Option<u32>| {
+        // A station by the grade that stands.
+        let top = rules::projects::grade(&sim.content, &sim.world, id);
+        let def = sim.content.projects.get(top.map_or(id, |(top, _)| top));
+        let icon = def.icon.clone().unwrap_or_default();
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(icon),
+            name: text.get(&format!("project.{}", def.id)),
+            value: text.get(what),
+            note: n.map_or_default(|n| fmt.count(i64::from(n))),
+            raw: (i64::from(n.unwrap_or(1)), 0),
+            spent: false,
+        }
+    };
+    let built = report.built.iter().map(|&p| row(p, "away.built", None));
+    let loads = report.loads.iter();
+    let loads = loads.map(|(&p, &n)| row(p, "away.loads", Some(n)));
+    let out = report.went_out.iter();
+    let out = out.map(|&p| row(p, "away.fire_out", None));
+    built.chain(loads).chain(out).collect()
 }
 
 /// A row of each thing brought back towards its best, then of each upgraded,

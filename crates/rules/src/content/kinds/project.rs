@@ -5,8 +5,9 @@ use serde::Deserialize;
 
 use super::action::{Input, RawInput, RawReq, Req, resolve_inputs};
 use crate::content::cx::{Cx, Origin};
-use crate::ids::ProjectId;
+use crate::ids::{ProjectId, SkillId};
 use crate::mods::{Modifier, RawModifier};
+use crate::units::{Dec, Mult};
 
 /// A part of a project as content writes it:
 /// `(id: "walls", pieces: 24, inputs: [Tag(tag: "plank", count: 3)])`.
@@ -62,6 +63,15 @@ pub struct RawStation {
     /// Whether a load done is loaded again by itself until the player says no.
     #[serde(default = "yes")]
     pub again: bool,
+    /// The skills whose work it takes over from the station they name.
+    #[serde(default)]
+    pub serves: Vec<String>,
+    /// What it gives the work done at it alone, `5 + quality / 20` times.
+    #[serde(default)]
+    pub helps: Vec<RawModifier>,
+    /// The most a fire in it makes work there faster by; none has no hearth.
+    #[serde(default)]
+    pub heat: Option<Dec<Mult>>,
 }
 
 /// What a project is as a station.
@@ -79,6 +89,12 @@ pub struct StationDef {
     pub opens: Vec<Req>,
     /// Whether a load done is loaded again by itself at first.
     pub again: bool,
+    /// The skills whose work it takes over.
+    pub serves: Vec<SkillId>,
+    /// What it gives the work done at it (`crate::fires`).
+    pub helps: Vec<Modifier>,
+    /// The most a fire in it makes work there faster by; 0 has no hearth.
+    pub heat: Mult,
 }
 
 /// A project as a content file writes it.
@@ -174,6 +190,9 @@ pub fn resolve(raw: &RawProject, at: &Origin, cx: &mut Cx) -> ProjectDef {
         room: s.room,
         opens: cx.reqs(at, &s.opens),
         again: s.again,
+        serves: s.serves.iter().map(|k| cx.skill(at, k)).collect(),
+        helps: cx.mods(at, &s.helps),
+        heat: Cx::or(s.heat.as_ref(), Mult::ZERO),
     });
     if let Some(s) = &raw.station
         && (s.grade == 0 || (s.rooms > 0) != (s.room > 0))

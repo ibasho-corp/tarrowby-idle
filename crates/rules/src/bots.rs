@@ -16,6 +16,13 @@
 //! ([`Bot::cook`]); from then on it starts it. It leaves for the night on
 //! something it knows, which goes on.
 //!
+//! At every look it sees to its homestead ([`Bot::tend`]): a free room of a
+//! kiln or a yard gets the load it has most for, and each hearth the hottest
+//! fuel it holds plenty of. For what burns by itself it gets what goes in,
+//! loads it and does other work until it is done. Work that needs a station
+//! leads to building one, and the crafter and the casual build a better one
+//! now and then ([`Bot::raise`]).
+//!
 //! What it uses is kept up as it works while there is material; one worn well
 //! past that is brought back to its best, with what that takes got first
 //! ([`Bot::upkeep`]). The crafter spends one job in six on
@@ -33,14 +40,16 @@ use crate::bank_cmd::{self, BankCmd};
 use crate::combat::{self, CombatEvent, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req, ToolUse};
 use crate::content::kinds::shop::Give;
 use crate::event::{Event, Sink, StopReason};
+use crate::fires;
 use crate::gear;
-use crate::ids::{ActionId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
+use crate::projects::{self, ProjectCmd, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
@@ -63,6 +72,8 @@ const WORN: Ql = Ql(3 * Ql::SCALE);
 const PASSES: u32 = 10;
 /// How far below the limit a tool is worth upgrading.
 const ROOM: Ql = Ql(8 * Ql::SCALE);
+/// The units of a fuel worth lighting a fire with.
+const PLENTY: u64 = 20;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
 /// last steel eleven).
 const DEPTH: u8 = 12;
@@ -180,7 +191,7 @@ pub struct Report {
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
     /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
-    /// `learned.<action>`.
+    /// `learned.<action>`, `built.<project>`, `burnt` (a load done).
     pub firsts: BTreeMap<String, Beat>,
     /// The new things in order: an action opened, an item first got, a
     /// creature first killed, a skill's tens, a tool's quality.
@@ -291,7 +302,10 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
 
 /// Whether the rules run actions of `kind` yet.
 fn runs(kind: ActionKind) -> bool {
-    matches!(kind, ActionKind::Gather | ActionKind::Make)
+    matches!(
+        kind,
+        ActionKind::Gather | ActionKind::Make | ActionKind::Build | ActionKind::Burn
+    )
 }
 
 /// Whether the rules run `def` yet and it makes `item`.
@@ -384,6 +398,11 @@ impl Sink for Log {
                 let key = format!("kill.{}", self.content.creatures.names.name(creature));
                 self.mark(key, true);
             }
+            Event::Project(ProjectEvent::Built { project, .. }) => {
+                let key = format!("built.{}", self.content.projects.names.name(project));
+                self.mark(key, true);
+            }
+            Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
             Event::Stopped { why } => {
                 let why = match why {
                     StopReason::UntilMet => return,
@@ -478,6 +497,7 @@ impl Bot {
         self.log.live = true;
         while steps > 0 && !self.over() {
             let look = steps.min(LOOK);
+            self.see_to_home(false);
             if self.idle() {
                 self.pick(TASK, BATCH);
             }
@@ -492,6 +512,7 @@ impl Bot {
             return;
         }
         let credited = steps.min(Steps::secs(crate::away::cap_seconds(&self.sim)).0);
+        self.see_to_home(true);
         if !matches!(self.sim.world.activity, Activity::Dead { .. }) {
             self.pick(credited, u64::MAX);
         }
@@ -501,6 +522,86 @@ impl Bot {
             self.log.now.wall = self.log.now.wall.plus(steps - credited);
             self.check_windows();
         }
+    }
+
+    /// Loads what is free and lights what is cold ([`Bot::tend`]); it takes no
+    /// time.
+    fn see_to_home(&mut self, leaving: bool) {
+        for _ in 0..8 {
+            let Some(command) = self.tend(leaving) else {
+                return;
+            };
+            if self.sim.apply_to(&command, &mut self.log).is_err() {
+                return;
+            }
+        }
+    }
+
+    /// A load for a free room: of the work open there, the one it has most
+    /// units for, half a room of them at least unless it is `leaving`; else
+    /// the hottest fuel it holds plenty of, for a hearth that burns none or a
+    /// colder one.
+    fn tend(&self, leaving: bool) -> Option<Command> {
+        let (content, world) = (&self.sim.content, &self.sim.world);
+        let burns = content.actions.iter();
+        let burns = burns.filter(|(a, d)| {
+            let again = d.kind == ActionKind::Burn && projects::goes_again(content, *a);
+            again && projects::loadable(&self.sim, *a).is_ok()
+        });
+        let units = burns.map(|(a, d)| (projects::most_units(&self.sim, a), d.difficulty, a));
+        if let Some((units, _, action)) = units.max() {
+            let at = content.actions.get(action).station;
+            let room = at.and_then(|p| projects::station(content, world, p));
+            let room = room.map_or(0, |s| s.room);
+            if leaving || units * 2 >= room {
+                let load = ProjectCmd::Load { action, units: 0 };
+                return Some(Command::Project(load));
+            }
+        }
+        let held = content.items.names.ids().filter_map(|item| {
+            let (heat, _) = fires::fuel(content, item)?;
+            (self.have(item) >= PLENTY).then_some((heat, item))
+        });
+        let (heat, best) = held.max()?;
+        let hearths = content.projects.names.ids();
+        let mut hearths = hearths.filter(|&p| fires::hearth(content, world, p).is_some());
+        let cold = hearths.find(|p| {
+            let fire = world.projects.fires.get(p);
+            let feed = fire.filter(|f| !f.out).and_then(|f| f.feed);
+            let now = feed.and_then(|f| fires::fuel(content, f));
+            now.is_none_or(|(now, _)| now < heat)
+        })?;
+        let fuel = Some(best);
+        Some(Command::Project(ProjectCmd::Feed {
+            station: cold,
+            fuel,
+        }))
+    }
+
+    /// The step towards station `p`: its lowest grade that can be built.
+    fn station(&self, p: ProjectId, job: Job, depth: u8) -> Option<Command> {
+        let content = &self.sim.content;
+        let grades = content.actions.iter().filter_map(|(a, d)| {
+            let station = content.projects.get(d.project?).station.as_ref()?;
+            (station.of == p).then_some((station.grade, a))
+        });
+        self.run(grades.min()?.1, u64::MAX, job, depth + 1)
+    }
+
+    /// The step towards the easiest station or project open and not built.
+    fn raise(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let builds = content.actions.iter().filter(|(a, d)| {
+            let open = |p| {
+                let built = self.sim.world.projects.built.contains_key(&p);
+                !built && projects::barred(content, &self.sim.world, p).is_none()
+            };
+            self.sim.unlocked(*a) && d.project.is_some_and(open)
+        });
+        let mut builds: Vec<_> = builds.map(|(a, d)| (d.difficulty, a)).collect();
+        builds.sort_unstable();
+        let mut builds = builds.into_iter();
+        builds.find_map(|(_, a)| self.run(a, u64::MAX, job, 0))
     }
 
     /// Whether the bot is free for a job: idle, or long enough in a fight.
@@ -550,8 +651,12 @@ impl Bot {
                 Style::Focused(skill) => self.train(skill, job, 0),
                 _ if batch == u64::MAX => self.train_lowest(ActionKind::Gather, job),
                 Style::Chain => {
-                    let better = (self.jobs % 6 == 5).then(|| self.upgrade(job));
-                    better.flatten().or_else(|| self.next_good(job))
+                    let better = match self.jobs % 12 {
+                        5 | 11 => self.upgrade(job),
+                        1..=3 | 8 => self.raise(job),
+                        _ => None,
+                    };
+                    better.or_else(|| self.next_good(job))
                 }
                 Style::Casual => self.bit_of_everything(job),
             })
@@ -634,7 +739,7 @@ impl Bot {
             .actions
             .iter()
             .filter(|(a, d)| runs(d.kind) && self.sim.unlocked(*a))
-            .filter_map(|(_, d)| d.tool.as_ref().map(|t| t.kind))
+            .filter_map(|(_, d)| d.tool.as_ref().filter(|t| self.worth(t)).map(|t| t.kind))
             .collect();
         kinds.sort_unstable();
         kinds.dedup();
@@ -650,6 +755,20 @@ impl Bot {
                 Some((id, _)) => (!leaving).then(|| self.restore(id, job)).flatten(),
             }
         })
+    }
+
+    /// Whether a tool like `tool` is worth getting for itself: work needs it,
+    /// or it only helps and can be made with what the bot knows.
+    fn worth(&self, tool: &ToolUse) -> bool {
+        let content = &self.sim.content;
+        let is_kind = |item: ItemId| {
+            let own = content.items.get(item).tool.as_ref();
+            own.is_some_and(|t| t.kind == tool.kind)
+        };
+        let mut all = content.actions.iter();
+        tool.need == Need::Required
+            || gear::best_tool(content, &self.sim.world.bank, tool.kind).is_some()
+            || all.any(|(a, d)| self.sim.unlocked(a) && d.outputs.iter().any(|o| is_kind(o.item)))
     }
 
     /// Brings `id` back to its best if it is worn, or gets what that takes.
@@ -734,7 +853,8 @@ impl Bot {
         let made = content
             .actions
             .iter()
-            .find(|(_, d)| runs(d.kind) && d.outputs.iter().any(|o| is_kind(o.item)));
+            .filter(|(_, d)| runs(d.kind) && d.outputs.iter().any(|o| is_kind(o.item)))
+            .min_by_key(|&(a, d)| self.hardness(a, d));
         made.and_then(|(action, _)| self.run(action, 1, job, depth + 1))
             .or_else(|| self.buy(|give| matches!(give, Give::Item { item, .. } if is_kind(*item))))
     }
@@ -878,6 +998,7 @@ impl Bot {
         }
         match self.turn % 4 {
             0 => self.fight(),
+            1 if self.turn % 8 == 5 => self.raise(job).or_else(|| self.next_good(job)),
             1 => self.next_good(job),
             2 => self.train_lowest(ActionKind::Gather, job),
             _ => {
@@ -911,6 +1032,12 @@ impl Bot {
         }))
     }
 
+    /// What sorts the ways to one thing: one it can do now before one it must
+    /// train for, then the easiest.
+    fn hardness(&self, action: ActionId, def: &ActionDef) -> (bool, Pts, ActionId) {
+        (!self.sim.unlocked(action), def.difficulty, action)
+    }
+
     /// The step that gets `want` units of `item`.
     fn get(&self, item: ItemId, want: u64, job: Job, depth: u8) -> Option<Command> {
         let content = &self.sim.content;
@@ -919,7 +1046,10 @@ impl Bot {
             .iter()
             .filter(|(_, d)| gives(content, d, item));
         // What makes it before what may find it.
-        let made = made.min_by_key(|(a, d)| (!d.outputs.iter().any(|o| o.item == item), *a));
+        let made = made.min_by_key(|&(a, d)| {
+            let finds = !d.outputs.iter().any(|o| o.item == item);
+            (finds, self.hardness(a, d))
+        });
         let Some((action, def)) = made else {
             return self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
         };
@@ -972,6 +1102,18 @@ impl Bot {
                 _ => None,
             };
         }
+        let done = def
+            .project
+            .and_then(|p| projects::barred(content, &self.sim.world, p));
+        if done.is_some() {
+            return None;
+        }
+        if let Some(p) = def.station.filter(|&p| !self.sim.has_station(p)) {
+            return self.station(p, job, depth + 1);
+        }
+        if def.kind == ActionKind::Burn {
+            return self.burn(action, attempts, job, depth);
+        }
         let plan = self.sim.plan(action, None).ok()?;
         for missing in &plan.missing {
             if let Refusal::NoTool(kind) = missing {
@@ -982,7 +1124,14 @@ impl Bot {
             return self.seek(action, vein.of, job, depth);
         }
         let in_task = job.task / u64::from(plan.steps.max(1));
-        let mut attempts = attempts.min(in_task).min(job.batch).max(1);
+        let mut attempts = attempts.min(in_task).min(job.batch);
+        if let Some(p) = def.project {
+            // The pieces left, which take what the next one does.
+            let set = self.sim.world.projects.going.get(&p).map_or(0, |g| g.done);
+            let left = content.projects.get(p).pieces().saturating_sub(set);
+            attempts = attempts.min(u64::from(left));
+        }
+        let mut attempts = attempts.max(1);
         // What a new dish names isn't one of its kinds too ([`Bot::cook`]).
         let mut used: Vec<ItemId> = Vec::new();
         if !known {
@@ -991,7 +1140,7 @@ impl Bot {
                 Input::Tag { .. } => None,
             }));
         }
-        for input in &def.inputs {
+        for input in projects::inputs(content, &self.sim.world, def) {
             let (item, each) = match *input {
                 Input::Item { item, count, .. } => (item, u64::from(count)),
                 Input::Tag { tag, count, .. } => {
@@ -1029,6 +1178,41 @@ impl Bot {
         }
         let turns = if job.batch == u64::MAX { u64::MAX } else { 6 };
         self.run(face, turns, job, depth + 1)
+    }
+
+    /// The step towards `units` of what burns by itself: what goes in, a room
+    /// half full of it at least where so many are wanted, then the load. None
+    /// while every room is taken: other work goes on.
+    fn burn(&self, action: ActionId, units: u64, job: Job, depth: u8) -> Option<Command> {
+        let content = &self.sim.content;
+        let full = Err(Refusal::Rule(projects::REFUSED_ROOMS_FULL));
+        if projects::loadable(&self.sim, action) == full {
+            return None;
+        }
+        let def = content.actions.get(action);
+        let room = def
+            .station
+            .and_then(|p| projects::station(content, &self.sim.world, p))
+            .map_or(1, |s| u64::from(s.room));
+        let single = !projects::goes_again(content, action);
+        let units = if single {
+            1
+        } else {
+            units.min(room / 2).max(1)
+        };
+        for input in &def.inputs {
+            let (item, each) = match *input {
+                Input::Item { item, count, .. } => (item, u64::from(count)),
+                Input::Tag { tag, count, .. } => (self.tagged(tag, &[])?, u64::from(count)),
+            };
+            if self.have(item) < units * each {
+                return self.get(item, units * each, job, depth + 1);
+            }
+        }
+        // Else as many as fit.
+        let units = u32::from(single);
+        let load = Command::Project(ProjectCmd::Load { action, units });
+        self.sim.check(&load).is_ok().then_some(load)
     }
 
     /// The item of `tag` to use, none of `but`: the one there is most of, else

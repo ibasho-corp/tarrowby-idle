@@ -33,6 +33,7 @@ pub mod caskets;
 pub mod cheat;
 pub mod combat;
 pub mod farm;
+pub mod fires;
 pub mod gear;
 pub mod ghosts;
 pub mod grove;

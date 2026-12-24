@@ -53,7 +53,6 @@ impl Head {
             | PageView::Upgrade(_)
             | PageView::Shop(_)
             | PageView::Combat(_)
-            | PageView::Homestead(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Shrine(_)
@@ -66,6 +65,7 @@ impl Head {
             | PageView::Gear(_)
             | PageView::Log(_)
             | PageView::Settings(_)
+            | PageView::Homestead(_)
             | PageView::Almanac(_) => Head::Plain,
         }
     }

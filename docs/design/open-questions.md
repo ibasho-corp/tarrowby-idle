@@ -351,4 +351,41 @@ still proposed.
 **My recommendation:** A. The game does it since ticket 0512, with the curves
 moved by as much, so nothing is faster or slower than it was.
 
+### Q22. Does a fire need fuel, or is it only better with it?
+
+**A. Only better: work goes on without a fire, and a lit one makes it faster.**
+**B. Needed: no smelting or cooking without a lit fire.**
+
+**My recommendation:** A. The game does it since ticket 0336
+([`stations.md`](stations.md) §3).
+
+### Q23. Can a pot crack in the kiln?
+
+**A. No. A bad firing comes out at half its quality.**
+**B. Yes, some are lost.**
+
+**My recommendation:** A. The game does it since ticket 0337.
+
+### Q24. Do the kiln and the charcoal piles load themselves again?
+
+**A. Yes, while there is something to load, with a switch to turn it off.**
+**B. No, each load is put in by hand.**
+
+**My recommendation:** A. The game does it since ticket 0336.
+
+### Q25. When a station is finished, does the character go back to the work before?
+
+**A. Yes.**
+**B. No, it stops.**
+
+**My recommendation:** A. The game does it since ticket 0335.
+
+### Q26. When does the Homestead page show?
+
+**A. Once there is something to build or to load.**
+**B. From the start.**
+
+**My recommendation:** A. A new player's menu stays short. The game does it
+since ticket 0335.
+
 **For every question: or describe your own.**

@@ -608,3 +608,85 @@ pub fn rub(set: &mut Set<'_>) {
         }
     }
 }
+
+/// A hammer drives a chisel into a stone, chips flying, till what is made
+/// stands there.
+pub fn chisel(set: &mut Set<'_>) {
+    const HITS: [i32; 3] = [20, 42, 64];
+    const DONE: i32 = 66;
+    let stone = set.taken(0);
+    board(set);
+    let y = TOP - LIES;
+    let away = set.fall(80, 90, 0, 40) - set.go(0, 10, 40, 0);
+    let shown = if set.t < DONE { stone } else { set.work.makes };
+    set.icon(shown, -4 + away, y);
+    if set.t >= DONE {
+        return;
+    }
+    // The chisel leans on the stone's edge, and gives at each blow.
+    let struck = HITS.iter().any(|&hit| set.in_(hit, hit + 4));
+    let (x, top) = (6, y - 9 + i32::from(struck));
+    let steel = set.work.tool.unwrap_or("item.stone_chisel");
+    set.icon(steel, x, top);
+    let ((dx, dy), pose) = swung(set, HITS);
+    let hammer = What::Tool("item.hammer", "", pose);
+    set.add(hammer, x + 5 + dx, top - 8 + dy);
+    for hit in HITS {
+        set.burst(stone, hit, (0, y - 4), TOP);
+        set.splash([Ink::Vellum, Ink::Iron], hit, (2, y - 4));
+    }
+}
+
+/// Clay drops on a turning wheel, and two hands draw it up into what is made.
+pub fn throw(set: &mut Set<'_>) {
+    const PLOP: i32 = 16;
+    const UP: i32 = 58;
+    const ACROSS: [i32; 12] = [15, 13, 8, 0, -8, -13, -15, -13, -8, 0, 8, 13];
+    let top = 11;
+    // The wheel, its near half lower, and two marks going round on it.
+    for (dy, half, ink) in [
+        (-2, 13, Ink::Tan),
+        (-1, 17, Ink::Tan),
+        (0, 18, Ink::Bark),
+        (1, 17, Ink::Bark),
+        (2, 13, Ink::Edge),
+    ] {
+        set.dot(ink, 0, top + dy, half * 2, 1);
+    }
+    set.dot(Ink::Edge, 0, top + 6, 6, 8);
+    let step = at(set.t / 3, 12);
+    for n in [0, 6] {
+        let x = ACROSS[(step + n) % 12];
+        let near = if (1..6).contains(&((step + n) % 12)) {
+            1
+        } else {
+            -1
+        };
+        set.dot(Ink::Shade, x, top + near, 3, 1);
+    }
+    let clay = set.taken(0);
+    let y = top - 8;
+    if set.t < PLOP {
+        let y = set.fall(0, PLOP, -34, y);
+        set.icon(clay, 0, y);
+        return;
+    }
+    let away = set.fall(96, 108, 0, 44);
+    let made = set.t >= UP;
+    let thing = if made { set.work.makes } else { clay };
+    // It wobbles till it is centred.
+    let wobble = if set.t < 36 {
+        [0, 1, 0, -1][at(set.t / 3, 4)]
+    } else {
+        0
+    };
+    set.icon(thing, wobble, y - away);
+    set.splash([Ink::Tan, Ink::Bark], PLOP, (0, top - 2));
+    // The hands close in, rise with the clay, and let go.
+    let apart = 24 - set.go(PLOP, 30, 0, 13) + set.go(82, 96, 0, 24);
+    let rise = set.go(34, UP, 0, 7) - set.go(UP, 80, 0, 4);
+    if set.t < 96 {
+        set.prop("hand.down", -apart, y - 6 - rise);
+        set.prop("hand.down", apart, y - 6 - rise).flip = true;
+    }
+}

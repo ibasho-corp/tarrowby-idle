@@ -464,6 +464,8 @@ pub mod widget {
     pub const SCROLL: WidgetKey = WidgetKey(12);
     /// The guide's note (`shell::guide::item`).
     pub const GUIDE: WidgetKey = WidgetKey(13);
+    /// The homestead's buttons (`pages::homestead::item`).
+    pub const HOMESTEAD: WidgetKey = WidgetKey(18);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two
