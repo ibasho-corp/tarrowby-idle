@@ -561,7 +561,15 @@ fn gather(
             tier: world.bank.tier_of(old.plant, old_ql),
             ..StackKey::common(old.plant)
         };
-        if world.bank.has_room_for(content, key) {
+        // The harvest was promised its place.
+        let bank = &world.bank;
+        let harvest = StackKey {
+            tier: bank.tier_of(def.item, ql),
+            ..StackKey::common(def.item)
+        };
+        let new = |key: &StackKey| !content.in_pantry(key.item) && bank.stack(*key).is_none();
+        let asks = [key, harvest].iter().filter(|key| new(key)).count();
+        if !new(&key) || asks <= usize::from(bank.free(content)) {
             let count = u64::from(old.seed);
             let key = world.bank.put(old.plant, Rarity::Common, count, old_ql);
             sink.push(Event::Got {

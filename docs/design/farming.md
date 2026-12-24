@@ -128,7 +128,9 @@ with flax, mustard and caraway, which are grown for their seed.
   With seed of none of them, the best crop of any family that there is seed for is
   sown, in season first: a planned field is only empty when there is no seed at all.
 - **By hand**: a click on one of the four changes it, and the field is the
-  player's own until *Plan it for me* is clicked. When a crop is out of season, or
+  player's own until *Plan it for me* is clicked. The field goes on with the
+  crop that follows what grows there on the wheel, else with the next one in its row.
+  When a crop is out of season, or
   its seed is gone, the best of its family that is in season and that there is
   seed for goes in its place; without one, the planned crop, slower, or another of
   its family; without seed of any, the next in the rotation. So work never stops
