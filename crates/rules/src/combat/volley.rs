@@ -209,7 +209,7 @@ pub(crate) fn step(
         gear::wear(content, world, id, shot.steps, sink);
         let last = arrow(content, world).is_none();
         if last {
-            sink.push(Event::Combat(CombatEvent::NoArrows));
+            sink.push(Event::Combat(CombatEvent::NoArrows { item: key.item }));
         }
         if super::wounded(content, world, fight, hit.damage) {
             fight.volley = None;

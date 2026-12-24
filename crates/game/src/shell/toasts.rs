@@ -859,7 +859,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         Event::Project(ProjectEvent::Built { project, .. }) => {
             content.projects.get(*project).icon.clone()
         }
-        Event::Combat(CombatEvent::NoArrows) => Some("page.archery".to_owned()),
+        Event::Combat(CombatEvent::NoArrows { .. }) => Some("page.archery".to_owned()),
         _ => None,
     }
 }
@@ -936,7 +936,9 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
                 Some(Part::OutOfCure(item(*id)))
             }
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
-            Event::Combat(CombatEvent::NoArrows) => Some(Part::Gone(text.get("bow.no_arrows"))),
+            Event::Combat(CombatEvent::NoArrows { .. }) => {
+                Some(Part::Gone(text.get("bow.no_arrows")))
+            }
             // The work says so by going back; a finished project by itself.
             Event::Stopped {
                 why: StopReason::UntilMet,

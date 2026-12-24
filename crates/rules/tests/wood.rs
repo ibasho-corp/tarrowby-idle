@@ -458,13 +458,50 @@ fn the_best_arrow_that_isnt_locked_is_shot_and_the_last_says_so() {
     assert_eq!(next(&sim), Some(plain));
     engage(&mut sim);
     let events = pass(&mut sim, 900);
-    let gone = |e: &&Event| matches!(e, Event::Combat(CombatEvent::NoArrows));
+    let gone = |e: &&Event| matches!(e, Event::Combat(CombatEvent::NoArrows { .. }));
     assert_eq!(events.iter().filter(gone).count(), 1);
     assert_eq!((held(&sim, "arrow"), held(&sim, "good_arrow")), (0, 9));
     assert!(
         matches!(sim.world.activity, Activity::Fighting(_)),
         "it goes on"
     );
+}
+
+#[test]
+fn an_away_report_says_which_arrows_ran_out() {
+    let mut sim = archer(3);
+    engage(&mut sim);
+    run(&mut sim, &Command::Away { seconds: 1_200 });
+    let mut report = None;
+    while sim.world.away.is_some() {
+        for e in run(&mut sim, &Command::CatchUp { steps: 9_000 }) {
+            if let Event::AwayOver(r) = e {
+                report = Some(*r);
+            }
+        }
+    }
+    assert_eq!(held(&sim, "arrow"), 0);
+    let ran_out = report.unwrap().ran_out;
+    let arrows: Vec<ItemId> = ran_out.keys().copied().collect();
+    assert_eq!(arrows, [item(&sim, "arrow")]);
+    assert!(ran_out.values().all(|at| at.0 > 0), "{ran_out:?}");
+}
+
+#[test]
+fn a_foe_felled_on_the_way_by_something_else_takes_the_volley_with_it() {
+    let mut sim = archer(500);
+    engage(&mut sim);
+    pass(&mut sim, 1);
+    rules::combat::struck(&mut sim, Ql::MAX, &mut VecSink::new(0));
+    let fight = |sim: &Sim| match &sim.world.activity {
+        Activity::Fighting(f) => (f.foe.is_some(), f.volley.is_some()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(fight(&sim), (false, false));
+    // The next one comes, and is met with arrows again.
+    let events = pass(&mut sim, 120);
+    let spawned = |e: &Event| matches!(e, Event::Combat(CombatEvent::Spawned { .. }));
+    assert!(events.iter().any(spawned));
 }
 
 #[test]

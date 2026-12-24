@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use rules::combat::volley;
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::improve::ImproveDef;
@@ -312,7 +313,7 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
 }
 
 /// Whether the character uses `id`: the best tool of its kind, what is in its
-/// hands, or a thing that counts at home.
+/// hands, the bow its fights open with, or a thing that counts at home.
 fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     let (content, world) = (&sim.content, &sim.world);
     let def = content.items.get(item);
@@ -320,6 +321,11 @@ fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     if let Some(home) = &def.home
         && (home.holds > 0 || home::best(content, &world.bank).into_values().any(at_home))
     {
+        return true;
+    }
+    // Not always the best one to hunt with: a fight's does the most damage.
+    let bow = volley::bow(content, world).filter(|_| !world.settings.no_bow);
+    if bow.is_some_and(|b| b.id == id) {
         return true;
     }
     let tool = def.tool.as_ref();
