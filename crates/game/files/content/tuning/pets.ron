@@ -1,0 +1,4 @@
+// When a pet comes: the same odds in every hour worked in its skill, live or
+// away, until it is certain. On average after 360 hours, a month of 12 hours
+// a day. And what each gives in its own skill.
+(tuning: [Pets((one_in: 383, certain: "1080h", faster: "3%"))])

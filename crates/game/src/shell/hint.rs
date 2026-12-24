@@ -4,11 +4,13 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::BAND;
+use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::loads::LoadsView;
 use crate::pages::picks;
+use crate::pages::roads::RoadsView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
@@ -36,6 +38,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
+    let own = own.or_else(|| of_pet(over, view, text));
     if let Some(hint) = own {
         return hint;
     }
@@ -132,6 +135,17 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     text.get(key)
 }
 
+/// The hint of the pet beside the work, and of the Collection page's tiles.
+fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
+    if over.widget != widget::PET.0 {
+        return None;
+    }
+    Some(match (&view.header.pet, over.item) {
+        (Some(pet), IN_HEAD) => pet.hint.clone(),
+        _ => text.get("hint.pet_tile"),
+    })
+}
+
 /// The hint of a tab that is closed: what opens it; and of a toast that leads
 /// to what opened.
 fn opens(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
@@ -204,6 +218,8 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             key.map(|key| text.get(key))
         }
         PageView::Pens(page) => ranch(over, page, text),
+        PageView::Roads(page) => roads(over, page, text),
+        _ if over.widget == widget::ROAD.0 => Some(text.get("hint.road_tag")),
         PageView::Loads(page) => loads(over, page, text),
         PageView::Bag(page) if over.widget == widget::CLOTH.0 => {
             use crate::pages::bag::item::{PICK, USE};
@@ -411,6 +427,24 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
         Aim::Best => "hint.aim_best",
     })
     .map(|key| text.get(key))
+}
+
+/// The hint of what is `over` on the Roads tab.
+fn roads(over: HoverRef, page: &RoadsView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::roads::item::{MAIN, NEED};
+    if over.widget != widget::ROAD.0 {
+        return None;
+    }
+    let running = page.detail.progress.is_some();
+    // check-text: not player text, text keys
+    let key = match over.item {
+        MAIN if running => "hint.stop",
+        MAIN if page.detail.does.is_some() => "hint.lay_road",
+        MAIN => return None,
+        NEED.. => "hint.source",
+        _ => "hint.road",
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on the Discover tab.

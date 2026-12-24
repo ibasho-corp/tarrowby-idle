@@ -122,6 +122,21 @@ pub fn rows(view: &CardsView, region: &Region) -> (usize, usize) {
     (grid.rows, view.cards.len().div_ceil(grid.per_row))
 }
 
+/// What the road to the page's place gives, at the right of its tabs.
+fn road_tag(
+    skin: &dyn Skin,
+    view: &CardsView,
+    region: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    if let Some(road) = &view.road {
+        let r = region.px();
+        let mut kit = Kit::new(skin, look, buf);
+        super::roads::tag(&mut kit, road, r.x + r.w, r.y - 6);
+    }
+}
+
 /// Paints `view` in the page's inside `region`.
 pub fn paint(
     skin: &dyn Skin,
@@ -151,6 +166,7 @@ pub fn paint(
         };
         super::veins::paint(skin, (view, rock), part.px(), look, buf, card);
         tab_row(skin, &view.tabs, region, look, buf);
+        road_tag(skin, view, region, look, buf);
         return;
     }
     super::scroll::paint(skin, Bar::Page, scroll, &part, look, buf);
@@ -181,6 +197,7 @@ pub fn paint(
         buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
     }
     tab_row(skin, &view.tabs, region, look, buf);
+    road_tag(skin, view, region, look, buf);
     if let Some(bow) = &view.bow {
         let mut kit = Kit::new(skin, look, buf);
         let r = region.px();

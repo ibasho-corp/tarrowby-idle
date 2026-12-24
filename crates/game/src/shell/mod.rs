@@ -29,6 +29,7 @@ pub mod modal;
 pub mod news;
 pub mod off;
 pub mod pause;
+pub mod pets;
 pub mod prefs;
 pub mod scroll;
 pub mod state;
@@ -53,7 +54,9 @@ use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
-use crate::pages::{self, bank, bench_list, combat, kitchen, upgrade, workbench};
+use crate::pages::{
+    self, bank, bench_list, collection, combat, kitchen, roads, upgrade, workbench,
+};
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
 use crate::session::{FrameOut, STEPS_PER_SECOND, Session};
@@ -389,6 +392,9 @@ impl Shell {
             note.target = aim.filter(|_| view.modal.is_none());
         }
         news::settle(ui, sim, view, &text);
+        if let Some(pet) = &mut view.header.pet {
+            pet.cheer = ui.toasts.cheer();
+        }
         view.hint = hint::of(view, &text);
     }
 
@@ -410,7 +416,9 @@ impl Shell {
     /// the first went down (a right-click). A scroll bar takes it first,
     /// then a modal, then what it landed on.
     fn input(&mut self, pointer: &PointerInput, other: bool, layout: &ShellLayout) -> Vec<Intent> {
-        let Shell { ui, view, .. } = self;
+        let Shell {
+            session, ui, view, ..
+        } = self;
         let barred = scroll::pointer(view, layout, ui, pointer);
         ui.hover = pointer.over.filter(|_| ui.grab.is_none()).map(HoverRef::of);
         ui.held = HoverRef::held(pointer);
@@ -445,6 +453,10 @@ impl Shell {
                     intents.push(Intent::PutGuideAway);
                 }
                 widget::GUIDE => intents.push(Intent::Guide),
+                widget::PET if hit.item == collection::item::IN_HEAD => {
+                    let shown = session.sim.world.pets.shown;
+                    intents.extend(shown.map(Intent::Pet));
+                }
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
                 widget::HEADER if hit.item == header::RESTED => {
@@ -498,6 +510,8 @@ impl Shell {
                 | Intent::Go(_)
                 | Intent::Upgrade(_)
                 | Intent::See(_)
+                | Intent::Road(_)
+                | Intent::Pet(_)
                 | Intent::UseIn(..) => self.travel(ctx, intent),
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;
@@ -593,6 +607,17 @@ impl Shell {
                 self.leave_bank();
                 upgrade::go(&mut self.ui, &self.session.sim, thing);
             }
+            Intent::Road(road) => {
+                self.leave_bank();
+                roads::go(&mut self.ui, &self.session.sim, road);
+                self.ui.shop.pick = None;
+            }
+            Intent::Pet(skill) => {
+                self.leave_bank();
+                self.ui.bench.leave();
+                self.ui.shop.pick = None;
+                pets::go(&mut self.ui, &self.session.sim, skill);
+            }
             Intent::See(holding) => {
                 self.leave_bank();
                 let page = Self::layout(ctx, Head::Plain).page;
@@ -663,6 +688,9 @@ impl Shell {
         if let Some(report) = out.away_over {
             let learned = report.learned;
             self.note_finds(ctx, &report);
+            let Shell { session, ui, .. } = self;
+            let text = Text::over(ctx, &session.sim.content.text);
+            pets::tell(ui, &session.sim, &report.pets, &text);
             if let Some((why, _)) = &report.stopped
                 && !(learned.is_some() && *why == StopReason::UntilMet)
             {
@@ -806,6 +834,7 @@ impl Shell {
         sounds.events(sim, events);
         let quiet = finds::quiet(ui);
         ui.finds.events(events, sim, quiet);
+        pets::tell(ui, sim, &pets::joined(events), &text);
         // A kill's drops are laid out on the page itself.
         let killed = |e: &Event| matches!(e, Event::Combat(CombatEvent::Killed { .. }));
         let spoils = matches!(self.view.page, PageView::Combat(_)) && events.iter().any(killed);
@@ -970,6 +999,9 @@ impl Screen<Data> for Shell {
         }
         self.show_frame(ctx, out);
         finds::settle(&mut self.ui, &self.session.sim);
+        if pets::next_card(&mut self.ui, &self.session.sim) {
+            self.sounds.say(phrase::PET);
+        }
         self.rebuild(ctx);
         // What the player does can change anything the view tells of: only
         // then is it built again below.

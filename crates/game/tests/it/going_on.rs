@@ -1,18 +1,20 @@
 //! In the game's own content too, whatever a player has under way, nothing ends
 //! without a word: every kind of work, dishes to find, builds, rounds of the
-//! grove, worn things brought back and fights, started one over the other
+//! grove, the pens and the fields, roads, worn things brought back and fights,
+//! with a pet about to come in each skill, started one over the other
 //! (`rules/tests/going_on.rs` has the rule and the case it comes from).
 
 use rules::combat::FightCmd;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::event::StopReason;
+use rules::farm::{self, FarmCmd};
 use rules::grove::GroveCmd;
 use rules::kitchen::{self, KitchenCmd, Vessel};
 use rules::ranch::RanchCmd;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Coins, Pts, Ql};
-use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, VecSink, work};
+use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, Steps, VecSink, work};
 use shuyi::core::{SimRng, TurnRules};
 
 /// A player of `level` in everything, with some of everything.
@@ -30,6 +32,12 @@ fn world(level: u32, seed: u64) -> Sim {
         }
     }
     ranch(&mut sim);
+    // Every skill's pet comes within the first hours of its work.
+    let sure = content.tuning.pets.certain().0;
+    for (n, &skill) in (0u64..).zip(content.pets.keys()) {
+        let worked = Steps(sure - (1 + n % 5) * 20_000);
+        sim.world.pets.worked.insert(skill, worked);
+    }
     sim
 }
 
@@ -66,7 +74,8 @@ fn ranch(sim: &mut Sim) {
 fn action(sim: &Sim, action: ActionId) -> Command {
     let def = sim.content.actions.get(action);
     let herd = def.herd.as_ref().is_some_and(|h| !h.rounds);
-    let errand = !herd && matches!(def.kind, ActionKind::Build | ActionKind::Tend);
+    let road = sim.content.road_of(action).is_some();
+    let errand = !herd && !road && matches!(def.kind, ActionKind::Build | ActionKind::Tend);
     let until = if errand { Until::Due } else { Until::Forever };
     Command::Start {
         action,
@@ -88,13 +97,34 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
         content.actions.names.ids().filter(|a| f(*a)).collect()
     };
     let def = |a: ActionId| content.actions.get(a);
-    match rng.next_u32() % 13 {
+    match rng.next_u32() % 17 {
         // The rounds of the pens; an animal goes while it is looked after.
         11 => Some(action(sim, content.tuning.ranch.rounds?)),
         12 => {
             let all: Vec<_> = sim.world.ranch.animals.keys().copied().collect();
             let animal = pick(rng, &all)?;
             Some(Command::Ranch(RanchCmd::Sell { animal }))
+        }
+        // Something sown in every plot, a round of what is due there, or the
+        // fields or the garden for hours.
+        13 => {
+            let crops: Vec<_> = content.crops.names.ids().collect();
+            for plot in 0..16 {
+                let crop = pick(rng, &crops);
+                let plan = Command::Farm(FarmCmd::Plan { plot, crop });
+                let _ = sim.apply_to(&plan, &mut VecSink::default());
+            }
+            None
+        }
+        14 => Some(action(sim, farm::round(sim)?)),
+        15 => Some(Command::Start {
+            action: farm::work_of(&content, rng.next_u32().is_multiple_of(2))?,
+            target: None,
+            until: Until::Forever,
+        }),
+        16 => {
+            let all = of(&|a| content.road_of(a).is_some() && sim.check(&action(sim, a)).is_ok());
+            Some(action(sim, pick(rng, &all)?))
         }
         0 | 1 => {
             let all = of(&|a| sim.check(&action(sim, a)).is_ok());
@@ -181,7 +211,7 @@ fn may_end(sim: &Sim, set: &Activity, why: &StopReason) -> bool {
 #[test]
 fn no_work_of_the_games_own_ends_without_a_word() {
     let (mut kept_on, mut ended) = (0, 0);
-    for seed in 0..12 {
+    for seed in 0..16 {
         let level = [1, 15, 40, 90][usize::try_from(seed % 4).unwrap()];
         let mut sim = world(level, seed);
         let mut rng = SimRng::stream(seed, "going_on");
@@ -215,4 +245,66 @@ fn no_work_of_the_games_own_ends_without_a_word() {
         kept_on > 40 && ended > 3,
         "{kept_on} kept on, {ended} ended"
     );
+}
+
+/// Crops, pens, a beast at the character's side, roads and pets at once: a
+/// night is the same watched, away, and away in two parts, whatever is worked at.
+#[test]
+fn a_night_with_all_of_it_under_way_is_the_same_live_and_away() {
+    let fresh = world(40, 1);
+    let content = fresh.content.clone();
+    let of = |f: &dyn Fn(ActionId) -> bool| content.actions.names.ids().find(|a| f(*a));
+    let forever = |action: Option<ActionId>| {
+        action.map(|action| Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        })
+    };
+    let mut fights = content.areas.names.ids().map(|area| {
+        let creature = None;
+        Command::Fight(FightCmd::Engage { area, creature })
+    });
+    let works = [
+        forever(of(&|a| content.actions.get(a).face.is_some())),
+        forever(farm::work_of(&content, false)),
+        forever(of(&|a| {
+            content.road_of(a).is_some() && fresh.check(&action(&fresh, a)).is_ok()
+        })),
+        fights.find(|c| fresh.check(c).is_ok()),
+    ];
+    for (seed, work) in (0u64..).zip(works.into_iter().flatten()) {
+        let mut sim = world(40, seed);
+        for (item, _) in content.items.iter().filter(|(_, d)| d.stack) {
+            sim.world.bank.put(item, Rarity::Common, 9_000, Ql(300_000));
+        }
+        let run = |sim: &mut Sim, command: &Command| {
+            let _ = sim.apply_to(command, &mut VecSink::default());
+        };
+        for (plot, crop) in (0u8..).zip(content.crops.names.ids().take(8)) {
+            let crop = Some(crop);
+            run(&mut sim, &Command::Farm(FarmCmd::Plan { plot, crop }));
+        }
+        // The fields are sown first, then this goes on.
+        run(&mut sim, &work);
+        assert!(!sim.world.activity.is_idle(), "refused: {work:?}");
+        if let Some(round) = farm::round(&sim) {
+            let round = action(&sim, round);
+            run(&mut sim, &round);
+        }
+        let (mut live, mut parts) = (sim.clone(), sim.clone());
+        for _ in 0..8 * 60 {
+            run(&mut live, &Command::Advance { steps: 3_600 });
+        }
+        let away = |sim: &mut Sim, seconds: u64| {
+            run(sim, &Command::Away { seconds });
+            run(sim, &Command::CatchUp { steps: u32::MAX });
+        };
+        away(&mut sim, 8 * 3_600);
+        away(&mut parts, 5_000);
+        away(&mut parts, 8 * 3_600 - 5_000);
+        assert!(!live.world.activity.is_idle(), "{work:?}");
+        assert!(live.world == sim.world, "away: {work:?}");
+        assert!(live.world == parts.world, "in parts: {work:?}");
+    }
 }

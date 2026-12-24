@@ -12,7 +12,9 @@ use shuyi::assets::image::{ImageRect, ImageTable, Picture};
 use shuyi::assets::parse_ron;
 use shuyi::prelude::{Bundle, ContentError};
 
+use super::pets::PetArt;
 use super::place::TitlePlace;
+use super::roadmap::RoadMap;
 
 /// The kit file's path in the game's files.
 // check-text: not player text, a file's path
@@ -183,7 +185,7 @@ pub const MARKS: [Piece; 6] = [
 ];
 
 /// A place on a sheet: x, y, width, height.
-type Place = (u32, u32, u32, u32);
+pub(super) type Place = (u32, u32, u32, u32);
 
 /// The kit file as written.
 #[derive(Debug, Deserialize)]
@@ -222,10 +224,12 @@ pub struct Art {
     crops: BTreeMap<String, Picture>,
     animals: BTreeMap<String, Picture>,
     title: Option<TitlePlace>,
+    roads: Option<RoadMap>,
+    pets: PetArt,
 }
 
 /// `place` on `sheet` of `images`, if both are there.
-fn cut(images: &ImageTable, sheet: &str, (x, y, w, h): Place) -> Option<Picture> {
+pub(super) fn cut(images: &ImageTable, sheet: &str, (x, y, w, h): Place) -> Option<Picture> {
     let image = images.id(sheet)?;
     let size = images.info(image)?;
     let fits = w > 0
@@ -304,6 +308,8 @@ impl Art {
                 crops: BTreeMap::new(),
                 animals: BTreeMap::new(),
                 title: None,
+                roads: None,
+                pets: PetArt::default(),
             })
         } else {
             Err(errors)
@@ -311,13 +317,16 @@ impl Art {
     }
 
     /// The pictures of the game's kit file ([`KIT_FILE`]), or `None`
-    /// without one; with them the title's place, if it has its own file.
+    /// without one; with them the title's place and the land of the roads, if
+    /// they have their own files.
     pub fn load(bundle: &Bundle, images: &ImageTable) -> Result<Option<Art>, Vec<ContentError>> {
         let Some(source) = bundle.file(KIT_FILE) else {
             return Ok(None);
         };
         let mut art = Self::parse(&bundle.display_path(KIT_FILE), &source, images)?;
         art.title = TitlePlace::load(bundle, images)?;
+        art.roads = RoadMap::load(bundle, images)?;
+        art.pets = PetArt::load(bundle, images)?;
         if let Some(source) = bundle.file(CARDS_FILE) {
             art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
         }
@@ -442,6 +451,16 @@ impl Art {
     /// The title's painted place, if the files have it.
     pub fn title(&self) -> Option<&TitlePlace> {
         self.title.as_ref()
+    }
+
+    /// The land the roads are laid on, if the files have it.
+    pub fn roads(&self) -> Option<&RoadMap> {
+        self.roads.as_ref()
+    }
+
+    /// The pets' pictures.
+    pub fn pets(&self) -> &PetArt {
+        &self.pets
     }
 
     /// The painted place of page `page`: its own, or [`HOME`]'s.

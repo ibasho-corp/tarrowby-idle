@@ -94,8 +94,12 @@ pub fn paint(
     let at = kit.copper_coin(Face::Body, at, y - 1) + S1;
     let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
     kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
-    // Beside several shops' names there may be no room for it: whole or not.
-    if kit.width(Face::Note, &view.about) <= rate - S3 - end {
+    let mut free = rate - S3;
+    if let Some(road) = &view.road {
+        free = super::roads::tag(&mut kit, road, free, line.y) - S3;
+    }
+    // Beside several shops' names or the road's tag there may be no room for it: whole or not.
+    if kit.width(Face::Note, &view.about) <= free - end {
         kit.text(Face::Note, &view.about, end, y, Ink::Tan);
     }
 

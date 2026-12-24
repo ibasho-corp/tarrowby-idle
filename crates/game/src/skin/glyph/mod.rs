@@ -9,6 +9,7 @@ pub mod bag;
 pub mod bank;
 pub mod cards;
 pub mod character;
+pub mod collection;
 pub mod combat;
 pub mod credits;
 pub mod find;
@@ -24,9 +25,11 @@ pub mod live;
 pub mod loads;
 pub mod modal;
 pub mod pause;
+pub mod pet;
 pub mod picks;
 pub mod plots;
 pub mod ranch;
+pub mod roads;
 pub mod scroll;
 pub mod settings;
 pub mod sheet;
@@ -50,6 +53,7 @@ use shuyi::assets::parse_ron;
 use shuyi::prelude::{BoxStyle, Bundle, Cell, ContentError, GlyphBuffer, Rect};
 use shuyi::ui::frame::{Layer, Overlay, PxRect};
 
+use super::pets::{PAW, is_face};
 use super::{FrameKind, Ink, Look, Skin};
 use crate::shell::layout::Region;
 
@@ -128,6 +132,8 @@ impl GlyphSkin {
     /// The glyph and role of icon `id`: the `unknown` row's for an id with
     /// none.
     pub fn glyph(&self, id: &str) -> (char, Ink) {
+        // Every pet is one mark without its picture.
+        let id = if is_face(id) { PAW } else { id };
         self.glyphs
             .get(id)
             .or_else(|| self.glyphs.get(UNKNOWN))

@@ -23,6 +23,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, WidgetKey};
 use shuyi::ui::input::PointerInput;
 
+use crate::pages::collection;
 use crate::session::Session;
 use crate::skin::widget;
 use crate::text::Text;
@@ -172,6 +173,35 @@ pub const FIND_ALL: &str = "cheat_find_all";
 // check-text: not player text, a debug channel's id
 pub const INGREDIENTS: &str = "cheat_ingredients";
 
+/// The Roadbuilding page opened, and sand for its first stretches.
+// check-text: not player text, a debug channel's id
+pub const ROADS: &str = "cheat_roads";
+/// The roads some way on, and something of all that they take.
+// check-text: not player text, a debug channel's id
+pub const ROADS_HALF: &str = "cheat_roads_half";
+/// Every road laid to its end.
+// check-text: not player text, a debug channel's id
+pub const ROADS_ALL: &str = "cheat_roads_all";
+/// All that lays roads sold.
+// check-text: not player text, a debug channel's id
+pub const NO_SAND: &str = "cheat_roads_none";
+
+/// Woodcutting's pet, come already.
+// check-text: not player text, a debug channel's id
+pub const PET: &str = "cheat_pet";
+/// Woodcutting's pet two seconds of felling away.
+// check-text: not player text, a debug channel's id
+pub const PET_SOON: &str = "cheat_pet_soon";
+/// Hours worked in every skill, and a pet from one in three.
+// check-text: not player text, a debug channel's id
+pub const PETS_SOME: &str = "cheat_pets_some";
+/// Every pet.
+// check-text: not player text, a debug channel's id
+pub const PETS_ALL: &str = "cheat_pets_all";
+/// Eight things that came rare or better, for the Collection's finds.
+// check-text: not player text, a debug channel's id
+pub const FINDS: &str = "cheat_finds";
+
 /// Common things that stack in several qualities each, up to six.
 // check-text: not player text, a debug channel's id
 pub const MIXED: &str = "cheat_mixed";
@@ -218,10 +248,15 @@ pub const RANCH: &str = "cheat_ranch";
 pub const RANCH_FULL: &str = "cheat_ranch_full";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 34] = [
+pub const ALL: [&str; 43] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
+    ROADS,
+    ROADS_HALF,
+    ROADS_ALL,
+    NO_SAND,
+    FINDS,
     OPENS,
     MIXED,
     VEINS,
@@ -232,6 +267,10 @@ pub const ALL: [&str; 34] = [
     LUCKY_MASTERWORK,
     LUCKY_FABLED,
     RARES,
+    PET,
+    PET_SOON,
+    PETS_SOME,
+    PETS_ALL,
     GOODS,
     WORN,
     LOW,
@@ -364,8 +403,9 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 18] = [
+const WIDGETS: [(&str, WidgetKey); 20] = [
     ("ranch", widget::RANCH),
+    ("pet", widget::PET),
     ("find", widget::FIND),
     ("sidebar", widget::SIDEBAR),
     ("grove", widget::GROVE),
@@ -381,6 +421,7 @@ const WIDGETS: [(&str, WidgetKey); 18] = [
     ("place", widget::PLACE),
     ("header", widget::HEADER),
     ("scroll", widget::SCROLL),
+    ("road", widget::ROAD),
     ("home", widget::HOMESTEAD),
     ("cloth", widget::CLOTH),
 ];
@@ -736,6 +777,36 @@ fn worn(sim: &Sim) -> Vec<Command> {
     all.into_iter().filter_map(stock).collect()
 }
 
+/// What the cheat `id` of the pets does: hours worked, and pets that come.
+// check-text: not player text, a skill's id
+fn pets(sim: &Sim, id: &str) -> Vec<Command> {
+    let worked = |skill, steps| Command::Cheat(CheatCmd::Worked { skill, steps });
+    let comes = |skill| Command::Cheat(CheatCmd::Pet(skill));
+    if id == PET || id == PET_SOON {
+        let Some((skill, _)) = sim.content.skills.find("woodcutting") else {
+            return Vec::new();
+        };
+        let due = sim.content.pets.get(&skill).map_or_default(|pet| {
+            let tuning = &sim.content.tuning.pets;
+            rules::pets::due(tuning, sim.world.seed, pet)
+        });
+        let had = sim.world.pets.worked(skill).0 + rules::Steps::secs(2).0;
+        let hours = worked(skill, rules::Steps(due.0.saturating_sub(had)));
+        return if id == PET {
+            vec![hours, comes(skill)]
+        } else {
+            vec![hours]
+        };
+    }
+    let all = (0u64..).zip(collection::skills(sim));
+    let each = all.flat_map(|(n, skill)| {
+        let hours = rules::Steps((n * 47 % 640 + 3) * rules::pets::HOUR);
+        let came = id == PETS_ALL || n % 3 == 0;
+        std::iter::once(worked(skill, hours)).chain(came.then(|| comes(skill)))
+    });
+    each.collect()
+}
+
 /// What [`GEAR`] gives: four of the things that go in each slot, from the
 /// cheapest to the dearest, the cheaper ones better.
 fn wardrobe(sim: &Sim) -> Vec<Command> {
@@ -940,6 +1011,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             };
             foods.max().map(grant).into_iter().collect()
         }
+        PET | PET_SOON | PETS_SOME | PETS_ALL => pets(sim, id),
         GOODS => goods(sim),
         MIXED => mixed(sim),
         LOW => low(sim),
@@ -1085,6 +1157,73 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     }
 }
 
+/// What the roads' channels do.
+// check-text: not player text, skills' and items' ids
+fn roads(sim: &mut Sim, id: &str) {
+    let content = sim.content.clone();
+    let half = id == ROADS_HALF;
+    let world = &mut sim.world;
+    let mut skill = |skill: rules::SkillId, points: Pts| {
+        let have = &mut world.skills[usize::from(skill.0)];
+        *have = (*have).max(points);
+    };
+    let goods: &[(&str, u32)] = if half {
+        for id in ["digging", "mining", "roadbuilding"] {
+            if let Some((id, _)) = content.skills.find(id) {
+                skill(id, Pts::points(57));
+            }
+        }
+        &[
+            ("sand", 460),
+            ("gravel", 74),
+            ("flagstone", 300),
+            ("curbstone", 40),
+            ("cobblestone", 90),
+            ("rock_shard", 300),
+        ]
+    } else {
+        &[]
+    };
+    // What the first road asks for, and a little of what it takes.
+    let first = rules::roads::in_order(&content);
+    let first = first.first().and_then(|(_, road)| road.grades.first());
+    if let Some(def) = first.map(|grade| content.actions.get(grade.lay)) {
+        for req in &def.requires {
+            if let Req::Skill(id, points) = req {
+                skill(*id, *points);
+            }
+        }
+        for input in def.inputs.iter().filter(|_| !half) {
+            if let Input::Item { item, .. } = input {
+                world.grant(&content, *item, 56, KIT_QL);
+            }
+        }
+    }
+    let tools = ["shovel", "hammer"].map(|tool| (tool, 1));
+    for (item, count) in goods.iter().copied().chain(tools) {
+        if let Some((item, _)) = content.items.find(item) {
+            world.grant(&content, item, count, KIT_QL);
+        }
+    }
+    let roads = rules::roads::in_order(&content);
+    for ((road, def), some) in roads.into_iter().zip([12, 7, 5, 3, 0, 0]) {
+        let stretches = match id {
+            ROADS => 0,
+            ROADS_ALL => def.stretches(),
+            _ => some,
+        };
+        let part = if stretches > 0 && stretches < def.stretches() {
+            def.length * 2 / 5
+        } else {
+            0
+        };
+        if stretches > 0 {
+            let laid = rules::roads::Laid { stretches, part };
+            world.roads.laid.insert(road, laid);
+        }
+    }
+}
+
 /// What [`HOMESTEAD`] and [`HOMESTEAD_TOP`] (`top`) do.
 fn homestead(sim: &mut Sim, top: bool) {
     let content = Arc::clone(&sim.content);
@@ -1157,6 +1296,24 @@ fn grades_begun(content: &Content) -> Option<(rules::ProjectId, u32)> {
     })
 }
 
+/// What [`FINDS`] notes as found: a thing in every few, of each tier.
+fn finds(sim: &mut Sim) {
+    let every = (sim.content.items.len() / 8).max(1);
+    let items: Vec<_> = sim
+        .content
+        .items
+        .names
+        .ids()
+        .step_by(usize::from(every))
+        .take(8)
+        .collect();
+    for (n, item) in (0u32..).zip(items) {
+        let best = u32::from(n % 3 == 0);
+        let found = [n * 5 % 7 + 1, best * (n % 4), u32::from(n == 6)];
+        sim.world.finds.insert(item, found);
+    }
+}
+
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
@@ -1175,8 +1332,26 @@ pub fn run(session: &mut Session, id: &str) {
         session.sim.world.kitchen.learned = hidden.collect();
         return;
     }
+    if [ROADS, ROADS_HALF, ROADS_ALL].contains(&id) {
+        roads(&mut session.sim, id);
+        return;
+    }
+    if id == NO_SAND {
+        let content = session.sim.content.clone();
+        let laid = |item| {
+            let mut all = content.actions.iter();
+            all.any(|(a, def)| content.road_of(a).is_some() && def.uses_up(&content, item))
+        };
+        let stacks = &mut session.sim.world.bank.stacks;
+        stacks.retain(|key, _| !laid(key.item));
+        return;
+    }
     if id == HOMESTEAD || id == HOMESTEAD_TOP {
         homestead(&mut session.sim, id == HOMESTEAD_TOP);
+        return;
+    }
+    if id == FINDS {
+        finds(&mut session.sim);
         return;
     }
     if id == FULL_BANK {

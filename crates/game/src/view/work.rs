@@ -72,6 +72,10 @@ pub enum Motion {
     Quench,
     /// A hand rubs a thing with a cloth.
     Rub,
+    /// A load is tipped on a road and patted flat, or a stone set in it.
+    Lay,
+    /// A hammer breaks stone.
+    Break,
     /// Hands shape clay on a turning wheel.
     Throw,
     /// A hammer drives a chisel into stone.
@@ -124,6 +128,8 @@ impl Motion {
             (_, "bow") => Motion::Shoot,
             (_, "felling") => Motion::Fell,
             (_, "mining") => Motion::Mine,
+            ("roads", _) => Motion::Lay,
+            ("yard", _) => Motion::Break,
             // A pan in a brook, a sieve.
             ("prospect", _) => Motion::Scoop,
             ("herbs" | "woodland", _) | ("herd", "sickle") if armed => Motion::Cut,
@@ -191,12 +197,14 @@ mod tests {
     #[test]
     fn every_action_of_the_game_has_a_motion_of_its_own() {
         let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
-        for (_, def) in data.own.actions.iter() {
+        for (id, def) in data.own.actions.iter() {
             for armed in [true, false] {
                 let motion = Motion::of(&data.own, def, armed);
                 assert_ne!(motion, Motion::Swing, "{} ({armed})", def.id);
             }
-            let gathers = OUTDOORS.contains(&def.kind);
+            // A road is laid where it goes.
+            let laid = data.own.road_of(id).is_some();
+            let gathers = OUTDOORS.contains(&def.kind) || laid;
             let motion = Motion::of(&data.own, def, true);
             assert_eq!(motion.outdoors(), gathers, "{}: {motion:?}", def.id);
         }

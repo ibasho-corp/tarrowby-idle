@@ -16,7 +16,7 @@ use shuyi::core::timer::Countdown;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
-use crate::pages::{self, food, item_in_line, tabs};
+use crate::pages::{self, collection, food, item_in_line, tabs};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -123,6 +123,22 @@ pub struct ActiveStrip {
     pub stop: Option<String>,
 }
 
+/// The pet beside the work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PetView {
+    /// Its skill's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Said in the hint row while the pointer is on it.
+    pub hint: String,
+    /// Whether something runs: it sleeps while nothing does.
+    pub awake: bool,
+    /// The ticks since a level was gained, for a moment after.
+    pub cheer: Option<u32>,
+}
+
 /// The header.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -162,6 +178,9 @@ pub struct HeaderView {
     pub meal: Option<MealView>,
     /// The Rested it has, if any.
     pub rested: Option<RestedView>,
+    /// The pet beside the work, if one is shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pet: Option<PetView>,
 }
 
 /// The skill the tab `tab` of the page `def` is of: what its first work
@@ -230,7 +249,31 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             left: fmt.duration_steps(world.buffs.rested_left().0),
             kept: world.buffs.keep_rested,
         }),
+        pet: pet(sim, text),
     }
+}
+
+/// The pet of `sim`'s world that is shown beside the work.
+fn pet(sim: &Sim, text: &Text<'_>) -> Option<PetView> {
+    let skill = sim.world.pets.shown?;
+    let def = sim.content.pets.get(&skill)?;
+    let [name, kind, _] = collection::words(sim, skill, text);
+    let hint = text.ctx().text_with(
+        "hint.pet",
+        &[
+            ("name", &name),
+            ("kind", &kind.to_lowercase()),
+            ("skill", &collection::skill_name(sim, skill, text)),
+            ("faster", &collection::faster(sim)),
+        ],
+    );
+    Some(PetView {
+        id: def.id.clone(),
+        name,
+        hint,
+        awake: rules::pets::at_work(&sim.content, &sim.world).is_some(),
+        cheer: None,
+    })
 }
 
 /// When `skill` reaches its next level at the work or the fight of `sim`'s

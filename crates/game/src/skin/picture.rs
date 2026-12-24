@@ -324,7 +324,8 @@ impl PictureSkin {
 
     /// The picture of icon `id`, if it has one.
     pub fn picture(&self, id: &str) -> Option<Picture> {
-        self.icons.get(id).copied()
+        let own = self.icons.get(id).copied();
+        own.or_else(|| self.art.as_ref()?.pets().icon(id))
     }
 
     /// The nine-slice of frames of `kind`, if it has one.

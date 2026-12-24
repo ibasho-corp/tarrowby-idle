@@ -415,7 +415,7 @@ pub fn carve(set: &mut Set<'_>) {
 
 /// Where a hammer that lands at each of `hits` is from its mark, and how it
 /// is turned.
-fn swung(set: &Set<'_>, hits: [i32; 3]) -> ((i32, i32), i32) {
+pub fn swung(set: &Set<'_>, hits: [i32; 3]) -> ((i32, i32), i32) {
     let next = hits.iter().find(|&&hit| set.t <= hit).copied();
     let last = hits.iter().rev().find(|&&hit| set.t > hit).copied();
     let raised = match (last, next) {

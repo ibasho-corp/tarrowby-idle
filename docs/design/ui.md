@@ -57,7 +57,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 | Part | What it shows |
 |---|---|
-| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 31 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running; fixed rows: Bank, Pantry and Shop on top, then the groups, then Homestead, Log, Almanac, Settings; the footer shows Brawn, Craft and Spirit |
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 31 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
 | **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
@@ -234,10 +234,12 @@ and in look.
 
 | Page | Layout |
 |---|---|
+| **Roadbuilding** | Roads: a map of your land, home in its middle, a road to each place and what it gives there; the road picked at the right with its three grades, the stretch being laid, what that still takes (a click goes where it is had), how long it takes, how long the material lasts, and the button that lays it. Yard: a workbench. The page of each place has a tag with what its road gives, and a click on it shows the road |
 | **Combat** | area picker; your panel (wounds by kind, focus bar, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
+| **Collection** | a tab of pets (a tile each, those to come in shadow) and one of rare finds; the one picked told of on vellum. In the sidebar after the first hour of work, a pet or a find ([`pets.md`](pets.md) §4) |
 | **Homestead** | every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, its fire or its loads, and its next grade: what the rest takes, how far it is, Build. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
 | **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |

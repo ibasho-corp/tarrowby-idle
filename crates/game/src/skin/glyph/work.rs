@@ -10,6 +10,7 @@
 
 mod bench;
 mod gather;
+mod road;
 
 use shuyi::assets::image::Picture;
 use shuyi::prelude::{GlyphBuffer, Rect};
@@ -371,6 +372,8 @@ impl Motion {
             Motion::File => (80, bench::file),
             Motion::Quench => (108, bench::quench),
             Motion::Rub => (96, bench::rub),
+            Motion::Lay => (110, road::lay),
+            Motion::Break => (100, road::break_stone),
             Motion::Throw => (108, bench::throw),
             Motion::Chisel => (90, bench::chisel),
             Motion::Sew => (96, bench::sew),
@@ -396,6 +399,7 @@ impl Motion {
                 | Motion::Spear
                 | Motion::Trap
                 | Motion::Scoop
+                | Motion::Lay
                 | Motion::Shoot
                 | Motion::Milk
                 | Motion::Stroke

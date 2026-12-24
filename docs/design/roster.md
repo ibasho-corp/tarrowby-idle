@@ -44,7 +44,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Gathering | **Foraging** | slice | Foraging, Herb picking | Places searched for food or for herbs. Tabs: Forage / Herbs |
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
 | Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
-| Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good (ticket 0227) |
+| Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
@@ -127,7 +127,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `climbing` | Climbing | - | passive | wayfaring | Endurance, Quickness | p3 | Climb a steep slope (unlock highland nodes); Scale a cliff route (shorter travel to an area); Hold on while carrying a load. *Note: Idle: passive that cuts travel time to mountain areas and unlocks high nodes* |
 | `tracking` | Tracking | - | passive | wayfaring | Attunement, Quickness | p3 | Find tracks of a creature; Follow tracks to a rare spawn; Read how old a trail is |
 | `mapmaking` | Mapmaking | - | production | wayfaring | Reason, Finesse | p3 | Start a survey (range pole, dioptra, sheet of cloth); Continue survey at a survey point; Paint a map at the cartography table; Stamp a map; Bind an atlas. |
-| `roadbuilding` | Roadbuilding | - | production | roadbuilding | Endurance, Might | next | Lay stretches of road from home to each place with stone, gravel and sand (ticket 0227) |
+| `roadbuilding` | Roadbuilding | - | production | roadbuilding | Endurance, Might | next | Lay stretches of road from home to each place with sand, gravel and stone; Break gravel; Cut curbstones and cobblestones (ticket 0227) |
 
 ### Refining
 

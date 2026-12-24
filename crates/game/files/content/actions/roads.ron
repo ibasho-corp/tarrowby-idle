@@ -1,0 +1,7 @@
+// The stand-in road's work (ticket 0227): the private files' takes its place.
+(actions: [
+    (id: "lay_mine_shards", skill: "roadbuilding", kind: Build, tab: "roads",
+     time: "12s", min_time: "5s", difficulty: "1", base_gain: "0.04",
+     requires: [Skill("mining", "5")], tool: (kind: "hammer", need: Required),
+     inputs: [Item(item: "rock_shard", count: 2)], fail_consumes: "50%", icon: "item.rock_shard"),
+])

@@ -23,6 +23,7 @@ use shuyi::prelude::Rect;
 use super::scroll::ScrollView;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
+use crate::pages::collection;
 use crate::pages::homestead;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::{Region, Size};
@@ -37,7 +38,7 @@ pub enum RowKind {
     Group,
     /// A content page.
     Page,
-    /// A fixed page (Bank, Pantry, Shop, Log, Settings).
+    /// A fixed page (Bank, Pantry, Shop, Collection, Log, Settings).
     Fixed,
 }
 
@@ -59,9 +60,9 @@ pub struct SidebarRow {
     pub open: Option<bool>,
     /// A page: the one shown.
     pub current: bool,
-    /// A page: the running action is on it.
+    /// A page, or a shut group's page: the running action is on it.
     pub active: bool,
-    /// A page: something on it is done and waits.
+    /// A page, or a shut group's page: something on it is done and waits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ready: bool,
     /// The word that says something on it is new, until it is looked at; else
@@ -236,7 +237,8 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
     groups.sort_unstable();
     // The homestead shows once there is something to build or to load.
     let home = homestead::open(sim);
-    let mut fixed = PageRef::FIXED.into_iter().map(RowRef::Fixed);
+    let begun = |page: &PageRef| *page != PageRef::Collection || collection::begun(sim);
+    let mut fixed = PageRef::FIXED.into_iter().filter(begun).map(RowRef::Fixed);
     let top = fixed.by_ref().take(ON_TOP);
     let mut rows: Vec<RowRef> = top
         .filter(|row| home || *row != RowRef::Fixed(PageRef::Homestead))
@@ -347,12 +349,18 @@ pub fn build(
         .map(|row| match row {
             RowRef::Group(id) => {
                 let group = content.groups.get(*id);
+                let shut = folded.contains(&group.id);
+                // Shut, it says what its hidden pages would.
+                let hidden = if shut { pages_of(sim, *id) } else { Vec::new() };
+                let waits = |p: &PageId| crate::pages::ready(sim, content.pages.get(*p));
                 SidebarRow {
                     kind: RowKind::Group,
                     id: group.id.clone(),
                     icon: IconRef::new(group.icon.clone()),
                     name: text.get(&format!("group.{}", group.id)),
-                    open: Some(!folded.contains(&group.id)),
+                    open: Some(!shut),
+                    active: active.is_some_and(|p| hidden.contains(&p)),
+                    ready: hidden.iter().any(waits),
                     ..SidebarRow::default()
                 }
             }
@@ -532,6 +540,13 @@ mod tests {
         assert_eq!(view.rows[3].open, Some(true));
         assert_eq!(view.rows[3].name, "Gathering");
         assert_eq!(view.chars.len(), 2);
+        // Its group shut, the light is on the group.
+        let folded = BTreeSet::from(["gathering".to_owned()]);
+        let all = rows(&sim, &folded);
+        let scroll = ScrollView::default();
+        let view = build(&sim, &all, &folded, &page, scroll, &text, &fmt);
+        assert_eq!(view.rows[3].open, Some(false));
+        assert!(view.rows[3].active && !view.rows[3].ready);
     }
 
     #[test]

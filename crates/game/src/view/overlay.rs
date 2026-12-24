@@ -194,10 +194,12 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 7] = [
+    const THINGS: [&'static str; 9] = [
+        "pets",
         "came",
         "found",
         "homestead",
+        "roads",
         "upgraded",
         "got",
         "used",
@@ -258,12 +260,30 @@ pub enum ModalBody {
     Find(FindView),
     /// The recipes a rare thing goes in.
     Uses(UsesView),
+    /// A pet that came.
+    Pet(PetCardView),
 }
 
 impl Default for ModalBody {
     fn default() -> Self {
         ModalBody::StorageFull(Vec::new())
     }
+}
+
+/// A pet that came.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PetCardView {
+    /// Its skill's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// What animal it is.
+    pub kind: String,
+    /// Its sentence.
+    pub about: String,
+    /// What it gives.
+    pub gives: String,
 }
 
 /// The catch-up bar.
@@ -312,7 +332,8 @@ pub struct AwayView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AwaySection {
-    /// Its id: `found`, `skills`, `chars`, `got`, `used`, `eaten`, `upgraded`.
+    /// Its id: `pets`, `found`, `skills`, `chars`, `got`, `used`, `eaten`, `upgraded`,
+    /// `homestead`, `roads`.
     pub id: String,
     /// Its heading.
     pub title: String,

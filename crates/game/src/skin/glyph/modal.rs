@@ -12,9 +12,12 @@ use super::shell::cols;
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
+use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
-use crate::view::overlay::{AwayRow, AwayView, FindView, ModalBody, ModalView, UsesView};
+use crate::view::overlay::{
+    AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
+};
 use crate::view::{ButtonView, ScrollView};
 
 /// How much the page under a modal keeps of its brightness.
@@ -52,7 +55,10 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     target(buf, under, widget::MODAL, hit::OUTSIDE);
-    let report = matches!(view.body, ModalBody::Away(_) | ModalBody::Find(_));
+    let report = matches!(
+        view.body,
+        ModalBody::Away(_) | ModalBody::Find(_) | ModalBody::Pet(_)
+    );
     let boxed = if let ModalBody::Away(away) = &view.body {
         away_box(away, modal)
     } else {
@@ -131,6 +137,7 @@ pub fn paint(
             let end = kit.text(Face::Display, count, x, body.y, Ink::Ochre);
             kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
         }
+        ModalBody::Pet(card) => pet_card(&mut kit, card, body, look.now()),
         ModalBody::StorageFull(lines) => {
             let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
             kit.item(CHEST, false, tray, Rim::Common);
@@ -261,7 +268,39 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),
         ModalBody::StorageFull(_) => PICTURE,
+        ModalBody::Pet(card) => {
+            let lines = |text: &str| {
+                let lines = kit.lines(Face::Body, text, w - PET - S3).len();
+                i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body)
+            };
+            let head = kit.line_height(Face::Head) + LINE + S1;
+            PET.max(head + lines(&card.about) + S1 + lines(&card.gives))
+        }
     }
+}
+
+/// The tray of a pet that came: the pet at four times its size.
+const PET: i32 = 136;
+
+/// A pet that came over `r`: large in its tray, and beside it its name, what
+/// it is, its sentence and what it gives.
+// check-text: not a data name, the view's words in the player's language
+fn pet_card(kit: &mut Kit<'_>, card: &PetCardView, r: PxRect, now: u64) {
+    let tray = Rect::new(r.x, r.y, PET, PET);
+    kit.tray(tray, Rim::Common);
+    let pose = kit.pose_of(&card.id, now, true);
+    kit.pet(&card.id, pose, false, super::collection::within(tray));
+    let x = r.x + PET + S3;
+    let w = r.x + r.w - x;
+    let mut y = r.y;
+    kit.text(Face::Head, &card.name, x, y, Ink::Script);
+    y += kit.line_height(Face::Head);
+    kit.text(Face::Body, &card.kind, x, y, Ink::ScriptCoin);
+    y += LINE + S1;
+    let at = Rect::new(x, y, w, r.h);
+    y += kit.text_wrapped(Face::Body, &card.about, at, Ink::ScriptDim) + S1;
+    let at = Rect::new(x, y, w, r.h);
+    kit.text_wrapped(Face::Body, &card.gives, at, Ink::Script);
 }
 
 /// `text` broken at spaces into lines of at most `width` characters.
@@ -441,10 +480,24 @@ fn away_lists(
 fn haul(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     let side = r.h - S2;
     let tray = Rect::new(r.x, r.y, side, side);
-    kit.item(&row.icon.id, false, tray, Rim::Common);
+    let pet = is_face(&row.icon.id);
+    if pet {
+        // All of it: a face is drawn for less room.
+        kit.tray(tray, Rim::Common);
+        kit.pet(&row.id, Pose::Rest, false, super::collection::within(tray));
+    } else {
+        kit.item(&row.icon.id, false, tray, Rim::Common);
+    }
     let x = tray.x + side + S3;
     let room = r.x + r.w - x;
     let top = r.y + (side - 80) / 2;
+    if pet {
+        let name = kit.fitted(Face::Head, &row.name, room);
+        kit.text(Face::Head, &name, x, top + S1, Ink::Script);
+        let at = Rect::new(x, top + 38, room, side);
+        kit.text_wrapped(Face::Note, &row.value, at, Ink::ScriptDim);
+        return;
+    }
     kit.text(Face::Display, &row.note, x, top - S2, Ink::Script);
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, top + 42, Ink::Script);

@@ -32,6 +32,8 @@
 //!   icon in it.
 //! - [`kit::Kit::portrait`]: a fighter before its place; `coins`: a price in
 //!   coins; `padlock`: what is locked.
+//! - [`kit::Kit::pet`]: a pet, whole or its shape alone; `pose_of`: how it
+//!   holds itself now.
 //! - [`kit::Kit::quality`]: the struck hallmark and the number beside it.
 //! - [`kit::Kit::button`] ([`Press`]: `Main`, `Quiet`, `Danger`, `Off`): a button,
 //!   its hit, hover and pressed look; `button_width`: how wide its words
@@ -66,8 +68,10 @@ pub mod glyph;
 pub mod kit;
 pub mod letters;
 pub mod motion;
+pub mod pets;
 pub mod picture;
 pub mod place;
+pub mod roadmap;
 pub mod space;
 
 use std::cell::RefCell;
@@ -464,6 +468,11 @@ pub mod widget {
     pub const SCROLL: WidgetKey = WidgetKey(12);
     /// The guide's note (`shell::guide::item`).
     pub const GUIDE: WidgetKey = WidgetKey(13);
+    /// The roads: a place on the map, what is on the road picked's sheet, a
+    /// road's tag on another page (`pages::roads::item`).
+    pub const ROAD: WidgetKey = WidgetKey(14);
+    /// A pet: beside the work, or a tile (`pages::collection::item`).
+    pub const PET: WidgetKey = WidgetKey(23);
     /// The homestead's buttons (`pages::homestead::item`).
     pub const HOMESTEAD: WidgetKey = WidgetKey(18);
     /// A place on the combat page's path.

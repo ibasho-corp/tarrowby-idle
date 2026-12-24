@@ -19,6 +19,7 @@ use shuyi::ui::frame::text::{Shadow, TextStyle};
 use shuyi::ui::frame::{Blend, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
 
 use super::art::MARKS;
+use super::pets::{PAW, Pose, SPOT};
 use super::space::{BUTTON, S1, S2, S3, TAB};
 use crate::view::TabView;
 use crate::view::header::LINK;
@@ -620,6 +621,38 @@ impl<'a> Kit<'a> {
     pub fn icon(&mut self, id: &str, spent: bool, r: PxRect) {
         let ink = spent.then_some(Ink::Ash);
         self.skin.icon_in(id, ink, r, self.look, self.buf);
+    }
+
+    /// The pet of skill `id` in `pose`, on the foot of `r` as big as fits at
+    /// a whole zoom, or its shape alone if `shadow`: the pets' mark without
+    /// its picture.
+    pub fn pet(&mut self, id: &str, pose: Pose, shadow: bool, r: PxRect) {
+        let figure = |art: &super::Art| art.pets().figure(id, pose);
+        let Some(picture) = self.skin.art().and_then(figure) else {
+            self.icon(PAW, shadow, r);
+            return;
+        };
+        let from = PxRect::from(picture.rect);
+        let zoom = (r.w / from.w).min(r.h / from.h).max(1);
+        let (w, h) = (from.w * zoom, from.h * zoom);
+        let at = Rect::new(r.x + (r.w - w) / 2, r.y + r.h - h, w, h);
+        let mut sprite = Sprite::new(picture.image, from, at, self.layer);
+        if shadow {
+            sprite.paint = Paint::Solid(self.look.ink(Ink::Edge));
+        }
+        self.buf.add_sprite(sprite);
+    }
+
+    /// How the pet of skill `id` holds itself at `now`.
+    pub fn pose_of(&self, id: &str, now: u64, awake: bool) -> Pose {
+        let art = self.skin.art();
+        Pose::at(now, awake, art.is_some_and(|art| art.pets().flies(id)))
+    }
+
+    /// How far from the left of page `page`'s head the pet stands.
+    pub fn pet_spot(&self, page: &str) -> i32 {
+        let art = self.skin.art();
+        art.map_or(SPOT, |art| art.pets().spot(page))
     }
 
     /// A tray over `r` with the icon `id` in it.

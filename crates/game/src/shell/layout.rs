@@ -62,7 +62,8 @@ impl Head {
             | PageView::Meditation(_)
             | PageView::Treasure(_)
             | PageView::Grove(_)
-            | PageView::Kitchen(_) => Head::Scene,
+            | PageView::Kitchen(_)
+            | PageView::Roads(_) => Head::Scene,
             PageView::Sheet(_)
             | PageView::Bank(_)
             | PageView::Character(_)
@@ -70,7 +71,8 @@ impl Head {
             | PageView::Log(_)
             | PageView::Settings(_)
             | PageView::Homestead(_)
-            | PageView::Almanac(_) => Head::Plain,
+            | PageView::Almanac(_)
+            | PageView::Collection(_) => Head::Plain,
         }
     }
 

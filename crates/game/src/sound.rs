@@ -115,6 +115,14 @@ pub mod phrase {
     pub const BACK: Phrase = &[(4, "bell_low"), (12, "bell_high")];
     /// A rare find.
     pub const RARE: Phrase = &[(0, "glint"), (12, "glint")];
+    /// A pet comes: the bells the other way about, and two glints.
+    pub const PET: Phrase = &[
+        (0, "bell_mid"),
+        (10, "bell_top"),
+        (24, "bell_high"),
+        (30, "glint"),
+        (42, "glint"),
+    ];
     /// A Masterwork: the glints, and a low bell under them that stays.
     pub const MASTERWORK: Phrase = &[
         (0, "bell_low"),
@@ -156,11 +164,11 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 41] = [
+    pub const ALL: [Phrase; 42] = [
         HALTED, BACK, MISS_FOE, HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH,
         GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT,
         BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, SHOT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
-        MASTERWORK, FABLED,
+        MASTERWORK, FABLED, PET,
     ];
 }
 
@@ -223,7 +231,8 @@ impl Mood {
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Treasure(_)
-            | PageView::Kitchen(_) => Mood::Work,
+            | PageView::Kitchen(_)
+            | PageView::Roads(_) => Mood::Work,
             _ => Mood::Home,
         }
     }
@@ -302,7 +311,12 @@ impl Sounds {
             return;
         }
         let loudness = |i: &Intent| matches!(i, Intent::Volume(..) | Intent::Mute(_));
-        let paged = |i: &Intent| matches!(i, Intent::Open(_) | Intent::Tab(_) | Intent::Fold(_));
+        let paged = |i: &Intent| {
+            matches!(
+                i,
+                Intent::Open(_) | Intent::Tab(_) | Intent::Fold(_) | Intent::Pet(_)
+            )
+        };
         if intents.iter().any(loudness) {
             // What a volume sounds like is heard instead ([`sample`]).
         } else if matches!(intents, [Intent::Close]) {
@@ -503,7 +517,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         | Event::Farm(FarmEvent::Cleared { .. })
         | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,
         Event::Grove(GroveEvent::Felled { .. }) => phrase::CHOP,
-        Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
+        Event::Whole { .. } | Event::Learned { .. } | Event::Road(_) => phrase::LEVEL,
         Event::Vein(VeinEvent::Found { .. }) => phrase::VEIN,
         Event::Vein(VeinEvent::Casket { .. } | VeinEvent::Map { .. }) => phrase::RARE,
         Event::Rarity { tier, .. } => match tier {
@@ -552,10 +566,10 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
 const fn stroke(motion: Motion) -> Phrase {
     match motion {
         Motion::Fell => phrase::CHOP,
-        Motion::Mine | Motion::Chisel => phrase::PICK,
+        Motion::Mine | Motion::Break | Motion::Chisel => phrase::PICK,
         Motion::Pick => phrase::RUSTLE,
         Motion::Cut | Motion::Carve | Motion::Chop => phrase::CARVE,
-        Motion::Dig | Motion::Grub => phrase::DIG,
+        Motion::Dig | Motion::Grub | Motion::Lay => phrase::DIG,
         Motion::Rod
         | Motion::Spear
         | Motion::Trap

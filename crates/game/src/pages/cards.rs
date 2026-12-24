@@ -84,6 +84,9 @@ pub struct CardsView {
     pub busy: bool,
     /// The page's id: whose place a card with no picture of its own shows.
     pub page: String,
+    /// What the road to it gives, once a stretch is laid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub road: Option<super::roads::RoadTag>,
     /// The rock face, on the tab of its veins: its rows in place of the grid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rock: Option<Box<RockView>>,
@@ -170,6 +173,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> CardsView {
         labels: PlanLabels::of(sim, first, text),
         busy: running(sim).is_some(),
         page: page.id.clone(),
+        road: super::roads::tag(sim, &page.hosts, text),
         bow: bow(sim, page, text),
     }
 }
@@ -225,6 +229,7 @@ pub fn input(view: &CardsView, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(i) = item_of(pointer.clicked, widget::CARD) {
         intents.extend(click(view, i));
     }
+    intents.extend(super::roads::tag_input(view.road.as_ref(), pointer));
     if let (Some(rock), Some(n)) = (&view.rock, item_of(pointer.clicked, widget::BUTTON)) {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
         intents.extend(veins::pressed(rock, n));
