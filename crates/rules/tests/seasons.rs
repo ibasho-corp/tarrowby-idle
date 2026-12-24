@@ -542,6 +542,43 @@ fn a_rotation_changed_by_hand_goes_on_after_what_grows() {
 }
 
 #[test]
+fn seed_that_goes_back_leaves_the_harvest_its_place_in_the_bank() {
+    // Two crops of one family, neither of which the pantry keeps.
+    let of_flax = r#"item: "flax", level: "1", grow: "30m", care: 1, seed: 2, gives: (10, 20), family: "leaf""#;
+    let text = FARM.replace(
+        r#"level: "1", grow: "30m", care: 1, seed: 2, gives: (10, 20), family: "bean""#,
+        &of_flax.replace("flax", "log_birch"),
+    );
+    assert_ne!(text, FARM);
+    let files = [("tiny.ron", TINY), ("farm.ron", text.as_str())];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    let content = Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+    for free in [1, 2] {
+        let mut sim = farmer(13);
+        sim.content = Arc::clone(&content);
+        give(&mut sim, "flax", 2, 30);
+        rotate(&mut sim, 0, &["flax", "oats"]);
+        round(&mut sim);
+        // Seed of its family is kept from before.
+        let old = (crop(&sim, "bean"), Ql(300_000));
+        sim.world.farm.plots[0].stock[0] = Some(old);
+        assert_eq!((held(&sim, "flax"), held(&sim, "log_birch")), (0, 0));
+        sim.world.bank.slots = sim.world.bank.used(&content) + free;
+        pass(&mut sim, 2 * HOUR);
+        round(&mut sim);
+        let bank = &sim.world.bank;
+        assert!(bank.used(&content) <= bank.room(&content), "{free} free");
+        assert!(held(&sim, "flax") > 0, "it is harvested");
+        // It goes back only where there is a place for it too.
+        let kept = plot(&sim, 0).stock.contains(&Some(old));
+        assert_eq!(
+            (kept, held(&sim, "log_birch")),
+            (free == 1, 2 * u64::from(free - 1))
+        );
+    }
+}
+
+#[test]
 fn a_save_from_before_starts_in_spring_with_the_soil_it_had() {
     let mut sim = farmer(8);
     give(&mut sim, "oats", 8, 30);
