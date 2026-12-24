@@ -76,7 +76,7 @@ Smithing 1.5. [tune]
 | 35 min | The **Upgrade** tab opens (Blacksmithing 5). A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
 | 50 min | Buy the first bank expansion (20s) or save for a better saw |
-| 60 min | A **Spark** may have opened (one every ~3 hours of work); the guide explains it the first time |
+| 1 to 3 h | The first **lucky moment** (`quality.md` §7); the log explains it once |
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,
 Blacksmithing ~7, Carpentry ~6, Firemaking ~5, Fighting ~4, Foraging ~4,
@@ -140,7 +140,7 @@ The first playable build proves the core loop end to end.
 | Look | the picture look of `look.md` with the bought icons, music and sound |
 
 **Not in it:** projects (stations are given), Firemaking, work orders,
-Sparks and rarity, faith, meditation, farming, the ranch, armour, the notice board.
+faith, meditation, farming, the ranch, armour, the notice board.
 
 **Done when** (the bots measure these on the slice) [tune]:
 

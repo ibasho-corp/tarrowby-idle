@@ -261,7 +261,7 @@ impl Larder {
         let content: &Content = &sim.content;
         let bank = &sim.world.bank;
         let mut most = vec![0; content.items.len().into()];
-        for (key, stack) in &bank.stacks {
+        for (key, stack) in bank.stacks.iter().filter(|(key, _)| key.is_plain()) {
             let to: &mut u64 = &mut most[usize::from(key.item.0)];
             *to = stack.count.max(*to);
         }
@@ -605,7 +605,7 @@ fn made(sim: &Sim, vessel: Vessel, items: &[ItemId]) -> Result<ActionId, Refusal
     if !content.kitchen.vessels.contains(&vessel) {
         return Err(Refusal::Unknown);
     }
-    if let Some(item) = items.iter().find(|i| !sim.world.bank.owns(**i)) {
+    if let Some(item) = items.iter().find(|i| sim.world.bank.plain(**i) == 0) {
         return Err(Refusal::NoInputs(*item));
     }
     new_dish(sim, vessel, items).ok_or(Refusal::Rule(NO_NEW_DISH))

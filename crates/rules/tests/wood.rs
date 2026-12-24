@@ -284,6 +284,29 @@ fn a_changed_wish_waits_for_the_tree_and_a_lacking_cutting_is_passed_by() {
 }
 
 #[test]
+fn a_rare_cutting_is_never_planted_by_itself() {
+    let mut sim = sim();
+    let cutting = item(&sim, "cutting_birch");
+    let plain = rules::state::StackKey::common(cutting);
+    sim.world.bank.stacks.retain(|key, _| key.item != cutting);
+    let rare = sim.world.bank.put(
+        cutting,
+        rules::state::Rarity::Fantastic,
+        1,
+        Ql(30 * Ql::SCALE),
+    );
+    assert_ne!(rare.rarity, plain.rarity);
+    wish(&mut sim, 0, "grow_birch", false);
+    assert_eq!(grove::due(&sim), []);
+    // With plain ones too, those go and the rare one stays.
+    give(&mut sim, "cutting_birch", 1, 90);
+    see_to(&mut sim);
+    assert!(sim.world.grove.places[0].tree.is_some());
+    assert_eq!(sim.world.bank.count(rare), 1);
+    assert_eq!(held(&sim, "cutting_birch"), 1);
+}
+
+#[test]
 fn places_and_woods_open_with_the_skill() {
     let mut sim = sim();
     let oak = Some(action(&sim, "grow_oak"));
@@ -419,6 +442,24 @@ fn a_fight_opens_with_shots_and_a_foe_felled_on_the_way_never_strikes() {
     );
     let (archery, _) = sim.content.skills.find("archery").unwrap();
     assert!(sim.world.skills[usize::from(archery.0)] > Pts::points(60));
+}
+
+#[test]
+fn a_rare_bow_that_hits_harder_opens_the_fight_before_a_better_made_one() {
+    let mut sim = archer(5);
+    let bow = item(&sim, "bow");
+    // 6% more damage is worth six points of quality at 50.
+    for (ql, opens) in [(46, true), (40, false)] {
+        let id = sim.world.new_instance();
+        let rare = rules::state::Instance {
+            rarity: rules::state::Rarity::Rare,
+            ..rules::state::Instance::new(bow, Ql(ql * Ql::SCALE))
+        };
+        sim.world.bank.instances.insert(id, rare);
+        let used = volley::bow(&sim.content, &sim.world).unwrap().id;
+        assert_eq!(used == id, opens, "{ql}");
+        sim.world.bank.instances.remove(&id);
+    }
 }
 
 #[test]

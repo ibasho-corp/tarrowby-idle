@@ -26,9 +26,10 @@ use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::improve;
 use crate::mods::{self, Modifier, Target};
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, World};
+use crate::state::{Bank, Instance, World};
 use crate::units::{Mult, Ql};
 use crate::wardrobe;
 
@@ -135,8 +136,8 @@ pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
 }
 
 /// What the character uses in slot `slot`: what is worn there if it `fits`,
-/// else of the owned things that do the highest quality, then the lowest
-/// `InstanceId` (as tools are picked, §9.5). Says the instance and its
+/// else of the owned things that do the highest quality with its tier's help
+/// ([`rarity::rank`]), then the lowest `InstanceId` (as tools are picked, §9.5). Says the instance and its
 /// quality.
 fn in_slot(
     content: &Content,
@@ -146,16 +147,18 @@ fn in_slot(
 ) -> Option<(InstanceId, Ql)> {
     let usable = |id: &InstanceId| {
         let inst = world.bank.instances.get(id)?;
-        fits(content.items.get(inst.item)).then_some((*id, inst.ql))
+        let rank = rarity::rank(content, inst);
+        fits(content.items.get(inst.item)).then_some((*id, inst.ql, rank))
     };
     let worn = content.slots.get(slot);
     let worn = worn.and_then(|slot| world.equipped.get(&slot));
-    worn.and_then(usable).or_else(|| {
+    let used = worn.and_then(usable).or_else(|| {
         let owned = world.bank.instances.keys().filter_map(usable);
         // Ids come in ascending order: only a strictly better one replaces
         // the one found first.
-        owned.reduce(|best, next| if next.1 > best.1 { next } else { best })
-    })
+        owned.reduce(|best, next| if next.2 > best.2 { next } else { best })
+    });
+    used.map(|(id, ql, _)| (id, ql))
 }
 
 /// The weapon the character swings, and its quality ([`in_slot`]).
@@ -287,13 +290,17 @@ pub fn worn_mods<'a>(
     worn.chain(whole)
 }
 
-/// The armour worn in body slot `slot`, and its quality.
-fn piece<'a>(content: &'a Content, world: &World, slot: &str) -> Option<(&'a ArmourDef, Ql)> {
+/// The armour worn in body slot `slot`, and the thing it is.
+fn piece<'a>(
+    content: &'a Content,
+    world: &'a World,
+    slot: &str,
+) -> Option<(&'a ArmourDef, &'a Instance)> {
     let worn = content.slots.get(slot);
     let worn = worn.and_then(|s| world.equipped.get(&s));
     let held = worn.and_then(|id| world.bank.instances.get(id))?;
     let equip = content.items.get(held.item).equip.as_ref()?;
-    Some((equip.armour.as_ref()?, held.ql))
+    Some((equip.armour.as_ref()?, held))
 }
 
 /// How much slower the worn armour makes the character swing: each piece its
@@ -331,14 +338,16 @@ fn by_ql(ql: Ql) -> u64 {
 ///   + the lasting shares (`Target::Armour`: a whole set)         at most 60%
 /// ```
 ///
-/// `reduce` is written for a whole set at quality 50.
+/// `reduce` is written for a whole set at quality 50. A rare piece adds its
+/// tier's share of its part.
 #[must_use]
 pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
     let scale = u64::from(Mult::SCALE);
     let of = |(slot, part): &(&str, Mult)| {
-        let (armour, ql) = piece(content, world, slot)?;
+        let (armour, held) = piece(content, world, slot)?;
         let reduce = armour.reduce.get(&kind)?;
-        Some(u64::from(part.0) * u64::from(reduce.0) * by_ql(ql))
+        let rare = u64::from(rarity::gives::armour(content, held.rarity).0) * scale;
+        Some(u64::from(part.0) * (u64::from(reduce.0) * by_ql(held.ql) + rare))
     };
     let sum: u64 = BODY.iter().filter_map(of).sum();
     let more = mods::share(content, world, |t| *t == Target::Armour(kind));
@@ -348,7 +357,8 @@ pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
 }
 
 /// The tool of `kind` an action uses: of the owned instances whose item is
-/// a tool of that kind, the highest quality, then the lowest `InstanceId`.
+/// a tool of that kind, the highest quality with its tier's help
+/// ([`rarity::rank`]), then the lowest `InstanceId`.
 /// Says the instance and its quality.
 #[must_use]
 pub fn best_tool(content: &Content, bank: &Bank, kind: ToolKind) -> Option<(InstanceId, Ql)> {
@@ -359,8 +369,9 @@ pub fn best_tool(content: &Content, bank: &Bank, kind: ToolKind) -> Option<(Inst
     // Instances come in ascending id order: only a strictly better one
     // replaces the one found first.
     of_kind
-        .map(|(id, instance)| (*id, instance.ql))
-        .reduce(|best, next| if next.1 > best.1 { next } else { best })
+        .map(|(id, instance)| (*id, instance.ql, rarity::rank(content, instance)))
+        .reduce(|best, next| if next.2 > best.2 { next } else { best })
+        .map(|(id, ql, _)| (id, ql))
 }
 
 /// Counts `steps` of use of `id`: each `wear_every` of it takes

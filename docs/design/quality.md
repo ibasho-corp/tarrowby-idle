@@ -58,7 +58,7 @@ usable because its damage goes evenly from ×0.5 at QL 0 to ×1.5 at QL 100.
 
 ```
 target = lower of (node's QL cap, what your effective skill allows)
-         + rarity bonus of the tool
+         + what a rare tool adds (3, 6 or 10)
 result = somewhere between 60% and 100% of target (seeded roll),
          the low end rising with Familiarity
 ```
@@ -249,28 +249,67 @@ a fight, wear with the work they help and are kept up with the tool.
 ## 7. Rarity: rare, supreme, fantastic
 
 *Supreme* and *fantastic* are the ids in the data. The player reads **Rare,
-Masterwork, Fabled** (`naming.md` §2).
+Masterwork, Fabled** (`naming.md` §2). Every number is in
+`content/tuning/rarity.ron`.
 
-The chance of one is a **Spark**. Every number here is ours to set, with
-the ticket that builds it.
+**The lucky moment.** About once in 6 hours of work or fighting (3 to 9, evenly;
+1 to 3 until the first find) the job under way is a lucky one. If it works, one
+thing it brings is rare; if it fails, the moment is gone and the next wait
+starts. Nothing on screen says that a moment is here.
 
-- A Spark **opens about once every 3 hours of active work** [tune], at
-  seeded random times, and stays open a short while [to set]. Only working
-  time counts, so fast actions can't farm it.
-- While a Spark is open, the next completion that can be rare rolls:
-  **rare** most of the time, **supreme** 1 in 30 of those, **fantastic** 1
-  in 30 of those [tune]. At ~16 working hours a day that is **a handful of
-  rares a day, about one supreme a week, and a fantastic every half year or
-  so**: fantastic is a legend.
-- The header shows a small Spark marker while one is open.
+- The wait counts time, never jobs. It stands still while the character does
+  nothing, is dead, or only brings a worn thing back to its best.
+- Attunement shortens it, by 0.37% a point above 10.
+- It is the same away: 12 hours always hold at least one.
+- The rare thing is **one unit of the dearest** that came: of what was made,
+  gathered, found, or dropped by a foe. An upgrade's step makes the thing itself
+  rare; one as rare already gains 2 quality instead.
+- It comes at the best quality the job could give, and finds room in a full bank.
 
-| Rarity | Frame | What it gives [to set] |
-|---|---|---|
-| Rare | silver | a better, faster tool; a better meal; more skill on that attempt; a higher price |
-| Supreme | gold | more of each |
-| Fantastic | ember | the most of each |
+**The tier.** A job that never fails gives a Fabled 1 time in 400, a Masterwork 1
+in 32, else a Rare. Both are divided by the job's chance (25% at least), so hard
+work gives fewer finds and better ones, and every job the same Masterworks an
+hour.
 
-- A rare **head or blade** makes the finished tool rare.
+**What each tier does:**
+
+| Kind | Rare (silver) | Masterwork (gold) | Fabled (ember) |
+|---|---|---|---|
+| Tool: its work | 5% faster | 10% faster | 20% faster |
+| Tool: quality of what comes of it, and its help in upgrading | +3 | +6 | +10 |
+| Weapon: damage | +6% | +12% | +20% |
+| Shield: chance to block | +3% | +6% | +10% |
+| Armour, a full set: less damage taken | 3% | 6% | 10% |
+| Bed: Rested earned | +25% | +50% | +100% |
+| Meal: all it gives | ×1.5 | ×2 | ×3 |
+| Meal: lasts | 6 h | 12 h | 48 h |
+| Sells for: what stacks | ×50 | ×500 | ×5,000 |
+| Sells for: single things and food | ×10 | ×100 | ×1,000 |
+
+**Nothing takes a rare thing by itself**: no work, no meal eaten alone, no
+upkeep, no "sell worse". Rare tools, weapons, shields and beds are used, as that is
+what they are for.
+
+**Using rare material.** On the workbench the player picks rare units for a
+recipe and sees the odds first. It is made **once**, then the work it took the
+place of goes on.
+
+- Chance of a rare result = 20% × rare units ÷ all units; 80% where parts are
+  fitted together (a head on a shaft). Fuel counts as no unit. A tier comes out as
+  it went in, or not at all.
+- A try that fails keeps the rare units and is made again. Out of plain
+  material or a tool, it stops and they stay.
+- Rare or not, the job teaches more and turns out better:
+
+| For each rare unit | Rare | Masterwork | Fabled |
+|---|---|---|---|
+| Teaches as much as this much of the work, at most 10 levels a job | 15 min | 2 h | 24 h |
+| Quality, times its share of the units | +10 | +20 | +30 |
+
+**Questions for Nick**, with what the game does until he says otherwise: at most
+10 levels a job (without it a Fabled log takes a beginner from 20 to 92); small
+things like planks and nails can be rare too; the names of the tiers (Q14); the
+odds of 20% and 80%.
 
 ## 8. Stations
 

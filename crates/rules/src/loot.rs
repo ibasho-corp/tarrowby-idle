@@ -12,6 +12,7 @@
 //! little more often, a sickly one (0.9) a little less.
 
 use crate::content::Content;
+use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::loot::{LootDef, LootRow};
 use crate::event::{Event, Sink};
 use crate::ids::{ItemId, LootId};
@@ -29,6 +30,8 @@ pub struct Drop {
     pub count: u64,
     /// Their quality.
     pub ql: Ql,
+    /// The best quality it could have come at: a lucky one's.
+    pub top: Ql,
 }
 
 /// The drops `table` gives for the draws `rolls` (one pair per roll), with
@@ -62,14 +65,15 @@ fn drops_between(
     let mut out = Vec::new();
     let give = |out: &mut Vec<Drop>, row: &LootRow, x: u32| {
         let count = span(x, u64::from(row.count.0), u64::from(row.count.1));
-        let (lo, hi) = row.ql.unwrap_or(drop_ql);
-        let ql = span(x, u64::from(lo.0), u64::from(hi.0));
+        let (lo, top) = row.ql.unwrap_or(drop_ql);
+        let ql = span(x, u64::from(lo.0), u64::from(top.0));
         let ql = Ql(u32::try_from(ql).unwrap_or(u32::MAX));
         if count > 0 {
             out.push(Drop {
                 item: row.item,
                 count,
                 ql: ql.clamp(Ql::MIN_MADE, Ql::MAX),
+                top: top.clamp(Ql::MIN_MADE, Ql::MAX),
             });
         }
     };
@@ -117,6 +121,35 @@ pub fn odds(table: &LootDef) -> Vec<(ItemId, Chance)> {
     out
 }
 
+/// The chance `table` gives anything at all.
+#[must_use]
+pub fn any_chance(table: &LootDef) -> Chance {
+    let one = u64::from(Chance::ONE.0);
+    let rows = table.entries.iter();
+    let total = rows.fold(u64::from(table.nothing), |sum, r| sum + u64::from(r.weight));
+    if !table.always.is_empty() {
+        return Chance::ONE;
+    }
+    if total == 0 {
+        return Chance::ZERO;
+    }
+    let nothing = u64::from(table.nothing);
+    let missed = (0..table.rolls).fold(one, |left, _| mul_div(left, nothing, total));
+    Chance(u32::try_from(one - missed).unwrap_or(u32::MAX))
+}
+
+/// The chance a job of `def` that works at `chance` brings something: work
+/// that only finds may find nothing.
+#[must_use]
+pub fn job_chance(content: &Content, def: &ActionDef, chance: Chance) -> Chance {
+    let table = def.extra.filter(|_| def.only_finds());
+    table.map_or(chance, |table| {
+        let any = any_chance(content.loot.get(table));
+        let both = mul_div(chance.0.into(), any.0.into(), Chance::ONE.0.into());
+        Chance(u32::try_from(both).unwrap_or(u32::MAX))
+    })
+}
+
 /// The units `table` gives on average, times 1,000.
 #[must_use]
 pub fn average_milli(table: &LootDef) -> u64 {
@@ -136,51 +169,47 @@ pub fn average_milli(table: &LootDef) -> u64 {
 }
 
 /// Rolls table `loot` with its bonus and the quality of a row that gives
-/// none, and puts its drops in the bank (`Got` for stacks, `Made` for
-/// instances). `false` when a drop had no room: it is not given, and the
-/// fight or the work stops.
-pub(crate) fn roll(
+/// none, and [`bring`]s its drops.
+pub fn roll(
     content: &Content,
     world: &mut World,
     loot: LootId,
-    (bonus, ql): (Mult, Ql),
+    with: (Mult, Ql),
     sink: &mut dyn Sink,
 ) -> bool {
-    let of = Spoils {
-        bonus,
-        ql: (ql, ql),
-        kept: false,
-    };
-    roll_spoils(content, world, loot, of, sink)
+    let (bonus, ql) = with;
+    let drops = rolled(content, world, loot, bonus, (ql, ql));
+    bring(content, world, drops, false, sink)
 }
 
-/// How a kill's table is rolled.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Spoils {
-    /// Its loot against a plain foe's.
-    pub bonus: Mult,
-    /// The least and most quality of a row that gives none.
-    pub ql: (Ql, Ql),
-    /// Whether a thing that doesn't stack comes in room or not, and locked:
-    /// a great beast's trophy, which is never left behind or sold unasked.
-    pub kept: bool,
-}
-
-/// [`roll`] by a kill's `of`.
-pub(crate) fn roll_spoils(
+/// What table `loot` gives now, still to be brought in.
+pub(crate) fn rolled(
     content: &Content,
     world: &mut World,
     loot: LootId,
-    of: Spoils,
-    sink: &mut dyn Sink,
-) -> bool {
-    let Spoils { bonus, ql, kept } = of;
+    bonus: Mult,
+    ql: (Ql, Ql),
+) -> Vec<Drop> {
     let table = content.loot.get(loot);
     let rolls: Vec<[u32; LOOT_DRAWS_PER_ROLL]> = (0..table.rolls)
         .map(|_| draws::<LOOT_DRAWS_PER_ROLL>(&mut world.rng.loot).0)
         .collect();
+    drops_between(table, bonus, ql, &rolls)
+}
+
+/// Puts `drops` in the bank (`Got` for stacks, `Made` for instances). `false`
+/// when one had no room: it is not given. One that doesn't stack comes in room
+/// or not, and locked, where it is `kept`: a great beast's trophy, which is
+/// never left behind or sold unasked.
+pub(crate) fn bring(
+    content: &Content,
+    world: &mut World,
+    drops: Vec<Drop>,
+    kept: bool,
+    sink: &mut dyn Sink,
+) -> bool {
     let mut room = true;
-    for drop in drops_between(table, bonus, ql, &rolls) {
+    for drop in drops {
         if content.items.get(drop.item).stack {
             let key = crate::state::StackKey {
                 item: drop.item,

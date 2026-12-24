@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::rarity::How;
 use crate::state::{Rarity, StackKey};
 use crate::units::{Band, Pts, Ql, Steps};
 use crate::{
@@ -109,17 +110,37 @@ pub enum Event {
         /// What it would take.
         tag: TagId,
     },
-    /// A spark window opened or closed.
-    Spark {
-        /// Whether it opened.
-        open: bool,
-    },
-    /// A rare (or better) item came out.
+    /// A thing came out rare (or better). Its `Got` or `Made` came before,
+    /// unless an upgrade made it so.
     Rarity {
         /// Its rarity.
         tier: Rarity,
         /// The item.
         item: ItemId,
+        /// Which one, for a thing that doesn't stack.
+        instance: Option<InstanceId>,
+        /// How it came to be.
+        how: How,
+    },
+    /// What was made of rare material came out ordinary.
+    NotPassed {
+        /// What was made.
+        item: ItemId,
+    },
+    /// Work with rare material stopped before it worked, and the material is
+    /// still there.
+    RareLeft {
+        /// The material.
+        item: ItemId,
+        /// Its rarity.
+        tier: Rarity,
+        /// Why.
+        why: StopReason,
+    },
+    /// The lucky job failed or brought nothing.
+    LuckLost {
+        /// The work; `None` for a fight.
+        action: Option<ActionId>,
     },
     /// The character ate.
     Ate {

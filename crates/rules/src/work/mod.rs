@@ -25,7 +25,7 @@ use crate::body;
 use crate::buffs;
 use crate::butchery;
 use crate::combat::{self, FightCmd};
-use crate::command::Command;
+use crate::command::{Command, Holding};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::event::{Event, Sink, StopReason};
@@ -35,9 +35,10 @@ use crate::grove;
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
 use crate::kitchen;
-use crate::loot;
+use crate::loot::{self, Drop};
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
 use crate::projects;
+use crate::rarity::{self, How, Picked, RareCmd, pass};
 use crate::records;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -45,7 +46,7 @@ use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 use crate::wardrobe;
 
-use crate::units::{Mult, Pts, mul_div};
+use crate::units::{Mult, Pts, Ql, mul_div};
 use crate::{caskets, veins};
 
 use gain::Gains;
@@ -131,15 +132,14 @@ pub(crate) fn startable(
     if !kitchen::knows(&sim.content, &sim.world, action) {
         return Err(Refusal::Rule(kitchen::NOT_LEARNED));
     }
-    ready(sim, action, target, until)
+    ready(sim, (action, target, until), &[])
 }
 
 /// [`startable`], known or not: a dish is cooked once to learn it.
 fn ready(
     sim: &Sim,
-    action: ActionId,
-    target: Option<InstanceId>,
-    until: Until,
+    (action, target, until): (ActionId, Option<InstanceId>, Until),
+    rare: &[(Holding, u32)],
 ) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
@@ -149,7 +149,7 @@ fn ready(
         ActionKind::Grow => return Err(Refusal::Rule(grove::REFUSED_PLANT_IT)),
         _ => {}
     }
-    let plan = sim.plan_until(action, target, until)?;
+    let plan = sim.plan_job((action, target, until), rare)?;
     match plan.missing.into_iter().next() {
         Some(refusal) => Err(refusal),
         None => Ok(()),
@@ -213,6 +213,10 @@ pub fn again(sim: &Sim, activity: &Activity) -> Option<Command> {
                 until => until,
             };
             let (action, target) = (work.action, work.target);
+            if !work.rare.is_empty() {
+                let with = work.rare.clone();
+                return Some(Command::Rare(RareCmd::Use { action, with }));
+            }
             let start = Command::Start {
                 action,
                 target,
@@ -252,7 +256,17 @@ pub(crate) fn begin(
     until: Until,
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
-    ready(sim, action, target, until)?;
+    begin_with(sim, (action, target, until), Picked::new(), sink)
+}
+
+/// [`begin`] with the rare units picked for it.
+pub(crate) fn begin_with(
+    sim: &mut Sim,
+    (action, target, until): (ActionId, Option<InstanceId>, Until),
+    rare: Picked,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
+    ready(sim, (action, target, until), &rare)?;
     let there = |q| {
         let item = target.and_then(|t| sim.world.bank.instances.get(&t));
         item.is_some_and(|i| i.ql >= q)
@@ -261,14 +275,15 @@ pub(crate) fn begin(
         let content = Arc::clone(&sim.content);
         combat::leave(&content, &mut sim.world);
         sim.world.wait(Vec::new());
-        sim.world.activity = Activity::Idle;
+        let was = std::mem::take(&mut sim.world.activity).action();
+        rarity::lose(&mut sim.world, was, sink);
         let why = StopReason::UntilMet;
         sink.push(Event::Stopped { why });
         return Ok(());
     }
     let content = Arc::clone(&sim.content);
     fires::stoke(sim, content.actions.get(action), sink);
-    let plan = sim.plan_until(action, target, until)?;
+    let plan = sim.plan_job((action, target, until), &rare)?;
     let work = Work {
         action,
         target,
@@ -277,7 +292,10 @@ pub(crate) fn begin(
         done: 0,
         step: plan.upgrade.map(|u| u.uses),
         upkeep: 0,
+        rare,
     };
+    // What was under way before had its own luck.
+    rarity::take_lucky(&mut sim.world);
     let content = Arc::clone(&sim.content);
     let waiting = if errand(&sim.world, &work) {
         back_now(sim, &work)
@@ -302,6 +320,7 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     combat::leave(&content, &mut sim.world);
     sim.world.activity = Activity::Idle;
     sim.world.wait(Vec::new());
+    rarity::take_lucky(&mut sim.world);
     Ok(())
 }
 
@@ -317,12 +336,24 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     combat::leave(&content, &mut sim.world);
     let waiting = sim.world.take_waiting();
     let was = std::mem::take(&mut sim.world.activity);
+    rarity::lose(&mut sim.world, was.action(), sink);
     let Activity::Working(work) = &was else {
         return sink.push(Event::Stopped { why });
     };
-    // An ore with no room is left in its vein, and the rock goes on.
+    if why != StopReason::UntilMet
+        && let Some(&(what, _)) = work.rare.first()
+        && let Some(item) = pass::item_of(&sim.world.bank, what)
+    {
+        let tier = pass::tier_of(&sim.world.bank, what);
+        let why = why.clone();
+        sink.push(Event::RareLeft { item, tier, why });
+    }
+    // An ore with no room is left in its vein, which is told as such.
     let ore = content.actions.get(work.action).vein.is_some();
     let left = ore && why == StopReason::BankFull;
+    if left {
+        veins::passed(&mut sim.world, work.action, false, sink);
+    }
     let mut said = false;
     if !waiting.is_empty() && why != StopReason::UntilMet && !left {
         let held = work.target.and_then(|t| sim.world.bank.instances.get(&t));
@@ -398,6 +429,7 @@ fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Re
             until,
         }) => begin(sim, action, target, until, sink),
         Some(Command::Fight(fight)) => combat::apply(sim, &fight, sink),
+        Some(Command::Rare(rare)) => rarity::apply(sim, &rare, sink),
         _ => Err(Refusal::Rule(REFUSED_NOTHING_DUE)),
     };
     let Err(why) = begun else {
@@ -432,11 +464,21 @@ fn dig_on(sim: &mut Sim, was: &Activity, sink: &mut dyn Sink) -> Option<Result<(
     Some(begun)
 }
 
-/// Mines `until` then the first of the veins that work of `action` may turn to
-/// ([`veins::turn_to`]) that the bank has room for. Says whether there is one.
+/// Mines `until` then the first vein that work of `action` may turn to and the
+/// bank has room for: with none for the hardest ore, an easier one may have
+/// some. Says whether there is one.
 fn turn(sim: &mut Sim, (action, until): (ActionId, Until), sink: &mut dyn Sink) -> bool {
-    let mut veins = veins::turn_to(sim, action).into_iter();
-    veins.any(|vein| begin(sim, vein, None, until, sink).is_ok())
+    for vein in veins::turn_to(sim, action) {
+        match begin(sim, vein, None, until, sink) {
+            Ok(()) => {
+                veins::passed(&mut sim.world, vein, true, sink);
+                return true;
+            }
+            Err(Refusal::BankFull) => veins::passed(&mut sim.world, vein, false, sink),
+            Err(_) => {}
+        }
+    }
+    false
 }
 
 /// Why work stops when its next attempt can't run.
@@ -521,7 +563,7 @@ pub(crate) struct Once {
 /// 3. Draw the completion's fixed six from `rng.work` (`success`, `ql`,
 ///    `rarity`, `again`, `output`, `count`), used or not.
 /// 4. Success: never fails (nor does bringing a thing back to its best), or `d[0]` hits the plan's chance.
-/// 5. Consume the inputs: all on success, `fail_consumes` of each
+/// 5. Consume the inputs (rare units only on success, and then always): all on success, `fail_consumes` of each
 ///    (floored) on failure; none on a success whose `d[3]`, read from its
 ///    top, hits the plan's `refund`.
 /// 6. On success, the outputs: each when `d[4]` hits its chance, its
@@ -533,7 +575,8 @@ pub(crate) struct Once {
 ///    item (`improve::apply`), a miss too.
 ///    An attempt at a rock face may uncover a vein, a search finds one
 ///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
-/// 7. Rarity: a spark's roll from `d[2]` (ticket T40; nothing yet).
+/// 7. Rarity: of a lucky job that worked, one thing takes the tier `d[2]`
+///    rolls (`crate::rarity`): the dearest that came, or the thing upgraded.
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
 /// 9. Familiarity `+1`, except for bringing a thing back to its best; a recipe
 ///    not known until now is learned.
@@ -551,9 +594,15 @@ pub(crate) fn once(
         until,
     } = job;
     let content = Arc::clone(&sim.content);
+    // One done beside a fight has no part in its luck, nor in rare units.
+    let own = match &sim.world.activity {
+        Activity::Working(work) if work.action == action => Some(work.rare.clone()),
+        _ => None,
+    };
+    let rares = own.as_deref().unwrap_or_default();
     // 1. (Start refused an id the plan refuses: never here.)
     let plan = sim
-        .plan_until(action, target, until)
+        .plan_job((action, target, until), rares)
         .map_err(|why| stop_of(&why))?;
     // 2.
     if let Some(refusal) = plan.missing.first() {
@@ -570,24 +619,27 @@ pub(crate) fn once(
     let restores = plan.restore.is_some();
     let success = def.never_fails || restores || ppb_hit(d[0], plan.chance);
     let world = &mut sim.world;
+    // 7. What a lucky job gives, or passes on: the better one.
+    let lucky = own.is_some() && rarity::take_lucky(world);
+    let used = !rares.is_empty();
+    let x = used.then(|| world.rng.rarity.next_u32());
+    let luck = (lucky && !restores).then_some(d[2]);
+    let rare = rare_tier(&content, &plan, (luck, x)).filter(|_| success);
+    let mut gave = false;
     // 5.
-    let given_back = success && ppb_hit(!d[3], plan.refund);
-    for take in &plan.takes {
-        let count = u64::from(take.count);
-        let n = match (success, given_back) {
-            (_, true) => 0,
-            (true, _) => count,
-            (false, _) => def.fail_consumes.apply(count),
-        };
-        if n > 0 {
-            use_up(world, take, n, sink);
-        }
-    }
+    spend(&content, world, &plan, (success, d[3]), sink);
     // 6.
     let stop = if plan.upgrade.is_some() || restores {
-        improve::apply(&content, world, &plan, (target, until), success, sink)
+        let stop = improve::apply(&content, world, &plan, (target, until), success, sink);
+        if let (Some((tier, _)), Some(id), Some(up)) = (rare, target, plan.upgrade) {
+            rarity::raise(&content, world, (id, up.limit), tier, sink);
+            gave = true;
+        }
+        let there = |q: Ql| world.bank.instances.get(&target?).map(|i| i.ql >= q);
+        let met = matches!(until, Until::QlAtLeast(q) if gave && there(q) == Some(true));
+        stop.or_else(|| met.then_some(StopReason::UntilMet))
     } else if let Some(project) = def.project {
-        let ql = quality::roll(plan.target, plan.spread, d[1]);
+        let ql = plan.made(d[1]);
         let built = success && projects::set_piece(&content, world, project, ql, sink);
         built.then_some(StopReason::UntilMet)
     } else if plan.grove.is_some() {
@@ -596,7 +648,13 @@ pub(crate) fn once(
         }
         None
     } else {
-        let room = !success || give(&content, world, def, &plan, d, sink);
+        let room = if success {
+            let (room, rarely) = give(&content, world, &plan, (d, rare), sink);
+            gave = rarely;
+            room
+        } else {
+            true
+        };
         (!room).then_some(StopReason::BankFull)
     };
     veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
@@ -606,35 +664,20 @@ pub(crate) fn once(
     let world = &mut sim.world;
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
-    // 7. Rarity sparks: ticket T40 (`d[2]` is kept for it).
+    if lucky && !gave {
+        sink.push(Event::LuckLost {
+            action: Some(action),
+        });
+    }
     // 8.
-    let gains = if success {
-        Gains {
-            skill: plan.gain,
-            pre_tool: plan.pre_tool.0,
-        }
-    } else {
-        Gains {
-            skill: plan.gain_fail,
-            pre_tool: plan.pre_tool.1,
-        }
-    };
-    // A meal eaten or ended since it started changed the next attempt's
-    // length, not this one's: skill is gained for the time it took.
-    let for_its_time = |p: Pts| {
-        let by = mul_div(
-            u64::from(p.0),
-            u64::from(length),
-            u64::from(plan.steps.max(1)),
-        );
-        Pts(u32::try_from(by).unwrap_or(u32::MAX))
-    };
-    let gains = Gains {
-        skill: for_its_time(gains.skill),
-        pre_tool: for_its_time(gains.pre_tool),
-    };
-    gain::award(&content, world, def.skill, plan.tool_skill, gains, sink);
-    fires::teach(&content, world, def, gains, sink);
+    if used
+        && success
+        && !gave
+        && let Some(out) = def.outputs.first()
+    {
+        sink.push(Event::NotPassed { item: out.item });
+    }
+    learn(&content, world, &plan, (success, length), sink);
     // 9.
     let new = !kitchen::knows(&content, world, action);
     if !restores {
@@ -648,7 +691,99 @@ pub(crate) fn once(
     for id in plan.tool.into_iter().chain(clothes) {
         gear::wear(&content, world, id, length, sink);
     }
+    // It is done until it works once.
+    let stop = stop.or_else(|| (used && success).then_some(StopReason::UntilMet));
     Ok(Once { plan, stop })
+}
+
+/// Step 7: the tier a success of `plan` gives one thing, and how: by the draw
+/// `luck` of a lucky job, or passed on by the draw `x` of one with rare units;
+/// the better of the two.
+fn rare_tier(
+    content: &Content,
+    plan: &Plan,
+    (luck, x): (Option<u32>, Option<u32>),
+) -> Option<(Rarity, How)> {
+    let def = content.actions.get(plan.action);
+    let luck = luck.map(|draw| {
+        let chance = loot::job_chance(content, def, plan.chance);
+        (rarity::tier(content, chance, draw), How::Luck)
+    });
+    let passed = x.and_then(|x| Some((pass::roll(plan.rare.passes, x)?, How::Passed)));
+    match (luck, passed) {
+        (Some(luck), Some(passed)) if passed.0 > luck.0 => Some(passed),
+        (luck, passed) => luck.or(passed),
+    }
+}
+
+/// Step 5: uses up the inputs of `plan`, whose attempt was a `success` or not
+/// and drew `again`.
+fn spend(
+    content: &Content,
+    world: &mut World,
+    plan: &Plan,
+    (success, again): (bool, u32),
+    sink: &mut dyn Sink,
+) {
+    let def = content.actions.get(plan.action);
+    let given_back = success && ppb_hit(!again, plan.refund);
+    for take in &plan.takes {
+        let count = u64::from(take.count);
+        let n = match (success, given_back) {
+            // Rare units are used up by the try that works, and only by it.
+            _ if is_rare(world, &take.from) => count * u64::from(success),
+            (_, true) => 0,
+            (true, _) => count,
+            (false, _) => def.fail_consumes.apply(count),
+        };
+        if n > 0 {
+            use_up(world, take, n, sink);
+        }
+    }
+}
+
+/// Step 8: what an attempt of `length` steps, a `success` or not, teaches; and
+/// what the rare units used up do.
+fn learn(
+    content: &Content,
+    world: &mut World,
+    plan: &Plan,
+    (success, length): (bool, u32),
+    sink: &mut dyn Sink,
+) {
+    let (skill, pre_tool) = if success {
+        (plan.gain, plan.pre_tool.0)
+    } else {
+        (plan.gain_fail, plan.pre_tool.1)
+    };
+    // A meal eaten or ended since it started changed the next attempt's
+    // length, not this one's: skill is gained for the time it took.
+    let for_its_time = |p: Pts| {
+        let of = u64::from(plan.steps.max(1));
+        let by = mul_div(u64::from(p.0), u64::from(length), of);
+        Pts(u32::try_from(by).unwrap_or(u32::MAX))
+    };
+    let gains = Gains {
+        skill: for_its_time(skill),
+        pre_tool: for_its_time(pre_tool),
+    };
+    let def = content.actions.get(plan.action);
+    gain::award(content, world, def.skill, plan.tool_skill, gains, sink);
+    fires::teach(content, world, def, gains, sink);
+    if success {
+        pass::teach(content, world, plan, plan.rare.lesson, sink);
+    }
+}
+
+/// Whether an input's units are rare ones, which only the player picks.
+fn is_rare(world: &World, from: &Source) -> bool {
+    match from {
+        Source::Stack(key) => !key.is_plain(),
+        Source::Instances(ids) => ids.iter().any(|id| {
+            let held = world.bank.instances.get(id);
+            held.is_some_and(|i| i.rarity != Rarity::Common)
+        }),
+    }
 }
 
 /// Step 5: uses up `n` units of one input. Of instances a failure takes
@@ -678,18 +813,20 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
 }
 
 /// Step 6: a success's outputs into the bank (the plan checked the room
-/// for each at its most), then its finds; `false` when work that
-/// only finds had no room for one.
+/// for each at its most), then its finds, then the one that is `rare`, room or
+/// not. Says whether there was room (not, when work that only finds had none
+/// for one), and whether something came out rare.
 fn give(
     content: &Content,
     world: &mut World,
-    def: &ActionDef,
     plan: &Plan,
-    d: [u32; WORK_DRAWS],
+    (d, rare): ([u32; WORK_DRAWS], Option<(Rarity, How)>),
     sink: &mut dyn Sink,
-) -> bool {
-    let ql = quality::roll(plan.target, plan.spread, d[1]);
+) -> (bool, bool) {
+    let def = content.actions.get(plan.action);
+    let ql = plan.made(d[1]);
     let double = ppb_hit(d[3], plan.double);
+    let mut made: Vec<Drop> = Vec::new();
     for out in &def.outputs {
         if !ppb_hit(d[4], out.chance) {
             continue;
@@ -698,12 +835,36 @@ fn give(
         if n == 0 {
             continue;
         }
+        let twice = double && content.items.get(out.item).stack;
+        let mut n = if twice { n.saturating_mul(2) } else { n };
+        if let Some(vein) = plan.vein {
+            n = n.min(vein.left.into());
+            veins::taken(world, plan.action, u32::try_from(n).unwrap_or(1), sink);
+        }
+        made.push(Drop {
+            item: out.item,
+            count: n,
+            ql,
+            top: plan.ql.1,
+        });
+    }
+    let mut finds: Vec<Drop> = Vec::new();
+    let times = if double && def.only_finds() { 2 } else { 1 };
+    for table in std::iter::repeat_n(def.extra, times).flatten() {
+        finds.extend(loot::rolled(content, world, table, Mult::ONE, (ql, ql)));
+    }
+    let best = rare.and_then(|(tier, how)| {
+        // What is passed on goes to what was made of it.
+        let drop = if how == How::Passed {
+            rarity::dearest(content, &mut [&mut made])
+        } else {
+            rarity::dearest(content, &mut [&mut made, &mut finds])
+        };
+        Some((drop?, tier, how))
+    });
+    for out in made {
+        let n = out.count;
         if content.items.get(out.item).stack {
-            let mut n = if double { n.saturating_mul(2) } else { n };
-            if let Some(vein) = plan.vein {
-                n = n.min(vein.left.into());
-                veins::taken(world, plan.action, u32::try_from(n).unwrap_or(1), sink);
-            }
             let key = world.bank.put(out.item, Rarity::Common, n, ql);
             world.stats.got = world.stats.got.saturating_add(n);
             records::got(world, out.item, n, ql);
@@ -727,15 +888,11 @@ fn give(
         }
     }
     // Beside what it makes, a find with no room is passed by.
-    let find = |world: &mut World, sink: &mut dyn Sink| {
-        let table = def.extra;
-        table.is_none_or(|table| loot::roll(content, world, table, (Mult::ONE, ql), sink))
-    };
-    let mut room = find(world, sink);
-    if double && def.only_finds() {
-        room &= find(world, sink);
+    let room = loot::bring(content, world, finds, false, sink);
+    if let Some((drop, tier, how)) = best {
+        rarity::add(content, world, (drop.item, tier, drop.top), how, sink);
     }
-    room || !def.only_finds()
+    (room || !def.only_finds(), best.is_some())
 }
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or
@@ -755,10 +912,14 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     if let Some(why) = stop {
         return halt(sim, why, sink);
     }
-    if work.until == Until::Due && one_is_all(sim.content.actions.get(was.action)) {
+    if work.until == Until::Due
+        && one_is_all(sim.content.actions.get(was.action))
+        && work.rare.is_empty()
+    {
         return halt(sim, StopReason::UntilMet, sink);
     }
     let (target, until) = (work.target, work.until);
+    let rare = work.rare.clone();
     // A vein found is mined, then this goes on.
     if turn(sim, (was.action, Until::Due), sink) {
         return;
@@ -774,7 +935,7 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         action = butchery::best(sim).unwrap_or(action);
     }
     fires::stoke(sim, content.actions.get(action), sink);
-    let Ok(plan) = sim.plan_until(action, target, until) else {
+    let Ok(plan) = sim.plan_job((action, target, until), &rare) else {
         return halt(
             sim,
             StopReason::Rule(Cow::Borrowed(STOPPED_REQUIREMENT)),

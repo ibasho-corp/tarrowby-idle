@@ -12,7 +12,7 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, rarity clock, farm,
+//! **Later systems.** The queue, farm,
 //! ranch and tracks are stubs with nothing to save yet; the body saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
@@ -28,10 +28,11 @@ use shuyi_core::timer::Countdown;
 
 use std::borrow::Cow;
 
-use crate::away::{AwayReport, AwayRun};
+use crate::away::{AwayReport, AwayRun, Find};
 use crate::body::{Body, Meal};
 use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
+use crate::command::Holding;
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
 use crate::ids::{
@@ -47,7 +48,7 @@ use crate::state::{
     Stats, Until, Work, World, is_default,
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
-use crate::{ghosts, grove, hunt, medicine, pets, roads, shelf, tales, veins, work};
+use crate::{ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work};
 
 use super::LoadNotes;
 
@@ -275,6 +276,12 @@ pub struct WorldDto {
     /// What the kitchen has written down (ticket 0215).
     #[serde(default, skip_serializing_if = "KitchenDto::is_empty")]
     pub kitchen: KitchenDto,
+    /// Until the next lucky moment (ticket 0232).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rarity: rarity::RarityDto,
+    /// Rare, Masterwork and Fabled things found, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub finds: BTreeMap<String, Vec<u32>>,
     /// The player's toggles.
     pub settings: SettingsDto,
     /// Counters.
@@ -394,6 +401,9 @@ pub struct MealDto {
     pub ql: u32,
     /// How long it still lasts.
     pub left: TimerDto,
+    /// Its rarity, if it is no common one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<String>,
 }
 
 impl Default for BodyDto {
@@ -487,11 +497,17 @@ pub struct ReportDto {
     pub left: u32,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
+    /// What they were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finds: Vec<FindDto>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
     /// The veins found and the ore taken, by the id of the action that mines it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub veins: BTreeMap<String, (u32, u64)>,
+    /// The ores the bank had no room for, by the same ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_room: Vec<String>,
     /// The caskets found, by casket id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub caskets: BTreeMap<String, u32>,
@@ -510,6 +526,21 @@ pub struct ReportDto {
     /// `World.now` when the run opened.
     pub from: u64,
     /// The time of the latest events.
+    pub at: u64,
+}
+
+/// Something found rare or better while away, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindDto {
+    /// The item id.
+    pub item: String,
+    /// Its rarity.
+    pub rarity: String,
+    /// The instance's number, for a thing that doesn't stack.
+    pub instance: Option<u32>,
+    /// Whether it came from a rare material.
+    pub passed: bool,
+    /// Steps from the run's start.
     pub at: u64,
 }
 
@@ -698,6 +729,25 @@ pub struct WorkDto {
     /// The steps at the front of this attempt spent keeping up its tool.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub upkeep: u32,
+    /// The rare units picked for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rare: Vec<PickDto>,
+}
+
+/// Rare units picked for a job, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PickDto {
+    /// The instance's number, for a single thing.
+    pub instance: Option<u32>,
+    /// The stack's item id.
+    pub item: String,
+    /// Its rarity.
+    pub rarity: String,
+    /// Its tier.
+    pub tier: u8,
+    /// How many units.
+    pub count: u32,
 }
 
 /// What an improving attempt uses, saved.
@@ -842,6 +892,10 @@ impl WorldDto {
                 self.records.things.entry(id.to_owned()).or_insert(had);
                 true
             }),
+            "find" => ron::from_str::<Vec<u32>>(text).is_ok_and(|n| {
+                self.finds.entry(id.to_owned()).or_insert(n);
+                true
+            }),
             "kills" => ron::from_str::<u64>(text).is_ok_and(|n| {
                 self.records.kills.entry(id.to_owned()).or_insert(n);
                 true
@@ -930,6 +984,8 @@ impl SavePart for World {
                     .map(|a| content.actions.names.name(*a).to_owned())
                     .collect(),
             },
+            rarity: self.rarity.to_dto(content),
+            finds: rarity::finds_dto(&self.finds, content),
             settings: self.settings.to_dto(content),
             stats: self.stats.to_dto(content),
             upgrades: self.upgrades.clone(),
@@ -1024,6 +1080,8 @@ impl SavePart for World {
         if work::is_errand(&world, &world.activity) {
             world.wait(waiting);
         }
+        world.rarity = rarity::RarityClock::from_dto(dto.rarity, load);
+        world.finds = rarity::finds_from(dto.finds, load);
         world.settings = PlaySettings::from_dto(dto.settings, load);
         world.stats = Stats::from_dto(dto.stats, load);
         world.upgrades = dto.upgrades;
@@ -1295,6 +1353,7 @@ fn work_dto(w: &Work, content: &Content) -> WorkDto {
         ql_at_least,
         done: w.done,
         upkeep: w.upkeep,
+        rare: w.rare.iter().map(|pick| pick_dto(pick, content)).collect(),
         step: w.step.map(|s| match s {
             ImproveStep::Tool(k) => StepDto {
                 kind: "tool".to_owned(),
@@ -1308,8 +1367,43 @@ fn work_dto(w: &Work, content: &Content) -> WorkDto {
     }
 }
 
-/// The work of `w`, or `None` when it can't resume: its action, target or
-/// step is gone, or its timer has no length (§4.4, invariant 4).
+/// Rare units picked, saved.
+fn pick_dto((what, count): &(Holding, u32), content: &Content) -> PickDto {
+    let count = *count;
+    match what {
+        Holding::Instance(id) => PickDto {
+            instance: Some(id.0),
+            count,
+            ..PickDto::default()
+        },
+        Holding::Stack(key) => PickDto {
+            instance: None,
+            item: content.items.names.name(key.item).to_owned(),
+            rarity: rarity_name(key.rarity).to_owned(),
+            tier: key.tier,
+            count,
+        },
+    }
+}
+
+/// The units of `p`, or `None` when what they were of is gone.
+fn pick_from(p: &PickDto, load: &mut Loader<'_>) -> Option<(Holding, u32)> {
+    let what = match p.instance {
+        Some(id) => {
+            let id = InstanceId(id);
+            Holding::Instance(load.instances.contains(&id).then_some(id)?)
+        }
+        None => Holding::Stack(StackKey {
+            item: load.item(&p.item)?,
+            rarity: rarity_of(&p.rarity)?,
+            tier: p.tier,
+        }),
+    };
+    Some((what, p.count))
+}
+
+/// The work of `w`, or `None` when it can't resume: its action, target,
+/// step or a rare thing picked for it is gone, or its timer has no length (§4.4, invariant 4).
 fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
     let action = load.action(&w.action)?;
     let target = match w.target {
@@ -1334,7 +1428,10 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
         (None, None) if w.due => Until::Due,
         (None, None) => Until::Forever,
     };
+    let rare = w.rare.iter().map(|p| pick_from(p, load));
+    let rare = rare.collect::<Option<Vec<_>>>()?;
     Some(Work {
+        rare,
         action,
         target,
         timer: w.timer.countdown(),
@@ -1442,6 +1539,8 @@ impl SavePart for Body {
                 item: id(meal.item),
                 ql: meal.ql.0,
                 left: TimerDto::of(meal.left),
+                rarity: (meal.rarity != Rarity::Common)
+                    .then(|| rarity_name(meal.rarity).to_owned()),
             }),
             auto_eat: self.auto_eat.iter().map(|&item| id(item)).collect(),
         }
@@ -1454,6 +1553,7 @@ impl SavePart for Body {
                 item: load.item(&meal.item)?,
                 ql: Ql(meal.ql).min(Ql::MAX),
                 left: meal.left.countdown(),
+                rarity: meal.rarity.and_then(|r| rarity_of(&r)).unwrap_or_default(),
             })
         });
         let auto_eat = dto.auto_eat.iter().filter_map(|id| load.item(id));
@@ -1547,6 +1647,17 @@ fn known<K: Ord, V>(
         .collect()
 }
 
+/// A thing found rare or better, saved.
+fn find_dto(f: &Find, content: &Content) -> FindDto {
+    FindDto {
+        item: content.items.names.name(f.item).to_owned(),
+        rarity: rarity_name(f.tier).to_owned(),
+        instance: f.instance.map(|i| i.0),
+        passed: f.passed,
+        at: f.at.0,
+    }
+}
+
 impl SavePart for AwayReport {
     type Dto = ReportDto;
 
@@ -1630,12 +1741,10 @@ impl SavePart for AwayReport {
             rests: self.rests,
             left: self.left_behind,
             rarities: self.rarities.to_vec(),
+            finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
             coins: self.coins,
-            veins: self
-                .veins
-                .iter()
-                .map(|(a, row)| (content.actions.names.name(*a).to_owned(), *row))
-                .collect(),
+            veins: self.veins.iter().map(|(a, v)| (action(*a), *v)).collect(),
+            no_room: self.no_room.iter().map(|a| action(*a)).collect(),
             caskets: self
                 .caskets
                 .iter()
@@ -1677,11 +1786,9 @@ impl SavePart for AwayReport {
                 report.skills.insert(id, (Pts(m.before), Pts(m.after)));
             }
         }
-        for (name, m) in dto.chars {
-            if let Some(id) = load.char(&name) {
-                report.chars.insert(id, (Pts(m.before), Pts(m.after)));
-            }
-        }
+        let chars = dto.chars.into_iter();
+        let chars = chars.map(|(name, m)| (name, (Pts(m.before), Pts(m.after))));
+        report.chars = known(chars, |name| load.char(name));
         let key = |c: &CountDto, load: &mut Loader<'_>| {
             Some(StackKey {
                 item: load.item(&c.item)?,
@@ -1707,11 +1814,8 @@ impl SavePart for AwayReport {
             .into_iter()
             .map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))))
             .collect();
-        for (name, at) in dto.ran_out {
-            if let Some(id) = load.item(&name) {
-                report.ran_out.insert(id, Steps(at));
-            }
-        }
+        let ran_out = dto.ran_out.into_iter().map(|(name, at)| (name, Steps(at)));
+        report.ran_out = known(ran_out, |name| load.item(name));
         let restored = dto.restored.into_iter();
         report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
         for (name, tag) in dto.cant_restore {
@@ -1726,6 +1830,7 @@ impl SavePart for AwayReport {
             }
         }
         report.veins = known(dto.veins, |name| load.action(name));
+        report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
         report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
         for (name, n) in dto.kills {
             if let Some(c) = load.creature(&name) {
@@ -1735,12 +1840,20 @@ impl SavePart for AwayReport {
         }
         let built = dto.built.iter().filter_map(|p| load.project(p));
         report.built = built.collect();
-        let loads = dto.loads.iter();
-        report.loads = loads
-            .filter_map(|(p, n)| Some((load.project(p)?, *n)))
-            .collect();
+        report.loads = known(dto.loads, |name| load.project(name));
         let went_out = dto.went_out.iter().filter_map(|p| load.project(p));
         report.went_out = went_out.collect();
+        for f in dto.finds {
+            if let (Some(item), Some(tier)) = (load.item(&f.item), rarity_of(&f.rarity)) {
+                report.finds.push(Find {
+                    tier,
+                    item,
+                    instance: f.instance.map(InstanceId),
+                    passed: f.passed,
+                    at: Steps(f.at),
+                });
+            }
+        }
         for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
             *have = n;
         }
@@ -1819,6 +1932,7 @@ mod tests {
             done: 3,
             step: Some(ImproveStep::Material(TagId(0))),
             upkeep: 40,
+            rare: vec![(Holding::Stack(StackKey::common(ItemId(0))), 2)],
         };
         let resting = Fight {
             between: timer,

@@ -14,7 +14,7 @@ use rules::kitchen::{KitchenCmd, Vessel};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Pts, Ql};
-use rules::veins::Vein;
+use rules::veins::{Vein, VeinEvent};
 use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, VecSink, save, work};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
@@ -303,6 +303,7 @@ fn ore_with_no_room_is_left_and_the_rock_goes_on_while_it_can() {
             fill(&mut sim);
         }
         let events = pass(&mut sim, 600);
+        assert!(events.contains(&Event::Vein(VeinEvent::NoRoom { action: tin })));
         assert_eq!(working(&sim), "face", "{search}");
         assert!(stops(&events).is_empty(), "{events:?}");
     }

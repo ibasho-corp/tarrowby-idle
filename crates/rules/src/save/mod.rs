@@ -48,7 +48,10 @@ use crate::state::World;
 /// The save format's version: it rises when a saved shape or meaning
 /// changes, including `ORDER` and the draw counts. A new field with
 /// `#[serde(default)]` that means "nothing yet" does not raise it.
-pub const SAVE_VERSION: u32 = 1;
+///
+/// Version 2 is version 1 with more in it: builds of version 1 would drop
+/// what they don't know, so they are to refuse it.
+pub const SAVE_VERSION: u32 = 2;
 
 /// A save, as its text holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,9 +123,10 @@ impl SaveFile {
             return Ok((file, false));
         }
         let value: Value = ron::from_str(text).map_err(|e| unreadable(&e))?;
-        let file = migrate(version, value)?
+        let mut file: SaveFile = migrate(version, value)?
             .into_rust()
             .map_err(|e| SaveError::Unreadable(e.to_string()))?;
+        file.version = SAVE_VERSION;
         Ok((file, true))
     }
 
@@ -244,7 +248,12 @@ pub fn from_text_made(
     let mut load = Loader::new(&content);
     load.orphans = kept;
     load.notes.edited = edited;
-    let world = World::from_dto(file.world, &mut load);
+    let mut world = World::from_dto(file.world, &mut load);
+    if migrated {
+        // The bank opened smaller in the first demos.
+        let slots = content.tuning.start.bank_slots;
+        world.bank.slots = world.bank.slots.max(slots);
+    }
     let Loader {
         mut notes, orphans, ..
     } = load;

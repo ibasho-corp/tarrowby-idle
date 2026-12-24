@@ -76,8 +76,11 @@ pub struct World {
     pub body: body::Body,
     /// Timed buffs and Rested.
     pub buffs: buffs::Buffs,
-    /// The spark clock.
+    /// Until the next lucky moment.
     pub rarity: rarity::RarityClock,
+    /// What was ever found rare or better.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub finds: rarity::Finds,
     /// Stations and assemblies.
     pub projects: projects::Projects,
     /// Plots.
@@ -182,6 +185,7 @@ impl World {
             body: body::Body::default(),
             buffs: buffs::Buffs::default(),
             rarity: rarity::RarityClock::default(),
+            finds: rarity::Finds::new(),
             projects: projects::Projects::default(),
             farm: farm::Farm::default(),
             ranch: ranch::Ranch::default(),

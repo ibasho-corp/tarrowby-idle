@@ -58,6 +58,12 @@ impl StackKey {
             tier: 0,
         }
     }
+
+    /// Whether it is of the common rarity.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.rarity == Rarity::Common
+    }
 }
 
 /// An item's rarity.
@@ -507,7 +513,19 @@ impl Bank {
         units
     }
 
-    /// Whether the bank owns any unit or instance of `item`.
+    /// How many plain units or instances of `item` the bank holds: what work,
+    /// meals and upkeep may take. Rare ones are used only when the player
+    /// says so.
+    #[must_use]
+    pub fn plain(&self, item: ItemId) -> u64 {
+        let stacks = self.stacks_of(item).filter(|(key, _)| key.is_plain());
+        let units: u64 = stacks.map(|(_, s)| s.count).sum();
+        let singles = self.instances.values();
+        let singles = singles.filter(|i| i.item == item && i.rarity == Rarity::Common);
+        units.saturating_add(singles.count() as u64)
+    }
+
+    /// Whether the bank owns any unit or instance of `item`, rare ones too.
     #[must_use]
     pub fn owns(&self, item: ItemId) -> bool {
         self.stacks
@@ -516,7 +534,7 @@ impl Bank {
             || self.instances.values().any(|i| i.item == item)
     }
 
-    /// The stack an input of `count` units of `item` takes from: the
+    /// The plain stack an input of `count` units of `item` takes from: the
     /// highest quality at or above `min_ql` holding `count`, then
     /// the lowest key.
     #[must_use]
@@ -537,7 +555,7 @@ impl Bank {
         self.choose(asks, pick, |key| key.item == item)
     }
 
-    /// The stack an input of `count` units with `tag` takes from: the
+    /// The plain stack an input of `count` units with `tag` takes from: the
     /// `pinned` stack when it qualifies, else the highest quality of the units
     /// it would take, then the lowest `ItemId` (then the lowest key).
     #[must_use]
@@ -566,6 +584,7 @@ impl Bank {
     ) -> Option<(StackKey, Pick)> {
         let tagged = |key: &StackKey| content.items.get(key.item).tags.contains(&tag);
         if let Some(pin) = pinned
+            && pin.is_plain()
             && tagged(&pin)
             && let Some((_, way)) = self.stack(pin).and_then(|s| s.offers(asks, pick))
         {
@@ -574,14 +593,14 @@ impl Bank {
         self.choose(asks, pick, tagged)
     }
 
-    /// The stack a gathering's input of `count` units with `tag` takes from,
+    /// The plain stack a gathering's input of `count` units with `tag` takes from,
     /// whose quality changes nothing it brings: the item worth least, then
     /// its lowest quality, then the lowest key. Its units go the worst first
     /// ([`Pick::Worst`]).
     #[must_use]
     pub fn pick_plainest(&self, content: &Content, tag: TagId, count: u64) -> Option<StackKey> {
         let held = self.stacks.iter();
-        held.filter(|(_, s)| s.count >= count && !s.locked)
+        held.filter(|(key, s)| key.is_plain() && s.count >= count && !s.locked)
             .filter(|(key, _)| content.items.get(key.item).tags.contains(&tag))
             .min_by_key(|(key, s)| {
                 let ql = s.peek(count, Pick::Worst);
@@ -598,7 +617,7 @@ impl Bank {
         stack.unwrap_or(Ql::ZERO)
     }
 
-    /// Of the stacks `wanted` keeps that offer what an input `asks` for, the
+    /// Of the plain stacks `wanted` keeps that offer what an input `asks` for, the
     /// highest quality of those units (the lowest, with the worst first), then
     /// the lowest key (whose first part is the item).
     fn choose(
@@ -608,7 +627,11 @@ impl Bank {
         wanted: impl Fn(&StackKey) -> bool,
     ) -> Option<(StackKey, Pick)> {
         let mut found: Option<(StackKey, Pick, Ql)> = None;
-        for (key, stack) in self.stacks.iter().filter(|(key, _)| wanted(key)) {
+        for (key, stack) in self
+            .stacks
+            .iter()
+            .filter(|(key, _)| key.is_plain() && wanted(key))
+        {
             let Some((ql, way)) = stack.offers(asks, pick) else {
                 continue;
             };
@@ -727,10 +750,19 @@ mod tests {
             ..Bank::default()
         };
         let common = bank.put(ItemId(0), Rarity::Common, 5, Ql(200_000));
-        let rare = bank.put(ItemId(0), Rarity::Rare, 1, Ql(500_000));
-        assert_eq!(bank.pick_item(ItemId(0), 1, None), Some(rare));
+        bank.put(ItemId(0), Rarity::Rare, 9, Ql(500_000));
+        bank.splits.insert(ItemId(0), Ql(100_000));
+        let low = bank.put(ItemId(0), Rarity::Common, 9, Ql(90_000));
+        assert_eq!(low.tier, 1);
+        assert_eq!(bank.plain(ItemId(0)), 14);
+        assert_eq!(
+            bank.pick_item(ItemId(0), 1, None),
+            Some(common),
+            "never the rare"
+        );
         assert_eq!(bank.pick_item(ItemId(0), 2, None), Some(common));
-        assert_eq!(bank.pick_item(ItemId(0), 6, None), None);
+        assert_eq!(bank.pick_item(ItemId(0), 6, None), Some(low));
+        assert_eq!(bank.pick_item(ItemId(0), 10, None), None);
         assert_eq!(bank.pick_item(ItemId(0), 2, Some(Ql(300_000))), None);
         assert_eq!(bank.pick_item(ItemId(1), 1, None), None);
     }

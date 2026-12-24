@@ -753,6 +753,7 @@ fn an_upgrade_is_no_errand_unless_it_only_restores() {
             done: 0,
             step: None,
             upkeep: 0,
+            rare: Vec::new(),
         };
         work::errand(&sim.world, &work)
     };

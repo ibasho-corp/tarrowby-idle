@@ -119,10 +119,9 @@ Our name for Wurm's affinities.
 
 - Every new game starts with **one permanent Talent** (+10%) in a random
   skill (Wurm gives each character one).
-- While a **Spark** is open (`quality.md` §7), every successful attempt also
-  has a small chance to grant a permanent Talent in that skill: **1 in 500**,
-  then 1 in 1,000 with one Talent, 1 in 1,500 with two, and so on (Wurmpedia's
-  odds). Up to **5 per skill** (+50%). Expect one every few weeks.
+- A success in a **lucky moment** (`quality.md` §7) may also grant a permanent
+  Talent in that skill; the odds are to set with the ticket that builds it. Up to
+  **5 per skill** (+50%).
 
 ## 5. Recipes and the Kitchen
 

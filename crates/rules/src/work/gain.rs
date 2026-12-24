@@ -53,10 +53,22 @@ pub struct Basis {
 }
 
 /// The gain of one attempt on `basis` at `chance`, a success or not, with
-/// the extra multipliers `mods` (the meal and Rested): one product, one
-/// floor, then capped at `gain_cap`.
+/// the extra multipliers `mods` (the meal and Rested): [`uncapped`], then
+/// capped at `gain_cap`.
 #[must_use]
 pub fn per_attempt(
+    core: &CoreTuning,
+    basis: &Basis,
+    chance: Chance,
+    success: bool,
+    mods: &[Mult],
+) -> Pts {
+    uncapped(core, basis, chance, success, mods).min(core.gain_cap)
+}
+
+/// [`per_attempt`] past the cap: one product, one floor.
+#[must_use]
+pub fn uncapped(
     core: &CoreTuning,
     basis: &Basis,
     chance: Chance,
@@ -74,7 +86,7 @@ pub fn per_attempt(
     // One floor: flooring the exact product, then dividing by a whole
     // number, is the floor of the whole quotient.
     let gain = apply_mults(x, &mults) / BASE_STEPS;
-    Pts(u32::try_from(gain).unwrap_or(u32::MAX)).min(core.gain_cap)
+    Pts(u32::try_from(gain).unwrap_or(u32::MAX))
 }
 
 /// The gain-rating pips of an attempt, 1 to 5: `chance_factor x

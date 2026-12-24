@@ -41,6 +41,8 @@ pub enum CheatCmd {
     /// A seasoned fighter: every skill at 78 or more, 300 kills of every
     /// creature, the first great beast beaten and the second hurt.
     Hunter,
+    /// Makes the job under way the lucky one: it works and gives this tier.
+    Lucky(Rarity),
     /// Puts `count` of `item` in the bank as they are described: their
     /// rarity and, for instances, the best they were, which no grant gives.
     Stock {
@@ -167,6 +169,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             sim.world.buffs.rest(steps);
             Ok(())
         }
+        CheatCmd::Lucky(tier) => crate::rarity::force(sim, tier),
         CheatCmd::Stock {
             item,
             rarity,

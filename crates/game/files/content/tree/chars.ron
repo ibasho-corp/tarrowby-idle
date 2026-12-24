@@ -15,5 +15,5 @@
         (target: Speed(All), op: Pct("-0.2%")), (target: SwingSpeed, op: Pct("-0.3%")),
     ]),
     (id: "resolve", group: "spirit", start: "10", base: "10", per_point: []),
-    (id: "attunement", group: "spirit", start: "10", base: "10", per_point: [(target: FavorMax, op: Pct("1%"))]),
+    (id: "attunement", group: "spirit", start: "10", base: "10", per_point: [(target: RarityGap, op: Pct("-0.37%")), (target: FavorMax, op: Pct("1%"))]),
 ])

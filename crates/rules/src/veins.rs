@@ -25,7 +25,8 @@
 //! An ore is mined only from its vein: each success takes one from it, or two
 //! ([`second`]). Unless the player says no, a vein found is mined at once, as an
 //! errand (`Until::Due`) that goes back to the rock when the vein is empty. Of
-//! several open, the hardest ore the bank has room for goes first.
+//! several open, the hardest ore the bank has room for goes first; one passed
+//! over for want of room is told once ([`VeinEvent::NoRoom`]).
 //! An ore never found yet may turn up while a vein is mined, as at the rock: a
 //! new ore doesn't wait for an old vein to run out.
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
@@ -84,6 +85,8 @@ pub struct Veins {
     pub leave: bool,
     /// The ores the player doesn't look for.
     pub skip: BTreeSet<ActionId>,
+    /// The ores with an open vein passed over for want of room, told already.
+    pub full: BTreeSet<ActionId>,
     /// What digging turned up, and the trail followed.
     pub caskets: Caskets,
 }
@@ -132,6 +135,11 @@ pub enum VeinEvent {
         done: u32,
         /// Of how many.
         of: u32,
+    },
+    /// A vein is left alone: the bank has no room for its ore.
+    NoRoom {
+        /// The action that mines it.
+        action: ActionId,
     },
 }
 
@@ -366,6 +374,16 @@ pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Vec<ActionId> {
     ores
 }
 
+/// The vein of `action` is mined now, or passed over for want of `room`, which
+/// is told the first time.
+pub(crate) fn passed(world: &mut World, action: ActionId, room: bool, sink: &mut dyn Sink) {
+    if room {
+        world.veins.full.remove(&action);
+    } else if world.veins.full.insert(action) {
+        sink.push(Event::Vein(VeinEvent::NoRoom { action }));
+    }
+}
+
 /// The rock face that work of `action` is at: its own, that of the vein it
 /// mines, or that of the vein it looks for.
 pub(crate) fn face(content: &Content, action: ActionId) -> Option<ActionId> {
@@ -394,6 +412,7 @@ pub(crate) fn taken(world: &mut World, action: ActionId, n: u32, sink: &mut dyn 
     sink.push(Event::Vein(VeinEvent::Taken { action, count }));
     if dry {
         world.veins.open.remove(&action);
+        world.veins.full.remove(&action);
         sink.push(Event::Vein(VeinEvent::Dry { action }));
     }
 }
@@ -458,6 +477,9 @@ pub struct VeinsDto {
     /// The ores not looked for.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub skip: BTreeSet<String>,
+    /// The ores passed over for want of room, told already.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub full: BTreeSet<String>,
     /// Caskets and the trail.
     #[serde(skip_serializing_if = "CasketsDto::is_none")]
     pub caskets: CasketsDto,
@@ -482,6 +504,7 @@ impl SavePart for Veins {
             turns: self.turns,
             leave: self.leave,
             skip: self.skip.iter().map(name).collect(),
+            full: self.full.iter().map(name).collect(),
             caskets: self.caskets.to_dto(content),
         }
     }
@@ -517,6 +540,7 @@ impl SavePart for Veins {
         }
         // An ore that is gone is not looked for in any case.
         veins.skip = dto.skip.iter().filter_map(|n| load.action(n)).collect();
+        veins.full = dto.full.iter().filter_map(|n| load.action(n)).collect();
         veins.caskets = Caskets::from_dto(dto.caskets, load);
         veins
     }

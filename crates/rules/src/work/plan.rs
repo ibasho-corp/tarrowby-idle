@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::bank_cmd;
 use crate::body;
+use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
@@ -17,6 +18,8 @@ use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::loot;
 use crate::mods::{self, Target};
 use crate::projects;
+use crate::rarity;
+use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Pick, Rarity, StackKey, Until};
@@ -80,6 +83,8 @@ pub struct Plan {
     pub target: Ql,
     /// The shares of `target` a success's quality falls between.
     pub spread: (Mult, Mult),
+    /// The quality a rare tool adds to that.
+    pub more_ql: Ql,
     /// The chance a success brings double: what it gathers, or a stack it
     /// makes (`Target::Double`).
     pub double: Chance,
@@ -89,6 +94,8 @@ pub struct Plan {
     pub vein: Option<Vein>,
     /// In the grove, what this attempt does.
     pub grove: Option<grove::Due>,
+    /// What the rare units picked for it do.
+    pub rare: Help,
     /// What a success and a failure gain without the tool's help: the
     /// parent, characteristics and tool skill take their shares of it.
     pub pre_tool: (Pts, Pts),
@@ -119,6 +126,14 @@ pub enum Source {
     Instances(Vec<InstanceId>),
 }
 
+impl Plan {
+    /// The quality a success makes, from the completion's raw draw `x`.
+    #[must_use]
+    pub fn made(&self, x: u32) -> Ql {
+        quality::roll(self.target, self.spread, x).add_capped(self.more_ql)
+    }
+}
+
 impl Sim {
     /// The plan of one attempt of `action` now (`target` for the actions
     /// that work on an item). Refuses an id this content doesn't have
@@ -135,6 +150,21 @@ impl Sim {
         action: ActionId,
         target: Option<InstanceId>,
         until: Until,
+    ) -> Result<Plan, Refusal> {
+        self.plan_job((action, target, until), &[])
+    }
+
+    /// [`plan`](Self::plan) of a job that takes the rare units `rare` first
+    /// and fills up with plain ones.
+    pub fn plan_with(&self, action: ActionId, rare: &[(Holding, u32)]) -> Result<Plan, Refusal> {
+        self.plan_job((action, None, Until::Due), rare)
+    }
+
+    /// Every plan there is.
+    pub(crate) fn plan_job(
+        &self,
+        (action, target, until): (ActionId, Option<InstanceId>, Until),
+        rare: &[(Holding, u32)],
     ) -> Result<Plan, Refusal> {
         if action.0 >= self.content.actions.len() {
             return Err(Refusal::Unknown);
@@ -191,7 +221,8 @@ impl Sim {
         // The tool in hand and the item worked on are never used up.
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
         let work = (action, def, inputs);
-        let takes = take_inputs(self, work, &kept, &mut bank, &mut missing);
+        let takes = take_inputs(self, work, (&kept, rare), &mut bank, &mut missing);
+        let help = pass::help(content, &world.bank, def, rare);
 
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
         let burns = def.kind == ActionKind::Burn;
@@ -201,15 +232,18 @@ impl Sim {
             Pace::Tool(tool_ql)
         };
         let plan = attempt(self, action, hand, def.difficulty, pace);
+        let average = weighted(&takes).map(|q| q.add_capped(help.ql));
         let aim = match vein {
             Some(v) => core.ql_from_skill.at(i64::from(plan.eff.0)).min(v.cap),
-            None => quality::target(core, def, plan.eff, weighted(&takes), tool_ql),
+            None => quality::target(core, def, plan.eff, average, tool_ql),
         };
         let second = vein.map_or(0, |_| veins::second(content, world).0);
         let most = Chance::ONE.0 / 2;
         let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
-        let ql = quality::range(aim, spread);
+        let (lo, hi) = quality::range(aim, spread);
+        let more = plan.more_ql;
+        let ql = (lo.add_capped(more), hi.add_capped(more));
         if !has_room(content, &world.bank, &takes, def, ql) {
             missing.push(Refusal::BankFull);
         }
@@ -234,6 +268,7 @@ impl Sim {
             spread,
             double,
             vein,
+            rare: help,
             ..plan
         })
     }
@@ -279,15 +314,15 @@ pub(crate) fn attempt(
     let chance = check::fed(content, world, def, unfed);
     let pre_margin = check::margin(parts.pre_tool(), difficulty);
     let pre_chance = check::chance_of(content, world, def, pre_margin);
+    // A rare tool's help is a factor of its own, beside the lasting bonuses.
+    let tier = hand.map(|t| rarity::gives::tier_of(&world.bank, t.instance));
+    let (rare_speed, more_ql) = rarity::gives::tool(content, tier.unwrap_or_default());
     let steps = match pace {
         Pace::Tool(ql) => {
             let quick = tools::quickness(content, world, def);
-            mods::faster(
-                content,
-                world,
-                def,
-                tools::steps(core, def, eff, ql, fam, quick),
-            )
+            let steps = tools::steps(core, def, eff, ql, fam, quick);
+            let steps = mods::faster(content, world, def, steps);
+            mods::quicker(steps, (-i64::from(rare_speed.0), 0))
         }
         Pace::Fixed(steps) => steps.max(1),
     };
@@ -326,6 +361,7 @@ pub(crate) fn attempt(
         familiarity: fam,
         target: Ql::ZERO,
         spread: (Mult::ZERO, Mult::ZERO),
+        more_ql,
         double: match def.kind {
             ActionKind::Gather | ActionKind::Make => mods::again(
                 content,
@@ -346,6 +382,7 @@ pub(crate) fn attempt(
         },
         vein: None,
         grove: None,
+        rare: Help::default(),
         pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }
@@ -379,24 +416,45 @@ pub(crate) fn lacking_in(lacking: Refusal, pick: Pick) -> Refusal {
 /// units the player picked for it first (`PlaySettings::pick`): an item input the
 /// highest quality stack holding enough (or the best instances, for an
 /// item that doesn't stack), a tag input the pinned stack while it
-/// qualifies, else the highest quality (for gathering, praying and casting, the plainest). A missing input goes to `missing`
+/// qualifies, else the highest quality (for gathering, praying and casting, the plainest).
+/// The `rare` units the player picked go in first, each a take of its own. A missing input goes to `missing`
 /// (once each).
 fn take_inputs(
     sim: &Sim,
     (action, def, inputs): (ActionId, &ActionDef, &[Input]),
-    kept: &[InstanceId],
+    (kept, rare): (&[InstanceId], &[(Holding, u32)]),
     bank: &mut Bank,
     missing: &mut Vec<Refusal>,
 ) -> Vec<Take> {
     let mut takes = Vec::with_capacity(inputs.len());
     let pick = sim.world.settings.pick(action);
-    for input in inputs {
+    let places = if rare.is_empty() {
+        Vec::new()
+    } else if let Some(places) = pass::places(&sim.content, bank, def, rare) {
+        places
+    } else {
+        missing.push(Refusal::Rule(pass::REFUSED_NO_PLACE));
+        return takes;
+    };
+    for (at, input) in inputs.iter().enumerate() {
+        let picks = places.get(at).map_or(&[][..], |p| p);
+        let mut short = false;
+        for take in picks.iter().map(|&(what, n)| of_rare(bank, what, n)) {
+            match take {
+                Some(take) => takes.push(take),
+                None => short = true,
+            }
+        }
+        if short {
+            missing.push(Refusal::Rule(pass::REFUSED_NO_PLACE));
+        }
+        let had: u32 = picks.iter().map(|(_, n)| *n).sum();
+        let (Input::Item { count, .. } | Input::Tag { count, .. }) = *input;
+        let Some(count) = count.checked_sub(had).filter(|n| *n > 0) else {
+            continue;
+        };
         let (picked, lacking) = match *input {
-            Input::Item {
-                item,
-                count,
-                min_ql,
-            } => {
+            Input::Item { item, min_ql, .. } => {
                 let picked = if sim.content.items.get(item).stack {
                     let asks = (u64::from(count), min_ql);
                     let found = bank.pick_item_as(item, asks, pick);
@@ -407,14 +465,14 @@ fn take_inputs(
                 };
                 (picked, Refusal::NoInputs(item))
             }
-            Input::Tag { tag, count, min_ql } => {
+            Input::Tag { tag, min_ql, .. } => {
                 let pin = sim.world.settings.pin(action, tag);
                 // The quality of bait or of a candle at a prayer changes little:
                 // the plainest goes first.
                 let kind = def.kind;
                 let plain = matches!(
                     kind,
-                    ActionKind::Gather | ActionKind::Pray | ActionKind::Enchant | ActionKind::Burn
+                    ActionKind::Gather | ActionKind::Pray | ActionKind::Enchant
                 );
                 let plain = plain && pin.is_none() && min_ql.is_none();
                 let found = if plain {
@@ -460,6 +518,30 @@ fn take_inputs(
     takes
 }
 
+/// Takes `count` units of the rare `what` out of `bank`, if it holds them.
+fn of_rare(bank: &mut Bank, what: Holding, count: u32) -> Option<Take> {
+    match what {
+        Holding::Stack(key) => {
+            if bank.count(key) < u64::from(count) {
+                return None;
+            }
+            let take = of_stack(bank, key, count, Pick::Best);
+            bank.take(key, u64::from(count));
+            Some(take)
+        }
+        Holding::Instance(id) => {
+            let one = bank.instances.remove(&id)?;
+            Some(Take {
+                item: one.item,
+                from: Source::Instances(vec![id]),
+                count: 1,
+                ql: one.ql,
+                pick: Pick::Best,
+            })
+        }
+    }
+}
+
 /// `count` units of the stack of `key`, which holds them, as `pick` takes
 /// them.
 pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, pick: Pick) -> Take {
@@ -475,7 +557,7 @@ pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, pick: Pick) -> Ta
 
 /// The `count` instances of `item` in `bank` at or above `min_ql` that `pick`
 /// takes first: by quality, then the lowest `InstanceId`. Never one that is
-/// `kept`, locked, worn or worked on.
+/// `kept`, locked, worn or worked on, and never a rare one.
 fn instances_of(
     sim: &Sim,
     (bank, kept): (&Bank, &[InstanceId]),
@@ -490,6 +572,7 @@ fn instances_of(
     let held = bank.instances.iter();
     let mut free: Vec<(Ql, InstanceId)> = held
         .filter(|(id, i)| i.item == item && !i.locked && may(i.ql) && !kept.contains(id))
+        .filter(|(_, i)| i.rarity == Rarity::Common)
         .filter(|(id, _)| !bank_cmd::in_use(&sim.world, **id))
         .map(|(id, i)| (i.ql, *id))
         .collect();

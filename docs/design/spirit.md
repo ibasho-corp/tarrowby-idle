@@ -151,7 +151,7 @@ At **Meditation 15** you may choose one of five paths (ours):
 | **The Mountain** | strength | Might, carry, mining and felling | Stone-footed, Hauler, Bulwark ... Mountain-heart |
 | **Stillwater** | care | healing, Nourishment, crops and animals | Mender, Tender, Shepherd ... Still Pool |
 | **Embers** | fury | combat damage and swing speed | Spark-eyed, Brand, Pyre ... Ember-lord |
-| **The Moth** | strangeness | random boons, more Sparks, odd Talents | Wanderer, Dreamer, Lamp-chaser ... the Unmoored |
+| **The Moth** | strangeness | random boons, more lucky moments, odd Talents | Wanderer, Dreamer, Lamp-chaser ... the Unmoored |
 
 **Levels** (12, against Wurm's 15). Each needs a Meditation minimum and a
 wait in **simulated real time** since the last level [tune]:
@@ -175,7 +175,7 @@ About **78 days** from the first level to the last (Wurm's ladder takes about
   - Mountain 6, *Second Wind*: the next 10 minutes of work go 10% faster (daily) [tune].
   - Stillwater 6, *Tend*: heal 50 wounds, usable in a fight (hourly).
   - Embers 6, *Flare*: +30% damage for 30 s (hourly).
-  - Moth 9, *Flutter*: open a Spark now (weekly).
+  - Moth 9, *Flutter*: the job under way is a lucky one (weekly).
 - **Leaving a path** loses its levels and waits **3 game days** before
   joining another (Wurm: 24 hours). Meditation skill is kept.
 

@@ -40,12 +40,14 @@
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use shuyi_core::TurnRules;
 
 use crate::bank_cmd::{self, BankCmd};
+use crate::buffs;
 use crate::combat::{self, CombatEvent, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
@@ -64,14 +66,16 @@ use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::medicine::{self, MedicineEvent};
 use crate::projects::{self, ProjectCmd, ProjectEvent};
+use crate::rarity::{self, How};
 use crate::refusal::Refusal;
 use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
-use crate::state::{Activity, ImproveStep, Until};
+use crate::state::{Activity, ImproveStep, Rarity, Until};
 use crate::units::{Chance, Coins, Pts, Ql, Steps};
 use crate::veins;
 use crate::wardrobe;
+use crate::work;
 
 /// How often a bot at the screen looks up.
 const LOOK: u64 = Steps::secs(30).0;
@@ -221,7 +225,8 @@ pub struct Report {
     /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `area.<id>`,
     /// `corpse`, `settled`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
-    /// `learned.<action>`, `built.<project>`, `burnt` (a load done).
+    /// `learned.<action>`, `built.<project>`, `burnt` (a load done), `rare`,
+    /// `masterwork`, `fabled`.
     pub firsts: BTreeMap<String, Beat>,
     /// The new things in order: an action opened, an item first got, a
     /// creature first killed, a skill's tens, a tool's quality.
@@ -237,6 +242,17 @@ pub struct Report {
     pub stops: BTreeMap<&'static str, u32>,
     /// The world at each window's end.
     pub checkpoints: Vec<Checkpoint>,
+    /// What its lucky moments came to.
+    pub luck: Luck,
+}
+
+/// What a bot's lucky moments came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Luck {
+    /// Rare, Masterwork and Fabled things found.
+    pub found: [u32; 3],
+    /// Moments lost to a failure.
+    pub lost: u32,
 }
 
 impl Report {
@@ -466,6 +482,20 @@ impl Sink for Log {
                     false,
                 );
             }
+            Event::Rarity {
+                tier,
+                how: How::Luck,
+                ..
+            } => {
+                if let Some(at) = rarity::place(tier) {
+                    self.report.luck.found[at] += 1;
+                }
+                self.mark(
+                    ["", "rare", "masterwork", "fabled"][tier as usize].to_owned(),
+                    true,
+                );
+            }
+            Event::LuckLost { .. } => self.report.luck.lost += 1,
             Event::Stopped { why } => {
                 let why = match why {
                     StopReason::UntilMet => return,
@@ -558,6 +588,12 @@ impl Bot {
     /// `steps` at the screen.
     fn visit(&mut self, mut steps: u64) {
         self.log.live = true;
+        // The night's work is over.
+        let night =
+            matches!(&self.sim.world.activity, Activity::Working(w) if w.until == Until::Forever);
+        if night && !matches!(self.style, Style::Focused(_)) {
+            let _ = self.sim.apply_to(&Command::Stop, &mut self.log);
+        }
         while steps > 0 && !self.over() {
             let look = steps.min(LOOK);
             self.see_to_home(false);
@@ -569,7 +605,9 @@ impl Bot {
         }
     }
 
-    /// `steps` away: a long job, then as much of it as the cap credits.
+    /// `steps` away: a round of the grove, then a long job, for one who trains a
+    /// skill that skill's, for a fighter a fight, for the rest work that can't
+    /// run out ([`Bot::night`]); then as much of it as the cap credits.
     fn leave(&mut self, steps: u64) {
         if self.over() {
             return;
@@ -577,7 +615,24 @@ impl Bot {
         let credited = steps.min(Steps::secs(crate::away::cap_seconds(&self.sim)).0);
         self.see_to_home(true);
         if !matches!(self.sim.world.activity, Activity::Dead { .. }) {
-            self.pick(credited, u64::MAX);
+            let grows = !matches!(self.style, Style::Focused(_) | Style::Fighter);
+            match self.night().filter(|_| grows) {
+                Some(night) => {
+                    let _ = self.sim.apply_to(&night, &mut self.log);
+                    // The grove first: an errand goes back to the night's work.
+                    for _ in 0..=grove::PLACES_MOST {
+                        let Some(step) = self.grove() else {
+                            break;
+                        };
+                        let round = matches!(step, Command::Start { .. });
+                        if self.sim.apply_to(&step, &mut self.log).is_err() || round {
+                            break;
+                        }
+                    }
+                    self.since = self.sim.world.now;
+                }
+                None => self.pick(credited, u64::MAX),
+            }
         }
         self.log.live = false;
         self.pass(credited);
@@ -585,6 +640,25 @@ impl Bot {
             self.log.now.wall = self.log.now.wall.plus(steps - credited);
             self.check_windows();
         }
+    }
+
+    /// Work that uses nothing up and goes on for ever, of the lowest skill that
+    /// has some: the hardest of it.
+    fn night(&self) -> Option<Command> {
+        let content = &self.sim.content;
+        let endless = content.actions.iter().filter(|(_, d)| {
+            d.kind == ActionKind::Gather && d.inputs.is_empty() && d.vein.is_none()
+        });
+        let open =
+            endless.filter(|&(a, _)| work::startable(&self.sim, a, None, Until::Forever).is_ok());
+        let (_, _, action) = open
+            .map(|(a, d)| (self.sim.world.skill(d.skill), Reverse(d.difficulty), a))
+            .min()?;
+        Some(Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        })
     }
 
     /// Loads what is free and lights what is cold ([`Bot::tend`]); it takes no
@@ -651,15 +725,21 @@ impl Bot {
         self.run(grades.min()?.1, u64::MAX, job, depth + 1)
     }
 
-    /// The step towards the easiest station or project open and not built.
+    /// The step towards the easiest station or project not built: one open, else
+    /// one a level is missing for, which it trains.
     fn raise(&self, job: Job) -> Option<Command> {
         let content = &self.sim.content;
-        let builds = content.actions.iter().filter(|(a, d)| {
+        let builds = content.actions.iter().filter(|(_, d)| {
             let open = |p| {
                 let built = self.sim.world.projects.built.contains_key(&p);
                 !built && projects::barred(content, &self.sim.world, p).is_none()
             };
-            self.sim.unlocked(*a) && d.project.is_some_and(open)
+            let trains = match self.sim.first_unmet(&d.requires) {
+                Some(Req::Skill(skill, _)) => content.actions_of_skill.contains_key(skill),
+                Some(_) => false,
+                None => true,
+            };
+            trains && d.project.is_some_and(open)
         });
         let mut builds: Vec<_> = builds.map(|(a, d)| (d.difficulty, a)).collect();
         builds.sort_unstable();
@@ -742,7 +822,7 @@ impl Bot {
         let (content, world) = (&self.sim.content, &self.sim.world);
         let price = |id: &InstanceId| {
             let held = world.bank.instances.get(id);
-            held.map(|i| bank_cmd::sale_value(content, i.item, i.ql, 1))
+            held.map(|i| rarity::worth(content, i.item, i.rarity, i.ql, 1))
         };
         let better = world.bank.instances.iter().find(|(id, i)| {
             let def = content.items.get(i.item);
@@ -825,6 +905,9 @@ impl Bot {
             by_item.entry(i.item).or_default().push((i.best, *id));
         }
         let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
+        if let Some(what) = self.spare_rare() {
+            return Some(sale(what, u64::MAX));
+        }
         for owned in by_item.values_mut() {
             owned.sort_unstable();
             if owned.len() > 2 {
@@ -842,6 +925,32 @@ impl Bot {
                 let (key, stack) = held.max_by_key(|(_, s)| s.count)?;
                 Some(sale(Holding::Stack(*key), stack.count))
             })
+    }
+
+    /// A rare thing the bot has no use for: every one but what it works,
+    /// fights and sleeps with.
+    fn spare_rare(&self) -> Option<Holding> {
+        let (content, world) = (&self.sim.content, &self.sim.world);
+        let bank = &world.bank;
+        let mut stacks = bank.stacks.iter();
+        let stack = stacks.find(|(key, s)| !key.is_plain() && !s.locked && s.count > 0);
+        if let Some((key, _)) = stack {
+            return Some(Holding::Stack(*key));
+        }
+        let armed = gear::fights_with(content, world);
+        let bed = buffs::bed(content, world).map(|(id, _)| id);
+        let used = |id: InstanceId, item: ItemId| {
+            let tool = content.items.get(item).tool.as_ref();
+            let best = tool.and_then(|t| gear::best_tool(content, bank, t.kind));
+            best.is_some_and(|(best, _)| best == id)
+                || armed.contains(&id)
+                || bed == Some(id)
+                || bank_cmd::in_use(world, id)
+        };
+        let rare = bank.instances.iter();
+        let mut rare = rare.filter(|(_, i)| i.rarity > Rarity::Common && !i.locked);
+        let spare = rare.find(|(id, i)| !used(**id, i.item));
+        spare.map(|(id, _)| Holding::Instance(*id))
     }
 
     /// The first offer `wanted` that the bot can pay for.
@@ -876,7 +985,7 @@ impl Bot {
             })
         };
         let stacks = self.sim.world.bank.stacks.iter();
-        let stacks = stacks.filter(|(key, s)| key.item != item && !s.locked);
+        let stacks = stacks.filter(|(key, s)| key.item != item && !s.locked && key.is_plain());
         let worth = stacks.map(|(key, s)| {
             let worth = bank_cmd::sale_value(content, key.item, s.ql(), s.count);
             (!taken(key.item), worth, *key, s.count)
@@ -1105,7 +1214,7 @@ impl Bot {
         let mut actions = self.sim.content.actions.iter();
         let found = actions.find(|&(a, _)| {
             !self.sim.world.familiarity.contains_key(&a)
-                && crate::work::startable(&self.sim, a, None, Until::Forever).is_ok()
+                && work::startable(&self.sim, a, None, Until::Forever).is_ok()
         });
         found.map(|(a, _)| a)
     }
@@ -1171,7 +1280,8 @@ impl Bot {
         match self.turn % 4 {
             0 => self.fight(),
             1 if self.turn % 8 == 5 => self.raise(job).or_else(|| self.next_good(job)),
-            1 => self.next_good(job),
+            // As the guide taught it: a tool made better now and then.
+            1 => self.upgrade(job).or_else(|| self.next_good(job)),
             2 => self.train_lowest(ActionKind::Gather, job),
             _ => {
                 let seek = self.turn % 8 == 3;
@@ -1314,13 +1424,10 @@ impl Bot {
         self.run(action, attempts, job, depth + 1)
     }
 
-    /// Units (or instances) of `item` in the bank.
+    /// Plain units (or instances) of `item` in the bank: no work takes a rare
+    /// one by itself.
     fn have(&self, item: ItemId) -> u64 {
-        let bank = &self.sim.world.bank;
-        let stacks = bank.stacks.iter().filter(|(k, _)| k.item == item);
-        let instances = bank.instances.values().filter(|i| i.item == item);
-        stacks.map(|(_, s)| s.count).sum::<u64>()
-            + u64::try_from(instances.count()).unwrap_or(u64::MAX)
+        self.sim.world.bank.plain(item)
     }
 
     /// The step towards `attempts` of `action`: the skill, the tool or the
@@ -1371,6 +1478,14 @@ impl Bot {
         }
         if let (Some(vein), None) = (&def.vein, plan.vein) {
             return self.seek(action, vein.of, job, depth);
+        }
+        if def.vein.is_some() && job.batch == u64::MAX {
+            // Mined for the night: on at the rock when the vein is empty.
+            return Some(Command::Start {
+                action,
+                target: None,
+                until: Until::Forever,
+            });
         }
         let in_task = job.task / u64::from(plan.steps.max(1));
         let mut attempts = attempts.min(in_task).min(job.batch);

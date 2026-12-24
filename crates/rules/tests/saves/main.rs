@@ -108,24 +108,24 @@ fn in_combat() -> Sim {
 /// Each fixture: its name, its text and the hash it loads to.
 const FIXTURES: [(&str, &str, u64); 4] = [
     (
-        "v1_fresh",
-        include_str!("v1_fresh.ron"),
+        "v2_fresh",
+        include_str!("v2_fresh.ron"),
         0xc617_cc61_ab8b_2932,
     ),
     (
-        "v1_mid_gather",
-        include_str!("v1_mid_gather.ron"),
-        0x2d64_efdb_64f2_4366,
+        "v2_mid_gather",
+        include_str!("v2_mid_gather.ron"),
+        0x6bf3_88e8_3bdc_34fa,
     ),
     (
-        "v1_mid_away",
-        include_str!("v1_mid_away.ron"),
-        0xa71d_a2f3_788a_c40d,
+        "v2_mid_away",
+        include_str!("v2_mid_away.ron"),
+        0xe293_173e_0e4a_e60d,
     ),
     (
-        "v1_in_combat",
-        include_str!("v1_in_combat.ron"),
-        0x8440_b750_3077_5453,
+        "v2_in_combat",
+        include_str!("v2_in_combat.ron"),
+        0xb14d_843d_66b6_346c,
     ),
 ];
 
@@ -143,13 +143,63 @@ fn body(text: &str) -> String {
 #[ignore = "writes the fixtures' text, to paste when a saved shape changes"]
 fn print_fixtures() {
     for (name, sim) in [
-        ("v1_fresh", fresh()),
-        ("v1_mid_gather", mid_gather()),
-        ("v1_mid_away", mid_away()),
-        ("v1_in_combat", in_combat()),
+        ("v2_fresh", fresh()),
+        ("v2_mid_gather", mid_gather()),
+        ("v2_mid_away", mid_away()),
+        ("v2_in_combat", in_combat()),
     ] {
         eprintln!("{name} {:#x}\n{}\n", sim.hash().0, save(&sim));
     }
+}
+
+/// Saves of version 1, which every demo up to the 14th wrote, come back whole:
+/// what was going on goes on, and nothing waits for content or is dropped.
+#[test]
+fn a_demos_save_comes_back_whole() {
+    let content = fixtures::tiny();
+    for (name, text) in [
+        ("fresh", include_str!("v1_fresh.ron")),
+        ("mid_gather", include_str!("v1_mid_gather.ron")),
+        ("mid_away", include_str!("v1_mid_away.ron")),
+        ("in_combat", include_str!("v1_in_combat.ron")),
+    ] {
+        assert!(body(text).starts_with("(version:1,"), "{name}");
+        let (mut sim, meta, notes) = load(&content, text);
+        // Another build wrote it: its hash says nothing here.
+        let notes = LoadNotes {
+            edited: false,
+            ..notes
+        };
+        assert_eq!(notes, LoadNotes::default(), "{name}");
+        assert_eq!(meta, self::meta(), "{name}");
+        assert_eq!(sim.world.activity.is_idle(), name == "fresh", "{name}");
+        // It goes on, and is saved as one of this build's.
+        let on = if name == "mid_away" {
+            Command::CatchUp { steps: 3_600 }
+        } else {
+            Command::Advance { steps: 3_600 }
+        };
+        assert!(sim.apply(&on).is_ok(), "{name}");
+        assert!(save(&sim).starts_with("(version:2,"), "{name}");
+    }
+}
+
+/// The first demos opened with half the bank: a save of theirs gets the rest.
+#[test]
+fn an_old_saves_small_bank_grows_to_a_new_worlds() {
+    let content = fixtures::tiny();
+    let slots = content.tuning.start.bank_slots;
+    let text = include_str!("v1_fresh.ron");
+    for (had, has) in [(slots / 2, slots), (slots + 8, slots + 8)] {
+        let old = text.replace(&format!("slots:{slots}"), &format!("slots:{had}"));
+        assert_ne!(old, text);
+        let (sim, ..) = load(&content, &old);
+        assert_eq!(sim.world.bank.slots, has);
+    }
+    // One of this version keeps what it has.
+    let text = include_str!("v2_fresh.ron");
+    let old = text.replace(&format!("slots:{slots}"), "slots:9");
+    assert_eq!(load(&content, &old).0.world.bank.slots, 9);
 }
 
 #[test]
@@ -159,6 +209,71 @@ fn a_save_from_before_the_records_is_the_world_it_was() {
     assert_eq!(sim.hash().0, 0x72b9_afe4_4fd2_7b3c);
     assert_eq!(notes, LoadNotes::default());
     assert_eq!(sim.world.records, rules::records::Records::default());
+}
+
+#[test]
+fn a_save_from_before_lucky_moments_is_the_world_it_was() {
+    let text = include_str!("before_0232_no_clock.ron");
+    let (mut sim, _, notes) = load(&fixtures::tiny(), text);
+    assert_eq!(sim.hash().0, 0x2d64_efdb_64f2_4366);
+    assert_eq!(notes, LoadNotes::default());
+    assert_eq!(sim.world.rarity, rules::rarity::RarityClock::default());
+    // Its first wait starts as it goes on.
+    sim.apply(&Command::Advance { steps: 1 }).unwrap();
+    assert!(sim.world.rarity.next.remaining() > 0);
+}
+
+#[test]
+fn a_lucky_world_comes_back_as_it_was() {
+    let mut sim = mid_gather();
+    sim.world.rarity.lucky = true;
+    let Some((log, _)) = sim.content.items.find("log_birch") else {
+        panic!("no log_birch");
+    };
+    sim.world.finds.insert(log, [2, 1, 0]);
+    let text = save(&sim);
+    let (back, meta, notes) = load(&sim.content, &text);
+    assert_eq!(back.world, sim.world);
+    assert_eq!(notes, LoadNotes::default());
+    // A find of a thing this content lacks waits for it.
+    let odd = text.replace("finds:{\"log_birch\"", "finds:{\"log_yew\"");
+    assert_ne!(odd, text);
+    let (back, meta_odd, _) = load(&sim.content, &odd);
+    assert!(back.world.finds.is_empty());
+    assert!(meta_odd.orphans.contains_key("find:log_yew"));
+    let again = to_text(&back, &made(&sim.content), &meta_odd);
+    let (_, kept, _) = load(&sim.content, &again);
+    assert_eq!(kept.orphans, meta_odd.orphans);
+    assert!(meta.orphans.is_empty());
+}
+
+/// A job with a rare log picked for it, and a rare meal: both come back; the
+/// log gone from the content, the work stops.
+#[test]
+fn work_with_a_rare_log_and_a_rare_meal_come_back() {
+    use rules::state::Rarity;
+    let content = fixtures::with_food();
+    let mut sim = Sim::new(content.clone(), 7);
+    let item = |name: &str| content.items.find(name).map(|(id, _)| id).unwrap();
+    let (log, stew) = (item("log_birch"), item("stew"));
+    let put = |sim: &mut Sim, id| sim.world.bank.put(id, Rarity::Rare, 1, Ql(300_000));
+    let food = put(&mut sim, stew);
+    let key = put(&mut sim, log);
+    sim.apply(&Command::Body(rules::body::BodyCmd::Eat { food }))
+        .unwrap();
+    let action = content.actions.find("saw_plank_birch").unwrap().0;
+    let with = vec![(rules::Holding::Stack(key), 1)];
+    let using = rules::rarity::RareCmd::Use { action, with };
+    sim.apply(&Command::Rare(using)).unwrap();
+    sim.apply(&Command::Advance { steps: 30 }).unwrap();
+    let text = save(&sim);
+    let (back, _, notes) = load(&content, &text);
+    assert_eq!(back.world, sim.world);
+    assert_eq!(notes, LoadNotes::default());
+    let odd = text.replace("log_birch", "log_yew");
+    let (back, _, notes) = load(&content, &odd);
+    assert!(notes.stopped);
+    assert!(back.world.activity.is_idle());
 }
 
 #[test]
@@ -248,7 +363,7 @@ fn a_save_from_before_gear_fights_as_it_did() {
 #[test]
 fn a_worn_thing_that_is_no_gear_any_more_is_put_away() {
     let content = fixtures::tiny();
-    let (mut sim, ..) = load(&content, include_str!("v1_fresh.ron"));
+    let (mut sim, ..) = load(&content, include_str!("v2_fresh.ron"));
     let slot = content.slots.get("main_hand").unwrap();
     let saw = content.items.find("saw").unwrap().0;
     let held = sim.world.bank.instances.iter().find(|(_, i)| i.item == saw);
@@ -282,10 +397,10 @@ fn a_save_reads_through_a_value_as_migrations_will() {
 
 #[test]
 fn a_newer_save_is_refused_untouched() {
-    let text = save(&fresh()).replacen("(version:1,", "(version:2,", 1);
+    let text = save(&fresh()).replacen("(version:2,", "(version:3,", 1);
     let before = text.clone();
     let refused = from_text(fixtures::tiny(), &text).map(|_| ());
-    assert_eq!(refused, Err(SaveError::Newer { version: 2 }));
+    assert_eq!(refused, Err(SaveError::Newer { version: 3 }));
     assert_eq!(text, before);
     // Even one whose other fields no longer parse.
     let odd = "(world:\"a shape from the future\",version:9)";
@@ -295,7 +410,7 @@ fn a_newer_save_is_refused_untouched() {
 
 #[test]
 fn old_and_damaged_saves_are_refused() {
-    let text = save(&fresh()).replacen("(version:1,", "(version:0,", 1);
+    let text = save(&fresh()).replacen("(version:2,", "(version:0,", 1);
     let refused = from_text(fixtures::tiny(), &text).map(|_| ());
     assert_eq!(refused, Err(SaveError::TooOld { version: 0 }));
     for bad in ["", "not a save", "(version:1)", "(version:1,made:3)"] {
@@ -529,6 +644,13 @@ fn a_save_of_another_build_is_never_marked_edited() {
     assert_eq!(edited(Some(&later)), Ok(false));
 }
 
+/// Every item found in every tier, many times.
+fn many_finds() -> BTreeMap<String, Vec<u32>> {
+    (0..1_800)
+        .map(|i| (format!("item_{i:04}_lump_of_seryll"), vec![999, 99, 9]))
+        .collect()
+}
+
 #[test]
 fn a_maxed_save_stays_under_512_kb() {
     // A late save (architecture §12): 130 skills, 500 stacks, 100
@@ -538,6 +660,7 @@ fn a_maxed_save_stays_under_512_kb() {
         kitchen: rules::save::dto::KitchenDto::default(),
         back: None,
         next_foe: u64::MAX,
+        finds: many_finds(),
         seed: u64::MAX,
         rng: rules::luck::Rngs::new(u64::MAX),
         now: u64::MAX / 3,
