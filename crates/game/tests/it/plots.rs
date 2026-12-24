@@ -5,7 +5,7 @@
 
 use game::pages;
 use game::pages::plots::{PlotsView, Stand, item};
-use game::shell::Shell;
+use game::shell::{Shell, off};
 use game::skin::widget;
 use game::view::PageView;
 use rules::content::Content;
@@ -16,9 +16,11 @@ use rules::shop::total_price;
 use rules::state::Until;
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim, VecSink};
+use shuyi::prelude::Rect;
 use shuyi::prelude::test::Harness;
+use shuyi::ui::frame::Hit;
 
-use crate::{click_hit, in_the_world};
+use crate::{click_hit, hit_px, in_the_world};
 
 type H = Harness<game::Data>;
 
@@ -88,13 +90,25 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     let fresh = farm_of(&h);
     assert_eq!(fresh.tiles.len(), 5, "four fields, and one more to make");
     assert!(!fresh.foot.round.enabled, "nothing is planned");
+    let (x, y) = hit_px(&h, widget::BUTTON, item::ROUND).unwrap();
+    h.point(x, y);
+    h.steps(2);
+    let hint = "Choose a crop for each plot, then do the rounds.";
+    assert_eq!(shell(&h).view().hint, hint);
     // The list opens in place of the tiles; a crop still locked does nothing.
     click_hit(&mut h, widget::SLOT, 1);
     click_hit(&mut h, widget::BUTTON, item::CHANGE);
     let list = farm_of(&h).choose.unwrap();
     let onion = list.rows.iter().position(|r| r.crop == "onion").unwrap();
     let locked = list.rows.iter().position(|r| r.locked.is_some()).unwrap();
-    click_hit(&mut h, widget::RECIPE, u32::try_from(locked).unwrap());
+    let locked = u32::try_from(locked).unwrap();
+    let (x, y) = hit_px(&h, widget::RECIPE, locked).unwrap();
+    h.point(x, y);
+    h.steps(2);
+    assert_eq!(shell(&h).view().hint, "Needs Farming 5");
+    let on = Hit::new(Rect::new(0, 0, 1, 1), widget::RECIPE, locked);
+    assert!(off::is(shell(&h).view(), on));
+    click_hit(&mut h, widget::RECIPE, locked);
     assert!(farm_of(&h).choose.is_some());
     click_hit(&mut h, widget::RECIPE, u32::try_from(onion).unwrap());
     let view = farm_of(&h);

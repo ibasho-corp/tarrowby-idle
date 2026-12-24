@@ -12,7 +12,9 @@ use rules::roads::{self, Laid, RoadEvent};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Pick, Rarity, Until};
 use rules::units::{Coins, Pts, Ql};
-use rules::{ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, bank_cmd, save};
+use rules::{
+    ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, SkillId, Steps, bank_cmd, save,
+};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -394,6 +396,23 @@ fn time_away_tells_the_stretches() {
     let want = BTreeMap::from([(road(&sim, "wood"), 3), (road(&sim, "market"), 2)]);
     assert_eq!(report.roads, want);
     let _: &AwayReport = report;
+}
+
+/// Two times away, the first report still unread: the player reads one.
+#[test]
+fn a_report_joined_to_an_unread_one_keeps_the_roads_and_the_pets_of_both() {
+    let sim = sim();
+    let (wood, market) = (road(&sim, "wood"), road(&sim, "market"));
+    let pet = |n: u16| (SkillId(n), Steps(u64::from(n) * 100));
+    let report = |roads: &[(RoadId, u8)], n: u16| AwayReport {
+        roads: roads.iter().copied().collect(),
+        pets: vec![pet(n)],
+        ..AwayReport::default()
+    };
+    let mut both = report(&[(wood, 2)], 1);
+    both.join(report(&[(wood, 1), (market, 2)], 2));
+    assert_eq!(both.roads, BTreeMap::from([(wood, 3), (market, 2)]));
+    assert_eq!(both.pets, [pet(1), pet(2)]);
 }
 
 #[test]
