@@ -33,4 +33,6 @@ Mining offered every ore as a card to click. It is now work at one rock face, wh
 
 ## Completion notes
 
-- Ore actions keep their ids. Work of a set count stops when its vein is empty; other work goes on at the rock.
+- Ore actions keep their ids. Work whose vein is empty goes on at the rock; short of a set count, it says so first.
+- With no room for one ore, an easier vein is mined; a new ore may turn up while a vein is mined.
+- An errand begun during another (a dish cooked while a found vein is mined) goes back to that one, then to what waited for it. Work ends only when nothing can go on, and says why (demo 15 left a player idle).

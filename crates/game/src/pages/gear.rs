@@ -423,13 +423,13 @@ pub fn input(view: &GearView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
         return vec![Intent::Select(SelectRef::Body(place))];
     }
     let run = |cmd| vec![Intent::Run(Command::Gear(cmd))];
+    let slot = view.slots.iter().find(|s| s.picked).and_then(|s| s.slot);
     if hit.widget == widget::BUTTON && hit.item == TAKE_OFF && view.take_off.enabled {
-        let slot = view.slots.iter().find(|s| s.picked);
-        let slot = slot.and_then(|s| s.slot);
         return slot.map_or_default(|s| run(GearCmd::TakeOff(s)));
     }
     let option = view.options.get(item);
     let option = option.filter(|o| hit.widget == widget::RECIPE && o.worn.is_none());
     let wear = option.and_then(|o| o.instance);
-    wear.map_or_default(|id| run(GearCmd::Wear(id)))
+    let wear = wear.zip(slot);
+    wear.map_or_default(|(id, slot)| run(GearCmd::WearIn(id, slot)))
 }

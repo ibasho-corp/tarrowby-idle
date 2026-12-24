@@ -276,6 +276,47 @@ fn furniture_says_what_it_gives_at_home_beside_what_there_is() {
 }
 
 #[test]
+fn the_bow_a_fight_opens_with_is_in_use_and_not_sold_unasked() {
+    let Some(mut h) = world(50) else { return };
+    // The simple one is the better made, so it hunts; the ash one hits harder.
+    let grant = |h: &mut H, id: &str, ql: u32| {
+        let sim = sim(h);
+        let content = sim.content.clone();
+        let (item, _) = content.items.find(id).unwrap_or_else(|| panic!("no {id}"));
+        sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
+    };
+    grant(&mut h, "birch_bow", 45);
+    grant(&mut h, "ash_bow", 40);
+    grant(&mut h, "hedge_bow", 20);
+    let notes = |h: &H| match &shell(h).view().page {
+        PageView::Upgrade(view) => {
+            let all = view.things.iter();
+            all.map(|t| (t.name.clone(), t.note.clone()))
+                .collect::<Vec<_>>()
+        }
+        other => panic!("no Upgrade tab: {other:?}"),
+    };
+    let row = |name: &str, note: &str| (name.to_owned(), note.to_owned());
+    open(&mut h, "bowcraft", "improve");
+    let (birch, ash) = (row("Birch bow", "In use"), row("Ash bow", "In use"));
+    assert_eq!(notes(&h), [ash, birch, row("Hedge bow", "Spare")]);
+    go(&mut h, "bank");
+    let PageView::Bank(bank) = &shell(&h).view().page else {
+        panic!("no bank")
+    };
+    let asks = |id: &str| {
+        let slot = bank.slots.iter().find(|s| s.item == id);
+        slot.is_some_and(|s| s.ask.is_some())
+    };
+    assert!(asks("birch_bow") && asks("ash_bow") && !asks("hedge_bow"));
+    // Fights without a bow: the ash one is a spare.
+    sim(&mut h).world.settings.no_bow = true;
+    open(&mut h, "bowcraft", "improve");
+    let spare = notes(&h).into_iter().find(|(name, _)| name == "Ash bow");
+    assert_eq!(spare, Some(row("Ash bow", "Spare")));
+}
+
+#[test]
 fn a_bow_is_made_shot_at_a_butt_and_opens_a_fight() {
     let Some(mut h) = world(30) else { return };
     for (id, n) in [("log_birch", 40), ("nettles", 60), ("hazel_rod", 80)] {

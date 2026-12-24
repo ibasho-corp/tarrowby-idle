@@ -20,7 +20,8 @@ use super::cards::item_of;
 use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
-    Place, action_icon, action_name, any_of, item_name, refusal_text, running, source, workbench,
+    Place, action_icon, action_name, any_of, item_name, locked_away, refusal_text, running, source,
+    workbench,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -800,7 +801,10 @@ fn new_dish(
     let mut few = amounts.iter().zip(&uses);
     let few = few.find(|((item, n), _)| bank.pick_item(*item, u64::from(*n), None).is_none());
     let cook = Command::Kitchen(KitchenCmd::Cook { vessel, items });
-    if let Some(((item, _), _)) = few {
+    // It is there, but locked: no more of it is wanted.
+    let kept = few.map(|((item, _), _)| Refusal::NoInputs(*item));
+    let kept = kept.filter(|lacks| locked_away(sim, lacks).is_some());
+    if let Some(((item, _), _)) = few.filter(|_| kept.is_none()) {
         view.go = source(sim, &[*item]);
         if let Some(place) = &view.go {
             let from = place_name(view, sim, page, place, text);
@@ -808,7 +812,8 @@ fn new_dish(
         }
     }
     let few = few.map(|(_, words)| ctx.text_with("kitchen.few", &[("what", words)]));
-    let why = few.or_else(|| {
+    let kept = kept.map(|lacks| refusal_text(sim, &lacks, text));
+    let why = kept.or(few).or_else(|| {
         let missing = sim.plan(new, None).map_or_default(|plan| plan.missing);
         let mut other = missing.iter();
         let other = other.find(|w| !matches!(w, Refusal::NoInputs(_) | Refusal::NoneOf(_)));

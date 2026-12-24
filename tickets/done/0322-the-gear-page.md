@@ -35,6 +35,7 @@ None. What was assumed is listed for him in `docs/design/smithing.md` §9.
 ## Acceptance criteria
 
 - [x] Putting on, taking off, two rings and a two-handed weapon by the mouse (`crates/game/tests/it/gear.rs`).
+- [x] With a ring on each hand, a third takes the place of the one picked, whatever the other is worth.
 - [x] No word of the page is cut short.
 - [x] The GDD parts this changes are updated.
 - [x] All gates in the `run-gates` skill pass.

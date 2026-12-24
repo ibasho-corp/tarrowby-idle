@@ -624,6 +624,7 @@ pub struct World {
     pub equipped: BTreeMap<SlotId, InstanceId>,
     pub coins: Coins,
     pub activity: Activity,
+    pub behind: Vec<Activity>,                      // what `back` goes back to in turn, the next first
     pub back: Activity,                             // what bringing a thing back to its best goes back to; left out of hash and save while idle
     pub queue: queue::Queue,
     pub body: body::Body,
@@ -861,7 +862,9 @@ its attempt's `d[4]`, which its certain output leaves unused, is read against
 `veins::odds`, and a hit opens a vein in `World.veins`. Ore (an action with a `vein`)
 is refused with none open. The next attempt at the face starts the vein as an errand
 (`Until::Due`), so `World.back` holds the rock; a vein mined by hand goes on at its
-face when it is empty. Of several open veins the hardest that has room in the bank goes
+face when it is empty. Work at the rock ends only when nothing there can go on
+(`work::dig_on`): a search whose vein stays open, and ore the bank has no room for, go
+on at the face, and a face with no room for its stone at an open vein that has some. Of several open veins the hardest that has room in the bank goes
 first; one passed over for want of room is told once (`VeinEvent::NoRoom`,
 `AwayReport.no_room`). A `Prospect` (`seeks`) opens a vein with each success. A success
 of a casket's skill (`caskets::worked`) draws from `rng.world` at a chance of the
@@ -927,7 +930,8 @@ A new item starts below its potential on purpose; upgrading raises it.
 - Work `until` its best or less (`improve::catches_up`) keeps what it took the place of in
   `World.back` and goes back to it when it is over (`work::again`: the work from a fresh attempt, the
   fight from a new foe), live, away and after a save alike. Then nothing is `Stopped`; short of
-  material it says `CantRestore`. `Stop` or any other start forgets it.
+  material it says `CantRestore`. An errand begun during another goes back to that one first:
+  `World.behind` holds the rest of what waits. `Stop` or any other start forgets it.
 - As the character works (`improve::upkeep`, off by `PlaySettings.no_upkeep`): a tool or a thing
   fought with that lost `upkeep_from` gets one unit's worth back before the next attempt, or between
   two foes, and the time goes on the front of it (`Work.upkeep`). `CantRestore` is said once, as the
@@ -1107,7 +1111,9 @@ takes are as before; a block awards the shield's skill `block_gain`.
   `tuning/fires.ron` for the tag of fuels). `fires::stoke` lights the next unit as an attempt starts,
   and `projects`' `elapse` burns it down while the character works there: no event of its own, so no
   attempt changes its length under way.
-- **Errands** (`work::errand`): work started `Until::Due` goes back to what it took the place of.
+- **Errands** (`work::errand`): work started `Until::Due` goes back to what it took the place of,
+  another errand too (`World::waiting`, the next first). `work::halt` is the one place where work
+  ends: the first of what waits that can go on does, and with none an `Event::Stopped` says why.
   One attempt is all of it; `Build` goes on to its end, and `Tend` until its plan is refused with
   `refused.nothing_due`.
 - **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;

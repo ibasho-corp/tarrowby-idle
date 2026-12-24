@@ -146,6 +146,19 @@ fn a_ring_goes_on_each_hand_and_one_from_the_bank() {
     let rest = &sums.last().expect("what they give").1;
     assert!(rest.iter().any(|f| f.label == "Gathering"), "{rest:?}");
     assert!(rest.iter().any(|f| f.label == "Crafting"), "{rest:?}");
+    // A third takes the place of the one picked, though the other is cheaper.
+    give(&mut h, "topaz_ring_gold", 60);
+    pick(&mut h, "ring_2");
+    let other = worn(&h, "ring");
+    click_hit(&mut h, widget::RECIPE, 0);
+    assert_eq!(worn(&h, "ring_2").as_deref(), Some("Gold topaz ring"));
+    assert_eq!(worn(&h, "ring"), other);
+    give(&mut h, "garnet_ring_silver", 30);
+    let free = view(&h).options.iter().position(|o| o.worn.is_none());
+    let free = free.and_then(|n| u32::try_from(n).ok()).expect("one left");
+    click_hit(&mut h, widget::RECIPE, free);
+    assert_ne!(worn(&h, "ring_2").as_deref(), Some("Gold topaz ring"));
+    assert_eq!(worn(&h, "ring"), other);
 }
 
 #[test]
@@ -185,4 +198,21 @@ fn a_hand_shows_what_it_uses_and_is_never_emptied() {
     assert!(worn(&h, "main_hand").is_some(), "the best it owns");
     assert!(view(&h).options.iter().any(|o| o.worn.is_some()));
     assert!(hit_px(&h, widget::BUTTON, TAKE_OFF).is_none());
+}
+
+#[test]
+fn the_picture_on_the_combat_page_leads_to_the_gear_page() {
+    use game::pages::combat::GEAR;
+    let mut h = in_the_world();
+    if !smiths(&mut h) {
+        return;
+    }
+    give(&mut h, "banded_cap_iron", 30);
+    open(&mut h, "combat");
+    let (x, y) = hit_px(&h, widget::BUTTON, GEAR).expect("the picture");
+    h.point(x, y);
+    h.steps(2);
+    assert_eq!(shell(&h).view().hint, "Click to see what you wear");
+    click_hit(&mut h, widget::BUTTON, GEAR);
+    assert!(matches!(shell(&h).view().page, PageView::Gear(_)));
 }

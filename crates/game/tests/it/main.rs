@@ -9,6 +9,7 @@ mod cloth;
 mod combat;
 mod cookbook;
 mod gear;
+mod going_on;
 mod homestead;
 mod kitchen;
 mod look;

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
 use crate::content::Content;
-use crate::content::kinds::action::ActionDef;
+use crate::content::kinds::action::{ActionDef, Input};
 use crate::event::{Event, Sink};
 use crate::ids::{ItemId, ProjectId};
 use crate::mods::{Modifier, Op, Sel, Target};
@@ -32,7 +32,7 @@ use crate::projects::{self, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
-use crate::state::{Activity, Pick, World};
+use crate::state::{Activity, Pick, Rarity, World};
 use crate::units::{Mult, Ql, mul_div};
 use crate::work::gain::Gains;
 
@@ -189,7 +189,8 @@ pub(crate) fn stoke(sim: &mut Sim, def: &ActionDef, sink: &mut dyn Sink) {
         fire.burning = None;
     }
     if let (None, Some(item), true) = (fire.burning, fire.feed, hot) {
-        let next = projects::plainest(&world.bank, item);
+        let next = projects::plainest(&world.bank, item).filter(|_| to_spare(sim, def, item));
+        let world = &mut sim.world;
         let ql = next.and_then(|key| world.bank.stacks.get(&key)?.peek(1, Pick::Worst));
         let burns = ql.and_then(|ql| lasts(&content, world, item, ql));
         if let (Some(key), Some(burns), Some((heat, _))) = (next, burns, fuel(&content, item)) {
@@ -207,11 +208,28 @@ pub(crate) fn stoke(sim: &mut Sim, def: &ActionDef, sink: &mut dyn Sink) {
             sink.push(Event::Project(out));
         }
     }
+    let fires = &mut sim.world.projects.fires;
     if fire == Fire::default() {
-        world.projects.fires.remove(&station);
+        fires.remove(&station);
     } else {
-        world.projects.fires.insert(station, fire);
+        fires.insert(station, fire);
     }
+}
+
+/// Whether an attempt of `def` has what it takes with one `item` fewer: what
+/// the work needs is never burnt under it.
+fn to_spare(sim: &Sim, def: &ActionDef, item: ItemId) -> bool {
+    let content = &sim.content;
+    let inputs = projects::inputs(content, &sim.world, def).iter();
+    let own = inputs.filter(|input| match input {
+        Input::Item { item: own, .. } => *own == item,
+        Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
+    });
+    let own = own.map(|(Input::Item { count, .. } | Input::Tag { count, .. })| u64::from(*count));
+    let need: u64 = own.sum();
+    let held = sim.world.bank.stacks.iter();
+    let held = held.filter(|(k, s)| k.item == item && k.rarity == Rarity::Common && !s.locked);
+    need == 0 || held.map(|(_, s)| s.count).sum::<u64>() > need
 }
 
 /// `n` steps pass: the fire the character works at burns down. What it burnt
