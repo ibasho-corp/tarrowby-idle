@@ -47,6 +47,7 @@ use crate::content::pantry::CORPSE;
 use crate::event::{Event, Sink, StopReason};
 use crate::fires;
 use crate::gear;
+use crate::hunt::{self, Lair};
 use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
@@ -1061,7 +1062,8 @@ impl Bot {
 
     /// A fight in the newest place with a foe the character is up to: its
     /// great beast, or by turns the weakest creature never beaten, the
-    /// hardest it is up to and any of the place's.
+    /// hardest it is up to and, in the first place whose great beast has not
+    /// shown itself, any it is up to.
     fn fight(&self) -> Option<Command> {
         let content = &self.sim.content;
         let beaten = |c| {
@@ -1084,6 +1086,18 @@ impl Bot {
         let mut hunts = beasts.filter(|hunt| self.sim.check(hunt).is_ok());
         if let Some(hunt) = hunts.next() {
             return Some(hunt);
+        }
+        // The kills a great beast still asks for, in a place left behind.
+        if self.fights % 3 == 2 {
+            let closed = open.iter().find(|&&(_, area, _)| {
+                let lair = hunt::lair(content, &self.sim.world, area);
+                matches!(lair, Some((_, Lair::Closed { .. })))
+            });
+            if let Some(&(_, area, def)) = closed
+                && def.foes.iter().all(|(c, _)| up_to(c, 100))
+            {
+                return Some(engage(area, None));
+            }
         }
         for &(_, area, def) in open.iter().rev() {
             let foes = def.foes.iter().map(|&(c, _)| c).filter(|c| up_to(c, 100));
