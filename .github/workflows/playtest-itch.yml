@@ -1,0 +1,136 @@
+name: Playtest page
+
+# The game for playtesters (ticket 0635): the web and the Windows build, as
+# players get them, with the private files and no cheats, go to a restricted
+# itch.io page behind a password: the repository variable
+# ITCH_PLAYTEST_PROJECT (`<user>/<project>`), channels `web` and `windows`
+# (docs/releasing.md). The way is Visions of Shuyi's.
+#
+# One job per target builds and pushes: nothing with the private files
+# becomes a GitHub artifact, since a public repository's artifacts can be
+# downloaded by anyone. Without the secret BUTLER_API_KEY or the variable, a
+# job builds, says it didn't publish, and stays green.
+#
+# scripts/playtest-push.mjs checks the build and pushes it, unless the page
+# holds a newer version: the page can get a build made on the owner's machine
+# before main has caught up, and a newer save must never meet an older build.
+#
+# Pushes in a row cancel the build before them, so only the last uploads.
+# No rust-cache: what it builds goes out (zizmor's cache-poisoning finding).
+#
+# A pull request that changes these files builds and checks both, and
+# publishes nothing.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - ".github/workflows/playtest-itch.yml"
+      - ".github/actions/butler/**"
+      - "scripts/playtest-push*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playtest-itch-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Downloads outlast a runner's network blip of a few minutes, as in
+  # export.yml.
+  CARGO_NET_RETRY: 40
+  RUSTUP_MAX_RETRIES: 10
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  # The version testers began with. Their first build is uploaded by hand on
+  # the site, where butler doesn't see it, so nothing older is pushed.
+  FIRST_VERSION: "0.5.0"
+
+jobs:
+  publish:
+    name: playtest (${{ matrix.target }})
+    # A fork's or Dependabot's pull request has no key to the private files,
+    # without which there is no player's build to check.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]')
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [web, windows]
+    runs-on: ${{ matrix.target == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The push script's tests
+        run: node --test scripts/playtest-push.test.mjs
+      - name: The private files
+        uses: ./.github/actions/private-files
+        with:
+          key: ${{ secrets.PRIVATE_ASSETS_KEY }}
+          required: "true"
+      - name: Set up Linux
+        if: runner.os == 'Linux'
+        run: bash scripts/setup-linux.sh
+      # As export.yml: .cargo/config.toml links the GNU target with MSYS2's
+      # mingw-w64 GCC, whose binutils give `objcopy`.
+      - name: Set up Windows
+        if: runner.os == 'Windows'
+        run: |
+          bash scripts/install-rust.sh
+          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-lld
+          echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+          bash scripts/install-rust.sh target add x86_64-pc-windows-gnu
+      - name: Fetch the locked dependencies
+        run: cargo fetch --locked
+      # Not `export web`: its page starts before its files have arrived
+      # (ticket 0524); this one has them in the program.
+      - name: Build
+        id: build
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = web ]; then
+            cargo shuyi web --release
+            folder=dist/web
+          else
+            cargo shuyi export windows --release
+            folder=dist/export/windows/$(jq -r .folder dist/export/windows/export-report.json | tr -d '\r')
+          fi
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+      - name: Check the build
+        env:
+          FOLDER: ${{ steps.build.outputs.folder }}
+        run: node scripts/playtest-push.mjs "$TARGET" "$FOLDER"
+      - name: Can it publish?
+        id: itch
+        env:
+          HAS_KEY: ${{ github.event_name != 'pull_request' && secrets.BUTLER_API_KEY != '' }}
+          PROJECT: ${{ vars.ITCH_PLAYTEST_PROJECT }}
+        run: |
+          if [ "$HAS_KEY" = true ] && [ -n "$PROJECT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The $TARGET build was made and checked, not published: a pull request, or no BUTLER_API_KEY secret or ITCH_PLAYTEST_PROJECT variable (docs/releasing.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - id: butler
+        if: steps.itch.outputs.ready == 'true'
+        uses: ./.github/actions/butler
+      - name: Push to itch.io, unless the page is newer
+        if: steps.itch.outputs.ready == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_PLAYTEST_PROJECT: ${{ vars.ITCH_PLAYTEST_PROJECT }}
+          BUTLER: ${{ steps.butler.outputs.butler }}
+          FOLDER: ${{ steps.build.outputs.folder }}
+        run: node scripts/playtest-push.mjs "$TARGET" "$FOLDER" --push --commit "$GITHUB_SHA" --at-least "$FIRST_VERSION"
