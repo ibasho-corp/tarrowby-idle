@@ -326,7 +326,10 @@ pub(super) fn set(
     if row.garden && row.grows.is_some() && !steps.is_empty() {
         return Err(Refusal::Rule(REFUSED_PLANTED));
     }
+    let planned = row.plan;
     row.set_steps(&content, steps);
+    // Another crop is another lack: it is told of anew.
+    row.passed &= row.plan == planned;
     row.auto = auto;
     let own = *row;
     row.keep(|crop| keeps(&content, &own, crop));

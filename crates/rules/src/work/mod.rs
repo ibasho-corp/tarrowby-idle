@@ -484,7 +484,9 @@ fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Re
             until,
         }) => begin(sim, action, target, until, sink),
         Some(Command::Fight(fight)) => match next {
-            Activity::Fighting(in_camp) if in_camp.camp => camps::back_in(sim, in_camp, sink),
+            Activity::Fighting(in_camp) if in_camp.camp => {
+                camps::back_in(sim, (in_camp, last), sink)
+            }
             _ => combat::apply(sim, &fight, sink),
         },
         Some(Command::Rare(rare)) => rarity::apply(sim, &rare, sink),

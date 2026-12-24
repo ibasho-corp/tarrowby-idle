@@ -313,12 +313,20 @@ fn clear(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
 }
 
 /// Goes on with `fight`, which was in a camp when an errand took its place;
-/// with the camp gone, with its hunt.
-pub(crate) fn back_in(sim: &mut Sim, fight: &Fight, sink: &mut dyn Sink) -> Result<(), Refusal> {
+/// with the camp gone, with its hunt if it is the `last` that waited: else the
+/// camp was an errand too, and is over.
+pub(crate) fn back_in(
+    sim: &mut Sim,
+    (fight, last): (&Fight, bool),
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
     combat::engageable(sim, fight.area, None)?;
     let camp = sim.world.hunt.camps.camp.as_ref();
     let mut again = Fight::new(fight.area, fight.pick);
     again.camp = camp.is_some_and(|c| c.area == fight.area && !c.given_up);
+    if !again.camp && !last {
+        return Err(Refusal::Rule(work::REFUSED_NOTHING_DUE));
+    }
     combat::begin(sim, again, Vec::new(), sink)
 }
 
