@@ -1210,8 +1210,8 @@
     // The great beasts (tickets 0331 and 0333).
     "combat.beast.about": "Great beasts turn up one at a time and stay about 3 days. A fight takes several rounds, with rests between them.",
     "combat.beast.nowhere": "There are no great beasts to fight yet.",
-    "combat.beast.none": "None about now. One turns up every few days.",
-    "combat.beast.first_from": "None about now. The first turns up from Fighting {level}.",
+    "combat.beast.none": "None here now. One turns up every few days.",
+    "combat.beast.first_from": "None here now. The first turns up from Fighting {level}.",
     "combat.beast.word": "Great beast",
     "combat.beast.pays": "Pays",
     "combat.beast.fight": "Fight",

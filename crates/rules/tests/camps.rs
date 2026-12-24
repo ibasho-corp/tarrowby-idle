@@ -477,6 +477,35 @@ fn from_other_work_a_camp_goes_back_to_it() {
     }
 }
 
+/// Sent back into the camp during an errand done in the middle of it: with the
+/// camp gone, the work it all took the place of goes on.
+#[test]
+fn a_camp_cleared_during_an_errand_leaves_no_hunt_behind() {
+    let mut sim = hunting(50, 19, Some("hare"));
+    run(&mut sim, &Command::Camp(CampCmd::ByItself(false)));
+    soon(&mut sim);
+    let work = fell(&sim);
+    run(&mut sim, &work);
+    run(&mut sim, &Command::Camp(CampCmd::Clear));
+    let Command::Start { action, target, .. } = work else {
+        panic!("no work")
+    };
+    let errand = Command::Start {
+        action,
+        target,
+        until: Until::Due,
+    };
+    run(&mut sim, &errand);
+    run(&mut sim, &Command::Camp(CampCmd::Clear));
+    until(&mut sim, |sim| sim.world.hunt.camps.camp.is_none());
+    let events = pass(&mut sim, HOUR);
+    let Activity::Working(work) = &sim.world.activity else {
+        panic!("{:?}, {events:?}", sim.world.activity)
+    };
+    assert_eq!((work.action, work.until), (action, Until::Forever));
+    assert_eq!(sim.world.waiting().count(), 0);
+}
+
 #[test]
 fn a_death_in_such_a_camp_goes_back_too_and_with_nothing_before_it_the_hunt_goes_on() {
     let mut sim = hunting(50, 19, Some("hare"));
