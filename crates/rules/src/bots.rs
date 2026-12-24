@@ -38,9 +38,10 @@
 //! clears before it does anything else, and opens the chests. One job in five goes to
 //! the easiest project not finished ([`Bot::project`]).
 //!
-//! On its farm it plans the crop worth most an hour that it has seed for or can
-//! buy, makes one more plot when that is cheap for it, and does a round once
-//! five jobs are due or it leaves ([`Bot::farm`]).
+//! On its farm it has each field planned for the season, plants the bed's plant
+//! worth most an hour, buys what seed lacks, makes one more plot when that is
+//! cheap for it, and does a round once five jobs are due or it leaves
+//! ([`Bot::farm`]).
 //!
 //! A new player follows the guide first ([`guide`]): a persona with one does its
 //! goals in order before what it likes.
@@ -1001,6 +1002,12 @@ impl Bot {
             gives * content.items.get(def.item).value.0 * 1_000 / u64::from(def.grow / 3_600 + 1)
         };
         for (at, plot) in (0u8..).zip(plots.iter()) {
+            if !plot.garden {
+                if let Some(step) = self.field((at, plot)) {
+                    return Some(step);
+                }
+                continue;
+            }
             let set = plot.plan.map_or(0, worth);
             if plot.garden && plot.grows.is_some() {
                 continue;
@@ -1039,6 +1046,22 @@ impl Bot {
             until: Until::Due,
         };
         (due[0] + due[1] >= least && self.sim.check(&start).is_ok()).then_some(start)
+    }
+
+    /// What the field at `at` waits for: its plan for the season, then seed for
+    /// it.
+    fn field(&self, (at, plot): (u8, &farm::Plot)) -> Option<Command> {
+        let (content, world) = (&*self.sim.content, &self.sim.world);
+        if !plot.auto {
+            return Some(Command::Farm(FarmCmd::Auto { plot: at }));
+        }
+        let steps = plot.steps().into_iter();
+        let steps = steps.map(|step| farm::rotation::stands_for(content, world, plot, step));
+        let mut lacks = steps.filter(|&crop| {
+            let grows = plot.grows.is_some_and(|g| g.crop == crop);
+            !grows && farm::seed(content, world, plot, crop).is_none()
+        });
+        lacks.find_map(|crop| self.seed(crop))
     }
 
     /// Buys what one plot of `crop` is sown with.

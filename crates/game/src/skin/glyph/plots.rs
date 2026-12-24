@@ -7,6 +7,7 @@
 //! A tile's picture is the crops' sheet's (`Art::crop`); without one, the
 //! icon of what it gives.
 
+use rules::farm::Season;
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
@@ -14,7 +15,8 @@ use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live;
 use super::scroll::BAR_COLS;
 use crate::pages::plots::{
-    ChooseView, CropRow, FarmFoot, Picture, PlotDetail, PlotsView, Stand, TileView, item,
+    ChooseView, CropRow, FarmFoot, Picture, PlotDetail, PlotsView, SeasonView, Stand, TileView,
+    item,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
@@ -38,9 +40,13 @@ const ROW: i32 = 2;
 const HEAD_ROWS: i32 = 3;
 /// How tall what is done on the farm is.
 const FOOT: i32 = 144;
-/// The columns of the list, from its right edge: more for another family,
-/// dishes, held, grows.
-const COLUMNS: [i32; 4] = [16, 76, 148, 226];
+/// The columns of the list, from its right edge: soil, seasons, dishes, held,
+/// grows.
+const COLUMNS: [i32; 5] = [8, 68, 150, 212, 288];
+/// A season's icon in the list.
+const PIP: i32 = 16;
+/// A step of a rotation: a tray as wide as it is high.
+const STEP: i32 = 32;
 
 /// The tiles' part of the page's inside `region`, and the rest beside it.
 fn halves(region: &Region) -> Option<(Region, Region)> {
@@ -78,6 +84,7 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     tab_row(skin, &view.tabs, region, look, buf);
+    paint_season(&mut Kit::new(skin, look, buf), &view.season, region.px());
     let Some((left, right)) = halves(region) else {
         return;
     };
@@ -91,6 +98,22 @@ pub fn paint(
     paint_detail(&mut Kit::new(skin, look, buf), &view.detail, sheet);
     let foot = Rect::new(r.x, sheet.y + sheet.h + S2, r.w, FOOT);
     paint_foot(skin, &view.foot, foot, look, buf);
+}
+
+/// The season at the right end of the tabs' line, over the page's inside `r`.
+// check-text: not a data name, the view's words in the player's language
+fn paint_season(kit: &mut Kit<'_>, season: &SeasonView, r: PxRect) {
+    let (right, h) = (r.x + r.w - S2, 32);
+    let line = Rect::new(r.x, r.y - S1, r.w, h);
+    let left = kit.width(Face::Body, &season.left);
+    let y = kit.middle(Face::Body, line);
+    kit.text_right(Face::Body, &season.left, right, y, Ink::Tan);
+    let name = kit.width(Face::Name, &season.name);
+    let x = right - left - S2 - name;
+    let top = kit.middle(Face::Name, line);
+    kit.text(Face::Name, &season.name, x, top, Ink::Parchment);
+    let icon = Rect::new(x - S1 - h, line.y, h, h);
+    kit.icon(&season.icon.id, false, icon);
 }
 
 /// The tiles in `r`.
@@ -132,6 +155,7 @@ fn paint_picture(kit: &mut Kit<'_>, picture: &Picture, new: bool, r: PxRect) {
         None => format!("bare.{kind}"),
     };
     if kit.plot(&name, r) {
+        kit.plot(&format!("season.{}", picture.season), r);
         return;
     }
     kit.tray(r, if new { Rim::Empty } else { Rim::Common });
@@ -207,10 +231,12 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     y += S1;
     let buttons = r.y + r.h - S2 - BUTTON;
     // What stands between the facts and the buttons.
+    let row = d.auto.is_some() || !d.steps.is_empty();
+    let row = if row { STEP + S1 } else { 0 };
     let low = [d.next.is_some(), d.trouble.is_some()];
-    let low = 20 * i32::try_from(low.iter().filter(|&&l| l).count()).unwrap_or(0);
+    let low = 20 * i32::try_from(low.iter().filter(|&&l| l).count()).unwrap_or(0) + row;
     let count = i32::try_from(d.facts.len()).unwrap_or(1).max(1);
-    let each = ((buttons - S1 - low - y) / count).clamp(17, 22);
+    let each = ((buttons - S1 - low - y) / count).clamp(16, 22);
     for fact in &d.facts {
         let line = Rect::new(left, y, right - left, each);
         match fact.coins {
@@ -235,7 +261,41 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
         let trouble = kit.fitted(Face::Body, trouble, right - left);
         kit.text(Face::Body, &trouble, left, y, Ink::ScriptDanger);
     }
+    paint_steps(kit, d, (left, buttons - S1 - STEP), right);
     paint_buttons(kit, &d.buttons, (left, buttons), right);
+}
+
+/// The rotation of `d` from `(x, y)`: a tray a crop, the next one marked, and
+/// the button that plans it at `right`.
+fn paint_steps(kit: &mut Kit<'_>, d: &PlotDetail, (mut x, y): (i32, i32), right: i32) {
+    for (n, step) in (0..).zip(&d.steps) {
+        let at = Rect::new(x, y, STEP, STEP);
+        if step.icon.id.is_empty() {
+            kit.tray(at, Rim::Empty);
+            let (cx, cy) = (at.x + STEP / 2, at.y + STEP / 2);
+            kit.fill(Rect::new(cx - 6, cy - 1, 12, 2), Ink::Tan);
+            kit.fill(Rect::new(cx - 1, cy - 6, 2, 12), Ink::Tan);
+        } else {
+            kit.item(&step.icon.id, step.off, at, Rim::Common);
+        }
+        if step.open {
+            kit.edge(at, Ink::Lit);
+        } else if step.next {
+            kit.fill(
+                Rect::new(at.x + 2, at.y + STEP - 4, STEP - 4, 2),
+                Ink::Ochre,
+            );
+        }
+        kit.buf.hit(at, widget::BUTTON, item::STEP + n);
+        x += STEP + S1;
+    }
+    if let Some(auto) = &d.auto {
+        let w = kit.button_width(&auto.label).min(right - x);
+        // With no crop yet, it is all there is.
+        let left = if d.steps.is_empty() { x } else { right - w };
+        let at = Rect::new(left, y, w, BUTTON);
+        kit.button(&auto.label, at, press(auto), (widget::BUTTON, item::AUTO));
+    }
 }
 
 /// `all` in a row from `(x, y)`, no further than `right`.
@@ -352,7 +412,30 @@ fn paint_choose(
     kit.text(Face::Name, &view.title, r.x + S2, r.y - S1, Ink::Copper);
     // The scroll bar's room is kept free, so the columns never move.
     let right = r.x + r.w - BAR_COLS * left.cell.0;
-    for (head, from) in view.heads.iter().zip([COLUMNS[3], COLUMNS[2], COLUMNS[1]]) {
+    // The families in the order they go best, the one that is next lit.
+    let mut end = right;
+    for (n, (family, next)) in view.wheel.iter().enumerate().rev() {
+        let ink = if *next { Ink::Lit } else { Ink::Tan };
+        end -= kit.width(Face::Body, family);
+        kit.text(Face::Body, family, end, r.y - 2, ink);
+        if n > 0 {
+            end -= S4;
+            // A small arrow to the right.
+            for step in 0..4 {
+                let tall = 8 - step * 2;
+                kit.fill(
+                    Rect::new(end + 5 + step * 2, r.y + 5 + step, 2, tall),
+                    Ink::Dim,
+                );
+            }
+        }
+    }
+    let head = r.y + S4 - 2;
+    let first = view.heads.first().map_or(0, |h| kit.width(Face::Note, h));
+    let room = right - COLUMNS[4] - first - S2 - (r.x + S2);
+    let tip = kit.fitted(Face::Note, &view.tip, room);
+    kit.text(Face::Note, &tip, r.x + S2, head, Ink::Tan);
+    for (head, from) in view.heads.iter().zip(COLUMNS.iter().rev()) {
         kit.text_right(Face::Note, head, right - from, r.y + S4 - 2, Ink::Dim);
     }
     kit.rule(r.x + S2, r.y + 44, right - r.x - S2);
@@ -364,14 +447,14 @@ fn paint_choose(
         let tall = ROW * list.cell.1;
         let at = Rect::new(l.x, l.y + n * tall, right - l.x, tall);
         let item = u32::try_from(i).unwrap_or(u32::MAX);
-        paint_crop(&mut kit, row, item, at, look);
+        paint_crop(&mut kit, row, (item, view.season), at, look);
         kit.buf.hit(at, widget::RECIPE, item);
     }
 }
 
-/// One crop of the list over `r`.
+/// One crop of the list over `r`, in `season`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, item: u32, r: PxRect, look: &Look) {
+fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, (item, season): (u32, u8), r: PxRect, look: &Look) {
     if row.picked {
         kit.tag(r, true);
     }
@@ -389,10 +472,18 @@ fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, item: u32, r: PxRect, look: &Loo
     let x = tray.x + tray.w + S2;
     let right = r.x + r.w;
     let y = kit.middle(Face::Body, r) - 1;
-    let grows = right - COLUMNS[3];
-    kit.text_right(Face::Body, &row.grows, grows, y, ink);
+    let grows = right - COLUMNS[4];
+    let slow = if row.in_season || locked {
+        ink
+    } else {
+        Ink::Ochre
+    };
+    kit.text_right(Face::Body, &row.grows, grows, y, slow);
     let name = kit.fitted(Face::Body, &row.name, grows - 64 - x);
-    kit.text(Face::Body, &name, x, y, ink);
+    let end = kit.text(Face::Body, &name, x, y, ink);
+    let note = kit.middle(Face::Note, r);
+    let family = kit.fitted(Face::Note, &row.family, grows - 64 - end - S1);
+    kit.text(Face::Note, &family, end + S1, note, Ink::Dim);
     if let Some(why) = &row.locked {
         let from = grows + S3;
         kit.padlock(from, r.y + (r.h - 14) / 2, 1);
@@ -402,7 +493,28 @@ fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, item: u32, r: PxRect, look: &Loo
         return;
     }
     let held = if row.enough { ink } else { Ink::Danger };
-    kit.text_right(Face::Body, &row.held, right - COLUMNS[2], y, held);
-    kit.text_right(Face::Body, &row.dishes, right - COLUMNS[1], y, ink);
-    kit.text_right(Face::Body, &row.turned, right - COLUMNS[0], y, Ink::Moss);
+    kit.text_right(Face::Body, &row.held, right - COLUMNS[3], y, held);
+    kit.text_right(Face::Body, &row.dishes, right - COLUMNS[2], y, ink);
+    // The seasons it grows well in, this one underlined.
+    let from = right - COLUMNS[1] - 4 * (PIP + 2);
+    let all = Season::ALL.into_iter().zip(row.seasons);
+    for (n, (id, on)) in (0..).zip(all) {
+        let at = from + n * (PIP + 2);
+        if on {
+            let icon = format!("season.{}", id.id());
+            kit.icon(&icon, false, Rect::new(at, r.y + 7, PIP, PIP));
+        }
+        if n == i32::from(season) {
+            let ink = if on { Ink::Lit } else { Ink::Ash };
+            kit.fill(Rect::new(at, r.y + 26, PIP, 2), ink);
+        }
+    }
+    if let Some((soil, up)) = &row.soil {
+        let ink = match up {
+            Some(true) => Ink::Moss,
+            Some(false) => Ink::Danger,
+            None => Ink::Dim,
+        };
+        kit.text_right(Face::Body, soil, right - COLUMNS[0], y, ink);
+    }
 }

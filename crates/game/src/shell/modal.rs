@@ -17,7 +17,8 @@
 use rules::Command;
 use rules::away::AwayReport;
 use rules::content::kinds::action::ActionKind;
-use rules::event::StopReason;
+use rules::event::{Event, StopReason};
+use rules::farm::FarmEvent;
 use rules::ids::ActionId;
 use rules::rarity::pass;
 use rules::state::{Rarity, Until};
@@ -715,6 +716,9 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     summary.extend(pages::hunt::told(report, sim, text));
     summary.extend(pages::camps::told(report, sim, text));
     summary.extend(pages::draughts::told(report, sim, text));
+    let season = report.season.map(|season| FarmEvent::Season { season });
+    let season = season.and_then(|s| pages::plots::news(&Event::Farm(s), sim, text));
+    summary.extend(season.map(|(words, _)| words));
     summary.extend(on_the_farm(sim, text));
     summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));

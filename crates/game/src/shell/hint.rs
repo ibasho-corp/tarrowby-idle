@@ -217,6 +217,9 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
                 return Some(text.get("hint.farm_crop"));
             }
             let button = over.widget == widget::BUTTON.0;
+            if let Some(step) = page.step_at(over.item).filter(|_| button) {
+                return Some(step.hint(text));
+            }
             let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
             key.map(|key| text.get(key))
         }

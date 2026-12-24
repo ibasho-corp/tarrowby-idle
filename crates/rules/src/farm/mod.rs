@@ -10,7 +10,11 @@
 //! and one for the garden; the tuning names them. Each attempt is one job, worked out from the state when it is
 //! planned ([`jobs`]): the first plot with something due is looked after,
 //! harvested or sown. With nothing due a round (`Until::Due`) is over, and
-//! other work betters the soil, which never gets worse.
+//! other work betters the soil.
+//!
+//! **The year and rotation** (ticket 0352): crops have seasons ([`seasons`]),
+//! and the order they follow each other in betters or wears a field
+//! ([`rotation`]).
 //!
 //! **Seed.** What is sown is what is harvested. A field sown again with the
 //! same crop keeps back its own seed, at the quality of that harvest, so a
@@ -18,7 +22,8 @@
 //!
 //! ```text
 //! care k of n comes due at sown + grow x k / (n + 1)
-//! amount  = gives x (1 + care_more x cared + soil_more x soil + turned)
+//! amount  = gives x (1 + care_more x cared + soil_more x soil + turned
+//!                      + in season, or - out of it)
 //!                 x (garden: young + older x times picked)                 one floor
 //! quality = roll(min(ql_from_skill(eff), (soil + seed) / 2 + care_ql x cared), spread)
 //! ```
@@ -35,7 +40,6 @@ use crate::command::Command;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::action::{Input, RawInput, Req, resolve_inputs};
-use crate::content::kinds::crop::CropDef;
 use crate::event::{Event, Sink};
 use crate::ids::{ActionId, CropId, ItemId, SkillId, TagId};
 use crate::projects;
@@ -47,12 +51,17 @@ use crate::units::{Coins, Curve, Dec, Mult, Pts, Ql, Steps, mul_div};
 use crate::work;
 
 mod jobs;
+pub mod rotation;
 mod save;
+pub mod seasons;
 
-pub use jobs::{Do, Harvest, Job, Seed, harvest, next, seed, stroke, wants};
+pub use jobs::{Do, Harvest, Job, Seed, grows_for, harvest, next, seed, stroke, wants};
 pub(crate) use jobs::{done, plan};
+pub use rotation::{Family, Order, STEPS, to_sow};
 pub(crate) use save::adopt;
 pub use save::{FarmDto, PlantDto, PlotDto};
+pub(crate) use seasons::skip;
+pub use seasons::{Season, Year, in_season, season};
 
 /// The text key of a crop refused for a plot it doesn't grow in.
 pub const REFUSED_WRONG_PLOT: &str = "refused.wrong_plot";
@@ -79,7 +88,8 @@ pub enum FarmCmd {
         crop: CropId,
     },
     /// Takes out what grows: a field's seed comes back, a bed's plant goes to
-    /// the nursery as old and good as it is.
+    /// the nursery as old and good as it is. A rotation stays, at its next step;
+    /// a plot with one crop alone is left empty.
     DigUp {
         /// The plot, by its place.
         plot: u8,
@@ -93,6 +103,26 @@ pub enum FarmCmd {
     Compost {
         /// On or off.
         on: bool,
+    },
+    /// Puts a crop at a step of a field's rotation, or takes the step out.
+    Step {
+        /// The plot, by its place.
+        plot: u8,
+        /// The step; the one after the last makes one more.
+        step: u8,
+        /// The crop.
+        crop: Option<CropId>,
+    },
+    /// Has a field sown with a rotation in good order of what is in season
+    /// ([`rotation::planned`]), from now on.
+    Auto {
+        /// The plot, by its place.
+        plot: u8,
+    },
+    /// Gives every field the rotation of this one.
+    RotateAll {
+        /// The plot, by its place.
+        plot: u8,
     },
 }
 
@@ -108,6 +138,9 @@ pub struct Farm {
     /// Whether work on the soil uses compost.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compost: bool,
+    /// How far the year is.
+    #[serde(default, skip_serializing_if = "crate::state::is_default")]
+    pub year: Year,
 }
 
 /// A field or a garden bed.
@@ -119,8 +152,14 @@ pub struct Plot {
     pub soil: Ql,
     /// What is sown next.
     pub plan: Option<CropId>,
-    /// Seed kept back from its last harvest, for one sowing, and its quality.
-    pub stock: Option<(CropId, Ql)>,
+    /// The crops of its rotation, in turn; none for one crop alone.
+    pub row: [Option<CropId>; STEPS],
+    /// The step of it that is sown next.
+    pub turn: u8,
+    /// Whether its rotation is planned for it anew as it goes on.
+    pub auto: bool,
+    /// Seed kept back from its harvests, for one sowing each, and its quality.
+    pub stock: [Option<(CropId, Ql)>; STEPS],
     /// What grows in it.
     pub grows: Option<Growing>,
     /// The crop last harvested here.
@@ -138,6 +177,8 @@ pub struct Growing {
     pub sown: Steps,
     /// When it is ripe.
     pub ripe: Steps,
+    /// Whether it was out of season then.
+    pub off: bool,
     /// How many times it was looked after since.
     pub cared: u8,
     /// The quality of its seed; a garden plant's, of its last harvest.
@@ -213,6 +254,11 @@ pub enum FarmEvent {
         /// Whether it is a bed.
         garden: bool,
     },
+    /// The season turned.
+    Season {
+        /// The one that began.
+        season: Season,
+    },
 }
 
 /// One more plot, as content writes it.
@@ -240,6 +286,24 @@ pub struct RawGround {
     pub more: Vec<RawMore>,
 }
 
+const fn nothing() -> Dec<Mult> {
+    Dec(Mult::ZERO)
+}
+
+/// A family of crops, as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawFamily {
+    /// Its id, which crops name.
+    pub id: String,
+    /// The share of the way to the skill's limit a harvest betters the soil by.
+    #[serde(default = "nothing")]
+    pub feeds: Dec<Mult>,
+    /// The share of the way to new soil it wears it by.
+    #[serde(default = "nothing")]
+    pub takes: Dec<Mult>,
+}
+
 /// This system's tuning part, as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -262,16 +326,31 @@ pub struct RawFarm {
     pub care_ql: Dec<Ql>,
     /// How much more each point of soil gives.
     pub soil_more: Dec<Mult>,
-    /// How much more another family than the last gives.
+    /// How much more a crop of the next family on the wheel gives.
     pub turned: Dec<Mult>,
+    /// The families, each before the one that goes best after it.
+    pub wheel: Vec<RawFamily>,
+    /// The share of the way up the soil goes for a crop of the next family.
+    pub next: Dec<Mult>,
+    /// The share of the way down it goes for the same family again.
+    pub again: Dec<Mult>,
+    /// How long a season is.
+    pub season: Dec<Steps>,
+    /// How much more a crop in season gives.
+    pub in_season: Dec<Mult>,
+    /// How much longer a crop out of season grows, and how much less it gives.
+    pub off: (Dec<Mult>, Dec<Mult>),
     /// The share of a harvest a new garden plant gives.
     pub young: Dec<Mult>,
     /// How much of a harvest each picking adds to that, and how many do.
     pub older: (Dec<Mult>, u16),
     /// How much harder a job is than its crop's level.
     pub harder: Dec<Pts>,
-    /// The skill ten seconds of work on a crop give.
-    pub crop_gain: Dec<Pts>,
+    /// How far below the skill a crop is at most, for what it teaches.
+    pub easiest: Dec<Pts>,
+    /// The skill ten seconds of work on a crop give, and how long a crop has to
+    /// grow for all of it: one that comes up more often gives that much less.
+    pub crop_gain: (Dec<Pts>, Dec<Steps>),
     /// How much more for each hour it grows.
     pub crop_gain_hour: Dec<Pts>,
 }
@@ -312,10 +391,17 @@ pub struct FarmTuning {
     pub care_ql: Ql,
     pub soil_more: Mult,
     pub turned: Mult,
+    pub wheel: Vec<Family>,
+    pub next: Mult,
+    pub again: Mult,
+    pub season: Steps,
+    pub in_season: Mult,
+    pub off: (Mult, Mult),
     pub young: Mult,
     pub older: (Mult, u16),
     pub harder: Pts,
-    pub crop_gain: Pts,
+    pub easiest: Pts,
+    pub crop_gain: (Pts, Steps),
     pub crop_gain_hour: Pts,
 }
 
@@ -343,6 +429,11 @@ pub(crate) fn resolve_tuning(raw: &RawFarm, at: &Origin, cx: &mut Cx) -> FarmTun
             .collect(),
     };
     let (fields, beds) = (ground(&raw.fields), ground(&raw.beds));
+    let wheel = raw.wheel.iter().map(|f| Family {
+        id: f.id.clone(),
+        feeds: f.feeds.0,
+        takes: f.takes.0,
+    });
     FarmTuning {
         fields,
         beds,
@@ -354,10 +445,17 @@ pub(crate) fn resolve_tuning(raw: &RawFarm, at: &Origin, cx: &mut Cx) -> FarmTun
         care_ql: raw.care_ql.0,
         soil_more: raw.soil_more.0,
         turned: raw.turned.0,
+        wheel: wheel.collect(),
+        next: raw.next.0,
+        again: raw.again.0,
+        season: raw.season.0,
+        in_season: raw.in_season.0,
+        off: (raw.off.0.0, raw.off.1.0),
         young: raw.young.0,
         older: (raw.older.0.0, raw.older.1),
         harder: raw.harder.0,
-        crop_gain: raw.crop_gain.0,
+        easiest: raw.easiest.0,
+        crop_gain: (raw.crop_gain.0.0, raw.crop_gain.1.0),
         crop_gain_hour: raw.crop_gain_hour.0,
     }
 }
@@ -376,12 +474,22 @@ fn first_plots(content: &Content) -> Vec<Plot> {
     of(false).chain(of(true)).collect()
 }
 
+/// The plots of a farm nobody worked yet, each field with a rotation of what
+/// can be grown now.
+fn fresh_plots(content: &Content, world: &World) -> Vec<Plot> {
+    let mut plots = first_plots(content);
+    for (n, plot) in plots.iter_mut().filter(|p| !p.garden).enumerate() {
+        plot.plan_itself(content, world, n);
+    }
+    plots
+}
+
 /// Every plot, in the order they were made; a farm nobody worked yet has
 /// those it starts with.
 #[must_use]
 pub fn plots<'a>(content: &Content, world: &'a World) -> Cow<'a, [Plot]> {
     if world.farm.plots.is_empty() {
-        Cow::Owned(first_plots(content))
+        Cow::Owned(fresh_plots(content, world))
     } else {
         Cow::Borrowed(&world.farm.plots)
     }
@@ -390,7 +498,7 @@ pub fn plots<'a>(content: &Content, world: &'a World) -> Cow<'a, [Plot]> {
 /// The plots, written down in the world.
 fn open<'a>(content: &Content, world: &'a mut World) -> &'a mut Vec<Plot> {
     if world.farm.plots.is_empty() {
-        world.farm.plots = first_plots(content);
+        world.farm.plots = fresh_plots(content, world);
     }
     &mut world.farm.plots
 }
@@ -453,13 +561,6 @@ pub fn care_due(content: &Content, grows: &Growing, now: Steps) -> u8 {
     let passed = mul_div(so_far, u64::from(most) + 1, whole);
     let passed = u8::try_from(passed).unwrap_or(u8::MAX).min(most);
     passed.saturating_sub(grows.cared)
-}
-
-/// Whether the field `plot` had another family than `crop`'s before.
-#[must_use]
-pub fn turned(content: &Content, plot: &Plot, crop: &CropDef) -> bool {
-    let last = plot.last.map(|last| content.crops.get(last));
-    !plot.garden && last.is_some_and(|last| last.family != crop.family)
 }
 
 /// What waits to be done on the farm.
@@ -601,36 +702,6 @@ fn put_back(
     Ok(())
 }
 
-/// Sets what `plot` is sown with next; seed it kept of another crop goes back.
-fn set_plan(
-    sim: &mut Sim,
-    plot: u8,
-    crop: Option<CropId>,
-    sink: &mut dyn Sink,
-) -> Result<(), Refusal> {
-    let content = Arc::clone(&sim.content);
-    let plots = open(&content, &mut sim.world);
-    let Some(row) = plots.get_mut(usize::from(plot)) else {
-        return Err(Refusal::Unknown);
-    };
-    if let Some(crop) = crop {
-        if content.crops.get(crop).garden != row.garden {
-            return Err(Refusal::Rule(REFUSED_WRONG_PLOT));
-        }
-        if row.garden && row.grows.is_some() {
-            return Err(Refusal::Rule(REFUSED_PLANTED));
-        }
-    }
-    row.plan = crop;
-    let other = row.stock.filter(|(kept, _)| Some(*kept) != crop);
-    if let Some((kept, ql)) = other {
-        row.stock = None;
-        let def = content.crops.get(kept);
-        put_back(sim, (def.plant, def.seed, ql), sink)?;
-    }
-    Ok(())
-}
-
 /// `FarmCmd::DigUp`.
 fn dig_up(sim: &mut Sim, plot: u8, sink: &mut dyn Sink) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
@@ -642,7 +713,9 @@ fn dig_up(sim: &mut Sim, plot: u8, sink: &mut dyn Sink) -> Result<(), Refusal> {
         .grows
         .take()
         .ok_or(Refusal::Rule(REFUSED_NOTHING_GROWS))?;
-    row.plan = None;
+    if !row.rotates() && !row.auto {
+        row.set_steps(&content, &[]);
+    }
     if row.garden {
         sim.world.farm.nursery.push(Plant { crop, ql, picked });
     } else {
@@ -697,12 +770,16 @@ fn clear(sim: &mut Sim, garden: bool, sink: &mut dyn Sink) -> Result<(), Refusal
         let price = i64::try_from(more.coins.0).unwrap_or(i64::MAX);
         sink.push(Event::Coins { delta: -price });
     }
-    let soil = content.tuning.farm.soil;
-    open(&content, world).push(Plot {
+    let mut plot = Plot {
         garden,
-        soil,
+        soil: content.tuning.farm.soil,
         ..Plot::default()
-    });
+    };
+    if !garden {
+        let (n, _) = self::more(&content, world, garden);
+        plot.plan_itself(&content, world, n);
+    }
+    open(&content, world).push(plot);
     sink.push(Event::Farm(FarmEvent::Cleared { garden }));
     Ok(())
 }
@@ -714,7 +791,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FarmCmd, sink: &mut dyn Sink) -> Result
             if let Some(crop) = crop {
                 grown(&sim.content, &sim.world, crop)?;
             }
-            set_plan(sim, plot, crop, sink)
+            rotation::set(sim, plot, (crop.as_slice(), false), sink)
         }
         FarmCmd::PlanAll { crop } => {
             grown(&sim.content, &sim.world, crop)?;
@@ -727,7 +804,30 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FarmCmd, sink: &mut dyn Sink) -> Result
                 return Err(Refusal::Rule(REFUSED_PLANTED));
             }
             can.into_iter()
-                .try_for_each(|plot| set_plan(sim, plot, Some(crop), sink))
+                .try_for_each(|plot| rotation::set(sim, plot, (&[crop], false), sink))
+        }
+        FarmCmd::Step { plot, step, crop } => {
+            if let Some(crop) = crop {
+                grown(&sim.content, &sim.world, crop)?;
+            }
+            rotation::set_step(sim, (plot, step), crop, sink)
+        }
+        FarmCmd::Auto { plot } => {
+            let all = plots(&sim.content, &sim.world);
+            let own = all.get(usize::from(plot)).ok_or(Refusal::Unknown)?;
+            let n = all[..usize::from(plot)].iter().filter(|p| !p.garden);
+            let steps = rotation::planned(&sim.content, &sim.world, own, n.count());
+            rotation::set(sim, plot, (&steps, true), sink)
+        }
+        FarmCmd::RotateAll { plot } => {
+            let all = plots(&sim.content, &sim.world).into_owned();
+            let own = all.get(usize::from(plot)).ok_or(Refusal::Unknown)?;
+            let steps = own.steps();
+            let fields = (0u8..).zip(&all).filter(|(_, p)| p.garden == own.garden);
+            let fields: Vec<u8> = fields.map(|(at, _)| at).filter(|&at| at != plot).collect();
+            fields
+                .into_iter()
+                .try_for_each(|at| rotation::set(sim, at, (&steps, own.auto), sink))
         }
         FarmCmd::DigUp { plot } => dig_up(sim, plot, sink),
         FarmCmd::Clear { garden } => clear(sim, garden, sink),
@@ -774,10 +874,11 @@ pub(crate) fn legal(sim: &Sim) -> Vec<Command> {
     legal
 }
 
-/// This system's clocks in the time loop: what is not said to be ripe yet.
+/// This system's clocks in the time loop: what is not said to be ripe yet, and
+/// the season.
 pub(crate) const HOOKS: Hooks = Hooks {
     next_due,
-    elapse: |_, _| {},
+    elapse: seasons::elapse,
     fire,
 };
 
@@ -791,11 +892,15 @@ fn untold(world: &World) -> impl Iterator<Item = (usize, &Growing)> {
 fn next_due(sim: &Sim) -> u64 {
     let now = sim.world.now.0;
     let left = untold(&sim.world).map(|(_, g)| g.ripe.0.saturating_sub(now));
-    left.min().unwrap_or(u64::MAX)
+    left.min().unwrap_or(u64::MAX).min(seasons::next_due(sim))
 }
 
-/// The first plot that is ripe; the loop asks again for the next.
+/// The season that turned, or the first plot that is ripe; the loop asks again
+/// for the next.
 fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
+    if seasons::turn(sim, sink) {
+        return;
+    }
     let now = sim.world.now;
     let ripe = untold(&sim.world).find(|(_, g)| g.ripe <= now);
     let Some(at) = ripe.map(|(at, _)| at) else {

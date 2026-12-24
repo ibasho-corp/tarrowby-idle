@@ -10,7 +10,7 @@ use crate::save::dto::{Loader, SavePart};
 use crate::state::is_default;
 use crate::units::{Ql, Steps};
 
-use super::{Farm, Growing, Plant, Plot, first_plots};
+use super::{Farm, Growing, Plant, Plot, STEPS, Year, first_plots};
 
 /// A plant, or seed, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,10 @@ pub struct PlantDto {
 }
 
 /// A plot, saved.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one thing about the plot, left out of the save when it isn't so"
+)]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlotDto {
@@ -37,9 +41,21 @@ pub struct PlotDto {
     /// The crop id sown next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// The crop ids of its rotation, in turn.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub row: Vec<String>,
+    /// The step of it that is sown next.
+    #[serde(skip_serializing_if = "is_default")]
+    pub turn: u8,
+    /// Whether it is planned for the player.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     /// The seed kept back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stock: Option<PlantDto>,
+    /// What more of it a rotation keeps.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stocks: Vec<PlantDto>,
     /// What grows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crop: Option<PlantDto>,
@@ -49,6 +65,9 @@ pub struct PlotDto {
     /// When it is ripe.
     #[serde(skip_serializing_if = "is_default")]
     pub ripe: u64,
+    /// Whether it was sown out of season.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     /// How many times it was looked after.
     #[serde(skip_serializing_if = "is_default")]
     pub cared: u8,
@@ -76,6 +95,13 @@ pub struct FarmDto {
     /// Whether work on the soil uses compost.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub compost: bool,
+    /// The time since the first day of the first spring; a save from before
+    /// there were seasons starts there.
+    #[serde(skip_serializing_if = "is_default")]
+    pub date: u64,
+    /// How many seasons that turned were told of.
+    #[serde(skip_serializing_if = "is_default")]
+    pub turns: u32,
 }
 
 impl SavePart for Farm {
@@ -88,14 +114,23 @@ impl SavePart for Farm {
             ql: ql.0,
             picked,
         };
+        let stocks = |p: &Plot| -> Vec<PlantDto> {
+            let kept = p.stock.iter().flatten();
+            kept.map(|&(crop, ql)| plant(crop, ql, 0)).collect()
+        };
         let plots = self.plots.iter().map(|p| PlotDto {
             garden: p.garden,
             soil: p.soil.0,
             plan: p.plan.map(name),
-            stock: p.stock.map(|(crop, ql)| plant(crop, ql, 0)),
+            row: p.row.iter().flatten().map(|&crop| name(crop)).collect(),
+            turn: p.turn,
+            auto: p.auto,
+            stock: stocks(p).into_iter().next(),
+            stocks: stocks(p).into_iter().skip(1).collect(),
             crop: p.grows.map(|g| plant(g.crop, g.ql, g.picked)),
             sown: p.grows.map_or(0, |g| g.sown.0),
             ripe: p.grows.map_or(0, |g| g.ripe.0),
+            off: p.grows.is_some_and(|g| g.off),
             cared: p.grows.map_or(0, |g| g.cared),
             told: p.grows.is_some_and(|g| g.told),
             last: p.last.map(name),
@@ -106,41 +141,66 @@ impl SavePart for Farm {
             plots: plots.collect(),
             nursery: nursery.map(|p| plant(p.crop, p.ql, p.picked)).collect(),
             compost: self.compost,
+            date: self.year.date.0,
+            turns: self.year.turns,
         }
     }
 
     fn from_dto(dto: FarmDto, load: &mut Loader<'_>) -> Farm {
         let mut farm = Farm {
             compost: dto.compost,
+            year: Year {
+                date: Steps(dto.date),
+                turns: dto.turns,
+            },
             ..Farm::default()
         };
         let good = |ql: u32| Ql(ql).min(Ql::MAX);
         for (at, row) in dto.plots.into_iter().enumerate() {
             let crop = row.crop.as_ref().map(|c| load.crop(&c.crop));
-            let stock = row.stock.as_ref().map(|c| load.crop(&c.crop));
-            let empty = Plot {
+            let kept = row.stock.iter().chain(&row.stocks).take(STEPS);
+            let kept: Vec<_> = kept.map(|c| (load.crop(&c.crop), good(c.ql))).collect();
+            let mut empty = Plot {
                 garden: row.garden,
                 soil: good(row.soil),
                 plan: row.plan.as_ref().and_then(|c| load.crop(c)),
+                turn: row.turn,
+                auto: row.auto,
                 last: row.last.as_ref().and_then(|c| load.crop(c)),
                 passed: row.passed,
                 ..Plot::default()
             };
-            if crop == Some(None) || stock == Some(None) {
+            // A rotation goes on without a step this content doesn't know.
+            let steps = row.row.iter().filter_map(|c| load.crop(c)).take(STEPS);
+            let steps: Vec<CropId> = steps.collect();
+            if steps.len() > 1 {
+                let at = usize::from(row.turn);
+                let known = steps.get(at).copied() == empty.plan;
+                let at = if known { at } else { 0 };
+                empty.turn = u8::try_from(at).unwrap_or(0);
+                empty.plan = Some(steps[at]);
+                for (step, crop) in empty.row.iter_mut().zip(steps) {
+                    *step = Some(crop);
+                }
+            } else {
+                empty.turn = 0;
+                empty.plan = empty.plan.or(steps.first().copied());
+            }
+            if crop == Some(None) || kept.iter().any(|(crop, _)| crop.is_none()) {
                 load.orphan(format!("plot:{at}"), &row);
                 farm.plots.push(empty);
                 continue;
             }
             let grows = crop.flatten().zip(row.crop.as_ref());
+            for (slot, (crop, ql)) in empty.stock.iter_mut().zip(kept) {
+                *slot = crop.map(|crop| (crop, ql));
+            }
             farm.plots.push(Plot {
-                stock: stock
-                    .flatten()
-                    .zip(row.stock.as_ref())
-                    .map(|(crop, s)| (crop, good(s.ql))),
                 grows: grows.map(|(crop, g)| Growing {
                     crop,
                     sown: Steps(row.sown),
                     ripe: Steps(row.ripe.max(row.sown.saturating_add(1))),
+                    off: row.off,
                     cared: row.cared,
                     ql: good(g.ql),
                     picked: g.picked,

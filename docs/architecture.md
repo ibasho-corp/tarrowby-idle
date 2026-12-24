@@ -154,7 +154,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
-| `farm/{mod,jobs,save}.rs` | plots, `FarmCmd`; the jobs of a round; the save; `HOOKS` | T21 |
+| `farm/{mod,jobs,rotation,seasons,save}.rs` | plots, `FarmCmd`; the jobs of a round; what follows what and the soil; the year; the save; `HOOKS` | T21 |
 | `ranch/` | pens, animals, breeding, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
 | `kitchen.rs` | recipe discovery, cookbook, talents; `KitchenCmd` | T44 |

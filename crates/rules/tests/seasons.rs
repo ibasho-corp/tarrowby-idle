@@ -1,0 +1,638 @@
+//! The farm's year and crop rotation (ticket 0352): the date, what is in
+//! season, what a season that turns leaves alone, what a crop does to the
+//! soil, what a field is sown with in turn, and that none of it pays twice.
+
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use rules::content::fixtures::{FARM, TINY};
+use rules::content::{Content, ContentFile};
+use rules::farm::rotation::{self, Order};
+use rules::farm::{self, FarmCmd, FarmEvent, Plot, Season};
+use rules::state::Until;
+use rules::units::Ql;
+use rules::{Command, CropId, Event, ItemId, Pts, Refusal, Sim, Steps, VecSink, save, work};
+use shuyi_core::TurnRules;
+use shuyi_core::made::{ContentHash, Made};
+
+const HOUR: u32 = 3_600 * 60;
+const DAY: u32 = 24 * HOUR;
+const WEEK: u32 = 7 * DAY;
+
+/// The fixture's farm with seasons: oats in spring and summer, rye and roots
+/// in fall and winter, beans and leaves in all.
+fn content() -> Arc<Content> {
+    let text = FARM
+        .replace(
+            r#"seed: 4, gives: (40, 60), family: "grain", tool: "scythe"),
+        (id: "rye", level: "20""#,
+            r#"seed: 4, gives: (40, 60), family: "grain", tool: "scythe", seasons: [Spring, Summer]),
+        (id: "rye", level: "2", seasons: [Fall, Winter]"#,
+        )
+        .replace(
+            "gives: (20, 20), garden: true",
+            "gives: (20, 20), garden: true, seasons: [Spring]",
+        )
+        .replace(r#"in_season: "0%""#, r#"in_season: "10%""#);
+    assert_ne!(text, FARM);
+    let files = [("tiny.ron", TINY), ("farm.ron", text.as_str())];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")))
+}
+
+/// A farmer of 80 with good tools and nothing planned.
+fn farmer(seed: u64) -> Sim {
+    let mut sim = Sim::new(content(), seed);
+    let farming = farming(&sim);
+    sim.world.skills[farming] = Pts::points(80);
+    for tool in ["rake", "scythe"] {
+        give(&mut sim, tool, 1, 90);
+    }
+    sim.world.farm.plots = farm::plots(&sim.content, &sim.world).into_owned();
+    for plot in &mut sim.world.farm.plots {
+        *plot = Plot {
+            garden: plot.garden,
+            soil: Ql(300_000),
+            ..Plot::default()
+        };
+    }
+    sim
+}
+
+/// What was looked up by `id`.
+fn known<T>(found: Option<T>, id: &str) -> T {
+    found.unwrap_or_else(|| panic!("no {id}"))
+}
+
+fn farming(sim: &Sim) -> usize {
+    usize::from(known(sim.content.skills.find("farming"), "farming").0.0)
+}
+
+fn item(sim: &Sim, id: &str) -> ItemId {
+    known(sim.content.items.find(id), id).0
+}
+
+fn crop(sim: &Sim, id: &str) -> CropId {
+    known(sim.content.crops.find(id), id).0
+}
+
+fn give(sim: &mut Sim, id: &str, count: u32, ql: u32) {
+    let content = Arc::clone(&sim.content);
+    let item = item(sim, id);
+    sim.world.grant(&content, item, count, Ql(ql * Ql::SCALE));
+}
+
+fn held(sim: &Sim, id: &str) -> u64 {
+    let stacks = sim.world.bank.stacks_of(item(sim, id));
+    stacks.map(|(_, s)| s.count).sum()
+}
+
+fn run(sim: &mut Sim, command: &Command) -> Vec<Event> {
+    let mut sink = VecSink::new(0);
+    if let Err(why) = sim.apply_to(command, &mut sink) {
+        panic!("{command:?} refused: {why:?}");
+    }
+    sink.events
+}
+
+fn pass(sim: &mut Sim, steps: u32) -> Vec<Event> {
+    run(sim, &Command::Advance { steps })
+}
+
+fn start(sim: &Sim, until: Until) -> Command {
+    let (action, _) = known(sim.content.actions.find("work_fields"), "work_fields");
+    Command::Start {
+        action,
+        target: None,
+        until,
+    }
+}
+
+/// Does everything due; nothing, if nothing is.
+fn round(sim: &mut Sim) -> Vec<Event> {
+    let mut events = Vec::new();
+    let Some(action) = farm::round(sim) else {
+        return events;
+    };
+    let (target, until) = (None, Until::Due);
+    events.extend(run(
+        sim,
+        &Command::Start {
+            action,
+            target,
+            until,
+        },
+    ));
+    while work::is_errand(&sim.world, &sim.world.activity) {
+        events.extend(pass(sim, 600));
+    }
+    events
+}
+
+/// Has field `plot` sown with `crops` in turn.
+fn rotate(sim: &mut Sim, plot: u8, crops: &[&str]) {
+    let plan = |crop| Command::Farm(FarmCmd::Plan { plot, crop });
+    run(sim, &plan(Some(crop(sim, crops[0]))));
+    for (step, id) in (1u8..).zip(&crops[1..]) {
+        let crop = Some(crop(sim, id));
+        run(sim, &Command::Farm(FarmCmd::Step { plot, step, crop }));
+    }
+}
+
+fn sown(events: &[Event]) -> Vec<(u8, CropId)> {
+    let all = events.iter().filter_map(|e| match e {
+        Event::Farm(FarmEvent::Sown { plot, crop }) => Some((*plot, *crop)),
+        _ => None,
+    });
+    all.collect()
+}
+
+fn turned(events: &[Event]) -> Vec<Season> {
+    let all = events.iter().filter_map(|e| match e {
+        Event::Farm(FarmEvent::Season { season }) => Some(*season),
+        _ => None,
+    });
+    all.collect()
+}
+
+fn season(sim: &Sim) -> Season {
+    farm::season(&sim.content, &sim.world)
+}
+
+fn plot(sim: &Sim, at: usize) -> Plot {
+    sim.world.farm.plots[at]
+}
+
+#[test]
+fn a_year_is_four_seasons_of_a_week_each_told_of_once() {
+    let mut sim = farmer(1);
+    assert_eq!(season(&sim), Season::Spring);
+    let left = farm::seasons::season_left(&sim.content, &sim.world);
+    assert_eq!(left, Steps(WEEK.into()));
+    assert_eq!(turned(&pass(&mut sim, WEEK - 1)), []);
+    assert_eq!(turned(&pass(&mut sim, 1)), [Season::Summer]);
+    let mut all = Vec::new();
+    for _ in 0..28 {
+        all.extend(turned(&pass(&mut sim, DAY)));
+    }
+    let mut year = Season::ALL;
+    year.rotate_left(2);
+    assert_eq!(all, year);
+}
+
+#[test]
+fn time_away_past_the_cap_moves_the_date_and_nothing_else() {
+    let mut sim = farmer(2);
+    give(&mut sim, "oats", 40, 30);
+    rotate(&mut sim, 0, &["oats", "bean"]);
+    round(&mut sim);
+    let fields = start(&sim, Until::Forever);
+    run(&mut sim, &fields);
+    let cap = sim.content.tuning.core.offline_cap;
+    let away = |sim: &Sim, seconds: u64| {
+        let mut sim = sim.clone();
+        run(&mut sim, &Command::Away { seconds });
+        let mut over = Vec::new();
+        while sim.world.away.is_some() {
+            over = run(&mut sim, &Command::CatchUp { steps: 1_000_000 });
+        }
+        let Some(Event::AwayOver(report)) = over.pop() else {
+            panic!("no report");
+        };
+        (sim, report)
+    };
+    // A clock set a year and a half forward is a long time away, no more.
+    let (day, report) = away(&sim, cap);
+    assert_eq!(report.season, None);
+    let far = 42 * 86_400;
+    let (mut year, report) = away(&sim, far);
+    assert_eq!(report.season, Some(Season::Fall), "named once, the last");
+    assert_eq!(season(&year), Season::Fall);
+    assert_eq!(year.world.farm.year.date.0 - sim.world.now.0, far * 60);
+    // Set back, it gives nothing: all but the date is as after the cap.
+    year.world.farm.year = day.world.farm.year;
+    year.world.buffs = day.world.buffs.clone();
+    assert_eq!(year.world, day.world);
+}
+
+#[test]
+fn what_grows_keeps_its_pace_when_the_season_turns() {
+    let mut sim = farmer(3);
+    give(&mut sim, "oats", 80, 30);
+    give(&mut sim, "mint", 2, 30);
+    rotate(&mut sim, 0, &["oats"]);
+    let mint = Some(crop(&sim, "mint"));
+    let plant = FarmCmd::Plan {
+        plot: 3,
+        crop: mint,
+    };
+    run(&mut sim, &Command::Farm(plant));
+    // Sown in the last minutes of summer.
+    pass(&mut sim, 2 * WEEK - HOUR / 4);
+    round(&mut sim);
+    let before = plot(&sim, 0).grows.unwrap();
+    assert_eq!(
+        (before.ripe.0 - before.sown.0, before.off),
+        (HOUR.into(), false)
+    );
+    let counts = |sim: &Sim| farm::harvest(sim, &plot(sim, 0), 3).unwrap().count;
+    let count = counts(&sim);
+    assert_eq!(turned(&pass(&mut sim, HOUR)), [Season::Fall]);
+    assert_eq!(plot(&sim, 0).grows.unwrap().ripe, before.ripe);
+    assert_eq!(counts(&sim), count);
+    // The next is sown out of season: half as long again, and smaller.
+    round(&mut sim);
+    let after = plot(&sim, 0).grows.unwrap();
+    assert_eq!(after.ripe.0 - after.sown.0, u64::from(HOUR) * 3 / 2);
+    assert!(after.off);
+    // 10% more in season, 25% less out of it, with soil 30 and three cares.
+    assert_eq!((count.0, counts(&sim).0), (40 * 155 / 100, 40 * 120 / 100));
+    // A bed's plant rests through the year and loses neither age nor quality.
+    let first = plot(&sim, 3).grows.unwrap().picked + 1;
+    for picked in first..first + 30 {
+        pass(&mut sim, DAY);
+        round(&mut sim);
+        let plant = plot(&sim, 3).grows.unwrap();
+        assert!(plant.picked == picked && plant.crop == crop(&sim, "mint"));
+    }
+    assert!(held(&sim, "mint") > 300);
+}
+
+#[test]
+fn good_order_betters_the_soil_and_the_same_again_wears_it_no_lower_than_new() {
+    let sim = farmer(4);
+    let content = &*sim.content;
+    let limit = Ql(800_000);
+    let after = |last: Option<&str>, soil: u32, id: &str| {
+        let plot = Plot {
+            soil: Ql(soil * Ql::SCALE),
+            last: last.map(|id| crop(&sim, id)),
+            ..Plot::default()
+        };
+        let crop = crop(&sim, id);
+        let order = rotation::order(content, plot.last, crop);
+        (order, rotation::soil_after(content, &plot, crop, limit).0)
+    };
+    // To 80 from 30 the way is 50, down to 10 it is 20.
+    assert_eq!(after(Some("oats"), 30, "bean"), (Order::Next, 370_000));
+    assert_eq!(after(None, 30, "bean"), (Order::First, 330_000));
+    assert_eq!(after(Some("bean"), 30, "flax"), (Order::Next, 325_000));
+    assert_eq!(after(Some("bean"), 30, "oats"), (Order::Other, 300_000));
+    assert_eq!(after(Some("oats"), 30, "rye"), (Order::Again, 280_000));
+    assert_eq!(after(Some("bean"), 30, "bean"), (Order::Again, 292_000));
+    assert_eq!(after(Some("flax"), 30, "flax"), (Order::Again, 274_000));
+    // It ends at new soil, and at the limit.
+    assert_eq!(after(Some("oats"), 10, "oats").1, 100_000);
+    assert_eq!(after(Some("oats"), 80, "bean").1, 800_000);
+    assert_eq!(
+        after(Some("oats"), 90, "bean").1,
+        900_000,
+        "none is lost to the limit"
+    );
+}
+
+#[test]
+fn a_rotation_is_sown_in_turn_and_keeps_back_seed_of_each() {
+    let mut sim = farmer(5);
+    for id in ["oats", "bean", "flax"] {
+        give(&mut sim, id, 4, 30);
+    }
+    rotate(&mut sim, 0, &["bean", "flax", "oats"]);
+    let mut order = Vec::new();
+    for n in 0..7 {
+        order.extend(sown(&round(&mut sim)).into_iter().map(|(_, crop)| crop));
+        if n == 2 {
+            // From now on it lives by what it kept back.
+            for id in ["oats", "bean", "flax"] {
+                let item = item(&sim, id);
+                let keys: Vec<_> = sim.world.bank.stacks_of(item).map(|(k, _)| k).collect();
+                for key in keys {
+                    sim.world.bank.take(key, u64::MAX);
+                }
+            }
+        }
+        pass(&mut sim, 2 * HOUR);
+    }
+    let turn = ["bean", "flax", "oats", "bean", "flax", "oats", "bean"];
+    assert_eq!(order, turn.map(|id| crop(&sim, id)));
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let (back, ..) = save::from_text(sim.content.clone(), &text).unwrap();
+    assert_eq!(back.world, sim.world);
+    assert_eq!(back.hash(), sim.hash());
+    // A step taken out gives its seed back; all taken out leaves it empty.
+    let flax = held(&sim, "flax");
+    let out = |step| {
+        Command::Farm(FarmCmd::Step {
+            plot: 0,
+            step,
+            crop: None,
+        })
+    };
+    run(&mut sim, &out(1));
+    assert_eq!(held(&sim, "flax"), flax + 2);
+    assert_eq!(
+        plot(&sim, 0).steps(),
+        ["bean", "oats"].map(|id| crop(&sim, id))
+    );
+    run(&mut sim, &out(1));
+    assert!(!plot(&sim, 0).rotates());
+    run(&mut sim, &out(0));
+    assert_eq!(plot(&sim, 0).plan, None);
+    assert_eq!(sim.check(&out(0)), Err(Refusal::Unknown));
+}
+
+#[test]
+fn what_is_out_of_season_has_the_best_of_its_family_sown_in_its_place() {
+    let mut sim = farmer(6);
+    rotate(&mut sim, 0, &["oats", "bean"]);
+    rotate(&mut sim, 1, &["oats"]);
+    pass(&mut sim, 2 * WEEK);
+    let next = |sim: &Sim, at| farm::to_sow(&sim.content, &sim.world, &plot(sim, at)).unwrap();
+    let of = |sim: &Sim, id| crop(sim, id);
+    // With no seed of any it says what is planned, and what lacks.
+    assert_eq!(next(&sim, 0), of(&sim, "oats"));
+    give(&mut sim, "oats", 8, 30);
+    assert_eq!(next(&sim, 0), of(&sim, "oats"), "better than nothing");
+    give(&mut sim, "rye", 4, 30);
+    assert_eq!(next(&sim, 0), of(&sim, "rye"));
+    assert_eq!(next(&sim, 1), of(&sim, "oats"), "one alone is as chosen");
+    let events = round(&mut sim);
+    assert_eq!(sown(&events), [(0, of(&sim, "rye")), (1, of(&sim, "oats"))]);
+    // The other step has no seed: the first again, never a stop.
+    pass(&mut sim, 3 * HOUR);
+    let events = round(&mut sim);
+    assert_eq!(sown(&events).len(), 2);
+    assert_eq!(sown(&events)[0], (0, of(&sim, "rye")));
+    // In spring it is oats again, its rye back in the bank or kept.
+    pass(&mut sim, 2 * WEEK);
+    give(&mut sim, "oats", 8, 30);
+    let events = round(&mut sim);
+    assert_eq!(sown(&events)[0], (0, of(&sim, "oats")));
+}
+
+#[test]
+fn a_field_dug_up_goes_on_with_its_rotation_and_no_seed_is_lost() {
+    let mut sim = farmer(10);
+    for id in ["oats", "bean", "flax"] {
+        give(&mut sim, id, 4, 30);
+    }
+    rotate(&mut sim, 0, &["bean", "flax", "oats"]);
+    // Once around, so that it keeps back seed of each.
+    for _ in 0..3 {
+        round(&mut sim);
+        pass(&mut sim, 2 * HOUR);
+    }
+    round(&mut sim);
+    let before = plot(&sim, 0);
+    assert_eq!(before.stock.iter().flatten().count(), 2);
+    let beans = held(&sim, "bean");
+    let dig = Command::Farm(FarmCmd::DigUp { plot: 0 });
+    run(&mut sim, &dig);
+    let after = plot(&sim, 0);
+    assert_eq!((after.row, after.stock), (before.row, before.stock));
+    assert_eq!(held(&sim, "bean"), beans + 2);
+    // What comes after it is sown, with the seed it kept.
+    assert_eq!(sown(&round(&mut sim)), [(0, crop(&sim, "flax"))]);
+    // Planned for the player, it stays so.
+    run(&mut sim, &Command::Farm(FarmCmd::Auto { plot: 0 }));
+    run(&mut sim, &dig);
+    assert!(plot(&sim, 0).auto && plot(&sim, 0).rotates());
+    assert_eq!(sown(&round(&mut sim)).len(), 1);
+    // One crop alone was chosen for this once: the field is left empty.
+    rotate(&mut sim, 0, &["oats"]);
+    run(&mut sim, &dig);
+    assert_eq!((plot(&sim, 0).plan, plot(&sim, 0).stock), (None, [None; 4]));
+}
+
+#[test]
+fn a_planned_field_is_sown_with_whatever_there_is_seed_for() {
+    // A young farmer's fall: beans, leaves and grains in season, no roots.
+    let mut sim = farmer(11);
+    pass(&mut sim, 2 * WEEK);
+    run(&mut sim, &Command::Farm(FarmCmd::Auto { plot: 0 }));
+    let next = |sim: &Sim| farm::to_sow(&sim.content, &sim.world, &plot(sim, 0));
+    let none = next(&sim);
+    assert!(
+        none.is_some() && sown(&round(&mut sim)).is_empty(),
+        "no seed"
+    );
+    // Only the beans of the plan are out of reach: whatever is held goes in.
+    let mut only = plot(&sim, 0);
+    let steps = [crop(&sim, "bean"), crop(&sim, "flax")];
+    only.row = [Some(steps[0]), Some(steps[1]), None, None];
+    (only.plan, only.turn) = (Some(steps[0]), 0);
+    sim.world.farm.plots[0] = only;
+    give(&mut sim, "oats", 4, 30);
+    assert_eq!(
+        next(&sim),
+        Some(crop(&sim, "oats")),
+        "out of season at worst"
+    );
+    give(&mut sim, "rye", 4, 30);
+    assert_eq!(next(&sim), Some(crop(&sim, "rye")), "in season first");
+    // The player's own rotation waits for the player's seed.
+    sim.world.farm.plots[0].auto = false;
+    assert_eq!(next(&sim), Some(steps[0]));
+    sim.world.farm.plots[0].auto = true;
+    let events = round(&mut sim);
+    assert_eq!(sown(&events), [(0, crop(&sim, "rye"))]);
+    // Planned with one crop, or none, it does the same.
+    for row in [Some(steps[0]), None] {
+        let own = &mut sim.world.farm.plots[0];
+        (own.grows, own.row, own.plan) = (None, [None; 4], row);
+        assert_eq!(next(&sim), Some(crop(&sim, "oats")));
+    }
+}
+
+#[test]
+fn a_new_field_is_planned_in_good_order_and_one_click_plans_any() {
+    let mut sim = Sim::new(content(), 7);
+    let fields = farm::plots(&sim.content, &sim.world).into_owned();
+    let orders = |sim: &Sim, steps: &[CropId]| {
+        let pairs = steps.windows(2);
+        let next = |w: &&[CropId]| rotation::order(&sim.content, Some(w[0]), w[1]) == Order::Next;
+        pairs.filter(next).count()
+    };
+    for field in fields.iter().filter(|p| !p.garden) {
+        let steps = field.steps();
+        assert_eq!(steps.len(), 3, "oats, beans and flax");
+        assert!(orders(&sim, &steps) >= 1);
+        let crops = &sim.content.crops;
+        assert!(
+            steps
+                .iter()
+                .all(|&c| crops.get(c).seasons.contains(&Season::Spring))
+        );
+    }
+    assert!(fields.iter().all(|p| p.garden == p.plan.is_none()));
+    rotate(&mut sim, 0, &["oats"]);
+    pass(&mut sim, 2 * WEEK);
+    let farming = farming(&sim);
+    sim.world.skills[farming] = Pts::points(10);
+    run(&mut sim, &Command::Farm(FarmCmd::Auto { plot: 0 }));
+    let steps = plot(&sim, 0).steps();
+    assert!(steps.contains(&crop(&sim, "rye")) && !steps.contains(&crop(&sim, "oats")));
+    // It goes to every field, and never to a bed.
+    run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+    let all = &sim.world.farm.plots;
+    assert!(all.iter().all(|p| p.garden || p.steps() == steps));
+    assert!(all.iter().all(|p| !p.garden || p.plan.is_none()));
+    let bed = |cmd| Command::Farm(cmd);
+    let hash = sim.hash();
+    for refused in [
+        bed(FarmCmd::Auto { plot: 3 }),
+        bed(FarmCmd::Auto { plot: 99 }),
+        bed(FarmCmd::RotateAll { plot: 99 }),
+        bed(FarmCmd::Step {
+            plot: 0,
+            step: 9,
+            crop: None,
+        }),
+        bed(FarmCmd::Step {
+            plot: 0,
+            step: 0,
+            crop: Some(CropId(900)),
+        }),
+        bed(FarmCmd::Step {
+            plot: 0,
+            step: 0,
+            crop: Some(crop(&sim, "mint")),
+        }),
+    ] {
+        assert!(sim.apply(&refused).is_err(), "{refused:?}");
+        assert_eq!(sim.hash(), hash, "{refused:?}");
+    }
+}
+
+#[test]
+fn a_save_from_before_starts_in_spring_with_the_soil_it_had() {
+    let mut sim = farmer(8);
+    give(&mut sim, "oats", 8, 30);
+    rotate(&mut sim, 0, &["oats"]);
+    round(&mut sim);
+    pass(&mut sim, 5 * WEEK + 3 * DAY);
+    round(&mut sim);
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    // As it was written before there were seasons.
+    let cut = |text: &str, from: &str| {
+        let at = text.find(from).unwrap_or_else(|| panic!("no {from}"));
+        let end = at + text[at..].find([',', ')']).unwrap();
+        let rest = text[end..].trim_start_matches(',');
+        format!("{}{rest}", &text[..at])
+    };
+    let old = cut(&cut(&text, "date:"), "turns:");
+    let (mut back, ..) = save::from_text(sim.content.clone(), &old).unwrap();
+    assert_eq!(season(&back), Season::Spring);
+    let left = farm::seasons::season_left(&back.content, &back.world);
+    assert_eq!(left, Steps(WEEK.into()));
+    assert_eq!(back.world.farm.plots, sim.world.farm.plots);
+    assert_eq!(turned(&pass(&mut back, DAY)), []);
+}
+
+#[test]
+fn sowing_and_digging_up_again_gains_nothing() {
+    let mut sim = farmer(9);
+    for id in ["oats", "bean", "flax", "rye"] {
+        give(&mut sim, id, 8, 30);
+    }
+    let all = ["oats", "bean", "flax", "rye"];
+    let units = |sim: &Sim| all.map(|id| held(sim, id));
+    let (before, coins, soil) = (units(&sim), sim.world.coins, plot(&sim, 0).soil);
+    let quality = |sim: &Sim| {
+        let stacks = all.iter().flat_map(|id| {
+            let all: Vec<_> = sim.world.bank.stacks_of(item(sim, id)).collect();
+            all.into_iter().map(|(_, s)| s.ql()).collect::<Vec<_>>()
+        });
+        stacks.max()
+    };
+    let best = quality(&sim);
+    for n in 0..24 {
+        rotate(&mut sim, 0, &["bean", "flax", "oats"]);
+        round(&mut sim);
+        assert!(plot(&sim, 0).grows.is_some());
+        pass(&mut sim, if n % 3 == 0 { 2 * DAY } else { 60 });
+        run(&mut sim, &Command::Farm(FarmCmd::DigUp { plot: 0 }));
+        assert_eq!(plot(&sim, 0).steps().len(), 3, "it keeps its rotation");
+    }
+    assert_eq!((units(&sim), sim.world.coins), (before, coins));
+    assert_eq!((plot(&sim, 0).soil, plot(&sim, 0).last), (soil, None));
+    assert_eq!(quality(&sim), best);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(6))]
+
+    /// A whole year on the farm, or two days of work day and night over the end
+    /// of a season, live in one go, cut anywhere, and away.
+    #[test]
+    fn a_year_is_the_same_live_away_and_however_it_is_split(
+        seed in any::<u64>(),
+        forever in any::<bool>(),
+        offset in 1u32..2 * DAY,
+        cuts in proptest::collection::vec(1u32..=3 * DAY, 1..8),
+    ) {
+        let mut whole = farmer(seed);
+        for id in ["oats", "bean", "flax", "rye", "mint"] {
+            give(&mut whole, id, 60, 25);
+        }
+        rotate(&mut whole, 0, &["bean", "flax", "oats"]);
+        run(&mut whole, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+        rotate(&mut whole, 2, &["oats"]);
+        let days = if forever { 2 } else { 28 };
+        pass(&mut whole, WEEK - offset);
+        round(&mut whole);
+        if forever {
+            let fields = start(&whole, Until::Forever);
+            run(&mut whole, &fields);
+        }
+        let (mut split, mut away) = (whole.clone(), whole.clone());
+        let half = DAY / 2;
+        let mut cuts = cuts.into_iter().cycle();
+        // A half day at a time, what the cap credits at once.
+        for _ in 0..2 * days {
+            pass(&mut whole, half);
+            run(&mut away, &Command::Away { seconds: 12 * 3_600 });
+            while away.world.away.is_some() {
+                run(&mut away, &Command::CatchUp { steps: 777_777 });
+            }
+        }
+        let mut left = days * DAY;
+        while left > 0 {
+            let n = cuts.next().unwrap_or(left).min(left);
+            pass(&mut split, n);
+            left -= n;
+        }
+        prop_assert_eq!(&split.world, &whole.world);
+        prop_assert_eq!(&away.world, &whole.world);
+        prop_assert_eq!(whole.world.farm.year.turns, (WEEK - offset + days * DAY) / WEEK);
+    }
+
+    /// Whatever is planned, no field gets worse than new or better than the
+    /// skill allows, and none stands empty while there is seed for it.
+    #[test]
+    fn soil_stays_within_its_bounds_and_work_never_stops(
+        seed in any::<u64>(),
+        rows in proptest::collection::vec((0u8..3, 0u8..4, 0u16..4), 1..12),
+    ) {
+        let mut sim = farmer(seed);
+        for id in ["oats", "bean", "flax", "rye"] {
+            give(&mut sim, id, 40, 25);
+        }
+        let fields = start(&sim, Until::Forever);
+        run(&mut sim, &fields);
+        for (plot, step, crop) in rows {
+            let crop = Some(CropId(crop));
+            let _ = sim.apply(&Command::Farm(FarmCmd::Step { plot, step, crop }));
+            pass(&mut sim, DAY / 3);
+            let limit = rules::improve::limit(&sim.content, &sim.world, sim.world.activity.action().unwrap());
+            for plot in &sim.world.farm.plots {
+                prop_assert!((Ql(100_000)..=limit).contains(&plot.soil));
+            }
+            let planned = sim.world.farm.plots.iter().filter(|p| p.plan.is_some());
+            let mut planned = planned.filter(|p| !p.garden);
+            prop_assert!(planned.all(|p| p.grows.is_some()));
+        }
+    }
+}

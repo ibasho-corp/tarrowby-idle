@@ -255,7 +255,7 @@ pub fn head(
     let mut kit = Kit::new(skin, look, buf);
     let lit = view.active.is_some();
     let place = Rect::new(r.x, r.y, r.w, r.h - RAIL);
-    kit.scene(&view.page, place);
+    kit.scene(&view.scene, place);
     // The lamp hangs at the top of a scene, and over a bench's edge.
     let top = match kind {
         Head::Scene => place.y + S2,

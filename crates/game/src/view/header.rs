@@ -148,6 +148,8 @@ pub struct PetView {
 pub struct HeaderView {
     /// The page shown's id.
     pub page: String,
+    /// The painted place at its head: the page's, the farm's by the season.
+    pub scene: String,
     /// Its title.
     pub title: String,
     /// Its icon.
@@ -234,6 +236,11 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
     let ctx = text.ctx();
     HeaderView {
         page: page.id().to_owned(),
+        scene: if def.is_some_and(|p| p.layout == PageLayout::Plots) {
+            format!("{}.{}", page.id(), farm::season(&sim.content, world).id())
+        } else {
+            page.id().to_owned()
+        },
         title: text.get(&format!("page.{}", page.id())),
         icon: IconRef::new(icon),
         skill,

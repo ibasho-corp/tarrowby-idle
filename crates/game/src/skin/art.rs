@@ -463,9 +463,11 @@ impl Art {
         &self.pets
     }
 
-    /// The painted place of page `page`: its own, or [`HOME`]'s.
+    /// The painted place of page `page`, or of a page in one season
+    /// (`farming.winter`): that one, the page's own, or [`HOME`]'s.
     pub fn scene(&self, page: &str) -> Option<Picture> {
-        let own = self.scenes.get(page);
+        let whole = page.split_once('.').map_or(page, |(whole, _)| whole);
+        let own = self.scenes.get(page).or_else(|| self.scenes.get(whole));
         own.or_else(|| self.scenes.get(HOME)).copied()
     }
 }

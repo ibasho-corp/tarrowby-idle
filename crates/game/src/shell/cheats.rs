@@ -171,6 +171,10 @@ pub const GROVE: &str = "cheat_grove";
 // check-text: not player text, a debug channel's id
 pub const FARM: &str = "cheat_farm";
 
+/// The time to the first day of a season of the farm's year.
+// check-text: not player text, the debug channels' ids
+pub const SEASONS: [&str; 3] = ["cheat_summer", "cheat_fall", "cheat_winter"];
+
 /// The longest list of recipes the game will have: [`long_list`].
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
@@ -286,7 +290,7 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 53] = [
+pub const ALL: [&str; 56] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -324,6 +328,9 @@ pub const ALL: [&str; 53] = [
     KIT_SLICE,
     SKILL_50,
     GROVE,
+    SEASONS[0],
+    SEASONS[1],
+    SEASONS[2],
     FARM,
     HOARD,
     SELL_TOOLS,
@@ -1125,6 +1132,16 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         LOW => low(sim),
         GROVE => trees(sim),
         FARM => crops(sim),
+        id if let Some(to) = SEASONS.iter().position(|&s| s == id) => {
+            let now = farm::season(&sim.content, &sim.world);
+            let now = farm::Season::ALL.iter().position(|&s| s == now);
+            let more = (to + 4 - now.unwrap_or(0)) % 4;
+            let left = farm::seasons::season_left(&sim.content, &sim.world);
+            let whole = sim.content.tuning.farm.season.0;
+            let steps = left.0 + whole * u64::try_from(more).unwrap_or(0);
+            let steps = u32::try_from(steps).unwrap_or(0);
+            vec![Command::Advance { steps }]
+        }
         WORN => worn(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
