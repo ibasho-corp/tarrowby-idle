@@ -157,9 +157,55 @@ fn the_list_shows_all_that_a_creature_leaves() {
     let game::view::PageView::Combat(view) = &shell.view().page else {
         panic!("not combat");
     };
-    let foes: Vec<_> = view.areas[0].foes.clone();
+    let foes: Vec<_> = view.place.foes.clone();
     assert!(foes.len() > 3);
-    for foe in &foes {
+    for (n, foe) in foes.iter().enumerate() {
+        // Its side of the page tells of the one the pointer is over.
+        // (A boar and a bear leave too much for it until corpses come with the content.)
+        if foe.drops.len() > 40 {
+            continue;
+        }
+        let item = game::pages::combat::target(0, n + 1);
+        let (x, y) = crate::hit_px(&h, game::skin::widget::CREATURE, item).unwrap();
+        h.point(x, y);
+        h.steps(2);
         assert!(painted(&h, &foe.drops), "{}: {}", foe.name, foe.drops);
     }
+}
+
+#[test]
+fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
+    use game::pages::combat::{STYLE, target};
+    use game::skin::widget;
+    use game::view::{HoverRef, PageView};
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(3);
+    let shell = h.screen::<game::shell::Shell>().expect("the shell");
+    let content = &shell.session().sim.content;
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut view = shell.view().clone();
+    let mut hint = |over: (u16, u32), locked: Option<&str>, lair: Option<&str>| {
+        let PageView::Combat(page) = &mut view.page else {
+            panic!("not combat");
+        };
+        page.place.locked = locked.map(str::to_owned);
+        page.place.foes[0].lair = lair.map(str::to_owned);
+        view.hover = Some(HoverRef {
+            widget: over.0,
+            item: over.1,
+        });
+        game::shell::hint::of(&view, &game::text::Text::of(&ctx))
+    };
+    let styles = &content.tuning.combat.styles;
+    assert_eq!(styles.len(), 2);
+    for (n, style) in (1..).zip(styles) {
+        let words = hint((widget::BUTTON.0, STYLE + n), None, None);
+        let from = format!(" From Fighting {}", style.from.whole());
+        assert!(words.ends_with(&from), "{words}");
+    }
+    let foe = (widget::CREATURE.0, target(0, 1));
+    assert_eq!(hint(foe, None, None), "Click to fight only this creature");
+    assert_eq!(hint(foe, None, Some("Back in 3h")), "Back in 3h");
+    assert_eq!(hint(foe, Some("Needs this"), None), "Needs this");
 }

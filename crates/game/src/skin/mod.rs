@@ -466,6 +466,8 @@ pub mod widget {
     pub const GUIDE: WidgetKey = WidgetKey(13);
     /// The homestead's buttons (`pages::homestead::item`).
     pub const HOMESTEAD: WidgetKey = WidgetKey(18);
+    /// A place on the combat page's path.
+    pub const PLACE: WidgetKey = WidgetKey(16);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

@@ -508,6 +508,14 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     if report.deaths > 0 {
         summary.push(ctx.text_with("away.deaths", &[("deaths", &report.deaths)]));
     }
+    for (n, key) in [
+        (report.rests, "away.rests"),
+        (report.left_behind, "away.left_behind"),
+    ] {
+        if n > 0 {
+            summary.push(ctx.text_with(key, &[("n", &count(n.into()))]));
+        }
+    }
     if report.coins != 0 {
         let coins = fmt.coins(report.coins.unsigned_abs());
         let key = if report.coins < 0 {

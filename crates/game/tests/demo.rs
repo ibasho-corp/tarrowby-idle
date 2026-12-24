@@ -381,6 +381,11 @@ fn fight_flee_and_fall(p: &mut Player) {
     p.click(widget::CREATURE, target(0, 4));
     p.until("the bear wins", 900, rests);
     assert!(p.sim().world.body.wounds >= p.sim().content.tuning.combat.flee_at);
+    let PageView::Combat(page) = &p.view().page else {
+        panic!("not the fight")
+    };
+    let fight = some(page.fight.as_ref(), "fight");
+    assert!(fight.rest.is_some(), "says how long it rests");
     // It heals by itself, and goes back in.
     p.until("healed", 900, stands);
     // No blow of the slice's foes reaches from the flee line to death, so

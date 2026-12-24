@@ -1,37 +1,53 @@
 (
-    areas_title: "Areas",
-    areas: [
+    tabs: [],
+    path: [
         (
             id: "edge",
-            area: 0,
             name: "The edge of the wood",
+            words: "The edge of the wood",
             icon: (
                 id: "area_edge",
                 ink: None,
             ),
-            locked: None,
-            active: false,
-            any: false,
-            foes: [
-                (
-                    id: "large_rat",
-                    creature: 0,
-                    name: "Large rat",
-                    icon: (
-                        id: "rat",
-                        ink: None,
-                    ),
-                    share: "100%",
-                    drops: "Drops birch log",
-                    threat: Some((
-                        level: Easy,
-                        word: "Easy",
-                    )),
-                    active: false,
-                ),
-            ],
+            open: true,
+            shown: true,
+            fought: false,
+            fresh: true,
         ),
     ],
+    row: 0,
+    place: (
+        id: "edge",
+        area: 0,
+        name: "The edge of the wood",
+        icon: (
+            id: "area_edge",
+            ink: None,
+        ),
+        locked: None,
+        active: false,
+        any: false,
+        foes: [
+            (
+                id: "large_rat",
+                creature: 0,
+                name: "Large rat",
+                icon: (
+                    id: "rat",
+                    ink: None,
+                ),
+                share: "100%",
+                drops: "Drops birch log",
+                threat: Some((
+                    level: Easy,
+                    word: "Easy",
+                )),
+                active: false,
+                beast: false,
+                lair: None,
+            ),
+        ],
+    ),
     any: "Fight any",
     share_label: "Chance to appear",
     tips: [
@@ -80,12 +96,19 @@
             ),
             (
                 label: "Rests at",
-                value: "70.00",
+                value: "70",
             ),
         ],
         swing: None,
+        styles: [],
+        food: (
+            icon: None,
+            words: "No food picked in the pantry",
+            left: None,
+        ),
     ),
     fight: None,
+    preview: None,
     dead: Some((
         done: 0,
         total: 3600,
@@ -93,15 +116,12 @@
     )),
     dead_text: "Recovering from death",
     able: false,
-    healing: None,
-    healing_text: ("Ready to fight in", "Wounds heal by themselves. You can do other work while you wait."),
     idle: "Pick a creature to fight",
     flee: (
         label: "Flee",
         enabled: false,
         lit: false,
     ),
-    loot: None,
     spoils: (
         title: "Loot from this fight",
         items: [],

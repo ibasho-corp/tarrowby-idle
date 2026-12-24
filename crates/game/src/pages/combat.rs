@@ -1,56 +1,69 @@
 //! The combat page (architecture §10.5, §13.9; `docs/design/combat.md`):
-//! the areas to fight in, each with its creatures, and our own fight
-//! panel: the character's wounds and weapon, the foe with its prefix and
-//! wounds, both swings as bars, the wait for the next foe, the time left
-//! while dead, the last kill's loot, and Flee.
+//! the path of places ([`super::hunt`]), one of them with its creatures and
+//! its great beast, and our own fight
+//! panel: the character's wounds, weapon and way of fighting, what it eats,
+//! the foe with its prefix and
+//! wounds, both swings as bars, the wait for the next foe or the rest, the
+//! time left while dead, the fight's loot, and Flee.
 //!
-//! A click on an area engages any of its creatures; a click on a creature
-//! under it engages that one (`FightCmd::Engage`); Flee stops the fight
-//! (`FightCmd::Flee`). Every one is a hit the painter records
-//! (`CREATURE`, `BUTTON`). The slice fights in Normal mode only; modes,
-//! equipment and auto-heal come with ticket T24.
+//! A click on a place shows it; on its Any foe engages any of its creatures;
+//! on a creature under it that one (`FightCmd::Engage`); on a style fights
+//! that way; Flee stops the fight (`FightCmd::Flee`). Every one is a hit the
+//! painter records (`PLACE`, `CREATURE`, `BUTTON`). What the pointer is over
+//! in the list is told of in the foe's place ([`CombatView::preview`]).
 //!
 //! The world keeps no history of a fight, so the shell hands each frame's
 //! events to [`note`], which keeps in [`LootLine`] the last kill's drops,
 //! all the fight's, and its latest blows. Every number of a side (how
 //! often it hits, how hard) is the rules' own [`swing::Swing`], and
-//! [`threat`] weighs the two sides' into a word on each creature.
+//! [`threat_view`] turns what a kill costs (`combat::cost`) into a word on
+//! each creature.
 
 use std::collections::VecDeque;
 
 use rules::combat::swing::{self, Swing};
-use rules::combat::{self, CombatEvent, FightCmd, Foe};
-use rules::content::kinds::action::Req;
+use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe};
+use rules::content::kinds::action::{ActionKind, Req};
+use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
-use rules::ids::{AreaId, CreatureId, InstanceId, ItemId, PrefixId};
+use rules::hunt::{self, Lair};
+use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::state::Activity;
-use rules::units::{Chance, Ql, Wounds, apply_mults};
+use rules::units::{Mult, Ql, Wounds, apply_mults};
 use rules::{Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 use shuyi::ui::input::PointerInput;
 
-use super::BarView;
+use super::cards::item_of;
+use super::hunt::{self as places, PlaceView};
+use super::{BarView, action_name, item_name};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
+use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, HoverRef, IconRef, TabView};
 
 /// The `BUTTON` item of Flee.
 pub const FLEE: u32 = 0;
+/// The `BUTTON` item of what the character eats.
+pub const FOOD: u32 = 1;
+/// The `BUTTON` item of the first fighting style.
+pub const STYLE: u32 = 2;
 /// The `BUTTON` item of the character's picture: its Gear page.
-pub const GEAR: u32 = 1;
+pub const GEAR: u32 = 20;
 
-/// The `CREATURE` item of area row `row`, slot `slot`: 0 for the area
-/// (any of its creatures), `n` for its `n`th creature (at most 255).
+/// The `CREATURE` item of the place at `row` of the path, slot `slot`: 0 for
+/// any of its creatures, `n` for its `n`th creature (at most 255), its great
+/// beast last.
 pub fn target(row: usize, slot: usize) -> u32 {
     let row = u32::try_from(row).unwrap_or(u32::MAX >> 8);
     let slot = u32::try_from(slot.min(0xff)).unwrap_or(0xff);
     (row << 8) | slot
 }
 
-/// The area row and slot of a `CREATURE` item ([`target`]).
+/// The place's row and slot of a `CREATURE` item ([`target`]).
 pub fn untarget(item: u32) -> (usize, usize) {
     let part = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
     (part(item >> 8), part(item & 0xff))
@@ -134,6 +147,10 @@ pub struct FoeRow {
     pub threat: Option<ThreatView>,
     /// The fight is for this creature alone.
     pub active: bool,
+    /// It is the place's great beast.
+    pub beast: bool,
+    /// What is in the way of fighting it, for a great beast.
+    pub lair: Option<String>,
 }
 
 /// An area to fight in.
@@ -202,6 +219,22 @@ pub struct YouView {
     pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
+    /// The ways to fight, the one it fights lit; none where there is one.
+    pub styles: Vec<ButtonView>,
+    /// What it eats.
+    pub food: FoodView,
+}
+
+/// What the character eats in a fight.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FoodView {
+    /// The food's icon, if there is one.
+    pub icon: Option<IconRef>,
+    /// What it is on, or eats next, or that nothing is picked.
+    pub words: String,
+    /// How many of the next one are left.
+    pub left: Option<String>,
 }
 
 /// The foe standing.
@@ -224,13 +257,15 @@ pub struct FoeView {
     pub of: u32,
     /// Its wounds as text.
     pub wounds_text: String,
-    /// Its swing.
-    pub swing: BarView,
+    /// Its swing; none for one that isn't there.
+    pub swing: Option<BarView>,
     /// How its creature measures up.
     pub threat: Option<ThreatView>,
-    /// How often it hits the character and how hard, and its swing's
-    /// length.
+    /// How often it hits the character and how hard, its swing's
+    /// length, and what it hits with, is weak to and resists.
     pub facts: Vec<FactView>,
+    /// What it leaves, for one that isn't there.
+    pub drops: Option<String>,
 }
 
 /// The foe that fell last, while the next one comes.
@@ -259,6 +294,22 @@ pub struct FightView {
     pub next: Option<BarView>,
     /// The wait's words.
     pub next_text: String,
+    /// The character rests, while it does.
+    pub rest: Option<RestView>,
+    /// The corpse it is cutting, in words.
+    pub cutting: Option<String>,
+}
+
+/// The character's rest from a fight.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct RestView {
+    /// Its heading.
+    pub title: String,
+    /// How it goes on.
+    pub words: String,
+    /// The wounds healed of those to heal, and the time left.
+    pub bar: BarView,
 }
 
 /// One of the fight's latest blows.
@@ -313,11 +364,15 @@ pub struct SpoilsView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct CombatView {
-    /// The areas' heading.
-    pub areas_title: String,
-    /// The areas, in the content's order.
-    pub areas: Vec<AreaRow>,
-    /// What a click on an area fights: any of its creatures.
+    /// The page's tabs.
+    pub tabs: Vec<TabView>,
+    /// Every place, from the first to the last.
+    pub path: Vec<PlaceView>,
+    /// The place in the path of the one shown.
+    pub row: usize,
+    /// The place shown.
+    pub place: AreaRow,
+    /// What a click on a place's button fights: any of its creatures.
     pub any: String,
     /// What the creatures' shares are.
     pub share_label: String,
@@ -333,23 +388,18 @@ pub struct CombatView {
     pub you: YouView,
     /// The fight.
     pub fight: Option<FightView>,
+    /// The creature of the list the pointer is over.
+    pub preview: Option<FoeView>,
     /// While dead: the time until the character is back.
     pub dead: Option<BarView>,
     /// Dead's words.
     pub dead_text: String,
-    /// Whether a fight can begin: not dead, armed, and not too wounded.
+    /// Whether a fight can begin: not dead, and armed.
     pub able: bool,
-    /// While too wounded to fight: the time until the wounds have healed
-    /// enough.
-    pub healing: Option<BarView>,
-    /// Its words, and how it comes about.
-    pub healing_text: [String; 2],
     /// Nothing is fought: what to do.
     pub idle: String,
-    /// Flee: pressable while fighting.
+    /// Flee: pressable while fighting, and while dead to stay out of it.
     pub flee: ButtonView,
-    /// The last kill's loot, as text.
-    pub loot: Option<String>,
     /// What the whole fight brought in.
     pub spoils: SpoilsView,
     /// The latest blows, newest first.
@@ -402,6 +452,8 @@ pub struct LootLine {
     pub spoils: Vec<Spoil>,
     /// The latest blows, newest first, [`BLOWS`] at most.
     pub blows: VecDeque<Blow>,
+    /// The last corpse cut in the fight, and when that was seen, in steps.
+    pub cut: Option<(ActionId, u64)>,
     /// Drops after the kill are still coming.
     open: bool,
     /// The fight is over: the next foe begins another.
@@ -433,6 +485,15 @@ impl LootLine {
         }
     }
 
+    /// Takes `count` corpses out again: they were cut up for what follows.
+    fn cut(&mut self, corpse: ItemId, count: u64) {
+        self.items.retain(|&(item, ..)| item != corpse);
+        if let Some(s) = self.spoils.iter_mut().find(|s| s.item == corpse) {
+            s.count = s.count.saturating_sub(count);
+        }
+        self.spoils.retain(|s| s.count > 0);
+    }
+
     /// Adds a blow seen at `now`.
     fn blow(&mut self, mine: bool, blow: swing::Blow, now: u64) {
         self.blows.truncate(BLOWS - 1);
@@ -445,14 +506,30 @@ impl LootLine {
 }
 
 /// Notes `events` in `line`: a kill starts a new line, the drops right
-/// after it join it, and anything else in a fight closes it. A kill's
+/// after it join it, and anything else in a fight closes it. A corpse cut in
+/// the fight gives its place to what came of it. A kill's
 /// drops come in the same `events` as the kill, so the end of them closes
 /// it too: what is bought or gathered later never reads as loot. The first
 /// foe after a fight ended starts the spoils and the blows afresh.
 pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
     let now = sim.world.now.0;
+    let corpse = sim.content.tags.get(rules::content::pantry::CORPSE);
+    let is_corpse = |item: ItemId| {
+        let tags = &sim.content.items.get(item).tags;
+        corpse.is_some_and(|tag| tags.contains(&tag))
+    };
+    let fights = fight_of(&sim.world.activity).is_some();
     for event in events {
         match event {
+            Event::Used { key, count } if fights && is_corpse(key.item) => {
+                line.cut(key.item, *count);
+                line.open = true;
+            }
+            Event::Completed { action, .. }
+                if fights && sim.content.actions.get(*action).kind == ActionKind::Butcher =>
+            {
+                line.cut = Some((*action, now));
+            }
             Event::Combat(CombatEvent::Killed { creature, prefix }) => {
                 line.creature = Some(*creature);
                 line.prefix = *prefix;
@@ -466,6 +543,12 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 }
                 line.drop(*item, 1, *ql, now);
             }
+            // They come between a kill's drops.
+            Event::Combat(
+                CombatEvent::NoRoom
+                | CombatEvent::BeastBeaten { .. }
+                | CombatEvent::BeastOpened { .. },
+            ) => {}
             Event::Combat(other) => {
                 line.open = false;
                 match *other {
@@ -504,7 +587,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
 }
 
 /// The name of creature `creature`.
-fn foe_name(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
+pub fn foe_name(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
     let id = &sim.content.creatures.get(creature).id;
     text.get(&format!("creature.{id}"))
 }
@@ -534,7 +617,7 @@ pub fn req_text(sim: &Sim, req: &Req, text: &Text<'_>, fmt: &Fmt) -> String {
 }
 
 /// The words of a refused `Engage`.
-fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> String {
+fn why_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> String {
     match refusal {
         Refusal::Locked(req) => req_text(sim, req, text, fmt),
         Refusal::Rule(key) => text.get(key),
@@ -543,7 +626,7 @@ fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> Str
 }
 
 /// The fight `activity` is, if it is one.
-fn fight_of(activity: &Activity) -> Option<&combat::Fight> {
+pub fn fight_of(activity: &Activity) -> Option<&combat::Fight> {
     match activity {
         Activity::Fighting(fight) => Some(fight),
         _ => None,
@@ -564,41 +647,16 @@ fn damage(swing: &Swing) -> (u64, u64) {
     (of(swing.damage.0), of(swing.damage.1))
 }
 
-/// How `creature` with `prefix` measures up to the character as it is now: the
-/// wounds it is expected to deal while it is being killed, against the
-/// flee line. None with no weapon.
-fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<Threat> {
-    let (content, world) = (&sim.content, &sim.world);
-    let foe = Foe {
-        creature,
-        prefix,
-        wounds: Wounds::ZERO,
-        swing: Countdown::new(1),
-    };
-    let (mine, ..) = swing::character(content, world, &foe)?;
-    let its = swing::foe(content, world, &foe);
-    // What a swing is expected to deal; per step once divided by `steps`.
-    let dealt = |s: &Swing| {
-        let (least, most) = damage(s);
-        let through = Chance::ONE.0.saturating_sub(s.block.0);
-        let hits = u64::from(s.hit.0) * u64::from(through) / u64::from(Chance::ONE.0);
-        u128::from(hits) * u128::from(least + most)
-    };
-    let health = u128::from(content.creatures.get(creature).wounds_max.0);
-    let line = u128::from(content.tuning.combat.flee_at.0);
-    let cost = health * dealt(&its) * u128::from(mine.steps) * 100;
-    let by = (dealt(&mine) * u128::from(its.steps) * line).max(1);
-    Some(Threat::of(u64::try_from(cost / by).unwrap_or(u64::MAX)))
-}
-
-/// The threat of `creature` with `prefix`, and its word.
-fn threat_view(
+/// How `creature` with `prefix` measures up to the character as it is now, and
+/// its word: the wounds it is expected to deal while it is being killed,
+/// against the flee line. None with no weapon.
+pub fn threat_view(
     sim: &Sim,
     creature: CreatureId,
     prefix: Option<PrefixId>,
     text: &Text<'_>,
 ) -> Option<ThreatView> {
-    let level = threat(sim, creature, prefix)?;
+    let level = Threat::of(combat::cost(sim, creature, prefix)?);
     let word = text.get(level.key());
     Some(ThreatView { level, word })
 }
@@ -613,8 +671,13 @@ fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
 
 /// The wounds from `least` to `most`, in words.
 pub fn range((least, most): (u64, u64), text: &Text<'_>, fmt: &Fmt) -> String {
-    // To a tenth: a range is read at a glance.
+    // To a tenth, and whole from ten on: a range is read at a glance.
+    let whole = most >= u64::from(10 * Ql::SCALE);
     let tenth = |n: u64| {
+        if whole {
+            let n = (n + u64::from(Ql::SCALE / 2)) / u64::from(Ql::SCALE);
+            return fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        }
         let mut text = fmt.ql(u32::try_from(n).unwrap_or(u32::MAX));
         text.pop();
         text
@@ -638,48 +701,143 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
     ]
 }
 
-/// The areas of `sim`'s content, the one fought in marked.
-fn areas(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AreaRow> {
-    let content = &sim.content;
-    let fight = fight_of(&sim.world.activity);
-    content
-        .areas
-        .iter()
-        .map(|(id, def)| {
-            let in_area = fight.filter(|f| f.area == id);
-            let weight: u64 = def.foes.iter().map(|&(_, w)| u64::from(w)).sum();
-            let foes = def
-                .foes
-                .iter()
-                .filter(|&&(_, w)| w > 0)
-                .map(|&(c, w)| {
-                    let creature = content.creatures.get(c);
-                    FoeRow {
-                        id: creature.id.clone(),
-                        creature: c.0,
-                        name: foe_name(sim, c, text),
-                        icon: IconRef::new(creature.icon.clone()),
-                        share: share_text(w, weight, fmt),
-                        drops: drops_text(sim, c, text),
-                        threat: threat_view(sim, c, None, text),
-                        active: in_area.is_some_and(|f| f.pick == Some(c)),
-                    }
-                })
-                .collect();
-            AreaRow {
-                id: def.id.clone(),
-                area: id.0,
-                name: text.get(&format!("area.{}", def.id)),
-                icon: IconRef::new(def.icon.clone()),
-                locked: sim
-                    .first_unmet(&def.requires)
-                    .map(|req| req_text(sim, req, text, fmt)),
-                active: in_area.is_some(),
-                any: in_area.is_some_and(|f| f.pick.is_none()),
-                foes,
+/// The words of a kind of damage.
+// check-text: not a data name, text keys
+fn kind_word(kind: DmgKind, text: &Text<'_>) -> String {
+    text.get(match kind {
+        DmgKind::Crush => "combat.kind.crush",
+        DmgKind::Slash => "combat.kind.slash",
+        DmgKind::Pierce => "combat.kind.pierce",
+        DmgKind::Bite => "combat.kind.bite",
+        DmgKind::Burn => "combat.kind.burn",
+        DmgKind::Cold => "combat.kind.cold",
+        DmgKind::Acid => "combat.kind.acid",
+        DmgKind::Venom => "combat.kind.venom",
+    })
+}
+
+/// The kinds of damage a weapon does: what a creature takes less or more of
+/// is told for these alone.
+const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
+/// The least share less or more that is told.
+const TOLD: Mult = Mult(1_000);
+
+/// What `def` hits with, is weak to and resists.
+fn kind_facts(def: &CreatureDef, text: &Text<'_>) -> Vec<FactView> {
+    let of = |shares: &std::collections::BTreeMap<DmgKind, Mult>| {
+        let told = |kind: &&DmgKind| shares.get(*kind).is_some_and(|m| *m >= TOLD);
+        let words = DEALT.iter().filter(told).map(|&kind| kind_word(kind, text));
+        words.collect::<Vec<_>>()
+    };
+    let mut facts = vec![fact("combat.fact.kind", kind_word(def.kind, text), text)];
+    for (key, words) in [
+        ("combat.fact.weak", of(&def.more)),
+        ("combat.fact.resists", of(&def.armour)),
+    ] {
+        // A line each: two words are too long for one.
+        for (n, word) in words.into_iter().enumerate() {
+            let mut line = fact(key, word, text);
+            if n > 0 {
+                line.label.clear();
             }
-        })
-        .collect()
+            facts.push(line);
+        }
+    }
+    facts
+}
+
+/// The place `area`, the creature or the whole of it that is fought marked.
+fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
+    let content = &sim.content;
+    let def = content.areas.get(area);
+    let in_area = fight_of(&sim.world.activity).filter(|f| f.area == area);
+    let weight: u64 = def.foes.iter().map(|&(_, w)| u64::from(w)).sum();
+    let row = |creature: CreatureId, share: String, lair: Option<Lair>| {
+        let c = content.creatures.get(creature);
+        FoeRow {
+            id: c.id.clone(),
+            creature: creature.0,
+            name: foe_name(sim, creature, text),
+            icon: IconRef::new(c.icon.clone()),
+            share,
+            drops: drops_text(sim, creature, text),
+            threat: threat_view(sim, creature, None, text),
+            active: in_area.is_some_and(|f| f.pick == Some(creature)),
+            beast: lair.is_some(),
+            lair: lair.and_then(|lair| places::lair_text(lair, text, fmt)),
+        }
+    };
+    let foes = def.foes.iter().filter(|&&(_, w)| w > 0);
+    let foes = foes.map(|&(c, w)| row(c, share_text(w, weight, fmt), None));
+    let beast = hunt::lair(content, &sim.world, area);
+    let beast = beast.map(|(c, lair)| row(c, String::new(), Some(lair)));
+    AreaRow {
+        id: def.id.clone(),
+        area: area.0,
+        name: text.get(&format!("area.{}", def.id)),
+        icon: IconRef::new(def.icon.clone()),
+        locked: sim
+            .first_unmet(&def.requires)
+            .map(|req| req_text(sim, req, text, fmt)),
+        active: in_area.is_some(),
+        any: in_area.is_some_and(|f| f.pick.is_none()),
+        foes: foes.chain(beast).collect(),
+    }
+}
+
+/// The creature of `place`, at `row` of the path, the pointer is `over`.
+fn preview(
+    sim: &Sim,
+    (row, place): (usize, &AreaRow),
+    over: Option<HoverRef>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<FoeView> {
+    let over = over.filter(|h| h.widget == widget::CREATURE.0)?;
+    let (at, slot) = untarget(over.item);
+    let foe = place.foes.get(slot.checked_sub(1)?);
+    let creature = CreatureId(foe.filter(|_| at == row)?.creature);
+    let beast = sim.content.areas.get(AreaId(place.area)).beast;
+    let foe = Foe {
+        creature,
+        prefix: None,
+        wounds: if beast.is_some_and(|(c, _)| c == creature) {
+            hunt::wounds(&sim.content, &sim.world, creature)
+        } else {
+            Wounds::ZERO
+        },
+        swing: Countdown::new(1),
+    };
+    Some(FoeView {
+        swing: None,
+        drops: Some(drops_text(sim, creature, text)),
+        ..foe_view(sim, &foe, text, fmt)
+    })
+}
+
+/// The view of `foe`.
+fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
+    let content = &sim.content;
+    let def = content.creatures.get(foe.creature);
+    let health = combat::health(content, foe);
+    let mut facts = swing_facts(&swing::foe(content, &sim.world, foe), text, fmt);
+    // Its bar says how long a swing takes.
+    facts.truncate(2);
+    facts.extend(kind_facts(def, text));
+    FoeView {
+        id: def.id.clone(),
+        prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
+        prefix_word: prefix_word(sim, foe.prefix, text),
+        name: foe_name(sim, foe.creature, text),
+        icon: IconRef::new(def.icon.clone()),
+        wounds: foe.wounds.0,
+        of: health.0,
+        wounds_text: wounds_text(foe.wounds, health, text, fmt),
+        swing: Some(BarView::of(foe.swing, fmt)),
+        threat: threat_view(sim, foe.creature, foe.prefix, text),
+        facts,
+        drops: None,
+    }
 }
 
 /// What `creature` may leave, in words: what it always does first.
@@ -807,7 +965,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         facts.push(fact("combat.fact.armour", by, text));
     } else {
         // There is room for one of the two; the wounds' bar marks this one.
-        let flee_at = fmt.ql(content.tuning.combat.flee_at.0);
+        let flee_at = fmt.count(i64::from(content.tuning.combat.flee_at.0 / Ql::SCALE));
         facts.push(fact("combat.fact.flees", flee_at, text));
     }
     YouView {
@@ -823,6 +981,8 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         gear: gear_page(sim),
         facts,
         swing: standing.map(|f| BarView::of(f.swing, fmt)),
+        styles: styles(sim, text),
+        food: food(sim, text, fmt),
     }
 }
 
@@ -846,29 +1006,105 @@ fn fight_view(
     };
     FightView {
         area: text.get(&format!("area.{}", content.areas.get(fight.area).id)),
-        foe: fight.foe.as_ref().map(|foe| {
-            let def = content.creatures.get(foe.creature);
-            FoeView {
-                id: def.id.clone(),
-                prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
-                prefix_word: prefix_word(sim, foe.prefix, text),
-                name: foe_name(sim, foe.creature, text),
-                icon: IconRef::new(def.icon.clone()),
-                wounds: foe.wounds.0,
-                of: def.wounds_max.0,
-                wounds_text: wounds_text(foe.wounds, def.wounds_max, text, fmt),
-                swing: BarView::of(foe.swing, fmt),
-                threat: threat_view(sim, foe.creature, foe.prefix, text),
-                facts: swing_facts(&swing::foe(content, &sim.world, foe), text, fmt),
-            }
-        }),
-        fallen: fight.foe.is_none().then(fallen).flatten(),
+        foe: fight.foe.as_ref().map(|foe| foe_view(sim, foe, text, fmt)),
+        fallen: (fight.foe.is_none() && !fight.resting)
+            .then(fallen)
+            .flatten(),
         next: fight.foe.is_none().then(|| BarView::of(fight.between, fmt)),
-        next_text: text.get(if fight.resting {
-            "combat.resting"
-        } else {
-            "combat.next"
+        next_text: text.get("combat.next"),
+        rest: fight.resting.then(|| RestView {
+            title: text.get("combat.resting"),
+            words: text.get("combat.resting_how"),
+            bar: rest_bar(sim, fmt),
         }),
+        cutting: cutting(sim, fight, line).map(|action| {
+            let name = action_name(content.actions.get(action), text);
+            let words = [("corpse", &name as _)];
+            text.ctx().text_with("combat.cutting", &words)
+        }),
+    }
+}
+
+/// The corpse the wait of `fight` goes to, as `line` remembers it.
+fn cutting(sim: &Sim, fight: &combat::Fight, line: &LootLine) -> Option<ActionId> {
+    let (action, at) = line.cut.filter(|_| fight.foe.is_none())?;
+    let began = sim
+        .world
+        .now
+        .0
+        .saturating_sub(fight.between.elapsed().into());
+    (at >= began).then_some(action)
+}
+
+/// The wounds a rest has healed of those it heals, and its time left.
+fn rest_bar(sim: &Sim, fmt: &Fmt) -> BarView {
+    let (body, tuning) = (&sim.world.body, &sim.content.tuning);
+    let (from, to) = (tuning.combat.flee_at.0, tuning.combat.return_at.0);
+    let left = body.wounds.0.saturating_sub(to);
+    let heals = left.div_ceil(tuning.body.heal_by.0.max(1));
+    let every = rules::body::heal_every(&sim.content, &sim.world);
+    let steps = body.heal.remaining();
+    let steps = steps.saturating_add(heals.saturating_sub(1).saturating_mul(every));
+    let whole = from.saturating_sub(to).max(left).max(1);
+    BarView {
+        done: whole - left,
+        total: whole,
+        left: fmt.duration_steps(u64::from(if heals == 0 { 0 } else { steps })),
+    }
+}
+
+/// The ways to fight, the one the character fights lit; none where there is
+/// only one.
+fn styles(sim: &Sim, text: &Text<'_>) -> Vec<ButtonView> {
+    let (content, world) = (&sim.content, &sim.world);
+    let tuning = &content.tuning.combat;
+    if tuning.styles.is_empty() {
+        return Vec::new();
+    }
+    let view = |mode: FightMode| ButtonView {
+        label: tuning
+            .mode_skill(mode)
+            .map_or_default(|skill| text.get(&format!("skill.{}", content.skills.get(skill).id))),
+        enabled: combat::can_fight_as(content, world, mode),
+        lit: world.hunt.style == mode,
+    };
+    FightMode::ALL.map(view).into()
+}
+
+/// What the character eats: the meal it is on, else the one it eats next.
+fn food(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FoodView {
+    let content = &sim.content;
+    let ctx = text.ctx();
+    let next = rules::body::next_food(sim);
+    let left = next.map(|key| {
+        let left = sim.world.bank.stacks_of(key.item).map(|(_, s)| s.count);
+        fmt.count(i64::try_from(left.sum::<u64>()).unwrap_or(i64::MAX))
+    });
+    let icon = |item: ItemId| IconRef::new(content.items.get(item).icon.clone());
+    if let Some(meal) = &sim.world.body.meal {
+        let name = item_name(content, meal.item, text);
+        let left_of = fmt.duration_steps(u64::from(meal.left.remaining()));
+        let words = [("food", &name as _), ("time", &left_of as _)];
+        return FoodView {
+            icon: Some(icon(meal.item)),
+            words: ctx.text_with("combat.food.on", &words),
+            left: next.filter(|key| key.item == meal.item).and(left),
+        };
+    }
+    match next {
+        Some(key) => {
+            let name = item_name(content, key.item, text);
+            FoodView {
+                icon: Some(icon(key.item)),
+                words: ctx.text_with("combat.food.next", &[("food", &name)]),
+                left,
+            }
+        }
+        None => FoodView {
+            icon: None,
+            words: text.get("combat.food.none"),
+            left: None,
+        },
     }
 }
 
@@ -940,27 +1176,27 @@ fn spoils(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> SpoilsView 
     }
 }
 
-/// The combat page of `sim`'s world, what is remembered of the fight `loot`.
-pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatView {
-    let content = &sim.content;
+/// The combat page of `sim`'s world as `ui` looks at it.
+pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView {
     let world = &sim.world;
+    let loot = &ui.loot;
     let fight = fight_of(&world.activity);
-    let dead = match &world.activity {
-        Activity::Dead { timer, .. } => Some(BarView::of(*timer, fmt)),
-        _ => None,
+    let (dead, returns) = match &world.activity {
+        Activity::Dead { timer, fight } => (Some(BarView::of(*timer, fmt)), fight.is_some()),
+        _ => (None, false),
     };
-    let idle = match content.areas.iter().next() {
-        Some((area, _)) if fight.is_none() && dead.is_none() => {
-            match combat::engageable(sim, area, None) {
-                Ok(()) => text.get("combat.idle"),
-                Err(why) => refusal_text(sim, &why, text, fmt),
-            }
-        }
-        _ => text.get("combat.idle"),
+    let row = places::shown(sim, ui.place);
+    let area = places::path(sim).get(row).copied();
+    let able = match area.map(|area| combat::engageable(sim, area, None)) {
+        None | Some(Err(Refusal::Locked(_)) | Ok(())) => Ok(()),
+        Some(Err(why)) => Err(why),
     };
+    let place = area.map_or_default(|area| area_row(sim, area, text, fmt));
     CombatView {
-        areas_title: text.get("combat.areas"),
-        areas: areas(sim, text, fmt),
+        tabs: places::page_tabs(sim, ui, text),
+        path: places::places(sim, row, text, fmt),
+        preview: preview(sim, (row, &place), ui.hover, text, fmt),
+        row,
         any: text.get("combat.any"),
         share_label: text.get("combat.share"),
         tips: if fight.is_none() && loot.blows.is_empty() && loot.creature.is_none() {
@@ -973,26 +1209,28 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
         slain: text.get("combat.slain"),
         you: you(sim, text, fmt),
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
-        dead,
-        dead_text: text.get(match &world.activity {
-            Activity::Dead { fight: Some(_), .. } => "combat.dead",
-            _ => "combat.dead_home",
+        dead_text: text.get(if returns {
+            "combat.dead"
+        } else {
+            "combat.dead_home"
         }),
-        able: fight.is_some()
-            || content
-                .areas
-                .iter()
-                .next()
-                .is_some_and(|(area, _)| combat::engageable(sim, area, None).is_ok()),
-        healing: healing(sim, fmt).filter(|_| fight.is_none()),
-        healing_text: [text.get("combat.healing"), text.get("combat.healing_how")],
-        idle,
+        able: fight.is_some() || able.is_ok(),
+        idle: match able {
+            Err(why) if dead.is_none() && fight.is_none() => why_text(sim, &why, text, fmt),
+            _ if place.locked.is_some() => text.get("combat.idle_locked"),
+            _ => text.get("combat.idle"),
+        },
         flee: ButtonView {
-            label: text.get("combat.flee"),
-            enabled: fight.is_some(),
+            label: text.get(if returns {
+                "combat.stay_out"
+            } else {
+                "combat.flee"
+            }),
+            enabled: fight.is_some() || returns,
             lit: false,
         },
-        loot: loot_text(sim, loot, text),
+        place,
+        dead,
         spoils: spoils(sim, loot, text, fmt),
         blows: blows(sim, loot, text, fmt),
         blows_title: text.get("combat.blows"),
@@ -1000,28 +1238,6 @@ pub fn build(sim: &Sim, loot: &LootLine, text: &Text<'_>, fmt: &Fmt) -> CombatVi
             .ctx()
             .text_with("combat.kills", &[("kills", &world.stats.kills)]),
     }
-}
-
-/// The time until natural healing brings the wounds under the flee line,
-/// while they are over it.
-fn healing(sim: &Sim, fmt: &Fmt) -> Option<BarView> {
-    let (body, tuning) = (&sim.world.body, &sim.content.tuning);
-    let (line, by) = (tuning.combat.flee_at.0, tuning.body.heal_by.0.max(1));
-    let over = body.wounds.0.checked_sub(line)?;
-    // Under the line, not on it.
-    let heals = over / by + 1;
-    let whole = rules::body::heal_every(&sim.content, &sim.world);
-    let left = body
-        .heal
-        .remaining()
-        .saturating_add((heals - 1).saturating_mul(whole));
-    let most = (Ql::MAX.0.saturating_sub(line) / by + 1).saturating_mul(whole);
-    let of = most.max(left);
-    Some(BarView {
-        done: of - left,
-        total: of,
-        left: fmt.duration_steps(u64::from(left)),
-    })
 }
 
 /// `weight` of `of` in whole percent, and its sign.
@@ -1041,60 +1257,57 @@ fn share_ppb(weight: u32, of: u64) -> u32 {
     u32::try_from(u64::from(weight) * 1_000_000_000 / of).unwrap_or(u32::MAX)
 }
 
-/// The loot line's words: each drop of the last kill (`3x Bone`),
-/// or that it dropped nothing.
-fn loot_text(sim: &Sim, loot: &LootLine, text: &Text<'_>) -> Option<String> {
-    loot.creature?;
-    let ctx = text.ctx();
-    let drops = if loot.items.is_empty() {
-        text.get("combat.loot_nothing")
-    } else {
-        loot.items
-            .iter()
-            .map(|&(item, count, _)| {
-                let name = text.get(&format!("item.{}", sim.content.items.get(item).id));
-                ctx.text_with("combat.drop", &[("count", &count), ("item", &name)])
-            })
-            .collect::<Vec<_>>()
-            .join(&text.get("combat.drop_sep"))
-    };
-    Some(ctx.text_with("combat.loot", &[("drops", &drops)]))
-}
-
-/// What a click on the combat page asks for: engage an area or one of its
-/// creatures, or flee.
-pub fn input(view: &CombatView, pointer: &PointerInput) -> Vec<Intent> {
+/// What a click on the combat page asks for: show a place or a tab, engage
+/// what the place shown has, fight another way, see the food, or flee.
+pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
+    if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
+        return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
+    }
+    if let Some(row) = item_of(pointer.clicked, widget::PLACE) {
+        ui.place = u16::try_from(row).ok();
+        return Vec::new();
+    }
     let Some(hit) = pointer.clicked else {
         return Vec::new();
     };
-    if hit.widget == widget::BUTTON && hit.item == FLEE && view.flee.enabled {
-        return vec![Intent::Run(Command::Fight(FightCmd::Flee))];
-    }
-    if hit.widget == widget::BUTTON && hit.item == GEAR {
-        let page = view.you.gear.clone();
-        return page
-            .map(|id| Intent::Open(PageRef::Page(id)))
-            .into_iter()
-            .collect();
+    let run = |command: FightCmd| vec![Intent::Run(Command::Fight(command))];
+    if hit.widget == widget::BUTTON {
+        let style = hit
+            .item
+            .checked_sub(STYLE)
+            .and_then(|n| usize::try_from(n).ok());
+        return match hit.item {
+            FLEE if view.flee.enabled => run(FightCmd::Flee),
+            FOOD => vec![Intent::Open(PageRef::Pantry)],
+            GEAR => {
+                let page = view.you.gear.clone();
+                let open = page.map(|id| Intent::Open(PageRef::Page(id)));
+                open.into_iter().collect()
+            }
+            _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
+                Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),
+                _ => Vec::new(),
+            },
+        };
     }
     if hit.widget != widget::CREATURE {
         return Vec::new();
     }
     let (row, slot) = untarget(hit.item);
-    let Some(area) = view.areas.get(row) else {
+    if row != view.row {
         return Vec::new();
-    };
+    }
     let creature = match slot {
         0 => None,
-        n => match area.foes.get(n - 1) {
-            Some(foe) => Some(CreatureId(foe.creature)),
-            None => return Vec::new(),
+        n => match view.place.foes.get(n - 1) {
+            Some(foe) if foe.lair.is_none() => Some(CreatureId(foe.creature)),
+            _ => return Vec::new(),
         },
     };
-    vec![Intent::Run(Command::Fight(FightCmd::Engage {
-        area: AreaId(area.area),
+    run(FightCmd::Engage {
+        area: AreaId(view.place.area),
         creature,
-    }))]
+    })
 }
 
 #[cfg(test)]

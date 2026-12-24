@@ -32,6 +32,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
+use crate::pages::hunt;
 use crate::pages::picks::band_name;
 use crate::pages::upgrade::stuff;
 use crate::pages::{
@@ -107,6 +108,9 @@ pub enum Part {
     },
     /// A recipe was learned: its name.
     Learned(String),
+    /// Something of the hunt, in words: a place or a great beast that can be
+    /// fought, an alpha or a beast beaten, an easier foe picked.
+    Hunt(String),
     /// Money changed, in copper coins.
     Coins(i64),
     /// A thing was upgraded: its name, its quality before and now, and
@@ -162,8 +166,8 @@ impl Part {
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
             Part::Bought { .. } => "page.shop",
-            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) => "unknown",
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => "page.homestead",
+            Part::Got { .. } | Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) => "unknown",
         }
     }
 
@@ -179,7 +183,7 @@ impl Part {
     pub fn kind(&self) -> ToastKind {
         match self {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
-            Part::Level { .. } | Part::Learned(_) => ToastKind::Level,
+            Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..) | Part::Vein(..) | Part::Casket(..) | Part::Map(_) | Part::Step(..) => {
                 ToastKind::Rare
@@ -354,6 +358,7 @@ impl Tally {
             | Part::Casket(..)
             | Part::Map(_)
             | Part::Step(..)
+            | Part::Hunt(_)
             | Part::Upgraded(..)
             | Part::Restored(..)
             | Part::CantRestore(..)
@@ -920,6 +925,8 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             let icon = icon.unwrap_or_else(own);
             (part, icon)
         }));
+        let news = hunt::news(event, sim, text);
+        parts.extend(news.map(|(words, icon)| (Part::Hunt(words), icon)));
     }
     parts
 }
@@ -1251,6 +1258,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             ctx.text_with(key, &words)
         }
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
+        Part::Hunt(words) | Part::Told(words, _) => words.clone(),
         Part::Coins(delta) => {
             let coins = fmt.coins(delta.unsigned_abs());
             let key = if *delta < 0 {
@@ -1278,7 +1286,6 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Stopped(why) if *why == text.get("stop.until_met") => text.get("stop.met"),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
-        Part::Told(words, _) => words.clone(),
         Part::Away(steps, what) => {
             let time = fmt.duration_steps(*steps);
             match what {

@@ -93,7 +93,9 @@ fn gathering_pages_show_cards_and_crafting_pages_a_workbench() {
         let bench = bench_of(&h);
         assert!(!bench.recipes.is_empty(), "{id}");
         let detail = bench.detail.unwrap_or_else(|| panic!("{id}: no detail"));
-        assert_eq!(detail.action, bench.recipes[0].action);
+        // A long list starts at the best that can be made now.
+        let picked = bench.recipes.iter().find(|r| r.selected);
+        assert_eq!(Some(&detail.action), picked.map(|r| &r.action), "{id}");
         assert!(hit_px(&h, widget::RECIPE, 0).is_some(), "{id}");
         assert!(hit_px(&h, widget::BUTTON, 0).is_some(), "{id}");
     }

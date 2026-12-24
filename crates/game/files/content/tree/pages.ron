@@ -122,7 +122,7 @@
          (id: "mill", skills: ["milling"]),
      ]),
     (id: "butchery", group: "kitchen", layout: Workbench, icon: "page.butchery", sort: 180,
-     hosts: ["butchering"],
+     hosts: ["butchering", "skinning_knife"],
      tabs: [
          (id: "corpses", skills: ["butchering"]),
      ]),
@@ -143,9 +143,8 @@
     (id: "combat", group: "combat", layout: Combat, icon: "page.combat", sort: 210,
      hosts: ["fighting", "onslaught", "footwork", "guard", "bare_hands", "shield_blows"],
      tabs: [
-         (id: "areas", skills: ["fighting"]),
-         (id: "styles", skills: ["onslaught", "footwork", "guard", "bare_hands"]),
-         (id: "specials", skills: ["shield_blows"]),
+         (id: "areas", layout: Combat),
+         (id: "beasts", layout: Beasts),
      ]),
     // What is worn and held; shown once something for the body is owned.
     (id: "gear", group: "combat", layout: Gear, icon: "page.gear", sort: 215),

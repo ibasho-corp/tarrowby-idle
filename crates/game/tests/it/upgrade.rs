@@ -390,8 +390,9 @@ fn the_header_names_no_wrong_thing_while_a_tool_is_restored_in_a_pass() {
 fn a_fight_goes_on_after_a_tool_is_brought_back() {
     let mut h = in_the_world();
     stocked(&mut h);
+    let area = rules::combat::first_area(&sim(&mut h).content).unwrap();
     let engage = Command::Fight(FightCmd::Engage {
-        area: rules::AreaId(0),
+        area,
         creature: None,
     });
     sim(&mut h).apply(&engage).unwrap();

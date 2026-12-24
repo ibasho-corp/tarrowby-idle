@@ -9,7 +9,7 @@ use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::kitchen;
 use rules::state::{Activity, Work};
-use rules::{InstanceId, Sim, SkillId, improve};
+use rules::{InstanceId, Sim, SkillId, combat, improve};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -224,9 +224,12 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
     }
 }
 
-/// When `skill` reaches its next level at the work of `sim`'s world. A thing
-/// only brought back to its best is soon done, and says nothing.
+/// When `skill` reaches its next level at the work or the fight of `sim`'s
+/// world. A thing only brought back to its best is soon done, and says nothing.
 fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    if let Some(next) = combat::pace::to_next(sim, skill) {
+        return Some(pages::next_words(next, text, fmt));
+    }
     let Activity::Working(work) = &sim.world.activity else {
         return None;
     };

@@ -199,3 +199,20 @@ fn a_hand_shows_what_it_uses_and_is_never_emptied() {
     assert!(view(&h).options.iter().any(|o| o.worn.is_some()));
     assert!(hit_px(&h, widget::BUTTON, TAKE_OFF).is_none());
 }
+
+#[test]
+fn the_picture_on_the_combat_page_leads_to_the_gear_page() {
+    use game::pages::combat::GEAR;
+    let mut h = in_the_world();
+    if !smiths(&mut h) {
+        return;
+    }
+    give(&mut h, "banded_cap_iron", 30);
+    open(&mut h, "combat");
+    let (x, y) = hit_px(&h, widget::BUTTON, GEAR).expect("the picture");
+    h.point(x, y);
+    h.steps(2);
+    assert_eq!(shell(&h).view().hint, "Click to see what you wear");
+    click_hit(&mut h, widget::BUTTON, GEAR);
+    assert!(matches!(shell(&h).view().page, PageView::Gear(_)));
+}

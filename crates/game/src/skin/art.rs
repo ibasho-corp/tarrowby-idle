@@ -346,12 +346,18 @@ impl Art {
 
     /// The portrait of `who`: a creature by its id, `you` with what it
     /// holds after dots (`you.swords.shield`; with nothing where that has no
-    /// picture), or the place behind one (`place.wild`), if it has one.
+    /// picture), or the place behind one (`place.old_forest`; the wild where
+    /// that has none), if it has one.
     pub fn portrait(&self, who: &str) -> Option<Picture> {
-        // check-text: not player text, a portrait's id
-        let you = "you";
-        let bare = || self.portraits.get(who.starts_with("you.").then_some(you)?);
-        self.portraits.get(who).or_else(bare).copied()
+        let instead = match who.split_once('.') {
+            // check-text: not player text, the portraits' ids
+            Some(("you", _)) => "you",
+            // check-text: not player text, the same
+            Some(("place", _)) => "place.wild",
+            _ => who,
+        };
+        let found = self.portraits.get(who);
+        found.or_else(|| self.portraits.get(instead)).copied()
     }
 
     /// The prop `name` of the work's motions (`hand.open`, a tool in a pose
@@ -472,6 +478,7 @@ mod tests {
                 assert!(art.portraits.contains_key(id), "{id} has no portrait");
             }
             assert_eq!(art.portrait("you.clubs"), art.portrait("you"));
+            assert_eq!(art.portrait("place.moon"), art.portrait("place.wild"));
         }
     }
 }

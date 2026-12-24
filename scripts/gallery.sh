@@ -223,6 +223,23 @@ combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
 combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
+combat-forest|cheat_skill_50,click_sidebar_combat__place_1|0.2
+combat-forest-fighting|cheat_skill_50,click_sidebar_combat__place_1__creature_256|7
+combat-over|cheat_skill_50,click_sidebar_combat__place_2,look_over_creature_513|0.2
+combat-closed|click_sidebar_combat__place_4|0.2
+combat-rest|click_sidebar_combat__creature_4|33 33 20
+combat-away|cheat_skill_50,click_sidebar_combat__place_1__creature_256,cheat_away_1h|2
+combat-knight|cheat_hunter,click_sidebar_combat__place_5__creature_1285|5
+combat-beast|cheat_hunter,click_sidebar_combat__place_2__creature_518|7
+combat-fen|cheat_hunter,click_sidebar_combat__place_2|0.2
+combat-crags|cheat_hunter,click_sidebar_combat__place_3|0.2
+combat-caves|cheat_hunter,click_sidebar_combat__place_4|0.2
+combat-sunderings|cheat_hunter,click_sidebar_combat__place_5|0.2
+beasts-closed|click_sidebar_combat__tab_1|0.2
+beasts|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
+beasts-fighting|cheat_hunter,click_sidebar_combat__place_2__creature_518__tab_1|3
+butchery|cheat_hunter,click_sidebar_butchery|0.2
+butchery-running|cheat_hunter,click_sidebar_butchery__button_59|3
 arms|click_sidebar_arms|0.2
 arms-shield|click_sidebar_arms__recipe_4|0.2
 arms-change|click_sidebar_arms__recipe_1|0.2

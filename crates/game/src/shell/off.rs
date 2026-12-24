@@ -52,7 +52,9 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
                 aim.is_some_and(|(_, button)| !button.enabled)
             }
         }),
-        PageView::Combat(page) => on.item == combat::FLEE && !page.flee.enabled,
+        PageView::Combat(page) => {
+            (on.item == combat::FLEE && !page.flee.enabled) || nth(&page.you.styles, combat::STYLE)
+        }
         PageView::Bank(page) => {
             let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);
             let detail = page.detail.as_ref().filter(|_| button);

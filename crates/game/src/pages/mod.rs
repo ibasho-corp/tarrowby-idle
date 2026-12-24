@@ -24,6 +24,7 @@ pub mod food;
 pub mod gear;
 pub mod gear_facts;
 pub mod homestead;
+pub mod hunt;
 pub mod kitchen;
 pub mod picks;
 pub mod search;
@@ -263,8 +264,8 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
 /// level needed first (then the easiest, then content order). An
 /// action goes on the tab its content names, else on the first tab of its
 /// skill or its kind; a page with no tabs lists everything on one. A tab
-/// with nothing to list is left out, and so are recipes not found yet
-/// and the kinds whose system hasn't landed. Upgrading goes on a tab of its
+/// with nothing to list is left out, and so are recipes not found yet,
+/// corpses the player never had and the kinds whose system hasn't landed. Upgrading goes on a tab of its
 /// own kind alone ([`upgrade`]).
 pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     let content = &sim.content;
@@ -291,6 +292,9 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             .project
             .and_then(|p| rules::projects::barred(content, &sim.world, p));
         if over.is_some() {
+            continue;
+        }
+        if def.kind == ActionKind::Butcher && !rules::butchery::met(sim, id) {
             continue;
         }
         let by_name = def
@@ -396,14 +400,24 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
             .then(|| whole(PageRef::Shop.id()))
     };
     let dropped = || {
-        let mut tables = content
-            .creatures
-            .iter()
-            .map(|(_, c)| content.loot.get(c.loot));
-        let dropped = tables.any(|table| {
-            let mut rows = table.always.iter().chain(&table.entries);
-            rows.any(|row| items.contains(&row.item))
+        let left = |item: ItemId| {
+            let mut tables = content
+                .creatures
+                .iter()
+                .map(|(_, c)| content.loot.get(c.loot));
+            tables.any(|table| {
+                let mut rows = table.always.iter().chain(&table.entries);
+                rows.any(|row| row.item == item)
+            })
+        };
+        // What is cut from a corpse the player never had comes from a fight.
+        let cut = content.actions.iter().any(|(_, def)| {
+            let corpse = |input: &Input| matches!(input, Input::Item { item, .. } if left(*item));
+            def.kind == ActionKind::Butcher
+                && def.gives(content).any(|i| items.contains(&i))
+                && def.inputs.iter().any(corpse)
         });
+        let dropped = cut || items.iter().any(|&item| left(item));
         let mut pages = content.pages.iter();
         let fights = pages.find(|(_, page)| page.layout == PageLayout::Combat)?;
         dropped.then(|| whole(&fights.1.id))
@@ -590,7 +604,9 @@ pub fn opened(sim: &Sim, moved: impl Fn(SkillId) -> Option<(Pts, Pts)>) -> Vec<A
     let all = content.actions.iter();
     let new = all.filter(|(id, def)| {
         let opens = def.requires.iter().any(crossed) && sim.unlocked(*id);
-        opens && shown(def) && rules::kitchen::knows(content, &sim.world, *id)
+        // A corpse never had is no news.
+        let had = def.kind != ActionKind::Butcher || rules::butchery::met(sim, *id);
+        opens && had && shown(def) && rules::kitchen::knows(content, &sim.world, *id)
     });
     let mut new: Vec<ActionId> = new.map(|(id, _)| id).collect();
     new.sort_by_key(|&id| {
@@ -697,10 +713,15 @@ pub fn next_level(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<String> {
-    let (level, steps) = gain::to_next(&sim.content, &sim.world, plans, skill)?;
+    let next = gain::to_next(&sim.content, &sim.world, plans, skill)?;
+    Some(next_words(next, text, fmt))
+}
+
+/// The words of a next `level` that is `steps` away.
+pub fn next_words((level, steps): (u8, u64), text: &Text<'_>, fmt: &Fmt) -> String {
     let time = fmt.duration_steps(steps);
     let words = [("level", &level as _), ("time", &time as _)];
-    Some(text.ctx().text_with("shell.next_level", &words))
+    text.ctx().text_with("shell.next_level", &words)
 }
 
 /// The numbers of `plan`, an attempt of `def`, as the player reads them.
@@ -899,6 +920,7 @@ pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
         .chain(tools)
         .chain(weapons)
         .chain([fight.fighting, fight.normal].into_iter().flatten())
+        .chain(fight.styles.iter().map(|style| style.skill))
         .chain(risen);
     let mut all = BTreeSet::new();
     for skill in raised {

@@ -14,9 +14,10 @@ use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::skin::widget;
 use crate::text::Text;
+
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
 use crate::view::sidebar::RowKind;
-use crate::view::{HoverRef, PageView, ShellView};
+use crate::view::{CombatView, HoverRef, PageView, ShellView};
 
 /// The button of which quality a craft uses.
 const PICK: HoverRef = HoverRef {
@@ -159,6 +160,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Combat(page) => combat(over, page, text),
         PageView::Homestead(page) => homestead(over, page, text),
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
             let mine = over.item == crate::pages::veins::item::MINE;
@@ -212,6 +214,35 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
         _ => "hint.home_fuel",
     };
     Some(text.get(key))
+}
+
+/// The hint of what is `over` on the combat page: a place's name and what it
+/// needs, what stands in the way of a creature, what a way to fight changes,
+/// where the picture leads.
+fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::combat::{FLEE, FOOD, GEAR, STYLE};
+    if over.widget == widget::PLACE.0 {
+        let place = page.path.get(usize::try_from(over.item).ok()?)?;
+        return Some(place.words.clone());
+    }
+    if over.widget == widget::CREATURE.0 {
+        let (_, slot) = crate::pages::combat::untarget(over.item);
+        let foe = slot.checked_sub(1).and_then(|n| page.place.foes.get(n));
+        let lair = foe.and_then(|foe| foe.lair.as_ref());
+        return page.place.locked.as_ref().or(lair).cloned();
+    }
+    if over.widget != widget::BUTTON.0 {
+        return None;
+    }
+    // check-text: not player text, text keys
+    Some(text.get(match over.item {
+        FLEE => return None,
+        FOOD => "hint.fight_food",
+        GEAR => "hint.gear",
+        STYLE => "hint.style.footwork",
+        n if n == STYLE + 1 => "hint.style.onslaught",
+        _ => "hint.style.guard",
+    }))
 }
 
 /// The hint of what is `over` on an Upgrade tab.
@@ -277,7 +308,17 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
 /// The hint of what is `over` on a list of recipes to find more of, or on a
 /// long one and round it.
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
-    use workbench::item::{CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES};
+    use workbench::item::{
+        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES,
+    };
+    if over.widget == widget::BUTTON.0 && matches!(over.item, BUTCHER | BUTCHER_ALL) {
+        // check-text: not player text, text keys
+        return Some(text.get(if over.item == BUTCHER {
+            "hint.butcher_between"
+        } else {
+            "hint.butcher_all"
+        }));
+    }
     if (over.widget, over.item) == (widget::BUTTON.0, LOAD_ONE) {
         return Some(text.get("hint.load_one"));
     }

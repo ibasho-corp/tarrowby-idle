@@ -25,7 +25,6 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
         PageView::Bank(view) => (usize::from(view.rows), usize::from(view.grid_rows())),
         PageView::Shop(view) => super::shop::rows(view, &body),
         PageView::Homestead(view) => super::homestead::rows(view, &body),
-        PageView::Combat(view) => super::combat::rows(view, &body),
         PageView::Character(view) => super::character::rows(view, &body),
         PageView::Gear(view) => super::gear::rows(view, &body),
         PageView::Log(view) => super::toasts::log_rows(view, &layout.page),

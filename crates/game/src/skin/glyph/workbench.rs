@@ -22,7 +22,8 @@ use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
-    FiltersView, InputLine, LoadView, MenuView, RecipeDetail, RecipeRow, USES, WorkbenchView, item,
+    ButcherView, FiltersView, InputLine, LoadView, MenuView, RecipeDetail, RecipeRow, USES,
+    WorkbenchView, item,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::modal::hit;
@@ -119,6 +120,15 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     tab_row(skin, &view.tabs, region, look, buf);
+    let long = view.filters.is_some();
+    if let Some(view) = &view.butcher {
+        let mut r = region.px();
+        if long {
+            // Left of the search.
+            r.w -= SEARCH_W + S2;
+        }
+        butcher(&mut Kit::new(skin, look, buf), view, r);
+    }
     let Some((left, detail)) = halves(region) else {
         return;
     };
@@ -173,6 +183,34 @@ pub fn paint(
     }
     if let Some(menu) = view.filters.as_ref().and_then(|f| f.menu.as_ref()) {
         paint_menu(&mut Kit::new(skin, look, buf), menu, left.px());
+    }
+}
+
+/// Cutting every corpse and the switch beside it, at the right of the tabs
+/// over `r`.
+fn butcher(kit: &mut Kit<'_>, view: &ButcherView, r: PxRect) {
+    let mut right = r.x + r.w - S2;
+    for (button, item) in [
+        (&view.all, item::BUTCHER_ALL),
+        (&view.switch, item::BUTCHER),
+    ] {
+        let w = kit.button_width(&button.label);
+        let at = Rect::new(right - w, r.y - 6, w, TAB);
+        if item == item::BUTCHER {
+            kit.tag(at, button.lit);
+            let y = kit.middle(Face::Action, at) - 1;
+            let ink = if button.lit { Ink::Parchment } else { Ink::Dim };
+            kit.text_center(Face::Action, &button.label, at, y, ink);
+            kit.buf.hit(at, widget::BUTTON, item);
+        } else {
+            let press = if button.enabled {
+                Press::Main
+            } else {
+                Press::Off
+            };
+            kit.button(&button.label, at, press, (widget::BUTTON, item));
+        }
+        right -= w + S2;
     }
 }
 
@@ -446,8 +484,9 @@ fn paint_row(
         (true, false) => Ink::Dim,
         (false, false) => Ink::Text,
     };
-    let name = kit.fitted(Face::Action, &row.name, right - x);
-    kit.text(Face::Action, &name, x, y + 2, ink);
+    let faces = [Face::Action, Face::Body, Face::Note];
+    let (face, name) = kit.fitted_in(&faces, &row.name, right - x);
+    kit.text(face, &name, x, y + 2, ink);
     let low = y + 24;
     if let Some((done, of)) = row.progress {
         let bar = Rect::new(x, low + 4, (right - x).min(150), METER);
@@ -499,8 +538,14 @@ fn paint_sheet(
     let makes: Vec<&str> = d.makes.iter().map(String::as_str).collect();
     let makes = makes.into_iter().chain(d.station.as_deref());
     let makes = makes.collect::<Vec<_>>().join(" · ");
-    let makes = kit.fitted(Face::Body, &makes, right - x);
-    kit.text(Face::Body, &makes, x, r.y + 46, Ink::ScriptDim);
+    // A long line takes the smaller face before it is cut.
+    let (face, low) = if kit.width(Face::Body, &makes) <= right - x {
+        (Face::Body, 46)
+    } else {
+        (Face::Note, 49)
+    };
+    let makes = kit.fitted(face, &makes, right - x);
+    kit.text(face, &makes, x, r.y + low, Ink::ScriptDim);
 
     // At a glance: whether it works, how good it comes out; its facts.
     let labels = &view.labels;

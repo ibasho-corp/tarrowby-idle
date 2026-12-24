@@ -108,9 +108,6 @@ pub struct AwayReport {
     /// How often the character stepped back to heal.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
-    /// Bounties paid.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub bounties: u32,
     /// The kills that left a drop behind, for want of room.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_behind: u32,
@@ -209,9 +206,6 @@ impl Sink for AwayReport {
                 self.trail_steps = self.trail_steps.saturating_add(1);
             }
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
-            Event::Combat(CombatEvent::BountyPaid { .. }) => {
-                self.bounties = self.bounties.saturating_add(1);
-            }
             Event::Combat(CombatEvent::NoRoom) => {
                 self.left_behind = self.left_behind.saturating_add(1);
             }
@@ -320,7 +314,6 @@ impl AwayReport {
         self.cant_restore.extend(next.cant_restore);
         for (count, more) in [
             (&mut self.rests, next.rests),
-            (&mut self.bounties, next.bounties),
             (&mut self.left_behind, next.left_behind),
             (&mut self.trail_steps, next.trail_steps),
         ] {

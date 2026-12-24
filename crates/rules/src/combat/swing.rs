@@ -359,13 +359,7 @@ fn train(
     hit: bool,
     sink: &mut dyn Sink,
 ) {
-    let tuning = &content.tuning.combat;
-    let style = tuning.mode_skill(world.hunt.style);
-    let trains = std::iter::once(weapon_skill).chain(style);
-    let trains = trains.map(|skill| (skill, tuning.base_gain));
-    let fighting = tuning.fighting.map(|skill| (skill, tuning.fighting_gain));
-    let fighting = fighting.filter(|&(_, gain)| gain > Pts::ZERO);
-    for (skill, base_gain) in trains.chain(fighting) {
+    for (skill, base_gain) in trains(content, world, weapon_skill) {
         let basis = Basis {
             base_gain,
             steps: swing.steps,
@@ -374,6 +368,22 @@ fn train(
         };
         raise(content, world, (skill, &basis), (swing.hit, hit), sink);
     }
+}
+
+/// The skills a swing with a weapon of `weapon_skill` trains, with the gain of
+/// each per ten seconds of it.
+pub(crate) fn trains(
+    content: &Content,
+    world: &World,
+    weapon_skill: SkillId,
+) -> impl Iterator<Item = (SkillId, Pts)> + use<> {
+    let tuning = &content.tuning.combat;
+    let style = tuning.mode_skill(world.hunt.style);
+    let gain = tuning.base_gain;
+    let trains = std::iter::once(weapon_skill).chain(style);
+    let fighting = tuning.fighting.map(|skill| (skill, tuning.fighting_gain));
+    let fighting = fighting.filter(|&(_, gain)| gain > Pts::ZERO);
+    trains.map(move |skill| (skill, gain)).chain(fighting)
 }
 
 /// Raises `skill` by an attempt on `basis` at `chance`, a success or not.
