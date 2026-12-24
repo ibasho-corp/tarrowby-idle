@@ -1171,7 +1171,7 @@ pub fn why_off(view: &PlotsView, item: u32) -> Option<String> {
     let off = buttons(view).any(|(own, b)| own == item && !b.enabled);
     match item {
         _ if !off => None,
-        item::ROUND => Some(view.foot.note.clone()).filter(|_| view.foot.progress.is_none()),
+        item::ROUND if view.foot.progress.is_none() => Some(view.foot.note.clone()),
         item::CLEAR => view.detail.trouble.clone(),
         _ => None,
     }

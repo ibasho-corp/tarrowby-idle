@@ -102,8 +102,8 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     let onion = list.rows.iter().position(|r| r.crop == "onion").unwrap();
     let locked = list.rows.iter().position(|r| r.locked.is_some()).unwrap();
     let locked = u32::try_from(locked).unwrap();
-    let hit = hit_px(&h, widget::RECIPE, locked).unwrap();
-    h.point(hit.0, hit.1);
+    let (x, y) = hit_px(&h, widget::RECIPE, locked).unwrap();
+    h.point(x, y);
     h.steps(2);
     assert_eq!(shell(&h).view().hint, "Needs Farming 5");
     let on = Hit::new(Rect::new(0, 0, 1, 1), widget::RECIPE, locked);

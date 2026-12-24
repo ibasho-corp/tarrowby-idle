@@ -766,12 +766,7 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
                     female,
                 };
                 let mut button = buttons.add(label, able, false, Act::Do(buy));
-                let gives = def.gives.is_empty() || def.gives.iter().any(|g| female || !g.female);
-                button.hint = if gives {
-                    gives_text(at, species)
-                } else {
-                    text.get("ranch.only_breeds")
-                };
+                button.hint = gives_of(at, species, female);
                 row.buttons.push(button.or(|| {
                     text.get(if ranch::fits(content, world, pen, species) {
                         "refused.coins"
@@ -821,15 +816,6 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         let goods = ranch::building(content, world, cost);
         let able = goods.iter().all(|(_, need, held)| held >= need);
         let [(_, p, _), (_, n, _), (_, s, _)] = goods;
-        // What there is too little of, as the next pen's row counts it.
-        let lacks = || {
-            let lacks = goods.iter().zip(GOODS).filter(|((_, n, held), _)| held < n);
-            let lacks = lacks.map(|(&(_, n, held), key)| {
-                let of = [("n", &at.count(held) as _), ("of", &at.count(n) as _)];
-                format!("{} {}", text.get(key), at.say("ranch.of", &of))
-            });
-            lacks.collect::<Vec<_>>().join(", ")
-        };
         let to = content.tuning.ranch.places.1;
         let words: [(&str, &dyn ToArg); 4] =
             [("to", &to), ("planks", &p), ("nails", &n), ("shafts", &s)];
@@ -837,9 +823,28 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         let widen = Act::Do(RanchCmd::Widen { pen });
         let label = text.get("ranch.widen");
         let widen = buttons.add(label, able, false, widen);
-        sheet.buttons.push(widen.or(lacks));
+        sheet.buttons.push(widen.or(|| lacks(at, &goods)));
     }
     sheet
+}
+
+/// What there is too little of in `goods`, as the next pen's row counts it.
+fn lacks(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> String {
+    let lacks = goods.iter().zip(GOODS).filter(|((_, n, held), _)| held < n);
+    let lacks = lacks.map(|(&(_, n, held), key)| {
+        let of = [("n", &at.count(held) as _), ("of", &at.count(n) as _)];
+        format!("{} {}", at.text.get(key), at.say("ranch.of", &of))
+    });
+    lacks.collect::<Vec<_>>().join(", ")
+}
+
+/// What a female or a male of a kind gives: a rooster lays nothing.
+fn gives_of(at: &At<'_>, species: SpeciesId, female: bool) -> String {
+    let all = &at.kind(species).gives;
+    if all.is_empty() || all.iter().any(|g| female || !g.female) {
+        return gives_text(at, species);
+    }
+    at.text.get("ranch.only_breeds")
 }
 
 /// What a kind of animal gives, in a line.
