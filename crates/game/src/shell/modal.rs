@@ -540,10 +540,6 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
 /// as long as it can while the player is away.
 fn how_long(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
-    let mut summary = Vec::new();
-    if best_find(report, sim, text).is_some() {
-        summary.push(headline(report, sim, text));
-    }
     match &report.stopped {
         Some((StopReason::UntilMet, when)) => {
             let when = fmt.duration_steps(when.0);
@@ -588,7 +584,10 @@ fn opened(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
 /// The report's lines above its lists.
 fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
     let (content, ctx) = (&sim.content, text.ctx());
-    let mut summary: Vec<String> = vec![how_long(report, sim, text, fmt)];
+    // A find that leads the report leaves what ran to be said here.
+    let ran = best_find(report, sim, text).map(|_| headline(report, sim, text));
+    let mut summary: Vec<String> = ran.into_iter().collect();
+    summary.push(how_long(report, sim, text, fmt));
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
     let on_things = report.activity_at_start.is_some_and(|action| {
         let kind = sim.content.actions.get(action).kind;

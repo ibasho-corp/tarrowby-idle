@@ -325,7 +325,7 @@ toasts-refused|click_sidebar_shop__offer_0__modal_3__modal_4__offer_0__modal_4|0
 toasts-bought|click_sidebar_shop__offer_1__modal_4|0.4
 toasts-level|click_card_0|22
 find-card|click_card_0,cheat_lucky|9
-find-card-low|click_sidebar_carpentry__recipe_1__button_0,cheat_skill_50,cheat_rares,cheat_lucky|6
+find-card-low|click_sidebar_carpentry__recipe_19__button_0,cheat_skill_50,cheat_rares,cheat_lucky|10
 find-card-bank|click_card_0__sidebar_bank,cheat_lucky|9
 find-card-fight|cheat_skill_50,click_sidebar_combat__place_0__creature_1,cheat_lucky|33
 find-masterwork|click_card_0,cheat_lucky_masterwork|9
@@ -335,7 +335,7 @@ rare-uses|cheat_skill_50,cheat_rares,click_sidebar_bank__tab_1__slot_2__button_5
 rare-tool|cheat_rares,click_sidebar_bank__tab_2__slot_7|0.2
 rare-strap|cheat_rares,click_sidebar_carpentry__recipe_0|0.2
 rare-strap-chosen|cheat_rares,click_sidebar_carpentry__recipe_0__find_10|0.2
-rare-strap-many|cheat_skill_50,cheat_rares,click_sidebar_carpentry__recipe_14__find_10__find_11|0.2
+rare-strap-many|cheat_skill_50,cheat_rares,click_sidebar_carpentry__recipe_19__find_10__find_11|0.2
 rare-strap-running|cheat_rares,click_sidebar_carpentry__recipe_0__find_10__button_0|2
 rare-away|cheat_skill_50,cheat_rares,click_card_0,cheat_lucky,cheat_away_1h|1.5
 '

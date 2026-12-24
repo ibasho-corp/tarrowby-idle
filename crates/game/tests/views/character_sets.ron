@@ -45,7 +45,7 @@
                 value: "12h 00m",
             ),
             (
-                label: "Lucky moment about every",
+                label: "Lucky moment every",
                 value: "6h 00m",
             ),
         ],

@@ -619,7 +619,8 @@ impl Shell {
         }
     }
 
-    /// The log's lines of what `report` found: the report itself shows them.
+    /// The log's lines of what `report` found: the report itself shows them, or
+    /// their cards.
     fn note_finds(&mut self, ctx: &Ctx<Data>, report: &AwayReport) {
         let Shell { session, ui, .. } = self;
         let sim = &session.sim;
@@ -653,6 +654,8 @@ impl Shell {
             _ => None,
         };
         if !modal::shows_card(&report) && unread.is_none() {
+            let quiet = finds::quiet(ui);
+            ui.finds.away(&report, sim, quiet);
             let full = matches!(report.stopped, Some((StopReason::BankFull, _)));
             if full && ui.modal.is_none() {
                 ui.open(ModalOpen::StorageFull);

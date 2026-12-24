@@ -332,6 +332,96 @@ fn what_was_found_away_leads_the_report_and_no_card_follows() {
     assert_eq!(lines, 1, "{log:?}");
 }
 
+/// What some recipe takes is not said to be good for a sale only.
+#[test]
+fn a_rare_thing_says_when_it_goes_in_a_recipe() {
+    let h = in_the_world();
+    let mut sim = shell(&h).session().sim.clone();
+    sim.world.skills.fill(rules::Pts::points(90));
+    let content = sim.content.clone();
+    let text = Text::over(h.ctx(), &content.text);
+    let sale = text.get("rare.keepsake");
+    let mut asked = 0;
+    for (item, _) in content.items.iter().filter(|(_, def)| def.stack) {
+        let ql = rules::Ql(300_000);
+        let key = sim.world.bank.put(item, Rarity::Rare, 1, ql);
+        if game::pages::rares::recipes(&sim, Holding::Stack(key)).is_empty() {
+            continue;
+        }
+        asked += 1;
+        let line = game::pages::rares::does(&content, item, Rarity::Rare, &text, &Fmt::of(h.ctx()));
+        assert_ne!(line, Some(sale.clone()), "{}", content.items.get(item).id);
+    }
+    assert!(asked > 10, "{asked}");
+}
+
+/// `seconds` pass away with the job under way a lucky one that gives `tier`; plays
+/// until the run is closed.
+fn lucky_away(h: &mut H, tier: Rarity, seconds: u64) {
+    let Some(there) = h.screen_mut::<Shell>() else {
+        panic!("no shell");
+    };
+    let session = there.session_mut();
+    let luck = Command::Cheat(rules::cheat::CheatCmd::Lucky(tier));
+    for command in [luck, Command::Away { seconds }] {
+        if let Err(why) = session.apply(&command) {
+            panic!("{command:?}: {why:?}");
+        }
+    }
+    for _ in 0..4_000 {
+        h.steps(1);
+        if shell(h).session().sim.world.away.is_none() {
+            break;
+        }
+    }
+    h.steps(2);
+}
+
+/// The find the modal open is about.
+fn boxed(h: &H) -> Option<&FindView> {
+    match view(h).modal.as_ref().map(|m| &m.body) {
+        Some(ModalBody::Find(find)) => Some(find),
+        _ => None,
+    }
+}
+
+/// A time away too short for a report is told of by toasts: what it found has
+/// its card or its box all the same.
+#[test]
+fn a_find_of_a_short_time_away_is_shown_too() {
+    for tier in [Rarity::Rare, Rarity::Fantastic] {
+        let mut h = in_the_world();
+        click_hit(&mut h, widget::CARD, 0);
+        lucky_away(&mut h, tier, 60);
+        let shown = match tier {
+            Rarity::Rare => card(&h).rarity,
+            _ => boxed(&h).map_or(0, |find| find.rarity),
+        };
+        assert_eq!(shown, game::shell::toasts::tier_of(tier));
+    }
+}
+
+/// The report of a time away opens over the box of a find nobody has closed:
+/// the box comes back after it.
+#[test]
+fn a_box_not_closed_comes_back_after_the_report() {
+    let mut h = lucky("cheat_lucky_masterwork");
+    assert_eq!(boxed(&h).map(|find| find.rarity), Some(2));
+    lucky_away(&mut h, Rarity::Fantastic, 3_600);
+    let Some(ModalBody::Away(away)) = view(&h).modal.as_ref().map(|m| m.body.clone()) else {
+        panic!("no report: {:?}", view(&h).modal);
+    };
+    // The best find leads it, and what ran is still said.
+    assert!(away.headline.starts_with("Fabled "), "{}", away.headline);
+    let ran = shell(&h).ui().last_away.clone().unwrap();
+    let text = Text::over(h.ctx(), &shell(&h).session().sim.content.text);
+    let ran = modal::headline(&ran, &shell(&h).session().sim, &text);
+    assert_eq!(away.summary[0], ran);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(2);
+    assert_eq!(boxed(&h).map(|find| find.rarity), Some(2));
+}
+
 /// What has no room is left behind and the walk goes on: it is said once for each
 /// thing, and again only after some of it came in.
 #[test]

@@ -171,9 +171,16 @@ impl UiState {
         }
     }
 
-    /// Opens `modal` over the page, its lists at their top.
+    /// Opens `modal` over the page, its lists at their top. A find's box it takes
+    /// the place of comes back after it, unless it is what that box led to.
     pub fn open(&mut self, modal: ModalOpen) {
-        self.modal = Some(modal);
+        let uses = matches!(modal, ModalOpen::Uses(_));
+        if let Some(ModalOpen::Find(found)) = self.modal.replace(modal)
+            && !uses
+        {
+            self.finds.waiting.push_front(found);
+            self.finds.left = None;
+        }
         self.modal_scroll = 0;
         self.modal_age = 0;
     }

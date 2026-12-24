@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 
+use rules::away::AwayReport;
 use rules::event::Event;
 use rules::ids::ItemId;
 use rules::rarity::{How, pass};
@@ -99,6 +100,17 @@ impl Finds {
                 holding,
             }));
         }
+    }
+
+    /// Adds the finds of `report`, of a time away too short to be shown whole.
+    pub fn away(&mut self, report: &AwayReport, sim: &Sim, quiet: bool) {
+        let events = report.finds.iter().map(|find| Event::Rarity {
+            tier: find.tier,
+            item: find.item,
+            instance: find.instance,
+            how: How::Luck,
+        });
+        self.events(&events.collect::<Vec<_>>(), sim, quiet);
     }
 
     /// Forgets the first.
