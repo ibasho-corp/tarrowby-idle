@@ -670,6 +670,8 @@
     "roads.faster_two": "{one}, {two} {pct} faster",
     "roads.prices": "You sell for {pct} more",
     "roads.each": "Each stretch: {gives}",
+    "roads.each_two": "{pct} faster each: {one}, {two}",
+    "roads.each_price": "You sell for {pct} more each stretch",
     "roads.waits": "{skill} {level}",
     "roads.level": "Level {level}",
     "roads.next": "Next stretch",

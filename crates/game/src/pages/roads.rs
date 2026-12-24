@@ -209,6 +209,26 @@ fn percent(n: i64) -> String {
     format!("{}%", n / 100)
 }
 
+/// What each stretch of `road` gives, in words, the number before the names.
+fn each(sim: &Sim, road: RoadId, text: &Text<'_>) -> String {
+    let (each, skills) = bonus(sim, road);
+    let pct = percent(each);
+    let ctx = text.ctx();
+    let word = |s: SkillId| text.get(&format!("skill.{}", sim.content.skills.get(s).id));
+    match *skills.as_slice() {
+        [] => ctx.text_with("roads.each_price", &[("pct", &pct)]),
+        [_] => ctx.text_with("roads.each", &[("gives", &gives(sim, road, 1, text))]),
+        [one, two, ..] => {
+            let words = [
+                ("pct", &pct as _),
+                ("one", &word(one) as _),
+                ("two", &word(two) as _),
+            ];
+            ctx.text_with("roads.each_two", &words)
+        }
+    }
+}
+
 /// What `stretches` of `road` give, in words: `Woodcutting is 4% faster`.
 pub fn gives(sim: &Sim, road: RoadId, stretches: u8, text: &Text<'_>) -> String {
     let (each, skills) = bonus(sim, road);
@@ -372,7 +392,6 @@ fn split(grades: &[rules::content::kinds::road::GradeDef], done: u8) -> Vec<(u8,
 /// The road picked, in words.
 fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> RoadDetail {
     let content = &sim.content;
-    let ctx = text.ctx();
     let def = content.roads.get(road);
     let done = roads::stretches(&sim.world, road);
     let grades = split(&def.grades, done).into_iter().zip(&def.grades);
@@ -389,8 +408,7 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
         gives: if done > 0 {
             gives(sim, road, done, text)
         } else {
-            let one = gives(sim, road, 1, text);
-            ctx.text_with("roads.each", &[("gives", &one)])
+            each(sim, road, text)
         },
         begun: done > 0,
         grades: grades.collect(),
