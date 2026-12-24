@@ -23,8 +23,8 @@ higher. Else it says "The page has 0.6.0, this build is 0.4.0: not pushed" and
 stays green. If it can't read the page, it pushes nothing and fails.
 
 - butler sees only what butler pushed. The first build was uploaded by hand on
-  the site, so the workflow's `FIRST_VERSION` keeps older ones out. After
-  another upload by hand, raise it.
+  the site, so the workflow's `FIRST_VERSION` names the lowest version it
+  pushes: above the one uploaded by hand. After another upload by hand, raise it.
 - The version is `Cargo.toml`'s. When a version comes to `main` in several
   pull requests, the last one raises the number.
 

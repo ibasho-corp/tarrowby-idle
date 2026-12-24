@@ -53,11 +53,10 @@ is `cargo shuyi web --release` until ticket 0524.
 - The guard compares with every channel of the page, not only its own: a save
   goes from the web to Windows by export and import.
 - butler doesn't list a build uploaded by hand on the site, as the first one
-  was, so the workflow's `FIRST_VERSION` names the oldest version to push.
+  was, so the workflow's `FIRST_VERSION` names the lowest version to push,
+  0.5.1: testers have a 0.5.0 with changes `main`'s 0.5.0 lacks.
 - The web build of 0.5.0 in headless Chrome: the title in one to two seconds
   from the same machine, work, sound after a click, the save after a reload and
   an hour away all right, also in another site's frame. 20.6 MB to download
   before the title without `wasm-opt`, and the music as it plays.
-- The first real push happens when this is merged and `main` is at 0.5.0.
-- Fullscreen on a 1080p screen shows the game at 1280 × 720 with black around
-  it: ticket 0410.
+- The first real push happens when this is merged and `main` is at 0.5.1 or later.

@@ -45,9 +45,10 @@ env:
   RUSTUP_MAX_RETRIES: 10
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  # The version testers began with. Their first build is uploaded by hand on
-  # the site, where butler doesn't see it, so nothing older is pushed.
-  FIRST_VERSION: "0.5.0"
+  # The lowest version pushed from here. Testers began with a build uploaded
+  # by hand on the site, which butler doesn't see: a 0.5.0 with changes that
+  # main's own 0.5.0 lacks, so that one must not replace it either.
+  FIRST_VERSION: "0.5.1"
 
 jobs:
   publish:
@@ -82,6 +83,13 @@ jobs:
       - name: Set up Linux
         if: runner.os == 'Linux'
         run: bash scripts/setup-linux.sh
+      # wasm-opt makes the download smaller; the web build does without it
+      # when it isn't there.
+      - name: Set up Binaryen
+        if: matrix.target == 'web'
+        run: |
+          sudo apt-get -o Acquire::Retries=20 update || echo "::warning::apt-get update failed for some source; installing from the lists it could refresh"
+          sudo apt-get -o Acquire::Retries=20 install -y --no-install-recommends binaryen
       # As export.yml: .cargo/config.toml links the GNU target with MSYS2's
       # mingw-w64 GCC, whose binutils give `objcopy`.
       - name: Set up Windows
