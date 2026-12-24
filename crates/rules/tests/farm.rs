@@ -244,33 +244,34 @@ fn a_fight_goes_on_after_a_round() {
 
 #[test]
 fn a_miss_only_takes_its_time() {
-    let mut sim = sim();
-    set_skill(&mut sim, "farming", 1);
-    // Nothing succeeds at 1%: rye asks for 20.
-    give(&mut sim, "rye", 4, 30);
-    sim.world.farm.plots = plots(&sim);
-    sim.world.farm.plots[0].plan = Some(crop(&sim, "rye"));
-    set_skill(&mut sim, "farming", 20);
-    let fields = start(&sim, "work_fields", Until::Due);
-    run(&mut sim, &fields);
-    let (mut missed, mut n) = (0, 0);
-    while sim.world.farm.plots[0].grows.is_none() {
-        let before = held(&sim, "rye");
-        assert_eq!(before, 4);
-        for event in pass(&mut sim, 60) {
-            if let Event::Completed { success, .. } = event {
-                missed += u32::from(!success);
+    let mut missed = 0;
+    for seed in 0..12 {
+        let mut sim = Sim::new(fixtures::with_farm(), seed);
+        // Rye asks for 20: by hand and with no more than that, some try misses.
+        set_skill(&mut sim, "farming", 20);
+        give(&mut sim, "rye", 4, 30);
+        sim.world.farm.plots = plots(&sim);
+        sim.world.farm.plots[0].plan = Some(crop(&sim, "rye"));
+        let fields = start(&sim, "work_fields", Until::Due);
+        run(&mut sim, &fields);
+        let mut n = 0;
+        while sim.world.farm.plots[0].grows.is_none() {
+            assert_eq!(held(&sim, "rye"), 4, "a miss used seed up");
+            for event in pass(&mut sim, 60) {
+                if let Event::Completed { success, .. } = event {
+                    missed += u32::from(!success);
+                }
             }
+            n += 1;
+            assert!(n < 2_000, "never sown");
         }
-        n += 1;
-        assert!(n < 2_000, "never sown");
+        assert_eq!(held(&sim, "rye"), 0);
+        // What grows is never lost by one either.
+        pass(&mut sim, 3 * HOUR);
+        let events = round(&mut sim);
+        assert_eq!(harvests(&events).len(), 1);
     }
-    assert_eq!(held(&sim, "rye"), 0);
-    // What grows is never lost by one either.
-    pass(&mut sim, 3 * HOUR);
-    let events = round(&mut sim);
-    assert_eq!(harvests(&events).len(), 1);
-    let _ = missed;
+    assert!(missed > 0, "nothing was missed: this proves nothing");
 }
 
 /// A field with `soil` and a ripe crop looked after `cared` times.
@@ -983,4 +984,23 @@ fn a_round_that_ends_for_want_of_room_says_so_by_itself() {
         *e == Event::Stopped { why }
     };
     assert!(events.iter().any(full), "{events:?}");
+}
+
+#[test]
+fn another_plan_without_seed_is_told_of_too() {
+    let mut sim = skilled();
+    plan(&mut sim, 1, Some("bean")).unwrap();
+    let fields = start(&sim, "work_fields", Until::Forever);
+    let mut lacks = run(&mut sim, &fields);
+    lacks.extend(pass(&mut sim, HOUR / 4));
+    assert_eq!(passed(&lacks), (0, 1));
+    // The same plan again is no news, another is.
+    plan(&mut sim, 1, Some("bean")).unwrap();
+    assert_eq!(passed(&pass(&mut sim, HOUR / 4)), (0, 0));
+    plan(&mut sim, 1, Some("flax")).unwrap();
+    let events = pass(&mut sim, HOUR / 4);
+    let crop = crop(&sim, "flax");
+    assert_eq!(passed(&events), (0, 1));
+    let told = Event::Farm(FarmEvent::NoSeed { plot: 1, crop });
+    assert!(events.contains(&told));
 }

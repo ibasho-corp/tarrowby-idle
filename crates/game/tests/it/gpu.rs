@@ -24,7 +24,7 @@ enum From {
     White,
     /// The console's letters.
     Letters,
-    /// An image, and its recoloured copy if it is one.
+    /// An image, and its recolored copy if it is one.
     Image(&'static str, Option<&'static str>),
     /// A picture painted while the game runs.
     Painted(PaintedId),
@@ -367,6 +367,40 @@ fn the_gallery_is_the_same_on_a_ground() {
         }
     }
     assert!(moving.len() * 10 <= seen, "no ground: {moving:?}");
+}
+
+/// From one page to the next, into a question and out of it, and back to a page
+/// seen before: every frame on the way is the one painted, not only the one
+/// things have come to rest in.
+#[test]
+fn no_frame_on_the_way_shows_what_was_there_before() {
+    let mut on = Laid::new(on_page("click_card_0"), 3);
+    let painter = painter(&on.h);
+    for _ in 0..12 {
+        on.step();
+    }
+    let way = [
+        "click_sidebar_bank",
+        "click_sidebar_combat",
+        "click_place_0__creature_0",
+        "click_sidebar_woodcutting",
+        "click_sidebar_bank",
+        "click_header_1",
+    ];
+    for channels in way {
+        on.h.show_debug(channels);
+        // The first ones after the click, and one as each row of tiles goes in.
+        for n in 0..14 {
+            on.step();
+            if n < 3 || n % 4 == 0 {
+                assert_same(&format!("{channels}, frame {n}"), &painter, &on, &[1]);
+            }
+        }
+        assert!(
+            !on.buf.painted_sprites().is_empty(),
+            "{channels}: no ground"
+        );
+    }
 }
 
 /// The game's own way: the shell lays its frame on the ground, and the menu
