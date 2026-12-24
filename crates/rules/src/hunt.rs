@@ -1,19 +1,17 @@
-//! Great beasts, bounties and the fighting style: what a fighter comes back
-//! for (ticket 0331). The board of bounties is `combat/board.rs`.
+//! Great beasts and the fighting style: what a fighter comes back for
+//! (ticket 0331).
 //!
 //! An area's great beast opens after a number of kills there
 //! ([`kills_in`]). It has more health than one bout takes, and keeps its
 //! wounds while the character rests, healing [`HEALS`] of its health a
 //! minute; left for over [`FORGETS`] it is whole again. Beaten, it pays its
-//! bounty and is away for [`AWAY`], and the first win gives what its creature's `mods` say for
-//! good.
+//! prize and is away for [`AWAY`], and the first win gives what its
+//! creature's `mods` say for good.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use crate::combat::board::HOOKS;
-use crate::combat::board::{self, Slot, SlotDto};
 use crate::combat::{CombatEvent, FightMode};
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -21,7 +19,7 @@ use crate::ids::{AreaId, CreatureId};
 use crate::mods::Modifier;
 use crate::save::dto::{Loader, SavePart};
 use crate::state::World;
-use crate::units::{Mult, Steps, Wounds, mul_div};
+use crate::units::{Coins, Mult, Steps, Wounds, mul_div};
 
 /// The share of its health a beast heals a minute.
 const HEALS: Mult = Mult(100);
@@ -36,10 +34,6 @@ pub const AWAY: Steps = Steps::secs(20 * 60 * 60);
 pub struct Hunt {
     /// The great beasts fought.
     pub beasts: BTreeMap<CreatureId, Beast>,
-    /// The bounties: none until the character is asked for one.
-    pub board: Vec<Slot>,
-    /// When a bounty can be swapped again.
-    pub swap_at: Steps,
     /// How the character fights.
     pub style: FightMode,
 }
@@ -125,7 +119,7 @@ pub(crate) fn hurt(world: &mut World, creature: CreatureId, wounds: Wounds) {
 }
 
 /// A kill of `creature` in `area`, counted in the records already: a great
-/// beast goes away for a while, and the last kill its lair takes says that it
+/// beast pays and goes away for a while, and the last kill its lair takes says that it
 /// can be fought.
 pub(crate) fn killed(
     content: &Content,
@@ -142,8 +136,13 @@ pub(crate) fn killed(
         known.beaten = known.beaten.saturating_add(1);
         known.wounds = Wounds::ZERO;
         known.back_at = back_at;
-        let coins = content.creatures.get(beast).bounty;
-        board::pay(world, beast, coins, sink);
+        let coins = content.creatures.get(beast).prize;
+        if coins > Coins(0) {
+            world.coins = Coins(world.coins.0.saturating_add(coins.0));
+            let delta = i64::try_from(coins.0).unwrap_or(i64::MAX);
+            sink.push(Event::Coins { delta });
+        }
+        sink.push(Event::Combat(CombatEvent::BeastBeaten { beast, coins }));
     } else if kills_in(content, world, area) == u64::from(of) {
         sink.push(Event::Combat(CombatEvent::BeastOpened { beast }));
     }
@@ -172,16 +171,14 @@ pub struct BeastDto {
     pub back_at: u64,
 }
 
-/// Its part of the world, saved: string ids, every field `default`.
+/// Its part of the world, saved: string ids, every field `default`. A save
+/// from before 2026-12-24 may hold a `board` and a `swap_at` too (the bounties,
+/// since removed): they are passed over.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HuntDto {
     /// The great beasts fought, by creature id.
     pub beasts: BTreeMap<String, BeastDto>,
-    /// The bounties.
-    pub board: Vec<SlotDto>,
-    /// When one can be swapped again, in steps.
-    pub swap_at: u64,
     /// The fighting style's name; empty for the first.
     pub style: String,
 }
@@ -215,8 +212,6 @@ impl SavePart for Hunt {
         let style = self.style;
         HuntDto {
             beasts: beasts.collect(),
-            board: self.board.iter().map(|s| s.to_dto(content)).collect(),
-            swap_at: self.swap_at.0,
             style: if style == FightMode::Normal {
                 String::new()
             } else {
@@ -240,11 +235,8 @@ impl SavePart for Hunt {
             };
             beasts.insert(creature, beast);
         }
-        let board = dto.board.into_iter().map(|s| Slot::from_dto(s, load));
         Hunt {
             beasts,
-            board: board.collect(),
-            swap_at: Steps(dto.swap_at),
             style: FightMode::of(&dto.style).unwrap_or_default(),
         }
     }

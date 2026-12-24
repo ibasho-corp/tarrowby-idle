@@ -126,7 +126,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `archaeology` | Archaeology | - | gathering | archaeology | Reason, Endurance | p3 | Investigate ground with trowel; Investigate with shovel (20+); Read settlement markers; Fill a site report in the journal; Identify a fragment. |
 | `restoration` | Restoration | Archaeology | improve | archaeology | Finesse, Resolve | p3 | Identify fragment; Combine fragments; Restore an old tool; Restore a statuette; Restore a weapon or armour piece |
 | `climbing` | Climbing | - | passive | wayfaring | Endurance, Quickness | p3 | Climb a steep slope (unlock highland nodes); Scale a cliff route (shorter travel to an area); Hold on while carrying a load. *Note: Idle: passive that cuts travel time to mountain areas and unlocks high nodes* |
-| `tracking` | Tracking | - | passive | wayfaring | Attunement, Quickness | p3 | Find tracks of a creature; Follow tracks to a rare spawn; Read how old a trail is; Locate a bounty target |
+| `tracking` | Tracking | - | passive | wayfaring | Attunement, Quickness | p3 | Find tracks of a creature; Follow tracks to a rare spawn; Read how old a trail is |
 | `mapmaking` | Mapmaking | - | production | wayfaring | Reason, Finesse | p3 | Start a survey (range pole, dioptra, sheet of cloth); Continue survey at a survey point; Paint a map at the cartography table; Stamp a map; Bind an atlas. |
 | `roadbuilding` | Roadbuilding | - | production | roadbuilding | Endurance, Might | next | Lay stretches of road from home to each place with stone, gravel and sand (ticket 0227) |
 

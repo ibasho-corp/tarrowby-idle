@@ -299,11 +299,11 @@ ticket 0222: "ok so we prob cut SOME").
 
 ## 13. Bounties
 
-Built in ticket 0331. Three at a time, from Fighting 5: each asks for 6 to 30
-kills of one creature of a place that is open, more often of the newest. Every
-kill counts, however the fight began. A finished one **pays at once**, live and
-away; a new one takes its place after 2 hours. One can be swapped for another
-every 4 hours. Fight on a bounty goes for its creature.
+Built and then removed in ticket 0331. They were three tasks at a time, each to
+kill some of one creature for coins: too close to Slayer. Nick, 2026-12-23:
+"we're not basing the content on melvor mostly the display and impl. the content
+is wurm based so make our combat more like wurm". The great beasts (§10) stay,
+and pay as before.
 
 ## Where this came from
 

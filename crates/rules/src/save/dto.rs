@@ -306,7 +306,7 @@ pub struct WorldDto {
     /// The medicine bag.
     #[serde(default, skip_serializing_if = "is_default")]
     pub medicine: medicine::MedicineDto,
-    /// Great beasts and bounties.
+    /// Great beasts and the fighting style.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hunt: hunt::HuntDto,
     /// The grove.
@@ -492,9 +492,6 @@ pub struct ReportDto {
     /// How often the character stepped back.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
-    /// Bounties paid.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub bounties: u32,
     /// Drops left behind.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left: u32,
@@ -1742,7 +1739,6 @@ impl SavePart for AwayReport {
                 .collect(),
             deaths: self.deaths,
             rests: self.rests,
-            bounties: self.bounties,
             left: self.left_behind,
             rarities: self.rarities.to_vec(),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
@@ -1777,7 +1773,6 @@ impl SavePart for AwayReport {
             made: dto.made,
             deaths: dto.deaths,
             rests: dto.rests,
-            bounties: dto.bounties,
             left_behind: dto.left,
             coins: dto.coins,
             trail_steps: dto.trail_steps,

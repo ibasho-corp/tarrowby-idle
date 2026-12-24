@@ -113,7 +113,7 @@ pub struct World {
     /// The medicine bag.
     #[serde(default, skip_serializing_if = "is_default")]
     pub medicine: medicine::Medicine,
-    /// Great beasts and bounties.
+    /// Great beasts and the fighting style.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hunt: hunt::Hunt,
     /// The grove.

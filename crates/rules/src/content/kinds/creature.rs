@@ -81,10 +81,13 @@ pub struct RawCreature {
     /// The prefixes it may have.
     #[serde(default)]
     pub prefixes: Vec<String>,
-    /// What a bounty pays for each of it (none if not written: no bounty
-    /// asks for it).
-    #[serde(default)]
-    pub bounty: Option<Dec<Coins>>,
+    /// For an area's great beast: what beating it pays (nothing if not
+    /// written). The private files still write it `bounty`, on every
+    /// creature, as when there were bounties: that name is read too, and on a
+    /// creature that is no great beast it does nothing. It goes from those
+    /// files in a later pull request, and the alias with it.
+    #[serde(default, alias = "bounty")]
+    pub prize: Option<Dec<Coins>>,
     /// For an area's great beast: what beating it once gives for good.
     #[serde(default)]
     pub mods: Vec<RawModifier>,
@@ -123,8 +126,8 @@ pub struct CreatureDef {
     pub respawn: u32,
     /// The prefixes it may have.
     pub prefixes: Vec<PrefixId>,
-    /// What a bounty pays for each of it; 0 when none asks for it.
-    pub bounty: Coins,
+    /// For an area's great beast: what beating it pays.
+    pub prize: Coins,
     /// What beating it once gives for good.
     pub mods: Vec<Modifier>,
     /// Its icon id.
@@ -152,7 +155,7 @@ pub fn resolve(raw: &RawCreature, at: &Origin, cx: &mut Cx) -> CreatureDef {
         corpse: cx.opt(at, raw.corpse.as_ref(), Cx::item),
         respawn: steps(raw.respawn),
         prefixes: raw.prefixes.iter().map(|p| cx.prefix(at, p)).collect(),
-        bounty: Cx::or(raw.bounty.as_ref(), Coins(0)),
+        prize: Cx::or(raw.prize.as_ref(), Coins(0)),
         mods: cx.mods(at, &raw.mods),
         icon: raw.icon.clone(),
     }
