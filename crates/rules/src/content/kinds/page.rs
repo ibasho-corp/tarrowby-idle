@@ -60,8 +60,8 @@ pub enum PageLayout {
     Treasure,
     /// What the character wears and holds.
     Gear,
-    /// Bounties and great beasts (a tab of the combat page).
-    Bounties,
+    /// Great beasts (a tab of the combat page).
+    Beasts,
 }
 
 /// A page's tab as a content file writes it.

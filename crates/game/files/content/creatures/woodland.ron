@@ -1,18 +1,18 @@
 // The slice's one combat area, the woodland edge, and its four creatures
-// (generic animals), with two prefixes a creature may come with and what a
-// bounty pays for each. Stand-in numbers, invented.
+// (generic animals), with two prefixes a creature may come with.
+// Stand-in numbers, invented.
 (creatures: [
     (id: "large_rat", wounds_max: "20", attack: "4", defense: "3", swing: "2.4s", damage: ("0.5", "2"),
-     kind: Bite, loot: "small_beast", respawn: "3s", prefixes: ["hardy", "sickly"], bounty: "1c", icon: "creature.large_rat"),
+     kind: Bite, loot: "small_beast", respawn: "3s", prefixes: ["hardy", "sickly"], icon: "creature.large_rat"),
     (id: "wild_boar", wounds_max: "45", attack: "10", defense: "8", swing: "2.6s", damage: ("1.5", "4"),
      kind: Pierce, armour: {Slash: "5%"}, loot: "boar", respawn: "4s", prefixes: ["hardy", "sickly"],
-     bounty: "3c", icon: "creature.wild_boar"),
+     icon: "creature.wild_boar"),
     (id: "black_wolf", wounds_max: "70", attack: "18", defense: "14", swing: "2.2s", damage: ("2", "6"),
      kind: Bite, armour: {Crush: "5%"}, weak: High, loot: "canine", respawn: "4s", prefixes: ["hardy", "sickly"],
-     bounty: "6c", icon: "creature.black_wolf"),
+     icon: "creature.black_wolf"),
     (id: "brown_bear", wounds_max: "95", attack: "28", defense: "20", swing: "3s", damage: ("4", "10"),
      kind: Slash, armour: {Crush: "10%", Slash: "5%"}, weak: Low, loot: "bear", respawn: "6s",
-     prefixes: ["hardy", "sickly"], bounty: "12c", icon: "creature.brown_bear"),
+     prefixes: ["hardy", "sickly"], icon: "creature.brown_bear"),
 ],
  areas: [
     (id: "woodland_edge", foes: [("large_rat", 5), ("wild_boar", 3), ("black_wolf", 2), ("brown_bear", 1)],

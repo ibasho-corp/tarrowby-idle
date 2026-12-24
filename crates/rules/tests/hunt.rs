@@ -1,9 +1,8 @@
 //! What a fighter comes back for (tickets 0330 and 0331): corpses cut between
 //! foes and all through a rest, foes given up, great beasts worn down over
-//! several bouts, alphas, bounties, the ways to fight, and the same world
+//! several bouts, alphas, the ways to fight, and the same world
 //! live and away with all of it running.
 
-use rules::combat::board::{self, BOUNTY_DRAWS};
 use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, rest, swing};
 use rules::content::fixtures::with_hunt;
 use rules::hunt::{self, Lair};
@@ -144,6 +143,8 @@ fn corpses_are_cut_between_foes_and_none_is_lost() {
         }
     }
     assert!(corpses[0] > 20 && corpses[1] > 10, "{corpses:?}");
+    // The hare's file has a price, which only a great beast's pays.
+    assert!(!events.iter().any(|e| matches!(e, Event::Coins { .. })));
     assert!(cuts[1].1 > 0, "a boar is missed now and then: {cuts:?}");
     // Every corpse was cut or is still held: a miss keeps it.
     assert_eq!(corpses[0], cuts[0].0 + held(&sim, "corpse_hare"));
@@ -462,6 +463,12 @@ fn a_great_beast_opens_after_enough_kills_and_falls_over_several_bouts() {
     }
     let bouts = count(&events, |c| matches!(c, CombatEvent::Fled));
     assert!(bouts >= 1, "{bouts}");
+    // It pays its prize, once; no other creature pays.
+    let coins = sim.content.creatures.get(old).prize;
+    assert!(coins.0 > 0);
+    let paid = CombatEvent::BeastBeaten { beast: old, coins };
+    assert_eq!(count(&events, |c| *c == paid), 1);
+    assert_eq!(sim.world.coins.0, before.coins.0 + coins.0);
     // Its trophy came in locked, and what it gives holds for good.
     let jaw = item(&sim, "jaw");
     let mut owned = sim.world.bank.instances.values().filter(|i| i.item == jaw);
@@ -577,69 +584,11 @@ fn a_style_changes_both_sides_and_trains_its_own_skill() {
     assert_eq!(sides(&young).0, 370);
 }
 
-#[test]
-fn a_bounty_counts_every_kill_pays_once_and_comes_again() {
-    let mut sim = fighting(20, 7, None);
-    assert_eq!(sim.world.hunt.board, [], "it opens with the first blow");
-    advance(&mut sim, 300);
-    let board = sim.world.hunt.board.clone();
-    let on: Vec<_> = board.iter().filter_map(|s| s.bounty).collect();
-    // Two creatures have a price: never two of one.
-    assert_eq!((board.len(), on.len()), (board::SLOTS, 2));
-    assert_ne!(on[0].creature, on[1].creature);
-    for bounty in &on {
-        assert!((12..=30).contains(&bounty.of), "{bounty:?}");
-        let each = sim.content.creatures.get(bounty.creature).bounty.0;
-        let pays = bounty.pays(&sim.content).0;
-        assert!(pays >= each * u64::from(bounty.of) && pays.is_multiple_of(5));
-    }
-    let start = sim.world.coins.0;
-    let mut paid = 0;
-    let mut times = 0;
-    for event in advance(&mut sim, 6 * HOUR) {
-        if let Event::Combat(CombatEvent::BountyPaid { coins, .. }) = event {
-            paid += coins.0;
-            times += 1;
-        }
-    }
-    assert!(times >= 4, "{times}");
-    assert_eq!(sim.world.coins.0, start + paid);
-}
-
-#[test]
-fn a_bounty_can_be_swapped_and_then_not_for_a_while() {
-    let mut sim = fighting(20, 7, None);
-    advance(&mut sim, 300);
-    let swap = |at| Command::Fight(FightCmd::Swap(at));
-    let board = sim.world.hunt.board.clone();
-    let empty = board.iter().position(|s| s.bounty.is_none()).unwrap();
-    let hash = sim.hash();
-    assert_eq!(
-        sim.apply(&swap(u8::try_from(empty).unwrap())),
-        Err(Refusal::Unknown)
-    );
-    // Both creatures are on the board: nothing else to ask for.
-    let none = Err(Refusal::Rule(board::REFUSED_NO_OTHER));
-    assert_eq!(sim.apply(&swap(0)), none);
-    assert_eq!(sim.hash(), hash);
-    let was = board[0].bounty.unwrap().creature;
-    sim.world.hunt.board.truncate(1);
-    let before = sim.world.rng.world.clone();
-    sim.apply(&swap(0)).unwrap();
-    let now = sim.world.hunt.board[0].bounty.unwrap();
-    assert_ne!(now.creature, was);
-    let mut after = before;
-    for _ in 0..BOUNTY_DRAWS {
-        after.next_u32();
-    }
-    assert_eq!(sim.world.rng.world, after);
-    let wait = Err(Refusal::Rule(board::REFUSED_SWAPPED));
-    assert_eq!(sim.check(&swap(0)), wait);
-    sim.world.now = sim.world.now.plus(board::SWAP_WAIT.0);
-    assert_eq!(sim.check(&swap(0)), Ok(()));
-}
-
 fn saved(sim: &Sim) -> Sim {
+    loaded(&save_text(sim))
+}
+
+fn save_text(sim: &Sim) -> String {
     let made = shuyi_core::made::Made::new("tests", shuyi_core::made::ContentHash(1));
     let meta = rules::save::SaveMeta {
         saved_at_ms: 0,
@@ -647,11 +596,39 @@ fn saved(sim: &Sim) -> Sim {
         orphans: std::collections::BTreeMap::default(),
         guide: String::new(),
     };
-    let text = rules::save::to_text(sim, &made, &meta);
+    rules::save::to_text(sim, &made, &meta)
+}
+
+fn loaded(text: &str) -> Sim {
     let (back, _, notes) =
-        rules::save::from_text(with_hunt(), &text).unwrap_or_else(|e| panic!("{e:?}"));
+        rules::save::from_text(with_hunt(), text).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!notes.stopped);
     back
+}
+
+/// A save from when there were bounties holds a board, a time to swap and a
+/// count in its away report: it loads, and only those are gone.
+#[test]
+fn a_save_with_bounties_loads_without_them() {
+    let mut sim = beast_open(20, 7);
+    let command = engage(&sim, Some("old_boar"));
+    sim.apply(&Command::Fight(FightCmd::Style(FightMode::Guard)))
+        .unwrap();
+    sim.apply(&command).unwrap();
+    advance(&mut sim, 6_000);
+    sim.apply(&Command::Away { seconds: 6 * 3_600 }).unwrap();
+    sim.apply(&Command::CatchUp { steps: 200_000 }).unwrap();
+    let now = save_text(&sim);
+    let hunt = r#"hunt:(board:[(creature:Some("hare"),done:3,of:20,next:(left:0,length:0)),
+        (creature:None,done:0,of:0,next:(left:9,length:432000))],swap_at:999999,"#;
+    let old = now.replacen("hunt:(", hunt, 1);
+    assert_ne!(old, now, "no hunt in {now}");
+    let with_count = old.replacen("deaths:", "bounties:4,deaths:", 1);
+    assert_ne!(with_count, old, "no report in {now}");
+    let back = loaded(&with_count);
+    assert!(!sim.world.hunt.beasts.is_empty());
+    assert_eq!(back.world, sim.world);
+    assert_eq!(back.hash(), sim.hash());
 }
 
 #[test]
@@ -686,8 +663,6 @@ fn a_night_with_all_of_it_is_the_same_live_away_split_and_saved() {
         let report = report.unwrap();
         let of = |f: fn(&CombatEvent) -> bool| u32::try_from(count(&events, f)).unwrap();
         assert_eq!(report.rests, of(|c| matches!(c, CombatEvent::Fled)));
-        let paid = of(|c| matches!(c, CombatEvent::BountyPaid { .. }));
-        assert_eq!(report.bounties, paid);
         assert!(report.rests > 0, "level {level}");
     }
 }
@@ -787,10 +762,10 @@ fn starting_a_rest_again_and_again_cuts_nothing_faster() {
 fn two_away_reports_joined_keep_the_fights_numbers() {
     let one = |n| rules::away::AwayReport {
         rests: n,
-        bounties: n + 1,
+        left_behind: n + 1,
         ..rules::away::AwayReport::default()
     };
     let mut report = one(1);
     report.join(one(10));
-    assert_eq!((report.rests, report.bounties), (11, 13));
+    assert_eq!((report.rests, report.left_behind), (11, 13));
 }

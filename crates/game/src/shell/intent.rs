@@ -195,9 +195,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Combat => {
                     PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
                 }
-                PageLayout::Bounties => {
-                    PageView::Bounties(Box::new(hunt::build(sim, ui, text, &fmt)))
-                }
+                PageLayout::Beasts => PageView::Beasts(Box::new(hunt::build(sim, ui, text, &fmt))),
                 PageLayout::Plots => PageView::Plots(PlotsView::default()),
                 PageLayout::Pens => PageView::Pens(PensView::default()),
                 PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
@@ -248,7 +246,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Homestead(view) => homestead::input(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, ui, pointer),
-        PageView::Bounties(view) => hunt::input(view, pointer),
+        PageView::Beasts(view) => hunt::input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Character(view) => character::input(view, pointer),

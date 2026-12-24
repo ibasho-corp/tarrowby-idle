@@ -22,7 +22,7 @@ use shuyi::ui::input::PointerInput;
 pub use crate::pages::bank::BankView;
 pub use crate::pages::character::CharacterView;
 pub use crate::pages::combat::CombatView;
-pub use crate::pages::hunt::BountiesView;
+pub use crate::pages::hunt::BeastsView;
 pub use crate::pages::settings::SettingsView;
 pub use crate::pages::sheet::SheetView;
 pub use crate::pages::shop::ShopView;
@@ -74,8 +74,8 @@ pub enum PageView {
     Sheet(SheetView),
     /// Areas, foes and the fight (ticket 0407), boxed: the largest body.
     Combat(Box<CombatView>),
-    /// Bounties and great beasts (ticket 0331), boxed as the combat page is.
-    Bounties(Box<BountiesView>),
+    /// Great beasts (ticket 0331), boxed as the combat page is.
+    Beasts(Box<BeastsView>),
     /// The bank (ticket 0406).
     Bank(Box<BankView>),
     /// The shop (ticket 0406).

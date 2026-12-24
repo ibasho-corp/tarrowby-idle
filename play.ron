@@ -190,11 +190,11 @@
                 Has("/scene/data/page/Combat/fight/area"),
             ],
         ),
-        // Ticket 0331: the bounties wait for Fighting 5.
+        // Ticket 0331: the great beasts have a tab beside the places.
         (
-            name: "the bounties say when they open",
+            name: "the great beasts have a page",
             steps: [act("Confirm"), debug("click_sidebar_combat__tab_1"), wait(0.2)],
-            expect: [Has("/scene/data/page/Bounties/closed")],
+            expect: [Has("/scene/data/page/Beasts/about")],
         ),
         // Ticket 0601: every page of the slice opens and does its first
         // thing. The whole slice, played from a new world to the next day by

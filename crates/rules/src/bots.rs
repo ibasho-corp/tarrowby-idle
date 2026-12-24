@@ -206,7 +206,7 @@ pub struct Report {
     /// When each thing first happened: `whole` (any whole point),
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
     /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `area.<id>`,
-    /// `corpse`, `bounty`, `settled`, `stuck`
+    /// `corpse`, `settled`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
     /// `learned.<action>`, `built.<project>`, `burnt` (a load done).
     pub firsts: BTreeMap<String, Beat>,
@@ -442,7 +442,6 @@ impl Sink for Log {
                 self.mark(key, true);
             }
             Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
-            Event::Combat(CombatEvent::BountyPaid { .. }) => self.mark("bounty".to_owned(), false),
             Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
             Event::Stopped { why } => {
                 let why = match why {
@@ -1062,7 +1061,7 @@ impl Bot {
 
     /// A fight in the newest place with a foe the character is up to: its
     /// great beast, or by turns the weakest creature never beaten, the
-    /// hardest it is up to and what a bounty asks for.
+    /// hardest it is up to and any of the place's.
     fn fight(&self) -> Option<Command> {
         let content = &self.sim.content;
         let beaten = |c| {
@@ -1085,18 +1084,6 @@ impl Bot {
         let mut hunts = beasts.filter(|hunt| self.sim.check(hunt).is_ok());
         if let Some(hunt) = hunts.next() {
             return Some(hunt);
-        }
-        if self.fights % 3 == 2 {
-            let board = self.sim.world.hunt.board.iter().filter_map(|s| s.bounty);
-            let asked = board.map(|b| b.creature).filter(|c| up_to(c, 100));
-            let asked: Vec<_> = asked.collect();
-            let mut foes = open
-                .iter()
-                .rev()
-                .flat_map(|&(_, area, def)| def.foes.iter().map(move |&(c, _)| (area, c)));
-            if let Some((area, c)) = foes.find(|(_, c)| asked.contains(c)) {
-                return Some(engage(area, Some(c)));
-            }
         }
         for &(_, area, def) in open.iter().rev() {
             let foes = def.foes.iter().map(|&(c, _)| c).filter(|c| up_to(c, 100));

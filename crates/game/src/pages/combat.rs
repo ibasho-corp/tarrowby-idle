@@ -546,7 +546,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
             // They come between a kill's drops.
             Event::Combat(
                 CombatEvent::NoRoom
-                | CombatEvent::BountyPaid { .. }
+                | CombatEvent::BeastBeaten { .. }
                 | CombatEvent::BeastOpened { .. },
             ) => {}
             Event::Combat(other) => {
