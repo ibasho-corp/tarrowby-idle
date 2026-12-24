@@ -12,8 +12,8 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, ranch
-//! and tracks are stubs with nothing to save yet; the body saves
+//! **Later systems.** The queue and the
+//! tracks are stubs with nothing to save yet; the body saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
 //! report.
