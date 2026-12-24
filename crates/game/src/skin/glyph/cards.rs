@@ -19,6 +19,7 @@ use super::live::{self, Hour};
 use super::scroll::BAR_COLS;
 use super::work::{self, Work};
 use crate::pages::cards::{BOW, CardView, CardsView};
+use crate::pages::search::SEARCH_W;
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BAR, BUTTON, GAP, METER, S1, S2, S3, S4};
@@ -43,11 +44,20 @@ pub fn tab_row(
     buf: &mut GlyphBuffer,
 ) {
     let r = region.px();
-    let words = |tab: &TabView| if tab.closed { 0 } else { tab.label.len() };
-    let named = tabs
-        .iter()
-        .map(|tab| (&tab.label[..words(tab)], tab.current));
-    Kit::new(skin, look, buf).tabs(named, (r.x, r.y - 6), r.x + r.w);
+    Kit::new(skin, look, buf).tabs(tabs, (r.x, r.y - 6), r.x + r.w);
+}
+
+/// [`tab_row`] beside a search box at the right end of its line.
+pub fn tab_row_by_search(
+    skin: &dyn Skin,
+    tabs: &[TabView],
+    region: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let r = region.px();
+    let right = r.x + r.w - SEARCH_W - S2;
+    Kit::new(skin, look, buf).tabs(tabs, (r.x, r.y - 6), right);
 }
 
 /// Where a page's cards go.

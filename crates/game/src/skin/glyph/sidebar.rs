@@ -112,7 +112,12 @@ fn group(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
         kit.fill(mark, Ink::Dim);
     }
     let line = kit.line_height(Face::Note);
-    kit.section(&row.name, r.x + S3 + 2, mid - line / 2 - 1, r.x + r.w - S1);
+    let mut right = r.x + r.w - S1;
+    if !row.mark.is_empty() {
+        right -= kit.mark_width(&row.mark);
+        kit.mark(&row.mark, right + S1, Rect::new(r.x, mid - 9, r.w, 18));
+    }
+    kit.section(&row.name, r.x + S3 + 2, mid - line / 2 - 1, right);
 }
 
 /// A page's row over `r`.
@@ -128,10 +133,14 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     let x = icon.x + side + 6;
     let mut end = r.x + r.w - S3 + 2;
     // The line under the name takes its foot.
-    let line = row.level.is_some();
+    let line = row.level.is_some() && row.mark.is_empty();
     let lift = i32::from(line) * if tall { 3 } else { 1 };
     let y = kit.middle(Face::Body, r) - lift;
-    if let Some(level) = row.level {
+    if !row.mark.is_empty() {
+        // In its level's place, which says little yet.
+        end = r.x + r.w - kit.mark_width(&row.mark) - 2;
+        kit.mark(&row.mark, end + S1, r);
+    } else if let Some(level) = row.level {
         let ink = if row.current {
             Ink::Ochre
         } else {

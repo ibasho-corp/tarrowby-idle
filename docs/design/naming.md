@@ -58,9 +58,9 @@ are not.
 | Game and world | Wurm, Wurm Online, Wurm Unlimited, Wurmpedia | `{game}`; never named in the game |
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
 | Their groups | Body, Mind, Soul | **Brawn, Craft, Spirit** (and our own sharing: Finesse is in Craft; ticket 0223) |
-| Skill display names | Cartography, Meditating, Dairy food making; Fine carpentry, Ship building, Coal-making, Botanizing, Alchemy, Natural substances, Animal husbandry, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation, Dairy; Joinery, Boatbuilding, Charcoal burning, Herb picking, Remedies, Dyes and salves, Livestock, Taming, Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm) |
+| Skill display names | Cartography, Meditating, Dairy food making; Fine carpentry, Ship building, Coal-making, Botanizing, Alchemy, Natural substances, Animal husbandry, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation, Dairy; Joinery, Boatbuilding, Herb picking, Livestock, Taming, Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm). Alchemy is a plain word, kept by Nick (2026-12-23) for all that is boiled and steeped |
 | The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Footwork, Onslaught, Guard, Bare hands; Shield blows; Skinning knife** (ticket 0512; proposed). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
-| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **84 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
+| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **78 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
 | Rarity moment | "Moment of inspiration" | a **lucky moment** (no marker, no name of its own; ticket 0232) |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Talent** |
@@ -101,7 +101,7 @@ do instead.)
 
 Words Melvor and RuneScape also use but Wurm owns as plain English skills
 stay: Woodcutting, Mining, Fishing, Firemaking, Cooking, Smithing,
-Fletching, Prayer, Archaeology, Farming. If the art direction wants more
+Alchemy, Prayer, Archaeology, Farming. If the art direction wants more
 distance, Archaeology could become **Delving**.
 
 ## 3. Our own words (glossary)
@@ -176,6 +176,9 @@ it (`it/names.rs`).
   reports. A goal is what to do ("Mine iron ore"), its line where to do it.
   Nick, 2026-12-22, on "Into the hill": "this reads weird should just be mine
   iron ore or smth".
+- **American English** in all a player reads, but for proper nouns (Nick,
+  2026-12-23): armor, color, gray, cookies, beets. Ids keep their spelling. A test
+  (`crates/game/tests/it/names.rs`) keeps it.
 - Use the word other idle games use where there is one ("Max offline
   progress", "Notifications", "Critical hit").
 - A skill's cards count in its own word where there is a plain one: "Mined /

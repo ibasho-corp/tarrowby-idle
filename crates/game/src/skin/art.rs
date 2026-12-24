@@ -23,6 +23,9 @@ pub const CARDS_FILE: &str = "skin/cards.ron";
 /// The fighters' portraits' file, beside it.
 // check-text: not player text, a file's path
 pub const PORTRAITS_FILE: &str = "skin/portraits.ron";
+/// The file that says which of two figures a creature is shown by.
+// check-text: not player text, a file's path
+pub const FIGURES_FILE: &str = "skin/figures.ron";
 /// The file of what moves in them and on the workbench, beside it.
 // check-text: not player text, a file's path
 pub const PROPS_FILE: &str = "skin/props.ron";
@@ -194,6 +197,14 @@ struct CardsFile {
     pictures: BTreeMap<String, Place>,
 }
 
+/// The figures' file as written: a creature with a bought figure beside our
+/// own, and whether the bought one is shown.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FiguresFile {
+    bought: BTreeMap<String, bool>,
+}
+
 /// The look's own pictures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Art {
@@ -304,10 +315,40 @@ impl Art {
             let file = bundle.display_path(PORTRAITS_FILE);
             art.portraits = Self::parse_cards(&file, &source, images)?;
         }
+        if let Some(source) = bundle.file(FIGURES_FILE) {
+            art.pick_figures(&bundle.display_path(FIGURES_FILE), &source)?;
+        }
         if let Some(source) = bundle.file(PROPS_FILE) {
             art.props = Self::parse_cards(&bundle.display_path(PROPS_FILE), &source, images)?;
         }
         Ok(Some(art))
+    }
+
+    /// Shows the creatures `source` (shown as `file` in its errors) says so
+    /// of by their bought figure and face, `<id>.bought` and
+    /// `<id>.bought.face`, wherever a portrait is asked for. One that lacks
+    /// either is a problem, switched on or not.
+    // check-text: not player text, a file's errors for its author
+    fn pick_figures(&mut self, file: &str, source: &str) -> Result<(), Vec<ContentError>> {
+        let raw: FiguresFile = parse_ron(file, source).map_err(|e| vec![e])?;
+        let mut errors = Vec::new();
+        for (id, on) in raw.bought {
+            for part in ["", ".face"] {
+                let Some(&bought) = self.portraits.get(&format!("{id}.bought{part}")) else {
+                    let why = format!("{PORTRAITS_FILE} has no \"{id}.bought{part}\"");
+                    errors.push(ContentError::new(file, why));
+                    continue;
+                };
+                if on {
+                    self.portraits.insert(format!("{id}{part}"), bought);
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
     /// The cards' pictures of `source` (shown as `file` in its errors), by
@@ -458,6 +499,31 @@ mod tests {
     }
 
     #[test]
+    fn a_creature_goes_back_to_our_figure_by_one_line() {
+        let mut art = Art::parse(
+            "kit.ron",
+            &source(&[], "", "\"home\": (0, 0, 8, 8)"),
+            &images(),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let sheet = "(sheet: \"skin/kit.png\", pictures: { \"deer\": (0, 0, 8, 8), \
+                     \"deer.face\": (0, 8, 4, 4), \"deer.bought\": (8, 0, 16, 16), \
+                     \"deer.bought.face\": (8, 16, 8, 8) })";
+        let read = Art::parse_cards("portraits.ron", sheet, &images());
+        art.portraits = read.unwrap_or_else(|e| panic!("{e:?}"));
+        let x = |art: &Art, id: &str| art.portrait(id).map(|p| p.rect.x);
+        for (on, at) in [(false, 0), (true, 8)] {
+            let mut art = art.clone();
+            let line = format!("(bought: {{ \"deer\": {on} }})");
+            assert_eq!(art.pick_figures("figures.ron", &line), Ok(()));
+            assert_eq!(x(&art, "deer"), Some(at));
+            assert_eq!(x(&art, "deer.face"), Some(at));
+        }
+        let errors = art.pick_figures("figures.ron", "(bought: { \"wolf\": false })");
+        assert_eq!(errors.err().map(|e| e.len()), Some(2));
+    }
+
+    #[test]
     fn the_games_kit_reads_where_it_has_one() {
         let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
         let art = Art::load(&data.bundle, &data.images).unwrap_or_else(|e| panic!("{e:?}"));
@@ -465,6 +531,8 @@ mod tests {
             assert!(art.scene("woodcutting").is_some());
             for who in data.own.creatures.iter().map(|(_, c)| c.id.as_str()) {
                 assert!(art.portrait(who).is_some(), "{who} has no portrait");
+                let face = format!("{who}.face");
+                assert!(art.portrait(&face).is_some(), "{who} has no face");
             }
             // The character is shown with what it holds, and never with what
             // it doesn't.

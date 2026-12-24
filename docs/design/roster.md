@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**84 skills and 7 characteristics**, on **31 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6).
+**78 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new ([`skills.md`](skills.md) §5.1).
 
 ## 1. Rules this roster follows
 
@@ -37,7 +37,7 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 
 | Group | Page | Phase | Hosts (tabs) | Loop |
 |---|---|---|---|---|
-| Gathering | **Woodcutting** | slice | Woodcutting, Forestry | Twelve woods to fell; Woodland tab for what trees give without felling, Grove tab for planted ones (Forestry), `wood.md`. Tabs: Fell / Woodland / Grove |
+| Gathering | **Woodcutting** | slice | Woodcutting, Forestry | Twelve woods to fell; Forestry tab for what trees give without felling, Grove tab for planted ones, `wood.md`. Tabs: Woodcutting / Forestry / Grove |
 | Gathering | **Mining** | slice | Mining, Prospecting | The rock face, which uncovers veins to mine; Prospect searches for one ore. Tabs: Veins / Prospect |
 | Gathering | **Digging** | p2 | Digging | Dig dirt, clay, sand, tar, peat, moss from terrain nodes; now and then a treasure casket. Tabs: Dig / Treasure |
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
@@ -45,15 +45,14 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
 | Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good (ticket 0227) |
-| Refining | **Firemaking** | slice | Firemaking, Charcoal burning | Light and fuel the homestead's fires (forge, oven, kiln, smelter); build charcoal piles. Tabs: Fires / Charcoal  |
+| Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
-| Refining | **Ropemaking** | p2 | Ropemaking | Plant fibre into rope and string |
 | Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
-| Crafting | **Bowcraft** | p3 | Bowyery, Fletching | Bows and arrows for Archery (`wood.md` §6). Tabs: Bowyery / Fletching / Upgrade |
-| Crafting | **Smithing** | slice | Smithing, Metallurgy, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
-| Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
-| Crafting | **Apothecary** | p2 | Remedies, Dyes and salves, Healing, First aid | Herbs into healing covers, dyes, lye and tonics; First aid applies them (auto-heal rules). Tabs: Remedies / First aid |
+| Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
+| Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
+| Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
+| Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
 | Kitchen | **Cooking** | slice | Cooking, Hot food cooking, Baking, Beverages, Dairy, Milling | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill (Milling) |
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | Husbandry | **Farming** | p2 | Farming, Gardening | Field plots on real-time growth; sow, tend, harvest; Garden tab for bushes, trellises, flowers. Tabs: Fields / Garden (Gardening) |
@@ -97,15 +96,15 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
-### 4.3 Homestead (early-access core): 38 skills
+### 4.3 Homestead (early-access core): 33 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Charcoal burning, Masonry, Stone cutting, Pottery, Ropemaking, Joinery, Metallurgy, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Remedies, Dyes and salves, Healing, First aid, Baking, Milling, Butchering, Farming, Gardening, Livestock, Milking, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Joinery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Milling, Butchering, Farming, Gardening, Livestock, Milking, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
-### 4.4 Breadth: 24 skills
+### 4.4 Breadth: 23 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowyery, Fletching, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Taming, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Taming, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
-Phase totals: slice 19, next 3, p2 38, p3 24. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
+Phase totals: slice 19, next 3, p2 33, p3 23. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
 ## 5. Full roster
 
@@ -135,11 +134,9 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
 | `firemaking` | Firemaking | - | production | firemaking | Resolve, Quickness | slice (active) | Make kindling from a log; Light a campfire; Light the forge; Light the oven; Light the kiln; Fuel a fire with logs; Bank the forge (keep glowing). |
-| `charcoal_burning` | Charcoal burning | Firemaking | production | firemaking | Resolve, Endurance | p2 | Build a charcoal pile (logs + dirt); Light the charcoal pile; Collect charcoal; Collect tar; Collect ash. *Note: Charcoal fuels hotter forges and makes steel; ash feeds lye* |
 | `masonry` | Masonry | - | production | masonry | Might, Finesse | p2 | Make stone brick (shards + chisel); Build stone forge; Build stone oven; Build kiln; Build smelter; Build stone wall; Make grindstone [verify]. *Note: Stations are Projects that unlock other skills' actions* |
 | `stone_cutting` | Stone cutting | Masonry | production | masonry | Finesse, Might | p2 | Cut stone slab; Cut marble brick; Cut slate shingle; Cut sandstone brick; Carve stone keystone; Cut marble slab. *Note: [verify]* |
 | `pottery` | Pottery | - | production | pottery | Finesse, Resolve | p2 | Shape pottery bowl; Shape pottery jar; Shape pottery flask; Shape amphora; Shape flowerpot; Shape clay shingle; Fire pottery in the kiln |
-| `ropemaking` | Ropemaking | - | production | ropemaking | Quickness, Finesse | p2 | Make rope (rope tool + hemp fibre); Make thick rope; Make mooring rope; Make string; Make bowstring; Make fishing line [verify] |
 
 ### Crafting
 
@@ -148,22 +145,18 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `carpentry` | Carpentry | - | production | carpentry | Finesse, Might | slice (active) | Saw planks from a log; Carve shafts; Carve wooden handles; Make pegs; Make a mallet; Make a wooden beam; Make a small crate; Make a stool. *Note: upgrading wood: trim, patch, pin, sand, oil (`quality.md` §5)* |
 | `joinery` | Joinery | Carpentry | production | carpentry | Finesse, Resolve | p2 | Make a barrel; Make a small barrel; Make a spinning wheel; Make a loom; Make a cart (wheels, axles); Make a bed; Make a wardrobe |
 | `boatbuilding` | Boatbuilding | Carpentry | production | carpentry | Might, Reason | p3 | Build rowing boat; Build sailboat; Build cog; Build corbita; Build knarr; Build caravel; Add hull planks / deck boards (assembly part). *Note: Ships are multi-part Projects; boats unlock coast and deep-sea fishing areas* |
-| `bowyery` | Bowyery | - | production | bowcraft | Finesse, Attunement | p3 | Make unstrung short bow; Make unstrung long bow; Make unstrung reflex bow; String a bow |
-| `fletching` | Fletching | Bowyery | production | bowcraft | Quickness, Finesse | p3 | Carve arrow shafts; Attach fletching (feathers); Make hunting arrow; Make war arrow; Make quiver [verify]. |
+| `bowcraft` | Bowcraft | - | production | bowcraft | Finesse, Quickness | p3 | Twist a bowstring; Make a bow; Split arrow shafts; Make arrows |
 | `smithing` | Smithing | - | production | smithing | Resolve, Might | slice (passive) | Trained through its four children; Smelt ore into lumps [verify]. *Note: Parent node; its level shows in the Smithing page header* |
 | `blacksmithing` | Blacksmithing | Smithing | production | smithing | Might, Resolve | slice (active) | Smith iron nails; Smith iron ribbon; Smith pickaxe blade; Smith shovel blade; Smith saw blade; Smith hammer head; Smith needle; Smith frying pan. *Note: upgrading metal: heat, file, quench, temper, polish (`quality.md` §5)* |
-| `metallurgy` | Metallurgy | - | production | smithing | Reason, Resolve | p2 | Alloy bronze (copper + tin); Alloy brass (copper + zinc); Alloy steel (iron + charcoal); Combine lumps; Temper a lump [verify] |
 | `weaponsmithing` | Weaponsmithing | Smithing | production | smithing | Might, Quickness | p2 | Smith sword, sickle and scythe blades, axe, hammer and spear heads and arrowheads; Assemble weapons |
 | `armoursmithing` | Armoursmithing | Smithing | production | smithing | Might, Endurance | p3 | Smith chain and plate armour and metal shields |
-| `jewelry_making` | Jewelry making | Metallurgy | production | smithing | Finesse, Reason | p3 | Smith gold ring; Smith silver ring; Smith bracelet; Smith necklace; Set a gem; Smith silver mirror; Smith a deity statuette (our own deities). |
+| `jewelry_making` | Jewelry making | Smithing | production | smithing | Finesse, Reason | p3 | Smith gold ring; Smith silver ring; Smith bracelet; Smith necklace; Set a gem; Smith silver mirror; Smith a deity statuette (our own deities). |
 | `locksmithing` | Locksmithing | Smithing | production | smithing | Finesse, Reason | p3 | Smith small padlock; Smith large padlock; Smith door lock; Smith key; Smith lock picks |
 | `tailoring` | Tailoring | - | production | tailoring | Finesse, Quickness | p2 | Trained through Cloth tailoring and Leatherworking |
 | `cloth_tailoring` | Cloth tailoring | Tailoring | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. *Note: upgrading cloth: steam, darn, brush, press (`quality.md` §5)* |
 | `leatherworking` | Leatherworking | Tailoring | production | tailoring | Might, Finesse | p2 | Tan hide into leather; Make leather gloves; Make leather boots; Make leather cap; Make leather jacket; Make a saddle; Make a bridle; Make a backpack [verify] |
-| `remedies` | Remedies | - | production | apothecary | Reason, Attunement | p2 | Trained through Dyes and salves, Healing and First aid |
-| `dyes_and_salves` | Dyes and salves | Remedies | production | apothecary | Attunement, Reason | p2 | Mix healing cover from herbs; Make blue dye from woad; Make red dye [verify]; Make lye from ash; Make tannin [verify]; Brew a salve [verify]. |
-| `healing` | Healing | Remedies | support_tool | apothecary | Resolve, Reason | p2 | Apply a healing cover to a wound; Treat a deep wound; Tend a pet's wound [verify]. |
-| `first_aid` | First aid | Remedies | support_tool | apothecary | Quickness, Resolve | p2 | Bandage with cotton; Bind a bleeding wound [verify]. *Note: Idle: auto-heal rule during combat (wounds replace HP-food)* |
+| `alchemy` | Alchemy | - | production | alchemy | Reason, Attunement | p2 | Make a dressing; Boil a salve; Boil a dye; Steep a tonic in a jar |
+| `healing` | Healing | Alchemy | support_tool | alchemy | Resolve, Quickness | p2 | Dress a wound; Put on a salve; Treat a caller. *Note: Idle: the medicine bag works by itself in a fight* |
 
 ### Kitchen
 
@@ -240,5 +233,5 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 - [verify] Which skill smelting trains (Smithing or none).
 - [verify] What a training post teaches, and up to where (the Arms page).
 - **Decided** (Nick, 2026-12-23, ticket 0382): Knives is a weapon group on Arms alone; the carving and the skinning knife are tools, on Tools, under Butchering.
-- For Nick (ticket 0222): seven more skills could merge into their parents (Carving knife and Skinning knife into Butchering, Cloth tailoring into Tailoring, Dyes and salves into Remedies, Healing into First aid, Prayer into Devotion, Stealing into Thievery), which would leave 78. Kept until he says.
+- For Nick (ticket 0222): five more skills could merge into their parents (Carving knife and Skinning knife into Butchering, Cloth tailoring into Tailoring, Prayer into Devotion, Stealing into Thievery), which would leave 73. Kept until he says.
 - Archaeology could become 'Delving' if the art direction wants more distance from other games.

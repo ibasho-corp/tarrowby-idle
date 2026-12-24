@@ -193,13 +193,18 @@ pub const FULL_BANK: &str = "cheat_no_room";
 // check-text: not player text, a debug channel's id
 pub const HUNTER: &str = "cheat_hunter";
 
-/// Skill for cloth, leather and remedies, and things to look at on their
+/// Skill for cloth, leather and alchemy, and things to look at on their
 /// pages.
 // check-text: not player text, a debug channel's id
 pub const CLOTH: &str = "cheat_cloth";
 
+/// Herb picking at 5, which opens the first page a new world lacks.
+// check-text: not player text, a debug channel's id
+pub const OPENS: &str = "cheat_opens";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 29] = [
+pub const ALL: [&str; 30] = [
+    OPENS,
     MIXED,
     VEINS,
     TREASURE,
@@ -481,15 +486,13 @@ fn low(sim: &Sim) -> Vec<Command> {
 /// What [`CLOTH`] does.
 // check-text: not player text, skills' and items' ids
 fn cloth(sim: &Sim) -> Vec<Command> {
-    const SKILLS: [(&str, u32); 8] = [
+    const SKILLS: [(&str, u32); 6] = [
         ("herb_picking", 12),
         ("fighting", 12),
-        ("ropemaking", 24),
         ("cloth_tailoring", 26),
         ("leatherworking", 32),
-        ("dyes_and_salves", 30),
-        ("first_aid", 24),
-        ("healing", 18),
+        ("alchemy", 30),
+        ("healing", 24),
     ];
     const THINGS: [(&str, u32, u32); 33] = [
         ("spindle", 1, 34),
@@ -765,6 +768,13 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         GEAR => wardrobe(sim),
         HUNTER => hunter(sim),
         CLOTH => cloth(sim),
+        OPENS => {
+            // check-text: not player text, a skill's id
+            let skill = content.skills.find("herb_picking");
+            let to = Pts::points(5);
+            let set = skill.map(|(skill, _)| CheatCmd::SetSkill { skill, to });
+            set.map(Command::Cheat).into_iter().collect()
+        }
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());

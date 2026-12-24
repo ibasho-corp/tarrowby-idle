@@ -9,7 +9,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::cards::{TAB_ROWS, tab_row, tip};
+use super::cards::{TAB_ROWS, tab_row_by_search, tip};
 use super::live;
 use super::scroll::height;
 use super::workbench::LIST_COLS;
@@ -62,7 +62,7 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    tab_row(skin, &view.tabs, region, look, buf);
+    tab_row_by_search(skin, &view.tabs, region, look, buf);
     let parts = region.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
     let halves = parts
         .get(1)

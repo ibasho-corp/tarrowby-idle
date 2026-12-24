@@ -44,7 +44,7 @@ use crate::projects::{self, Projects, ProjectsDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
-    Activity, Bank, ImproveStep, Instance, Pass, Pick, PlaySettings, Rarity, Stack, StackKey,
+    Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, PlaySettings, Rarity, Stack, StackKey,
     Stats, Until, Work, World, is_default,
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
@@ -108,6 +108,25 @@ impl<'a> Loader<'a> {
             id,
             &mut self.notes,
         )
+    }
+
+    /// Pays for `count` of the item `id` of quality `ql` if it is one the
+    /// game has no more; says whether it is.
+    fn pay_gone(&mut self, id: &str, rarity: Rarity, ql: Ql, count: u64) -> bool {
+        let Some(&value) = self.content.gone.get(id) else {
+            return false;
+        };
+        let coins = rarity::gone_worth(self.content, value, rarity, ql, count);
+        let gone = &mut self.notes.gone;
+        match gone.iter_mut().find(|(have, ..)| have == id) {
+            Some((_, n, paid)) => {
+                *n = n.saturating_add(count);
+                paid.0 = paid.0.saturating_add(coins.0);
+            }
+            None if count > 0 => gone.push((id.to_owned(), count, coins)),
+            None => {}
+        }
+        true
     }
 
     /// The characteristic `id` is now.
@@ -1017,13 +1036,7 @@ impl SavePart for World {
         let mut world = World::start(content, dto.seed);
         world.rng = dto.rng;
         world.now = Steps(dto.now);
-        let mut set = BTreeSet::new();
-        for (name, raw) in dto.skills {
-            match load.skill(&name) {
-                Some(id) => set_points(&mut world.skills, id.0, raw, set.insert(id)),
-                None => load.orphan(format!("skill:{name}"), &raw),
-            }
-        }
+        skills_from(&mut world, dto.skills, load);
         let mut set = BTreeSet::new();
         for (name, raw) in dto.chars {
             match load.char(&name) {
@@ -1115,16 +1128,25 @@ impl SavePart for World {
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);
         world.away = dto.away.map(|run| AwayRun::from_dto(run, load));
+        let paid = load.notes.gone.iter().map(|(_, _, paid)| paid.0);
+        world.coins.0 = paid.fold(world.coins.0, u64::saturating_add);
         world
     }
 }
 
-/// Sets point `id` of `values` to `raw`, at most `Pts::MAX`. When it isn't the
-/// `first` the save has for it (a rename joined two), the most of them stays.
-fn set_points(values: &mut [Pts], id: u16, raw: u32, first: bool) {
-    if let Some(p) = values.get_mut(usize::from(id)) {
-        let raw = Pts(raw).min(Pts::MAX);
-        *p = if first { raw } else { raw.max(*p) };
+/// The points of the skills of `saved`: of those that are one now, the most.
+fn skills_from(world: &mut World, saved: BTreeMap<String, u32>, load: &mut Loader<'_>) {
+    let mut set = BTreeSet::new();
+    for (name, raw) in saved {
+        let Some(id) = load.skill(&name) else {
+            load.orphan(format!("skill:{name}"), &raw);
+            continue;
+        };
+        let now = &load.content.skills.get(id).id;
+        if *now != name && Pts(raw) > Pts::points(1) {
+            load.notes.joined.push((name, now.clone()));
+        }
+        set_points(&mut world.skills, id.0, raw, set.insert(id));
     }
 }
 
@@ -1143,6 +1165,15 @@ fn doing(
         load.notes.stopped = false;
     }
     (activity, waiting)
+}
+
+/// Sets point `id` of `values` to `raw`, at most `Pts::MAX`. When it isn't the
+/// `first` the save has for it (a rename joined two), the most of them stays.
+fn set_points(values: &mut [Pts], id: u16, raw: u32, first: bool) {
+    if let Some(p) = values.get_mut(usize::from(id)) {
+        let raw = Pts(raw).min(Pts::MAX);
+        *p = if first { raw } else { raw.max(*p) };
+    }
 }
 
 impl SavePart for Bank {
@@ -1202,12 +1233,20 @@ impl SavePart for Bank {
                 Some(item) => {
                     bank.splits.insert(item, Ql(below));
                 }
+                None if load.content.gone.contains_key(&name) => {}
                 None => load.orphan(format!("split:{name}"), &below),
             }
         }
         for s in dto.stacks {
             let (Some(item), Some(rarity)) = (load.item(&s.item), rarity_of(&s.rarity)) else {
-                load.orphan(s.key(), &s);
+                let tier = rarity_of(&s.rarity).unwrap_or_default();
+                let lot = Lot {
+                    count: s.count,
+                    ql_sum: s.ql_sum,
+                };
+                if !load.pay_gone(&s.item, tier, lot.ql(), s.count) {
+                    load.orphan(s.key(), &s);
+                }
                 continue;
             };
             let key = StackKey {
@@ -1222,6 +1261,10 @@ impl SavePart for Bank {
         }
         for mut i in dto.instances {
             let (Some(item), Some(rarity)) = (load.item(&i.item), rarity_of(&i.rarity)) else {
+                let tier = rarity_of(&i.rarity).unwrap_or_default();
+                if load.pay_gone(&i.item, tier, Ql(i.ql), 1) {
+                    continue;
+                }
                 load.orphan(format!("instance:{}", i.id), &i);
                 continue;
             };
@@ -1786,7 +1829,9 @@ impl SavePart for AwayReport {
         report.stopped = dto.stopped.and_then(|s| stop_back(s, load));
         for (name, m) in dto.skills {
             if let Some(id) = load.skill(&name) {
-                report.skills.insert(id, (Pts(m.before), Pts(m.after)));
+                // Of two skills that are one now, the higher.
+                let row = report.skills.entry(id).or_default();
+                *row = (*row).max((Pts(m.before), Pts(m.after)));
             }
         }
         let chars = dto.chars.into_iter();

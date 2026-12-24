@@ -46,7 +46,7 @@ use crate::state::{Activity, Instance, Rarity, World};
 use crate::time::Hooks;
 use crate::units::{Chance, Dec, Pts, Ql, Steps, mul_div};
 
-pub use gives::{TierGives, rank, worth};
+pub use gives::{TierGives, gone_worth, rank, worth};
 pub(crate) use pass::apply;
 pub use pass::{Picked, RareCmd, passes};
 

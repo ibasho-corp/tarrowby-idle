@@ -67,8 +67,15 @@ strip = true
 # through the game in a debugger, set `debug = "line-tables-only"` (or
 # `true`). The engine and the other crates are built optimized, so the
 # game runs at speed in a debug build.
+#
+# So is the game itself: its tests play whole nights and draw thousands of
+# frames, and take a third of the time. Overflow checks and debug
+# assertions stay on.
 [profile.dev]
 debug = false
+opt-level = 2
+overflow-checks = true
+debug-assertions = true
 
 [profile.dev.package."*"]
 opt-level = 2

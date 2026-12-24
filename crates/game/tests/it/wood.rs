@@ -323,10 +323,10 @@ fn a_bow_is_made_shot_at_a_butt_and_opens_a_fight() {
         give(&mut h, id, n);
     }
     for (tab, action, item, count) in [
-        ("bowyery", "twist_string_nettles", "bowstring", 4),
-        ("bowyery", "make_birch_bow", "birch_bow", 1),
-        ("fletching", "split_arrow_shafts", "arrow_shaft", 60),
-        ("fletching", "make_plain_arrow", "plain_arrow", 60),
+        ("bows", "twist_string_nettles", "bowstring", 4),
+        ("bows", "make_birch_bow", "birch_bow", 1),
+        ("arrows", "split_arrow_shafts", "arrow_shaft", 60),
+        ("arrows", "make_plain_arrow", "plain_arrow", 60),
     ] {
         open(&mut h, "bowcraft", tab);
         let sheet = pick(&mut h, action);

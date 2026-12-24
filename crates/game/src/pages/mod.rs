@@ -579,21 +579,54 @@ pub fn tab_views(
                 id,
                 label,
                 current: i == shown,
-                closed: i != shown && closed(sim, actions),
+                closed: closed(sim, actions, text),
+                mark: String::new(),
             }
         })
         .collect()
 }
 
-/// Whether a tab of `actions` waits for another trade: none is open, and the
-/// first asks for a level of a skill that isn't its own.
-fn closed(sim: &Sim, actions: &[ActionId]) -> bool {
-    let elsewhere = |action: &ActionId| {
-        let def = sim.content.actions.get(*action);
-        let unmet = sim.first_unmet(&def.requires);
-        matches!(unmet, Some(Req::Skill(skill, _)) if *skill != def.skill)
-    };
-    actions.first().is_some_and(elsewhere) && !actions.iter().any(|&a| sim.unlocked(a))
+/// What opens a tab of `actions` that waits for another trade: none is open,
+/// and the first asks for a level of a skill that isn't its own.
+fn closed(sim: &Sim, actions: &[ActionId], text: &Text<'_>) -> Option<String> {
+    let first = sim.content.actions.get(*actions.first()?);
+    let unmet = sim.first_unmet(&first.requires);
+    let elsewhere = matches!(unmet, Some(Req::Skill(skill, _)) if *skill != first.skill);
+    let shut = elsewhere && !actions.iter().any(|&a| sim.unlocked(a));
+    shut.then(|| opens_at(sim, first, text)).flatten()
+}
+
+/// The levels `def` waits for, in words (`Opens at Carpentry 10`).
+fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
+    let ctx = text.ctx();
+    let waits = def.requires.iter().filter_map(|req| match req {
+        Req::Skill(skill, level) if sim.world.skill(*skill) < *level => {
+            let name = text.get(&format!("skill.{}", sim.content.skills.get(*skill).id));
+            let words = [("skill", &name as _), ("level", &level.whole() as _)];
+            Some(ctx.text_with("open.level", &words))
+        }
+        _ => None,
+    });
+    let levels = waits.collect::<Vec<_>>().join(&text.get("open.and"));
+    (!levels.is_empty()).then(|| ctx.text_with("open.at", &[("levels", &levels)]))
+}
+
+/// What opens `skill`, in words, while none of its work can be done and it was
+/// never raised: what the first of it waits for.
+fn locked(sim: &Sim, skill: SkillId, text: &Text<'_>) -> Option<String> {
+    let content = &sim.content;
+    if sim.world.skill(skill) > content.skills.get(skill).start {
+        return None;
+    }
+    let all = content.actions_of_skill.get(&skill)?;
+    if all.iter().any(|&a| sim.unlocked(a)) {
+        return None;
+    }
+    let first = all.iter().min_by_key(|&&a| {
+        let def = content.actions.get(a);
+        (needs_level(def), def.difficulty, a)
+    })?;
+    opens_at(sim, content.actions.get(*first), text)
 }
 
 /// The tab shown of `count` tabs: the one `ui` picked, kept in range.
@@ -967,6 +1000,9 @@ pub struct SkillRow {
     /// What it will be, of a skill built next that says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    /// What opens it, in words, while nothing of it can be done yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
 }
 
 /// The skills to show: those that have risen or that something in the
@@ -1035,7 +1071,7 @@ pub fn next(
 
 /// What the skill `id` will be, in a sentence, if the content says so.
 // check-text: not a data name, text keys
-fn about(id: &str, text: &Text<'_>) -> Option<String> {
+pub fn about(id: &str, text: &Text<'_>) -> Option<String> {
     text.find(&format!("skill.{id}.about"))
 }
 
@@ -1060,6 +1096,7 @@ pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fm
             .page
             .map(|page| text.get(&format!("page.{}", content.pages.get(page).id))),
         about: about(&def.id, text),
+        opens: locked(sim, skill, text),
     }
 }
 
@@ -1075,7 +1112,8 @@ pub fn content_tabs(sim: &Sim, page: &str, current: u8, text: &Text<'_>) -> Vec<
             id: tab.id.clone(),
             label: text.get(&format!("tab.{page}.{}", tab.id)),
             current: usize::from(current) == i,
-            closed: false,
+            closed: None,
+            mark: String::new(),
         })
         .collect()
 }

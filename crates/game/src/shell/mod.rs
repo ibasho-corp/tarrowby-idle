@@ -26,6 +26,7 @@ pub mod hint;
 pub mod intent;
 pub mod layout;
 pub mod modal;
+pub mod news;
 pub mod off;
 pub mod pause;
 pub mod prefs;
@@ -109,6 +110,7 @@ impl Shell {
         if let Some(place) = pages::running_at(&session.sim) {
             guide::go_to(&mut ui, &session.sim, &place);
         }
+        ui.news = news::News::read(session.opened(), &session.sim);
         ui.bank.seen = Some(bank::holdings(&session.sim, false));
         ui.pantry.seen = Some(bank::holdings(&session.sim, true));
         Shell {
@@ -172,8 +174,14 @@ impl Shell {
     /// The save to write at wall time `now_ms`, the guide's place in it: a
     /// file imported elsewhere goes on from there.
     pub fn prepare_save(&mut self, now_ms: Option<u64>) -> saves::Write {
-        self.session.keep_guide(self.ui.guide.kept.text());
+        self.keep();
         self.session.prepare_save(now_ms)
+    }
+
+    /// Has the next save say where the guide stands and what was told of.
+    fn keep(&mut self) {
+        self.session.keep_guide(self.ui.guide.kept.text());
+        self.session.keep_opened(self.ui.news.text());
     }
 
     /// What the player set about the screens, as `prefs` has it.
@@ -210,6 +218,47 @@ impl Shell {
         }
         if self.session.clock_back() {
             self.tell(ctx, "load.clock_back", false);
+        }
+        self.tell_gone(ctx, notes);
+    }
+
+    /// Says which skills are part of another now, and what the things that are
+    /// no more were sold for: a line of the log each, and one toast.
+    fn tell_gone(&mut self, ctx: &Ctx<Data>, notes: &LoadNotes) {
+        let Shell { session, ui, .. } = self;
+        let text = Text::over(ctx, &session.sim.content.text);
+        let fmt = Fmt::of(ctx);
+        let mut note = |words: String| {
+            let part = toasts::Part::Told(words, true);
+            let icon = part.icon();
+            ui.toasts.note(&part, icon);
+        };
+        for (was, now) in &notes.joined {
+            let was = text.get(&format!("was.{was}"));
+            let now = text.get(&format!("skill.{now}"));
+            let words = [("was", &was as _), ("now", &now as _)];
+            note(ctx.text_with("load.joined", &words));
+        }
+        let mut all = 0u64;
+        for (item, count, paid) in &notes.gone {
+            let item = text.get(&format!("gone.{item}"));
+            let count = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
+            let coins = fmt.coins(paid.0);
+            let words = [
+                ("item", &item as _),
+                ("count", &count as _),
+                ("coins", &coins as _),
+            ];
+            note(ctx.text_with("load.gone", &words));
+            all = all.saturating_add(paid.0);
+        }
+        if !notes.gone.is_empty() {
+            let coins = fmt.coins(all);
+            let words = ctx.text_with("load.gone_all", &[("coins", &coins)]);
+            ui.toasts.show(toasts::Part::Told(words, true));
+        } else if !notes.joined.is_empty() {
+            let words = ctx.text("load.joined_all").to_owned();
+            ui.toasts.show(toasts::Part::Told(words, true));
         }
     }
 
@@ -339,6 +388,7 @@ impl Shell {
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
         }
+        news::settle(ui, sim, view, &text);
         view.hint = hint::of(view, &text);
     }
 
@@ -383,6 +433,7 @@ impl Shell {
             match hit.widget {
                 // The save fails: to where it can be exported.
                 widget::TOAST => {
+                    intents.extend(ui.toasts.goes(item));
                     if ui.toasts.dismiss(item) {
                         intents.push(Intent::Open(intent::PageRef::Settings));
                     }
@@ -467,7 +518,7 @@ impl Shell {
                 Intent::Pause => pause = true,
                 Intent::Fold(group) => self.ui.fold(&group),
                 Intent::Export => {
-                    self.session.keep_guide(self.ui.guide.kept.text());
+                    self.keep();
                     saves::offer(ctx, &self.session, clock::now_ms());
                     // Until it is there.
                     self.ui.notice = None;
@@ -602,7 +653,12 @@ impl Shell {
     /// Shows what a frame did: its events as toasts and floaters; an away
     /// run that closed as its report (or a toast, for a short one).
     fn show_frame(&mut self, ctx: &Ctx<Data>, out: FrameOut) {
+        let news = self.opened(ctx, &out);
         self.show_events(ctx, &out.events);
+        if out.away_over.is_none() {
+            self.tell_opened(news, false);
+            return;
+        }
         if let Some(report) = out.away_over {
             let learned = report.learned;
             self.note_finds(ctx, &report);
@@ -611,11 +667,51 @@ impl Shell {
             {
                 self.ui.stopped = Some(why.clone());
             }
-            self.tell_away(ctx, report);
+            let card =
+                modal::shows_card(&report) || matches!(self.ui.modal, Some(ModalOpen::Away(_)));
+            if card {
+                // Before the card, which has it too.
+                self.tell_opened(news, true);
+                self.tell_away(ctx, report);
+            } else {
+                self.tell_away(ctx, report);
+                self.tell_opened(news, false);
+            }
             // After the card, which clears the toasts.
             if let Some(action) = learned {
                 self.show_events(ctx, &[Event::Learned { action }]);
             }
+        }
+    }
+
+    /// What opened by the end of the frame `out`: looked for at once when a
+    /// level was reached or a time away is over, else now and then.
+    fn opened(&mut self, ctx: &Ctx<Data>, out: &FrameOut) -> Vec<news::Opening> {
+        let Shell { session, ui, .. } = self;
+        let level = |e: &Event| matches!(e, Event::Whole { .. });
+        let now = out.away_over.is_some() || out.events.iter().any(level);
+        if session.sim.world.away.is_some() || !ui.news.due(1, now) {
+            return Vec::new();
+        }
+        let text = Text::over(ctx, &session.sim.content.text);
+        ui.news.look(&session.sim, ui.guide.page(), &text)
+    }
+
+    /// Tells of `all` that opened: by a toast, or in a card's list when `away`.
+    fn tell_opened(&mut self, all: Vec<news::Opening>, away: bool) {
+        let joins = matches!(self.ui.modal, Some(ModalOpen::Away(_)));
+        if away && !joins {
+            self.ui.news.away.clear();
+        }
+        let Some(first) = all.first() else { return };
+        let icon = first.icon.clone();
+        let part = toasts::Part::Opened(all.clone());
+        if away {
+            self.ui.toasts.note(&part, &icon);
+            self.ui.news.away.extend(all);
+        } else {
+            self.sounds.say(phrase::LEVEL);
+            self.ui.toasts.add_with(part, icon);
         }
     }
 

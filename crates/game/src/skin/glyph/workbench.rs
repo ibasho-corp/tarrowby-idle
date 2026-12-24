@@ -15,7 +15,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::cards::{TAB_ROWS, tab_row, tip};
+use super::cards::{TAB_ROWS, tab_row, tab_row_by_search, tip};
 use super::scroll::height;
 use super::work::{self, Work};
 use super::{live, picks};
@@ -126,8 +126,9 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    tab_row(skin, &view.tabs, region, look, buf);
     let long = view.filters.is_some();
+    let row = if long { tab_row_by_search } else { tab_row };
+    row(skin, &view.tabs, region, look, buf);
     if let Some(view) = &view.butcher {
         let mut r = region.px();
         if long {

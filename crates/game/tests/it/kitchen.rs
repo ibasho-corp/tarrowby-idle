@@ -7,6 +7,7 @@ use game::pages::workbench::{self, WorkbenchView};
 use game::session::Session;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
+use game::shell::news::News;
 use game::skin::widget;
 use game::view::PageView;
 use rules::content::fixtures::with_kitchen;
@@ -42,7 +43,10 @@ fn on_discover(goods: &[&str], count: u32) -> H {
     for good in goods {
         give(&mut h, good, count);
     }
+    let news = News::read("", &shell(&mut h).session().sim);
     let ui = shell(&mut h).ui_mut();
+    // This world's pages are no news.
+    ui.news = news;
     ui.page = PageRef::Page("hearth".to_owned());
     h.steps(1);
     let tabs = bench(&mut h).tabs;
@@ -476,6 +480,8 @@ fn a_dish_learned_while_away_is_told() {
     }
     h.steps(2);
     assert_eq!(kitchen(&mut h).outcome, Outcome::Learned);
+    // After the time away's own, and what opened in it.
+    h.wait(3.0);
     let view = shell(&mut h).view();
     assert!(
         view.toasts

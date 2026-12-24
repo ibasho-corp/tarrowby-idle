@@ -24,6 +24,8 @@ const LINE: i32 = 24;
 const GAIN_X: i32 = super::header::SKILL_END + S4;
 /// From one toast to the next, in pixels.
 const STEP: i32 = 40;
+/// What each line under a toast's words adds, in pixels.
+const MORE: i32 = 16;
 /// A toast's picture.
 const ICON: i32 = 32;
 /// How far a toast slides in from, and the ticks it takes.
@@ -69,8 +71,13 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     let r = region.px();
-    let shown = usize::try_from(r.h / STEP).unwrap_or(0).min(toasts.len());
-    let first = toasts.len() - shown;
+    // The newest that fit, a toast with more lines being taller.
+    let mut room = r.h;
+    let fit = toasts.iter().rev().take_while(|toast| {
+        room -= tall(toast);
+        room >= 0
+    });
+    let first = toasts.len() - fit.count();
     let mut kit = Kit::new(skin, look, buf);
     let mut y = r.y + S1;
     for (i, toast) in toasts.iter().enumerate().skip(first) {
@@ -85,6 +92,9 @@ pub fn paint(
             Some(copper) => coins_width(&kit, copper),
             None => kit.width(Face::Body, &words) + tail,
         };
+        let most = r.w - before - 2 * S3;
+        let under = toast.lines.iter().map(|l| kit.link_width(Face::Note, l));
+        let long = long.max(under.max().unwrap_or(0).min(most));
         let w = (long + before + 2 * S3) / 2 * 2;
         // It comes in from the right, and goes quiet as it ends.
         let slid = if look.is_still() {
@@ -92,7 +102,7 @@ pub fn paint(
         } else {
             SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE)
         };
-        let at = Rect::new(r.x + r.w - w + slid, y, w, STEP - S1);
+        let at = Rect::new(r.x + r.w - w + slid, y, w, tall(toast) - S1);
         kit.fill(Rect::new(at.x + 4, at.y + 4, at.w, at.h), Ink::Shade);
         kit.fill(at, Ink::Panel);
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
@@ -107,7 +117,8 @@ pub fn paint(
             kit.spark(picture.x + ICON, picture.y + S1);
         }
         let ink = if ending { Ink::Tan } else { ink(toast.kind) };
-        let top = kit.middle(Face::Body, at);
+        let line = Rect::new(at.x, at.y, at.w, STEP - S1);
+        let top = kit.middle(Face::Body, line) - if toast.lines.is_empty() { 0 } else { 4 };
         let x = picture.x + before;
         if let Some(copper) = toast.copper {
             coins(&mut kit, copper, (x, top), ink);
@@ -115,10 +126,29 @@ pub fn paint(
             let end = kit.text(Face::Body, &words, x, top, ink);
             kit.text(Face::Body, &toast.tail, end + S1, top, ink);
         }
+        let mut under = at.y + STEP - S1 - 8;
+        for (n, line) in toast.lines.iter().enumerate() {
+            // The link's arrow is a part of it.
+            let arrow = kit.link_width(Face::Note, "");
+            let room = long - if n == 0 { arrow } else { 0 };
+            let line = kit.fitted(Face::Note, line, room);
+            if n == 0 {
+                kit.link(Face::Note, &line, (x, under), Ink::Parchment);
+            } else {
+                kit.text(Face::Note, &line, x, under, Ink::Tan);
+            }
+            under += MORE;
+        }
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::TOAST, item);
-        y += STEP;
+        y += tall(toast);
     }
+}
+
+/// How much room `toast` takes down the column.
+fn tall(toast: &ToastView) -> i32 {
+    let more = i32::try_from(toast.lines.len()).unwrap_or(0);
+    STEP + more * MORE
 }
 
 /// Which of `floaters` (oldest first) are shown, and how far up each is.

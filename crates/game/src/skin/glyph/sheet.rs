@@ -245,6 +245,10 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
     let name = kit.fitted(Face::Head, &skill.name, inside.w);
     kit.text_center(Face::Head, &name, r, y, Ink::Script);
     y += kit.line_height(Face::Head) + S1;
+    if let Some(opens) = &skill.opens {
+        locked(kit, (opens, skill.about.as_deref()), r, y);
+        return;
+    }
     let level = format!("{}{}", skill.whole, two(skill));
     kit.text_center(Face::Name, &level, r, y, Ink::ScriptCoin);
     y += kit.line_height(Face::Name) + S1;
@@ -321,6 +325,22 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         kit.button(name, at, Press::Quiet, (widget::BUTTON, item));
         kit.icon(&icon.id, false, Rect::new(at.x + S2, at.y, BUTTON, BUTTON));
         y += BUTTON + S1;
+    }
+}
+
+/// What a skill's sheet over `r` says from `y` down while nothing of it can be
+/// done: what opens it, and what it will be.
+fn locked(kit: &mut Kit<'_>, (opens, about): (&str, Option<&str>), r: PxRect, mut y: i32) {
+    let wide = r.w - 2 * PAD;
+    kit.padlock(r.x + r.w / 2 - 14, y + S1, 2);
+    y += 36 + S2;
+    for line in kit.lines(Face::Body, opens, wide) {
+        kit.text_center(Face::Body, &line, r, y, Ink::ScriptCoin);
+        y += LINE;
+    }
+    for line in kit.lines(Face::Note, about.unwrap_or_default(), wide) {
+        kit.text_center(Face::Note, &line, r, y, Ink::Script);
+        y += kit.line_height(Face::Note);
     }
 }
 
@@ -508,12 +528,22 @@ pub fn skill_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
     } else {
         // Its icon at twice its size, or once where a line is lower.
         let icon = Rect::new(x, r.y + (r.h - 32) / 2, 32, 32);
-        kit.icon(&skill.icon.id, false, icon);
+        kit.icon(&skill.icon.id, skill.opens.is_some(), icon);
     }
     let (name_ink, level_ink) = inks(skill);
     let from = x + side.max(32) + S2;
     let right = r.x + r.w;
     let y = kit.middle(Face::Body, r) - 2;
+    if let Some(opens) = &skill.opens {
+        kit.padlock(right - 14, r.y + (r.h - 18) / 2, 1);
+        // Under its name, where another has its way to the next level.
+        let room = right - 14 - S2 - from;
+        let name = kit.fitted(Face::Body, &skill.name, room);
+        kit.text(Face::Body, &name, from, y - 8, Ink::Tan);
+        let opens = kit.fitted(Face::Note, opens, room);
+        kit.text(Face::Note, &opens, from, y + 11, Ink::Dim);
+        return;
+    }
     let at = kit.text_right(Face::Note, &two(skill), right, y + 2, Ink::Dim);
     let at = kit.text_right(Face::Body, &skill.whole, at, y, level_ink);
     let name = kit.fitted(Face::Body, &skill.name, at - S2 - from);

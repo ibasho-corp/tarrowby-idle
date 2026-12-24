@@ -172,9 +172,22 @@ pub fn price(content: &Content, item: ItemId, tier: Rarity) -> Mult {
 /// (`bank_cmd::sale_value` for common ones).
 #[must_use]
 pub fn worth(content: &Content, item: ItemId, tier: Rarity, ql: Ql, count: u64) -> Coins {
+    let value = content.items.get(item).value;
+    sale(content, value, price(content, item, tier), ql, count)
+}
+
+/// The same for a thing that stacked, is no more and was worth `value`.
+#[must_use]
+pub fn gone_worth(content: &Content, value: Coins, tier: Rarity, ql: Ql, count: u64) -> Coins {
+    let times = of(content, tier).map_or(1, |g| g.sells_stack);
+    let times = Mult(times.saturating_mul(Mult::SCALE));
+    sale(content, value, times, ql, count)
+}
+
+/// What `count` things worth `value` sell for at `times` the price.
+fn sale(content: &Content, value: Coins, times: Mult, ql: Ql, count: u64) -> Coins {
     let core = &content.tuning.core;
-    let base = content.items.get(item).value.0.saturating_mul(count);
     let by_ql = core.price_by_ql.at(i64::from(ql.0));
-    let mults = [by_ql, core.sell_ratio, price(content, item, tier)];
-    Coins(apply_mults(base, &mults))
+    let base = value.0.saturating_mul(count);
+    Coins(apply_mults(base, &[by_ql, core.sell_ratio, times]))
 }

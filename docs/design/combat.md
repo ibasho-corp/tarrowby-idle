@@ -23,9 +23,9 @@ happen on timers), shaped by Wurm:
   skill.
 - **Focus** builds during a fight; **stance** aims at a creature's weak zone.
 - You take **wounds**, not hit points. Food doesn't heal; **natural healing
-  and First aid** do. You **retreat** on your own before it goes badly.
+  and Healing** do. You **retreat** on your own before it goes badly.
 - Kills leave **corpses**: butcher them for meat, hide, fat and bone, which
-  feed Cooking, Leatherworking and the Apothecary. Combat is part of the
+  feed Cooking, Leatherworking and Alchemy. Combat is part of the
   crafting web, not a separate game.
 - Death is mild: your gear wears a little, nothing is lost (D04).
 
@@ -121,7 +121,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Health | 100 (+0.3% per Might point above 10) |
 | Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
-| First aid (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and First aid skill; trains First aid |
+| Dressings (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and Healing; trains Healing |
 | Retreat line | **70** wounds: you step back, heal to 20, and go on by yourself |
 | Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
@@ -132,7 +132,7 @@ and on each item; all of it the agent's defaults, Nick's to change):
 - **Dressings** go on by themselves when a blow brings the wounds to the
   player's line (30, 50 or 65; 50 at first) and take wounds away at once: 8
   for a bandage to 35 for the best, x0.6 to x1.4 by quality and x0.8 to x1.3
-  by First aid. Then the hands are busy for 90 seconds. A badly made try, by
+  by Healing. Then the hands are busy for 90 seconds. A badly made try, by
   skill against the dressing's level, heals half.
 - **Salves** go on after a kill, a retreat or a fall from 20 wounds, one at a
   time: wounds heal 40% to 150% faster for 15 minutes of having wounds.
@@ -142,9 +142,8 @@ and on each item; all of it the agent's defaults, Nick's to change):
 - For each the player picks *the best I have*, one item or *none*. A locked
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.
-- A dressing teaches First aid, a salve Healing. Both are taught too by
-  **callers**, people who come to the Apothecary with a hurt, take a remedy
-  and leave a small gift.
+- Dressings and salves teach Healing. So do **callers**, people who come with a
+  hurt, take a dressing or a salve and leave a small gift.
 
 Going back by itself is what makes idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
@@ -288,7 +287,7 @@ Built in ticket 0330.
 ## 12. Later combat (Breadth phase)
 
 - **Archery** (built, ticket 0328, `wood.md` §6): a bow opens each fight with
-  2-3 shots before the creature closes; uses arrows (Fletching).
+  2-3 shots before the creature closes; uses arrows (Bowcraft).
 - **Tamed companions** (Taming): one fights beside you.
 - **Ghost Hunting** (ticket 0228), a skill of its own beside Combat: weapons
   do nothing to spirits; the player prepares candles, salt, bells and herbs

@@ -39,5 +39,14 @@
             license: "Custom (Clockwork Raven)",
             private: ["skin/icons.png", "skin/frames.png"],
         ),
+        (
+            id: "megatiles",
+            group: Art,
+            title: "Tiny Tales battler packs (additional art assets)",
+            author: "Megatiles (Lunatic Red, Inazuma, Aekashics)",
+            source: "https://megatiles.itch.io/",
+            license: "Custom (Megatiles)",
+            private: ["skin/portraits.png"],
+        ),
     ],
 )

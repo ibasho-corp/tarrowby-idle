@@ -1,0 +1,381 @@
+//! What has opened (ticket 0392, `docs/design/progression.md` §2): a page or a
+//! skill that can be worked for the first time is told of, once, by a toast a
+//! click on which goes there, by a line of the log and of the away report, and
+//! by a mark on its row of the menu and its tab until the player looks.
+//!
+//! What a new world has open is no news. A skill beside a page's first one,
+//! open or not when its page is, is told of once the player knows the page:
+//! after [`JOBS`] jobs there, and with the guide's goal elsewhere. So Forestry
+//! comes up as the first logs are in, and not on the first screen.
+//!
+//! What was told, and what of it is still marked, is kept in the save, in this
+//! file's words ([`News::text`]). A save from before has none: all it has open
+//! is known.
+
+use std::collections::BTreeSet;
+
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::ids::{ActionId, PageId, SkillId};
+use rules::work::familiarity::completions;
+use rules::{Content, Sim};
+
+use super::intent::PageRef;
+use super::state::UiState;
+use crate::pages::{self, Place, homestead, kitchen, tabs};
+use crate::text::Text;
+use crate::view::overlay::AwayRow;
+use crate::view::sidebar::{self, RowKind};
+use crate::view::{IconRef, ShellView};
+
+/// The jobs done on a page before its other skills are told of.
+pub const JOBS: u32 = 6;
+/// The names a toast gives before it counts the rest.
+const NAMED: usize = 3;
+/// The ticks between two looks at what is open, unless a level says so.
+const EVERY: u32 = 30;
+
+/// Something that opened, named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opening {
+    /// Whether it is a skill, on a page that was open already.
+    pub skill: bool,
+    /// Its name.
+    pub name: String,
+    /// Where it is, in words.
+    pub at: String,
+    /// What it is, in a sentence.
+    pub about: String,
+    /// Its icon's id.
+    pub icon: String,
+    /// Where a click goes.
+    pub place: Place,
+}
+
+/// What was told of as open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct News {
+    /// The pages and skills that are no news any more, by [`page_key`] and
+    /// [`skill_key`].
+    known: BTreeSet<String>,
+    /// Those of them the player has not looked at yet.
+    fresh: BTreeSet<String>,
+    /// The ticks until the next look.
+    wait: u32,
+    /// What opened in the time away last told of.
+    pub away: Vec<Opening>,
+}
+
+/// A page's own word in what is kept.
+// check-text: not player text, a stored word
+fn page_key(id: &str) -> String {
+    format!("page.{id}")
+}
+
+/// A skill's.
+// check-text: not player text, a stored word
+fn skill_key(content: &Content, skill: SkillId) -> String {
+    format!("skill.{}", content.skills.get(skill).id)
+}
+
+/// Each skill with work open on `page`, with the first tab and action that
+/// has some, in the tabs' order.
+fn open_on(sim: &Sim, page: &PageDef) -> Vec<(SkillId, u8, ActionId)> {
+    let mut open: Vec<(SkillId, u8, ActionId)> = Vec::new();
+    for (tab, (_, actions)) in (0u8..).zip(tabs(sim, page)) {
+        for action in actions {
+            let skill = sim.content.actions.get(action).skill;
+            if open.iter().all(|(have, ..)| *have != skill) && sim.unlocked(action) {
+                open.push((skill, tab, action));
+            }
+        }
+    }
+    open
+}
+
+/// The pages of work and of fights that show.
+fn pages_open(sim: &Sim) -> impl Iterator<Item = (PageId, &PageDef)> {
+    let sheet = |p: &PageDef| matches!(p.layout, PageLayout::Sheet | PageLayout::Character);
+    let all = sim.content.pages.iter();
+    all.filter(move |(_, p)| !sheet(p) && sidebar::visible(sim, p))
+}
+
+/// The jobs done of the skills `of` takes.
+fn jobs(sim: &Sim, of: impl Fn(SkillId) -> bool) -> u32 {
+    let content = &sim.content;
+    let skills = content.actions_of_skill.iter().filter(|(s, _)| of(**s));
+    let actions = skills.flat_map(|(_, actions)| actions);
+    actions.fold(0, |n, &a| n.saturating_add(completions(&sim.world, a)))
+}
+
+impl News {
+    /// What `text`, the save of `sim`'s world, says; for a save with nothing
+    /// on it, what `sim` has open is known, but for the skills a world that
+    /// has done nothing yet is told of later.
+    pub fn read(text: &str, sim: &Sim) -> News {
+        let words = |part: &str| {
+            let words = part.split(',').filter(|w| !w.is_empty());
+            words.map(str::to_owned).collect()
+        };
+        if let Some((known, fresh)) = text.split_once(';') {
+            return News {
+                known: words(known),
+                fresh: words(fresh),
+                ..News::default()
+            };
+        }
+        let begun = sim.world.now.0 > 0;
+        let mut news = News::default();
+        for (_, page) in pages_open(sim) {
+            news.known.insert(page_key(&page.id));
+            let open = open_on(sim, page).into_iter();
+            let told = open.take(if begun { usize::MAX } else { 1 });
+            let told = told.map(|(skill, ..)| skill_key(&sim.content, skill));
+            news.known.extend(told);
+        }
+        if homestead::open(sim) {
+            news.known.insert(page_key(PageRef::Homestead.id()));
+        }
+        news
+    }
+
+    /// The same as text, for the save.
+    pub fn text(&self) -> String {
+        let words = |set: &BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(",");
+        format!("{};{}", words(&self.known), words(&self.fresh))
+    }
+
+    /// `ticks` pass; whether it is time to [`look`](Self::look), as it is at
+    /// once when `now`.
+    pub fn due(&mut self, ticks: u32, now: bool) -> bool {
+        self.wait = self.wait.saturating_sub(ticks);
+        let due = now || self.wait == 0;
+        if due {
+            self.wait = EVERY;
+        }
+        due
+    }
+
+    /// What of `sim`'s world opened and was not told of yet, the guide's goal
+    /// being on `guided`. It is known from now on, and marked.
+    pub fn look(&mut self, sim: &Sim, guided: Option<&str>, text: &Text<'_>) -> Vec<Opening> {
+        let content = &sim.content;
+        let mut all = Vec::new();
+        for (_, page) in pages_open(sim) {
+            let open = open_on(sim, page);
+            let key = page_key(&page.id);
+            if self.known.insert(key.clone()) {
+                // Its first skill comes with it.
+                let first = open.first().map(|(skill, ..)| *skill);
+                self.known.extend(first.map(|s| skill_key(content, s)));
+                self.fresh.insert(key);
+                all.push(page_opening(sim, page, first, text));
+                continue;
+            }
+            for (skill, tab, action) in open {
+                let key = skill_key(content, skill);
+                if self.known.contains(&key) {
+                    continue;
+                }
+                // The player found it alone.
+                if jobs(sim, |s| s == skill) > 0 {
+                    self.known.insert(key);
+                    continue;
+                }
+                let early = jobs(sim, |s| page.hosts.contains(&s)) < JOBS;
+                if early || guided == Some(page.id.as_str()) {
+                    continue;
+                }
+                self.known.insert(key.clone());
+                self.fresh.insert(key);
+                all.push(skill_opening(sim, page, (skill, tab, action), text));
+            }
+        }
+        // check-text: not a data name, the fixed page's id
+        let home = PageRef::Homestead;
+        if homestead::open(sim) && self.known.insert(page_key(home.id())) {
+            self.fresh.insert(page_key(home.id()));
+            all.push(Opening {
+                skill: false,
+                name: text.get("page.homestead"),
+                at: text.get("open.homestead_at"),
+                about: text.get("open.homestead"),
+                icon: "page.homestead".to_owned(),
+                place: Place {
+                    page: home.id().to_owned(),
+                    ..Place::default()
+                },
+            });
+        }
+        all
+    }
+
+    /// The player looks at what `ui` shows: it is marked no more.
+    fn visit(&mut self, sim: &Sim, ui: &UiState) {
+        if self.fresh.is_empty() || ui.modal.is_some() {
+            return;
+        }
+        self.fresh.remove(&page_key(ui.page.id()));
+        if kitchen::shown(sim, ui) {
+            // Its own tab, past those of the work.
+            return;
+        }
+        let Some((_, page)) = pages::page_of(sim, ui) else {
+            return;
+        };
+        let tabs = tabs(sim, page);
+        let Some((_, actions)) = tabs.get(pages::shown_tab(ui, tabs.len())) else {
+            return;
+        };
+        for &action in actions {
+            let skill = sim.content.actions.get(action).skill;
+            self.fresh.remove(&skill_key(&sim.content, skill));
+        }
+    }
+
+    /// Whether the player has something on `page` to look at.
+    fn marks(&self, content: &Content, page: &PageDef) -> bool {
+        let mut hosts = page.hosts.iter();
+        self.fresh.contains(&page_key(&page.id))
+            || hosts.any(|&s| self.fresh.contains(&skill_key(content, s)))
+    }
+
+    /// Puts the marks on `view`'s rows of the menu and tabs.
+    fn mark(&self, view: &mut ShellView, sim: &Sim, ui: &UiState, text: &Text<'_>) {
+        if self.fresh.is_empty() {
+            return;
+        }
+        let content = &sim.content;
+        let word = text.get("pages.new");
+        for row in &mut view.sidebar.rows {
+            let marked = match row.kind {
+                RowKind::Page => {
+                    let page = content.pages.find(&row.id);
+                    page.is_some_and(|(_, page)| self.marks(content, page))
+                }
+                RowKind::Fixed => self.fresh.contains(&page_key(&row.id)),
+                // A folded group hides its pages' marks.
+                RowKind::Group if row.open == Some(false) => pages_open(sim).any(|(_, page)| {
+                    content.groups.get(page.group).id == row.id && self.marks(content, page)
+                }),
+                RowKind::Group => false,
+            };
+            if marked {
+                row.mark.clone_from(&word);
+            }
+        }
+        let Some((_, page)) = pages::page_of(sim, ui) else {
+            return;
+        };
+        if !self.marks(content, page) {
+            return;
+        }
+        // The tab each of them is on first: the one the toast goes to.
+        for (skill, tab, _) in open_on(sim, page) {
+            let fresh = self.fresh.contains(&skill_key(content, skill));
+            let tab = view.page.tabs_mut().get_mut(usize::from(tab));
+            if let Some(tab) = tab.filter(|tab| fresh && !tab.current) {
+                tab.mark.clone_from(&word);
+            }
+        }
+    }
+
+    /// The rows of the away report on what opened meanwhile.
+    // check-text: not a data name, the opening's words in the player's language
+    pub fn away_rows(&self, text: &Text<'_>) -> Vec<AwayRow> {
+        let row = |o: &Opening| AwayRow {
+            id: o.place.page.clone(),
+            icon: IconRef::new(o.icon.clone()),
+            name: o.name.clone(),
+            value: o.at.clone(),
+            note: text.get("pages.new"),
+            ..AwayRow::default()
+        };
+        self.away.iter().map(row).collect()
+    }
+}
+
+/// Notes what `ui`'s player looks at in `sim`'s world, and puts the marks of
+/// the rest on `view`.
+pub fn settle(ui: &mut UiState, sim: &Sim, view: &mut ShellView, text: &Text<'_>) {
+    let mut news = std::mem::take(&mut ui.news);
+    news.visit(sim, ui);
+    news.mark(view, sim, ui, text);
+    ui.news = news;
+}
+
+/// The news that `page` opened, whose `first` skill can be worked.
+// check-text: not a data name, text keys
+fn page_opening(sim: &Sim, page: &PageDef, first: Option<SkillId>, text: &Text<'_>) -> Opening {
+    let content = &sim.content;
+    let group = text.get(&format!("group.{}", content.groups.get(page.group).id));
+    let about = text.find(&format!("page.{}.about", page.id));
+    let of_skill = || pages::about(&content.skills.get(first?).id, text);
+    Opening {
+        skill: false,
+        name: text.get(&format!("page.{}", page.id)),
+        at: text.ctx().text_with("open.page_at", &[("group", &group)]),
+        about: about.or_else(of_skill).unwrap_or_default(),
+        icon: page.icon.clone(),
+        place: Place {
+            page: page.id.clone(),
+            ..Place::default()
+        },
+    }
+}
+
+/// The news that `skill` can be worked on `page`: its action on its tab.
+// check-text: not a data name, text keys
+fn skill_opening(
+    sim: &Sim,
+    page: &PageDef,
+    (skill, tab, action): (SkillId, u8, ActionId),
+    text: &Text<'_>,
+) -> Opening {
+    let content = &sim.content;
+    let def = content.skills.get(skill);
+    let on = text.get(&format!("page.{}", page.id));
+    let tabs = tabs(sim, page);
+    let own = tabs.get(usize::from(tab)).and_then(|(tab, _)| *tab);
+    let at = match own {
+        Some(own) => {
+            let tab = text.get(&format!("tab.{}.{}", page.id, page.tabs[own].id));
+            let words = [("page", &on as _), ("tab", &tab as _)];
+            text.ctx().text_with("open.skill_at", &words)
+        }
+        None => on,
+    };
+    Opening {
+        skill: true,
+        name: text.get(&format!("skill.{}", def.id)),
+        at,
+        about: pages::about(&def.id, text).unwrap_or_default(),
+        icon: def.icon.clone(),
+        place: Place {
+            page: page.id.clone(),
+            tab,
+            action: content.actions.get(action).id.clone(),
+        },
+    }
+}
+
+/// The words of a toast on `all` that opened: what, and where.
+// check-text: not a data name, the openings' words in the player's language
+pub fn words(all: &[Opening], text: &Text<'_>) -> [String; 2] {
+    let ctx = text.ctx();
+    if let [one] = all {
+        // check-text: not player text, text keys
+        let key = if one.skill { "open.skill" } else { "open.page" };
+        return [ctx.text_with(key, &[("name", &one.name)]), one.at.clone()];
+    }
+    let names: Vec<&str> = all.iter().map(|o| o.name.as_str()).collect();
+    let more = all.len().saturating_sub(NAMED);
+    let names = names[..all.len() - more].join(&text.get("combat.drop_sep"));
+    let words = [("names", &names as _), ("n", &more as _)];
+    // check-text: not player text, text keys
+    let key = if more > 0 {
+        "open.many_more"
+    } else {
+        "open.many"
+    };
+    [ctx.text_with(key, &words), text.get("open.many_at")]
+}

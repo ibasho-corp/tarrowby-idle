@@ -2,7 +2,7 @@
 
 Status: Proposed by the agent, 2026-12-23 (tickets 0320 to 0324); Nick to confirm
 
-Five trades beside Blacksmithing, on the Smithing page's tabs, and what comes
+Four trades beside Blacksmithing, on the Smithing page's tabs, and what comes
 of them: arms, armour worn in six slots, jewelry, locks and a bigger bank.
 **Metal has a character, a type of weapon has a use, and slow small parts are
 what a player leaves for the night.** Every number is ours and may be tuned.
@@ -11,7 +11,7 @@ what a player leaves for the night.** Every number is ours and may be tuned.
 
 | Trade | Its idea | At the screen | Left overnight |
 |---|---|---|---|
-| Metallurgy | mixes metals into better ones | pick what the ore becomes | alloys |
+| Smithing | melts ore, and mixes metals into better ones | pick what the ore becomes | alloys |
 | Weaponsmithing | five groups, each good at something | a weapon in 12 to 70 s | arrowheads |
 | Armoursmithing | three weights, six pieces, a bonus for a full set | the next piece | mail links |
 | Jewelry making | the metal says how strong, the stone what for | set a stone | cut gems |
@@ -20,9 +20,9 @@ what a player leaves for the night.** Every number is ours and may be tuned.
 The slow part of each trade stacks, takes one lump, and never loses it to a
 miss. So a night of it doesn't stop for want of room or metal.
 
-A tab shows once something on it is open, or needs only its own trade. Weapons
-open at Blacksmithing 6, armour at 8, locks at 10, jewelry at Metallurgy 5,
-bronze at Mining 8.
+A tab with nothing open has a padlock and says what opens it. Weapons
+open at Blacksmithing 6, armour at 8, locks at 10, jewelry at Smithing 8,
+bronze at Smithing 5.
 
 ## 2. Metals
 

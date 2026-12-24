@@ -20,12 +20,7 @@ fn there<T>(it: Option<T>) -> T {
 fn world() -> Option<H> {
     let mut h = in_the_world();
     item(&h, "rawhide")?;
-    for skill in [
-        "leatherworking",
-        "dyes_and_salves",
-        "herb_picking",
-        "first_aid",
-    ] {
+    for skill in ["leatherworking", "alchemy", "herb_picking", "healing"] {
         let sim = &there(h.screen::<Shell>()).session().sim;
         let (skill, _) = there(sim.content.skills.find(skill));
         let to = Pts::points(31);
@@ -155,7 +150,7 @@ fn a_pit_is_filled_works_by_itself_and_is_emptied_by_clicks() {
 fn the_bag_says_what_is_used_and_a_click_changes_it() {
     use game::pages::bag::item::{EACH, LINE, PICK};
     let Some(mut h) = world() else { return };
-    open(&mut h, "apothecary", "bag");
+    open(&mut h, "alchemy", "bag");
     let empty = bag(&h);
     assert_eq!(empty.kinds.len(), 3);
     assert!(
@@ -235,7 +230,7 @@ fn a_page_waits_for_its_level_elsewhere() {
     }
     let rows = view(&h).sidebar.rows;
     let there = |id: &str| rows.iter().any(|r| r.id == id);
-    for page in ["ropemaking", "tailoring", "apothecary"] {
+    for page in ["tailoring", "alchemy"] {
         assert!(!there(page), "{page} at the start");
     }
     assert_ne!(PageRef::from_id("tailoring"), PageRef::Bank);
@@ -253,7 +248,7 @@ fn every_cure_there_is_can_be_picked() {
     for id in &cures {
         give(&mut h, id, 412, 30);
     }
-    open(&mut h, "apothecary", "bag");
+    open(&mut h, "alchemy", "bag");
     let mut n = 0;
     for (kind, at) in bag(&h).kinds.iter().zip(0u32..) {
         for (choice, c) in kind.choices.iter().zip(0u32..) {

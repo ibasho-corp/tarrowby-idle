@@ -19,7 +19,7 @@ use super::kinds::{
     page::RawGroup, page::RawPage, project::RawProject, shop::RawShop, skill::RawSkill,
     track::RawTrack, tuning::RawTuning,
 };
-use super::pack::{Pack, RawRename};
+use super::pack::{Pack, RawGone, RawRename};
 use super::scan::row_lines;
 use crate::ids::{MAX_ROWS, Names};
 
@@ -51,6 +51,8 @@ macro_rules! row_kinds {
             pub tuning: Vec<Row<RawTuning>>,
             /// The renames.
             pub renames: Vec<Row<RawRename>>,
+            /// The items cut.
+            pub gone: Vec<Row<RawGone>>,
         }
 
         impl Raws {
@@ -60,6 +62,7 @@ macro_rules! row_kinds {
                 $(take(&mut self.$field, file, pack.$field, lines.get(stringify!($field)));)*
                 take(&mut self.tuning, file, pack.tuning, lines.get("tuning"));
                 take(&mut self.renames, file, pack.renames, lines.get("renames"));
+                take(&mut self.gone, file, pack.gone, lines.get("gone"));
             }
 
             /// Sorts each kind by id, refusing bad and repeated ids.

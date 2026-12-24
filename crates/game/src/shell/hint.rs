@@ -35,7 +35,8 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     };
     let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
-    if let Some(hint) = of_page(over, &view.page, text) {
+    let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
+    if let Some(hint) = own {
         return hint;
     }
     let key = match over {
@@ -129,6 +130,17 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
         },
     };
     text.get(key)
+}
+
+/// The hint of a tab that is closed: what opens it; and of a toast that leads
+/// to what opened.
+fn opens(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
+    let item = usize::try_from(over.item).ok()?;
+    if over.widget == widget::TAB.0 {
+        return view.page.tabs().get(item)?.closed.clone();
+    }
+    let toast = view.toasts.get(item).filter(|t| !t.lines.is_empty())?;
+    (over.widget == widget::TOAST.0 && !toast.text.is_empty()).then(|| text.get("hint.toast_go"))
 }
 
 /// The hint of a card whose work can start: when its skill reaches the next

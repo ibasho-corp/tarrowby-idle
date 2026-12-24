@@ -479,7 +479,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 84);
+    assert_eq!(content.skills.len(), 78);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -488,7 +488,9 @@ fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
         assert_eq!(most.0, 2 * least.0, "{}", skill.id);
         // Its id is the name it shows, so the files hold our names alone.
         let name = content.text.get(&format!("skill.{}", skill.id));
+        // But for the spelling: an id keeps its own.
         let name = name.map(|name| name.to_lowercase().replace(' ', "_"));
+        let name = name.map(|name| name.replace("armor", "armour"));
         assert_eq!(name.as_ref(), Some(&skill.id));
     }
     h.steps(1);

@@ -1,7 +1,7 @@
-// The medicine bag's numbers (`MedicineTuning`): the skills cures use, how
+// The medicine bag's numbers (`MedicineTuning`): the skill cures use, how
 // long a dressing keeps the hands busy, the wounds from which a salve is
 // worth it, and what each teaches.
 (tuning: [Medicine((
-    dressing: "first_aid", salve: "healing", busy: "90s", from: "20",
+    dressing: "healing", salve: "healing", busy: "90s", from: "20",
     dressing_gain: "0.1", salve_gain: "0.3",
 ))])

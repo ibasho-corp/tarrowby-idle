@@ -19,7 +19,8 @@ use shuyi::ui::frame::text::{Shadow, TextStyle};
 use shuyi::ui::frame::{Blend, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
 
 use super::art::MARKS;
-use super::space::{BUTTON, S2, S3, TAB};
+use super::space::{BUTTON, S1, S2, S3, TAB};
+use crate::view::TabView;
 use crate::view::header::LINK;
 
 use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
@@ -1103,35 +1104,77 @@ impl<'a> Kit<'a> {
         }
     }
 
-    /// `tabs` in a row from `(x, y)`, each its words and whether it is the
-    /// one shown, the `TAB` hit of its place, no further than `right`;
-    /// says where they end.
-    pub fn tabs<'t>(
+    /// `tabs` in a row from `(x, y)`, each the `TAB` hit of its place, no
+    /// further than `right`: closer together, and in smaller letters, where
+    /// they are many. Says where they end.
+    pub fn tabs<'t, T: Into<Tab<'t>>>(
         &mut self,
-        tabs: impl IntoIterator<Item = (&'t str, bool)>,
+        tabs: impl IntoIterator<Item = T>,
         (x, y): (i32, i32),
         right: i32,
     ) -> i32 {
+        let tabs: Vec<Tab<'t>> = tabs.into_iter().map(Into::into).collect();
+        let ways = [(Face::Action, 2 * S3 + S2, S2), (Face::Note, 2 * S2, S1)];
+        let wide = |kit: &Self, tab: &Tab<'_>, (face, pad, _): (Face, i32, i32)| {
+            let lock = if tab.locked { LOCK } else { 0 };
+            kit.width(face, tab.label) + pad + lock + kit.mark_width(tab.mark)
+        };
+        let fits = |kit: &Self, way: (Face, i32, i32)| {
+            let all: i32 = tabs.iter().map(|tab| wide(kit, tab, way) + way.2).sum();
+            x + all - way.2 <= right
+        };
+        let way = if fits(self, ways[0]) {
+            ways[0]
+        } else {
+            ways[1]
+        };
         let mut at = x;
-        for (item, (label, current)) in (0..).zip(tabs) {
-            // A closed tab has no words, and keeps its number.
-            if label.is_empty() {
-                continue;
-            }
-            let w = self.button_width(label) + S2;
+        for (item, tab) in (0..).zip(&tabs) {
+            let w = wide(self, tab, way);
             if at + w > right {
                 break;
             }
             let r = Rect::new(at, y, w, TAB);
-            self.tag(r, current);
-            let ink = if current { Ink::Parchment } else { Ink::Tan };
-            let held = !current && self.look.touch(widget::TAB, item) == Touch::Down;
-            let top = self.middle(Face::Action, r) - 1 + if held { 2 } else { 0 };
-            self.text_center(Face::Action, label, r, top, ink);
+            self.tag(r, tab.current);
+            let ink = match (tab.current, tab.locked) {
+                (true, _) => Ink::Parchment,
+                (false, false) => Ink::Tan,
+                (false, true) => Ink::Dim,
+            };
+            let held = !tab.current && self.look.touch(widget::TAB, item) == Touch::Down;
+            let top = self.middle(way.0, r) - 1 + if held { 2 } else { 0 };
+            let mut from = at + way.1 / 2;
+            if tab.locked {
+                self.padlock(from - 2, r.y + (r.h - 18) / 2, 1);
+                from += LOCK;
+            }
+            let end = self.text(way.0, tab.label, from, top, ink);
+            if !tab.mark.is_empty() {
+                self.mark(tab.mark, end + S1, r);
+            }
             self.buf.hit(r, widget::TAB, item);
-            at += w + S2;
+            at += w + way.2;
         }
         at
+    }
+
+    /// How much room [`mark`](Self::mark) takes, with what parts it from the
+    /// words before it.
+    pub fn mark_width(&self, word: &str) -> i32 {
+        if word.is_empty() {
+            return 0;
+        }
+        self.width(Face::Note, word) + 2 * S1 + S1
+    }
+
+    /// The `word` that says something is new, on a copper patch from `x` in
+    /// the middle of `r`.
+    pub fn mark(&mut self, word: &str, x: i32, r: PxRect) {
+        let w = self.width(Face::Note, word) + 2 * S1;
+        let at = Rect::new(x, r.y + (r.h - 16) / 2, w, 16);
+        self.fill(at, Ink::Copper);
+        let y = self.middle(Face::Note, at);
+        self.text(Face::Note, word, at.x + S1, y, Ink::Shade);
     }
 
     /// A scroll bar's arrow over `r`'s middle, dull with nothing that way.
@@ -1166,6 +1209,43 @@ impl<'a> Kit<'a> {
         let thumb = Rect::new(track.x + (track.w - 14) / 2, track.y + top, 14, size);
         if !self.slice(Piece::Button, thumb, 3, true) {
             self.fill(thumb, Ink::Button);
+        }
+    }
+}
+
+/// A padlock's room before a tab's words.
+const LOCK: i32 = 16;
+
+/// A tab, as [`Kit::tabs`] paints it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tab<'a> {
+    /// Its words.
+    pub label: &'a str,
+    /// It is the one shown.
+    pub current: bool,
+    /// Nothing on it is open yet.
+    pub locked: bool,
+    /// The word that says it is new, or nothing.
+    pub mark: &'a str,
+}
+
+impl<'a> From<(&'a str, bool)> for Tab<'a> {
+    fn from((label, current): (&'a str, bool)) -> Tab<'a> {
+        Tab {
+            label,
+            current,
+            ..Tab::default()
+        }
+    }
+}
+
+impl<'a> From<&'a TabView> for Tab<'a> {
+    fn from(tab: &'a TabView) -> Tab<'a> {
+        Tab {
+            label: &tab.label,
+            current: tab.current,
+            locked: tab.closed.is_some(),
+            mark: &tab.mark,
         }
     }
 }

@@ -75,6 +75,10 @@ pub struct ToastView {
     pub text: String,
     /// What stands after them whole: a quality.
     pub tail: String,
+    /// More of it under the words, the first a link: a click on the toast
+    /// goes there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
     /// The copper coins gained or spent, if that is what it is about.
     pub copper: Option<i64>,
     /// Ticks since it began or last grew.

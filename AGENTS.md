@@ -178,6 +178,11 @@ scenario there for each thing the game must do. The game is finished
 when `cargo shuyi verify --complete` passes: it checks `play.ron`'s
 `ship:` bar, each part missing with a code `cargo shuyi explain` reads.
 
+The game's suite `it` plays whole nights and draws thousands of frames: run
+it **once at a time on one machine**, over all agents and worktrees, with
+`RUST_TEST_THREADS=4`; while working, only the tests you need (`cargo test -p
+tarrowby-idle --test it plots::`).
+
 Before a push, run the fast checks, and the clippy and tests of the
 crates you touched (the `run-gates` skill has the full list):
 

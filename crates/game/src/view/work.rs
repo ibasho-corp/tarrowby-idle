@@ -135,9 +135,10 @@ impl Motion {
             (_, "cooking_pot") => Motion::Pot,
             (_, "quern") => Motion::Mill,
             (_, "needle") => Motion::Sew,
-            (_, "spindle" | "loom") | ("rope", _) => Motion::Twist,
+            // String, cord and rope are twisted by hand.
+            (_, "spindle" | "loom") | ("cloth", "") => Motion::Twist,
             (_, "mortar") => Motion::Stir,
-            ("substances" | "first_aid" | "healing", _) => Motion::Rub,
+            ("substances" | "healing", _) => Motion::Rub,
             ("pits" | "jars", _) => Motion::Fit,
             (_, "saw") => Motion::Saw,
             ("beverages", _) => Motion::Pour,

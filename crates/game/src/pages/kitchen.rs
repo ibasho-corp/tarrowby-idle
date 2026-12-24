@@ -278,7 +278,8 @@ fn tab_view(text: &Text<'_>, current: bool) -> TabView {
         id: "discover".to_owned(),
         label: text.get("kitchen.tab"),
         current,
-        closed: false,
+        closed: None,
+        mark: String::new(),
     }
 }
 

@@ -51,10 +51,10 @@ release, compare them with the authors' own downloads (ticket 0112).
 
 The look's materials, frames, marks, scenes, cards' pictures and fighters
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
-`skin/props.png`, private) and about 110 of the icons (logs, boards, rubble, the whetstone, the file,
-the rake, the scythe, the sickle, repairing, the crude tools, most fish and
-plants), and all those of rope, cloth, leather and remedies, are the game's own: scripts draw
-every pixel.
+`skin/props.png`, private), all but ten figures on `skin/portraits.png` (below),
+and 1,294 of the 1,781 icons (dishes and the pantry, fish, plants, ores, logs, boards,
+bows, furniture, necklaces, banded armor, the crude tools and more) are the
+game's own: scripts draw them, some from a Raven shape in other colors.
 
 The program's icon (`files-src/icon.png`, `crates/game/icon/`) is the game's own:
 `files-src/icon.py` draws every pixel.
@@ -66,9 +66,10 @@ few numbers in a text file (`credit: Own` in `audio.ron`), not third-party.
 
 | Pack | Seller | Store license | Bought | AI-assisted | Used for |
 | ---- | ------ | ------------- | ------ | ----------- | -------- |
-| *Raven Fantasy Icons - Full Collection*, the itch.io sale <https://itch.io/s/87674/raven-fantasy-icons-full-collection> (47 products: the icon packs and the two UI kits, *Raven Fantasy - PixelArt Menu, GUI, HUD - Classic* and *Raven Fantasy - PixelArt Menu, GUI, HUD and UI Kit - Starter Set*) | Clockwork Raven (Caio Carlos), <https://clockworkraven.itch.io/> | Clockwork Raven General Licence v1.2: commercial use in any number of products; attribution not required (credited as "Clockwork Raven - Additional Art Assets" in `crates/game/files/credits.ron`); modification allowed; the files may not be redistributed, sold or shared as assets; no NFTs; no training AI on them | 2026-12-19 | Not stated by the store | The picture skin (tickets 0502 and 0511): 216 icons, 16 × 16, cut into the private `files/skin/icons.png`, and the four frame kinds' nine-slices into `files/skin/frames.png`. Modified: four item icons are a tool with its handle cut away (the hatchet, pickaxe and hammer heads, the carving knife's blade), `item.nails` is a spike drawn twice, the ores and lumps of iron, tin and copper are one shape each in colours of our own, and the crude hatchet and pickaxe have stone for steel; the rest are as bought |
+| *Raven Fantasy Icons - Full Collection*, the itch.io sale <https://itch.io/s/87674/raven-fantasy-icons-full-collection> (47 products: the icon packs and the two UI kits, *Raven Fantasy - PixelArt Menu, GUI, HUD - Classic* and *Raven Fantasy - PixelArt Menu, GUI, HUD and UI Kit - Starter Set*) | Clockwork Raven (Caio Carlos), <https://clockworkraven.itch.io/> | Clockwork Raven General Licence v1.2: commercial use in any number of products; attribution not required (credited as "Clockwork Raven - Additional Art Assets" in `crates/game/files/credits.ron`); modification allowed; the files may not be redistributed, sold or shared as assets; no NFTs; no training AI on them | 2026-12-19 | Not stated by the store | The picture skin (tickets 0502, 0511 and 0532): 487 icons, 16 × 16, cut into the private `files/skin/icons.png`, and the four frame kinds' nine-slices into `files/skin/frames.png`. Modified: four item icons are a tool with its handle cut away (the hatchet, pickaxe and hammer heads, the carving knife's blade), `item.nails` is a spike drawn twice, and 234 are one shape in a color of our own for each metal, stone, cloth, leather or clay; the rest are as bought |
+| *Tiny Tales* battler packs from the *2025 Bundle Sale* (37 products): *Battler Pack Vol.2: Elemental Forces*, *Vol.3: Wild Beasts*, *Vol.4: Magitek Dynasty*, *Battler RPG Pack: Epic Monsters* and *Battler RPG Pack: Gods and Gallants* | Megatiles (artists: Lunatic Red, Inazuma, Aekashics), <https://megatiles.itch.io/> | Each pack's `License.txt`: free and commercial games; modification allowed; the files, or derivatives as they are, may not be redistributed or resold; no claim of ownership; attribution not required (credited in `crates/game/files/credits.ron`) | 2026-10-02 | Not stated by the store | Ten creatures' figures in the private `files/skin/portraits.png` (tickets 0530 and 0531): the red deer, web weaver, fen adder, crag eagle, ember newt, glass spider, split stag, stonehusk, backward knight and sunder king; `files/skin/figures.ron` says which are shown. Modified: turned to face left, made narrower where the window needs it, colored and lit for the game |
 
 The private repository also holds packs the game doesn't use yet (Cyangmou's
-food icons, ByteWright's, Barely Games', unTied Games', ELV Games' and Mega
-Tiles' packs, and more free music): each gets its row and its credit in the PR
+food icons, ByteWright's, Barely Games', unTied Games' and ELV Games' packs, the
+rest of Megatiles' packs, and more free music): each gets its row and its credit in the PR
 that first ships one of its files.
