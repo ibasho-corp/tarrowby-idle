@@ -138,7 +138,7 @@ fn a_full_bank_still_buys_food_and_no_more() {
 }
 
 #[test]
-fn a_fight_with_a_full_bank_stops_only_for_what_the_bank_keeps() {
+fn a_fight_with_a_full_bank_leaves_behind_only_what_the_bank_keeps() {
     let mut content = (*with_pantry()).clone();
     let (salt, _) = content.items.find("salt").unwrap();
     let rows = content.loot.iter().map(|(_, def)| {
@@ -164,13 +164,12 @@ fn a_fight_with_a_full_bank_stops_only_for_what_the_bank_keeps() {
         for _ in 0..600 {
             events.extend(sim.apply(&Command::Advance { steps: 60 }).unwrap());
         }
-        (held(&sim, "salt"), stopped(&events).cloned())
+        let left = |e: &&Event| matches!(e, Event::Combat(rules::combat::CombatEvent::NoRoom));
+        assert_eq!(stopped(&events), None);
+        (held(&sim, "salt"), events.iter().filter(left).count())
     };
-    let (salt, why) = fight(std::sync::Arc::new(content));
-    assert!(
-        salt > 1 && why != Some(StopReason::BankFull),
-        "{salt} {why:?}"
-    );
-    let (_, why) = fight(with_pantry());
-    assert_eq!(why, Some(StopReason::BankFull), "a birch log has no room");
+    let (salt, left) = fight(std::sync::Arc::new(content));
+    assert!(salt > 1 && left == 0, "{salt} {left}");
+    let (_, left) = fight(with_pantry());
+    assert!(left > 0, "a birch log has no room");
 }

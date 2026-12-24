@@ -476,6 +476,15 @@ pub struct ReportDto {
     pub kills: BTreeMap<String, u32>,
     /// Deaths.
     pub deaths: u32,
+    /// How often the character stepped back.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rests: u32,
+    /// Bounties paid.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bounties: u32,
+    /// Drops left behind.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left: u32,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
     /// Money gained (or lost), in the smallest coin.
@@ -661,7 +670,7 @@ pub struct ActivityDto {
     /// Of an old save's `resting`: what it paused, which goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Box<ActivityDto>>,
-    /// Fighting: the fight.
+    /// Fighting: the fight. Dead: the one it goes back to.
     #[serde(default)]
     pub fight: Option<FightDto>,
 }
@@ -712,6 +721,9 @@ pub struct SettingsDto {
     /// number of the one quality band. The best where not written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub picks: BTreeMap<String, String>,
+    /// Whether corpses are left alone between fights.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_butcher: bool,
 }
 
 /// One pinned stack, saved.
@@ -834,6 +846,7 @@ impl WorldDto {
             _ => {
                 veins::adopt(&mut self.veins, kind, id, text)
                     || projects::adopt(&mut self.projects, kind, id, text)
+                    || hunt::adopt(&mut self.hunt, kind, id, text)
             }
         }
     }
@@ -1158,6 +1171,14 @@ impl SavePart for Bank {
                     None => load.orphan(format!("enchant:{}:{name}", i.id), &power),
                 }
             }
+            if load.content.items.get(item).stack {
+                // Saved before it stacked. One locked locks the stack.
+                let key = bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
+                if let Some(stack) = bank.stacks.get_mut(&key) {
+                    stack.locked |= i.locked;
+                }
+                continue;
+            }
             // A pass past its profile's last step starts over.
             let steps = load.content.items.get(item).improve;
             let steps = steps.map_or(0, |(p, _)| load.content.improve.get(p).steps.len());
@@ -1205,8 +1226,9 @@ impl SavePart for Activity {
                 fight: Some(f.to_dto(content)),
                 ..kind("fighting")
             },
-            Activity::Dead { timer } => ActivityDto {
+            Activity::Dead { timer, fight } => ActivityDto {
                 timer: Some(TimerDto::of(*timer)),
+                fight: fight.as_ref().map(|f| f.to_dto(content)),
                 ..kind("dead")
             },
         }
@@ -1228,7 +1250,13 @@ impl SavePart for Activity {
                 dto.then
                     .map_or(Activity::Idle, |t| Activity::from_dto(*t, load)),
             ),
-            "dead" => Some(Activity::Dead { timer }),
+            "dead" => {
+                let fight = dto.fight.and_then(|f| Fight::from_dto(f, load));
+                Some(Activity::Dead {
+                    timer,
+                    fight: fight.map(Box::new),
+                })
+            }
             _ => None,
         };
         activity.unwrap_or_else(|| {
@@ -1339,12 +1367,14 @@ impl SavePart for PlaySettings {
             picks: picks.collect(),
             pins,
             no_upkeep: self.no_upkeep,
+            no_butcher: self.no_butcher,
         }
     }
 
     fn from_dto(dto: SettingsDto, load: &mut Loader<'_>) -> PlaySettings {
         let mut settings = PlaySettings {
             no_upkeep: dto.no_upkeep,
+            no_butcher: dto.no_butcher,
             ..PlaySettings::default()
         };
         for p in dto.pins {
@@ -1577,6 +1607,9 @@ impl SavePart for AwayReport {
                 .map(|(c, n)| (content.creatures.names.name(*c).to_owned(), *n))
                 .collect(),
             deaths: self.deaths,
+            rests: self.rests,
+            bounties: self.bounties,
+            left: self.left_behind,
             rarities: self.rarities.to_vec(),
             coins: self.coins,
             veins: self
@@ -1611,6 +1644,9 @@ impl SavePart for AwayReport {
             completions: dto.completions,
             made: dto.made,
             deaths: dto.deaths,
+            rests: dto.rests,
+            bounties: dto.bounties,
+            left_behind: dto.left,
             coins: dto.coins,
             trail_steps: dto.trail_steps,
             from: Steps(dto.from),
@@ -1761,13 +1797,17 @@ mod tests {
             step: Some(ImproveStep::Material(TagId(0))),
             upkeep: 40,
         };
+        let resting = Fight {
+            between: timer,
+            resting: true,
+            beaten: 2,
+            bout: Some(crate::units::Wounds(54_321)),
+            ..Fight::new(AreaId(0), None)
+        };
         let all = [
             Activity::Idle,
             Activity::Working(work.clone()),
             Activity::Fighting(Box::new(Fight {
-                area: AreaId(0),
-                pick: Some(CreatureId(0)),
-                mode: crate::combat::FightMode::Normal,
                 swing: timer,
                 foe: Some(crate::combat::Foe {
                     creature: CreatureId(0),
@@ -1776,16 +1816,14 @@ mod tests {
                     swing: timer,
                 }),
                 between: Countdown::new(180),
+                ..Fight::new(AreaId(0), Some(CreatureId(0)))
             })),
-            Activity::Fighting(Box::new(Fight {
-                area: AreaId(0),
-                pick: None,
-                mode: crate::combat::FightMode::Normal,
-                swing: Countdown::new(180),
-                foe: None,
-                between: timer,
-            })),
-            Activity::Dead { timer },
+            Activity::Fighting(Box::new(resting.clone())),
+            Activity::Dead { timer, fight: None },
+            Activity::Dead {
+                timer,
+                fight: Some(Box::new(resting)),
+            },
             Activity::Working(Work {
                 until: Until::Count(4),
                 step: None,

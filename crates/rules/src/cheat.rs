@@ -4,11 +4,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::event::{Event, Sink};
+use crate::hunt;
 use crate::ids::{ItemId, SkillId};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Instance, Rarity, StackKey};
-use crate::units::{Pts, Ql, Steps};
+use crate::units::{Pts, Ql, Steps, Wounds};
 use crate::{caskets, veins};
 
 /// What a test or a tool asks for.
@@ -37,6 +38,9 @@ pub enum CheatCmd {
     Slots(u16),
     /// Gives this much Rested.
     Rested(Steps),
+    /// A seasoned fighter: every skill at 78 or more, 300 kills of every
+    /// creature, the first great beast beaten and the second hurt.
+    Hunter,
     /// Puts `count` of `item` in the bank as they are described: their
     /// rarity and, for instances, the best they were, which no grant gives.
     Stock {
@@ -56,6 +60,35 @@ pub enum CheatCmd {
     Veins,
     /// Gives two of each casket that work turns up, and follows a map.
     Treasure,
+}
+
+/// What [`CheatCmd::Disarm`] does.
+fn disarm(sim: &mut Sim) {
+    for id in std::mem::take(&mut sim.world.equipped).into_values() {
+        sim.world.bank.instances.remove(&id);
+    }
+}
+
+/// What [`CheatCmd::Hunter`] does.
+fn hunter(sim: &mut Sim) {
+    let world = &mut sim.world;
+    for points in &mut world.skills {
+        *points = (*points).max(Pts::points(78));
+    }
+    let kills = sim.content.creatures.iter().map(|(c, _)| (c, 300));
+    world.records.kills.extend(kills);
+    let mut areas: Vec<_> = sim.content.areas.iter().map(|(_, def)| def).collect();
+    areas.sort_by_key(|def| def.level());
+    let mut beasts = areas.iter().filter_map(|def| def.beast);
+    let now = world.now;
+    if let Some((beast, _)) = beasts.next() {
+        let known = world.hunt.beasts.entry(beast).or_default();
+        (known.beaten, known.back_at) = (2, now.plus(hunt::AWAY.0 / 3));
+    }
+    if let Some((beast, _)) = beasts.next() {
+        let known = world.hunt.beasts.entry(beast).or_default();
+        (known.wounds, known.left_at) = (Wounds(250 * Wounds::SCALE), now);
+    }
 }
 
 /// Applies `cmd`: an id this content doesn't have is `Unknown`, and a grant
@@ -114,10 +147,12 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             sim.world.bank.slots = sim.world.bank.slots.max(slots);
             Ok(())
         }
+        CheatCmd::Hunter => {
+            hunter(sim);
+            Ok(())
+        }
         CheatCmd::Disarm => {
-            for id in std::mem::take(&mut sim.world.equipped).into_values() {
-                sim.world.bank.instances.remove(&id);
-            }
+            disarm(sim);
             Ok(())
         }
         CheatCmd::Veins => {

@@ -2,7 +2,7 @@
 (items: [
     (id: "raw_meat", stack: true, tags: ["meat"], weight: "500g", value: "2c", icon: "item.raw_meat"),
     (id: "bone", stack: true, tags: ["bone"], weight: "300g", value: "1c", icon: "item.bone"),
-    (id: "pelt", tags: ["hide", "lining"], weight: "800g", value: "10c", icon: "item.pelt"),
+    (id: "pelt", stack: true, tags: ["hide", "lining"], weight: "800g", value: "10c", icon: "item.pelt"),
     (id: "tusk", stack: true, tags: ["trophy"], weight: "400g", value: "8c", icon: "item.tusk"),
     (id: "bear_claw", stack: true, tags: ["trophy"], weight: "100g", value: "12c", icon: "item.bear_claw"),
     (id: "animal_fat", stack: true, tags: ["fat", "grease"], weight: "300g", value: "2c", icon: "item.animal_fat"),

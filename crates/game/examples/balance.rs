@@ -173,7 +173,7 @@ fn read_files(
 }
 
 /// A focused player of each skill something trains, named after it, then
-/// the chain and the casual players.
+/// the chain player, the casual one and the fighter.
 fn personas(content: &Content) -> Vec<Persona> {
     let trained = |actions: &Vec<rules::ActionId>| {
         actions.iter().any(|&a| {
@@ -184,7 +184,7 @@ fn personas(content: &Content) -> Vec<Persona> {
     let skills = content.actions_of_skill.iter().filter(|(_, a)| trained(a));
     skills
         .map(|(&s, _)| Persona::focused(content.skills.names.name(s).to_owned(), s))
-        .chain([Persona::chain(), Persona::casual()])
+        .chain([Persona::chain(), Persona::casual(), Persona::fighter()])
         .collect()
 }
 

@@ -42,7 +42,7 @@
         ((
             id: "char.endurance",
             ink: None,
-        ), "You flee when badly wounded. Wounds heal over time."),
+        ), "At 70 wounds you rest, then fight on."),
         ((
             id: "item.pelt",
             ink: None,
@@ -79,7 +79,7 @@
                 value: "3.0s",
             ),
             (
-                label: "Flee at",
+                label: "Rests at",
                 value: "70.00",
             ),
         ],

@@ -13,15 +13,18 @@
 //! The character's wounds heal on the body's clock (`body.rs`).
 //!
 //! Thresholds are checked right after the swing that changed them (§4.4,
-//! invariant 3): at `flee_at` wounds the character flees (the fight stops),
+//! invariant 3): at `flee_at` wounds the character steps back,
 //! at 100 it dies (`Activity::Dead`, gear worn a little, nothing lost: D04).
+//! Both go back to the fight by themselves (`rest.rs`); between foes the
+//! character cuts up what they left (`crate::butchery`). A place's great
+//! beast is `crate::hunt`'s, the bounties `board.rs`'s.
 //!
 //! The fight's clocks run in the activity's slot of the time loop
 //! (`work::HOOKS`, which hands a fight to [`next_due`], [`elapse`] and
-//! [`fire`]). Slice (ticket 0208): Normal mode only, no armour slots,
-//! fixed drops, natural healing only; modes, armour, corpses and auto-heal
-//! are ticket T24's, focus and stances T47's.
+//! [`fire`]). Focus and stances are ticket T47's.
 
+pub mod board;
+pub mod rest;
 pub mod spawn;
 pub mod swing;
 
@@ -33,14 +36,16 @@ use shuyi_core::timer::Countdown;
 
 use crate::body;
 use crate::buffs;
+use crate::butchery;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
+use crate::hunt::{self, Lair};
 use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
 use crate::improve;
-use crate::loot;
+use crate::loot::{self, Spoils};
 use crate::mods::{Modifier, RawModifier};
 pub(crate) use crate::mods::{char_mods, fold};
 use crate::records;
@@ -48,18 +53,23 @@ use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
 use crate::state::{Activity, World};
-use crate::units::{Chance, Curve, Dec, Mult, Pts, Ql, Steps, Wounds};
+use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Steps, Wounds, apply_mults};
 
-/// The text key of a fight stopped because the character fled at the
-/// tuning's `flee_at` wounds.
-pub const STOPPED_FLED: &str = "stopped.fled";
+/// The text key of a fight stopped because even the area's easiest creature
+/// kept beating the character back.
+pub const STOPPED_BEATEN: &str = "stopped.beaten";
 /// The text key of a fight stopped because no weapon is left to swing.
 pub const STOPPED_NO_WEAPON: &str = "stopped.no_weapon";
 /// The text key of an `Engage` refused for want of a weapon.
 pub const REFUSED_NO_WEAPON: &str = "refused.no_weapon";
-/// The text key of an `Engage` refused because the character's wounds are
-/// at the flee line already.
-pub const REFUSED_TOO_WOUNDED: &str = "refused.too_wounded";
+/// The text key of an `Engage` refused because the area's great beast has
+/// not shown itself yet.
+pub const REFUSED_CLOSED: &str = "refused.beast_closed";
+/// The text key of an `Engage` refused because the great beast was beaten
+/// not long ago.
+pub const REFUSED_AWAY: &str = "refused.beast_away";
+/// The text key of a `Style` refused because Fighting is too low for it.
+pub const REFUSED_STYLE: &str = "refused.style";
 /// The text key of a `Flee` refused because there is no fight.
 pub const REFUSED_NOT_FIGHTING: &str = "refused.not_fighting";
 /// The text key of an `Engage` refused because the creature doesn't live
@@ -77,35 +87,46 @@ pub enum FightCmd {
         /// The one creature to fight, or `None` for any of the area's.
         creature: Option<CreatureId>,
     },
-    /// Step out of the fight (the same as `Stop` while fighting).
+    /// Step out of the fight (the same as `Stop` while fighting); while
+    /// dead, don't go back to it.
     Flee,
+    /// Fights this way from the next swing on.
+    Style(FightMode),
+    /// Takes the bounty in this place of the board off for another.
+    Swap(u8),
 }
 
-/// How the character fights. The slice has Normal only; Aggressive and
-/// Defensive come with ticket T24 (at Fighting 5 and 15).
+/// How the character fights: what each style gives, trains and asks for is
+/// the tuning's (`CombatTuning::normal`, `CombatTuning::styles`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FightMode {
     /// Balanced: trains Normal fighting.
     #[default]
     Normal,
+    /// Hits harder, is hit more.
+    Onslaught,
+    /// Is hit less, hits softer.
+    Guard,
 }
 
 impl FightMode {
+    /// Every one, the first the one the character starts with.
+    pub const ALL: [FightMode; 3] = [FightMode::Normal, FightMode::Onslaught, FightMode::Guard];
+
     /// The mode's saved name.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             FightMode::Normal => "normal",
+            FightMode::Onslaught => "onslaught",
+            FightMode::Guard => "guard",
         }
     }
 
     /// The mode of a saved name.
     #[must_use]
     pub fn of(name: &str) -> Option<FightMode> {
-        match name {
-            "normal" => Some(FightMode::Normal),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
     }
 }
 
@@ -117,15 +138,52 @@ pub struct Fight {
     pub area: AreaId,
     /// The one creature fought, or `None` for any of the area's.
     pub pick: Option<CreatureId>,
-    /// How the character fights.
-    pub mode: FightMode,
     /// The character's swing: its length fixed when it started (§4.4,
     /// invariant 5). It runs only while a foe stands.
     pub swing: Countdown,
     /// The foe standing, or `None` while the next one comes.
     pub foe: Option<Foe>,
-    /// Until the next foe comes (runs only while no foe stands).
+    /// Until the next foe comes, or while `resting` until the next piece of
+    /// the rest (runs only while no foe stands).
     pub between: Countdown,
+    /// The character stepped back and heals.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resting: bool,
+    /// How often it was beaten back since its last kill (`rest::beaten`).
+    #[serde(default, skip_serializing_if = "none")]
+    pub beaten: u8,
+    /// The most wounds a bout has left the great beast fought.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bout: Option<Wounds>,
+}
+
+/// For what a fight is saved without while it is 0.
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for one")]
+const fn none(n: &u8) -> bool {
+    *n == 0
+}
+
+impl Fight {
+    /// A fight in `area` for `pick`, or any of its creatures: none has come.
+    #[must_use]
+    pub fn new(area: AreaId, pick: Option<CreatureId>) -> Fight {
+        Fight {
+            area,
+            pick,
+            swing: Countdown::new(1),
+            foe: None,
+            between: Countdown::new(1),
+            resting: false,
+            beaten: 0,
+            bout: None,
+        }
+    }
+
+    /// The great beast of the area fought in.
+    #[must_use]
+    pub fn beast(&self, content: &Content) -> Option<CreatureId> {
+        content.areas.get(self.area).beast.map(|(beast, _)| beast)
+    }
 }
 
 /// The creature being fought.
@@ -178,8 +236,31 @@ pub enum CombatEvent {
         /// Its prefix.
         prefix: Option<PrefixId>,
     },
-    /// The character fled at the flee line.
+    /// The character stepped back at the flee line, to heal and go on.
     Fled,
+    /// It has healed enough: the next foe comes.
+    Rested,
+    /// Beaten back too often, it goes for an easier creature.
+    Settled {
+        /// What beat it.
+        from: CreatureId,
+        /// What it fights now.
+        to: CreatureId,
+    },
+    /// A drop had no room and was left behind.
+    NoRoom,
+    /// The area's great beast can be fought from now on.
+    BeastOpened {
+        /// The beast.
+        beast: CreatureId,
+    },
+    /// A bounty was done and paid.
+    BountyPaid {
+        /// The creature it was for.
+        creature: CreatureId,
+        /// What it paid.
+        coins: Coins,
+    },
     /// The character died.
     Died {
         /// What killed it.
@@ -224,9 +305,33 @@ pub struct RawCombat {
     /// A block's gain per ten seconds of the blow's swing time.
     #[serde(default)]
     pub block_gain: Option<Dec<Pts>>,
-    /// The wounds at which the character flees.
+    /// The wounds at which the character steps back.
     #[serde(default)]
     pub flee_at: Option<Dec<Ql>>,
+    /// The wounds down to which it heals before it goes on.
+    #[serde(default)]
+    pub return_at: Option<Dec<Ql>>,
+    /// How much faster it heals while it rests from a fight.
+    #[serde(default)]
+    pub rest_heal: Option<Dec<Mult>>,
+    /// What full protein adds to that.
+    #[serde(default)]
+    pub food_heal: Option<Dec<Mult>>,
+    /// The share of the fighting style's skill added to the character's
+    /// defense (none if not written).
+    #[serde(default)]
+    pub mode_defense: Option<Dec<Mult>>,
+    /// The share of Fighting a weapon's and a style's skill count as at
+    /// least, so a new one is no useless one (none if not written).
+    #[serde(default)]
+    pub floor: Option<Dec<Mult>>,
+    /// What a swing teaches Fighting itself per ten seconds, beside its
+    /// share of its styles' (none if not written).
+    #[serde(default)]
+    pub fighting_gain: Option<Dec<Pts>>,
+    /// The other ways to fight.
+    #[serde(default)]
+    pub styles: Vec<RawStyle>,
     /// How long a dead character is out.
     #[serde(default)]
     pub death: Option<Dec<Steps>>,
@@ -259,6 +364,33 @@ pub struct SetDef {
     pub mods: Vec<Modifier>,
 }
 
+/// A way to fight but the first, as content writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawStyle {
+    /// Which.
+    pub mode: FightMode,
+    /// The skill its swings train.
+    pub skill: String,
+    /// The level of Fighting it opens at.
+    pub from: Dec<Pts>,
+    /// What it changes: `Accuracy`, `Damage`, `Defense`.
+    pub mods: Vec<RawModifier>,
+}
+
+/// A way to fight but the first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// Which.
+    pub mode: FightMode,
+    /// The skill its swings train.
+    pub skill: SkillId,
+    /// The level of Fighting it opens at.
+    pub from: Pts,
+    /// What it changes.
+    pub mods: Vec<Modifier>,
+}
+
 /// The combat tuning, built: swings, wounds, fleeing, death and drops.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CombatTuning {
@@ -284,8 +416,22 @@ pub struct CombatTuning {
     /// A block's gain per ten seconds of the blow's swing time: more than a
     /// swing's, as blocks are few.
     pub block_gain: Pts,
-    /// The wounds at which the character flees (above 0).
+    /// The wounds at which the character steps back (above 0).
     pub flee_at: Ql,
+    /// The wounds down to which it heals before it goes on (under `flee_at`).
+    pub return_at: Ql,
+    /// How much faster it heals while it rests from a fight.
+    pub rest_heal: Mult,
+    /// What full protein adds to that.
+    pub food_heal: Mult,
+    /// The share of the fighting style's skill added to its defense.
+    pub mode_defense: Mult,
+    /// The share of Fighting a weapon's and a style's skill count as at least.
+    pub floor: Mult,
+    /// What a swing teaches Fighting itself per ten seconds.
+    pub fighting_gain: Pts,
+    /// The ways to fight but the first.
+    pub styles: Vec<Style>,
     /// How long a dead character is out, in steps (at least 1).
     pub death: u32,
     /// The use dying is worth to each weapon and worn item (D04), in steps.
@@ -306,10 +452,24 @@ impl CombatTuning {
     /// The flee line when content doesn't say: 70 wounds (design
     /// `combat.md` §7).
     pub const FLEE_AT: Ql = Ql(70 * Ql::SCALE);
+    /// The wounds a rest heals down to when content doesn't say: 20.
+    pub const RETURN_AT: Ql = Ql(20 * Ql::SCALE);
     /// What dying wears gear by when content doesn't say: an hour's use.
     pub const DEATH_WEAR: u32 = 60 * 60 * 60;
     /// Death's length when content doesn't say: a minute (§8).
     pub const DEATH: u32 = 60 * 60;
+
+    /// What `mode` is, for the ways to fight but the first.
+    #[must_use]
+    pub fn style(&self, mode: FightMode) -> Option<&Style> {
+        self.styles.iter().find(|s| s.mode == mode)
+    }
+
+    /// The skill the swings of `mode` train.
+    #[must_use]
+    pub fn mode_skill(&self, mode: FightMode) -> Option<SkillId> {
+        self.style(mode).map(|s| s.skill).or(self.normal)
+    }
 }
 
 impl Default for CombatTuning {
@@ -328,6 +488,13 @@ impl Default for CombatTuning {
             block: Curve::flat(0),
             block_gain: Pts(30_000),
             flee_at: Self::FLEE_AT,
+            return_at: Self::RETURN_AT,
+            rest_heal: Mult(20_000),
+            food_heal: Mult(30_000),
+            mode_defense: Mult::ZERO,
+            floor: Mult::ZERO,
+            fighting_gain: Pts::ZERO,
+            styles: Vec::new(),
             death: Self::DEATH,
             death_wear: Self::DEATH_WEAR,
             wounds_after_death: Ql(50 * Ql::SCALE),
@@ -338,8 +505,8 @@ impl Default for CombatTuning {
     }
 }
 
-/// Builds `raw`; a flee line of 0 (or past 100) and a crit multiplier
-/// below 1 are problems.
+/// Builds `raw`; a flee line of 0 (or past 100), one a rest doesn't heal
+/// under and a crit multiplier below 1 are problems.
 pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning {
     let d = CombatTuning::default();
     let skill = |cx: &mut Cx, s: &Option<String>| s.as_ref().map(|s| cx.skill(at, s));
@@ -349,6 +516,17 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     if flee_at == Ql::ZERO || flee_at > Ql::MAX {
         cx.error(at, None, "combat `flee_at` must be above 0 and at most 100");
     }
+    let return_at = Cx::or(raw.return_at.as_ref(), d.return_at);
+    if return_at >= flee_at {
+        cx.error(at, None, "combat `return_at` must be under `flee_at`");
+    }
+    let styles = raw.styles.iter().map(|s| Style {
+        mode: s.mode,
+        skill: cx.skill(at, &s.skill),
+        from: s.from.0,
+        mods: cx.mods(at, &s.mods),
+    });
+    let styles = styles.collect();
     let crit_mult = Cx::or(raw.crit_mult.as_ref(), d.crit_mult);
     if crit_mult < Mult::ONE {
         cx.error(at, None, "combat `crit_mult` must be at least 1");
@@ -372,6 +550,13 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
         block: raw.block.clone().unwrap_or(d.block),
         block_gain: Cx::or(raw.block_gain.as_ref(), d.block_gain),
         flee_at,
+        return_at,
+        rest_heal: Cx::or(raw.rest_heal.as_ref(), d.rest_heal),
+        food_heal: Cx::or(raw.food_heal.as_ref(), d.food_heal),
+        mode_defense: Cx::or(raw.mode_defense.as_ref(), d.mode_defense),
+        floor: Cx::or(raw.floor.as_ref(), d.floor),
+        fighting_gain: Cx::or(raw.fighting_gain.as_ref(), d.fighting_gain),
+        styles,
         death: raw
             .death
             .as_ref()
@@ -388,15 +573,89 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
 pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
         FightCmd::Engage { area, creature } => engage(sim, area, creature, sink),
-        FightCmd::Flee => match sim.world.activity {
+        FightCmd::Flee => match &mut sim.world.activity {
             Activity::Fighting(_) => {
                 leave(&sim.content, &mut sim.world);
                 sim.world.activity = Activity::Idle;
                 Ok(())
             }
+            Activity::Dead { fight, .. } if fight.is_some() => {
+                *fight = None;
+                Ok(())
+            }
             _ => Err(Refusal::Rule(REFUSED_NOT_FIGHTING)),
         },
+        FightCmd::Style(mode) => {
+            if !can_fight_as(&sim.content, &sim.world, mode) {
+                return Err(Refusal::Rule(REFUSED_STYLE));
+            }
+            sim.world.hunt.style = mode;
+            Ok(())
+        }
+        FightCmd::Swap(at) => board::swap(sim, at),
     }
+}
+
+/// The place that opens first.
+#[must_use]
+pub fn first_area(content: &Content) -> Option<AreaId> {
+    let areas = content.areas.iter();
+    areas.min_by_key(|(_, def)| def.level()).map(|(id, _)| id)
+}
+
+/// Whether the character has Fighting `level`.
+#[must_use]
+pub fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
+    let fighting = content.tuning.combat.fighting;
+    fighting.is_some_and(|s| world.skill(s) >= level)
+}
+
+/// Whether the character can fight as `mode`: the first always, another once
+/// its Fighting is high enough.
+#[must_use]
+pub fn can_fight_as(content: &Content, world: &World, mode: FightMode) -> bool {
+    let style = content.tuning.combat.style(mode);
+    match style {
+        Some(style) => fights_at(content, world, style.from),
+        None => mode == FightMode::Normal,
+    }
+}
+
+/// The wounds that kill `foe`, with what its prefix gives it.
+#[must_use]
+pub fn health(content: &Content, foe: &Foe) -> Wounds {
+    let whole = content.creatures.get(foe.creature).wounds_max;
+    let by = foe.prefix.map(|p| content.prefixes.get(p).health);
+    let health = by.map_or(u64::from(whole.0), |by| by.apply(u64::from(whole.0)));
+    Wounds(u32::try_from(health).unwrap_or(u32::MAX))
+}
+
+/// The wounds a kill of `creature` with `prefix` is expected to cost the
+/// character as it is now, in percent of the flee line; none with no weapon.
+#[must_use]
+pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<u64> {
+    let (content, world) = (&sim.content, &sim.world);
+    let foe = Foe {
+        creature,
+        prefix,
+        wounds: Wounds::ZERO,
+        swing: Countdown::new(1),
+    };
+    let (mine, ..) = swing::character(content, world, &foe)?;
+    let its = swing::foe(content, world, &foe);
+    // What a swing is expected to deal, crits aside; per step once divided
+    // by `steps`.
+    let dealt = |s: &swing::Swing| {
+        let of = |ql: Ql| u128::from(apply_mults(u64::from(ql.0), &s.mults));
+        let through = Chance::ONE.0.saturating_sub(s.block.0);
+        let hits = u64::from(s.hit.0) * u64::from(through) / u64::from(Chance::ONE.0);
+        u128::from(hits) * (of(s.damage.0) + of(s.damage.1))
+    };
+    let line = u128::from(content.tuning.combat.flee_at.0);
+    let health = u128::from(health(content, &foe).0);
+    let cost = health * dealt(&its) * u128::from(mine.steps) * 100;
+    let by = (dealt(&mine) * u128::from(its.steps) * line).max(1);
+    Some(u64::try_from(cost / by).unwrap_or(u64::MAX))
 }
 
 /// Whether the character can fight in `area` (for `creature`, or any)
@@ -411,8 +670,13 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
         if c.0 >= content.creatures.len() {
             return Err(Refusal::Unknown);
         }
-        if !def.foes.iter().any(|&(f, w)| f == c && w > 0) {
-            return Err(Refusal::Rule(REFUSED_NOT_IN_AREA));
+        let beast = hunt::lair(content, &sim.world, area).filter(|&(beast, _)| beast == c);
+        match beast {
+            Some((_, Lair::Open)) => {}
+            Some((_, Lair::Closed { .. })) => return Err(Refusal::Rule(REFUSED_CLOSED)),
+            Some((_, Lair::Away(_))) => return Err(Refusal::Rule(REFUSED_AWAY)),
+            None if def.foes.iter().any(|&(f, w)| f == c && w > 0) => {}
+            None => return Err(Refusal::Rule(REFUSED_NOT_IN_AREA)),
         }
     }
     if matches!(sim.world.activity, Activity::Dead { .. }) {
@@ -420,9 +684,6 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
     }
     if let Some(req) = sim.first_unmet(&def.requires) {
         return Err(Refusal::Locked(req.clone()));
-    }
-    if sim.world.body.wounds >= content.tuning.combat.flee_at {
-        return Err(Refusal::Rule(REFUSED_TOO_WOUNDED));
     }
     if weapon(content, &sim.world).is_none() {
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
@@ -433,8 +694,9 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
 /// `FightCmd::Engage`. In a fight in the same area that this choice fits (the
 /// foe standing, any of the area's, or none standing yet), only what comes
 /// next changes: the foe, its wounds and every clock go on. Else a new fight
-/// starts, its first foe at once, or after what is left of the wait for a
-/// foe ([`World::next_foe`]): leaving a fight never brings one sooner.
+/// starts: with a rest for a character at the flee line, else its first foe at
+/// once, or after what is left of the wait for a foe ([`World::next_foe`]):
+/// leaving a fight never brings one sooner.
 fn engage(
     sim: &mut Sim,
     area: AreaId,
@@ -446,21 +708,21 @@ fn engage(
         && fight.area == area
         && (fight.foe.as_ref()).is_none_or(|foe| creature.is_none_or(|c| c == foe.creature))
     {
-        fight.pick = creature;
+        if fight.pick != creature {
+            fight.pick = creature;
+            (fight.beaten, fight.bout) = (0, None);
+        }
         return Ok(());
     }
     let content = Arc::clone(&sim.content);
     leave(&content, &mut sim.world);
     let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
-    let mut fight = Fight {
-        area,
-        pick: creature,
-        mode: FightMode::Normal,
-        swing: Countdown::new(1),
-        foe: None,
-        between: Countdown::new(wait.clamp_u32().max(1)),
-    };
-    if wait.0 == 0 && !spawn::next(&content, &mut sim.world, &mut fight, sink) {
+    let mut fight = Fight::new(area, creature);
+    if sim.world.body.wounds >= content.tuning.combat.flee_at {
+        rest::begin(sim, &mut fight, sink);
+    } else if wait.0 > 0 {
+        fight.between = Countdown::new(wait.clamp_u32().max(1));
+    } else if !spawn::next(&content, &mut sim.world, &mut fight, sink) {
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     buffs::settle(&mut sim.world);
@@ -509,84 +771,130 @@ enum After {
     /// It goes on.
     On,
     /// It stopped, for this reason.
-    Stop(StopReason),
-    /// The character died, at the hands of this creature.
-    Died(CreatureId),
+    Stop(&'static str),
+    /// The character died, at the hands of the foe.
+    Died(Foe),
 }
 
-/// Fires what is due in the fight, in a fixed order: the next foe comes;
-/// else the character swings (a kill ends the foe's turn: it never swings
-/// back), then the foe swings and the thresholds are checked (death, then
-/// the flee line).
+/// Fires what is due in the fight, in a fixed order: the next foe comes, or
+/// the next piece of a rest; else the character swings (a kill ends the foe's
+/// turn: it never swings back), then the foe swings and the thresholds are
+/// checked (death, then the flee line).
 pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
     let Activity::Fighting(mut fight) = std::mem::take(&mut sim.world.activity) else {
         return;
     };
-    let content = Arc::clone(&sim.content);
-    let foe = fight.foe.is_some();
-    let after = step(&content, &mut sim.world, &mut fight, sink);
-    if foe && fight.foe.is_none() && matches!(after, After::On) {
-        // Between two foes: what it fights with is kept up.
-        let gear = gear::fights_with(&content, &sim.world);
-        let upkeep = improve::upkeep(sim, gear, sink);
-        let wait = fight.between.length().saturating_add(upkeep);
-        fight.between = Countdown::new(wait);
-        sim.world.next_foe = sim.world.now.plus(wait.into());
-    }
-    match after {
+    board::open(sim);
+    match step(sim, &mut fight, sink) {
         After::On => sim.world.activity = Activity::Fighting(fight),
         After::Stop(why) => {
+            let content = Arc::clone(&sim.content);
             sim.world.activity = Activity::Fighting(fight);
             leave(&content, &mut sim.world);
             sim.world.activity = Activity::Idle;
-            sink.push(Event::Stopped { why });
+            sink.push(Event::Stopped {
+                why: StopReason::Rule(Cow::Borrowed(why)),
+            });
         }
-        After::Died(creature) => die(&content, &mut sim.world, creature, sink),
+        After::Died(by) => die(sim, fight, &by, sink),
     }
     // A drop that may be eaten, if there was no meal.
     body::top_up(sim, sink);
 }
 
 /// One firing of the fight's clocks.
-fn step(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) -> After {
+fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
+    let content = Arc::clone(&sim.content);
+    let tuning = &content.tuning.combat;
     if fight.foe.is_none() {
-        if fight.between.ready() && !spawn::next(content, world, fight, sink) {
-            return After::Stop(StopReason::Rule(Cow::Borrowed(STOPPED_NO_WEAPON)));
+        if !fight.between.ready() {
+            return After::On;
         }
-        return After::On;
+        if fight.resting && sim.world.body.wounds > tuning.return_at {
+            rest::go_on(sim, fight, sink);
+            return After::On;
+        }
+        if std::mem::take(&mut fight.resting) {
+            sink.push(Event::Combat(CombatEvent::Rested));
+        }
+        if spawn::next(&content, &mut sim.world, fight, sink) {
+            return After::On;
+        }
+        return After::Stop(STOPPED_NO_WEAPON);
     }
     if fight.swing.ready() {
-        match swing::by_character(content, world, fight, sink) {
-            None => return After::Stop(StopReason::Rule(Cow::Borrowed(STOPPED_NO_WEAPON))),
-            Some(true) => return kill(content, world, fight, sink),
+        match swing::by_character(&content, &mut sim.world, fight, sink) {
+            None => return After::Stop(STOPPED_NO_WEAPON),
+            Some(true) => {
+                kill(sim, fight, sink);
+                return After::On;
+            }
             Some(false) => {}
         }
     }
-    let Some(foe) = &fight.foe else {
+    let due = fight.foe.as_ref().is_some_and(|foe| foe.swing.ready());
+    if !due {
         return After::On;
-    };
-    if foe.swing.ready() {
-        let creature = foe.creature;
-        swing::by_foe(content, world, fight, sink);
-        let wounds = world.body.wounds;
-        if wounds >= Ql::MAX {
-            return After::Died(creature);
-        }
-        if wounds >= content.tuning.combat.flee_at {
-            sink.push(Event::Combat(CombatEvent::Fled));
-            return After::Stop(StopReason::Rule(Cow::Borrowed(STOPPED_FLED)));
-        }
     }
-    After::On
-}
-
-/// The foe died: the kill is counted, its loot rolled into the bank, and
-/// the next one comes after its creature's `respawn`. A drop with no room
-/// stops the fight (`BankFull`), as a full bank stops gathering.
-fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) -> After {
+    swing::by_foe(&content, &mut sim.world, fight, sink);
+    let wounds = sim.world.body.wounds;
+    if wounds < tuning.flee_at {
+        return After::On;
+    }
     let Some(foe) = fight.foe.take() else {
         return After::On;
     };
+    if wounds >= Ql::MAX {
+        return After::Died(foe);
+    }
+    let respawn = content.creatures.get(foe.creature).respawn;
+    sim.world.next_foe = sim.world.now.plus(respawn.into());
+    sink.push(Event::Combat(CombatEvent::Fled));
+    if rest::beaten(sim, fight, &foe, sink) {
+        return After::Stop(STOPPED_BEATEN);
+    }
+    rest::begin(sim, fight, sink);
+    After::On
+}
+
+/// Adds `by` wounds to the foe standing in `fight`; says whether it dies of
+/// them (`false` with none standing).
+fn wounded(content: &Content, world: &mut World, fight: &mut Fight, by: Ql) -> bool {
+    let beast = fight.beast(content);
+    let Some(foe) = &mut fight.foe else {
+        return false;
+    };
+    foe.wounds = foe.wounds.hurt(by);
+    if beast == Some(foe.creature) {
+        hunt::hurt(world, foe.creature, foe.wounds);
+    }
+    foe.wounds >= health(content, foe)
+}
+
+/// Something beside the character struck the foe standing: `wounds` on it,
+/// and what a kill does if it dies of them. Nothing with no foe.
+pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
+    let Activity::Fighting(mut fight) = std::mem::take(&mut sim.world.activity) else {
+        return;
+    };
+    let content = Arc::clone(&sim.content);
+    if wounded(&content, &mut sim.world, &mut fight, wounds) {
+        kill(sim, &mut fight, sink);
+    }
+    sim.world.activity = Activity::Fighting(fight);
+}
+
+/// The foe died: the kill is counted, its loot rolled into the bank, and the
+/// next one comes after its creature's `respawn`, or once the character has
+/// cut a corpse if that takes longer, and kept up what it fights with. A drop
+/// with no room is left behind.
+fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
+    let Some(foe) = fight.foe.take() else {
+        return;
+    };
+    let content = Arc::clone(&sim.content);
+    let world = &mut sim.world;
+    let beast = fight.beast(&content) == Some(foe.creature);
     world.stats.kills = world.stats.kills.saturating_add(1);
     records::killed(world, foe.creature);
     sink.push(Event::Combat(CombatEvent::Killed {
@@ -594,37 +902,75 @@ fn kill(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn 
         prefix: foe.prefix,
     }));
     let def = content.creatures.get(foe.creature);
-    fight.between = Countdown::new(def.respawn.max(1));
-    world.next_foe = world.now.plus(def.respawn.into());
-    let bonus = foe
-        .prefix
-        .map_or(Mult::ONE, |p| content.prefixes.get(p).loot_bonus);
-    let ql = content.tuning.combat.drop_ql;
-    if loot::roll(content, world, def.loot, (bonus, ql), sink) {
-        After::On
-    } else {
-        After::Stop(StopReason::BankFull)
+    let prefix = foe.prefix.map(|p| content.prefixes.get(p));
+    let extra = prefix.and_then(|p| p.extra);
+    let drop_ql = content.tuning.combat.drop_ql;
+    let spoils = Spoils {
+        bonus: prefix.map_or(Mult::ONE, |p| p.loot_bonus),
+        ql: content
+            .areas
+            .get(fight.area)
+            .ql
+            .unwrap_or((drop_ql, drop_ql)),
+        kept: beast,
+    };
+    let rolls = usize::from(prefix.map_or(1, |p| p.rolls));
+    for table in std::iter::repeat_n(def.loot, rolls).chain(extra) {
+        if !loot::roll_spoils(&content, world, table, spoils, sink) {
+            sink.push(Event::Combat(CombatEvent::NoRoom));
+        }
     }
+    if let Some(prefix) = prefix.filter(|p| p.extra.is_some()) {
+        records::did(world, &prefix.id);
+    }
+    board::killed(&content, world, foe.creature, sink);
+    hunt::killed(&content, world, (fight.area, foe.creature), sink);
+    (fight.beaten, fight.bout) = (0, None);
+    if beast {
+        // It is away now: any of the area's from here on.
+        fight.pick = None;
+    }
+    let cut = butchery::cut(sim, sink);
+    let gear = gear::fights_with(&content, &sim.world);
+    let upkeep = improve::upkeep(sim, gear, sink);
+    let wait = def.respawn.max(cut).max(1).saturating_add(upkeep);
+    fight.between = Countdown::new(wait);
+    sim.world.next_foe = sim.world.now.plus(wait.into());
 }
 
-/// The character died (D04): out for the tuning's `death`, back with
-/// `wounds_after_death`; the weapon, the shield and every worn item wear by
+/// The character died at the hands of `by` (D04): out for the tuning's
+/// `death`, back with `wounds_after_death` and in the fight again, which goes
+/// on with a rest; the weapon, the shield and every worn item wear by
 /// `death_wear`; coins, items and skill are kept.
-fn die(content: &Content, world: &mut World, creature: CreatureId, sink: &mut dyn Sink) {
+fn die(sim: &mut Sim, mut fight: Box<Fight>, by: &Foe, sink: &mut dyn Sink) {
+    let content = Arc::clone(&sim.content);
+    let world = &mut sim.world;
     let tuning = &content.tuning.combat;
-    for id in gear::fights_with(content, world) {
-        gear::wear(content, world, id, tuning.death_wear, sink);
+    for id in gear::fights_with(&content, world) {
+        gear::wear(&content, world, id, tuning.death_wear, sink);
     }
     world.body.wounds = Ql::ZERO;
-    body::wound(content, world, tuning.wounds_after_death);
+    body::wound(&content, world, tuning.wounds_after_death);
     world.stats.deaths = world.stats.deaths.saturating_add(1);
+    let creature = by.creature;
     sink.push(Event::Combat(CombatEvent::Died { creature }));
-    sink.push(Event::Stopped {
-        why: StopReason::Died,
-    });
-    world.activity = Activity::Dead {
+    let over = rest::beaten(sim, &mut fight, by, sink);
+    if over {
+        sink.push(Event::Stopped {
+            why: StopReason::Died,
+        });
+    }
+    sim.world.activity = Activity::Dead {
         timer: Countdown::new(tuning.death.max(1)),
+        fight: (!over).then_some(fight),
     };
+}
+
+/// A dead character is back in `fight`: it rests first.
+pub(crate) fn rise(sim: &mut Sim, mut fight: Box<Fight>, sink: &mut dyn Sink) {
+    rest::begin(sim, &mut fight, sink);
+    sim.world.activity = Activity::Fighting(fight);
+    body::top_up(sim, sink);
 }
 
 /// A day of combat for the bench (ticket 0601's `away_24h_combat`): a new
@@ -632,12 +978,8 @@ fn die(content: &Content, world: &mut World, creature: CreatureId, sink: &mut dy
 /// fighter who holds the first area's first foe off for the whole day on
 /// the stand-in numbers), fighting that foe. `Advance` it by a day.
 pub fn bench_fight(content: Arc<Content>, seed: u64) -> Result<Sim, Refusal> {
-    let first = content
-        .areas
-        .iter()
-        .next()
-        .and_then(|(_, a)| a.foes.first())
-        .map(|&(c, _)| c);
+    let area = first_area(&content).ok_or(Refusal::Unknown)?;
+    let first = content.areas.get(area).foes.first().map(|&(c, _)| c);
     let mut sim = Sim::new(content, seed);
     for p in sim
         .world
@@ -649,7 +991,7 @@ pub fn bench_fight(content: Arc<Content>, seed: u64) -> Result<Sim, Refusal> {
     }
     sim.apply_to(
         &crate::command::Command::Fight(FightCmd::Engage {
-            area: AreaId(0),
+            area,
             creature: first,
         }),
         &mut crate::event::Discard,
@@ -677,14 +1019,21 @@ pub struct FightDto {
     pub area: String,
     /// The one creature fought, by id.
     pub pick: Option<String>,
-    /// The mode's name (`normal`).
-    pub mode: String,
     /// The character's swing.
     pub swing: TimerDto,
     /// The foe standing.
     pub foe: Option<FoeDto>,
-    /// Until the next foe comes.
+    /// Until the next foe comes, or the next piece of a rest.
     pub between: TimerDto,
+    /// The character rests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resting: bool,
+    /// How often it was beaten back since its last kill.
+    #[serde(default, skip_serializing_if = "none")]
+    pub beaten: u8,
+    /// The most wounds a bout has left the great beast, in ten-thousandths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bout: Option<u32>,
 }
 
 impl Fight {
@@ -695,7 +1044,6 @@ impl Fight {
         FightDto {
             area: content.areas.names.name(f.area).to_owned(),
             pick: f.pick.map(|c| content.creatures.names.name(c).to_owned()),
-            mode: f.mode.name().to_owned(),
             swing: TimerDto::of(f.swing),
             foe: f.foe.as_ref().map(|foe| FoeDto {
                 creature: content.creatures.names.name(foe.creature).to_owned(),
@@ -706,6 +1054,9 @@ impl Fight {
                 swing: TimerDto::of(foe.swing),
             }),
             between: TimerDto::of(f.between),
+            resting: f.resting,
+            beaten: f.beaten,
+            bout: f.bout.map(|b| b.0),
         }
     }
 
@@ -718,7 +1069,6 @@ impl Fight {
             Some(c) => Some(load.creature(&c)?),
             None => None,
         };
-        let mode = FightMode::of(&dto.mode)?;
         let foe = match dto.foe {
             Some(f) => {
                 let prefix = match f.prefix {
@@ -741,10 +1091,12 @@ impl Fight {
         Some(Fight {
             area,
             pick,
-            mode,
             swing: dto.swing.countdown(),
             foe,
             between: dto.between.countdown(),
+            resting: dto.resting,
+            beaten: dto.beaten,
+            bout: dto.bout.map(Wounds),
         })
     }
 }

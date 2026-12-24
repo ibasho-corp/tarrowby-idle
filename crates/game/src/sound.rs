@@ -294,6 +294,7 @@ impl Sounds {
             Command::Start { .. } | Command::Fight(FightCmd::Engage { .. }) => {
                 self.say(phrase::START);
             }
+            Command::Fight(FightCmd::Swap(_)) => self.say(phrase::START),
             Command::Stop | Command::Fight(FightCmd::Flee) => self.say(phrase::STOP),
             _ => {}
         }
@@ -501,8 +502,14 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Struck { .. } => phrase::MISS_FOE,
             CombatEvent::Killed { .. } => phrase::FELLED,
             CombatEvent::Died { .. } => phrase::DIED,
-            // Fleeing stops the fight, which is heard as that.
-            CombatEvent::Fled | CombatEvent::Spawned { .. } => return None,
+            CombatEvent::Fled => phrase::STOP,
+            CombatEvent::BeastOpened { .. } => phrase::LEVEL,
+            // A bounty's coins are heard, and a rest's foe is seen.
+            CombatEvent::Spawned { .. }
+            | CombatEvent::Rested
+            | CombatEvent::Settled { .. }
+            | CombatEvent::NoRoom
+            | CombatEvent::BountyPaid { .. } => return None,
         },
         _ => return None,
     })

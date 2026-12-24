@@ -395,6 +395,90 @@ pub fn with_kitchen() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("kitchen.ron", KITCHEN)])
 }
 
+/// A file beside [`TINY`]: a second place with corpses to butcher, bounties
+/// and a great beast (tickets 0330 and 0331).
+pub const HUNT: &str = r#"(
+    pages: [(id: "block", group: "gathering", layout: Workbench, hosts: ["butchering"],
+             icon: "page_block", sort: 30, tabs: [(id: "corpses", skills: ["butchering"])])],
+    skills: [
+        (id: "butchering", kind: Main, page: "block", icon: "skill_butchering"),
+        (id: "onslaught", kind: Combat, parent: "fighting", parent_share: "20%", icon: "o"),
+        (id: "guard", kind: Combat, parent: "fighting", parent_share: "20%", icon: "g"),
+    ],
+    items: [
+        (id: "corpse_hare", stack: true, tags: ["corpse"], weight: "1kg", value: "1c", icon: "corpse"),
+        (id: "corpse_boar", stack: true, tags: ["corpse"], weight: "9kg", value: "4c", icon: "corpse"),
+        (id: "venison", stack: true, tags: ["meat"], weight: "1kg", value: "2c", icon: "meat"),
+        (id: "hide", stack: true, tags: ["hide"], weight: "1kg", value: "9c", icon: "hide"),
+        (id: "ear", stack: true, tags: ["trophy"], weight: "9g", value: "90c", icon: "ear"),
+        (id: "jaw", tags: ["trophy"], weight: "9kg", value: "9s", icon: "jaw"),
+        (id: "flayer", tags: ["tool"], weight: "1kg", value: "9c", icon: "flayer",
+         tool: (kind: "skinning")),
+    ],
+    actions: [
+        (id: "cut_hare", skill: "butchering", kind: Butcher, tab: "corpses", time: "5s",
+         min_time: "2s", difficulty: "0", base_gain: "0.3", fail_consumes: "0%",
+         tool: (kind: "skinning", need: Helps),
+         inputs: [Item(item: "corpse_hare")], outputs: [(item: "venison", count: (1, 2))]),
+        (id: "cut_boar", skill: "butchering", kind: Butcher, tab: "corpses", time: "8s",
+         difficulty: "30", base_gain: "0.3", fail_consumes: "0%",
+         tool: (kind: "skinning", need: Helps), inputs: [Item(item: "corpse_boar")],
+         outputs: [(item: "venison", count: (2, 4)), (item: "hide", chance: "50%")]),
+    ],
+    loot: [
+        (id: "hare", always: [(item: "corpse_hare")]),
+        (id: "boar", always: [(item: "corpse_boar")]),
+        (id: "old_boar", always: [(item: "jaw"), (item: "corpse_boar", count: (3, 3))]),
+        (id: "ear", always: [(item: "ear")]),
+    ],
+    prefixes: [(id: "alpha", weight: 1, mods: [(target: Defense, op: Pct("10%"))],
+                health: "1.5", rolls: 2, extra: "ear")],
+    creatures: [
+        (id: "hare", wounds_max: "10", attack: "1", defense: "1", swing: "2s", damage: ("0.5", "1"),
+         kind: Bite, loot: "hare", respawn: "3s", bounty: "3c", icon: "hare"),
+        (id: "boar", wounds_max: "30", attack: "10", defense: "5", swing: "2.6s",
+         damage: ("1", "3"), kind: Pierce, more: {Slash: "25%"}, loot: "boar", respawn: "4s",
+         prefixes: ["alpha"], bounty: "7c", icon: "boar"),
+        (id: "old_boar", wounds_max: "650", attack: "30", defense: "5", swing: "2.6s",
+         damage: ("1", "4"), kind: Pierce, loot: "old_boar", respawn: "4s", icon: "old_boar",
+         mods: [(target: Damage, op: Pct("2%"))]),
+    ],
+    areas: [(id: "wood", requires: [Skill("fighting", "2")], foes: [("hare", 3), ("boar", 2)],
+             ql: ("30", "40"), beast: ("old_boar", 5), icon: "area_wood")],
+    text: {
+        "page.block": "The block", "skill.butchering": "Butchering",
+        "skill.onslaught": "Onslaught", "skill.guard": "Guard",
+        "item.corpse_hare": "Hare corpse", "item.corpse_hare.about": "A hare.",
+        "item.corpse_boar": "Boar corpse", "item.corpse_boar.about": "A boar.",
+        "item.venison": "Venison", "item.venison.about": "Meat.",
+        "item.hide": "Hide", "item.hide.about": "A hide.",
+        "item.ear": "Ear", "item.ear.about": "An ear.", "item.jaw": "Jaw", "item.jaw.about": "A jaw.",
+        "item.flayer": "Flayer", "item.flayer.about": "Cuts corpses.",
+        "action.cut_hare": "Cut a hare", "action.cut_boar": "Cut a boar",
+        "creature.hare": "Hare", "creature.boar": "Boar", "creature.old_boar": "Old boar",
+        "area.wood": "The wood",
+    },
+)"#;
+
+/// The tiny content with [`HUNT`], built: its combat tuning has two more
+/// styles and counts the style in the defense.
+#[must_use]
+pub fn with_hunt() -> Arc<Content> {
+    let tiny = TINY.replace(
+        r#"death_wear: "10m","#,
+        r#"death_wear: "10m", mode_defense: "50%", floor: "60%", fighting_gain: "0.025",
+            styles: [
+                (mode: Onslaught, skill: "onslaught", from: "5",
+                 mods: [(target: Accuracy, op: Add("5")), (target: Damage, op: Pct("20%")),
+                        (target: Defense, op: Add("-10"))]),
+                (mode: Guard, skill: "guard", from: "15",
+                 mods: [(target: Accuracy, op: Add("-3")), (target: Damage, op: Pct("-20%")),
+                        (target: Defense, op: Add("10"))]),
+            ],"#,
+    );
+    built(&[("tiny.ron", &tiny), ("hunt.ron", HUNT), ("food.ron", FOOD)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

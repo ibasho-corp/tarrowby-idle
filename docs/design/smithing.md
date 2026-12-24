@@ -74,7 +74,7 @@ piece counts for its part of every blow, so nothing is drawn.
 | Weight | Blunt | Cuts | Stabs | Bites | Fire | Frost | Swings | All six |
 |---|---|---|---|---|---|---|---|---|
 | Banded (iron, bronze, steel) | 11 | 16 | 10 | 15 | 5 | 5 | 2% slower | swings 3% faster |
-| Mail (iron, steel, folded, sky) | 8 | 28 | 16 | 25 | 4 | 4 | 4% slower | +3 defence |
+| Mail (iron, steel, folded, sky) | 8 | 28 | 16 | 25 | 4 | 4 | 4% slower | +2 defence |
 | Plate (iron, steel, folded, sky) | 22 | 30 | 27 | 30 | 8 | 4 | 8% slower | 4% less of every blow |
 
 (Percent, a whole iron set at quality 50.) A set counts by its weight, metals

@@ -41,11 +41,13 @@ use crate::combat::{self, CombatEvent, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req, ToolUse};
+use crate::content::kinds::area::AreaDef;
 use crate::content::kinds::shop::Give;
+use crate::content::pantry::CORPSE;
 use crate::event::{Event, Sink, StopReason};
 use crate::fires;
 use crate::gear;
-use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
+use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
@@ -77,6 +79,8 @@ const PLENTY: u64 = 20;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
 /// last steel eleven).
 const DEPTH: u8 = 12;
+/// What a great beast may cost, in percent of the retreat line, to be tried.
+const BEAST: u64 = 1_200;
 /// The tool qualities worth a mark.
 const TOOL_QL: [u32; 4] = [20, 40, 60, 80];
 
@@ -102,6 +106,8 @@ pub enum Style {
     Chain,
     /// Tries whatever is new, then a bit of everything, fights included.
     Casual,
+    /// Fights the hardest creature it is up to, day and night.
+    Fighter,
 }
 
 impl Persona {
@@ -122,6 +128,16 @@ impl Persona {
             name: "chain".to_owned(),
             day: vec![(2 * 3_600, 10 * 3_600), (3_600, 11 * 3_600)],
             style: Style::Chain,
+        }
+    }
+
+    /// Three hours a day at the screen, on fights.
+    #[must_use]
+    pub fn fighter() -> Persona {
+        Persona {
+            name: "fighter".to_owned(),
+            style: Style::Fighter,
+            ..Persona::chain()
         }
     }
 
@@ -189,7 +205,8 @@ pub struct Dull {
 pub struct Report {
     /// When each thing first happened: `whole` (any whole point),
     /// `skill.<id>.<level>`, `open.<action>`, `got.<item>`, `made_tool`,
-    /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `stuck`
+    /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `area.<id>`,
+    /// `corpse`, `bounty`, `settled`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
     /// `learned.<action>`, `built.<project>`, `burnt` (a load done).
     pub firsts: BTreeMap<String, Beat>,
@@ -304,7 +321,11 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
 fn runs(kind: ActionKind) -> bool {
     matches!(
         kind,
-        ActionKind::Gather | ActionKind::Make | ActionKind::Build | ActionKind::Burn
+        ActionKind::Gather
+            | ActionKind::Make
+            | ActionKind::Build
+            | ActionKind::Burn
+            | ActionKind::Butcher
     )
 }
 
@@ -345,6 +366,15 @@ impl Log {
         }
     }
 
+    /// Fighting reached `level`: the places that opens.
+    fn places(&mut self, level: u8) {
+        let content = Arc::clone(&self.content);
+        let opened = |def: &&AreaDef| !def.requires.is_empty() && def.level().whole() == level;
+        for def in content.areas.iter().map(|(_, def)| def).filter(opened) {
+            self.mark(format!("area.{}", def.id), true);
+        }
+    }
+
     fn got(&mut self, item: ItemId) {
         let key = format!("got.{}", self.content.items.names.name(item));
         self.mark(key, true);
@@ -365,11 +395,20 @@ impl Sink for Log {
         match e {
             Event::Whole { skill, level } => {
                 self.report.wholes.push(self.now);
+                if Some(skill) == self.content.tuning.combat.fighting {
+                    self.places(level);
+                }
                 self.mark("whole".to_owned(), false);
                 let name = self.content.skills.names.name(skill);
                 self.mark(format!("skill.{name}.{level}"), level.is_multiple_of(10));
             }
-            Event::Got { key, .. } => self.got(key.item),
+            Event::Got { key, .. } => {
+                let corpse = self.content.tags.get(CORPSE);
+                if corpse.is_some_and(|t| self.content.items.get(key.item).tags.contains(&t)) {
+                    self.mark("corpse".to_owned(), false);
+                }
+                self.got(key.item);
+            }
             Event::Bought { item, .. } => self.got(item),
             Event::Made { item, ql, .. } => {
                 *self.made.entry(item).or_insert(0) += 1;
@@ -403,6 +442,8 @@ impl Sink for Log {
                 self.mark(key, true);
             }
             Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
+            Event::Combat(CombatEvent::BountyPaid { .. }) => self.mark("bounty".to_owned(), false),
+            Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
             Event::Stopped { why } => {
                 let why = match why {
                     StopReason::UntilMet => return,
@@ -646,9 +687,15 @@ impl Bot {
         let job = Job { task, batch };
         self.dress()
             .or_else(|| self.tidy())
-            .or_else(|| self.upkeep(job))
+            // A fighter works at nothing: its gear is kept up as it fights.
+            .or_else(|| {
+                (self.style != Style::Fighter)
+                    .then(|| self.upkeep(job))
+                    .flatten()
+            })
             .or_else(|| match self.style {
                 Style::Focused(skill) => self.train(skill, job, 0),
+                Style::Fighter => self.fight(),
                 _ if batch == u64::MAX => self.train_lowest(ActionKind::Gather, job),
                 Style::Chain => {
                     let better = match self.jobs % 12 {
@@ -692,7 +739,11 @@ impl Bot {
         let mut by_item: BTreeMap<ItemId, Vec<(Ql, InstanceId)>> = BTreeMap::new();
         // The game sells nothing in use: asked for, it would end every look here.
         let free = |id: &InstanceId| !bank_cmd::in_use(&self.sim.world, *id);
-        for (id, i) in bank.instances.iter().filter(|(id, _)| free(id)) {
+        for (id, i) in bank
+            .instances
+            .iter()
+            .filter(|(id, i)| free(id) && !i.locked)
+        {
             by_item.entry(i.item).or_default().push((i.best, *id));
         }
         let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
@@ -1009,27 +1060,86 @@ impl Bot {
         }
     }
 
-    /// A fight, unwounded: by turns with the weakest creature never beaten
-    /// and with any of the area's.
+    /// A fight in the newest place with a foe the character is up to: its
+    /// great beast, or by turns the weakest creature never beaten, the
+    /// hardest it is up to and what a bounty asks for.
     fn fight(&self) -> Option<Command> {
         let content = &self.sim.content;
-        if self.sim.world.body.wounds >= Ql(10 * Ql::SCALE) {
-            return None;
-        }
         let beaten = |c| {
             let key = format!("kill.{}", content.creatures.names.name(c));
             self.log.report.firsts.contains_key(&key)
         };
-        let areas = content.areas.iter();
-        let (area, def) = areas
-            .filter(|&(a, _)| combat::engageable(&self.sim, a, None).is_ok())
-            .last()?;
-        let foes = def.foes.iter().map(|&(c, _)| c).filter(|&c| !beaten(c));
-        let next = foes.min_by_key(|&c| content.creatures.get(c).wounds_max);
-        Some(Command::Fight(FightCmd::Engage {
-            area,
-            creature: next.filter(|_| self.fights.is_multiple_of(2)),
-        }))
+        // At most `percent` of the retreat line a kill.
+        let up_to = |c: &CreatureId, percent| {
+            combat::cost(&self.sim, *c, None).is_some_and(|w| w <= percent)
+        };
+        let open = content.areas.iter();
+        let open = open.filter(|&(a, _)| combat::engageable(&self.sim, a, None).is_ok());
+        let mut open: Vec<_> = open.map(|(a, def)| (def.level(), a, def)).collect();
+        open.sort_unstable_by_key(|&(level, a, _)| (level, a));
+        let engage = |area, creature| Command::Fight(FightCmd::Engage { area, creature });
+        let beasts = open.iter().rev().filter_map(|&(_, area, def)| {
+            let (beast, _) = def.beast.filter(|(c, _)| up_to(c, BEAST))?;
+            Some(engage(area, Some(beast)))
+        });
+        let mut hunts = beasts.filter(|hunt| self.sim.check(hunt).is_ok());
+        if let Some(hunt) = hunts.next() {
+            return Some(hunt);
+        }
+        if self.fights % 3 == 2 {
+            let board = self.sim.world.hunt.board.iter().filter_map(|s| s.bounty);
+            let asked = board.map(|b| b.creature).filter(|c| up_to(c, 100));
+            let asked: Vec<_> = asked.collect();
+            let mut foes = open
+                .iter()
+                .rev()
+                .flat_map(|&(_, area, def)| def.foes.iter().map(move |&(c, _)| (area, c)));
+            if let Some((area, c)) = foes.find(|(_, c)| asked.contains(c)) {
+                return Some(engage(area, Some(c)));
+            }
+        }
+        for &(_, area, def) in open.iter().rev() {
+            let foes = def.foes.iter().map(|&(c, _)| c).filter(|c| up_to(c, 100));
+            let foes: Vec<CreatureId> = foes.collect();
+            let new = foes.iter().filter(|&&c| !beaten(c));
+            let new = new.min_by_key(|&&c| content.creatures.get(c).wounds_max);
+            let hardest = foes
+                .iter()
+                .max_by_key(|&&c| combat::cost(&self.sim, c, None));
+            let creature = match self.fights % 3 {
+                0 => new.or(hardest),
+                1 => hardest,
+                _ if foes.len() == def.foes.len() => None,
+                _ => hardest,
+            };
+            if !foes.is_empty() {
+                return Some(engage(area, creature.copied()));
+            }
+        }
+        let &(_, area, def) = open.first()?;
+        Some(engage(area, def.foes.first().map(|&(c, _)| c)))
+    }
+
+    /// A fight with something that leaves `item`, in a place that is open.
+    fn hunt(&self, item: ItemId) -> Option<Command> {
+        let content = &self.sim.content;
+        let leaves = |c: CreatureId| {
+            let table = content.loot.get(content.creatures.get(c).loot);
+            let mut rows = table.always.iter().chain(&table.entries);
+            rows.any(|row| row.item == item)
+        };
+        let all = content.areas.iter();
+        let all = all.flat_map(|(area, def)| def.foes.iter().map(move |&(c, _)| (area, c)));
+        let foes = all.filter(|&(_, c)| leaves(c));
+        let foes = foes.filter_map(|(area, c)| Some((combat::cost(&self.sim, c, None)?, area, c)));
+        let fights = foes
+            .filter(|&(cost, ..)| cost <= 200)
+            .map(|(cost, area, c)| {
+                let creature = Some(c);
+                (cost, Command::Fight(FightCmd::Engage { area, creature }))
+            });
+        let open = fights.filter(|(_, fight)| self.sim.check(fight).is_ok());
+        open.min_by_key(|&(cost, _)| cost).map(|(_, fight)| fight)
     }
 
     /// What sorts the ways to one thing: one it can do now before one it must
@@ -1050,9 +1160,16 @@ impl Bot {
             let finds = !d.outputs.iter().any(|o| o.item == item);
             (finds, self.hardness(a, d))
         });
+        let sold = || self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
         let Some((action, def)) = made else {
-            return self.buy(|give| matches!(give, Give::Item { item: i, .. } if *i == item));
+            return sold().or_else(|| self.hunt(item));
         };
+        // What a corpse gives is bought where it can be: a fight is no errand.
+        if def.kind == ActionKind::Butcher
+            && let Some(buy) = sold()
+        {
+            return Some(buy);
+        }
         let short = want.saturating_sub(self.have(item));
         let chance = u64::from(self.sim.plan(action, None).ok()?.chance.0).max(1);
         let each: u64 = def
@@ -1098,6 +1215,9 @@ impl Bot {
         }
         if let Some(req) = self.sim.first_unmet(&def.requires) {
             return match req {
+                Req::Skill(skill, _) if Some(*skill) == content.tuning.combat.fighting => {
+                    self.fight()
+                }
                 Req::Skill(skill, _) => self.train(*skill, job, depth + 1),
                 _ => None,
             };

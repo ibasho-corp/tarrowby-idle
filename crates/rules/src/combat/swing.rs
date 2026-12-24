@@ -2,34 +2,38 @@
 //!
 //! ```text
 //! character's swing
-//!   eff     = weapon skill + its parent / parent_divisor
+//!   eff     = trained(weapon's skill) + its parent / parent_divisor
 //!           + Fighting / fighting_divisor
 //!           + tool_bonus(weapon's QL) + char_bonus(the skill's characteristic)
 //!   defense = the foe's creature's defense, with its prefix's Defense modifiers
 //! foe's swing
 //!   eff     = its creature's attack, with its prefix's Accuracy modifiers
-//!   defense = tuning defense + Fighting / fighting_divisor, with the
+//!   defense = tuning defense + Fighting / fighting_divisor
+//!           + trained(the style's skill) x mode_defense, with the
 //!             characteristics' Defense modifiers (Finesse)
+//! trained   = the skill, at least Fighting x floor: a new weapon is no
+//!             useless one
 //! block     = block(shield skill + its parent / parent_divisor
 //!                   + tool_bonus(shield's QL) + char_bonus)
 //!             of the foe's blows that hit, dealing nothing
 //! hit       = success(eff - defense), clamped to [1%, 99%]    the actions' own table
 //! damage    = span(d[1], damage range)
 //!           x ql_damage(weapon's QL) x Might x the meal
-//!           x (1 - the foe's armour x (1 - what goes through it))
+//!           x (1 - the foe's armour x (1 - what goes through it)
+//!              + what it takes more of)
 //!           (the foe's: x its prefix's Damage modifiers x (1 - worn armour))
 //!           x crit_mult when d[2] hits the crit chance        one product, one floor
 //! ```
 //!
 //! A swing draws exactly [`SWING_DRAWS`] from `rng.combat`, used or not:
 //! `d[0]` hit, `d[1]` damage, `d[2]` crit, `d[3]` block. The character's
-//! swing trains the weapon's skill and Normal fighting (and through their
-//! parents Fighting and the weapon's group) by the actions' gain formula,
-//! a miss as a failed attempt; a block trains the shield's skill (and its
+//! swing trains the weapon's skill, the fighting style's and Fighting (and
+//! the first two's parents) by the actions' gain formula,
+//! a miss as a failed attempt; the style's `mods` are in every fold; a block trains the shield's skill (and its
 //! group). [`Swing`] is what the combat page shows:
 //! the numbers the rules roll.
 
-use super::{Fight, Foe, char_mods, fold, shield, weapon};
+use super::{Fight, Foe, char_mods, fold, shield, weapon, wounded};
 use crate::body;
 use crate::buffs;
 use crate::content::Content;
@@ -37,7 +41,7 @@ use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::{InstanceId, SkillId};
 use crate::luck::{SWING_DRAWS, draws, ppb_hit, span};
-use crate::mods::{self, Target};
+use crate::mods::{self, Modifier, Target};
 use crate::state::World;
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
@@ -126,9 +130,11 @@ pub fn character(
     let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
-    let eff = with(content, world, w.skill, ql).0.saturating_add(fighting);
+    let held = trained(content, world, w.skill);
+    let eff = with(content, world, w.skill, held, ql).0;
+    let eff = eff.saturating_add(fighting);
     let eff = fold(
-        mods::everything(content, world),
+        fighting_mods(content, world),
         |t| matches!(t, Target::Accuracy),
         i64::from(eff),
     );
@@ -142,15 +148,17 @@ pub fn character(
     );
     let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
     let might = fold(
-        mods::everything(content, world),
+        fighting_mods(content, world),
         |t| matches!(t, Target::Damage),
         i64::from(body::more(body::gives(content, world).damage).0),
     );
-    let armour = creature.armour.get(&w.kind).copied().unwrap_or(Mult::ZERO);
+    let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&w.kind).map_or(0, |m| m.0);
+    let takes = Mult::SCALE.saturating_add(share(&creature.more));
     let scale = i64::from(Mult::SCALE);
     let through = mods::share(content, world, |t| matches!(t, Target::Through));
     let left = Mult(u32::try_from((scale - through).clamp(0, scale)).unwrap_or(0));
-    let armour = u32::try_from(left.apply(u64::from(armour.0))).unwrap_or(u32::MAX);
+    let armour = left.apply(u64::from(share(&creature.armour)));
+    let armour = u32::try_from(armour).unwrap_or(u32::MAX);
     let crit = fold(
         mods::lasting(content, world),
         |t| matches!(t, Target::Crit),
@@ -167,7 +175,7 @@ pub fn character(
         mults: vec![
             tuning.ql_damage.at(i64::from(ql.0)),
             Mult(u32::try_from(might).unwrap_or(u32::MAX)),
-            Mult(Mult::SCALE.saturating_sub(armour)),
+            Mult(takes.saturating_sub(armour)),
         ],
         steps: quick(content, world, w.swing),
     };
@@ -179,10 +187,31 @@ fn divided(world: &World, s: Option<SkillId>, by: u32) -> u32 {
     s.map_or(0, |s| world.skill(s).0.checked_div(by).unwrap_or(0))
 }
 
-/// The character's effective skill `skill` with a thing of effective
-/// quality `ql` in hand: its parent's, the quality's and its first
-/// characteristic's help in.
-fn with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Pts {
+/// The character's points in `skill`, a weapon's or a style's: at least the
+/// tuning's `floor` of its Fighting.
+fn trained(content: &Content, world: &World, skill: SkillId) -> Pts {
+    let tuning = &content.tuning.combat;
+    let fighting = tuning.fighting.map_or(Pts::ZERO, |s| world.skill(s));
+    let least = tuning.floor.apply(u64::from(fighting.0));
+    let least = Pts(u32::try_from(least).unwrap_or(u32::MAX));
+    world.skill(skill).max(least)
+}
+
+/// What the character fights with beside its skills: everything that helps
+/// it, and its fighting style.
+fn fighting_mods<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    let style = content.tuning.combat.style(world.hunt.style);
+    let style = style.into_iter().flat_map(|s| &s.mods);
+    mods::everything(content, world).chain(style.map(|m| (m, 1)))
+}
+
+/// The character's effective skill `skill`, of which it has `points`, with a
+/// thing of effective quality `ql` in hand: its parent's, the quality's and
+/// its first characteristic's help in.
+fn with(content: &Content, world: &World, skill: SkillId, points: Pts, ql: Ql) -> Pts {
     let core = &content.tuning.core;
     let def = content.skills.get(skill);
     let char_bonus = def.chars.first().map_or(Pts::ZERO, |&(ch, _)| {
@@ -190,9 +219,7 @@ fn with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Pts {
     });
     let parent = divided(world, def.parent, core.parent_divisor);
     let parts = [parent, tool_bonus(core, ql).0, char_bonus.0];
-    Pts(parts
-        .iter()
-        .fold(world.skill(skill).0, |a, p| a.saturating_add(*p)))
+    Pts(parts.iter().fold(points.0, |a, p| a.saturating_add(*p)))
 }
 
 /// The skill the character blocks with and the chance it blocks a blow that
@@ -215,7 +242,7 @@ pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
 /// quality `ql` that asks for `skill`.
 #[must_use]
 pub fn block_with(content: &Content, world: &World, skill: SkillId, ql: Ql) -> Chance {
-    let eff = with(content, world, skill, ql);
+    let eff = with(content, world, skill, world.skill(skill), ql);
     let chance = content.tuning.combat.block.at(i64::from(eff.0));
     chance.min(Chance::ONE)
 }
@@ -255,10 +282,14 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
     );
     let eff = Pts(u32::try_from(eff).unwrap_or(u32::MAX));
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
+    let style = tuning.mode_skill(world.hunt.style);
+    let style = style.map_or(Pts::ZERO, |s| trained(content, world, s));
+    let style = tuning.mode_defense.apply(u64::from(style.0));
+    let stands = tuning.defense.0.saturating_add(fighting);
     let defense = fold(
-        mods::everything(content, world),
+        fighting_mods(content, world),
         |t| matches!(t, Target::Defense),
-        i64::from(tuning.defense.0.saturating_add(fighting)),
+        i64::from(stands).saturating_add_unsigned(style),
     );
     let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
     let damage = fold(
@@ -310,18 +341,16 @@ pub(crate) fn by_character(
     }));
     train(content, world, &swing, skill, blow.hit, sink);
     gear::wear(content, world, held, swing.steps, sink);
-    let foe = fight.foe.as_mut()?;
-    foe.wounds = foe.wounds.hurt(blow.damage);
-    let dead = foe.wounds >= content.creatures.get(foe.creature).wounds_max;
+    let dead = wounded(content, world, fight, blow.damage);
     fight.swing =
         shuyi_core::timer::Countdown::new(character_steps(content, world).unwrap_or(swing.steps));
     buffs::settle(world);
     Some(dead)
 }
 
-/// The gains of one of the character's swings: the weapon's skill and the
-/// mode's, each by the actions' formula at the swing's chance and length
-/// (their parents take their shares in `award`).
+/// The gains of one of the character's swings: the weapon's skill, the
+/// style's and Fighting's own, each by the actions' formula at the swing's
+/// chance and length (the first two's parents take their shares in `award`).
 fn train(
     content: &Content,
     world: &mut World,
@@ -331,9 +360,14 @@ fn train(
     sink: &mut dyn Sink,
 ) {
     let tuning = &content.tuning.combat;
-    for skill in std::iter::once(weapon_skill).chain(tuning.normal) {
+    let style = tuning.mode_skill(world.hunt.style);
+    let trains = std::iter::once(weapon_skill).chain(style);
+    let trains = trains.map(|skill| (skill, tuning.base_gain));
+    let fighting = tuning.fighting.map(|skill| (skill, tuning.fighting_gain));
+    let fighting = fighting.filter(|&(_, gain)| gain > Pts::ZERO);
+    for (skill, base_gain) in trains.chain(fighting) {
         let basis = Basis {
-            base_gain: tuning.base_gain,
+            base_gain,
             steps: swing.steps,
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,

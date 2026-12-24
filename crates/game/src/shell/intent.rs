@@ -192,7 +192,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     None => PageView::Workbench(workbench::build(sim, ui, text)),
                 },
                 PageLayout::Sheet => PageView::Sheet(sheet::build(sim, page, ui, text, &fmt)),
-                PageLayout::Combat => {
+                PageLayout::Combat | PageLayout::Bounties => {
                     PageView::Combat(Box::new(combat::build(sim, &ui.loot, text, &fmt)))
                 }
                 PageLayout::Plots => PageView::Plots(PlotsView::default()),

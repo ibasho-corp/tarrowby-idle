@@ -16,7 +16,6 @@ use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
-use crate::mods::{self, Target};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Activity, Pick, StackKey, World};
@@ -201,25 +200,52 @@ pub(crate) const fn more(m: Mult) -> Mult {
     Mult(Mult::SCALE.saturating_add(m.0))
 }
 
-/// The steps between two healings, with what the meal gives and the lasting
-/// bonuses (`Target::Healing`).
+/// The steps between two healings, as the character is now.
 #[must_use]
 pub fn heal_every(content: &Content, world: &World) -> u32 {
-    let every = u64::from(content.tuning.body.heal_every);
-    let faster = u64::from(more(gives(content, world).heal).0);
-    let scale = u64::from(Mult::SCALE);
-    let more = mods::share(content, world, |t| matches!(t, Target::Healing));
-    let more = scale.saturating_add_signed(more).max(1);
-    let every = every * scale * scale / (faster * more);
-    u32::try_from(every).unwrap_or(u32::MAX).max(1)
+    let resting = matches!(&world.activity, Activity::Fighting(fight) if fight.resting);
+    heal_every_when(content, world, resting)
+}
+
+/// The steps between two healings: one product, one floor. Everything that
+/// heals faster has its factor here.
+///
+/// ```text
+/// heal_every / (1 + what the meal gives) / (1 + the lasting bonuses)
+///            / (rest_heal + food_heal x protein)      stepped back from a fight
+/// ```
+pub(crate) fn heal_every_when(content: &Content, world: &World, resting: bool) -> u32 {
+    let combat = &content.tuning.combat;
+    let rest = if resting {
+        let by_food = of(
+            meal(content, world).map_or(Mult::ZERO, |f| f.protein),
+            combat.food_heal,
+        );
+        Mult(combat.rest_heal.0.saturating_add(by_food.0))
+    } else {
+        Mult::ONE
+    };
+    let fed = more(gives(content, world).heal);
+    let factors = [fed, crate::mods::healing(content, world), rest];
+    let mut every = u128::from(content.tuning.body.heal_every);
+    let mut by = 1u128;
+    for factor in factors {
+        every *= u128::from(Mult::SCALE);
+        by *= u128::from(factor.0.max(1));
+    }
+    u32::try_from(every / by).unwrap_or(u32::MAX).max(1)
+}
+
+/// The food of the meal the character is on.
+fn meal<'a>(content: &'a Content, world: &World) -> Option<&'a FoodDef> {
+    let meal = world.body.meal.as_ref()?;
+    content.items.get(meal.item).food.as_ref()
 }
 
 /// The fat in the meal the character is on: Rested drains slower by it
 /// ([`crate::buffs`]).
 pub(crate) fn meal_fat(content: &Content, world: &World) -> Mult {
-    let meal = world.body.meal.as_ref();
-    let food = meal.and_then(|m| content.items.get(m.item).food.as_ref());
-    food.map_or(Mult::ZERO, |food| food.fat)
+    meal(content, world).map_or(Mult::ZERO, |food| food.fat)
 }
 
 /// What the meal, Rested and the lasting bonuses multiply every skill's gain
@@ -259,18 +285,18 @@ fn eat(sim: &mut Sim, key: StackKey, pick: Pick, sink: &mut dyn Sink) -> Result<
     Ok(())
 }
 
-/// With no meal and something to do, eats the most nourishing food the
-/// player lets it (then the lowest key), but what the work uses up.
-pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
+/// The food the character eats next by itself, of those the player lets it:
+/// the most nourishing (then the lowest key), but what the work uses up. In a
+/// fight the one with the most protein, which heals.
+#[must_use]
+pub fn next_food(sim: &Sim) -> Option<StackKey> {
     let world = &sim.world;
-    if world.body.meal.is_some() || world.body.auto_eat.is_empty() || !busy(world) {
-        return;
-    }
+    let fights = matches!(world.activity, Activity::Fighting(_));
     // Never what the work itself uses up.
     let work = world.activity.action().map(|a| sim.content.actions.get(a));
     let used = |item| work.is_some_and(|def| def.uses_up(&sim.content, item));
     let tuning = &sim.content.tuning.body.meal;
-    let mut best: Option<(Mult, StackKey)> = None;
+    let mut best: Option<((Mult, Mult), StackKey)> = None;
     for (key, stack) in &world.bank.stacks {
         let Some(ql) = stack.peek(1, Pick::Best).filter(|_| !stack.locked) else {
             continue;
@@ -281,12 +307,22 @@ pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
         let Some(food) = &sim.content.items.get(key.item).food else {
             continue;
         };
-        let nourishing = nourishment(tuning, food, ql);
-        if best.is_none_or(|(most, _)| nourishing > most) {
-            best = Some((nourishing, *key));
+        let protein = if fights { food.protein } else { Mult::ZERO };
+        let worth = (protein, nourishment(tuning, food, ql));
+        if best.is_none_or(|(most, _)| worth > most) {
+            best = Some((worth, *key));
         }
     }
-    if let Some((_, key)) = best {
+    best.map(|(_, key)| key)
+}
+
+/// With no meal and something to do, eats the [`next_food`].
+pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
+    let world = &sim.world;
+    if world.body.meal.is_some() || world.body.auto_eat.is_empty() || !busy(world) {
+        return;
+    }
+    if let Some(key) = next_food(sim) {
         // Held and food: never refused.
         let _ = eat(sim, key, Pick::Best, sink);
     }
