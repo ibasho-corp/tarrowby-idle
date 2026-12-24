@@ -11,8 +11,8 @@
 //! catch-up bar). The mouse does everything (ADR-0011).
 //!
 //! [`after_away`] decides what an away run that closed shows: the report
-//! ("While you were away") for [`AWAY_CARD_STEPS`] or more, a toast for
-//! less.
+//! ("While you were away") for [`AWAY_CARD_STEPS`] or more, or if a great beast
+//! was beaten, a toast for less.
 
 use rules::Command;
 use rules::away::AwayReport;
@@ -433,9 +433,9 @@ fn stepped(count: u32, max: u32, step: i64) -> u32 {
 }
 
 /// Whether the report of an away run that closed is shown whole: a short
-/// run's news are toasts.
-pub fn shows_card(report: &AwayReport) -> bool {
-    toasts::away_steps(report) >= AWAY_CARD_STEPS
+/// run's news are toasts, unless a great beast fell in it, which has none.
+pub fn shows_card(report: &AwayReport, sim: &Sim) -> bool {
+    toasts::away_steps(report) >= AWAY_CARD_STEPS || !pages::hunt::away_wins(report, sim).is_empty()
 }
 
 /// What to do about why the report's work stopped: the button's words, and
@@ -1397,13 +1397,14 @@ mod tests {
 
     #[test]
     fn five_minutes_away_shows_the_report_and_less_a_toast() {
+        let sim = Sim::new(fixtures::tiny(), 7);
         let mut report = AwayReport {
             credited: Steps(AWAY_CARD_STEPS - 1),
             ..AwayReport::default()
         };
-        assert!(!shows_card(&report));
+        assert!(!shows_card(&report, &sim));
         report.beyond_cap = Steps(1);
-        assert!(shows_card(&report));
+        assert!(shows_card(&report, &sim));
     }
 
     #[test]

@@ -714,8 +714,8 @@ impl Shell {
             {
                 self.ui.stopped = Some(why.clone());
             }
-            let card =
-                modal::shows_card(&report) || matches!(self.ui.modal, Some(ModalOpen::Away(_)));
+            let card = modal::shows_card(&report, &self.session.sim)
+                || matches!(self.ui.modal, Some(ModalOpen::Away(_)));
             if card {
                 // Before the card, which has it too.
                 self.tell_opened(news, true);
@@ -796,7 +796,7 @@ impl Shell {
             Some(ModalOpen::Away(open)) => Some(open.clone()),
             _ => None,
         };
-        if !modal::shows_card(&report) && unread.is_none() {
+        if !modal::shows_card(&report, sim) && unread.is_none() {
             let quiet = finds::quiet(ui);
             ui.finds.away(&report, sim, quiet);
             let full = matches!(report.stopped, Some((StopReason::BankFull, _)));
