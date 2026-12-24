@@ -56,6 +56,7 @@ impl Head {
             | PageView::Shop(_)
             | PageView::Combat(_)
             | PageView::Beasts(_)
+            | PageView::Camps(_)
             | PageView::Plots(_)
             | PageView::Pens(_)
             | PageView::Shrine(_)

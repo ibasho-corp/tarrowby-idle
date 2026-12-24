@@ -791,6 +791,7 @@ mod tests {
             roads: BTreeMap::from([(RoadId(0), 2)]),
             hunt: hunt::Told {
                 camps: hunt::camps::Told {
+                    found: 1,
                     cleared: 2,
                     too_strong: Some((AreaId(0), PrefixId(0))),
                 },

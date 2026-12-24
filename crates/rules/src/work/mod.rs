@@ -33,6 +33,7 @@ use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::grove;
+use crate::hunt::camps;
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
 use crate::kitchen;
@@ -168,21 +169,26 @@ pub fn errand(world: &World, work: &Work) -> bool {
     work.until == Until::Due || improve::catches_up(world, work)
 }
 
-/// Whether `activity` is an [`errand`].
+/// Whether `activity` is an [`errand`], or a fight that may be one: a camp the
+/// player sent the character to (`crate::hunt::camps`), or a death in it.
 #[must_use]
 pub fn is_errand(world: &World, activity: &Activity) -> bool {
-    matches!(activity, Activity::Working(work) if errand(world, work))
+    match activity {
+        Activity::Working(work) => errand(world, work),
+        Activity::Fighting(fight) => fight.camp,
+        Activity::Dead { fight, .. } => fight.is_some(),
+        Activity::Idle => false,
+    }
 }
 
 /// The most that waits for errands to be over.
 const MOST_WAITING: usize = 8;
 
-/// What `work`, an errand begun now, goes back to, the next first: what is
-/// being done, then what that would itself have gone back to. Left out are
-/// what can't go on and the same errand asked for again.
-fn back_now(sim: &Sim, work: &Work) -> Vec<Activity> {
+/// What an errand begun now goes back to, the next first: what is being done,
+/// then what that would itself have gone back to. Left out are what can't go on
+/// and the `same` errand asked for again.
+pub(crate) fn back_now(sim: &Sim, same: impl Fn(&Activity) -> bool) -> Vec<Activity> {
     let world = &sim.world;
-    let same = |a: &Activity| matches!(a, Activity::Working(w) if (w.action, w.target) == (work.action, work.target));
     let now = std::iter::once(&world.activity);
     let mut all: Vec<Activity> = now
         .chain(world.waiting())
@@ -302,7 +308,10 @@ pub(crate) fn begin_with(
     rarity::take_lucky(&mut sim.world);
     let content = Arc::clone(&sim.content);
     let waiting = if errand(&sim.world, &work) {
-        back_now(sim, &work)
+        back_now(
+            sim,
+            |a| matches!(a, Activity::Working(w) if (w.action, w.target) == (action, target)),
+        )
     } else {
         Vec::new()
     };
@@ -374,26 +383,11 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
         }
     }
     let mut last = why;
-    let mut waiting = std::collections::VecDeque::from(waiting);
     let errand = !waiting.is_empty();
-    while let Some(next) = waiting.pop_front() {
-        match resume(sim, &next, waiting.is_empty(), sink) {
-            // It was done already: the one after it goes on.
-            Ok(()) if sim.world.activity.is_idle() => {}
-            Ok(()) => {
-                let mut all = sim.world.take_waiting();
-                if is_errand(&sim.world, &sim.world.activity) {
-                    all.extend(waiting);
-                }
-                return sim.world.wait(all);
-            }
-            Err(refusal) => {
-                let why = stop_of(&refusal);
-                if why != StopReason::UntilMet {
-                    (last, said) = (why, false);
-                }
-            }
-        }
+    match go_back(sim, waiting, sink) {
+        Ok(()) => return,
+        Err(Some(why)) => (last, said) = (why, false),
+        Err(None) => {}
     }
     let counted = matches!(work.until, Until::Count(n) if work.done >= n);
     if !errand && !counted {
@@ -422,6 +416,59 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     }
 }
 
+/// The fight under way was an errand and is over: what waited for it goes on.
+/// With nothing that can, that is said and the hunt goes on where it was.
+pub(crate) fn fight_over(sim: &mut Sim, sink: &mut dyn Sink) {
+    let content = Arc::clone(&sim.content);
+    combat::leave(&content, &mut sim.world);
+    let waiting = sim.world.take_waiting();
+    let was = std::mem::take(&mut sim.world.activity);
+    rarity::lose(&mut sim.world, None, sink);
+    let Err(why) = go_back(sim, waiting, sink) else {
+        return;
+    };
+    let why = why.unwrap_or(StopReason::Rule(Cow::Borrowed(STOPPED_NOTHING_LEFT)));
+    sink.push(Event::Stopped { why });
+    if let Some(Command::Fight(hunt)) = again(sim, &was)
+        && let Err(why) = combat::apply(sim, &hunt, sink)
+    {
+        let why = stop_of(&why);
+        sink.push(Event::Stopped { why });
+    }
+}
+
+/// Goes on with the first of `waiting` that can; else says why the last one
+/// can't, if it isn't that it was done already.
+fn go_back(
+    sim: &mut Sim,
+    waiting: Vec<Activity>,
+    sink: &mut dyn Sink,
+) -> Result<(), Option<StopReason>> {
+    let mut waiting = std::collections::VecDeque::from(waiting);
+    let mut last = None;
+    while let Some(next) = waiting.pop_front() {
+        match resume(sim, &next, waiting.is_empty(), sink) {
+            // It was done already: the one after it goes on.
+            Ok(()) if sim.world.activity.is_idle() => {}
+            Ok(()) => {
+                let mut all = sim.world.take_waiting();
+                if is_errand(&sim.world, &sim.world.activity) {
+                    all.extend(waiting);
+                }
+                sim.world.wait(all);
+                return Ok(());
+            }
+            Err(refusal) => {
+                let why = stop_of(&refusal);
+                if why != StopReason::UntilMet {
+                    last = Some(why);
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
 /// Goes on with `next`, which waited for an errand to be over; else, if it is
 /// the `last` that did and work at a rock face, with what the rock offers
 /// ([`dig_on`]). Says why neither can be.
@@ -432,7 +479,10 @@ fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Re
             target,
             until,
         }) => begin(sim, action, target, until, sink),
-        Some(Command::Fight(fight)) => combat::apply(sim, &fight, sink),
+        Some(Command::Fight(fight)) => match next {
+            Activity::Fighting(in_camp) if in_camp.camp => camps::back_in(sim, in_camp, sink),
+            _ => combat::apply(sim, &fight, sink),
+        },
         Some(Command::Rare(rare)) => rarity::apply(sim, &rare, sink),
         _ => Err(Refusal::Rule(REFUSED_NOTHING_DUE)),
     };

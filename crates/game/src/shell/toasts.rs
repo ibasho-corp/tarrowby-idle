@@ -1284,6 +1284,10 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
             let name = action_name(content.actions.get(*action), text);
             Part::Vein(name, vein.size)
         }
+        // The camp says how many chests it gave.
+        VeinEvent::Casket { casket, .. } if rules::hunt::camps::is_chest(content, *casket) => {
+            return None;
+        }
         VeinEvent::Casket { casket, trail } => {
             let name = text.get(&format!("casket.{}", content.caskets.get(*casket).id));
             Part::Casket(name, *trail)

@@ -330,6 +330,18 @@ combat-fen|cheat_hunter,click_sidebar_combat__place_2|0.2
 combat-crags|cheat_hunter,click_sidebar_combat__place_3|0.2
 combat-caves|cheat_hunter,click_sidebar_combat__place_4|0.2
 combat-sunderings|cheat_hunter,click_sidebar_combat__place_5|0.2
+camp|cheat_skill_50,click_sidebar_combat__place_1,cheat_camp|0.4
+camp-found|cheat_skill_50,click_sidebar_combat__place_1__creature_256,cheat_camp|0.8
+camp-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_1,cheat_camp|33 33 33
+camp-strong|cheat_camp_strong,click_sidebar_combat__place_5__button_40|33 33 10
+camp-waits|cheat_skill_50,cheat_camp,click_sidebar_combat__place_3|0.4
+camp-tab|cheat_skill_50,cheat_camp,click_sidebar_combat__tab_2|0.4
+camp-tab-fighting|cheat_camp_strong,click_sidebar_combat__place_5__button_40__tab_2|33 33 33 33
+camp-late|cheat_camp_strong,click_sidebar_combat__place_5__button_40|33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+camp-chests|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__place_1|0.4
+camp-chests-tab|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__tab_2|0.4
+camp-opened|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__tab_2__button_42|0.6
+camp-away|cheat_skill_50,click_sidebar_combat__place_1__creature_256,cheat_camp,cheat_away_1h|2
 beasts-closed|click_sidebar_combat__tab_1|0.2
 beasts|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
 beasts-fighting|cheat_hunter,click_sidebar_combat__place_2__creature_518__tab_1|3

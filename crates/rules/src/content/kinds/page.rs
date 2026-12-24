@@ -70,6 +70,8 @@ pub enum PageLayout {
     Grove,
     /// The roads, on a map of the land.
     Roads,
+    /// The goblin camp and its chests (a tab of the combat page).
+    Camps,
 }
 
 /// A page's tab as a content file writes it.

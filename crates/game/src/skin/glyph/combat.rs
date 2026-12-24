@@ -31,7 +31,7 @@ use crate::view::ButtonView;
 const AREAS_COLS: i32 = 38;
 /// From one strap of the list to the next, an area's or a creature's: the
 /// tallest and the lowest. The tallest that shows them all is taken.
-const ROWS: [i32; 2] = [92, 50];
+const ROWS: [i32; 2] = [92, 42];
 /// From this tall, a strap has a line more: what a creature leaves.
 const ROOMY: i32 = 76;
 /// How far a creature's strap is set in under its area's.
@@ -106,16 +106,16 @@ pub fn paint(
     kit.tabs(&view.tabs, (list.x, list.y - 6), list.x + list.w);
     let top = list.y + if view.tabs.is_empty() { 0 } else { TAB };
     path(&mut kit, &view.path, Rect::new(list.x, top, list.w, PLACE));
-    let mut top = top + PLACE + S2;
-    if let Some(camp) = &view.camp {
-        let r = Rect::new(list.x, top, list.w, list.y + list.h - top);
-        top += camps::paint(&mut kit, camp, r);
+    let top = top + PLACE + S2;
+    let mut left = Rect::new(list.x, top, list.w, list.y + list.h - top);
+    if let Some(strip) = view.camp.as_ref().and_then(|c| c.strip.as_ref()) {
+        let h = camps::strip(&mut kit, strip, left);
+        left = Rect::new(left.x, left.y + h, left.w, left.h - h);
     }
-    place(
-        &mut kit,
-        view,
-        Rect::new(list.x, top, list.w, list.y + list.h - top),
-    );
+    match &view.camp {
+        Some(camp) if !camp.defenders.is_empty() => camps::within(&mut kit, camp, left),
+        _ => place(&mut kit, view, left),
+    }
     // Clear of the page's stitches.
     let r = right.px();
     let r = Rect::new(r.x, r.y + S1, r.w - S2, r.h - S1);
@@ -270,7 +270,8 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     let side = match r.h {
         h if h >= ROOMY => 72,
         h if h > 50 => 56,
-        _ => 40,
+        h if h >= 44 => 40,
+        _ => 34,
     };
     let tray = Rect::new(r.x + S1 + 2, r.y + (r.h - side) / 2, side, side);
     let rim = if foe.active { Rim::Picked } else { Rim::Common };
@@ -638,6 +639,9 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
 /// The picture of the place the fight is in, else of the one shown.
 // check-text: not player text, a portrait's id
 fn behind(view: &CombatView) -> String {
+    if view.camp.as_ref().is_some_and(|c| !c.defenders.is_empty()) {
+        return "place.camp".to_owned();
+    }
     let fought = view.path.iter().find(|p| p.fought);
     let id = fought.map_or(view.place.id.as_str(), |p| p.id.as_str());
     format!("place.{id}")

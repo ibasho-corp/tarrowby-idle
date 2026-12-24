@@ -16,13 +16,14 @@
 //! reads the world's events, and the world knows nothing of it. How loud,
 //! which file and how often at most are the manifest's.
 
+use rules::bank_cmd::BankCmd;
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
 use rules::draughts::DraughtEvent;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::grove::GroveEvent;
-use rules::hunt::camps::CampEvent;
+use rules::hunt::camps::{CampCmd, CampEvent};
 use rules::hunt::uniques::BeastEvent;
 use rules::projects::ProjectEvent;
 use rules::state::{Activity, Rarity};
@@ -163,15 +164,65 @@ pub mod phrase {
     pub const HURT: Phrase = &[(0, "hurt")];
     /// The foe falls.
     pub const FELLED: Phrase = &[(4, "felled")];
+    /// A goblin camp is found.
+    pub const CAMP_FOUND: Phrase = &[(0, "camp_found")];
+    /// A brute's blow stuns you.
+    pub const STUNNED: Phrase = &[(4, "stunned")];
+    /// Its last defender fell.
+    pub const CAMP_CLEARED: Phrase = &[(24, "camp_cleared"), (52, "bell_high")];
+    /// A camp's chest is opened.
+    pub const CHEST: Phrase = &[(0, "chest_open"), (14, "loot_note")];
     /// You fall.
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 42] = [
-        HALTED, BACK, MISS_FOE, HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH,
-        GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT,
-        BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, SHOT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
-        MASTERWORK, FABLED, PET,
+    pub const ALL: [Phrase; 46] = [
+        STUNNED,
+        CAMP_FOUND,
+        CAMP_CLEARED,
+        CHEST,
+        HALTED,
+        BACK,
+        MISS_FOE,
+        HEAT,
+        FILE,
+        QUENCH,
+        RUB,
+        BETTER,
+        DIG,
+        RUSTLE,
+        SPLASH,
+        PAN,
+        DOUGH,
+        GRIND,
+        CLICK,
+        PAGE,
+        CLOSE,
+        DENIED,
+        START,
+        STOP,
+        CHOP,
+        PICK,
+        SAW,
+        CARVE,
+        ANVIL,
+        CRAFT,
+        BOTCHED,
+        LEVEL,
+        RARE,
+        COIN,
+        LOOT,
+        HIT,
+        SHOT,
+        CRIT,
+        MISS,
+        BLOCK,
+        HURT,
+        FELLED,
+        DIED,
+        MASTERWORK,
+        FABLED,
+        PET,
     ];
 }
 
@@ -224,7 +275,7 @@ impl Mood {
     /// The mood of `page`.
     pub const fn of(page: &PageView) -> Mood {
         match page {
-            PageView::Combat(_) => Mood::Fight,
+            PageView::Combat(_) | PageView::Camps(_) => Mood::Fight,
             PageView::Cards(_)
             | PageView::Workbench(_)
             | PageView::Upgrade(_)
@@ -334,8 +385,11 @@ impl Sounds {
     /// The sound of `command`, which the world has just carried out.
     pub fn ran(&mut self, command: &Command) {
         match command {
-            Command::Start { .. } | Command::Fight(FightCmd::Engage { .. }) => {
-                self.say(phrase::START);
+            Command::Start { .. }
+            | Command::Fight(FightCmd::Engage { .. })
+            | Command::Camp(CampCmd::Clear) => self.say(phrase::START),
+            Command::Bank(BankCmd::Open(_)) | Command::Camp(CampCmd::OpenAll) => {
+                self.say(phrase::CHEST);
             }
             Command::Stop | Command::Fight(FightCmd::Flee) => self.say(phrase::STOP),
             _ => {}
@@ -554,21 +608,22 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Killed { .. } => phrase::FELLED,
             CombatEvent::Fled | CombatEvent::NoArrows { .. } => phrase::STOP,
             CombatEvent::Died { .. } => phrase::DIED,
+            CombatEvent::Stunned { .. } => phrase::STUNNED,
             CombatEvent::BeastOpened { .. } => phrase::LEVEL,
             // A beast's coins are heard, and a rest's foe is seen.
             CombatEvent::Spawned { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
-            | CombatEvent::Stunned { .. }
             | CombatEvent::Mended { .. }
             | CombatEvent::BeastBeaten { .. } => return None,
         },
-        // Stand-ins until these have sounds of their own.
         Event::Camp(event) => match event {
-            CampEvent::Found { .. } => phrase::LEVEL,
-            CampEvent::Cleared { .. } => phrase::BETTER,
+            CampEvent::Found { .. } => phrase::CAMP_FOUND,
+            CampEvent::Cleared { .. } => phrase::CAMP_CLEARED,
+            CampEvent::Prize { .. } => phrase::RARE,
             CampEvent::GivenUp { .. } => phrase::STOP,
         },
+        // Stand-ins until these have sounds of their own.
         Event::Beast(event) => match event {
             BeastEvent::Came { .. } => phrase::LEVEL,
             BeastEvent::Left { .. } => return None,

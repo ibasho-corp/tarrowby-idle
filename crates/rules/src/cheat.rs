@@ -72,7 +72,8 @@ pub enum CheatCmd {
     Veins,
     /// Gives two of each casket that work turns up, and follows a map.
     Treasure,
-    /// A goblin camp where the character fights, of strength 0 to 2.
+    /// A goblin camp where the character fights, of strength 0 to 2; 3 for
+    /// one of each chest of that place.
     Camp(u8),
     /// This great beast turns up.
     Beast(CreatureId),
@@ -181,7 +182,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             caskets::cheat(sim, sink);
             Ok(())
         }
-        CheatCmd::Camp(grade) => hunt::camps::cheat(sim, grade),
+        CheatCmd::Camp(what) => hunt::camps::cheat(sim, what, sink),
         CheatCmd::Beast(creature) => hunt::uniques::cheat(sim, creature),
         CheatCmd::Rested(steps) => {
             sim.world.buffs.rest(steps);

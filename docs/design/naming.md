@@ -126,6 +126,7 @@ distance, Archaeology could become **Delving**.
 | **Notice board / contracts** | deliveries at a minimum QL for coins |
 | **Retreat line** | the wound level at which you step back from a fight |
 | **Great Beasts** | the bosses |
+| **Goblin camps** | small camp, camp, stronghold; their goblins are named by place and role: thicket, poacher, mud, hill, cave, pale ("hill goblin chief") |
 | **The Sunderings** | the late-game area of torn ground |
 | **Star metals** | Skyiron, Dawnsilver, Hollowgold |
 | **Ledger** | the completion tracker |

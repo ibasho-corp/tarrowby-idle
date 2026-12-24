@@ -34,7 +34,8 @@
 //! meanwhile. Armour better than what it wears it puts on ([`Bot::dress`]).
 //!
 //! A free place in the grove it plants with the hardest wood it has a cutting
-//! of, and sees to what is due there ([`Bot::grove`]). One job in five goes to
+//! of, and sees to what is due there ([`Bot::grove`]). A goblin camp it is in it
+//! clears before it does anything else, and opens the chests. One job in five goes to
 //! the easiest project not finished ([`Bot::project`]).
 //!
 //! On its farm it plans the crop worth most an hour that it has seed for or can
@@ -69,6 +70,7 @@ use crate::farm::{self, FarmCmd, FarmEvent};
 use crate::fires;
 use crate::gear;
 use crate::grove::{self, GroveCmd, GroveEvent};
+use crate::hunt::camps::{self, CampCmd, CampEvent};
 use crate::hunt::{self, Lair};
 use crate::ids::{
     ActionId, CreatureId, CropId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind,
@@ -433,6 +435,20 @@ impl Log {
         }
     }
 
+    /// Something happened with a goblin camp.
+    fn camp(&mut self, event: &CampEvent) {
+        match *event {
+            CampEvent::Found { .. } => self.mark("camp.found".to_owned(), true),
+            CampEvent::Cleared { grade, .. } => {
+                self.mark("camp.cleared".to_owned(), true);
+                let grade = self.content.prefixes.names.name(grade);
+                self.mark(format!("cleared.{grade}"), true);
+            }
+            CampEvent::GivenUp { .. } => self.mark("camp.given_up".to_owned(), false),
+            CampEvent::Prize { .. } => self.mark("camp.prize".to_owned(), true),
+        }
+    }
+
     fn got(&mut self, item: ItemId) {
         let key = format!("got.{}", self.content.items.names.name(item));
         self.mark(key, true);
@@ -516,6 +532,7 @@ impl Sink for Log {
             }
             Event::Project(ProjectEvent::Burnt { .. }) => self.mark("burnt".to_owned(), true),
             Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
+            Event::Camp(event) => self.camp(&event),
             Event::Medicine(MedicineEvent::Used { kind, .. }) => {
                 self.mark(format!("used.{}", medicine::name(kind)), false);
             }
@@ -811,7 +828,10 @@ impl Bot {
     fn idle(&self) -> bool {
         match self.sim.world.activity {
             Activity::Idle => true,
-            Activity::Fighting(_) => self.has_won() || self.sim.world.now.0 >= self.since.0 + TASK,
+            // A camp is cleared first.
+            Activity::Fighting(ref fight) => {
+                !fight.camp && (self.has_won() || self.sim.world.now.0 >= self.since.0 + TASK)
+            }
             // A vein that turned up may hold what it digs for its skill for hours.
             Activity::Working(_) => self.astray() && self.sim.world.now.0 >= self.since.0 + TASK,
             Activity::Dead { .. } => false,
@@ -863,6 +883,7 @@ impl Bot {
     fn decide(&self, task: u64, batch: u64) -> Option<Command> {
         let job = Job { task, batch };
         self.dress()
+            .or_else(|| self.chests())
             .or_else(|| self.tidy())
             .or_else(|| {
                 let here = batch != u64::MAX;
@@ -896,6 +917,13 @@ impl Bot {
             .or_else(|| self.train_lowest(ActionKind::Gather, job))
             .or_else(|| self.train_lowest(ActionKind::Make, job))
             .or_else(|| self.fight())
+    }
+
+    /// Opens the chests of the camps it cleared, as far as there is room.
+    fn chests(&self) -> Option<Command> {
+        let open = Command::Camp(CampCmd::OpenAll);
+        let any = !camps::chests(&self.sim).is_empty();
+        (any && self.sim.check(&open).is_ok()).then_some(open)
     }
 
     /// Puts on what sells for more than what is worn in its place.

@@ -65,6 +65,9 @@
         (id: "glint", files: ["sfx/glint.sfx.ron"], volume: 85, credit: Own, priority: 220),
         (id: "coin", files: ["sfx/coin_1.sfx.ron", "sfx/coin_2.sfx.ron", "sfx/coin_3.sfx.ron"], volume: 80, credit: Own, pick: NoRepeat, min_gap_ms: 60),
         (id: "loot", files: ["sfx/loot.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
+        (id: "camp_found", files: ["sfx/camp_found.sfx.ron"], volume: 80, credit: Own, priority: 210),
+        (id: "camp_cleared", files: ["sfx/camp_cleared.sfx.ron"], volume: 80, credit: Own, priority: 210),
+        (id: "chest_open", files: ["sfx/chest_open.sfx.ron"], volume: 80, credit: Own, min_gap_ms: 120),
         (id: "loot_note", files: ["sfx/loot_note.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 120),
         // The fight, in its own group as the work is: it too can run for hours.
         (id: "hit", files: ["sfx/hit_1.ogg", "sfx/hit_2.ogg", "sfx/hit_3.ogg"], volume: 85, credit: Credit("kenney"), volume_min: 65, pick: NoRepeat, min_gap_ms: 80, group: "fight"),
@@ -74,6 +77,7 @@
         (id: "swish_foe", files: ["sfx/swish_foe.sfx.ron"], volume: 100, credit: Own, min_gap_ms: 80, group: "fight"),
         (id: "hurt", files: ["sfx/hurt.sfx.ron"], volume: 60, credit: Own, volume_min: 48, min_gap_ms: 80, group: "fight"),
         (id: "felled", files: ["sfx/felled.sfx.ron"], volume: 50, credit: Own, group: "fight"),
+        (id: "stunned", files: ["sfx/stunned.sfx.ron"], volume: 75, credit: Own, min_gap_ms: 80, group: "fight"),
         (id: "died", files: ["sfx/died.sfx.ron"], volume: 90, credit: Own, priority: 230),
     ],
     music: [

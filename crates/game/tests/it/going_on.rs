@@ -9,12 +9,14 @@ use rules::content::kinds::action::{ActionKind, Input};
 use rules::event::StopReason;
 use rules::farm::{self, FarmCmd};
 use rules::grove::GroveCmd;
+use rules::hunt::camps::CampCmd;
 use rules::kitchen::{self, KitchenCmd, Vessel};
 use rules::ranch::RanchCmd;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Coins, Pts, Ql};
 use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, Steps, VecSink, work};
+use shuyi::core::timer::Countdown;
 use shuyi::core::{SimRng, TurnRules};
 
 /// A player of `level` in everything, with some of everything.
@@ -97,7 +99,9 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
         content.actions.names.ids().filter(|a| f(*a)).collect()
     };
     let def = |a: ActionId| content.actions.get(a);
-    match rng.next_u32() % 17 {
+    match rng.next_u32() % 18 {
+        // Into a camp, whatever is under way.
+        17 => Some(Command::Camp(CampCmd::Clear)),
         // The rounds of the pens; an animal goes while it is looked after.
         11 => Some(action(sim, content.tuning.ranch.rounds?)),
         12 => {
@@ -174,6 +178,7 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
         }
         7 => {
             let areas: Vec<AreaId> = content.areas.names.ids().collect();
+            sim.world.hunt.camps.next = Countdown::new(600);
             Some(Command::Fight(FightCmd::Engage {
                 area: pick(rng, &areas)?,
                 creature: None,
@@ -288,6 +293,8 @@ fn a_night_with_all_of_it_under_way_is_the_same_live_and_away() {
         // The fields are sown first, then this goes on.
         run(&mut sim, &work);
         assert!(!sim.world.activity.is_idle(), "refused: {work:?}");
+        // A fight finds a camp early on.
+        sim.world.hunt.camps.next = Countdown::new(200_000);
         if let Some(round) = farm::round(&sim) {
             let round = action(&sim, round);
             run(&mut sim, &round);

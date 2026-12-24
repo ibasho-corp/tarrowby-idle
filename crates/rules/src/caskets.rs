@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Need, Req};
+use crate::content::kinds::loot::{LootDef, LootRow};
 use crate::event::{Event, Sink};
 use crate::gear;
+use crate::hunt::camps::CampEvent;
 use crate::ids::{ActionId, CasketId, SkillId};
 use crate::loot;
 use crate::luck::{pick_weighted, ppb_hit, span};
@@ -135,7 +137,7 @@ pub(crate) fn worked(sim: &mut Sim, action: ActionId, length: u32, sink: &mut dy
 }
 
 /// One more `casket` to open.
-fn hold(world: &mut World, casket: CasketId, trail: bool, sink: &mut dyn Sink) {
+pub(crate) fn hold(world: &mut World, casket: CasketId, trail: bool, sink: &mut dyn Sink) {
     let held = world.veins.caskets.held.entry(casket).or_default();
     *held = held.saturating_add(1);
     sink.push(Event::Vein(VeinEvent::Casket { casket, trail }));
@@ -284,6 +286,16 @@ pub(crate) fn open(sim: &mut Sim, casket: CasketId, sink: &mut dyn Sink) -> Resu
     // A row with no quality of its own is of a middling one.
     let ql = Ql(50 * Ql::SCALE);
     loot::roll(&content, world, def.loot, (Mult::ONE, ql), sink);
+    if let Some((chance, table)) = def.only
+        && ppb_hit(world.rng.world.next_u32(), chance)
+    {
+        let drops = loot::rolled(&content, world, table, Mult::ONE, (ql, ql));
+        let prizes: Vec<_> = drops.iter().map(|drop| drop.item).collect();
+        loot::bring(&content, world, drops, false, sink);
+        for item in prizes {
+            sink.push(Event::Camp(CampEvent::Prize { item }));
+        }
+    }
     if ppb_hit(map, def.map) {
         let caskets = &mut sim.world.veins.caskets;
         if caskets.trail.is_some() {
@@ -307,16 +319,22 @@ pub fn can_open(sim: &Sim, casket: CasketId) -> Result<(), Refusal> {
     }
     let def = sim.content.caskets.get(casket);
     let table = sim.content.loot.get(def.loot);
-    let single = |r: &crate::content::kinds::loot::LootRow| {
+    let single = |r: &LootRow| {
         if sim.content.items.get(r.item).stack {
             1
         } else {
             u64::from(r.count.1)
         }
     };
-    let always: u64 = table.always.iter().map(single).sum();
-    let each = table.entries.iter().map(single).max().unwrap_or(0);
-    let most = always + each * u64::from(table.rolls);
+    let most = |table: &LootDef| {
+        let always: u64 = table.always.iter().map(single).sum();
+        let each = table.entries.iter().map(single).max().unwrap_or(0);
+        always + each * u64::from(table.rolls)
+    };
+    let only = def
+        .only
+        .map_or(0, |(_, only)| most(sim.content.loot.get(only)));
+    let most = most(table) + only;
     if u64::from(sim.world.bank.free(&sim.content)) < most {
         return Err(Refusal::BankFull);
     }

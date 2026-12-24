@@ -6,6 +6,7 @@
 use rules::bank_cmd::BankCmd;
 use rules::caskets;
 use rules::event::Event;
+use rules::hunt::camps;
 use rules::{CasketId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -119,7 +120,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> TreasureView {
         (IconRef::new(def.icon.clone()), name)
     };
     // The plainest first.
-    let mut all_held: Vec<(CasketId, u32)> = state.held.iter().map(|(&id, &n)| (id, n)).collect();
+    // A camp's chests are the Combat page's.
+    let own = state.held.iter().map(|(&id, &n)| (id, n));
+    let own = own.filter(|&(id, _)| !camps::is_chest(content, id));
+    let mut all_held: Vec<(CasketId, u32)> = own.collect();
     all_held.sort_by_key(|&(id, _)| content.caskets.get(id).coins);
     let held = all_held.into_iter().map(|(id, n)| {
         let (icon, name) = named(id);
@@ -191,7 +195,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> TreasureView {
 }
 
 /// What the casket that was opened with `events` held, a line a thing.
-fn lines(sim: &Sim, events: &[Event], text: &Text<'_>, fmt: &Fmt) -> Vec<(IconRef, String)> {
+pub fn lines(sim: &Sim, events: &[Event], text: &Text<'_>, fmt: &Fmt) -> Vec<(IconRef, String)> {
     let parts = toasts::parts(events, sim, text).into_iter();
     parts
         .map(|(part, icon)| (IconRef::new(icon), toasts::words(&part, text, fmt)))
