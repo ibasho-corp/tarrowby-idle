@@ -621,6 +621,8 @@ fn set_plan(
             return Err(Refusal::Rule(REFUSED_PLANTED));
         }
     }
+    // Another crop is another lack: it is told of anew.
+    row.passed &= row.plan == crop;
     row.plan = crop;
     let other = row.stock.filter(|(kept, _)| Some(*kept) != crop);
     if let Some((kept, ql)) = other {
