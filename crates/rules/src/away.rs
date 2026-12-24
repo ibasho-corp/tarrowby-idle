@@ -287,9 +287,13 @@ impl AwayReport {
             return;
         };
         self.rarities[at] = self.rarities[at].saturating_add(1);
+        self.name(find);
+    }
+
+    /// Names `find`: past the most, the plainest goes, the oldest of those.
+    fn name(&mut self, find: Find) {
         self.finds.push(find);
         if self.finds.len() > Self::FINDS {
-            // The plainest goes, the oldest of those.
             let all = self.finds.iter().enumerate();
             if let Some((least, _)) = all.min_by_key(|(_, f)| f.tier) {
                 self.finds.remove(least);
@@ -417,12 +421,10 @@ impl AwayReport {
         self.no_room.extend(next.no_room);
         self.built.extend(next.built);
         self.went_out.extend(next.went_out);
-        let finds = next.finds.into_iter().map(|f| Find {
-            at: later(f.at),
-            ..f
-        });
-        self.finds.extend(finds);
-        self.finds.truncate(Self::FINDS);
+        for find in next.finds {
+            let at = later(find.at);
+            self.name(Find { at, ..find });
+        }
         self.at = next.at;
     }
 
@@ -584,6 +586,13 @@ mod tests {
             completions: n,
             skills: BTreeMap::from([(skill, (Pts(from), Pts(to)))]),
             got: BTreeMap::from([(key, (n, n * 10))]),
+            veins: BTreeMap::from([(ActionId(0), (1, n))]),
+            no_room: BTreeSet::from([ActionId(u16::from(n == 3))]),
+            caskets: BTreeMap::from([(CasketId(0), 1)]),
+            trail_steps: 2,
+            built: BTreeSet::from([ProjectId(u16::from(n == 3))]),
+            loads: BTreeMap::from([(ProjectId(0), 2)]),
+            went_out: BTreeSet::from([ProjectId(u16::from(n == 3))]),
             ..AwayReport::default()
         };
         let mut first = of(5, 7, 2);
@@ -594,7 +603,38 @@ mod tests {
         assert_eq!(first.completions, 5);
         assert_eq!(first.skills[&skill], (Pts(5), Pts(9)));
         assert_eq!(first.got[&key], (5, 50));
+        assert_eq!(first.veins[&ActionId(0)], (2, 5));
+        assert_eq!(first.no_room, BTreeSet::from([ActionId(0), ActionId(1)]));
+        assert_eq!((first.caskets[&CasketId(0)], first.trail_steps), (2, 4));
+        let both = BTreeSet::from([ProjectId(0), ProjectId(1)]);
+        assert_eq!((&first.built, &first.went_out), (&both, &both));
+        assert_eq!(first.loads[&ProjectId(0)], 4);
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
+    }
+
+    #[test]
+    fn joined_reports_name_the_best_finds_of_both() {
+        let of = |tiers: &[Rarity]| {
+            let mut report = AwayReport {
+                credited: Steps(600),
+                ..AwayReport::default()
+            };
+            for &tier in tiers {
+                report.push(Event::Rarity {
+                    tier,
+                    item: ItemId(1),
+                    instance: None,
+                    how: How::Luck,
+                });
+            }
+            report
+        };
+        let mut first = of(&[Rarity::Rare; AwayReport::FINDS]);
+        first.join(of(&[Rarity::Rare, Rarity::Fantastic]));
+        assert_eq!(first.finds.len(), AwayReport::FINDS);
+        assert_eq!(first.rarities, [41, 0, 1]);
+        let last = first.finds.last().map(|f| (f.tier, f.at));
+        assert_eq!(last, Some((Rarity::Fantastic, Steps(600))));
     }
 
     #[test]

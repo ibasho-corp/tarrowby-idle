@@ -316,6 +316,30 @@ fn ore_with_no_room_is_left_and_the_rock_goes_on_while_it_can() {
     assert!(sim.world.activity.is_idle());
 }
 
+/// The bank fills up at the rock: an easier vein it has room for is mined, with
+/// a harder one open that it has none for, or one that was never found.
+#[test]
+fn with_no_room_at_the_rock_any_vein_there_is_room_for_is_mined() {
+    for tin_open in [true, false] {
+        let mut sim = sim(4);
+        let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+        for ql in [1, 20, 39] {
+            let iron = item(&sim, "iron");
+            sim.world.bank.put(iron, Rarity::Common, 1, Ql(ql * 10_000));
+        }
+        begin(&mut sim, "face");
+        let (cap, left, size) = (Ql(400_000), 900, 900);
+        for ore in [iron, tin].into_iter().take(1 + usize::from(tin_open)) {
+            sim.world.veins.open.insert(ore, Vein { cap, left, size });
+            sim.world.veins.found.insert(ore, 1);
+        }
+        fill(&mut sim);
+        let events = pass(&mut sim, 600);
+        assert_eq!(working(&sim), "mine_iron", "{tin_open}");
+        assert!(stops(&events).is_empty(), "{events:?}");
+    }
+}
+
 #[test]
 fn a_save_whose_errand_is_gone_goes_on_with_what_waited() {
     let mut sim = sim(5);
@@ -432,6 +456,10 @@ proptest! {
             let name = sim.content.actions.names.name(was.action);
             if ["face", "mine_iron", "mine_tin", "seek_iron", "seek_tin"].contains(&name) {
                 prop_assert!(sim.check(&start(&sim, "face")).is_err(), "the rock could go on");
+                for ore in ["mine_iron", "mine_tin"] {
+                    let left = sim.world.veins.leave || sim.world.veins.skip.contains(&action(&sim, ore));
+                    prop_assert!(left || sim.check(&start(&sim, ore)).is_err(), "{ore} could go on");
+                }
             }
         }
     }

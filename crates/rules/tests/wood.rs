@@ -445,6 +445,24 @@ fn a_fight_opens_with_shots_and_a_foe_felled_on_the_way_never_strikes() {
 }
 
 #[test]
+fn a_rare_bow_that_hits_harder_opens_the_fight_before_a_better_made_one() {
+    let mut sim = archer(5);
+    let bow = item(&sim, "bow");
+    // 6% more damage is worth six points of quality at 50.
+    for (ql, opens) in [(46, true), (40, false)] {
+        let id = sim.world.new_instance();
+        let rare = rules::state::Instance {
+            rarity: rules::state::Rarity::Rare,
+            ..rules::state::Instance::new(bow, Ql(ql * Ql::SCALE))
+        };
+        sim.world.bank.instances.insert(id, rare);
+        let used = volley::bow(&sim.content, &sim.world).unwrap().id;
+        assert_eq!(used == id, opens, "{ql}");
+        sim.world.bank.instances.remove(&id);
+    }
+}
+
+#[test]
 fn with_no_arrow_or_the_bow_put_by_a_fight_is_as_before() {
     let plain = {
         let mut sim = sim();
