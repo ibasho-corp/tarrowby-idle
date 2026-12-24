@@ -266,6 +266,40 @@ fn a_full_bank_stops_the_rounds_and_loses_nothing() {
     assert!(after < one && before % one <= after, "{before} {after}");
 }
 
+/// The bank keeps fine wool apart and has room for no other: the ewe's is
+/// plainer than the skill alone would make it, so it has no place.
+#[test]
+fn the_rounds_end_when_what_an_animal_gives_has_no_room_at_its_quality() {
+    let mut sim = yard();
+    sim.world.skills.fill(Pts::points(100));
+    let ewe = buy(&mut sim, 0, "sheep", false);
+    let wool = item(&sim, "wool");
+    sim.world.bank.splits.insert(wool, Ql(600_000));
+    let content = sim.content.clone();
+    sim.world.grant(&content, wool, 1, Ql(900_000));
+    pass(&mut sim, 20 * HOUR);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let rounds = Command::Start {
+        action: action(&sim, "do_rounds"),
+        target: None,
+        until: Until::Due,
+    };
+    assert_eq!(sim.check(&rounds), Err(Refusal::BankFull));
+    // With a hen's eggs due as well, those come in and the work before goes on.
+    let hen = buy(&mut sim, 1, "hen", true);
+    grant(&mut sim, "egg", 1);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    pass(&mut sim, 20 * HOUR);
+    let (eggs, kept) = (ready(&sim, hen, 0), ready(&sim, ewe, 0));
+    start(&mut sim, "groom", Until::Forever);
+    sim.apply(&rounds).sure();
+    pass(&mut sim, 1_200);
+    assert_eq!(held(&sim, "egg"), 1 + eggs);
+    assert!(ready(&sim, ewe, 0) >= kept && kept > 0);
+    let working = sim.world.activity.action();
+    assert_eq!(working, Some(action(&sim, "groom")));
+}
+
 #[test]
 fn work_with_animals_needs_them_and_brings_their_store_too() {
     let mut sim = yard();
