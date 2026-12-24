@@ -175,7 +175,7 @@ and the homestead for every page still to come.
   road will go. The stretches lie on it in their own surface: pale sand with
   two ruts, speckled gravel, set stones. Light falls where one is being laid,
   and the work goes on in a small window at the corner. A place that waits for
-  a level is grey, under a lock.
+  a level is gray, under a lock.
 - **Discover**: trays on the leather, the six slots and the dish on vellum. The
   dish's tray is dark with nothing in, and burns once the ingredients make
   something new. Lit round a tray means "click this next".

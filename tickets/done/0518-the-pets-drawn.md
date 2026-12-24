@@ -23,7 +23,7 @@ None. The defaults are Q27 to Q30 of `docs/design/open-questions.md`.
 
 ## Scope
 
-**In:** 50 animals of 32 x 32 in four poses, a face each, and the pets' mark, all from
+**In:** 47 animals of 32 x 32 in four poses, a face each, and the pets' mark, all from
 `docs/look/pets.py` in the private repository.
 
 **Out (do not do):** more than one pet in view; a sound for each.
