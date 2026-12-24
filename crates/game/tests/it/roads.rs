@@ -161,3 +161,21 @@ fn the_places_page_shows_its_road_and_leads_to_it() {
     click(&mut h, item::TAG);
     assert_eq!(view(&mut h).detail.id, "wood");
 }
+
+/// On the game's own roads, not begun and laid to the end: what a road gives
+/// is the reason to lay it, and is never cut short.
+#[test]
+fn what_each_road_gives_is_read_whole() {
+    for cheat in ["cheat_roads", "cheat_roads_all"] {
+        let mut h = in_the_world();
+        h.show_debug(cheat);
+        shell(&mut h).ui_mut().page = PageRef::Page("roadbuilding".to_owned());
+        h.steps(1);
+        for n in 0..view(&mut h).spots.len() {
+            click(&mut h, u32::try_from(n).unwrap_or(u32::MAX));
+            let runs = h.game().buffer().texts();
+            let cut = runs.iter().find(|run| run.text.ends_with('…'));
+            assert_eq!(cut.map(|run| &run.text), None, "road {n} after {cheat}");
+        }
+    }
+}

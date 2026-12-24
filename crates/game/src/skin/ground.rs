@@ -375,7 +375,7 @@ impl Ground {
 
     /// Parts the items of `buf`, in the order they are drawn: what stands
     /// still into `items`, each with its hash, the rest into `moving`.
-    /// `others` are the cells of another colour, under them all.
+    /// `others` are the cells of another color, under them all.
     fn part(&mut self, bundle: &Bundle, bounds: PxRect, others: &[Overlay], buf: &GlyphBuffer) {
         self.items.clear();
         self.moving.clear();
@@ -480,7 +480,7 @@ impl Ground {
     }
 }
 
-/// The colour of `buf`'s cells, the middle one's, and those of another (a
+/// The color of `buf`'s cells, the middle one's, and those of another (a
 /// modal darkens the page and not the shell round it) as rectangles over
 /// it. None for a frame with a letter in its cells or something behind
 /// them.
@@ -501,7 +501,7 @@ fn paper(buf: &GlyphBuffer) -> Option<(Rgb, Vec<Overlay>)> {
             if cell.bg == paper {
                 continue;
             }
-            // A run of one colour, joined to the same one a row above.
+            // A run of one color, joined to the same one a row above.
             let same = |c: &Cell| c.glyph == ' ' && !c.see_through && c.bg == cell.bg;
             while x < w && buf.get(x, y).is_some_and(same) {
                 x += 1;

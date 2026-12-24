@@ -22,7 +22,7 @@
      icon: "area.woodland_edge"),
 ],
  prefixes: [
-    (id: "hardy", weight: 200, mods: [(target: Defense, op: Pct("20%"))], loot_bonus: "1.1"),
-    (id: "sickly", weight: 150, mods: [(target: Damage, op: Pct("-20%")), (target: Defense, op: Pct("-10%"))],
+    (id: "hardy", weight: 20, mods: [(target: Defense, op: Pct("20%"))], loot_bonus: "1.1"),
+    (id: "sickly", weight: 15, mods: [(target: Damage, op: Pct("-20%")), (target: Defense, op: Pct("-10%"))],
      loot_bonus: "0.9"),
 ])

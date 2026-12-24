@@ -20,7 +20,7 @@ use rules::content::kinds::action::ActionKind;
 use rules::event::StopReason;
 use rules::ids::ActionId;
 use rules::rarity::pass;
-use rules::state::{Rarity, Until};
+use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
@@ -706,7 +706,13 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let when = fmt.duration_steps(when.0);
         summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));
     }
-    if let Some((from, to)) = report.settled {
+    // While that is what it fights still: it may have been too hard as well.
+    let fights = match &sim.world.activity {
+        Activity::Fighting(fight) => fight.pick,
+        Activity::Dead { fight, .. } => fight.as_ref().and_then(|f| f.pick),
+        _ => None,
+    };
+    if let Some((from, to)) = report.settled.filter(|&(_, to)| fights == Some(to)) {
         let name = |c| text.get(&format!("creature.{}", content.creatures.get(c).id));
         let (from, to) = (name(from), name(to));
         let words = [("from", &from as _), ("to", &to as _)];
@@ -1319,6 +1325,26 @@ mod tests {
         report.fighting_at_start = false;
         let (idle, _) = told(&report, &sim);
         assert_ne!(view.headline, idle.headline);
+    }
+
+    #[test]
+    fn an_easier_foe_is_told_of_while_it_is_fought() {
+        let mut sim = Sim::new(fixtures::tiny(), 1);
+        let (rat, _) = sim.content.creatures.find("large_rat").unwrap();
+        let report = AwayReport {
+            fighting_at_start: true,
+            settled: Some((rat, rat)),
+            ..report(&sim)
+        };
+        let lines = |sim: &Sim| told(&report, sim).0.summary.len();
+        // That one was too hard as well, and the fight is over.
+        let over = lines(&sim);
+        let fight = |pick| Box::new(rules::combat::Fight::new(rules::AreaId(0), pick));
+        sim.world.activity = Activity::Fighting(fight(Some(rat)));
+        assert_eq!(lines(&sim), over + 1);
+        // Any creature of the place is another fight.
+        sim.world.activity = Activity::Fighting(fight(None));
+        assert_eq!(lines(&sim), over);
     }
 
     #[test]
