@@ -97,6 +97,23 @@ fn the_average_foe_is_as_strong_as_with_the_first_three_conditions() {
     }
 }
 
+/// The weight of a plain foe stands in one file and those of the conditions in
+/// others, which the private files may replace: they have to be of one measure.
+#[test]
+fn a_foe_is_plain_about_half_the_time() {
+    let content = game::content_files::build(&game::game().bundle());
+    let content = content.unwrap_or_else(|errors| panic!("{errors:?}"));
+    let plain = u64::from(content.tuning.combat.plain_weight);
+    for (_, area) in content.areas.iter() {
+        for &(creature, _) in &area.foes {
+            let def = content.creatures.get(creature);
+            let weights = def.prefixes.iter().map(|&p| content.prefixes.get(p).weight);
+            let share = plain * 100 / (plain + weights.map(u64::from).sum::<u64>());
+            assert!((40..=70).contains(&share), "{}: {share}%", def.id);
+        }
+    }
+}
+
 #[test]
 fn an_alpha_stays_about_one_foe_in_a_hundred_and_no_great_beast_has_a_condition() {
     let Some(content) = content() else {

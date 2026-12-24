@@ -197,6 +197,12 @@ fn the_page_is_told_of_once_and_marked_until_it_is_looked_at() {
     click_hit(&mut h, widget::SIDEBAR, row);
     h.steps(2);
     assert!(!marked(&h));
+    // The log has its notice, and no second one however long it stays open.
+    h.steps(100);
+    let shell = h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"));
+    let lines = shell.ui().toasts.log.iter();
+    let lines = lines.filter(|e| e.icon == "page.collection");
+    assert_eq!(lines.count(), 1);
 }
 
 #[test]

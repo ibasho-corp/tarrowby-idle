@@ -49,6 +49,10 @@ pub mod item {
     pub const ANIMAL: u32 = 200;
 }
 
+/// The names of what a pen is built of.
+// check-text: not player text, text keys
+const GOODS: [&str; 3] = ["ranch.planks", "ranch.nails", "ranch.shafts"];
+
 /// The most mates the sheet lists.
 const MATES: usize = 4;
 
@@ -225,12 +229,22 @@ pub struct SheetButton {
     pub price: Option<u64>,
     /// Whether it parts with something.
     pub danger: bool,
-    /// What to know before a press, for the pointer over it.
+    /// What to know before a press, or why it is off, for the pointer over it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub hint: String,
     /// Its hit's item.
     #[serde(skip)]
     pub hit: u32,
+}
+
+impl SheetButton {
+    /// It, and while it is off `why`.
+    fn or(mut self, why: impl FnOnce() -> String) -> SheetButton {
+        if !self.button.enabled {
+            self.hint = why();
+        }
+        self
+    }
 }
 
 /// What is picked, beside the pens.
@@ -609,9 +623,7 @@ fn next_pen(at: &At<'_>, cost: ranch::PenCost, acts: &mut BTreeMap<u32, Act>) ->
     let open = sim.world.skill(ranching) >= cost.level;
     let goods = ranch::building(content, &sim.world, cost);
     let able = open && goods.iter().all(|(_, need, held)| held >= need);
-    // check-text: not player text, text keys
-    let words = ["ranch.planks", "ranch.nails", "ranch.shafts"];
-    let chips = goods.iter().zip(words).map(|(&(item, need, held), key)| {
+    let chips = goods.iter().zip(GOODS).map(|(&(item, need, held), key)| {
         let (need, held) = (at.count(need), at.count(held));
         StackChip {
             icon: IconRef::new(content.items.get(item).icon.clone()),
@@ -780,8 +792,14 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
                 };
                 let mut button = buttons.add(what, able, false, Act::Do(buy));
                 button.price = Some(price.0);
-                button.hint = gives_text(at, species);
-                row.buttons.push(button);
+                button.hint = gives_of(at, species, female);
+                row.buttons.push(button.or(|| {
+                    text.get(if ranch::fits(content, world, pen, species) {
+                        "refused.coins"
+                    } else {
+                        ranch::REFUSED_NO_PLACE
+                    })
+                }));
             }
         }
         row
@@ -803,14 +821,19 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         if herd::pen_eats(content, world, pen) > 0 {
             sheet.lines.push(text.get("ranch.fed_about"));
         }
-        let (takes, _) = ranch::to_fill(content, world, Some(pen));
+        let (takes, held) = ranch::to_fill(content, world, Some(pen));
         let takes: u64 = takes.iter().map(|(_, n)| n).sum();
         if herd::pen_eats(content, world, pen) > 0 {
             let label = text.get("ranch.fill_one");
             let feed = Act::Do(RanchCmd::Feed { pen: Some(pen) });
-            sheet
-                .buttons
-                .push(buttons.add(label, takes > 0, false, feed));
+            let feed = buttons.add(label, takes > 0, false, feed);
+            sheet.buttons.push(feed.or(|| {
+                text.get(if held == 0 {
+                    "ranch.no_hay"
+                } else {
+                    "ranch.all_fed"
+                })
+            }));
         }
     }
     let wide = world.ranch.pens[usize::from(pen)].wide;
@@ -825,9 +848,29 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         sheet.lines.push(at.say("ranch.widen_about", &words));
         let widen = Act::Do(RanchCmd::Widen { pen });
         let label = text.get("ranch.widen");
-        sheet.buttons.push(buttons.add(label, able, false, widen));
+        let widen = buttons.add(label, able, false, widen);
+        sheet.buttons.push(widen.or(|| lacks(at, &goods)));
     }
     sheet
+}
+
+/// What there is too little of in `goods`, as the next pen's row counts it.
+fn lacks(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> String {
+    let lacks = goods.iter().zip(GOODS).filter(|((_, n, held), _)| held < n);
+    let lacks = lacks.map(|(&(_, n, held), key)| {
+        let of = [("n", &at.count(held) as _), ("of", &at.count(n) as _)];
+        format!("{} {}", at.text.get(key), at.say("ranch.of", &of))
+    });
+    lacks.collect::<Vec<_>>().join(", ")
+}
+
+/// What a female or a male of a kind gives: a rooster lays nothing.
+fn gives_of(at: &At<'_>, species: SpeciesId, female: bool) -> String {
+    let all = &at.kind(species).gives;
+    if all.is_empty() || all.iter().any(|g| female || !g.female) {
+        return gives_text(at, species);
+    }
+    at.text.get("ranch.only_breeds")
 }
 
 /// What a kind of animal gives, in a line.
@@ -885,19 +928,22 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
         sheet.buttons = vec![part, back];
         return sheet;
     }
-    let mut add = |label: &str, enabled: bool, lit: bool, act: Act| {
-        let button = buttons.add(text.get(label), enabled, lit, act);
-        sheet.buttons.push(button);
+    // Off for the reason `why`, if there is one.
+    let mut add = |label: &str, why: Option<&str>, lit: bool, act: Act| {
+        let button = buttons.add(text.get(label), why.is_none(), lit, act);
+        sheet
+            .buttons
+            .push(button.or(|| why.map_or_default(|why| text.get(why))));
     };
     if beast {
         let along = world.ranch.beside == Some(id);
         let animal = (!along).then_some(id);
         let label = if along { "ranch.leave" } else { "ranch.along" };
-        add(label, true, !along, Act::Do(RanchCmd::Beside { animal }));
+        add(label, None, !along, Act::Do(RanchCmd::Beside { animal }));
     } else {
         if a.female {
-            let able = breed::cant_pair(content, world, a).is_none();
-            add("ranch.pair", able, true, Act::Mode(Mode::Pair));
+            let why = breed::cant_pair(content, world, a).map(no_pair);
+            add("ranch.pair", why, true, Act::Mode(Mode::Pair));
         }
         if def.pulls {
             let pulls = world.ranch.harness == Some(id);
@@ -907,22 +953,24 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
             } else {
                 "ranch.harness"
             };
-            let able = pulls || herd::is_grown(world, a);
-            add(label, able, false, Act::Do(RanchCmd::Harness { animal }));
+            let why = (!pulls && !herd::is_grown(world, a)).then_some("ranch.too_young");
+            add(label, why, false, Act::Do(RanchCmd::Harness { animal }));
         }
         let mut others = ranch::pens(world).filter(|&p| p != a.home);
         let room = others.any(|p| ranch::fits(content, world, p, a.species));
-        add("ranch.move", room, false, Act::Mode(Mode::Move));
+        let why = (!room).then_some("ranch.no_other_pen");
+        add("ranch.move", why, false, Act::Mode(Mode::Move));
     }
     let keep = RanchCmd::Keep {
         animal: id,
         on: !a.keep,
     };
     let label = if a.keep { "ranch.unkeep" } else { "ranch.keep" };
-    add(label, true, false, Act::Do(keep));
+    add(label, None, false, Act::Do(keep));
     let label = text.get(if beast { "ranch.free" } else { "ranch.sell" });
     let part = Act::Mode(Mode::Part);
     let part = buttons.add(label, ranch::can_go(world, id), false, part);
+    let part = part.or(|| text.get(ranch::REFUSED_STAYS));
     sheet.buttons.push(part);
     sheet
 }
@@ -1011,6 +1059,16 @@ fn facts(at: &At<'_>, id: AnimalId, a: &Animal) -> Vec<Fact> {
     all
 }
 
+/// Why an animal can't be one of a pair now, as a text key.
+// check-text: not player text, text keys
+const fn no_pair(why: NoPair) -> &'static str {
+    match why {
+        NoPair::Young => "ranch.too_young",
+        NoPair::Carrying => "ranch.carrying",
+        NoPair::Condition => "ranch.worn_out",
+    }
+}
+
 /// The males `id` can be paired with, the best first, and what each brings.
 fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
     let (sim, text) = (at.sim, at.text);
@@ -1030,12 +1088,7 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
         let cant = breed::cant_pair(content, world, a);
         let may = breed::may(content, world, mother, a);
         let notes = match cant {
-            // check-text: not player text, text keys
-            Some(why) => vec![text.get(match why {
-                NoPair::Young => "ranch.too_young",
-                NoPair::Carrying => "ranch.carrying",
-                NoPair::Condition => "ranch.worn_out",
-            })],
+            Some(why) => vec![text.get(no_pair(why))],
             None => may_notes(at, &may, mother.species),
         };
         let pair = RanchCmd::Pair { mother: id, father };
@@ -1045,7 +1098,11 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
             icon: at.face(a),
             title: at.name(a),
             notes,
-            buttons: vec![buttons.add(label, cant.is_none(), true, Act::Do(pair))],
+            buttons: vec![
+                buttons
+                    .add(label, cant.is_none(), true, Act::Do(pair))
+                    .or(|| cant.map_or_default(|why| text.get(no_pair(why)))),
+            ],
         }
     });
     let rows = rows.collect();
@@ -1140,6 +1197,20 @@ fn moves(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
         rows,
         buttons: vec![back],
         ..PenSheet::default()
+    }
+}
+
+/// Whether `item`, one of the page's buttons, is off.
+pub fn off(view: &PensView, item: u32) -> bool {
+    let sheet = &view.sheet;
+    let rows = sheet.rows.iter().flat_map(|r| &r.buttons);
+    let mut sheets = rows.chain(&sheet.buttons);
+    let mut builds = view.homes.iter().filter_map(|h| h.build.as_ref());
+    match item {
+        item::ROUNDS => !view.rounds.enabled,
+        item::FILL => !view.fill.enabled,
+        item::BUILD => builds.any(|(_, b)| !b.enabled),
+        _ => sheets.any(|b| b.hit == item && !b.button.enabled),
     }
 }
 

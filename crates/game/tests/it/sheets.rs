@@ -187,7 +187,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     assert!(!beast.known && view.here.is_none());
     assert_eq!(
         view.none,
-        "None about now. The first turns up from Fighting 10."
+        "None here now. The first turns up from Fighting 10."
     );
     assert_eq!(click(&view), []);
 
@@ -195,7 +195,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     let view = build(&sim);
     assert!(view.beasts[0].known);
     assert_eq!(view.beasts[0].note, "Not beaten yet");
-    assert_eq!(view.none, "None about now. One turns up every few days.");
+    assert_eq!(view.none, "None here now. One turns up every few days.");
     let boar = content.creatures.names.get("old_boar").expect("a boar");
     let come = Command::Cheat(CheatCmd::Beast(boar));
     sim.apply_to(&come, &mut rules::event::Discard)

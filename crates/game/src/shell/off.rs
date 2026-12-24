@@ -5,7 +5,7 @@
 use shuyi::ui::frame::Hit;
 
 use crate::pages::search::CLEAR_SEARCH;
-use crate::pages::{bank, combat, kitchen, plots, upgrade};
+use crate::pages::{bank, combat, kitchen, plots, ranch, upgrade};
 use crate::skin::widget;
 use crate::view::{ButtonView, PageView, ShellView};
 
@@ -39,6 +39,12 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
         let offer = usize::try_from(on.item).ok();
         let offer = offer.and_then(|at| page.offers.get(at));
         return offer.is_some_and(|offer| offer.locked);
+    }
+    if on.widget == widget::RANCH {
+        return matches!(&view.page, PageView::Pens(page) if ranch::off(page, on.item));
+    }
+    if let (widget::RECIPE, PageView::Plots(page)) = (on.widget, &view.page) {
+        return plots::locked(page, on.item).is_some();
     }
     if on.widget != widget::BUTTON {
         return false;

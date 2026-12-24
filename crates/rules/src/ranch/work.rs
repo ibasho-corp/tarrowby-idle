@@ -54,30 +54,28 @@ struct Next {
     item: ItemId,
 }
 
-/// The fullest store of `item` (of anything, if none is said) among the
-/// animals `herd` is for that `room` lets in, whole units in it.
+/// The fullest store of what `herd` brings in (of anything, if it doesn't say)
+/// among the animals it is for, of those that `fits` lets in.
 fn fullest(
     content: &Content,
     world: &World,
     herd: &HerdDef,
-    room: impl Fn(ItemId) -> bool,
+    fits: impl Fn(&Next) -> bool,
 ) -> Option<Next> {
     let mut best: Option<(u32, Next)> = None;
     for (animal, store, item, _, full) in herd::waiting(content, world) {
         let own = herd.store.is_none_or(|only| only == item);
         let of = &world.ranch.animals[&animal];
-        if !own || !is_for(content, herd, of) || !room(item) {
+        let next = Next {
+            animal,
+            store,
+            item,
+        };
+        if !own || !is_for(content, herd, of) || !fits(&next) {
             continue;
         }
         if best.is_none_or(|(most, _)| full > most) {
-            best = Some((
-                full,
-                Next {
-                    animal,
-                    store,
-                    item,
-                },
-            ));
+            best = Some((full, next));
         }
     }
     best.map(|(_, next)| next)
@@ -163,34 +161,45 @@ pub(crate) fn shape(content: &Content, world: &World, action: ActionId, plan: &m
 
 /// The rounds' next attempt: as good as the store's own work would be.
 fn rounds(content: &Content, world: &World, herd: &HerdDef, plan: &mut Plan) {
-    let open = |item| work_of(content, world, item).is_some();
-    if fullest(content, world, herd, open).is_none() {
-        plan.missing.push(Refusal::Rule(REFUSED_NOTHING_DUE));
-        return;
+    match next_round(content, world, herd) {
+        Ok((_, aim, spread)) => {
+            plan.target = aim;
+            plan.spread = spread;
+            plan.ql = quality::range(aim, spread);
+        }
+        Err(why) => plan.missing.push(why),
     }
-    let made = |item| {
-        let action = work_of(content, world, item)?;
+}
+
+/// The store the rounds empty next, the quality they aim at there and its
+/// spread: the fullest the bank has room for at the quality its own animal
+/// gives.
+fn next_round(
+    content: &Content,
+    world: &World,
+    herd: &HerdDef,
+) -> Result<(Next, Ql, (Mult, Mult)), Refusal> {
+    let open = |next: &Next| work_of(content, world, next.item).is_some();
+    if fullest(content, world, herd, open).is_none() {
+        return Err(Refusal::Rule(REFUSED_NOTHING_DUE));
+    }
+    let made = |next: &Next| {
+        let action = work_of(content, world, next.item)?;
         let def = content.actions.get(action);
         let core = &content.tuning.core;
         let fam = familiarity::level(core, familiarity::completions(world, action));
         let eff = Parts::of(content, world, def, None, fam).eff();
         let aim = quality::target(core, def, eff, None, Ql::ZERO);
-        Some((aim, quality::spread(core, def, fam)))
+        let limit = herd::limit(content, world, &world.ranch.animals[&next.animal]);
+        Some((aim.min(limit), quality::spread(core, def, fam)))
     };
-    let fits = |item| {
-        made(item)
-            .is_some_and(|(aim, spread)| room(content, world, item, quality::range(aim, spread)))
+    let fits = |next: &Next| {
+        let of = |(aim, spread)| room(content, world, next.item, quality::range(aim, spread));
+        made(next).is_some_and(of)
     };
-    let Some(next) = fullest(content, world, herd, |item| open(item) && fits(item)) else {
-        plan.missing.push(Refusal::BankFull);
-        return;
-    };
-    let limit = herd::limit(content, world, &world.ranch.animals[&next.animal]);
-    if let Some((aim, spread)) = made(next.item) {
-        plan.target = aim.min(limit);
-        plan.spread = spread;
-        plan.ql = quality::range(plan.target, spread);
-    }
+    let next = fullest(content, world, herd, fits);
+    let found = next.and_then(|next| made(&next).map(|(aim, spread)| (next, aim, spread)));
+    found.ok_or(Refusal::BankFull)
 }
 
 /// What a success of `def` does on the ranch: the store comes in at quality
@@ -206,11 +215,16 @@ pub(crate) fn done(
         return;
     };
     if herd.store.is_some() || herd.rounds {
-        let fits = |item| {
-            let open = !herd.rounds || work_of(content, world, item).is_some();
-            open && room(content, world, item, (ql, ql))
+        let next = if herd.rounds {
+            // The one the quality was rolled for.
+            let planned = next_round(content, world, herd);
+            planned.ok().map(|(next, ..)| next)
+        } else {
+            fullest(content, world, herd, |next| {
+                room(content, world, next.item, (ql, ql))
+            })
         };
-        if let Some(next) = fullest(content, world, herd, fits) {
+        if let Some(next) = next {
             let units = herd::empty(content, world, next.animal, next.store);
             let key = world.bank.put(next.item, Rarity::Common, units, ql);
             world.stats.got = world.stats.got.saturating_add(units);

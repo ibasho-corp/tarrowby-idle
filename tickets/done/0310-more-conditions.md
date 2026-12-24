@@ -47,5 +47,8 @@ condition changes.
 
 - Every weight is ten times what it was, the plain one too (600), so that an
   alpha can weigh 14.
+- A plain foe's weight is a public file and the conditions' are private ones: both
+  change in the pull request of ticket 0333, with the creatures. A test holds them
+  to one measure.
 - Young weighs 110 and Old 120: with 140 and 100, as first planned, the foes of
   the last places were 5% weaker.
