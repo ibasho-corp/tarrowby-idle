@@ -2,11 +2,13 @@
 //! rounds and back to the work before them, a sale in two presses, and a beast
 //! taken along to a fight.
 
+use game::pages::combat::BlowKind;
 use game::pages::ranch::{PensView, item};
 use game::shell::{Shell, cheats, off};
 use game::skin::widget;
 use game::view::PageView;
 use game::view::sidebar::RowKind;
+use rules::ranch::{DEN, RanchCmd};
 use rules::state::Until;
 use rules::units::Pts;
 use rules::{Command, Sim};
@@ -246,4 +248,43 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
     assert!(off::is(shell(&h).view(), on(sell)));
     assert!(off::is(shell(&h).view(), on(item::ROUNDS)));
     assert!(!off::is(shell(&h).view(), on(item::BOOK)));
+}
+
+#[test]
+fn the_log_keeps_the_name_of_the_beast_that_struck() {
+    let mut h = ranch(cheats::RANCH);
+    let animals = sim(&mut h).world.ranch.animals.iter();
+    let den = animals.filter(|(_, a)| a.home == DEN).map(|(id, _)| *id);
+    let den: Vec<_> = den.collect();
+    let along = |h: &mut H, animal| {
+        let along = Command::Ranch(RanchCmd::Beside { animal });
+        let done = sim(h).apply_to(&along, &mut rules::event::Discard);
+        assert_eq!(done, Ok(()));
+        h.steps(2);
+    };
+    along(&mut h, Some(den[0]));
+    open(&mut h, "combat");
+    let struck = |h: &H| match &shell(h).view().page {
+        PageView::Combat(view) => {
+            let mut blows = view.blows.iter().filter(|b| b.kind == BlowKind::Beast);
+            blows.next().map(|b| b.words.clone())
+        }
+        other => panic!("no fight: {other:?}"),
+    };
+    // The first creature of the first place.
+    click_hit(&mut h, widget::CREATURE, 1);
+    let mut words = None;
+    for _ in 0..60 {
+        h.steps(10);
+        words = struck(&h);
+        if words.is_some() {
+            break;
+        }
+    }
+    let words = there(words);
+    // Another goes along now, then none.
+    along(&mut h, Some(den[1]));
+    assert_eq!(struck(&h), Some(words.clone()));
+    along(&mut h, None);
+    assert_eq!(struck(&h), Some(words));
 }
