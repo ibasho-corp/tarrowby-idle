@@ -41,8 +41,8 @@ happen on timers), shaped by Wurm:
    your defense.
 5. At 0 health the creature dies: loot, a corpse, gain. The next one
    appears after a short pause (3-5 s).
-6. If your wounds pass the **retreat line**, you flee and the fight stops
-   (going back on your own is planned: §7).
+6. If your wounds pass the **retreat line**, you step back, heal and go on
+   by yourself (§7).
 
 Each swing trains the **weapon's skill** (one for each group: a longsword
 trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
@@ -138,6 +138,7 @@ and on each item; all of it the agent's defaults, Nick's to change):
   time: wounds heal 40% to 150% faster for 15 minutes of having wounds.
 - **Tonics** are drunk as a foe comes and last 30 minutes of fighting: swings,
   aim, defense, damage or healing. None is drunk until the player picks one.
+  By hand, too, the one at work isn't drunk a second time.
 - For each the player picks *the best I have*, one item or *none*. A locked
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.
@@ -145,13 +146,9 @@ and on each item; all of it the agent's defaults, Nick's to change):
   **callers**, people who come to the Apothecary with a hurt, take a remedy
   and leave a small gift.
 
-**Built so far:** at 70 wounds you flee and the fight stops. You can start it
-again as soon as you are under 70. After a death you are out for a minute, come
-back with 50 wounds, and the fight stays stopped. **Not built:** going back by
-itself (once healed to 20), the retreat setting, the three-deaths rule.
-
-Going back by itself is what would make idle combat last: a fight you can't win
-turns into a slow loop of fight, retreat, heal, not a death spiral.
+Going back by itself is what makes idle combat last: a fight you can't win
+turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
+built:** a retreat line of your own choice.
 
 **Too hard a foe** (ticket 0330). Beaten back three times with no kill between,
 the character goes for the first creature of that place; beaten by that one

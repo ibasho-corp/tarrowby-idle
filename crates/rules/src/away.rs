@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::body;
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
@@ -30,7 +31,6 @@ use crate::state::{Activity, Rarity, StackKey};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
 use crate::veins::VeinEvent;
-use crate::work;
 
 /// An open away run: what is credited, what is left to simulate, and what
 /// has happened so far.
@@ -103,8 +103,8 @@ pub struct AwayReport {
     /// run's start).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meal_over: Option<Steps>,
-    /// Cures the medicine bag ran out of, and when (steps from the run's
-    /// start).
+    /// Cures the medicine bag ran out of, the arrow a fight shot last, and when
+    /// (steps from the run's start).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ran_out: BTreeMap<ItemId, Steps>,
     /// Kills, by creature (the combat system folds its events here).
@@ -180,6 +180,8 @@ impl Sink for AwayReport {
             Event::Used { key, count } => {
                 let n = self.used.entry(key).or_default();
                 *n = n.saturating_add(count);
+                // There was more of it: a jar was done.
+                self.ran_out.remove(&key.item);
             }
             Event::Made { item, ql, .. } => {
                 self.made = self.made.saturating_add(1);
@@ -243,7 +245,8 @@ impl Sink for AwayReport {
             Event::Project(ProjectEvent::Out { station, .. }) => {
                 self.went_out.insert(station);
             }
-            Event::Medicine(MedicineEvent::Out { item, .. }) => {
+            Event::Medicine(MedicineEvent::Out { item, .. })
+            | Event::Combat(CombatEvent::NoArrows { item }) => {
                 self.ran_out.insert(item, self.since());
             }
             // Skills and characteristics are read from the world after each
@@ -367,6 +370,9 @@ impl AwayReport {
             let have = self.got.entry(key).or_default();
             *have = (have.0.saturating_add(n), have.1.saturating_add(sum));
         }
+        for key in next.used.keys() {
+            self.ran_out.remove(&key.item);
+        }
         for (key, n) in next.used {
             let have = self.used.entry(key).or_default();
             *have = have.saturating_add(n);
@@ -481,8 +487,9 @@ pub(crate) fn away(sim: &mut Sim, seconds: u64, _sink: &mut dyn Sink) -> Result<
     let credited = seconds.min(cap_seconds(sim));
     let beyond = seconds - credited;
     let world = &sim.world;
-    let brief = work::is_errand(world, &world.activity) && !world.back.is_idle();
-    let doing = if brief { &world.back } else { &world.activity };
+    // An errand is brief: what it goes back to in the end is what goes on.
+    let last = world.waiting().last();
+    let doing = last.unwrap_or(&world.activity);
     let activity_at_start = doing.action();
     let fighting_at_start = matches!(doing, Activity::Fighting(_));
     let foe_at_start = match doing {
@@ -522,6 +529,10 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
         run.left = Steps(run.left.0 - n);
     }
     if run.left.0 == 0 {
+        // What stopped had something to go on with.
+        if body::busy(&sim.world) {
+            run.report.stopped = None;
+        }
         // The time past the cap comes last: the run doesn't use it up.
         run.report.rested_gained = buffs::earn(sim, run.beyond_cap);
         sink.push(Event::AwayOver(Box::new(run.report)));

@@ -1051,7 +1051,7 @@ pub mod item {
     /// One unit in the station.
     pub const LOAD_ONE: u32 = 57;
     /// Every corpse, one kind after the other.
-    pub const BUTCHER_ALL: u32 = 57;
+    pub const BUTCHER_ALL: u32 = 59;
     /// Whether the character cuts corpses between foes.
     pub const BUTCHER: u32 = 58;
 }

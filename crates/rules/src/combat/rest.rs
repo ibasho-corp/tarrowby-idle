@@ -31,7 +31,9 @@ pub const TRIES: u8 = 3;
 pub const BEAST_TRIES: u8 = 10;
 
 /// Begins a rest: no foe stands, wounds heal faster from now on, and its
-/// first piece starts.
+/// first piece starts: with what is left of the wait for a foe
+/// (`World::next_foe`), so that leaving a rest and coming back cuts no corpse
+/// sooner.
 pub(crate) fn begin(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     fight.foe = None;
     fight.resting = true;
@@ -42,14 +44,22 @@ pub(crate) fn begin(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     if every < heal.remaining() {
         *heal = Countdown::new(every);
     }
-    go_on(sim, fight, sink);
+    let wait = sim.world.next_foe.0.saturating_sub(sim.world.now.0);
+    if wait > 0 {
+        fight.between = Countdown::new(crate::units::Steps(wait).clamp_u32());
+    } else {
+        go_on(sim, fight, sink);
+    }
 }
 
 /// The next piece of a rest: a corpse cut, or the wait for the next healing.
 pub(crate) fn go_on(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let steps = match butchery::cut(sim, sink) {
         0 => sim.world.body.heal.remaining(),
-        cut => cut,
+        cut => {
+            sim.world.next_foe = sim.world.now.plus(cut.into());
+            cut
+        }
     };
     fight.between = Countdown::new(steps.max(1));
 }

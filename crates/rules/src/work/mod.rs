@@ -66,6 +66,8 @@ pub const REFUSED_NOTHING_DUE: &str = "refused.nothing_due";
 pub const STOPPED_REQUIREMENT: &str = "stopped.requirement_lost";
 /// The text key of a stop because the vein had less than was asked for.
 pub const STOPPED_VEIN_EMPTY: &str = "stopped.vein_empty";
+/// The text key of a stop because what an errand would go back to is done.
+pub const STOPPED_NOTHING_LEFT: &str = "stopped.nothing_left";
 
 /// Steps until the activity's timer runs out (0: now); never for idle.
 /// A fight's clocks are the combat system's (`combat::next_due`).
@@ -169,17 +171,26 @@ pub fn is_errand(world: &World, activity: &Activity) -> bool {
     matches!(activity, Activity::Working(work) if errand(world, work))
 }
 
-/// What an errand begun now goes back to: what is being done, or what that
-/// would itself have gone back to.
-fn back_now(sim: &Sim) -> Activity {
+/// The most that waits for errands to be over.
+const MOST_WAITING: usize = 8;
+
+/// What `work`, an errand begun now, goes back to, the next first: what is
+/// being done, then what that would itself have gone back to. Left out are
+/// what can't go on and the same errand asked for again.
+fn back_now(sim: &Sim, work: &Work) -> Vec<Activity> {
     let world = &sim.world;
-    let was = if is_errand(world, &world.activity) {
-        &world.back
-    } else {
-        &world.activity
-    };
-    let on = again(sim, was).is_some();
-    if on { was.clone() } else { Activity::Idle }
+    let same = |a: &Activity| matches!(a, Activity::Working(w) if (w.action, w.target) == (work.action, work.target));
+    let now = std::iter::once(&world.activity);
+    let mut all: Vec<Activity> = now
+        .chain(world.waiting())
+        .filter(|a| again(sim, a).is_some() && !(is_errand(world, a) && same(a)))
+        .cloned()
+        .collect();
+    // The last is what was set going first: it stays.
+    while all.len() > MOST_WAITING {
+        all.remove(all.len() - 2);
+    }
+    all
 }
 
 /// Whether one attempt of an errand of this kind is all of it. Building goes
@@ -225,7 +236,7 @@ pub fn again(sim: &Sim, activity: &Activity) -> Option<Command> {
 /// its first attempt started.
 /// `Until::Count(0)`, or a quality the target has already, starts nothing
 /// and stops at once. An [`errand`] goes back to what it took the place of
-/// when it is over; one asked for during another, to what the first did.
+/// when it is over; one asked for during another, to that one first.
 pub(crate) fn start(
     sim: &mut Sim,
     action: ActionId,
@@ -261,8 +272,13 @@ pub(crate) fn begin_with(
         item.is_some_and(|i| i.ql >= q)
     };
     if until == Until::Count(0) || matches!(until, Until::QlAtLeast(q) if there(q)) {
-        sim.world.back = Activity::Idle;
-        halt(sim, StopReason::UntilMet, sink);
+        let content = Arc::clone(&sim.content);
+        combat::leave(&content, &mut sim.world);
+        sim.world.wait(Vec::new());
+        let was = std::mem::take(&mut sim.world.activity).action();
+        rarity::lose(&mut sim.world, was, sink);
+        let why = StopReason::UntilMet;
+        sink.push(Event::Stopped { why });
         return Ok(());
     }
     let content = Arc::clone(&sim.content);
@@ -281,11 +297,12 @@ pub(crate) fn begin_with(
     // What was under way before had its own luck.
     rarity::take_lucky(&mut sim.world);
     let content = Arc::clone(&sim.content);
-    sim.world.back = if errand(&sim.world, &work) {
-        back_now(sim)
+    let waiting = if errand(&sim.world, &work) {
+        back_now(sim, &work)
     } else {
-        Activity::Idle
+        Vec::new()
     };
+    sim.world.wait(waiting);
     combat::leave(&content, &mut sim.world);
     sim.world.activity = Activity::Working(work);
     buffs::settle(&mut sim.world);
@@ -302,24 +319,28 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
     combat::leave(&content, &mut sim.world);
     sim.world.activity = Activity::Idle;
-    sim.world.back = Activity::Idle;
+    sim.world.wait(Vec::new());
     rarity::take_lucky(&mut sim.world);
     Ok(())
 }
 
-/// The activity stops by itself, for `why`. An errand goes back to what it
-/// took the place of, and nothing has stopped then; what kept a thing from its
-/// best, or a dish from being cooked, is still said. The work queue's next order starts here once it lands
-/// (ticket T42); until then, idle. Mining with nothing to go back to goes on at
-/// the rock face when its vein is gone (`crate::veins`).
+/// The activity stops by itself, for `why`, and the next thing that can go on
+/// does: what waits for it if it was an errand, the next first; then, for work at
+/// a rock face, whatever the rock still offers ([`dig_on`]). Only with none of
+/// these is the character idle, and then a [`Event::Stopped`] says why. What
+/// kept a thing from its best, or a dish from being cooked, is said in any
+/// case. A count that is reached stops, as asked. The work queue's next order
+/// starts here once it lands (ticket T42).
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
     combat::leave(&content, &mut sim.world);
-    let back = std::mem::take(&mut sim.world.back);
+    let waiting = sim.world.take_waiting();
     let was = std::mem::take(&mut sim.world.activity);
     rarity::lose(&mut sim.world, was.action(), sink);
-    if let Activity::Working(work) = &was
-        && why != StopReason::UntilMet
+    let Activity::Working(work) = &was else {
+        return sink.push(Event::Stopped { why });
+    };
+    if why != StopReason::UntilMet
         && let Some(&(what, _)) = work.rare.first()
         && let Some(item) = pass::item_of(&sim.world.bank, what)
     {
@@ -327,49 +348,137 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
         let why = why.clone();
         sink.push(Event::RareLeft { item, tier, why });
     }
-    let mut gone = match again(sim, &back) {
-        None => Some(why),
-        Some(command) => {
-            let target = match &was {
-                Activity::Working(work) => work.target,
-                _ => None,
-            };
-            let held = target.and_then(|t| sim.world.bank.instances.get(&t));
-            match (why, held) {
-                (StopReason::OutOfAny(tag), Some(held)) => {
-                    let item = held.item;
-                    sink.push(Event::CantRestore { item, tag });
-                }
-                (StopReason::UntilMet, _) | (_, Some(_)) => {}
-                (why, None) => sink.push(Event::Stopped { why }),
+    // An ore with no room is left in its vein, which is told as such.
+    let ore = content.actions.get(work.action).vein.is_some();
+    let left = ore && why == StopReason::BankFull;
+    if left {
+        veins::passed(&mut sim.world, work.action, false, sink);
+    }
+    let mut said = false;
+    if !waiting.is_empty() && why != StopReason::UntilMet && !left {
+        let held = work.target.and_then(|t| sim.world.bank.instances.get(&t));
+        match (&why, held) {
+            (StopReason::OutOfAny(tag), Some(held)) => {
+                let (item, tag) = (held.item, *tag);
+                sink.push(Event::CantRestore { item, tag });
             }
-            let on = match command {
-                Command::Start {
-                    action,
-                    target,
-                    until,
-                } => begin(sim, action, target, until, sink),
-                Command::Fight(fight) => combat::apply(sim, &fight, sink),
-                Command::Rare(rare) => rarity::apply(sim, &rare, sink),
-                _ => Ok(()),
-            };
-            on.err().map(|why| stop_of(&why))
+            (_, Some(_)) => {}
+            (_, None) => {
+                sink.push(Event::Stopped { why: why.clone() });
+                said = true;
+            }
         }
-    };
-    if let (Some(StopReason::UntilMet), Activity::Working(work)) = (&gone, &was)
-        && let Some(face) = veins::face_of(sim, work.action)
-    {
-        match work.until {
-            Until::Count(n) if work.done >= n => {}
-            // So many were asked for, and there are no more.
-            Until::Count(_) => gone = Some(StopReason::Rule(Cow::Borrowed(STOPPED_VEIN_EMPTY))),
-            _ if begin(sim, face, None, Until::Forever, sink).is_ok() => return,
+    }
+    let mut last = why;
+    let mut waiting = std::collections::VecDeque::from(waiting);
+    let errand = !waiting.is_empty();
+    while let Some(next) = waiting.pop_front() {
+        match resume(sim, &next, waiting.is_empty(), sink) {
+            // It was done already: the one after it goes on.
+            Ok(()) if sim.world.activity.is_idle() => {}
+            Ok(()) => {
+                let mut all = sim.world.take_waiting();
+                if is_errand(&sim.world, &sim.world.activity) {
+                    all.extend(waiting);
+                }
+                return sim.world.wait(all);
+            }
+            Err(refusal) => {
+                let why = stop_of(&refusal);
+                if why != StopReason::UntilMet {
+                    (last, said) = (why, false);
+                }
+            }
+        }
+    }
+    let counted = matches!(work.until, Until::Count(n) if work.done >= n);
+    if !errand && !counted {
+        // So many were asked for, and the vein has no more.
+        let short = matches!(work.until, Until::Count(_)) && veins::is_dry(sim, work.action);
+        if short {
+            last = StopReason::Rule(Cow::Borrowed(STOPPED_VEIN_EMPTY));
+            sink.push(Event::Stopped { why: last.clone() });
+            said = true;
+        }
+        match dig_on(sim, &was, sink) {
+            Some(Ok(())) => return,
+            Some(Err(refusal)) if last == StopReason::UntilMet || short => {
+                last = stop_of(&refusal);
+                said = false;
+            }
             _ => {}
         }
     }
-    if let Some(why) = gone {
-        sink.push(Event::Stopped { why });
+    if !said {
+        // The errand's own end is no news beside what it did; this is.
+        if errand && last == StopReason::UntilMet {
+            last = StopReason::Rule(Cow::Borrowed(STOPPED_NOTHING_LEFT));
+        }
+        sink.push(Event::Stopped { why: last });
     }
+}
+
+/// Goes on with `next`, which waited for an errand to be over; else, if it is
+/// the `last` that did and work at a rock face, with what the rock offers
+/// ([`dig_on`]). Says why neither can be.
+fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let begun = match again(sim, next) {
+        Some(Command::Start {
+            action,
+            target,
+            until,
+        }) => begin(sim, action, target, until, sink),
+        Some(Command::Fight(fight)) => combat::apply(sim, &fight, sink),
+        Some(Command::Rare(rare)) => rarity::apply(sim, &rare, sink),
+        _ => Err(Refusal::Rule(REFUSED_NOTHING_DUE)),
+    };
+    let Err(why) = begun else {
+        return Ok(());
+    };
+    if !last {
+        return Err(why);
+    }
+    match dig_on(sim, next, sink) {
+        Some(Ok(())) => Ok(()),
+        // An open vein keeps a search from going on, but not the work.
+        Some(Err(other)) if stop_of(&why) == StopReason::UntilMet => Err(other),
+        _ => Err(why),
+    }
+}
+
+/// What goes on at the rock when `was`, work there, can't: the veins it may turn
+/// to, which go back to it (a search's own vein, those a rock face has open);
+/// else the rock face; else any vein open there the bank has room for. None for
+/// work elsewhere.
+fn dig_on(sim: &mut Sim, was: &Activity, sink: &mut dyn Sink) -> Option<Result<(), Refusal>> {
+    let action = was.action()?;
+    let face = veins::face(&sim.content, action)?;
+    if turn(sim, (action, Until::Due), sink) {
+        sim.world.wait(vec![was.clone()]);
+        return Some(Ok(()));
+    }
+    let begun = begin(sim, face, None, Until::Forever, sink);
+    if begun.is_err() && action != face && turn(sim, (face, Until::Forever), sink) {
+        return Some(Ok(()));
+    }
+    Some(begun)
+}
+
+/// Mines `until` then the first vein that work of `action` may turn to and the
+/// bank has room for: with none for the hardest ore, an easier one may have
+/// some. Says whether there is one.
+fn turn(sim: &mut Sim, (action, until): (ActionId, Until), sink: &mut dyn Sink) -> bool {
+    for vein in veins::turn_to(sim, action) {
+        match begin(sim, vein, None, until, sink) {
+            Ok(()) => {
+                veins::passed(&mut sim.world, vein, true, sink);
+                return true;
+            }
+            Err(Refusal::BankFull) => veins::passed(&mut sim.world, vein, false, sink),
+            Err(_) => {}
+        }
+    }
+    false
 }
 
 /// Why work stops when its next attempt can't run.
@@ -811,15 +920,9 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     }
     let (target, until) = (work.target, work.until);
     let rare = work.rare.clone();
-    // A vein found is mined, then this goes on. With no room for the hardest
-    // ore, an easier one may have some.
-    for vein in veins::turn_to(sim, was.action) {
-        let begun = begin(sim, vein, None, Until::Due, sink);
-        match begun {
-            Ok(()) => return veins::passed(&mut sim.world, vein, true, sink),
-            Err(Refusal::BankFull) => veins::passed(&mut sim.world, vein, false, sink),
-            Err(_) => {}
-        }
+    // A vein found is mined, then this goes on.
+    if turn(sim, (was.action, Until::Due), sink) {
+        return;
     }
     let content = Arc::clone(&sim.content);
     let clothes = wardrobe::worn(&content, &sim.world, content.actions.get(was.action));

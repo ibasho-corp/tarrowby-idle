@@ -10,7 +10,8 @@ use game::pages::{Place, tabs};
 use game::shell::scroll::{self, Bar, Part};
 use game::shell::{Shell, guide};
 use game::skin::widget;
-use game::view::PageView;
+use game::text::Text;
+use game::view::{HoverRef, PageView};
 
 use crate::{H, click_hit, hit_px, in_the_world};
 
@@ -192,6 +193,27 @@ fn the_hint_row_says_what_each_filter_does_and_why_a_row_is_dim() {
     let row = u32::from(view.first) + u32::try_from(at).unwrap();
     let why = hint(&mut h, widget::RECIPE, row);
     assert!(why.starts_with(&view.recipes[at].note), "{why}");
+}
+
+#[test]
+fn the_hint_row_says_what_the_two_buttons_over_the_corpses_do() {
+    let h = in_the_world();
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let hint = |item| {
+        let mut view = shell(&h).view().clone();
+        view.page = PageView::Workbench(WorkbenchView {
+            butcher: Some(game::pages::workbench::ButcherView::default()),
+            ..WorkbenchView::default()
+        });
+        view.hover = Some(HoverRef {
+            widget: widget::BUTTON.0,
+            item,
+        });
+        game::shell::hint::of(&view, &Text::of(&ctx))
+    };
+    assert_eq!(hint(item::BUTCHER_ALL), "Click to butcher every corpse");
+    let between = "Click to choose if you butcher between fights";
+    assert_eq!(hint(item::BUTCHER), between);
 }
 
 #[test]

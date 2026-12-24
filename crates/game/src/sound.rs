@@ -534,7 +534,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Swung { .. } | CombatEvent::Shot { .. } => phrase::MISS,
             CombatEvent::Struck { .. } => phrase::MISS_FOE,
             CombatEvent::Killed { .. } => phrase::FELLED,
-            CombatEvent::Fled | CombatEvent::NoArrows => phrase::STOP,
+            CombatEvent::Fled | CombatEvent::NoArrows { .. } => phrase::STOP,
             CombatEvent::Died { .. } => phrase::DIED,
             CombatEvent::BeastOpened { .. } => phrase::LEVEL,
             // A bounty's coins are heard, and a rest's foe is seen.

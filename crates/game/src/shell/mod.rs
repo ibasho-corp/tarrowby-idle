@@ -163,6 +163,7 @@ impl Shell {
     /// Notes how a save went. One that failed is told of until one works;
     /// one another window's game stands in place of stops the play here.
     pub fn saved(&mut self, result: Result<Wrote, StorageError>) {
+        self.session.written(&result);
         self.ui.elsewhere |= matches!(result, Ok(Wrote::Taken));
         self.save_failed = result.err();
     }

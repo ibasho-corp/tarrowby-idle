@@ -31,6 +31,13 @@ pub enum BodyCmd {
         /// The stack.
         food: StackKey,
     },
+    /// Eats one of the units of a stack that `pick` takes first.
+    EatOf {
+        /// The stack.
+        food: StackKey,
+        /// Which of its units.
+        pick: Pick,
+    },
     /// Lets the character eat an item by itself when it has no meal, or
     /// stops it.
     AutoEat {
@@ -283,8 +290,8 @@ pub(crate) const fn busy(world: &World) -> bool {
     matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
 }
 
-/// Eats one of the stack of `key`: it is the meal now.
-fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal> {
+/// Eats one of the stack of `key`, as `pick` says: it is the meal now.
+fn eat(sim: &mut Sim, key: StackKey, pick: Pick, sink: &mut dyn Sink) -> Result<(), Refusal> {
     if key.item.0 >= sim.content.items.len() {
         return Err(Refusal::Unknown);
     }
@@ -292,12 +299,12 @@ fn eat(sim: &mut Sim, key: StackKey, sink: &mut dyn Sink) -> Result<(), Refusal>
         return Err(Refusal::Unknown);
     };
     let world = &mut sim.world;
-    if world.bank.count(key) == 0 {
+    if world.bank.stack(key).is_none_or(|s| s.count_of(pick) == 0) {
         return Err(Refusal::NoInputs(key.item));
     }
     let (_, lasts) = rarity::gives::meal(&sim.content, key.rarity);
     let lasts = lasts.map_or(food.lasts, Steps::clamp_u32);
-    let ql = world.bank.take(key, 1);
+    let ql = world.bank.take_as(key, 1, pick).ql();
     world.body.meal = Some(Meal {
         item: key.item,
         ql,
@@ -351,7 +358,7 @@ pub(crate) fn top_up(sim: &mut Sim, sink: &mut dyn Sink) {
     }
     if let Some(key) = next_food(sim) {
         // Held and food: never refused.
-        let _ = eat(sim, key, sink);
+        let _ = eat(sim, key, Pick::Best, sink);
     }
 }
 
@@ -466,7 +473,8 @@ pub(crate) fn wound(content: &Content, world: &mut World, by: Ql) {
 /// Applies `cmd`.
 pub(crate) fn apply(sim: &mut Sim, cmd: &BodyCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
-        BodyCmd::Eat { food } => eat(sim, food, sink),
+        BodyCmd::Eat { food } => eat(sim, food, Pick::Best, sink),
+        BodyCmd::EatOf { food, pick } => eat(sim, food, pick, sink),
         BodyCmd::AutoEat { item, on } => {
             let content = &sim.content;
             if item.0 >= content.items.len() || content.items.get(item).food.is_none() {

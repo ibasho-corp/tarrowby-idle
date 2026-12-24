@@ -45,7 +45,7 @@ use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
 use crate::hunt::{self, Lair};
-use crate::ids::{AreaId, CreatureId, PrefixId, SkillId};
+use crate::ids::{AreaId, CreatureId, ItemId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
 use crate::medicine::{self, Moment};
@@ -236,8 +236,11 @@ pub enum CombatEvent {
         /// The wounds it dealt.
         damage: Ql,
     },
-    /// The last arrow is gone.
-    NoArrows,
+    /// The last arrow is gone: it was one of these.
+    NoArrows {
+        /// The arrow.
+        item: ItemId,
+    },
     /// The foe swung.
     Struck {
         /// Whether it hit.
@@ -750,7 +753,7 @@ fn engage(
     // What was under way before had its own luck.
     rarity::take_lucky(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
-    sim.world.back = Activity::Idle;
+    sim.world.wait(Vec::new());
     medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
     body::top_up(sim, sink);
     Ok(())
@@ -919,6 +922,9 @@ pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
     };
     let content = Arc::clone(&sim.content);
     if wounded(&content, &mut sim.world, &mut fight, wounds) {
+        // It may have died before it was near: no arrow flies at the next one
+        // until that comes.
+        fight.volley = None;
         kill(sim, &mut fight, sink);
     }
     sim.world.activity = Activity::Fighting(fight);

@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use rules::combat::volley;
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::improve::ImproveDef;
@@ -316,7 +317,7 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
 }
 
 /// Whether the character uses `id`: the best tool of its kind, what is in its
-/// hands, or a thing that counts at home.
+/// hands, the bow its fights open with, or a thing that counts at home.
 fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     let (content, world) = (&sim.content, &sim.world);
     let def = content.items.get(item);
@@ -326,11 +327,19 @@ fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     {
         return true;
     }
+    // Not always the best one to hunt with: a fight's does the most damage.
+    let bow = volley::bow(content, world).filter(|_| !world.settings.no_bow);
+    if bow.is_some_and(|b| b.id == id) {
+        return true;
+    }
     let tool = def.tool.as_ref();
     let best = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
     let hands = [gear::weapon, gear::shield].map(|of| of(content, world));
     let mut used = hands.into_iter().chain([best]).flatten();
-    used.any(|(held, _)| held == id) || world.equipped.values().any(|&worn| worn == id)
+    used.any(|(held, _)| held == id)
+        || world.equipped.values().any(|&worn| worn == id)
+        // Or the work clothes some work is done in.
+        || rules::wardrobe::in_use(content, world, id)
 }
 
 /// What `trades` work on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
@@ -392,12 +401,13 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds for `pick`, and the quality of all
+/// How many units of `tag` the bank holds unlocked for `pick`, and the quality of all
 /// of them, summed.
 fn stock(sim: &Sim, tag: TagId, pick: Pick) -> (u64, u64) {
     let items = sim.content.items_with_tag.get(&tag);
     let items = items.into_iter().flatten();
     let stacks = items.flat_map(|&i| sim.world.bank.stacks_of(i));
+    let stacks = stacks.filter(|(_, stack)| !stack.locked);
     stacks.fold((0, 0), |(count, sum), (_, stack)| {
         (count + stack.count_of(pick), sum + stack.ql_sum)
     })

@@ -10,6 +10,7 @@ mod combat;
 mod cookbook;
 mod finds;
 mod gear;
+mod going_on;
 mod homestead;
 mod kitchen;
 mod look;
