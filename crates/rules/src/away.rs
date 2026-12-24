@@ -114,9 +114,6 @@ pub struct AwayReport {
     /// How often the character stepped back to heal.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
-    /// Bounties paid.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub bounties: u32,
     /// What was left behind for want of room, and how many.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_behind: BTreeMap<ItemId, u64>,
@@ -226,9 +223,6 @@ impl Sink for AwayReport {
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
             Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
-            Event::Combat(CombatEvent::BountyPaid { .. }) => {
-                self.bounties = self.bounties.saturating_add(1);
-            }
             Event::LeftBehind { item, count } => {
                 let n = self.left_behind.entry(item).or_default();
                 *n = n.saturating_add(count);
@@ -401,7 +395,6 @@ impl AwayReport {
         self.cant_restore.extend(next.cant_restore);
         for (count, more) in [
             (&mut self.rests, next.rests),
-            (&mut self.bounties, next.bounties),
             (&mut self.trail_steps, next.trail_steps),
         ] {
             *count = count.saturating_add(more);

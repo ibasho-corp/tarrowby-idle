@@ -395,8 +395,9 @@ pub fn with_kitchen() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("kitchen.ron", KITCHEN)])
 }
 
-/// A file beside [`TINY`]: a second place with corpses to butcher, bounties
-/// and a great beast (tickets 0330 and 0331).
+/// A file beside [`TINY`]: a second place with corpses to butcher and a
+/// great beast (tickets 0330 and 0331). The hare has a price as the private
+/// files still write it, which does nothing.
 pub const HUNT: &str = r#"(
     pages: [(id: "block", group: "gathering", layout: Workbench, hosts: ["butchering"],
              icon: "page_block", sort: 30, tabs: [(id: "corpses", skills: ["butchering"])])],
@@ -438,9 +439,9 @@ pub const HUNT: &str = r#"(
          kind: Bite, loot: "hare", respawn: "3s", bounty: "3c", icon: "hare"),
         (id: "boar", wounds_max: "30", attack: "10", defense: "5", swing: "2.6s",
          damage: ("1", "3"), kind: Pierce, more: {Slash: "25%"}, loot: "boar", respawn: "4s",
-         prefixes: ["alpha"], bounty: "7c", icon: "boar"),
+         prefixes: ["alpha"], icon: "boar"),
         (id: "old_boar", wounds_max: "650", attack: "30", defense: "5", swing: "2.6s",
-         damage: ("1", "4"), kind: Pierce, loot: "old_boar", respawn: "4s", icon: "old_boar",
+         damage: ("1", "4"), kind: Pierce, loot: "old_boar", respawn: "4s", prize: "5s", icon: "old_boar",
          mods: [(target: Damage, op: Pct("2%"))]),
     ],
     areas: [(id: "wood", requires: [Skill("fighting", "2")], foes: [("hare", 3), ("boar", 2)],

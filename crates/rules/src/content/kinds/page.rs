@@ -60,8 +60,8 @@ pub enum PageLayout {
     Treasure,
     /// What the character wears and holds.
     Gear,
-    /// Bounties and great beasts (a tab of the combat page).
-    Bounties,
+    /// Great beasts (a tab of the combat page).
+    Beasts,
     /// What goes on by itself in a station's rooms: pits and jars.
     Loads,
     /// The medicine bag.

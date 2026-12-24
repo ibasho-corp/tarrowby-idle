@@ -12,9 +12,9 @@ use game::fmt::Fmt;
 use game::pages::character::{self, CharacterBody};
 use game::pages::combat::{self, LootLine, Threat};
 use game::pages::settings::VolumePart;
-use game::pages::{settings, sheet};
+use game::pages::{hunt, settings, sheet};
 use game::shell::Shell;
-use game::shell::intent::PageRef;
+use game::shell::intent::{Intent, PageRef};
 use game::shell::state::UiState;
 use game::skin::widget;
 use game::text::Text;
@@ -32,8 +32,10 @@ use rules::{Command, Content, Event, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 use shuyi::platform::ChosenFile;
-use shuyi::prelude::SystemEvent;
 use shuyi::prelude::test::Harness;
+use shuyi::prelude::{Rect, SystemEvent};
+use shuyi::ui::frame::Hit;
+use shuyi::ui::input::PointerInput;
 use shuyi::ui::platform_facts::{FilePicker, PlatformFacts, StoragePlace};
 
 use crate::in_the_world as shell;
@@ -156,6 +158,49 @@ fn golden(name: &str, view: &impl Serialize) {
         )
     });
     assert_eq!(text, want.replace("\r\n", "\n"), "{name}");
+}
+
+/// The great beast's strap says what is in the way, then lets a click fight
+/// it, and once it is fought there is nothing left to click.
+#[test]
+fn a_great_beast_can_be_fought_once_it_shows_itself() {
+    let ctx = ctx();
+    let fmt = Fmt::of(&ctx);
+    let mut sim = Sim::new(rules::content::fixtures::with_hunt(), 7);
+    sim.world.skills.fill(rules::Pts::points(20));
+    let content = Arc::clone(&sim.content);
+    let text = Text::over(&ctx, &content.text);
+    let build = |sim: &Sim| hunt::build(sim, &on_tab("combat", 1), &text, &fmt);
+    let click = |view: &hunt::BeastsView| {
+        let mut pointer = PointerInput::at(0, 0);
+        let place = Rect::new(0, 0, 1, 1);
+        pointer.clicked = Some(Hit::new(place, widget::CREATURE, 0));
+        hunt::input(view, &pointer)
+    };
+    let view = build(&sim);
+    let beast = &view.beasts[0];
+    assert_eq!((view.beasts.len(), beast.id.as_str()), (1, "old_boar"));
+    assert_eq!(beast.note, "0 of 5 kills here");
+    assert_eq!(beast.prize, 500);
+    assert!(!beast.known && !beast.fight.enabled);
+    assert_eq!(click(&view), []);
+
+    let hare = content.creatures.names.get("hare").expect("a hare");
+    sim.world.records.kills.insert(hare, 5);
+    let view = build(&sim);
+    assert!(view.beasts[0].known && view.beasts[0].fight.enabled);
+    let [Intent::Run(command)] = &click(&view)[..] else {
+        panic!("no command");
+    };
+    sim.apply_to(command, &mut rules::event::Discard)
+        .unwrap_or_else(|e| panic!("refused: {e:?}"));
+    let view = build(&sim);
+    assert!(!view.beasts[0].fight.enabled, "it is fought already");
+    assert_eq!(click(&view), []);
+    // The other content has none.
+    let bare = fresh();
+    let view = hunt::build(&bare, &on_tab("combat", 1), &text, &fmt);
+    assert!(view.beasts.is_empty() && !view.about.is_empty());
 }
 
 #[test]
