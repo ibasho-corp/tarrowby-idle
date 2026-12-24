@@ -147,3 +147,23 @@ fn a_dragon_beaten_leads_what_a_time_away_found() {
     let lines = hunt::told(&report, &sim, &text);
     assert_eq!(lines, ["Cinder Dragon moved on."]);
 }
+
+/// A minute away is told by toasts, but not one in which a great beast fell.
+#[test]
+fn a_dragon_beaten_in_a_minute_away_has_the_report() {
+    let mut h = in_the_world();
+    let Some(beast) = at_its_last(sim(&mut h)) else {
+        return;
+    };
+    run(sim(&mut h), &Command::Away { seconds: 60 });
+    h.steps(10);
+    assert_eq!(sim(&mut h).world.hunt.beasts[&beast].beaten, 1);
+    let shell = h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"));
+    let modal = shell.view().modal.as_ref().map(|m| &m.body);
+    let Some(ModalBody::Away(away)) = modal else {
+        panic!("no report: {modal:?}")
+    };
+    let found = away.sections.iter().find(|s| s.id == "found");
+    let found = found.unwrap_or_else(|| panic!("{away:?}"));
+    assert_eq!(found.rows[0].name, "Cinder Dragon");
+}
