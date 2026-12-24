@@ -8,7 +8,7 @@
 //! ```text
 //! eff     = the bow's skill, helped as a swing's is
 //! damage  = span(d[1], bow + arrow) x ql_damage(bow) x Might x the meal
-//!           x (1 - the foe's armour against Pierce) x crit
+//!           x (1 - the foe's armour against Pierce) x a rare bow's tier x crit
 //! arrow   = found again when d[3] hits 60%, else used up
 //! ```
 //!
@@ -21,6 +21,7 @@ use shuyi_core::timer::Countdown;
 
 use super::swing::{self, Swing};
 use super::{CombatEvent, Fight, Foe};
+use crate::body;
 use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
 use crate::content::kinds::item::ShootsDef;
@@ -28,6 +29,7 @@ use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::InstanceId;
 use crate::luck::{SWING_DRAWS, draws, ppb_hit};
+use crate::rarity;
 use crate::save::dto::TimerDto;
 use crate::state::{Rarity, Stack, StackKey, World};
 use crate::units::{Chance, Ql};
@@ -53,6 +55,8 @@ pub struct Bow<'a> {
     pub id: InstanceId,
     /// Its quality.
     pub ql: Ql,
+    /// Its rarity.
+    pub rarity: Rarity,
     /// How it shoots.
     pub shoots: &'a ShootsDef,
 }
@@ -67,6 +71,7 @@ pub fn bow<'a>(content: &'a Content, world: &World) -> Option<Bow<'a>> {
         Some(Bow {
             id: *id,
             ql: i.ql,
+            rarity: i.rarity,
             shoots,
         })
     });
@@ -79,12 +84,14 @@ pub fn bow<'a>(content: &'a Content, world: &World) -> Option<Bow<'a>> {
     })
 }
 
-/// What `bow` does in the time, to tell the best.
+/// What `bow` does in the time, with what its tier adds, to tell the best.
 fn does(content: &Content, bow: &Bow<'_>) -> u64 {
     let (low, high) = bow.shoots.damage;
     let by_ql = content.tuning.combat.ql_damage.at(i64::from(bow.ql.0));
     let both = u64::from(low.0) + u64::from(high.0);
-    by_ql.apply(both) * 1_000 / u64::from(bow.shoots.draw.unwrap_or(1).max(1))
+    let rare = body::more(rarity::gives::weapon(content, bow.rarity));
+    let does = rare.apply(by_ql.apply(both) * 1_000);
+    does / u64::from(bow.shoots.draw.unwrap_or(1).max(1))
 }
 
 /// Whether a fight may use the stack `s` of `key`: not locked, no rare find.
