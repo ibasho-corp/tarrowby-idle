@@ -155,7 +155,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
 | `farm/{mod,jobs,save}.rs` | plots, `FarmCmd`; the jobs of a round; the save; `HOOKS` | T21 |
-| `ranch.rs` | pens, animals, traits, breeding; `RanchCmd`; `HOOKS` | T22, T45 |
+| `ranch/` | pens, animals, breeding, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
 | `kitchen.rs` | recipe discovery, cookbook, talents; `KitchenCmd` | T44 |
 | `settings.rs` | `SettingCmd` (toggles the rules read) | 0204 |
@@ -1125,9 +1125,16 @@ takes are as before; a block awards the shield's skill `block_gain`.
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.
 
-Farm plots, the ranch, tracks, pets, tales, the medicine bag, great beasts, veins, ghosts,
+Farm plots, tracks, pets, tales, the medicine bag, great beasts, veins, ghosts,
 roads and the shelf are stubs with a file, a place in the world and a clock where they need one. Each
 runs beside the main activity in the one loop.
+
+**The ranch** (`ranch/`) keeps no clock for what fills up: a pen has the moment it was last settled, its
+trough and each store as they were then, and `herd` works out what they are now from `world.now`. The sums
+are of whole steps, so settling at any moment, or at none, comes to the same. Its clocks are the next birth
+or arrival with room for it, and the strike of the beast beside the character, which runs while a foe
+stands. Its luck is a stream of its own, made at the first draw. An action's `herd` says which animals it
+needs, what it brings in and which it looks after; the rounds are an errand (`Until::Due`).
 
 **The grove** (`grove.rs`) has no clock: a tree's age is `world.now` less when it was planted, so live,
 away and any split of the time are one world. A wood is a `Grow` row, never started; the round is a
@@ -1725,7 +1732,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
-| Ranch | Husbandry | Pens | livestock, milking, taming | M2 |
+| Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |
 | Combat | Combat | Combat | fighting + modes, weaponless, shield bashing | M1 (one area) |
 | Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
 | Archery | Combat | Cards | archery | M2 |

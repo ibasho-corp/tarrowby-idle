@@ -36,11 +36,12 @@ use crate::command::Holding;
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
 use crate::ids::{
-    ActionId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId, SkillId,
-    SlotId, TagId,
+    ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
+    SkillId, SlotId, TagId,
 };
 use crate::luck::Rngs;
 use crate::projects::{self, Projects, ProjectsDto};
+use crate::ranch::{self, Ranch, RanchDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
@@ -328,6 +329,9 @@ pub struct WorldDto {
     /// Plots and what grows on them (ticket 0350).
     #[serde(default, skip_serializing_if = "is_default")]
     pub farm: farm::FarmDto,
+    /// The ranch (ticket 0355).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ranch: RanchDto,
     /// What was done, counted (ticket 0309).
     #[serde(default, skip_serializing_if = "is_default")]
     pub records: RecordsDto,
@@ -521,6 +525,9 @@ pub struct ReportDto {
     pub ran_out: BTreeMap<String, u64>,
     /// Kills, by creature id.
     pub kills: BTreeMap<String, u32>,
+    /// The animals that came, by their numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animals: Vec<u32>,
     /// Deaths.
     pub deaths: u32,
     /// How often the character stepped back.
@@ -941,6 +948,7 @@ impl WorldDto {
                 veins::adopt(&mut self.veins, kind, id, text)
                     || projects::adopt(&mut self.projects, kind, id, text)
                     || hunt::adopt(&mut self.hunt, kind, id, text)
+                    || ranch::adopt(&mut self.ranch, kind, id, text)
             }
         }
     }
@@ -1032,6 +1040,7 @@ impl SavePart for World {
                 .collect(),
             projects: self.projects.to_dto(content),
             farm: self.farm.to_dto(content),
+            ranch: self.ranch.to_dto(content),
             records: self.records.to_dto(content),
             pets: self.pets.to_dto(content),
             tales: self.tales.to_dto(content),
@@ -1132,6 +1141,7 @@ impl SavePart for World {
         }
         world.projects = Projects::from_dto(dto.projects, load);
         world.farm = farm::Farm::from_dto(dto.farm, load);
+        world.ranch = Ranch::from_dto(dto.ranch, load);
         world.records = Records::from_dto(dto.records, load);
         world.pets = pets::Pets::from_dto(dto.pets, load);
         world.tales = tales::Tales::from_dto(dto.tales, load);
@@ -1737,15 +1747,14 @@ impl SavePart for AwayReport {
         };
         let project = |p: &ProjectId| content.projects.names.name(*p).to_owned();
         let action = |a: ActionId| content.actions.names.name(a).to_owned();
+        let foe = |c: CreatureId| content.creatures.names.name(c).to_owned();
         ReportDto {
             credited: self.credited.0,
             beyond_cap: self.beyond_cap.0,
             rested_gained: self.rested_gained.0,
             activity_at_start: self.activity_at_start.map(action),
             fighting_at_start: self.fighting_at_start,
-            foe_at_start: self
-                .foe_at_start
-                .map(|c| content.creatures.names.name(c).to_owned()),
+            foe_at_start: self.foe_at_start.map(foe),
             learned: self.learned.map(action),
             stopped: self
                 .stopped
@@ -1792,12 +1801,9 @@ impl SavePart for AwayReport {
                 .map(|(&i, at)| (item(i), at.0))
                 .collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
+            animals: self.animals.iter().map(|id| id.0).collect(),
             meal_over: self.meal_over.map(|at| at.0),
-            kills: self
-                .kills
-                .iter()
-                .map(|(c, n)| (content.creatures.names.name(*c).to_owned(), *n))
-                .collect(),
+            kills: self.kills.iter().map(|(&c, n)| (foe(c), *n)).collect(),
             deaths: self.deaths,
             rests: self.rests,
             left_behind: self
@@ -1895,6 +1901,7 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
+        report.animals = dto.animals.into_iter().map(AnimalId).collect();
         report.veins = known(dto.veins, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
@@ -1905,8 +1912,7 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
-        let built = dto.built.iter().filter_map(|p| load.project(p));
-        report.built = built.collect();
+        report.built = dto.built.iter().filter_map(|p| load.project(p)).collect();
         report.loads = known(dto.loads, |name| load.project(name));
         let went_out = dto.went_out.iter().filter_map(|p| load.project(p));
         report.went_out = went_out.collect();

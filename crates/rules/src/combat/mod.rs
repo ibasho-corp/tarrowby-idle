@@ -40,6 +40,7 @@ use crate::buffs;
 use crate::butchery;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
+use crate::content::kinds::creature::DmgKind;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
@@ -791,6 +792,24 @@ pub(crate) fn elapse(fight: &mut Fight, n: u32) {
             fight.between.advance(n);
         }
     }
+}
+
+/// The foe standing, if the character fights one now.
+#[must_use]
+pub fn foe(world: &World) -> Option<&Foe> {
+    match &world.activity {
+        Activity::Fighting(fight) => fight.foe.as_ref(),
+        _ => None,
+    }
+}
+
+/// The defense of `foe`, its prefix's part in it, and the share its armour
+/// takes off a blow of `kind`.
+#[must_use]
+pub fn guard_of(content: &Content, foe: &Foe, kind: DmgKind) -> (Pts, Mult) {
+    let creature = content.creatures.get(foe.creature);
+    let armour = creature.armour.get(&kind).copied();
+    (swing::defense(content, foe), armour.unwrap_or(Mult::ZERO))
 }
 
 /// How a firing left the fight.

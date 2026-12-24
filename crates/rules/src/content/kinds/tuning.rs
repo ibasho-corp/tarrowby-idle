@@ -10,7 +10,7 @@ use crate::content::cx::{Cx, Origin};
 use crate::farm::{FarmTuning, RawFarm};
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
 use crate::medicine::{MedicineTuning, RawMedicine};
-use crate::ranch::RanchTuning;
+use crate::ranch::{RanchTuning, RawRanch};
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
 use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Scaled, Steps};
@@ -285,7 +285,7 @@ pub enum RawTuning {
     /// The farm part.
     Farm(Box<RawFarm>),
     /// The ranch part.
-    Ranch(RanchTuning),
+    Ranch(Box<RawRanch>),
     /// The start part.
     Start(RawStart),
     /// The part of fires.

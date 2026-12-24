@@ -39,6 +39,7 @@ use crate::kitchen;
 use crate::loot::{self, Drop};
 use crate::luck::{WORK_DRAWS, draws, ppb_hit, span};
 use crate::projects;
+use crate::ranch;
 use crate::rarity::{self, How, Picked, RareCmd, pass};
 use crate::records;
 use crate::refusal::Refusal;
@@ -662,6 +663,10 @@ pub(crate) fn once(
         caskets::worked(sim, action, length, sink);
     }
     let world = &mut sim.world;
+    if success && def.herd.is_some() {
+        let ql = ranch::work::quality_of(&plan, d[1]);
+        ranch::work::done(&content, world, def, ql, sink);
+    }
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
     if lucky && !gave {

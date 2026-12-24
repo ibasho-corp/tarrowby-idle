@@ -300,6 +300,9 @@ fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
         "creature" creatures;
         "area" areas;
         "project" projects;
+        "species" species;
+        "trait" traits;
+        "trait" traits ".about";
         "casket" caskets;
     }
 }

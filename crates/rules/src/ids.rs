@@ -15,7 +15,7 @@ macro_rules! dense_id {
         $(
             $(#[$doc])*
             #[derive(
-                Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+                Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
             )]
             #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
             #[serde(transparent)]
@@ -75,6 +75,8 @@ dense_id! {
     CropId,
     /// An animal species.
     SpeciesId,
+    /// A trait of animals.
+    TraitId,
     /// A cooking recipe.
     RecipeId,
     /// An enchant.
@@ -93,6 +95,14 @@ dense_id! {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct InstanceId(pub u32);
+
+/// An animal of the ranch, numbered from the ranch's `next`, never used twice.
+#[derive(
+    Default, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(transparent)]
+pub struct AnimalId(pub u32);
 
 /// The most rows one kind may have: a dense id is a `u16`.
 pub const MAX_ROWS: usize = u16::MAX as usize;

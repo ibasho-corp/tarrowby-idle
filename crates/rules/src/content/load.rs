@@ -14,10 +14,10 @@ use super::ContentFile;
 use super::cx::{AllNames, Cx, Origin, Row, Source};
 use super::expand::{MatInfo, Mats, Template, expand_rows, fill, is_template};
 use super::kinds::{
-    action::RawAction, area::RawArea, casket::RawCasket, char::RawChar, creature::RawCreature,
-    creature::RawPrefix, crop::RawCrop, improve::RawImprove, item::RawItem, loot::RawLoot,
-    material::RawMaterial, page::RawGroup, page::RawPage, project::RawProject, shop::RawShop,
-    skill::RawSkill, track::RawTrack, tuning::RawTuning,
+    action::RawAction, animal::RawSpecies, animal::RawTrait, area::RawArea, casket::RawCasket,
+    char::RawChar, creature::RawCreature, creature::RawPrefix, crop::RawCrop, improve::RawImprove,
+    item::RawItem, loot::RawLoot, material::RawMaterial, page::RawGroup, page::RawPage,
+    project::RawProject, shop::RawShop, skill::RawSkill, track::RawTrack, tuning::RawTuning,
 };
 use super::pack::{Pack, RawGone, RawRename};
 use super::scan::row_lines;
@@ -122,6 +122,8 @@ row_kinds! {
     projects: RawProject, "project";
     tracks: RawTrack, "track";
     crops: RawCrop, "crop";
+    species: RawSpecies, "species";
+    traits: RawTrait, "trait";
     caskets: RawCasket, "casket";
 }
 

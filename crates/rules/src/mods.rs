@@ -18,7 +18,7 @@
 //! | `Gain(All)`, a share | `body::gain_mults` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
-//! | `Growth` | [`faster_growth`], when something is sown |
+//! | `Growth` | [`faster_growth`]: a crop as it is sown, the ranch's young |
 //! | `Healing` | `body::heal_every` |
 //! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
@@ -33,7 +33,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{fires, gear, home, hunt, medicine, projects, wardrobe};
+use crate::{fires, gear, home, hunt, medicine, projects, ranch, wardrobe};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -263,6 +263,7 @@ pub fn lasting<'a>(
     projects::mods(content, world)
         .chain(home::mods(content, world))
         .chain(gear::worn_mods(content, world))
+        .chain(ranch::beside::mods(content, world))
         .chain(hunt::mods(content, world))
         .chain(medicine::mods(content, world))
 }

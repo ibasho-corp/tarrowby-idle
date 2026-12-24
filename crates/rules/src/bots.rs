@@ -73,6 +73,7 @@ use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::medicine::{self, MedicineEvent};
 use crate::projects::{self, ProjectCmd, ProjectEvent};
+use crate::ranch;
 use crate::rarity::{self, How};
 use crate::refusal::Refusal;
 use crate::settings::SettingCmd;
@@ -312,7 +313,7 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
     let locked = content
         .actions
         .iter()
-        .filter(|&(a, d)| runs(d.kind) && !d.hidden && !sim.unlocked(a))
+        .filter(|&(a, d)| runs(d) && !d.hidden && !sim.unlocked(a))
         .map(|(a, _)| a)
         .collect();
     let mut log = Log {
@@ -355,10 +356,11 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
     bot.log.report
 }
 
-/// Whether the rules run actions of `kind` yet.
-fn runs(kind: ActionKind) -> bool {
-    matches!(
-        kind,
+/// Whether the rules run `def` yet, as work to go on with.
+fn runs(def: &ActionDef) -> bool {
+    let herd = def.herd.as_ref().is_some_and(|h| !h.rounds);
+    herd || matches!(
+        def.kind,
         ActionKind::Gather
             | ActionKind::Make
             | ActionKind::Build
@@ -370,7 +372,7 @@ fn runs(kind: ActionKind) -> bool {
 
 /// Whether the rules run `def` yet and it makes `item`.
 fn gives(content: &Content, def: &ActionDef, item: ItemId) -> bool {
-    runs(def.kind) && def.gives(content).any(|i| i == item)
+    runs(def) && def.gives(content).any(|i| i == item)
 }
 
 /// The sink: turns events into marks, on both clocks.
@@ -813,6 +815,7 @@ impl Bot {
                     .then(|| self.upkeep(job))
                     .flatten()
             })
+            .or_else(|| self.ranch(job))
             .or_else(|| match self.style {
                 Style::Focused(skill) => self.train(skill, job, 0),
                 Style::Fighter => self.fight(),
@@ -972,6 +975,38 @@ impl Bot {
         self.run(action, u64::MAX, job, 0)
     }
 
+    /// What a keeper of animals does between jobs, and for one who lives by
+    /// them, one job in three, the materials of the next pen. No round is started to leave on: it
+    /// is over in a minute.
+    fn ranch(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let page = |skill: SkillId| content.skills.get(skill).page;
+        let ranch = &content.tuning.ranch;
+        let lives = match self.style {
+            Style::Focused(skill) => page(skill).is_some() && page(skill) == page(ranch.skill),
+            Style::Casual => false,
+            Style::Chain | Style::Fighter => return None,
+        };
+        if ranch.pens.is_empty() || !(lives || self.style == Style::Casual) {
+            return None;
+        }
+        let leaving = job.batch == u64::MAX;
+        let chore = ranch::bot::chore(&self.sim);
+        let chore = chore.filter(|c| !(leaving && matches!(c, Command::Start { .. })));
+        chore.or_else(|| {
+            // The page is open once its first work is.
+            let work = content.actions_of_skill.get(&ranch.skill)?;
+            let shown = work.iter().any(|&a| self.sim.unlocked(a));
+            let turn = lives && shown && self.jobs.is_multiple_of(3);
+            let cost = ranch::next_pen(content, &self.sim.world).filter(|_| turn)?;
+            let open = self.sim.world.skill(ranch.skill) >= cost.level;
+            let held = ranch::building(content, &self.sim.world, cost);
+            let lacks = held.into_iter().find(|(_, need, have)| have < need);
+            let (item, need, _) = lacks.filter(|_| open && !leaving)?;
+            self.get(item, need, job, 1)
+        })
+    }
+
     /// Room in the bank: sells all but the best two of each item that
     /// doesn't stack, besides what is in use; short of slots, buys some or sells the biggest stack.
     fn tidy(&self) -> Option<Command> {
@@ -1085,7 +1120,7 @@ impl Bot {
         let mut kinds: Vec<ToolKind> = content
             .actions
             .iter()
-            .filter(|(a, d)| runs(d.kind) && self.sim.unlocked(*a))
+            .filter(|(a, d)| runs(d) && self.sim.unlocked(*a))
             .filter_map(|(_, d)| d.tool.as_ref().filter(|t| self.worth(t)).map(|t| t.kind))
             .collect();
         kinds.sort_unstable();
@@ -1200,7 +1235,7 @@ impl Bot {
         let made = content
             .actions
             .iter()
-            .filter(|(_, d)| runs(d.kind) && d.outputs.iter().any(|o| is_kind(o.item)))
+            .filter(|(_, d)| runs(d) && d.outputs.iter().any(|o| is_kind(o.item)))
             .min_by_key(|&(a, d)| self.hardness(a, d));
         made.and_then(|(action, _)| self.run(action, 1, job, depth + 1))
             .or_else(|| self.buy(|give| matches!(give, Give::Item { item, .. } if is_kind(*item))))
@@ -1226,9 +1261,7 @@ impl Bot {
         }
         // Nothing of it is open: what the first of it waits for.
         let first = open.is_empty().then(|| {
-            let ways = actions
-                .iter()
-                .filter(|&&a| runs(content.actions.get(a).kind));
+            let ways = actions.iter().filter(|&&a| runs(content.actions.get(a)));
             ways.min_by_key(|&&a| (content.actions.get(a).difficulty, a))
         });
         // The best one it can run or work towards.
@@ -1277,7 +1310,7 @@ impl Bot {
         let mut goods: Vec<(u32, Pts, ActionId)> = content
             .actions
             .iter()
-            .filter(|(_, d)| runs(d.kind))
+            .filter(|(_, d)| runs(d))
             .filter_map(|(a, d)| {
                 let good = d
                     .outputs

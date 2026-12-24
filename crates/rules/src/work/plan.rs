@@ -19,6 +19,7 @@ use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::loot;
 use crate::mods::{self, Target};
 use crate::projects;
+use crate::ranch;
 use crate::rarity;
 use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
@@ -262,16 +263,14 @@ impl Sim {
             // It is loaded: a full bank lets it wait, a full station doesn't.
             missing = projects::loadable(self, action).err().into_iter().collect();
         }
-        Ok(Plan {
+        let mut plan = Plan {
             ql,
             made_per_hour_milli: {
                 // Of a full load, every unit comes out.
                 let units = projects::room_of(self, def);
                 let chance = if burns { Chance::ONE } else { plan.chance };
-                let made =
-                    made_per_hour_milli(&room, def, chance, (plan.steps, ql)).saturating_mul(units);
-                let more = mul_div(made, double.0.into(), Chance::ONE.0.into());
-                made.saturating_add(more)
+                let made = made_per_hour_milli(&room, def, chance, (plan.steps, ql));
+                twice(made.saturating_mul(units), double)
             },
             takes,
             missing,
@@ -281,7 +280,9 @@ impl Sim {
             vein,
             rare: help,
             ..plan
-        })
+        };
+        ranch::work::shape(content, world, action, &mut plan);
+        Ok(plan)
     }
 
     /// The requirements and the station `def` lacks.
@@ -714,6 +715,11 @@ pub(crate) fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) ->
     let expected = c * u128::from(gain.0) + (one - c) * u128::from(gain_fail.0);
     let per_hour = expected * HOUR / (one * u128::from(steps.max(1)));
     Pts(u32::try_from(per_hour).unwrap_or(u32::MAX))
+}
+
+/// `made`, and as much again as the chance `double` gives.
+fn twice(made: u64, double: Chance) -> u64 {
+    made.saturating_add(mul_div(made, double.0.into(), Chance::ONE.0.into()))
 }
 
 /// The outputs expected per hour, times 1,000: over every output, the

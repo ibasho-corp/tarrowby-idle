@@ -26,15 +26,15 @@ use shuyi_assets::fnv::Hasher;
 use crate::ids::{
     ActionId, AreaId, BuffId, CasketId, CharId, CreatureId, CropId, EnchantId, GroupId, ImproveId,
     ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId,
-    SlotId, SpeciesId, Table, TagId, ToolKind, TrackId,
+    SlotId, SpeciesId, Table, TagId, ToolKind, TrackId, TraitId,
 };
 use crate::units::Coins;
 use cx::{Cx, Origin, Row};
 use kinds::tuning::RawTuning;
 pub use kinds::tuning::Tuning;
 use kinds::{
-    action::ActionDef, animal::SpeciesDef, area::AreaDef, casket::CasketDef, char::CharDef,
-    creature::CreatureDef, creature::PrefixDef, crop::CropDef, improve::ImproveDef,
+    action::ActionDef, animal::SpeciesDef, animal::TraitDef, area::AreaDef, casket::CasketDef,
+    char::CharDef, creature::CreatureDef, creature::PrefixDef, crop::CropDef, improve::ImproveDef,
     item::EnchantDef, item::ItemDef, loot::LootDef, material::MaterialDef, page::GroupDef,
     page::PageDef, project::ProjectDef, recipe::RecipeDef, shop::ShopDef, skill::SkillDef,
     track::TrackDef,
@@ -127,8 +127,10 @@ pub struct Content {
     pub caskets: Table<CasketId, CasketDef>,
     /// Crops.
     pub crops: Table<CropId, CropDef>,
-    /// Animal species (their ticket fills them).
+    /// Animal species.
     pub species: Table<SpeciesId, SpeciesDef>,
+    /// Traits of animals.
+    pub traits: Table<TraitId, TraitDef>,
     /// Cooking recipes (their ticket fills them).
     pub recipes: Table<RecipeId, RecipeDef>,
     /// Enchants (their ticket fills them).
@@ -231,6 +233,8 @@ impl Content {
                 id: r.id.clone(),
             }),
             crops: table(&raws.crops, &mut cx, kinds::crop::resolve),
+            species: table(&raws.species, &mut cx, kinds::animal::resolve),
+            traits: table(&raws.traits, &mut cx, kinds::animal::resolve_trait),
             caskets: table(&raws.caskets, &mut cx, kinds::casket::resolve),
             text,
             fingerprint: fingerprint(files),
@@ -312,7 +316,9 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
             RawTuning::Farm(raw) => {
                 tuning.farm = crate::farm::resolve_tuning(raw, &row.at, cx);
             }
-            RawTuning::Ranch(t) => tuning.ranch = t.clone(),
+            RawTuning::Ranch(raw) => {
+                tuning.ranch = crate::ranch::resolve_tuning(raw, &row.at, cx);
+            }
             RawTuning::Fires(t) => tuning.fires = t.clone(),
             RawTuning::Medicine(raw) => {
                 tuning.medicine = crate::medicine::resolve_tuning(raw, &row.at, cx);

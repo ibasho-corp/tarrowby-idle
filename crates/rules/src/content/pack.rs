@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::kinds::action::RawAction;
-use super::kinds::animal::RawSpecies;
+use super::kinds::animal::{RawSpecies, RawTrait};
 use super::kinds::area::RawArea;
 use super::kinds::casket::RawCasket;
 use super::kinds::char::RawChar;
@@ -66,6 +66,8 @@ pub struct Pack {
     pub crops: Option<Vec<RawCrop>>,
     /// Animal species.
     pub species: Option<Vec<RawSpecies>>,
+    /// What animals are born with.
+    pub traits: Option<Vec<RawTrait>>,
     /// Cooking recipes.
     pub recipes: Option<Vec<RawRecipe>>,
     /// Enchants.
