@@ -58,7 +58,7 @@ three texts and a drawing; a test names any skill without them. A pet is on the
 page once its skill has work, so rows can stand before their skill does.
 
 A skill that became part of another shares that one's pet: Firemaking has one
-for charcoal too, Smithing for alloys, Tailoring for rope, Farming for the
+for charcoal too, Smithing for alloys, Cloth tailoring for rope, Farming for the
 garden, Ranching for the herd, milking and taming, and Alchemy, Healing and
 Bowcraft one each. The hours of an old save's skill go to the one it joined.
 
@@ -81,7 +81,7 @@ Cooking, Thievery), the tool skills or the arms.
 - Its **Finds** tab shows once something rare was found: every thing that came
   rare or better, the best first, with how often in each tier.
 - **Beside the work:** the pet shown stands in every page's painted place. It
-  breathes, blinks and looks round while work runs, and sleeps while nothing
+  breathes, blinks and looks around while work runs, and sleeps while nothing
   does. A click on it opens its place on the page.
 - **When one comes:** a card, "A pet has joined you", after the away report if
   there is one. Work goes on. The report and the Log have a line for it.
