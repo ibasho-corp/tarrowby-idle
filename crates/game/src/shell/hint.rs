@@ -10,6 +10,7 @@ use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::loads::LoadsView;
 use crate::pages::picks;
+use crate::pages::plots::{self, PlotsView};
 use crate::pages::roads::RoadsView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
@@ -220,29 +221,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
-        PageView::Plots(page) => {
-            if over.widget == widget::SLOT.0 {
-                return Some(text.get("hint.farm_plot"));
-            }
-            if over.widget == widget::RECIPE.0 {
-                let locked = crate::pages::plots::locked(page, over.item);
-                return Some(
-                    locked
-                        .cloned()
-                        .unwrap_or_else(|| text.get("hint.farm_crop")),
-                );
-            }
-            let button = over.widget == widget::BUTTON.0;
-            let why = crate::pages::plots::why_off(page, over.item);
-            if let Some(why) = why.filter(|_| button) {
-                return Some(why);
-            }
-            if let Some(step) = page.step_at(over.item).filter(|_| button) {
-                return Some(step.hint(text));
-            }
-            let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
-            key.map(|key| text.get(key))
-        }
+        PageView::Plots(page) => plots(over, page, text),
         PageView::Pens(page) => ranch(over, page, text),
         PageView::Roads(page) => roads(over, page, text),
         _ if over.widget == widget::ROAD.0 => Some(text.get("hint.road_tag")),
@@ -293,6 +272,31 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the farm.
+fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
+    if over.widget == widget::SLOT.0 {
+        return Some(text.get("hint.farm_plot"));
+    }
+    if over.widget == widget::RECIPE.0 {
+        let locked = plots::locked(page, over.item);
+        return Some(
+            locked
+                .cloned()
+                .unwrap_or_else(|| text.get("hint.farm_crop")),
+        );
+    }
+    let button = over.widget == widget::BUTTON.0;
+    let why = plots::why_off(page, over.item);
+    if let Some(why) = why.filter(|_| button) {
+        return Some(why);
+    }
+    if let Some(step) = page.step_at(over.item).filter(|_| button) {
+        return Some(step.hint(text));
+    }
+    let key = button.then(|| plots::hint(over.item, page))?;
+    key.map(|key| text.get(key))
 }
 
 /// The hint of what is `over` on the ranch's pens.
