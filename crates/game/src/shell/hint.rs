@@ -162,8 +162,15 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
         PageView::Loads(page) => loads(over, page, text),
-        PageView::Bag(_) if over.widget == widget::CLOTH.0 => {
+        PageView::Bag(page) if over.widget == widget::CLOTH.0 => {
             use crate::pages::bag::item::{PICK, USE};
+            // One alone may show as its icon only: its name is told here.
+            let one = page.choice(over.item).filter(|c| c.icon.is_some());
+            if let Some(one) = one {
+                // check-text: not a data name, the view's words
+                let name = [("name", &one.name as _)];
+                return Some(text.ctx().text_with("hint.bag_pick_one", &name));
+            }
             // check-text: not player text, text keys
             Some(text.get(match over.item {
                 PICK.. => "hint.bag_pick",

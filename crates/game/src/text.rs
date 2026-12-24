@@ -56,9 +56,10 @@ impl<'a> Text<'a> {
 }
 
 impl Text<'_> {
-    /// The content's text for `key`, if it has one.
+    /// The text for `key`, if the UI or the content has one.
     pub fn find(&self, key: &str) -> Option<String> {
-        self.content.get(key).map(|text| fill_game(text))
+        let there = self.ctx.game.lang().has(key) || self.content.contains_key(key);
+        there.then(|| self.get(key))
     }
 }
 

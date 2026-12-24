@@ -1109,6 +1109,8 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellAll => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
+                // Work clothes put themselves on.
+                Do::Wear if wardrobe::is_for_work(&sim.content, h.item) => false,
                 Do::Wear => !matches!(h.holding, Holding::Instance(id) if in_use(&sim.world, id)),
             },
             // No sale is the one to press: it can't be undone.

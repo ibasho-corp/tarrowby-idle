@@ -75,6 +75,7 @@ fn open(h: &mut H, id: &str, tab: &str) {
         PageView::Workbench(v) => v.tabs,
         PageView::Loads(v) => v.tabs,
         PageView::Bag(v) => v.tabs,
+        PageView::Upgrade(v) => v.tabs,
         other => panic!("{other:?}"),
     };
     let at = tabs
@@ -106,6 +107,7 @@ fn a_pit_is_filled_works_by_itself_and_is_emptied_by_clicks() {
     open(&mut h, "tailoring", "pits");
     let empty = loads(&h);
     assert_eq!(empty.rooms.len(), 3);
+    assert!(empty.about.starts_with("Hides"), "{}", empty.about);
     assert_eq!(empty.rooms[0].state, RoomState::Empty);
     assert_eq!(
         empty.rooms[2].state,
@@ -237,4 +239,79 @@ fn a_page_waits_for_its_level_elsewhere() {
         assert!(!there(page), "{page} at the start");
     }
     assert_ne!(PageRef::from_id("tailoring"), PageRef::Bank);
+}
+
+/// Whatever there is of a kind can be picked: with every cure in the bank
+/// each choice is in the frame, the easiest too, and says its name.
+#[test]
+fn every_cure_there_is_can_be_picked() {
+    use game::pages::bag::item::{EACH, PICK};
+    let Some(mut h) = world() else { return };
+    let sim = &there(h.screen::<Shell>()).session().sim;
+    let cures = sim.content.items.iter().filter(|(_, d)| d.cure.is_some());
+    let cures: Vec<String> = cures.map(|(_, d)| d.id.clone()).collect();
+    for id in &cures {
+        give(&mut h, id, 412, 30);
+    }
+    open(&mut h, "apothecary", "bag");
+    let mut n = 0;
+    for (kind, at) in bag(&h).kinds.iter().zip(0u32..) {
+        for (choice, c) in kind.choices.iter().zip(0u32..) {
+            let hit = PICK + at * EACH + c;
+            let Some((x, y)) = hit_px(&h, widget::CLOTH, hit) else {
+                panic!("{} isn't in the frame", choice.name);
+            };
+            h.click(x, y);
+            assert!(bag(&h).kinds[at as usize].choices[c as usize].lit);
+            if choice.icon.is_some() {
+                n += 1;
+                assert_eq!(bag(&h).kinds[at as usize].title, choice.name);
+                h.point(x, y);
+                h.steps(2);
+                let words = view(&h).hint;
+                assert!(words.contains(&choice.name), "{words}");
+            }
+        }
+    }
+    assert_eq!(n, cures.len());
+}
+
+/// What puts itself on can't be put on by its button, says where it is worn,
+/// and is no spare on the Upgrade tab while there is no better one.
+#[test]
+fn work_clothes_say_where_they_are_worn_and_that_they_are_used() {
+    let Some(mut h) = world() else { return };
+    let cloth = there(h.screen::<Shell>()).session().sim.content.clone();
+    let (skill, _) = there(cloth.skills.find("cloth_tailoring"));
+    let to = Pts::points(31);
+    run(&mut h, &Command::Cheat(CheatCmd::SetSkill { skill, to }));
+    give(&mut h, "kitchen_apron", 1, 20);
+    give(&mut h, "kitchen_apron", 1, 40);
+    h.wait(0.1);
+    open(&mut h, "tailoring", "improve");
+    let PageView::Upgrade(page) = view(&h).page else {
+        panic!("the Upgrade tab");
+    };
+    let notes: Vec<_> = page.things.iter().map(|t| (&*t.ql, &*t.note)).collect();
+    assert_eq!(notes, [("40.00", "In use"), ("20.00", "Spare")]);
+    let rows = view(&h).sidebar.rows;
+    let bank = there(rows.iter().position(|r| r.id == "bank"));
+    click_hit(&mut h, widget::SIDEBAR, u32::try_from(bank).unwrap());
+    let PageView::Bank(page) = view(&h).page else {
+        panic!("the bank");
+    };
+    let slot = there(page.slots.iter().position(|s| s.item == "kitchen_apron"));
+    click_hit(&mut h, widget::SLOT, u32::try_from(slot).unwrap());
+    let PageView::Bank(page) = view(&h).page else {
+        panic!("the bank");
+    };
+    let detail = there(page.detail);
+    let facts: Vec<_> = detail
+        .facts
+        .iter()
+        .map(|f| (&*f.label, &*f.value))
+        .collect();
+    assert!(facts.contains(&("Worn on", "Body")), "{facts:?}");
+    let wear = there(detail.buttons.iter().find(|b| b.label == "Wear or hold"));
+    assert!(!wear.enabled, "it puts itself on");
 }
