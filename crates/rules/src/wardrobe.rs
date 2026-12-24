@@ -78,6 +78,23 @@ pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId
     best.into_iter().flatten().map(|(_, _, id)| id.0).collect()
 }
 
+/// Whether `id` is worn for some work: nothing owned helps that work more in
+/// its slot.
+#[must_use]
+pub fn in_use(content: &Content, world: &World, id: InstanceId) -> bool {
+    let held = world.bank.instances.get(&id);
+    let Some(held) = held.filter(|i| is_for_work(content, i.item)) else {
+        return false;
+    };
+    let equip = content.items.get(held.item).equip.as_ref();
+    let helped = |def: &ActionDef| {
+        let mut mods = equip.into_iter().flat_map(|e| &e.mods);
+        mods.any(|m| helps(content, def, m))
+    };
+    let mut works = content.actions.iter();
+    works.any(|(_, def)| helped(def) && worn(content, world, def).contains(&id))
+}
+
 /// What the work clothes give the work `def`, each modifier with its times.
 pub(crate) fn mods<'a>(
     content: &'a Content,

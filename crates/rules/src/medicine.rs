@@ -51,6 +51,8 @@ pub const LINE: u8 = 50;
 pub const REFUSED_HANDS_BUSY: &str = "refused.hands_busy";
 /// The text key of a salve refused because one is at work.
 pub const REFUSED_SALVE_ON: &str = "refused.salve_on";
+/// The text key of a tonic refused because the same one is at work.
+pub const REFUSED_TONIC_ON: &str = "refused.tonic_on";
 /// The text key of a cure refused because there is nothing to heal.
 pub const REFUSED_UNHURT: &str = "refused.unhurt";
 
@@ -369,10 +371,12 @@ pub(crate) fn tend(content: &Content, world: &mut World, moment: Moment, sink: &
     let from = content.tuning.medicine.from;
     let free = world.medicine.hands.is_none();
     let on = |world: &World, kind| world.medicine.on.contains_key(&kind);
+    // A fight begun with a rest or a wait: its first foe comes later.
+    let waits = matches!(&world.activity, Activity::Fighting(f) if f.foe.is_none());
     let kind = match moment {
         _ if wounds >= Ql::MAX => return,
         Moment::Blow if free && wounds >= world.medicine.line() => CureKind::Dressing,
-        Moment::Foe if !on(world, CureKind::Tonic) => CureKind::Tonic,
+        Moment::Foe if !waits && !on(world, CureKind::Tonic) => CureKind::Tonic,
         Moment::Kill | Moment::Rest if wounds >= from && !on(world, CureKind::Salve) => {
             CureKind::Salve
         }
@@ -537,6 +541,11 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &MedicineCmd, sink: &mut dyn Sink) -> Re
             // One at a time, so a salve teaches as fast as wounds heal.
             if kind == CureKind::Salve && world.medicine.on.contains_key(&kind) {
                 return Err(Refusal::Rule(REFUSED_SALVE_ON));
+            }
+            // A second of the same would only throw the first away.
+            let on = world.medicine.on.get(&kind);
+            if on.is_some_and(|dose| dose.item == item) {
+                return Err(Refusal::Rule(REFUSED_TONIC_ON));
             }
             let stacks = world.bank.stacks.iter();
             let held = stacks.filter(|(key, s)| key.item == item && s.count > 0 && !s.locked);

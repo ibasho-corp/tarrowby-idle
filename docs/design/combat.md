@@ -138,6 +138,7 @@ and on each item; all of it the agent's defaults, Nick's to change):
   time: wounds heal 40% to 150% faster for 15 minutes of having wounds.
 - **Tonics** are drunk as a foe comes and last 30 minutes of fighting: swings,
   aim, defense, damage or healing. None is drunk until the player picks one.
+  By hand, too, the one at work isn't drunk a second time.
 - For each the player picks *the best I have*, one item or *none*. A locked
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.

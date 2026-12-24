@@ -158,6 +158,8 @@ impl Sink for AwayReport {
             Event::Used { key, count } => {
                 let n = self.used.entry(key).or_default();
                 *n = n.saturating_add(count);
+                // There was more of it: a jar was done.
+                self.ran_out.remove(&key.item);
             }
             Event::Made { item, ql, .. } => {
                 self.made = self.made.saturating_add(1);
@@ -318,6 +320,9 @@ impl AwayReport {
             let have = self.got.entry(key).or_default();
             *have = (have.0.saturating_add(n), have.1.saturating_add(sum));
         }
+        for key in next.used.keys() {
+            self.ran_out.remove(&key.item);
+        }
         for (key, n) in next.used {
             let have = self.used.entry(key).or_default();
             *have = have.saturating_add(n);
@@ -342,6 +347,10 @@ impl AwayReport {
             (&mut self.trail_steps, next.trail_steps),
         ] {
             *count = count.saturating_add(more);
+        }
+        let later = |at: Steps| Steps(first.saturating_add(at.0));
+        for (item, at) in next.ran_out {
+            self.ran_out.insert(item, later(at));
         }
         for (action, (found, ore)) in next.veins {
             let have = self.veins.entry(action).or_default();
