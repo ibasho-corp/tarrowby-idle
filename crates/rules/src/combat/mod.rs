@@ -746,7 +746,7 @@ fn engage(
     }
     buffs::settle(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
-    sim.world.back = Activity::Idle;
+    sim.world.wait(Vec::new());
     medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
     body::top_up(sim, sink);
     Ok(())

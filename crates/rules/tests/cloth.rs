@@ -11,7 +11,7 @@ use rules::event::Discard;
 use rules::gear::GearCmd;
 use rules::medicine::{self, MedicineCmd, MedicineEvent, Pick};
 use rules::state::{Activity, Until};
-use rules::units::{Pts, Ql};
+use rules::units::{Pts, Ql, Steps};
 use rules::{
     ActionId, AreaId, Command, Event, InstanceId, ItemId, Refusal, Sim, SkillId, VecSink, body,
     mods, save, wardrobe,
@@ -413,6 +413,103 @@ fn a_tonic_is_drunk_by_itself_once_picked_and_lasts_the_fighting() {
     let quick = rules::combat::swing::character_steps(&sim.content, &sim.world).unwrap();
     assert_eq!(quick, slow * 10_000 / 15_000, "half as many swings again");
     assert_eq!(left(&sim, "bitters"), 2);
+}
+
+/// A fight begun badly hurt starts with a rest: the tonic waits for a foe.
+#[test]
+fn a_tonic_is_not_drunk_before_a_foe_is_there() {
+    let mut sim = sim();
+    give(&mut sim, "bitters", 3, 50);
+    let bitters = item(&sim, "bitters");
+    let pick = MedicineCmd::Pick {
+        kind: CureKind::Tonic,
+        pick: Pick::Item(bitters),
+    };
+    run(&mut sim, &Command::Medicine(pick));
+    sim.world.body.wounds = ql(80);
+    fighting(&mut sim, 80);
+    assert_eq!(left(&sim, "bitters"), 3, "it rests first");
+    let mut foe = false;
+    for _ in 0..3_600 {
+        pass(&mut sim, 1);
+        foe = matches!(&sim.world.activity, Activity::Fighting(f) if f.foe.is_some());
+        assert_eq!(left(&sim, "bitters"), if foe { 2 } else { 3 });
+        if foe {
+            break;
+        }
+    }
+    assert!(foe, "it is back in the fight within the hour");
+}
+
+/// A second click takes no second one of the same tonic; another tonic is
+/// the player's choice.
+#[test]
+fn a_tonic_at_work_is_not_drunk_again_by_hand() {
+    let mut sim = sim();
+    give(&mut sim, "bitters", 3, 50);
+    give(&mut sim, "cordial", 1, 50);
+    let bitters = Command::Medicine(MedicineCmd::Use(item(&sim, "bitters")));
+    run(&mut sim, &bitters);
+    let on = Refusal::Rule(medicine::REFUSED_TONIC_ON);
+    assert_eq!(sim.check(&bitters), Err(on));
+    assert_eq!(left(&sim, "bitters"), 2);
+    let cordial = Command::Medicine(MedicineCmd::Use(item(&sim, "cordial")));
+    run(&mut sim, &cordial);
+    assert_eq!(left(&sim, "cordial"), 0);
+}
+
+/// What ran out while away and came back (a jar was done) has not run out,
+/// in one report or in two joined.
+#[test]
+fn an_away_report_says_what_ran_out_and_stayed_out() {
+    use rules::away::AwayReport;
+    let sim = sim();
+    let rag = item(&sim, "rag");
+    let used = [
+        Event::Used {
+            key: rules::state::StackKey::common(rag),
+            count: 1,
+        },
+        Event::Medicine(MedicineEvent::Used {
+            kind: CureKind::Dressing,
+            item: rag,
+            heals: ql(8),
+            well: true,
+        }),
+    ];
+    let out = Event::Medicine(MedicineEvent::Out {
+        kind: CureKind::Dressing,
+        item: rag,
+    });
+    let report = |events: &[Event]| {
+        let mut report = AwayReport {
+            credited: Steps(600),
+            ..AwayReport::default()
+        };
+        rules::Sink::now(&mut report, Steps(60));
+        for e in events {
+            rules::Sink::push(&mut report, e.clone());
+        }
+        report
+    };
+    let gone = report(&[used[0].clone(), used[1].clone(), out.clone()]);
+    assert_eq!(gone.ran_out.get(&rag), Some(&Steps(60)));
+    let more = report(&[
+        used[0].clone(),
+        used[1].clone(),
+        out,
+        used[0].clone(),
+        used[1].clone(),
+    ]);
+    assert!(more.ran_out.is_empty(), "there was more of it");
+    let mut joined = report(&[]);
+    joined.join(gone.clone());
+    assert_eq!(joined.ran_out.get(&rag), Some(&Steps(660)));
+    joined.join(more);
+    assert!(joined.ran_out.is_empty());
+    joined.join(gone);
+    joined.join(report(&[]));
+    assert_eq!(joined.ran_out.get(&rag), Some(&Steps(1_860)));
 }
 
 #[test]

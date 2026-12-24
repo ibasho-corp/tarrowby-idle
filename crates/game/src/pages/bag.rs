@@ -102,6 +102,15 @@ pub struct BagView {
     pub wounds: String,
 }
 
+impl BagView {
+    /// The choice the `CLOTH` item `on` picks, if it is one's.
+    pub fn choice(&self, on: u32) -> Option<&ChoiceView> {
+        let at = on.checked_sub(item::PICK)?;
+        let kind = self.kinds.get(usize::try_from(at / item::EACH).ok()?)?;
+        kind.choices.get(usize::try_from(at % item::EACH).ok()?)
+    }
+}
+
 /// The bag's tab `ui` shows.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> BagView {
     let Some((_, page)) = super::page_of(sim, ui) else {
@@ -227,13 +236,13 @@ pub fn input(view: &BagView, pointer: &PointerInput) -> Vec<Intent> {
     };
     let run = |cmd| vec![Intent::Run(Command::Medicine(cmd))];
     if let Some(at) = on.checked_sub(item::PICK) {
-        let part = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
-        let kind = KINDS.get(part(at / item::EACH));
-        let choice = view.kinds.get(part(at / item::EACH));
-        let choice = choice.and_then(|k| k.choices.get(part(at % item::EACH)));
-        return kind.zip(choice).map_or_else(Vec::new, |(&kind, c)| {
-            run(MedicineCmd::Pick { kind, pick: c.pick })
-        });
+        let kind = usize::try_from(at / item::EACH).ok();
+        let kind = kind.and_then(|n| KINDS.get(n));
+        return kind
+            .zip(view.choice(on))
+            .map_or_else(Vec::new, |(&kind, c)| {
+                run(MedicineCmd::Pick { kind, pick: c.pick })
+            });
     }
     let at = |first: u32| usize::try_from(on.checked_sub(first)?).ok();
     if let Some(kind) = at(item::USE).and_then(|n| view.kinds.get(n)) {

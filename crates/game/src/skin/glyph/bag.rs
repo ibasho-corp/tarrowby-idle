@@ -18,6 +18,8 @@ const SHEET: i32 = 176;
 const TRAY: i32 = 64;
 /// A choice's row.
 const ROW: i32 = 30;
+/// A choice's tray, when there are too many for a row each.
+const SMALL: i32 = 40;
 /// The foot's height.
 const FOOT: i32 = 44;
 
@@ -113,13 +115,37 @@ fn column(kit: &mut Kit<'_>, kind: &KindView, n: u32, r: PxRect, look: &Look) {
         y += 18;
     }
     y += S1;
-    let shown = usize::try_from((list.y + list.h - S2 - y) / ROW).unwrap_or(0);
-    let first = item::PICK + n * item::EACH;
-    for (hit, choice) in (first..).zip(kind.choices.iter().take(shown)) {
-        let at = Rect::new(list.x + S2, y, list.w - 2 * S2, ROW);
-        choice_row(kit, choice, hit, at, look);
+    let r = Rect::new(list.x + S2, y, list.w - 2 * S2, list.y + list.h - S2 - y);
+    choices(kit, &kind.choices, item::PICK + n * item::EACH, r, look);
+}
+
+/// The choices `all` over `r`, the first the hit `first`: a row each; with too
+/// many for that, the cures as trays under the others side by side.
+fn choices(kit: &mut Kit<'_>, all: &[ChoiceView], first: u32, r: PxRect, look: &Look) {
+    let count = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+    let rows = count(all.len()) <= r.h / ROW;
+    let plain = count(all.iter().filter(|c| c.icon.is_none()).count()).max(1);
+    let (wide, across) = (r.w / plain, (r.w + S1) / (SMALL + S1));
+    for ((n, hit), c) in (0..).zip(first..).zip(all) {
+        let at = if rows {
+            Rect::new(r.x, r.y + n * ROW, r.w, ROW)
+        } else if c.icon.is_none() {
+            Rect::new(r.x + n * wide, r.y, wide, ROW)
+        } else {
+            let (line, place) = ((n - plain) / across, (n - plain) % across);
+            let (x, y) = (place * (SMALL + S1), ROW + S1 + line * (SMALL + S1));
+            Rect::new(r.x + x, r.y + y, SMALL, SMALL)
+        };
+        match &c.icon {
+            Some(icon) if !rows => {
+                let down = !c.lit && look.touch(widget::CLOTH, hit) == Touch::Down;
+                let tray = Rect::new(at.x, at.y + if down { 2 } else { 0 }, at.w, at.h);
+                let rim = if c.lit { Rim::Picked } else { Rim::Common };
+                kit.item(&icon.id, false, tray, rim);
+            }
+            _ => choice_row(kit, c, hit, at, look),
+        }
         kit.buf.hit(at, widget::CLOTH, hit);
-        y += ROW;
     }
 }
 

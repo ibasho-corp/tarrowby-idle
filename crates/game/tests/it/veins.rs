@@ -2,6 +2,7 @@
 //! 0385 to 0389): what a player sees and clicks, and how much ore an hour brings.
 
 use game::Data;
+use game::fmt::Fmt;
 use game::pages::veins::item as rock_item;
 use game::pages::{cards, treasure};
 use game::shell::Shell;
@@ -10,7 +11,7 @@ use game::view::PageView;
 use rules::cheat::CheatCmd;
 use rules::event::Discard;
 use rules::state::{Activity, Until};
-use rules::units::{Pts, Ql};
+use rules::units::{Pts, Ql, Steps};
 use rules::{ActionId, Command, Sim};
 
 use crate::{H, click_hit, in_the_world};
@@ -167,12 +168,30 @@ fn the_rock_page_mines_a_vein_and_keeps_its_switches() {
     assert!(matches!(sim(&h).world.activity, Activity::Working(_)));
 }
 
+/// The page's chance is what a turn at the rock brings, its misses counted.
+#[test]
+fn the_chance_shown_is_the_chance_a_turn_has() {
+    let mut h = in_the_world();
+    open(&mut h, "mining", CheatCmd::Rested(Steps(0)));
+    let sim = sim(&h);
+    let plan = some(sim.plan(action(sim, "mine_rock"), None).ok());
+    assert!(plan.chance.0 < 900_000_000, "a newcomer misses: {plan:?}");
+    // The first vein: one in ten of the turns that succeed.
+    let ctx = some(game::game().ctx().ok());
+    let real = Fmt::of(&ctx).chance(plan.chance.0 / 10);
+    let face = rock(&h).rock.unwrap();
+    assert_eq!((&face.chance, &face.ores[0].text), (&real, &real));
+}
+
 #[test]
 fn a_casket_opens_on_its_page_and_the_trail_leads_on() {
+    let mut h = in_the_world();
     if data().own.caskets.is_empty() {
+        // Content without caskets has no tab for them.
+        open(&mut h, "digging", CheatCmd::Treasure);
+        assert!(!matches!(page(&h), PageView::Cards(view) if view.tabs.len() > 1));
         return;
     }
-    let mut h = in_the_world();
     open(&mut h, "digging", CheatCmd::Treasure);
     click_hit(&mut h, widget::TAB, 1);
     let PageView::Treasure(view) = page(&h) else {

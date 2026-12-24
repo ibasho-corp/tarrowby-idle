@@ -52,6 +52,8 @@ choice of best or worst materials first.
 ## Completion notes
 
 - `rules/tests/world.rs` (locks), `it/bank.rs`, `it/sheets.rs`.
+- The Upgrade tab counts nothing that is locked, and Discover says that an
+  ingredient is locked: `it/upgrade.rs`, `it/kitchen.rs`.
 - The icon is drawn by `files-src/icon.py`; `cargo shuyi app-info` makes the
   window's sizes.
 - The version is 0.2.0: a build refuses a save that a later version wrote, so

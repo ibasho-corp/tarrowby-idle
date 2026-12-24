@@ -24,7 +24,8 @@
 //!
 //! An ore is mined only from its vein: each success takes one from it, or two
 //! ([`second`]). Unless the player says no, a vein found is mined at once, as an
-//! errand (`Until::Due`) that goes back to the rock when the vein is empty.
+//! errand (`Until::Due`) that goes back to the rock when the vein is empty. Of
+//! several open, the hardest ore the bank has room for goes first.
 //! An ore never found yet may turn up while a vein is mined, as at the rock: a
 //! new ore doesn't wait for an old vein to run out.
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
@@ -340,26 +341,46 @@ fn open(content: &Content, world: &mut World, mine: ActionId, sought: bool, sink
     }));
 }
 
-/// The vein that work of `action` turns to now: one open that the player
+/// The veins that work of `action` may turn to now: those open that the player
 /// looks for, the hardest ore first; the one it seeks, for a search.
-pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Option<ActionId> {
+pub(crate) fn turn_to(sim: &Sim, action: ActionId) -> Vec<ActionId> {
     let (content, veins) = (&sim.content, &sim.world.veins);
     if veins.leave || veins.open.is_empty() {
-        return None;
+        return Vec::new();
     }
     let def = content.actions.get(action);
     if let Some(mine) = def.seeks {
-        return veins.open.contains_key(&mine).then_some(mine);
+        return veins
+            .open
+            .contains_key(&mine)
+            .then_some(mine)
+            .into_iter()
+            .collect();
     }
-    def.face.as_ref()?;
-    let mut ores = ores(content, action).into_iter().rev();
-    ores.find(|id| veins.open.contains_key(id) && looked_for(&sim.world, *id))
+    if def.face.is_none() {
+        return Vec::new();
+    }
+    let mut ores = ores(content, action);
+    ores.retain(|id| veins.open.contains_key(id) && looked_for(&sim.world, *id));
+    ores.reverse();
+    ores
 }
 
-/// The face to go on at once the vein that `action` mines is gone.
-pub(crate) fn face_of(sim: &Sim, action: ActionId) -> Option<ActionId> {
-    let vein = sim.content.actions.get(action).vein.as_ref()?;
-    at(&sim.world, action).is_none().then_some(vein.of)
+/// The rock face that work of `action` is at: its own, that of the vein it
+/// mines, or that of the vein it looks for.
+pub(crate) fn face(content: &Content, action: ActionId) -> Option<ActionId> {
+    let def = content.actions.get(action);
+    if def.face.is_some() {
+        return Some(action);
+    }
+    let mine = def.seeks.unwrap_or(action);
+    content.actions.get(mine).vein.as_ref().map(|v| v.of)
+}
+
+/// Whether `action` mines a vein, and none is open.
+pub(crate) fn is_dry(sim: &Sim, action: ActionId) -> bool {
+    let def = sim.content.actions.get(action);
+    def.vein.is_some() && at(&sim.world, action).is_none()
 }
 
 /// Mining took `n` from the vein of `action`.
