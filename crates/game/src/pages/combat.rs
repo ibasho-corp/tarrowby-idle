@@ -1442,7 +1442,10 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
                 };
                 ui.ranch = RanchUi::of(beast.id);
                 // check-text: not player text, a page's id
-                vec![Intent::Open(PageRef::Page("ranch".to_owned()))]
+                let page = PageRef::Page("ranch".to_owned());
+                // Its sheet is on the first tab, the pens'.
+                ui.tabs.remove(&page);
+                vec![Intent::Open(page)]
             }
             _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
                 Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),

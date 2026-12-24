@@ -176,6 +176,8 @@ fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
     press(&mut h, den.first);
     press_on(&mut h, "Take along");
     let name = view(&h).sheet.title;
+    // Whatever tab the ranch was left on.
+    click_hit(&mut h, widget::TAB, 3);
     open(&mut h, "combat");
     let beside = match &shell(&h).view().page {
         PageView::Combat(view) => view.you.beside.clone(),
