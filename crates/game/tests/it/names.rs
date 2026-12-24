@@ -73,6 +73,29 @@ fn own_words() -> std::collections::BTreeMap<String, String> {
     ron::de::from_bytes(&words).unwrap_or_else(|e| panic!("en.ron: {e}"))
 }
 
+/// A key written twice in one file keeps only its last words, and says nothing.
+#[test]
+fn no_words_are_written_twice() {
+    let bundle = shipped();
+    let texts = bundle.files_under("content/text");
+    let texts = texts.into_iter().chain(std::iter::once("en.ron"));
+    let mut files = 0;
+    for path in texts {
+        let words = bundle.bytes(path).unwrap_or_else(|| panic!("no {path}"));
+        let words = String::from_utf8_lossy(&words).into_owned();
+        let mut seen = std::collections::BTreeSet::new();
+        for line in words.lines() {
+            let key = line.trim_start().strip_prefix('"');
+            let Some((key, _)) = key.and_then(|k| k.split_once("\":")) else {
+                continue;
+            };
+            assert!(seen.insert(key.to_owned()), "{path}: {key}");
+        }
+        files += 1;
+    }
+    assert!(files > 0);
+}
+
 /// Each stands alone, in a notice and on its page (naming.md §5).
 #[test]
 fn why_something_cant_be_done_is_a_sentence_of_its_own() {

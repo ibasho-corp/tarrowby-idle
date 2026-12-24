@@ -525,7 +525,11 @@ fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
         let about = content.text.get(&format!("skill.{id}.about"));
         assert!(about.is_some_and(|text| text.ends_with('.')), "{id}");
         assert!(content.pages.find(id).is_some(), "{id}");
-        assert!(rows.iter().all(|row| row.id != id), "{id} has no work yet");
+        // Roads have work, and a padlock at first; the others have none yet.
+        let row = rows.iter().find(|row| row.id == id);
+        let locked = row.map(|row| row.locked.is_some());
+        let roads = (id == "roadbuilding").then_some(true);
+        assert_eq!(locked, roads, "{id}");
     }
 }
 

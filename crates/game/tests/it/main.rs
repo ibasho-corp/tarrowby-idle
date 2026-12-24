@@ -6,6 +6,7 @@
 mod bank;
 mod bench;
 mod camps;
+mod closed;
 mod cloth;
 mod collection;
 mod combat;
@@ -14,6 +15,7 @@ mod finds;
 mod gear;
 mod going_on;
 mod gpu;
+mod great;
 mod homestead;
 mod kitchen;
 mod look;
@@ -370,7 +372,7 @@ fn an_imported_world_brings_its_own_guide() {
 fn how_the_screens_were_set_outlives_the_world_shown() {
     let mut h = in_the_world();
     let shell = h.screen_mut::<Shell>().unwrap();
-    shell.ui_mut().fold("gathering");
+    shell.ui_mut().fold("gathering", false);
     shell.ui_mut().toasts.set_on(ToastKind::Got, false);
     h.steps(1);
     let ctx = h.ctx();

@@ -351,9 +351,21 @@ impl Shell {
         upgrade::settle(sim, ui);
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
-        let rows = sidebar::rows(sim, &ui.folded);
+        let shut = sidebar::shut(sim, &ui.folded, &ui.unfolded);
+        let rows = sidebar::rows(sim, &shut);
         let guide = ui.guide.view(sim, &text);
         let shown = SidebarParts::of(&layout.sidebar, guide.is_some()).list_rows(rows.len());
+        if ui.led != ui.guide.at {
+            // A new goal's page is brought in sight, once.
+            ui.led = ui.guide.at;
+            let page = ui.guide.page().map(intent::PageRef::from_id);
+            let page = page.filter(|page| guide.is_some() && *page != ui.page);
+            let row = page.and_then(|page| sidebar::place(sim, &rows, &page));
+            if let Some(row) = row {
+                let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
+                ui.sidebar_scroll = side.to_show(row);
+            }
+        }
         let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = side.first;
         let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
@@ -363,7 +375,7 @@ impl Shell {
         let modal = modal::shown(sim, ui, &layout.modal, &text, &fmt);
         ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
         *view = ShellView {
-            sidebar: sidebar::build(sim, &rows, &ui.folded, &ui.page, side, &text, &fmt),
+            sidebar: sidebar::build(sim, &rows, &shut, &ui.page, side, &text, &fmt),
             header: header::build(sim, (&ui.page, ui.tab()), &text, &fmt),
             page,
             scroll,
@@ -532,7 +544,11 @@ impl Shell {
                 Intent::Modal(modal) => self.ui.open(modal),
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
-                Intent::Fold(group) => self.ui.fold(&group),
+                Intent::Fold(group) => {
+                    let ui = &mut self.ui;
+                    let shut = sidebar::shut(&self.session.sim, &ui.folded, &ui.unfolded);
+                    ui.fold(&group, shut.contains(&group));
+                }
                 Intent::Export => {
                     self.keep();
                     saves::offer(ctx, &self.session, clock::now_ms());

@@ -76,7 +76,7 @@ fn column(kit: &mut Kit<'_>, kind: &KindView, n: u32, r: PxRect, look: &Look) {
     if let Some((ql, band)) = &kind.ql {
         kit.quality_in(Face::Note, *band, ql, (left - 2, r.y + 57), Ink::Script);
     }
-    let does = Rect::new(left, r.y + 76, right - left, 36);
+    let does = Rect::new(left, r.y + 74, right - left, 44);
     kit.text_wrapped(Face::Note, &kind.does, does, Ink::ScriptDim);
     let foot = Rect::new(x, sheet.y + SHEET - PAD - BUTTON + S2, right - x, BUTTON);
     let wide = kit.button_width(&kind.button.label);

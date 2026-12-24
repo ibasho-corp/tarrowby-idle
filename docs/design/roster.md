@@ -33,7 +33,7 @@ Groups: Body -> **Brawn**, Mind -> **Craft**, Soul -> **Spirit**. Group values a
 
 ## 3. Sidebar: groups and pages
 
-Our own group labels and order. A page appears once any skill it hosts has an unlocked action.
+Our own group labels and order. A page has a padlock until a skill it hosts has an unlocked action ([`skills.md`](skills.md) §9).
 
 | Group | Page | Phase | Hosts (tabs) | Loop |
 |---|---|---|---|---|

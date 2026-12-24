@@ -76,7 +76,8 @@ const PAST: [u32; 3] = [6, 10, 14];
 
 /// Each strength is gone into some levels after its place opens, the weaker the
 /// sooner, never on the place's first level, and what is gone into is cleared
-/// nearly always, in five minutes to an hour and a half.
+/// nearly always, in five minutes to an hour and a half: also at the first level
+/// at which it is, where the odds are worst, as a fighter that grows goes in then.
 #[test]
 fn a_fighter_clears_the_camps_it_goes_into() {
     const SEEDS: u32 = 12;
@@ -91,24 +92,36 @@ fn a_fighter_clears_the_camps_it_goes_into() {
         }
     }
     assert_eq!(places.len(), content.areas.iter().count());
+    let (mut all_told, mut wrong) = (Vec::new(), Vec::new());
     for first in &places {
         assert!(chief(&content, first, 0) > camps::DARES, "{}", first.1);
         for (grade, past) in (0u8..).zip(PAST) {
-            let mut who = *first;
-            who.0 += past;
-            let cost = chief(&content, &who, grade);
-            let of = |n: u32| clears(&content, &who, n.into(), grade);
-            let all: Vec<u32> = (0..SEEDS).filter_map(of).collect();
-            let won = u32::try_from(all.len()).unwrap_or(0);
-            let took = all.iter().sum::<u32>() / won.max(1);
-            let told = format!(
-                "{} at {}, strength {grade}: the chief costs {cost}%, won {won} of {SEEDS}, {took} minutes",
-                who.1, who.0
-            );
-            assert!(cost <= camps::DARES, "{told}");
-            assert!(won >= SEEDS - 2 && (5..=90).contains(&took), "{told}");
+            let grown = |by: u32| {
+                let mut who = *first;
+                who.0 += by;
+                who
+            };
+            let dares = |by: &u32| chief(&content, &grown(*by), grade) <= camps::DARES;
+            let soonest = (1..=past).find(dares).unwrap_or(past);
+            for by in [soonest, past] {
+                let who = grown(by);
+                let cost = chief(&content, &who, grade);
+                let of = |n: u32| clears(&content, &who, n.into(), grade);
+                let all: Vec<u32> = (0..SEEDS).filter_map(of).collect();
+                let won = u32::try_from(all.len()).unwrap_or(0);
+                let took = all.iter().sum::<u32>() / won.max(1);
+                let told = format!(
+                    "{} at {}, strength {grade}: the chief costs {cost}%, won {won} of {SEEDS}, {took} minutes",
+                    who.1, who.0
+                );
+                all_told.push(told.clone());
+                if !(cost <= camps::DARES && won >= SEEDS - 2 && (5..=90).contains(&took)) {
+                    wrong.push(told);
+                }
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?} of {all_told:#?}");
 }
 
 /// The average worth of what is in `casket`, in copper: its money, and its goods

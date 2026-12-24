@@ -356,7 +356,9 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
 #[test]
 fn an_offer_too_dear_says_why_and_its_picker_never_buys() {
     let mut h = on(&PageRef::Shop);
-    let offers = shop(&h).offers;
+    let mut offers = shop(&h).offers;
+    // What waits for its work has a padlock (`closed.rs`).
+    offers.retain(|o| !o.locked);
     assert!(offers.iter().all(|o| o.enabled && o.why.is_none()));
     // What only improving takes isn't sold before a thing can be improved.
     let sold = |id: &str| offers.iter().any(|o| o.icon.id == id);
@@ -389,7 +391,9 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     h.steps(1);
     let free = |h: &H| -> Vec<_> {
         let offers = shop(h).offers;
-        offers.into_iter().filter(|o| o.copper == 0).collect()
+        // What waits for its work has a padlock (`closed.rs`).
+        let free = |o: &game::pages::shop::OfferView| o.copper == 0 && !o.locked;
+        offers.into_iter().filter(free).collect()
     };
     let offers = free(&h);
     let mut icons: Vec<&str> = offers.iter().map(|o| o.icon.id.as_str()).collect();
@@ -432,7 +436,8 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
 fn a_player_with_no_sword_or_shield_is_offered_crude_ones() {
     let mut h = on(&PageRef::Shop);
     let free = |h: &H| -> Vec<String> {
-        let offers = shop(h).offers.into_iter().filter(|o| o.copper == 0);
+        let offers = shop(h).offers.into_iter();
+        let offers = offers.filter(|o| o.copper == 0 && !o.locked);
         offers.map(|o| o.icon.id).collect()
     };
     assert_eq!(free(&h), [""; 0]);
@@ -849,4 +854,73 @@ fn a_draught_and_a_wishbone_ask_before_what_cant_be_undone() {
     let asked = draughts::sure(&sim, (item, thing), &text, &fmt);
     let asked = asked.expect("a wishbone asks").question;
     assert!(asked.contains("becomes Rare"), "{asked}");
+}
+
+/// What a thing takes away is told as such, each on a line of its own; armor says
+/// every kind of blow it stops; and a wishbone, which nobody buys, says so, with
+/// no price, and fits its button in on the thing it is for.
+#[test]
+fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
+    use game::pages::wear_facts;
+    use rules::Sim;
+
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = game::content_files::build(&game::game().bundle());
+    let content = std::sync::Arc::new(content.unwrap_or_else(|e| panic!("{e:?}")));
+    let text = game::text::Text::over(&ctx, &content.text);
+    let fmt = game::fmt::Fmt::of(&ctx);
+    let sim = Sim::new(content.clone(), 1);
+    let Some((brew, def)) = content.items.find("goblin_brew") else {
+        return;
+    };
+    let ql = rules::Ql(600_000);
+    let facts = |item| wear_facts::facts(&sim, item, ql, &text, &fmt);
+    let of = |item, label: &str| {
+        let fact = facts(item).into_iter().find(|f| f.label == label);
+        fact.map(|f| f.value)
+    };
+    assert_eq!(of(brew, "Damage").as_deref(), Some("+11%"));
+    assert_eq!(of(brew, "Defense").as_deref(), Some("-3.3"));
+    let cure = def.cure.as_ref().expect("a cure");
+    let does = wear_facts::does(&sim, cure, ql, &text, &fmt);
+    assert_eq!(does, "11% more damage · 3.30 less defense");
+    let (jacket, _) = content.items.find("dragonscale_jacket").expect("a jacket");
+    let labels: Vec<String> = facts(jacket).into_iter().map(|f| f.label).collect();
+    let labels = labels.join(", ");
+    for kind in [
+        "Cuts",
+        "Blunt hits",
+        "Stabs",
+        "Bites",
+        "Fire",
+        "Frost",
+        "Venom",
+    ] {
+        assert!(labels.contains(kind), "{kind}: {labels}");
+    }
+
+    let mut h = crate::in_the_world();
+    let (bone, _) = content.items.find("wishbone").expect("a wishbone");
+    let shell = h.screen_mut::<Shell>().expect("the shell");
+    let world = &mut shell.session_mut().sim.world;
+    let instance = rules::InstanceId(world.next_instance);
+    world.grant(&content, jacket, 1, ql);
+    world.grant(&content, bone, 1, ql);
+    let key = world.bank.stacks_of(bone).next().map(|(key, _)| key);
+    let shell = h.screen_mut::<Shell>().expect("the shell");
+    shell.ui_mut().page = PageRef::Bank;
+    let mut sheet = |holding| {
+        let shell = h.screen_mut::<Shell>().expect("the shell");
+        shell.ui_mut().bank.picked = Some(holding);
+        h.steps(1);
+        match &h.screen::<Shell>().expect("the shell").view().page {
+            PageView::Bank(bank) => bank.detail.clone().expect("a sheet"),
+            other => panic!("{other:?}"),
+        }
+    };
+    let bone = sheet(Holding::Stack(key.expect("one")));
+    assert_eq!(bone.kept.as_deref(), Some("It can't be sold"));
+    assert!(bone.facts.iter().all(|f| f.coins.is_none()), "{bone:?}");
+    let jacket = sheet(Holding::Instance(instance));
+    assert_eq!(jacket.buttons.len(), 6, "{:?}", jacket.buttons);
 }

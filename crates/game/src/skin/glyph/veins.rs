@@ -57,13 +57,12 @@ pub fn paint(
     );
     let mut y = inside.y + HEAD;
     let cols = Cols::of(inside);
-    let lines = i32::try_from(rock.ores.len() + usize::from(!rock.more.is_empty())).unwrap_or(1);
+    let lines = i32::try_from(rock.ores.len()).unwrap_or(1);
     let tall = ((inside.h - HEAD) / lines.max(1)).min(ROW);
     for (n, ore) in (0u32..).zip(&rock.ores) {
         row(&mut kit, ore, n, &cols, (y, tall));
         y += tall;
     }
-    kit.text(Face::Note, &rock.more, inside.x + 32, y + 2, Ink::Dim);
 }
 
 /// Where the parts of a row stand.
@@ -187,6 +186,9 @@ fn row(kit: &mut Kit<'_>, ore: &OreRow, n: u32, cols: &Cols, (y, tall): (i32, i3
         let mark = Rect::new(cols.look, y + (tall - MARK.1) / 2, MARK.0, MARK.1);
         tag(kit, mark, ore.look.0, &ore.look.1);
         kit.buf.hit(mark, widget::BUTTON, item::LOOK + n);
+    } else {
+        let at = cols.look + (MARK.0 - 14) / 2;
+        kit.padlock(at, y + (tall - 18) / 2, 1);
     }
     if let Some(button) = &ore.button {
         // Too low for a button of full height.

@@ -129,18 +129,6 @@ fn picked(content: &Content, ui: &UiState) -> usize {
     asked.filter(there).or_else(first).unwrap_or(0)
 }
 
-/// Whether there is anything for the page to show: something owned that goes
-/// on the body, not only in a hand.
-pub fn has_any(sim: &Sim) -> bool {
-    let hands = [gear::MAIN_HAND, gear::OFF_HAND].map(|s| sim.content.slots.get(s));
-    let shown = SLOTS.map(|s| sim.content.slots.get(s));
-    let goes = |i: &Instance| {
-        let equip = sim.content.items.get(i.item).equip.as_ref();
-        equip.is_some_and(|e| shown.contains(&Some(e.slot)) && !hands.contains(&Some(e.slot)))
-    };
-    sim.world.bank.instances.values().any(goes)
-}
-
 /// How good `held` is for its slot, to list the best first.
 fn score(sim: &Sim, held: &Instance) -> u64 {
     let content = &sim.content;

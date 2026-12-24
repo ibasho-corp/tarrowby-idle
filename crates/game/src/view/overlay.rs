@@ -291,6 +291,8 @@ pub enum ModalBody {
     Find(FindView),
     /// The recipes a rare thing goes in.
     Uses(UsesView),
+    /// A great beast that was beaten.
+    Won(WonView),
     /// A pet that came.
     Pet(PetCardView),
 }
@@ -299,6 +301,29 @@ impl Default for ModalBody {
     fn default() -> Self {
         ModalBody::StorageFull(Vec::new())
     }
+}
+
+/// A great beast that was beaten.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct WonView {
+    /// Its creature's id.
+    pub id: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its place's id, for what is behind it.
+    pub place_id: String,
+    /// Its name.
+    pub name: String,
+    /// What it paid, in copper.
+    pub coins: u64,
+    /// What it left: its icon, how many, and its name.
+    pub goods: Vec<(IconRef, String, String)>,
+    /// What the first win gives for good, or how often it was beaten.
+    pub line: String,
+    /// Where all great beasts are told of.
+    #[serde(skip)]
+    pub tab: Option<Place>,
 }
 
 /// A pet that came.

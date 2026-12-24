@@ -10,7 +10,8 @@
 //! in the camp the clock stands still; each defender that falls stays fallen
 //! cleared     the chests are the player's, and what went on before goes on
 //! given up    beaten back TRIES times with no kill between or MOST times in
-//!             all: back to the hunt, and in again only when asked
+//!             all: back to the hunt, and in again when asked, or by itself
+//!             once the chief costs it clearly less (`dares`)
 //! ```
 //!
 //! A click ([`CampCmd::Clear`]) sends the character there from whatever it
@@ -48,9 +49,16 @@ pub const TRIES: u8 = 3;
 /// How often in all.
 pub const MOST: u8 = 6;
 /// The most a kill of the chief may cost, in percent of the flee line, for the
-/// character to go into a camp by itself. At more it is beaten back too often to
-/// clear it: a rest leaves it some of its wounds.
-pub const DARES: u64 = 80;
+/// character to go into a camp by itself. It is asked before every foe, so one
+/// that grows goes in just under it: at 66 it clears nearly every camp, at 80
+/// it gave up a third of the hardest.
+pub const DARES: u64 = 66;
+/// The most it may cost for the character to go back by itself into a camp that
+/// beat it...
+pub const AGAIN: u64 = 50;
+/// ... and in percent of what it cost then: each try is at better odds than the
+/// last, so the tries end.
+const LESS: u64 = 75;
 /// What the strongest camps have beside the most defenders of their place.
 const MORE: u8 = 3;
 
@@ -76,6 +84,8 @@ pub enum CampEvent {
         grade: PrefixId,
         /// It took the place of one that waited.
         replaced: bool,
+        /// That one had been too strong: where it was, and how strong.
+        strong: Option<(AreaId, PrefixId)>,
     },
     /// Its last defender fell.
     Cleared {
@@ -131,11 +141,22 @@ pub struct Camp {
     pub chests: u8,
     /// How often the character was beaten back here.
     pub beaten: u8,
-    /// The character goes in again only when asked.
+    /// The character is out of it: the player had it leave, or it was too
+    /// strong.
     pub given_up: bool,
+    /// What a kill of the chief cost the character as the camp was too strong
+    /// for it, in percent of the flee line; 0 while it wasn't. With `given_up`
+    /// and 0 the player left it: the character goes in only when asked.
+    pub too_strong: u32,
 }
 
 impl Camp {
+    /// Whether it beat the character, and the player hasn't sent it back since.
+    #[must_use]
+    pub fn beat_you(&self) -> bool {
+        self.given_up && self.too_strong > 0
+    }
+
     /// How many defenders stand.
     #[must_use]
     pub fn left(&self) -> usize {
@@ -305,11 +326,16 @@ fn clear(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
         work::back_now(sim, |_| false)
     };
     if let Some(camp) = &mut sim.world.hunt.camps.camp {
-        (camp.given_up, camp.beaten) = (false, 0);
+        again(camp);
     }
     let mut fight = Fight::new(area, here.flatten());
     fight.camp = true;
     combat::begin(sim, fight, waiting, sink)
+}
+
+/// The character goes into `camp` with all its tries.
+fn again(camp: &mut Camp) {
+    (camp.given_up, camp.too_strong, camp.beaten) = (false, 0, 0);
 }
 
 /// Goes on with `fight`, which was in a camp when an errand took its place;
@@ -328,7 +354,7 @@ pub(crate) fn left(world: &mut World) {
     if is_in(world)
         && let Some(camp) = &mut world.hunt.camps.camp
     {
-        camp.given_up = true;
+        (camp.given_up, camp.too_strong) = (true, 0);
     }
 }
 
@@ -415,6 +441,8 @@ fn find(sim: &mut Sim, area: AreaId, grade: Option<usize>, sink: &mut dyn Sink) 
         return;
     };
     let replaced = camps.camp.is_some();
+    let strong = camps.camp.as_ref().filter(|c| c.beat_you());
+    let strong = strong.map(|c| (c.area, c.grade));
     camps.camp = Some(Camp {
         area,
         grade,
@@ -423,11 +451,13 @@ fn find(sim: &mut Sim, area: AreaId, grade: Option<usize>, sink: &mut dyn Sink) 
         chests,
         beaten: 0,
         given_up: false,
+        too_strong: 0,
     });
     sink.push(Event::Camp(CampEvent::Found {
         area,
         grade,
         replaced,
+        strong,
     }));
 }
 
@@ -466,19 +496,28 @@ fn defenders(content: &Content, def: &CampDef, at: usize, luck: &mut SimRng) -> 
 }
 
 /// Whether the character would go into the camp that waits by itself when it
-/// is where the camp is: the player lets it, it didn't give the camp up, and
-/// the chief is not too much for it ([`DARES`]).
+/// is where the camp is: the player lets it and didn't have it leave, and the
+/// chief is not too much for it ([`DARES`]; [`AGAIN`] and [`LESS`] for a camp that
+/// beat it).
 #[must_use]
 pub fn dares(sim: &Sim) -> bool {
     let camps = &sim.world.hunt.camps;
     let Some(camp) = &camps.camp else {
         return false;
     };
-    let chief = || {
-        camp.chief()
-            .and_then(|c| combat::cost(sim, c, Some(camp.grade)))
+    let most = match u64::from(camp.too_strong) {
+        _ if !camp.given_up => DARES,
+        // The player left it.
+        0 => return false,
+        then => AGAIN.min(then * LESS / 100),
     };
-    !camps.stay_out && !camp.given_up && chief().is_some_and(|cost| cost <= DARES)
+    !camps.stay_out && chiefs_cost(sim, camp).is_some_and(|cost| cost <= most)
+}
+
+/// What a kill of the chief of `camp` costs the character, in percent of the
+/// flee line.
+fn chiefs_cost(sim: &Sim, camp: &Camp) -> Option<u64> {
+    combat::cost(sim, camp.chief()?, Some(camp.grade))
 }
 
 /// A foe is about to come in `fight`, the last one done: the character goes
@@ -491,6 +530,9 @@ pub(crate) fn before_foe(sim: &mut Sim, fight: &mut Fight, _sink: &mut dyn Sink)
         fight.camp = here;
     } else if here && !after_beast(sim, fight) && dares(sim) {
         (fight.camp, fight.beaten) = (true, 0);
+        if let Some(camp) = sim.world.hunt.camps.camp.as_mut().filter(|c| c.given_up) {
+            again(camp);
+        }
     }
 }
 
@@ -605,14 +647,19 @@ fn open_all(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
 
 /// The character was beaten back in `fight`. In a camp that is counted here
 /// and is no defeat of the hunt (`true`); else `false`.
-pub(crate) fn beaten(world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) -> bool {
-    let Some(camp) = world.hunt.camps.camp.as_mut().filter(|_| fight.camp) else {
+pub(crate) fn beaten(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> bool {
+    let camp = sim.world.hunt.camps.camp.as_ref().filter(|_| fight.camp);
+    let cost = camp
+        .and_then(|camp| chiefs_cost(sim, camp))
+        .unwrap_or(DARES);
+    let Some(camp) = sim.world.hunt.camps.camp.as_mut().filter(|_| fight.camp) else {
         return false;
     };
     camp.beaten = camp.beaten.saturating_add(1);
     fight.beaten = fight.beaten.saturating_add(1);
     if fight.beaten >= TRIES || camp.beaten >= MOST {
         camp.given_up = true;
+        camp.too_strong = u32::try_from(cost).unwrap_or(u32::MAX).max(1);
         (fight.camp, fight.beaten) = (false, 0);
         sink.push(Event::Camp(CampEvent::GivenUp {
             area: camp.area,
@@ -658,15 +705,18 @@ pub struct Told {
     pub cleared: u32,
     /// The last one that was too strong, while it is still there.
     pub too_strong: Option<(AreaId, PrefixId)>,
+    /// The last one that was too strong and that a new one took the place of.
+    pub gone: Option<(AreaId, PrefixId)>,
 }
 
 impl Told {
     /// Notes `event`.
     pub fn note(&mut self, event: &CampEvent) {
         match *event {
-            CampEvent::Found { .. } => {
+            CampEvent::Found { strong, .. } => {
                 self.found = self.found.saturating_add(1);
                 self.too_strong = None;
+                self.gone = strong.or(self.gone);
             }
             CampEvent::Cleared { .. } => {
                 self.cleared = self.cleared.saturating_add(1);
@@ -685,6 +735,7 @@ impl Told {
         if next.found > 0 || next.cleared > 0 || next.too_strong.is_some() {
             self.too_strong = next.too_strong;
         }
+        self.gone = next.gone.or(self.gone);
         self.found = self.found.saturating_add(next.found);
         self.cleared = self.cleared.saturating_add(next.cleared);
     }
@@ -700,33 +751,40 @@ pub struct ToldDto {
     pub cleared: u32,
     /// The area id and the prefix id of the one that was too strong.
     pub too_strong: Option<(String, String)>,
+    /// The same of the one that was and is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gone: Option<(String, String)>,
 }
 
 impl SavePart for Told {
     type Dto = ToldDto;
 
     fn to_dto(&self, content: &Content) -> ToldDto {
+        let names = |(area, grade): (AreaId, PrefixId)| {
+            (
+                content.areas.names.name(area).to_owned(),
+                content.prefixes.names.name(grade).to_owned(),
+            )
+        };
         ToldDto {
             found: self.found,
             cleared: self.cleared,
-            too_strong: self.too_strong.map(|(area, grade)| {
-                (
-                    content.areas.names.name(area).to_owned(),
-                    content.prefixes.names.name(grade).to_owned(),
-                )
-            }),
+            too_strong: self.too_strong.map(names),
+            gone: self.gone.map(names),
         }
     }
 
     fn from_dto(dto: ToldDto, load: &mut Loader<'_>) -> Told {
-        let strong = dto.too_strong.and_then(|(area, grade)| {
+        let mut camp = |ids: Option<(String, String)>| {
+            let (area, grade) = ids?;
             let grade = load.content.prefixes.names.get(&grade)?;
             Some((load.area(&area)?, grade))
-        });
+        };
         Told {
             found: dto.found,
             cleared: dto.cleared,
-            too_strong: strong,
+            too_strong: camp(dto.too_strong),
+            gone: camp(dto.gone),
         }
     }
 }
@@ -765,8 +823,11 @@ pub struct CampDto {
     pub chests: u8,
     /// How often the character was beaten back.
     pub beaten: u8,
-    /// The character goes in again only when asked.
+    /// The character is out of it.
     pub given_up: bool,
+    /// What its chief cost the character that it beat.
+    #[serde(skip_serializing_if = "is_default")]
+    pub too_strong: u32,
 }
 
 /// Puts a camp an earlier load couldn't place back, if there is none.
@@ -801,6 +862,7 @@ fn camp_from(dto: &CampDto, load: &mut Loader<'_>) -> Option<Camp> {
         chests: dto.chests,
         beaten: dto.beaten,
         given_up: dto.given_up,
+        too_strong: dto.too_strong,
     })
 }
 
@@ -820,6 +882,7 @@ impl SavePart for Camps {
                 chests: c.chests,
                 beaten: c.beaten,
                 given_up: c.given_up,
+                too_strong: c.too_strong,
             }),
             cleared: self.cleared,
             stay_out: self.stay_out,

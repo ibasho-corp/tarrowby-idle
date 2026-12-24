@@ -118,6 +118,7 @@ pub fn paint(
         PageView::Collection(page) => {
             super::collection::paint(skin, page, view.scroll, &body, look, buf);
         }
+        PageView::Closed(page) => super::closed::paint(skin, page, &body, look, buf),
         PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}
     }

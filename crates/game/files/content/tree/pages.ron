@@ -1,8 +1,9 @@
 // The sidebar's skill pages: each page's layout, the skills it hosts
 // and its tabs (a tab shows the actions of its skills, or of its kinds).
-// The character page hosts no skill: it shows them all. A page shows once
-// one of its skills has work, so Ghost Hunting and Storytelling
-// (ticket 0222) wait for theirs, and get their tabs with it.
+// The character page hosts no skill: it shows them all. A page is in
+// the menu once one of its skills has work in the content, with a padlock
+// until some of it is open; so Ghost Hunting and Storytelling (ticket 0222)
+// wait for theirs, and get their tabs with it.
 // The ids, tree and pages follow the roster (docs/design/roster.md).
 
 (pages: [
@@ -152,7 +153,7 @@
          (id: "beasts", layout: Beasts),
          (id: "camps", layout: Camps),
      ]),
-    // What is worn and held; shown once something for the body is owned.
+    // What is worn and held.
     (id: "gear", group: "combat", layout: Gear, icon: "page.gear", sort: 215),
     (id: "arms", group: "combat", layout: Sheet, icon: "page.arms", sort: 220,
      hosts: ["swords", "axes", "hammers", "polearms", "knives", "shields"],

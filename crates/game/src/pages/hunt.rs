@@ -6,15 +6,17 @@
 //! A click on a place shows it (`PLACE` hits); a click on the great beast that is
 //! here fights it (a `CREATURE` hit).
 
+use std::collections::BTreeSet;
+
 use rules::away::AwayReport;
 use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::kinds::action::Req;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::hunt;
 use rules::hunt::uniques::{self, BeastEvent, Here};
-use rules::ids::{AreaId, CreatureId};
+use rules::ids::{AreaId, CreatureId, ItemId};
 use rules::units::{Pts, Steps};
-use rules::{Command, Event, Sim};
+use rules::{Command, Content, Event, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -30,6 +32,7 @@ use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
+use crate::view::overlay::{AwayRow, WonView};
 use crate::view::{ButtonView, IconRef, TabView};
 
 /// A place on the path.
@@ -158,8 +161,182 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
     }
 }
 
-/// The away report's line on a great beast that turned up and is still here.
+/// A great beast that was beaten, and what it left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Won {
+    /// The beast.
+    pub beast: CreatureId,
+    /// What it paid.
+    pub coins: u64,
+    /// What it left but for its corpse, and how many of each.
+    pub goods: Vec<(ItemId, u64)>,
+}
+
+/// What `beast` always leaves but for its corpse, which is cut up in time.
+fn leaves(content: &Content, beast: CreatureId) -> Vec<ItemId> {
+    let loot = content.loot.get(content.creatures.get(beast).loot);
+    // check-text: not player text, a tag
+    let corpse = content.tags.get("corpse");
+    let is_corpse =
+        |item: ItemId| corpse.is_some_and(|t| content.items.get(item).tags.contains(&t));
+    let all = loot.always.iter().map(|row| row.item);
+    all.filter(|&item| !is_corpse(item)).collect()
+}
+
+/// What came in with `event`: the thing and how many.
+const fn came_in(event: &Event) -> Option<(ItemId, u64)> {
+    match event {
+        Event::Got { key, count, .. } => Some((key.item, *count)),
+        Event::Made { item, .. } => Some((*item, 1)),
+        _ => None,
+    }
+}
+
+/// The great beast beaten in `events`, if one was.
+pub fn won(events: &[Event], sim: &Sim) -> Option<Won> {
+    let (beast, coins) = events.iter().find_map(|e| match e {
+        Event::Combat(CombatEvent::BeastBeaten { beast, coins }) => Some((*beast, coins.0)),
+        _ => None,
+    })?;
+    let of = |item| {
+        let came = events.iter().filter_map(came_in);
+        let count = came.filter(|(i, _)| *i == item).map(|(_, n)| n).sum();
+        (item, count)
+    };
+    let goods = leaves(&sim.content, beast).into_iter().map(of);
+    Some(Won {
+        beast,
+        coins,
+        goods: goods.filter(|(_, n)| *n > 0).collect(),
+    })
+}
+
+/// Whether the box of `won` tells of `event`.
+pub fn tells(won: &Won, event: &Event) -> bool {
+    match event {
+        Event::Combat(CombatEvent::BeastBeaten { .. }) => true,
+        Event::Coins { delta } => u64::try_from(*delta) == Ok(won.coins),
+        _ => came_in(event).is_some_and(|(item, _)| won.goods.iter().any(|(i, _)| *i == item)),
+    }
+}
+
+/// What the first win over `beast` gives for good, in words; nothing after it, or
+/// for one that gives nothing. `before` is how often it was beaten before.
+fn first_win(
+    sim: &Sim,
+    (beast, before): (CreatureId, u32),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let mods = &sim.content.creatures.get(beast).mods;
+    let gives = mods.iter().filter_map(|m| in_fight(m, 1, text, fmt));
+    let gives: Vec<String> = gives.collect();
+    let gives = gives.join(&text.get("combat.drop_sep"));
+    let first = before == 0 && !gives.is_empty();
+    first.then(|| text.ctx().text_with("won.for_good", &[("gives", &gives)]))
+}
+
+/// How often `beast` was beaten.
+fn times_beaten(sim: &Sim, beast: CreatureId) -> u32 {
+    sim.world.hunt.beasts.get(&beast).map_or(0, |b| b.beaten)
+}
+
+/// The box that tells of `won`.
+pub fn won_view(won: &Won, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> WonView {
+    let content = &sim.content;
+    let def = content.creatures.get(won.beast);
+    let area = uniques::home(content, won.beast);
+    let times = times_beaten(sim, won.beast);
+    let goods = won.goods.iter().map(|&(item, n)| {
+        let icon = content.items.get(item).icon.clone();
+        let count = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        (
+            IconRef::new(icon),
+            count,
+            super::item_name(content, item, text),
+        )
+    });
+    let first = first_win(sim, (won.beast, times.saturating_sub(1)), text, fmt);
+    WonView {
+        id: def.id.clone(),
+        icon: IconRef::new(def.icon.clone()),
+        place_id: area.map_or_default(|area| content.areas.get(area).id.clone()),
+        name: foe_name(sim, won.beast, text),
+        coins: won.coins,
+        goods: goods.collect(),
+        tab: page(content),
+        line: match first {
+            Some(gives) => text.ctx().text_with("won.first", &[("gives", &gives)]),
+            None => text.ctx().text_with("won.times", &[("n", &times)]),
+        },
+    }
+}
+
+/// The great beasts beaten in `report`, and the things they left, which the
+/// report tells of with them and nowhere else.
+pub fn away_wins(report: &AwayReport, sim: &Sim) -> Vec<(CreatureId, Vec<ItemId>)> {
+    let kills = report.kills.keys().copied();
+    let beasts = kills.filter(|&c| uniques::home(&sim.content, c).is_some());
+    let mut told = BTreeSet::new();
+    let own = |beast| {
+        let all = leaves(&sim.content, beast).into_iter();
+        // Two of them may leave the same.
+        let new = all.filter(|item| told.insert(*item));
+        (beast, new.collect())
+    };
+    beasts.map(own).collect()
+}
+
+/// The away report's rows of the great beasts beaten: each, what its first win
+/// gives, and what it left.
+pub fn away_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let content = &sim.content;
+    let mut rows = Vec::new();
+    for (beast, goods) in away_wins(report, sim) {
+        let def = content.creatures.get(beast);
+        let n = report.kills.get(&beast).copied().unwrap_or(0);
+        let before = times_beaten(sim, beast).saturating_sub(n);
+        let first = first_win(sim, (beast, before), text, fmt);
+        let name = foe_name(sim, beast, text);
+        rows.push(AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: name.clone(),
+            value: first.unwrap_or_else(|| text.get("away.beast_beaten")),
+            note: fmt.count(n.into()),
+            raw: (n.into(), 0),
+            ..AwayRow::default()
+        });
+        for item in goods {
+            let got = report.got.iter().filter(|(key, _)| key.item == item);
+            let n: u64 = got.map(|(_, (n, _))| n).sum();
+            if n == 0 {
+                continue;
+            }
+            let def = content.items.get(item);
+            let words = [("name", &name as _)];
+            let n = i64::try_from(n).unwrap_or(i64::MAX);
+            rows.push(AwayRow {
+                id: def.id.clone(),
+                icon: IconRef::new(def.icon.clone()),
+                name: super::item_name(content, item, text),
+                value: text.ctx().text_with("away.beast_goods", &words),
+                note: fmt.count(n),
+                raw: (n, 0),
+                ..AwayRow::default()
+            });
+        }
+    }
+    rows
+}
+
+/// The away report's lines on the great beasts that moved on, and on one that
+/// turned up and is still here.
 pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
+    let left = report.hunt.beasts.left.iter().map(|&beast| {
+        let name = foe_name(sim, beast, text);
+        text.ctx().text_with("away.beast_left", &[("name", &name)])
+    });
     let here = sim.world.hunt.uniques.here;
     let here = here.filter(|h| report.hunt.beasts.came.contains(&h.creature));
     let words = here.map(|here| {
@@ -172,7 +349,7 @@ pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
         ];
         text.ctx().text_with("away.beast", &words)
     });
-    words.into_iter().collect()
+    left.chain(words).collect()
 }
 
 /// The names of the great beast that is `here` and of its place.
@@ -217,7 +394,7 @@ pub fn tab_of(page: &PageDef) -> Option<u8> {
 }
 
 /// The page and the tab with the great beasts.
-pub fn page(content: &rules::Content) -> Option<Place> {
+pub fn page(content: &Content) -> Option<Place> {
     let mut pages = content.pages.iter();
     pages.find_map(|(_, page)| {
         Some(Place {

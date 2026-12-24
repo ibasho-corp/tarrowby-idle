@@ -3,12 +3,14 @@
 //! (the bank, the pantry and the shop over them, the rest under),
 //! and the characteristics' sets at its foot.
 //!
-//! A page shows once it has something to do: a page of actions once a
-//! skill it hosts has an action whose requirements are met, the combat
-//! page once an area can be entered; a sheet of passive skills and the
-//! character page always. A group with no page showing is left out. Each
-//! page row but a sheet's carries its lead skill's (its first host's) level, whose
-//! fraction the skin draws as a one-pixel bar.
+//! Every page that has something in this version of the game is there from
+//! the start ([`standing`], ticket 0424). One the player can't use yet has a
+//! padlock and says what opens it: a page of actions opens once a skill it
+//! hosts has an action whose requirements are met, the combat page once an
+//! area can be entered. A page with nothing behind it yet is left out, and so
+//! is a group of such pages. A group whose pages all have a padlock is folded
+//! at first ([`shut`]). Each page row but a sheet's carries its lead skill's
+//! (its first host's) level, whose fraction the skin draws as a one-pixel bar.
 
 use std::collections::BTreeSet;
 
@@ -23,8 +25,7 @@ use shuyi::prelude::Rect;
 use super::scroll::ScrollView;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
-use crate::pages::collection;
-use crate::pages::homestead;
+use crate::pages::{closed, collection, homestead, works_of};
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::{Region, Size};
 use crate::text::Text;
@@ -69,6 +70,12 @@ pub struct SidebarRow {
     /// nothing.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub mark: String,
+    /// What opens a page that has a padlock, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<String>,
+    /// A shut group whose pages all have a padlock: how many they are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shut: Option<usize>,
 }
 
 /// A characteristics' set at the sidebar's foot.
@@ -187,12 +194,64 @@ pub fn row_intent(view: &SidebarView, row: usize) -> Option<Intent> {
     })
 }
 
-/// Whether `page` has something to do in `sim`'s world.
-pub fn visible(sim: &Sim, page: &PageDef) -> bool {
+/// How a page stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It can be used.
+    Open,
+    /// It can't be used yet: it is in the menu with a padlock.
+    Locked,
+    /// Nothing is behind it in this version: the menu lacks it.
+    Empty,
+}
+
+/// How `page` stands in `sim`'s world.
+pub fn standing(sim: &Sim, page: &PageRef) -> Standing {
+    let open = match page {
+        PageRef::Page(id) => match sim.content.pages.find(id) {
+            Some((_, page)) => return standing_of(sim, page),
+            None => return Standing::Empty,
+        },
+        PageRef::Homestead if !homestead::has_work(&sim.content) => return Standing::Empty,
+        PageRef::Homestead => homestead::open(sim),
+        PageRef::Collection => collection::begun(sim),
+        _ => true,
+    };
+    if open {
+        Standing::Open
+    } else {
+        Standing::Locked
+    }
+}
+
+/// How the content's page `page` stands.
+pub fn standing_of(sim: &Sim, page: &PageDef) -> Standing {
+    let content = &sim.content;
+    if open(sim, page) {
+        return Standing::Open;
+    }
+    let has_work = match page.layout {
+        PageLayout::Combat => content.areas.iter().next().is_some(),
+        _ => works_of(content, page).next().is_some(),
+    };
+    if has_work {
+        Standing::Locked
+    } else {
+        Standing::Empty
+    }
+}
+
+/// Whether the menu has `page`, open or with a padlock.
+pub fn listed(sim: &Sim, page: &PageDef) -> bool {
+    standing_of(sim, page) != Standing::Empty
+}
+
+/// Whether `page` has something to do in `sim`'s world. What is worn has a
+/// page from the start: the first sword and shield are on it.
+pub fn open(sim: &Sim, page: &PageDef) -> bool {
     let content = &sim.content;
     match page.layout {
-        PageLayout::Sheet | PageLayout::Character => true,
-        PageLayout::Gear => crate::pages::gear::has_any(sim),
+        PageLayout::Sheet | PageLayout::Character | PageLayout::Gear => true,
         PageLayout::Combat => content
             .areas
             .iter()
@@ -206,17 +265,33 @@ pub fn visible(sim: &Sim, page: &PageDef) -> bool {
     }
 }
 
-/// The pages of group `group` that show, in their order.
+/// The pages of group `group` that the menu has, in their order.
 fn pages_of(sim: &Sim, group: GroupId) -> Vec<PageId> {
     let mut pages: Vec<(u16, &str, PageId)> = sim
         .content
         .pages
         .iter()
-        .filter(|(_, p)| p.group == group && visible(sim, p))
+        .filter(|(_, p)| p.group == group && listed(sim, p))
         .map(|(id, p)| (p.sort, p.id.as_str(), id))
         .collect();
     pages.sort_unstable();
     pages.into_iter().map(|(_, _, id)| id).collect()
+}
+
+/// Whether every page of `pages` has a padlock.
+fn all_locked(sim: &Sim, pages: &[PageId]) -> bool {
+    let mut pages = pages.iter().map(|&p| sim.content.pages.get(p));
+    pages.all(|p| standing_of(sim, p) == Standing::Locked)
+}
+
+/// The groups folded shut, by id: those the player `folded`, and until the
+/// player has `unfolded` it one whose pages all have a padlock.
+pub fn shut(sim: &Sim, folded: &BTreeSet<String>, unfolded: &BTreeSet<String>) -> BTreeSet<String> {
+    let groups = sim.content.groups.iter();
+    let locked =
+        groups.filter(|(id, g)| !unfolded.contains(&g.id) && all_locked(sim, &pages_of(sim, *id)));
+    let locked = locked.map(|(_, g)| g.id.clone());
+    folded.iter().cloned().chain(locked).collect()
 }
 
 /// How many of the fixed pages stand over the groups: the bank, the
@@ -224,8 +299,8 @@ fn pages_of(sim: &Sim, group: GroupId) -> Vec<PageId> {
 /// scrolled away at first.
 const ON_TOP: usize = 4;
 
-/// The sidebar's rows: the bank, the pantry and the shop; each group with a page
-/// showing, its pages under it unless it is in `folded`; then the other
+/// The sidebar's rows: the bank, the pantry, the shop and the homestead; each
+/// group with a page in the menu, its pages under it unless it is in `folded`; then the other
 /// fixed pages.
 pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
     let mut groups: Vec<(u16, &str, GroupId)> = sim
@@ -235,13 +310,11 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
         .map(|(id, g)| (g.sort, g.id.as_str(), id))
         .collect();
     groups.sort_unstable();
-    // The homestead shows once there is something to build or to load.
-    let home = homestead::open(sim);
-    let begun = |page: &PageRef| *page != PageRef::Collection || collection::begun(sim);
-    let mut fixed = PageRef::FIXED.into_iter().filter(begun).map(RowRef::Fixed);
+    let there = |page: &PageRef| standing(sim, page) != Standing::Empty;
+    let mut fixed = PageRef::FIXED.into_iter().map(RowRef::Fixed);
     let top = fixed.by_ref().take(ON_TOP);
     let mut rows: Vec<RowRef> = top
-        .filter(|row| home || *row != RowRef::Fixed(PageRef::Homestead))
+        .filter(|row| matches!(row, RowRef::Fixed(page) if there(page)))
         .collect();
     for (_, name, group) in groups {
         let pages = pages_of(sim, group);
@@ -257,13 +330,25 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
     rows
 }
 
-/// The first page that shows, the page a new shell opens on: the bank
-/// when no content page shows.
+/// The place of `page` among `rows`, if it is there.
+pub fn place(sim: &Sim, rows: &[RowRef], page: &PageRef) -> Option<usize> {
+    rows.iter().position(|row| match (row, page) {
+        (RowRef::Fixed(fixed), _) => fixed == page,
+        (RowRef::Page(id), PageRef::Page(name)) => sim.content.pages.get(*id).id == *name,
+        _ => false,
+    })
+}
+
+/// The first page that is open, the page a new shell opens on: the bank
+/// when no content page is.
 pub fn first_page(sim: &Sim) -> PageRef {
     rows(sim, &BTreeSet::new())
         .into_iter()
         .find_map(|row| match row {
-            RowRef::Page(id) => Some(PageRef::Page(sim.content.pages.get(id).id.clone())),
+            RowRef::Page(id) => {
+                let page = sim.content.pages.get(id);
+                open(sim, page).then(|| PageRef::Page(page.id.clone()))
+            }
             _ => None,
         })
         .unwrap_or(PageRef::Bank)
@@ -361,20 +446,23 @@ pub fn build(
                     open: Some(!shut),
                     active: active.is_some_and(|p| hidden.contains(&p)),
                     ready: hidden.iter().any(waits),
+                    shut: (shut && all_locked(sim, &hidden)).then_some(hidden.len()),
                     ..SidebarRow::default()
                 }
             }
             RowRef::Page(id) => {
                 let def = content.pages.get(*id);
+                let at = PageRef::Page(def.id.clone());
                 SidebarRow {
                     kind: RowKind::Page,
                     id: def.id.clone(),
                     icon: IconRef::new(def.icon.clone()),
                     name: text.get(&format!("page.{}", def.id)),
                     level: lead_level(sim, def),
-                    current: matches!(page, PageRef::Page(p) if *p == def.id),
+                    current: *page == at,
                     active: active == Some(*id),
                     ready: crate::pages::ready(sim, def),
+                    locked: closed::opens(sim, &at, text),
                     ..SidebarRow::default()
                 }
             }
@@ -385,6 +473,7 @@ pub fn build(
                 name: text.get(&format!("page.{}", fixed.id())),
                 current: page == fixed,
                 ready: *fixed == PageRef::Homestead && homestead::any_waits(sim),
+                locked: closed::opens(sim, fixed, text),
                 ..SidebarRow::default()
             },
         })
@@ -423,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_shows_once_a_hosted_skill_has_an_unlocked_action() {
+    fn a_page_is_open_once_a_hosted_skill_has_an_unlocked_action() {
         let mut sim = sim();
         let all = rows(&sim, &BTreeSet::new());
         assert_eq!(
@@ -434,12 +523,14 @@ mod tests {
                 "fixed shop",
                 "group gathering",
                 "page woodland",
+                "fixed collection",
                 "fixed log",
                 "fixed settings"
             ]
         );
         assert_eq!(first_page(&sim), PageRef::Page("woodland".to_owned()));
-        // Every action needs Woodcutting 90: the page and its group go.
+        // Every action needs Woodcutting 90: the page has a padlock, and the
+        // new shell opens on another.
         let text = fixtures::TINY
             .replace(
                 r#"requires: [Skill("woodcutting", "{m.tier_req}")],"#,
@@ -455,13 +546,21 @@ mod tests {
         };
         let locked = rules::Content::build(&[file]).unwrap_or_else(|e| panic!("{e:?}"));
         sim = Sim::new(std::sync::Arc::new(locked), 7);
-        let none = rows(&sim, &BTreeSet::new());
-        assert_eq!(ids(&sim, &none)[0], "fixed bank");
+        let woodland = PageRef::Page("woodland".to_owned());
+        let same = rows(&sim, &BTreeSet::new());
+        assert_eq!(ids(&sim, &same)[4], "page woodland");
+        assert_eq!(standing(&sim, &woodland), Standing::Locked);
         assert_eq!(first_page(&sim), PageRef::Bank);
+        // Its group is folded until the player opens it.
+        let none = BTreeSet::new();
+        let gathering = BTreeSet::from(["gathering".to_owned()]);
+        assert_eq!(shut(&sim, &none, &none), gathering);
+        assert_eq!(shut(&sim, &none, &gathering), none);
         // Raising the skill unlocks them again.
         let woodcutting = skill(&sim, "woodcutting");
         sim.world.skills[woodcutting] = Pts::points(90);
-        assert_eq!(ids(&sim, &rows(&sim, &BTreeSet::new()))[4], "page woodland");
+        assert_eq!(standing(&sim, &woodland), Standing::Open);
+        assert_eq!(shut(&sim, &none, &none), none);
     }
 
     #[test]
@@ -469,7 +568,10 @@ mod tests {
         let sim = sim();
         let folded = BTreeSet::from(["gathering".to_owned()]);
         let rows = rows(&sim, &folded);
-        assert_eq!(ids(&sim, &rows)[3..5], ["group gathering", "fixed log"]);
+        assert_eq!(
+            ids(&sim, &rows)[3..5],
+            ["group gathering", "fixed collection"]
+        );
     }
 
     #[test]

@@ -318,7 +318,7 @@ fn a_new_player_is_never_sent_to_a_page_the_menu_lacks() {
             continue;
         };
         if let Some((_, page)) = sim.content.pages.find(&place.page) {
-            let shown = game::view::sidebar::visible(&sim, page);
+            let shown = game::view::sidebar::listed(&sim, page);
             assert!(shown, "{} from {}", def.id, place.page);
         }
     }

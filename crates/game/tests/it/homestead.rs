@@ -108,10 +108,11 @@ fn pass(h: &mut H, seconds: u32) {
 }
 
 #[test]
-fn a_new_players_menu_has_no_homestead_and_every_station_shows_later() {
+fn a_new_players_homestead_has_a_padlock_and_every_station_shows_later() {
     let mut h = in_the_world();
     let rows = &shell(&h).view().sidebar.rows;
-    assert!(rows.iter().all(|r| r.id != "homestead"));
+    let row = rows.iter().find(|r| r.id == "homestead");
+    assert!(there(row).locked.is_some());
     let sim = sim(&mut h);
     let mining = there(sim.content.skills.find("mining")).0;
     let digging = sim.content.skills.find("digging").map(|(id, _)| id);

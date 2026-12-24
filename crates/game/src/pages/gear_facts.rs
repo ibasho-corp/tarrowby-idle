@@ -159,12 +159,25 @@ pub fn blocks(sim: &Sim, equip: &EquipDef, ql: Ql) -> Option<Chance> {
 
 /// What `item` of quality `ql` does while it is worn or held, the main thing
 /// first; nothing for what goes in no slot.
-// check-text: not a data name, text keys
 pub fn facts(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    told(sim, (item, ql), 2, text, fmt)
+}
+
+/// [`facts`], with `per_line` kinds of blow to a line where there are more than
+/// four that armor stops.
+// check-text: not a data name, text keys
+fn told(
+    sim: &Sim,
+    (item, ql): (ItemId, Ql),
+    per_line: usize,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<Fact> {
     let content = &sim.content;
     let Some(equip) = &content.items.get(item).equip else {
         return Vec::new();
     };
+    let sep = text.get("combat.drop_sep");
     let mut out = Vec::new();
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let (Some(weapon), Some(deals)) = (&equip.weapon, deals(content, equip, ql)) {
@@ -189,13 +202,17 @@ pub fn facts(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec
             .filter(|&(by, _)| by > 0)
             .collect();
         kinds.sort_by_key(|&(by, _)| -by);
-        // The small ones are told on the Gear page, all together.
-        for (by, key) in kinds.into_iter().take(4) {
-            let by = percent(by, fmt);
-            say(key, text.ctx().text_with("gear.less", &[("by", &by)]));
+        let per_line = if kinds.len() > 4 { per_line } else { 1 };
+        for some in kinds.chunks(per_line) {
+            let names: Vec<String> = some.iter().map(|(_, key)| text.get(key)).collect();
+            let by: Vec<String> = some.iter().map(|&(by, _)| percent(by, fmt)).collect();
+            let words = [("by", &by.join(&sep) as _)];
+            let less = text.ctx().text_with("gear.less", &words);
+            out.push(Fact::new(names.join(&sep), less));
         }
         if let Some(set) = &armour.set {
-            say("gear.set", text.get(&format!("set.{set}")));
+            let set = text.get(&format!("set.{set}"));
+            out.push(Fact::new(text.get("gear.set"), set));
         }
     }
     let times = equip.counts.at(ql);
@@ -219,7 +236,7 @@ pub fn line(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<String> {
-    let facts = facts(sim, item, ql, text, fmt);
+    let facts = told(sim, (item, ql), 1, text, fmt);
     let sep = text.get("combat.drop_sep");
     // What comes to the same is said once: `Refining, Crafting 2% faster`.
     let mut said: Vec<(String, &str)> = Vec::new();

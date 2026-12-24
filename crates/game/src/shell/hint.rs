@@ -21,8 +21,9 @@ use crate::skin::widget;
 use crate::text::Text;
 
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
-use crate::view::sidebar::RowKind;
+use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
+use shuyi::ui::frame::WidgetKey;
 
 /// The button of which quality a craft uses.
 const PICK: HoverRef = HoverRef {
@@ -35,7 +36,6 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let Some(over) = view.hover else {
         return String::new();
     };
-    let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
     let own = own.or_else(|| of_pet(over, view, text));
@@ -58,16 +58,8 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             _ => "hint.rested",
         },
         HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
-            let Some(row) = view.sidebar.rows.get(item) else {
-                return String::new();
-            };
-            let key = match (row.kind, row.open) {
-                (RowKind::Group, Some(true)) => "hint.fold",
-                (RowKind::Group, _) => "hint.unfold",
-                _ => "hint.page",
-            };
-            // check-text: not a data name, the row's words from its text key
-            return ctx.text_with(key, &[("name", &row.name)]);
+            let row = view.sidebar.rows.get(item);
+            return row.map_or_default(|row| of_row(row, text));
         }
         HoverRef { widget, .. } if widget == widget::CARD.0 => {
             let PageView::Cards(cards) = &view.page else {
@@ -135,6 +127,22 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     text.get(key)
 }
 
+/// The hint of the menu's `row`: what opens it, or what a click does.
+fn of_row(row: &SidebarRow, text: &Text<'_>) -> String {
+    if let Some(opens) = &row.locked {
+        return opens.clone();
+    }
+    // check-text: not player text, text keys
+    let key = match (row.kind, row.open) {
+        (RowKind::Group, _) if row.shut.is_some() => "hint.unfold_locked",
+        (RowKind::Group, Some(true)) => "hint.fold",
+        (RowKind::Group, _) => "hint.unfold",
+        _ => "hint.page",
+    };
+    // check-text: not a data name, the row's words from its text key
+    text.ctx().text_with(key, &[("name", &row.name)])
+}
+
 /// The hint of the pet beside the work, and of the Collection page's tiles.
 fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     if over.widget != widget::PET.0 {
@@ -150,6 +158,9 @@ fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
 /// to what opened.
 fn opens(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     let item = usize::try_from(over.item).ok()?;
+    if let (widget::TAB, PageView::Shop(shop)) = (WidgetKey(over.widget), &view.page) {
+        return shop.tabs.get(item)?.closed.clone();
+    }
     if over.widget == widget::TAB.0 {
         return view.page.tabs().get(item)?.closed.clone();
     }
@@ -249,6 +260,15 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
             let mine = over.item == crate::pages::veins::item::MINE;
             Some(text.get(if mine { "hint.mine_veins" } else { "hint.look" }))
+        }
+        PageView::Shop(page) if over.widget == widget::OFFER.0 => {
+            let offer = page.offers.get(usize::try_from(over.item).ok()?)?;
+            offer.why.clone().filter(|_| offer.locked)
+        }
+        PageView::Closed(page) if over.widget == widget::BUTTON.0 => {
+            let way = page.ways.get(usize::try_from(over.item).ok()?)?;
+            let name = text.get(&format!("page.{}", way.go.as_ref()?.page));
+            Some(text.ctx().text_with("hint.page", &[("name", &name)]))
         }
         PageView::Treasure(_) if over.widget == widget::BUTTON.0 => {
             let go = over.item == crate::pages::treasure::item::GO;

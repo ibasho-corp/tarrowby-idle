@@ -9,9 +9,10 @@
 //! shell's modal layer, ticket 0405, wasn't on its base); its close mark,
 //! its Cancel or a click outside it closes it.
 
-use rules::content::kinds::action::ActionKind;
+use rules::content::Content;
+use rules::content::kinds::action::{ActionDef, ActionKind, Req};
 use rules::content::kinds::shop::{Give, Offer};
-use rules::ids::ItemId;
+use rules::ids::{ItemId, ToolKind};
 use rules::refusal::Refusal;
 use rules::shop::{ShopCmd, fits, left, price_at, total_price};
 use rules::state::ImproveStep;
@@ -54,6 +55,10 @@ pub struct ShopTab {
     pub id: String,
     /// Its name.
     pub label: String,
+    /// What opens it, in words, while nothing in it can be bought for want of
+    /// a level: it has a padlock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 /// One offer.
@@ -83,6 +88,9 @@ pub struct OfferView {
     pub enabled: bool,
     /// Why not, if not.
     pub why: Option<String>,
+    /// Whether it waits for a level: it has a padlock.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// The words of its button.
     pub buy: String,
 }
@@ -133,13 +141,9 @@ pub struct ShopView {
     pub road: Option<super::roads::RoadTag>,
 }
 
-/// The shops that sell the player something yet, in the order of their tabs.
+/// The shops, in the order of their tabs.
 fn order(sim: &Sim) -> Vec<ShopId> {
     let mut all: Vec<ShopId> = sim.content.shops.names.ids().collect();
-    all.retain(|&shop| {
-        let mut offers = sim.content.shops.get(shop).offers.iter();
-        offers.any(|offer| sim.first_unmet(&offer.requires).is_none())
-    });
     all.sort_by_key(|&shop| (sim.content.shops.get(shop).sort, shop));
     all
 }
@@ -226,8 +230,7 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
 }
 
 /// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
-/// free tool, weapon or shield to a player who has one of its kind, nor one
-/// to who has no work for it yet ([`needed`]).
+/// free tool, weapon or shield to a player who has one of its kind.
 fn shown(sim: &Sim, offer: &Offer) -> bool {
     let Give::Item { item, .. } = offer.give else {
         return true;
@@ -236,35 +239,39 @@ fn shown(sim: &Sim, offer: &Offer) -> bool {
     let spare = is_free(offer)
         && kind(item).is_some()
         && (sim.world.bank.instances.values()).any(|i| kind(i.item) == kind(item));
-    super::has_use(&sim.content, item) && !spare && (!is_free(offer) || needed(sim, item))
+    super::has_use(&sim.content, item) && !spare
 }
 
-/// Whether the player has work for the tool `item`: a new world starts with
-/// one of its kind, or work that is open uses it (true for what is no tool).
-fn needed(sim: &Sim, item: ItemId) -> bool {
+/// What opens the first work for the free tool that `offer` gives, in words,
+/// while the player has none: a new world starts with no tool of its kind, and
+/// no work that is open uses one. Until then it is not given.
+fn waits(sim: &Sim, offer: &Offer, text: &Text<'_>) -> Option<String> {
     let content = &sim.content;
-    let kind = |item: ItemId| content.items.get(item).tool.as_ref().map(|t| t.kind);
-    let Some(own) = kind(item) else {
-        return true;
+    let Give::Item { item, .. } = offer.give else {
+        return None;
     };
-    let given = &content.tuning.start.tools;
-    if given.iter().any(|&(tool, _)| kind(tool) == Some(own)) {
-        return true;
+    let kind = |item: ItemId| content.items.get(item).tool.as_ref().map(|t| t.kind);
+    let own = kind(item).filter(|_| is_free(offer))?;
+    let mut given = content.tuning.start.tools.iter();
+    if given.any(|&(tool, _)| kind(tool) == Some(own)) {
+        return None;
     }
-    let open = |a| sim.unlocked(a);
-    let mut upgrades = Vec::new();
-    for (id, def) in content.actions.iter() {
-        if def.kind == ActionKind::Improve && open(id) {
-            upgrades.push(def.skill);
-        } else if def.tool.as_ref().is_some_and(|t| t.kind == own) && open(id) {
-            return true;
-        }
-    }
-    let mut things = content.items.iter().filter_map(|(_, d)| d.improve);
-    things.any(|(profile, skill)| {
+    let works = content.actions.iter().map(|(_, def)| def);
+    let asked = works.filter(|def| uses(content, def, own));
+    let asked: Vec<&[Req]> = asked.map(|def| &def.requires[..]).collect();
+    super::closed::opens_first(sim, asked.into_iter(), text)
+}
+
+/// Whether `def` works with a tool of kind `own`, itself or in a step of what
+/// it upgrades.
+fn uses(content: &Content, def: &ActionDef, own: ToolKind) -> bool {
+    let steps = |(profile, skill)| {
         let mut steps = content.improve.get(profile).steps.iter();
-        upgrades.contains(&skill) && steps.any(|s| s.uses == ImproveStep::Tool(own))
-    })
+        skill == def.skill && steps.any(|s| s.uses == ImproveStep::Tool(own))
+    };
+    let mut things = content.items.iter().filter_map(|(_, d)| d.improve);
+    def.tool.as_ref().is_some_and(|t| t.kind == own)
+        || (def.kind == ActionKind::Improve && things.any(steps))
 }
 
 /// Whether `offer` costs nothing.
@@ -365,6 +372,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
         .map(|s| ShopTab {
             id: s.id.clone(),
             label: text.get(&format!("shop.{}", s.id)),
+            closed: {
+                let asked = s.offers.iter().map(|offer| &offer.requires[..]);
+                super::closed::opens_first(sim, asked, text)
+            },
         })
         .collect();
     let ctx = text.ctx();
@@ -379,7 +390,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
         .map(|(place, offer)| {
             let bought = sim.world.shops.count(shop, place);
             let given = given(sim, offer, text, fmt);
-            let why = why_not(sim, shop, place, text);
+            let waits = waits(sim, offer, text);
+            let locked = waits.is_some() || sim.first_unmet(&offer.requires).is_some();
+            let why = waits.or_else(|| why_not(sim, shop, place, text));
             OfferView {
                 place,
                 name: given.name,
@@ -400,6 +413,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 }),
                 enabled: why.is_none(),
                 why,
+                locked,
                 buy: text.get("shop.buy"),
             }
         })
@@ -407,8 +421,15 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     // The words are the shop's that sells bank slots.
     let mut gives = defs.iter().map(|offer| &offer.give);
     let slots = gives.any(|give| matches!(give, Give::BankSlots(_)));
-    // The free things together, before what costs something.
-    offers.sort_by_key(|o| o.copper > 0);
+    // The free things together, before what costs something; those that wait
+    // for their work after all.
+    offers.sort_by_key(|o| {
+        if o.copper > 0 {
+            1
+        } else {
+            2 * u8::from(o.locked)
+        }
+    });
     let pick = picker(sim, ui, (shop, defs), text, fmt);
     ShopView {
         tabs,
@@ -479,7 +500,7 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         return Vec::new();
     }
     if let Some(row) = hit(p.clicked, widget::OFFER)
-        && let Some(offer) = view.offers.get(usize::from(row))
+        && let Some(offer) = view.offers.get(usize::from(row)).filter(|o| !o.locked)
     {
         ui.shop.pick = Some((offer.place, 1));
     }

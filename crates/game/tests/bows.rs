@@ -116,8 +116,24 @@ fn focus_fells_more_and_teaches_as_much() {
     }
 }
 
-/// About 10 to 30% more at every level, over many hours. One level's figure is
-/// still some points off by luck, so each has a wider band than their average.
+/// `who` with the longsword of its table, with a light weapon of the same metal,
+/// and with one for both hands (its shield is put down for it).
+fn arms(who: &Fighter) -> [Fighter; 3] {
+    let [sword, shield] = who.2;
+    let metal = sword.strip_prefix("longsword_").unwrap_or("iron");
+    let of = |kind: &str| -> &'static str { format!("{kind}_{metal}").leak() };
+    [
+        [sword, shield],
+        [of("dagger"), shield],
+        [shield, of("greatsword")],
+    ]
+    .map(|hands| (who.0, who.1, hands, who.3, who.4, who.5))
+}
+
+/// About 10 to 30% more at every level and with every kind of weapon, over many
+/// hours. One figure is still some points off by luck, so each has a wider band
+/// than their average; the least is at level 5
+/// (7 to 14% over 600 hours).
 #[test]
 fn a_good_bow_is_worth_ten_to_thirty_percent_more_kills_at_every_level() {
     let Some(content) = content() else {
@@ -132,15 +148,11 @@ fn a_good_bow_is_worth_ten_to_thirty_percent_more_kills_at_every_level() {
         let (plain, shot) = (of(false), of(true));
         // The kills an hour, fought or making arrows, in percent of those without.
         let seconds = HOURS * HOUR + shot.arrows * who.5;
-        (
-            who.0,
-            shot.kills * HOURS * HOUR * 100 / seconds / plain.kills,
-        )
+        shot.kills * HOURS * HOUR * 100 / seconds / plain.kills
     };
-    let all = of_each(share);
-    let mean = all.iter().map(|(_, share)| share).sum::<u64>() / FIGHTERS.len() as u64;
+    let all = of_each(|who| (who.0, arms(who).map(|armed| share(&armed))));
+    let shares = all.iter().flat_map(|(_, shares)| shares);
+    let mean = shares.clone().sum::<u64>() / shares.clone().count() as u64;
     assert!((112..=128).contains(&mean), "{mean}: {all:?}");
-    for (level, share) in &all {
-        assert!((103..=140).contains(share), "level {level}: {all:?}");
-    }
+    assert!(shares.clone().all(|s| (105..=140).contains(s)), "{all:?}");
 }

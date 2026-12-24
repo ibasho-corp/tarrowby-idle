@@ -78,6 +78,7 @@ fn against(level: u32, seed: u64, foes: &[&str]) -> Sim {
         chests: 1,
         beaten: 0,
         given_up: false,
+        too_strong: 0,
     });
     let clear = Command::Camp(rules::hunt::camps::CampCmd::Clear);
     run(&mut sim, &clear);

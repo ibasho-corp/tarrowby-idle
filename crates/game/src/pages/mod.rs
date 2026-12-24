@@ -21,6 +21,7 @@ pub mod bench_list;
 pub mod camps;
 pub mod cards;
 pub mod character;
+pub mod closed;
 pub mod collection;
 pub mod combat;
 pub mod draughts;
@@ -78,6 +79,23 @@ use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
 /// The kinds of action whose system hasn't landed on the skill pages.
 const LATER: [ActionKind; 1] = [ActionKind::Enchant];
+
+/// Whether `def` is work a page like `page` lists: a skill's it hosts, of a
+/// kind that has landed. A wood is planted in the grove, on a tab of its own.
+pub fn is_work_of(page: &PageDef, def: &ActionDef) -> bool {
+    page.hosts.contains(&def.skill) && !LATER.contains(&def.kind) && def.kind != ActionKind::Grow
+}
+
+/// The works a page like `page` lists ([`is_work_of`]).
+pub fn works_of<'a>(
+    content: &'a Content,
+    page: &'a PageDef,
+) -> impl Iterator<Item = &'a ActionDef> {
+    let hosts = page.hosts.iter();
+    let all = hosts.filter_map(|skill| content.actions_of_skill.get(skill));
+    let all = all.flatten().map(|&a| content.actions.get(a));
+    all.filter(|def| is_work_of(page, def))
+}
 
 /// Whether the player can do anything with the tool `item` yet: some
 /// action the pages show works with its kind, or some step of an upgrade
@@ -279,9 +297,9 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
 /// level needed first (then the easiest, then content order). An
 /// action goes on the tab its content names, else on the first tab of its
 /// skill or its kind; a page with no tabs lists everything on one. A tab
-/// with nothing to list is left out, and so are recipes not found yet,
-/// corpses the player never had and the kinds whose system hasn't landed. Upgrading goes on a tab of its
-/// own kind alone ([`upgrade`]).
+/// with nothing to list is left out, and so are recipes not found yet and the
+/// kinds whose system hasn't landed. Upgrading goes on a tab of its own kind
+/// alone ([`upgrade`]).
 pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     let content = &sim.content;
     let mut out: Vec<(Option<usize>, Vec<ActionId>)> = if page.tabs.is_empty() {
@@ -292,9 +310,7 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             .collect()
     };
     for (id, def) in content.actions.iter() {
-        // A wood is planted in the grove, on a tab of its own.
-        let planted = def.kind == ActionKind::Grow;
-        if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) || planted {
+        if !is_work_of(page, def) {
             continue;
         }
         let own_tab = || page.tabs.iter().any(|t| t.kinds.contains(&def.kind));
@@ -309,9 +325,6 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             .project
             .and_then(|p| rules::projects::barred(content, &sim.world, p));
         if over.is_some() {
-            continue;
-        }
-        if def.kind == ActionKind::Butcher && !rules::butchery::met(sim, id) {
             continue;
         }
         let by_name = def
@@ -467,7 +480,7 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     let work = |open: bool| {
         let mut pages = content.pages.iter();
         pages.find_map(|(_, page)| {
-            let shown = open || sidebar::visible(sim, page);
+            let shown = open || sidebar::listed(sim, page);
             shown.then(|| work_on(sim, page, items, open)).flatten()
         })
     };
@@ -535,7 +548,7 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
 }
 
 /// The tab of the farm's page where one of `items` is grown: a crop the
-/// character can sow if so `open`, else any while the page shows.
+/// character can sow if so `open`, else any.
 fn sown(sim: &Sim, items: &[ItemId], open: bool) -> Option<Place> {
     use rules::farm::{grown, work_of};
     let content = &*sim.content;
@@ -551,7 +564,7 @@ fn sown(sim: &Sim, items: &[ItemId], open: bool) -> Option<Place> {
     let page = content.pages.get(content.skills.get(def.skill).page?);
     let tabs = tabs(sim, page);
     let tab = tabs.iter().position(|(_, all)| all.contains(&action))?;
-    sidebar::visible(sim, page).then(|| Place {
+    sidebar::listed(sim, page).then(|| Place {
         page: page.id.clone(),
         tab: u8::try_from(tab).unwrap_or(0),
         action: def.id.clone(),
@@ -588,8 +601,10 @@ fn work_on(sim: &Sim, page: &PageDef, items: &[ItemId], open: bool) -> Option<Pl
         .zip(&tabs)
         .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
     let (tab, action) = all.find(|&(_, action)| {
-        let mut gives = content.actions.get(action).gives(content);
-        gives.any(|i| items.contains(&i)) && (!open || sim.unlocked(action))
+        let def = content.actions.get(action);
+        // What is cut from a corpse never had comes from a fight.
+        let had = def.kind != ActionKind::Butcher || rules::butchery::met(sim, action);
+        had && def.gives(content).any(|i| items.contains(&i)) && (!open || sim.unlocked(action))
     })?;
     Some(Place {
         page: page.id.clone(),

@@ -352,6 +352,25 @@ pub fn left(content: &Content, world: &World, kind: CureKind) -> u64 {
     held.map(|(_, s)| s.count).sum()
 }
 
+/// The dressings used by themselves in a fight: the wounds one of the best takes
+/// away on average, the steps it keeps the hands busy, and how many are left.
+#[must_use]
+pub fn dressings(content: &Content, world: &World) -> (Ql, u32, u64) {
+    let kind = CureKind::Dressing;
+    let best = next(content, world, kind);
+    let cure = best.and_then(|(key, ql)| Some((content.items.get(key.item).cure.as_ref()?, ql)));
+    let Some((cure, ql)) = cure else {
+        return (Ql::ZERO, 1, 0);
+    };
+    // Half of it is sure.
+    let one = u64::from(Chance::ONE.0);
+    let sure = one + u64::from(odds(content, world, cure).0).min(one);
+    let heals = u64::from(heals(content, world, cure, ql).0) * sure / (2 * one);
+    let heals = Ql(u32::try_from(heals).unwrap_or(u32::MAX));
+    let busy = content.tuning.medicine.busy;
+    (heals, busy, left(content, world, kind))
+}
+
 /// What the salve and the tonic at work give, each modifier with its times.
 pub(crate) fn mods<'a>(
     content: &'a Content,

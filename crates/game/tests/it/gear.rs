@@ -77,7 +77,9 @@ fn a_cap_is_put_on_and_taken_off_by_the_mouse() {
     if !smiths(&mut h) {
         return;
     }
-    assert_eq!(row(&h, "gear"), None, "nothing for the body yet");
+    // The page is there from the start, with the first sword and shield.
+    open(&mut h, "gear");
+    assert_eq!(worn(&h, "main_hand").as_deref(), Some("Shortsword"));
     give(&mut h, "banded_cap_iron", 30);
     open(&mut h, "gear");
     pick(&mut h, "head");

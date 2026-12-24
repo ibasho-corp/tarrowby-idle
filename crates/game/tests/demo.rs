@@ -146,6 +146,8 @@ impl Player {
                 if seen(widget::SIDEBAR, row) || !seen(widget::SCROLL, arrow) {
                     break;
                 }
+                // Its frames take their time.
+                CLOCK.advance(50);
                 self.click(widget::SCROLL, arrow);
             }
         }

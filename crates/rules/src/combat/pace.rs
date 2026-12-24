@@ -17,6 +17,7 @@ use crate::body;
 use crate::content::Content;
 use crate::hunt;
 use crate::ids::{CreatureId, SkillId};
+use crate::medicine;
 use crate::sim::Sim;
 use crate::state::{Activity, World};
 use crate::units::{Chance, Mult, Pts, Steps, Wounds, apply_mults};
@@ -72,20 +73,23 @@ fn kill(content: &Content, world: &World, creature: CreatureId) -> Option<(u64, 
 /// The longest a great beast takes that isn't too strong: a night.
 const LONGEST: Steps = Steps::secs(12 * 60 * 60);
 
+/// Wounds a step are tiny numbers: [`to_beat`] counts them in millionths.
+const FINE: u128 = 1_000_000;
+
 /// The steps the character as it is takes to beat `creature`, a great beast,
-/// from the wounds it has now, rests included; `None` when it can't: the beast
-/// heals about as much in a rest as a bout does to it, so that it would take over
-/// [`LONGEST`], or there is no weapon.
+/// from the wounds it has now, rests and the dressings it holds included; `None`
+/// when it can't: the beast heals about as much in a rest as a bout does to it, so
+/// that it would take over [`LONGEST`], or there is no weapon.
 ///
 /// ```text
-/// a bout  = the wounds from the end of a rest to the flee line, at its pace
-/// a rest  = the same wounds healed, while the beast heals 1% a minute
-/// all     = bouts and the rests between them until its health is gone
+/// a bout     = the wounds from the end of a rest to the flee line, at its pace
+/// a rest     = the same wounds healed, while the beast heals 1% a minute
+/// all        = bouts and the rests between them until its health is gone
+/// dressings  = make the pace slower while they last (`medicine::dressings`):
+///              with too few for all of it, that share of the way is so
 /// ```
 #[must_use]
 pub fn to_beat(sim: &Sim, creature: CreatureId) -> Option<u64> {
-    /// Wounds a step are tiny numbers: they are counted in millionths.
-    const FINE: u128 = 1_000_000;
     let (content, world) = (&*sim.content, &sim.world);
     let foe = Foe {
         creature,
@@ -95,34 +99,60 @@ pub fn to_beat(sim: &Sim, creature: CreatureId) -> Option<u64> {
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
     let its = swing::foe(content, world, &foe);
-    let health = u128::from(health(content, &foe).0);
-    let left = health.saturating_sub(foe.wounds.0.into());
     let by = u128::from(content.tuning.body.heal_by.0) * FINE;
-    let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
+    let heals = by / u128::from(body::heal_every_when(content, world, false).max(1));
+    let hurt = (dealt(content, &its) / u128::from(its.steps.max(1))).saturating_sub(heals);
+    let without = bouts(sim, &foe, &mine, hurt);
+    let (mended, busy, held) = medicine::dressings(content, world);
+    let mended = u128::from(mended.0) * FINE / u128::from(busy.max(1));
+    let with = (held > 0).then(|| bouts(sim, &foe, &mine, hurt.saturating_sub(mended)));
+    let all = match (with.flatten(), without) {
+        (Some((with, fought)), without) => {
+            // No more go on than the wounds call for.
+            let used = fought * mended.min(hurt) / mended.max(1) / u128::from(busy.max(1));
+            let part = used.saturating_sub(held.into());
+            match without {
+                _ if part == 0 => with,
+                Some((without, _)) => (with * u128::from(held) + without * part) / used.max(1),
+                None => return None,
+            }
+        }
+        (None, without) => without?.0,
+    };
+    let all = u64::try_from(all).ok()?;
+    (all <= LONGEST.0).then_some(all)
+}
+
+/// The steps the character swinging as `mine` takes to beat `foe` when it gets
+/// `hurt` wounds a step, and those of them it fights; `None` when a rest heals
+/// the foe as much as a bout hurts it.
+fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128, u128)> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let health = u128::from(health(content, foe).0);
+    let left = health.saturating_sub(foe.wounds.0.into());
     // What a step of a swing does.
     let hurts = |mine: &swing::Swing| dealt(content, mine) / u128::from(mine.steps.max(1));
-    let hurt = (dealt(content, &its) / u128::from(its.steps.max(1)))
-        .saturating_sub(by / every(false))
-        .max(1);
     let tuning = &content.tuning.combat;
     let line = u128::from(tuning.flee_at.0.saturating_sub(tuning.return_at.0)) * FINE;
-    let bout = line / hurt;
+    let bout = line / hurt.max(1);
     // Focus starts from nothing with each bout.
-    let one = u32::try_from((bout * hurts(&mine) / FINE).min(left)).unwrap_or(u32::MAX);
-    let hurts = hurts(&focus::average(content, mine, Wounds(one)));
+    let one = (bout.saturating_mul(hurts(mine)) / FINE).min(left);
+    let one = u32::try_from(one).unwrap_or(u32::MAX);
+    let hurts = hurts(&focus::average(content, mine.clone(), Wounds(one)));
     let whole = left * FINE / hurts.max(1);
     if whole <= bout {
-        return u64::try_from(whole).ok();
+        return Some((whole, whole));
     }
-    let rest = line * every(true) / by.max(1);
+    let by = u128::from(content.tuning.body.heal_by.0) * FINE;
+    let every = u128::from(body::heal_every_when(content, world, true).max(1));
+    let rest = line * every / by.max(1);
     let minute = u128::from(Steps::secs(60).0);
     let heals = health * u128::from(hunt::HEALS.0) * FINE / u128::from(Mult::SCALE);
     let harm = bout * hurts;
     let net = harm.checked_sub(heals * rest / minute).filter(|&n| n > 0)?;
     // The first bout does its whole harm, each one after what is left of it.
     let more = (left * FINE).saturating_sub(harm);
-    let all = u64::try_from(bout + more * (bout + rest) / net).ok()?;
-    (all <= LONGEST.0).then_some(all)
+    Some((bout + more * (bout + rest) / net, bout + more * bout / net))
 }
 
 /// The creatures `fight` meets, by weight.

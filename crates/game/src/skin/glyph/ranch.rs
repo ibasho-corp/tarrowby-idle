@@ -146,7 +146,10 @@ fn pen(kit: &mut Kit<'_>, home: &HomeView, r: PxRect) {
         next_pen(kit, home, (goods, build), r);
         return;
     }
-    kit.text(Face::Note, &home.count, x, r.y + 32, Ink::Tan);
+    let count = kit.lines(Face::Note, &home.count, w);
+    for (n, line) in (0..).zip(&count) {
+        kit.text(Face::Note, line, x, r.y + 32 + n * 18, Ink::Tan);
+    }
     if let Some(full) = home.trough {
         let bar = Rect::new(x, r.y + 54, w, METER);
         kit.bar(bar, full.into(), 1_000, Tone::Kept);
@@ -158,6 +161,9 @@ fn pen(kit: &mut Kit<'_>, home: &HomeView, r: PxRect) {
     let yard = Rect::new(r.x + WORDS_W, r.y + 4, r.w - WORDS_W - 4, r.h - 8);
     let hay = home.trough.is_some_and(|full| full > 0);
     ground(kit, yard, i32::try_from(home.hit).unwrap_or(0), hay);
+    if home.locked {
+        kit.padlock(yard.x + yard.w / 2 - 14, yard.y + yard.h / 2 - 18, 2);
+    }
     let each = (yard.w - 8) / PLACES / 2 * 2;
     for ((n, hit), animal) in (0..).zip(home.first..).zip(&home.animals) {
         let place = Rect::new(yard.x + 4 + n * each, yard.y + 4, each, yard.h - 8);

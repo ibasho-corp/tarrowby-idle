@@ -5,7 +5,7 @@
 use game::fmt::Fmt;
 use game::pages::workbench::RecipeDetail;
 use game::shell::Shell;
-use game::shell::finds::{Found, STAYS, hit};
+use game::shell::finds::{Card, Found, STAYS, hit};
 use game::shell::modal;
 use game::skin::widget;
 use game::text::Text;
@@ -151,7 +151,7 @@ fn a_better_find_waits_in_a_modal_and_the_next_after_it() {
         item,
         holding,
     };
-    assert_eq!(waits.front(), Some(&found));
+    assert_eq!(waits.front(), Some(&Card::Find(found)));
     // The last button closes it.
     click_hit(&mut h, widget::MODAL, 2);
     h.steps(1);

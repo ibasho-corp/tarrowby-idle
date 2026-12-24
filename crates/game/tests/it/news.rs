@@ -156,7 +156,7 @@ fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
     if !has_trades(&h) {
         return;
     }
-    assert!(row(&h, "tailoring").is_none());
+    assert!(row(&h, "tailoring").unwrap().locked.is_some());
     learn(&mut h, "herb_picking", 5);
     h.wait(1.0);
     assert_eq!(told(&h), ["Tailoring"]);
@@ -393,7 +393,10 @@ fn the_away_report_tells_of_a_great_beast() {
     let Some(ModalBody::Away(away)) = view(&h).modal.map(|m| m.body) else {
         panic!("no report");
     };
-    let line = away.summary.iter().find(|l| l.contains("great beast"));
+    let line = away.summary.iter().find(|l| l.contains("Grey Matriarch"));
     let line = line.unwrap_or_else(|| panic!("{:?}", away.summary));
-    assert!(line.ends_with("It stays about 3 days."), "{line}");
+    assert!(line.ends_with("for about 3 days."), "{line}");
+    // Fields nobody has touched want no seed.
+    let seed = away.summary.iter().find(|l| l.contains("seed"));
+    assert_eq!(seed, None);
 }

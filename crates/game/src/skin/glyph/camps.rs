@@ -114,7 +114,8 @@ fn defender(kit: &mut Kit<'_>, foe: &DefenderView, r: PxRect) {
     let side = (r.h - 4).min(32) / 2 * 2;
     let tray = Rect::new(r.x + S1, r.y + (r.h - side) / 2, side, side);
     kit.face(&foe.id, &foe.icon.id, foe.fallen, tray, Rim::Common);
-    let mut right = r.x + r.w - S2;
+    // Clear of the stitches round the one in front.
+    let mut right = r.x + r.w - S3;
     if let Some(threat) = &foe.threat {
         let y = kit.middle(Face::Note, r);
         right = kit.text_right(Face::Note, &threat.word, right, y, threat_ink(threat.level)) - S2;

@@ -57,7 +57,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 | Part | What it shows |
 |---|---|
-| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); a page row appears once a skill on it has something to do (about 9 at the start, 31 at the end); each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); every page with something in this version has its row from the start, dim and with a padlock until it can be used ([`skills.md`](skills.md) §9); a group of padlocks alone is folded at first and says how many they are; each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
 | **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
@@ -260,7 +260,11 @@ and in look.
   it; else it leaves 20 seconds after the mouse next moves. A Masterwork or a
   Fabled one is a sheet of vellum that stays until closed. They come one at a
   time. The "Rare finds" switch in Settings hides the Rare ones. The away report
-  starts its items with what was found, and when.
+  starts its items with what was found, and when. What only goblin camps give has
+  such a card too.
+- **A great beast beaten** is a sheet of vellum before all other news: its picture,
+  what it paid, what it left, and what the first win gives for good. The away report
+  has it first of what was found.
 - **Rare material on the workbench**: where one is held that goes in the recipe,
   the strap beside Start has a tray for each kind. A click adds one, past the most
   none; beside them the odds, what they teach and the quality they add. Start then

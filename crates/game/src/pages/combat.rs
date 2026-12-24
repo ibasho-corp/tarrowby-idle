@@ -1137,11 +1137,11 @@ fn in_hand(
     })
 }
 
-/// The id of the page of what the character wears, once it shows.
+/// The id of the page of what the character wears.
 fn gear_page(sim: &Sim) -> Option<String> {
     let mut pages = sim.content.pages.iter();
     let (_, page) = pages.find(|(_, p)| p.layout == PageLayout::Gear)?;
-    crate::view::sidebar::visible(sim, page).then(|| page.id.clone())
+    Some(page.id.clone())
 }
 
 /// The character's side of `sim`'s fight.

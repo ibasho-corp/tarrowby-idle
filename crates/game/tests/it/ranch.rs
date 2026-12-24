@@ -86,14 +86,16 @@ fn ranch(cheat: &str) -> H {
 #[test]
 fn the_ranch_opens_with_carpentry_and_its_first_pen_is_built_and_stocked() {
     let mut h = in_the_world();
-    assert_eq!(row(&h, "ranch"), None);
+    assert_eq!(row(&h, "ranch"), None, "its group is folded");
     let world = sim(&mut h);
     let carpentry = there(world.content.skills.find("carpentry")).0;
     world.world.skills[usize::from(carpentry.0)] = Pts::points(8);
     h.steps(2);
     open(&mut h, "ranch");
     let new = view(&h);
-    assert_eq!((new.homes.len(), new.rounds.enabled), (1, false));
+    // The first pen to build, and the den with its padlock.
+    assert_eq!((new.homes.len(), new.rounds.enabled), (2, false));
+    assert!(new.homes[1].locked);
     let build = there(new.homes[0].build.clone()).1;
     assert!(!build.enabled, "it takes planks, nails and shafts");
     let mut h = ranch(cheats::RANCH_NEW);

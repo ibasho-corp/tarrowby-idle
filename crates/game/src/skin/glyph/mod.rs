@@ -10,6 +10,7 @@ pub mod bank;
 pub mod camps;
 pub mod cards;
 pub mod character;
+pub mod closed;
 pub mod collection;
 pub mod combat;
 pub mod credits;

@@ -233,13 +233,22 @@ pub fn work_of(content: &Content, project: ProjectId) -> Option<ActionId> {
         .map(|(id, _)| id)
 }
 
-/// Whether the page has anything to show: some work to build or to load is
-/// open, or something was built.
-pub fn open(sim: &Sim) -> bool {
-    let mut work = sim.content.actions.iter();
+/// The work of the page: what builds, and what burns in a station.
+pub fn works(content: &Content) -> impl Iterator<Item = (ActionId, &ActionDef)> {
     let kinds = [ActionKind::Build, ActionKind::Burn];
-    !sim.world.projects.built.is_empty()
-        || work.any(|(id, def)| kinds.contains(&def.kind) && sim.unlocked(id))
+    let all = content.actions.iter();
+    all.filter(move |(_, def)| kinds.contains(&def.kind))
+}
+
+/// Whether the content has any of it.
+pub fn has_work(content: &Content) -> bool {
+    works(content).next().is_some()
+}
+
+/// Whether the page can be used: some work to build or to load is open, or
+/// something was built.
+pub fn open(sim: &Sim) -> bool {
+    !sim.world.projects.built.is_empty() || works(&sim.content).any(|(id, _)| sim.unlocked(id))
 }
 
 /// Whether something done waits in station `p`.

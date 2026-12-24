@@ -64,7 +64,7 @@ pub const REFUSED_WIDE: &str = "refused.pen_wide";
 /// The pen is full, or holds another kind.
 pub const REFUSED_NO_PLACE: &str = "refused.no_place";
 /// It isn't sold.
-pub const REFUSED_NOT_SOLD: &str = "refused.not_sold";
+pub const REFUSED_NOT_SOLD: &str = "refused.nobody_sells";
 /// It is kept, carrying, in harness or beside the character.
 pub const REFUSED_STAYS: &str = "refused.animal_stays";
 /// Every trough is full.

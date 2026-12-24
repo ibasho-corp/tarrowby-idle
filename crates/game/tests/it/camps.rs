@@ -174,12 +174,17 @@ fn what_happens_with_camps_is_told_live_and_after_a_time_away() {
     let grade = content.tuning.hunt.camps.grades[0].0;
     let told = |sim: &Sim, event| {
         let news = page::news(&Event::Camp(event), sim, &text);
-        news.unwrap_or_else(|| panic!("no news")).0
+        let (what, under, _) = news.unwrap_or_else(|| panic!("no news"));
+        // A toast is as wide as its longest line: one of its words is cut.
+        let lines = std::iter::once(&what).chain(&under);
+        assert!(lines.clone().all(|l| l.len() <= 32), "{what} {under:?}");
+        format!("{what}: {}", under.join(", "))
     };
     let found = |replaced| CampEvent::Found {
         area,
         grade,
         replaced,
+        strong: None,
     };
     let all = [
         told(&sim, found(false)),
@@ -204,7 +209,8 @@ fn what_happens_with_camps_is_told_live_and_after_a_time_away() {
     ];
     let place = text.get(&format!("area.{}", content.areas.get(area).id));
     assert!(all.iter().all(|words| words.contains(&place)), "{all:?}");
-    assert!(all[3].ends_with("1 chest to open.") && all[4].ends_with("3 chests to open."));
+    assert!(all[1].ends_with("The old camp is gone") && all[2].ends_with("It is still there"));
+    assert!(all[3].ends_with("1 chest to open") && all[4].ends_with("3 chests to open"));
     // A night with one.
     let creature = content.areas.get(area).foes.first().map(|&(c, _)| c);
     let hunt = Command::Fight(FightCmd::Engage { area, creature });
@@ -220,6 +226,70 @@ fn what_happens_with_camps_is_told_live_and_after_a_time_away() {
     };
     let lines = page::told(report, &sim, &text);
     assert_eq!(lines[0], "Cleared 1 goblin camp. 1 chest to open.");
+    // One that was too strong, and is gone since.
+    let mut report = (**report).clone();
+    report.hunt.camps.gone = Some((area, grade));
+    let lines = page::told(&report, &sim, &text);
+    let grade = text.get(&format!("prefix.{}", content.prefixes.get(grade).id));
+    let gone = format!("Too strong for you: {grade}, {place}. It is gone now.");
+    assert!(lines.contains(&gone), "{lines:?}");
+}
+
+/// Who was beaten back reads that, who left reads that it left; and before its
+/// level the tab says when the first camp turns up.
+#[test]
+fn the_tab_says_why_the_character_is_out_of_a_camp() {
+    let mut h = fighter();
+    run(sim(&mut h), &Command::Cheat(CheatCmd::Camp(0)));
+    click_hit(&mut h, widget::TAB, 2);
+    let mut note = |given_up, too_strong| {
+        let camp = &mut sim(&mut h).world.hunt.camps.camp;
+        if let Some(camp) = camp {
+            (camp.given_up, camp.too_strong) = (given_up, too_strong);
+        }
+        let PageView::Camps(tab) = view(&mut h) else {
+            panic!("not the tab")
+        };
+        let camp = tab.camp.unwrap_or_else(|| panic!("no camp"));
+        camp.note
+    };
+    assert!(note(true, 0).starts_with("You left this camp"));
+    assert!(note(true, 70).starts_with("Too strong for you"));
+    sim(&mut h).world.skills.fill(Pts::points(1));
+    let PageView::Camps(tab) = view(&mut h) else {
+        panic!("not the tab")
+    };
+    assert!(tab.about.contains("from Fighting 5"), "{}", tab.about);
+}
+
+/// What only camps give is told by a card of its own before all else that was in
+/// the chest, and by no toast.
+#[test]
+fn a_chests_prize_is_a_card() {
+    let mut h = fighter();
+    run(sim(&mut h), &Command::Cheat(CheatCmd::Camp(3)));
+    h.steps(1);
+    click_hit(&mut h, widget::TAB, 2);
+    click_hit(&mut h, widget::BUTTON, item::OPEN_ALL);
+    let PageView::Camps(tab) = view(&mut h) else {
+        panic!("not the tab")
+    };
+    let (_, things) = tab.opened.unwrap_or_else(|| panic!("nothing in it"));
+    // The strongest camp's chest always has one.
+    assert!(tab.prizes > 0);
+    let find = shell(&mut h).view().find.clone();
+    let find = find.unwrap_or_else(|| panic!("no card"));
+    assert!(
+        things[..tab.prizes]
+            .iter()
+            .any(|(icon, _)| *icon == find.icon)
+    );
+    assert_eq!(find.line, "Found only in goblin camps.");
+    let toasts = &shell(&mut h).ui().toasts;
+    let shown = toasts.shown.iter().chain(&toasts.waiting);
+    let shown: Vec<_> = shown.map(|t| t.icon.clone()).collect();
+    assert!(!shown.contains(&find.icon.id), "{shown:?}");
+    assert!(toasts.log.iter().any(|line| line.icon == find.icon.id));
 }
 
 /// Each defender of every place's camp has a name, loot and a role, is not one
