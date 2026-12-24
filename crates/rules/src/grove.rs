@@ -1,57 +1,660 @@
-//! The grove: trees planted, tended and felled.
+//! The grove: trees planted, tended and felled (ticket 0326).
 //!
-//! Declared by ticket 0309 as a compiling stub, so that every system has its
-//! file, its place in the world and its clock before any is built; filled by
-//! ticket 0325.
+//! A **place** holds a wish (which wood to plant there, and whether to fell it
+//! grown or old) and maybe a tree. There are four, and one more at each ten
+//! levels of the grove's skill up to 80. No clock runs: a tree's age is
+//! `world.now` less when it was planted, so a grove is the same live, away and
+//! however the time is split.
+//!
+//! ```text
+//! sapling  to G / 3      young  to G      grown  to 3 G      old        G: the wood's `grows`
+//! tending  once as a sapling, once young, once grown; a stage missed can be made up later
+//!
+//!              grown                          old                               f: whole levels
+//! logs         12 + f / 10                    40 + f / 4
+//! quality      ql_from_skill(eff) + 10        + 20                              at most 95, 100
+//!              x 70, 80, 90, 100% by times tended, x 90..100% by d[1]
+//! cuttings     1                              2
+//! heartwood    0                              1 + f / 50 if tended three times
+//! ```
+//!
+//! A wood is a row of kind `Grow` (its level, difficulty, cutting and `tree`),
+//! never started itself. The work is one action of kind `Tend` in the same
+//! skill ([`tends`]): each attempt does the first thing due ([`due`]) at the
+//! chance and gain of that wood, and a miss costs only the time. A tree ready to
+//! be felled is tended first where that is owed, so no care is lost. With nothing
+//! due the round is over, and an errand goes back to what it took the place of.
+//! Nothing ever dies, a grown tree waits, and a tree with no room in the bank
+//! stands until there is some.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::content::Content;
-use crate::event::Sink;
+use crate::content::kinds::action::{ActionDef, ActionKind, Input};
+use crate::event::{Event, Sink};
+use crate::ids::{ActionId, ItemId};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
+use crate::state::{Pick, Rarity, StackKey, World};
+use crate::units::{Mult, Pts, Ql, Steps};
+use crate::work::REFUSED_NOTHING_DUE;
+use crate::work::plan::{Pace, Plan, Take, attempt, of_stack};
+use crate::work::quality;
 
-/// What the player asks of this system: none yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the commands"
-)]
+/// The places open from the start.
+pub const PLACES: usize = 4;
+/// The most places.
+pub const PLACES_MOST: usize = 12;
+/// How many times a tree is tended.
+pub const CARE: u8 = 3;
+/// The text key of a `Grow` row asked to start: its cutting is planted in the
+/// grove instead.
+pub const REFUSED_PLANT_IT: &str = "refused.plant_it";
+
+/// What the player asks of this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum GroveCmd {}
+pub enum GroveCmd {
+    /// What is planted at a place from now on; the tree there stands until it
+    /// is felled.
+    Wish {
+        /// The place, from 0.
+        place: u8,
+        /// The `Grow` action of the wood; none for nothing more.
+        wood: Option<ActionId>,
+    },
+    /// Whether the trees of a place are felled old, or as soon as they are grown.
+    Old {
+        /// The place, from 0.
+        place: u8,
+        /// Old, or grown.
+        old: bool,
+    },
+}
+
+/// A tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tree {
+    /// Its wood's `Grow` action.
+    pub wood: ActionId,
+    /// When it was planted.
+    pub planted: Steps,
+    /// How many times it was tended.
+    pub tended: u8,
+}
+
+/// A place in the grove.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// The wood to plant there.
+    pub wood: Option<ActionId>,
+    /// Whether its trees are felled old.
+    pub old: bool,
+    /// The tree there.
+    pub tree: Option<Tree>,
+}
 
 /// This system's part of the world. Left out of the hash and the save while
-/// it is the default, so a world without it is as before.
+/// nothing was ever planted or wished for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Grove {}
+pub struct Grove {
+    /// The places, up to the last one used.
+    pub places: Vec<Place>,
+}
 
-/// What happened in this system: nothing yet.
-#[expect(
-    clippy::empty_enums,
-    reason = "a stub: its system's ticket adds the events"
-)]
+/// How old a tree is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Stage {
+    /// Up to a third of its time.
+    Sapling,
+    /// Up to its time.
+    Young,
+    /// Up to three times it.
+    Grown,
+    /// From then on.
+    Old,
+}
+
+/// What is to be done at a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Job {
+    /// Fell its tree.
+    Fell,
+    /// Plant its wood.
+    Plant,
+    /// Tend its tree.
+    Tend,
+}
+
+/// A thing due: where, what, and the wood it is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    /// The place, from 0.
+    pub place: usize,
+    /// What.
+    pub job: Job,
+    /// The wood's `Grow` action.
+    pub wood: ActionId,
+}
+
+/// What felling a tree gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Yield {
+    /// Its logs.
+    pub logs: u32,
+    /// The quality they come near.
+    pub ql: Ql,
+    /// Its cuttings.
+    pub cuttings: u32,
+    /// Its heartwood.
+    pub heart: u32,
+}
+
+/// What happened in this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub enum GroveEvent {}
+pub enum GroveEvent {
+    /// A cutting was planted.
+    Planted {
+        /// Its wood.
+        wood: ActionId,
+    },
+    /// A tree was tended.
+    Tended {
+        /// Its wood.
+        wood: ActionId,
+    },
+    /// A tree was felled.
+    Felled {
+        /// Its wood.
+        wood: ActionId,
+        /// Whether it was old.
+        old: bool,
+        /// The logs it gave.
+        logs: u32,
+        /// Their quality.
+        ql: Ql,
+    },
+}
 
-/// Applies `cmd`. The stub's command enum has no variant, so nothing
-/// reaches here.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &GroveCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match *cmd {}
+/// Whether `def` is the round of the grove: work of kind `Tend` in a skill with
+/// woods to grow.
+#[must_use]
+pub fn tends(content: &Content, def: &ActionDef) -> bool {
+    let grows = |a: &ActionId| content.actions.get(*a).kind == ActionKind::Grow;
+    def.kind == ActionKind::Tend
+        && content
+            .actions_of_skill
+            .get(&def.skill)
+            .is_some_and(|all| all.iter().any(grows))
+}
+
+/// The action that sees to the grove, if the content has one.
+#[must_use]
+pub fn round(content: &Content) -> Option<ActionId> {
+    let mut all = content.actions.iter();
+    all.find(|(_, def)| tends(content, def)).map(|(id, _)| id)
+}
+
+/// The skill's points `def` works with.
+fn level(world: &World, def: &ActionDef) -> Pts {
+    world.skill(def.skill)
+}
+
+/// How many places are open at skill `level`.
+#[must_use]
+pub fn open_at(level: Pts) -> usize {
+    (PLACES + usize::from(level.whole() / 10)).min(PLACES_MOST)
+}
+
+/// How many places are open in `world`.
+#[must_use]
+pub fn open(content: &Content, world: &World) -> usize {
+    round(content).map_or(0, |r| open_at(level(world, content.actions.get(r))))
+}
+
+/// The level that opens place `place` (from 0): none for one open at first.
+#[must_use]
+pub fn opens(place: usize) -> Option<u8> {
+    let after = place.checked_sub(PLACES)?;
+    u8::try_from((after + 1) * 10).ok()
+}
+
+/// The steps the wood of `wood` takes to be grown.
+#[must_use]
+pub fn grows(content: &Content, wood: ActionId) -> u64 {
+    let tree = content.actions.get(wood).tree.as_ref();
+    tree.map_or(1, |t| u64::from(t.grows.max(1)))
+}
+
+/// How old `tree` is, and the steps until it is older (none once it is old).
+#[must_use]
+pub fn stage(content: &Content, now: Steps, tree: &Tree) -> (Stage, Option<u64>) {
+    let age = now.0.saturating_sub(tree.planted.0);
+    let grows = grows(content, tree.wood);
+    let ends = [
+        (Stage::Sapling, grows.div_ceil(3)),
+        (Stage::Young, grows),
+        (Stage::Grown, grows * 3),
+    ];
+    let at = ends.into_iter().find(|&(_, end)| age < end);
+    at.map_or((Stage::Old, None), |(s, end)| (s, Some(end - age)))
+}
+
+/// How many times `tree` could be tended by now and wasn't.
+#[must_use]
+pub fn owed(stage: Stage, tree: &Tree) -> u8 {
+    let by_now = match stage {
+        Stage::Sapling => 1,
+        Stage::Young => 2,
+        Stage::Grown | Stage::Old => CARE,
+    };
+    by_now.saturating_sub(tree.tended)
+}
+
+/// The steps until the tree of `place` is ready to be felled; none without
+/// one, 0 when it is.
+#[must_use]
+pub fn ready_in(content: &Content, now: Steps, place: &Place) -> Option<u64> {
+    let tree = place.tree?;
+    let age = now.0.saturating_sub(tree.planted.0);
+    let times = if place.old { 3 } else { 1 };
+    Some((grows(content, tree.wood) * times).saturating_sub(age))
+}
+
+/// What the wood `wood` takes to be planted: its cutting.
+#[must_use]
+pub fn cutting(content: &Content, wood: ActionId) -> Option<ItemId> {
+    content
+        .actions
+        .get(wood)
+        .inputs
+        .iter()
+        .find_map(|i| match i {
+            Input::Item { item, .. } => Some(*item),
+            Input::Tag { .. } => None,
+        })
+}
+
+/// The plainest unlocked stack of the cutting of `wood`.
+fn cutting_held(content: &Content, world: &World, wood: ActionId) -> Option<StackKey> {
+    let item = cutting(content, wood)?;
+    let stacks = world.bank.stacks_of(item).filter(|(_, s)| !s.locked);
+    let plainest = stacks.min_by_key(|(key, s)| (key.rarity, s.ql(), *key));
+    plainest.map(|(key, _)| key)
+}
+
+/// What felling `tree` gives now, at effective skill `eff` and level `f`.
+#[must_use]
+pub fn gives(content: &Content, tree: &Tree, old: bool, (eff, f): (Pts, Pts)) -> Yield {
+    let f = u32::from(f.whole());
+    let allowed = content.tuning.core.ql_from_skill.at(i64::from(eff.0));
+    let (more, most) = if old { (20, 100) } else { (10, 95) };
+    let best = Ql(allowed.0.saturating_add(more * Ql::SCALE)).min(Ql(most * Ql::SCALE));
+    let care = u32::from(tree.tended.min(CARE));
+    let ql = quality::made(best, Mult(7_000 + 1_000 * care));
+    let whole = tree.tended >= CARE;
+    Yield {
+        logs: if old { 40 + f / 4 } else { 12 + f / 10 },
+        ql,
+        cuttings: if old { 2 } else { 1 },
+        heart: if old && whole { 1 + f / 50 } else { 0 },
+    }
+}
+
+/// Whether the bank has room for all `y` gives of `wood`.
+fn has_room(content: &Content, world: &World, wood: ActionId, y: &Yield) -> bool {
+    let Some(tree) = &content.actions.get(wood).tree else {
+        return false;
+    };
+    // The quality falls a little short of the best: both tiers it may be in.
+    let low = quality::made(y.ql, SPREAD.0);
+    let mut new: Vec<StackKey> = Vec::new();
+    let things = [
+        (Some(tree.log), y.logs),
+        (cutting(content, wood), y.cuttings),
+        (tree.heart, y.heart),
+    ];
+    for item in things.into_iter().filter_map(|(i, n)| i.filter(|_| n > 0)) {
+        for ql in [low, y.ql] {
+            let key = StackKey {
+                item,
+                rarity: Rarity::Common,
+                tier: world.bank.tier_of(item, ql),
+            };
+            let held = world.bank.stacks.contains_key(&key) || content.in_pantry(item);
+            if !held && !new.contains(&key) {
+                new.push(key);
+            }
+        }
+    }
+    new.is_empty() || world.bank.has_room_for_instances(content, new.len() as u64)
+}
+
+/// The shares of its best a tree's quality falls between.
+const SPREAD: (Mult, Mult) = (Mult(9_000), Mult::ONE);
+
+/// Everything due in the grove now, in the order it is done: what is ready is
+/// felled (tended first, where that is owed), then what is empty is planted,
+/// then the rest is tended. Whether a tree is ready with no room for it.
+fn all_due(sim: &Sim, round: ActionId) -> (Vec<Due>, bool) {
+    let (content, world) = (&*sim.content, &sim.world);
+    let def = content.actions.get(round);
+    let level = level(world, def);
+    let eff = attempt(sim, round, None, def.difficulty, Pace::Fixed(1)).eff;
+    let (mut fell, mut plant, mut tend) = (Vec::new(), Vec::new(), Vec::new());
+    let mut no_room = false;
+    let mut cuttings: BTreeMap<ItemId, u64> = BTreeMap::new();
+    let open = open_at(level);
+    for (at, place) in world.grove.places.iter().enumerate().take(open) {
+        let due = |job, wood| Due {
+            place: at,
+            job,
+            wood,
+        };
+        let Some(tree) = &place.tree else {
+            let Some(wood) = place.wood.filter(|&w| sim.unlocked(w)) else {
+                continue;
+            };
+            let Some(item) = cutting(content, wood) else {
+                continue;
+            };
+            let held = || {
+                let free = world.bank.stacks_of(item).filter(|(_, s)| !s.locked);
+                free.map(|(_, s)| s.count).sum::<u64>()
+            };
+            let left = cuttings.entry(item).or_insert_with(held);
+            if *left > 0 {
+                *left -= 1;
+                plant.push(due(Job::Plant, wood));
+            }
+            continue;
+        };
+        let (stage, _) = stage(content, world.now, tree);
+        let ready = ready_in(content, world.now, place) == Some(0);
+        let owed = owed(stage, tree) > 0;
+        if ready && !owed {
+            let y = gives(content, tree, stage == Stage::Old, (eff, level));
+            if has_room(content, world, tree.wood, &y) {
+                fell.push(due(Job::Fell, tree.wood));
+            } else {
+                no_room = true;
+            }
+        } else if ready {
+            fell.push(due(Job::Tend, tree.wood));
+        } else if owed {
+            tend.push(due(Job::Tend, tree.wood));
+        }
+    }
+    fell.extend(plant);
+    fell.extend(tend);
+    (fell, no_room)
+}
+
+/// Everything due in the grove now, in the order it is done.
+#[must_use]
+pub fn due(sim: &Sim) -> Vec<Due> {
+    round(&sim.content).map_or_else(Vec::new, |r| all_due(sim, r).0)
+}
+
+/// Whether a tree is ready and the bank has no room for what it gives.
+#[must_use]
+pub fn no_room(sim: &Sim) -> bool {
+    round(&sim.content).is_some_and(|r| all_due(sim, r).1)
+}
+
+/// The attempts everything due takes: one each, and one for each stage a tree
+/// is behind in its tending.
+#[must_use]
+pub fn attempts(sim: &Sim) -> u32 {
+    let of = |d: &Due| match (d.job, sim.world.grove.places.get(d.place)) {
+        (Job::Tend, Some(Place { tree: Some(t), .. })) => {
+            let (stage, _) = stage(&sim.content, sim.world.now, t);
+            u32::from(owed(stage, t))
+        }
+        _ => 1,
+    };
+    due(sim).iter().map(of).sum()
+}
+
+/// The plan of the grove's round `action`: one attempt at the first thing due.
+pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef) -> Plan {
+    let content = &*sim.content;
+    let (all, full) = all_due(sim, action);
+    let first = all.first().copied();
+    let of = first.map_or(def, |d| content.actions.get(d.wood));
+    let mut plan = attempt(sim, action, None, of.difficulty, Pace::Tool(Ql::ZERO));
+    plan.missing = sim.barred(def);
+    plan.grove = first;
+    match first {
+        None if full => plan.missing.push(Refusal::BankFull),
+        None => plan.missing.push(Refusal::Rule(REFUSED_NOTHING_DUE)),
+        Some(due) if due.job == Job::Plant => {
+            let key = cutting_held(content, &sim.world, due.wood);
+            let take: Option<Take> = key.map(|key| of_stack(&sim.world.bank, key, 1, Pick::Worst));
+            plan.takes.extend(take);
+        }
+        Some(due) if due.job == Job::Fell => {
+            let place = sim.world.grove.places.get(due.place);
+            if let Some(tree) = place.and_then(|p| p.tree) {
+                let old = stage(content, sim.world.now, &tree).0 == Stage::Old;
+                let y = gives(content, &tree, old, (plan.eff, level(&sim.world, def)));
+                (plan.target, plan.spread) = (y.ql, SPREAD);
+                plan.ql = quality::range(y.ql, SPREAD);
+            }
+        }
+        Some(_) => {}
+    }
+    plan
+}
+
+/// An attempt of `plan` succeeded: its job is done (a cutting planted was
+/// used up already), with the quality draw `x`.
+pub(crate) fn work(
+    content: &Content,
+    world: &mut World,
+    (def, plan): (&ActionDef, &Plan),
+    x: u32,
+    sink: &mut dyn Sink,
+) {
+    let Some(Due { place, job, wood }) = plan.grove else {
+        return;
+    };
+    let now = world.now;
+    let f = level(world, def);
+    let Some(here) = world.grove.places.get_mut(place) else {
+        return;
+    };
+    match (job, here.tree.as_mut()) {
+        (Job::Plant, _) => {
+            here.tree = Some(Tree {
+                wood,
+                planted: now,
+                tended: 0,
+            });
+            sink.push(Event::Grove(GroveEvent::Planted { wood }));
+        }
+        (Job::Tend, Some(tree)) => {
+            tree.tended = tree.tended.saturating_add(1).min(CARE);
+            sink.push(Event::Grove(GroveEvent::Tended { wood }));
+        }
+        (Job::Fell, Some(tree)) => {
+            let old = stage(content, now, tree).0 == Stage::Old;
+            let y = gives(content, tree, old, (plan.eff, f));
+            here.tree = None;
+            let ql = quality::roll(y.ql, SPREAD, x);
+            sink.push(Event::Grove(GroveEvent::Felled {
+                wood,
+                old,
+                logs: y.logs,
+                ql,
+            }));
+            let Some(tree) = &content.actions.get(wood).tree else {
+                return;
+            };
+            let things = [
+                (Some(tree.log), y.logs),
+                (cutting(content, wood), y.cuttings),
+                (tree.heart, y.heart),
+            ];
+            for (item, n) in things {
+                let (Some(item), n) = (item, u64::from(n)) else {
+                    continue;
+                };
+                if n == 0 {
+                    continue;
+                }
+                let key = world.bank.put(item, Rarity::Common, n, ql);
+                world.stats.got = world.stats.got.saturating_add(n);
+                records::got(world, item, n, ql);
+                sink.push(Event::Got { key, count: n, ql });
+            }
+        }
+        (Job::Tend | Job::Fell, None) => {}
+    }
+}
+
+/// Applies `cmd`: a place not open yet, and a wood that is none or whose level
+/// isn't reached, are refused.
+pub(crate) fn apply(sim: &mut Sim, cmd: &GroveCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let place = match *cmd {
+        GroveCmd::Wish { place, .. } | GroveCmd::Old { place, .. } => usize::from(place),
+    };
+    if place >= open(&sim.content, &sim.world) {
+        return Err(Refusal::Unknown);
+    }
+    if let GroveCmd::Wish { wood: Some(w), .. } = *cmd {
+        if w.0 >= sim.content.actions.len() || sim.content.actions.get(w).kind != ActionKind::Grow {
+            return Err(Refusal::Unknown);
+        }
+        if let Some(req) = sim.first_unmet(&sim.content.actions.get(w).requires) {
+            return Err(Refusal::Locked(req.clone()));
+        }
+    }
+    let places = &mut sim.world.grove.places;
+    if places.len() <= place {
+        places.resize(place + 1, Place::default());
+    }
+    match *cmd {
+        GroveCmd::Wish { wood, .. } => places[place].wood = wood,
+        GroveCmd::Old { old, .. } => places[place].old = old,
+    }
+    while places.last().is_some_and(|p| *p == Place::default()) {
+        places.pop();
+    }
+    Ok(())
+}
+
+/// A tree, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreeDto {
+    /// Its wood's `Grow` action, by id.
+    pub wood: String,
+    /// When it was planted.
+    pub planted: u64,
+    /// How many times it was tended.
+    pub tended: u8,
+}
+
+/// A place, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaceDto {
+    /// The wood to plant there, by id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wood: Option<String>,
+    /// Whether its trees are felled old.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub old: bool,
+    /// The tree there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<TreeDto>,
 }
 
 /// Its part of the world, saved: string ids, every field `default`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct GroveDto {}
+pub struct GroveDto {
+    /// The places.
+    pub places: Vec<PlaceDto>,
+}
 
 impl SavePart for Grove {
     type Dto = GroveDto;
 
-    fn to_dto(&self, _content: &Content) -> GroveDto {
-        GroveDto {}
+    fn to_dto(&self, content: &Content) -> GroveDto {
+        let name = |a: ActionId| content.actions.names.name(a).to_owned();
+        let place = |p: &Place| PlaceDto {
+            wood: p.wood.map(name),
+            old: p.old,
+            tree: p.tree.map(|t| TreeDto {
+                wood: name(t.wood),
+                planted: t.planted.0,
+                tended: t.tended,
+            }),
+        };
+        GroveDto {
+            places: self.places.iter().map(place).collect(),
+        }
     }
 
-    fn from_dto(_dto: GroveDto, _load: &mut Loader<'_>) -> Grove {
-        Grove {}
+    /// A wood this content doesn't know leaves its place as it is, empty, and
+    /// the row is kept for a content that does.
+    fn from_dto(dto: GroveDto, load: &mut Loader<'_>) -> Grove {
+        let grows = |load: &mut Loader<'_>, id: &str| {
+            let action = load.action(id)?;
+            let kind = load.content.actions.get(action).kind;
+            (kind == ActionKind::Grow).then_some(action)
+        };
+        let mut places = Vec::with_capacity(dto.places.len().min(PLACES_MOST));
+        for (n, row) in dto.places.iter().enumerate().take(PLACES_MOST) {
+            let wood = row.wood.as_ref().map(|w| grows(load, w));
+            let tree = row.tree.as_ref().map(|t| {
+                let wood = grows(load, &t.wood)?;
+                Some(Tree {
+                    wood,
+                    planted: Steps(t.planted),
+                    tended: t.tended.min(CARE),
+                })
+            });
+            if wood == Some(None) || tree == Some(None) {
+                load.orphan(format!("grove:{n}"), row);
+            }
+            places.push(Place {
+                wood: wood.flatten(),
+                old: row.old,
+                tree: tree.flatten(),
+            });
+        }
+        while places.last().is_some_and(|p| *p == Place::default()) {
+            places.pop();
+        }
+        Grove { places }
     }
+}
+
+/// Places the orphan `kind` `id` of an earlier load back in `dto`; `false`
+/// for one that isn't this system's or doesn't read. A place planted since
+/// keeps its own tree.
+pub(crate) fn adopt(dto: &mut GroveDto, kind: &str, id: &str, text: &str) -> bool {
+    let row = ron::from_str::<PlaceDto>(text).ok();
+    let (true, Ok(n), Some(row)) = (kind == "grove", id.parse::<usize>(), row) else {
+        return false;
+    };
+    if n >= PLACES_MOST {
+        return false;
+    }
+    if dto.places.len() <= n {
+        dto.places.resize(n + 1, PlaceDto::default());
+    }
+    let here = &mut dto.places[n];
+    if here.tree.is_some() && row.tree.is_some() {
+        return false;
+    }
+    here.tree = here.tree.take().or(row.tree);
+    here.wood = here.wood.take().or(row.wood);
+    true
 }

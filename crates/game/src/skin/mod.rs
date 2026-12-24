@@ -471,6 +471,9 @@ pub mod widget {
     /// The pits, the jars and the medicine bag (`pages::loads::item`,
     /// `pages::bag::item`).
     pub const CLOTH: WidgetKey = WidgetKey(19);
+    /// The grove: a place, its words, its button, a wood
+    /// (`pages::grove::item`).
+    pub const GROVE: WidgetKey = WidgetKey(26);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

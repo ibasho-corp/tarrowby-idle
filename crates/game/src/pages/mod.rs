@@ -24,6 +24,8 @@ pub mod combat;
 pub mod food;
 pub mod gear;
 pub mod gear_facts;
+pub mod goods;
+pub mod grove;
 pub mod homestead;
 pub mod hunt;
 pub mod kitchen;
@@ -49,11 +51,12 @@ use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::shop::Give;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
+use rules::projects;
 use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance, Pick};
 use rules::units::{Mult, Pts};
 use rules::work::plan::Plan;
-use rules::work::{familiarity, gain};
+use rules::work::{self, familiarity, gain};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -280,7 +283,9 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             .collect()
     };
     for (id, def) in content.actions.iter() {
-        if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) {
+        // A wood is planted in the grove, on a tab of its own.
+        let planted = def.kind == ActionKind::Grow;
+        if !page.hosts.contains(&def.skill) || LATER.contains(&def.kind) || planted {
             continue;
         }
         let own_tab = || page.tabs.iter().any(|t| t.kinds.contains(&def.kind));
@@ -315,9 +320,11 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         }
     }
     // One with a body of its own shows whatever work there is.
-    // Treasure waits for content that has caskets.
+    let grows = rules::grove::round(content).is_some();
+    // Treasure waits for content that has caskets, the grove for its round.
     let own = |tab: &Option<usize>| match tab.and_then(|t| page.tabs[t].layout) {
         Some(PageLayout::Treasure) => !content.caskets.is_empty(),
+        Some(PageLayout::Grove) => grows,
         layout => layout.is_some(),
     };
     out.retain(|(tab, actions)| !actions.is_empty() || own(tab));
@@ -343,13 +350,35 @@ pub fn layout(sim: &Sim, ui: &UiState) -> Option<PageLayout> {
     Some(own.unwrap_or(page.layout))
 }
 
-/// Whether something on `_page` is done and waits for the player (a crop
+/// The one skill of the tab `ui` shows, whose level the banner tells; none
+/// for a tab of several.
+pub fn skill_shown(sim: &Sim, ui: &UiState) -> Option<rules::SkillId> {
+    let (_, page) = page_of(sim, ui)?;
+    let tabs = tabs(sim, page);
+    let (tab, _) = tabs.get(shown_tab(ui, tabs.len()))?;
+    let tab = page.tabs.get((*tab)?)?;
+    if tab.layout == Some(PageLayout::Grove) {
+        let round = rules::grove::round(&sim.content)?;
+        return Some(sim.content.actions.get(round).skill);
+    }
+    match tab.skills[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+/// Whether something on `page` is done and waits for the player (a crop
 /// ripe, a load burnt with no room): its row of the sidebar has a mark. A
 /// page's system adds its own answer here, by the page's id.
 pub fn ready(sim: &Sim, page: &PageDef) -> bool {
     // Caskets to open.
     // check-text: not player text, a page's id
     if page.id == "digging" && !sim.world.veins.caskets.held.is_empty() {
+        return true;
+    }
+    // A tree in the grove.
+    let mut tabs = page.tabs.iter();
+    if tabs.any(|t| t.layout == Some(PageLayout::Grove)) && grove::ready(sim) > 0 {
         return true;
     }
     // A load of this page's work that is done and has no room.
@@ -367,6 +396,13 @@ pub fn best(held: &Instance, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     // A hair that two decimals don't show is no news.
     let shows = held.ql < held.best && best != fmt.ql(held.ql.0);
     shows.then(|| text.ctx().text_with("pages.best", &[("ql", &best)]))
+}
+
+/// The one of `items` that stands for all of them where any will do: the
+/// cheapest, then the first.
+pub fn plainest(content: &Content, items: &[ItemId]) -> Option<ItemId> {
+    let cost = |&&i: &&ItemId| (content.items.get(i).value, i);
+    items.iter().min_by_key(cost).copied()
 }
 
 /// Where a piece of work is done.
@@ -426,7 +462,30 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
         dropped.then(|| whole(&fights.1.id))
     };
     let later = || work(false);
-    work(true).or_else(sold).or_else(later).or_else(dropped)
+    // What only the grove's old trees give.
+    let grown = || {
+        let mut pages = content.pages.iter();
+        let (_, page) = pages.find(|(_, p)| {
+            let own = |t: &rules::content::kinds::page::TabDef| t.layout == Some(PageLayout::Grove);
+            p.tabs.iter().any(own) && items.iter().any(|&i| grove::gives(sim, i))
+        })?;
+        let tabs = tabs(sim, page);
+        let layout = |t: Option<usize>| page.tabs.get(t?)?.layout;
+        let at = tabs
+            .iter()
+            .position(|(t, _)| layout(*t) == Some(PageLayout::Grove))?;
+        let round = rules::grove::round(content)?;
+        Some(Place {
+            page: page.id.clone(),
+            tab: u8::try_from(at).ok()?,
+            action: content.actions.get(round).id.clone(),
+        })
+    };
+    work(true)
+        .or_else(grown)
+        .or_else(sold)
+        .or_else(later)
+        .or_else(dropped)
 }
 
 /// Where what runs is done: its page, its tab and its action, or the fights'
@@ -703,6 +762,8 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
         Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
         Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),
         Refusal::Rule(rules::projects::REFUSED_ROOMS_FULL) => text.get("pages.station_full"),
+        Refusal::Rule(projects::REFUSED_BUILT) => text.get("pages.built"),
+        Refusal::Rule(work::REFUSED_NOTHING_DUE) => text.get("pages.nothing_due"),
         _ => text.get("pages.cannot"),
     }
 }
@@ -734,7 +795,9 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ctx = text.ctx();
     let chance_ppb = plan.chance.0;
     let tenths = u64::from(plan.steps) * 10 / STEPS_PER_SECOND;
-    let ql = (!def.outputs.is_empty() || def.only_finds()).then_some((plan.ql.0.0, plan.ql.1.0));
+    let makes = !def.outputs.is_empty() || def.only_finds();
+    // A piece of a project has its quality, and is no thing of its own.
+    let ql = (makes || def.project.is_some()).then_some((plan.ql.0.0, plan.ql.1.0));
     let ql_text = ql.map_or_else(String::new, |(lo, hi)| {
         let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
         ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
@@ -803,7 +866,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made_per_hour,
         made,
         takes,
-        uses: uses(content, def, text, fmt),
+        uses: uses(sim, def, text, fmt),
         finds,
         tool,
         tool_band,
@@ -817,14 +880,15 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
 }
 
 /// What an attempt of `def` asks for and uses up.
-fn uses(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<StackChip> {
+fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<StackChip> {
+    let content = &sim.content;
     let chip = |item: Option<ItemId>, name: String, count: u32| StackChip {
         icon: item.map_or_default(|i| IconRef::new(content.items.get(i).icon.clone())),
         name,
         count: fmt.count(i64::from(count)),
         ql: String::new(),
     };
-    let inputs = def.inputs.iter();
+    let inputs = projects::inputs(content, &sim.world, def).iter();
     inputs
         .map(|input| match input {
             Input::Item { item, count, .. } => {
@@ -832,7 +896,7 @@ fn uses(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<S
             }
             Input::Tag { tag, count, .. } => {
                 let any = content.items_with_tag.get(tag);
-                let first = any.and_then(|items| items.first()).copied();
+                let first = any.and_then(|items| plainest(content, items));
                 let name = text.get(&format!("tag.{}", content.tags.name(*tag)));
                 chip(first, name, *count)
             }

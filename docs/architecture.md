@@ -1111,9 +1111,14 @@ takes are as before; a block awards the shield's skill `block_gain`.
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.
 
-Farm plots, the ranch, tracks, pets, tales, the medicine bag, great beasts, the grove, veins, ghosts,
+Farm plots, the ranch, tracks, pets, tales, the medicine bag, great beasts, veins, ghosts,
 roads and the shelf are stubs with a file, a place in the world and a clock where they need one. Each
 runs beside the main activity in the one loop.
+
+**The grove** (`grove.rs`) has no clock: a tree's age is `world.now` less when it was planted, so live,
+away and any split of the time are one world. A wood is a `Grow` row, never started; the round is a
+`Tend` action whose plan is the first thing due. **Shots** (`combat/volley.rs`): while a foe is on its
+way neither side swings and the bow is drawn; a world without a bow and arrows draws no luck for it.
 
 ### 10.7 Away run and report (`away.rs`)
 
@@ -1687,7 +1692,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 
 | Page | Group | Layout | Hosts (tabs) | First in |
 |---|---|---|---|---|
-| Woodcutting | Gathering | Cards | woodcutting (Fell), forestry (Grove) | M1 |
+| Woodcutting | Gathering | Cards | woodcutting (Fell), forestry (Woodland, Grove) | M1 |
 | Mining | Gathering | Cards, Rock on Veins | mining (Veins), prospecting (Prospect) | M1 |
 | Digging | Gathering | Cards, Treasure on its tab | digging | M2 |
 | Fishing | Gathering | Cards | fishing (Waters) | M2 |

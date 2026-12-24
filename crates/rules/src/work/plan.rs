@@ -11,6 +11,7 @@ use crate::body;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::gear;
+use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::loot;
@@ -86,6 +87,8 @@ pub struct Plan {
     pub refund: Chance,
     /// The vein it is mined from.
     pub vein: Option<Vein>,
+    /// In the grove, what this attempt does.
+    pub grove: Option<grove::Due>,
     /// What a success and a failure gain without the tool's help: the
     /// parent, characteristics and tool skill take their shares of it.
     pub pre_tool: (Pts, Pts),
@@ -143,6 +146,9 @@ impl Sim {
         match def.kind {
             ActionKind::Improve => {
                 return Ok(improve::plan(self, action, def, target, until));
+            }
+            ActionKind::Tend if grove::tends(content, def) => {
+                return Ok(grove::plan(self, action, def));
             }
             // Its system's ticket.
             ActionKind::Enchant => return Err(Refusal::NotYet),
@@ -339,6 +345,7 @@ pub(crate) fn attempt(
             _ => Chance::ZERO,
         },
         vein: None,
+        grove: None,
         pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }

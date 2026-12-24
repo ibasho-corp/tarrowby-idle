@@ -376,6 +376,7 @@ impl Motion {
             Motion::Sew => (96, bench::sew),
             Motion::Twist => (72, bench::twist),
             Motion::Stir => (96, bench::stir),
+            Motion::Shoot => (84, gather::shoot),
         }
     }
 
@@ -393,6 +394,7 @@ impl Motion {
                 | Motion::Spear
                 | Motion::Trap
                 | Motion::Scoop
+                | Motion::Shoot
         )
     }
 
@@ -402,7 +404,7 @@ impl Motion {
         match self {
             Motion::Dig => 34,
             Motion::Pick | Motion::Cut | Motion::Grub => 46,
-            Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop => 45,
+            Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop | Motion::Shoot => 45,
             _ => 50,
         }
     }

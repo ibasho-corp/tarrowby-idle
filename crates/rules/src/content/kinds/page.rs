@@ -66,6 +66,8 @@ pub enum PageLayout {
     Loads,
     /// The medicine bag.
     Bag,
+    /// The grove's places.
+    Grove,
 }
 
 /// A page's tab as a content file writes it.

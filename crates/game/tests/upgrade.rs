@@ -179,8 +179,13 @@ fn upgrading_pays_a_fifth_of_making_at_most() {
     // at that level, or bought.
     let dearest = |skill: u32| {
         let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
+        let (sim, _) = at(&content, 1, (skill, skill), "hatchet", 10);
         for (item, def) in content.items.iter().filter(|(item, _)| had(*item, skill)) {
             if let Some(action) = improve::action_for(&content, item) {
+                // A trade that waits for another's level.
+                if !sim.unlocked(action) {
+                    continue;
+                }
                 let profile = improve::profile(&content, content.actions.get(action), item);
                 let steps = profile.is_some_and(|p| !p.steps.is_empty());
                 if !steps {

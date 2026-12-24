@@ -102,8 +102,8 @@ pub struct AwayReport {
     /// run's start).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meal_over: Option<Steps>,
-    /// Cures the medicine bag ran out of, and when (steps from the run's
-    /// start).
+    /// Cures the medicine bag ran out of, the arrow a fight shot last, and when
+    /// (steps from the run's start).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ran_out: BTreeMap<ItemId, Steps>,
     /// Kills, by creature (the combat system folds its events here).
@@ -215,7 +215,8 @@ impl Sink for AwayReport {
             Event::Project(ProjectEvent::Out { station, .. }) => {
                 self.went_out.insert(station);
             }
-            Event::Medicine(MedicineEvent::Out { item, .. }) => {
+            Event::Medicine(MedicineEvent::Out { item, .. })
+            | Event::Combat(CombatEvent::NoArrows { item }) => {
                 self.ran_out.insert(item, self.since());
             }
             // Skills and characteristics are read from the world after each
@@ -234,6 +235,7 @@ impl Sink for AwayReport {
             | Event::Track(_)
             // What it used is counted with the rest.
             | Event::Medicine(_)
+            | Event::Grove(_)
             | Event::AwayOver(_) => {}
         }
     }

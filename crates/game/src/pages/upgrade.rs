@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use rules::combat::volley;
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::improve::ImproveDef;
@@ -23,7 +24,7 @@ use rules::state::{Activity, ImproveStep, Instance, Pick, Until, Work};
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
-use rules::{ActionId, Command, Sim, gear};
+use rules::{ActionId, Command, Sim, gear, home};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -311,11 +312,23 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
     trades.find(|&a| improve::profile(content, content.actions.get(a), item).is_some())
 }
 
-/// Whether the character uses `id`: the best tool of its kind, or what is in
-/// its hands.
+/// Whether the character uses `id`: the best tool of its kind, what is in its
+/// hands, the bow its fights open with, or a thing that counts at home.
 fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
     let (content, world) = (&sim.content, &sim.world);
-    let tool = content.items.get(item).tool.as_ref();
+    let def = content.items.get(item);
+    let at_home = |held: (InstanceId, _, _)| held.0 == id;
+    if let Some(home) = &def.home
+        && (home.holds > 0 || home::best(content, &world.bank).into_values().any(at_home))
+    {
+        return true;
+    }
+    // Not always the best one to hunt with: a fight's does the most damage.
+    let bow = volley::bow(content, world).filter(|_| !world.settings.no_bow);
+    if bow.is_some_and(|b| b.id == id) {
+        return true;
+    }
+    let tool = def.tool.as_ref();
     let best = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
     let hands = [gear::weapon, gear::shield].map(|of| of(content, world));
     let mut used = hands.into_iter().chain([best]).flatten();
@@ -735,7 +748,9 @@ impl Maker<'_> {
             StepView {
                 id: step.id.clone(),
                 name: text.get(&format!("step.{}", step.id)),
-                icon: used.or(fits.first().copied()).map_or_default(icon),
+                icon: used
+                    .or_else(|| super::plainest(content, &fits))
+                    .map_or_default(icon),
                 uses: words,
                 chance: if none || missing {
                     String::new()

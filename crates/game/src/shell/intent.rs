@@ -14,8 +14,8 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bag, bank, cards, character, combat, gear, homestead, hunt, kitchen, loads, settings,
-    sheet, shop, treasure, upgrade, workbench,
+    Place, bag, bank, cards, character, combat, gear, grove, homestead, hunt, kitchen, loads,
+    settings, sheet, shop, treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -207,6 +207,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Gear => PageView::Gear(gear::build(sim, ui, text, &fmt)),
                 PageLayout::Loads => PageView::Loads(Box::new(loads::build(sim, ui, text))),
                 PageLayout::Bag => PageView::Bag(Box::new(bag::build(sim, ui, text))),
+                PageLayout::Grove => PageView::Grove(Box::new(grove::build(sim, ui, text))),
                 PageLayout::Character => {
                     PageView::Character(character::build(sim, id, ui, text, &fmt))
                 }
@@ -241,6 +242,7 @@ pub fn page_item_menu(page: &PageView, ui: &mut UiState, over: Option<Hit>) -> b
 pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     match page {
         PageView::Cards(view) => cards::input(view, pointer),
+        PageView::Grove(view) => grove::input(view, ui, pointer),
         PageView::Workbench(view) => workbench::input(view, ui, pointer),
         PageView::Upgrade(view) => upgrade::input(view, ui, pointer),
         PageView::Loads(view) => loads::input(view, ui, pointer),

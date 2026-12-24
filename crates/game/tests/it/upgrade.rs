@@ -42,12 +42,15 @@ fn sim(h: &mut H) -> &mut Sim {
 }
 
 fn open(h: &mut H, page: &str) {
+    // A page opened by a level given just now has its row on the next frame.
+    h.steps(1);
     let rows = &shell(h).view().sidebar.rows;
     let row = rows
         .iter()
         .position(|r| r.kind != RowKind::Group && r.id == page);
     let row = row.unwrap_or_else(|| panic!("no page {page}"));
     click_hit(h, widget::SIDEBAR, nth(row));
+    assert_eq!(shell(h).view().header.page, page);
 }
 
 fn view(h: &H) -> UpgradeView {

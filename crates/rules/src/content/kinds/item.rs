@@ -66,6 +66,32 @@ pub struct WeaponDef {
     pub two_handed: bool,
 }
 
+/// What an item shoots, as content writes it: a bow has a `skill` and a `draw`,
+/// an arrow only its damage.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawShoots {
+    /// The skill a shot with it uses and raises.
+    #[serde(default)]
+    pub skill: Option<String>,
+    /// Its least and most damage: a shot does the bow's and the arrow's.
+    pub damage: (Dec<Ql>, Dec<Ql>),
+    /// How long it takes to draw.
+    #[serde(default)]
+    pub draw: Option<Dec<Steps>>,
+}
+
+/// What an item shoots (`crate::combat::volley`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShootsDef {
+    /// The skill a shot with it uses and raises: a bow's.
+    pub skill: Option<SkillId>,
+    /// Its least and most damage.
+    pub damage: (Ql, Ql),
+    /// How long it takes to draw, in steps: a bow; none: an arrow.
+    pub draw: Option<u32>,
+}
+
 /// Armour as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -353,12 +379,19 @@ pub struct RawItem {
     /// The part whose rarity the finished item keeps.
     #[serde(default)]
     pub keeps_rarity_of: Option<String>,
+    /// What a Rare one's price is multiplied by, for a thing slow to make
+    /// (the tuning's if not written; the higher tiers keep their distance).
+    #[serde(default)]
+    pub rare_sells: Option<u32>,
     /// What it does at home while it is owned.
     #[serde(default)]
     pub home: Option<RawHome>,
     /// How it burns in a hearth, if not as a log does.
     #[serde(default)]
     pub fuel: Option<RawFuel>,
+    /// How it shoots, for a bow and an arrow.
+    #[serde(default)]
+    pub shoots: Option<RawShoots>,
 }
 
 /// An item, built and resolved to dense ids.
@@ -392,10 +425,14 @@ pub struct ItemDef {
     pub corpse_of: Option<CreatureId>,
     /// The part whose rarity the finished item keeps.
     pub keeps_rarity_of: Option<ItemId>,
+    /// What a Rare one's price is multiplied by, if not by the tuning's.
+    pub rare_sells: Option<u32>,
     /// What it does at home while it is owned.
     pub home: Option<HomeDef>,
     /// How it burns in a hearth, if not as a log does.
     pub fuel: Option<FuelDef>,
+    /// How it shoots, for a bow and an arrow.
+    pub shoots: Option<ShootsDef>,
 }
 
 impl ItemDef {
@@ -407,13 +444,9 @@ impl ItemDef {
     }
 }
 
-/// Builds `raw`.
-pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
-    let tool = raw.tool.as_ref().map(|t| ToolDef {
-        kind: cx.tool_kind(at, &t.kind),
-        skill: cx.opt(at, t.skill.as_ref(), Cx::skill),
-    });
-    let equip = raw.equip.as_ref().map(|e| EquipDef {
+/// How `raw` is worn or held.
+fn resolve_equip(raw: &RawItem, at: &Origin, cx: &mut Cx) -> Option<EquipDef> {
+    raw.equip.as_ref().map(|e| EquipDef {
         slot: cx.slot(at, &e.slot),
         also: e.also.as_ref().map(|s| cx.slot(at, s)),
         mods: cx.mods(at, &e.mods),
@@ -441,19 +474,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             set: a.set.clone(),
         }),
         shield: cx.opt(at, e.shield.as_ref(), Cx::skill),
-    });
-    let share = |m: &Option<Dec<Mult>>| Cx::or(m.as_ref(), Mult::ZERO).min(Mult::ONE);
-    let food = raw.food.as_ref().map(|f| FoodDef {
-        lasts: f.lasts.0.clamp_u32().max(1),
-        complexity: f.complexity,
-        carbs: share(&f.carbs),
-        protein: share(&f.protein),
-        fat: share(&f.fat),
-        vitamins: share(&f.vitamins),
-    });
-    if food.is_some() && !raw.stack {
-        cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
-    }
+    })
+}
+
+/// What `raw` cures, checked.
+fn resolve_cure(raw: &RawItem, at: &Origin, cx: &mut Cx) -> Option<CureDef> {
     let cure = raw.cure.as_ref().map(|c| CureDef {
         kind: c.kind,
         level: c.level.0,
@@ -474,6 +499,42 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             cx.error(at, Some("cure"), why);
         }
     }
+    cure
+}
+
+/// Builds `raw`.
+pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
+    let tool = raw.tool.as_ref().map(|t| ToolDef {
+        kind: cx.tool_kind(at, &t.kind),
+        skill: cx.opt(at, t.skill.as_ref(), Cx::skill),
+    });
+    let equip = resolve_equip(raw, at, cx);
+    let cure = resolve_cure(raw, at, cx);
+    let share = |m: &Option<Dec<Mult>>| Cx::or(m.as_ref(), Mult::ZERO).min(Mult::ONE);
+    let food = raw.food.as_ref().map(|f| FoodDef {
+        lasts: f.lasts.0.clamp_u32().max(1),
+        complexity: f.complexity,
+        carbs: share(&f.carbs),
+        protein: share(&f.protein),
+        fat: share(&f.fat),
+        vitamins: share(&f.vitamins),
+    });
+    if food.is_some() && !raw.stack {
+        cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
+    }
+    if let Some(s) = &raw.shoots
+        && (s.skill.is_some() != s.draw.is_some() || raw.stack == s.draw.is_some())
+    {
+        cx.error(
+            at,
+            Some("shoots"),
+            format!(
+                "`{}` shoots: a bow has a `skill` and a `draw` and doesn't stack, an arrow has \
+                 neither and stacks",
+                raw.id
+            ),
+        );
+    }
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,
@@ -492,6 +553,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             .map(|(profile, skill)| (cx.improve(at, profile), cx.skill(at, skill))),
         corpse_of: cx.opt(at, raw.corpse_of.as_ref(), Cx::creature),
         keeps_rarity_of: cx.opt(at, raw.keeps_rarity_of.as_ref(), Cx::item),
+        rare_sells: raw.rare_sells,
         home: raw.home.as_ref().map(|h| HomeDef {
             spot: h.spot.clone(),
             mods: cx.mods(at, &h.mods),
@@ -500,6 +562,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
         fuel: raw.fuel.map(|f| FuelDef {
             heat: f.heat.0,
             burns: f.burns.0.clamp_u32().max(1),
+        }),
+        shoots: raw.shoots.as_ref().map(|s| ShootsDef {
+            skill: cx.opt(at, s.skill.as_ref(), Cx::skill),
+            damage: cx.range(at, "damage", (s.damage.0.0, s.damage.1.0)),
+            draw: s.draw.map(|d| d.0.clamp_u32().max(1)),
         }),
     }
 }

@@ -154,6 +154,32 @@ pub struct InputLine {
     pub source: Option<Place>,
 }
 
+/// A part of the project a recipe builds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PartView {
+    /// Its name.
+    pub name: String,
+    /// The pieces set of how many, in words (`64 of 180`).
+    pub text: String,
+    /// The same as numbers.
+    pub done: (u32, u32),
+    /// Whether it is the one being built.
+    pub now: bool,
+}
+
+/// The project a recipe builds piece by piece (ticket 0325).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct ProjectView {
+    /// Its parts' heading: the pieces set of all.
+    pub title: String,
+    /// Its parts, in order.
+    pub parts: Vec<PartView>,
+    /// Whether it is finished.
+    pub built: bool,
+}
+
 /// The recipe picked, quality first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -185,8 +211,12 @@ pub struct RecipeDetail {
     /// what has the recipe's own name).
     pub makes: Vec<String>,
     /// What a meal of it is, in a line, for a dish; what gear made now would
-    /// do, for gear; what a cure does.
+    /// do, for gear; what a cure does; what else a thing does, at home or as a
+    /// bow.
     pub food: Option<String>,
+    /// The project it builds, whose parts stand where others say what sets
+    /// their quality.
+    pub project: Option<ProjectView>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
     /// How far the player's skill is toward the level it needs, when that
@@ -337,7 +367,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
                 }
                 _ => much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string())),
             };
-            long_row(&mut row, def, &plan);
+            let asked = projects::inputs(content, &sim.world, def).len();
+            long_row(&mut row, asked, &plan);
         }
         Some(row)
     });
@@ -405,7 +436,8 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
         locked: why.is_some(),
         active: run.is_some(),
         progress: run.map(|(_, p)| p),
-        best: (!def.outputs.is_empty()).then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
+        best: (!def.outputs.is_empty() || def.project.is_some())
+            .then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
         toward: why.and_then(|r| toward(sim, r)),
         selected: false,
         note: match (def.kind, why, def.inputs.first()) {
@@ -426,13 +458,13 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
     }
 }
 
-/// Says in the long list's `row` of `def` what it waits for: the level, or
+/// Says in the long list's `row`, which asks for `asked` things, what it waits for: the level, or
 /// the ingredients.
-fn long_row(row: &mut RecipeRow, def: &ActionDef, plan: &Plan) {
+fn long_row(row: &mut RecipeRow, asked: usize, plan: &Plan) {
     if let Some(Refusal::Locked(Req::Skill(_, level))) = plan.missing.first() {
         row.level = Some(level.whole().to_string());
-    } else if plan.takes.len() < def.inputs.len() {
-        row.held = Some(format!("{}/{}", plan.takes.len(), def.inputs.len()));
+    } else if plan.takes.len() < asked {
+        row.held = Some(format!("{}/{asked}", plan.takes.len()));
     }
 }
 
@@ -538,8 +570,9 @@ pub fn inputs(
 ) -> Vec<InputLine> {
     let content = &sim.content;
     let pick = sim.world.settings.pick(plan.action);
+    let asked = projects::inputs(content, &sim.world, def);
     let mut takes = plan.takes.iter().peekable();
-    projects::inputs(content, &sim.world, def)
+    asked
         .iter()
         .map(|input| {
             let (count, fits): (u32, &dyn Fn(rules::ItemId) -> bool) = match input {
@@ -554,7 +587,7 @@ pub fn inputs(
                 Input::Tag { tag, .. } => content
                     .items_with_tag
                     .get(tag)
-                    .and_then(|items| items.first().copied()),
+                    .and_then(|items| super::plainest(content, items)),
             });
             let icon = item.map(|i| IconRef::new(content.items.get(i).icon.clone()));
             let own = item.map_or_default(|i| item_name(content, i, text));
@@ -731,6 +764,46 @@ fn gives(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Stri
     ctx.text_with("bench.gives", &[("items", &all)])
 }
 
+/// The project `def` builds, its parts as far as they are.
+fn project(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Option<ProjectView> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let id = def.project?;
+    let row = content.projects.get(id);
+    let built = sim.world.projects.built.get(&id);
+    let all = row.pieces();
+    let set = match (built, sim.world.projects.going.get(&id)) {
+        (_, Some(going)) => going.done,
+        (Some(_), None) => all,
+        (None, None) => 0,
+    };
+    let now = row.part_at(set).map(|(at, _)| at);
+    let of = |done: u32, all: u32| {
+        let (done, all) = (fmt.count(i64::from(done)), fmt.count(i64::from(all)));
+        ctx.text_with("project.of", &[("done", &done), ("all", &all)])
+    };
+    let mut before = 0u32;
+    let parts = row.parts.iter().enumerate().map(|(n, part)| {
+        let done = set.saturating_sub(before).min(part.pieces);
+        before = before.saturating_add(part.pieces);
+        PartView {
+            name: text.get(&format!("part.{}", part.id)),
+            text: of(done, part.pieces),
+            done: (done, part.pieces),
+            now: now == Some(n),
+        }
+    });
+    let parts = parts.collect();
+    let title = match built {
+        Some(ql) => ctx.text_with("project.built", &[("ql", &fmt.ql(ql.0))]),
+        None => ctx.text_with("project.pieces", &[("of", &of(set, all))]),
+    };
+    Some(ProjectView {
+        title,
+        parts,
+        built: built.is_some(),
+    })
+}
+
 /// The detail of recipe `id`, whose plan is `plan`.
 fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeDetail {
     let content = &sim.content;
@@ -740,6 +813,7 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
     let plan_view = plan_view(sim, def, plan, text, fmt);
     let own_name = action_name(def, text);
+    let project = project(sim, def, text, fmt);
     let makes = if def.kind == ActionKind::Butcher {
         vec![gives(content, def, text, fmt)]
     } else {
@@ -786,13 +860,14 @@ fn detail(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> R
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
         station: homestead::station_words(sim, def, text, fmt).filter(|_| load.is_none()),
         makes,
-        food: def
-            .outputs
-            .first()
-            .and_then(|o| match &content.items.get(o.item).food {
-                Some(food) => Some(super::food::short(food, text, fmt)),
-                None => super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt),
-            }),
+        food: def.outputs.first().and_then(|o| {
+            let item = content.items.get(o.item);
+            let food = item.food.as_ref();
+            let food = food.map(|food| super::food::short(food, text, fmt));
+            let line = food.or_else(|| super::goods::line(sim, item, plan.ql.1, text, fmt));
+            line.or_else(|| super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt))
+        }),
+        project,
         uses: uses(sim, def, text),
         pick: None,
         button,
@@ -852,7 +927,7 @@ fn load_view(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> LoadView {
     }
 }
 
-/// How far a project is and what it gives once built, in words.
+/// What a project gives once built, in words; how far it is stands beside.
 fn built_words(
     sim: &Sim,
     project: ProjectId,
@@ -861,12 +936,15 @@ fn built_words(
     fmt: &Fmt,
 ) -> Vec<String> {
     let def = sim.content.projects.get(project);
-    let going = sim.world.projects.going.get(&project);
-    let (done, all) = (going.map_or(0, |g| g.done), def.pieces());
-    let words = [("done", &done as _), ("all", &all as _)];
-    let far = text.ctx().text_with("home.pieces", &words);
-    let gives = homestead::gives(def, plan.ql.1, text, fmt);
-    std::iter::once(far).chain(gives).collect()
+    let gives: Vec<String> = homestead::gives(def, plan.ql.1, text, fmt)
+        .into_iter()
+        .collect();
+    if !gives.is_empty() {
+        return gives;
+    }
+    // check-text: not player text, a text key
+    let about = text.find(&format!("project.{}.about", def.id));
+    about.into_iter().collect()
 }
 
 /// What a click on the detail's button asks: load the recipe if it goes on by

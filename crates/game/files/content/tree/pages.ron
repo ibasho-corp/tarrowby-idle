@@ -10,7 +10,8 @@
      hosts: ["woodcutting", "forestry"],
      tabs: [
          (id: "fell", skills: ["woodcutting"]),
-         (id: "grove", skills: ["forestry"]),
+         (id: "woodland", skills: ["forestry"]),
+         (id: "grove", layout: Grove),
      ]),
     (id: "mining", group: "gathering", layout: Cards, icon: "page.mining", sort: 20,
      hosts: ["mining", "prospecting"],
@@ -88,6 +89,7 @@
      tabs: [
          (id: "bowyery", skills: ["bowyery"]),
          (id: "fletching", skills: ["fletching"]),
+         (id: "improve", kinds: [Improve]),
      ]),
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page.smithing", sort: 140,
      hosts: ["smithing", "blacksmithing", "metallurgy", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],

@@ -6,7 +6,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{CombatEvent, Fight, Foe, swing};
+use super::{CombatEvent, Fight, Foe, swing, volley};
 use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -72,6 +72,7 @@ pub(crate) fn next(
     });
     fight.swing = Countdown::new(steps);
     buffs::settle(world);
+    fight.volley = volley::open(content, world);
     sink.push(Event::Combat(CombatEvent::Spawned { creature, prefix }));
     true
 }

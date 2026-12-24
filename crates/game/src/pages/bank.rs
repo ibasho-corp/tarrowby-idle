@@ -981,9 +981,13 @@ fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     })
 }
 
-/// Whether `id` is the best tool held of its kind.
+/// Whether `id` is the best tool held of its kind, or the bow fights open with.
 fn is_best(sim: &Sim, id: rules::InstanceId) -> bool {
     let (content, bank) = (&sim.content, &sim.world.bank);
+    let bow = rules::combat::volley::bow(content, &sim.world);
+    if bow.is_some_and(|b| b.id == id) && !sim.world.settings.no_bow {
+        return true;
+    }
     let held = bank.instances.get(&id);
     let tool = held.and_then(|i| content.items.get(i.item).tool.as_ref());
     tool.and_then(|t| rules::gear::best_tool(content, bank, t.kind))
@@ -1216,6 +1220,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.trains", skill(trains));
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
+    out.extend(super::goods::facts(content, def, h.ql, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));

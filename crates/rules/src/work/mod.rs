@@ -31,6 +31,7 @@ use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::event::{Event, Sink, StopReason};
 use crate::fires;
 use crate::gear;
+use crate::grove;
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
 use crate::kitchen;
@@ -143,8 +144,10 @@ fn ready(
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
-    if sim.content.actions.get(action).kind == ActionKind::Burn {
-        return Err(Refusal::Rule(projects::REFUSED_LOAD_IT));
+    match sim.content.actions.get(action).kind {
+        ActionKind::Burn => return Err(Refusal::Rule(projects::REFUSED_LOAD_IT)),
+        ActionKind::Grow => return Err(Refusal::Rule(grove::REFUSED_PLANT_IT)),
+        _ => {}
     }
     let plan = sim.plan_until(action, target, until)?;
     match plan.missing.into_iter().next() {
@@ -191,9 +194,9 @@ fn back_now(sim: &Sim, work: &Work) -> Vec<Activity> {
 }
 
 /// Whether one attempt of an errand of this kind is all of it. Building goes
-/// on until the project is finished, and a round of plots or animals while
-/// its plan finds something due ([`REFUSED_NOTHING_DUE`] ends it), as mining
-/// does while its vein has ore.
+/// on until the project is finished, and a round of plots, trees or animals
+/// while its plan finds something due ([`REFUSED_NOTHING_DUE`] ends it), as
+/// mining does while its vein has ore.
 const fn one_is_all(def: &ActionDef) -> bool {
     !matches!(def.kind, ActionKind::Build | ActionKind::Tend) && def.vein.is_none()
 }
@@ -525,7 +528,8 @@ pub(crate) struct Once {
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
 ///    range, twice what stacks when `d[3]` hits the plan's `double`; then its
 ///    `extra` table's finds at the same quality, from `rng.loot`. A `Build`
-///    of a project sets a piece of it instead, and an upgrade works on its
+///    of a project sets a piece of it instead, the grove's round does its job
+///    (`grove::work`), and an upgrade works on its
 ///    item (`improve::apply`), a miss too.
 ///    An attempt at a rock face may uncover a vein, a search finds one
 ///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
@@ -586,6 +590,11 @@ pub(crate) fn once(
         let ql = quality::roll(plan.target, plan.spread, d[1]);
         let built = success && projects::set_piece(&content, world, project, ql, sink);
         built.then_some(StopReason::UntilMet)
+    } else if plan.grove.is_some() {
+        if success {
+            grove::work(&content, world, (def, &plan), d[1], sink);
+        }
+        None
     } else {
         let room = !success || give(&content, world, def, &plan, d, sink);
         (!room).then_some(StopReason::BankFull)

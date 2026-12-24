@@ -12,6 +12,7 @@ pub mod character;
 pub mod combat;
 pub mod credits;
 pub mod gear;
+pub mod grove;
 pub mod guide;
 pub mod header;
 pub mod homestead;

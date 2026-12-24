@@ -21,6 +21,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use rules::away::AwayReport;
+use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
 use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
@@ -138,6 +139,8 @@ pub enum Part {
     MealOver(String),
     /// The medicine bag used the last of a cure.
     OutOfCure(String),
+    /// Something of the player's is out: the arrows. In words.
+    Gone(String),
     /// A command was refused: why, in words.
     Refused(String),
     /// Time away was caught up: its steps, and what ran.
@@ -166,6 +169,7 @@ impl Part {
             Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
+            | Part::Gone(_)
             | Part::Told(..)
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
@@ -192,9 +196,11 @@ impl Part {
             Part::Rare(..) | Part::Vein(..) | Part::Casket(..) | Part::Map(_) | Part::Step(..) => {
                 ToastKind::Rare
             }
-            Part::Stopped(_) | Part::MealOver(_) | Part::OutOfCure(_) | Part::Failed(..) => {
-                ToastKind::Stopped
-            }
+            Part::Stopped(_)
+            | Part::MealOver(_)
+            | Part::OutOfCure(_)
+            | Part::Gone(_)
+            | Part::Failed(..) => ToastKind::Stopped,
             Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
             Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => ToastKind::Homestead,
@@ -371,6 +377,7 @@ impl Tally {
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
+            | Part::Gone(_)
             | Part::Refused(_)
             | Part::Built(_)
             | Part::Waits(_)
@@ -849,6 +856,10 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
             action,
             success: false,
         } => Some(action_icon(content, content.actions.get(*action)).id),
+        Event::Project(ProjectEvent::Built { project, .. }) => {
+            content.projects.get(*project).icon.clone()
+        }
+        Event::Combat(CombatEvent::NoArrows { .. }) => Some("page.archery".to_owned()),
         _ => None,
     }
 }
@@ -863,6 +874,9 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     let restored = events.iter().any(|e| matches!(e, Event::Restored { .. }));
     // What was bought says what it cost.
     let paid = paid(events);
+    let finished = events
+        .iter()
+        .any(|e| matches!(e, Event::Project(ProjectEvent::Built { .. })));
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
@@ -922,6 +936,13 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
                 Some(Part::OutOfCure(item(*id)))
             }
             Event::Rarity { tier, item: id } => Some(Part::Rare(tier_of(*tier), item(*id))),
+            Event::Combat(CombatEvent::NoArrows { .. }) => {
+                Some(Part::Gone(text.get("bow.no_arrows")))
+            }
+            // The work says so by going back; a finished project by itself.
+            Event::Stopped {
+                why: StopReason::UntilMet,
+            } if finished => None,
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
             Event::Project(news) => homestead(news, sim, text),
@@ -1269,7 +1290,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             ctx.text_with(key, &words)
         }
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
-        Part::Hunt(words) | Part::Told(words, _) => words.clone(),
+        Part::Hunt(words) | Part::Gone(words) | Part::Told(words, _) => words.clone(),
         Part::Coins(delta) => {
             let coins = fmt.coins(delta.unsigned_abs());
             let key = if *delta < 0 {

@@ -12,8 +12,9 @@ use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::event::StopReason;
+use rules::grove::{self, GroveCmd};
 use rules::ids::Table;
-use rules::state::ImproveStep;
+use rules::state::{ImproveStep, Until};
 use rules::units::{Pts, Ql};
 use rules::{Command, Sim};
 
@@ -133,6 +134,10 @@ pub const WORN: &str = "cheat_worn";
 // check-text: not player text, a debug channel's id
 pub const GEAR: &str = "cheat_gear";
 
+/// A grove with trees of every age, and something to do in it.
+// check-text: not player text, a debug channel's id
+pub const GROVE: &str = "cheat_grove";
+
 /// The longest list of recipes the game will have: [`long_list`].
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
@@ -177,7 +182,7 @@ pub const HUNTER: &str = "cheat_hunter";
 pub const CLOTH: &str = "cheat_cloth";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 24] = [
+pub const ALL: [&str; 25] = [
     MIXED,
     VEINS,
     TREASURE,
@@ -190,6 +195,7 @@ pub const ALL: [&str; 24] = [
     AWAY_3D,
     KIT_SLICE,
     SKILL_50,
+    GROVE,
     HOARD,
     SELL_TOOLS,
     DISARM,
@@ -313,8 +319,9 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 15] = [
+const WIDGETS: [(&str, WidgetKey); 16] = [
     ("sidebar", widget::SIDEBAR),
+    ("grove", widget::GROVE),
     ("tab", widget::TAB),
     ("card", widget::CARD),
     ("recipe", widget::RECIPE),
@@ -511,6 +518,58 @@ fn cloth(sim: &Sim) -> Vec<Command> {
     raised.chain(given).collect()
 }
 
+/// What [`GROVE`] does: each wood that is open at a place of its own, planted
+/// and left for nine hours; then two more, just planted.
+fn trees(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let Some(round) = grove::round(content) else {
+        return Vec::new();
+    };
+    let skill = content.actions.get(round).skill;
+    let to = Pts::points(50);
+    let mut out = vec![Command::Cheat(CheatCmd::SetSkill { skill, to })];
+    let woods = content.actions.iter();
+    let woods = woods.filter(|(_, def)| def.tree.is_some() && level_of(def) <= to);
+    let woods: Vec<_> = woods.map(|(id, _)| id).collect();
+    let cuttings = woods.iter().filter_map(|&w| grove::cutting(content, w));
+    out.extend(cuttings.map(|item| {
+        let (count, ql) = (6, KIT_QL);
+        Command::Cheat(CheatCmd::Grant { item, count, ql })
+    }));
+    let see_to = |minutes: u32| {
+        let start = Command::Start {
+            action: round,
+            target: None,
+            until: Until::Due,
+        };
+        let steps = minutes * 60 * 60;
+        [start, Command::Advance { steps }]
+    };
+    for (place, &wood) in (0u8..).zip(woods.iter().take(7)) {
+        let wood = Some(wood);
+        out.push(Command::Grove(GroveCmd::Wish { place, wood }));
+        let old = place % 2 == 1;
+        out.push(Command::Grove(GroveCmd::Old { place, old }));
+    }
+    out.extend(see_to(540));
+    let late = woods.first().copied();
+    out.push(Command::Grove(GroveCmd::Wish {
+        place: 7,
+        wood: late,
+    }));
+    out.extend(see_to(1));
+    out
+}
+
+/// The level of its own skill `def` asks for.
+fn level_of(def: &ActionDef) -> Pts {
+    let own = def.requires.iter().filter_map(|r| match r {
+        Req::Skill(skill, at) if *skill == def.skill => Some(*at),
+        _ => None,
+    });
+    own.max().unwrap_or(Pts::ZERO)
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
 fn worn(sim: &Sim) -> Vec<Command> {
@@ -604,6 +663,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         GOODS => goods(sim),
         MIXED => mixed(sim),
         LOW => low(sim),
+        GROVE => trees(sim),
         WORN => worn(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
@@ -641,14 +701,17 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
                 .map(|(item, _)| (item, 1))
                 .collect();
             for (_, action) in content.actions.iter() {
-                for input in &action.inputs {
+                let parts = action.project.iter();
+                let parts = parts.flat_map(|&p| &content.projects.get(p).parts);
+                let parts = parts.flat_map(|part| &part.inputs);
+                for input in action.inputs.iter().chain(parts) {
                     let wanted = match input {
                         Input::Item { item, count, .. } => Some((*item, *count)),
                         Input::Tag { tag, count, .. } => content
                             .items_with_tag
                             .get(tag)
-                            .and_then(|items| items.first())
-                            .map(|&item| (item, *count)),
+                            .and_then(|items| crate::pages::plainest(content, items))
+                            .map(|item| (item, *count)),
                     };
                     if let Some((item, count)) = wanted
                         && !grants.iter().any(|(i, _)| *i == item)
@@ -657,16 +720,15 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
                     }
                 }
             }
-            grants
-                .into_iter()
-                .map(|(item, count)| {
-                    Command::Cheat(CheatCmd::Grant {
-                        item,
-                        count,
-                        ql: KIT_QL,
-                    })
+            let room = std::iter::once(Command::Cheat(CheatCmd::Slots(400)));
+            let grants = grants.into_iter().map(|(item, count)| {
+                Command::Cheat(CheatCmd::Grant {
+                    item,
+                    count,
+                    ql: KIT_QL,
                 })
-                .collect()
+            });
+            room.chain(grants).collect()
         }
         _ => Vec::new(),
     }

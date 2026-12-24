@@ -724,6 +724,9 @@ pub struct SettingsDto {
     /// Whether corpses are left alone between fights.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_butcher: bool,
+    /// Whether fights open without the bow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_bow: bool,
 }
 
 /// One pinned stack, saved.
@@ -843,6 +846,7 @@ impl WorldDto {
                 self.records.kills.entry(id.to_owned()).or_insert(n);
                 true
             }),
+            "grove" => grove::adopt(&mut self.grove, kind, id, text),
             "medicine_pick" | "medicine_on" => medicine::adopt(&mut self.medicine, kind, id, text),
             _ => {
                 veins::adopt(&mut self.veins, kind, id, text)
@@ -1377,6 +1381,7 @@ impl SavePart for PlaySettings {
             pins,
             no_upkeep: self.no_upkeep,
             no_butcher: self.no_butcher,
+            no_bow: self.no_bow,
         }
     }
 
@@ -1384,6 +1389,7 @@ impl SavePart for PlaySettings {
         let mut settings = PlaySettings {
             no_upkeep: dto.no_upkeep,
             no_butcher: dto.no_butcher,
+            no_bow: dto.no_bow,
             ..PlaySettings::default()
         };
         for p in dto.pins {

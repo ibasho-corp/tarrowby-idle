@@ -82,6 +82,8 @@ pub enum Motion {
     Twist,
     /// Something is ground in a mortar.
     Stir,
+    /// A bow is drawn and let go at a mark.
+    Shoot,
 }
 
 impl Motion {
@@ -115,14 +117,16 @@ impl Motion {
         let fire = def.station.is_some();
         let tab = def.tab.as_deref().unwrap_or("");
         match (tab, tool) {
+            (_, "bow") => Motion::Shoot,
             (_, "felling") => Motion::Fell,
             (_, "mining") => Motion::Mine,
             // A pan in a brook, a sieve.
             ("prospect", _) => Motion::Scoop,
-            ("herbs", _) if armed => Motion::Cut,
-            ("forage" | "herbs", _) => Motion::Pick,
+            ("herbs" | "woodland", _) if armed => Motion::Cut,
+            ("forage" | "herbs" | "woodland", _) => Motion::Pick,
             ("dig", _) if armed => Motion::Dig,
-            ("dig", _) => Motion::Grub,
+            // Planting and tending too: hands in the earth.
+            ("dig" | "grove", _) => Motion::Grub,
             (_, "fishing_rod") => Motion::Rod,
             (_, "fishing_spear") => Motion::Spear,
             (_, "fish_trap") => Motion::Trap,
@@ -166,6 +170,15 @@ mod tests {
     use rules::content::fixtures;
     use rules::content::kinds::action::ActionKind;
 
+    /// The kinds of work done under the sky.
+    const OUTDOORS: [ActionKind; 5] = [
+        ActionKind::Gather,
+        ActionKind::Prospect,
+        ActionKind::Grow,
+        ActionKind::Practice,
+        ActionKind::Tend,
+    ];
+
     #[test]
     fn every_action_of_the_game_has_a_motion_of_its_own() {
         let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
@@ -174,7 +187,7 @@ mod tests {
                 let motion = Motion::of(&data.own, def, armed);
                 assert_ne!(motion, Motion::Swing, "{} ({armed})", def.id);
             }
-            let gathers = matches!(def.kind, ActionKind::Gather | ActionKind::Prospect);
+            let gathers = OUTDOORS.contains(&def.kind);
             let motion = Motion::of(&data.own, def, true);
             assert_eq!(motion.outdoors(), gathers, "{}: {motion:?}", def.id);
         }

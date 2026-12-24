@@ -169,10 +169,16 @@ pub struct HeaderView {
 /// The skill the tab `tab` of the page `def` is of: what its first work
 /// raises, or the page's own for a tab with no work of its own.
 fn skill_of(sim: &Sim, def: &PageDef, tab: u8) -> Option<SkillId> {
-    use PageLayout::{Cards, Kitchen, Workbench};
+    use PageLayout::{Cards, Grove, Kitchen, Workbench};
+    let shown = tabs(sim, def);
+    let own = shown.get(usize::from(tab)).and_then(|(own, _)| *own);
+    if own.is_some_and(|own| def.tabs[own].layout == Some(Grove)) {
+        let round = rules::grove::round(&sim.content)?;
+        return Some(sim.content.actions.get(round).skill);
+    }
     let work = matches!(def.layout, Cards | Workbench | Kitchen)
-        .then(|| tabs(sim, def))
-        .and_then(|tabs| tabs.get(usize::from(tab))?.1.first().copied())
+        .then(|| shown.get(usize::from(tab))?.1.first().copied())
+        .flatten()
         .map(|action| sim.content.actions.get(action).skill);
     work.or_else(|| def.hosts.first().copied())
 }

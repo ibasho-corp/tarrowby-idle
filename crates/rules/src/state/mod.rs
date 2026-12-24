@@ -310,6 +310,9 @@ pub struct PlaySettings {
     /// them between fights unless the player says no.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_butcher: bool,
+    /// Whether fights open without the bow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_bow: bool,
 }
 
 impl PlaySettings {

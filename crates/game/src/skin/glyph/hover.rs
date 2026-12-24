@@ -83,6 +83,8 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
             kit.outline(found.rect);
         }
         widget::HEADER if matches!(found.item, 0 | COINS | MEAL | PRICE..) => {}
+        // Beside the grove's open list: a click there only closes it.
+        widget::GROVE if found.item == crate::pages::grove::item::CLOSE => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}
         _ if quiet => kit.sheen(found.rect, FAINT),
         _ => kit.sheen(found.rect, WASH),

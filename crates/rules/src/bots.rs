@@ -33,6 +33,10 @@
 //! that gives comes later: it gets what goes in, and does other things
 //! meanwhile. Armour better than what it wears it puts on ([`Bot::dress`]).
 //!
+//! A free place in the grove it plants with the hardest wood it has a cutting
+//! of, and sees to what is due there ([`Bot::grove`]). One job in five goes to
+//! the easiest project not finished ([`Bot::project`]).
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
@@ -52,6 +56,7 @@ use crate::content::pantry::CORPSE;
 use crate::event::{Event, Sink, StopReason};
 use crate::fires;
 use crate::gear;
+use crate::grove::{self, GroveCmd, GroveEvent};
 use crate::hunt::{self, Lair};
 use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
 use crate::improve;
@@ -334,6 +339,7 @@ fn runs(kind: ActionKind) -> bool {
             | ActionKind::Build
             | ActionKind::Burn
             | ActionKind::Butcher
+            | ActionKind::Practice
     )
 }
 
@@ -453,6 +459,12 @@ impl Sink for Log {
             Event::Combat(CombatEvent::Settled { .. }) => self.mark("settled".to_owned(), false),
             Event::Medicine(MedicineEvent::Used { kind, .. }) => {
                 self.mark(format!("used.{}", medicine::name(kind)), false);
+            }
+            Event::Grove(GroveEvent::Felled { old, .. }) => {
+                self.mark(
+                    if old { "felled.old" } else { "felled.grown" }.to_owned(),
+                    false,
+                );
             }
             Event::Stopped { why } => {
                 let why = match why {
@@ -698,6 +710,7 @@ impl Bot {
         self.dress()
             .or_else(|| self.tidy())
             .or_else(|| self.fill())
+            .or_else(|| self.grove())
             // A fighter works at nothing: its gear is kept up as it fights.
             .or_else(|| {
                 (self.style != Style::Fighter)
@@ -712,6 +725,7 @@ impl Bot {
                     let better = match self.jobs % 12 {
                         5 | 11 => self.upgrade(job),
                         1..=3 | 8 => self.raise(job),
+                        6 | 10 => self.project(job),
                         _ => None,
                     };
                     better.or_else(|| self.next_good(job))
@@ -758,6 +772,42 @@ impl Bot {
         });
         let (action, _) = worth.max_by_key(|&(a, d)| (d.difficulty, a))?;
         Some(Command::Project(ProjectCmd::Load { action, units: 0 }))
+    }
+
+    /// The grove: a wood for a free place it has a cutting of, the hardest, then
+    /// a round of all that is due.
+    fn grove(&self) -> Option<Command> {
+        let (content, world) = (&self.sim.content, &self.sim.world);
+        let round = grove::round(content)?;
+        let place = |n: usize| world.grove.places.get(n).copied().unwrap_or_default();
+        let free = |n: &usize| place(*n).tree.is_none() && place(*n).wood.is_none();
+        if let Some(n) = (0..grove::open(content, world)).find(free) {
+            let woods = content.actions.iter();
+            let has = |a| grove::cutting(content, a).is_some_and(|i| self.have(i) > 0);
+            let woods = woods.filter(|&(a, d)| d.tree.is_some() && has(a) && self.sim.unlocked(a));
+            if let Some((wood, _)) = woods.max_by_key(|(_, d)| d.difficulty) {
+                let place = u8::try_from(n).ok()?;
+                let wood = Some(wood);
+                return Some(Command::Grove(GroveCmd::Wish { place, wood }));
+            }
+        }
+        let see_to = Command::Start {
+            action: round,
+            target: None,
+            until: Until::Due,
+        };
+        self.sim.check(&see_to).is_ok().then_some(see_to)
+    }
+
+    /// The next pieces of the easiest project not finished, or what they take.
+    fn project(&self, job: Job) -> Option<Command> {
+        let content = &self.sim.content;
+        let all = content.actions.iter().filter(|(a, d)| {
+            let built = |p| self.sim.world.projects.built.contains_key(&p);
+            d.project.is_some_and(|p| !built(p)) && self.sim.unlocked(*a)
+        });
+        let (action, _) = all.min_by_key(|(a, d)| (d.difficulty, *a))?;
+        self.run(action, u64::MAX, job, 0)
     }
 
     /// Room in the bank: sells all but the best two of each item that
@@ -967,7 +1017,8 @@ impl Bot {
 
     /// Trains `skill` on its open action with the best gain an hour.
     fn train(&self, skill: SkillId, job: Job, depth: u8) -> Option<Command> {
-        let actions = self.sim.content.actions_of_skill.get(&skill)?;
+        let content = &self.sim.content;
+        let actions = content.actions_of_skill.get(&skill)?;
         let mut open: Vec<(Pts, ActionId)> = actions
             .iter()
             .filter(|&&a| self.sim.unlocked(a))
@@ -976,12 +1027,23 @@ impl Bot {
             .filter_map(|&a| Some((self.sim.plan(a, None).ok()?.gain_per_hour, a)))
             .collect();
         open.sort_unstable_by(|a, b| b.cmp(a));
-        if open.is_empty() && depth < DEPTH {
-            return self.unlock(skill, job, depth);
+        if open.is_empty()
+            && depth < DEPTH
+            && let Some(step) = self.unlock(skill, job, depth)
+        {
+            return Some(step);
         }
+        // Nothing of it is open: what the first of it waits for.
+        let first = open.is_empty().then(|| {
+            let ways = actions
+                .iter()
+                .filter(|&&a| runs(content.actions.get(a).kind));
+            ways.min_by_key(|&&a| (content.actions.get(a).difficulty, a))
+        });
         // The best one it can run or work towards.
-        open.into_iter()
-            .find_map(|(_, a)| self.run(a, u64::MAX, job, depth + 1))
+        let all = open.into_iter().map(|(_, a)| a);
+        all.chain(first.flatten().copied())
+            .find_map(|a| self.run(a, u64::MAX, job, depth + 1))
     }
 
     /// The step that opens the first work of `skill`, where another skill
@@ -1018,10 +1080,10 @@ impl Bot {
         skills.into_iter().find_map(|(_, s)| self.train(s, job, 0))
     }
 
-    /// Makes the finished good made least so far.
+    /// Makes the finished good made least so far, the easiest of them.
     fn next_good(&self, job: Job) -> Option<Command> {
         let content = &self.sim.content;
-        let mut goods: Vec<(u32, ActionId)> = content
+        let mut goods: Vec<(u32, Pts, ActionId)> = content
             .actions
             .iter()
             .filter(|(_, d)| runs(d.kind))
@@ -1030,11 +1092,12 @@ impl Bot {
                     .outputs
                     .iter()
                     .find(|o| !content.items.get(o.item).stack)?;
-                Some((self.log.made.get(&good.item).copied().unwrap_or(0), a))
+                let made = self.log.made.get(&good.item).copied();
+                Some((made.unwrap_or(0), d.difficulty, a))
             })
             .collect();
         goods.sort_unstable();
-        goods.into_iter().find_map(|(_, a)| self.run(a, 1, job, 0))
+        goods.into_iter().find_map(|(.., a)| self.run(a, 1, job, 0))
     }
 
     /// An action never done that can start now.
@@ -1280,6 +1343,11 @@ impl Bot {
                     self.fight()
                 }
                 Req::Skill(skill, _) => self.train(*skill, job, depth + 1),
+                Req::Station(project) => {
+                    let mut ways = content.actions.iter();
+                    let (build, _) = ways.find(|(_, d)| d.project == Some(*project))?;
+                    self.run(build, u64::MAX, job, depth + 1)
+                }
                 _ => None,
             };
         }

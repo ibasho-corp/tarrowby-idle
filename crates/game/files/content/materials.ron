@@ -1,17 +1,19 @@
 // The slice's materials: three woods, rock and three metals. The game's
 // own numbers; no private file replaces them today. `vars`
 // are what templates fill with `{m.<name>}`: the skill an action over the
-// material asks for (`tier_req`) and how long felling or mining it takes; a
-// metal's others are what the smiths' trades reckon with (what each means:
-// docs/design/smithing.md).
+// material asks for (`tier_req`), how long felling or mining it takes and how
+// short that gets, the best a wild source of it gives (`cap`), what a felling teaches (`gain`: a
+// little less with each wood, or a full ladder of them would go twice as fast), what its log and
+// its plank are worth in copper, and how long it takes to grow (`grows`); a metal's others are
+// what the smiths' trades reckon with (what each means: docs/design/smithing.md).
 // The high-tier metals are original names and private only.
 (materials: [
     (id: "birch", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "parchment",
-     vars: {"tier_req": "0", "fell_time": "5s"}),
+     vars: {"tier_req": "0", "fell_time": "5s", "fell_min": "2.5s", "cap": "40", "gain": "0.05", "log": "2", "plank": "1", "grows": "4h"}),
     (id: "pine", class: Wood, tier: 1, difficulty: "5", improve_difficulty: "2", value: "1.1", ink: "moss",
-     vars: {"tier_req": "5", "fell_time": "6s"}),
+     vars: {"tier_req": "5", "fell_time": "6s", "fell_min": "2.5s", "cap": "40", "gain": "0.05", "log": "2", "plank": "1", "grows": "5h"}),
     (id: "oak", class: Wood, tier: 2, difficulty: "15", improve_difficulty: "5", value: "1.5", ink: "bark",
-     vars: {"tier_req": "15", "fell_time": "8s"}),
+     vars: {"tier_req": "15", "fell_time": "8s", "fell_min": "2.5s", "cap": "45", "gain": "0.046", "log": "4", "plank": "2", "grows": "8h"}),
     (id: "rock", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
      vars: {"tier_req": "0", "mine_time": "5s"}),
     (id: "iron", class: Metal, tier: 1, difficulty: "2", improve_difficulty: "0", value: "1.0", ink: "iron",

@@ -303,6 +303,7 @@
         ),
         busy: false,
         page: "woodland",
+        bow: None,
     )),
     scroll: (
         first: 0,
