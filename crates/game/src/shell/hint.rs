@@ -255,6 +255,9 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         (h.first..).zip(animals)
     });
     let key = match over.item {
+        // What is said beside them is why they are off.
+        ROUNDS if !page.rounds.enabled => return Some(page.ready_text.clone()),
+        FILL if !page.fill.enabled => return Some(page.fill_text.clone()),
         ROUNDS if page.progress.is_some() => "hint.stop",
         ROUNDS => "hint.rounds",
         FILL => "hint.fill",
@@ -272,7 +275,8 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         n if n >= PEN => "hint.pen",
         n if n >= SHEET => {
             let rows = page.sheet.rows.iter().flat_map(|r| &r.buttons);
-            let button = rows.into_iter().find(|b| b.hit == n)?;
+            let mut all = rows.chain(&page.sheet.buttons);
+            let button = all.find(|b| b.hit == n)?;
             return (!button.hint.is_empty()).then(|| button.hint.clone());
         }
         _ => return None,
