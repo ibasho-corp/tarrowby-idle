@@ -18,6 +18,7 @@
 //! | `Gain(All)`, a share | `body::gain_mults` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
+//! | `Growth` | [`faster_growth`], when something is sown |
 //! | `Healing` | `body::heal_every` |
 //! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
@@ -353,6 +354,14 @@ pub fn faster_swing(content: &Content, world: &World, steps: u32) -> u32 {
 pub fn share(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) -> i64 {
     let (less, more) = shares(lasting(content, world), matches);
     less.saturating_add(more)
+}
+
+/// The length of a growth of `steps` with the [`lasting`] bonuses
+/// ([`Target::Growth`]).
+#[must_use]
+pub fn faster_growth(content: &Content, world: &World, steps: u32) -> u32 {
+    let by = shares(lasting(content, world), |t| matches!(t, Target::Growth));
+    quicker(steps, by)
 }
 
 /// What the [`lasting`] bonuses multiply all skill gained by

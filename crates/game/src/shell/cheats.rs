@@ -12,6 +12,7 @@ use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::event::StopReason;
+use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
 use rules::ids::Table;
 use rules::state::{ImproveStep, Rarity, Until};
@@ -155,6 +156,10 @@ pub const GEAR: &str = "cheat_gear";
 // check-text: not player text, a debug channel's id
 pub const GROVE: &str = "cheat_grove";
 
+/// A farm at Farming 30 with crops of every age, and something to do in it.
+// check-text: not player text, a debug channel's id
+pub const FARM: &str = "cheat_farm";
+
 /// The longest list of recipes the game will have: [`long_list`].
 // check-text: not player text, a debug channel's id
 pub const LONG_LIST: &str = "cheat_long_list";
@@ -203,7 +208,7 @@ pub const CLOTH: &str = "cheat_cloth";
 pub const OPENS: &str = "cheat_opens";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 30] = [
+pub const ALL: [&str; 31] = [
     OPENS,
     MIXED,
     VEINS,
@@ -222,6 +227,7 @@ pub const ALL: [&str; 30] = [
     KIT_SLICE,
     SKILL_50,
     GROVE,
+    FARM,
     HOARD,
     SELL_TOOLS,
     DISARM,
@@ -586,6 +592,75 @@ fn trees(sim: &Sim) -> Vec<Command> {
     out
 }
 
+/// What [`FARM`] does: seed of each crop, two more fields and a bed, then a
+/// round of the first eight and five hours for them to grow.
+// check-text: not player text, items' and crops' ids
+fn crops(sim: &Sim) -> Vec<Command> {
+    let content = &sim.content;
+    let Some(skill) = farm::skill_of(content, false) else {
+        return Vec::new();
+    };
+    let to = Pts::points(30);
+    let mut out = vec![Command::Cheat(CheatCmd::SetSkill { skill, to })];
+    if let Some((skill, _)) = content.skills.find("foraging") {
+        out.push(Command::Cheat(CheatCmd::SetSkill { skill, to }));
+    }
+    let give = |id: &str, count: u32| {
+        let (item, _) = content.items.find(id)?;
+        let ql = KIT_QL;
+        Some(Command::Cheat(CheatCmd::Grant { item, count, ql }))
+    };
+    let seed = content.crops.iter().map(|(_, c)| c);
+    let seed = seed.filter(|c| c.level <= to).map(|c| {
+        let item = c.plant;
+        let (count, ql) = (c.seed * 6, KIT_QL);
+        Command::Cheat(CheatCmd::Grant { item, count, ql })
+    });
+    out.extend(seed);
+    let made = [
+        ("plank_oak", 90),
+        ("nails", 200),
+        ("moonstone", 120),
+        ("turf", 40),
+    ];
+    out.extend(made.into_iter().filter_map(|(id, n)| give(id, n)));
+    if let Some((stone, _)) = content.items.find("moonstone") {
+        out.push(Command::Bank(BankCmd::Sell {
+            what: rules::command::Holding::Stack(rules::state::StackKey::common(stone)),
+            count: 120,
+        }));
+        for garden in [false, false, true] {
+            out.push(Command::Farm(FarmCmd::Clear { garden }));
+        }
+    }
+    let rows = [
+        (0, "onion"),
+        (1, "barley"),
+        (2, "potato"),
+        (3, "wheat"),
+        (4, "sage"),
+        (5, "blackberry"),
+        (6, "flax"),
+        (8, "hops"),
+    ];
+    for (plot, id) in rows {
+        let crop = content.crops.find(id).map(|(id, _)| id);
+        out.extend(crop.map(|crop| {
+            let crop = Some(crop);
+            Command::Farm(FarmCmd::Plan { plot, crop })
+        }));
+    }
+    let first = farm::work_of(content, false);
+    out.extend(first.map(|action| Command::Start {
+        action,
+        target: None,
+        until: Until::Due,
+    }));
+    let steps = 5 * 60 * 60 * 60;
+    out.push(Command::Advance { steps });
+    out
+}
+
 /// The level of its own skill `def` asks for.
 fn level_of(def: &ActionDef) -> Pts {
     let own = def.requires.iter().filter_map(|r| match r {
@@ -762,6 +837,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         MIXED => mixed(sim),
         LOW => low(sim),
         GROVE => trees(sim),
+        FARM => crops(sim),
         WORN => worn(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],

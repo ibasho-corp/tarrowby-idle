@@ -7,15 +7,18 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::combat::FightCmd;
-use rules::content::fixtures::{TINY, UPGRADE};
+use rules::content::fixtures::{FARM, TINY, UPGRADE};
 use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
+use rules::farm::{self, FarmCmd};
 use rules::kitchen::{KitchenCmd, Vessel};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Pts, Ql};
 use rules::veins::{Vein, VeinEvent};
-use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, VecSink, save, work};
+use rules::{
+    ActionId, AreaId, Command, CropId, Event, InstanceId, ItemId, Sim, VecSink, save, work,
+};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -86,6 +89,7 @@ fn content() -> Arc<Content> {
         ("tiny.ron", TINY),
         ("upgrade.ron", UPGRADE),
         ("ground.ron", GROUND),
+        ("farm.ron", FARM),
     ];
     let files = files.map(|(path, text)| ContentFile { path, text });
     Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:?}")))
@@ -93,7 +97,15 @@ fn content() -> Arc<Content> {
 
 fn sim(seed: u64) -> Sim {
     let mut sim = Sim::new(content(), seed);
-    for name in ["berry", "root", "plank_birch"] {
+    for name in [
+        "berry",
+        "root",
+        "plank_birch",
+        "oats",
+        "bean",
+        "flax",
+        "mint",
+    ] {
         let item = item(&sim, name);
         sim.world.bank.put(item, Rarity::Common, 40, Ql(250_000));
     }
@@ -389,6 +401,18 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
             sim.world.bank.instances.retain(|_, i| i.item != crown);
             return None;
         }
+        // A plot planned, a round of all that is due, or the fields for hours.
+        11 | 12 => {
+            let crop = Some(CropId(n % sim.content.crops.len()));
+            let plot = u8::try_from(n % 4).unwrap_or(0);
+            Command::Farm(FarmCmd::Plan { plot, crop })
+        }
+        13 => Command::Start {
+            action: farm::round(sim)?,
+            target: None,
+            until: Until::Due,
+        },
+        14 => start(sim, "work_fields"),
         _ => return None,
     })
 }
@@ -402,7 +426,7 @@ proptest! {
     #[test]
     fn work_goes_on_or_says_why_not(
         seed in any::<u64>(),
-        plays in proptest::collection::vec((0u8..12, any::<u16>(), 0u32..9_000), 1..14),
+        plays in proptest::collection::vec((0u8..16, any::<u16>(), 0u32..9_000), 1..14),
         hours in 1u32..9,
         away in any::<bool>(),
     ) {

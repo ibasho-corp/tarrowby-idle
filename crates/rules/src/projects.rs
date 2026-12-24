@@ -370,7 +370,7 @@ pub fn loads_again(content: &Content, world: &World, p: ProjectId) -> bool {
 /// The bands of the plain, unlocked stacks `input` can take from, in the
 /// order it does, and how many each has: of a kind, the item worth least
 /// first; then as `pick` says.
-fn stacks(content: &Content, bank: &Bank, input: &Input, pick: Pick) -> Bands {
+pub(crate) fn stacks(content: &Content, bank: &Bank, input: &Input, pick: Pick) -> Bands {
     let held = bank.stacks.iter();
     let held = held.filter(|(key, s)| key.rarity == Rarity::Common && !s.locked);
     let held = held.flat_map(|(key, s)| s.bands().map(|(band, lot)| (*key, band, lot)));
@@ -402,7 +402,7 @@ fn stacks(content: &Content, bank: &Bank, input: &Input, pick: Pick) -> Bands {
 }
 
 /// How many of `input` a unit takes, and why it can't be had.
-fn asks(input: &Input) -> (u64, Refusal) {
+pub(crate) fn asks(input: &Input) -> (u64, Refusal) {
     match *input {
         Input::Item { item, count, .. } => (u64::from(count), Refusal::NoInputs(item)),
         Input::Tag { tag, count, .. } => (u64::from(count), Refusal::NoneOf(tag)),
@@ -410,7 +410,7 @@ fn asks(input: &Input) -> (u64, Refusal) {
 }
 
 /// Units of stacks by quality band, in the order they are taken.
-type Bands = Vec<(StackKey, Band, u64)>;
+pub(crate) type Bands = Vec<(StackKey, Band, u64)>;
 
 /// Each of `action`'s inputs, with the bands it can take from as the player
 /// picked.

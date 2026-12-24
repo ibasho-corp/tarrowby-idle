@@ -10,8 +10,9 @@ use shuyi_assets::error::codes;
 
 use super::kinds::action::{RawReq, Req};
 use crate::ids::{
-    ActionId, AreaId, CasketId, CharId, CreatureId, GroupId, ImproveId, ItemId, LootId, MaterialId,
-    Names, PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind, TrackId,
+    ActionId, AreaId, CasketId, CharId, CreatureId, CropId, GroupId, ImproveId, ItemId, LootId,
+    MaterialId, Names, PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind,
+    TrackId,
 };
 use crate::mods::{Modifier, RawModifier, Sel};
 use crate::units::{Dec, Scaled};
@@ -76,6 +77,8 @@ pub struct AllNames {
     pub projects: Names<ProjectId>,
     /// Tracks.
     pub tracks: Names<TrackId>,
+    /// Crops.
+    pub crops: Names<CropId>,
     /// Treasure caskets.
     pub caskets: Names<CasketId>,
 }

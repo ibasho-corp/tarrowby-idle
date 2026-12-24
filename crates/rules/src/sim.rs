@@ -181,7 +181,8 @@ impl TurnRules for Sim {
     /// In a fixed order: `Stop` (when there is something to stop); `Start`
     /// of each known action that can start now, other than the one being
     /// worked, then of upgrading each thing that can be; `Engage` of each area the character can fight in now (any
-    /// of its creatures); `Advance` of ten minutes; selling half of each
+    /// of its creatures); what the farm waits for (`farm::legal`); `Advance`
+    /// of ten minutes; selling half of each
     /// unlocked stack of two or more. While an away run is open, only
     /// `CatchUp`.
     fn legal_commands(&self) -> Vec<Command> {
@@ -229,6 +230,7 @@ impl TurnRules for Sim {
                 }));
             }
         }
+        legal.extend(farm::legal(self));
         legal.push(Command::Advance {
             steps: Self::LEGAL_ADVANCE,
         });

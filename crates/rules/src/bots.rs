@@ -37,6 +37,10 @@
 //! of, and sees to what is due there ([`Bot::grove`]). One job in five goes to
 //! the easiest project not finished ([`Bot::project`]).
 //!
+//! On its farm it plans the crop worth most an hour that it has seed for or can
+//! buy, makes one more plot when that is cheap for it, and does a round once
+//! five jobs are due or it leaves ([`Bot::farm`]).
+//!
 //! Away time is played as `Advance`s up to the offline cap: away equals
 //! live (ADR-0004), and a live sink says when each thing happened.
 
@@ -56,11 +60,14 @@ use crate::content::kinds::area::AreaDef;
 use crate::content::kinds::shop::Give;
 use crate::content::pantry::CORPSE;
 use crate::event::{Event, Sink, StopReason};
+use crate::farm::{self, FarmCmd, FarmEvent};
 use crate::fires;
 use crate::gear;
 use crate::grove::{self, GroveCmd, GroveEvent};
 use crate::hunt::{self, Lair};
-use crate::ids::{ActionId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
+use crate::ids::{
+    ActionId, CreatureId, CropId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind,
+};
 use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
@@ -93,6 +100,8 @@ const PASSES: u32 = 10;
 const ROOM: Ql = Ql(8 * Ql::SCALE);
 /// The units of a fuel worth lighting a fire with.
 const PLENTY: u64 = 20;
+/// The most plots it looks after as it leaves.
+const PLOTS: usize = 16;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
 /// last steel eleven, a bite dressed with salt twelve).
 const DEPTH: u8 = 12;
@@ -476,6 +485,11 @@ impl Sink for Log {
             Event::Medicine(MedicineEvent::Used { kind, .. }) => {
                 self.mark(format!("used.{}", medicine::name(kind)), false);
             }
+            Event::Farm(FarmEvent::Harvest { crop, .. }) => {
+                let key = format!("harvest.{}", self.content.crops.names.name(crop));
+                self.mark(key, true);
+            }
+            Event::Farm(FarmEvent::Cleared { .. }) => self.mark("cleared".to_owned(), true),
             Event::Grove(GroveEvent::Felled { old, .. }) => {
                 self.mark(
                     if old { "felled.old" } else { "felled.grown" }.to_owned(),
@@ -619,9 +633,10 @@ impl Bot {
             match self.night().filter(|_| grows) {
                 Some(night) => {
                     let _ = self.sim.apply_to(&night, &mut self.log);
-                    // The grove first: an errand goes back to the night's work.
-                    for _ in 0..=grove::PLACES_MOST {
-                        let Some(step) = self.grove() else {
+                    // The farm or the grove first: an errand goes back to the night's work.
+                    for _ in 0..=grove::PLACES_MOST + 2 * PLOTS {
+                        let step = self.farm(1).or_else(|| self.grove());
+                        let Some(step) = step else {
                             break;
                         };
                         let round = matches!(step, Command::Start { .. });
@@ -790,6 +805,7 @@ impl Bot {
         self.dress()
             .or_else(|| self.tidy())
             .or_else(|| self.fill())
+            .or_else(|| self.farm(5))
             .or_else(|| self.grove())
             // A fighter works at nothing: its gear is kept up as it fights.
             .or_else(|| {
@@ -877,6 +893,72 @@ impl Bot {
             until: Until::Due,
         };
         self.sim.check(&see_to).is_ok().then_some(see_to)
+    }
+
+    /// The farm: a crop for each plot it has something better for, one more plot
+    /// at a third of its money at most, then a round, once `least` jobs are due.
+    fn farm(&self, least: u32) -> Option<Command> {
+        let (content, world) = (&*self.sim.content, &self.sim.world);
+        let round = farm::round(&self.sim);
+        farm::work_of(content, false).filter(|&a| self.sim.unlocked(a))?;
+        let plots = farm::plots(content, world);
+        // What an hour of it is worth.
+        let worth = |crop: CropId| {
+            let def = content.crops.get(crop);
+            let gives = u64::from(def.gives.0) + u64::from(def.gives.1);
+            gives * content.items.get(def.item).value.0 * 1_000 / u64::from(def.grow / 3_600 + 1)
+        };
+        for (at, plot) in (0u8..).zip(plots.iter()) {
+            let set = plot.plan.map_or(0, worth);
+            if plot.garden && plot.grows.is_some() {
+                continue;
+            }
+            let open = content.crops.iter().filter(|&(id, c)| {
+                c.garden == plot.garden && farm::grown(content, world, id).is_ok()
+            });
+            let better = open.filter(|&(id, _)| worth(id) > set * 5 / 4);
+            let mut better: Vec<CropId> = better.map(|(id, _)| id).collect();
+            better.sort_unstable_by_key(|&id| (Reverse(worth(id)), id));
+            let plan = |crop| {
+                let crop = Some(crop);
+                Command::Farm(FarmCmd::Plan { plot: at, crop })
+            };
+            let step = better.into_iter().find_map(|crop| {
+                let has = farm::seed(content, world, plot, crop).is_some();
+                let bought = || self.seed(crop);
+                if has { Some(plan(crop)) } else { bought() }
+            });
+            if step.is_some() {
+                return step;
+            }
+        }
+        let mut more = [false, true].into_iter();
+        let more = more.find(|&garden| {
+            let made = farm::clearable(&self.sim, garden);
+            made.is_ok_and(|m| m.coins.0 * 3 <= world.coins.0)
+        });
+        if let Some(garden) = more {
+            return Some(Command::Farm(FarmCmd::Clear { garden }));
+        }
+        let due = [false, true].map(|garden| farm::due(content, world, garden).jobs());
+        let start = Command::Start {
+            action: round?,
+            target: None,
+            until: Until::Due,
+        };
+        (due[0] + due[1] >= least && self.sim.check(&start).is_ok()).then_some(start)
+    }
+
+    /// Buys what one plot of `crop` is sown with.
+    fn seed(&self, crop: CropId) -> Option<Command> {
+        let def = self.sim.content.crops.get(crop);
+        let buy = self.buy(|give| matches!(give, Give::Item { item, .. } if *item == def.plant))?;
+        let Command::Shop(ShopCmd::Buy { shop, offer, .. }) = buy else {
+            return None;
+        };
+        let count = def.seed;
+        let buy = Command::Shop(ShopCmd::Buy { shop, offer, count });
+        self.sim.check(&buy).is_ok().then_some(buy)
     }
 
     /// The next pieces of the easiest project not finished, or what they take.

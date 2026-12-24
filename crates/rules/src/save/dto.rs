@@ -12,8 +12,8 @@
 //! back without loss: that is what the migration chain moves
 //! (`migrate.rs`). A kind of thing is a string (`"working"`, `"rare"`).
 //!
-//! **Later systems.** The queue, farm,
-//! ranch and tracks are stubs with nothing to save yet; the body saves
+//! **Later systems.** The queue, ranch
+//! and tracks are stubs with nothing to save yet; the body saves
 //! the wounds combat (ticket 0208) deals, a fight saves itself
 //! (`combat::FightDto`), and an open away run (ticket 0206) saves its
 //! report.
@@ -36,8 +36,8 @@ use crate::command::Holding;
 use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
 use crate::ids::{
-    ActionId, AreaId, CharId, CreatureId, InstanceId, ItemId, Names, ProjectId, SkillId, SlotId,
-    TagId,
+    ActionId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId, SkillId,
+    SlotId, TagId,
 };
 use crate::luck::Rngs;
 use crate::projects::{self, Projects, ProjectsDto};
@@ -48,7 +48,7 @@ use crate::state::{
     Stats, Until, Work, World, is_default,
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
-use crate::{ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work};
+use crate::{farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work};
 
 use super::LoadNotes;
 
@@ -187,6 +187,18 @@ impl<'a> Loader<'a> {
         )
     }
 
+    /// The crop `id` is now.
+    pub fn crop(&mut self, id: &str) -> Option<CropId> {
+        let c = self.content;
+        find(
+            &c.crops.names,
+            &c.renames,
+            Some(RenameKind::Crop),
+            id,
+            &mut self.notes,
+        )
+    }
+
     /// The combat area `id` is now.
     pub fn area(&mut self, id: &str) -> Option<AreaId> {
         let c = self.content;
@@ -313,6 +325,9 @@ pub struct WorldDto {
     /// Projects, stations and their loads (ticket 0309).
     #[serde(default, skip_serializing_if = "is_default")]
     pub projects: ProjectsDto,
+    /// Plots and what grows on them (ticket 0350).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub farm: farm::FarmDto,
     /// What was done, counted (ticket 0309).
     #[serde(default, skip_serializing_if = "is_default")]
     pub records: RecordsDto,
@@ -919,6 +934,7 @@ impl WorldDto {
                 self.records.kills.entry(id.to_owned()).or_insert(n);
                 true
             }),
+            "plot" | "nursery" => farm::adopt(&mut self.farm, kind, id, text),
             "grove" => grove::adopt(&mut self.grove, kind, id, text),
             "medicine_pick" | "medicine_on" => medicine::adopt(&mut self.medicine, kind, id, text),
             _ => {
@@ -1015,6 +1031,7 @@ impl SavePart for World {
                 .map(|(s, o)| (content.shops.names.name(*s).to_owned(), o.clone()))
                 .collect(),
             projects: self.projects.to_dto(content),
+            farm: self.farm.to_dto(content),
             records: self.records.to_dto(content),
             pets: self.pets.to_dto(content),
             tales: self.tales.to_dto(content),
@@ -1114,6 +1131,7 @@ impl SavePart for World {
             }
         }
         world.projects = Projects::from_dto(dto.projects, load);
+        world.farm = farm::Farm::from_dto(dto.farm, load);
         world.records = Records::from_dto(dto.records, load);
         world.pets = pets::Pets::from_dto(dto.pets, load);
         world.tales = tales::Tales::from_dto(dto.tales, load);

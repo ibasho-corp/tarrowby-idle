@@ -154,7 +154,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
-| `farm.rs` | plots, `FarmCmd`; `HOOKS` | T21 |
+| `farm/{mod,jobs,save}.rs` | plots, `FarmCmd`; the jobs of a round; the save; `HOOKS` | T21 |
 | `ranch.rs` | pens, animals, traits, breeding; `RanchCmd`; `HOOKS` | T22, T45 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
 | `kitchen.rs` | recipe discovery, cookbook, talents; `KitchenCmd` | T44 |
@@ -1724,7 +1724,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Alchemy | Crafting | Workbench | alchemy, healing | M2 |
 | Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
-| Farming | Husbandry | Plots | farming, gardening | M2 |
+| Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Pens | livestock, milking, taming | M2 |
 | Combat | Combat | Combat | fighting + modes, weaponless, shield bashing | M1 (one area) |
 | Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
