@@ -984,3 +984,22 @@ fn a_round_that_ends_for_want_of_room_says_so_by_itself() {
     };
     assert!(events.iter().any(full), "{events:?}");
 }
+
+#[test]
+fn another_plan_without_seed_is_told_of_too() {
+    let mut sim = skilled();
+    plan(&mut sim, 1, Some("bean")).unwrap();
+    let fields = start(&sim, "work_fields", Until::Forever);
+    let mut lacks = run(&mut sim, &fields);
+    lacks.extend(pass(&mut sim, HOUR / 4));
+    assert_eq!(passed(&lacks), (0, 1));
+    // The same plan again is no news, another is.
+    plan(&mut sim, 1, Some("bean")).unwrap();
+    assert_eq!(passed(&pass(&mut sim, HOUR / 4)), (0, 0));
+    plan(&mut sim, 1, Some("flax")).unwrap();
+    let events = pass(&mut sim, HOUR / 4);
+    let crop = crop(&sim, "flax");
+    assert_eq!(passed(&events), (0, 1));
+    let told = Event::Farm(FarmEvent::NoSeed { plot: 1, crop });
+    assert!(events.contains(&told));
+}
