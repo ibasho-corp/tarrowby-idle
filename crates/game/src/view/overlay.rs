@@ -194,7 +194,15 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 6] = ["found", "homestead", "upgraded", "got", "used", "eaten"];
+    const THINGS: [&'static str; 7] = [
+        "came",
+        "found",
+        "homestead",
+        "upgraded",
+        "got",
+        "used",
+        "eaten",
+    ];
 
     /// Its rows, those of things and those of what was learned.
     pub fn columns(&self) -> [Vec<&AwayRow>; 2] {

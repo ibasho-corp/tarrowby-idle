@@ -307,7 +307,8 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
     }
     let raises = |id: ActionId| {
         let def = content.actions.get(id);
-        all.contains(&def.skill) || def.tool.as_ref().is_some_and(|t| tools.contains(&t.kind))
+        let mut kinds = tools.iter();
+        all.contains(&def.skill) || kinds.any(|&kind| super::works_with(content, id, kind))
     };
     let mut out: Vec<(PageId, Place)> = Vec::new();
     for (id, page) in content

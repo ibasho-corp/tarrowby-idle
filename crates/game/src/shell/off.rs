@@ -5,7 +5,7 @@
 use shuyi::ui::frame::Hit;
 
 use crate::pages::search::CLEAR_SEARCH;
-use crate::pages::{bank, combat, kitchen, upgrade};
+use crate::pages::{bank, combat, kitchen, plots, upgrade};
 use crate::skin::widget;
 use crate::view::{ButtonView, PageView, ShellView};
 
@@ -52,6 +52,10 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
                 aim.is_some_and(|(_, button)| !button.enabled)
             }
         }),
+        PageView::Plots(page) => {
+            let mut buttons = plots::buttons(page);
+            buttons.any(|(item, b)| item == on.item && !b.enabled)
+        }
         PageView::Combat(page) => {
             (on.item == combat::FLEE && !page.flee.enabled) || nth(&page.you.styles, combat::STYLE)
         }

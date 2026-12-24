@@ -20,7 +20,7 @@ use crate::text::Text;
 
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
 use crate::view::sidebar::RowKind;
-use crate::view::{CombatView, HoverRef, PageView, ShellView};
+use crate::view::{CombatView, HoverRef, PageView, PensView, ShellView};
 
 /// The button of which quality a craft uses.
 const PICK: HoverRef = HoverRef {
@@ -192,6 +192,18 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
+        PageView::Plots(page) => {
+            if over.widget == widget::SLOT.0 {
+                return Some(text.get("hint.farm_plot"));
+            }
+            if over.widget == widget::RECIPE.0 {
+                return Some(text.get("hint.farm_crop"));
+            }
+            let button = over.widget == widget::BUTTON.0;
+            let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
+            key.map(|key| text.get(key))
+        }
+        PageView::Pens(page) => ranch(over, page, text),
         PageView::Loads(page) => loads(over, page, text),
         PageView::Bag(page) if over.widget == widget::CLOTH.0 => {
             use crate::pages::bag::item::{PICK, USE};
@@ -229,6 +241,43 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the ranch's pens.
+// check-text: not a data name, the view's words in the player's language
+fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::ranch::item::{ANIMAL, BOOK, FILL, PEN, ROUNDS, SHEET};
+    if over.widget != widget::RANCH.0 {
+        return None;
+    }
+    let mut chips = page.homes.iter().flat_map(|h| {
+        let animals = h.animals.iter();
+        (h.first..).zip(animals)
+    });
+    let key = match over.item {
+        ROUNDS if page.progress.is_some() => "hint.stop",
+        ROUNDS => "hint.rounds",
+        FILL => "hint.fill",
+        BOOK => "hint.herd_book",
+        n if n >= ANIMAL => {
+            let (_, chip) = chips.find(|(item, _)| *item == n)?;
+            let key = match (chip.carrying, chip.young) {
+                (true, _) => "hint.animal_carrying",
+                (_, true) => "hint.animal_young",
+                _ => "hint.animal",
+            };
+            let words = [("name", &chip.name as _), ("what", &chip.what as _)];
+            return Some(text.ctx().text_with(key, &words));
+        }
+        n if n >= PEN => "hint.pen",
+        n if n >= SHEET => {
+            let rows = page.sheet.rows.iter().flat_map(|r| &r.buttons);
+            let button = rows.into_iter().find(|b| b.hit == n)?;
+            return (!button.hint.is_empty()).then(|| button.hint.clone());
+        }
+        _ => return None,
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on the homestead.
@@ -269,7 +318,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of a creature, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{FLEE, FOOD, GEAR, STYLE};
+    use crate::pages::combat::{BESIDE, FLEE, FOOD, GEAR, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
@@ -285,9 +334,10 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
     }
     // check-text: not player text, text keys
     Some(text.get(match over.item {
+        BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
-        FOOD => "hint.fight_food",
         GEAR => "hint.gear",
+        FOOD => "hint.fight_food",
         STYLE => "hint.style.footwork",
         n if n == STYLE + 1 => "hint.style.onslaught",
         _ => "hint.style.guard",

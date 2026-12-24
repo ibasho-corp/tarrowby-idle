@@ -23,7 +23,7 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 - Decided by Nick: 0007 the title, 0008 the art family, 0010 mouse only
   ([ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)), 0212 no stamina
   or hunger, 0222 the skills, 0224 three coins and Rested's bonus, 0231
-  nothing breaks, 0390 to 0393 eight skills joined into others (78 now), 0394
+  nothing breaks, 0390 to 0393 eight skills joined into others, 0394
   American English.
 - Still to ask, each with the agent's default (work proceeds on the
   defaults): 0002 the cap on time away and whether Rested needs a bed, 0003
@@ -64,13 +64,13 @@ Until one is built its page is hidden.
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
 - **M2 systems:** T18 modifiers · T19 upgrading (0220, 0221, 0231) · T20 projects,
-  stations, Homestead · T21 farm plots · T22 ranch v1 · T23 faith and
+  stations, Homestead · T21 farm plots (0350, 0351: done) · T22 ranch v1 · T23 faith and
   meditation tracks · T24 gear and combat v2 · T25 body and food (0305,
   0307, done) · T26 import tool and the deny list.
 - **M2 content packs** (each a private PR plus a public parity and pin
   PR): T27 gathering (foraging, digging and fishing: 0304, done) · T28 wayfaring and archaeology · T29 refining · T30
   carpentry and bowcraft · T31 smithing I · T32 smithing II · T33
-  tailoring and apothecary · T34 cooking (0305, 0307, 0308, done) and butchery · T35 farming and
+  tailoring and apothecary · T34 cooking (0305, 0307, 0308, done) and butchery · T35 farming (0350, done) and
   ranch · T36 arms and the bestiary · T37 archery, thievery · T38 the
   faith pack.
 - **M2 closure:** T39.

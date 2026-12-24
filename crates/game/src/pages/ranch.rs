@@ -1,0 +1,1244 @@
+//! The ranch's Pens tab (ticket 0355): what is ready and the two buttons a
+//! visit needs, a row for each pen and the den with its animals as pictures,
+//! and beside them the sheet of what is picked: an animal, its mate to
+//! choose, a pen and what it can hold, or the herd book.
+//!
+//! Everything the pointer lands on is one widget ([`widget::RANCH`]) whose
+//! item stands for an [`Act`] of the view: a row, an animal and a button
+//! alike. The other tabs are cards ([`super::cards`]).
+
+use std::collections::BTreeMap;
+
+use rules::content::kinds::animal::SpeciesDef;
+use rules::ranch::breed::{self, NoPair};
+use rules::ranch::{self, Animal, DEN, RanchCmd, RanchEvent, VIGOR, beside, herd, work};
+use rules::state::Until;
+use rules::units::Chance;
+use rules::{ActionId, AnimalId, Command, Event, ItemId, Sim, SpeciesId};
+use serde::Serialize;
+use shuyi::assets::message::ToArg;
+use shuyi::ui::input::PointerInput;
+
+use super::bank::Fact;
+use super::combat::BesideView;
+use super::{item_name, running};
+use crate::fmt::Fmt;
+use crate::shell::intent::Intent;
+use crate::shell::state::UiState;
+use crate::skin::widget;
+use crate::text::Text;
+use crate::view::{ButtonView, IconRef, Level, StackChip, TabView};
+
+/// The items of the page's hits: the strip's buttons, then the first of the
+/// sheet's buttons, of the pens (the den is the last of them), and of the
+/// animals, in the order they are shown.
+pub mod item {
+    /// Does the rounds, or stops them.
+    pub const ROUNDS: u32 = 0;
+    /// Fills the troughs.
+    pub const FILL: u32 = 1;
+    /// Shows the herd book.
+    pub const BOOK: u32 = 2;
+    /// Builds the next pen.
+    pub const BUILD: u32 = 3;
+    /// The first of the sheet's buttons.
+    pub const SHEET: u32 = 10;
+    /// The first of the pens.
+    pub const PEN: u32 = 100;
+    /// The first of the animals.
+    pub const ANIMAL: u32 = 200;
+}
+
+/// The most mates the sheet lists.
+const MATES: usize = 4;
+
+/// What the sheet shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// The herd book.
+    Book,
+    /// A pen, or the den.
+    Pen(u8),
+    /// An animal.
+    Animal(AnimalId),
+}
+
+/// What the player is about to do with the animal picked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Look at it.
+    #[default]
+    Look,
+    /// Choose its mate.
+    Pair,
+    /// Choose where it goes.
+    Move,
+    /// Part with it: asked once more.
+    Part,
+}
+
+/// The page's own state in the shell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RanchUi {
+    /// What is picked.
+    pub pick: Option<Pick>,
+    /// What is being done with it.
+    pub mode: Mode,
+}
+
+impl RanchUi {
+    /// Animal `id` picked, to look at.
+    pub const fn of(id: AnimalId) -> RanchUi {
+        RanchUi {
+            pick: Some(Pick::Animal(id)),
+            mode: Mode::Look,
+        }
+    }
+}
+
+/// What a click does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// A command for the ranch.
+    Do(RanchCmd),
+    /// The rounds, to begin.
+    Rounds(ActionId),
+    /// The work, to stop.
+    Stop,
+    /// Something to look at.
+    Pick(Pick),
+    /// Something to do with the animal picked.
+    Mode(Mode),
+}
+
+/// An animal in a row of its pen.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a mark on the animal, and all may be on"
+)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AnimalChip {
+    /// Its picture's id (`sheep.2.young`).
+    pub picture: String,
+    /// Its kind's icon, where there is no picture.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// What it is.
+    pub what: String,
+    /// How full its fullest store is, of a thousand.
+    pub full: u32,
+    /// Whether it carries young.
+    pub carrying: bool,
+    /// Whether it isn't grown yet.
+    pub young: bool,
+    /// Whether it is kept.
+    pub kept: bool,
+    /// Whether it is in harness, or goes along to fights.
+    pub at_work: bool,
+    /// Whether it is the one picked.
+    pub picked: bool,
+}
+
+/// A pen, the den, or the next pen to build.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct HomeView {
+    /// Its name: its kind's, or that it is empty.
+    pub title: String,
+    /// How many of how many places (`3 of 4`).
+    pub count: String,
+    /// How full its trough is, of a thousand; none where nothing eats.
+    pub trough: Option<u32>,
+    /// How long that lasts, in words.
+    pub fed: String,
+    /// Its places.
+    pub places: u8,
+    /// Its animals.
+    pub animals: Vec<AnimalChip>,
+    /// Whether it is picked.
+    pub picked: bool,
+    /// The next pen: what it takes, and the button that builds it.
+    pub build: Option<(Vec<StackChip>, ButtonView)>,
+    /// The item of the first of its animals' hits.
+    #[serde(skip)]
+    pub first: u32,
+    /// Its own hit's item.
+    #[serde(skip)]
+    pub hit: u32,
+}
+
+/// One of an animal's numbers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct GeneView {
+    /// What it is.
+    pub label: String,
+    /// It, 0 to 100.
+    pub value: u8,
+    /// The highest a newborn can have now, marked on its line (0: none).
+    pub limit: u8,
+}
+
+/// A trait, with its sentence.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct TraitView {
+    /// Its name.
+    pub name: String,
+    /// What it does.
+    pub about: String,
+    /// Whether it is one to breed out.
+    pub fault: bool,
+}
+
+/// A line of the sheet's list: a mate, a kind to buy, a pen to move to, a
+/// line of the herd book.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct RowView {
+    /// Its picture's id, and its icon.
+    pub picture: String,
+    /// Its kind's icon.
+    pub icon: IconRef,
+    /// What it is.
+    pub title: String,
+    /// Quieter lines under it.
+    pub notes: Vec<String>,
+    /// Its buttons.
+    pub buttons: Vec<SheetButton>,
+}
+
+/// A button of the sheet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SheetButton {
+    /// Its words and how it stands.
+    pub button: ButtonView,
+    /// Whether it parts with something.
+    pub danger: bool,
+    /// What to know before a press, for the pointer over it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+    /// Its hit's item.
+    #[serde(skip)]
+    pub hit: u32,
+}
+
+/// What is picked, beside the pens.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PenSheet {
+    /// Its picture's id; empty for none.
+    pub picture: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub title: String,
+    /// What it is, under its name.
+    pub sub: String,
+    /// An animal's numbers.
+    pub genes: Vec<GeneView>,
+    /// What it has and gives.
+    pub facts: Vec<Fact>,
+    /// Its traits.
+    pub traits: Vec<TraitView>,
+    /// What to know, in sentences.
+    pub lines: Vec<String>,
+    /// A list to choose from, or to read.
+    pub rows: Vec<RowView>,
+    /// Its buttons.
+    pub buttons: Vec<SheetButton>,
+}
+
+/// The Pens tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PensView {
+    /// The page's tabs.
+    pub tabs: Vec<TabView>,
+    /// The tab shown.
+    pub tab: u8,
+    /// What waits in the stores the character can bring in.
+    pub ready: Vec<StackChip>,
+    /// The same, counted, in words.
+    pub ready_text: String,
+    /// Does the rounds, or stops them.
+    pub rounds: ButtonView,
+    /// The attempt of the rounds going on: steps done of its length.
+    pub progress: Option<(u32, u32)>,
+    /// Fills the troughs.
+    pub fill: ButtonView,
+    /// What that takes, and what there is, in words.
+    pub fill_text: String,
+    /// Shows the herd book.
+    pub book: ButtonView,
+    /// The pens, the den, and the next pen.
+    pub homes: Vec<HomeView>,
+    /// What is picked.
+    pub sheet: PenSheet,
+    /// What each hit does, by its item.
+    #[serde(skip)]
+    pub acts: BTreeMap<u32, Act>,
+}
+
+/// What the view is built from.
+struct At<'a> {
+    sim: &'a Sim,
+    text: &'a Text<'a>,
+    fmt: Fmt,
+}
+
+impl At<'_> {
+    // check-text: not a data name, text keys
+    fn say(&self, key: &str, words: &[(&str, &dyn ToArg)]) -> String {
+        self.text.ctx().text_with(key, words)
+    }
+
+    fn kind(&self, species: SpeciesId) -> &SpeciesDef {
+        self.sim.content.species.get(species)
+    }
+
+    /// What `animal` is called.
+    // check-text: not a data name, text keys
+    fn name(&self, animal: &Animal) -> String {
+        self.text.get(&format!("animal_name.{}", animal.name))
+    }
+
+    /// What `animal` is: a ewe, a lamb, a black wolf.
+    // check-text: not a data name, text keys
+    fn what(&self, animal: &Animal) -> String {
+        let def = self.kind(animal.species);
+        if def.beast.is_some() {
+            return self.text.get(&format!("species.{}", def.id));
+        }
+        // check-text: not player text, the ends of text keys
+        let form = match (herd::is_grown(&self.sim.world, animal), animal.female) {
+            (false, _) => "young",
+            (true, true) => "female",
+            (true, false) => "male",
+        };
+        self.text.get(&format!("species.{}.{form}", def.id))
+    }
+
+    /// The kind `species`, several of it.
+    // check-text: not a data name, text keys
+    fn many(&self, species: SpeciesId) -> String {
+        self.text.get(&format!("species.{}", self.kind(species).id))
+    }
+
+    // check-text: not a data name, text keys
+    fn coat(&self, species: SpeciesId, coat: u8) -> String {
+        let id = &self.kind(species).id;
+        self.text.get(&format!("species.{id}.coat.{coat}"))
+    }
+
+    /// The picture of `animal`.
+    // check-text: not player text, a picture's id
+    fn picture(&self, animal: &Animal) -> String {
+        let def = self.kind(animal.species);
+        let form = match (herd::is_grown(&self.sim.world, animal), animal.female) {
+            _ if def.beast.is_some() => "",
+            (false, _) => ".young",
+            (true, false) => ".male",
+            (true, true) => "",
+        };
+        format!("{}.{}{form}", def.id, animal.coat)
+    }
+
+    fn icon(&self, species: SpeciesId) -> IconRef {
+        icon(self.kind(species))
+    }
+
+    fn duration(&self, steps: u64) -> String {
+        self.fmt.duration_steps(steps)
+    }
+
+    fn count(&self, n: u64) -> String {
+        self.fmt.count(i64::try_from(n).unwrap_or(i64::MAX))
+    }
+
+    fn item(&self, item: ItemId) -> String {
+        item_name(&self.sim.content, item, self.text)
+    }
+}
+
+/// The icon of a kind of animal.
+// check-text: not player text, an icon's id
+pub fn icon(def: &SpeciesDef) -> IconRef {
+    IconRef::new(format!("animal.{}", def.id))
+}
+
+/// The buttons of the sheet as they are added, each with what it does.
+struct Buttons<'a> {
+    acts: &'a mut BTreeMap<u32, Act>,
+    next: u32,
+}
+
+impl Buttons<'_> {
+    fn add(&mut self, label: String, enabled: bool, lit: bool, act: Act) -> SheetButton {
+        let hit = self.next;
+        self.next += 1;
+        if enabled {
+            self.acts.insert(hit, act);
+        }
+        SheetButton {
+            button: ButtonView {
+                label,
+                enabled,
+                lit: enabled && lit,
+            },
+            danger: false,
+            hint: String::new(),
+            hit,
+        }
+    }
+}
+
+/// The Pens tab of the page `ui` shows.
+pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PensView {
+    let Some((_, page)) = super::page_of(sim, ui) else {
+        return PensView::default();
+    };
+    let at = At {
+        sim,
+        text,
+        fmt: Fmt::of(text.ctx()),
+    };
+    let tabs = super::tabs(sim, page);
+    let shown = super::shown_tab(ui, tabs.len());
+    let mut view = PensView {
+        tabs: super::tab_views(sim, page, &tabs, shown, text),
+        tab: u8::try_from(shown).unwrap_or(u8::MAX),
+        ..PensView::default()
+    };
+    let pick = picked(sim, &ui.ranch);
+    strip(&at, pick, &mut view);
+    homes(&at, pick, &mut view);
+    let mut buttons = Buttons {
+        acts: &mut view.acts,
+        next: item::SHEET,
+    };
+    view.sheet = match pick {
+        None => welcome(&at),
+        Some(Pick::Book) => book(&at),
+        Some(Pick::Pen(DEN)) => den(&at),
+        Some(Pick::Pen(pen)) => pen_sheet(&at, pen, &mut buttons),
+        Some(Pick::Animal(id)) => match ui.ranch.mode {
+            Mode::Pair => mates(&at, id, &mut buttons),
+            Mode::Move => moves(&at, id, &mut buttons),
+            mode => animal_sheet(&at, id, mode == Mode::Part, &mut buttons),
+        },
+    };
+    view
+}
+
+/// What is picked, if it is still there; else the first pen.
+fn picked(sim: &Sim, ui: &RanchUi) -> Option<Pick> {
+    let ranch = &sim.world.ranch;
+    let there = ui.pick.filter(|pick| match pick {
+        Pick::Animal(id) => ranch.animals.contains_key(id),
+        Pick::Pen(DEN) | Pick::Book => true,
+        Pick::Pen(pen) => usize::from(*pen) < ranch.pens.len(),
+    });
+    there.or_else(|| (!ranch.pens.is_empty()).then_some(Pick::Pen(0)))
+}
+
+/// The strip over the pens: what is ready, the rounds, the troughs.
+fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let waiting = work::waiting(content, world);
+    let units: u64 = waiting.iter().map(|(_, n)| n).sum();
+    view.ready = waiting
+        .iter()
+        .map(|&(item, n)| StackChip {
+            icon: IconRef::new(content.items.get(item).icon.clone()),
+            name: at.item(item),
+            count: at.count(n),
+            ql: String::new(),
+        })
+        .collect();
+    view.ready_text = if units == 0 {
+        text.get("ranch.none_ready")
+    } else {
+        at.say("ranch.ready", &[("n", &at.count(units))])
+    };
+    let rounds = content.tuning.ranch.rounds;
+    let going = running(sim).filter(|(a, _)| Some(*a) == rounds);
+    view.progress = going.map(|(_, p)| p);
+    view.rounds = ButtonView {
+        label: text.get(if going.is_some() {
+            "ranch.stop_rounds"
+        } else {
+            "ranch.rounds"
+        }),
+        enabled: going.is_some() || units > 0,
+        lit: going.is_none() && units > 0,
+    };
+    if view.rounds.enabled
+        && let Some(action) = rounds
+    {
+        let act = if going.is_some() {
+            Act::Stop
+        } else {
+            Act::Rounds(action)
+        };
+        view.acts.insert(item::ROUNDS, act);
+    }
+    let (takes, held) = ranch::to_fill(content, world, None);
+    let takes: u64 = takes.iter().map(|(_, n)| n).sum();
+    let eats = ranch::pens(world).any(|p| herd::pen_eats(content, world, p) > 0);
+    view.fill = ButtonView {
+        label: text.get("ranch.fill"),
+        enabled: takes > 0,
+        lit: false,
+    };
+    if takes > 0 {
+        view.acts
+            .insert(item::FILL, Act::Do(RanchCmd::Feed { pen: None }));
+    }
+    view.fill_text = match (eats, takes, held) {
+        (false, ..) => String::new(),
+        (true, 0, 0) => text.get("ranch.no_hay"),
+        (true, 0, _) => text.get("ranch.all_fed"),
+        (true, ..) => {
+            let (takes, held) = (at.count(takes), at.count(held));
+            at.say("ranch.takes_hay", &[("n", &takes), ("held", &held)])
+        }
+    };
+    view.book = ButtonView {
+        label: text.get("ranch.book"),
+        enabled: true,
+        lit: pick == Some(Pick::Book),
+    };
+    view.acts.insert(item::BOOK, Act::Pick(Pick::Book));
+}
+
+/// Whether the den is shown: once a beast can be won.
+fn den_open(sim: &Sim) -> bool {
+    let tames = |a: &rules::content::kinds::action::ActionDef| {
+        a.herd.as_ref().is_some_and(|h| h.tames.is_some())
+    };
+    let mut all = sim.content.actions.iter();
+    all.any(|(id, a)| tames(a) && sim.unlocked(id))
+}
+
+/// The rows: each pen, the den, the next pen.
+fn homes(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let den = den_open(sim).then_some(DEN);
+    let mut next = item::ANIMAL;
+    for (n, home) in (0..).zip(ranch::pens(world).chain(den)) {
+        let animals: Vec<(AnimalId, &Animal)> = ranch::of_home(world, home).collect();
+        let places = ranch::places(content, world, home);
+        let title = match (home, ranch::holds(world, home)) {
+            (DEN, _) => text.get("ranch.den"),
+            (_, Some(species)) => at.many(species),
+            (_, None) => text.get("ranch.empty_pen"),
+        };
+        let lasts = herd::fed_for(content, world, home).filter(|_| home != DEN);
+        let full = u64::from(content.tuning.ranch.trough).max(1);
+        let hit = item::PEN + n;
+        view.acts.insert(hit, Act::Pick(Pick::Pen(home)));
+        let first = next;
+        let chips = animals.iter().map(|&(id, a)| {
+            view.acts.insert(next, Act::Pick(Pick::Animal(id)));
+            next += 1;
+            chip(at, id, a, pick == Some(Pick::Animal(id)))
+        });
+        let chips: Vec<AnimalChip> = chips.collect();
+        view.homes.push(HomeView {
+            title,
+            count: at.say("ranch.of", &[("n", &animals.len()), ("of", &places)]),
+            trough: lasts.map(|steps| {
+                let part = steps.min(full) * 1_000 / full;
+                u32::try_from(part).unwrap_or(1_000)
+            }),
+            fed: match lasts {
+                None => String::new(),
+                Some(0) => text.get("ranch.not_fed"),
+                Some(steps) => at.say("ranch.fed", &[("time", &at.duration(steps))]),
+            },
+            places: u8::try_from(places).unwrap_or(u8::MAX),
+            animals: chips,
+            picked: pick == Some(Pick::Pen(home)),
+            build: None,
+            first,
+            hit,
+        });
+    }
+    if let Some(cost) = ranch::next_pen(content, world) {
+        view.homes.push(next_pen(at, cost, &mut view.acts));
+    }
+}
+
+/// The row of the pen that can be built next.
+fn next_pen(at: &At<'_>, cost: ranch::PenCost, acts: &mut BTreeMap<u32, Act>) -> HomeView {
+    let (sim, text) = (at.sim, at.text);
+    let content = &*sim.content;
+    let ranching = content.tuning.ranch.skill;
+    let open = sim.world.skill(ranching) >= cost.level;
+    let goods = ranch::building(content, &sim.world, cost);
+    let able = open && goods.iter().all(|(_, need, held)| held >= need);
+    // check-text: not player text, text keys
+    let words = ["ranch.planks", "ranch.nails", "ranch.shafts"];
+    let chips = goods.iter().zip(words).map(|(&(item, need, held), key)| {
+        let (need, held) = (at.count(need), at.count(held));
+        StackChip {
+            icon: IconRef::new(content.items.get(item).icon.clone()),
+            name: text.get(key),
+            count: at.say("ranch.of", &[("n", &held), ("of", &need)]),
+            ql: String::new(),
+        }
+    });
+    let build = ButtonView {
+        label: text.get("ranch.build"),
+        enabled: able,
+        lit: able,
+    };
+    let chips = chips.collect();
+    if able {
+        acts.insert(item::BUILD, Act::Do(RanchCmd::BuildPen));
+    }
+    HomeView {
+        title: text.get("ranch.next_pen"),
+        count: if open {
+            String::new()
+        } else {
+            needs_level(at, ranching, cost.level)
+        },
+        build: Some((chips, build)),
+        hit: item::BUILD,
+        ..HomeView::default()
+    }
+}
+
+/// That `skill` must be at `level`.
+fn needs_level(at: &At<'_>, skill: rules::SkillId, level: rules::Pts) -> String {
+    let req = rules::content::kinds::action::Req::Skill(skill, level);
+    super::refusal_text(at.sim, &rules::Refusal::Locked(req), at.text)
+}
+
+fn chip(at: &At<'_>, id: AnimalId, a: &Animal, picked: bool) -> AnimalChip {
+    let (content, world) = (&*at.sim.content, &at.sim.world);
+    let stores = 0..at.kind(a.species).gives.len();
+    let full = stores.filter(|&n| herd::ready(content, world, a, n) > 0);
+    let full = full.map(|n| herd::full(content, world, a, n)).max();
+    let work = [world.ranch.harness, world.ranch.beside];
+    AnimalChip {
+        picture: at.picture(a),
+        icon: at.icon(a.species),
+        name: at.name(a),
+        what: at.what(a).to_lowercase(),
+        full: full.unwrap_or(0),
+        carrying: a.carrying.is_some(),
+        young: !herd::is_grown(world, a),
+        kept: a.keep,
+        at_work: work.contains(&Some(id)),
+        picked,
+    }
+}
+
+/// How to begin.
+fn welcome(at: &At<'_>) -> PenSheet {
+    let lines = [
+        "ranch.welcome.pen",
+        "ranch.welcome.buy",
+        "ranch.welcome.give",
+    ];
+    PenSheet {
+        title: at.text.get("ranch.welcome"),
+        lines: lines.iter().map(|key| at.text.get(key)).collect(),
+        ..PenSheet::default()
+    }
+}
+
+/// The herd book: what was owned of each kind, a line each, and what an
+/// animal's numbers do.
+fn book(at: &At<'_>) -> PenSheet {
+    let content = &*at.sim.content;
+    let mut seen: Vec<_> = at.sim.world.ranch.book.iter().collect();
+    seen.sort_by_key(|(s, _)| content.species.get(**s).sort);
+    let facts = seen.into_iter().map(|(&species, line)| {
+        let coats = line.coats.count_ones();
+        let [a, b, c] = line.best;
+        let words = [("c", &c as _), ("coats", &coats as _)];
+        let best = if at.kind(species).beast.is_some() {
+            at.say("ranch.best_beast", &words)
+        } else {
+            let words = [("a", &a as _), ("b", &b as _), words[0], words[1]];
+            at.say("ranch.best", &words)
+        };
+        Fact::new(at.many(species), best)
+    });
+    let facts: Vec<Fact> = facts.collect();
+    // check-text: not player text, text keys
+    let lines = ["ranch.about_yield", "ranch.about_vigor", "ranch.about_mark"];
+    // With more kinds than these there is no room to say it, and no need.
+    let new = facts.len() <= 9;
+    PenSheet {
+        title: at.text.get("ranch.book"),
+        sub: at.text.get(if facts.is_empty() {
+            "ranch.book_empty"
+        } else {
+            "ranch.book_about"
+        }),
+        facts,
+        lines: (lines.iter().filter(|_| new))
+            .map(|key| at.text.get(key))
+            .collect(),
+        ..PenSheet::default()
+    }
+}
+
+/// The den: how beasts come to it.
+fn den(at: &At<'_>) -> PenSheet {
+    let (sim, text) = (at.sim, at.text);
+    let t = &sim.content.tuning.ranch;
+    let skill = sim.world.skill(t.skill);
+    let next = t.den.1.iter().copied().find(|&level| skill < level);
+    // check-text: not a data name, text keys
+    let taming = text.get(&format!("skill.{}", sim.content.skills.get(t.skill).id));
+    let more = next.map(|level| {
+        let level = level.whole();
+        at.say("ranch.den_more", &[("skill", &taming), ("level", &level)])
+    });
+    let lines = [text.get("ranch.den_how"), text.get("ranch.den_along")];
+    PenSheet {
+        title: text.get("ranch.den"),
+        sub: text.get("ranch.den_about"),
+        lines: lines.into_iter().chain(more).collect(),
+        ..PenSheet::default()
+    }
+}
+
+/// A pen: its feed, how to widen it, and what can be bought into it.
+fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let holds = ranch::holds(world, pen);
+    let mut kinds: Vec<(SpeciesId, &SpeciesDef)> = content
+        .species
+        .iter()
+        .filter(|(id, s)| s.sold && holds.is_none_or(|own| own == *id))
+        .collect();
+    kinds.sort_by_key(|(_, s)| s.sort);
+    let ranching = content.tuning.ranch.skill;
+    let rows = kinds.into_iter().map(|(species, def)| {
+        let open = world.skill(ranching) >= def.level;
+        let mut row = RowView {
+            icon: at.icon(species),
+            title: at.many(species),
+            notes: vec![if open {
+                gives_text(at, species)
+            } else {
+                needs_level(at, ranching, def.level)
+            }],
+            ..RowView::default()
+        };
+        if open {
+            for female in [true, false] {
+                let price = ranch::price(content, world, species, female);
+                // check-text: not player text, the ends of text keys
+                let form = if female { "female" } else { "male" };
+                let what = text.get(&format!("species.{}.{form}", def.id));
+                let coins = at.fmt.coins(price.0);
+                let label = at.say("ranch.buy", &[("what", &what), ("price", &coins)]);
+                let able = price <= world.coins && ranch::fits(content, world, pen, species);
+                let buy = RanchCmd::Buy {
+                    pen,
+                    species,
+                    female,
+                };
+                let mut button = buttons.add(label, able, false, Act::Do(buy));
+                button.hint = gives_text(at, species);
+                row.buttons.push(button);
+            }
+        }
+        row
+    });
+    let rows = rows.collect();
+    let places = ranch::places(content, world, pen);
+    let count = ranch::of_home(world, pen).count();
+    let mut sheet = PenSheet {
+        title: holds.map_or_else(|| text.get("ranch.empty_pen"), |s| at.many(s)),
+        sub: if holds.is_none() {
+            text.get("ranch.one_kind")
+        } else {
+            at.say("ranch.places", &[("n", &count), ("of", &places)])
+        },
+        rows,
+        ..PenSheet::default()
+    };
+    if holds.is_some() {
+        if herd::pen_eats(content, world, pen) > 0 {
+            sheet.lines.push(text.get("ranch.fed_about"));
+        }
+        let (takes, _) = ranch::to_fill(content, world, Some(pen));
+        let takes: u64 = takes.iter().map(|(_, n)| n).sum();
+        if herd::pen_eats(content, world, pen) > 0 {
+            let label = text.get("ranch.fill_one");
+            let feed = Act::Do(RanchCmd::Feed { pen: Some(pen) });
+            sheet
+                .buttons
+                .push(buttons.add(label, takes > 0, false, feed));
+        }
+    }
+    let wide = world.ranch.pens[usize::from(pen)].wide;
+    if !wide {
+        let cost = content.tuning.ranch.pens[usize::from(pen)];
+        let goods = ranch::building(content, world, cost);
+        let able = goods.iter().all(|(_, need, held)| held >= need);
+        let [(_, p, _), (_, n, _), (_, s, _)] = goods;
+        let to = content.tuning.ranch.places.1;
+        let words: [(&str, &dyn ToArg); 4] =
+            [("to", &to), ("planks", &p), ("nails", &n), ("shafts", &s)];
+        sheet.lines.push(at.say("ranch.widen_about", &words));
+        let widen = Act::Do(RanchCmd::Widen { pen });
+        let label = text.get("ranch.widen");
+        sheet.buttons.push(buttons.add(label, able, false, widen));
+    }
+    sheet
+}
+
+/// What a kind of animal gives, in a line.
+fn gives_text(at: &At<'_>, species: SpeciesId) -> String {
+    // check-text: not a data name, text keys
+    let key = format!("species.{}.gives", at.kind(species).id);
+    at.text.get(&key)
+}
+
+/// The sheet of animal `id`: what it is, has and gives, and what can be done.
+fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<'_>) -> PenSheet {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let a = &world.ranch.animals[&id];
+    let def = at.kind(a.species);
+    let coat = at.coat(a.species, a.coat).to_lowercase();
+    let words = [("what", &at.what(a) as _), ("coat", &coat as _)];
+    let mut sheet = PenSheet {
+        picture: at.picture(a),
+        icon: at.icon(a.species),
+        title: at.name(a),
+        sub: at.say("ranch.what", &words),
+        genes: genes(at, a),
+        facts: facts(at, id, a),
+        traits: a
+            .traits
+            .iter()
+            .map(|&t| {
+                let def = content.traits.get(t);
+                TraitView {
+                    // check-text: not a data name, text keys
+                    name: text.get(&format!("trait.{}", def.id)),
+                    about: text.get(&format!("trait.{}.about", def.id)),
+                    fault: def.fault,
+                }
+            })
+            .collect(),
+        ..PenSheet::default()
+    };
+    let beast = def.beast.is_some();
+    if parting {
+        let price = at.fmt.coins(ranch::sale(content, world, a).0);
+        let name = at.name(a);
+        let (ask, label) = if beast {
+            ("ranch.free_ask", text.get("ranch.free_sure"))
+        } else {
+            ("ranch.sell_ask", text.get("ranch.sell"))
+        };
+        let words = [("name", &name as _), ("price", &price as _)];
+        sheet.lines.push(at.say(ask, &words));
+        let sell = Act::Do(RanchCmd::Sell { animal: id });
+        let mut part = buttons.add(label, ranch::can_go(world, id), false, sell);
+        part.danger = true;
+        let back = buttons.add(text.get("ranch.back"), true, false, Act::Mode(Mode::Look));
+        sheet.buttons = vec![part, back];
+        return sheet;
+    }
+    let mut add = |label: &str, enabled: bool, lit: bool, act: Act| {
+        let button = buttons.add(text.get(label), enabled, lit, act);
+        sheet.buttons.push(button);
+    };
+    if beast {
+        let along = world.ranch.beside == Some(id);
+        let animal = (!along).then_some(id);
+        let label = if along { "ranch.leave" } else { "ranch.along" };
+        add(label, true, !along, Act::Do(RanchCmd::Beside { animal }));
+    } else {
+        if a.female {
+            let able = breed::cant_pair(content, world, a).is_none();
+            add("ranch.pair", able, true, Act::Mode(Mode::Pair));
+        }
+        if def.pulls {
+            let pulls = world.ranch.harness == Some(id);
+            let animal = (!pulls).then_some(id);
+            let label = if pulls {
+                "ranch.unharness"
+            } else {
+                "ranch.harness"
+            };
+            let able = pulls || herd::is_grown(world, a);
+            add(label, able, false, Act::Do(RanchCmd::Harness { animal }));
+        }
+        let mut others = ranch::pens(world).filter(|&p| p != a.home);
+        let room = others.any(|p| ranch::fits(content, world, p, a.species));
+        add("ranch.move", room, false, Act::Mode(Mode::Move));
+    }
+    let keep = RanchCmd::Keep {
+        animal: id,
+        on: !a.keep,
+    };
+    let label = if a.keep { "ranch.unkeep" } else { "ranch.keep" };
+    add(label, true, false, Act::Do(keep));
+    let label = text.get(if beast { "ranch.free" } else { "ranch.sell" });
+    let part = Act::Mode(Mode::Part);
+    let part = buttons.add(label, ranch::can_go(world, id), false, part);
+    sheet.buttons.push(part);
+    sheet
+}
+
+/// The numbers of `a`: a beast has its vigor alone.
+fn genes(at: &At<'_>, a: &Animal) -> Vec<GeneView> {
+    // check-text: not player text, text keys
+    let labels = ["ranch.yield", "ranch.fineness", "ranch.vigor"];
+    let beast = at.kind(a.species).beast.is_some();
+    let limit = if beast {
+        0
+    } else {
+        breed::line_limit(&at.sim.content, &at.sim.world)
+    };
+    let all = labels.iter().zip(a.genes).enumerate();
+    all.filter(|(n, _)| !beast || *n == VIGOR)
+        .map(|(_, (label, value))| GeneView {
+            label: at.text.get(label),
+            value,
+            limit,
+        })
+        .collect()
+}
+
+/// What `a` has, gives and does, in facts.
+fn facts(at: &At<'_>, id: AnimalId, a: &Animal) -> Vec<Fact> {
+    let (content, world) = (&*at.sim.content, &at.sim.world);
+    let text = at.text;
+    let def = at.kind(a.species);
+    let fact = |key: &str, value: String| Fact::new(text.get(key), value);
+    let mut all = Vec::new();
+    if let Some(beast) = &def.beast {
+        let bond = Level::of(beside::bond(content, a)).two_decimals(at.fmt.decimal());
+        all.push(fact("ranch.bond", bond));
+        let strike = beside::strike_of(content, world, (a, beast), beside::NO_GUARD);
+        let (lo, hi) = strike.damage;
+        let damage = super::combat::range((lo.0.into(), hi.0.into()), text, &at.fmt);
+        all.push(fact("ranch.strikes", damage));
+        let every = at.duration(strike.every.into());
+        all.push(fact("ranch.every", every));
+        return all;
+    }
+    let left = |until: u64| at.duration(until.saturating_sub(world.now.0));
+    if !herd::is_grown(world, a) {
+        all.push(fact("ranch.grown_in", left(a.grown)));
+    }
+    if let Some(litter) = &a.carrying {
+        let waits = litter.due <= world.now.0;
+        let value = if waits {
+            text.get("ranch.no_room")
+        } else {
+            left(litter.due)
+        };
+        all.push(fact("ranch.due_in", value));
+    }
+    let condition = herd::condition(content, world, a);
+    all.push(fact("ranch.condition", condition.to_string()));
+    for (n, product) in def.gives.iter().enumerate() {
+        if !herd::gives(content, a, n) {
+            continue;
+        }
+        let ready = at.count(herd::ready(content, world, a, n));
+        let day = 12 * 3_600 * rules::Steps::PER_SECOND;
+        let night = at.count(herd::in_steps(content, a, n, day));
+        let words = [("n", &ready as _), ("night", &night as _)];
+        all.push(Fact::new(
+            at.item(product.item),
+            at.say("ranch.store", &words),
+        ));
+    }
+    if !def.gives.is_empty() {
+        let limit = at.fmt.ql(herd::limit(content, world, a).0);
+        all.push(fact("ranch.limit", limit));
+    }
+    if def.pulls {
+        let pulls = beside::pulls(content, a);
+        let share = format!("{}{}{}", pulls / 100, at.fmt.decimal(), pulls / 10 % 10);
+        let key = if world.ranch.harness == Some(id) {
+            "ranch.in_harness"
+        } else {
+            "ranch.would_pull"
+        };
+        let value = at.say("ranch.faster", &[("share", &share)]);
+        all.push(fact(key, value));
+    }
+    all
+}
+
+/// The males `id` can be paired with, the best first, and what each brings.
+fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let mother = &world.ranch.animals[&id];
+    let all = world.ranch.animals.iter();
+    let mut males: Vec<(&AnimalId, &Animal)> = all
+        .filter(|(_, a)| a.species == mother.species && !a.female)
+        .collect();
+    let sum = |a: &Animal| a.genes.iter().map(|&g| u32::from(g)).sum::<u32>();
+    males.sort_by_key(|(id, a)| {
+        let ready = breed::cant_pair(content, world, a).is_none();
+        (!ready, std::cmp::Reverse(sum(a)), **id)
+    });
+    let count = males.len();
+    let rows = males.into_iter().take(MATES).map(|(&father, a)| {
+        let cant = breed::cant_pair(content, world, a);
+        let may = breed::may(content, world, mother, a);
+        let notes = match cant {
+            // check-text: not player text, text keys
+            Some(why) => vec![text.get(match why {
+                NoPair::Young => "ranch.too_young",
+                NoPair::Carrying => "ranch.carrying",
+                NoPair::Condition => "ranch.worn_out",
+            })],
+            None => may_notes(at, &may, mother.species),
+        };
+        let pair = RanchCmd::Pair { mother: id, father };
+        let label = text.get("ranch.pair");
+        RowView {
+            picture: at.picture(a),
+            icon: at.icon(a.species),
+            title: at.name(a),
+            notes,
+            buttons: vec![buttons.add(label, cant.is_none(), true, Act::Do(pair))],
+        }
+    });
+    let rows = rows.collect();
+    let back = buttons.add(text.get("ranch.back"), true, false, Act::Mode(Mode::Look));
+    let name = at.name(mother);
+    PenSheet {
+        title: at.say("ranch.pair_with", &[("name", &name)]),
+        sub: text.get(if count == 0 {
+            "ranch.no_male"
+        } else {
+            "ranch.pair_about"
+        }),
+        rows,
+        buttons: vec![back],
+        ..PenSheet::default()
+    }
+}
+
+/// What a pair may bring, in lines.
+fn may_notes(at: &At<'_>, may: &breed::May, species: SpeciesId) -> Vec<String> {
+    let spans = may.genes.map(|(lo, hi)| format!("{lo}-{hi}"));
+    let [a, b, c] = &spans;
+    let mut notes = vec![at.say("ranch.may_be", &[("a", &a), ("b", &b), ("c", &c)])];
+    let (born, grown) = (
+        at.duration(may.times.0.into()),
+        at.duration(may.times.1.into()),
+    );
+    let (lo, hi) = may.young;
+    let young = if lo == hi {
+        lo.to_string()
+    } else {
+        format!("{lo}-{hi}")
+    };
+    let words = [("n", &young as _), ("born", &born as _)];
+    notes.push(at.say("ranch.may_come", &words));
+    notes.push(at.say("ranch.may_grow", &[("grown", &grown)]));
+    let mut coats: Vec<(u32, u8)> = (0u8..).zip(may.coats).map(|(n, c)| (c.0, n)).collect();
+    coats.sort_unstable_by_key(|&(c, n)| (std::cmp::Reverse(c), n));
+    let share = |c: u32| at.fmt.chance(c);
+    let of = |(c, n): &(u32, u8)| {
+        let coat = at.coat(species, *n).to_lowercase();
+        format!("{} {coat}", share(*c))
+    };
+    let coats: Vec<String> = coats.iter().take(2).map(of).collect();
+    notes.push(coats.join(", "));
+    let traits: Vec<String> = may
+        .traits
+        .iter()
+        .map(|&(t, Chance(c))| {
+            let id = &at.sim.content.traits.get(t).id;
+            // check-text: not a data name, text keys
+            let name = at.text.get(&format!("trait.{id}")).to_lowercase();
+            format!("{} {name}", share(c))
+        })
+        .collect();
+    if !traits.is_empty() {
+        notes.push(traits.join(", "));
+    }
+    notes
+}
+
+/// The pens `id` can go to.
+fn moves(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
+    let (sim, text) = (at.sim, at.text);
+    let (content, world) = (&*sim.content, &sim.world);
+    let a = &world.ranch.animals[&id];
+    let fits = |&pen: &u8| pen != a.home && ranch::fits(content, world, pen, a.species);
+    let rows = ranch::pens(world).filter(fits).map(|pen| {
+        let holds = ranch::holds(world, pen);
+        let (n, of) = (
+            ranch::of_home(world, pen).count(),
+            ranch::places(content, world, pen),
+        );
+        let go = Act::Do(RanchCmd::Move { animal: id, pen });
+        let number = u16::from(pen) + 1;
+        RowView {
+            icon: at.icon(a.species),
+            title: at.say("ranch.pen_number", &[("n", &number)]),
+            notes: vec![if holds.is_some() {
+                at.say("ranch.places", &[("n", &n), ("of", &of)])
+            } else {
+                text.get("ranch.empty_pen")
+            }],
+            buttons: vec![buttons.add(text.get("ranch.move"), true, true, go)],
+            ..RowView::default()
+        }
+    });
+    let rows = rows.collect();
+    let back = buttons.add(text.get("ranch.back"), true, false, Act::Mode(Mode::Look));
+    PenSheet {
+        title: at.say("ranch.move_where", &[("name", &at.name(a))]),
+        rows,
+        buttons: vec![back],
+        ..PenSheet::default()
+    }
+}
+
+/// What the pointer asks of the Pens tab this frame.
+pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
+    let Some(hit) = pointer.clicked else {
+        return Vec::new();
+    };
+    if hit.widget == widget::TAB {
+        return vec![Intent::Tab(u8::try_from(hit.item).unwrap_or(u8::MAX))];
+    }
+    let act = (hit.widget == widget::RANCH).then(|| view.acts.get(&hit.item));
+    let Some(act) = act.flatten() else {
+        return Vec::new();
+    };
+    let ranch = &mut ui.ranch;
+    match act {
+        Act::Pick(pick) => {
+            *ranch = RanchUi {
+                pick: Some(*pick),
+                mode: Mode::Look,
+            };
+            Vec::new()
+        }
+        Act::Mode(mode) => {
+            ranch.mode = *mode;
+            Vec::new()
+        }
+        Act::Do(command) => {
+            // What was asked is done: back to the animal, or to its pen.
+            if let RanchCmd::Sell { .. } = command {
+                ranch.pick = None;
+            }
+            ranch.mode = Mode::Look;
+            vec![Intent::Run(Command::Ranch(command.clone()))]
+        }
+        Act::Rounds(action) => vec![Intent::Run(Command::Start {
+            action: *action,
+            target: None,
+            until: Until::Due,
+        })],
+        Act::Stop => vec![Intent::Run(Command::Stop)],
+    }
+}
+
+/// Whether so much waits that it is worth a look: a store half full, or a
+/// birth or a tamed animal with no room.
+pub fn waits(sim: &Sim) -> bool {
+    let (content, world) = (&*sim.content, &sim.world);
+    let open = work::waiting(content, world);
+    let mut stores = herd::waiting(content, world);
+    let half =
+        stores.any(|(_, _, item, _, full)| full >= 500 && open.iter().any(|(own, _)| *own == item));
+    let now = world.now.0;
+    let mut young = world.ranch.animals.values();
+    let mut won = world.ranch.trust.iter();
+    half || young.any(|a| a.carrying.as_ref().is_some_and(|l| l.due <= now))
+        || won.any(|(s, n)| *n >= content.species.get(*s).trust)
+}
+
+/// The news of an animal that was born or came home: its words and its icon.
+/// None for any other event, and for one that is gone already.
+pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
+    let (id, key) = match event {
+        // check-text: not player text, text keys
+        Event::Ranch(RanchEvent::Born { animal }) => (*animal, "ranch.born"),
+        Event::Ranch(RanchEvent::Joined { animal }) => (*animal, "ranch.joined"),
+        _ => return None,
+    };
+    let (name, what, icon) = called(sim, id, text)?;
+    let words = [("name", &name as _), ("what", &what.to_lowercase() as _)];
+    Some((text.ctx().text_with(key, &words), icon))
+}
+
+/// The beast that goes along to fights, for the page of the fight.
+pub fn beside(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<BesideView> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let (id, animal, def) = beside::beast(content, world)?;
+    let (name, what, icon) = called(sim, id, text)?;
+    let strike = beside::strike_of(content, world, (animal, def), beside::NO_GUARD);
+    let (lo, hi) = strike.damage;
+    let damage = super::combat::range((lo.0.into(), hi.0.into()), text, fmt);
+    let every = fmt.duration_steps(strike.every.into());
+    let words = [
+        ("name", &name as _),
+        ("what", &what.to_lowercase() as _),
+        ("damage", &damage as _),
+        ("every", &every as _),
+    ];
+    let words = text.ctx().text_with("ranch.beside", &words);
+    Some(BesideView {
+        name,
+        icon: IconRef::new(icon),
+        words,
+        id,
+    })
+}
+
+/// The name of animal `id`, what it is, and its icon.
+pub fn called(sim: &Sim, id: AnimalId, text: &Text<'_>) -> Option<(String, String, String)> {
+    let animal = sim.world.ranch.animals.get(&id)?;
+    let at = At {
+        sim,
+        text,
+        fmt: Fmt::of(text.ctx()),
+    };
+    Some((at.name(animal), at.what(animal), at.icon(animal.species).id))
+}
+
+/// How far the taming `def` has come, in words; none for other work.
+pub fn trust(
+    sim: &Sim,
+    def: &rules::content::kinds::action::ActionDef,
+    text: &Text<'_>,
+) -> Option<String> {
+    let species = def.herd.as_ref()?.tames?;
+    let (won, need) = breed::trust(&sim.content, &sim.world, species);
+    if won < need {
+        let words = [("n", &won as _), ("of", &need as _)];
+        return Some(text.ctx().text_with("ranch.trust", &words));
+    }
+    let beast = sim.content.species.get(species).beast.is_some();
+    Some(text.get(if beast {
+        "ranch.waits_den"
+    } else {
+        "ranch.waits_pen"
+    }))
+}

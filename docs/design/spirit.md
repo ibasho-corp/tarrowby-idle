@@ -35,7 +35,7 @@ neutral, one dark**. All names are proposals.
 |---|---|---|---|
 | **Tavra, the Hearth-Keeper** | light | fire, forge, home: Smithing family, Firemaking, Pottery, Cooking | lit stations burn fuel 20% slower |
 | **Sevrine, the Lantern Below** | light | memory, water, lore: Fishing, Mapmaking, Archaeology, Restoration, Remedies | meal Talents last 15% longer |
-| **Oskeld, the Green Warden** | neutral | growth, beasts, weather: Farming, Gardening, Forestry, Foraging, Fishing, Livestock | crops grow and animals mature 10% faster |
+| **Oskeld, the Green Warden** | neutral | growth, beasts, weather: Farming, Forestry, Foraging, Fishing, Ranching | crops grow and animals mature 10% faster |
 | **Vosk, the Gnawing Dark** | dark | hunger, night, ruin: Butchering, Thievery, combat | each butchered corpse gives one extra unit; meals last 10% longer |
 
 **Alignment** (−100 to +100, starting at 0) is a light number: killing

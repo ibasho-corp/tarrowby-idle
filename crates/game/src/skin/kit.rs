@@ -772,6 +772,35 @@ impl<'a> Kit<'a> {
         self.window(r);
     }
 
+    /// The picture `name` of the farm's plots over `r`; says whether the skin
+    /// has one.
+    pub fn plot(&mut self, name: &str, r: PxRect) -> bool {
+        let art = self.skin.art().and_then(|art| art.crop(name));
+        if let Some(art) = art {
+            self.picture(art, PxRect::from(art.rect), r, r, false);
+        }
+        art.is_some()
+    }
+
+    /// The painted place of page `page`, if there are any.
+    pub fn scene_of(&self, page: &str) -> Option<Picture> {
+        self.skin.art().and_then(|art| art.scene(page))
+    }
+
+    /// The animal of picture `id`, its feet on the foot of `r` and in its
+    /// middle, two pixels to one of its own; its icon where it has none.
+    pub fn animal(&mut self, id: &str, icon: &str, r: PxRect) {
+        let art = self.skin.art();
+        let Some(picture) = art.and_then(|art| art.animal(id)) else {
+            self.icon(icon, false, r);
+            return;
+        };
+        let src = PxRect::from(picture.rect);
+        let (w, h) = (src.w * ZOOM, src.h * ZOOM);
+        let dest = Rect::new(r.x + (r.w - w) / 4 * 2, r.y + r.h - h, w, h);
+        self.picture(picture, src, dest, r, false);
+    }
+
     /// `lit` of `of` studs from `(x, y)`, 14 apart; says where they end.
     pub fn pips(&mut self, x: i32, y: i32, lit: u8, of: u8) -> i32 {
         let mut at = x;

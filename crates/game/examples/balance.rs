@@ -178,7 +178,10 @@ fn personas(content: &Content) -> Vec<Persona> {
     let trained = |actions: &Vec<rules::ActionId>| {
         actions.iter().any(|&a| {
             let kind = content.actions.get(a).kind;
-            matches!(kind, ActionKind::Gather | ActionKind::Make)
+            matches!(
+                kind,
+                ActionKind::Gather | ActionKind::Make | ActionKind::Tend
+            )
         })
     };
     let skills = content.actions_of_skill.iter().filter(|(_, a)| trained(a));

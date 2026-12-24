@@ -8,8 +8,8 @@
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::kitchen;
-use rules::state::{Activity, Work};
-use rules::{InstanceId, Sim, SkillId, combat, improve};
+use rules::state::{Activity, Until, Work};
+use rules::{InstanceId, Sim, SkillId, combat, farm, improve};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -246,6 +246,11 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
     let plans = match (upgrades, work.target) {
         (true, _) if work.step.is_none() => return None,
         (true, Some(thing)) => improve::steps(sim, work.action, thing),
+        // A round is soon done; the fields' work is mostly of the soil.
+        _ if farm::plans(&sim.content, work.action) => match work.until {
+            Until::Due => return None,
+            _ => vec![farm::stroke(sim, work.action)],
+        },
         _ => vec![sim.plan_until(work.action, work.target, work.until).ok()?],
     };
     pages::next_level(sim, &plans, skill, text, fmt)
@@ -320,6 +325,8 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
             // A dish cooked to learn it isn't told before it is.
             let name = if let Some(name) = on_thing(sim, work, text) {
                 name
+            } else if let Some(job) = crate::pages::plots::job_words(sim, work, text) {
+                job
             } else if known {
                 text.get(&format!("action.{id}"))
             } else {

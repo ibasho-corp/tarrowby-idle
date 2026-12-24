@@ -571,6 +571,7 @@ impl Shell {
 
     /// Shows the place `intent` leads to.
     fn travel(&mut self, ctx: &Ctx<Data>, intent: Intent) {
+        self.ui.farm.choosing = false;
         match intent {
             Intent::Open(page) => {
                 self.leave_bank();

@@ -207,8 +207,21 @@ pub const CLOTH: &str = "cheat_cloth";
 // check-text: not player text, a debug channel's id
 pub const OPENS: &str = "cheat_opens";
 
+/// The level that opens the ranch, and what its first pen takes.
+// check-text: not player text, a debug channel's id
+pub const RANCH_NEW: &str = "cheat_ranch_new";
+/// A ranch of a few weeks: pens, animals of every age, a den.
+// check-text: not player text, a debug channel's id
+pub const RANCH: &str = "cheat_ranch";
+/// A ranch with every pen built, wide and full.
+// check-text: not player text, a debug channel's id
+pub const RANCH_FULL: &str = "cheat_ranch_full";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 31] = [
+pub const ALL: [&str; 34] = [
+    RANCH_NEW,
+    RANCH,
+    RANCH_FULL,
     OPENS,
     MIXED,
     VEINS,
@@ -351,7 +364,8 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 17] = [
+const WIDGETS: [(&str, WidgetKey); 18] = [
+    ("ranch", widget::RANCH),
     ("find", widget::FIND),
     ("sidebar", widget::SIDEBAR),
     ("grove", widget::GROVE),
@@ -804,6 +818,99 @@ fn kit(sim: &Sim) -> Vec<Command> {
     room.chain(grants).collect()
 }
 
+/// What the ranch's channels do. A content without animals stays as it is.
+// check-text: not player text, skills', items' and animals' ids
+fn ranch(sim: &mut Sim, id: &str) {
+    use rules::event::Discard;
+    use rules::ranch::{RanchCmd, breed, pens};
+    let content = sim.content.clone();
+    let t = &content.tuning.ranch;
+    let Some((_, nails, _)) = t.built_of else {
+        return;
+    };
+    let level = match id {
+        RANCH_NEW => 0,
+        RANCH => 50,
+        _ => 90,
+    };
+    let mut set = |name: &str, to: u32| {
+        if let Some((skill, _)) = content.skills.find(name) {
+            sim.world.skills[usize::from(skill.0)] = Pts::points(to);
+        }
+    };
+    set("carpentry", level.max(8));
+    set("ranching", level.max(1));
+    let many = if level == 0 { 40 } else { 9_000 };
+    for name in ["plank_birch", "shaft", "hay"] {
+        if let Some((item, _)) = content.items.find(name) {
+            sim.world.grant(&content, item, many, KIT_QL);
+        }
+    }
+    sim.world.grant(&content, nails, many, KIT_QL);
+    if level == 0 {
+        return;
+    }
+    let purse = std::mem::replace(&mut sim.world.coins, rules::Coins(900_000_000));
+    let mut run = |command: Command| sim.apply_to(&command, &mut Discard).is_ok();
+    while run(Command::Ranch(RanchCmd::BuildPen)) {}
+    let kinds: &[&str] = if level < 90 {
+        &["hen", "sheep", "cow", "goat"]
+    } else {
+        &[
+            "hen", "goat", "goose", "sheep", "cow", "pig", "horse", "cow",
+        ]
+    };
+    for (pen, name) in (0u8..).zip(kinds) {
+        let Some((species, _)) = content.species.find(name) else {
+            continue;
+        };
+        if level == 90 {
+            run(Command::Ranch(RanchCmd::Widen { pen }));
+        }
+        for n in 0..if level == 90 { 6 } else { 3 - pen % 2 } {
+            let female = n != 1;
+            run(Command::Ranch(RanchCmd::Buy {
+                pen,
+                species,
+                female,
+            }));
+        }
+    }
+    let animals = sim.world.ranch.animals.iter();
+    let all: Vec<_> = animals.map(|(id, a)| (*id, a.female, a.home)).collect();
+    for pen in pens(&sim.world) {
+        let of = |female| all.iter().find(|(_, f, p)| (*f, *p) == (female, pen));
+        if let (Some(mother), Some(father)) = (of(true), of(false)) {
+            let (mother, father) = (mother.0, father.0);
+            let pair = Command::Ranch(RanchCmd::Pair { mother, father });
+            let _ = sim.apply_to(&pair, &mut Discard);
+        }
+    }
+    for name in ["stray_dog", "black_wolf"] {
+        if let Some((species, def)) = content.species.find(name) {
+            sim.world.ranch.trust.insert(species, def.trust);
+        }
+    }
+    let fed = Command::Ranch(RanchCmd::Feed { pen: None });
+    for command in [fed, Command::Advance { steps: 9 * 216_000 }] {
+        let _ = sim.apply_to(&command, &mut Discard);
+    }
+    if let Some((fox, _)) = content.species.find("fox") {
+        sim.world.ranch.trust.insert(fox, 212);
+        debug_assert!(breed::trust(&content, &sim.world, fox).0 > 0);
+    }
+    sim.world.coins = purse;
+    if level == 90 {
+        // One with all it can have, and every kind in the book.
+        if let Some(ewe) = sim.world.ranch.animals.values_mut().nth(18) {
+            ewe.traits = content.traits.names.ids().take(4).collect();
+        }
+        for species in content.species.names.ids() {
+            sim.world.ranch.book.entry(species).or_default();
+        }
+    }
+}
+
 /// The commands of cheat `id` on `sim`'s world (none for an id that is no
 /// cheat).
 pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
@@ -1057,6 +1164,10 @@ pub fn run(session: &mut Session, id: &str) {
         // A world that doesn't move stays on its old content.
         let long = Arc::new(long_list(&session.sim.content));
         let _ = session.reload(long);
+        return;
+    }
+    if let RANCH_NEW | RANCH | RANCH_FULL = id {
+        ranch(&mut session.sim, id);
         return;
     }
     if id == FIND_ALL {

@@ -4,7 +4,7 @@
 //! ([`crate::skin::glyph::work`]).
 
 use rules::Content;
-use rules::content::kinds::action::ActionDef;
+use rules::content::kinds::action::{ActionDef, ActionKind};
 use serde::Serialize;
 
 /// The motions work is shown by.
@@ -84,6 +84,10 @@ pub enum Motion {
     Stir,
     /// A bow is drawn and let go at a mark.
     Shoot,
+    /// Two hands milk into a pail.
+    Milk,
+    /// A hand held out to an animal strokes it.
+    Stroke,
 }
 
 impl Motion {
@@ -122,9 +126,14 @@ impl Motion {
             (_, "mining") => Motion::Mine,
             // A pan in a brook, a sieve.
             ("prospect", _) => Motion::Scoop,
-            ("herbs" | "woodland", _) if armed => Motion::Cut,
+            ("herbs" | "woodland", _) | ("herd", "sickle") if armed => Motion::Cut,
             ("forage" | "herbs" | "woodland", _) => Motion::Pick,
+            ("milking", _) => Motion::Milk,
+            ("herd", _) if def.kind == ActionKind::Gather => Motion::Pick,
+            ("herd" | "taming" | "pens", _) => Motion::Stroke,
             ("dig", _) if armed => Motion::Dig,
+            ("fields", _) => Motion::Dig,
+            ("garden", _) => Motion::Cut,
             // Planting and tending too: hands in the earth.
             ("dig" | "grove", _) => Motion::Grub,
             (_, "fishing_rod") => Motion::Rod,
@@ -169,7 +178,6 @@ impl Motion {
 mod tests {
     use super::*;
     use rules::content::fixtures;
-    use rules::content::kinds::action::ActionKind;
 
     /// The kinds of work done under the sky.
     const OUTDOORS: [ActionKind; 5] = [

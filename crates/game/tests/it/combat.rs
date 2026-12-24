@@ -205,3 +205,116 @@ fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
     assert_eq!(hint(foe, None, Some("Back in 3h")), "Back in 3h");
     assert_eq!(hint(foe, Some("Needs this"), None), "Needs this");
 }
+
+/// What a tamed beast adds to a fight (ticket 0356): of what the character
+/// deals with a sword of its level, a part worth having and never the most.
+#[test]
+fn a_beast_beside_you_is_a_help_and_not_the_fighter() {
+    use rules::ranch::beside;
+    let content = game::stages::own(&game::game().bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let swords = [
+        (0, "shortsword"),
+        (20, "longsword_iron"),
+        (45, "longsword_steel"),
+        (70, "longsword_sky_steel"),
+    ];
+    let mut beasts: Vec<_> = content.species.iter().collect();
+    beasts.retain(|(_, s)| s.beast.is_some());
+    assert!(beasts.len() >= 5, "{}", beasts.len());
+    for (species, def) in beasts {
+        let level = def.level.whole().max(5);
+        let mut sim = Sim::new(content.clone(), 1);
+        sim.world.skills.fill(rules::Pts::points(level.into()));
+        let (_, sword) = swords.iter().rev().find(|(at, _)| *at <= level).unwrap();
+        let sword = content.items.names.get(sword).unwrap();
+        let ql = Ql(u32::from(level) * Ql::SCALE);
+        sim.world.grant(&content, sword, 1, ql);
+        let mut held = sim.world.bank.instances.iter();
+        let (&id, _) = held.rfind(|(_, i)| i.item == sword).unwrap();
+        let wear = Command::Gear(GearCmd::Wear(id));
+        sim.apply_to(&wear, &mut rules::event::Discard).unwrap();
+        // The creature nearest its level.
+        let far = |c: &rules::content::kinds::creature::CreatureDef| {
+            c.defense.0.abs_diff(rules::Pts::points(level.into()).0 / 2)
+        };
+        let (creature, _) = content
+            .creatures
+            .iter()
+            .min_by_key(|(_, c)| far(c))
+            .unwrap();
+        let standing = rules::combat::Foe {
+            creature,
+            prefix: None,
+            wounds: rules::units::Wounds::ZERO,
+            swing: shuyi::core::timer::Countdown::new(1),
+        };
+        let swing = rules::combat::swing::character(&content, &sim.world, &standing);
+        let swing = swing.unwrap().0;
+        let mean = |lo: u64, hi: u64, hit: u32, steps: u32| {
+            lo.midpoint(hi) * u64::from(hit) / u64::from(steps.max(1)) / 1_000
+        };
+        let of = |ql: Ql| rules::units::apply_mults(ql.0.into(), &swing.mults);
+        let own = mean(
+            of(swing.damage.0),
+            of(swing.damage.1),
+            swing.hit.0,
+            swing.steps,
+        );
+        let animal = rules::ranch::Animal::beast(species, 50);
+        let guard = rules::combat::guard_of(&content, &standing, def.beast.as_ref().unwrap().kind);
+        let part = |bond: u32| {
+            let animal = rules::ranch::Animal {
+                bond,
+                ..animal.clone()
+            };
+            let beast = (&animal, def.beast.as_ref().unwrap());
+            let strike = beside::strike_of(&content, &sim.world, beast, guard);
+            let (lo, hi) = strike.damage;
+            mean(lo.0.into(), hi.0.into(), strike.hit.0, strike.every) * 100 / own.max(1)
+        };
+        let (new, bonded) = (part(0), part(u32::MAX));
+        assert!((12..=30).contains(&new), "{}: {new}%", def.id);
+        assert!(bonded <= 40, "{}: {bonded}%", def.id);
+    }
+}
+
+/// A beast may kill a foe that arrows still fly at: the next comes all the
+/// same.
+#[test]
+fn an_archer_with_a_beast_goes_on_fighting() {
+    use rules::ranch::{Animal, RanchCmd};
+    let content = game::stages::own(&game::game().bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut sim = Sim::new(content.clone(), 3);
+    sim.world.skills.fill(rules::Pts::points(60));
+    for (item, def) in content.items.iter() {
+        let bow = def.tool.is_some() && def.id.ends_with("bow");
+        if bow || def.id == "feathered_arrow" {
+            let n = if bow { 1 } else { 5_000 };
+            sim.world.grant(&content, item, n, Ql(60 * Ql::SCALE));
+        }
+    }
+    let beasts = content.species.iter().filter(|(_, s)| s.beast.is_some());
+    let (species, _) = beasts.last().expect("a beast");
+    let id = rules::AnimalId(0);
+    let animal = Animal::beast(species, 100);
+    (sim.world.ranch.next, sim.world.ranch.animals) = (1, [(id, animal)].into());
+    let along = Command::Ranch(RanchCmd::Beside { animal: Some(id) });
+    let area = content.areas.names.get("woodland_edge").expect("an area");
+    let rat = content.creatures.names.get("large_rat").expect("a rat");
+    let engage = Command::Fight(FightCmd::Engage {
+        area,
+        creature: Some(rat),
+    });
+    let mut kills = Kills(rat, 0);
+    let mut shot = false;
+    for command in [along, engage] {
+        sim.apply_to(&command, &mut kills).expect("begins");
+    }
+    for _ in 0..1_200 {
+        sim.apply_to(&Command::Advance { steps: 30 }, &mut kills)
+            .expect("time passes");
+        shot |= matches!(&sim.world.activity, Activity::Fighting(f) if f.volley.is_some());
+    }
+    assert!(shot, "no arrow flew");
+    assert!(kills.1 > 60, "{} rats in ten minutes", kills.1);
+}

@@ -1,0 +1,187 @@
+//! The ranch by the mouse (ticket 0355): a pen built and stocked, a pair, the
+//! rounds and back to the work before them, a sale in two presses, and a beast
+//! taken along to a fight.
+
+use game::pages::ranch::{PensView, item};
+use game::shell::{Shell, cheats};
+use game::skin::widget;
+use game::view::PageView;
+use game::view::sidebar::RowKind;
+use rules::state::Until;
+use rules::units::Pts;
+use rules::{Command, Sim};
+
+use crate::{H, click_hit, in_the_world};
+
+fn shell(h: &H) -> &Shell {
+    h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"))
+}
+
+/// The value, or a failed test.
+fn there<T>(value: Option<T>) -> T {
+    value.unwrap_or_else(|| panic!("none"))
+}
+
+fn sim(h: &mut H) -> &mut Sim {
+    &mut there(h.screen_mut::<Shell>()).session_mut().sim
+}
+
+fn row(h: &H, page: &str) -> Option<u32> {
+    let mut rows = shell(h).view().sidebar.rows.iter();
+    let at = rows.position(|r| r.kind != RowKind::Group && r.id == page);
+    at.and_then(|n| u32::try_from(n).ok())
+}
+
+fn open(h: &mut H, page: &str) {
+    let row = there(row(h, page));
+    click_hit(h, widget::SIDEBAR, row);
+}
+
+fn view(h: &H) -> PensView {
+    match &shell(h).view().page {
+        PageView::Pens(view) => (**view).clone(),
+        other => panic!("no pens: {other:?}"),
+    }
+}
+
+fn press(h: &mut H, item: u32) {
+    click_hit(h, widget::RANCH, item);
+}
+
+/// Presses the button of the sheet, or of its list, that begins with `label`.
+fn press_on(h: &mut H, label: &str) {
+    let sheet = view(h).sheet;
+    let rows = sheet.rows.iter().flat_map(|r| &r.buttons);
+    let mut all = rows.chain(&sheet.buttons);
+    let button = there(all.find(|b| b.button.label.starts_with(label)));
+    assert!(button.button.enabled, "{label}");
+    let hit = button.hit;
+    press(h, hit);
+}
+
+fn pass(h: &mut H, seconds: u32) {
+    let steps = seconds * 60;
+    let pass = Command::Advance { steps };
+    let done = sim(h).apply_to(&pass, &mut rules::event::Discard);
+    assert_eq!(done, Ok(()));
+    h.steps(2);
+}
+
+fn doing(h: &mut H) -> Option<String> {
+    let sim = sim(h);
+    let action = sim.world.activity.action()?;
+    Some(sim.content.actions.get(action).id.clone())
+}
+
+fn ranch(cheat: &str) -> H {
+    let mut h = in_the_world();
+    let session = there(h.screen_mut::<Shell>()).session_mut();
+    cheats::run(session, cheat);
+    h.steps(2);
+    open(&mut h, "ranch");
+    h
+}
+
+#[test]
+fn the_ranch_opens_with_carpentry_and_its_first_pen_is_built_and_stocked() {
+    let mut h = in_the_world();
+    assert_eq!(row(&h, "ranch"), None);
+    let world = sim(&mut h);
+    let carpentry = there(world.content.skills.find("carpentry")).0;
+    world.world.skills[usize::from(carpentry.0)] = Pts::points(8);
+    h.steps(2);
+    open(&mut h, "ranch");
+    let new = view(&h);
+    assert_eq!((new.homes.len(), new.rounds.enabled), (1, false));
+    let build = there(new.homes[0].build.clone()).1;
+    assert!(!build.enabled, "it takes planks, nails and shafts");
+    let mut h = ranch(cheats::RANCH_NEW);
+    press(&mut h, item::BUILD);
+    assert_eq!(view(&h).homes[0].animals.len(), 0);
+    press_on(&mut h, "Hen");
+    press_on(&mut h, "Rooster");
+    let pen = view(&h).homes[0].clone();
+    assert_eq!((pen.title.as_str(), pen.animals.len()), ("Hens", 2));
+    // The first of them, and the only mate there is.
+    press(&mut h, pen.first);
+    press_on(&mut h, "Pair");
+    press_on(&mut h, "Pair");
+    assert!(view(&h).homes[0].animals[0].carrying);
+    // Half a day on there are chicks, and one round of all there is.
+    pass(&mut h, 12 * 3_600);
+    assert!(view(&h).homes[0].animals.len() > 2);
+}
+
+#[test]
+fn the_rounds_empty_the_stores_and_go_back_to_the_work_before() {
+    let mut h = ranch(cheats::RANCH);
+    let fell = there(sim(&mut h).content.actions.find("fell_birch")).0;
+    let start = Command::Start {
+        action: fell,
+        target: None,
+        until: Until::Forever,
+    };
+    let began = sim(&mut h).apply_to(&start, &mut rules::event::Discard);
+    assert_eq!(began, Ok(()));
+    h.steps(2);
+    assert!(view(&h).ready.len() >= 3, "{:?}", view(&h).ready);
+    press(&mut h, item::ROUNDS);
+    assert_eq!(doing(&mut h).as_deref(), Some("do_rounds"));
+    assert!(view(&h).progress.is_some());
+    pass(&mut h, 120);
+    assert_eq!(doing(&mut h).as_deref(), Some("fell_birch"));
+    assert!(view(&h).ready.is_empty(), "{:?}", view(&h).ready);
+    assert!(!view(&h).rounds.enabled);
+}
+
+#[test]
+fn an_animal_is_sold_in_two_presses_and_a_kept_one_not() {
+    let mut h = ranch(cheats::RANCH);
+    let last = |h: &H| {
+        let pen = view(h).homes[0].clone();
+        pen.first + u32::try_from(pen.animals.len()).unwrap() - 1
+    };
+    let before = view(&h).homes[0].animals.len();
+    let hen = last(&h);
+    press(&mut h, hen);
+    press_on(&mut h, "Keep");
+    let sell = |h: &H| {
+        let buttons = view(h).sheet.buttons;
+        there(
+            buttons
+                .into_iter()
+                .find(|b| b.button.label.starts_with("Sell")),
+        )
+    };
+    assert!(!sell(&h).button.enabled);
+    press_on(&mut h, "Stop keeping");
+    press_on(&mut h, "Sell");
+    assert_eq!(view(&h).homes[0].animals.len(), before, "asked first");
+    assert!(sell(&h).danger);
+    press_on(&mut h, "Back");
+    press_on(&mut h, "Sell");
+    press_on(&mut h, "Sell");
+    assert_eq!(view(&h).homes[0].animals.len(), before - 1);
+}
+
+#[test]
+fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
+    let mut h = ranch(cheats::RANCH);
+    let den = view(&h).homes.into_iter().find(|p| p.title == "Den");
+    let den = there(den);
+    let list = usize::try_from(den.hit - item::PEN).unwrap();
+    for _ in 0..list {
+        click_hit(&mut h, widget::SCROLL, 4);
+    }
+    press(&mut h, den.first);
+    press_on(&mut h, "Take along");
+    let name = view(&h).sheet.title;
+    open(&mut h, "combat");
+    let beside = match &shell(&h).view().page {
+        PageView::Combat(view) => view.you.beside.clone(),
+        other => panic!("no fight: {other:?}"),
+    };
+    assert_eq!(there(beside).name, name);
+    click_hit(&mut h, widget::BUTTON, game::pages::combat::BESIDE);
+    assert_eq!(view(&h).sheet.title, name);
+}

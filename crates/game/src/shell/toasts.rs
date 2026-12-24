@@ -23,6 +23,7 @@ use std::collections::{BTreeSet, VecDeque};
 use rules::away::AwayReport;
 use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
+use rules::farm::FarmEvent;
 use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
@@ -37,6 +38,9 @@ use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
 use crate::pages::hunt;
 use crate::pages::picks::band_name;
+use crate::pages::plots;
+use crate::pages::ranch;
+use crate::pages::refusal_text;
 use crate::pages::upgrade::stuff;
 use crate::pages::{
     action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
@@ -158,6 +162,8 @@ pub enum Part {
     Gone(String),
     /// A command was refused: why, in words.
     Refused(String),
+    /// Crops are ripe: their names, each once.
+    Ripe(Vec<String>),
     /// Time away was caught up: its steps, and what ran.
     Away(u64, Option<String>),
     /// Something to know of the save or the clock, in words, and whether it
@@ -187,6 +193,7 @@ impl Part {
             | Part::Lucky => "spark",
             Part::Map(_) | Part::Step(..) => "page.wayfaring",
             Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
+            Part::Ripe(_) => "page.farming",
             Part::Away(..) => "meter.rested",
             Part::Stopped(_)
             | Part::MealOver(_)
@@ -216,7 +223,9 @@ impl Part {
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
-            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
+            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Ripe(_) => {
+                ToastKind::Got
+            }
             Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) | Part::Opened(_) => {
                 ToastKind::Level
             }
@@ -297,7 +306,9 @@ impl Part {
             (Part::Got { item, .. }, Part::Got { item: i, .. })
             | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
-            (Part::Coins(_), Part::Coins(_)) | (Part::Opened(_), Part::Opened(_)) => true,
+            (Part::Coins(_), Part::Coins(_))
+            | (Part::Opened(_), Part::Opened(_))
+            | (Part::Ripe(_), Part::Ripe(_)) => true,
             (Part::Failed(a, _), Part::Failed(b, _))
             | (Part::Told(a, _), Part::Told(b, _))
             | (Part::Restored(a, _), Part::Restored(b, _))
@@ -355,6 +366,14 @@ impl Part {
                 (*to, *clean) = (*now, *c);
             }
             (Part::Restored(_, ql), Part::Restored(_, now)) => *ql = *now,
+            (Part::Ripe(all), Part::Ripe(more)) => {
+                all.extend(
+                    more.iter()
+                        .filter(|m| !all.contains(m))
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                );
+            }
             _ => {}
         }
         true
@@ -432,6 +451,7 @@ impl Tally {
             | Part::OutOfCure(_)
             | Part::Gone(_)
             | Part::Refused(_)
+            | Part::Ripe(_)
             | Part::Built(_)
             | Part::Waits(_)
             | Part::Out(..)
@@ -937,6 +957,10 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         Event::Project(ProjectEvent::Built { project, .. }) => {
             content.projects.get(*project).icon.clone()
         }
+        Event::Farm(FarmEvent::Ripe { crop, .. }) => {
+            let item = content.crops.get(*crop).item;
+            Some(content.items.get(item).icon.clone())
+        }
         Event::Combat(CombatEvent::NoArrows { .. }) => Some("page.archery".to_owned()),
         _ => None,
     }
@@ -956,13 +980,11 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
         .iter()
         .any(|e| matches!(e, Event::Project(ProjectEvent::Built { .. })));
     // The rare one's own line says that it came in.
-    let rare: Vec<_> = events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Rarity { instance, .. } => Some(*instance),
-            _ => None,
-        })
-        .collect();
+    let rare = events.iter().filter_map(|e| match e {
+        Event::Rarity { instance, .. } => Some(*instance),
+        _ => None,
+    });
+    let rare: Vec<_> = rare.collect();
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
@@ -1030,6 +1052,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
             Event::Project(news) => homestead(news, sim, text),
+            Event::Farm(news) => ripe(news, sim, text),
             _ => of_luck(event, sim, text),
         };
         let icon = event_icon(event, content);
@@ -1045,7 +1068,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             let icon = icon.unwrap_or_else(own);
             (part, icon)
         }));
-        let news = hunt::news(event, sim, text);
+        let news = hunt::news(event, sim, text).or_else(|| ranch::news(event, sim, text));
         parts.extend(news.map(|(words, icon)| (Part::Hunt(words), icon)));
         if explained {
             parts.push((Part::Lucky, Part::Lucky.icon().to_owned()));
@@ -1141,7 +1164,8 @@ fn opened_by(sim: &Sim, skill: SkillId, level: u8, text: &Text<'_>) -> Vec<Strin
     let from = Pts(to.0.saturating_sub(1));
     let new = opened(sim, |s| (s == skill).then_some((from, to)));
     let name = |&a: &_| action_name(sim.content.actions.get(a), text);
-    new.iter().map(name).collect()
+    let crops = plots::opened(sim, |s| (s == skill).then_some((from, to)), text);
+    new.iter().map(name).chain(crops).collect()
 }
 
 /// The icon of why something was refused: of what it lacks, else of where it
@@ -1191,6 +1215,16 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
         }
         VeinEvent::Taken { .. } | VeinEvent::Dry { .. } => return None,
     })
+}
+
+/// The news of the farm that a toast shows: a crop ripe that no work under way
+/// sees to.
+fn ripe(news: &FarmEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    let FarmEvent::Ripe { plot, crop } = *news else {
+        return None;
+    };
+    let name = || item_name(&sim.content, sim.content.crops.get(crop).item, text);
+    (!plots::seen_to(sim, plot)).then(|| Part::Ripe(vec![name()]))
 }
 
 /// The news of a station that a toast shows: what a load made shows as any
@@ -1368,7 +1402,7 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
         Refusal::Busy => text.get("refused.busy"),
         Refusal::NotYet => text.get("refused.not_yet"),
         Refusal::Rule(key) => text.get(key),
-        Refusal::NoAnimal(_) => crate::pages::refusal_text(sim, refusal, text),
+        Refusal::NoAnimal(_) => refusal_text(sim, refusal, text),
     }
 }
 
@@ -1471,6 +1505,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             };
             ctx.text_with(key, &[("item", item), ("ql", &fmt.ql(*ql))])
         }
+        Part::Ripe(crops) => ctx.text_with("toast.ripe", &[("crops", &crops.join(", "))]),
         Part::Restored(item, ql) => {
             ctx.text_with("toast.restored", &[("item", item), ("ql", &fmt.ql(*ql))])
         }

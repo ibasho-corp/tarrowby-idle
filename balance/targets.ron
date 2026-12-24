@@ -48,6 +48,21 @@
         (persona: "pottery", mark: "skill.pottery.30", from: "2.5h", to: "10h"),
         (persona: "pottery", mark: "skill.pottery.50", from: "10h", to: "40h"),
         (persona: "pottery", mark: "skill.pottery.70", from: "27h", to: "110h"),
+        // Farming (ticket 0350): a farmer who also works the fields, and one who
+        // only does the rounds beside other work. The page waits for Foraging 6,
+        // so the first ten levels end a quarter of an hour later than others'.
+        (persona: "farming", mark: "skill.farming.10", from: "15m", to: "75m"),
+        (persona: "farming", mark: "skill.farming.20", from: "1h", to: "4h"),
+        (persona: "farming", mark: "skill.farming.30", from: "2.5h", to: "10h"),
+        (persona: "farming", mark: "skill.farming.50", from: "10h", to: "40h"),
+        (persona: "farming", mark: "skill.farming.70", from: "27h", to: "110h"),
+        (persona: "casual", mark: "harvest.onion", to: "2d"),
+        (persona: "casual", mark: "skill.farming.20", to: "7d"),
+        (persona: "ranching", mark: "skill.ranching.10", from: "15m", to: "1h"),
+        (persona: "ranching", mark: "skill.ranching.20", from: "1h", to: "4h"),
+        (persona: "ranching", mark: "skill.ranching.30", from: "2.5h", to: "10h"),
+        (persona: "ranching", mark: "skill.ranching.50", from: "10h", to: "40h"),
+        (persona: "ranching", mark: "skill.ranching.70", from: "27h", to: "110h"),
         // The homestead (ticket 0339).
         (persona: "casual", mark: "built.kiln_1", to: "1d"),
         (persona: "casual", mark: "burnt", to: "1d"),

@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**78 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new ([`skills.md`](skills.md) §5.1).
+**75 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming.
 
 ## 1. Rules this roster follows
 
@@ -55,8 +55,8 @@ Our own group labels and order. A page appears once any skill it hosts has an un
 | Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
 | Kitchen | **Cooking** | slice | Cooking, Hot food cooking, Baking, Beverages, Dairy, Milling | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill (Milling) |
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
-| Husbandry | **Farming** | p2 | Farming, Gardening | Field plots on real-time growth; sow, tend, harvest; Garden tab for bushes, trellises, flowers. Tabs: Fields / Garden (Gardening) |
-| Husbandry | **Ranch** | p2 | Livestock, Milking, Taming | Pens of animal instances: groom, feed, breed for traits, shear, milk; tame wild beasts. Tabs: Pens / Breeding / Milking / Taming |
+| Husbandry | **Farming** | p2 | Farming | Field plots on real-time growth; sow, tend, harvest; Garden tab for herbs, bushes and climbers. Tabs: Fields / Garden ([`farming.md`](farming.md)) |
+| Husbandry | **Ranch** | p2 | Ranching | Pens of animals: feed, breed for traits, shear, milk; tame wild beasts ([`ranch.md`](ranch.md)). Tabs: Pens / Herd / Milking / Taming |
 | Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
 | Combat | **Gear** | next | none | The character with its slots: what is worn and held, what is owned for each, what it all comes to. Shown once something for the body, the neck or a finger is owned (`smithing.md` §6) |
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
@@ -96,15 +96,15 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
-### 4.3 Homestead (early-access core): 33 skills
+### 4.3 Homestead (early-access core): 31 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Joinery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Milling, Butchering, Farming, Gardening, Livestock, Milking, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Joinery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Milling, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
-### 4.4 Breadth: 23 skills
+### 4.4 Breadth: 22 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Taming, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
-Phase totals: slice 19, next 3, p2 33, p3 23. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
+Phase totals: slice 19, next 3, p2 31, p3 22. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
 ## 5. Full roster
 
@@ -174,11 +174,8 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `farming` | Farming | - | gathering | farming | Endurance, Attunement | p2 | Cultivate a plot (rake); Sow wheat; Sow barley; Sow potatoes; Sow cabbage; Sow hemp / cotton / reed; Tend a field; Harvest with scythe. *Note: Real-time growth stages; tending adds QL and yield; rot if left too long [verify]* |
-| `gardening` | Gardening | Farming | gathering | farming | Attunement, Finesse | p2 | Plant a rose bush; Plant a lavender bush; Plant a grape trellis; Plant a hops trellis; Plant flowers in a flowerpot; Pick rose petals; Harvest grapes |
-| `livestock` | Livestock | - | gathering | ranch | Attunement, Endurance | p2 | Groom a horse (grooming brush); Groom a cow; Shear a sheep (wool); Breed two horses; Feed the herd; Collect eggs; Inspect an animal's traits. |
-| `milking` | Milking | Livestock | gathering | ranch | Quickness, Attunement | p2 | Milk a cow; Milk a sheep; Milk a bison |
-| `taming` | Taming | Livestock | gathering | ranch | Attunement, Resolve | p3 | Tame a wild dog; Tame a black wolf; Tame a brown bear; Tame a mountain lion; Tame a crocodile; Lead a tamed beast to a pen. *Note: Tamed beasts fight alongside in Combat* |
+| `farming` | Farming | - | gathering | farming | Endurance, Attunement | p2 | Work the fields: tend, harvest, sow and better the soil; Tend the garden. Both by one button ([`farming.md`](farming.md)). |
+| `ranching` | Ranching | - | gathering | ranch | Attunement, Endurance | p2 | Cut hay; Gather eggs; Shear the sheep; Milk a cow; Groom the horses; Follow the pigs; Tame a black wolf; Catch a wild horse. *Note: a tamed beast fights beside you in Combat* |
 
 ### Combat
 

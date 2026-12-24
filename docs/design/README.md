@@ -48,6 +48,8 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | 0212, 0215 + to file (00xx) | Food only adds, the four food values (0212) and finding recipes (0215) **decided**; the numbers proposed |
 | The smiths' trades: metals, weapons, armour in slots, jewelry, locks and strongboxes | [`smithing.md`](smithing.md) | 0320 to 0324 | Proposed, Nick to confirm |
 | Wood: twelve woods, the grove, furniture, projects and boats, bows and hunting | [`wood.md`](wood.md) | 0325, 0326, 0328, 0329 | Built with the agent's defaults 2026-12-23; Nick to confirm |
+| Farming: fields, the garden, seed, soil, the rounds | [`farming.md`](farming.md) | 0350, 0351 | Built with the agent's defaults 2026-12-23; Nick to confirm |
+| The ranch: pens, breeding, the rounds, taming, a beast beside you | [`ranch.md`](ranch.md) | 0355, 0356 | Built with the agent's defaults 2026-12-23; Nick to confirm |
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |
 | The screen: the shell, each page, the look (earthy sidebar, parchment panels), how it differs from Melvor | [`ui.md`](ui.md) | 0003 (D02), 0008 (D07), 0010 + to file | Proposed, Nick to confirm; §5 Controls (mouse only) **decided** 2026-12-20 (0010) |
 | The look: materials, palette, letters, light, motion, the kit | [`look.md`](look.md) | 0504 | Proposed, Nick to confirm |

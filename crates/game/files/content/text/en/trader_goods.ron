@@ -22,6 +22,8 @@
     "item.animal_fat.about": "For lard, and for upgrading tools and gear.",
     "item.boar_meat": "Boar meat",
     "item.boar_meat.about": "Makes bacon, roasts and pies.",
-    "item.wild_egg": "Wild egg",
+    "item.wool": "Wool",
+    "item.wool.about": "From sheep and bison. Spin it into thread.",
+    "item.wild_egg": "Egg",
     "item.wild_egg.about": "Used in cooking and baking.",
 })

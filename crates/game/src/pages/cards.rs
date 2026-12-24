@@ -9,6 +9,7 @@
 //! a tab shows it (ADR-0011: the pointer only). The shell scrolls the grid
 //! ([`crate::shell::scroll`]).
 
+use rules::content::kinds::action::ActionDef;
 use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::settings::SettingCmd;
@@ -62,6 +63,9 @@ pub struct CardView {
     pub new: bool,
     /// What it gives, in a sentence.
     pub about: String,
+    /// How far the taming it is has come, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
 }
 
 /// A gathering page's body.
@@ -90,6 +94,18 @@ pub struct CardsView {
 
 /// The `BUTTON` item of a page of cards: the bow's switch.
 pub const BOW: u32 = 0;
+/// What `def` is for, in a sentence: its own words, or those of what it gives.
+// check-text: not a data name, text keys
+fn about(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> String {
+    let own = || text.find(&format!("action.{}.about", def.id));
+    let gives = || {
+        def.gives(&sim.content).next().map_or_default(|item| {
+            let item = &sim.content.items.get(item).id;
+            text.get(&format!("item.{item}.about"))
+        })
+    };
+    own().unwrap_or_else(gives)
+}
 
 /// The card of action `id` in `sim`'s world, or none for an action that
 /// can't be planned yet.
@@ -123,10 +139,8 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         plan: plan_view,
         progress: run.map(|(_, p)| p),
         active: run.is_some(),
-        about: def.gives(&sim.content).next().map_or_default(|item| {
-            let item = &sim.content.items.get(item).id;
-            text.get(&format!("item.{item}.about"))
-        }),
+        about: about(sim, def, text),
+        trust: super::ranch::trust(sim, def, text),
     })
 }
 

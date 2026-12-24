@@ -8,9 +8,10 @@ use rules::content::kinds::action::{ActionKind, Input};
 use rules::event::StopReason;
 use rules::grove::GroveCmd;
 use rules::kitchen::{self, KitchenCmd, Vessel};
+use rules::ranch::RanchCmd;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
-use rules::units::{Pts, Ql};
+use rules::units::{Coins, Pts, Ql};
 use rules::{ActionId, AreaId, Command, Event, InstanceId, ItemId, Sim, VecSink, work};
 use shuyi::core::{SimRng, TurnRules};
 
@@ -28,14 +29,44 @@ fn world(level: u32, seed: u64) -> Sim {
             sim.world.grant(&content, item, 1, Ql(300_000));
         }
     }
+    ranch(&mut sim);
     sim
 }
 
+/// The pens `sim` can build, a kind of animal in each, stores half full.
+fn ranch(sim: &mut Sim) {
+    let content = sim.content.clone();
+    let kinds: Vec<_> = content.species.iter().filter(|(_, s)| s.sold).collect();
+    sim.world.coins = Coins(100_000_000);
+    let mut run = |cmd| sim.apply(&Command::Ranch(cmd)).is_ok();
+    for (pen, (species, _)) in (0u8..).zip(kinds) {
+        run(RanchCmd::BuildPen);
+        for female in [true, false, true] {
+            run(RanchCmd::Buy {
+                pen,
+                species,
+                female,
+            });
+        }
+    }
+    // A beast goes along to the fights.
+    let beasts = content.species.iter().filter(|(_, s)| s.beast.is_some());
+    for (species, def) in beasts.take(1) {
+        sim.world.ranch.trust.insert(species, def.trust);
+    }
+    let steps = 6 * 216_000;
+    let _ = sim.apply_to(&Command::Advance { steps }, &mut VecSink::default());
+    let mut animals = sim.world.ranch.animals.iter();
+    let beast = animals.rfind(|(_, a)| a.home == rules::ranch::DEN);
+    let animal = beast.map(|(id, _)| *id);
+    let along = Command::Ranch(RanchCmd::Beside { animal });
+    let _ = sim.apply_to(&along, &mut VecSink::default());
+}
+
 fn action(sim: &Sim, action: ActionId) -> Command {
-    let errand = matches!(
-        sim.content.actions.get(action).kind,
-        ActionKind::Build | ActionKind::Tend
-    );
+    let def = sim.content.actions.get(action);
+    let herd = def.herd.as_ref().is_some_and(|h| !h.rounds);
+    let errand = !herd && matches!(def.kind, ActionKind::Build | ActionKind::Tend);
     let until = if errand { Until::Due } else { Until::Forever };
     Command::Start {
         action,
@@ -57,7 +88,14 @@ fn play(sim: &mut Sim, rng: &mut SimRng) -> Option<Command> {
         content.actions.names.ids().filter(|a| f(*a)).collect()
     };
     let def = |a: ActionId| content.actions.get(a);
-    match rng.next_u32() % 11 {
+    match rng.next_u32() % 13 {
+        // The rounds of the pens; an animal goes while it is looked after.
+        11 => Some(action(sim, content.tuning.ranch.rounds?)),
+        12 => {
+            let all: Vec<_> = sim.world.ranch.animals.keys().copied().collect();
+            let animal = pick(rng, &all)?;
+            Some(Command::Ranch(RanchCmd::Sell { animal }))
+        }
         0 | 1 => {
             let all = of(&|a| sim.check(&action(sim, a)).is_ok());
             Some(action(sim, pick(rng, &all)?))

@@ -377,6 +377,8 @@ impl Motion {
             Motion::Twist => (72, bench::twist),
             Motion::Stir => (96, bench::stir),
             Motion::Shoot => (84, gather::shoot),
+            Motion::Milk => (72, gather::milk),
+            Motion::Stroke => (84, gather::stroke),
         }
     }
 
@@ -395,6 +397,8 @@ impl Motion {
                 | Motion::Trap
                 | Motion::Scoop
                 | Motion::Shoot
+                | Motion::Milk
+                | Motion::Stroke
         )
     }
 

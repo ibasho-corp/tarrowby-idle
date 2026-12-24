@@ -88,10 +88,10 @@ pub enum PageView {
     Shop(ShopView),
     /// Projects and stations.
     Homestead(HomesteadView),
-    /// Farm plots.
-    Plots(PlotsView),
-    /// Animal pens.
-    Pens(PensView),
+    /// Farm plots, boxed as the combat page is.
+    Plots(Box<PlotsView>),
+    /// Animal pens (ticket 0355), boxed as the combat page is.
+    Pens(Box<PensView>),
     /// A deity's shrine.
     Shrine(ShrineView),
     /// Meditation paths.
@@ -171,16 +171,14 @@ pub use crate::pages::grove::GroveView;
 pub use crate::pages::homestead::HomesteadView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::loads::LoadsView;
+pub use crate::pages::plots::PlotsView;
+pub use crate::pages::ranch::PensView;
 pub use crate::pages::treasure::TreasureView;
 pub use crate::pages::upgrade::UpgradeView;
 pub use crate::pages::workbench::WorkbenchView;
 pub use work::Motion;
 
 empty_views! {
-    /// The plots' body.
-    PlotsView;
-    /// The pens' body.
-    PensView;
     /// The shrine's body.
     ShrineView;
     /// The meditation page's body.
@@ -341,6 +339,7 @@ impl ShellView {
                 | PageView::Shop(_)
                 | PageView::Kitchen(_)
                 | PageView::Gear(_)
+                | PageView::Pens(_)
         )
     }
 }

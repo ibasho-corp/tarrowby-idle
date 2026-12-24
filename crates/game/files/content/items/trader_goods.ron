@@ -11,5 +11,6 @@
     (id: "cinnamon", stack: true, tags: [], weight: "300g", value: "18c", icon: "item.cinnamon"),
     (id: "sugar", stack: true, tags: [], weight: "300g", value: "22c", icon: "item.sugar"),
     (id: "lemon", stack: true, tags: [], weight: "300g", value: "26c", icon: "item.lemon"),
+    (id: "wool", stack: true, tags: ["wool", "fibre"], weight: "300g", value: "8c", icon: "item.wool"),
     (id: "wild_egg", stack: true, tags: ["wild_egg"], weight: "120g", value: "6c", icon: "item.wild_egg"),
 ])

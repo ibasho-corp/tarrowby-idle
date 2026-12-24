@@ -25,6 +25,8 @@ pub mod loads;
 pub mod modal;
 pub mod pause;
 pub mod picks;
+pub mod plots;
+pub mod ranch;
 pub mod scroll;
 pub mod settings;
 pub mod sheet;

@@ -31,6 +31,8 @@ pub mod hunt;
 pub mod kitchen;
 pub mod loads;
 pub mod picks;
+pub mod plots;
+pub mod ranch;
 pub mod rares;
 pub mod search;
 pub mod settings;
@@ -84,10 +86,10 @@ pub fn has_use(content: &Content, item: ItemId) -> bool {
     if steps.any(|step| step.uses == ImproveStep::Tool(tool.kind)) {
         return true;
     }
-    content.actions.iter().any(|(_, action)| {
-        let kind = action.tool.as_ref().map(|t| t.kind);
-        kind == Some(tool.kind) && !LATER.contains(&action.kind)
-    })
+    content
+        .actions
+        .iter()
+        .any(|(id, action)| works_with(content, id, tool.kind) && !LATER.contains(&action.kind))
 }
 
 /// An action's familiarity: its level and the completions behind it.
@@ -374,9 +376,18 @@ pub fn skill_shown(sim: &Sim, ui: &UiState) -> Option<rules::SkillId> {
 /// ripe, a load burnt with no room): its row of the sidebar has a mark. A
 /// page's system adds its own answer here, by the page's id.
 pub fn ready(sim: &Sim, page: &PageDef) -> bool {
+    // check-text: not player text, a page's id
+    if page.id == "ranch" && ranch::waits(sim) {
+        return true;
+    }
     // Caskets to open.
     // check-text: not player text, a page's id
     if page.id == "digging" && !sim.world.veins.caskets.held.is_empty() {
+        return true;
+    }
+    // Crops to harvest.
+    // check-text: not player text, a page's id
+    if page.id == "farming" && plots::ripe(sim) > 0 {
         return true;
     }
     // A tree in the grove.
@@ -391,6 +402,19 @@ pub fn ready(sim: &Sim, page: &PageDef) -> bool {
         let skill = sim.content.actions.get(load.action).skill;
         load.done && page.hosts.contains(&skill)
     })
+}
+
+/// Whether `action` is done with a tool of `kind`: its own, or for the
+/// farm's work one some crop is harvested with.
+pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
+    use rules::farm::{in_garden, plans};
+    let crops = || {
+        let garden = in_garden(content, action);
+        let mut crops = content.crops.iter();
+        crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
+    };
+    let own = content.actions.get(action).tool.as_ref();
+    own.is_some_and(|t| t.kind == kind) || (plans(content, action) && crops())
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.
@@ -489,9 +513,35 @@ pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
     };
     work(true)
         .or_else(grown)
+        .or_else(|| sown(sim, items, true))
         .or_else(sold)
         .or_else(dropped)
         .or_else(later)
+        .or_else(|| sown(sim, items, false))
+}
+
+/// The tab of the farm's page where one of `items` is grown: a crop the
+/// character can sow if so `open`, else any while the page shows.
+fn sown(sim: &Sim, items: &[ItemId], open: bool) -> Option<Place> {
+    use rules::farm::{grown, work_of};
+    let content = &*sim.content;
+    let mut crops = content.crops.iter();
+    let (_, crop) = crops.find(|(id, c)| {
+        items.contains(&c.item) && (!open || grown(content, &sim.world, *id).is_ok())
+    })?;
+    let action = work_of(content, crop.garden)?;
+    if open && !sim.unlocked(action) {
+        return None;
+    }
+    let def = content.actions.get(action);
+    let page = content.pages.get(content.skills.get(def.skill).page?);
+    let tabs = tabs(sim, page);
+    let tab = tabs.iter().position(|(_, all)| all.contains(&action))?;
+    sidebar::visible(sim, page).then(|| Place {
+        page: page.id.clone(),
+        tab: u8::try_from(tab).unwrap_or(0),
+        action: def.id.clone(),
+    })
 }
 
 /// Where what runs is done: its page, its tab and its action, or the fights'
@@ -803,6 +853,9 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
         Refusal::Rule(rules::projects::REFUSED_ROOMS_FULL) => text.get("pages.station_full"),
         Refusal::Rule(projects::REFUSED_BUILT) => text.get("pages.built"),
         Refusal::Rule(work::REFUSED_NOTHING_DUE) => text.get("pages.nothing_due"),
+        Refusal::NoAnimal(action) => {
+            text.get(&format!("needs.{}", content.actions.get(*action).id))
+        }
         _ => text.get("pages.cannot"),
     }
 }

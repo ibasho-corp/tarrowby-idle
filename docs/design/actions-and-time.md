@@ -192,7 +192,7 @@ These run alongside the main action, live and away:
 
 | Track | Clock |
 |---|---|
-| Farm plots | growth stages over hours; tending raises QL and yield; a ripe crop waits for you (Wurm's rot is off by default, see `open-questions.md`) |
+| Farm plots | a crop ripens by the time alone, live or away, and waits; so does the tending it could have had ([`farming.md`](farming.md)) |
 | Ranch | animal care needs, pregnancies, eggs and milk |
 | Fires | burn only while you work at them ([`stations.md`](stations.md) §3) |
 | Kilns and charcoal piles | go on for 1 to 10 hours, then load themselves again ([`stations.md`](stations.md) §4) |
