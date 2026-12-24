@@ -1,0 +1,210 @@
+//! What came out rare, shown one at a time (ticket 0414,
+//! `docs/design/ui.md` §4). A Rare one is a card over the page's head
+//! ([`FindView`], painted by [`crate::skin::glyph::find`]); a Masterwork or a
+//! Fabled one is a modal ([`ModalOpen::Find`]). They wait in line, and while a
+//! modal is open; the world runs on.
+//!
+//! A card stays until it is clicked, or [`STAYS`] after the mouse next moves:
+//! who comes back to the screen has time to read it.
+
+use std::collections::VecDeque;
+
+use rules::away::AwayReport;
+use rules::event::Event;
+use rules::ids::ItemId;
+use rules::rarity::{How, pass};
+use rules::state::Rarity;
+use rules::{Holding, Sim};
+
+use super::intent::{Intent, ModalOpen};
+use super::state::UiState;
+use super::toasts::{rarity_key, tier_of};
+use crate::fmt::Fmt;
+use crate::pages::rares;
+use crate::text::Text;
+use crate::view::overlay::{FindView, ToastKind};
+use crate::view::{ButtonView, IconRef};
+
+/// How long a card stays once the mouse has moved, in ticks: 20 seconds.
+pub const STAYS: u32 = 20 * 60;
+
+/// The items of the card's hits (`widget::FIND`).
+pub mod hit {
+    /// Shows it in the bank.
+    pub const SEE: u32 = 0;
+    /// Shows the recipes it goes in.
+    pub const USE: u32 = 1;
+    /// The card itself: a click closes it.
+    pub const CARD: u32 = 2;
+    /// The rare things a recipe can take, from here on (`pages::rares`).
+    pub const PICK: u32 = 10;
+}
+
+/// The text key of what a click on `item` of the card does, or on a rare thing
+/// a recipe can take.
+// check-text: not player text, text keys
+pub const fn hint(item: u32) -> &'static str {
+    match item {
+        hit::SEE => "hint.find_see",
+        hit::USE => "hint.find_use",
+        hit::CARD => "hint.toast",
+        _ => "hint.rare",
+    }
+}
+
+/// Something found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// Its rarity.
+    pub tier: Rarity,
+    /// The item.
+    pub item: ItemId,
+    /// Where it is.
+    pub holding: Holding,
+}
+
+/// What was found and not looked at yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Finds {
+    /// The finds, in the order they are shown.
+    pub waiting: VecDeque<Found>,
+    /// The ticks the card shown has left, once the mouse has moved.
+    pub left: Option<u32>,
+}
+
+impl Finds {
+    /// Adds the finds of `events`; Rare ones not while `off` has them.
+    pub fn events(&mut self, events: &[Event], sim: &Sim, quiet: bool) {
+        for event in events {
+            let Event::Rarity {
+                tier,
+                item,
+                instance,
+                how: How::Luck | How::Passed,
+            } = *event
+            else {
+                continue;
+            };
+            if quiet && tier == Rarity::Rare {
+                continue;
+            }
+            let stack = || {
+                let mut stacks = sim.world.bank.stacks_of(item);
+                stacks.find(|(key, _)| key.rarity == tier)
+            };
+            let holding = instance.map(Holding::Instance);
+            let holding = holding.or_else(|| stack().map(|(key, _)| Holding::Stack(key)));
+            self.waiting.extend(holding.map(|holding| Found {
+                tier,
+                item,
+                holding,
+            }));
+        }
+    }
+
+    /// Adds the finds of `report`, of a time away too short to be shown whole.
+    pub fn away(&mut self, report: &AwayReport, sim: &Sim, quiet: bool) {
+        let events = report.finds.iter().map(|find| Event::Rarity {
+            tier: find.tier,
+            item: find.item,
+            instance: find.instance,
+            how: How::Luck,
+        });
+        self.events(&events.collect::<Vec<_>>(), sim, quiet);
+    }
+
+    /// Forgets the first.
+    pub fn next(&mut self) {
+        self.waiting.pop_front();
+        self.left = None;
+    }
+
+    /// Passes `ticks`, the mouse having `moved` or not: the card's time runs.
+    pub fn tick(&mut self, ticks: u32, moved: bool) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        if moved && self.left.is_none() {
+            self.left = Some(STAYS);
+        }
+        if let Some(left) = &mut self.left {
+            *left = left.saturating_sub(ticks);
+            if *left == 0 {
+                self.next();
+            }
+        }
+    }
+}
+
+/// Opens the first of `ui`'s finds as a modal if it is better than Rare and
+/// nothing else is open. One that is gone since is forgotten.
+pub fn settle(ui: &mut UiState, sim: &Sim) {
+    while let Some(found) = ui.finds.waiting.front().copied() {
+        let bank = &sim.world.bank;
+        if pass::item_of(bank, found.holding) != Some(found.item)
+            || matches!(found.holding, Holding::Stack(key) if bank.count(key) == 0)
+        {
+            ui.finds.next();
+            continue;
+        }
+        if found.tier > Rarity::Rare && ui.modal.is_none() {
+            ui.finds.next();
+            ui.open(ModalOpen::Find(found));
+        }
+        return;
+    }
+}
+
+/// The card of the first find, if one is to be shown.
+pub fn card(ui: &UiState, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<FindView> {
+    let found = ui.finds.waiting.front()?;
+    let shows = ui.modal.is_none() && sim.world.away.is_none();
+    (shows && found.tier == Rarity::Rare).then(|| view(found, sim, text, fmt))
+}
+
+/// The name of `item` with its tier: "Rare birch log".
+pub fn name(sim: &Sim, item: ItemId, tier: Rarity, text: &Text<'_>) -> String {
+    let own = crate::pages::item_name(&sim.content, item, text).to_lowercase();
+    let tier = text.get(rarity_key(tier_of(tier)));
+    text.ctx()
+        .text_with("find.name", &[("tier", &tier), ("item", &own)])
+}
+
+/// What is said of `found`.
+pub fn view(found: &Found, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FindView {
+    let content = &sim.content;
+    let button = |key: &str, lit: bool| ButtonView {
+        label: text.get(key),
+        enabled: true,
+        lit,
+    };
+    let mut buttons = vec![button("find.see", false)];
+    if !rares::recipes(sim, found.holding).is_empty() {
+        buttons.push(button("find.use", false));
+    }
+    FindView {
+        icon: IconRef::new(content.items.get(found.item).icon.clone()),
+        rarity: tier_of(found.tier),
+        name: name(sim, found.item, found.tier, text),
+        line: rares::does(content, found.item, found.tier, text, fmt).unwrap_or_default(),
+        buttons,
+    }
+}
+
+/// What a click on the card's `item` asks; the card goes.
+pub fn click(ui: &mut UiState, item: u32) -> Vec<Intent> {
+    let Some(found) = ui.finds.waiting.front().copied() else {
+        return Vec::new();
+    };
+    ui.finds.next();
+    match item {
+        hit::SEE => vec![Intent::See(found.holding)],
+        hit::USE => vec![Intent::Modal(ModalOpen::Uses(found.holding))],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `ui` has cards of Rare finds turned off.
+pub fn quiet(ui: &UiState) -> bool {
+    ui.toasts.off.contains(&ToastKind::Rare)
+}

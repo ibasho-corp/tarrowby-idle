@@ -999,7 +999,10 @@ Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`
 one whose units, taken as the action picks, are of the highest QL (the lowest with the worst first;
 then lowest `ItemId`). An input that doesn't stack (a tool's head) takes instances in the same order,
 then the lowest `InstanceId`: never one that is locked, worn, worked on or
-the tool in hand; a failure uses up the last of them first. A full bank stops gathering with `Stopped { BankFull }`.
+the tool in hand; a failure uses up the last of them first. Of what gathering brings (`ActionDef::passes_by`: a
+`Gather` but ore, and work that only finds), as of a kill's drops, what has no room is `LeftBehind`
+(`AwayReport.left_behind`) and the rest comes in; it stops with `Stopped { BankFull }` when nothing it
+gives could fit, and its estimate counts only what could. A craft and a corpse need room for all.
 
 ### 10.2 Modifiers (`mods.rs`)
 

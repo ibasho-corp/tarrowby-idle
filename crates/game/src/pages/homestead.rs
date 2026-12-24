@@ -150,6 +150,8 @@ pub struct NeedView {
     pub count: String,
     /// Whether that is too few.
     pub short: bool,
+    /// The same with the page it is had on, for a line with the room.
+    pub from: String,
     /// Where it is had, when it is short.
     pub source: Option<Place>,
 }
@@ -692,12 +694,19 @@ fn needs(sim: &Sim, project: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedV
         };
         let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
         let words = [("held", &count(held) as _), ("n", &count(n) as _)];
+        let place = (held < n).then(|| source(sim, &items)).flatten();
+        let from = place.as_ref().map(|place| {
+            let page = text.get(&format!("page.{}", place.page));
+            let words = [words[0], words[1], ("page", &page as _)];
+            text.ctx().text_with("home.held_of_from", &words)
+        });
         NeedView {
+            from: from.unwrap_or_default(),
             icon: icon.map_or_default(|i| IconRef::new(content.items.get(i).icon.clone())),
             name,
             count: text.ctx().text_with("home.held_of", &words),
             short: held < n,
-            source: (held < n).then(|| source(sim, &items)).flatten(),
+            source: place,
         }
     };
     of.into_iter().map(need).collect()

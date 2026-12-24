@@ -58,4 +58,25 @@ any new page.
   with 32.
 - `cargo run -p tarrowby-idle --example worth` lists goods whose price is off for
   the time they take. It is a help for writing content, and no gate.
-- A world saved before keeps the bank slots it has.
+- A world saved by this version keeps the bank slots it has.
+
+### After the join: what the reviews found
+
+- **Rules.** With a full bank the rock goes on with an easier vein that has room,
+  and says once, live and in the away report, which ore had none. The grove plants
+  plain cuttings only. Loads take the logs and fuel the player chose, best first
+  where nothing is chosen. A version 1 save gets a new world's bank slots.
+- **Guide.** Upgrading opens at Blacksmithing 3 (it was 5), so the guide comes to
+  it in each of a dozen worlds within 20 minutes, half of them within 15. Its
+  last goal leaves the rock face running, which never runs out.
+- **Pages.** The time to the next level shows in a fight too (`combat/pace.rs`,
+  an average that leaves out arrows and corpses cut on the way). What lacks is had from
+  a fight before a page the menu doesn't have. Homestead marks what lacks as the
+  workbench does. Corpses have a tab of the pantry. A tool's skill with no tool
+  yet isn't listed.
+- **Content.** The loom and the spinning wheel are tools, and help at home. Oak
+  galls go into black dye. A test finds texts that say "Can be sold" of what
+  some work takes. The Woodland, the boats' places, the stream and the shooting
+  range have pictures of their own.
+- **Bots.** They leave on work that can't run out, and train for the station that
+  comes next.

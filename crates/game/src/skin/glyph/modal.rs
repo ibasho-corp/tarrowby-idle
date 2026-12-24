@@ -13,8 +13,8 @@ use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, target, widget};
-use crate::view::overlay::{AwayRow, AwayView, ModalBody, ModalView};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
+use crate::view::overlay::{AwayRow, AwayView, FindView, ModalBody, ModalView, UsesView};
 use crate::view::{ButtonView, ScrollView};
 
 /// How much the page under a modal keeps of its brightness.
@@ -52,7 +52,7 @@ pub fn paint(
     buf: &mut GlyphBuffer,
 ) {
     target(buf, under, widget::MODAL, hit::OUTSIDE);
-    let report = matches!(view.body, ModalBody::Away(_));
+    let report = matches!(view.body, ModalBody::Away(_) | ModalBody::Find(_));
     let boxed = if let ModalBody::Away(away) = &view.body {
         away_box(away, modal)
     } else {
@@ -105,6 +105,13 @@ pub fn paint(
             let large = large(away, modal);
             away_lists(skin, away, large, view.scroll, &list, look, buf);
         }
+        ModalBody::Find(find) => {
+            find_body(&mut kit, find, body, look);
+        }
+        ModalBody::Uses(uses) => {
+            kit.text(Face::Body, &uses.about, body.x, body.y - S2, Ink::Tan);
+            use_list(skin, uses, view.scroll, body, look, buf);
+        }
         ModalBody::Confirm(confirm) => {
             let mut y = body.y;
             for line in kit.lines(Face::Body, &confirm.question, body.w) {
@@ -139,6 +146,93 @@ pub fn paint(
     buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
 }
 
+/// The tray of something found.
+const FIND: i32 = 104;
+/// The most recipes a list of uses shows at once.
+const USES: usize = 7;
+
+/// How many of the recipes of `view` show at once in the box `modal` holds.
+pub fn use_rows(view: &UsesView, modal: &Region) -> usize {
+    let room = (modal.px().h - TITLE - FOOT - LINE - S3) / ROW;
+    let room = usize::try_from(room).unwrap_or(0);
+    view.rows.len().min(USES).min(room.max(1))
+}
+
+/// Something found, over `body`: large in its tray, its name and what it does.
+// check-text: not a data name, the view's words in the player's language
+fn find_body(kit: &mut Kit<'_>, find: &FindView, body: PxRect, look: &Look) {
+    let rim = Rim::of_rarity(find.rarity);
+    let tray = Rect::new(body.x + (body.w - FIND) / 4 * 2, body.y, FIND, FIND);
+    if find.rarity > 2 {
+        // A Fabled thing's light comes and goes.
+        let glow = 40 + motion::pulse(look.now(), 180, 110);
+        let glow = u8::try_from(glow).unwrap_or(u8::MAX);
+        kit.glow_in(tray.x + FIND / 2, tray.y + FIND / 2, FIND * 2, glow, body);
+    }
+    kit.item(&find.icon.id, false, tray, rim);
+    let mut y = tray.y + FIND + S2;
+    let name = kit.fitted(Face::Head, &find.name, body.w);
+    kit.text_center(Face::Head, &name, body, y, Ink::Script);
+    y += kit.line_height(Face::Head);
+    for line in kit.lines(Face::Body, &find.line, body.w) {
+        kit.text_center(Face::Body, &line, body, y, Ink::ScriptDim);
+        y += kit.line_height(Face::Body);
+    }
+}
+
+/// The recipes a rare thing goes in, in `body` from the row it is scrolled
+/// to: each a `MODAL` hit from [`hit::ROW`] on.
+// check-text: not a data name, the view's words in the player's language
+fn use_list(
+    skin: &dyn Skin,
+    view: &UsesView,
+    scroll: ScrollView,
+    body: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let (cw, ch) = buf.spec().cell_px();
+    let top = (body.y + LINE + ch - 1) / ch;
+    let tall = ((body.y + body.h) / ch - top).max(0);
+    let list = Region::new(Rect::new(body.x / cw, top, body.w / cw, tall), (cw, ch));
+    let at = super::scroll::paint(skin, Bar::Modal, scroll, &list, look, buf).px();
+    let mut kit = Kit::new(skin, look, buf);
+    let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
+    let mut y = at.y;
+    for (item, row) in rows.take(usize::from(scroll.shown)) {
+        let r = Rect::new(at.x, y, at.w, ROW - S1);
+        kit.tag(r, false);
+        let tray = Rect::new(r.x + S1, r.y + 2, TRAY, TRAY);
+        let spent = row.lacks.is_some();
+        kit.item(
+            &row.icon.id,
+            spent,
+            tray,
+            if spent { Rim::Empty } else { Rim::Common },
+        );
+        let x = tray.x + TRAY + GAP;
+        let right = r.x + r.w - S3;
+        let wide = kit.width(Face::Note, &row.note);
+        let mid = kit.middle(Face::Note, r);
+        kit.text_right(Face::Note, &row.note, right, mid, Ink::Ochre);
+        let room = right - wide - GAP - x;
+        let name = kit.fitted(Face::Body, &row.name, room);
+        let ink = if spent { Ink::Dim } else { Ink::Parchment };
+        match &row.lacks {
+            None => {
+                kit.text(Face::Body, &name, x, kit.middle(Face::Body, r), ink);
+            }
+            Some(why) => {
+                kit.text(Face::Body, &name, x, r.y + 1, ink);
+                let why = kit.fitted(Face::Note, why, room);
+                kit.text(Face::Note, &why, x, r.y + 21, Ink::Danger);
+            }
+        }
+        kit.buf.hit(r, widget::MODAL, item);
+        y += ROW;
+    }
+}
+
 /// The icon of a full bank.
 // check-text: not player text, an icon id
 const CHEST: &str = "page.bank";
@@ -155,6 +249,15 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
                 .copper
                 .map_or(0, |_| kit.line_height(Face::Name) + S2);
             i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body) + price
+        }
+        ModalBody::Find(find) => {
+            let lines = kit.lines(Face::Body, &find.line, w).len();
+            let lines = i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body);
+            FIND + S2 + kit.line_height(Face::Head) + lines
+        }
+        ModalBody::Uses(uses) => {
+            let rows = i32::try_from(uses.rows.len().min(USES)).unwrap_or(1);
+            LINE + S3 + rows * ROW
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),
         ModalBody::StorageFull(_) => PICTURE,
@@ -357,7 +460,7 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
         &row.icon.id,
         false,
         Rect::new(r.x, r.y, TRAY, TRAY),
-        Rim::Common,
+        Rim::of_rarity(row.rarity),
     );
     let right = r.x + r.w - S2;
     let much = kit.width(Face::Body, &row.note);

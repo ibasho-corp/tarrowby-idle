@@ -44,6 +44,10 @@
                 label: "Max offline progress",
                 value: "12h 00m",
             ),
+            (
+                label: "Lucky moment every",
+                value: "6h 00m",
+            ),
         ],
         figure: "you.hatchet",
         hands: [
@@ -55,6 +59,7 @@
                 ),
                 ql: "20.00",
                 band: 1,
+                rarity: 0,
             )),
         ],
         best_title: "Best skills",

@@ -188,6 +188,8 @@ pub struct WeaponView {
     pub ql: String,
     /// Its quality's band ([`ql_band`]).
     pub band: u8,
+    /// Its rarity: 0 common to 3 fabled.
+    pub rarity: u8,
 }
 
 /// The character's side of the panel.
@@ -580,11 +582,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 line.drop(*item, 1, *ql, now);
             }
             // They come between a kill's drops.
-            Event::Combat(
-                CombatEvent::NoRoom
-                | CombatEvent::BeastBeaten { .. }
-                | CombatEvent::BeastOpened { .. },
-            ) => {}
+            Event::Combat(CombatEvent::BeastBeaten { .. } | CombatEvent::BeastOpened { .. }) => {}
             Event::Medicine(MedicineEvent::Used { item, heals, .. }) => {
                 // One used out of a fight is no part of it.
                 if fight_of(&sim.world.activity).is_some() {
@@ -976,6 +974,7 @@ fn in_hand(
         icon: IconRef::new(item.icon.clone()),
         ql: fmt.ql(ql.0),
         band: ql_band(ql.0),
+        rarity: crate::shell::toasts::tier_of(instance.rarity),
     })
 }
 

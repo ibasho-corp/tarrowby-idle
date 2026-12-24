@@ -238,7 +238,8 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
     let side = 112;
     let tray = Rect::new(r.x + (r.w - side) / 2, r.y + 38, side, side);
     let icon = view.held.as_ref().map_or(&skill.icon, |held| &held.icon);
-    kit.item(&icon.id, false, tray, Rim::Common);
+    let rarity = view.held.as_ref().map_or(0, |held| held.rarity);
+    kit.item(&icon.id, false, tray, Rim::of_rarity(rarity));
     let mut y = tray.y + side + S1;
     let inside = Rect::new(r.x + PAD, 0, r.w - 2 * PAD, LINE);
     let name = kit.fitted(Face::Head, &skill.name, inside.w);

@@ -132,6 +132,9 @@ pub fn paint(
     if view.modal.is_none() {
         super::toasts::floaters(skin, &view.floaters, &layout.head, look, buf);
     }
+    if let Some(find) = &view.find {
+        super::find::paint(skin, find, &layout.head, look, buf);
+    }
     super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
     if let Some(aim) = view.guide.as_ref().and_then(|note| note.target) {
         super::hover::aim(skin, aim, look, buf);

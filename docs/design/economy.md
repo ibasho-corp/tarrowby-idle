@@ -81,7 +81,7 @@ the same hands, is worth about the same in every craft of a level, at quality
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
 | Strongboxes | 3 to 18 slots from the locksmith; only the best one owned counts (`smithing.md` §7) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
-| Full bank | gathering that would need a new slot stops with "Bank full"; adding to an existing stack never stops, nor does food |
+| Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
 Built: search, tabs by kind, lock, sell one or all, sell worse. Planned:
 sorting, tabs of the player's own, placeholders, filters by quality and
@@ -112,7 +112,9 @@ about 700 foods, and the bank opened with 32 slots then.
 - Food and ingredients are kept in the **pantry**, its own row under Bank. It
   has **no limit** and takes no bank slot, so food never stops work, a
   fight or a purchase for want of room. A walk or a cast that also finds things
-  the bank keeps (a branch, a minnow) still stops at the first one with no slot.
+  the bank keeps (a branch, a minnow) leaves behind the ones with no slot and goes
+  on. (Changed 2026-12-23: it used to stop at the first one. Work that stops by itself
+  while it could go on is the worst that can happen to an idle player: Nick, demo 15.)
 - Everything the bank does with an item works there: search, tabs (dishes,
   drinks, ingredients), sell, lock, Eat, Auto-eat.
 - Which of the two keeps an item is a fixed rule (the agent's), never a choice

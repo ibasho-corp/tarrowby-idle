@@ -26,6 +26,7 @@ use rules::event::{Event, StopReason};
 use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
+use rules::rarity::How;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
@@ -133,6 +134,17 @@ pub enum Part {
     Step(u32, u32),
     /// A rare find: its tier (1 rare, 2 supreme, 3 fantastic) and item.
     Rare(u8, String),
+    /// An upgrade's lucky step on a thing as rare already: its tier and item.
+    RareAgain(u8, String),
+    /// What came of rare material is ordinary: what it is.
+    Ordinary(String),
+    /// Work with rare material stopped before it worked: the material's tier
+    /// and name, and why.
+    RareLeft(u8, String, String),
+    /// A lucky moment came to nothing: in a fight, or at work.
+    LuckLost(bool),
+    /// What lucky moments are, told once.
+    Lucky,
     /// The work stopped by itself: why, in words.
     Stopped(String),
     /// A meal is over and nothing is next: what it was.
@@ -162,7 +174,14 @@ impl Part {
     pub fn icon(&self) -> &'static str {
         match self {
             Part::Coins(_) => "coins",
-            Part::Rare(..) | Part::Vein(..) | Part::Casket(..) => "spark",
+            Part::Rare(..)
+            | Part::Vein(..)
+            | Part::Casket(..)
+            | Part::RareAgain(..)
+            | Part::RareLeft(..)
+            | Part::Ordinary(_)
+            | Part::LuckLost(_)
+            | Part::Lucky => "spark",
             Part::Map(_) | Part::Step(..) => "page.wayfaring",
             Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
             Part::Away(..) => "meter.rested",
@@ -193,15 +212,24 @@ impl Part {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) => ToastKind::Got,
             Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
-            Part::Rare(..) | Part::Vein(..) | Part::Casket(..) | Part::Map(_) | Part::Step(..) => {
-                ToastKind::Rare
-            }
+            Part::Rare(..)
+            | Part::Vein(..)
+            | Part::Casket(..)
+            | Part::Map(_)
+            | Part::Step(..)
+            | Part::RareAgain(..)
+            | Part::Ordinary(_)
+            | Part::LuckLost(_)
+            | Part::Lucky => ToastKind::Rare,
             Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::Gone(_)
             | Part::Failed(..) => ToastKind::Stopped,
-            Part::Refused(_) | Part::CantRestore(..) | Part::Told(_, false) => ToastKind::Refused,
+            Part::Refused(_)
+            | Part::CantRestore(..)
+            | Part::RareLeft(..)
+            | Part::Told(_, false) => ToastKind::Refused,
             Part::Away(..) | Part::Told(_, true) => ToastKind::Away,
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => ToastKind::Homestead,
         }
@@ -225,6 +253,9 @@ impl Part {
     pub fn life(&self) -> u32 {
         match self {
             Part::Rare(..)
+            | Part::RareAgain(..)
+            | Part::Ordinary(_)
+            | Part::RareLeft(..)
             | Part::Casket(..)
             | Part::CantRestore(..)
             | Part::Built(_)
@@ -242,6 +273,11 @@ impl Part {
             Part::Refused(_) | Part::MealOver(_) | Part::Told(..) => self.life(),
             _ => LIFE_TICKS,
         }
+    }
+
+    /// Whether only the log says it.
+    const fn quiet(&self) -> bool {
+        matches!(self, Part::LuckLost(_) | Part::Lucky)
     }
 
     /// Whether `other` is the same thing: one item's gets, one skill's
@@ -374,6 +410,11 @@ impl Tally {
             | Part::Upgraded(..)
             | Part::Restored(..)
             | Part::CantRestore(..)
+            | Part::RareAgain(..)
+            | Part::Ordinary(_)
+            | Part::RareLeft(..)
+            | Part::LuckLost(_)
+            | Part::Lucky
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
@@ -458,12 +499,12 @@ impl Toasts {
 
     /// [`add`](Self::add) with the icon `icon` as its picture.
     pub fn add_with(&mut self, part: Part, icon: String) {
-        self.count(&part, &icon);
+        self.note(&part, &icon);
         self.show_with(part, icon);
     }
 
     /// Notes `part` in the tally and the log, with nothing shown.
-    fn count(&mut self, part: &Part, icon: &str) {
+    pub fn note(&mut self, part: &Part, icon: &str) {
         self.tally.add(part);
         self.log(part, icon);
     }
@@ -476,7 +517,7 @@ impl Toasts {
 
     /// [`show`](Self::show) with the icon `icon` as its picture.
     fn show_with(&mut self, part: Part, icon: String) {
-        if self.off.contains(&part.kind()) && !part.always() {
+        if part.quiet() || self.off.contains(&part.kind()) && !part.always() {
             return;
         }
         let all = self.waiting.iter_mut().rev();
@@ -731,9 +772,10 @@ impl Toasts {
             self.float(text.get("toast.failed"), true);
         }
         for (part, icon) in parts(events, sim, text) {
-            let logged = matches!(part, Part::Failed(..));
+            // A find's card tells of it (`super::finds`).
+            let logged = matches!(part, Part::Failed(..) | Part::Rare(..));
             if logged || (spoils && matches!(part, Part::Got { .. })) {
-                self.count(&part, &icon);
+                self.note(&part, &icon);
             } else {
                 self.add_with(part, icon);
             }
@@ -830,6 +872,9 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
         Event::Made { item, .. }
         | Event::Rarity { item, .. }
+        | Event::NotPassed { item }
+        | Event::RareLeft { item, .. }
+        | Event::LeftBehind { item, .. }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
         | Event::CantRestore { item, .. }
@@ -851,7 +896,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
     }
     match event {
         Event::Learned { action }
-        | Event::Vein(VeinEvent::Found { action, .. })
+        | Event::Vein(VeinEvent::Found { action, .. } | VeinEvent::NoRoom { action })
         | Event::Completed {
             action,
             success: false,
@@ -877,13 +922,24 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     let finished = events
         .iter()
         .any(|e| matches!(e, Event::Project(ProjectEvent::Built { .. })));
+    // The rare one's own line says that it came in.
+    let rare: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Rarity { instance, .. } => Some(*instance),
+            _ => None,
+        })
+        .collect();
     let mut parts = Vec::new();
     for event in events {
         let part = match event {
-            // The one dish asked for is cooked: what it was is the news.
+            Event::Got { key, .. } if !key.is_plain() && rare.contains(&None) => None,
+            Event::Made { instance, .. } if rare.contains(&Some(*instance)) => None,
+            // The one dish asked for is cooked: what it was is the news. So is
+            // a finished project.
             Event::Stopped {
                 why: StopReason::UntilMet,
-            } if learned || restored => None,
+            } if learned || restored || finished => None,
             // Every step missed: nothing came of it.
             Event::Improved { from, ql, .. } if from == ql => None,
             Event::Improved {
@@ -935,20 +991,19 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
             }
-            Event::Rarity { tier, item: id, .. } => Some(Part::Rare(tier_of(*tier), item(*id))),
             Event::Combat(CombatEvent::NoArrows { .. }) => {
                 Some(Part::Gone(text.get("bow.no_arrows")))
             }
-            // The work says so by going back; a finished project by itself.
-            Event::Stopped {
-                why: StopReason::UntilMet,
-            } if finished => None,
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
             Event::Project(news) => homestead(news, sim, text),
-            _ => None,
+            _ => of_luck(event, sim, text),
         };
         let icon = event_icon(event, content);
+        // The first of all is explained, once.
+        let explained = matches!(event, Event::Rarity { how, .. } if *how != How::Again)
+            && first_find(sim, rare.len())
+            && !parts.iter().any(|(part, _)| *part == Part::Lucky);
         parts.extend(part.map(|part| {
             let own = || match event {
                 Event::Stopped { why } => stop_icon(why).to_owned(),
@@ -959,6 +1014,9 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
         }));
         let news = hunt::news(event, sim, text);
         parts.extend(news.map(|(words, icon)| (Part::Hunt(words), icon)));
+        if explained {
+            parts.push((Part::Lucky, Part::Lucky.icon().to_owned()));
+        }
     }
     parts
 }
@@ -1124,6 +1182,43 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     }
 }
 
+/// What a toast or the log says of `event`, if it is about luck, rare
+/// things or what was left behind.
+fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    let item = |id| text.get(&format!("item.{}", sim.content.items.get(id).id));
+    Some(match event {
+        Event::LeftBehind { item: id, .. } => {
+            let item = item_in_line(&sim.content, *id, text);
+            let words = text
+                .ctx()
+                .text_with("toast.left_behind", &[("item", &item)]);
+            Part::Gone(words)
+        }
+        Event::Rarity {
+            tier,
+            item: id,
+            how: How::Again,
+            ..
+        } => Part::RareAgain(tier_of(*tier), item(*id)),
+        Event::Rarity { tier, item: id, .. } => Part::Rare(tier_of(*tier), item(*id)),
+        Event::NotPassed { item: id } => Part::Ordinary(item(*id)),
+        Event::RareLeft {
+            item: id,
+            tier,
+            why,
+        } => Part::RareLeft(tier_of(*tier), item(*id), stop_words(why, sim, text)),
+        Event::LuckLost { action } => Part::LuckLost(action.is_none()),
+        _ => return None,
+    })
+}
+
+/// Whether the `new` things just found rare are all there ever were.
+pub fn first_find(sim: &Sim, new: usize) -> bool {
+    let all = sim.world.finds.values().flatten();
+    let all: u64 = all.map(|n| u64::from(*n)).sum();
+    all > 0 && u64::try_from(new).is_ok_and(|new| all <= new)
+}
+
 /// The icon of why the work stopped, for a reason that is about no item.
 // check-text: not player text, icon ids
 pub const fn stop_icon(why: &StopReason) -> &'static str {
@@ -1135,8 +1230,19 @@ pub const fn stop_icon(why: &StopReason) -> &'static str {
     }
 }
 
+/// The text key of a tier's name.
+// check-text: not player text, text keys
+pub const fn rarity_key(tier: u8) -> &'static str {
+    match tier {
+        0 => "bank.rarity.common",
+        1 => "bank.rarity.rare",
+        2 => "bank.rarity.masterwork",
+        _ => "bank.rarity.fabled",
+    }
+}
+
 /// A rarity's tier: 0 common, 1 rare, 2 supreme, 3 fantastic.
-fn tier_of(rarity: Rarity) -> u8 {
+pub fn tier_of(rarity: Rarity) -> u8 {
     match rarity {
         Rarity::Common => 0,
         Rarity::Rare => 1,
@@ -1321,8 +1427,14 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         }
         Part::MealOver(item) => ctx.text_with("toast.meal_over", &[("item", item)]),
         Part::Stopped(why) if *why == text.get("stop.until_met") => text.get("stop.met"),
+        Part::OutOfCure(item) => ctx.text_with("toast.out_of_cure", &[("item", item)]),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
+        Part::Built(what) => ctx.text_with("toast.built", &[("what", what)]),
+        Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
+        Part::Out(station, fuel) => {
+            ctx.text_with("toast.fire_out", &[("station", station), ("fuel", fuel)])
+        }
         Part::Away(steps, what) => {
             let time = fmt.duration_steps(*steps);
             match what {
@@ -1330,12 +1442,6 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
         }
-        Part::Built(what) => ctx.text_with("toast.built", &[("what", what)]),
-        Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
-        Part::Out(station, fuel) => {
-            ctx.text_with("toast.fire_out", &[("station", station), ("fuel", fuel)])
-        }
-        Part::OutOfCure(item) => ctx.text_with("toast.out_of_cure", &[("item", item)]),
         _ => luck_words(part, text),
     }
 }
@@ -1363,6 +1469,21 @@ fn luck_words(part: &Part, text: &Text<'_>) -> String {
         }
         Part::Map(now) => text.get(if *now { "toast.map" } else { "toast.map_waits" }),
         Part::Step(done, of) => ctx.text_with("toast.step", &[("done", done), ("of", of)]),
+        Part::RareAgain(tier, item) => {
+            let tier = text.get(rarity_key(*tier)).to_lowercase();
+            ctx.text_with("toast.rare_again", &[("item", item), ("tier", &tier)])
+        }
+        Part::Ordinary(item) => ctx.text_with("toast.ordinary", &[("item", item)]),
+        Part::RareLeft(tier, item, why) => {
+            let tier = text.get(rarity_key(*tier)).to_lowercase();
+            ctx.text_with(
+                "toast.rare_left",
+                &[("why", why), ("tier", &tier), ("item", item)],
+            )
+        }
+        Part::LuckLost(true) => text.get("log.luck_lost_fight"),
+        Part::LuckLost(false) => text.get("log.luck_lost"),
+        Part::Lucky => text.get("log.lucky"),
         _ => String::new(),
     }
 }

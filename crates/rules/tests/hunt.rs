@@ -251,7 +251,14 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
     let events = advance(&mut sim, 2 * HOUR);
     assert!(sim.world.stats.kills > 50);
-    assert_eq!(count(&events, |c| matches!(c, CombatEvent::NoRoom)), 0);
+    let left = |events: &[Event]| -> u64 {
+        let counts = events.iter().map(|e| match e {
+            Event::LeftBehind { count, .. } => *count,
+            _ => 0,
+        });
+        counts.sum()
+    };
+    assert_eq!(left(&events), 0);
     // Venison is no pantry food here: no room to cut, so they wait.
     assert!(
         held(&sim, "corpse_hare") > 20,
@@ -265,7 +272,7 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
     });
     sim.apply(&edge).unwrap();
     let events = advance(&mut sim, 2 * HOUR);
-    assert!(count(&events, |c| matches!(c, CombatEvent::NoRoom)) > 0);
+    assert!(left(&events) > 0);
     assert_eq!(held(&sim, "log_birch"), 0);
     assert!(matches!(sim.world.activity, Activity::Fighting(_)));
 }
@@ -760,12 +767,13 @@ fn starting_a_rest_again_and_again_cuts_nothing_faster() {
 
 #[test]
 fn two_away_reports_joined_keep_the_fights_numbers() {
-    let one = |n| rules::away::AwayReport {
+    let tusk = rules::ItemId(1);
+    let one = |n: u32| rules::away::AwayReport {
         rests: n,
-        left_behind: n + 1,
+        left_behind: [(tusk, u64::from(n) + 1)].into(),
         ..rules::away::AwayReport::default()
     };
     let mut report = one(1);
     report.join(one(10));
-    assert_eq!((report.rests, report.left_behind), (11, 13));
+    assert_eq!((report.rests, report.left_behind[&tusk]), (11, 13));
 }

@@ -1,7 +1,7 @@
 //! The header's view (architecture §13.5): the page's title with its lead
 //! skill to all six decimals, the coins and the bank's slots; then the
 //! active strip, shown on every page: what is running, how far its
-//! current attempt is and the time left, and the spark marker.
+//! current attempt is and the time left.
 //! The **Menu** button at its right end
 //! opens the game's menu ([`crate::shell::pause`]).
 
@@ -121,8 +121,6 @@ pub struct ActiveStrip {
     pub left: String,
     /// Its Stop button's words; none for what can't be stopped.
     pub stop: Option<String>,
-    /// A spark window is open (ticket 0440 fills it).
-    pub spark: bool,
 }
 
 /// The header.
@@ -167,7 +165,8 @@ pub struct HeaderView {
 }
 
 /// The skill the tab `tab` of the page `def` is of: what its first work
-/// raises, or the page's own for a tab with no work of its own.
+/// raises, or the page's own for a tab with no work of its own and for one of
+/// several skills' work (upgrading).
 fn skill_of(sim: &Sim, def: &PageDef, tab: u8) -> Option<SkillId> {
     use PageLayout::{Cards, Grove, Kitchen, Workbench};
     let shown = tabs(sim, def);
@@ -177,9 +176,13 @@ fn skill_of(sim: &Sim, def: &PageDef, tab: u8) -> Option<SkillId> {
         return Some(sim.content.actions.get(round).skill);
     }
     let work = matches!(def.layout, Cards | Workbench | Kitchen)
-        .then(|| shown.get(usize::from(tab))?.1.first().copied())
+        .then(|| shown.get(usize::from(tab)))
         .flatten()
-        .map(|action| sim.content.actions.get(action).skill);
+        .and_then(|(_, all)| {
+            let mut skills = all.iter().map(|&a| sim.content.actions.get(a).skill);
+            let first = skills.next()?;
+            skills.all(|skill| skill == first).then_some(first)
+        });
     work.or_else(|| def.hosts.first().copied())
 }
 
@@ -257,7 +260,7 @@ fn meal(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<MealView> {
         icon: IconRef::new(def.icon.clone()),
         name: text.get(&format!("item.{}", def.id)),
         left: fmt.duration_steps(u64::from(meal.left.remaining())),
-        facts: food::facts(&sim.content, food, meal.ql, text, fmt),
+        facts: food::facts(&sim.content, food, (meal.ql, meal.rarity), text, fmt),
     })
 }
 
@@ -271,7 +274,6 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
         total: timer.length(),
         left: fmt.duration_steps(u64::from(timer.remaining())),
         stop: None,
-        spark: false,
     }
 }
 

@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rules::ItemId;
 use rules::away::AwayReport;
 use rules::event::StopReason;
 
@@ -18,6 +19,7 @@ use crate::pages::shop::ShopUi;
 use crate::pages::upgrade::UpgradeUi;
 use crate::view::HoverRef;
 
+use super::finds::Finds;
 use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
 use super::scroll::Grab;
@@ -56,6 +58,8 @@ pub struct UiState {
     pub modal_age: u32,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
+    /// What was found rare and not looked at yet.
+    pub finds: Finds,
     /// The first steps' guide.
     pub guide: GuideUi,
     /// The bank's search, picked slot, item menu and grid (ticket 0406).
@@ -82,6 +86,9 @@ pub struct UiState {
     pub notice: Option<Notice>,
     /// Why the work stopped by itself, until something runs again.
     pub stopped: Option<StopReason>,
+    /// What was left behind for want of room, told already: news again once
+    /// some of it came in.
+    pub left_behind: BTreeSet<ItemId>,
     /// What is said in a box once nothing else is open.
     pub later: Option<String>,
     /// Another window has the game: this one holds still.
@@ -115,6 +122,7 @@ impl UiState {
             modal_scroll: 0,
             modal_age: 0,
             toasts: Toasts::default(),
+            finds: Finds::default(),
             guide: GuideUi::default(),
             bank: BankUi::default(),
             pantry: BankUi::default(),
@@ -128,6 +136,7 @@ impl UiState {
             place: None,
             notice: None,
             stopped: None,
+            left_behind: BTreeSet::new(),
             later: None,
             elsewhere: false,
             opened: None,
@@ -162,9 +171,16 @@ impl UiState {
         }
     }
 
-    /// Opens `modal` over the page, its lists at their top.
+    /// Opens `modal` over the page, its lists at their top. A find's box it takes
+    /// the place of comes back after it, unless it is what that box led to.
     pub fn open(&mut self, modal: ModalOpen) {
-        self.modal = Some(modal);
+        let uses = matches!(modal, ModalOpen::Uses(_));
+        if let Some(ModalOpen::Find(found)) = self.modal.replace(modal)
+            && !uses
+        {
+            self.finds.waiting.push_front(found);
+            self.finds.left = None;
+        }
         self.modal_scroll = 0;
         self.modal_age = 0;
     }

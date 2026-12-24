@@ -71,6 +71,13 @@ pub enum Event {
         /// Its quality.
         ql: Ql,
     },
+    /// Something found, gathered or dropped had no room and was left behind.
+    LeftBehind {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u64,
+    },
     /// Items were used up by an action.
     Used {
         /// The stack; for instances, their item and rarity at tier 0.

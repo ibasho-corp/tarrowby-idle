@@ -648,14 +648,10 @@ pub(crate) fn once(
         }
         None
     } else {
-        let room = if success {
-            let (room, rarely) = give(&content, world, &plan, (d, rare), sink);
-            gave = rarely;
-            room
-        } else {
-            true
-        };
-        (!room).then_some(StopReason::BankFull)
+        if success {
+            gave = give(&content, world, &plan, (d, rare), sink);
+        }
+        None
     };
     veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
     if success {
@@ -813,16 +809,16 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
 }
 
 /// Step 6: a success's outputs into the bank (the plan checked the room
-/// for each at its most), then its finds, then the one that is `rare`, room or
-/// not. Says whether there was room (not, when work that only finds had none
-/// for one), and whether something came out rare.
+/// for each at its most, or work that passes things by leaves it), then its
+/// finds, then the one that is `rare`, room or not. Says whether something came
+/// out rare.
 fn give(
     content: &Content,
     world: &mut World,
     plan: &Plan,
     (d, rare): ([u32; WORK_DRAWS], Option<(Rarity, How)>),
     sink: &mut dyn Sink,
-) -> (bool, bool) {
+) -> bool {
     let def = content.actions.get(plan.action);
     let ql = plan.made(d[1]);
     let double = ppb_hit(d[3], plan.double);
@@ -864,6 +860,11 @@ fn give(
     });
     for out in made {
         let n = out.count;
+        if def.passes_by() && !loot::has_room(content, world, &out) {
+            let item = out.item;
+            sink.push(Event::LeftBehind { item, count: n });
+            continue;
+        }
         if content.items.get(out.item).stack {
             let key = world.bank.put(out.item, Rarity::Common, n, ql);
             world.stats.got = world.stats.got.saturating_add(n);
@@ -887,12 +888,11 @@ fn give(
             }
         }
     }
-    // Beside what it makes, a find with no room is passed by.
-    let room = loot::bring(content, world, finds, false, sink);
+    loot::bring(content, world, finds, false, sink);
     if let Some((drop, tier, how)) = best {
         rarity::add(content, world, (drop.item, tier, drop.top), how, sink);
     }
-    (room || !def.only_finds(), best.is_some())
+    best.is_some()
 }
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or

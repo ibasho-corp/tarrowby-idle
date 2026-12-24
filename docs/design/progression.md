@@ -41,8 +41,8 @@ from what the world has done:
 | Room | the first extra bank slots |
 | A fight | the first kill |
 | What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
-| The level upgrading needs | more iron · 3 lumps · Blacksmithing 5; the note says that work runs while the player is away |
-| At Blacksmithing 5 | a first pass of upgrading a tool (0221), after which the guide is done |
+| At Blacksmithing 3, with the blade | a first pass of upgrading a tool (0221) |
+| Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away; then the guide is done |
 
 A step whose goods ran out is asked again; a chain done is not. The first
 skills start a few attempts short of a whole number, so the first work of
@@ -73,7 +73,7 @@ Smithing 1.5. [tune]
 | 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
-| 35 min | The **Upgrade** tab opens (Blacksmithing 5). A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
+| 35 min | The **Upgrade** tab has been open since Blacksmithing 3. A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
 | 50 min | Buy the first bank expansion (20s) or save for a better saw |
 | 1 to 3 h | The first **lucky moment** (`quality.md` §7); the log explains it once |

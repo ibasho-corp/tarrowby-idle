@@ -20,6 +20,7 @@
 
 #[cfg(feature = "tools")]
 pub mod cheats;
+pub mod finds;
 pub mod guide;
 pub mod hint;
 pub mod intent;
@@ -32,6 +33,7 @@ pub mod scroll;
 pub mod state;
 pub mod toasts;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rules::away::AwayReport;
@@ -40,7 +42,7 @@ use rules::combat::CombatEvent;
 use rules::event::StopReason;
 use rules::state::Activity;
 use rules::units::Pts;
-use rules::{Command, Content, Event, Refusal};
+use rules::{Command, Content, Event, ItemId, Refusal};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::player_files::Folder;
@@ -316,6 +318,7 @@ impl Shell {
             hint: String::new(),
             toasts: ui.toasts.views(&text, &fmt),
             floaters: ui.toasts.floater_views(),
+            find: finds::card(ui, sim, &text, &fmt),
             guide,
             modal,
             hover: ui.hover,
@@ -384,6 +387,9 @@ impl Shell {
                         intents.push(Intent::Open(intent::PageRef::Settings));
                     }
                 }
+                widget::FIND if view.find.is_some() && hit.item <= finds::hit::CARD => {
+                    intents.extend(finds::click(ui, hit.item));
+                }
                 widget::GUIDE if hit.item == guide::item::CLOSE => {
                     intents.push(Intent::PutGuideAway);
                 }
@@ -436,9 +442,12 @@ impl Shell {
                     }
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
-                Intent::Open(_) | Intent::Guide | Intent::Go(_) | Intent::Upgrade(_) => {
-                    self.travel(intent);
-                }
+                Intent::Open(_)
+                | Intent::Guide
+                | Intent::Go(_)
+                | Intent::Upgrade(_)
+                | Intent::See(_)
+                | Intent::UseIn(..) => self.travel(ctx, intent),
                 Intent::PutGuideAway => {
                     self.ui.guide.kept.away = true;
                     self.ui.guide.kept.write(ctx);
@@ -510,7 +519,7 @@ impl Shell {
     }
 
     /// Shows the place `intent` leads to.
-    fn travel(&mut self, intent: Intent) {
+    fn travel(&mut self, ctx: &Ctx<Data>, intent: Intent) {
         match intent {
             Intent::Open(page) => {
                 self.leave_bank();
@@ -531,6 +540,20 @@ impl Shell {
             Intent::Upgrade(thing) => {
                 self.leave_bank();
                 upgrade::go(&mut self.ui, &self.session.sim, thing);
+            }
+            Intent::See(holding) => {
+                self.leave_bank();
+                let page = Self::layout(ctx, Head::Plain).page;
+                let cols = bank::BankLayout::of(&page).cols();
+                bank::show(&mut self.ui, &self.session.sim, holding, cols);
+            }
+            Intent::UseIn(action, holding) => {
+                self.leave_bank();
+                let Shell { session, ui, .. } = self;
+                if let Some(place) = crate::pages::rares::place_of(&session.sim, action) {
+                    guide::go_to(ui, &session.sim, &place);
+                    ui.bench.rare = Some((place.action, vec![(holding, 1)]));
+                }
             }
             _ => {}
         }
@@ -582,6 +605,7 @@ impl Shell {
         self.show_events(ctx, &out.events);
         if let Some(report) = out.away_over {
             let learned = report.learned;
+            self.note_finds(ctx, &report);
             if let Some((why, _)) = &report.stopped
                 && !(learned.is_some() && *why == StopReason::UntilMet)
             {
@@ -592,6 +616,23 @@ impl Shell {
             if let Some(action) = learned {
                 self.show_events(ctx, &[Event::Learned { action }]);
             }
+        }
+    }
+
+    /// The log's lines of what `report` found: the report itself shows them, or
+    /// their cards.
+    fn note_finds(&mut self, ctx: &Ctx<Data>, report: &AwayReport) {
+        let Shell { session, ui, .. } = self;
+        let sim = &session.sim;
+        let text = Text::over(ctx, &sim.content.text);
+        for find in &report.finds {
+            let def = sim.content.items.get(find.item);
+            let name = crate::pages::item_name(&sim.content, find.item, &text);
+            let part = toasts::Part::Rare(toasts::tier_of(find.tier), name);
+            ui.toasts.note(&part, &def.icon);
+        }
+        if !report.finds.is_empty() && toasts::first_find(sim, report.finds.len()) {
+            ui.toasts.add(toasts::Part::Lucky);
         }
     }
 
@@ -613,6 +654,8 @@ impl Shell {
             _ => None,
         };
         if !modal::shows_card(&report) && unread.is_none() {
+            let quiet = finds::quiet(ui);
+            ui.finds.away(&report, sim, quiet);
             let full = matches!(report.stopped, Some((StopReason::BankFull, _)));
             if full && ui.modal.is_none() {
                 ui.open(ModalOpen::StorageFull);
@@ -645,6 +688,7 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
+        let events = &told_once(&mut ui.left_behind, events)[..];
         let once = |e: &Event| matches!(e, Event::Learned { .. } | Event::Restored { .. });
         let learned = events.iter().any(once);
         for event in events {
@@ -663,6 +707,8 @@ impl Shell {
         let text = Text::over(ctx, &sim.content.text);
         combat::note(&mut ui.loot, sim, events);
         sounds.events(sim, events);
+        let quiet = finds::quiet(ui);
+        ui.finds.events(events, sim, quiet);
         // A kill's drops are laid out on the page itself.
         let killed = |e: &Event| matches!(e, Event::Combat(CombatEvent::Killed { .. }));
         let spoils = matches!(self.view.page, PageView::Combat(_)) && events.iter().any(killed);
@@ -698,7 +744,7 @@ impl Shell {
     /// Runs the cheat channels turned on, each once.
     #[cfg(feature = "tools")]
     fn cheats(&mut self, ctx: &mut Ctx<Data>) {
-        let on: Vec<String> = ctx
+        let mut on: Vec<String> = ctx
             .debug_view
             .on()
             .filter(|id| cheats::ALL.contains(id))
@@ -706,9 +752,11 @@ impl Shell {
             .collect();
         let clicking =
             !self.script.is_empty() || ctx.debug_view.on().any(|id| id.starts_with(cheats::CLICK));
+        // Luck comes to the work before time passes.
+        on.sort_by_key(|id| id == cheats::AWAY_1H);
         for id in on {
             // Time passes once the clicks asked for with it are played.
-            if [cheats::AWAY_1H, cheats::AWAY_3D].contains(&id.as_str()) && clicking {
+            if cheats::waits(&id) && clicking {
                 continue;
             }
             ctx.debug_view.set(&id, false);
@@ -814,12 +862,17 @@ impl Screen<Data> for Shell {
         self.ui.toasts.over = over.and_then(|n| n.checked_sub(pinned));
         self.ui.toasts.tick(input.ticks());
         self.ui.modal_age = self.ui.modal_age.saturating_add(input.ticks());
+        if self.view.find.is_some() {
+            let moved = input.pointer().is_some_and(|p| p.moved);
+            self.ui.finds.tick(input.ticks(), moved);
+        }
         let kept = self.ui.guide.kept;
         self.ui.guide.tick(&self.session.sim, input.ticks());
         if self.ui.guide.kept != kept {
             self.ui.guide.kept.write(ctx);
         }
         self.show_frame(ctx, out);
+        finds::settle(&mut self.ui, &self.session.sim);
         self.rebuild(ctx);
         // What the player does can change anything the view tells of: only
         // then is it built again below.
@@ -931,4 +984,17 @@ impl Screen<Data> for Shell {
     fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
         Some(self)
     }
+}
+/// `events` without what was left behind for want of room that is `told`
+/// already. It is news again once some of it came in.
+fn told_once(told: &mut BTreeSet<ItemId>, events: &[Event]) -> Vec<Event> {
+    let news = events.iter().filter(|event| match event {
+        Event::LeftBehind { item, .. } => told.insert(*item),
+        Event::Got { key, .. } => {
+            told.remove(&key.item);
+            true
+        }
+        _ => true,
+    });
+    news.cloned().collect()
 }

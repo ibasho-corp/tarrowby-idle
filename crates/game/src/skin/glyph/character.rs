@@ -39,7 +39,7 @@ pub const HOME: &str = "place.home";
 const HAND: i32 = 40;
 /// A line of what the character has done: closer than a page's, to leave
 /// room for both hands.
-const DONE: i32 = 22;
+const DONE: i32 = 19;
 /// A characteristic's icon.
 const CHAR_ICON: i32 = 32;
 
@@ -242,7 +242,7 @@ fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
     kit.fill(Rect::new(inside.x, y, inside.w, 2), Ink::ScriptRule);
     for (n, (title, held)) in view.hands.iter().enumerate() {
         let tray = Rect::new(inside.x, y + S1 + place(n) * (HAND + 2), HAND, HAND);
-        kit.item(&held.icon.id, false, tray, Rim::Common);
+        kit.item(&held.icon.id, false, tray, Rim::of_rarity(held.rarity));
         let x = tray.x + HAND + GAP;
         let right = inside.x + inside.w;
         kit.text(Face::Note, title, x, tray.y - 1, Ink::ScriptDim);

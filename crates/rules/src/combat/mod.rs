@@ -267,8 +267,6 @@ pub enum CombatEvent {
         /// What it fights now.
         to: CreatureId,
     },
-    /// A drop had no room and was left behind.
-    NoRoom,
     /// The area's great beast can be fought from now on.
     BeastOpened {
         /// The beast.
@@ -962,9 +960,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     });
     let lucky = lucky.map(|tier| (tier, rarity::dearest(&content, &mut [&mut drops])));
     // A great beast's trophy comes in room or not, locked.
-    if !loot::bring(&content, world, drops, beast, sink) {
-        sink.push(Event::Combat(CombatEvent::NoRoom));
-    }
+    loot::bring(&content, world, drops, beast, sink);
     match lucky {
         Some((tier, Some(drop))) => {
             let thing = (drop.item, tier, drop.top);

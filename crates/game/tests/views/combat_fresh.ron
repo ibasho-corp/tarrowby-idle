@@ -81,6 +81,7 @@
             ),
             ql: "20.00",
             band: 1,
+            rarity: 0,
         )),
         no_weapon: "No weapon to fight with",
         shield: None,

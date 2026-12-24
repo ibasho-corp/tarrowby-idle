@@ -203,7 +203,7 @@ pub fn coin_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut Glyp
     }
 }
 
-/// What runs: its name, its bar, the time left, its Stop button, the spark.
+/// What runs: its name, its bar, the time left, its Stop button.
 // check-text: not a data name, the view's words in the player's language
 fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32) {
     // Its bar gives way where the meal and Rested take the room.
@@ -230,15 +230,11 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
     kit.bar(bar, done, of, Tone::Work);
     let y = kit.middle(Face::Body, strap);
     kit.text(Face::Body, &active.left, bar.x + bar.w + S2, y, Ink::Ochre);
-    let mut end = bar.x + bar.w + S2 + time;
+    let end = bar.x + bar.w + S2 + time;
     if let Some(label) = &active.stop {
         let w = kit.button_width(label);
         let at = Rect::new((end + S2 + 1) / 2 * 2, strap.y + (strap.h - 28) / 2, w, 28);
         kit.button(label, at, Press::Quiet, (widget::HEADER, header::STOP));
-        end = at.x + w;
-    }
-    if active.spark {
-        kit.spark(end + S3, strap.y + strap.h / 2);
     }
 }
 

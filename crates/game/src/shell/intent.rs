@@ -8,7 +8,7 @@
 //! line, so the lines merge in ticket order.
 
 use rules::content::kinds::page::PageLayout;
-use rules::{Command, InstanceId};
+use rules::{ActionId, Command, Holding, InstanceId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
@@ -21,6 +21,7 @@ use crate::text::Text;
 use crate::view::overlay::ToastKind;
 use crate::view::{AlmanacView, MeditationView, PageView, PensView, PlotsView, ShrineView};
 
+use super::finds::Found;
 use super::layout::Head;
 use super::modal::{ConfirmOpen, QuantityOpen};
 use super::pause::PauseChoice;
@@ -104,6 +105,10 @@ pub enum ModalOpen {
     Quantity(QuantityOpen),
     /// Something to read, in words.
     Notice(String),
+    /// Something found, better than Rare.
+    Find(Found),
+    /// The recipes a rare thing goes in.
+    Uses(Holding),
 }
 
 /// What the player asked for.
@@ -119,6 +124,10 @@ pub enum Intent {
     Go(Place),
     /// Show a thing on the Upgrade tab of its trade.
     Upgrade(InstanceId),
+    /// Show a thing in the bank or the pantry, picked.
+    See(Holding),
+    /// Show an action's recipe with one of a rare thing chosen for it.
+    UseIn(ActionId, Holding),
     /// Put the guide away for this world.
     PutGuideAway,
     /// Show a tab of the page.

@@ -138,6 +138,8 @@ pub enum BenchMenu {
 /// What the player asked of the workbenches' lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchUi {
+    /// The rare units chosen for a recipe, by its action's id.
+    pub rare: Option<(String, rules::rarity::Picked)>,
     /// The search.
     pub search: SearchBox,
     /// Whether only what can be made now is listed.

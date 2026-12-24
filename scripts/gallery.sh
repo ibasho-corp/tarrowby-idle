@@ -201,7 +201,7 @@ bowcraft-fletching|cheat_kit_slice,cheat_skill_50,click_sidebar_bowcraft__tab_1_
 bowcraft-upgrade|cheat_kit_slice,cheat_goods,cheat_skill_50,click_sidebar_bowcraft__tab_2|0.2
 archery|cheat_kit_slice,cheat_skill_50,click_sidebar_archery__card_0|1
 archery-hunt|cheat_kit_slice,cheat_skill_50,click_sidebar_archery__tab_1__card_0|3
-combat-shooting|cheat_kit_slice,cheat_skill_50,click_sidebar_combat__creature_3|3.2
+combat-shooting|cheat_kit_slice,cheat_skill_50,click_sidebar_combat__place_0__creature_3|3.2
 combat-shooting-hit|cheat_kit_slice,cheat_skill_50,click_sidebar_bowcraft__tab_1__recipe_1__button_0__sidebar_combat__creature_3|5.2
 bank-chest|cheat_hoard,click_sidebar_bank__type_chest__slot_0|0.2
 bank-bow|cheat_hoard,click_sidebar_bank__type_bow__slot_0|0.2
@@ -244,11 +244,11 @@ shop-free-taking|cheat_sell_tools,click_sidebar_shop__offer_0|0.2
 shop-over|click_sidebar_shop,look_over_offer_0|0.2
 shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
-combat-fighting|cheat_skill_50,click_sidebar_combat__creature_0|7
-combat-blocked|cheat_skill_50,click_sidebar_combat__creature_0|3.2
+combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7
+combat-blocked|cheat_skill_50,click_sidebar_combat__place_0__creature_0|3.2
 combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
-combat-next-foe|cheat_skill_50,click_sidebar_combat__creature_1|32
-combat-hit|cheat_skill_50,click_sidebar_combat__creature_3|3.2
+combat-next-foe|cheat_skill_50,click_sidebar_combat__place_0__creature_1|32
+combat-hit|cheat_skill_50,click_sidebar_combat__place_0__creature_3|3.2
 combat-fled|click_sidebar_combat__creature_4|30 28
 combat-forest|cheat_skill_50,click_sidebar_combat__place_1|0.2
 combat-forest-fighting|cheat_skill_50,click_sidebar_combat__place_1__creature_256|7
@@ -273,6 +273,7 @@ arms-change|click_sidebar_arms__recipe_1|0.2
 arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
 character|click_sidebar_character|0.2
+character-luck|click_sidebar_character__recipe_11|0.2
 character-skills|click_sidebar_character__tab_1|0.2
 character-skills-end|click_sidebar_character__tab_1__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 ropemaking|cheat_cloth,click_sidebar_ropemaking|0.2
@@ -324,6 +325,20 @@ toasts|show_toasts|0.2
 toasts-refused|click_sidebar_shop__offer_0__modal_3__modal_4__offer_0__modal_4|0.4
 toasts-bought|click_sidebar_shop__offer_1__modal_4|0.4
 toasts-level|click_card_0|22
+find-card|click_card_0,cheat_lucky|9
+find-card-low|click_sidebar_carpentry__recipe_19__button_0,cheat_skill_50,cheat_rares,cheat_lucky|10
+find-card-bank|click_card_0__sidebar_bank,cheat_lucky|9
+find-card-fight|cheat_skill_50,click_sidebar_combat__place_0__creature_1,cheat_lucky|33
+find-masterwork|click_card_0,cheat_lucky_masterwork|9
+find-fabled|click_card_0,cheat_lucky_fabled|9
+rare-bank|cheat_skill_50,cheat_rares,click_sidebar_bank__tab_1__slot_2|0.2
+rare-uses|cheat_skill_50,cheat_rares,click_sidebar_bank__tab_1__slot_2__button_5|0.2
+rare-tool|cheat_rares,click_sidebar_bank__tab_2__slot_7|0.2
+rare-strap|cheat_rares,click_sidebar_carpentry__recipe_0|0.2
+rare-strap-chosen|cheat_rares,click_sidebar_carpentry__recipe_0__find_10|0.2
+rare-strap-many|cheat_skill_50,cheat_rares,click_sidebar_carpentry__recipe_19__find_10__find_11|0.2
+rare-strap-running|cheat_rares,click_sidebar_carpentry__recipe_0__find_10__button_0|2
+rare-away|cheat_skill_50,cheat_rares,click_card_0,cheat_lucky,cheat_away_1h|1.5
 '
 
 cd "$root"

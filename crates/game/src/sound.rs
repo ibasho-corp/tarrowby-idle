@@ -114,6 +114,23 @@ pub mod phrase {
     pub const BACK: Phrase = &[(4, "bell_low"), (12, "bell_high")];
     /// A rare find.
     pub const RARE: Phrase = &[(0, "glint"), (12, "glint")];
+    /// A Masterwork: the glints, and a low bell under them that stays.
+    pub const MASTERWORK: Phrase = &[
+        (0, "bell_low"),
+        (4, "glint"),
+        (16, "glint"),
+        (28, "bell_high"),
+    ];
+    /// A Fabled thing: the bells going up through the glints.
+    pub const FABLED: Phrase = &[
+        (0, "bell_low"),
+        (6, "glint"),
+        (18, "bell_mid"),
+        (24, "glint"),
+        (36, "bell_high"),
+        (42, "glint"),
+        (54, "bell_top"),
+    ];
     /// Money came or went.
     pub const COIN: Phrase = &[(0, "coin"), (5, "coin")];
     /// Spoils of a fight.
@@ -138,10 +155,11 @@ pub mod phrase {
     pub const DIED: Phrase = &[(6, "died")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 39] = [
+    pub const ALL: [Phrase; 41] = [
         HALTED, BACK, MISS_FOE, HEAT, FILE, QUENCH, RUB, BETTER, DIG, RUSTLE, SPLASH, PAN, DOUGH,
         GRIND, CLICK, PAGE, CLOSE, DENIED, START, STOP, CHOP, PICK, SAW, CARVE, ANVIL, CRAFT,
         BOTCHED, LEVEL, RARE, COIN, LOOT, HIT, SHOT, CRIT, MISS, BLOCK, HURT, FELLED, DIED,
+        MASTERWORK, FABLED,
     ];
 }
 
@@ -486,7 +504,12 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
         Event::Vein(VeinEvent::Found { .. }) => phrase::VEIN,
         Event::Vein(VeinEvent::Casket { .. } | VeinEvent::Map { .. }) => phrase::RARE,
-        Event::Rarity { tier, .. } if *tier != Rarity::Common => phrase::RARE,
+        Event::Rarity { tier, .. } => match tier {
+            Rarity::Common => return None,
+            Rarity::Rare => phrase::RARE,
+            Rarity::Supreme => phrase::MASTERWORK,
+            Rarity::Fantastic => phrase::FABLED,
+        },
         Event::Coins { .. } => phrase::COIN,
         Event::Stopped { why } => match why {
             StopReason::UntilMet => phrase::STOP,
@@ -517,7 +540,6 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Spawned { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
-            | CombatEvent::NoRoom
             | CombatEvent::BeastBeaten { .. } => return None,
         },
         _ => return None,

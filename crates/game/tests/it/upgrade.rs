@@ -707,23 +707,12 @@ fn every_word_of_the_tab_is_whole_for_every_thing() {
 #[test]
 fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     let mut h = in_the_world();
-    let last = guide::CHAINS.len() - 1;
     if let Some(shell) = h.screen_mut::<Shell>() {
-        shell.ui_mut().guide.kept.chain = last - 1;
-        let sim = &mut shell.session_mut().sim;
-        let content = sim.content.clone();
-        let (lump, _) = content.items.find("lump_iron").unwrap();
-        sim.world.grant(&content, lump, 3, Ql(100_000));
+        shell.ui_mut().guide.kept.chain = guide::CHAINS.len() - 2;
     }
-    h.steps(2);
     let note = |h: &H| shell(h).view().guide.clone();
-    let leave = note(&h).unwrap();
-    assert_eq!(
-        (&*leave.id, &*leave.title),
-        ("leave", "Reach Blacksmithing 5")
-    );
-    assert!(leave.count.ends_with(" of 5"), "{leave:?}");
-    skilled(&mut h, 5);
+    // The knife blade before it asks for the same level.
+    skilled(&mut h, 3);
     h.steps(guide::DONE_TICKS + 2);
     assert_eq!(note(&h).unwrap().id, "upgrade");
     // It says what to do, whole.
@@ -747,5 +736,6 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     for _ in 0..90 {
         h.wait(1.0);
     }
-    assert!(note(&h).is_none(), "it has no more to say");
+    // Then only that work goes on while the player is away.
+    assert_eq!(note(&h).unwrap().id, "leave");
 }

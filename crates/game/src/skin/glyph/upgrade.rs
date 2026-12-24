@@ -113,7 +113,7 @@ fn thing(kit: &mut Kit<'_>, row: &ThingRow, item: u32, r: PxRect, look: &Look) {
     let rim = if row.progress.is_some() {
         Rim::Picked
     } else {
-        Rim::Common
+        Rim::of_rarity(row.rarity)
     };
     kit.item(&row.icon.id, false, tray, rim);
     let x = tray.x + SMALL + S2;
@@ -158,7 +158,7 @@ fn paint_sheet(
         let work = Work::on(motion, tool.as_deref(), stuff.as_deref(), &d.icon.id);
         work::paint(skin, &work, tray, look, buf);
     } else {
-        kit.item(&d.icon.id, false, tray, Rim::Common);
+        kit.item(&d.icon.id, false, tray, Rim::of_rarity(d.rarity));
     }
     let mut kit = Kit::new(skin, look, buf);
     let x = tray.x + LARGE + S3 + 2;
