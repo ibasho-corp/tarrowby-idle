@@ -149,7 +149,7 @@
      hosts: ["fighting", "onslaught", "footwork", "guard", "bare_hands", "shield_blows"],
      tabs: [
          (id: "areas", layout: Combat),
-         (id: "bounties", layout: Bounties),
+         (id: "beasts", layout: Beasts),
      ]),
     // What is worn and held; shown once something for the body is owned.
     (id: "gear", group: "combat", layout: Gear, icon: "page.gear", sort: 215),

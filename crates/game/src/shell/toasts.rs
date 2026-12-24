@@ -110,7 +110,7 @@ pub enum Part {
     /// A recipe was learned: its name.
     Learned(String),
     /// Something of the hunt, in words: a place or a great beast that can be
-    /// fought, an alpha beaten, a bounty paid, an easier foe picked.
+    /// fought, an alpha or a beast beaten, an easier foe picked.
     Hunt(String),
     /// Money changed, in copper coins.
     Coins(i64),

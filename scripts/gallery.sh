@@ -235,8 +235,9 @@ combat-fen|cheat_hunter,click_sidebar_combat__place_2|0.2
 combat-crags|cheat_hunter,click_sidebar_combat__place_3|0.2
 combat-caves|cheat_hunter,click_sidebar_combat__place_4|0.2
 combat-sunderings|cheat_hunter,click_sidebar_combat__place_5|0.2
-bounties-closed|click_sidebar_combat__tab_1|0.2
-bounties|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
+beasts-closed|click_sidebar_combat__tab_1|0.2
+beasts|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
+beasts-fighting|cheat_hunter,click_sidebar_combat__place_2__creature_518__tab_1|3
 butchery|cheat_hunter,click_sidebar_butchery|0.2
 butchery-running|cheat_hunter,click_sidebar_butchery__button_59|3
 arms|click_sidebar_arms|0.2

@@ -102,7 +102,7 @@ pub fn paint(
             super::homestead::paint(skin, page, view.scroll, &body, look, buf);
         }
         PageView::Combat(page) => super::combat::paint(skin, page, &body, look, buf),
-        PageView::Bounties(page) => super::hunt::paint(skin, page, &body, look, buf),
+        PageView::Beasts(page) => super::hunt::paint(skin, page, &body, look, buf),
         PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
         PageView::Character(page) => {
             super::character::paint(skin, page, view.scroll, &body, look, buf);
