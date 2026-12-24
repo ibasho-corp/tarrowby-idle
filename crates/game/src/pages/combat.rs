@@ -499,8 +499,9 @@ pub struct Blow {
     /// The dressing, salve or tonic the character used, where it is no blow
     /// at all: `blow.damage` is then the wounds it took away.
     pub cure: Option<ItemId>,
-    /// Whether it was the beast beside the character that struck.
-    pub beast: bool,
+    /// The beast that struck, if it was the one beside the character: another
+    /// may go along by the time this is read.
+    pub beast: Option<AnimalId>,
     /// What the foe's role did beside it.
     pub role: RoleDid,
 }
@@ -593,7 +594,7 @@ impl LootLine {
             blow,
             at: now,
             cure: None,
-            beast: false,
+            beast: None,
             role: RoleDid::default(),
         });
     }
@@ -690,7 +691,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 };
                 line.blow(true, blow, now);
                 if let Some(b) = line.blows.front_mut() {
-                    b.beast = true;
+                    b.beast = sim.world.ranch.beside;
                 }
             }
             Event::Combat(other) => {
@@ -1369,7 +1370,6 @@ fn age(now: u64, at: u64) -> u32 {
 /// The latest blows of `line`, in words.
 fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView> {
     let now = sim.world.now.0;
-    let beast = ranch::beside(sim, text, fmt);
     let view = |b: &Blow| {
         let swing::Blow {
             hit,
@@ -1410,8 +1410,8 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
                 ..BlowView::default()
             };
         }
-        let beast = beast.as_ref().filter(|_| b.beast);
-        let words = if let Some(BesideView { name, .. }) = beast {
+        let beast = b.beast.and_then(|id| ranch::called(sim, id, text));
+        let words = if let Some((name, ..)) = beast {
             // check-text: not player text, text keys
             let key = if hit {
                 "combat.blow.beast"
@@ -1425,7 +1425,7 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
         };
         let words = role_words(b, words, text, fmt);
         BlowView {
-            kind: if b.beast {
+            kind: if b.beast.is_some() {
                 BlowKind::Beast
             } else {
                 BlowKind::Blow
@@ -1603,7 +1603,10 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
                 };
                 ui.ranch = RanchUi::of(beast.id);
                 // check-text: not player text, a page's id
-                vec![Intent::Open(PageRef::Page("ranch".to_owned()))]
+                let page = PageRef::Page("ranch".to_owned());
+                // Its sheet is on the first tab, the pens'.
+                ui.tabs.remove(&page);
+                vec![Intent::Open(page)]
             }
             _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
                 Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),

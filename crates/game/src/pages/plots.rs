@@ -1163,6 +1163,23 @@ pub fn buttons(view: &PlotsView) -> impl Iterator<Item = (u32, &ButtonView)> {
     ])
 }
 
+/// Whether crop `row` of the list still waits for a level, and which.
+pub fn locked(view: &PlotsView, row: u32) -> Option<&String> {
+    let rows = &view.choose.as_ref()?.rows;
+    rows.get(usize::try_from(row).ok()?)?.locked.as_ref()
+}
+
+/// Why `BUTTON` item `item` is off, where the page says it.
+pub fn why_off(view: &PlotsView, item: u32) -> Option<String> {
+    let off = buttons(view).any(|(own, b)| own == item && !b.enabled);
+    match item {
+        _ if !off => None,
+        item::ROUND if view.foot.progress.is_none() => Some(view.foot.note.clone()),
+        item::CLEAR => view.detail.trouble.clone(),
+        _ => None,
+    }
+}
+
 /// Puts the list of crops away.
 fn close(ui: &mut UiState) {
     ui.farm.choosing = false;
