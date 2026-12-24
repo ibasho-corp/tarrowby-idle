@@ -149,6 +149,9 @@ fn place(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     }
 }
 
+/// A padlock's room before a name.
+const LOCK: i32 = 18;
+
 /// The ways to fight along `r`, the one the character fights lit, a `BUTTON`
 /// hit each.
 fn ways(kit: &mut Kit<'_>, styles: &[ButtonView], r: PxRect) {
@@ -160,13 +163,16 @@ fn ways(kit: &mut Kit<'_>, styles: &[ButtonView], r: PxRect) {
     for ((n, item), style) in (0..).zip(combat::STYLE..).zip(styles) {
         let at = Rect::new(r.x + n * (w + S1), r.y, w, r.h);
         kit.tag(at, style.lit);
-        let ink = match (style.enabled, style.lit) {
-            (_, true) => Ink::Parchment,
-            (true, false) => Ink::Tan,
-            (false, false) => Ink::Ash,
-        };
         let y = kit.middle(Face::Action, at) - 1;
-        kit.text_center(Face::Action, &style.label, at, y, ink);
+        if style.enabled || style.lit {
+            kit.text_center(Face::Action, &style.label, at, y, Ink::Parchment);
+        } else {
+            // One that can't be fought yet has a lock before its name.
+            let name = kit.width(Face::Action, &style.label);
+            let x = at.x + (at.w - name - LOCK) / 2;
+            kit.padlock(x, at.y + (at.h - 18) / 2, 1);
+            kit.text(Face::Action, &style.label, x + LOCK, y, Ink::Ash);
+        }
         kit.buf.hit(at, widget::BUTTON, item);
     }
 }

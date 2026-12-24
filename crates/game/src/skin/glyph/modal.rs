@@ -16,7 +16,7 @@ use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
+    AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -378,12 +378,12 @@ pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
 /// Whether its things stand large: they are a haul, and the box has room for
 /// them all.
 fn large(view: &AwayView, modal: &Region) -> bool {
-    view.haul() && view.columns()[0].len() * HAUL <= away_rows(view, modal)
+    view.haul() && view.columns()[0].len().saturating_sub(1) * HAUL <= away_rows(view, modal)
 }
 
 /// The report's box: as tall as its rows need, `modal` at most.
 fn away_box(view: &AwayView, modal: &Region) -> Region {
-    let things = view.columns()[0].len();
+    let things = view.columns()[0].len().saturating_sub(1);
     let lines = if large(view, modal) {
         view.lines().max(things * HAUL)
     } else {
@@ -451,26 +451,47 @@ fn away_lists(
     let filled = columns.iter().filter(|rows| !rows.is_empty()).count();
     let w = if filled > 1 { (at.w - S4) / 2 } else { at.w };
     let mut x = at.x;
-    for (n, (rows, head)) in columns.iter().zip(&view.heads).enumerate() {
-        if rows.is_empty() {
+    for (n, lines) in columns.iter().enumerate() {
+        let Some((first, rows)) = lines.split_first() else {
             continue;
-        }
-        kit.text(Face::Action, head, x, at.y, Ink::ScriptCoin);
-        let mut y = at.y + HEADS;
+        };
         if n == 0 && large {
-            for row in rows {
-                haul(&mut kit, row, Rect::new(x, y, w, ROW * 2));
-                y += ROW * 2;
+            head(&mut kit, *first, x, at.y);
+            let mut y = at.y + HEADS;
+            for line in rows {
+                if let AwayLine::Row(row) = line {
+                    haul(&mut kit, row, Rect::new(x, y, w, ROW * 2));
+                    y += ROW * 2;
+                }
             }
             x += w + S4;
             continue;
         }
-        let shown = rows.iter().skip(usize::from(scroll.first));
-        for row in shown.take(usize::from(scroll.shown)) {
-            away_row(&mut kit, row, Rect::new(x, y, w, ROW));
+        // What stands over the first row shown stays over the list.
+        let from = usize::from(scroll.first).min(rows.len());
+        let rest = &rows[from..];
+        let own = matches!(rest.first(), Some(AwayLine::Head(_)));
+        let mut over = lines[..=from].iter().rev();
+        let over = over.find(|l| matches!(l, AwayLine::Head(_)));
+        let over = if own { rest.first() } else { over };
+        head(&mut kit, *over.unwrap_or(first), x, at.y);
+        let mut y = at.y + HEADS;
+        let shown = rest.iter().skip(usize::from(own));
+        for line in shown.take(usize::from(scroll.shown)) {
+            match line {
+                AwayLine::Head(_) => head(&mut kit, *line, x, y + ROW - HEADS),
+                AwayLine::Row(row) => away_row(&mut kit, row, Rect::new(x, y, w, ROW)),
+            }
             y += ROW;
         }
         x += w + S4;
+    }
+}
+
+/// A list's head at `x`, `y`; nothing for a row.
+fn head(kit: &mut Kit<'_>, line: AwayLine<'_>, x: i32, y: i32) {
+    if let AwayLine::Head(words) = line {
+        kit.text(Face::Action, words, x, y, Ink::ScriptCoin);
     }
 }
 

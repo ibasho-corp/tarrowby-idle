@@ -396,6 +396,31 @@ fn a_salve_goes_on_after_a_kill_and_wounds_heal_faster() {
     assert_eq!(clock(&sim), was);
 }
 
+/// Beaten back until there is nothing easier to fight: the wounds it stops
+/// with are seen to, as after a death.
+#[test]
+fn a_salve_goes_on_when_the_fight_is_given_up() {
+    let mut sim = sim();
+    give(&mut sim, "balm", 50, 50);
+    fighting(&mut sim, 10);
+    let mut events = Vec::new();
+    for _ in 0..20_000 {
+        let Activity::Fighting(fight) = &mut sim.world.activity else {
+            break;
+        };
+        if let Some(foe) = &mut fight.foe {
+            // It never falls, and the next blow is one too many.
+            foe.wounds = rules::units::Wounds::ZERO;
+            sim.world.body.wounds = Ql(699_999);
+            sim.world.medicine.on.clear();
+        }
+        events = pass(&mut sim, 1);
+    }
+    assert!(sim.world.activity.is_idle());
+    assert!(events.iter().any(|e| matches!(e, Event::Stopped { .. })));
+    assert!(sim.world.medicine.on.contains_key(&CureKind::Salve));
+}
+
 #[test]
 fn a_tonic_is_drunk_by_itself_once_picked_and_lasts_the_fighting() {
     let mut sim = sim();

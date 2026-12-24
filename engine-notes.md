@@ -390,3 +390,68 @@ drops its workaround.
 - **Expected:** a cap in `Background`, for a game that is left open for hours.
 - **What the game does (ticket 0521):** `session/system.rs` previews a cap of 30
   on `FocusLost` and gives the player's back on `FocusGained`.
+
+## The window is drawn with two samples a pixel (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** the game on Windows. `conf_from` (`crates/app/src/window.rs`)
+  leaves miniquad's `sample_count` at its default, 1. miniquad 0.4.11's
+  `gl_choose_fbconfig` counts a pixel format with no samples as lacking
+  something when 1 is asked, so it takes the nearest that has them: 2 samples
+  on Intel's driver 32.0.101.8860.
+- **Expected:** no multisampling. The engine draws whole pixels, so it changes
+  nothing on screen, and each pixel is written, kept and resolved twice: 1.6 to
+  1.8 times the graphics chip's time a frame at 2560 × 1600.
+- **The change asked for:** `sample_count: 0` in `conf_from`.
+- **What the game does:** nothing; a game can't reach the window's settings.
+
+## The flat rectangle under a picture that covers it (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** any frame: `Renderer::draw_frame` (`crates/app/src/render.rs`)
+  fills the console with the clear color, blended, before everything.
+- **Expected:** the window cleared to that color inside the console, or no
+  rectangle where the first items are opaque and cover it. With the game's
+  ground (ADR-0016) it is one of the 2.1 to 3 times a pixel is blended, about a
+  third of what is left with one sample.
+- **What the game does:** nothing yet.
+
+## A frame that is the same as the last is drawn again (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** any still screen: `Macroquad::present` draws and swaps each frame.
+- **Expected:** nothing drawn when the buffer, its pictures' revisions, the
+  window's size and the clear color are the last frame's. `GlyphBuffer` compares
+  already. The game would then have to let its lights change a few times a second
+  and not in each frame: none of its pages has two equal frames now.
+- **What the game does:** nothing yet.
+
+## A painted picture is uploaded whole (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `PaintedTextures::texture` (`crates/app/src/painted.rs`): a
+  revision that moved uploads all of the picture, however little changed.
+- **Expected:** a changed rectangle beside the revision, uploaded by
+  `Texture2D::update_part`.
+- **What the game does:** cuts its ground in 40 pictures, so 90 KB go up for a
+  change and not 3.7 MB. That is enough for this game.
+
+## No frame rate a player or a tester can see (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** `Pacing::fps` is measured in every build and shown in none.
+  `SHUYI_PERF` works in builds with debug tools only and has no graphics time.
+- **Expected:** a line with the frames a second and the graphics chip's time a
+  frame (an OpenGL timer query), by an option.
+- **What the game does:** nothing yet.
+
+## A laptop runs the game on its integrated chip (ticket 0535)
+
+- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Command:** the game on a Windows laptop with two graphics chips.
+- **Expected:** a choice for the game (`shuyi.ron`'s export) that puts
+  `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance` in the
+  program's export table. Off by default: it wakes the fast chip and costs
+  battery, and this game needs neither.
+- **What the game does:** nothing. A player can choose the chip in Windows'
+  Settings, Display, Graphics.

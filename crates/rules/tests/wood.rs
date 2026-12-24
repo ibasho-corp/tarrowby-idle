@@ -26,9 +26,9 @@ const WOOD: &str = r#"(
         (id: "heart", stack: true, weight: "9g", value: "9c", icon: "h"),
         (id: "ore", stack: true, weight: "1kg", value: "2c", icon: "o"),
         (id: "bow", weight: "1kg", value: "9c", icon: "bow", tool: (kind: "bow"),
-         shoots: (skill: "archery", damage: ("8", "8"), draw: "2.5s")),
+         shoots: (skill: "archery", damage: ("8", "8"), draw: "2s")),
         (id: "poor_bow", weight: "1kg", value: "9c", icon: "bow", tool: (kind: "bow"),
-         shoots: (skill: "archery", damage: ("1", "1"), draw: "2.5s")),
+         shoots: (skill: "archery", damage: ("1", "1"), draw: "2s")),
         (id: "arrow", stack: true, tags: ["arrow"], weight: "9g", value: "1c", icon: "arrow",
          shoots: (damage: ("1", "1"))),
         (id: "good_arrow", stack: true, tags: ["arrow"], weight: "9g", value: "2c", icon: "arrow",
@@ -435,9 +435,9 @@ fn a_fight_opens_with_shots_and_a_foe_felled_on_the_way_never_strikes() {
             .iter()
             .filter(|e| matches!(e, Event::Combat(CombatEvent::Shot { .. })))
             .count() as u64;
-    // Four in ten are lost.
+    // One in four is lost.
     assert!(
-        used * 100 > shot * 30 && used * 100 < shot * 50,
+        used * 100 > shot * 15 && used * 100 < shot * 35,
         "{used} of {shot}"
     );
     let (archery, _) = sim.content.skills.find("archery").unwrap();

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use game::session::Session;
 use game::shell::Shell;
+use game::skin::ground::{Ground, SETTLE, turn_on};
 use rules::combat::FightCmd;
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
@@ -120,7 +121,7 @@ fn run() -> Result<bool, String> {
         all &= ok;
         let mark = if ok { "ok" } else { "OVER" };
         // Nothing is left to do if stdout is closed.
-        let _ = writeln!(out, "{what:<28} {took:>10.1?}  of {most:?}  {mark}");
+        let _ = writeln!(out, "{what:<31} {took:>10.1?}  of {most:?}  {mark}");
     };
     let ms = Duration::from_millis;
 
@@ -210,9 +211,10 @@ fn run() -> Result<bool, String> {
     Ok(all)
 }
 
-/// Two seconds of frames of each page, the work running, told to `say` with
-/// the `most` a frame may take.
+/// Two seconds of frames of each page, the work running, on the ground they
+/// stand on in the game, told to `say` with the `most` a frame may take.
 fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
+    turn_on(Ground::new(SETTLE).reading_aside());
     for (what, page) in [
         ("a frame, woodcutting", "click_card_0"),
         ("a frame, a workbench", "click_card_0__sidebar_smithing"),
@@ -248,6 +250,27 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
         h.steps(120);
         say(what, start.elapsed() / 120, most);
     }
+    // A page just opened goes into the ground, some of it in each of a few
+    // frames: none of them may be missed on the display.
+    let open = |h: &mut Harness<game::Data>| {
+        h.keys("Enter");
+        h.show_debug("cheat_hoard");
+        h.show_debug("click_card_0__sidebar_bank");
+        h.steps(3);
+    };
+    let worst = || {
+        let mut h = game::game().harness();
+        open(&mut h);
+        let frames = (0..60).map(|_| {
+            let start = Instant::now();
+            h.steps(1);
+            start.elapsed()
+        });
+        frames.max().unwrap_or_default()
+    };
+    let mut times: Vec<Duration> = (0..5).map(|_| worst()).collect();
+    times.sort_unstable();
+    say("the worst frame, a page opened", times[2], 4 * most);
     Ok(())
 }
 

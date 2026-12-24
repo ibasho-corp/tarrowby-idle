@@ -132,13 +132,21 @@ pub fn paint(
     let hint = layout.hint.px();
     kit.clear(hint);
     kit.bench(hint);
-    kit.text(Face::Note, &view.hint, hint.x + S3, hint.y - 2, Ink::Dim);
+    kit.text(Face::Note, &view.hint, hint.x + S3, hint.y - 4, Ink::Dim);
     if let Some(modal) = &view.modal {
         super::modal::paint(skin, modal, &layout.under, &layout.modal, look, buf);
     }
     // They rise where a tall modal's title is.
     if view.modal.is_none() {
-        super::toasts::floaters(skin, &view.floaters, &layout.head, look, buf);
+        let pet = view.header.pet.is_some();
+        let pet = pet.then(|| {
+            super::pet::spot(
+                &Kit::new(skin, look, buf),
+                &view.header.page,
+                layout.head.px(),
+            )
+        });
+        super::toasts::floaters(skin, &view.floaters, &layout.head, pet.flatten(), look, buf);
     }
     if let Some(find) = &view.find {
         super::find::paint(skin, find, &layout.head, look, buf);

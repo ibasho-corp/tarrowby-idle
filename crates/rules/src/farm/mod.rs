@@ -125,6 +125,8 @@ pub struct Plot {
     pub grows: Option<Growing>,
     /// The crop last harvested here.
     pub last: Option<CropId>,
+    /// Whether it was said that the work passes it by.
+    pub passed: bool,
 }
 
 /// What grows in a plot.
@@ -184,6 +186,20 @@ pub enum FarmEvent {
         count: u64,
         /// Its quality.
         ql: Ql,
+    },
+    /// Work goes on without a ripe crop: the bank has no room for it.
+    NoRoom {
+        /// The plot.
+        plot: u8,
+        /// The crop.
+        crop: CropId,
+    },
+    /// Work goes on without a plot to sow: there is no seed for it.
+    NoSeed {
+        /// The plot.
+        plot: u8,
+        /// The crop.
+        crop: CropId,
     },
     /// What grew was taken out.
     DugUp {
@@ -455,10 +471,14 @@ pub struct Due {
     pub care: u32,
     /// Plots to sow, that there is seed for.
     pub sow: u32,
+    /// Plots ripe that the bank has no room for.
+    pub no_room: u32,
+    /// Plots to sow that there is no seed for.
+    pub no_seed: u32,
 }
 
 impl Due {
-    /// All of it: the jobs of a round, if none misses.
+    /// All that can be done: the jobs of a round, if none misses.
     #[must_use]
     pub const fn jobs(&self) -> u32 {
         self.ripe + self.care + self.sow
@@ -478,10 +498,53 @@ pub fn due(content: &Content, world: &World, garden: bool) -> Due {
         match jobs::wants_past_care(content, world, plot) {
             Ok(Some(Do::Harvest)) => due.ripe += 1,
             Ok(Some(Do::Sow)) => due.sow += 1,
+            Err(Refusal::BankFull) => due.no_room += 1,
+            Err(Refusal::NoInputs(_)) => due.no_seed += 1,
             _ => {}
         }
     }
     due
+}
+
+/// The farm's work `action` starts a job and goes on `until` then: a plot it
+/// passes by, for want of room or of seed, is told of once, until it can be
+/// seen to again. A round that ends for want of room says so by itself.
+pub(crate) fn pass_by(sim: &mut Sim, action: ActionId, until: Until, sink: &mut dyn Sink) {
+    if !plans(&sim.content, action) {
+        return;
+    }
+    let content = Arc::clone(&sim.content);
+    let garden = in_garden(&content, action);
+    let all = plots(&content, &sim.world);
+    let mut changed: Vec<(usize, bool)> = Vec::new();
+    for (at, plot) in all.iter().enumerate().filter(|(_, p)| p.garden == garden) {
+        let crop = plot.grows.map(|g| g.crop).or(plot.plan);
+        let plot_at = u8::try_from(at).unwrap_or(u8::MAX);
+        let news = match (wants(&content, &sim.world, plot), crop) {
+            (Err(Refusal::BankFull), _) if until == Until::Due => continue,
+            (Err(Refusal::BankFull), Some(crop)) => Some(FarmEvent::NoRoom {
+                plot: plot_at,
+                crop,
+            }),
+            (Err(Refusal::NoInputs(_)), Some(crop)) => Some(FarmEvent::NoSeed {
+                plot: plot_at,
+                crop,
+            }),
+            _ => None,
+        };
+        if news.is_some() != plot.passed {
+            changed.push((at, news.is_some()));
+        }
+        if let Some(news) = news.filter(|_| !plot.passed) {
+            sink.push(Event::Farm(news));
+        }
+    }
+    if !changed.is_empty() {
+        let all = open(&content, &mut sim.world);
+        for (at, passed) in changed {
+            all[at].passed = passed;
+        }
+    }
 }
 
 /// The work a round starts with: the fields' if something is due there, else

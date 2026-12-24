@@ -18,7 +18,7 @@ use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::ids::{InstanceId, SkillId};
-use crate::mods::{self, Target, char_mods, fold};
+use crate::mods::{self, Modifier, Target, char_mods, fold};
 use crate::state::{Bank, World};
 use crate::units::{Chance, Pts, Ql};
 
@@ -68,6 +68,18 @@ impl Parts {
         tool: Option<ToolInHand>,
         fam_level: Pts,
     ) -> Parts {
+        let help = mods::for_work(content, world, def);
+        Parts::with(content, world, (def, help), tool, fam_level)
+    }
+
+    /// [`Parts::of`] with the bonuses `help`.
+    pub(crate) fn with<'a>(
+        content: &Content,
+        world: &World,
+        (def, help): (&ActionDef, impl Iterator<Item = (&'a Modifier, i64)>),
+        tool: Option<ToolInHand>,
+        fam_level: Pts,
+    ) -> Parts {
         let core = &content.tuning.core;
         let skill_def = content.skills.get(def.skill);
         let divided = |skill: Option<SkillId>, by: u32| {
@@ -79,7 +91,7 @@ impl Parts {
             core.char_bonus.at(i64::from(world.char(ch).0))
         });
         let help = fold(
-            mods::for_work(content, world, def),
+            help,
             |t| matches!(t, Target::Effective(sel) if sel.reaches(content, def)),
             0,
         );
@@ -169,13 +181,18 @@ pub fn chance_of(content: &Content, world: &World, def: &ActionDef, margin: i64)
 /// [`CHANCE_MAX`]. Skill is gained as at the chance without them: most is
 /// gained near even odds, and help never costs any.
 #[must_use]
-pub fn fed(content: &Content, world: &World, def: &ActionDef, chance: Chance) -> Chance {
+pub(crate) fn fed<'a>(
+    content: &Content,
+    world: &World,
+    (def, help): (&ActionDef, impl Iterator<Item = (&'a Modifier, i64)>),
+    chance: Chance,
+) -> Chance {
     if def.never_fails {
         return chance;
     }
     let more = body::gives(content, world).chance;
     let with = fold(
-        mods::for_work(content, world, def),
+        help,
         |t| matches!(t, Target::Chance(sel) if sel.reaches(content, def)),
         i64::from(chance.0.saturating_add(more.0)),
     );

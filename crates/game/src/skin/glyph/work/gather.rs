@@ -111,17 +111,17 @@ pub fn stroke(set: &mut Set<'_>) {
 
 /// Milking: two hands draw down in turn, and a stream falls in the pail.
 pub fn milk(set: &mut Set<'_>) {
-    const RIM: i32 = 4;
+    const RIM: i32 = 8;
     for (n, side) in (0..).zip([-1, 1]) {
         // Half a turn apart: down while the stream falls, up without it.
         let t = (set.t + n * 36) % 72;
         let down = if t < 24 { t / 6 } else { (72 - t) / 12 };
         if (8..30).contains(&t) {
-            for y in (-6 + down..RIM).step_by(2) {
+            for y in (down..RIM).step_by(2) {
                 set.dot(Ink::Parchment, side * 3, y, 1, 2);
             }
         }
-        set.prop("hand.grip", side * 2, -12 + down).flip = side > 0;
+        set.prop("hand.grip", side * 2, -6 + down).flip = side > 0;
     }
     let id = set.brought();
     set.icon(id, 0, RIM + 7);

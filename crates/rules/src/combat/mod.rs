@@ -741,7 +741,7 @@ fn engage(
         rest::begin(sim, &mut fight, sink);
     } else if wait.0 > 0 {
         fight.between = Countdown::new(wait.clamp_u32().max(1));
-    } else if !spawn::next(&content, &mut sim.world, &mut fight, sink) {
+    } else if !spawn::next(&content, &mut sim.world, (&mut fight, false), sink) {
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     buffs::settle(&mut sim.world);
@@ -860,10 +860,11 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
             rest::go_on(sim, fight, sink);
             return After::On;
         }
-        if std::mem::take(&mut fight.resting) {
+        let rested = std::mem::take(&mut fight.resting);
+        if rested {
             sink.push(Event::Combat(CombatEvent::Rested));
         }
-        if spawn::next(&content, &mut sim.world, fight, sink) {
+        if spawn::next(&content, &mut sim.world, (fight, rested), sink) {
             medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
             return After::On;
         }
@@ -906,6 +907,8 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
     sink.push(Event::Combat(CombatEvent::Fled));
     rarity::lose(&mut sim.world, None, sink);
     if rest::beaten(sim, fight, &foe, sink) {
+        // As after a death: the wounds are seen to all the same.
+        medicine::tend(&content, &mut sim.world, Moment::Rest, sink);
         return After::Stop(STOPPED_BEATEN);
     }
     rest::begin(sim, fight, sink);

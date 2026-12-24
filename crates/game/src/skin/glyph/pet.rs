@@ -25,13 +25,18 @@ fn hop(age: u32) -> i32 {
     motion::pulse(u64::from(age), u64::from(time), height) / 2 * 2
 }
 
+/// Where a pet stands along a page's head over `r`, if there is room for it.
+pub fn spot(kit: &Kit<'_>, page: &str, r: PxRect) -> Option<i32> {
+    let spot = kit.pet_spot(page).clamp(0, (r.w - SIDE).max(0));
+    (r.w >= LEAST && r.h >= SIDE).then_some(r.x + spot / 2 * 2)
+}
+
 /// Paints `view` at the foot of `place`, the painted place of page `page`:
 /// a `PET` hit.
 pub fn beside(kit: &mut Kit<'_>, view: &PetView, page: &str, place: PxRect, now: u64) {
-    if place.w < LEAST || place.h < SIDE {
+    let Some(x) = spot(kit, page, place) else {
         return;
-    }
-    let x = place.x + kit.pet_spot(page).clamp(0, place.w - SIDE) / 2 * 2;
+    };
     let at = Rect::new(x, place.y + place.h - SIDE, SIDE, SIDE);
     kit.buf.hit(at, widget::PET, item::IN_HEAD);
     let pose = kit.pose_of(&view.id, now, view.awake);

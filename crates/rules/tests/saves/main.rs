@@ -813,6 +813,96 @@ fn an_old_save_over_full_of_food_gets_its_slots_back() {
     assert!(loaded.apply(&start).is_ok());
 }
 
+/// The tiny content with two skills part of woodcutting now, and a broom
+/// cut from the game.
+fn joined() -> Arc<Content> {
+    let add = "    renames: [(kind: Skill, from: \"carving\", to: \"woodcutting\"),\n\
+               (kind: Skill, from: \"whittling\", to: \"woodcutting\")],\n\
+               gone: [(item: \"broom\", value: \"20c\")],\n    tuning: [";
+    let text = fixtures::TINY.replacen("    tuning: [", add, 1).replacen(
+        "text: {",
+        "text: { \"gone.broom\": \"Broom\",",
+        1,
+    );
+    let file = ContentFile {
+        path: "joined.ron",
+        text: &text,
+    };
+    Content::build(&[file]).map_or_else(|e| panic!("{e:?}"), Arc::new)
+}
+
+#[test]
+fn a_skill_that_is_part_of_another_leaves_it_the_higher_level() {
+    let content = joined();
+    let Some((wood, _)) = content.skills.find("woodcutting") else {
+        panic!("no woodcutting");
+    };
+    // The one it joins comes before or after it, and is lower or higher.
+    for (own, carving, whittling, want) in [(5, 9, 2, 9), (12, 9, 2, 12), (5, 1, 14, 14)] {
+        let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+        let points = |n: u32| Pts::points(n).0;
+        for (id, level) in [
+            ("woodcutting", own),
+            ("carving", carving),
+            ("whittling", whittling),
+        ] {
+            file.world.skills.insert(id.to_owned(), points(level));
+        }
+        let (sim, _, notes) = load(&content, &file.to_text());
+        assert_eq!(sim.world.skill(wood), Pts::points(want));
+        assert!(notes.orphaned.is_empty(), "{:?}", notes.orphaned);
+        // Only what was learned is told of.
+        assert_eq!(
+            notes.joined.len(),
+            1 + usize::from(carving > 1),
+            "{notes:?}"
+        );
+        // Saved again, it is as any other.
+        let (again, _, notes) = load(&content, &save(&sim));
+        assert_eq!(again.world, sim.world);
+        assert_eq!(notes.joined.len(), 0);
+    }
+}
+
+#[test]
+fn an_item_that_is_no_more_is_paid_for_once() {
+    let content = joined();
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    let had = file.world.coins;
+    let slots = file.world.bank.stacks.len();
+    let broom = |rarity: &str, tier, count: u64, ql: u64| StackDto {
+        item: "broom".to_owned(),
+        rarity: rarity.to_owned(),
+        tier,
+        count,
+        ql_sum: count * ql * 10_000,
+        ..StackDto::default()
+    };
+    file.world.bank.stacks.push(broom("common", 0, 10, 50));
+    file.world.bank.stacks.push(broom("common", 1, 2, 20));
+    file.world.bank.splits.insert("broom".to_owned(), 300_000);
+    let (sim, meta, notes) = load(&content, &file.to_text());
+    assert_eq!(sim.world.bank.stacks.len(), slots);
+    assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+    let [(item, count, paid)] = &notes.gone[..] else {
+        panic!("{:?}", notes.gone);
+    };
+    assert_eq!((item.as_str(), *count), ("broom", 12));
+    // What the shop would have paid for them.
+    let sold = |count, ql: u32| {
+        let value = rules::units::Coins(20);
+        let common = rules::state::Rarity::Common;
+        rules::rarity::gone_worth(&content, value, common, Ql(ql * Ql::SCALE), count).0
+    };
+    assert_eq!(paid.0, sold(10, 50) + sold(2, 20));
+    assert!(paid.0 > 0);
+    assert_eq!(sim.world.coins.0, had + paid.0);
+    // Never again.
+    let (again, _, notes) = load(&content, &save(&sim));
+    assert_eq!(again.world.coins, sim.world.coins);
+    assert_eq!(notes.gone.len(), 0);
+}
+
 /// A fight saved while its style was the fight's own (before ticket 0331) goes on.
 #[test]
 fn a_fight_saved_with_its_style_in_it_goes_on() {

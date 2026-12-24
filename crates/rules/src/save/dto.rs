@@ -579,6 +579,15 @@ pub struct ReportDto {
     /// The stations whose fire went out, by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub went_out: Vec<String>,
+    /// The stations where something done waits for room, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<String>,
+    /// The stations that had nothing left to load, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran_dry: Vec<String>,
+    /// The creature that was too much and the easier one, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<(String, String)>,
     /// `World.now` when the run opened.
     pub from: u64,
     /// The time of the latest events.
@@ -1794,6 +1803,7 @@ impl SavePart for AwayReport {
             after: after.0,
         };
         let project = |p: &ProjectId| content.projects.names.name(*p).to_owned();
+        let left = self.left_behind.iter();
         let action = |a: ActionId| content.actions.names.name(a).to_owned();
         let foe = |c: CreatureId| content.creatures.names.name(c).to_owned();
         ReportDto {
@@ -1854,11 +1864,7 @@ impl SavePart for AwayReport {
             kills: self.kills.iter().map(|(&c, n)| (foe(c), *n)).collect(),
             deaths: self.deaths,
             rests: self.rests,
-            left_behind: self
-                .left_behind
-                .iter()
-                .map(|(i, n)| (item(*i), *n))
-                .collect(),
+            left_behind: left.map(|(i, n)| (item(*i), *n)).collect(),
             rarities: self.rarities.to_vec(),
             pets: pets::came_dto(&self.pets, content),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
@@ -1870,6 +1876,9 @@ impl SavePart for AwayReport {
             built: self.built.iter().map(project).collect(),
             loads: self.loads.iter().map(|(p, n)| (project(p), *n)).collect(),
             went_out: self.went_out.iter().map(project).collect(),
+            waits: self.waits.iter().map(project).collect(),
+            ran_dry: self.ran_dry.iter().map(project).collect(),
+            settled: self.settled.map(|(from, to)| (foe(from), foe(to))),
             from: self.from.0,
             at: self.at.0,
             roads: named(&self.roads, |r| content.roads.names.name(r).to_owned()),
@@ -1957,6 +1966,12 @@ impl SavePart for AwayReport {
         report.loads = known(dto.loads, |name| load.project(name));
         let went_out = dto.went_out.iter().filter_map(|p| load.project(p));
         report.went_out = went_out.collect();
+        let waits = dto.waits.iter().filter_map(|p| load.project(p));
+        report.waits = waits.collect();
+        let ran_dry = dto.ran_dry.iter().filter_map(|p| load.project(p));
+        report.ran_dry = ran_dry.collect();
+        let settled = dto.settled;
+        report.settled = settled.and_then(|(a, b)| Some((load.creature(&a)?, load.creature(&b)?)));
         let finds = dto.finds.iter();
         report.finds = finds.filter_map(|f| find_from(f, load)).collect();
         for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {

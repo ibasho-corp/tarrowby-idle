@@ -320,11 +320,12 @@ pub(crate) fn attempt(
     let core = &content.tuning.core;
     let def = content.actions.get(action);
     let fam = familiarity::level(core, familiarity::completions(world, action));
-    let parts = Parts::of(content, world, def, hand, fam);
+    let help = mods::Gathered::of(content, world, def);
+    let parts = Parts::with(content, world, (def, help.iter()), hand, fam);
     let eff = parts.eff();
     let margin = check::margin(eff, difficulty);
     let unfed = check::chance_of(content, world, def, margin);
-    let chance = check::fed(content, world, def, unfed);
+    let chance = check::fed(content, world, (def, help.iter()), unfed);
     let pre_margin = check::margin(parts.pre_tool(), difficulty);
     let pre_chance = check::chance_of(content, world, def, pre_margin);
     // A rare tool's help is a factor of its own, beside the lasting bonuses.
@@ -334,7 +335,7 @@ pub(crate) fn attempt(
         Pace::Tool(ql) => {
             let quick = tools::quickness(content, world, def);
             let steps = tools::steps(core, def, eff, ql, fam, quick);
-            let steps = mods::faster(content, world, def, steps);
+            let steps = mods::faster_by(content, def, help.iter(), steps);
             mods::quicker(steps, (-i64::from(rare_speed.0), 0))
         }
         Pace::Fixed(steps) => steps.max(1),
@@ -347,7 +348,7 @@ pub(crate) fn attempt(
             .fail_gain
             .unwrap_or(content.skills.get(def.skill).fail_gain),
     };
-    let fed = body::gain_mults(content, world);
+    let fed = body::gain_mults_by(content, world, mods::gain_by(help.lasting()));
     let gain = |chance, success| gain::per_attempt(core, &basis, chance, success, &fed);
     let (won, lost) = (gain(unfed, true), gain(unfed, false));
     Plan {
@@ -377,19 +378,15 @@ pub(crate) fn attempt(
         spread: (Mult::ZERO, Mult::ZERO),
         more_ql,
         double: match def.kind {
-            ActionKind::Gather | ActionKind::Make => mods::again(
-                content,
-                world,
-                def,
+            ActionKind::Gather | ActionKind::Make => mods::again_by(
+                help.iter(),
                 |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
             ),
             _ => Chance::ZERO,
         },
         refund: match def.kind {
-            ActionKind::Make => mods::again(
-                content,
-                world,
-                def,
+            ActionKind::Make => mods::again_by(
+                help.iter(),
                 |t| matches!(t, Target::Refund(sel) if sel.reaches(content, def)),
             ),
             _ => Chance::ZERO,
@@ -409,8 +406,18 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
         Input::Tag { tag, .. } => content.items_with_tag.get(tag).map_or(&[][..], |i| i),
     });
     Bank {
-        stacks: items.flat_map(|&item| bank.stacks_of(item)).collect(),
-        instances: bank.instances.clone(),
+        stacks: items
+            .clone()
+            .flat_map(|&item| bank.stacks_of(item))
+            .collect(),
+        instances: if items.clone().all(|&item| content.items.get(item).stack) {
+            BTreeMap::new()
+        } else {
+            let items: BTreeSet<ItemId> = items.copied().collect();
+            let held = bank.instances.iter();
+            let held = held.filter(|(_, i)| items.contains(&i.item));
+            held.map(|(id, i)| (*id, i.clone())).collect()
+        },
         splits: BTreeMap::new(),
         slots: bank.slots,
     }

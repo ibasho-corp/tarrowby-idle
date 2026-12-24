@@ -186,6 +186,7 @@ pub fn floaters(
     skin: &dyn Skin,
     floaters: &[FloaterView],
     head: &Region,
+    pet: Option<i32>,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
@@ -196,6 +197,10 @@ pub fn floaters(
         let w = kit.width(Face::Name, &floater.text);
         let y = r.y + r.h - 56 - up;
         let x = r.x + GAIN_X;
+        // Beside the pet, never over it.
+        let x = pet
+            .filter(|&pet| x + w + PAD > pet && x < pet + super::pet::SIDE)
+            .map_or(x, |pet| pet - PAD - w);
         kit.scrim((x + w / 2, y + 14), w + 2 * PAD, 40);
         let ink = if floater.failed { Ink::Tan } else { Ink::Moss };
         kit.text_on_scene(Face::Name, &floater.text, x, y, ink);

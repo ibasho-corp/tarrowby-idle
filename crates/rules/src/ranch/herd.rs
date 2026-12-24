@@ -88,6 +88,14 @@ pub fn fed_for(content: &Content, world: &World, pen: u8) -> Option<u64> {
     trough(content, world, pen).checked_div(pen_eats(content, world, pen))
 }
 
+/// How many troughs were filled and are empty now.
+#[must_use]
+pub fn ran_empty(content: &Content, world: &World) -> usize {
+    let pens = (0u8..).zip(&world.ranch.pens);
+    pens.filter(|(at, p)| p.trough > 0 && trough(content, world, *at) == 0)
+        .count()
+}
+
 /// The most the stores of `animal` hold.
 fn cap(content: &Content, animal: &Animal) -> u64 {
     let store = u64::from(content.tuning.ranch.store);

@@ -10,6 +10,7 @@ use game::view::sidebar::RowKind;
 use rules::state::Until;
 use rules::units::Pts;
 use rules::{Command, Sim};
+use shuyi::core::TurnRules;
 
 use crate::{H, click_hit, in_the_world};
 
@@ -184,4 +185,75 @@ fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
     assert_eq!(there(beside).name, name);
     click_hit(&mut h, widget::BUTTON, game::pages::combat::BESIDE);
     assert_eq!(view(&h).sheet.title, name);
+}
+
+/// A chick has a face of its own, no hen's, until it is grown: in the news and
+/// in the away report.
+#[test]
+fn a_chick_shows_no_hens_face() {
+    let mut h = ranch(cheats::RANCH);
+    let content = sim(&mut h).content.clone();
+    let hatches = content.species.iter().filter(|(_, def)| def.hatches);
+    for (species, def) in hatches {
+        let world = &mut sim(&mut h).world;
+        let now = world.now.0;
+        let (&id, animal) = there(world.ranch.animals.iter_mut().next());
+        animal.species = species;
+        let face = |h: &mut H, grown: u64| {
+            there(sim(h).world.ranch.animals.get_mut(&id)).grown = grown;
+            let sim = &shell(h).session().sim;
+            let text = game::text::Text::over(h.ctx(), &sim.content.text);
+            let born = rules::Event::Ranch(rules::ranch::RanchEvent::Born { animal: id });
+            there(game::pages::ranch::news(&born, sim, &text)).1
+        };
+        assert_eq!(face(&mut h, now + 60), format!("animal.{}.young", def.id));
+        assert_eq!(face(&mut h, now), format!("animal.{}", def.id));
+    }
+}
+
+/// Every animal sold can be emptied from the level it is sold at, and the
+/// page and the away report say so.
+#[test]
+fn what_an_animal_gives_can_be_brought_in_from_the_day_it_is_bought() {
+    let h = in_the_world();
+    let content = there(h.screen::<Shell>()).session().sim.content.clone();
+    let ranching = content.tuning.ranch.skill;
+    if content.tuning.ranch.rounds.is_none() {
+        return;
+    }
+    let mut kinds = 0;
+    for (species, def) in content.species.iter() {
+        if !def.sold || def.gives.is_empty() {
+            continue;
+        }
+        kinds += 1;
+        let mut sim = Sim::new(content.clone(), 5);
+        for (id, _) in content.skills.iter() {
+            sim.world.skills[usize::from(id.0)] = Pts::points(10);
+        }
+        sim.world.skills[usize::from(ranching.0)] = def.level;
+        sim.world.coins = rules::units::Coins(10_000_000);
+        sim.world.ranch.pens.push(rules::ranch::Pen::default());
+        let buy = rules::ranch::RanchCmd::Buy {
+            pen: 0,
+            species,
+            female: true,
+        };
+        assert!(sim.apply(&Command::Ranch(buy)).is_ok(), "{}", def.id);
+        assert!(sim.apply(&Command::Away { seconds: 43_200 }).is_ok());
+        assert!(sim.apply(&Command::CatchUp { steps: u32::MAX }).is_ok());
+        let ready = rules::ranch::work::waiting(&content, &sim.world);
+        assert_eq!(ready.len(), def.gives.len(), "{}", def.id);
+        let rounds = Command::Start {
+            action: there(content.tuning.ranch.rounds),
+            target: None,
+            until: Until::Due,
+        };
+        assert!(sim.apply(&rounds).is_ok(), "{}", def.id);
+        assert!(sim.apply(&Command::Advance { steps: 7_200 }).is_ok());
+        let left = rules::ranch::work::waiting(&content, &sim.world);
+        assert!(left.is_empty(), "{}: {left:?}", def.id);
+        assert!(sim.world.bank.stacks.len() >= def.gives.len(), "{}", def.id);
+    }
+    assert!(kinds >= 5, "{kinds}");
 }

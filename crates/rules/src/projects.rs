@@ -204,6 +204,14 @@ pub enum ProjectEvent {
         /// Whether some of it waits for room in the bank.
         waits: bool,
     },
+    /// A station that loads itself again has nothing left to load, and
+    /// nothing in it.
+    Dry {
+        /// The station.
+        station: ProjectId,
+        /// What it would have loaded.
+        action: ActionId,
+    },
     /// A fire went out: no fuel is left.
     Out {
         /// Its station.
@@ -329,6 +337,7 @@ pub(crate) fn set_piece(
     let average = going.ql_sum / u64::from(done.max(1));
     let ql = Ql(u32::try_from(average).unwrap_or(u32::MAX)).min(Ql::MAX);
     world.projects.going.remove(&project);
+    pay_back(content, world, project, sink);
     let slots = more_slots(content, world, project);
     world.bank.slots = world.bank.slots.saturating_add(slots);
     let kept = world.projects.built.entry(project).or_insert(ql);
@@ -336,6 +345,58 @@ pub(crate) fn set_piece(
     let ql = *kept;
     sink.push(Event::Project(ProjectEvent::Built { project, ql }));
     true
+}
+
+/// `project` is finished: what was laid of the lower grades of its station,
+/// which can't be built any more, comes back. All of it, room in the bank or
+/// not: the bank keeps what it has.
+fn pay_back(content: &Content, world: &mut World, project: ProjectId, sink: &mut dyn Sink) {
+    let Some(built) = &content.projects.get(project).station else {
+        return;
+    };
+    let lower = |p: &ProjectId| {
+        let station = content.projects.get(*p).station.as_ref();
+        station.is_some_and(|s| s.of == built.of && s.grade < built.grade)
+    };
+    let going: Vec<ProjectId> = world.projects.going.keys().copied().filter(lower).collect();
+    for p in going {
+        let Some(progress) = world.projects.going.remove(&p) else {
+            continue;
+        };
+        let ql = progress.ql_sum / u64::from(progress.done.max(1));
+        let ql = Ql(u32::try_from(ql).unwrap_or(u32::MAX)).min(Ql::MAX);
+        let mut left = progress.done;
+        for part in &content.projects.get(p).parts {
+            let pieces = left.min(part.pieces);
+            left -= pieces;
+            for input in &part.inputs {
+                let (item, each) = match *input {
+                    Input::Item { item, count, .. } => (Some(item), count),
+                    // Any of a kind: the plainest of it.
+                    Input::Tag { tag, count, .. } => {
+                        let of = content.items_with_tag.get(&tag).into_iter().flatten();
+                        let of = of.copied().filter(|&i| content.items.get(i).stack);
+                        (of.min_by_key(|&i| (content.items.get(i).value, i)), count)
+                    }
+                };
+                let count = u64::from(pieces) * u64::from(each);
+                let Some(item) = item.filter(|_| count > 0) else {
+                    continue;
+                };
+                if content.items.get(item).stack {
+                    let key = world.bank.put(item, Rarity::Common, count, ql);
+                    sink.push(Event::Got { key, count, ql });
+                } else {
+                    for _ in 0..count {
+                        let instance = world.new_instance();
+                        let thing = Instance::new(item, ql);
+                        world.bank.instances.insert(instance, thing);
+                        sink.push(Event::Made { instance, item, ql });
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The rooms of station `p` as it stands: for each, whether it is open.
@@ -673,7 +734,7 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
             });
         }
     } else if loads_again(&content, world, station) {
-        reload(sim, action, sink);
+        reload(sim, station, action, sink);
     }
     tidy(&mut sim.world, station);
 }
@@ -686,11 +747,16 @@ pub fn goes_again(content: &Content, action: ActionId) -> bool {
     outputs.all(|o| content.items.get(o.item).stack)
 }
 
-/// Loads `action` again with what there is, if it can be.
-fn reload(sim: &mut Sim, action: ActionId, sink: &mut dyn Sink) {
-    // Refused, it changes nothing: there is nothing left to load.
-    if goes_again(&sim.content, action) {
-        let _ = load(sim, action, 0, sink);
+/// Loads `action` again in `station` with what there is, if it can be; says so
+/// if there is nothing left to load and the station stands empty.
+fn reload(sim: &mut Sim, station: ProjectId, action: ActionId, sink: &mut dyn Sink) {
+    // Refused, it changes nothing.
+    if !goes_again(&sim.content, action) || load(sim, action, 0, sink).is_ok() {
+        return;
+    }
+    let rooms = sim.world.projects.rooms.get(&station);
+    if rooms.is_none_or(|r| r.loads.iter().all(Option::is_none)) {
+        sink.push(Event::Project(ProjectEvent::Dry { station, action }));
     }
 }
 
@@ -730,7 +796,7 @@ fn take(sim: &mut Sim, station: ProjectId, sink: &mut dyn Sink) -> Result<(), Re
         moved |= out.iter().map(|u| u.count).sum::<u64>() < before;
         if out.is_empty() {
             if loads_again(&content, &sim.world, station) {
-                reload(sim, load.action, sink);
+                reload(sim, station, load.action, sink);
             }
         } else if let Some(rooms) = sim.world.projects.rooms.get_mut(&station) {
             rooms.loads[room] = Some(Load { out, ..load });

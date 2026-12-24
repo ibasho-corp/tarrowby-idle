@@ -206,7 +206,7 @@ fn a_trough_that_runs_out_only_ends_the_bonus() {
 }
 
 #[test]
-fn the_rounds_bring_in_what_is_open_and_go_back_to_the_work_before() {
+fn the_rounds_bring_in_all_there_is_and_go_back_to_the_work_before() {
     let mut sim = yard();
     let hen = buy(&mut sim, 0, "hen", true);
     let ewe = buy(&mut sim, 1, "sheep", true);
@@ -220,11 +220,13 @@ fn the_rounds_bring_in_what_is_open_and_go_back_to_the_work_before() {
     start(&mut sim, "fell_birch", Until::Forever);
     start(&mut sim, "do_rounds", Until::Due);
     let events = pass(&mut sim, 1_200);
-    // Ranching is too low for the milk: it stays where it is.
-    assert_eq!((held(&sim, "egg"), held(&sim, "wool")), (eggs, wool));
-    assert_eq!(held(&sim, "milk"), 0);
+    // The milk too, though milking by hand asks for more Ranching.
+    let brought = ["egg", "wool"].map(|id| held(&sim, id));
+    assert_eq!(brought, [eggs, wool]);
+    assert!(held(&sim, "milk") >= milk);
     assert_eq!((ready(&sim, hen, 0), ready(&sim, ewe, 0)), (0, 0));
-    assert!(ready(&sim, ewe, 1) >= milk);
+    let by_hand = sim.plan(action(&sim, "milk_ewe"), None).sure();
+    assert_ne!(by_hand.missing, []);
     let working = sim.world.activity.action();
     assert_eq!(working, Some(action(&sim, "fell_birch")));
     assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));

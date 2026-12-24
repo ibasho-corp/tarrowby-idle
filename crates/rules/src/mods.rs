@@ -292,6 +292,36 @@ pub fn for_work<'a>(
         .chain(wardrobe::mods(content, world, def))
 }
 
+/// The [`for_work`] bonuses of one attempt, looked for once: each reader of
+/// them would else go through everything owned again, and a day away is
+/// thousands of attempts.
+pub(crate) struct Gathered<'a> {
+    all: Vec<(&'a Modifier, i64)>,
+    /// How many of them, the first, are [`lasting`].
+    lasting: usize,
+}
+
+impl<'a> Gathered<'a> {
+    /// Those of the work `def`.
+    pub fn of(content: &'a Content, world: &'a World, def: &'a ActionDef) -> Gathered<'a> {
+        let mut all: Vec<_> = lasting(content, world).collect();
+        let lasting = all.len();
+        all.extend(fires::helps(content, world, def));
+        all.extend(wardrobe::mods(content, world, def));
+        Gathered { all, lasting }
+    }
+
+    /// All of them.
+    pub fn iter(&self) -> impl Iterator<Item = (&'a Modifier, i64)> + '_ {
+        self.all.iter().copied()
+    }
+
+    /// The [`lasting`] ones.
+    pub fn lasting(&self) -> impl Iterator<Item = (&'a Modifier, i64)> + '_ {
+        self.all[..self.lasting].iter().copied()
+    }
+}
+
 /// The shares of `mods` for the targets `matches` accepts, in ten-thousandths
 /// (an `Add` to a share counts as one): those below 0 added up, and those
 /// above.
@@ -336,8 +366,18 @@ pub(crate) fn quicker(steps: u32, (less, more): (i64, i64)) -> u32 {
 /// work brings more goods an hour and the same skill.
 #[must_use]
 pub fn faster(content: &Content, world: &World, def: &ActionDef, steps: u32) -> u32 {
+    faster_by(content, def, for_work(content, world, def), steps)
+}
+
+/// [`faster`] by `mods`.
+pub(crate) fn faster_by<'a>(
+    content: &Content,
+    def: &ActionDef,
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    steps: u32,
+) -> u32 {
     let by = shares(
-        for_work(content, world, def),
+        mods,
         |t| matches!(t, Target::Speed(sel) if sel.reaches(content, def)),
     );
     quicker(steps, by)
@@ -356,7 +396,15 @@ pub fn faster_swing(content: &Content, world: &World, steps: u32) -> u32 {
 /// ten-thousandths.
 #[must_use]
 pub fn share(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) -> i64 {
-    let (less, more) = shares(lasting(content, world), matches);
+    share_by(lasting(content, world), matches)
+}
+
+/// [`share`] of `mods`.
+pub(crate) fn share_by<'a>(
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    matches: impl Fn(&Target) -> bool,
+) -> i64 {
+    let (less, more) = shares(mods, matches);
     less.saturating_add(more)
 }
 
@@ -372,7 +420,12 @@ pub fn faster_growth(content: &Content, world: &World, steps: u32) -> u32 {
 /// (`Target::Gain(All)`, the only one read).
 #[must_use]
 pub fn gain(content: &Content, world: &World) -> Mult {
-    one_and(content, world, |t| matches!(t, Target::Gain(Sel::All)))
+    gain_by(lasting(content, world))
+}
+
+/// [`gain`] by `mods`.
+pub(crate) fn gain_by<'a>(mods: impl Iterator<Item = (&'a Modifier, i64)>) -> Mult {
+    one_and_by(mods, |t| matches!(t, Target::Gain(Sel::All)))
 }
 
 /// How much faster the [`lasting`] bonuses heal wounds (`Target::Healing`).
@@ -389,7 +442,15 @@ pub fn prices(content: &Content, world: &World) -> Mult {
 
 /// One and the [`lasting`] shares for the targets `matches` accepts.
 fn one_and(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) -> Mult {
-    let (less, more) = shares(lasting(content, world), matches);
+    one_and_by(lasting(content, world), matches)
+}
+
+/// One and the shares of `mods` for the targets `matches` accepts.
+fn one_and_by<'a>(
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    matches: impl Fn(&Target) -> bool,
+) -> Mult {
+    let (less, more) = shares(mods, matches);
     let factor = i64::from(Mult::SCALE)
         .saturating_add(more)
         .saturating_add(less)
@@ -406,7 +467,15 @@ pub fn again(
     def: &ActionDef,
     matches: impl Fn(&Target) -> bool,
 ) -> Chance {
-    let (less, more) = shares(for_work(content, world, def), matches);
+    again_by(for_work(content, world, def), matches)
+}
+
+/// [`again`] by `mods`.
+pub(crate) fn again_by<'a>(
+    mods: impl Iterator<Item = (&'a Modifier, i64)>,
+    matches: impl Fn(&Target) -> bool,
+) -> Chance {
+    let (less, more) = shares(mods, matches);
     let share = more.saturating_add(less);
     let share = u32::try_from(share.clamp(0, MOST_AGAIN)).unwrap_or(0);
     Chance(share * (Chance::ONE.0 / Mult::SCALE))

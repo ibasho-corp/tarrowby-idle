@@ -83,20 +83,22 @@ fn fullest(
     best.map(|(_, next)| next)
 }
 
-/// The open work that brings in `item`, by itself or from the herd: the first
-/// the character has the level for.
+/// The work that brings in `item`, by itself or from the herd: the first the
+/// character has the level for, else the one that asks for the least. The
+/// rounds bring in all that an owned animal gives, whatever the level.
 fn work_of(content: &Content, world: &World, item: ItemId) -> Option<ActionId> {
-    let gives = |def: &ActionDef| {
-        let store = def.herd.as_ref().and_then(|h| h.store);
-        store == Some(item)
-            && def.requires.iter().all(|r| match r {
-                Req::Skill(skill, at) => world.skill(*skill) >= *at,
-                _ => true,
-            })
+    let gives = |def: &ActionDef| def.herd.as_ref().and_then(|h| h.store) == Some(item);
+    let lacks = |def: &ActionDef| {
+        let asks = def.requires.iter().filter_map(|r| match r {
+            Req::Skill(skill, at) if world.skill(*skill) < *at => Some(*at),
+            _ => None,
+        });
+        asks.max()
     };
     let all = content.actions_of_skill.get(&content.tuning.ranch.skill);
-    let mut all = all.into_iter().flatten().copied();
-    all.find(|&a| gives(content.actions.get(a)))
+    let all = all.into_iter().flatten().copied();
+    let all = all.filter(|&a| gives(content.actions.get(a)));
+    all.min_by_key(|&a| lacks(content.actions.get(a)))
 }
 
 /// Whether the bank has room for `item` in either tier a quality of `ql`
@@ -111,8 +113,7 @@ fn room(content: &Content, world: &World, item: ItemId, ql: (Ql, Ql)) -> bool {
     })
 }
 
-/// What every store waiting comes to: each item the character can bring in,
-/// with its units.
+/// What every store waiting comes to: each item with its units.
 #[must_use]
 pub fn waiting(content: &Content, world: &World) -> Vec<(ItemId, u64)> {
     let mut all: Vec<(ItemId, u64)> = Vec::new();

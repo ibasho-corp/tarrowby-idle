@@ -278,6 +278,7 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         n if n >= ANIMAL => {
             let (_, chip) = chips.find(|(item, _)| *item == n)?;
             let key = match (chip.carrying, chip.young) {
+                (true, _) if chip.hatches => "hint.animal_eggs",
                 (true, _) => "hint.animal_carrying",
                 (_, true) => "hint.animal_young",
                 _ => "hint.animal",

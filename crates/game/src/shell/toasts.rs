@@ -841,6 +841,10 @@ impl Toasts {
                 let name = &sim.content.skills.get(*skill).id;
                 let skill = text.get(&format!("skill.{name}"));
                 let gain = fmt.gain_small(i64::from(by.0));
+                // Too little to show in its digits.
+                if !failed && gain == fmt.gain_small(0) {
+                    continue;
+                }
                 let words = [("gain", &gain as _), ("skill", &skill as _)];
                 // check-text: not player text, text keys
                 let key = if failed {
@@ -986,10 +990,17 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
             action,
             success: false,
         } => Some(action_icon(content, content.actions.get(*action)).id),
-        Event::Project(ProjectEvent::Built { project, .. }) => {
-            content.projects.get(*project).icon.clone()
-        }
-        Event::Farm(FarmEvent::Ripe { crop, .. }) => {
+        Event::Project(
+            ProjectEvent::Built { project, .. }
+            | ProjectEvent::Dry {
+                station: project, ..
+            },
+        ) => content.projects.get(*project).icon.clone(),
+        Event::Farm(
+            FarmEvent::Ripe { crop, .. }
+            | FarmEvent::NoRoom { crop, .. }
+            | FarmEvent::NoSeed { crop, .. },
+        ) => {
             let item = content.crops.get(*crop).item;
             Some(content.items.get(item).icon.clone())
         }
@@ -1085,7 +1096,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
             Event::Vein(event) => vein_part(event, sim, text),
             Event::Project(news) => homestead(news, sim, text),
-            Event::Farm(news) => ripe(news, sim, text),
+            Event::Farm(news) => farm_news(news, sim, text),
             _ => of_luck(event, sim, text),
         };
         let icon = event_icon(event, content);
@@ -1279,13 +1290,26 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
 }
 
 /// The news of the farm that a toast shows: a crop ripe that no work under way
-/// sees to.
-fn ripe(news: &FarmEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
-    let FarmEvent::Ripe { plot, crop } = *news else {
-        return None;
+/// sees to, and a plot the work passes by.
+fn farm_news(news: &FarmEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    let content = &sim.content;
+    let passed = |key: &str, item| {
+        let item = item_in_line(content, item, text);
+        Part::Gone(text.ctx().text_with(key, &[("item", &item)]))
     };
-    let name = || item_name(&sim.content, sim.content.crops.get(crop).item, text);
-    (!plots::seen_to(sim, plot)).then(|| Part::Ripe(vec![name()]))
+    match *news {
+        FarmEvent::Ripe { plot, crop } if !plots::seen_to(sim, plot) => {
+            let item = content.crops.get(crop).item;
+            Some(Part::Ripe(vec![item_name(content, item, text)]))
+        }
+        FarmEvent::NoRoom { crop, .. } => {
+            Some(passed("toast.crop_no_room", content.crops.get(crop).item))
+        }
+        FarmEvent::NoSeed { crop, .. } => {
+            Some(passed("toast.no_seed", content.crops.get(crop).plant))
+        }
+        _ => None,
+    }
 }
 
 /// The news of a station that a toast shows: what a load made shows as any
@@ -1305,6 +1329,11 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
         ProjectEvent::Out { station, fuel } => {
             let fuel = text.get(&format!("item.{}", content.items.get(fuel).id));
             Some(Part::Out(stands(station), fuel))
+        }
+        ProjectEvent::Dry { station, .. } => {
+            let station = stands(station);
+            let words = [("station", &station as _)];
+            Some(Part::Gone(text.ctx().text_with("toast.ran_dry", &words)))
         }
         ProjectEvent::Piece { .. } | ProjectEvent::Burnt { .. } => None,
     }

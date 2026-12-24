@@ -3,13 +3,14 @@
 //! With a bow and an arrow in the bank (and unless the player says no), a foe
 //! that comes is [`REACH`] steps away. Until it is here neither side swings, and
 //! the character shoots each time the bow is drawn. A foe that falls on the way
-//! never strikes. With no arrow left it is here at once.
+//! never strikes. With no arrow left it is here at once, and so is a great beast
+//! that is hurt, unless the character has just rested (`spawn::next`).
 //!
 //! ```text
 //! eff     = the bow's skill, helped as a swing's is
 //! damage  = span(d[1], bow + arrow) x ql_damage(bow) x Might x the meal
 //!           x (1 - the foe's armour against Pierce) x a rare bow's tier x crit
-//! arrow   = found again when d[3] hits 60%, else used up
+//! arrow   = found again when d[3] hits 75%, else used up
 //! ```
 //!
 //! A shot is a [`Swing`] and draws what one does. The bow is the owned one that
@@ -34,10 +35,10 @@ use crate::save::dto::TimerDto;
 use crate::state::{Rarity, Stack, StackKey, World};
 use crate::units::{Chance, Ql};
 
-/// How long a foe takes to come near, in steps: six seconds.
-pub const REACH: u32 = 6 * 60;
+/// How long a foe takes to come near, in steps: four seconds.
+pub const REACH: u32 = 4 * 60;
 /// The chance an arrow shot in a fight is found again.
-pub const FOUND_AGAIN: Chance = Chance(600_000_000);
+pub const FOUND_AGAIN: Chance = Chance(750_000_000);
 
 /// A foe on its way, and the bow being drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

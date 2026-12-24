@@ -41,13 +41,16 @@ pub fn pick(
     Some((creature, prefix))
 }
 
-/// The next foe comes: both swing clocks start from their full lengths.
+/// The next foe comes, `rested` if a rest is just over: both swing clocks start
+/// from their full lengths. A great beast that is hurt is met with arrows only
+/// after a rest, so that leaving it and coming back never wears it down for
+/// nothing.
 /// `false` (nothing drawn, nothing changed) when the character has no
 /// weapon left to swing.
 pub(crate) fn next(
     content: &Content,
     world: &mut World,
-    fight: &mut Fight,
+    (fight, rested): (&mut Fight, bool),
     sink: &mut dyn Sink,
 ) -> bool {
     let Some(steps) = swing::character_steps(content, world) else {
@@ -59,7 +62,8 @@ pub(crate) fn next(
         return false;
     };
     let foe_steps = content.creatures.get(creature).swing.max(1);
-    let wounds = if fight.beast(content) == Some(creature) {
+    let beast = fight.beast(content) == Some(creature);
+    let wounds = if beast {
         hunt::wounds(content, world, creature)
     } else {
         Wounds::ZERO
@@ -72,7 +76,11 @@ pub(crate) fn next(
     });
     fight.swing = Countdown::new(steps);
     buffs::settle(world);
-    fight.volley = volley::open(content, world);
+    fight.volley = if beast && !rested && wounds > Wounds::ZERO {
+        None
+    } else {
+        volley::open(content, world)
+    };
     sink.push(Event::Combat(CombatEvent::Spawned { creature, prefix }));
     true
 }

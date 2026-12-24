@@ -295,6 +295,11 @@ fn work_clothes_say_where_they_are_worn_and_that_they_are_used() {
     let PageView::Bank(page) = view(&h).page else {
         panic!("the bank");
     };
+    // The one in use isn't sold unasked, as the best tool isn't.
+    let aprons = page.slots.iter().filter(|s| s.item == "kitchen_apron");
+    let mut asks: Vec<_> = aprons.map(|s| (s.ql_raw, s.ask.is_some())).collect();
+    asks.sort_unstable();
+    assert_eq!(asks, [(200_000, false), (400_000, true)]);
     let slot = there(page.slots.iter().position(|s| s.item == "kitchen_apron"));
     click_hit(&mut h, widget::SLOT, u32::try_from(slot).unwrap());
     let PageView::Bank(page) = view(&h).page else {

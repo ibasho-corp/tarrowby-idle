@@ -194,6 +194,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `pages/<page>.rs` | one file per page body kind: view struct, `build(&Sim, &UiState, &Text) -> View`, `input(&View, &mut UiState, &FrameInput) -> Vec<Intent>` | each page ticket |
 | `skin/mod.rs` | `Skin` trait, `Ink` roles, `Look`, the list of the kit's primitives | 0401, 0504 |
 | `skin/kit.rs`, `letters.rs`, `motion.rs`, `space.rs` | `Kit`: every primitive a painter draws with, in pixels (ADR-0013, `design/look.md`) | 0504 |
+| `skin/ground.rs` | `Ground`: what stands still on a frame, painted once in tiles (ADR-0016) | 0535 |
 | `skin/art.rs` | `Art`: the look's own pieces and scenes from the private `skin/kit.ron` | 0504 |
 | `skin/glyph/mod.rs` | `GlyphSkin` primitives: frames, bars (pixel `Overlay`), pips, icon from `skin/glyphs.ron` | 0401 |
 | `skin/glyph/<page>.rs` | the glyph painter of each page (records hits) | each page ticket |
@@ -1176,7 +1177,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 78 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 75 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1427,7 +1428,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (78 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (75 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):

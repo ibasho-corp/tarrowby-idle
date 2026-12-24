@@ -379,7 +379,10 @@ pub fn job_words(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
     let garden = plots.get(at)?.garden;
     let n = plots[..at].iter().filter(|p| p.garden == garden).count();
     let plot = b.number(garden, n, true);
-    let crop = job.crop.map_or_default(|crop| b.name(crop));
+    let crop = job.crop.map_or_default(|crop| {
+        let item = b.crop(crop).item;
+        super::item_in_line(content, item, text)
+    });
     let key = match (job.what, garden) {
         (Do::Care, _) => "farm.job_care",
         (Do::Harvest, false) => "farm.job_harvest",

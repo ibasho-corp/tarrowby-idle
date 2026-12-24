@@ -20,6 +20,7 @@ takes minutes.
   and no material.
 - Building is an errand: when the station is finished, or the material runs
   out, the character goes back to the work before.
+- What was laid of a lower grade comes back when a better one is finished.
 - The old grade works until the new one is finished. A grade may be skipped;
   only the Masonry level counts. The same grade may be built again, and the
   better quality of the two is kept.
@@ -57,9 +58,9 @@ takes minutes.
 | Slate store | stone store 2 | 48 | 60 x 25 s | 6 brick, 4 roof slate, 2 lime mortar | 32 bank slots |
 
 "Faster" is more jobs an hour, and never more skill an hour. "One more" is a
-chance that a job makes one more of what stacks. The oven takes over baking and
-the smelter takes over smelting; before they stand, bread bakes at the campfire
-and ore is smelted at the forge.
+chance that a job makes one more of what stacks. Bread bakes at the campfire or
+the oven, and ore is smelted at the forge or the smelter: at whichever of the two
+brings the most an hour as it stands, its fire counted. Building one only adds.
 
 ## 3. Fires
 
@@ -98,7 +99,8 @@ Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
   quality.
 - A load goes in again by itself with what is held; a switch turns that off.
   What doesn't stack, a cooking pot, is fired one at a time and once.
-- What has no room in the bank waits in the station.
+- What has no room in the bank waits in the station, and one that has nothing
+  left to load stands empty. Each says so once, and in the away report.
 - Taking a load out early gives everything back.
 - A load teaches a little, once, when it is done.
 

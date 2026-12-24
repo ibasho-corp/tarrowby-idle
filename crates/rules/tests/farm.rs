@@ -911,3 +911,76 @@ fn a_plan_says_what_the_next_job_is() {
     assert!(next.chance > Chance(900_000_000));
     assert!(next.gain.0 > 0 && next.gain_per_hour.0 > 0);
 }
+
+/// How often the work passed a plot by for want of room, and of seed.
+fn passed(events: &[Event]) -> (usize, usize) {
+    let of = |f: fn(&FarmEvent) -> bool| {
+        let all = events.iter();
+        all.filter(|e| matches!(e, Event::Farm(news) if f(news)))
+            .count()
+    };
+    (
+        of(|e| matches!(e, FarmEvent::NoRoom { .. })),
+        of(|e| matches!(e, FarmEvent::NoSeed { .. })),
+    )
+}
+
+#[test]
+fn work_without_end_says_once_what_it_passes_by() {
+    let mut sim = skilled();
+    give(&mut sim, "flax", 4, 30);
+    plan(&mut sim, 0, Some("flax")).unwrap();
+    plan(&mut sim, 1, Some("flax")).unwrap();
+    round(&mut sim);
+    // The third has no seed left, and nothing that comes in has room.
+    plan(&mut sim, 2, Some("bean")).unwrap();
+    assert_eq!(held(&sim, "flax"), 0);
+    sim.world.bank.slots = 0;
+    let fields = start(&sim, "work_fields", Until::Forever);
+    let events = run(&mut sim, &fields);
+    assert_eq!(passed(&events), (0, 1));
+    let due = farm::due(&sim.content, &sim.world, false);
+    assert_eq!((due.no_seed, due.no_room), (1, 0));
+    let mut away = sim.clone();
+    let events = pass(&mut sim, 12 * HOUR);
+    assert_eq!(passed(&events), (2, 0), "each ripe field once");
+    let due = farm::due(&sim.content, &sim.world, false);
+    assert_eq!((due.ripe, due.no_room, due.no_seed), (0, 2, 1));
+    assert!(matches!(sim.world.activity, Activity::Working(_)));
+    run(
+        &mut away,
+        &Command::Away {
+            seconds: 12 * 3_600,
+        },
+    );
+    run(&mut away, &Command::CatchUp { steps: 12 * HOUR });
+    assert_eq!(away.hash(), sim.hash());
+    // With room again the next job brings one in, and a later lack is news.
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let meta = save::SaveMeta::default();
+    let text = save::to_text(&sim, &made, &meta);
+    let (back, ..) = save::from_text(sim.content.clone(), &text).unwrap();
+    assert_eq!(back.hash(), sim.hash());
+    sim.world.bank.slots = 60;
+    let events = pass(&mut sim, HOUR / 4);
+    assert_eq!(harvests(&events).len(), 2);
+}
+
+#[test]
+fn a_round_that_ends_for_want_of_room_says_so_by_itself() {
+    let mut sim = skilled();
+    give(&mut sim, "flax", 2, 30);
+    plan(&mut sim, 0, Some("flax")).unwrap();
+    round(&mut sim);
+    pass(&mut sim, HOUR);
+    sim.world.bank.slots = 0;
+    let fields = start(&sim, "work_fields", Until::Due);
+    let mut events = run(&mut sim, &fields);
+    events.extend(pass(&mut sim, HOUR));
+    assert_eq!(passed(&events), (0, 0));
+    let full = |e: &Event| {
+        let why = StopReason::BankFull;
+        *e == Event::Stopped { why }
+    };
+    assert!(events.iter().any(full), "{events:?}");
+}

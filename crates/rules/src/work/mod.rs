@@ -286,6 +286,7 @@ pub(crate) fn begin_with(
     }
     let content = Arc::clone(&sim.content);
     fires::stoke(sim, content.actions.get(action), sink);
+    farm::pass_by(sim, action, until, sink);
     let plan = sim.plan_job((action, target, until), &rare)?;
     let work = Work {
         action,
@@ -970,6 +971,7 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         }
     }
     fires::stoke(sim, content.actions.get(action), sink);
+    farm::pass_by(sim, action, until, sink);
     let mut plan = sim.plan_job((action, target, until), &rare);
     if until == Until::Due
         && plan.as_ref().is_ok_and(|p| !p.missing.is_empty())

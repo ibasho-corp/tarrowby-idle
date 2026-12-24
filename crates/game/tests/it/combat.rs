@@ -169,43 +169,6 @@ fn the_list_shows_all_that_a_creature_leaves() {
     }
 }
 
-#[test]
-fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
-    use game::pages::combat::{STYLE, target};
-    use game::skin::widget;
-    use game::view::{HoverRef, PageView};
-    let mut h = crate::in_the_world();
-    h.show_debug("click_sidebar_combat");
-    h.steps(3);
-    let shell = h.screen::<game::shell::Shell>().expect("the shell");
-    let content = &shell.session().sim.content;
-    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
-    let mut view = shell.view().clone();
-    let mut hint = |over: (u16, u32), locked: Option<&str>, lair: Option<&str>| {
-        let PageView::Combat(page) = &mut view.page else {
-            panic!("not combat");
-        };
-        page.place.locked = locked.map(str::to_owned);
-        page.place.foes[0].lair = lair.map(str::to_owned);
-        view.hover = Some(HoverRef {
-            widget: over.0,
-            item: over.1,
-        });
-        game::shell::hint::of(&view, &game::text::Text::of(&ctx))
-    };
-    let styles = &content.tuning.combat.styles;
-    assert_eq!(styles.len(), 2);
-    for (n, style) in (1..).zip(styles) {
-        let words = hint((widget::BUTTON.0, STYLE + n), None, None);
-        let from = format!(" From Fighting {}", style.from.whole());
-        assert!(words.ends_with(&from), "{words}");
-    }
-    let foe = (widget::CREATURE.0, target(0, 1));
-    assert_eq!(hint(foe, None, None), "Click to fight only this creature");
-    assert_eq!(hint(foe, None, Some("Back in 3h")), "Back in 3h");
-    assert_eq!(hint(foe, Some("Needs this"), None), "Needs this");
-}
-
 /// What a tamed beast adds to a fight (ticket 0356): of what the character
 /// deals with a sword of its level, a part worth having and never the most.
 #[test]
@@ -317,4 +280,41 @@ fn an_archer_with_a_beast_goes_on_fighting() {
     }
     assert!(shot, "no arrow flew");
     assert!(kills.1 > 60, "{} rats in ten minutes", kills.1);
+}
+
+#[test]
+fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
+    use game::pages::combat::{STYLE, target};
+    use game::skin::widget;
+    use game::view::{HoverRef, PageView};
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(3);
+    let shell = h.screen::<game::shell::Shell>().expect("the shell");
+    let content = &shell.session().sim.content;
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut view = shell.view().clone();
+    let mut hint = |over: (u16, u32), locked: Option<&str>, lair: Option<&str>| {
+        let PageView::Combat(page) = &mut view.page else {
+            panic!("not combat");
+        };
+        page.place.locked = locked.map(str::to_owned);
+        page.place.foes[0].lair = lair.map(str::to_owned);
+        view.hover = Some(HoverRef {
+            widget: over.0,
+            item: over.1,
+        });
+        game::shell::hint::of(&view, &game::text::Text::of(&ctx))
+    };
+    let styles = &content.tuning.combat.styles;
+    assert_eq!(styles.len(), 2);
+    for (n, style) in (1..).zip(styles) {
+        let words = hint((widget::BUTTON.0, STYLE + n), None, None);
+        let from = format!(" From Fighting {}", style.from.whole());
+        assert!(words.ends_with(&from), "{words}");
+    }
+    let foe = (widget::CREATURE.0, target(0, 1));
+    assert_eq!(hint(foe, None, None), "Click to fight only this creature");
+    assert_eq!(hint(foe, None, Some("Back in 3h")), "Back in 3h");
+    assert_eq!(hint(foe, Some("Needs this"), None), "Needs this");
 }

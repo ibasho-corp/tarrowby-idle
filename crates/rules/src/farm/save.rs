@@ -58,6 +58,9 @@ pub struct PlotDto {
     /// The crop id last harvested here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
+    /// Whether it was said that the work passes it by.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub passed: bool,
 }
 
 /// The farm, saved.
@@ -96,6 +99,7 @@ impl SavePart for Farm {
             cared: p.grows.map_or(0, |g| g.cared),
             told: p.grows.is_some_and(|g| g.told),
             last: p.last.map(name),
+            passed: p.passed,
         });
         let nursery = self.nursery.iter();
         FarmDto {
@@ -119,6 +123,7 @@ impl SavePart for Farm {
                 soil: good(row.soil),
                 plan: row.plan.as_ref().and_then(|c| load.crop(c)),
                 last: row.last.as_ref().and_then(|c| load.crop(c)),
+                passed: row.passed,
                 ..Plot::default()
             };
             if crop == Some(None) || stock == Some(None) {
