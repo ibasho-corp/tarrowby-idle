@@ -204,11 +204,15 @@ impl Plot {
     }
 
     /// Has it sown with `steps` in turn, first with the one that goes best
-    /// after what grows or grew here.
+    /// after what grows or grew here, else with the one that stands after it.
     pub(super) fn set_steps(&mut self, content: &Content, steps: &[CropId]) {
         let last = self.grows.map(|g| g.crop).or(self.last);
         let follows = |&c: &CropId| order(content, last, c) == Order::Next;
-        let at = steps.iter().position(follows).unwrap_or(0);
+        let after = || {
+            let own = steps.iter().position(|&c| Some(c) == last)?;
+            Some((own + 1) % steps.len())
+        };
+        let at = steps.iter().position(follows).or_else(after).unwrap_or(0);
         self.row = [None; STEPS];
         if steps.len() > 1 {
             for (row, crop) in self.row.iter_mut().zip(steps) {

@@ -506,6 +506,42 @@ fn a_new_field_is_planned_in_good_order_and_one_click_plans_any() {
 }
 
 #[test]
+fn a_rotation_changed_by_hand_goes_on_after_what_grows() {
+    let mut sim = farmer(12);
+    for id in ["oats", "bean", "flax", "rye"] {
+        give(&mut sim, id, 40, 30);
+    }
+    let of = |sim: &Sim, id| crop(sim, id);
+    let step = |sim: &Sim, step, id| {
+        let crop = Some(crop(sim, id));
+        Command::Farm(FarmCmd::Step {
+            plot: 0,
+            step,
+            crop,
+        })
+    };
+    // One crop alone grows; another is put after it, in no order of the wheel.
+    rotate(&mut sim, 0, &["bean"]);
+    round(&mut sim);
+    let second = step(&sim, 1, "oats");
+    run(&mut sim, &second);
+    assert_eq!(
+        plot(&sim, 0).plan,
+        Some(of(&sim, "oats")),
+        "not beans again"
+    );
+    // The one that comes next is changed: the new one comes next.
+    let changed = step(&sim, 1, "rye");
+    run(&mut sim, &changed);
+    assert_eq!(plot(&sim, 0).plan, Some(of(&sim, "rye")));
+    run(&mut sim, &second);
+    pass(&mut sim, 2 * HOUR);
+    assert_eq!(sown(&round(&mut sim)), [(0, of(&sim, "oats"))]);
+    // After the last one the first is next.
+    assert_eq!(plot(&sim, 0).plan, Some(of(&sim, "bean")));
+}
+
+#[test]
 fn a_save_from_before_starts_in_spring_with_the_soil_it_had() {
     let mut sim = farmer(8);
     give(&mut sim, "oats", 8, 30);
