@@ -436,6 +436,11 @@ impl AwayReport {
             let have = self.loads.entry(station).or_default();
             *have = have.saturating_add(n);
         }
+        for (road, n) in next.roads {
+            let have = self.roads.entry(road).or_default();
+            *have = have.saturating_add(n);
+        }
+        self.pets.extend(next.pets);
         self.no_room.extend(next.no_room);
         self.built.extend(next.built);
         self.went_out.extend(next.went_out);
