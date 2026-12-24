@@ -19,6 +19,7 @@
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //! | `Growth` | [`faster_growth`]: a crop as it is sown, the ranch's young |
+//! | `Prices` | `bank_cmd::sale_of`, by [`prices`] |
 //! | `Healing` | `body::heal_every` |
 //! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
@@ -33,7 +34,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{fires, gear, home, hunt, medicine, projects, ranch, wardrobe};
+use crate::{fires, gear, home, hunt, medicine, pets, projects, ranch, roads, wardrobe};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -264,6 +265,8 @@ pub fn lasting<'a>(
         .chain(home::mods(content, world))
         .chain(gear::worn_mods(content, world))
         .chain(ranch::beside::mods(content, world))
+        .chain(roads::mods(content, world))
+        .chain(pets::mods(content, world))
         .chain(hunt::mods(content, world))
         .chain(medicine::mods(content, world))
 }
@@ -376,6 +379,12 @@ pub fn gain(content: &Content, world: &World) -> Mult {
 #[must_use]
 pub fn healing(content: &Content, world: &World) -> Mult {
     one_and(content, world, |t| matches!(t, Target::Healing))
+}
+
+/// What the [`lasting`] bonuses multiply every price sold at by.
+#[must_use]
+pub fn prices(content: &Content, world: &World) -> Mult {
+    one_and(content, world, |t| matches!(t, Target::Prices))
 }
 
 /// One and the [`lasting`] shares for the targets `matches` accepts.

@@ -473,6 +473,63 @@ pub fn with_farm() -> Arc<Content> {
     built(&[("tiny.ron", TINY), ("farm.ron", FARM)])
 }
 
+/// A file beside [`TINY`]: two roads (ticket 0227), one to the wood, which
+/// makes felling faster, in two grades, and one to the market, which makes
+/// prices better. A stretch is two yards.
+pub const ROADS: &str = r#"(
+    pages: [(id: "ways", group: "gathering", layout: Workbench, hosts: ["carpentry"],
+             icon: "page_ways", sort: 20, tabs: [(id: "roads", kinds: [Build], layout: Roads)])],
+    items: [
+        (id: "grit", stack: true, tags: ["soil"], weight: "1kg", value: "2c", icon: "grit"),
+        (id: "slab", stack: true, tags: ["paving"], weight: "1kg", value: "9c", icon: "slab"),
+    ],
+    actions: [
+        (id: "lay_wood_grit", skill: "carpentry", kind: Build, tab: "saw", time: "10s",
+         min_time: "4s", difficulty: "0", base_gain: "0.05", fail_consumes: "50%",
+         inputs: [Item(item: "grit", count: 2)]),
+        (id: "lay_wood_slab", skill: "carpentry", kind: Build, tab: "saw", time: "10s",
+         difficulty: "0", base_gain: "0.05", fail_consumes: "50%",
+         inputs: [Tag(tag: "paving", count: 3), Item(item: "grit", count: 1)]),
+        (id: "lay_market_grit", skill: "carpentry", kind: Build, tab: "saw", time: "10s",
+         difficulty: "0", base_gain: "0.05", fail_consumes: "50%",
+         inputs: [Item(item: "grit", count: 2)]),
+        (id: "lay_market_slab", skill: "carpentry", kind: Build, tab: "saw", time: "10s",
+         difficulty: "0", base_gain: "0.05", requires: [Skill("carpentry", "5")],
+         inputs: [Tag(tag: "paving", count: 3)]),
+    ],
+    roads: [
+        (id: "market", sort: 20, icon: "market", spot: (200, 150), length: 2,
+         gives: [(target: Prices, op: Pct("2%"))],
+         grades: [(lay: "lay_market_grit", stretches: 2, load: 60),
+                  (lay: "lay_market_slab", stretches: 1, load: 25)]),
+        (id: "wood", sort: 10, icon: "wood", spot: (60, 60), length: 2,
+         gives: [(target: Speed(Skill("woodcutting")), op: Pct("-2%"))],
+         grades: [(lay: "lay_wood_grit", stretches: 3, load: 60),
+                  (lay: "lay_wood_slab", stretches: 2, load: 25)]),
+    ],
+    shops: [(id: "quarry", offers: [
+        (give: Item(item: "grit", ql: "20"), price: "4c"),
+        (give: Item(item: "slab", ql: "20"), price: "18c"),
+    ])],
+    text: {
+        "item.grit": "Grit", "item.grit.about": "Grit.", "item.slab": "Slab", "item.slab.about": "A slab.",
+        "page.ways": "Ways", "road.wood": "The wood", "road.market": "The market", "shop.quarry": "Quarry",
+        "action.lay_wood_grit": "Lay grit to the wood", "action.lay_wood_slab": "Lay slabs to the wood",
+        "action.lay_market_grit": "Lay grit to the market",
+        "action.lay_market_slab": "Lay slabs to the market",
+    },
+)"#;
+
+/// The tiny content with [`ROADS`] and [`PARTS`], built.
+#[must_use]
+pub fn with_roads() -> Arc<Content> {
+    built(&[
+        ("tiny.ron", TINY),
+        ("parts.ron", PARTS),
+        ("roads.ron", ROADS),
+    ])
+}
+
 /// A file beside [`TINY`]: a second place with corpses to butcher and a
 /// great beast (tickets 0330 and 0331). The hare has a price as the private
 /// files still write it, which does nothing.

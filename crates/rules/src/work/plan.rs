@@ -23,6 +23,7 @@ use crate::ranch;
 use crate::rarity;
 use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
+use crate::roads;
 use crate::sim::Sim;
 use crate::state::{Bank, Pick, Rarity, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
@@ -204,10 +205,10 @@ impl Sim {
             missing.push(Refusal::NoTarget);
         }
         missing.extend(self.barred(def));
-        missing.extend(
-            def.project
-                .and_then(|p| projects::barred(content, world, p)),
-        );
+        let built = def
+            .project
+            .and_then(|p| projects::barred(content, world, p));
+        missing.extend(built.or_else(|| roads::barred(content, world, action)));
         let tool = def
             .tool
             .as_ref()

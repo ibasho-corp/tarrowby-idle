@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cx::{Cx, Origin};
-use super::kinds::action::Input;
+use super::kinds::action::{ActionKind, Input};
 use super::kinds::casket::VeinDef;
 use super::kinds::page::PageLayout;
 use super::kinds::shop::Give;
@@ -29,6 +29,7 @@ pub fn all(
     skill_tree(content, raws, cx);
     curves(content, raws, cx);
     reachable(content, raws, options, cx);
+    builds(content, raws, cx);
     sets(content, raws, cx);
     text_keys(content, raws, cx);
     deny(content, raws, text_at, options, cx);
@@ -217,6 +218,35 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
     }
 }
 
+/// Every `Build` sets pieces of a project or lays one grade of one road, and
+/// what lays a road is a `Build` that takes something.
+fn builds(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let mut lays: BTreeSet<crate::ids::ActionId> = BTreeSet::new();
+    for (id, road) in content.roads.iter() {
+        let at = &raws.roads[usize::from(id.0)].at;
+        // With no action at all, the missing name is the problem told.
+        let known = |lay: crate::ids::ActionId| lay.0 < content.actions.len();
+        for grade in road.grades.iter().filter(|g| known(g.lay)) {
+            let def = content.actions.get(grade.lay);
+            let fits = def.kind == ActionKind::Build && def.project.is_none();
+            if !fits || def.inputs.is_empty() || !lays.insert(grade.lay) {
+                let message = format!(
+                    "road `{}`: `{}` must be a `Build` with `inputs`, for this grade alone",
+                    road.id, def.id
+                );
+                cx.error(at, Some(&format!("\"{}\"", def.id)), message);
+            }
+        }
+    }
+    for (id, def) in content.actions.iter() {
+        if def.kind == ActionKind::Build && def.project.is_none() && !lays.contains(&id) {
+            let at = &raws.actions[usize::from(id.0)].at;
+            let message = format!("action `{}` builds nothing: no project, no road", def.id);
+            cx.error(at, None, message);
+        }
+    }
+}
+
 /// Every input of a project's parts can be had.
 fn parts(
     content: &Content,
@@ -303,6 +333,10 @@ fn text_keys(content: &Content, raws: &Raws, cx: &mut Cx) {
         "species" species;
         "trait" traits;
         "trait" traits ".about";
+        "road" roads;
+        "pet" pets;
+        "pet" pets ".kind";
+        "pet" pets ".about";
         "casket" caskets;
     }
 }

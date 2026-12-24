@@ -18,14 +18,17 @@ use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{
-    ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId,
+    ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
+    SkillId, TagId,
 };
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
+use crate::pets::PetEvent;
 use crate::projects::ProjectEvent;
 use crate::ranch::RanchEvent;
 use crate::rarity::{self, How};
 use crate::refusal::Refusal;
+use crate::roads::RoadEvent;
 use crate::sim::Sim;
 use crate::state::activity::is_zero;
 use crate::state::{Activity, Rarity, StackKey};
@@ -123,6 +126,9 @@ pub struct AwayReport {
     pub left_behind: BTreeMap<ItemId, u64>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
+    /// The pets that came: each one's skill, and the time worked in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pets: Vec<(SkillId, Steps)>,
     /// What they were, the best [`AwayReport::FINDS`] of them, as they came.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finds: Vec<Find>,
@@ -153,6 +159,9 @@ pub struct AwayReport {
     pub from: Steps,
     /// The time of the latest events, from the time loop.
     pub at: Steps,
+    /// Stretches finished, by road.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roads: BTreeMap<RoadId, u8>,
 }
 
 /// Something found rare or better while away.
@@ -219,12 +228,17 @@ impl Sink for AwayReport {
                     at: self.since(),
                 });
             }
+            Event::Pet(PetEvent::Joined { skill, after }) => self.pets.push((skill, after)),
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
                 let n = self.kills.entry(creature).or_insert(0);
                 *n = n.saturating_add(1);
             }
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
+            Event::Road(RoadEvent::Stretch { road, .. }) => {
+                let n = self.roads.entry(road).or_insert(0);
+                *n = n.saturating_add(1);
+            }
             Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
             Event::LeftBehind { item, count } => {

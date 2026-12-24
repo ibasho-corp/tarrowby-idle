@@ -43,6 +43,7 @@ use crate::ranch;
 use crate::rarity::{self, How, Picked, RareCmd, pass};
 use crate::records;
 use crate::refusal::Refusal;
+use crate::roads;
 use crate::sim::Sim;
 use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
@@ -503,6 +504,7 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
             improve::REFUSED_NOT_UPGRADABLE
             | REFUSED_NOTHING_DUE
             | projects::REFUSED_BUILT
+            | roads::REFUSED_DONE
             | veins::REFUSED_NO_VEIN
             | veins::REFUSED_OPEN,
         ) => StopReason::UntilMet,
@@ -572,9 +574,10 @@ pub(crate) struct Once {
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
 ///    range, twice what stacks when `d[3]` hits the plan's `double`; then its
 ///    `extra` table's finds at the same quality, from `rng.loot`. A `Build`
-///    of a project sets a piece of it instead, the grove's round does its job
-///    (`grove::work`), so does a job on a plot (`farm::done`), and an upgrade works on its
-///    item (`improve::apply`), a miss too.
+///    of a project sets a piece of it instead, one of a road lays its load
+///    (`roads::lay`), the grove's round does its job (`grove::work`), so does a
+///    job on a plot (`farm::done`), and an upgrade works on its item
+///    (`improve::apply`), a miss too.
 ///    An attempt at a rock face may uncover a vein, a search finds one
 ///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
 /// 7. Rarity: of a lucky job that worked, one thing takes the tier `d[2]`
@@ -647,6 +650,12 @@ pub(crate) fn once(
         let ql = plan.made(d[1]);
         let built = success && projects::set_piece(&content, world, project, ql, sink);
         built.then_some(StopReason::UntilMet)
+    } else if content.road_of(action).is_some() {
+        if success {
+            let ql = plan::weighted(&plan.takes).unwrap_or_default();
+            roads::lay(&content, world, action, ql, sink);
+        }
+        None
     } else if plan.grove.is_some() {
         if success {
             grove::work(&content, world, (def, &plan), d[1], sink);
@@ -692,13 +701,18 @@ pub(crate) fn once(
         kitchen::learned(world, action, sink);
     }
     // 10.
-    let clothes = wardrobe::worn(&content, world, def);
-    for id in plan.tool.into_iter().chain(clothes) {
-        gear::wear(&content, world, id, length, sink);
-    }
+    wears(&content, world, &plan, length, sink);
     // It is done until it works once.
     let stop = stop.or_else(|| (used && success).then_some(StopReason::UntilMet));
     Ok(Once { plan, stop })
+}
+
+/// Step 10: the tool and the work clothes of `plan` wear by `length`.
+fn wears(content: &Content, world: &mut World, plan: &Plan, length: u32, sink: &mut dyn Sink) {
+    let clothes = wardrobe::worn(content, world, content.actions.get(plan.action));
+    for id in plan.tool.into_iter().chain(clothes) {
+        gear::wear(content, world, id, length, sink);
+    }
 }
 
 /// Step 7: the tier a success of `plan` gives one thing, and how: by the draw
@@ -911,7 +925,8 @@ fn give(
 /// Step 11: count the completion; stop when `until` is met, for `stop` or
 /// when the next attempt can't run; else start it, after keeping up the tool
 /// of `was`, the attempt that ended, and the work clothes. Butchering with no
-/// end goes on with the next kind of corpse when one runs out.
+/// end goes on with the next kind of corpse when one runs out, and laying a
+/// road with another road.
 fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink) {
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
@@ -946,6 +961,13 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         && sim.plan(action, None).is_ok_and(|p| !p.missing.is_empty())
     {
         action = butchery::best(sim).unwrap_or(action);
+    }
+    // A grade laid to its end, or what it takes used up: another road.
+    if until == Until::Forever && rare.is_empty() && content.road_of(action).is_some() {
+        match roads::go_on(sim, action) {
+            Ok(next) => action = next,
+            Err(why) => return halt(sim, why, sink),
+        }
     }
     fires::stoke(sim, content.actions.get(action), sink);
     let mut plan = sim.plan_job((action, target, until), &rare);

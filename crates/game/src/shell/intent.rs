@@ -191,7 +191,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 return PageView::Cards(cards::build(sim, ui, text));
             };
             match crate::pages::layout(sim, ui).unwrap_or_default() {
-                PageLayout::Cards | PageLayout::Rock => {
+                PageLayout::Cards | PageLayout::Rock | PageLayout::Roads => {
                     PageView::Cards(cards::build(sim, ui, text))
                 }
                 PageLayout::Workbench => match upgrade::shown(sim, ui) {

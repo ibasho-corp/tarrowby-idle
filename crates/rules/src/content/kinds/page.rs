@@ -68,6 +68,8 @@ pub enum PageLayout {
     Bag,
     /// The grove's places.
     Grove,
+    /// The roads, on a map of the land.
+    Roads,
 }
 
 /// A page's tab as a content file writes it.

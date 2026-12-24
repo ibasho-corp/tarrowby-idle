@@ -116,17 +116,17 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v2_mid_gather",
         include_str!("v2_mid_gather.ron"),
-        0x6bf3_88e8_3bdc_34fa,
+        0xd609_45cf_a069_6f64,
     ),
     (
         "v2_mid_away",
         include_str!("v2_mid_away.ron"),
-        0xe293_173e_0e4a_e60d,
+        0xda7f_4843_ec8c_2203,
     ),
     (
         "v2_in_combat",
         include_str!("v2_in_combat.ron"),
-        0xb14d_843d_66b6_346c,
+        0x3b11_f26c_7ddc_8c5b,
     ),
 ];
 
@@ -210,6 +210,7 @@ fn a_save_from_before_the_records_is_the_world_it_was() {
     assert_eq!(sim.hash().0, 0x72b9_afe4_4fd2_7b3c);
     assert_eq!(notes, LoadNotes::default());
     assert_eq!(sim.world.records, rules::records::Records::default());
+    assert_eq!(sim.world.roads, rules::roads::Roads::default());
 }
 
 #[test]
@@ -330,6 +331,17 @@ fn a_save_with_damaged_and_broken_things_has_them_whole() {
     assert_eq!(run.report.stopped, None, "a reason there is no more");
     assert!(meta.orphans.contains_key("skill:repairing"), "{meta:?}");
     assert!(!text.contains("best:") && save(&sim).contains("ql:200000,rarity"));
+}
+
+/// Ticket 0235: a save from before the pets starts to count its hours now.
+#[test]
+fn a_save_from_before_the_pets_counts_from_now() {
+    let content = fixtures::tiny();
+    let (mut sim, _, notes) = load(&content, include_str!("before_0235_no_pets.ron"));
+    assert!(!notes.stopped && sim.world.pets.worked.is_empty());
+    sim.apply(&Command::Advance { steps: 500 }).unwrap();
+    let (felling, _) = content.skills.find("woodcutting").unwrap();
+    assert_eq!(sim.world.pets.worked(felling), rules::Steps(500));
 }
 
 #[test]

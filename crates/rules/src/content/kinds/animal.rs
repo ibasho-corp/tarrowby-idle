@@ -7,7 +7,7 @@ use serde::Deserialize;
 use super::creature::DmgKind;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::ItemId;
-use crate::units::{Coins, Dec, Pts, Ql, Steps};
+use crate::units::{Coins, Dec, Mult, Pts, Ql, Steps};
 
 /// Which animals a trait is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -80,6 +80,12 @@ pub struct RawSpecies {
     /// The fewest and most young at a birth.
     #[serde(default)]
     pub young: Option<(u8, u8)>,
+    /// Whether its young hatch from eggs.
+    #[serde(default)]
+    pub hatches: bool,
+    /// The share of its price a sale brings, where it isn't the tuning's.
+    #[serde(default)]
+    pub sale: Option<Dec<Mult>>,
     /// What it eats, in twelfths of an appetite: 0 for one that is never fed.
     #[serde(default)]
     pub eats: u8,
@@ -139,6 +145,10 @@ pub struct SpeciesDef {
     pub grows: u32,
     /// The fewest and most young at a birth.
     pub young: (u8, u8),
+    /// Whether its young hatch from eggs.
+    pub hatches: bool,
+    /// The share of its price a sale brings, where it isn't the tuning's.
+    pub sale: Option<Mult>,
     /// What it eats, in twelfths of an appetite.
     pub eats: u8,
     /// What it gives by itself (at most [`MOST_PRODUCTS`]).
@@ -182,6 +192,8 @@ pub fn resolve(raw: &RawSpecies, at: &Origin, cx: &mut Cx) -> SpeciesDef {
         carries: steps(raw.carries.as_ref()),
         grows: steps(raw.grows.as_ref()),
         young: cx.range(at, "young", raw.young.unwrap_or((0, 0))),
+        hatches: raw.hatches,
+        sale: raw.sale.as_ref().map(|s| s.0),
         eats: raw.eats,
         gives: raw
             .gives
