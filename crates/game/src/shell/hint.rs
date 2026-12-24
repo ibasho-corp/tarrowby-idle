@@ -197,9 +197,18 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
                 return Some(text.get("hint.farm_plot"));
             }
             if over.widget == widget::RECIPE.0 {
-                return Some(text.get("hint.farm_crop"));
+                let locked = crate::pages::plots::locked(page, over.item);
+                return Some(
+                    locked
+                        .cloned()
+                        .unwrap_or_else(|| text.get("hint.farm_crop")),
+                );
             }
             let button = over.widget == widget::BUTTON.0;
+            let why = crate::pages::plots::why_off(page, over.item);
+            if let Some(why) = why.filter(|_| button) {
+                return Some(why);
+            }
             let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
             key.map(|key| text.get(key))
         }

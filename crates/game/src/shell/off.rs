@@ -38,6 +38,9 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
     if on.widget == widget::RANCH {
         return matches!(&view.page, PageView::Pens(page) if ranch::off(page, on.item));
     }
+    if let (widget::RECIPE, PageView::Plots(page)) = (on.widget, &view.page) {
+        return plots::locked(page, on.item).is_some();
+    }
     if on.widget != widget::BUTTON {
         return false;
     }
