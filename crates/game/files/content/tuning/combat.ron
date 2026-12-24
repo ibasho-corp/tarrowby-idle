@@ -39,9 +39,9 @@
     // nothing but protein) and go on at 20. Dead for a minute, back with 50;
     // each weapon and worn item wears as by an hour of use.
     flee_at: "70", return_at: "20", rest_heal: "2", food_heal: "3", death: "1m", death_wear: "1h", wounds_after_death: "50",
-    // A foe comes plain at weight 600 against its prefixes'; a drop with no
+    // A foe comes plain at weight 60 against its prefixes'; a drop with no
     // quality of its own is QL 20.
-    plain_weight: 600, drop_ql: "20",
+    plain_weight: 60, drop_ql: "20",
     // The sets of armour, whole with six pieces of one weight, any metal and
     // any quality: what that gives.
     sets: [
