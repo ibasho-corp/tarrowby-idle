@@ -12,6 +12,7 @@ mod cookbook;
 mod finds;
 mod gear;
 mod going_on;
+mod gpu;
 mod homestead;
 mod kitchen;
 mod look;

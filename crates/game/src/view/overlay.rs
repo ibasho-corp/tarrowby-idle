@@ -206,33 +206,64 @@ impl AwayView {
         "eaten",
     ];
 
-    /// Its rows, those of things and those of what was learned.
-    pub fn columns(&self) -> [Vec<&AwayRow>; 2] {
-        let rows = |things: bool| {
+    /// What stands over the rows of `section`: what comes in and goes out is
+    /// one list, and so is what was learned.
+    fn head<'a>(&'a self, section: &'a AwaySection) -> &'a str {
+        match section.id.as_str() {
+            "got" | "used" | "eaten" => &self.heads[0],
+            "skills" | "chars" => &self.heads[1],
+            _ => &section.title,
+        }
+    }
+
+    /// Its lines, those of things and those of what was learned: each list's
+    /// head, then its rows.
+    pub fn columns(&self) -> [Vec<AwayLine<'_>>; 2] {
+        let lines = |things: bool| {
+            let mut lines = Vec::new();
+            let mut over = None;
             let mine = |s: &&AwaySection| Self::THINGS.contains(&s.id.as_str()) == things;
-            self.sections
-                .iter()
-                .filter(mine)
-                .flat_map(|s| &s.rows)
-                .collect()
+            for section in self.sections.iter().filter(mine) {
+                let head = self.head(section);
+                if over != Some(head) && !section.rows.is_empty() {
+                    lines.push(AwayLine::Head(head));
+                    over = Some(head);
+                }
+                lines.extend(section.rows.iter().map(AwayLine::Row));
+            }
+            lines
         };
-        [rows(true), rows(false)]
+        [lines(true), lines(false)]
     }
 
     /// Whether the things are few enough to stand large, beside a list of
-    /// what was learned at least as long: only what came in does.
+    /// what was learned at least as long: only what came in does, of one kind.
     pub fn haul(&self) -> bool {
         let [things, learned] = self.columns();
-        let kept = things.iter().all(|row| !row.spent);
+        let heads = things.iter().filter(|l| matches!(l, AwayLine::Head(_)));
+        let kept = !things
+            .iter()
+            .any(|l| matches!(l, AwayLine::Row(row) if row.spent));
         // A find has no count to stand large.
         let found = self.sections.iter().any(|s| s.id == "found");
-        !found && kept && !things.is_empty() && things.len() * 2 <= learned.len().max(2)
+        let rows = things.len().saturating_sub(1);
+        !found && kept && heads.count() == 1 && rows * 2 <= learned.len().saturating_sub(1).max(2)
     }
 
-    /// How many rows its longer column has.
+    /// How many lines its longer column has under its first head.
     pub fn lines(&self) -> usize {
-        self.columns().iter().map(Vec::len).max().unwrap_or(0)
+        let long = self.columns().iter().map(Vec::len).max().unwrap_or(0);
+        long.saturating_sub(1)
     }
+}
+
+/// A line of the away report's lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AwayLine<'a> {
+    /// What the rows under it are.
+    Head(&'a str),
+    /// A row.
+    Row(&'a AwayRow),
 }
 
 impl ModalView {

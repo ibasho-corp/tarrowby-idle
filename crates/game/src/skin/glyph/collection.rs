@@ -223,6 +223,15 @@ fn tile(kit: &mut Kit<'_>, view: &Tile<'_>, r: PxRect) {
     } else {
         (Face::Body, 0)
     };
+    // One too long even so takes the line under it as well: its rim says how
+    // rare it is.
+    let lines = kit.lines(face, view.name, r.w);
+    if let ([one, two, ..], true) = (lines.as_slice(), long) {
+        let two = kit.fitted(face, two, r.w);
+        kit.text_center(face, one, r, y + 1, ink);
+        kit.text_center(face, &two, r, y + 17, ink);
+        return;
+    }
     let name = kit.fitted(face, view.name, r.w);
     kit.text_center(face, &name, r, y + down, ink);
     let note = kit.fitted(Face::Note, view.note, r.w - S2);

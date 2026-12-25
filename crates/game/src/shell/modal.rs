@@ -20,7 +20,7 @@ use rules::content::kinds::action::ActionKind;
 use rules::event::StopReason;
 use rules::ids::ActionId;
 use rules::rarity::pass;
-use rules::state::{Rarity, Until};
+use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
@@ -455,11 +455,6 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
 
 /// The view of `report`, named from `sim`'s content.
 pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> AwayView {
-    let finds = !report.veins.is_empty()
-        || !report.no_room.is_empty()
-        || !report.left_behind.is_empty()
-        || !report.caskets.is_empty()
-        || report.trail_steps > 0;
     AwayView {
         away_steps: toasts::away_steps(report),
         simulated_steps: report.credited.0,
@@ -468,14 +463,7 @@ pub fn away_view(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         time: fmt.duration_steps(toasts::away_steps(report)),
         going: ran(report) && report.stopped.is_none(),
         summary: summary(report, sim, text, fmt),
-        heads: [
-            text.get("away.things"),
-            text.get(if finds {
-                "away.found_and_skills"
-            } else {
-                "away.learned"
-            }),
-        ],
+        heads: [text.get("away.things"), text.get("away.learned")],
         sections: sections(report, sim, text, fmt),
         next: None,
     }
@@ -569,20 +557,53 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
     }
 }
 
-/// What is ripe on the farm now, if anything is.
-fn ripe(sim: &Sim, text: &Text<'_>) -> Option<String> {
-    let of = |garden, one: &str, many: &str| {
-        let n = rules::farm::due(&sim.content, &sim.world, garden).ripe;
-        let key = if n == 1 { one } else { many };
-        (n > 0).then(|| text.ctx().text_with(key, &[("n", &n)]))
+/// `one` thing of a kind or `many`, in words.
+fn counted(n: u32, [one, many]: [&str; 2], text: &Text<'_>) -> Option<String> {
+    let key = if n == 1 { one } else { many };
+    (n > 0).then(|| text.ctx().text_with(key, &[("n", &n)]))
+}
+
+/// What is ripe on the farm now, what of it has no room in the bank, and what
+/// has no seed left: a line of each there is.
+fn on_the_farm(sim: &Sim, text: &Text<'_>) -> Vec<String> {
+    use rules::farm::Due;
+    let due = [false, true].map(|garden| rules::farm::due(&sim.content, &sim.world, garden));
+    let line = |key: &str, n: fn(&Due) -> u32| {
+        let all = [
+            counted(n(&due[0]), ["away.field", "away.fields"], text),
+            counted(n(&due[1]), ["away.bed", "away.beds"], text),
+        ];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        let words = [("plots", &all.join(", ") as _)];
+        (!all.is_empty()).then(|| text.ctx().text_with(key, &words))
     };
     let all = [
-        of(false, "away.field", "away.fields"),
-        of(true, "away.bed", "away.beds"),
+        line("away.ripe", |d| d.ripe),
+        line("away.ripe_no_room", |d| d.no_room),
+        line("away.no_seed", |d| d.no_seed),
     ];
-    let all: Vec<String> = all.into_iter().flatten().collect();
-    let words = [("plots", &all.join(", ") as _)];
-    (!all.is_empty()).then(|| text.ctx().text_with("away.ripe", &words))
+    all.into_iter().flatten().collect()
+}
+
+/// What waits on the ranch now: what the rounds would bring in, births with
+/// no room, and troughs that ran empty.
+fn on_the_ranch(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    use rules::ranch::{breed, herd, work};
+    let (content, world) = (&*sim.content, &sim.world);
+    let ready: u64 = work::waiting(content, world).iter().map(|(_, n)| n).sum();
+    let ready = (ready > 0).then(|| {
+        let n = fmt.count(i64::try_from(ready).unwrap_or(i64::MAX));
+        text.ctx().text_with("away.ranch", &[("n", &n)])
+    });
+    let small = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let births = small(breed::births_waiting(world));
+    let empty = small(herd::ran_empty(content, world));
+    let all = [
+        ready,
+        counted(births, ["away.birth_waits", "away.births_wait"], text),
+        counted(empty, ["away.trough_empty", "away.troughs_empty"], text),
+    ];
+    all.into_iter().flatten().collect()
 }
 
 /// The line on how long the work went on: until it stopped, all the time, or
@@ -683,7 +704,20 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let when = fmt.duration_steps(when.0);
         summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));
     }
-    summary.extend(ripe(sim, text));
+    // While that is what it fights still: it may have been too hard as well.
+    let fights = match &sim.world.activity {
+        Activity::Fighting(fight) => fight.pick,
+        Activity::Dead { fight, .. } => fight.as_ref().and_then(|f| f.pick),
+        _ => None,
+    };
+    if let Some((from, to)) = report.settled.filter(|&(_, to)| fights == Some(to)) {
+        let name = |c| text.get(&format!("creature.{}", content.creatures.get(c).id));
+        let (from, to) = (name(from), name(to));
+        let words = [("from", &from as _), ("to", &to as _)];
+        summary.push(ctx.text_with("away.settled", &words));
+    }
+    summary.extend(on_the_farm(sim, text));
+    summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));
     summary.extend(rested(report, sim, text, fmt));
     for (&item, &tag) in &report.cant_restore {
@@ -750,7 +784,7 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
             icon: IconRef::new(def.icon.clone()),
             name: roads::road_name(sim, road, text),
             value: roads::gives(sim, road, done, text),
-            note: text.ctx().text_with("away.stretches", &[("n", &n)]),
+            note: counted(n.into(), ["away.stretch", "away.stretches"], text).unwrap_or_default(),
             rarity: 0,
             raw: (n.into(), done.into()),
             spent: false,
@@ -964,10 +998,18 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
     };
     let built = report.built.iter().map(|&p| row(p, "away.built", None));
     let loads = report.loads.iter();
-    let loads = loads.map(|(&p, &n)| row(p, "away.loads", Some(n)));
+    let loads = loads.map(|(&p, &n)| {
+        let what = if n == 1 { "away.load" } else { "away.loads" };
+        row(p, what, Some(n))
+    });
+    let waits = report.waits.iter();
+    let waits = waits.map(|&p| row(p, "away.load_waits", None));
+    let dry = report.ran_dry.iter();
+    let dry = dry.map(|&p| row(p, "away.ran_dry", None));
     let out = report.went_out.iter();
     let out = out.map(|&p| row(p, "away.fire_out", None));
-    built.chain(loads).chain(out).collect()
+    let loads = built.chain(loads).chain(waits);
+    loads.chain(dry).chain(out).collect()
 }
 
 /// A row of each thing brought back towards its best, then of each upgraded,
@@ -1225,7 +1267,8 @@ mod tests {
         let killed = view.summary.iter().any(|l| l.contains(&rat));
         assert!(killed, "{view:?}");
         let [things, learned] = view.columns();
-        assert_eq!((things.len(), learned.len(), view.lines()), (1, 1, 1));
+        // Each a head and a row.
+        assert_eq!((things.len(), learned.len(), view.lines()), (2, 2, 1));
     }
 
     /// The view of `report`, and the game's text.
@@ -1277,6 +1320,26 @@ mod tests {
         report.fighting_at_start = false;
         let (idle, _) = told(&report, &sim);
         assert_ne!(view.headline, idle.headline);
+    }
+
+    #[test]
+    fn an_easier_foe_is_told_of_while_it_is_fought() {
+        let mut sim = Sim::new(fixtures::tiny(), 1);
+        let (rat, _) = sim.content.creatures.find("large_rat").unwrap();
+        let report = AwayReport {
+            fighting_at_start: true,
+            settled: Some((rat, rat)),
+            ..report(&sim)
+        };
+        let lines = |sim: &Sim| told(&report, sim).0.summary.len();
+        // That one was too hard as well, and the fight is over.
+        let over = lines(&sim);
+        let fight = |pick| Box::new(rules::combat::Fight::new(rules::AreaId(0), pick));
+        sim.world.activity = Activity::Fighting(fight(Some(rat)));
+        assert_eq!(lines(&sim), over + 1);
+        // Any creature of the place is another fight.
+        sim.world.activity = Activity::Fighting(fight(None));
+        assert_eq!(lines(&sim), over);
     }
 
     #[test]

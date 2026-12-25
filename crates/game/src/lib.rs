@@ -46,6 +46,8 @@ use std::sync::OnceLock;
 use shuyi::core::prelude::Made;
 use shuyi::prelude::*;
 
+use skin::ground::{Ground, SETTLE, turn_on};
+
 /// The console every screen draws on: 160 × 45 cells of 8 × 16 pixels,
 /// 1280 × 720 (`shuyi.ron`'s targets), Terminus 16. It is the fallback of
 /// the architecture's 960 × 540 at 6 × 12 (ticket 0003): the Terminus 12
@@ -150,6 +152,7 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
 /// without it, so only ticks move their time.
 pub fn run() {
     clock::install(Box::new(clock::MiniquadClock));
+    turn_on(Ground::new(SETTLE).reading_aside());
     run_game(game());
 }
 

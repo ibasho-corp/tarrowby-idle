@@ -168,31 +168,29 @@ pub fn at_foe(
     let core = &content.tuning.core;
     let tuning = &content.tuning.combat;
     let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
+    let lasting: Vec<_> = mods::lasting(content, world).collect();
+    let all = || fighting_mods(content, world, lasting.iter().copied());
     let held = trained(content, world, skill);
     let eff = with(content, world, skill, held, ql).0;
     let eff = eff.saturating_add(fighting);
-    let eff = fold(
-        fighting_mods(content, world),
-        |t| matches!(t, Target::Accuracy),
-        i64::from(eff),
-    );
+    let eff = fold(all(), |t| matches!(t, Target::Accuracy), i64::from(eff));
     let eff = u32::try_from(eff).unwrap_or(u32::MAX);
     let creature = content.creatures.get(foe.creature);
     let defense = defense(content, foe);
     let might = fold(
-        fighting_mods(content, world),
+        all(),
         |t| matches!(t, Target::Damage),
         i64::from(body::more(body::gives(content, world).damage).0),
     );
     let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&kind).map_or(0, |m| m.0);
     let takes = Mult::SCALE.saturating_add(share(&creature.more));
     let scale = i64::from(Mult::SCALE);
-    let through = mods::share(content, world, |t| matches!(t, Target::Through));
+    let through = mods::share_by(lasting.iter().copied(), |t| matches!(t, Target::Through));
     let left = Mult(u32::try_from((scale - through).clamp(0, scale)).unwrap_or(0));
     let armour = left.apply(u64::from(share(&creature.armour)));
     let armour = u32::try_from(armour).unwrap_or(u32::MAX);
     let crit = fold(
-        mods::lasting(content, world),
+        lasting.iter().copied(),
         |t| matches!(t, Target::Crit),
         i64::from(tuning.crit.0),
     );
@@ -228,15 +226,17 @@ fn trained(content: &Content, world: &World, skill: SkillId) -> Pts {
     world.skill(skill).max(least)
 }
 
-/// What the character fights with beside its skills: everything that helps
-/// it, and its fighting style.
+/// What the character fights with beside its skills: its characteristics,
+/// the `lasting` bonuses, and its fighting style.
 fn fighting_mods<'a>(
     content: &'a Content,
     world: &'a World,
-) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
+    lasting: impl Iterator<Item = (&'a Modifier, i64)>,
+) -> impl Iterator<Item = (&'a Modifier, i64)> {
     let style = content.tuning.combat.style(world.hunt.style);
     let style = style.into_iter().flat_map(|s| &s.mods);
-    mods::everything(content, world).chain(style.map(|m| (m, 1)))
+    let chars = char_mods(content, world);
+    chars.chain(lasting).chain(style.map(|m| (m, 1)))
 }
 
 /// The character's effective skill `skill`, of which it has `points`, with a
@@ -257,12 +257,21 @@ fn with(content: &Content, world: &World, skill: SkillId, points: Pts, ql: Ql) -
 /// hits, what is worn helping (`Target::Shield`); `None` with no shield.
 #[must_use]
 pub fn block(content: &Content, world: &World) -> Option<(SkillId, Chance)> {
+    block_by(content, world, mods::lasting(content, world))
+}
+
+/// [`block`] with the bonuses `lasting`.
+fn block_by<'a>(
+    content: &Content,
+    world: &World,
+    lasting: impl Iterator<Item = (&'a Modifier, i64)>,
+) -> Option<(SkillId, Chance)> {
     let (instance, ql) = shield(content, world)?;
     let item = world.bank.instances.get(&instance)?.item;
     let skill = content.items.get(item).equip.as_ref()?.shield?;
     let tier = rarity::gives::tier_of(&world.bank, instance);
     let chance = fold(
-        mods::lasting(content, world),
+        lasting,
         |t| matches!(t, Target::Shield),
         i64::from(block_as(content, world, skill, (ql, tier)).0),
     );
@@ -331,8 +340,9 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
     let style = style.map_or(Pts::ZERO, |s| trained(content, world, s));
     let style = tuning.mode_defense.apply(u64::from(style.0));
     let stands = tuning.defense.0.saturating_add(fighting);
+    let lasting: Vec<_> = mods::lasting(content, world).collect();
     let defense = fold(
-        fighting_mods(content, world),
+        fighting_mods(content, world, lasting.iter().copied()),
         |t| matches!(t, Target::Defense),
         i64::from(stands).saturating_add_unsigned(style),
     );
@@ -343,7 +353,7 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         i64::from(Mult::SCALE),
     );
     let mut mults = vec![Mult(u32::try_from(damage).unwrap_or(u32::MAX))];
-    let armour = gear::armour(content, world, creature.kind);
+    let armour = gear::armour_by(content, world, creature.kind, lasting.iter().copied());
     if armour > Mult::ZERO {
         mults.push(Mult(Mult::SCALE.saturating_sub(armour.0)));
     }
@@ -351,7 +361,8 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         eff,
         defense,
         hit: chance(core, margin(eff, defense), false),
-        block: block(content, world).map_or(Chance::ZERO, |(_, chance)| chance),
+        block: block_by(content, world, lasting.iter().copied())
+            .map_or(Chance::ZERO, |(_, chance)| chance),
         crit: tuning.crit,
         damage: creature.damage,
         mults,

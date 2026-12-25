@@ -156,7 +156,8 @@ fn pen(kit: &mut Kit<'_>, home: &HomeView, r: PxRect) {
     }
     kit.buf.hit(r, widget::RANCH, home.hit);
     let yard = Rect::new(r.x + WORDS_W, r.y + 4, r.w - WORDS_W - 4, r.h - 8);
-    ground(kit, yard, i32::try_from(home.hit).unwrap_or(0));
+    let hay = home.trough.is_some_and(|full| full > 0);
+    ground(kit, yard, i32::try_from(home.hit).unwrap_or(0), hay);
     let each = (yard.w - 8) / PLACES / 2 * 2;
     for ((n, hit), animal) in (0..).zip(home.first..).zip(&home.animals) {
         let place = Rect::new(yard.x + 4 + n * each, yard.y + 4, each, yard.h - 8);
@@ -165,14 +166,25 @@ fn pen(kit: &mut Kit<'_>, home: &HomeView, r: PxRect) {
     }
 }
 
-/// The yard's ground over `r`, a stretch of its own for the `n`th pen.
-fn ground(kit: &mut Kit<'_>, r: PxRect, n: i32) {
+/// Where the scene's first trough begins and ends, in its own pixels.
+const TROUGH: (i32, i32) = (298, 340);
+
+/// The yard's ground over `r`, a stretch of its own for the `n`th pen: one
+/// with a trough where there is `hay`, else one without.
+fn ground(kit: &mut Kit<'_>, r: PxRect, n: i32, hay: bool) {
     kit.fill(r, Ink::Hide);
     if let Some(scene) = kit.scene_of(YARD) {
         let all = PxRect::from(scene.rect);
         let (w, h) = ((r.w / 2).min(all.w), (r.h / 2).min(all.h));
-        let spare = (all.w - w).max(1);
-        let from = Rect::new(all.x + (n * 67) % spare, all.y + all.h - h, w, h);
+        let (from, to) = if hay {
+            (TROUGH.1 - w, TROUGH.0)
+        } else {
+            (0, TROUGH.0 - w)
+        };
+        let from = from.max(0);
+        let spare = (to.min(all.w - w) - from).max(1);
+        let at = all.x + from + (n * 67) % spare;
+        let from = Rect::new(at, all.y + all.h - h, w, h);
         kit.picture(scene, from, Rect::new(r.x, r.y, w * 2, h * 2), r, false);
     }
     kit.window(r);
@@ -285,7 +297,22 @@ fn put(kit: &mut Kit<'_>, button: &SheetButton, at: PxRect) {
         press(&button.button)
     };
     let hit = (widget::RANCH, button.hit);
-    kit.button(&button.button.label, at, how, hit);
+    let Some(price) = button.price else {
+        kit.button(&button.button.label, at, how, hit);
+        return;
+    };
+    kit.button("", at, how, hit);
+    let face = Face::Action;
+    let wide = kit.width(face, &button.button.label) + S2 + kit.coins_width(Face::Body, price);
+    let ink = if button.button.enabled {
+        Ink::Parchment
+    } else {
+        Ink::Dim
+    };
+    let (x, y) = (at.x + (at.w - wide) / 2, kit.middle(face, at) - 1);
+    let end = kit.text(face, &button.button.label, x, y, ink);
+    let y = kit.middle(Face::Body, at) - 1;
+    kit.coins(Face::Body, price, (end + S2, y), ink);
 }
 
 /// The sheet over `r`: who or what it is, its numbers, what to know, a list
@@ -299,7 +326,7 @@ fn paint_sheet(kit: &mut Kit<'_>, sheet: &PenSheet, r: PxRect) {
     let mut words = (x, w);
     if !sheet.picture.is_empty() {
         let at = Rect::new(x, y, 104, 80);
-        ground(kit, at, 3);
+        ground(kit, at, 3, false);
         let within = Rect::new(at.x + 4, at.y + 4, 96, 72);
         kit.animal(&sheet.picture, &sheet.icon.id, within);
         words = (x + 114, w - 114);

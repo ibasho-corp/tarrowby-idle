@@ -82,10 +82,9 @@ pub struct RawCreature {
     #[serde(default)]
     pub prefixes: Vec<String>,
     /// For an area's great beast: what beating it pays (nothing if not
-    /// written). The private files still write it `bounty`, on every
-    /// creature, as when there were bounties: that name is read too, and on a
-    /// creature that is no great beast it does nothing. It goes from those
-    /// files in a later pull request, and the alias with it.
+    /// written). Content from when there were bounties wrote it `bounty`, on
+    /// every creature: that name is read too, and on a creature that is no
+    /// great beast it does nothing.
     #[serde(default, alias = "bounty")]
     pub prize: Option<Dec<Coins>>,
     /// For an area's great beast: what beating it once gives for good.

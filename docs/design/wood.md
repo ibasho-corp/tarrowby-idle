@@ -74,10 +74,13 @@ Each makes fishing up to 3% faster and opens two places:
   bows and seven arrows, on one ladder to 90.
 - Archery has targets, which use no arrows up, and hunts, which use one each and
   bring meat, feathers, pelts and antlers.
-- With a bow and arrows owned, a fight opens with shots: a foe takes six seconds to
-  come near, and until then only the bow works. Six arrows in ten are found again.
+- With a bow and arrows owned, a fight opens with shots: a foe takes four seconds to
+  come near, and until then only the bow works: two shots, or three with a quick bow.
+  A good bow of the player's level is worth **10 to 30% more kills an hour**, arrows
+  made and all. Three arrows in four are found again.
   Sword and shield stay in hand. A switch on the Archery page turns it off. Out of
-  arrows, the fight goes on as it would without a bow.
+  arrows, the fight goes on as it would without a bow. A great beast that is hurt is
+  met with arrows only after a rest, so fleeing and coming back wears none down.
 - A bow wears and is upgraded as tools are; a bowstring brings it back.
 
 ## 7. Pace
@@ -93,7 +96,7 @@ fast.
 1. Does owned furniture help all the time, the best of each kind? Built: yes.
 2. Do chests add bank slots? Built: yes, 4 and 8, the best eight.
 3. What do boats give? Built: new places. Trading trips could come later.
-4. Are arrows used up? Built: yes, but six in ten come back.
+4. Are arrows used up? Built: yes, but three in four come back.
 5. Is hunting deer, hares and birds all right? Built: yes.
 6. Should furniture sell for little? Built: yes, see §4.
 7. The two made-up woods are called lanternwood and stillwood. Keep the names?

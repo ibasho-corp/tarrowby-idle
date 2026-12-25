@@ -762,3 +762,76 @@ fn an_upgrade_is_no_errand_unless_it_only_restores() {
     assert!(!errand(Until::Forever) && !errand(Until::Count(1)));
     assert!(errand(Until::Due));
 }
+
+#[test]
+fn a_lower_grade_half_built_is_paid_back_when_a_better_one_is_finished() {
+    let mut sim = sim();
+    let (first, second) = (project(&sim, "kiln_1"), project(&sim, "kiln_2"));
+    give(&mut sim, "clay", 50, 60);
+    begin(&mut sim, "raise_kiln_1", Until::Forever);
+    while !sim.world.projects.going.contains_key(&first) {
+        pass(&mut sim, 1);
+    }
+    begin(&mut sim, "raise_kiln_2", Until::Forever);
+    let before = held(&sim, "clay");
+    // A full bank is no reason to lose any of it.
+    sim.world.bank.slots = 0;
+    let events = pass(&mut sim, 900);
+    assert!(sim.world.projects.built.contains_key(&second));
+    assert!(sim.world.projects.going.is_empty());
+    let count = |f: fn(&Event) -> Option<u64>| events.iter().filter_map(f).sum::<u64>();
+    let used = count(|e| match e {
+        Event::Used { count, .. } => Some(*count),
+        _ => None,
+    });
+    let back = count(|e| match e {
+        Event::Got { count, .. } => Some(*count),
+        _ => None,
+    });
+    assert_eq!(back, 1, "one course of the pit kiln");
+    assert_eq!(held(&sim, "clay"), before - used + back);
+}
+
+#[test]
+fn a_station_with_nothing_left_to_load_says_so_once() {
+    let mut sim = with_kiln();
+    let kiln = project(&sim, "kiln");
+    give(&mut sim, "clay", 25, 40);
+    let action = action(&sim, "fire_tile");
+    let dry = |events: &[Event]| {
+        let dry = |e: &&Event| matches!(e, Event::Project(ProjectEvent::Dry { .. }));
+        events.iter().filter(dry).count()
+    };
+    // A full load of 10, then what is left, then nothing.
+    run(
+        &mut sim,
+        &Command::Project(ProjectCmd::Load { action, units: 0 }),
+    );
+    let mut away = sim.clone();
+    let events = pass(&mut sim, 12 * 3_600);
+    assert_eq!(dry(&events), 1);
+    run(
+        &mut away,
+        &Command::Away {
+            seconds: 12 * 3_600,
+        },
+    );
+    let events = run(&mut away, &Command::CatchUp { steps: u32::MAX });
+    assert_eq!(away.hash(), sim.hash());
+    let Some(Event::AwayOver(report)) = events.last() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(report.ran_dry, std::collections::BTreeSet::from([kiln]));
+    // Switched off, an end is what was asked for.
+    give(&mut sim, "clay", 2, 40);
+    let off = ProjectCmd::Again {
+        station: kiln,
+        on: false,
+    };
+    run(&mut sim, &Command::Project(off));
+    run(
+        &mut sim,
+        &Command::Project(ProjectCmd::Load { action, units: 0 }),
+    );
+    assert_eq!(dry(&pass(&mut sim, 12 * 3_600)), 0);
+}

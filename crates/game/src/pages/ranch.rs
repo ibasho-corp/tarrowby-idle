@@ -135,6 +135,8 @@ pub struct AnimalChip {
     pub full: u32,
     /// Whether it carries young.
     pub carrying: bool,
+    /// Whether they hatch from eggs.
+    pub hatches: bool,
     /// Whether it isn't grown yet.
     pub young: bool,
     /// Whether it is kept.
@@ -220,6 +222,8 @@ pub struct RowView {
 pub struct SheetButton {
     /// Its words and how it stands.
     pub button: ButtonView,
+    /// What it costs, in copper, after its words.
+    pub price: Option<u64>,
     /// Whether it parts with something.
     pub danger: bool,
     /// What to know before a press, or why it is off, for the pointer over it.
@@ -365,6 +369,17 @@ impl At<'_> {
         icon(self.kind(species))
     }
 
+    /// The face of `animal`: its kind's, or for a kind that hatches, a
+    /// hatchling's own until it is grown (a chick has no comb).
+    // check-text: not player text, an icon's id
+    fn face(&self, animal: &Animal) -> IconRef {
+        let def = self.kind(animal.species);
+        if def.hatches && !herd::is_grown(&self.sim.world, animal) {
+            return IconRef::new(format!("animal.{}.young", def.id));
+        }
+        icon(def)
+    }
+
     fn duration(&self, steps: u64) -> String {
         self.fmt.duration_steps(steps)
     }
@@ -403,6 +418,7 @@ impl Buttons<'_> {
                 enabled,
                 lit: enabled && lit,
             },
+            price: None,
             danger: false,
             hint: String::new(),
             hit,
@@ -642,11 +658,12 @@ fn chip(at: &At<'_>, id: AnimalId, a: &Animal, picked: bool) -> AnimalChip {
     let work = [world.ranch.harness, world.ranch.beside];
     AnimalChip {
         picture: at.picture(a),
-        icon: at.icon(a.species),
+        icon: at.face(a),
         name: at.name(a),
         what: at.what(a).to_lowercase(),
         full: full.unwrap_or(0),
         carrying: a.carrying.is_some(),
+        hatches: at.kind(a.species).hatches,
         young: !herd::is_grown(world, a),
         kept: a.keep,
         at_work: work.contains(&Some(id)),
@@ -757,15 +774,14 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
                 // check-text: not player text, the ends of text keys
                 let form = if female { "female" } else { "male" };
                 let what = text.get(&format!("species.{}.{form}", def.id));
-                let coins = at.fmt.coins(price.0);
-                let label = at.say("ranch.buy", &[("what", &what), ("price", &coins)]);
                 let able = price <= world.coins && ranch::fits(content, world, pen, species);
                 let buy = RanchCmd::Buy {
                     pen,
                     species,
                     female,
                 };
-                let mut button = buttons.add(label, able, false, Act::Do(buy));
+                let mut button = buttons.add(what, able, false, Act::Do(buy));
+                button.price = Some(price.0);
                 button.hint = gives_of(at, species, female);
                 row.buttons.push(button.or(|| {
                     text.get(if ranch::fits(content, world, pen, species) {
@@ -864,7 +880,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
     let words = [("what", &at.what(a) as _), ("coat", &coat as _)];
     let mut sheet = PenSheet {
         picture: at.picture(a),
-        icon: at.icon(a.species),
+        icon: at.face(a),
         title: at.name(a),
         sub: at.say("ranch.what", &words),
         genes: genes(at, a),
@@ -993,12 +1009,12 @@ fn facts(at: &At<'_>, id: AnimalId, a: &Animal) -> Vec<Fact> {
     }
     if let Some(litter) = &a.carrying {
         let waits = litter.due <= world.now.0;
-        let value = if waits {
-            text.get("ranch.no_room")
-        } else {
-            left(litter.due)
-        };
-        all.push(fact("ranch.due_in", value));
+        all.push(match (waits, def.hatches) {
+            (false, false) => fact("ranch.due_in", left(litter.due)),
+            (false, true) => fact("ranch.hatches_in", left(litter.due)),
+            (true, false) => fact("ranch.birth", text.get("ranch.no_room")),
+            (true, true) => fact("ranch.hatching", text.get("ranch.no_room")),
+        });
     }
     let condition = herd::condition(content, world, a);
     all.push(fact("ranch.condition", condition.to_string()));
@@ -1069,7 +1085,7 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
         let label = text.get("ranch.pair");
         RowView {
             picture: at.picture(a),
-            icon: at.icon(a.species),
+            icon: at.face(a),
             title: at.name(a),
             notes,
             buttons: vec![
@@ -1153,7 +1169,7 @@ fn moves(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
         let go = Act::Do(RanchCmd::Move { animal: id, pen });
         let number = u16::from(pen) + 1;
         RowView {
-            icon: at.icon(a.species),
+            icon: at.face(a),
             title: at.say("ranch.pen_number", &[("n", &number)]),
             notes: vec![if holds.is_some() {
                 at.say("ranch.places", &[("n", &n), ("of", &of)])
@@ -1248,8 +1264,13 @@ pub fn waits(sim: &Sim) -> bool {
 /// The news of an animal that was born or came home: its words and its icon.
 /// None for any other event, and for one that is gone already.
 pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
+    let hatches = |id: &AnimalId| {
+        let animal = sim.world.ranch.animals.get(id);
+        animal.is_some_and(|a| sim.content.species.get(a.species).hatches)
+    };
     let (id, key) = match event {
         // check-text: not player text, text keys
+        Event::Ranch(RanchEvent::Born { animal }) if hatches(animal) => (*animal, "ranch.hatched"),
         Event::Ranch(RanchEvent::Born { animal }) => (*animal, "ranch.born"),
         Event::Ranch(RanchEvent::Joined { animal }) => (*animal, "ranch.joined"),
         _ => return None,
@@ -1291,7 +1312,7 @@ pub fn called(sim: &Sim, id: AnimalId, text: &Text<'_>) -> Option<(String, Strin
         text,
         fmt: Fmt::of(text.ctx()),
     };
-    Some((at.name(animal), at.what(animal), at.icon(animal.species).id))
+    Some((at.name(animal), at.what(animal), at.face(animal).id))
 }
 
 /// How far the taming `def` has come, in words; none for other work.

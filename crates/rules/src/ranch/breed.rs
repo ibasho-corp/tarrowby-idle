@@ -408,6 +408,14 @@ fn birth(sim: &Sim) -> Option<(AnimalId, u8)> {
     })
 }
 
+/// How many births are due and wait for room.
+#[must_use]
+pub fn births_waiting(world: &World) -> usize {
+    let litters = world.ranch.animals.values();
+    let litters = litters.filter_map(|a| a.carrying.as_ref());
+    litters.filter(|l| l.due <= world.now.0).count()
+}
+
 /// Which wild animal has all the trust it takes and a place to come to.
 fn arrival(sim: &Sim) -> Option<(SpeciesId, u8)> {
     sim.world.ranch.trust.iter().find_map(|(&species, &won)| {

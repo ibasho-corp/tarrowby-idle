@@ -155,6 +155,15 @@ pub struct AwayReport {
     /// The stations whose fire went out for want of fuel.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub went_out: BTreeSet<ProjectId>,
+    /// The stations where something done waits for room in the bank.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub waits: BTreeSet<ProjectId>,
+    /// The stations that load themselves again and had nothing left to load.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ran_dry: BTreeSet<ProjectId>,
+    /// The last creature that was too much, and the easier one fought since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<(CreatureId, CreatureId)>,
     /// `World.now` when the run opened.
     pub from: Steps,
     /// The time of the latest events, from the time loop.
@@ -187,12 +196,7 @@ impl Sink for AwayReport {
                 self.stopped = None;
             }
             Event::Got { key, count, ql } => self.came(key, count, ql),
-            Event::Used { key, count } => {
-                let n = self.used.entry(key).or_default();
-                *n = n.saturating_add(count);
-                // There was more of it: a jar was done.
-                self.ran_out.remove(&key.item);
-            }
+            Event::Used { key, count } => self.spent(key, count),
             Event::Made { item, ql, .. } => {
                 self.made = self.made.saturating_add(1);
                 self.came(StackKey::common(item), 1, ql);
@@ -248,16 +252,8 @@ impl Sink for AwayReport {
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
             }
-            Event::Project(ProjectEvent::Built { project, .. }) => {
-                self.built.insert(project);
-            }
-            Event::Project(ProjectEvent::Burnt { station, .. }) => {
-                let n = self.loads.entry(station).or_default();
-                *n = n.saturating_add(1);
-            }
-            Event::Project(ProjectEvent::Out { station, .. }) => {
-                self.went_out.insert(station);
-            }
+            Event::Project(event) => self.burnt(&event),
+            Event::Combat(CombatEvent::Settled { from, to }) => self.settled = Some((from, to)),
             Event::Medicine(MedicineEvent::Out { item, .. })
             | Event::Combat(CombatEvent::NoArrows { item }) => {
                 self.ran_out.insert(item, self.since());
@@ -277,7 +273,6 @@ impl Sink for AwayReport {
             | Event::Sold { .. }
             | Event::Bought { .. }
             | Event::Combat(_)
-            | Event::Project(_)
             | Event::Farm(_)
             | Event::Ranch(_)
             | Event::Track(_)
@@ -306,10 +301,11 @@ impl AwayReport {
         self.name(find);
     }
 
-    /// Names `find`: past the most, the plainest goes, the oldest of those.
+    /// Adds `find` to those named, of which the best stay.
     fn name(&mut self, find: Find) {
         self.finds.push(find);
         if self.finds.len() > Self::FINDS {
+            // The plainest goes, the oldest of those.
             let all = self.finds.iter().enumerate();
             if let Some((least, _)) = all.min_by_key(|(_, f)| f.tier) {
                 self.finds.remove(least);
@@ -342,6 +338,37 @@ impl AwayReport {
         }
     }
 
+    /// Notes what came of building and of the stations.
+    fn burnt(&mut self, event: &ProjectEvent) {
+        match *event {
+            ProjectEvent::Built { project, .. } => {
+                self.built.insert(project);
+            }
+            ProjectEvent::Burnt { station, waits, .. } => {
+                if waits {
+                    self.waits.insert(station);
+                }
+                let n = self.loads.entry(station).or_default();
+                *n = n.saturating_add(1);
+            }
+            ProjectEvent::Out { station, .. } => {
+                self.went_out.insert(station);
+            }
+            ProjectEvent::Dry { station, .. } => {
+                self.ran_dry.insert(station);
+            }
+            ProjectEvent::Piece { .. } => {}
+        }
+    }
+
+    /// Notes `count` of `key` used up: of what ran out there was more (a jar
+    /// was done).
+    fn spent(&mut self, key: StackKey, count: u64) {
+        let n = self.used.entry(key).or_default();
+        *n = n.saturating_add(count);
+        self.ran_out.remove(&key.item);
+    }
+
     /// Notes `count` of `key` at quality `ql`.
     fn came(&mut self, key: StackKey, count: u64, ql: Ql) {
         let (n, sum) = self.got.entry(key).or_default();
@@ -355,100 +382,118 @@ impl AwayReport {
     }
 
     /// Adds the report of the run after this one, for a player who has read
-    /// neither: they become one, over both times.
+    /// neither: they become one, over both times. It takes `next` apart by
+    /// name, so that nothing a report says later can be forgotten here.
     pub fn join(&mut self, next: AwayReport) {
+        let AwayReport {
+            credited,
+            beyond_cap,
+            rested_gained,
+            activity_at_start,
+            fighting_at_start,
+            foe_at_start,
+            learned,
+            stopped,
+            completions,
+            skills,
+            chars,
+            got,
+            used,
+            made,
+            upgraded,
+            restored,
+            cant_restore,
+            eaten,
+            meal_over,
+            ran_out,
+            kills,
+            deaths,
+            animals,
+            rests,
+            left_behind,
+            rarities,
+            pets,
+            finds,
+            coins,
+            veins,
+            no_room,
+            caskets,
+            trail_steps,
+            built,
+            loads,
+            went_out,
+            waits,
+            ran_dry,
+            settled,
+            from: _,
+            at,
+            roads,
+        } = next;
         let first = self.credited.0.saturating_add(self.beyond_cap.0);
-        let more = |a: &mut Steps, b: Steps| *a = Steps(a.0.saturating_add(b.0));
-        more(&mut self.credited, next.credited);
-        more(&mut self.beyond_cap, next.beyond_cap);
-        more(&mut self.rested_gained, next.rested_gained);
-        if self.activity_at_start.is_none() && !self.fighting_at_start {
-            self.activity_at_start = next.activity_at_start;
-            self.fighting_at_start = next.fighting_at_start;
-            self.foe_at_start = next.foe_at_start;
-        }
-        self.learned = next.learned.or(self.learned);
-        self.meal_over = match next.meal_over {
-            Some(when) => Some(Steps(first.saturating_add(when.0))),
-            None if next.eaten.is_empty() => self.meal_over,
-            None => None,
-        };
-        if let Some((why, when)) = next.stopped {
-            self.stopped = Some((why, Steps(first.saturating_add(when.0))));
-        }
-        self.completions = self.completions.saturating_add(next.completions);
-        self.made = self.made.saturating_add(next.made);
-        self.deaths = self.deaths.saturating_add(next.deaths);
-        self.coins = self.coins.saturating_add(next.coins);
-        for (have, n) in self.rarities.iter_mut().zip(next.rarities) {
-            *have = have.saturating_add(n);
-        }
-        moved_on(&mut self.skills, next.skills);
-        moved_on(&mut self.chars, next.chars);
-        moved_on(&mut self.upgraded, next.upgraded);
-        for (key, (n, sum)) in next.got {
-            let have = self.got.entry(key).or_default();
-            *have = (have.0.saturating_add(n), have.1.saturating_add(sum));
-        }
-        for key in next.used.keys() {
-            self.ran_out.remove(&key.item);
-        }
-        for (key, n) in next.used {
-            let have = self.used.entry(key).or_default();
-            *have = have.saturating_add(n);
-        }
-        for (id, back) in next.restored {
-            let have = self.restored.entry(id).or_default();
-            *have = Ql(have.0.saturating_add(back.0));
-        }
-        for (item, n) in next.left_behind {
-            let have = self.left_behind.entry(item).or_default();
-            *have = have.saturating_add(n);
-        }
-        for (item, n) in next.eaten {
-            let have = self.eaten.entry(item).or_default();
-            *have = have.saturating_add(n);
-        }
-        for (creature, n) in next.kills {
-            let have = self.kills.entry(creature).or_default();
-            *have = have.saturating_add(n);
-        }
-        self.cant_restore.extend(next.cant_restore);
-        for (count, more) in [
-            (&mut self.rests, next.rests),
-            (&mut self.trail_steps, next.trail_steps),
-        ] {
-            *count = count.saturating_add(more);
-        }
         let later = |at: Steps| Steps(first.saturating_add(at.0));
-        for (item, at) in next.ran_out {
-            self.ran_out.insert(item, later(at));
+        self.began(activity_at_start, fighting_at_start, foe_at_start);
+        self.learned = learned.or(self.learned);
+        self.settled = settled.or(self.settled);
+        let over = self.meal_over.filter(|_| eaten.is_empty());
+        self.meal_over = meal_over.map(later).or(over);
+        // Something went on after it.
+        if completions > 0 || !kills.is_empty() {
+            self.stopped = None;
         }
-        for (action, (found, ore)) in next.veins {
-            let have = self.veins.entry(action).or_default();
-            *have = (have.0.saturating_add(found), have.1.saturating_add(ore));
+        let stopped = stopped.map(|(why, when)| (why, later(when)));
+        self.stopped = stopped.or(self.stopped.take());
+        self.credited.0.add(credited.0);
+        self.beyond_cap.0.add(beyond_cap.0);
+        self.rested_gained.0.add(rested_gained.0);
+        self.completions.add(completions);
+        self.made.add(made);
+        self.deaths.add(deaths);
+        self.rests.add(rests);
+        self.trail_steps.add(trail_steps);
+        self.coins = self.coins.saturating_add(coins);
+        for (have, n) in self.rarities.iter_mut().zip(rarities) {
+            have.add(n);
         }
-        for (casket, n) in next.caskets {
-            let have = self.caskets.entry(casket).or_default();
-            *have = have.saturating_add(n);
+        moved_on(&mut self.skills, skills);
+        moved_on(&mut self.chars, chars);
+        moved_on(&mut self.upgraded, upgraded);
+        let unused = |item: &ItemId| used.keys().all(|key| key.item != *item);
+        self.ran_out.retain(|item, _| unused(item));
+        let ran_out = ran_out.into_iter().map(|(item, at)| (item, later(at)));
+        self.ran_out.extend(ran_out);
+        self.cant_restore.extend(cant_restore);
+        summed(&mut self.got, got);
+        summed(&mut self.veins, veins);
+        summed(&mut self.used, used);
+        summed(&mut self.left_behind, left_behind);
+        summed(&mut self.restored, restored);
+        summed(&mut self.eaten, eaten);
+        summed(&mut self.kills, kills);
+        summed(&mut self.caskets, caskets);
+        summed(&mut self.loads, loads);
+        summed(&mut self.roads, roads);
+        self.animals.extend(animals);
+        self.pets.extend(pets);
+        self.no_room.extend(no_room);
+        self.built.extend(built);
+        self.went_out.extend(went_out);
+        self.waits.extend(waits);
+        self.ran_dry.extend(ran_dry);
+        for mut find in finds {
+            find.at = later(find.at);
+            self.name(find);
         }
-        for (station, n) in next.loads {
-            let have = self.loads.entry(station).or_default();
-            *have = have.saturating_add(n);
+        self.at = at;
+    }
+
+    /// What ran when the run after this one opened, for one that opened with
+    /// nothing under way.
+    fn began(&mut self, action: Option<ActionId>, fighting: bool, foe: Option<CreatureId>) {
+        if self.activity_at_start.is_none() && !self.fighting_at_start {
+            self.activity_at_start = action;
+            self.fighting_at_start = fighting;
+            self.foe_at_start = foe;
         }
-        for (road, n) in next.roads {
-            let have = self.roads.entry(road).or_default();
-            *have = have.saturating_add(n);
-        }
-        self.pets.extend(next.pets);
-        self.no_room.extend(next.no_room);
-        self.built.extend(next.built);
-        self.went_out.extend(next.went_out);
-        for find in next.finds {
-            let at = later(find.at);
-            self.name(Find { at, ..find });
-        }
-        self.at = next.at;
     }
 
     /// Notes the skills and characteristics that moved over a slice:
@@ -466,6 +511,50 @@ impl AwayReport {
 fn moved_on<K: Ord, V: Copy>(map: &mut BTreeMap<K, (V, V)>, next: BTreeMap<K, (V, V)>) {
     for (id, moved) in next {
         map.entry(id).or_insert(moved).1 = moved.1;
+    }
+}
+
+/// An amount of a report, which two reports add up.
+trait Amount: Copy + Default {
+    /// Adds `more`, as far as it goes.
+    fn add(&mut self, more: Self);
+}
+
+impl Amount for u8 {
+    fn add(&mut self, more: u8) {
+        *self = self.saturating_add(more);
+    }
+}
+
+impl Amount for u32 {
+    fn add(&mut self, more: u32) {
+        *self = self.saturating_add(more);
+    }
+}
+
+impl Amount for u64 {
+    fn add(&mut self, more: u64) {
+        *self = self.saturating_add(more);
+    }
+}
+
+impl Amount for Ql {
+    fn add(&mut self, more: Ql) {
+        self.0.add(more.0);
+    }
+}
+
+impl<A: Amount, B: Amount> Amount for (A, B) {
+    fn add(&mut self, more: (A, B)) {
+        self.0.add(more.0);
+        self.1.add(more.1);
+    }
+}
+
+/// Adds `next`'s amounts to `map`'s.
+fn summed<K: Ord, V: Amount>(map: &mut BTreeMap<K, V>, next: BTreeMap<K, V>) {
+    for (id, more) in next {
+        map.entry(id).or_default().add(more);
     }
 }
 
@@ -633,6 +722,77 @@ mod tests {
         assert_eq!((&first.built, &first.went_out), (&both, &both));
         assert_eq!(first.loads[&ProjectId(0)], 4);
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
+    }
+
+    #[test]
+    fn a_report_with_everything_in_it_joins_whole() {
+        let key = StackKey::common(ItemId(1));
+        // No field may be left out here either.
+        let full = AwayReport {
+            credited: Steps(600),
+            beyond_cap: Steps(60),
+            rested_gained: Steps(30),
+            activity_at_start: Some(ActionId(1)),
+            fighting_at_start: true,
+            foe_at_start: Some(CreatureId(1)),
+            learned: Some(ActionId(2)),
+            stopped: Some((StopReason::BankFull, Steps(5))),
+            completions: 3,
+            skills: BTreeMap::from([(SkillId(0), (Pts(1), Pts(2)))]),
+            chars: BTreeMap::from([(CharId(0), (Pts(1), Pts(2)))]),
+            got: BTreeMap::from([(key, (2, 20))]),
+            used: BTreeMap::from([(key, 4)]),
+            made: 1,
+            upgraded: BTreeMap::from([(InstanceId(1), (Ql(1), Ql(2)))]),
+            restored: BTreeMap::from([(InstanceId(1), Ql(7))]),
+            cant_restore: BTreeMap::from([(ItemId(3), TagId(0))]),
+            eaten: BTreeMap::from([(ItemId(4), 2)]),
+            meal_over: Some(Steps(9)),
+            ran_out: BTreeMap::from([(ItemId(5), Steps(8))]),
+            kills: BTreeMap::from([(CreatureId(1), 6)]),
+            deaths: 1,
+            animals: vec![AnimalId(3)],
+            rests: 2,
+            left_behind: BTreeMap::from([(ItemId(6), 5)]),
+            rarities: [1, 0, 0],
+            pets: vec![(SkillId(0), Steps(100))],
+            finds: vec![Find {
+                tier: Rarity::Rare,
+                item: ItemId(1),
+                instance: None,
+                passed: false,
+                at: Steps(4),
+            }],
+            coins: 12,
+            veins: BTreeMap::from([(ActionId(1), (1, 9))]),
+            no_room: BTreeSet::from([ActionId(1)]),
+            caskets: BTreeMap::from([(CasketId(0), 1)]),
+            trail_steps: 1,
+            built: BTreeSet::from([ProjectId(1)]),
+            loads: BTreeMap::from([(ProjectId(1), 2)]),
+            went_out: BTreeSet::from([ProjectId(1)]),
+            waits: BTreeSet::from([ProjectId(1)]),
+            ran_dry: BTreeSet::from([ProjectId(2)]),
+            settled: Some((CreatureId(1), CreatureId(0))),
+            from: Steps(0),
+            at: Steps(600),
+            roads: BTreeMap::from([(RoadId(0), 2)]),
+        };
+        let mut joined = AwayReport::default();
+        joined.join(full.clone());
+        assert_eq!(joined, full);
+        joined.join(full.clone());
+        assert_eq!(joined.animals.len(), 2);
+        assert_eq!(joined.pets.len(), 2);
+        assert_eq!(joined.roads[&RoadId(0)], 4);
+        assert_eq!(joined.stopped, Some((StopReason::BankFull, Steps(665))));
+        // Work that went on since is no longer stopped.
+        let went_on = AwayReport {
+            completions: 1,
+            ..AwayReport::default()
+        };
+        joined.join(went_on);
+        assert_eq!(joined.stopped, None);
     }
 
     #[test]

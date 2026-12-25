@@ -106,7 +106,7 @@ fn forestry_is_told_of_after_the_first_logs_and_a_click_goes_to_its_tab() {
     let v = view(&h);
     let toast = v.toasts.iter().position(|t| !t.lines.is_empty()).unwrap();
     assert_eq!(v.toasts[toast].text, "New skill: Forestry");
-    assert_eq!(v.toasts[toast].lines[0], "Woodcutting page, Forestry tab");
+    assert_eq!(v.toasts[toast].lines[0], "Woodcutting > Forestry");
     // The menu's row and the tab are marked until the tab is looked at.
     assert_eq!(row(&h, "woodcutting").unwrap().mark, "New");
     let tab = v.page.tabs().iter().find(|t| t.id == "woodland").unwrap();

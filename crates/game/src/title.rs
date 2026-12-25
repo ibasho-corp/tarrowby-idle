@@ -368,6 +368,7 @@ impl Screen<Data> for Title {
             .still(self.still);
         let skin = skin::of(&ctx.game);
         skin::glyph::title::paint(skin.as_ref(), &self.view(ctx), &look, buf);
+        skin::ground::lay(ctx, buf);
     }
 
     fn as_any(&self) -> Option<&dyn std::any::Any> {

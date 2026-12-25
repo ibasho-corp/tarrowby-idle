@@ -994,7 +994,8 @@ fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     })
 }
 
-/// Whether `id` is the best tool held of its kind, or the bow fights open with.
+/// Whether `id` is the best tool held of its kind, the bow fights open with,
+/// or the best clothes for some work.
 fn is_best(sim: &Sim, id: rules::InstanceId) -> bool {
     let (content, bank) = (&sim.content, &sim.world.bank);
     let bow = rules::combat::volley::bow(content, &sim.world);
@@ -1002,6 +1003,10 @@ fn is_best(sim: &Sim, id: rules::InstanceId) -> bool {
         return true;
     }
     let held = bank.instances.get(&id);
+    // Clothes for some work, on by themselves.
+    if rules::wardrobe::in_use(content, &sim.world, id) {
+        return true;
+    }
     let tool = held.and_then(|i| content.items.get(i.item).tool.as_ref());
     tool.and_then(|t| rules::gear::best_tool(content, bank, t.kind))
         .is_some_and(|(best, _)| best == id)

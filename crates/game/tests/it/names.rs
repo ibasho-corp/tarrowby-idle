@@ -130,7 +130,8 @@ const BRITISH: &str = "armour colour flavour harbour honour favour labour \
     organis recognis realis specialise customis minimis maximis optimis \
     apologis summaris analyse paralyse biscuit beetroot courgette aubergine \
     swede sultana treacle gammon rasher rubbish fortnight mince_ minced_meat \
-    plait broad_bean";
+    plait broad_bean lucerne maize \
+    round_the_ round_you_ round_your_ round_it_";
 
 /// The names that keep a British spelling: a great beast's, and a goose's.
 const PROPER: [&str; 2] = ["grey matriarch", "greylag"];

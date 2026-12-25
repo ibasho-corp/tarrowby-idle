@@ -54,8 +54,9 @@ shuyi-cli = { workspace = true, optional = true }
 shuyi-app = { workspace = true, optional = true }
 # The engine's assets, for their `sfx` feature: the sounds in
 # `files/sfx/` are sound effects written as a few numbers (`.sfx.ron`),
-# which the game renders as it loads them.
-shuyi-assets = { workspace = true, features = ["sfx"] }
+# which the game renders as it loads them. And for `png`, which reads the
+# pictures the ground is painted from (`src/skin/ground.rs`).
+shuyi-assets = { workspace = true, features = ["sfx", "png"] }
 # The wall clock (`src/clock.rs`, the one file that reads it):
 # `miniquad::date::now()`, on the desktop and the web, as the engine's
 # backend reads it. Until the engine hands a game wall time (engine 2794,

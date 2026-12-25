@@ -35,7 +35,8 @@ made wide for the same again.
 | Bison | 60 | not sold, caught | milk in 12 min, wool in 40 min |
 
 Each of a kind bought makes the next 10% dearer, up to three times. A sale gives
-back half at most for an animal as it was bought, more for a well-bred one.
+back a third or so for an animal as it was bought, more for a well-bred one. Geese and
+pigs have so many young that they bring less: about a fifth and a tenth.
 
 ## 3. An animal
 
@@ -63,7 +64,8 @@ and traits pass from both parents. A line of hens reaches 50 in about ten days a
 
 *Do the rounds* walks the pens, about six seconds a store, the fullest first, and
 brings in all that holds an hour or more, then goes back to the work or fight it took
-the place of. What the bank has no room for stays in its store. Milking, shearing and
+the place of. It brings in whatever an animal gives from the day it is owned; milking,
+shearing or gathering by hand asks for its own level. What the bank has no room for stays in its store. Milking, shearing and
 gathering eggs are work to stay at: each success brings its own few and the fullest
 store as well.
 

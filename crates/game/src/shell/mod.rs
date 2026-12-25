@@ -1100,6 +1100,7 @@ impl Screen<Data> for Shell {
             let content = &self.session.sim.content;
             crate::skin::glyph::specimen::motions(skin.as_ref(), content, page, &look, buf);
         }
+        crate::skin::ground::lay(ctx, buf);
     }
 
     fn state_hash(&self) -> Option<shuyi::core::hash::StateHash> {

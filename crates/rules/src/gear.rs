@@ -342,6 +342,16 @@ fn by_ql(ql: Ql) -> u64 {
 /// tier's share of its part.
 #[must_use]
 pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
+    armour_by(content, world, kind, mods::lasting(content, world))
+}
+
+/// [`armour`] with the bonuses `lasting`.
+pub(crate) fn armour_by<'a>(
+    content: &Content,
+    world: &World,
+    kind: DmgKind,
+    lasting: impl Iterator<Item = (&'a Modifier, i64)>,
+) -> Mult {
     let scale = u64::from(Mult::SCALE);
     let of = |(slot, part): &(&str, Mult)| {
         let (armour, held) = piece(content, world, slot)?;
@@ -350,7 +360,7 @@ pub fn armour(content: &Content, world: &World, kind: DmgKind) -> Mult {
         Some(u64::from(part.0) * (u64::from(reduce.0) * by_ql(held.ql) + rare))
     };
     let sum: u64 = BODY.iter().filter_map(of).sum();
-    let more = mods::share(content, world, |t| *t == Target::Armour(kind));
+    let more = mods::share_by(lasting, |t| *t == Target::Armour(kind));
     let taken = i64::try_from(sum / (scale * scale)).unwrap_or(i64::MAX);
     let taken = taken.saturating_add(more).max(0);
     Mult(u32::try_from(taken).unwrap_or(u32::MAX)).min(ARMOUR_MOST)

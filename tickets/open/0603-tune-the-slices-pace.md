@@ -48,6 +48,14 @@ Seen in review of 0231, over 1,000 weeks of the casual bot, and not fixed:
   so the switch does little for a new gatherer: a share of the quality would
   help weak tools. It is Nick's to decide.
 - Ten tries can't measure a p90: use hundreds.
+- With 75 skills (2026-12-23, 8 tries of 7 days) the casual bot has its first iron
+  lump at 21 min, a tool of quality 20 at 3 d 9 h, its first kiln at 5 d 4 h and
+  the first load at 6 d. Opening Farming at Foraging 10 and Ranching at
+  Carpentry 12 moved none of them (21 min, 3 d 9 h, 6 d 4 h, 5 d 14 h). The bot tries
+  all that is new before it upgrades anything, so each page more puts that off; a
+  player has the guide, which leads to an upgrade in the first hour.
+- The balance example's `--over` doesn't lay a file over one of the private
+  checkout's: change `private/files/` in a scratch copy to try a number there.
 
 ## Nick input
 

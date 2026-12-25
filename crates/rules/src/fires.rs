@@ -2,9 +2,9 @@
 //! serves a piece of work, what it gives there, and the fire in it.
 //!
 //! **Serving.** Work names the station it needs. A station built that `serves`
-//! its skill takes it over (an oven serves baking, which else bakes at the
-//! campfire), and gives it what its grade `helps` with ([`helps`], one source
-//! of `mods::for_work`). Work that needs no station gets nothing from one.
+//! its skill can do it as well (an oven serves baking, which else bakes at the
+//! campfire): it is done where it brings the most ([`at`]), and gets what the
+//! grade there `helps` with ([`helps`], one source of `mods::for_work`). Work that needs no station gets nothing from one.
 //!
 //! **Fires.** The player picks a fuel for a station with a hearth
 //! ([`feed`]); nothing lights one unasked, and work goes on as well as ever
@@ -24,17 +24,21 @@ use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, Input};
+use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
+use crate::gear;
 use crate::ids::{ItemId, ProjectId};
-use crate::mods::{Modifier, Op, Sel, Target};
+use crate::mods::{self, Modifier, Op, Sel, Target};
 use crate::projects::{self, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
 use crate::state::{Activity, Pick, Rarity, World};
-use crate::units::{Mult, Ql, mul_div};
+use crate::units::{Chance, Mult, Pts, Ql, mul_div};
+use crate::wardrobe;
+use crate::work::check::{self, Parts, ToolInHand};
 use crate::work::gain::Gains;
+use crate::work::{familiarity, tools};
 
 /// The text key of a fuel refused at a station with no hearth, or of a thing
 /// that doesn't burn.
@@ -62,17 +66,140 @@ pub struct Burning {
     pub left: Countdown,
 }
 
-/// The station that serves the work `def`: a built one that serves its skill,
-/// else the one it names. None for work that needs none.
-#[must_use]
-pub fn at(content: &Content, world: &World, def: &ActionDef) -> Option<ProjectId> {
-    let named = def.station?;
-    let serving = world.projects.built.keys().find_map(|&p| {
+/// The stations the work `def` can be done at: the one it names, and every
+/// built one that serves its skill. None for work that needs none.
+fn all_at(content: &Content, world: &World, def: &ActionDef) -> Vec<ProjectId> {
+    let Some(named) = def.station else {
+        return Vec::new();
+    };
+    let serving = world.projects.built.keys().filter_map(|&p| {
         let station = content.projects.get(p).station.as_ref()?;
         let stands = projects::grade(content, world, station.of).is_some_and(|(top, _)| top == p);
         (stands && station.serves.contains(&def.skill)).then_some(station.of)
     });
-    Some(serving.unwrap_or(named))
+    let mut all: Vec<ProjectId> = serving.filter(|&p| p != named).collect();
+    if all.is_empty() || projects::grade(content, world, named).is_some() {
+        all.push(named);
+    }
+    all
+}
+
+/// The station the work `def` is done at: of all it can be done at, the one
+/// that brings the most an hour, then the one that helps the skill most. So
+/// one more station only ever adds. None for work that needs none.
+#[must_use]
+pub fn at(content: &Content, world: &World, def: &ActionDef) -> Option<ProjectId> {
+    let all = all_at(content, world, def);
+    if all.len() < 2 {
+        return all.first().copied();
+    }
+    let own = Own::of(content, world, def);
+    let rated = all.into_iter().map(|p| (own.at(content, world, p), p));
+    let best = rated.reduce(|a, b| if b.0.beats(a.0) { b } else { a });
+    best.map(|(_, p)| p)
+}
+
+/// What a job brings at a station: `made` in `steps`, by a skill of `eff`.
+#[derive(Clone, Copy)]
+struct Rate {
+    made: u128,
+    steps: u32,
+    eff: Pts,
+}
+
+impl Rate {
+    fn beats(self, other: Rate) -> bool {
+        let mine = self.made * u128::from(other.steps);
+        let its = other.made * u128::from(self.steps);
+        (mine, self.eff) > (its, other.eff)
+    }
+}
+
+/// What a job of some work comes to wherever it is done.
+struct Own<'a> {
+    def: &'a ActionDef,
+    mods: Vec<(&'a Modifier, i64)>,
+    tool: Option<ToolInHand>,
+    fam: Pts,
+    quick: Mult,
+}
+
+impl<'a> Own<'a> {
+    fn of(content: &'a Content, world: &'a World, def: &'a ActionDef) -> Own<'a> {
+        let tool = def.tool.as_ref();
+        let tool = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
+        let done = content.actions.names.get(&def.id);
+        let done = done.map_or(0, |a| familiarity::completions(world, a));
+        let lasting = mods::lasting(content, world);
+        Own {
+            def,
+            mods: lasting.chain(wardrobe::mods(content, world, def)).collect(),
+            tool: tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql)),
+            fam: familiarity::level(&content.tuning.core, done),
+            quick: tools::quickness(content, world, def),
+        }
+    }
+
+    /// The same at station `p`, by the fire it has or could have.
+    fn at(&self, content: &Content, world: &World, p: ProjectId) -> Rate {
+        let def = self.def;
+        let heat = could_burn(content, world, p).map_or(0, |heat| i64::from(heat.0));
+        let mods = || {
+            let own = self.mods.iter().copied();
+            own.chain(grade_helps(content, world, p))
+                .chain(std::iter::once((&HEAT, heat)))
+        };
+        let parts = Parts::with(content, world, (def, mods()), self.tool, self.fam);
+        let eff = parts.eff();
+        let margin = check::margin(eff, def.difficulty);
+        let chance = check::chance_of(content, world, def, margin);
+        let chance = check::fed(content, world, (def, mods()), chance);
+        let ql = self.tool.map_or(Ql::ZERO, |t| t.ql);
+        let core = &content.tuning.core;
+        let steps = tools::steps(core, def, eff, ql, self.fam, self.quick);
+        let more = match def.kind {
+            ActionKind::Gather | ActionKind::Make => mods::again_by(
+                mods(),
+                |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
+            ),
+            _ => Chance::ZERO,
+        };
+        let made = u128::from(Chance::ONE.0) + u128::from(more.0);
+        Rate {
+            made: u128::from(chance.0) * made,
+            steps: mods::faster_by(content, def, mods(), steps),
+            eff,
+        }
+    }
+}
+
+/// The heat of the fire station `p` has, or lights for the next job.
+fn could_burn(content: &Content, world: &World, p: ProjectId) -> Option<Mult> {
+    let fire = world.projects.fires.get(&p)?;
+    let hearth = hearth(content, world, p)?;
+    let burning = fire.burning.filter(|b| !b.left.ready()).map(|b| b.heat);
+    let next = || {
+        let item = fire.feed?;
+        projects::plainest(&world.bank, item)?;
+        Some(fuel(content, item)?.0)
+    };
+    Some(burning.or_else(next)?.min(hearth))
+}
+
+/// What the grade of station `p` that stands helps with, each modifier with
+/// its times.
+fn grade_helps<'a>(
+    content: &'a Content,
+    world: &World,
+    p: ProjectId,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + use<'a> {
+    let own = projects::grade(content, world, p).and_then(|(top, _)| {
+        let ql = world.projects.built.get(&top)?;
+        let station = content.projects.get(top).station.as_ref()?;
+        Some((&station.helps, projects::station_times(*ql)))
+    });
+    own.into_iter()
+        .flat_map(|(mods, n)| mods.iter().map(move |m| (m, n)))
 }
 
 /// The most heat station `p` can use as it stands; none without a hearth.
@@ -133,16 +260,9 @@ pub(crate) fn helps<'a>(
     def: &ActionDef,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
     let station = at(content, world, def);
-    let grade = station.and_then(|p| projects::grade(content, world, p));
-    let own = grade.and_then(|(top, _)| {
-        let ql = world.projects.built.get(&top)?;
-        let station = content.projects.get(top).station.as_ref()?;
-        Some((&station.helps, projects::station_times(*ql)))
-    });
+    let own = station.map(|p| grade_helps(content, world, p));
     let heat = station.and_then(|p| lit(content, world, p));
-    let own = own
-        .into_iter()
-        .flat_map(|(mods, n)| mods.iter().map(move |m| (m, n)));
+    let own = own.into_iter().flatten();
     own.chain(heat.map(|(_, heat)| (&HEAT, i64::from(heat.0))))
 }
 
@@ -181,6 +301,24 @@ pub(crate) fn stoke(sim: &mut Sim, def: &ActionDef, sink: &mut dyn Sink) {
     let Some(station) = at(&content, world, def) else {
         return;
     };
+    // The fire the work leaves because its fuel is gone is out as well.
+    for p in all_at(&content, world, def) {
+        let fire = world.projects.fires.get_mut(&p).filter(|_| p != station);
+        let Some(fire) = fire.filter(|f| f.burning.is_some_and(|b| b.left.ready())) else {
+            continue;
+        };
+        fire.burning = None;
+        match fire.feed {
+            Some(fuel) if projects::plainest(&world.bank, fuel).is_none() => {
+                fire.out = true;
+                sink.push(Event::Project(ProjectEvent::Out { station: p, fuel }));
+            }
+            Some(_) => {}
+            None => {
+                world.projects.fires.remove(&p);
+            }
+        }
+    }
     let hot = hearth(&content, world, station).is_some();
     let Some(mut fire) = world.projects.fires.get(&station).copied() else {
         return;

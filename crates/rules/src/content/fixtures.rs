@@ -531,8 +531,8 @@ pub fn with_roads() -> Arc<Content> {
 }
 
 /// A file beside [`TINY`]: a second place with corpses to butcher and a
-/// great beast (tickets 0330 and 0331). The hare has a price as the private
-/// files still write it, which does nothing.
+/// great beast (tickets 0330 and 0331). The hare has a price as content
+/// from when there were bounties wrote it, which does nothing.
 pub const HUNT: &str = r#"(
     pages: [(id: "block", group: "gathering", layout: Workbench, hosts: ["butchering"],
              icon: "page_block", sort: 30, tabs: [(id: "corpses", skills: ["butchering"])])],

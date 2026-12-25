@@ -331,3 +331,42 @@ proptest! {
         prop_assert_eq!(&whole.world, &away.world);
     }
 }
+
+#[test]
+fn work_is_done_at_the_station_that_brings_the_most() {
+    let mut sim = sim();
+    let (hearth, oven) = (project(&sim, "hearth"), project(&sim, "oven"));
+    let at = |sim: &Sim| {
+        let def = sim.content.actions.get(action(sim, "bake"));
+        fires::at(&sim.content, &sim.world, def).unwrap()
+    };
+    let an_hour = |sim: &Sim| {
+        let plan = sim.plan(action(sim, "bake"), None).unwrap();
+        plan.made_per_hour_milli
+    };
+    build(&mut sim, "hearth_2", 100);
+    give(&mut sim, "coal", 1, 50);
+    let feed_it = feed(&sim, "hearth", Some("coal"));
+    run(&mut sim, &feed_it);
+    begin(&mut sim, "bake");
+    let before = an_hour(&sim);
+    // A poor oven is no better than the best hearth with a hot fire.
+    build(&mut sim, "oven_1", 1);
+    assert_eq!(at(&sim), hearth);
+    assert_eq!(an_hour(&sim), before);
+    // With the fire out it is: the work moves, and the fire is told of.
+    let events = pass(&mut sim, 600);
+    assert_eq!(at(&sim), oven);
+    let out = |e: &&Event| matches!(e, Event::Project(ProjectEvent::Out { station, .. }) if *station == hearth);
+    assert_eq!(events.iter().filter(out).count(), 1);
+    // And back with more of that fuel.
+    give(&mut sim, "coal", 1, 50);
+    assert_eq!(at(&sim), hearth);
+    pass(&mut sim, 20);
+    assert!(fires::lit(&sim.content, &sim.world, hearth).is_some());
+    // A better oven takes over from any.
+    build(&mut sim, "oven_1", 100);
+    let better = an_hour(&sim);
+    assert!(better > before, "{better} {before}");
+    assert_eq!(at(&sim), oven);
+}

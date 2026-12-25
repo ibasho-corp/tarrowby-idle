@@ -65,6 +65,7 @@
 
 pub mod art;
 pub mod glyph;
+pub mod ground;
 pub mod kit;
 pub mod letters;
 pub mod motion;

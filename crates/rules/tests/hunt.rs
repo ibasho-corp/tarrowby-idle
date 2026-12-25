@@ -675,6 +675,97 @@ fn a_night_with_all_of_it_is_the_same_live_away_split_and_saved() {
     }
 }
 
+/// A file beside the wood: a bow, its arrows and the skill of both.
+const BOW: &str = r#"(
+    skills: [(id: "archery", kind: Combat, chars: [("might", "2%")], page: "woodland", icon: "a")],
+    items: [
+        (id: "bow", weight: "1kg", value: "9c", icon: "b", shoots: (skill: "archery", damage: ("8", "9"), draw: "1.5s")),
+        (id: "arrow", stack: true, weight: "9g", value: "1c", icon: "r", shoots: (damage: ("1", "1"))),
+    ],
+    actions: [(id: "carve_bow", skill: "woodcutting", kind: Make, tab: "fell", time: "5s", difficulty: "0",
+               base_gain: "0.05", inputs: [Item(item: "log_birch")], outputs: [(item: "bow"), (item: "arrow")])],
+    text: {"skill.archery": "Archery", "item.bow": "Bow", "item.bow.about": "A bow.",
+           "item.arrow": "Arrow", "item.arrow.about": "An arrow.", "action.carve_bow": "Bow"},
+)"#;
+
+/// [`beast_open`], with a bow and more arrows than are ever shot.
+fn beast_archer(level: u32, seed: u64) -> Sim {
+    use rules::content::{Content, ContentFile, fixtures};
+    let files = [
+        ("tiny.ron", fixtures::TINY),
+        ("hunt.ron", fixtures::HUNT),
+        ("bow.ron", BOW),
+    ];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    let content = std::sync::Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+    let mut sim = Sim::new(content.clone(), seed);
+    sim.world.skills.fill(Pts::points(level));
+    let hare = creature(&sim, "hare");
+    sim.world.records.kills.insert(hare, 5);
+    for (id, count) in [("bow", 1), ("arrow", 100_000)] {
+        let item = item(&sim, id);
+        sim.world.grant(&content, item, count, Ql(500_000));
+    }
+    sim
+}
+
+/// Fleeing before the great beast is near and coming back again and again is
+/// no way to shoot it for nothing: hurt, it is met with arrows only after a rest.
+#[test]
+fn a_great_beast_is_not_worn_down_by_fleeing_and_coming_back() {
+    let shot = |c: &CombatEvent| matches!(c, CombatEvent::Shot { .. });
+    for seed in 0..8 {
+        let mut sim = beast_archer(20, seed);
+        let old = creature(&sim, "old_boar");
+        let (go, flee) = (
+            engage(&sim, Some("old_boar")),
+            Command::Fight(FightCmd::Flee),
+        );
+        let (mut hurt, mut live, mut away) = (false, 0, sim.clone());
+        for _ in 0..60 {
+            sim.apply(&go).unwrap();
+            // It is hurt: it comes with no volley. Whole, it is shot at.
+            if fight(&sim).foe.is_some() {
+                assert_eq!(fight(&sim).volley.is_none(), hurt, "seed {seed}");
+            }
+            // Away before it could strike, and back once it may come.
+            let shots = count(&advance(&mut sim, 150), shot);
+            assert!(!hurt || shots == 0, "seed {seed}");
+            live += shots;
+            sim.apply(&flee).unwrap();
+            advance(&mut sim, 600);
+            // The same with the time passed away.
+            away.apply(&go).unwrap();
+            pass_away(&mut away, 150);
+            away.apply(&flee).unwrap();
+            pass_away(&mut away, 600);
+            assert_eq!(away.world.hunt, sim.world.hunt);
+            hurt = hunt::wounds(&sim.content, &sim.world, old) > rules::units::Wounds::ZERO;
+        }
+        assert!(live > 0, "it was shot at while it was whole");
+        // After a rest the arrows fly again.
+        sim.world.body.wounds = Ql(700_000);
+        sim.apply(&go).unwrap();
+        assert!(fight(&sim).resting);
+        let mut events = Vec::new();
+        while fight(&sim).foe.is_none() {
+            events.extend(advance(&mut sim, 60));
+        }
+        assert!(fight(&sim).volley.is_some() || count(&events, shot) > 0);
+    }
+}
+
+/// Lets `steps` pass while the player is away.
+fn pass_away(sim: &mut Sim, steps: u32) {
+    // Away time is told in whole seconds: the rest is played.
+    let seconds = (steps / 60).into();
+    assert!(sim.apply(&Command::Away { seconds }).is_ok());
+    while sim.world.away.is_some() {
+        assert!(sim.apply(&Command::CatchUp { steps: 7 }).is_ok());
+    }
+    advance(sim, steps % 60);
+}
+
 #[test]
 fn something_beside_the_character_can_fell_the_foe() {
     let mut sim = fighting(20, 7, Some("hare"));
@@ -768,13 +859,12 @@ fn starting_a_rest_again_and_again_cuts_nothing_faster() {
 
 #[test]
 fn two_away_reports_joined_keep_the_fights_numbers() {
-    let tusk = rules::ItemId(1);
-    let one = |n: u32| rules::away::AwayReport {
+    let one = |n| rules::away::AwayReport {
         rests: n,
-        left_behind: [(tusk, u64::from(n) + 1)].into(),
+        deaths: n + 1,
         ..rules::away::AwayReport::default()
     };
     let mut report = one(1);
     report.join(one(10));
-    assert_eq!((report.rests, report.left_behind[&tusk]), (11, 13));
+    assert_eq!((report.rests, report.deaths), (11, 13));
 }

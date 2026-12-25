@@ -37,6 +37,8 @@ level of Farming, coins, planks and nails. The page opens at Foraging 6.
 - A tool only helps: nobody needs one. A miss only takes its time.
 - A harvest the bank has no room for stays in its plot, and the rest of the
   round goes on; the round says so at its end. Food takes no room.
+- Work without end goes on past such a plot, or one with no seed left, and says so
+  once. The away report has both.
 
 ## 4. Seed
 
