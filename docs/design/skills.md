@@ -250,14 +250,31 @@ more are paid for, with a line in the log.
 ### 5.2 The three new skills
 
 Each is an active skill with a page of its own. They come after
-upgrading, more smithing and more combat areas, in this order; until then their
-pages are hidden, as every page with no work yet is, and the skill tree names
+upgrading, more smithing and more combat areas, in this order; until one is in
+its page is hidden, as every page with no work yet is, and the skill tree names
 them first under "Not started yet", each with a sentence.
 
-- **Roadbuilding** (ticket 0227): lay roads from home to the forest, the
-  mine, the coast and so on, with stone, gravel and sand that is dug up. Each
-  finished stretch gives that place a permanent bonus (faster gathering
-  there, better goods at the trader), and a small map fills in.
+- **Roadbuilding** (ticket 0227, in the game): lay roads from home to the
+  places you work, with sand, gravel and stone. A map of your land fills in.
+  The answers are the ticket's defaults and Nick may change each:
+  - **Six roads**: the diggings, the forest, the meadows, the lake, the mine
+    and the trader. The nearest are the shortest and open first.
+  - **Three grades**, each laid over the last: sand, gravel, stone. A grade is
+    five stretches.
+  - **A finished stretch** makes its place's work 2% faster for good; the
+    trader's makes all you sell bring 2% more. A whole road gives 30%.
+  - Faster work brings more goods an hour, and the same skill an hour.
+  - **Better material goes further**: a load of quality 100 lays twice as far
+    as one of quality 1. The bonus is the same.
+  - A miss lays nothing and uses half the load. Roads never wear out.
+  - When a road's grade is done the work goes on to the next road by itself,
+    the same grade first, and with one material used up to a road that takes
+    another. It stops only with nothing left to lay, and says why.
+  - **The yard**, the page's second tab, breaks rock shards into gravel
+    (Roadbuilding 18) and cuts curbstones (46), for the edge of every stone
+    road, and cobblestones (70), which pave those to the mine and the trader.
+    The other four take flagstones from Stone cutting.
+  - The page opens at Digging 5, with the first sand.
 - **Ghost Hunting** (ticket 0228): places that are haunted at night. Swords
   do nothing to spirits, so the player prepares candles, salt, bells and
   herbs; each kind of ghost has a weakness of its own, and the rewards are

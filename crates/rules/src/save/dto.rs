@@ -37,7 +37,7 @@ use crate::content::{Content, RenameKind, Renames};
 use crate::event::StopReason;
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
-    SkillId, SlotId, TagId,
+    RoadId, SkillId, SlotId, TagId,
 };
 use crate::luck::Rngs;
 use crate::projects::{self, Projects, ProjectsDto};
@@ -195,6 +195,18 @@ impl<'a> Loader<'a> {
             &c.crops.names,
             &c.renames,
             Some(RenameKind::Crop),
+            id,
+            &mut self.notes,
+        )
+    }
+
+    /// The road `id` is now.
+    pub fn road(&mut self, id: &str) -> Option<RoadId> {
+        let c = self.content;
+        find(
+            &c.roads.names,
+            &c.renames,
+            Some(RenameKind::Road),
             id,
             &mut self.notes,
         )
@@ -538,6 +550,9 @@ pub struct ReportDto {
     pub left_behind: BTreeMap<String, u64>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
+    /// The pets that came: skill id, and the steps worked in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pets: Vec<(String, u64)>,
     /// What they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finds: Vec<FindDto>,
@@ -568,6 +583,9 @@ pub struct ReportDto {
     pub from: u64,
     /// The time of the latest events.
     pub at: u64,
+    /// Stretches of road finished, by road id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roads: BTreeMap<String, u8>,
 }
 
 /// Something found rare or better while away, saved.
@@ -942,7 +960,9 @@ impl WorldDto {
                 true
             }),
             "plot" | "nursery" => farm::adopt(&mut self.farm, kind, id, text),
+            "road" => roads::adopt(&mut self.roads, id, text),
             "grove" => grove::adopt(&mut self.grove, kind, id, text),
+            "pet_worked" | "pet_found" => pets::adopt(&mut self.pets, kind, id, text),
             "medicine_pick" | "medicine_on" => medicine::adopt(&mut self.medicine, kind, id, text),
             _ => {
                 veins::adopt(&mut self.veins, kind, id, text)
@@ -1718,6 +1738,23 @@ fn known<K: Ord, V>(
         .collect()
 }
 
+/// The stack a saved count is of.
+fn counted(c: &CountDto, load: &mut Loader<'_>) -> Option<StackKey> {
+    Some(StackKey {
+        item: load.item(&c.item)?,
+        rarity: rarity_of(&c.rarity)?,
+        tier: c.tier,
+    })
+}
+
+/// Rows by dense id, saved by the name of each.
+fn named<K: Copy, V: Copy>(
+    rows: &BTreeMap<K, V>,
+    name: impl Fn(K) -> String,
+) -> BTreeMap<String, V> {
+    rows.iter().map(|(&id, &row)| (name(id), row)).collect()
+}
+
 /// A thing found rare or better, saved.
 fn find_dto(f: &Find, content: &Content) -> FindDto {
     FindDto {
@@ -1727,6 +1764,17 @@ fn find_dto(f: &Find, content: &Content) -> FindDto {
         passed: f.passed,
         at: f.at.0,
     }
+}
+
+/// `f`, loaded, if its item is still known.
+fn find_from(f: &FindDto, load: &mut Loader<'_>) -> Option<Find> {
+    Some(Find {
+        tier: rarity_of(&f.rarity)?,
+        item: load.item(&f.item)?,
+        instance: f.instance.map(InstanceId),
+        passed: f.passed,
+        at: Steps(f.at),
+    })
 }
 
 impl SavePart for AwayReport {
@@ -1812,21 +1860,19 @@ impl SavePart for AwayReport {
                 .map(|(i, n)| (item(*i), *n))
                 .collect(),
             rarities: self.rarities.to_vec(),
+            pets: pets::came_dto(&self.pets, content),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
             coins: self.coins,
             veins: self.veins.iter().map(|(a, v)| (action(*a), *v)).collect(),
             no_room: self.no_room.iter().map(|a| action(*a)).collect(),
-            caskets: self
-                .caskets
-                .iter()
-                .map(|(c, n)| (content.caskets.names.name(*c).to_owned(), *n))
-                .collect(),
+            caskets: named(&self.caskets, |c| content.caskets.names.name(c).to_owned()),
             trail_steps: self.trail_steps,
             built: self.built.iter().map(project).collect(),
             loads: self.loads.iter().map(|(p, n)| (project(p), *n)).collect(),
             went_out: self.went_out.iter().map(project).collect(),
             from: self.from.0,
             at: self.at.0,
+            roads: named(&self.roads, |r| content.roads.names.name(r).to_owned()),
         }
     }
 
@@ -1861,22 +1907,15 @@ impl SavePart for AwayReport {
         let chars = dto.chars.into_iter();
         let chars = chars.map(|(name, m)| (name, (Pts(m.before), Pts(m.after))));
         report.chars = known(chars, |name| load.char(name));
-        let key = |c: &CountDto, load: &mut Loader<'_>| {
-            Some(StackKey {
-                item: load.item(&c.item)?,
-                rarity: rarity_of(&c.rarity)?,
-                tier: c.tier,
-            })
-        };
         for c in dto.got {
-            if let Some(k) = key(&c, load) {
+            if let Some(k) = counted(&c, load) {
                 let have = report.got.entry(k).or_default();
                 have.0 = have.0.saturating_add(c.count);
                 have.1 = have.1.saturating_add(c.ql_sum);
             }
         }
         for c in dto.used {
-            if let Some(k) = key(&c, load) {
+            if let Some(k) = counted(&c, load) {
                 let have = report.used.entry(k).or_default();
                 *have = have.saturating_add(c.count);
             }
@@ -1912,21 +1951,14 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
+        report.pets = pets::came_from(dto.pets, load);
+        report.roads = known(dto.roads, |name| load.road(name));
         report.built = dto.built.iter().filter_map(|p| load.project(p)).collect();
         report.loads = known(dto.loads, |name| load.project(name));
         let went_out = dto.went_out.iter().filter_map(|p| load.project(p));
         report.went_out = went_out.collect();
-        for f in dto.finds {
-            if let (Some(item), Some(tier)) = (load.item(&f.item), rarity_of(&f.rarity)) {
-                report.finds.push(Find {
-                    tier,
-                    item,
-                    instance: f.instance.map(InstanceId),
-                    passed: f.passed,
-                    at: Steps(f.at),
-                });
-            }
-        }
+        let finds = dto.finds.iter();
+        report.finds = finds.filter_map(|f| find_from(f, load)).collect();
         for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
             *have = n;
         }

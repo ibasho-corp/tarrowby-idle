@@ -25,8 +25,8 @@ use shuyi_assets::fnv::Hasher;
 
 use crate::ids::{
     ActionId, AreaId, BuffId, CasketId, CharId, CreatureId, CropId, EnchantId, GroupId, ImproveId,
-    ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, ShopId, SkillId,
-    SlotId, SpeciesId, Table, TagId, ToolKind, TrackId, TraitId,
+    ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, RoadId, ShopId,
+    SkillId, SlotId, SpeciesId, Table, TagId, ToolKind, TrackId, TraitId,
 };
 use crate::units::Coins;
 use cx::{Cx, Origin, Row};
@@ -36,8 +36,8 @@ use kinds::{
     action::ActionDef, animal::SpeciesDef, animal::TraitDef, area::AreaDef, casket::CasketDef,
     char::CharDef, creature::CreatureDef, creature::PrefixDef, crop::CropDef, improve::ImproveDef,
     item::EnchantDef, item::ItemDef, loot::LootDef, material::MaterialDef, page::GroupDef,
-    page::PageDef, project::ProjectDef, recipe::RecipeDef, shop::ShopDef, skill::SkillDef,
-    track::TrackDef,
+    page::PageDef, pet::PetDef, project::ProjectDef, recipe::RecipeDef, road::RoadDef,
+    shop::ShopDef, skill::SkillDef, track::TrackDef,
 };
 pub use pack::{Pack, RenameKind};
 /// A problem in a content file, with its file and line.
@@ -121,6 +121,10 @@ pub struct Content {
     pub shops: Table<ShopId, ShopDef>,
     /// Projects and stations.
     pub projects: Table<ProjectId, ProjectDef>,
+    /// Roads.
+    pub roads: Table<RoadId, RoadDef>,
+    /// Pets, by the skill each comes from.
+    pub pets: BTreeMap<SkillId, PetDef>,
     /// Tracks.
     pub tracks: Table<TrackId, TrackDef>,
     /// Treasure caskets.
@@ -149,6 +153,8 @@ pub struct Content {
     pub actions_of_skill: BTreeMap<SkillId, Vec<ActionId>>,
     /// Each tag's items.
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
+    /// The road each action lays, and which of its grades.
+    roads_of: BTreeMap<ActionId, (RoadId, usize)>,
     /// Each skill's children in the tree.
     pub children: BTreeMap<SkillId, Vec<SkillId>>,
     /// Whether the pantry keeps each item, by its id's place
@@ -229,6 +235,7 @@ impl Content {
             prefixes: table(&raws.prefixes, &mut cx, kinds::creature::resolve_prefix),
             shops: table(&raws.shops, &mut cx, kinds::shop::resolve),
             projects: table(&raws.projects, &mut cx, kinds::project::resolve),
+            roads: table(&raws.roads, &mut cx, kinds::road::resolve),
             tracks: table(&raws.tracks, &mut cx, |r, _, _| TrackDef {
                 id: r.id.clone(),
             }),
@@ -241,6 +248,7 @@ impl Content {
             ..Content::default()
         };
         content.tuning = tuning(&raws.tuning, &mut cx);
+        content.pets = kinds::pet::resolve_all(&raws.pets, &content, &mut cx);
         content.renames = renames(&raws.renames, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
         content.index();
@@ -260,6 +268,12 @@ impl Content {
         self.actions_of_skill.clear();
         self.items_with_tag.clear();
         self.children.clear();
+        self.roads_of.clear();
+        for (id, road) in self.roads.iter() {
+            for (n, grade) in road.grades.iter().enumerate() {
+                self.roads_of.entry(grade.lay).or_insert((id, n));
+            }
+        }
         for (id, action) in self.actions.iter() {
             self.actions_of_skill
                 .entry(action.skill)
@@ -278,6 +292,12 @@ impl Content {
         }
         self.pantry = pantry::of(self);
         self.kitchen = crate::kitchen::Book::of(self);
+    }
+
+    /// The road `action` lays, and which of its grades.
+    #[must_use]
+    pub fn road_of(&self, action: ActionId) -> Option<(RoadId, usize)> {
+        self.roads_of.get(&action).copied()
     }
 
     /// Whether the pantry keeps `item`, which then takes no slot of the
@@ -318,6 +338,9 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
             }
             RawTuning::Ranch(raw) => {
                 tuning.ranch = crate::ranch::resolve_tuning(raw, &row.at, cx);
+            }
+            RawTuning::Pets(raw) => {
+                tuning.pets = crate::pets::resolve_tuning(raw, &row.at, cx);
             }
             RawTuning::Fires(t) => tuning.fires = t.clone(),
             RawTuning::Medicine(raw) => {
@@ -370,6 +393,7 @@ fn renames(rows: &[Row<pack::RawRename>], cx: &mut Cx) -> Renames {
             RenameKind::Project => n.projects.get(id).is_some(),
             RenameKind::Track => n.tracks.get(id).is_some(),
             RenameKind::Crop => n.crops.get(id).is_some(),
+            RenameKind::Road => n.roads.get(id).is_some(),
         };
         let (to_exists, from_exists) = (has(&r.to), has(&r.from));
         if !to_exists {

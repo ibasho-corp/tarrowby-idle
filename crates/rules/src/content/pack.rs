@@ -18,8 +18,10 @@ use super::kinds::item::{RawEnchant, RawItem};
 use super::kinds::loot::RawLoot;
 use super::kinds::material::RawMaterial;
 use super::kinds::page::{RawGroup, RawPage};
+use super::kinds::pet::RawPet;
 use super::kinds::project::RawProject;
 use super::kinds::recipe::RawRecipe;
+use super::kinds::road::RawRoad;
 use super::kinds::shop::RawShop;
 use super::kinds::skill::RawSkill;
 use super::kinds::track::RawTrack;
@@ -60,6 +62,10 @@ pub struct Pack {
     pub shops: Option<Vec<RawShop>>,
     /// Projects and stations.
     pub projects: Option<Vec<RawProject>>,
+    /// Roads.
+    pub roads: Option<Vec<RawRoad>>,
+    /// Pets, each by its skill's id.
+    pub pets: Option<Vec<RawPet>>,
     /// Tracks.
     pub tracks: Option<Vec<RawTrack>>,
     /// Crops.
@@ -132,4 +138,6 @@ pub enum RenameKind {
     Track,
     /// A crop.
     Crop,
+    /// A road.
+    Road,
 }

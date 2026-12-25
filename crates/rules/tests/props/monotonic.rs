@@ -1,12 +1,13 @@
 //! Monotonic (`docs/architecture.md` §14, ticket 0205): more skill or a
 //! better tool never lowers an attempt's chance or quality, and never
-//! makes it slower.
+//! makes it slower. A road never gets shorter, nor longer than it is.
 
 use proptest::prelude::*;
 use rules::content::fixtures;
 use rules::state::Rarity;
 use rules::work::Plan;
-use rules::{ActionId, Pts, Ql, Sim};
+use rules::{ActionId, Command, Pts, Ql, Sim};
+use shuyi_core::TurnRules;
 
 /// A world on the tiny content with logs of quality `logs_ql` in the bank,
 /// woodcutting and carpentry at `skill` and every tool at quality `tool`.
@@ -74,5 +75,30 @@ proptest! {
         let better = plan(&world(seed, skill, hi, logs_ql), action);
         no_worse(&better, &worse)?;
         prop_assert!(better.tool_ql >= worse.tool_ql);
+    }
+
+    #[test]
+    fn a_road_never_gets_shorter_nor_passes_its_end(
+        seed in any::<u64>(),
+        logs in 20u32..400,
+        action in any::<u16>(),
+        skill in 0u32..=100_000_000,
+        steps in proptest::collection::vec(1u32..20_000, 1..20),
+    ) {
+        let mut sim = super::working(seed, logs, action);
+        sim.world.skills.fill(Pts(skill));
+        let mut before = sim.world.roads.clone();
+        for steps in steps {
+            sim.apply(&Command::Advance { steps }).unwrap();
+            for (road, was) in &before.laid {
+                let now = rules::roads::laid(&sim.world, *road);
+                prop_assert!((now.stretches, now.part) >= (was.stretches, was.part));
+            }
+            for (road, now) in &sim.world.roads.laid {
+                let def = sim.content.roads.get(*road);
+                prop_assert!(now.stretches <= def.stretches() && now.part < def.length);
+            }
+            before = sim.world.roads.clone();
+        }
     }
 }

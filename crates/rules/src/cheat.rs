@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::{Event, Sink};
 use crate::hunt;
 use crate::ids::{ItemId, SkillId};
+use crate::pets;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Instance, Rarity, StackKey};
@@ -31,6 +32,15 @@ pub enum CheatCmd {
         skill: SkillId,
         /// Its points.
         to: Pts,
+    },
+    /// Brings `skill`'s pet.
+    Pet(SkillId),
+    /// Counts this much time as worked in a skill.
+    Worked {
+        /// The skill.
+        skill: SkillId,
+        /// How much.
+        steps: Steps,
     },
     /// Takes away what is worn: a world from before there was any.
     Disarm,
@@ -145,6 +155,8 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             *points = to.min(Pts::MAX);
             Ok(())
         }
+        CheatCmd::Pet(skill) => pet(sim, skill, sink),
+        CheatCmd::Worked { skill, steps } => worked(sim, skill, steps),
         CheatCmd::Slots(slots) => {
             sim.world.bank.slots = sim.world.bank.slots.max(slots);
             Ok(())
@@ -178,6 +190,26 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             best,
         } => stock(sim, (item, rarity), count, (ql, best)),
     }
+}
+
+/// Brings `skill`'s pet, if it has one that hasn't come.
+fn pet(sim: &mut Sim, skill: SkillId, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let had = sim.world.pets.found.contains_key(&skill);
+    if had || !sim.content.pets.contains_key(&skill) {
+        return Err(Refusal::Unknown);
+    }
+    pets::join(sim, skill, sink);
+    Ok(())
+}
+
+/// Counts `steps` as worked in `skill`.
+fn worked(sim: &mut Sim, skill: SkillId, steps: Steps) -> Result<(), Refusal> {
+    if skill.0 >= sim.content.skills.len() {
+        return Err(Refusal::Unknown);
+    }
+    let worked = sim.world.pets.worked.entry(skill).or_default();
+    *worked = worked.plus(steps.0);
+    Ok(())
 }
 
 /// Puts things in the bank as they are described ([`CheatCmd::Stock`]).

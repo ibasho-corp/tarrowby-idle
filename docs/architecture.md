@@ -503,7 +503,7 @@ pub struct CharDef { pub id: String, pub group: String, pub start: Pts, pub base
 pub struct GroupDef { pub id: String, pub sort: u16, pub icon: String }
 pub struct PageDef { pub id: String, pub group: GroupId, pub layout: PageLayout, pub hosts: Vec<SkillId>,
                      pub tabs: Vec<TabDef>, pub icon: String, pub sort: u16 }
-pub enum PageLayout { Cards, Workbench, Combat, Sheet, Plots, Pens, Shrine, Meditation, Kitchen, Character }
+pub enum PageLayout { Cards, Workbench, Combat, Sheet, Plots, Pens, Shrine, Meditation, Kitchen, Character, Roads }
 pub struct TabDef { pub id: String, pub skills: Vec<SkillId>, pub kinds: Vec<ActionKind>, pub group: Option<String> }
 
 pub enum SkillKind { Main, Tool, Combat, Passive }
@@ -1017,6 +1017,7 @@ pub fn for_work(content, world, def) -> ...;                                 // 
 pub fn faster(content, world, def, steps) -> u32;                            // steps x (1 + slower) / (1 + faster)
 pub fn faster_swing(content, world, steps) -> u32;
 pub fn again(content, world, def, |t| ..) -> Chance;                         // Double, Refund: at most half
+pub fn prices(content, world) -> Mult;                                       // Prices, in bank_cmd::lots_value's one floor
 ```
 
 `lasting` is the one list (ADR-0015): a system chains one line there. `Pct("-2%")` on a time is
@@ -1124,9 +1125,18 @@ takes are as before; a block awards the shield's skill `block_gain`.
 - **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.
+- **Roads** (`roads.rs`, content `roads`, ticket 0227): a road has grades, each with stretches and the
+  `Build` action that lays it. A success lays `load x (1 + quality / 100)` hundredths of a yard; each
+  `length` of it is a stretch, which counts the road's `gives` once in `mods::lasting`. State:
+  `World.roads.laid`, `(stretches, part)` a road. When a grade ends or its
+  material does, work `Until::Forever` goes on with another road (`roads::go_on`). `roads::forecast` is what the page says a stretch still takes.
+- **Pets** (`pets.rs`, content `pets`, ticket 0235): `worked` time by skill, kept by the clock from
+  `at_work` (an exhaustive `match` on the activity). A pet's hour is `PetsTuning::due` of one draw from
+  `SimRng::stream(seed, "pet.<skill>")`, never stored; `next_due` is what is left to it. What came is a
+  source of `lasting`.
 
-Farm plots, tracks, pets, tales, the medicine bag, great beasts, veins, ghosts,
-roads and the shelf are stubs with a file, a place in the world and a clock where they need one. Each
+Tracks, tales, the medicine bag, great beasts, veins, ghosts and the shelf
+are stubs with a file, a place in the world and a clock where they need one. Each
 runs beside the main activity in the one loop.
 
 **The ranch** (`ranch/`) keeps no clock for what fills up: a pen has the moment it was last settled, its
@@ -1744,6 +1754,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Tools | Character | Sheet | tool skills, the switch that keeps gear up | M1 (sheet), M2 |
 | Storytelling | Character | Cards for now | storytelling (ticket 0229) | M2 |
 | Bank, Pantry, Shop | fixed | Bank / Bank / Shop | | M1 |
+| Collection | fixed | Collection | pets, finds | M3 |
 | Homestead | fixed | Homestead | projects and stations | M2 |
 | Log, Settings | fixed | Log / Settings | | M1 (minimal), M3 |
 | Almanac | fixed | Almanac | generated from content: where from, what uses, drops | M3 |

@@ -10,6 +10,7 @@ use crate::content::cx::{Cx, Origin};
 use crate::farm::{FarmTuning, RawFarm};
 use crate::ids::{CharId, ItemId, ProjectId, SkillId};
 use crate::medicine::{MedicineTuning, RawMedicine};
+use crate::pets::{PetsTuning, RawPets};
 use crate::ranch::{RanchTuning, RawRanch};
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
@@ -32,6 +33,8 @@ pub struct Tuning {
     pub farm: FarmTuning,
     /// Pens and breeding.
     pub ranch: RanchTuning,
+    /// When pets come, and what they give.
+    pub pets: PetsTuning,
     /// Fires in hearths.
     pub fires: FireTuning,
     /// What a new world starts with.
@@ -286,6 +289,8 @@ pub enum RawTuning {
     Farm(Box<RawFarm>),
     /// The ranch part.
     Ranch(Box<RawRanch>),
+    /// The pets part.
+    Pets(RawPets),
     /// The start part.
     Start(RawStart),
     /// The part of fires.
@@ -306,6 +311,7 @@ impl RawTuning {
             RawTuning::Faith(_) => "Faith",
             RawTuning::Farm(_) => "Farm",
             RawTuning::Ranch(_) => "Ranch",
+            RawTuning::Pets(_) => "Pets",
             RawTuning::Start(_) => "Start",
             RawTuning::Fires(_) => "Fires",
             RawTuning::Medicine(_) => "Medicine",

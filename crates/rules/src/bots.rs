@@ -72,10 +72,12 @@ use crate::improve;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::medicine::{self, MedicineEvent};
+use crate::pets::PetEvent;
 use crate::projects::{self, ProjectCmd, ProjectEvent};
 use crate::ranch;
 use crate::rarity::{self, How};
 use crate::refusal::Refusal;
+use crate::roads::RoadEvent;
 use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
@@ -235,8 +237,9 @@ pub struct Report {
     /// `tool_ql.<ql>`, `upgraded`, `kill`, `kill.<creature>`, `area.<id>`,
     /// `corpse`, `settled`, `stuck`
     /// (nothing left it could do, or the game refused what it chose),
+    /// `stretch` (the first of a road), `road.<id>.<stretches>` (a grade done),
     /// `learned.<action>`, `built.<project>`, `burnt` (a load done), `rare`,
-    /// `masterwork`, `fabled`.
+    /// `masterwork`, `fabled`, `pet` and `pet.<skill>`.
     pub firsts: BTreeMap<String, Beat>,
     /// The new things in order: an action opened, an item first got, a
     /// creature first killed, a skill's tens, a tool's quality.
@@ -473,9 +476,24 @@ impl Sink for Log {
                 let key = format!("learned.{}", self.content.actions.names.name(action));
                 self.mark(key, true);
             }
+            Event::Road(RoadEvent::Stretch { road, stretches }) => {
+                self.mark("stretch".to_owned(), true);
+                let def = self.content.roads.get(road);
+                // One that ends a grade.
+                let ends = def.at(stretches).is_none_or(|(_, own)| own == 0);
+                if ends {
+                    let key = format!("road.{}.{stretches}", def.id);
+                    self.mark(key, true);
+                }
+            }
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
                 self.mark("kill".to_owned(), false);
                 let key = format!("kill.{}", self.content.creatures.names.name(creature));
+                self.mark(key, true);
+            }
+            Event::Pet(PetEvent::Joined { skill, .. }) => {
+                self.mark("pet".to_owned(), false);
+                let key = format!("pet.{}", self.content.skills.names.name(skill));
                 self.mark(key, true);
             }
             Event::Project(ProjectEvent::Built { project, .. }) => {
@@ -513,22 +531,28 @@ impl Sink for Log {
             }
             Event::LuckLost { .. } => self.report.luck.lost += 1,
             Event::Stopped { why } => {
-                let why = match why {
-                    StopReason::UntilMet => return,
-                    StopReason::OutOfInputs(_)
-                    | StopReason::OutOfAny(_)
-                    | StopReason::OutOfInputsIn(..)
-                    | StopReason::OutOfAnyIn(..) => "out_of_inputs",
-                    StopReason::NoTool(_) => "no_tool",
-                    StopReason::BankFull => "bank_full",
-                    StopReason::Died => "died",
-                    StopReason::Rule(_) => "rule",
-                };
-                *self.report.stops.entry(why).or_insert(0) += 1;
+                if let Some(why) = stop_word(&why) {
+                    *self.report.stops.entry(why).or_insert(0) += 1;
+                }
             }
             _ => {}
         }
     }
+}
+
+/// What the report counts a stop as; none for work that did what was asked.
+const fn stop_word(why: &StopReason) -> Option<&'static str> {
+    Some(match why {
+        StopReason::UntilMet => return None,
+        StopReason::OutOfInputs(_)
+        | StopReason::OutOfAny(_)
+        | StopReason::OutOfInputsIn(..)
+        | StopReason::OutOfAnyIn(..) => "out_of_inputs",
+        StopReason::NoTool(_) => "no_tool",
+        StopReason::BankFull => "bank_full",
+        StopReason::Died => "died",
+        StopReason::Rule(_) => "rule",
+    })
 }
 
 /// A bot at play.
@@ -605,9 +629,10 @@ impl Bot {
     fn visit(&mut self, mut steps: u64) {
         self.log.live = true;
         // The night's work is over.
-        let night =
+        let endless =
             matches!(&self.sim.world.activity, Activity::Working(w) if w.until == Until::Forever);
-        if night && !matches!(self.style, Style::Focused(_)) {
+        let focused = matches!(self.style, Style::Focused(_));
+        if self.astray() || endless && !focused {
             let _ = self.sim.apply_to(&Command::Stop, &mut self.log);
         }
         while steps > 0 && !self.over() {
@@ -769,8 +794,22 @@ impl Bot {
         match self.sim.world.activity {
             Activity::Idle => true,
             Activity::Fighting(_) => self.sim.world.now.0 >= self.since.0 + TASK,
-            _ => false,
+            // A vein that turned up may hold what it digs for its skill for hours.
+            Activity::Working(_) => self.astray() && self.sim.world.now.0 >= self.since.0 + TASK,
+            Activity::Dead { .. } => false,
         }
+    }
+
+    /// Whether what it set going is another skill's than the one it trains:
+    /// it gets what that takes.
+    fn astray(&self) -> bool {
+        let Style::Focused(skill) = self.style else {
+            return false;
+        };
+        let world = &self.sim.world;
+        let set = world.waiting().last().unwrap_or(&world.activity);
+        matches!(set, Activity::Working(w)
+            if self.sim.content.actions.get(w.action).skill != skill)
     }
 
     /// Picks and starts a job of about `task` steps, at most `batch`
@@ -1519,6 +1558,10 @@ impl Bot {
         {
             return Some(buy);
         }
+        // The rock itself is wanted: its veins are left for later.
+        if def.face.is_some() && !self.sim.world.veins.leave {
+            return Some(Command::Setting(SettingCmd::MineVeins(false)));
+        }
         let short = want.saturating_sub(self.have(item));
         let chance = u64::from(self.sim.plan(action, None).ok()?.chance.0).max(1);
         let each: u64 = def
@@ -1585,10 +1628,17 @@ impl Bot {
         if def.kind == ActionKind::Burn {
             return self.burn(action, attempts, job, depth);
         }
+        // Worked for its own sake, the rock's veins are mined again.
+        if def.face.is_some() && attempts == u64::MAX && self.sim.world.veins.leave {
+            return Some(Command::Setting(SettingCmd::MineVeins(true)));
+        }
         let plan = self.sim.plan(action, None).ok()?;
         for missing in &plan.missing {
-            if let Refusal::NoTool(kind) = missing {
-                return self.tool(*kind, job, depth + 1);
+            match missing {
+                Refusal::NoTool(kind) => return self.tool(*kind, job, depth + 1),
+                // A road laid already: nothing it gets would let it start.
+                Refusal::Rule(_) => return None,
+                _ => {}
             }
         }
         if let (Some(vein), None) = (&def.vein, plan.vein) {
@@ -1647,6 +1697,9 @@ impl Bot {
     /// for, then a few turns at the rock `face`, or a night of them. What is
     /// found is mined by itself.
     fn seek(&self, mine: ActionId, face: ActionId, job: Job, depth: u8) -> Option<Command> {
+        if self.sim.world.veins.leave {
+            return Some(Command::Setting(SettingCmd::MineVeins(true)));
+        }
         let ores = veins::ores(&self.sim.content, face);
         let wrong = ores
             .into_iter()
@@ -1825,6 +1878,37 @@ mod tests {
             .unwrap();
         assert!(bot.log.report.firsts.contains_key("upgraded"));
         assert!(bot.sim.world.bank.instances[&saw].ql > Ql(180_000));
+    }
+
+    #[test]
+    fn a_road_builder_goes_on_past_a_road_that_is_done() {
+        let content = fixtures::with_roads();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        let (carpentry, _) = content.skills.find("carpentry").unwrap();
+        sim.world.skills[usize::from(carpentry.0)] = Pts::points(60);
+        sim.world.coins = Coins(1_000_000);
+        let mut bot = at_screen(sim);
+        let job = Job {
+            task: TASK,
+            batch: BATCH,
+        };
+        let (wood, def) = content.roads.find("wood").unwrap();
+        for _ in 0..400 {
+            let lay = crate::roads::lay_now(&content, &bot.sim.world, wood);
+            let Some(next) = lay.and_then(|lay| bot.run(lay, 9, job, 0)) else {
+                break;
+            };
+            bot.sim.apply_to(&next, &mut bot.log).unwrap();
+            let look = Command::Advance { steps: 3_600 };
+            bot.sim.apply_to(&look, &mut bot.log).unwrap();
+        }
+        let laid = crate::roads::stretches(&bot.sim.world, wood);
+        assert_eq!(laid, def.stretches());
+        for mark in ["stretch", "road.wood.3", "road.wood.5"] {
+            assert!(bot.log.report.firsts.contains_key(mark), "{mark}");
+        }
+        let done = def.grades[0].lay;
+        assert_eq!(bot.run(done, 9, job, 0), None);
     }
 
     #[test]

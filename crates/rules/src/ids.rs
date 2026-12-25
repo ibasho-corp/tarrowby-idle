@@ -85,6 +85,10 @@ dense_id! {
     BuffId,
     /// A creature prefix.
     PrefixId,
+    /// A road.
+    RoadId,
+    /// A pet, by its place among them; built ones are kept by skill.
+    PetId,
     /// A treasure casket.
     CasketId,
 }

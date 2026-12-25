@@ -598,7 +598,9 @@ pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let (f, m) = kind(content, animal).price;
     let base = if animal.female { f } else { m };
     let sum: u64 = animal.genes.iter().map(|&g| u64::from(g)).sum();
-    let whole = content.tuning.ranch.sale.apply(base.0 * (50 + sum)) / 100;
+    let share = kind(content, animal).sale;
+    let share = share.unwrap_or(content.tuning.ranch.sale);
+    let whole = share.apply(base.0 * (50 + sum)) / 100;
     Coins(if herd::is_grown(world, animal) {
         whole
     } else {

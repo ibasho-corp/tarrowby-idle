@@ -388,4 +388,36 @@ moved by as much, so nothing is faster or slower than it was.
 **My recommendation:** A. A new player's menu stays short. The game does it
 since ticket 0335.
 
+### Q27. Do hours still count once a skill's pet has come?
+
+**A. No: the page says which skills still have one to bring.** About 12 pets a
+year at 12 hours a day for who moves on, 4 or 5 for who keeps to five skills.
+**B. Yes: they count half for the other skills' pets.**
+**C. A second, rarer animal for each skill after the first.**
+
+**My recommendation:** A (`pets.md` §2).
+
+### Q28. When does the Collection page appear?
+
+**A. After the first hour of work, all shadows.**
+**B. With the first pet.**
+**C. From the start.**
+
+**My recommendation:** A: something to look forward to.
+
+### Q29. The pets' animals and names
+
+**A. As listed: an otter for Fishing, an owl for Woodcutting, a cat for
+Smithing and so on, each with a name.**
+**B. The same animals with no names until the player gives one.**
+
+**My recommendation:** A.
+
+### Q30. What does the pet do while nothing runs?
+
+**A. It sleeps.**
+**B. It stays awake, and only the lamp goes out.**
+
+**My recommendation:** A.
+
 **For every question: or describe your own.**

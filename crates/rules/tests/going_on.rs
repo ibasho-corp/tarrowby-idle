@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::combat::FightCmd;
-use rules::content::fixtures::{FARM, TINY, UPGRADE};
+use rules::content::fixtures::{FARM, ROADS, TINY, UPGRADE};
 use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
 use rules::farm::{self, FarmCmd};
@@ -23,7 +23,7 @@ use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
 /// Beside the tiny content and its upgrades: a rock face with two ores and a
-/// search for each, and three dishes to find.
+/// search for each, three dishes to find, and pets that come within hours.
 const GROUND: &str = r#"(
     items: [
         (id: "stone", stack: true, weight: "1kg", value: "1c", icon: "stone"),
@@ -69,7 +69,14 @@ const GROUND: &str = r#"(
          base_gain: "0.05", hidden: true, outputs: [(item: "juice")],
          inputs: [Item(item: "root", count: 1), Item(item: "berry", count: 1)]),
     ],
+    tuning: [Pets((one_in: 2, certain: "4h", faster: "3%"))],
+    pets: [(id: "mining"), (id: "prospecting"), (id: "cooking"), (id: "woodcutting"), (id: "fighting")],
     text: {
+        "pet.mining": "A", "pet.mining.kind": "A", "pet.mining.about": "A.",
+        "pet.prospecting": "B", "pet.prospecting.kind": "B", "pet.prospecting.about": "B.",
+        "pet.cooking": "C", "pet.cooking.kind": "C", "pet.cooking.about": "C.",
+        "pet.woodcutting": "D", "pet.woodcutting.kind": "D", "pet.woodcutting.about": "D.",
+        "pet.fighting": "E", "pet.fighting.kind": "E", "pet.fighting.about": "E.",
         "page.pit": "Pit", "page.hearth": "Hearth", "skill.mining": "Mining",
         "skill.prospecting": "Prospecting", "skill.cooking": "Cooking",
         "item.stone": "Stone", "item.stone.about": "Stone.", "item.iron": "Iron", "item.iron.about": "Iron.",
@@ -90,6 +97,7 @@ fn content() -> Arc<Content> {
         ("upgrade.ron", UPGRADE),
         ("ground.ron", GROUND),
         ("farm.ron", FARM),
+        ("roads.ron", ROADS),
     ];
     let files = files.map(|(path, text)| ContentFile { path, text });
     Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:?}")))
@@ -105,6 +113,8 @@ fn sim(seed: u64) -> Sim {
         "bean",
         "flax",
         "mint",
+        "grit",
+        "slab",
     ] {
         let item = item(&sim, name);
         sim.world.bank.put(item, Rarity::Common, 40, Ql(250_000));
@@ -413,8 +423,44 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
             until: Until::Due,
         },
         14 => start(sim, "work_fields"),
+        15..=16 => {
+            let lays = ["lay_wood_grit", "lay_market_grit", "lay_wood_slab"];
+            start(sim, lays[usize::from(n % 3)])
+        }
         _ => return None,
     })
+}
+
+/// A pet that comes while an errand runs leaves the errand and what waits for
+/// it as they were.
+#[test]
+fn a_pet_that_comes_in_an_errand_stops_nothing() {
+    let mut sim = sim(5);
+    begin(&mut sim, "face");
+    pass(&mut sim, 7);
+    press(&mut sim, &["berry"]);
+    let (doing, waits) = (working(&sim), sim.world.waiting().count());
+    assert!(waits > 0, "nothing waits for {doing}");
+    let skill = rules::pets::at_work(&sim.content, &sim.world).unwrap();
+    let due = rules::pets::due(
+        &sim.content.tuning.pets,
+        sim.world.seed,
+        &sim.content.pets[&skill],
+    );
+    sim.world.pets.worked.insert(skill, due);
+    let events = run(&mut sim, &Command::Advance { steps: 1 });
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Pet(_))),
+        "{events:?}"
+    );
+    assert_eq!((working(&sim), sim.world.waiting().count()), (doing, waits));
+    pass(&mut sim, 60);
+    // Back at the rock, or at a vein it uncovered.
+    let now = working(&sim);
+    assert!(
+        ["face", "mine_iron", "mine_tin"].contains(&now.as_str()),
+        "{now}"
+    );
 }
 
 proptest! {
@@ -426,7 +472,7 @@ proptest! {
     #[test]
     fn work_goes_on_or_says_why_not(
         seed in any::<u64>(),
-        plays in proptest::collection::vec((0u8..16, any::<u16>(), 0u32..9_000), 1..14),
+        plays in proptest::collection::vec((0u8..18, any::<u16>(), 0u32..9_000), 1..14),
         hours in 1u32..9,
         away in any::<bool>(),
     ) {
@@ -483,6 +529,13 @@ proptest! {
                 for ore in ["mine_iron", "mine_tin"] {
                     let left = sim.world.veins.leave || sim.world.veins.skip.contains(&action(&sim, ore));
                     prop_assert!(left || sim.check(&start(&sim, ore)).is_err(), "{ore} could go on");
+                }
+            }
+            if name.starts_with("lay_") {
+                for (road, _) in sim.content.roads.iter() {
+                    let lay = rules::roads::lay_now(&sim.content, &sim.world, road);
+                    let lay = lay.map(|a| start(&sim, sim.content.actions.names.name(a)));
+                    prop_assert!(lay.is_none_or(|c| sim.check(&c).is_err()), "a road could go on");
                 }
             }
         }

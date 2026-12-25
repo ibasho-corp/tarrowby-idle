@@ -101,11 +101,15 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
             if !known || !band {
                 return Err(Refusal::Unknown);
             }
+            // Work goes from one road to the next: they share it.
+            let same = crate::roads::same_grade(content, action);
             let picks = &mut sim.world.settings.picks;
-            if pick == Pick::default() {
-                picks.remove(&action);
-            } else {
-                picks.insert(action, pick);
+            for action in same.into_iter().chain([action]) {
+                if pick == Pick::default() {
+                    picks.remove(&action);
+                } else {
+                    picks.insert(action, pick);
+                }
             }
             Ok(())
         }

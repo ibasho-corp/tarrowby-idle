@@ -169,11 +169,25 @@ pub fn price(content: &Content, item: ItemId, tier: Rarity) -> Mult {
 }
 
 /// What `count` of `item` of `tier` and quality `ql` sell for, floored once
-/// (`bank_cmd::sale_value` for common ones).
+/// (`bank_cmd::sale_value` for common ones), with no bonus to prices.
 #[must_use]
 pub fn worth(content: &Content, item: ItemId, tier: Rarity, ql: Ql, count: u64) -> Coins {
+    sells_for(content, (item, tier), ql, count, Mult::ONE)
+}
+
+/// [`worth`] at `better` times the price (`mods::prices`), in the same one
+/// floor.
+#[must_use]
+pub fn sells_for(
+    content: &Content,
+    (item, tier): (ItemId, Rarity),
+    ql: Ql,
+    count: u64,
+    better: Mult,
+) -> Coins {
     let value = content.items.get(item).value;
-    sale(content, value, price(content, item, tier), ql, count)
+    let times = [price(content, item, tier), better];
+    sale(content, value, times, ql, count)
 }
 
 /// The same for a thing that stacked, is no more and was worth `value`.
@@ -181,13 +195,13 @@ pub fn worth(content: &Content, item: ItemId, tier: Rarity, ql: Ql, count: u64) 
 pub fn gone_worth(content: &Content, value: Coins, tier: Rarity, ql: Ql, count: u64) -> Coins {
     let times = of(content, tier).map_or(1, |g| g.sells_stack);
     let times = Mult(times.saturating_mul(Mult::SCALE));
-    sale(content, value, times, ql, count)
+    sale(content, value, [times, Mult::ONE], ql, count)
 }
 
-/// What `count` things worth `value` sell for at `times` the price.
-fn sale(content: &Content, value: Coins, times: Mult, ql: Ql, count: u64) -> Coins {
+/// What `count` things worth `value` sell for at `times` the price, each of them.
+fn sale(content: &Content, value: Coins, [tier, better]: [Mult; 2], ql: Ql, count: u64) -> Coins {
     let core = &content.tuning.core;
     let by_ql = core.price_by_ql.at(i64::from(ql.0));
     let base = value.0.saturating_mul(count);
-    Coins(apply_mults(base, &[by_ql, core.sell_ratio, times]))
+    Coins(apply_mults(base, &[by_ql, core.sell_ratio, tier, better]))
 }
