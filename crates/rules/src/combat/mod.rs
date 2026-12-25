@@ -21,10 +21,12 @@
 //!
 //! The fight's clocks run in the activity's slot of the time loop
 //! (`work::HOOKS`, which hands a fight to [`next_due`], [`elapse`] and
-//! [`fire`]). Focus and stances are ticket T47's.
+//! [`fire`]). Focus is [`focus`]'s, and what a foe's role does [`roles`]'s.
 
+pub mod focus;
 pub mod pace;
 pub mod rest;
+pub mod roles;
 pub mod spawn;
 pub mod swing;
 pub mod volley;
@@ -44,7 +46,7 @@ use crate::content::kinds::creature::DmgKind;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
-use crate::hunt::{self, Lair};
+use crate::hunt;
 use crate::ids::{AreaId, CreatureId, ItemId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
@@ -161,6 +163,12 @@ pub struct Fight {
     /// The most wounds a bout has left the great beast fought.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bout: Option<Wounds>,
+    /// The foes are a camp's defenders (`hunt::camps`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camp: bool,
+    /// How long the character has been at the foe standing ([`focus`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Countdown>,
 }
 
 /// For what a fight is saved without while it is 0.
@@ -183,13 +191,15 @@ impl Fight {
             beaten: 0,
             bout: None,
             volley: None,
+            camp: false,
+            focus: None,
         }
     }
 
-    /// The great beast of the area fought in.
+    /// Whether `creature` is a great beast of the area fought in.
     #[must_use]
-    pub fn beast(&self, content: &Content) -> Option<CreatureId> {
-        content.areas.get(self.area).beast.map(|(beast, _)| beast)
+    pub fn is_beast(&self, content: &Content, creature: CreatureId) -> bool {
+        hunt::is_beast(content, self.area, creature)
     }
 }
 
@@ -222,6 +232,8 @@ pub enum CombatEvent {
         hit: bool,
         /// Whether the hit was critical.
         crit: bool,
+        /// Whether it would have hit, but the foe's shield took it all.
+        blocked: bool,
         /// The wounds it dealt.
         damage: Ql,
     },
@@ -284,6 +296,16 @@ pub enum CombatEvent {
     Died {
         /// What killed it.
         creature: CreatureId,
+    },
+    /// A foe's critical hit held the character's next swing back.
+    Stunned {
+        /// By how long.
+        by: Steps,
+    },
+    /// Another defender healed the foe standing.
+    Mended {
+        /// The wounds it took away.
+        by: Ql,
     },
 }
 
@@ -348,6 +370,10 @@ pub struct RawCombat {
     /// share of its styles' (none if not written).
     #[serde(default)]
     pub fighting_gain: Option<Dec<Pts>>,
+    /// How long focus takes to fill at a foe, and what it then adds to the
+    /// aim and the damage (none if not written).
+    #[serde(default)]
+    pub focus: Option<(Dec<Steps>, Dec<Mult>)>,
     /// The other ways to fight.
     #[serde(default)]
     pub styles: Vec<RawStyle>,
@@ -449,6 +475,9 @@ pub struct CombatTuning {
     pub floor: Mult,
     /// What a swing teaches Fighting itself per ten seconds.
     pub fighting_gain: Pts,
+    /// The steps focus takes to fill (0: there is none), and what it then
+    /// adds to the aim and the damage ([`focus`]).
+    pub focus: (u32, Mult),
     /// The ways to fight but the first.
     pub styles: Vec<Style>,
     /// How long a dead character is out, in steps (at least 1).
@@ -513,6 +542,7 @@ impl Default for CombatTuning {
             mode_defense: Mult::ZERO,
             floor: Mult::ZERO,
             fighting_gain: Pts::ZERO,
+            focus: (0, Mult::ZERO),
             styles: Vec::new(),
             death: Self::DEATH,
             death_wear: Self::DEATH_WEAR,
@@ -550,6 +580,12 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     if crit_mult < Mult::ONE {
         cx.error(at, None, "combat `crit_mult` must be at least 1");
     }
+    let focus = raw.focus.map_or(d.focus, |(length, gives)| {
+        if length.0 == Steps(0) {
+            cx.error(at, None, "combat `focus` must take some time");
+        }
+        (length.0.clamp_u32(), gives.0)
+    });
     let sets = raw.sets.iter().map(|(id, pieces, mods)| SetDef {
         id: id.clone(),
         pieces: (*pieces).max(1),
@@ -575,6 +611,7 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
         mode_defense: Cx::or(raw.mode_defense.as_ref(), d.mode_defense),
         floor: Cx::or(raw.floor.as_ref(), d.floor),
         fighting_gain: Cx::or(raw.fighting_gain.as_ref(), d.fighting_gain),
+        focus,
         styles,
         death: raw
             .death
@@ -661,6 +698,8 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
         swing: Countdown::new(1),
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
+    let health = health(content, &foe);
+    let mine = focus::average(content, mine, health);
     let its = swing::foe(content, world, &foe);
     // What a swing is expected to deal, crits aside; per step once divided
     // by `steps`.
@@ -671,8 +710,7 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
         u128::from(hits) * (of(s.damage.0) + of(s.damage.1))
     };
     let line = u128::from(content.tuning.combat.flee_at.0);
-    let health = u128::from(health(content, &foe).0);
-    let cost = health * dealt(&its) * u128::from(mine.steps) * 100;
+    let cost = u128::from(health.0) * dealt(&its) * u128::from(mine.steps) * 100;
     let by = (dealt(&mine) * u128::from(its.steps) * line).max(1);
     Some(u64::try_from(cost / by).unwrap_or(u64::MAX))
 }
@@ -689,11 +727,8 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
         if c.0 >= content.creatures.len() {
             return Err(Refusal::Unknown);
         }
-        let beast = hunt::lair(content, &sim.world, area).filter(|&(beast, _)| beast == c);
-        match beast {
-            Some((_, Lair::Open)) => {}
-            Some((_, Lair::Closed { .. })) => return Err(Refusal::Rule(REFUSED_CLOSED)),
-            Some((_, Lair::Away(_))) => return Err(Refusal::Rule(REFUSED_AWAY)),
+        match hunt::fightable(content, &sim.world, (area, c)) {
+            Some(beast) => beast?,
             None if def.foes.iter().any(|&(f, w)| f == c && w > 0) => {}
             None => return Err(Refusal::Rule(REFUSED_NOT_IN_AREA)),
         }
@@ -787,6 +822,7 @@ pub(crate) fn elapse(fight: &mut Fight, n: u32) {
         Some(foe) => {
             fight.swing.advance(n);
             foe.swing.advance(n);
+            focus::elapse(fight, n);
         }
         None => {
             fight.between.advance(n);
@@ -864,6 +900,7 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
         if rested {
             sink.push(Event::Combat(CombatEvent::Rested));
         }
+        hunt::before_foe(sim, fight, sink);
         if spawn::next(&content, &mut sim.world, (fight, rested), sink) {
             medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
             return After::On;
@@ -918,12 +955,12 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
 /// Adds `by` wounds to the foe standing in `fight`; says whether it dies of
 /// them (`false` with none standing).
 fn wounded(content: &Content, world: &mut World, fight: &mut Fight, by: Ql) -> bool {
-    let beast = fight.beast(content);
+    let area = fight.area;
     let Some(foe) = &mut fight.foe else {
         return false;
     };
     foe.wounds = foe.wounds.hurt(by);
-    if beast == Some(foe.creature) {
+    if hunt::is_beast(content, area, foe.creature) {
         hunt::hurt(world, foe.creature, foe.wounds);
     }
     foe.wounds >= health(content, foe)
@@ -955,7 +992,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     };
     let content = Arc::clone(&sim.content);
     let world = &mut sim.world;
-    let beast = fight.beast(&content) == Some(foe.creature);
+    let beast = fight.is_beast(&content, foe.creature);
     world.stats.kills = world.stats.kills.saturating_add(1);
     records::killed(world, foe.creature);
     sink.push(Event::Combat(CombatEvent::Killed {
@@ -998,7 +1035,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     if let Some(prefix) = prefix.filter(|p| p.extra.is_some()) {
         records::did(world, &prefix.id);
     }
-    hunt::killed(&content, world, (fight.area, foe.creature), sink);
+    hunt::killed(&content, world, (fight, foe.creature), sink);
     (fight.beaten, fight.bout) = (0, None);
     if beast {
         // It is away now: any of the area's from here on.
@@ -1115,6 +1152,12 @@ pub struct FightDto {
     /// The foe on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volley: Option<volley::VolleyDto>,
+    /// The foes are a camp's defenders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camp: bool,
+    /// How long the character has been at the foe standing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<TimerDto>,
 }
 
 impl Fight {
@@ -1139,6 +1182,8 @@ impl Fight {
             beaten: f.beaten,
             bout: f.bout.map(|b| b.0),
             volley: f.volley.as_ref().map(volley::VolleyDto::of),
+            camp: f.camp,
+            focus: f.focus.map(TimerDto::of),
         }
     }
 
@@ -1183,6 +1228,8 @@ impl Fight {
             resting: dto.resting,
             beaten: dto.beaten,
             bout: dto.bout.map(Wounds),
+            camp: dto.camp,
+            focus: dto.focus.map(TimerDto::countdown),
         })
     }
 }

@@ -4,11 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::hunt::camps;
 use crate::ids::{ActionId, InstanceId};
 use crate::state::{StackKey, Until};
 use crate::{
-    bank_cmd, body, combat, farm, gear, ghosts, grove, kitchen, medicine, pets, projects, queue,
-    ranch, rarity, settings, shelf, shop, tales, tracks,
+    bank_cmd, body, combat, draughts, farm, gear, ghosts, grove, kitchen, medicine, pets, projects,
+    queue, ranch, rarity, settings, shelf, shop, tales, tracks,
 };
 
 /// What the player (or the game, for time) asks for.
@@ -76,6 +77,10 @@ pub enum Command {
     Ghost(ghosts::GhostCmd),
     /// The shelf.
     Shelf(shelf::ShelfCmd),
+    /// Goblin camps.
+    Camp(camps::CampCmd),
+    /// Blood draughts.
+    Draught(draughts::DraughtCmd),
     /// The player's toggles the rules read.
     Setting(settings::SettingCmd),
     /// Tests, play.ron and the tools only.

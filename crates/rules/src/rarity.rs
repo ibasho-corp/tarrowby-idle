@@ -59,6 +59,8 @@ pub enum How {
     Passed,
     /// It was as rare already, and a lucky moment made it better.
     Again,
+    /// A wishbone made it a tier rarer.
+    Raised,
 }
 
 /// Until the next lucky moment.
@@ -96,6 +98,8 @@ pub struct RarityTuning {
     pub pass_material: Dec<Chance>,
     /// The same for a job that fits parts together.
     pub pass_fitted: Dec<Chance>,
+    /// The rarest a wishbone makes a thing.
+    pub raise_to: Rarity,
     /// The most levels one job's rare units teach.
     pub lesson_most: Dec<Pts>,
     /// What a Rare thing gives.
@@ -119,6 +123,7 @@ impl Default for RarityTuning {
             again_ql: Dec(Ql(2 * Ql::SCALE)),
             pass_material: Dec(Chance(200_000_000)),
             pass_fitted: Dec(Chance(800_000_000)),
+            raise_to: Rarity::Supreme,
             lesson_most: Dec(Pts::points(10)),
             rare,
             supreme,

@@ -40,9 +40,11 @@ from what the world has done:
 | A crate, from the tree to the coin | light the lamp (start any work) · 6 birches · 4 iron ore · an iron lump · nails · 6 planks · a small crate · sell it |
 | Room | the first extra bank slots |
 | A fight | the first kill |
-| What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade |
+| What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade, a handle and the carving knife made of them |
 | At Blacksmithing 3, with the blade | a first pass of upgrading a tool (0221) |
-| Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away; then the guide is done |
+| Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away |
+| A tool worth keeping | upgraded to quality 20; the note says when a step lacks a material |
+| A first station (0603) | 24 rock shards · 10 clay · 4 sand · 8 daub · the pit kiln · 8 raw bricks · the bricks in the kiln; then the guide is done |
 
 When the guide leaves a page, that page's other skills are told of: Forestry
 after the first birches, Prospecting after the first ore (`skills.md` §9).
@@ -50,7 +52,9 @@ after the first birches, Prospecting after the first ore (`skills.md` §9).
 A step whose goods ran out is asked again; a chain done is not. The first
 skills start a few attempts short of a whole number, so the first work of
 each kind crosses one and opens something. A test plays the first ten
-minutes by the guide and finds something new in every one of them.
+minutes by the guide and finds something new in every one of them. Another
+follows it from the clay to the burning kiln: about 18 minutes, most of them for
+Digging 5.
 
 ## 2. The first ten minutes
 
@@ -145,16 +149,19 @@ The first playable build proves the core loop end to end.
 **Not in it:** projects (stations are given), Firemaking, work orders,
 faith, meditation, farming, the ranch, armour, the notice board.
 
-**Done when** (the bots measure these on the slice) [tune]:
+**Done when** (the bots measure these on the slice) [tune]. The first hour is an
+hour at the screen, and the casual bot follows the guide first, as a new player
+does (0603):
 
 | Beat | Target for a "casual" bot |
 |---|---|
 | First whole number crossed | ≤ 3 minutes |
-| First lump smelted | ≤ 10 minutes |
-| First kill | ≤ 25 minutes |
-| First tool made | ≤ 35 minutes |
-| First improve success | ≤ 40 minutes |
-| A tool at QL 20 | ≤ 60 minutes |
+| First lump smelted | ≤ 10 minutes (a person by the guide 2, the bot 5) |
+| First kill | ≤ 25 minutes (5, 8) |
+| First tool made | ≤ 35 minutes (10, 19) |
+| First improve success | ≤ 40 minutes (12, 22) |
+| A tool at QL 20 | ≤ 60 minutes (the bot 37) |
+| A kiln | the first day (the bot after 9 hours, about one of them at the screen) |
 | 12 hours away | the summary is right and matches live play exactly |
 | Stalls | the bot never sits idle more than 5 minutes without the header saying why |
 

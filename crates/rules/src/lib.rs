@@ -33,6 +33,7 @@ pub mod caskets;
 #[cfg(feature = "cheats")]
 pub mod cheat;
 pub mod combat;
+pub mod draughts;
 pub mod farm;
 pub mod fires;
 pub mod gear;

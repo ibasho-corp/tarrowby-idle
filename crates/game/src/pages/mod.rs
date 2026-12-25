@@ -18,10 +18,12 @@
 pub mod bag;
 pub mod bank;
 pub mod bench_list;
+pub mod camps;
 pub mod cards;
 pub mod character;
 pub mod collection;
 pub mod combat;
+pub mod draughts;
 pub mod food;
 pub mod gear;
 pub mod gear_facts;

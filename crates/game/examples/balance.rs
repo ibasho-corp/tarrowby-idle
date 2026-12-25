@@ -38,7 +38,7 @@ struct Targets {
     dull: Vec<DullTarget>,
 }
 
-/// The p50 wall time of a persona's mark.
+/// The p50 time of a persona's mark: on the wall, or `played`, at the screen.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MarkTarget {
@@ -47,6 +47,8 @@ struct MarkTarget {
     #[serde(default)]
     from: Option<Dec<Steps>>,
     to: Dec<Steps>,
+    #[serde(default)]
+    played: bool,
 }
 
 /// The p50 longest dull stretch of a window.
@@ -184,10 +186,15 @@ fn personas(content: &Content) -> Vec<Persona> {
             )
         })
     };
+    // The one who plays as a new player does, by the guide.
+    let newcomer = Persona {
+        guide: game::shell::guide::lessons(content),
+        ..Persona::casual()
+    };
     let skills = content.actions_of_skill.iter().filter(|(_, a)| trained(a));
     skills
         .map(|(&s, _)| Persona::focused(content.skills.names.name(s).to_owned(), s))
-        .chain([Persona::chain(), Persona::casual(), Persona::fighter()])
+        .chain([Persona::chain(), newcomer, Persona::fighter()])
         .collect()
 }
 
@@ -419,7 +426,11 @@ fn judge(out: &mut impl Write, played: &[Played], targets: &Targets) -> Result<(
         let Some(p) = played.iter().find(|p| p.persona.name == t.persona) else {
             continue;
         };
-        let mut at = walls(&p.reports, &t.mark);
+        let at = |r: &Report| {
+            let beat = r.firsts.get(&t.mark)?;
+            Some(if t.played { beat.played } else { beat.wall })
+        };
+        let mut at: Vec<Option<Steps>> = p.reports.iter().map(at).collect();
         at.sort_unstable_by_key(|v| (v.is_none(), *v));
         let from = t.from.as_ref().map_or(Steps::default(), |d| d.0);
         let verdict = match quantile(&at, 50).flatten() {
@@ -429,12 +440,13 @@ fn judge(out: &mut impl Write, played: &[Played], targets: &Targets) -> Result<(
         };
         writeln!(
             out,
-            "- [{verdict}] {} {}: {} (want {} to {})",
+            "- [{verdict}] {} {}: {} (want {} to {}{})",
             t.persona,
             t.mark,
             spread(at, clock),
             clock(from),
-            clock(t.to.0)
+            clock(t.to.0),
+            if t.played { " at the screen" } else { "" }
         )?;
     }
     Ok(())

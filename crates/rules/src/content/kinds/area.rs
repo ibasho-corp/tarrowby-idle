@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 use super::action::{RawReq, Req};
 use crate::content::cx::{Cx, Origin};
+use crate::hunt::camps::{self, CampDef, RawCamp};
 use crate::ids::CreatureId;
 use crate::units::{Dec, Pts, Ql};
 
@@ -26,6 +27,13 @@ pub struct RawArea {
     /// Its great beast, and the kills in the area that open it.
     #[serde(default)]
     pub beast: Option<(String, u32)>,
+    /// The great beasts that may turn up in it, and the level of Fighting
+    /// each does from (ticket 0333, which takes `beast` out).
+    #[serde(default)]
+    pub beasts: Vec<(String, Dec<Pts>)>,
+    /// The goblin camp that may be found in it.
+    #[serde(default)]
+    pub camp: Option<RawCamp>,
     /// Its icon id.
     pub icon: String,
 }
@@ -43,6 +51,11 @@ pub struct AreaDef {
     pub ql: Option<(Ql, Ql)>,
     /// Its great beast, and the kills in the area that open it.
     pub beast: Option<(CreatureId, u32)>,
+    /// The great beasts that may turn up in it, and the level of Fighting
+    /// each does from.
+    pub beasts: Vec<(CreatureId, Pts)>,
+    /// The goblin camp that may be found in it.
+    pub camp: Option<CampDef>,
     /// Its icon id.
     pub icon: String,
 }
@@ -79,6 +92,12 @@ pub fn resolve(raw: &RawArea, at: &Origin, cx: &mut Cx) -> AreaDef {
             .collect(),
         ql: raw.ql.map(|(lo, hi)| cx.range(at, "ql", (lo.0, hi.0))),
         beast: raw.beast.as_ref().map(|(c, n)| (cx.creature(at, c), *n)),
+        beasts: raw
+            .beasts
+            .iter()
+            .map(|(c, from)| (cx.creature(at, c), from.0))
+            .collect(),
+        camp: raw.camp.as_ref().map(|c| camps::resolve(c, at, cx)),
         icon: raw.icon.clone(),
     }
 }

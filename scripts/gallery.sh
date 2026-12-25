@@ -302,6 +302,7 @@ shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7
 combat-blocked|cheat_skill_50,click_sidebar_combat__place_0__creature_0|3.2
+combat-focus|cheat_hunter,click_sidebar_combat__place_5__creature_1286|30
 combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
 combat-next-foe|cheat_skill_50,click_sidebar_combat__place_0__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__place_0__creature_3|3.2

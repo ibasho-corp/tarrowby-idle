@@ -34,6 +34,7 @@ use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
 use crate::command::Holding;
 use crate::content::{Content, RenameKind, Renames};
+use crate::draughts::DraughtDto;
 use crate::event::StopReason;
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
@@ -49,7 +50,9 @@ use crate::state::{
     Stats, Until, Work, World, is_default,
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
-use crate::{farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work};
+use crate::{
+    draughts, farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work,
+};
 
 use super::LoadNotes;
 
@@ -421,7 +424,7 @@ pub struct BodyDto {
 }
 
 /// Rested, saved.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuffsDto {
     /// What is left, in ten-thousandths of a step.
     #[serde(default)]
@@ -433,12 +436,16 @@ pub struct BuffsDto {
     /// the player chose otherwise since it started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<bool>,
+    /// The blood draught at work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draught: Option<DraughtDto>,
 }
 
 impl BuffsDto {
     /// Whether there is nothing to save.
     const fn is_none(&self) -> bool {
-        self.rested == 0 && !self.keep_rested && self.kept.is_none()
+        let rested = self.rested == 0 && !self.keep_rested && self.kept.is_none();
+        rested && self.draught.is_none()
     }
 }
 
@@ -595,6 +602,9 @@ pub struct ReportDto {
     /// Stretches of road finished, by road id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub roads: BTreeMap<String, u8>,
+    /// What became of camps, and the great beasts that turned up.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hunt: hunt::ToldDto,
 }
 
 /// Something found rare or better while away, saved.
@@ -969,6 +979,7 @@ impl WorldDto {
                 true
             }),
             "plot" | "nursery" => farm::adopt(&mut self.farm, kind, id, text),
+            "draught" => draughts::adopt(&mut self.buffs, id, text),
             "road" => roads::adopt(&mut self.roads, id, text),
             "grove" => grove::adopt(&mut self.grove, kind, id, text),
             "pet_worked" | "pet_found" => pets::adopt(&mut self.pets, kind, id, text),
@@ -1047,6 +1058,11 @@ impl SavePart for World {
                 rested: self.buffs.rested,
                 keep_rested: self.buffs.keep_rested,
                 kept: (self.buffs.kept != self.buffs.keep_rested).then_some(self.buffs.kept),
+                draught: self
+                    .buffs
+                    .draught
+                    .as_ref()
+                    .map(|d| DraughtDto::of(d, content)),
             },
             kitchen: KitchenDto {
                 learned: self
@@ -1135,6 +1151,7 @@ impl SavePart for World {
             rested: dto.buffs.rested,
             keep_rested: dto.buffs.keep_rested,
             kept: dto.buffs.kept.unwrap_or(dto.buffs.keep_rested),
+            draught: dto.buffs.draught.and_then(|d| d.back(load)),
         };
         for name in dto.kitchen.learned {
             match load.action(&name) {
@@ -1882,6 +1899,7 @@ impl SavePart for AwayReport {
             from: self.from.0,
             at: self.at.0,
             roads: named(&self.roads, |r| content.roads.names.name(r).to_owned()),
+            hunt: self.hunt.to_dto(content),
         }
     }
 
@@ -1962,6 +1980,7 @@ impl SavePart for AwayReport {
         }
         report.pets = pets::came_from(dto.pets, load);
         report.roads = known(dto.roads, |name| load.road(name));
+        report.hunt = hunt::Told::from_dto(dto.hunt, load);
         report.built = dto.built.iter().filter_map(|p| load.project(p)).collect();
         report.loads = known(dto.loads, |name| load.project(name));
         let went_out = dto.went_out.iter().filter_map(|p| load.project(p));

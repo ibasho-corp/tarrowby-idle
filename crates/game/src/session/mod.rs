@@ -571,6 +571,8 @@ const fn saves_after(command: &Command) -> bool {
         | Command::Pet(_)
         | Command::Tale(_)
         | Command::Medicine(_)
+        | Command::Camp(_)
+        | Command::Draught(_)
         | Command::Grove(_)
         | Command::Ghost(_)
         | Command::Shelf(_)

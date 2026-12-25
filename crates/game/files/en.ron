@@ -535,11 +535,35 @@
     "guide.again_lump.how": "Go to Smithing and make another lump.",
     "guide.blade": "Forge a knife blade",
     "guide.blade.how": "Go to Smithing and forge one.",
+    "guide.handle": "Carve handles",
+    "guide.handle.how": "Go to Carpentry and make handles.",
+    "guide.knife": "Make a carving knife",
+    "guide.knife.how": "Go to Smithing and fit the blade to a handle.",
+    "guide.knife.again": "Go to Smithing and fit the blade to a handle.",
     "guide.upgrade": "Upgrade a tool",
     "guide.upgrade.how": "Let it run until all 5 steps are done.",
     "guide.upgrade.again": "Go to Smithing, open Upgrade and click Start.",
+    // A step of it has nothing to work with: the page's lit step leads there.
+    "guide.lacks": "In Upgrade, click the lit step to get more.",
     "guide.leave": "Leave work running",
     "guide.leave.how": "Mine the rock face. It goes on while you are away.",
+    "guide.better": "Get a tool to 20",
+    "guide.better.how": "Let it run. It stops when a material runs out.",
+    "guide.better.again": "Go to Smithing, open Upgrade and click Start.",
+    "guide.shards": "Mine rock shards",
+    "guide.shards.how": "Go to Mining and click the rock face.",
+    "guide.clay": "Dig some clay",
+    "guide.clay.how": "Go to Digging and click the clay.",
+    "guide.sand": "Dig some sand",
+    "guide.sand.how": "Go to Digging and click the sand.",
+    "guide.daub": "Mix daub",
+    "guide.daub.how": "Go to Masonry and mix clay with sand.",
+    "guide.kiln": "Build a pit kiln",
+    "guide.kiln.how": "Go to Masonry, open Stations and build it.",
+    "guide.bricks": "Shape raw bricks",
+    "guide.bricks.how": "Go to Pottery and shape some clay.",
+    "guide.fire": "Fire the bricks",
+    "guide.fire.how": "Load them into the kiln. They burn while you do other work.",
     "hint.pick": "Choose which materials it uses first, by quality",
     "hint.band": "Click to pick only these",
     "hint.band_off": "Click to pick them all again",
@@ -1199,6 +1223,8 @@
     "refused.not_fighting": "Not fighting",
     "refused.not_worn": "You can't equip that",
 
+    // Goblin camps (`pages/camps.rs`, tickets 0332 and 0312).
+
     // The character page (ticket 0407): a tab whose body comes later.
     "character.empty": "Nothing here yet",
     "character.you": "Your stats",
@@ -1283,6 +1309,26 @@
     "gear.kind.venom": "Venom",
     "sheet.wear": "Use in fights",
     "sheet.worn": "Used in fights",
+
+    // What a foe's condition changes (ticket 0310).
+    "combat.prefix.about": "{name}: {what}",
+    "combat.prefix.more_health": "{by} more health",
+    "combat.prefix.less_health": "{by} less health",
+    "combat.prefix.more_damage": "{by} more damage",
+    "combat.prefix.less_damage": "{by} less damage",
+    "combat.prefix.more_defense": "{by} more defense",
+    "combat.prefix.less_defense": "{by} less defense",
+    "combat.prefix.more_aim": "{by} more aim",
+    "combat.prefix.less_aim": "{by} less aim",
+    "combat.prefix.faster": "attacks {by} faster",
+    "combat.prefix.slower": "attacks {by} slower",
+    "combat.prefix.rolls": "twice the loot",
+
+    // Blood draughts, the wishbone and focus (`pages/draughts.rs`, tickets 0395
+    // and 0396).
+    "combat.focus": "Focus",
+    "combat.focus_gives": "+{gives}%",
+    "combat.focus_words": "Focus: up to {gives} more aim and damage after {time} with the same foe",
 
     // The Collection page and its pets (ticket 0416).
     "tab.collection.pets": "Pets",

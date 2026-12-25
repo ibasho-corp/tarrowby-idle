@@ -704,27 +704,36 @@ fn every_word_of_the_tab_is_whole_for_every_thing() {
     }
 }
 
+/// The place of the guide's chain that begins with `goal`.
+fn chain_of(goal: &str) -> usize {
+    let at = guide::CHAINS.iter().position(|c| c[0].id == goal);
+    at.unwrap_or_else(|| panic!("no {goal}"))
+}
+
 #[test]
 fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     let mut h = in_the_world();
     if let Some(shell) = h.screen_mut::<Shell>() {
-        shell.ui_mut().guide.kept.chain = guide::CHAINS.len() - 2;
+        shell.ui_mut().guide.kept.chain = chain_of("upgrade");
     }
     let note = |h: &H| shell(h).view().guide.clone();
     // The knife blade before it asks for the same level.
     skilled(&mut h, 3);
     h.steps(guide::DONE_TICKS + 2);
     assert_eq!(note(&h).unwrap().id, "upgrade");
-    // It says what to do, whole.
-    let how = note(&h).unwrap().how;
-    h.steps(120);
-    let lines = h.game().buffer().texts().iter();
-    let lines: Vec<_> = lines
-        .map(|run| run.text.trim())
-        .filter(|line| line.len() > 9 && how.contains(line))
-        .collect();
+    // It says what to do, whole: a step has nothing to work with yet.
+    let lines = |h: &mut H| {
+        let how = note(h).unwrap().how;
+        h.steps(120);
+        let lines = h.game().buffer().texts().iter();
+        let lines = lines
+            .map(|run| run.text.trim())
+            .filter(|line| line.len() > 9 && how.contains(line));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
     // Two lines: under them is the bar of how many steps are done.
-    assert_eq!(lines, ["Go to Smithing, open", "Upgrade and click Start."]);
+    let lacks = ["In Upgrade, click the lit", "step to get more."];
+    assert_eq!(lines(&mut h), lacks);
     click_hit(&mut h, widget::GUIDE, guide::item::GO);
     // What lacks lights up first, then Start.
     let lit = |h: &H| note(h).unwrap().target.map(|t| (t.widget, t.item));
@@ -732,6 +741,8 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     stocked(&mut h);
     h.steps(1);
     assert_eq!(lit(&h), Some((widget::BUTTON.0, 0)));
+    let start = ["Go to Smithing, open", "Upgrade and click Start."];
+    assert_eq!(lines(&mut h), start);
     click_hit(&mut h, widget::BUTTON, 0);
     for _ in 0..90 {
         h.wait(1.0);

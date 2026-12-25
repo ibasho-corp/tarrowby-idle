@@ -22,6 +22,7 @@ use super::{CombatEvent, Fight, Foe};
 use crate::body;
 use crate::butchery;
 use crate::event::{Event, Sink};
+use crate::hunt;
 use crate::medicine::{self, Moment};
 use crate::sim::Sim;
 
@@ -67,10 +68,13 @@ pub(crate) fn go_on(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
 /// Counts that `foe` beat the character back in `fight`. After enough of
 /// that the fight is for the area's first creature instead, or if that is
 /// what beat it for the first of the open place before; `true` when there is
-/// no easier one.
-pub(crate) fn beaten(sim: &Sim, fight: &mut Fight, foe: &Foe, sink: &mut dyn Sink) -> bool {
+/// no easier one. A camp counts its own.
+pub(crate) fn beaten(sim: &mut Sim, fight: &mut Fight, foe: &Foe, sink: &mut dyn Sink) -> bool {
+    if hunt::camps::beaten(&mut sim.world, fight, sink) {
+        return false;
+    }
     let content = &sim.content;
-    let beast = fight.beast(content) == Some(foe.creature);
+    let beast = fight.is_beast(content, foe.creature);
     if beast && fight.bout.is_none_or(|most| foe.wounds > most) {
         fight.bout = Some(foe.wounds);
         fight.beaten = 0;

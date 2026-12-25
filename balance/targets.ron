@@ -5,17 +5,20 @@
 //
 // Stand-ins, invented, for the public stand-in content: they say where to
 // look, and a miss fails nothing. `marks`: the median (p50) wall time of a
-// persona's mark lies between `from` and `to`. `dull`: the median longest
+// persona's mark lies between `from` and `to`; with `played`, its time at the
+// screen. `dull`: the median longest
 // stretch at the screen with nothing new, in the window that ends at
 // `window`, is at most `most`.
 (
     marks: [
-        // The casual's first hour: docs/design/progression.md §7.
-        (persona: "casual", mark: "whole", to: "3m"),
-        (persona: "casual", mark: "got.lump_iron", to: "10m"),
-        (persona: "casual", mark: "kill", to: "25m"),
-        (persona: "casual", mark: "made_tool", to: "35m"),
-        (persona: "casual", mark: "tool_ql.20", to: "60m"),
+        // The casual's first hour of play, begun by the guide:
+        // docs/design/progression.md §7.
+        (persona: "casual", mark: "whole", to: "3m", played: true),
+        (persona: "casual", mark: "got.lump_iron", to: "10m", played: true),
+        (persona: "casual", mark: "kill", to: "25m", played: true),
+        (persona: "casual", mark: "made_tool", to: "35m", played: true),
+        (persona: "casual", mark: "upgraded", to: "40m", played: true),
+        (persona: "casual", mark: "tool_ql.20", to: "60m", played: true),
         // One skill, trained alone: docs/design/skills.md, "Pace targets",
         // from half to twice the hours it says.
         (persona: "woodcutting", mark: "skill.woodcutting.10", from: "15m", to: "1h"),

@@ -16,11 +16,13 @@
 //! nothing in the world.
 
 use rules::Sim;
-use rules::content::kinds::action::{Input, Req};
+use rules::bots::Lesson;
+use rules::content::Content;
+use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
-use rules::ids::{ActionId, SkillId};
+use rules::ids::{ActionId, SkillId, TagId};
 use rules::refusal::Refusal;
-use rules::units::Pts;
+use rules::units::{Pts, Ql};
 use rules::work::familiarity::completions;
 use shuyi::prelude::Ctx;
 use shuyi::ui::frame::WidgetKey;
@@ -72,6 +74,12 @@ pub enum Mark {
     Kills(u32),
     /// This work running now, at one of its veins too.
     Running(&'static str),
+    /// A tool of this quality held.
+    Tool(u32),
+    /// A station of this kind stands.
+    Stands(&'static str),
+    /// This went in its station, now or before.
+    Fired(&'static str),
 }
 
 /// A goal.
@@ -118,10 +126,11 @@ const fn craft(
 
 /// The chains, in order: a first crate from the tree to the trader; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
-/// first levels opened; a first pass of upgrading; and that work goes on while the
-/// game is closed.
+/// first levels opened; a first pass of upgrading; that work goes on while the
+/// game is closed; a tool worth keeping; and a first station, with what burns in
+/// it by itself.
 // check-text: not player text, ids of goals, pages, actions and items
-pub const CHAINS: [&[Goal]; 8] = [
+pub const CHAINS: [&[Goal]; 10] = [
     &[
         goal(
             "lamp",
@@ -214,6 +223,18 @@ pub const CHAINS: [&[Goal]; 8] = [
             "item.carving_knife_blade",
             Mark::Have("carving_knife_blade", 1, 1),
         ),
+        craft(
+            "handle",
+            ("carpentry", "carve_handle"),
+            "item.handle",
+            Mark::Have("handle", 1, 1),
+        ),
+        craft(
+            "knife",
+            ("smithing", "assemble_carving_knife"),
+            "item.carving_knife",
+            Mark::Did("assemble_carving_knife", 1),
+        ),
     ],
     &[craft(
         "upgrade",
@@ -228,11 +249,82 @@ pub const CHAINS: [&[Goal]; 8] = [
         "item.pickaxe",
         Mark::Running("mine_rock"),
     )],
+    &[craft(
+        "better",
+        ("smithing", "improve_metal"),
+        "item.file",
+        Mark::Tool(20),
+    )],
+    &[
+        // First, though the kiln takes them last: a chain goes on after the last
+        // of its goals met, and who has mined holds plenty.
+        goal(
+            "shards",
+            "mining",
+            "item.rock_shard",
+            Mark::Have("rock_shard", 24, 3),
+        ),
+        goal("clay", "digging", "item.clay", Mark::Have("clay", 10, 1)),
+        goal("sand", "digging", "item.sand", Mark::Have("sand", 4, 1)),
+        craft(
+            "daub",
+            ("masonry", "mix_daub"),
+            "item.daub",
+            Mark::Have("daub", 8, 1),
+        ),
+        craft(
+            "kiln",
+            ("masonry", "raise_kiln_1"),
+            "station.kiln_1",
+            Mark::Stands("kiln"),
+        ),
+        craft(
+            "bricks",
+            ("pottery", "shape_brick"),
+            "item.raw_brick",
+            Mark::Have("raw_brick", 8, 4),
+        ),
+        craft(
+            "fire",
+            ("pottery", "kiln_brick"),
+            "item.brick",
+            Mark::Fired("kiln_brick"),
+        ),
+    ],
 ];
 
 /// Every goal, in order.
 pub fn goals() -> impl Iterator<Item = &'static Goal> {
     CHAINS.iter().flat_map(|chain| chain.iter())
+}
+
+/// The goals as the pacing bots go about them (`rules::bots`): those the content
+/// has. A vein to find is part of the ore after it, and work left running at the
+/// end is what a bot does anyway.
+pub fn lessons(content: &Content) -> Vec<Lesson> {
+    let action = |id: &str| content.actions.find(id).map(|(action, _)| action);
+    let item = |id: &str| content.items.find(id).map(|(item, _)| item);
+    let of = |goal: &Goal| {
+        Some(match goal.mark {
+            Mark::Begun(id) => Lesson::Do(action(id)?, 1),
+            Mark::Did(id, n) => {
+                let (action, def) = content.actions.find(id)?;
+                match def.kind {
+                    ActionKind::Improve => Lesson::Upgrade(action, n),
+                    _ => Lesson::Do(action, n),
+                }
+            }
+            Mark::Have(id, n, _) => Lesson::Hold(item(id)?, n.into()),
+            Mark::Sold(_, id) => Lesson::Sell(item(id)?),
+            Mark::Slots => Lesson::Slots,
+            Mark::Kills(n) => Lesson::Win(n.into()),
+            Mark::Tool(ql) => Lesson::Tool(Ql(ql * Ql::SCALE)),
+            Mark::Stands(id) => Lesson::Build(content.projects.find(id)?.0),
+            Mark::Fired(id) => Lesson::Burn(action(id)?),
+            Mark::Vein(..) | Mark::Running(_) => return None,
+        })
+    };
+    goals().filter_map(of).collect()
 }
 
 /// How many of `id` the world holds, stacked or not.
@@ -294,6 +386,23 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
                 now == face || vein.is_some_and(|v| v.of == face)
             });
             (u64::from(at), 1)
+        }
+        Mark::Tool(ql) => {
+            let held = world.bank.instances.values();
+            let tools = held.filter(|i| sim.content.items.get(i.item).tool.is_some());
+            let best = tools.map(|i| i.best.0 / Ql::SCALE).max();
+            (best.unwrap_or(0).into(), ql.into())
+        }
+        Mark::Stands(station) => {
+            let (station, _) = sim.content.projects.find(station)?;
+            (u64::from(sim.has_station(station)), 1)
+        }
+        Mark::Fired(action) => {
+            let (id, _) = sim.content.actions.find(action)?;
+            let rooms = world.projects.rooms.values();
+            let mut loads = rooms.flat_map(|r| r.loads.iter().flatten());
+            let burns = loads.any(|load| load.action == id);
+            (u64::from(burns || did(action)? > 0), 1)
         }
     })
 }
@@ -376,7 +485,8 @@ fn supplied(sim: &Sim, chain: &[Goal], at: usize, shown: Option<usize>) -> usize
         };
         let begun = shown == Some(n) && !met(sim, goal, false);
         let item = sim.content.items.find(id).map(|(item, _)| item);
-        recipe.inputs.iter().any(|input| match input {
+        let inputs = rules::projects::inputs(&sim.content, &sim.world, recipe);
+        inputs.iter().any(|input| match input {
             Input::Item { item: i, count, .. } => {
                 let few = held(sim, id).is_some_and(|n| n < u64::from(*count));
                 Some(*i) == item && (begun || few)
@@ -457,13 +567,16 @@ impl GuideUi {
             return Some(self.until(sim, goal, short, text));
         }
         let counted = of > 1;
-        let elsewhere = match goal.mark {
-            Mark::Did(action, _) => !runs(sim, action),
-            _ => false,
+        let work = match goal.mark {
+            Mark::Did(action, _) => Some(action),
+            Mark::Tool(_) => goal.recipe,
+            _ => None,
         };
+        let elsewhere = work.is_some_and(|action| !runs(sim, action));
         // check-text: not player text, text keys
         let key = match (done, elsewhere) {
             (true, _) => "guide.done".to_owned(),
+            (false, true) if lacks(sim, goal) => "guide.lacks".to_owned(),
             (false, true) => format!("guide.{}.again", goal.id),
             (false, false) => format!("guide.{}.how", goal.id),
         };
@@ -563,6 +676,20 @@ fn short_of(sim: &Sim, goal: &Goal) -> Option<Short> {
         (ready, feeds, gain, std::cmp::Reverse(id))
     })?;
     Some(Short { skill, level, make })
+}
+
+/// Whether a step of `goal`'s upgrading uses something of which there is none.
+fn lacks(sim: &Sim, goal: &Goal) -> bool {
+    let content = &sim.content;
+    let action = work_of(sim, goal).and_then(|id| content.actions.find(id));
+    let Some((action, _)) = action.filter(|(_, def)| def.kind == ActionKind::Improve) else {
+        return false;
+    };
+    let none = |tag: &TagId| {
+        let mut items = content.items_with_tag.get(tag).into_iter().flatten();
+        !items.any(|&item| sim.world.bank.plain(item) > 0)
+    };
+    rules::improve::materials(content, action).iter().any(none)
 }
 
 /// Whether the action `id` is what runs.
@@ -787,6 +914,12 @@ mod tests {
         sim.world.grant(&content, item, n, ql);
     }
 
+    /// The place of the chain that begins with `goal`.
+    fn chain_of(goal: &str) -> usize {
+        let at = CHAINS.iter().position(|chain| chain[0].id == goal);
+        at.unwrap_or_else(|| panic!("no {goal}"))
+    }
+
     /// The id of the goal `guide` shows in `sim`'s world.
     fn shown(guide: &mut GuideUi, sim: &Sim) -> &'static str {
         guide.done = None;
@@ -905,18 +1038,19 @@ mod tests {
     }
 
     #[test]
-    fn the_last_goal_is_met_by_work_at_the_rock_once_for_all() {
+    fn work_at_the_rock_meets_its_goal_once_for_all() {
         let (_, mut sim) = game();
         let mut guide = GuideUi::default();
-        guide.kept.chain = CHAINS.len() - 1;
+        guide.kept.chain = chain_of("leave");
         assert_eq!(shown(&mut guide, &sim), "leave");
         start(&mut sim, "fell_birch");
         assert_eq!(shown(&mut guide, &sim), "leave");
         start(&mut sim, "mine_rock");
-        assert_eq!(shown(&mut guide, &sim), "");
+        let next = shown(&mut guide, &sim);
+        assert_ne!(next, "leave");
         sim.apply_to(&rules::Command::Stop, &mut rules::event::Discard)
             .unwrap();
-        assert_eq!(shown(&mut guide, &sim), "", "not asked for again");
+        assert_eq!(shown(&mut guide, &sim), next, "not asked for again");
         assert_eq!(Kept::parse(&guide.kept.text()), guide.kept);
     }
 
@@ -940,7 +1074,7 @@ mod tests {
     fn a_chain_done_is_never_asked_for_again() {
         let (ctx, mut sim) = game();
         let mut guide = GuideUi::default();
-        guide.kept.chain = CHAINS.len() - 1;
+        guide.kept.chain = chain_of("leave");
         assert_eq!(shown(&mut guide, &sim), "leave");
         give(&mut sim, "small_crate", 1);
         assert_eq!(shown(&mut guide, &sim), "leave");

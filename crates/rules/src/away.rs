@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::body;
 use crate::buffs;
 use crate::combat::{self, CombatEvent};
+use crate::draughts::DraughtEvent;
 use crate::event::{Event, Sink, StopReason};
+use crate::hunt;
 use crate::ids::{
     ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
     SkillId, TagId,
@@ -171,6 +173,9 @@ pub struct AwayReport {
     /// Stretches finished, by road.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub roads: BTreeMap<RoadId, u8>,
+    /// What became of camps, and the great beasts that turned up.
+    #[serde(default, skip_serializing_if = "crate::state::is_default")]
+    pub hunt: hunt::Told,
 }
 
 /// Something found rare or better while away.
@@ -255,12 +260,15 @@ impl Sink for AwayReport {
             Event::Project(event) => self.burnt(&event),
             Event::Combat(CombatEvent::Settled { from, to }) => self.settled = Some((from, to)),
             Event::Medicine(MedicineEvent::Out { item, .. })
+            | Event::Draught(DraughtEvent::Over { item })
             | Event::Combat(CombatEvent::NoArrows { item }) => {
                 self.ran_out.insert(item, self.since());
             }
             Event::Ranch(RanchEvent::Born { animal } | RanchEvent::Joined { animal }) => {
                 self.animals.push(animal);
             }
+            Event::Camp(event) => self.hunt.camps.note(&event),
+            Event::Beast(event) => self.hunt.beasts.note(&event),
             // Skills and characteristics are read from the world after each
             // slice.
             Event::Gained { .. }
@@ -279,6 +287,7 @@ impl Sink for AwayReport {
             // What it used is counted with the rest.
             | Event::Medicine(_)
             | Event::Grove(_)
+            | Event::Draught(_)
             | Event::AwayOver(_) => {}
         }
     }
@@ -428,6 +437,7 @@ impl AwayReport {
             from: _,
             at,
             roads,
+            hunt,
         } = next;
         let first = self.credited.0.saturating_add(self.beyond_cap.0);
         let later = |at: Steps| Steps(first.saturating_add(at.0));
@@ -472,6 +482,7 @@ impl AwayReport {
         summed(&mut self.caskets, caskets);
         summed(&mut self.loads, loads);
         summed(&mut self.roads, roads);
+        self.hunt.join(hunt);
         self.animals.extend(animals);
         self.pets.extend(pets);
         self.no_room.extend(no_room);
@@ -665,6 +676,7 @@ mod tests {
     use super::*;
     use crate::command::Command;
     use crate::content::{Content, ContentFile, fixtures};
+    use crate::ids::{AreaId, PrefixId};
     use crate::state::Until;
 
     fn sim() -> Sim {
@@ -777,6 +789,15 @@ mod tests {
             from: Steps(0),
             at: Steps(600),
             roads: BTreeMap::from([(RoadId(0), 2)]),
+            hunt: hunt::Told {
+                camps: hunt::camps::Told {
+                    cleared: 2,
+                    too_strong: Some((AreaId(0), PrefixId(0))),
+                },
+                beasts: hunt::uniques::Told {
+                    came: vec![CreatureId(2)],
+                },
+            },
         };
         let mut joined = AwayReport::default();
         joined.join(full.clone());

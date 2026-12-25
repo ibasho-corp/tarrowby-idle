@@ -6,12 +6,14 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::camps;
 use super::cards::tab_row;
 use super::combat::threat_ink;
 use crate::pages::hunt::{BeastView, BeastsView, PlaceView};
 use crate::shell::layout::Region;
 use crate::skin::space::{BUTTON, GAP, PAD, S1, S2, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, widget};
+use crate::view::IconRef;
 
 /// A place's picture on the path.
 pub const PLACE: i32 = 44;
@@ -58,10 +60,20 @@ pub fn path(kit: &mut Kit<'_>, places: &[PlaceView], r: PxRect) {
         } else if place.fresh {
             kit.fold(at.x + S1, at.y + S1);
         }
+        if place.camp {
+            camps::on_path(kit, at);
+        }
+        if let Some(beast) = &place.beast {
+            on_path(kit, beast, at);
+        }
         kit.buf
             .hit(at, widget::PLACE, u32::try_from(n).unwrap_or(u32::MAX));
     }
 }
+
+/// The face of the great beast that is in a place, on its picture `at` on the
+/// path (ticket 0333).
+fn on_path(_kit: &mut Kit<'_>, _beast: &IconRef, _at: PxRect) {}
 
 /// Paints the Great beasts tab `view` in `body` (the page's inside).
 pub fn paint(

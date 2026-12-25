@@ -68,3 +68,53 @@ pub fn paint(skin: &dyn Skin, view: &GuideView, r: PxRect, look: &Look, buf: &mu
         (widget::GUIDE, item::CLOSE),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::guide::{Mark, goals};
+    use crate::skin::glyph::GlyphSkin;
+    use shuyi::prelude::{Cell, Rgb};
+
+    /// Its room in the sidebar.
+    const ROOM: PxRect = Rect::new(8, 100, 196, 158);
+
+    #[test]
+    fn every_goal_is_said_whole() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let look = Look::of(&ctx);
+        let text = |key: &str| crate::text::Text::of(&ctx).get(key);
+        let black = Rgb::new(0, 0, 0);
+        for goal in goals() {
+            let counted = matches!(
+                goal.mark,
+                Mark::Did(_, 2..) | Mark::Have(_, 2.., _) | Mark::Tool(_)
+            );
+            let title = text(&format!("guide.{}", goal.id));
+            let mut said = vec![text(&format!("guide.{}.how", goal.id))];
+            if matches!(goal.mark, Mark::Did(..) | Mark::Tool(_)) {
+                said.push(text(&format!("guide.{}.again", goal.id)));
+            }
+            if goal.recipe == Some("improve_metal") {
+                said.push(text("guide.lacks"));
+            }
+            for how in said {
+                let spec = crate::CONSOLE.sized(130, 29);
+                let mut buf = GlyphBuffer::with_spec(spec, Cell::new(' ', black, black));
+                let view = GuideView {
+                    title: title.clone(),
+                    how,
+                    progress: (1, if counted { 9 } else { 1 }),
+                    age: 1_000,
+                    ..GuideView::default()
+                };
+                paint(GlyphSkin::game(), &view, ROOM, &look, &mut buf);
+                buf.seal();
+                let texts: Vec<&str> = buf.texts().iter().map(|run| run.text.trim()).collect();
+                let shown = texts.join(" ");
+                assert!(shown.contains(view.title.as_str()), "{title}: {texts:?}");
+                assert!(shown.contains(view.how.as_str()), "{}: {texts:?}", view.how);
+            }
+        }
+    }
+}

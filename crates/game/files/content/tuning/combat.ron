@@ -23,6 +23,9 @@
     // A swing's gain per ten seconds of swing time: the weapon's and the
     // style's skill, and Fighting's own beside its share of theirs.
     base_gain: "0.03", fighting_gain: "0.025",
+    // Focus: how long it takes to fill at a foe, and what it then adds to the
+    // aim and the damage.
+    focus: ("60s", "10%"),
     // Crits: about one hit in fourteen, three fifths harder.
     crit: "7%", crit_mult: "1.6",
     // A weapon's damage by its quality.

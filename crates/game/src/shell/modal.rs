@@ -716,6 +716,8 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let words = [("from", &from as _), ("to", &to as _)];
         summary.push(ctx.text_with("away.settled", &words));
     }
+    summary.extend(pages::hunt::told(report, sim, text));
+    summary.extend(pages::camps::told(report, sim, text));
     summary.extend(on_the_farm(sim, text));
     summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));

@@ -263,6 +263,7 @@ fn blows(yours: bool, foes: bool) -> [Event; 2] {
         Event::Combat(CombatEvent::Swung {
             hit: yours,
             crit: false,
+            blocked: false,
             damage: rules::Ql(0),
         }),
         Event::Combat(CombatEvent::Struck {

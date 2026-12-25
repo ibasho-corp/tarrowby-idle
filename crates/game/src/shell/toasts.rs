@@ -37,6 +37,8 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
+use crate::pages::camps;
+use crate::pages::draughts;
 use crate::pages::hunt;
 use crate::pages::picks::band_name;
 use crate::pages::plots;
@@ -1112,13 +1114,21 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             let icon = icon.unwrap_or_else(own);
             (part, icon)
         }));
-        let news = hunt::news(event, sim, text).or_else(|| ranch::news(event, sim, text));
+        let news = page_news(event, sim, text);
         parts.extend(news.map(|(words, icon)| (Part::Hunt(words), icon)));
         if explained {
             parts.push((Part::Lucky, Part::Lucky.icon().to_owned()));
         }
     }
     parts
+}
+
+/// What `event` is in the words of the page it belongs to, with its icon.
+fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
+    hunt::news(event, sim, text)
+        .or_else(|| camps::news(event, sim, text))
+        .or_else(|| draughts::news(event, sim, text))
+        .or_else(|| ranch::news(event, sim, text))
 }
 
 /// The news of the last stretch of `road` that is finished.

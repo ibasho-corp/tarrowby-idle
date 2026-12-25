@@ -734,6 +734,7 @@ fn a_maxed_save_stays_under_512_kb() {
             rested: u64::MAX,
             keep_rested: true,
             kept: Some(false),
+            draught: None,
         },
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),

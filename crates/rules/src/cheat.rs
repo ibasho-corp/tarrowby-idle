@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::{Event, Sink};
 use crate::hunt;
-use crate::ids::{ItemId, SkillId};
+use crate::ids::{CreatureId, ItemId, SkillId};
 use crate::pets;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -72,6 +72,10 @@ pub enum CheatCmd {
     Veins,
     /// Gives two of each casket that work turns up, and follows a map.
     Treasure,
+    /// A goblin camp where the character fights, of strength 0 to 2.
+    Camp(u8),
+    /// This great beast turns up.
+    Beast(CreatureId),
 }
 
 /// What [`CheatCmd::Disarm`] does.
@@ -177,6 +181,8 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
             caskets::cheat(sim, sink);
             Ok(())
         }
+        CheatCmd::Camp(grade) => hunt::camps::cheat(sim, grade),
+        CheatCmd::Beast(creature) => hunt::uniques::cheat(sim, creature),
         CheatCmd::Rested(steps) => {
             sim.world.buffs.rest(steps);
             Ok(())

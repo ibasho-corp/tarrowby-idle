@@ -90,11 +90,21 @@ Guard takes fewer wounds from Easy ones; neither is best everywhere.
 
 ## 4. Focus
 
-A bar from 0 to 100% that fills evenly over the **first 60 seconds** of a
-fight, whatever your skill. Full, it gives **+15% to hit and +15% damage**,
-and in proportion before that [tune]. It starts empty in each fight, so long
-fights against big creatures ramp up. (Our own shape since ticket 0223; not
-built yet.)
+A bar that fills evenly over the **first 60 seconds** with a foe, whatever
+your skill. Full, it gives **+10% aim and +10% damage**, and in proportion
+before that [tune]. It starts empty with each foe, so long fights against big
+creatures ramp up. (Our own shape since ticket 0223; built in ticket 0396,
+`tuning/combat.ron`.)
+
+- It fills only while the foe stands near: not under arrows, not in a rest.
+- The bar is on your side of the Combat page with what it gives now. *Hit* and
+  *Damage* beside it count it as it grows.
+- It makes no lesson smaller: a blow teaches by what you can do without it.
+- A creature's word (Easy to Deadly) and *Level N in* count the focus an
+  average kill of it has.
+- What it is worth, measured over a level's own fights in the level's armor:
+  about 13% more kills an hour, nothing at Fighting 5 and 30% at 70, most where a
+  foe lives long. At 15% it was half as much again, so it was lowered.
 
 ## 5. Stance and weak zones
 
@@ -260,10 +270,22 @@ whose bouts do it no new harm ten times over gives it up.
 
 ### Creature variants
 
-Built (tickets 0301, 0330): a foe may be **Hardy** (+20% defense, a little more
-loot), **Sickly** (−20% damage, −10% defense, a little less) or, about one in
-95, an **Alpha**: half as much again in health and damage, twice the loot and
-its ear, which sells well. No others are planned.
+Built (tickets 0301, 0330, 0310): four foes in nine come plain, the others in a
+condition, whose word is on the foe's side of the page; the pointer over it
+tells what it changes [tune].
+
+| Condition | One foe in | Changes | Loose drops |
+|---|---|---|---|
+| **Hardy** | 7 | +20% defense | a little more |
+| **Sickly** | 9 | −20% damage, −10% defense | a little less |
+| **Young** | 12 | −25% health, −10% damage | a little less |
+| **Old** | 11 | +25% health, attacks 10% slower | a little more |
+| **Wary** | 17 | +15% defense, −10% damage | the same |
+| **Frenzied** | 22 | attacks 20% faster, −10% defense | a fifth more |
+| **Alpha** | 95 | +50% health and damage, +10% defense | twice all of it, and its ear, which sells well |
+
+The average foe is as strong as with the first three alone, within 3%, so no
+place got harder. Great beasts come in no condition.
 
 ## 11. Loot and butchering
 

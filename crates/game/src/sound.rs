@@ -18,9 +18,12 @@
 
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
+use rules::draughts::DraughtEvent;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::grove::GroveEvent;
+use rules::hunt::camps::CampEvent;
+use rules::hunt::uniques::BeastEvent;
 use rules::projects::ProjectEvent;
 use rules::state::{Activity, Rarity};
 use rules::veins::VeinEvent;
@@ -556,7 +559,23 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Spawned { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
+            | CombatEvent::Stunned { .. }
+            | CombatEvent::Mended { .. }
             | CombatEvent::BeastBeaten { .. } => return None,
+        },
+        // Stand-ins until these have sounds of their own.
+        Event::Camp(event) => match event {
+            CampEvent::Found { .. } => phrase::LEVEL,
+            CampEvent::Cleared { .. } => phrase::BETTER,
+            CampEvent::GivenUp { .. } => phrase::STOP,
+        },
+        Event::Beast(event) => match event {
+            BeastEvent::Came { .. } => phrase::LEVEL,
+            BeastEvent::Left { .. } => return None,
+        },
+        Event::Draught(event) => match event {
+            DraughtEvent::Drunk { .. } => phrase::SPLASH,
+            DraughtEvent::Over { .. } => phrase::STOP,
         },
         _ => return None,
     })

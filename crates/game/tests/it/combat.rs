@@ -313,8 +313,85 @@ fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
         let from = format!(" From Fighting {}", style.from.whole());
         assert!(words.ends_with(&from), "{words}");
     }
+    let focus = hint((widget::BUTTON.0, game::pages::combat::FOCUS), None, None);
+    assert!(focus.starts_with("Focus: up to 10%"), "{focus}");
     let foe = (widget::CREATURE.0, target(0, 1));
     assert_eq!(hint(foe, None, None), "Click to fight only this creature");
     assert_eq!(hint(foe, None, Some("Back in 3h")), "Back in 3h");
     assert_eq!(hint(foe, Some("Needs this"), None), "Needs this");
+}
+
+#[test]
+fn the_focus_bar_fills_with_the_foe_and_the_page_shows_what_it_gives() {
+    let mut h = crate::in_the_world();
+    h.show_debug("cheat_skill_50");
+    h.show_debug("click_sidebar_combat__place_0__creature_4");
+    h.steps(3);
+    let you = |h: &crate::H| {
+        let shell = h.screen::<game::shell::Shell>().expect("the shell");
+        let game::view::PageView::Combat(page) = &shell.view().page else {
+            panic!("not combat");
+        };
+        let foe = page.fight.as_ref().and_then(|f| f.foe.clone());
+        (page.you.clone(), foe.is_some())
+    };
+    let (fresh, _) = you(&h);
+    let focus = fresh.focus.expect("focus");
+    assert_eq!((focus.total, focus.gives.as_str()), (3_600, "+0%"));
+    h.steps(20 * 60);
+    let (later, stands) = you(&h);
+    assert!(stands, "it fell in twenty seconds");
+    let focus = later.focus.expect("focus");
+    assert!((1_190..1_215).contains(&focus.done), "{}", focus.done);
+    assert_eq!(focus.gives, "+3%");
+    // What the page says of a blow counts it.
+    let damage = |facts: &[game::pages::combat::FactView]| facts[1].value.clone();
+    assert_ne!(damage(&fresh.facts), damage(&later.facts));
+}
+
+#[test]
+fn the_word_of_a_foes_condition_tells_what_it_changes() {
+    use game::pages::combat::CONDITION;
+    use game::skin::widget;
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat__place_0__creature_4");
+    h.steps(2);
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut said = |id: &str| {
+        let shell = h.screen_mut::<game::shell::Shell>().expect("the shell");
+        let sim = &mut shell.session_mut().sim;
+        let prefix = sim.content.prefixes.names.get(id)?;
+        let Activity::Fighting(fight) = &mut sim.world.activity else {
+            panic!("no fight");
+        };
+        fight.foe.as_mut().expect("a foe").prefix = Some(prefix);
+        h.steps(1);
+        let shell = h.screen::<game::shell::Shell>().expect("the shell");
+        let mut view = shell.view().clone();
+        view.hover = Some(game::view::HoverRef {
+            widget: widget::BUTTON.0,
+            item: CONDITION,
+        });
+        Some(game::shell::hint::of(&view, &game::text::Text::of(&ctx)))
+    };
+    let words = [
+        ("hardy", "Hardy: 20% more defense"),
+        ("sickly", "Sickly: 20% less damage, 10% less defense"),
+        ("young", "Young: 25% less health, 10% less damage"),
+        ("old", "Old: 25% more health, attacks 10% slower"),
+        ("wary", "Wary: 15% more defense, 10% less damage"),
+        ("frenzied", "Frenzied: attacks 20% faster, 10% less defense"),
+        (
+            "alpha",
+            "Alpha: 50% more health, 50% more damage, 10% more defense, twice the loot",
+        ),
+    ];
+    for (id, words) in words {
+        // The public files have the first two.
+        if let Some(said) = said(id) {
+            assert_eq!(said, words);
+        } else {
+            assert!(!["hardy", "sickly"].contains(&id), "no {id}");
+        }
+    }
 }

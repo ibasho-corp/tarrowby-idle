@@ -34,7 +34,7 @@ use crate::ids::{GroupId, SkillId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
-use crate::{fires, gear, home, hunt, medicine, pets, projects, ranch, roads, wardrobe};
+use crate::{draughts, fires, gear, home, hunt, medicine, pets, projects, ranch, roads, wardrobe};
 
 /// Which actions a modifier reaches. Content writes skills and groups by
 /// their string ids (`Sel<String, String>`); the built one holds dense ids.
@@ -269,6 +269,7 @@ pub fn lasting<'a>(
         .chain(pets::mods(content, world))
         .chain(hunt::mods(content, world))
         .chain(medicine::mods(content, world))
+        .chain(draughts::mods(content, world))
 }
 
 /// The characteristics' modifiers and the [`lasting`] ones.
@@ -390,6 +391,12 @@ pub fn faster_swing(content: &Content, world: &World, steps: u32) -> u32 {
     let (less, more) = shares(lasting(content, world), |t| matches!(t, Target::SwingSpeed));
     let worn = i64::from(gear::slows(content, world).0);
     quicker(steps, (less, more.saturating_add(worn)))
+}
+
+/// The length of a swing of `steps` with `mods` alone (a foe's prefix).
+pub(crate) fn swing_by<'a>(mods: impl Iterator<Item = &'a Modifier>, steps: u32) -> u32 {
+    let mods = mods.map(|m| (m, 1));
+    quicker(steps, shares(mods, |t| matches!(t, Target::SwingSpeed)))
 }
 
 /// The [`lasting`] shares for the targets `matches` accepts, added up, in

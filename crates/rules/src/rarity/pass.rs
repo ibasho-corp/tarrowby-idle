@@ -23,7 +23,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::Sink;
-use crate::ids::{ActionId, ItemId};
+use crate::ids::{ActionId, InstanceId, ItemId};
 use crate::kitchen;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -56,12 +56,18 @@ pub enum RareCmd {
         /// What goes in, and how many of each.
         with: Picked,
     },
+    /// Uses a wishbone up to make this single thing one tier rarer.
+    Raise(InstanceId),
 }
 
 /// Applies `cmd`: a pick the bank lacks is `Unknown`; one that is common,
 /// locked, in use or has no place in the job is a `Rule` refusal.
 pub(crate) fn apply(sim: &mut Sim, cmd: &RareCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
-    let RareCmd::Use { action, with } = cmd;
+    let (action, with) = match cmd {
+        RareCmd::Use { action, with } => (action, with),
+        // Ticket 0395.
+        RareCmd::Raise(_) => return Err(Refusal::NotYet),
+    };
     if action.0 >= sim.content.actions.len() {
         return Err(Refusal::Unknown);
     }

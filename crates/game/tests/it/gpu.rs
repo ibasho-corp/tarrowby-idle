@@ -195,33 +195,39 @@ fn differ(a: &Image, b: &Image) -> (usize, u8) {
 
 /// A page of the game: its name, the tools' channels that open it (as
 /// `scripts/gallery.sh`'s), and the most a frame of it may cost on a
-/// ground: draw calls, and hundredths of a frame blended. Each is about a
-/// tenth over what it was when the ground was made.
-const PAGES: [(&str, &str, u32, u32); 5] = [
-    ("woodcutting, at work", "click_card_0", 120, 270),
+/// ground: draw calls, hundredths of a frame blended, and the bytes uploaded a
+/// frame on average ([`UPLOADED`], twice that in a fight, whose focus, blows and
+/// loot change where the page else stands still). Each is about a tenth over what
+/// it was when the ground was made.
+const PAGES: [(&str, &str, u32, u32, u64); 5] = [
+    ("woodcutting, at work", "click_card_0", 120, 270, UPLOADED),
     (
         "bank, full",
         "cheat_hoard,click_card_0__sidebar_bank",
         200,
         260,
+        UPLOADED,
     ),
     (
         "combat, fighting",
         "cheat_skill_50,click_sidebar_combat__place_0__creature_0",
         135,
         260,
+        2 * UPLOADED,
     ),
     (
         "farming, at work",
         "cheat_farm,click_card_0__sidebar_farming__slot_0__button_0",
         90,
         245,
+        UPLOADED,
     ),
     (
         "collection",
         "cheat_pets_some,click_card_0__sidebar_collection",
         90,
         240,
+        UPLOADED,
     ),
 ];
 
@@ -284,11 +290,11 @@ fn assert_same(name: &str, painter: &Painter, on: &Laid, scales: &[u32]) {
 
 #[test]
 fn a_frame_asks_little_of_the_graphics_chip() {
-    for (name, channels, draws, share) in PAGES {
+    for (name, channels, draws, share, bytes) in PAGES {
         let mut on = Laid::new(on_page(channels), SETTLE);
         let (mut plain, mut laid) = (Meter::default(), Meter::default());
         let (mut before, mut after) = (Vec::new(), Vec::new());
-        for n in 0..SETTLE + 45 {
+        for n in 0..SETTLE + 115 {
             on.step();
             let cost = laid.frame(on.h.ctx(), &on.buf);
             if n >= SETTLE + 15 {
@@ -303,10 +309,11 @@ fn a_frame_asks_little_of_the_graphics_chip() {
         let over = blended(&after);
         assert!(over * 100.0 <= f64::from(share), "{name}: {over:.2} frames");
         assert_eq!(after.iter().map(|c| c.cells).max(), Some(0), "{name}");
-        assert!(uploaded(&after) <= UPLOADED, "{name}: {}", uploaded(&after));
-        // Most frames upload nothing.
+        assert!(uploaded(&after) <= bytes, "{name}: {}", uploaded(&after));
+        // Most frames upload nothing: in a fight more than half of them.
+        let least = if bytes > UPLOADED { 55 } else { 80 };
         let quiet = after.iter().filter(|c| c.uploaded == 0).count();
-        assert!(quiet * 10 >= after.len() * 8, "{name}: {quiet} quiet");
+        assert!(quiet * 100 >= after.len() * least, "{name}: {quiet} quiet");
     }
 }
 

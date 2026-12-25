@@ -109,6 +109,7 @@
             id: "large_rat",
             prefix: Some("hardy"),
             prefix_word: Some("Hardy"),
+            prefix_about: Some("Hardy: 20% more defense"),
             name: "Large rat",
             icon: (
                 id: "rat",

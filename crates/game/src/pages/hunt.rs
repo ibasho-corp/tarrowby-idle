@@ -6,6 +6,7 @@
 //! A click on a place shows it (`PLACE` hits); a click on a great beast
 //! fights it (`CREATURE` hits).
 
+use rules::away::AwayReport;
 use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::kinds::action::Req;
 use rules::hunt::{self, Lair};
@@ -30,7 +31,7 @@ use crate::view::{ButtonView, IconRef, TabView};
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "four answers about a place, each its own"
+    reason = "five answers about a place, each its own"
 )]
 pub struct PlaceView {
     /// Its area's id.
@@ -49,6 +50,12 @@ pub struct PlaceView {
     pub fought: bool,
     /// It is open and nothing has been killed there yet.
     pub fresh: bool,
+    /// A goblin camp waits in it (ticket 0332).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub camp: bool,
+    /// The great beast that is in it (ticket 0333).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beast: Option<IconRef>,
 }
 
 /// The place in the path of the area that is shown: the one picked, else the
@@ -98,6 +105,8 @@ pub fn places(sim: &Sim, shown: usize, text: &Text<'_>, fmt: &Fmt) -> Vec<PlaceV
             shown: n == shown,
             fought: fought == Some(area),
             fresh: open && hunt::kills_in(&sim.content, &sim.world, area) == 0,
+            camp: false,
+            beast: None,
         }
     };
     path(sim).into_iter().enumerate().map(view).collect()
@@ -135,6 +144,11 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
         Event::Combat(CombatEvent::Settled { to, .. }) => Some(named("toast.settled", *to)),
         _ => None,
     }
+}
+
+/// The away report's lines on great beasts that turned up (ticket 0333).
+pub fn told(_report: &AwayReport, _sim: &Sim, _text: &Text<'_>) -> Vec<String> {
+    Vec::new()
 }
 
 /// What stands in the way of the great beast that is as `lair`, in words.
