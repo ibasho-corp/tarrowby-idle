@@ -56,32 +56,14 @@ fn lit(view: &ShellView) -> Option<HoverRef> {
     view.aim.filter(|_| view.modal.is_none()).or(guide)
 }
 
-/// Paints `view` on `buf` through `skin`, its parts where `layout` puts
-/// them.
-pub fn paint(
+/// Paints what the page of `view` shows under its head.
+fn page(
     skin: &dyn Skin,
     view: &ShellView,
     layout: &ShellLayout,
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let ground = Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Ground));
-    buf.fill_rect(buf.bounds(), ground);
-    let mut kit = Kit::new(skin, look, buf);
-    kit.bench(layout.under.px());
-    // Cards lie on the bench itself; every other page has its leather.
-    if !matches!(view.page, PageView::Cards(_)) {
-        let r = layout.page.px();
-        kit.patch(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 6), Patch::Plain);
-    }
-    super::header::head(
-        skin,
-        &view.header,
-        Head::of(&view.page),
-        &layout.head,
-        look,
-        buf,
-    );
     let body = layout.page.framed();
     match &view.page {
         PageView::Cards(cards) => super::cards::paint(skin, cards, view.scroll, &body, look, buf),
@@ -130,6 +112,42 @@ pub fn paint(
         PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}
     }
+}
+
+/// Paints `view` on `buf` through `skin`, its parts where `layout` puts
+/// them.
+pub fn paint(
+    skin: &dyn Skin,
+    view: &ShellView,
+    layout: &ShellLayout,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let ground = Cell::new(' ', look.ink(Ink::Text), look.ink(Ink::Ground));
+    buf.fill_rect(buf.bounds(), ground);
+    let mut kit = Kit::new(skin, look, buf);
+    kit.bench(layout.under.px());
+    // Cards lie on the bench itself; every other page has its leather.
+    if !matches!(view.page, PageView::Cards(_)) {
+        let r = layout.page.px();
+        kit.patch(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 6), Patch::Plain);
+    }
+    let yard = match &view.page {
+        PageView::Homestead(page) => Some(&page.yard),
+        _ => None,
+    };
+    super::header::head(
+        skin,
+        (&view.header, yard),
+        Head::of(&view.page),
+        &layout.head,
+        look,
+        buf,
+    );
+    page(skin, view, layout, look, buf);
+    if let Some(yard) = yard {
+        super::yard::label(skin, yard, layout.head.px(), look, buf);
+    }
     // A modal darkens the page, pictures and all, before the parts that
     // stay lit are painted beside it.
     if view.modal.is_some() {
@@ -148,7 +166,7 @@ pub fn paint(
     }
     // They rise where a tall modal's title is.
     if view.modal.is_none() {
-        let pet = view.header.pet.is_some();
+        let pet = view.header.pet.is_some() && yard.is_none();
         let pet = pet.then(|| {
             super::pet::spot(
                 &Kit::new(skin, look, buf),

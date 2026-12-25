@@ -15,6 +15,7 @@ use shuyi::prelude::{Bundle, ContentError};
 use super::pets::PetArt;
 use super::place::TitlePlace;
 use super::roadmap::RoadMap;
+use super::yard::YardArt;
 
 /// The kit file's path in the game's files.
 // check-text: not player text, a file's path
@@ -226,6 +227,7 @@ pub struct Art {
     title: Option<TitlePlace>,
     roads: Option<RoadMap>,
     pets: PetArt,
+    yard: Option<YardArt>,
 }
 
 /// `place` on `sheet` of `images`, if both are there.
@@ -310,6 +312,7 @@ impl Art {
                 title: None,
                 roads: None,
                 pets: PetArt::default(),
+                yard: None,
             })
         } else {
             Err(errors)
@@ -327,6 +330,7 @@ impl Art {
         art.title = TitlePlace::load(bundle, images)?;
         art.roads = RoadMap::load(bundle, images)?;
         art.pets = PetArt::load(bundle, images)?;
+        art.yard = YardArt::load(bundle, images)?;
         if let Some(source) = bundle.file(CARDS_FILE) {
             art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
         }
@@ -456,6 +460,11 @@ impl Art {
     /// The land the roads are laid on, if the files have it.
     pub fn roads(&self) -> Option<&RoadMap> {
         self.roads.as_ref()
+    }
+
+    /// The homestead's yard, if the files have it.
+    pub fn yard(&self) -> Option<&YardArt> {
+        self.yard.as_ref()
     }
 
     /// The pets' pictures.

@@ -814,7 +814,8 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
         path.position(|area| sim.content.areas.get(area).id == id)
     };
     if page == PageRef::Homestead {
-        ui.homestead.picked = Some(place.action.clone());
+        ui.homestead.pick(&place.action);
+        ui.homestead.reveal = true;
     } else if let Some(row) = area(&place.action) {
         ui.place = u16::try_from(row).ok();
     }

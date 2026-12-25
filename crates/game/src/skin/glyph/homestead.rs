@@ -1,9 +1,10 @@
-//! The homestead's painter (ticket 0335): the stations down the left, each a
-//! `RECIPE` hit; the one picked on a sheet of vellum, what it gives now; under
-//! it a patch of leather with its fire (a tag a fuel) or its loads (a bar a
-//! room); and at the foot its next grade: what the rest takes in trays, how
-//! far it is, and the button. Every button is a `HOMESTEAD` hit
-//! ([`item`]).
+//! The homestead's painter (ticket 0335), under the yard at the page's head
+//! ([`super::yard`]): the stations down the left, each a `RECIPE` hit; the one
+//! picked on a sheet of vellum, what it gives now; under it a patch of leather
+//! with its fire (a tag a fuel) or its loads (a bar a room); and beside that its
+//! next grade: what the rest takes in trays, how far it is, and the button. One
+//! with neither fire nor loads has the whole width for what is built of it.
+//! Every button is a `HOMESTEAD` hit ([`item`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -14,6 +15,7 @@ use super::scroll::height;
 use crate::pages::homestead::{
     FireView, FuelView, HomesteadView, LoadsView, NextView, RoomView, StationView, TrayRow, item,
 };
+use crate::pages::need::NeedView;
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::need::On;
@@ -28,19 +30,19 @@ const ROW: i32 = 3;
 /// A station's tray in the list.
 const SMALL: i32 = 40;
 /// The tray of the one picked.
-const LARGE: i32 = 104;
+const LARGE: i32 = 60;
 /// The sheet's height.
-const SHEET: i32 = LARGE + 2 * PAD - 4;
-/// The foot's height, where the next grade is.
-const FOOT: i32 = 176;
+const SHEET: i32 = 84;
+/// From a patch's top and foot to what is on it: past the stitches.
+const EDGE: i32 = 10;
 /// The button.
-const PRESS: (i32, i32) = (124, 44);
+const PRESS: (i32, i32) = (96, 38);
 /// A room's button.
-const TAKE: (i32, i32) = (104, 30);
-/// The tray of what the next grade takes.
-const NEED: i32 = 36;
+const TAKE: (i32, i32) = (88, 30);
 /// A fuel's height.
-const FUEL: i32 = 32;
+const FUEL: i32 = 28;
+/// The least height and width of one thing a grade takes.
+const NEED: (i32, i32) = (30, 150);
 
 /// The list's part of the page's inside `region`, and the detail's.
 fn halves(region: &Region) -> Option<(Region, Region)> {
@@ -85,26 +87,20 @@ pub fn paint(
     };
     let r = right.px();
     let sheet = Rect::new(r.x, r.y + 2, r.w, SHEET);
-    // Two rows of needs have room in the foot, and it grows by each more.
-    let more = |next: &NextView| {
-        (1..)
-            .zip(next.needs.chunks(3).skip(2))
-            .last()
-            .map_or(0, |(n, _)| n * S4)
-    };
-    let foot = d.next.as_ref().map_or(0, |next| FOOT + more(next));
     let top = sheet.y + sheet.h + GAP;
-    let middle = Rect::new(r.x, top, r.w, r.y + r.h - foot - GAP - top);
-    if d.fire.is_some() || d.loads.is_some() {
+    let under = Rect::new(r.x, top, r.w, r.y + r.h - top);
+    let burns = d.fire.is_some() || d.loads.is_some();
+    let wide = match (burns, d.next.is_some()) {
+        (true, true) => under.w * 26 / 100 * 2,
+        (true, false) => under.w,
+        (false, _) => -GAP,
+    };
+    if burns {
         let mut kit = Kit::new(skin, look, buf);
-        let burns = d.fire.as_ref().is_some_and(|f| f.burning.is_some());
-        kit.patch(middle, if burns { Patch::Running } else { Patch::Plain });
-        let inside = Rect::new(
-            middle.x + PAD,
-            middle.y + GAP,
-            middle.w - 2 * PAD,
-            middle.h - 2 * GAP,
-        );
+        let glows = d.fire.as_ref().is_some_and(|f| f.burning.is_some());
+        let at = Rect::new(under.x, under.y, wide, under.h);
+        kit.patch(at, if glows { Patch::Running } else { Patch::Plain });
+        let inside = Rect::new(at.x + PAD, at.y + EDGE, at.w - 2 * PAD, at.h - 2 * EDGE);
         if let Some(fire) = &d.fire {
             paint_fire(&mut kit, fire, inside);
         } else if let Some(loads) = &d.loads {
@@ -112,7 +108,8 @@ pub fn paint(
         }
     }
     if let Some(next) = &d.next {
-        let at = Rect::new(r.x, r.y + r.h - foot, r.w, foot);
+        let x = under.x + wide + GAP;
+        let at = Rect::new(x, under.y, under.x + under.w - x, under.h);
         paint_next(skin, next, at, look, buf);
     }
     paint_sheet(&mut Kit::new(skin, look, buf), view, d, sheet);
@@ -158,7 +155,7 @@ fn station(kit: &mut Kit<'_>, row: &TrayRow, item: u32, r: PxRect, look: &Look) 
 // check-text: not a data name, the view's words in the player's language
 fn paint_sheet(kit: &mut Kit<'_>, view: &HomesteadView, d: &StationView, r: PxRect) {
     kit.vellum(r, false);
-    let tray = Rect::new(r.x + PAD, r.y + PAD - 2, LARGE, LARGE);
+    let tray = Rect::new(r.x + PAD, r.y + (r.h - LARGE) / 2, LARGE, LARGE);
     let rim = if d.stands { Rim::Common } else { Rim::Empty };
     kit.item(&d.icon.id, !d.stands, tray, rim);
     let x = tray.x + LARGE + S3 + 2;
@@ -166,46 +163,49 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &HomesteadView, d: &StationView, r: PxRe
     let mut end = right;
     if let Some((ql, band)) = &d.ql {
         end -= kit.width(Face::Name, ql) + 22;
-        kit.quality_in(Face::Name, *band, ql, (end, r.y + 20), Ink::Script);
+        kit.quality_in(Face::Name, *band, ql, (end, r.y + 12), Ink::Script);
         end -= kit.width(Face::Note, &view.quality) + S2;
-        kit.text(Face::Note, &view.quality, end, r.y + 25, Ink::ScriptDim);
+        kit.text(Face::Note, &view.quality, end, r.y + 17, Ink::ScriptDim);
     }
     let name = kit.fitted(Face::Head, &d.name, end - S3 - x);
-    kit.text(Face::Head, &name, x, r.y + 12, Ink::Script);
-    let about = Rect::new(x, r.y + 48, right - x, 40);
-    kit.text_wrapped(Face::Note, &d.about, about, Ink::ScriptDim);
-    // Two lines of them at most, parted by dots.
+    kit.text(Face::Head, &name, x, r.y + 6, Ink::Script);
+    let about = kit.fitted(Face::Note, &d.about, right - x);
+    kit.text(Face::Note, &about, x, r.y + 39, Ink::ScriptDim);
+    // Parted by dots, on one line.
     let gives = d.gives.join(" · ");
-    let gives_at = Rect::new(x, r.y + 88, right - x, 44);
-    kit.text_wrapped(Face::Body, &gives, gives_at, Ink::Script);
+    let (face, gives) = kit.fitted_in(&[Face::Body, Face::Note], &gives, right - x);
+    kit.text(face, &gives, x, r.y + 57, Ink::Script);
 }
 
-/// The fire over `r`: what it does, and a tag for each fuel in two columns.
+/// The fire over `r`: what it does, and a tag for each fuel, one under the
+/// other.
 // check-text: not a data name, the view's words in the player's language
 fn paint_fire(kit: &mut Kit<'_>, fire: &FireView, r: PxRect) {
     let end = kit.text(Face::Body, &fire.title, r.x, r.y, Ink::Parchment) + GAP;
     let mut right = r.x + r.w;
     if let Some(bar) = &fire.burning {
         let left = kit.text_right(Face::Note, &bar.left, right, r.y + 1, Ink::Tan) - S2;
-        let at = Rect::new(left - 120, r.y + 6, 120, METER);
+        let at = Rect::new(left - 56, r.y + 6, 56, METER);
         kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
         right = at.x - GAP;
     }
     let ink = (Face::Note, Ink::Tan);
     let room = right - end;
     kit.need_line(fire.lack.as_ref(), &fire.state, ink, (end, r.y + 1), room);
-    let top = r.y + S4 + 2;
-    let wide = (r.w - GAP) / 2;
-    let fit = ((r.h - S4 - 2) / FUEL).max(1);
-    for ((n, hit), fuel) in (0..).zip(item::FUEL..).zip(&fire.fuels) {
-        if n >= 2 * fit {
-            // cut: the test of what is laid fails if some are left out.
-            break;
-        }
-        let (col, row) = (n % 2, n / 2);
-        let at = Rect::new(r.x + col * (wide + GAP), top + row * FUEL, wide, FUEL - S1);
+    let top = r.y + S4;
+    let fit = ((r.h - S4) / FUEL).max(1);
+    for ((n, hit), fuel) in (0..fit).zip(item::FUEL..).zip(&fire.fuels) {
+        let at = Rect::new(r.x, top + n * FUEL, r.w, FUEL - 2);
         paint_fuel(kit, fuel, at);
         kit.buf.hit(at, widget::HOMESTEAD, hit);
+    }
+    if let Some(more) = &fire.more {
+        let n = i32::try_from(fire.fuels.len()).unwrap_or(0).min(fit - 1);
+        let at = Rect::new(r.x, top + n * FUEL, r.w, FUEL - 2);
+        kit.tag(at, false);
+        let y = kit.middle(Face::Note, at) - 1;
+        kit.link(Face::Note, more, (at.x + S2, y), Ink::Text);
+        kit.buf.hit(at, widget::HOMESTEAD, item::MORE);
     }
 }
 
@@ -215,7 +215,11 @@ fn paint_fuel(kit: &mut Kit<'_>, fuel: &FuelView, r: PxRect) {
     kit.tag(r, fuel.lit);
     let mut x = r.x + S2;
     if fuel.item.is_some() {
-        kit.icon(&fuel.icon.id, false, Rect::new(x, r.y + 2, 24, 24));
+        kit.icon(
+            &fuel.icon.id,
+            false,
+            Rect::new(x, r.y + (r.h - 24) / 2, 24, 24),
+        );
         x += 28;
     }
     let mut right = r.x + r.w - S2;
@@ -234,33 +238,30 @@ fn paint_fuel(kit: &mut Kit<'_>, fuel: &FuelView, r: PxRect) {
     kit.text(Face::Note, &fuel.held, end, y, Ink::Dim);
 }
 
-/// The loads over `r`: a line a room, whether they go in again, and the way
-/// to the recipes.
+/// The loads over `r`: the way to the recipes, whether they go in again, and a
+/// line a room.
 // check-text: not a data name, the view's words in the player's language
 fn paint_loads(kit: &mut Kit<'_>, loads: &LoadsView, r: PxRect) {
     let y = kit.middle(Face::Body, Rect::new(r.x, r.y, 0, TAKE.1));
-    let end = kit.text(Face::Body, &loads.title, r.x, y, Ink::Parchment) + GAP;
-    let mut right = r.x + r.w;
+    kit.text(Face::Body, &loads.title, r.x, y, Ink::Parchment);
     if let Some((choose, _)) = &loads.choose {
         let w = kit.button_width(&choose.label);
-        let at = Rect::new(right - w, r.y, w, TAKE.1);
+        let at = Rect::new(r.x + r.w - w, r.y, w, TAKE.1);
         let press = Press::Main;
         kit.button(&choose.label, at, press, (widget::HOMESTEAD, item::CHOOSE));
-        right = at.x - GAP;
     }
-    let label = kit.fitted(Face::Note, &loads.again.label, right - end - S3);
-    let w = kit.width(Face::Note, &label) + S3;
-    let at = Rect::new(right - w, r.y + 1, w, TAKE.1 - 2);
+    let at = Rect::new(r.x, r.y + TAKE.1 + S1, r.w, TAKE.1 - 2);
     kit.tag(at, loads.again.lit);
     let ink = if loads.again.lit {
         Ink::Parchment
     } else {
         Ink::Tan
     };
+    let label = kit.fitted(Face::Note, &loads.again.label, r.w - S3);
     let y = kit.middle(Face::Note, at) - 1;
     kit.text_center(Face::Note, &label, at, y, ink);
     kit.buf.hit(at, widget::HOMESTEAD, item::AGAIN);
-    let top = r.y + TAKE.1 + GAP;
+    let top = at.y + at.h + S2;
     let rooms = i32::try_from(loads.rooms.len()).unwrap_or(1).max(1);
     let each = ((r.y + r.h - top) / rooms).min(SMALL + S2);
     for ((n, hit), room) in (0..).zip(item::ROOM..).zip(&loads.rooms) {
@@ -314,10 +315,11 @@ fn paint_room(kit: &mut Kit<'_>, room: &RoomView, r: PxRect, hit: u32) {
         return;
     };
     let y = r.y + r.h / 2 - 20;
-    let left = kit.text_right(Face::Note, &bar.left, right, y + 1, Ink::Tan) - S2;
-    let name = kit.fitted(Face::Body, &room.name, left - x);
-    kit.text(Face::Body, &name, x, y, ink);
-    let at = Rect::new(x, r.y + r.h / 2 + 4, right - x, METER);
+    let name = kit.fitted_in(&[Face::Body, Face::Note], &room.name, right - x);
+    kit.text(name.0, &name.1, x, y, ink);
+    let y = r.y + r.h / 2 + 3;
+    let left = kit.text_right(Face::Note, &bar.left, right, y - 3, Ink::Tan) - S2;
+    let at = Rect::new(x, y, left - x, METER);
     kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
 }
 
@@ -331,32 +333,25 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
         (false, true) => Patch::Locked,
     };
     kit.patch(r, patch);
-    let (x, right) = (r.x + PAD, r.x + r.w - PAD);
-    let tray = Rect::new(x, r.y + GAP, SMALL, SMALL);
+    let (x, right, foot) = (r.x + PAD, r.x + r.w - PAD, r.y + r.h - EDGE);
+    let tray = Rect::new(x, r.y + EDGE, SMALL, SMALL);
     kit.item(&next.icon.id, false, tray, Rim::Common);
     let left = tray.x + SMALL + GAP;
-    kit.text(Face::Note, &next.title, left, r.y + GAP - 4, Ink::Dim);
-    let low = r.y + GAP + 14;
-    let name = kit.fitted(Face::Name, &next.name, (right - left) / 2);
-    let end = kit.text(Face::Name, &name, left, low, Ink::Parchment) + GAP;
-    let gives = kit.fitted(Face::Note, &next.gives, right - end);
-    kit.text(Face::Note, &gives, end, low + 5, Ink::Moss);
+    let title = kit.fitted(Face::Note, &next.title, right - left);
+    kit.text(Face::Note, &title, left, r.y + EDGE - 3, Ink::Dim);
+    let name = kit.fitted_in(&[Face::Name, Face::Body], &next.name, right - left);
+    kit.text(name.0, &name.1, left, r.y + EDGE + 14, Ink::Parchment);
+    let gives = Rect::new(
+        x,
+        tray.y + SMALL + S1,
+        right - x,
+        2 * kit.line_height(Face::Note),
+    );
+    let tall = kit.text_wrapped(Face::Note, &next.gives, gives, Ink::Moss);
 
-    let button = Rect::new(right - PRESS.0, r.y + r.h - GAP - PRESS.1, PRESS.0, PRESS.1);
-    let count = i32::try_from(next.needs.len()).unwrap_or(1).max(1);
-    let top = r.y + GAP + SMALL + S2;
-    // Side by side there is room for four. More stand in rows of three.
-    let wide = (right - x) / if count > 4 { 3 } else { count.max(2) };
-    for (n, need) in (0..).zip(&next.needs) {
-        if count > 4 {
-            let at = Rect::new(x + n % 3 * wide, top + n / 3 * S4, wide - S3, S4);
-            kit.need_row(need, at, On::Leather);
-        } else {
-            let at = Rect::new(x + n * wide, top, wide, SMALL);
-            kit.need(need, NEED, at, On::Leather);
-        }
-    }
-
+    // At the foot the button, beside it how far it is, and over both what goes
+    // on.
+    let button = Rect::new(right - PRESS.0, foot - PRESS.1, PRESS.0, PRESS.1);
     let press = match (next.button.enabled, next.progress.is_some()) {
         (false, _) => Press::Off,
         (true, true) => Press::Quiet,
@@ -364,19 +359,25 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
     };
     let hit = (widget::HOMESTEAD, item::BUILD);
     kit.button(&next.button.label, button, press, hit);
-    let stop = button.x - S4;
-    let foot = r.y + r.h - GAP;
+    let stop = button.x - GAP;
     let (done, of) = next.built;
     let bar = Rect::new(x, foot - BAR, stop - x, BAR);
-    let line = foot - BAR - S1 - kit.line_height(Face::Note);
-    if let Some(why) = &next.locked {
-        let ink = (Face::Body, Ink::Danger);
-        kit.need_line(next.lack.as_ref(), why, ink, (x, line - 2), stop - x);
-    } else {
-        let left = kit.text_right(Face::Note, &next.quality, stop, line, Ink::Tan) - S2;
-        let words = kit.fitted(Face::Note, &next.words, left - x);
-        kit.text(Face::Note, &words, x, line, Ink::Tan);
-    }
+    let note = kit.line_height(Face::Note);
+    let quality = kit.fitted(Face::Note, &next.quality, stop - x);
+    kit.text(Face::Note, &quality, x, bar.y - note, Ink::Tan);
+    let line = button.y - note - S1;
+    let (words, ink) = match &next.locked {
+        Some(why) => (why, Ink::Danger),
+        None => (&next.words, Ink::Tan),
+    };
+    let lack = next.lack.as_ref().filter(|_| next.locked.is_some());
+    kit.need_line(lack, words, (Face::Note, ink), (x, line), right - x);
+    let top = gives.y + tall + S1;
+    paint_needs(
+        &mut kit,
+        &next.needs,
+        Rect::new(x, top, right - x, line - S1 - top),
+    );
     // The courses laid, and the one being laid after them.
     let tone = if next.progress.is_some() {
         Tone::Work
@@ -392,6 +393,77 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
         let far = u32::try_from(far * 10_000 / all).unwrap_or(0);
         if let Some(tip) = tip(bar, far, 10_000) {
             live::embers(skin, tip, look, buf);
+        }
+    }
+}
+
+/// `n` parted by `by`, rounded up.
+const fn up(n: i32, by: i32) -> i32 {
+    (n + by - 1) / by
+}
+
+/// The columns and rows of `count` things in `w` by `h`: as few columns as leave
+/// each its height ([`NEED`]).
+fn grid(count: usize, (w, h): (i32, i32)) -> (i32, i32) {
+    let count = i32::try_from(count).unwrap_or(1).max(1);
+    let most = (w / NEED.1).clamp(1, count);
+    let room = (h / NEED.0).max(1);
+    // Wide, two side by side are easier to read than one under the other.
+    let least = if w >= 3 * NEED.1 { 2.min(count) } else { 1 };
+    let cols = up(count, room).clamp(least, most.max(least));
+    (cols, up(count, cols))
+}
+
+/// What the rest takes over `r` ([`grid`]).
+fn paint_needs(kit: &mut Kit<'_>, needs: &[NeedView], r: PxRect) {
+    let (cols, rows) = grid(needs.len(), (r.w, r.h));
+    let (wide, tall) = (r.w / cols, (r.h / rows).min(SMALL));
+    let tray = (tall - 2).min(36) / 2 * 2;
+    for (n, need) in (0..).zip(needs) {
+        let at = Rect::new(r.x + n % cols * wide, r.y + n / cols * tall, wide, tall);
+        kit.need(need, tray, at, On::Leather);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use rules::content::kinds::action::Input;
+
+    /// What a station's materials have beside its fire, and a project's over
+    /// the whole width.
+    const ROOM: [(i32, i32); 2] = [(280, 104), (616, 122)];
+
+    #[test]
+    fn every_material_of_every_project_has_room_for_its_name() {
+        let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+        for (_, def) in data.own.projects.iter() {
+            let all = def.parts.iter().flat_map(|part| &part.inputs);
+            let kinds: BTreeSet<_> = all
+                .map(|input| match input {
+                    Input::Item { item, .. } => (0, item.0),
+                    Input::Tag { tag, .. } => (1, tag.0),
+                })
+                .collect();
+            let burns =
+                |s: &rules::content::kinds::project::StationDef| s.heat.0 > 0 || s.rooms > 0;
+            let (w, h) = ROOM[usize::from(!def.station.as_ref().is_some_and(burns))];
+            let (cols, rows) = grid(kinds.len(), (w, h));
+            let each = (w / cols, h / rows);
+            assert!(each.0 >= NEED.1 && each.1 >= NEED.0, "{}: {each:?}", def.id);
+        }
+    }
+
+    #[test]
+    fn things_go_in_few_columns_and_none_is_left_out() {
+        assert_eq!(grid(3, ROOM[0]), (1, 3));
+        assert_eq!(grid(2, ROOM[1]), (2, 1));
+        assert_eq!(grid(12, ROOM[1]), (3, 4));
+        for count in 1..40 {
+            let (cols, rows) = grid(count, ROOM[1]);
+            assert!(usize::try_from(cols * rows).is_ok_and(|n| n >= count));
         }
     }
 }

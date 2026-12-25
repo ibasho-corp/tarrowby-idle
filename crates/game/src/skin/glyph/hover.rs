@@ -86,6 +86,8 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
         widget::HEADER if matches!(found.item, 0 | COINS | MEAL | PRICE..) => {}
         // They only tell of themselves.
         widget::BUTTON if matches!(found.item, CONDITION | FOCUS) => {}
+        // Its own painter lights it, by its shape.
+        widget::YARD => {}
         // Beside the grove's open list: a click there only closes it.
         widget::GROVE if found.item == crate::pages::grove::item::CLOSE => {}
         widget::MODAL if matches!(found.item, hit::BOX | hit::OUTSIDE) => {}

@@ -160,6 +160,51 @@ fn a_fuel_is_picked_and_put_out() {
     assert!(fire.burning.is_some(), "the piece alight burns down first");
 }
 
+/// However many fuels are held, each can be reached and picked, and the one
+/// picked is in sight.
+#[test]
+fn every_fuel_held_can_be_picked() {
+    let mut h = home();
+    let held: Vec<_> = {
+        let sim = sim(&mut h);
+        let content = sim.content.clone();
+        let all = content.items.iter().map(|(id, _)| id);
+        let fuels: Vec<_> = all
+            .filter(|&id| rules::fires::fuel(&content, id).is_some())
+            .collect();
+        for &fuel in &fuels {
+            sim.world.grant(&content, fuel, 5, Ql(20 * Ql::SCALE));
+        }
+        fuels
+    };
+    pick(&mut h, "forge");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..held.len() {
+        let fire = there(detail(&h).fire);
+        assert!(fire.fuels.len() + usize::from(fire.more.is_some()) <= 8);
+        seen.extend(fire.fuels.iter().filter_map(|f| f.item));
+        if fire.more.is_none() {
+            break;
+        }
+        press(&mut h, item::MORE);
+    }
+    assert_eq!(seen.len(), held.len(), "some fuel is never offered");
+    // The coolest, on the last of them, is lit where the page is opened anew.
+    let last = there(there(detail(&h).fire).fuels.last().cloned());
+    let n = there(detail(&h).fire).fuels.len() - 1;
+    press(&mut h, item::FUEL + nth(n));
+    let fire = there(detail(&h).fire);
+    let lit = |f: &game::pages::homestead::FuelView| f.lit && f.item == last.item;
+    assert!(
+        fire.fuels.iter().any(lit),
+        "what was clicked is out of sight"
+    );
+    pick(&mut h, "campfire");
+    pick(&mut h, "forge");
+    let fire = there(detail(&h).fire);
+    assert!(fire.fuels.iter().any(|f| f.lit && f.item == last.item));
+}
+
 #[test]
 fn building_goes_back_to_the_work_before() {
     let mut h = home();

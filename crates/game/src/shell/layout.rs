@@ -42,6 +42,9 @@ pub enum Head {
     /// The same, half as tall: a page of tables or slots, which needs the
     /// room.
     Plain,
+    /// The homestead's yard, which is much of the page: everything built stands
+    /// in it.
+    Yard,
 }
 
 impl Head {
@@ -65,6 +68,7 @@ impl Head {
             | PageView::Grove(_)
             | PageView::Kitchen(_)
             | PageView::Roads(_) => Head::Scene,
+            PageView::Homestead(_) => Head::Yard,
             PageView::Closed(view) if !view.plain => Head::Scene,
             PageView::Closed(_)
             | PageView::Sheet(_)
@@ -73,17 +77,18 @@ impl Head {
             | PageView::Gear(_)
             | PageView::Log(_)
             | PageView::Settings(_)
-            | PageView::Homestead(_)
             | PageView::Almanac(_)
             | PageView::Collection(_) => Head::Plain,
         }
     }
 
-    /// Its rows: a scene's are 128 pixels of picture and its rail.
+    /// Its rows: a scene's are 128 pixels of picture and its rail, the yard's
+    /// 224.
     pub const fn rows(self) -> i32 {
         match self {
             Head::Scene => 9,
             Head::Plain => 5,
+            Head::Yard => 15,
         }
     }
 }

@@ -51,6 +51,7 @@ pub mod upgrade;
 pub mod veins;
 pub mod wear_facts;
 pub mod workbench;
+pub mod yard;
 
 use std::collections::BTreeSet;
 

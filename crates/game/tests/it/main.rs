@@ -39,6 +39,7 @@ mod sound;
 mod upgrade;
 mod veins;
 mod wood;
+mod yard;
 
 use std::path::Path;
 

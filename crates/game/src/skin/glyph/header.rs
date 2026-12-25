@@ -12,6 +12,7 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use crate::pages::yard::YardView;
 use crate::shell::layout::{Head, Region};
 use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, target, widget};
@@ -20,6 +21,8 @@ use crate::view::{HeaderView, Level};
 
 /// The rail's height.
 const RAIL: i32 = 16;
+/// A low head's picture.
+const PLAIN: i32 = 64;
 /// The strip's bar.
 const WORK_W: i32 = 200;
 /// What the coins and the bank's slots keep free, so nothing beside them
@@ -238,11 +241,11 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
     }
 }
 
-/// Paints the head of the page of `view` in `region`: its scene and the
-/// rail under it, or the bench; the lamp; its name and skill.
+/// Paints the head of the page of `view` in `region`: its scene, or the
+/// homestead's `yard`, and the rail under it; the lamp; its name and skill.
 pub fn head(
     skin: &dyn Skin,
-    view: &HeaderView,
+    (view, yard): (&HeaderView, Option<&YardView>),
     kind: Head,
     region: &Region,
     look: &Look,
@@ -252,25 +255,32 @@ pub fn head(
     if r.is_empty() {
         return;
     }
-    let mut kit = Kit::new(skin, look, buf);
     let lit = view.active.is_some();
     let place = Rect::new(r.x, r.y, r.w, r.h - RAIL);
-    kit.scene(&view.scene, place);
+    match yard {
+        Some(yard) => {
+            super::yard::paint(skin, yard, place, look, buf);
+        }
+        None => Kit::new(skin, look, buf).scene(&view.scene, place),
+    }
+    let mut kit = Kit::new(skin, look, buf);
     // The lamp hangs at the top of a scene, and over a bench's edge.
     let top = match kind {
         Head::Scene => place.y + S2,
-        Head::Plain => place.y - S4,
+        Head::Plain | Head::Yard => place.y - S4,
     };
     // Its light stays in the head: the page under it has its own.
     kit.lamp(r.x + LAMP_X, top, lit, place);
     kit.rail(r.x, r.y + r.h - RAIL, r.w);
-    if let Some(pet) = &view.pet {
+    // In the yard it walks about.
+    if let Some(pet) = view.pet.as_ref().filter(|_| yard.is_none()) {
         super::pet::beside(&mut kit, pet, &view.page, place, look.now());
     }
     let x = r.x + NAME_X;
     let line = kit.line_height(Face::Display);
     let Some(skill) = view.skill.as_ref().filter(|_| kind == Head::Scene) else {
-        let y = place.y + (place.h - line) / 2;
+        // Over the yard it is in the sky.
+        let y = place.y + (place.h.min(PLAIN) - line) / 2;
         kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
         return;
     };

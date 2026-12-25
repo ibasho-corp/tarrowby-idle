@@ -701,6 +701,11 @@ impl<'a> Kit<'a> {
         self.buf.add_sprite(sprite);
     }
 
+    /// The pets' pictures, if there are any.
+    pub fn pets(&self) -> Option<&'a super::pets::PetArt> {
+        self.skin.art().map(super::Art::pets)
+    }
+
     /// How the pet of skill `id` holds itself at `now`.
     pub fn pose_of(&self, id: &str, now: u64, awake: bool) -> Pose {
         let art = self.skin.art();

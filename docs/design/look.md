@@ -145,7 +145,7 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
 Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
 the trader's cart; the storeroom (bank and pantry), the parlour (character), the tool
 wall, the rack of arms, the writing desk (log), the lamp bench (settings);
-and the homestead for every page still to come.
+and the homestead for every page still to come. The Homestead page has its yard instead.
 
 ## The skill pages
 
@@ -176,6 +176,14 @@ and the homestead for every page still to come.
   two ruts, speckled gravel, set stones. Light falls where one is being laid,
   and the work goes on in a small window at the corner. A place that waits for
   a level is gray, under a lock.
+- **The yard** (0625): the head of the Homestead page, the whole width and 224
+  pixels tall: the valley at dusk, the lake at the left with the boats on it, the
+  house with its front open and its lamp lit, the stations before it on worn earth,
+  the shed, the store, the fields and the pens behind. Everything stands on its
+  own foot with a shadow under it, lit from the left where the sun went down, with a
+  dark line round it so it reads on the grass; what is nearer is painted later.
+  A better grade is another material, and larger: clay, field stone, brick, pale
+  firebrick with copper. Fires are the only things that throw light.
 - **Discover**: trays on the leather, the six slots and the dish on vellum. The
   dish's tray is dark with nothing in, and burns once the ingredients make
   something new. Lit round a tray means "click this next".

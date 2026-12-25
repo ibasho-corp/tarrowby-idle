@@ -199,7 +199,7 @@ fn differ(a: &Image, b: &Image) -> (usize, u8) {
 /// frame on average ([`UPLOADED`], twice that in a fight, whose focus, blows and
 /// loot change where the page else stands still). Each is about a tenth over what
 /// it was when the ground was made.
-const PAGES: [(&str, &str, u32, u32, u64); 9] = [
+const PAGES: [(&str, &str, u32, u32, u64); 10] = [
     ("woodcutting, at work", "click_card_0", 120, 270, UPLOADED),
     (
         "bank, full",
@@ -255,6 +255,13 @@ const PAGES: [(&str, &str, u32, u32, u64); 9] = [
         "cheat_farm,cheat_winter,click_card_0__sidebar_farming__slot_0__button_0",
         90,
         245,
+        UPLOADED,
+    ),
+    (
+        "homestead, all built and lit",
+        "cheat_skill_50,cheat_homestead_all,cheat_homestead_lit,cheat_pets_some,click_card_0__sidebar_homestead",
+        128,
+        280,
         UPLOADED,
     ),
 ];
