@@ -115,3 +115,39 @@ Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
 
 Clay ware is a trade that upgrades: it is pared, smoothed and fired again
 ([`quality.md`](quality.md) §5).
+
+## 6. The yard
+
+**A thing that is built is seen.** The head of the Homestead page is the yard,
+and whatever is built stands there.
+
+- **What stands**: the house; every station in the look of its grade; the shed,
+  the stores and the boats; the best thing of each spot at home, in the house or
+  before it, and the bed; every chest that counts, eight at most; the plots with what
+  grows on them; the pens, one more with each that is laid out, with some of their
+  animals; the pets that came and the beast that goes along.
+- **An animal** has the picture of its kind, coat, sex and age.
+- **A new yard** has the house and the stations given at the start. What isn't
+  begun has no mark in it: its place is plain ground, and the list on the left
+  says what can be built.
+- **While it is built** it has a scaffold, and its courses rise from the ground.
+  Where a plainer grade stands, that one stays inside the scaffold.
+- **Once it is built** it drops into place in a puff of dust. Built while the
+  player looked elsewhere, it does so when the page is opened; built while the
+  player was away, once the report is closed. A grade built again for quality does
+  it too.
+- **Fire**: coals glow once a fuel is picked, and it burns with smoke while the
+  fire is lit. The kiln burns and the charcoal yard smokes while something is in
+  them, the tanning pits hold hides and the jars are full.
+- **The seasons** change the land, the trees and the roof.
+- **The pointer** on a thing lights it and says its name and one line. A click on
+  a station or a project picks its tray. A click on a plot or a pen opens its
+  page, on a thing at home the page it is made on, on a pet the pets.
+
+The rule for new content: a project, a home thing, a plot or a pen that is added
+needs its picture in the yard. The test
+`everything_that_can_be_built_stands_in_the_yard` goes over all of the content and
+names each that has none. `one_more_of_a_kind_changes_the_yard` builds every pen and
+every chest in turn: the second of a kind has to show as well as the first. A thing left out on purpose goes on that test's list
+with the reason. `everything_in_a_full_yard_can_be_pointed_at` fails when one
+thing stands wholly behind others.

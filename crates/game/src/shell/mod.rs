@@ -57,7 +57,7 @@ use crate::fmt::Fmt;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench,
+    self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench, yard,
 };
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
@@ -119,6 +119,7 @@ impl Shell {
         ui.news = news::News::read(session.opened(), &session.sim);
         ui.bank.seen = Some(bank::holdings(&session.sim, false));
         ui.pantry.seen = Some(bank::holdings(&session.sim, true));
+        yard::settle(&session.sim, &mut ui.homestead.yard, false);
         Shell {
             session,
             ui,
@@ -352,6 +353,12 @@ impl Shell {
             }
         }
         upgrade::settle(sim, ui);
+        // What was built comes up where the player sees it: not under a report of
+        // the time away, nor while that is worked through.
+        let covered = ui.modal.is_some() || sim.world.away.is_some();
+        if ui.page == intent::PageRef::Homestead && !covered {
+            yard::settle(sim, &mut ui.homestead.yard, true);
+        }
         let page = intent::page_view(&ui.page, &text, sim, ui);
         let layout = Self::layout(ctx, Head::of(&page));
         let shut = sidebar::shut(sim, &ui.folded, &ui.unfolded);
@@ -377,10 +384,13 @@ impl Shell {
             // Brought in sight, once.
             *seen = true;
             let row = crate::skin::glyph::scroll::row_of(&page, at, &layout);
-            scroll = ScrollView {
-                first: scroll.to_show(row),
-                ..scroll
-            };
+            scroll.first = scroll.to_show(row);
+        }
+        if let PageView::Homestead(page) = &page
+            && std::mem::take(&mut ui.homestead.reveal)
+            && let Some(row) = page.trays.iter().position(|t| t.selected)
+        {
+            scroll.first = scroll.to_show(row);
         }
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
@@ -941,8 +951,11 @@ impl Shell {
         let clicking =
             !self.script.is_empty() || ctx.debug_view.on().any(|id| id.starts_with(cheats::CLICK));
         // A great beast comes once the fighter is ready, luck to the work before
-        // time passes.
-        on.sort_by_key(|id| (id == cheats::AWAY_1H, id.starts_with(cheats::BEAST)));
+        // time passes, a fire where there is fuel and the level for it.
+        on.sort_by_key(|id| {
+            let lit = id == cheats::HOMESTEAD_LIT;
+            (id == cheats::AWAY_1H, id.starts_with(cheats::BEAST) || lit)
+        });
         for id in on {
             // Time passes once the clicks asked for with it are played.
             if cheats::waits(&id) && clicking {

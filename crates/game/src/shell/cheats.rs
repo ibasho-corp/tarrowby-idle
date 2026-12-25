@@ -16,11 +16,13 @@ use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
 use rules::hunt::uniques::BeastEvent;
-use rules::ids::Table;
+use rules::ids::{ItemId, Table};
+use rules::projects::ProjectCmd;
 use rules::state::{ImproveStep, Rarity, Until};
-use rules::units::{Pts, Ql};
+use rules::units::{Mult, Pts, Ql};
 use rules::{Command, Sim};
 
+use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, WidgetKey};
 use shuyi::ui::input::PointerInput;
@@ -231,9 +233,20 @@ pub const TREASURE: &str = "cheat_treasure";
 /// half a stone forge, and plenty of all that stations take, burn and fire.
 // check-text: not player text, a debug channel's id
 pub const HOMESTEAD: &str = "cheat_homestead";
+/// The levels that open the homestead, and no more.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_NEW: &str = "cheat_homestead_new";
 /// The last grade of every station.
 // check-text: not player text, a debug channel's id
 pub const HOMESTEAD_TOP: &str = "cheat_homestead_top";
+/// The same with every project built, all that helps at home, a farm, a ranch
+/// and pets.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_ALL: &str = "cheat_homestead_all";
+/// Fires picked for every hearth and loads in every other station, and work
+/// begun at the first.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_LIT: &str = "cheat_homestead_lit";
 /// No slot free in the bank.
 // check-text: not player text, a debug channel's id
 pub const FULL_BANK: &str = "cheat_no_room";
@@ -290,7 +303,7 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 56] = [
+pub const ALL: [&str; 59] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -343,6 +356,9 @@ pub const ALL: [&str; 56] = [
     INGREDIENTS,
     HOMESTEAD,
     HOMESTEAD_TOP,
+    HOMESTEAD_NEW,
+    HOMESTEAD_ALL,
+    HOMESTEAD_LIT,
     FULL_BANK,
     // After the levels that open the places.
     CAMP,
@@ -459,7 +475,7 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 22] = [
+const WIDGETS: [(&str, WidgetKey); 23] = [
     ("ranch", widget::RANCH),
     ("pet", widget::PET),
     ("find", widget::FIND),
@@ -479,6 +495,7 @@ const WIDGETS: [(&str, WidgetKey); 22] = [
     ("scroll", widget::SCROLL),
     ("road", widget::ROAD),
     ("home", widget::HOMESTEAD),
+    ("yard", widget::YARD),
     ("cloth", widget::CLOTH),
     ("need", widget::NEED),
     ("guide", widget::GUIDE),
@@ -1453,6 +1470,104 @@ fn homestead(sim: &mut Sim, top: bool) {
     }
 }
 
+/// What [`HOMESTEAD_ALL`] does.
+fn homestead_all(sim: &mut Sim) {
+    ranch(sim, RANCH_FULL);
+    homestead(sim, true);
+    let content = Arc::clone(&sim.content);
+    let world = &mut sim.world;
+    world.bank.slots = world.bank.slots.max(2_000);
+    let good = Ql(60 * Ql::SCALE);
+    for (id, def) in content.projects.iter() {
+        if def.station.is_none() && !def.parts.is_empty() {
+            world.projects.built.insert(id, good);
+        }
+    }
+    let bed = content.tags.get(crate::pages::yard::BED);
+    for (id, def) in content.items.iter() {
+        let chest = def
+            .home
+            .as_ref()
+            .is_some_and(|h| h.spot == rules::home::CHEST);
+        if def.home.is_some() || bed.is_some_and(|bed| def.tags.contains(&bed)) {
+            // As many chests as count.
+            let count = if chest { rules::home::CHESTS } else { 1 };
+            for _ in 0..count {
+                world.grant(&content, id, 1, good);
+            }
+        }
+    }
+    let mut plots = rules::farm::plots(&content, world).into_owned();
+    let crops: Vec<_> = content
+        .crops
+        .iter()
+        .map(|(id, def)| (id, def.garden))
+        .collect();
+    let (now, most) = (
+        world.now,
+        [&content.tuning.farm.fields, &content.tuning.farm.beds],
+    );
+    for (garden, ground) in [false, true].into_iter().zip(most) {
+        for _ in 0..ground.more.len() {
+            let plot = rules::farm::Plot {
+                garden,
+                ..rules::farm::Plot::default()
+            };
+            plots.push(plot);
+        }
+        let own: Vec<_> = crops.iter().filter(|(_, g)| *g == garden).collect();
+        let all = plots.iter_mut().filter(|p| p.garden == garden);
+        for (n, plot) in all.enumerate().filter(|(n, _)| n % 4 != 3) {
+            let Some((crop, _)) = own.get(n % own.len().max(1)) else {
+                continue;
+            };
+            let left = if n % 3 == 1 { 0 } else { 900_000 };
+            plot.grows = Some(rules::farm::Growing {
+                crop: *crop,
+                sown: now,
+                ripe: now.plus(left),
+                off: false,
+                cared: 0,
+                ql: good,
+                picked: 0,
+                told: true,
+                step: None,
+            });
+        }
+    }
+    world.farm.plots = plots;
+}
+
+/// What [`HOMESTEAD_LIT`] does: each command that is refused is left out.
+fn homestead_lit(sim: &mut Sim) {
+    let content = Arc::clone(&sim.content);
+    let fuel = content.items.iter().filter(|(_, d)| d.fuel.is_some());
+    let fuel: Vec<ItemId> = fuel.map(|(id, _)| id).collect();
+    let mut all = Vec::new();
+    for (station, _) in content.projects.iter() {
+        if rules::fires::hearth(&content, &sim.world, station).is_some() {
+            let fuel = fuel.first().copied();
+            all.push(Command::Project(ProjectCmd::Feed { station, fuel }));
+        }
+    }
+    for (action, def) in content.actions.iter() {
+        if def.kind == ActionKind::Burn {
+            all.push(Command::Project(ProjectCmd::Load { action, units: 0 }));
+        }
+    }
+    for command in all {
+        let _ = sim.apply_to(&command, &mut rules::event::Discard);
+    }
+    // A piece burns in each, as while the character works there.
+    if let Some(item) = fuel.first().copied() {
+        let heat = rules::fires::fuel(&content, item).map_or(Mult::ZERO, |(heat, _)| heat);
+        for fire in sim.world.projects.fires.values_mut() {
+            let left = Countdown::new(200_000);
+            fire.burning = Some(rules::fires::Burning { item, heat, left });
+        }
+    }
+}
+
 /// The second grade of the first station given with one, and its pieces.
 fn grades_begun(content: &Content) -> Option<(rules::ProjectId, u32)> {
     let forge = *content.tuning.start.stations.first()?;
@@ -1511,6 +1626,24 @@ pub fn run(session: &mut Session, id: &str) {
         };
         let stacks = &mut session.sim.world.bank.stacks;
         stacks.retain(|key, _| !laid(key.item));
+        return;
+    }
+    if id == HOMESTEAD_NEW {
+        let sim = &mut session.sim;
+        // check-text: not player text, skills' ids
+        for skill in ["digging", "mining"] {
+            if let Some((skill, _)) = sim.content.skills.find(skill) {
+                sim.world.skills[usize::from(skill.0)] = Pts::points(8);
+            }
+        }
+        return;
+    }
+    if id == HOMESTEAD_ALL {
+        homestead_all(&mut session.sim);
+        return;
+    }
+    if id == HOMESTEAD_LIT {
+        homestead_lit(&mut session.sim);
         return;
     }
     if id == HOMESTEAD || id == HOMESTEAD_TOP {

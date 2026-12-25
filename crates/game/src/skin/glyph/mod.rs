@@ -47,6 +47,7 @@ pub mod upgrade;
 pub mod veins;
 pub mod work;
 pub mod workbench;
+pub mod yard;
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

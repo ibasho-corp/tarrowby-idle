@@ -413,16 +413,8 @@ impl At<'_> {
     }
 
     /// The picture of `animal`.
-    // check-text: not player text, a picture's id
     fn picture(&self, animal: &Animal) -> String {
-        let def = self.kind(animal.species);
-        let form = match (herd::is_grown(&self.sim.world, animal), animal.female) {
-            _ if def.beast.is_some() => "",
-            (false, _) => ".young",
-            (true, false) => ".male",
-            (true, true) => "",
-        };
-        format!("{}.{}{form}", def.id, animal.coat)
+        picture(self.sim, animal)
     }
 
     fn icon(&self, species: SpeciesId) -> IconRef {
@@ -731,6 +723,20 @@ fn built_of(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> Vec<NeedView> {
 fn needs_level(at: &At<'_>, skill: rules::SkillId, level: rules::Pts) -> String {
     let req = rules::content::kinds::action::Req::Skill(skill, level);
     super::refusal_text(at.sim, &rules::Refusal::Locked(req), at.text)
+}
+
+/// The picture of `animal` wherever it shows: its kind, its coat, and whether it
+/// is a male or not grown.
+// check-text: not player text, a picture's id
+pub fn picture(sim: &Sim, animal: &Animal) -> String {
+    let def = sim.content.species.get(animal.species);
+    let form = match (herd::is_grown(&sim.world, animal), animal.female) {
+        _ if def.beast.is_some() => "",
+        (false, _) => ".young",
+        (true, false) => ".male",
+        (true, true) => "",
+    };
+    format!("{}.{}{form}", def.id, animal.coat)
 }
 
 fn chip(at: &At<'_>, id: AnimalId, a: &Animal, picked: bool) -> AnimalChip {

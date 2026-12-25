@@ -45,7 +45,9 @@ impl Kit<'_> {
         let (short, held) = on.inks();
         let x = tray.x + side + S2;
         let room = r.x + r.w - S2 - x;
-        let top = r.y + (r.h - 38) / 2;
+        // In a low place its two lines stand closer.
+        let step = if r.h < 38 { 17 } else { 19 };
+        let top = r.y + (r.h - 19 - step) / 2;
         let name = self.fitted(Face::Note, &need.name, room);
         self.text(Face::Note, &name, x, top, short);
         let ink = if need.short { short } else { held };
@@ -55,7 +57,7 @@ impl Kit<'_> {
         } else {
             &need.count
         };
-        self.need_words(need, words, (Face::Note, ink), (x, top + 19), room);
+        self.need_words(need, words, (Face::Note, ink), (x, top + step), room);
         self.need_hit(need, Rect::new(r.x, r.y, r.w - S2, r.h));
     }
 

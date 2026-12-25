@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use game::pages::collection::{self, CollectionBody, PetsView, item};
+use game::pages::yard::WALKER;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::skin::pets::{Pose, face_of};
@@ -14,6 +15,7 @@ use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::skill::SkillKind;
 use rules::pets::HOUR;
 use rules::{Content, Sim, Steps};
+use shuyi::ui::frame::Hit;
 
 use crate::{H, click_hit, hit_px, in_the_world};
 
@@ -341,6 +343,19 @@ fn the_pet_covers_nothing_to_click_on_any_page() {
         click_hit(&mut h, widget::SIDEBAR, n);
         assert_eq!(view(&h).header.page, row.id);
         let hits = h.game().buffer().hits();
+        if let PageView::Homestead(page) = &view(&h).page {
+            // It walks about in the yard: whatever it walks by takes the click.
+            let own = |hit: &&Hit| (hit.widget, hit.item) == (widget::YARD, WALKER);
+            let Some(at) = hits.iter().position(|hit| own(&hit)) else {
+                assert!(!page.yard.walkers.is_empty(), "no pet in the yard");
+                continue;
+            };
+            for hit in &hits[..at] {
+                let over = hit.rect.intersect(&hits[at].rect).is_some();
+                assert!(!over, "{hit:?} is under the pet");
+            }
+            continue;
+        }
         let pet = hits
             .iter()
             .find(|hit| hit.widget == widget::PET && hit.item == item::IN_HEAD);

@@ -79,6 +79,7 @@ pub mod picture;
 pub mod place;
 pub mod roadmap;
 pub mod space;
+pub mod yard;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -479,6 +480,8 @@ pub mod widget {
     pub const ROAD: WidgetKey = WidgetKey(14);
     /// A pet: beside the work, or a tile (`pages::collection::item`).
     pub const PET: WidgetKey = WidgetKey(23);
+    /// What stands or walks in the homestead's yard (`pages::yard`).
+    pub const YARD: WidgetKey = WidgetKey(27);
     /// The homestead's buttons (`pages::homestead::item`).
     pub const HOMESTEAD: WidgetKey = WidgetKey(18);
     /// A place on the combat page's path.

@@ -17,6 +17,7 @@ use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
+use crate::pages::yard::Go;
 use crate::pages::{camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
@@ -348,18 +349,25 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
 
 /// The hint of what is `over` on the homestead.
 fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::homestead::item::{AGAIN, BUILD, CHOOSE, FUEL, ROOM};
+    use crate::pages::homestead::item::{AGAIN, BUILD, CHOOSE, FUEL, MORE, ROOM};
     if over.widget == widget::RECIPE.0 {
         return Some(text.get("hint.station"));
+    }
+    if over.widget == widget::YARD.0 {
+        return Some(match page.yard.at(over.item)?.2? {
+            Go::Pick(_) => text.get("hint.station"),
+            Go::Pet(_) => text.get("hint.pet_tile"),
+            Go::To(place) => {
+                let name = text.get(&format!("page.{}", place.page));
+                text.ctx().text_with("hint.page", &[("name", &name)])
+            }
+        });
     }
     let detail = page.detail.as_ref();
     let detail = detail.filter(|_| over.widget == widget::HOMESTEAD.0)?;
     let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
     // check-text: not player text, text keys
-    let fuels = detail.fire.as_ref().map(|fire| &fire.fuels);
-    let turns = at(FUEL).and_then(|n| fuels?.get(n)).is_some_and(|f| f.more);
     let key = match over.item {
-        _ if turns => "hint.more",
         BUILD => match &detail.next {
             Some(next) if next.progress.is_some() => "hint.stop",
             Some(next) if next.button.enabled => "hint.home_build",
@@ -367,6 +375,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
         },
         AGAIN => "hint.home_again",
         CHOOSE => "hint.home_choose",
+        MORE => "hint.home_more",
         FUEL => "hint.home_no_fire",
         ROOM.. => {
             let rooms = detail.loads.as_ref().map(|l| &l.rooms);

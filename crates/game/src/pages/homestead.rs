@@ -6,7 +6,8 @@
 //! Any content's project shows here by itself, a grade of a station under its
 //! station. A click on a tray picks it; the rest are `HOMESTEAD` hits
 //! ([`item`]). Building is an errand: the work it takes the place of goes on
-//! after it ([`Until::Due`]).
+//! after it ([`Until::Due`]). Over it all, at the page's head, is the yard, in
+//! which everything built stands ([`super::yard`]).
 
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input};
@@ -25,13 +26,14 @@ use shuyi::ui::input::PointerInput;
 use super::cards::item_of;
 use super::food::share;
 use super::need::{self, NeedView, Want};
+use super::yard::{self, YardUi, YardView};
 use super::{BarView, Place, item_name, refusal_text, running, workbench};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef, wheel};
+use crate::view::{ButtonView, IconRef};
 
 /// The items of the page's `HOMESTEAD` hits.
 pub mod item {
@@ -41,6 +43,8 @@ pub mod item {
     pub const AGAIN: u32 = 1;
     /// To the recipes that are loaded here.
     pub const CHOOSE: u32 = 2;
+    /// To the next of the fuels.
+    pub const MORE: u32 = 3;
     /// No fire; the fuels follow it.
     pub const FUEL: u32 = 10;
     /// The first room's button.
@@ -52,8 +56,22 @@ pub mod item {
 pub struct HomesteadUi {
     /// The station or project picked, by id.
     pub picked: Option<String>,
-    /// How often the next of the fuels were asked for.
-    pub turned: usize,
+    /// Whether its tray is to be brought in sight, once: it was picked in the
+    /// yard.
+    pub reveal: bool,
+    /// Which of the pages of fuels was turned to; none: the one with the fuel
+    /// picked.
+    pub fuels: Option<usize>,
+    /// What was seen of the yard.
+    pub yard: YardUi,
+}
+
+impl HomesteadUi {
+    /// Picks the station or project `id`.
+    pub fn pick(&mut self, id: &str) {
+        self.picked = Some(id.to_owned());
+        self.fuels = None;
+    }
 }
 
 /// A station or a project in the list.
@@ -95,9 +113,6 @@ pub struct FuelView {
     pub note: String,
     /// Whether it is the one picked.
     pub lit: bool,
-    /// Whether it is no fuel but the way to those that don't show.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub more: bool,
 }
 
 /// A station's fire.
@@ -113,8 +128,13 @@ pub struct FireView {
     pub lack: Option<NeedView>,
     /// What is left of the piece burning.
     pub burning: Option<BarView>,
-    /// No fire, then each fuel held (and the one picked), the hottest first.
+    /// No fire, then the fuels held (and the one picked), the hottest first: as
+    /// many as have room.
     pub fuels: Vec<FuelView>,
+    /// How many more there are, on a button to the next of them.
+    pub more: Option<String>,
+    /// Which page of them this is.
+    pub page: usize,
 }
 
 /// A room of a station.
@@ -219,6 +239,8 @@ pub struct HomesteadView {
     pub detail: Option<Box<StationView>>,
     /// What a quality is called.
     pub quality: String,
+    /// What stands in the yard, at the page's head.
+    pub yard: YardView,
 }
 
 /// The work that builds `project`, if some does.
@@ -311,7 +333,7 @@ fn grades(sim: &Sim, p: ProjectId) -> Vec<(u8, ProjectId, ActionId)> {
 /// What of `p` is built next, and the work that does: one begun; else the
 /// first grade of one that isn't there; else the best grade over the one that
 /// stands that is open, or the first that isn't; at the top the same again.
-fn next_of(sim: &Sim, p: ProjectId) -> Option<(ProjectId, ActionId)> {
+pub fn next_of(sim: &Sim, p: ProjectId) -> Option<(ProjectId, ActionId)> {
     let (content, world) = (&sim.content, &sim.world);
     let stands = projects::grade(content, world, p).map_or(0, |(_, grade)| grade);
     let all = grades(sim, p);
@@ -507,7 +529,7 @@ fn note(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> (String, Option<
 fn fire_view(
     sim: &Sim,
     p: ProjectId,
-    turned: usize,
+    ui: &HomesteadUi,
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<FireView> {
@@ -532,15 +554,21 @@ fn fire_view(
         held.push((item, heat, 0, Ql(50 * Ql::SCALE)));
     }
     held.sort_by_key(|&(item, heat, ..)| (std::cmp::Reverse(heat), item));
-    // The one picked shows, however many are hotter; the others in turn.
-    let (held, more) = if held.len() > MOST_FUELS {
-        held.sort_by_key(|&(item, ..)| Some(item) != feed);
-        let kept = usize::from(feed.is_some());
-        wheel::shown(held, kept, MOST_FUELS - 1, turned)
+    // Those that have no room are a click away: the last line turns to them.
+    let all = held.len();
+    let bare = all == 0;
+    let each = if all > MOST_FUELS {
+        MOST_FUELS - 1
     } else {
-        (held, 0)
+        MOST_FUELS
     };
-    let bare = held.is_empty();
+    // The page of the one picked is open first, and none changes its place by
+    // being picked.
+    let lit = held.iter().position(|(i, ..)| Some(*i) == feed);
+    let page = ui.fuels.unwrap_or(lit.unwrap_or(0) / each) % all.div_ceil(each).max(1);
+    // cut: a button says how many more there are, and turns to them.
+    let held: Vec<_> = held.into_iter().skip(page * each).take(each).collect();
+    let others = all - held.len();
     let none = FuelView {
         name: text.get("home.no_fire"),
         lit: feed.is_none(),
@@ -559,13 +587,7 @@ fn fire_view(
             held: fmt.count(i64::try_from(count).unwrap_or(i64::MAX)),
             note: ctx.text_with("home.fuel", &words),
             lit: feed == Some(item),
-            more: false,
         }
-    });
-    let others = (more > 0).then(|| FuelView {
-        name: ctx.text_with("home.fuels_more", &[("n", &more)]),
-        more: true,
-        ..FuelView::default()
     });
     let lit = fires::lit(content, world, p);
     let state = match (lit, feed) {
@@ -591,14 +613,16 @@ fn fire_view(
         state,
         lack: lack.map(|want| need::plain(sim, want, true, text)),
         burning: lit.map(|(b, _)| BarView::of(b.left, fmt)),
-        fuels: std::iter::once(none).chain(fuels).chain(others).collect(),
+        fuels: std::iter::once(none).chain(fuels).collect(),
+        more: (others > 0).then(|| ctx.text_with("home.more_fuels", &[("n", &others)])),
+        page,
     })
 }
 
 /// The tag of what a fire burns.
 // check-text: not player text, a tag
 const FUEL: &str = "fuel";
-/// The most fuels a fire offers at once.
+/// The most fuels a fire shows at once: eight lines with the one for none.
 const MOST_FUELS: usize = 7;
 
 /// The first work loaded in `p` that is open, else the first of all: where
@@ -834,13 +858,15 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
                 gives(def, ql.copied().unwrap_or(given), text, fmt)
             }),
             stands: grade.is_some(),
-            fire: fire_view(sim, p, ui.homestead.turned, text, fmt),
+            fire: fire_view(sim, p, &ui.homestead, text, fmt),
             loads: loads_view(sim, p, text, fmt),
             next: next_view(sim, p, text, fmt),
         }
     });
+    let trays: Vec<TrayRow> = trays.collect();
     HomesteadView {
-        trays: trays.collect(),
+        yard: yard::build(sim, ui, &trays, text, fmt),
+        trays,
         detail: detail.map(Box::new),
         quality: text.get("pages.label_quality"),
     }
@@ -849,8 +875,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
 /// What the pointer asks of the page this frame.
 pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(row) = item_of(pointer.clicked, widget::RECIPE).and_then(|n| view.trays.get(n)) {
-        ui.homestead.picked = Some(row.id.clone());
+        ui.homestead.pick(&row.id);
         return Vec::new();
+    }
+    if pointer.clicked.is_some_and(|h| h.widget == widget::YARD) {
+        return yard::input(&view.yard, ui, pointer);
     }
     let hit = pointer.clicked.filter(|h| h.widget == widget::HOMESTEAD);
     let (Some(hit), Some(d)) = (hit, &view.detail) else {
@@ -878,10 +907,6 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
     }
     if let Some(n) = at(item::FUEL) {
         let fuel = d.fire.as_ref().and_then(|fire| fire.fuels.get(n));
-        if fuel.is_some_and(|fuel| fuel.more) {
-            ui.homestead.turned = ui.homestead.turned.wrapping_add(1);
-            return Vec::new();
-        }
         return fuel.map_or_default(|fuel| {
             run(ProjectCmd::Feed {
                 station,
@@ -905,6 +930,10 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
                 on: !loads.again.lit,
             })
         }),
+        item::MORE => {
+            ui.homestead.fuels = d.fire.as_ref().map(|fire| fire.page + 1);
+            Vec::new()
+        }
         item::CHOOSE => {
             let choose = d.loads.as_ref().and_then(|loads| loads.choose.as_ref());
             choose

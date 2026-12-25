@@ -240,7 +240,7 @@ and in look.
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Collection** | a tab of pets (a tile each, those to come in shadow) and one of rare finds; the one picked told of on vellum. In the sidebar after the first hour of work, a pet or a find ([`pets.md`](pets.md) §4) |
-| **Homestead** | every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, its fire or its loads, and its next grade: what the rest takes, how far it is, Build. In the sidebar once there is something to build or to load. Later the notice board of contracts |
+| **Homestead** | the yard over the whole width at the top: everything built stands in it ([`stations.md`](stations.md) §6); under it every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, and side by side its fire or its loads and its next grade: what the rest takes, how far it is, Build. A click in the yard picks the tray. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
 | **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |

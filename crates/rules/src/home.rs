@@ -12,6 +12,7 @@
 //! A thing that adds slots can be sold: the bank keeps all it has then and
 //! takes nothing new until there is room.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::content::Content;
@@ -88,10 +89,31 @@ pub fn holds(content: &Content, bank: &Bank) -> u16 {
     }
     let of = |(spot, mut all): (&str, Vec<u16>)| {
         all.sort_unstable_by(|a, b| b.cmp(a));
-        let count = if spot == CHEST { CHESTS } else { 1 };
         all.iter()
-            .take(count)
+            .take(counts(spot))
             .fold(0u16, |a, n| a.saturating_add(*n))
     };
     spots.into_iter().map(of).fold(0, u16::saturating_add)
+}
+
+/// How many things of `spot` count at once.
+fn counts(spot: &str) -> usize {
+    if spot == CHEST { CHESTS } else { 1 }
+}
+
+/// The things that stand in each spot, as many as count there: the one that
+/// gives or holds most first, then the best quality, then the oldest.
+#[must_use]
+pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<InstanceId>> {
+    let mut spots: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for (id, def, ql) in owned(content, bank) {
+        let rank = Reverse((worth(def, ql), def.holds, ql));
+        spots.entry(&def.spot).or_default().push((rank, id));
+    }
+    let of = |(spot, mut all): (&'a str, Vec<_>)| {
+        all.sort_unstable();
+        let first = all.into_iter().take(counts(spot));
+        (spot, first.map(|(_, id)| id).collect())
+    };
+    spots.into_iter().map(of).collect()
 }
