@@ -138,8 +138,10 @@ pub enum Intent {
     See(Holding),
     /// Show an action's recipe with one of a rare thing chosen for it.
     UseIn(ActionId, Holding),
-    /// Put the guide away for this world.
+    /// Put the guide away for this world, by its close mark.
     PutGuideAway,
+    /// Show the guide again, or put it away, by its switch.
+    ShowGuide(bool),
     /// Show a tab of the page.
     Tab(u8),
     /// Pick a row or item of the page.

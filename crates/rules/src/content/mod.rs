@@ -12,6 +12,7 @@
 pub mod cx;
 pub mod expand;
 pub mod fixtures;
+pub mod givers;
 pub mod kinds;
 pub mod load;
 pub mod pack;
@@ -153,6 +154,8 @@ pub struct Content {
     pub actions_of_skill: BTreeMap<SkillId, Vec<ActionId>>,
     /// Each tag's items.
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
+    /// What gives each item ([`givers`]).
+    pub givers: givers::Givers,
     /// The road each action lays, and which of its grades.
     roads_of: BTreeMap<ActionId, (RoadId, usize)>,
     /// Each skill's children in the tree.
@@ -291,6 +294,7 @@ impl Content {
                 self.children.entry(parent).or_default().push(id);
             }
         }
+        self.givers = givers::of(self);
         self.pantry = pantry::of(self);
         self.kitchen = crate::kitchen::Book::of(self);
     }

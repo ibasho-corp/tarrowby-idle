@@ -68,11 +68,17 @@ fn column(kit: &mut Kit<'_>, kind: &KindView, n: u32, r: PxRect, look: &Look) {
     let tray = Rect::new(x, r.y + 38, TRAY, TRAY);
     match &kind.icon {
         Some(icon) => kit.item(&icon.id, false, tray, Rim::Common),
+        // None at all, as anything lacking; else none is picked.
+        None if kind.need.short => kit.need_tray(&kind.need, tray),
         None => kit.tray(tray, Rim::Empty),
     }
     let left = tray.x + TRAY + GAP;
-    let title = kit.fitted(Face::Body, &kind.title, right - left);
-    kit.text(Face::Body, &title, left, r.y + 36, Ink::Script);
+    let ink = (Face::Body, Ink::Script);
+    let end = kit.need_words(&kind.need, &kind.title, ink, (left, r.y + 36), right - left);
+    kit.need_hit(
+        &kind.need,
+        Rect::new(tray.x, tray.y - 2, end - tray.x + S1, TRAY + 2),
+    );
     if let Some((ql, band)) = &kind.ql {
         kit.quality_in(Face::Note, *band, ql, (left - 2, r.y + 57), Ink::Script);
     }

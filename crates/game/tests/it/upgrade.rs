@@ -192,10 +192,13 @@ fn a_new_player_sees_what_an_upgrade_needs_and_where_to_get_it() {
     skilled(&mut h, 8);
     h.steps(1);
     assert_eq!(detail(&h).foot.first, "Needs any fat or oil");
-    click_hit(&mut h, widget::BUTTON, item::STEP + 4);
+    let step = |h: &H, n: usize| detail(h).steps[n].need.hit;
+    let on = step(&h, 4);
+    click_hit(&mut h, widget::NEED, on);
     assert_eq!(shell(&h).view().header.page, "mining");
     on_smithing(&mut h, "Hatchet");
-    click_hit(&mut h, widget::BUTTON, item::STEP + 2);
+    let on = step(&h, 2);
+    click_hit(&mut h, widget::NEED, on);
     assert_eq!(shell(&h).view().header.page, "shop");
 }
 
@@ -342,14 +345,18 @@ fn a_pass_under_way_asks_only_for_what_its_steps_still_take() {
     at(&mut h, 3);
     let d = detail(&h);
     assert!(d.foot.button.enabled, "quenched already: {:?}", d.foot);
-    assert!(d.steps.iter().all(|s| !s.missing && s.source.is_none()));
+    assert!(
+        d.steps
+            .iter()
+            .all(|s| !s.missing && s.need.source.is_some())
+    );
     // From the start, the one log is for the first of two fires.
     give(&mut h, "animal_fat", 9);
     at(&mut h, 0);
     let d = detail(&h);
     let lacks: Vec<_> = d.steps.iter().map(|s| s.missing).collect();
     assert_eq!(lacks, [false, false, false, true, false]);
-    assert!(d.steps[3].source.is_some() && !d.foot.button.enabled);
+    assert!(d.steps[3].need.source.is_some() && !d.foot.button.enabled);
     assert_eq!(d.foot.first, "Needs 2 fuel");
 }
 
@@ -364,7 +371,7 @@ fn a_cook_is_sent_to_the_shop_for_fat_not_to_a_recipe_that_takes_it() {
     // The menu shows the pages that opened.
     h.wait(0.1);
     on_smithing(&mut h, "Hatchet");
-    let source = detail(&h).steps[2].source.clone().unwrap();
+    let source = detail(&h).steps[2].need.source.clone().unwrap();
     assert_eq!(source.page, "shop");
 }
 
@@ -649,8 +656,9 @@ fn a_worn_tool_with_no_lump_leads_to_one_or_is_upgraded_as_it_is() {
     let d = detail(&h);
     assert_eq!(d.foot.first, "Needs any lump");
     assert!(!d.foot.button.enabled && d.foot.warns[0]);
-    assert_eq!(d.foot.source.map(|s| s.page).as_deref(), Some("smithing"));
-    click_hit(&mut h, widget::BUTTON, item::SOURCE);
+    let lack = there(d.foot.lack);
+    assert_eq!(there(lack.source).page, "smithing");
+    click_hit(&mut h, widget::NEED, lack.hit);
     let PageView::Workbench(bench) = &shell(&h).view().page else {
         panic!("not where lumps are smelted");
     };
@@ -661,17 +669,14 @@ fn a_worn_tool_with_no_lump_leads_to_one_or_is_upgraded_as_it_is() {
     on_smithing(&mut h, "Hatchet");
     let d = detail(&h);
     assert!(
-        d.foot.button.enabled && d.foot.source.is_none(),
+        d.foot.button.enabled && d.foot.lack.is_none(),
         "{:?}",
         d.foot
     );
     assert!(d.pass.starts_with("Quality goes up after"), "{}", d.pass);
     click_hit(&mut h, widget::BUTTON, item::AIM + 4);
     let d = detail(&h);
-    assert!(
-        !d.foot.button.enabled && d.foot.source.is_some(),
-        "its best"
-    );
+    assert!(!d.foot.button.enabled && d.foot.lack.is_some(), "its best");
 }
 
 #[test]
@@ -737,7 +742,10 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     click_hit(&mut h, widget::GUIDE, guide::item::GO);
     // What lacks lights up first, then Start.
     let lit = |h: &H| note(h).unwrap().target.map(|t| (t.widget, t.item));
-    assert_eq!(lit(&h), Some((widget::BUTTON.0, item::STEP + 2)));
+    assert_eq!(
+        lit(&h),
+        Some((widget::NEED.0, detail(&h).steps[2].need.hit))
+    );
     stocked(&mut h);
     h.steps(1);
     assert_eq!(lit(&h), Some((widget::BUTTON.0, 0)));

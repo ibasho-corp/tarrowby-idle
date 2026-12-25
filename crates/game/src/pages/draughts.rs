@@ -3,17 +3,18 @@
 //! helps, and the news of both.
 
 use rules::away::AwayReport;
-use rules::draughts::DraughtEvent;
+use rules::draughts::{DraughtCmd, DraughtEvent};
 use rules::ids::{ItemId, SkillId};
 use rules::mods::{Op, Target};
 use rules::rarity::pass;
-use rules::state::Rarity;
+use rules::state::{Rarity, StackKey};
 use rules::units::Pts;
-use rules::{Content, Event, Holding, Sim};
+use rules::{Command, Content, Event, Holding, Sim};
 use serde::Serialize;
 
 use super::item_in_line;
 use crate::fmt::Fmt;
+use crate::shell::asks;
 use crate::text::Text;
 
 /// What is asked before something that can't be undone.
@@ -54,7 +55,9 @@ pub fn sure(
     let content = &sim.content;
     let ctx = text.ctx();
     if content.items.get(item).draught.is_some() {
-        let now = sim.world.buffs.draught.filter(|d| d.item != item)?;
+        let drink = DraughtCmd::Drink(StackKey::common(item));
+        asks::loss(sim, &Command::Draught(drink))?;
+        let now = sim.world.buffs.draught?;
         let left = fmt.duration_steps(now.left.remaining().into());
         let name = item_in_line(content, now.item, text);
         let words = [("item", &name as _), ("left", &left as _)];

@@ -33,7 +33,7 @@ use crate::Data;
 use crate::fmt::Fmt;
 use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, tabs, upgrade};
+use crate::pages::{Place, combat, hunt, tabs};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -54,6 +54,13 @@ pub mod item {
 /// The ticks a goal met stays on the note before the next one: a second
 /// and three quarters.
 pub const DONE_TICKS: u32 = 105;
+
+/// The ticks the note stays once it was closed, to say where it is had again:
+/// ten seconds.
+pub const GONE_TICKS: u32 = 600;
+/// The id of the note that says so.
+// check-text: not player text, an id
+pub const GONE: &str = "away";
 
 /// What a goal asks of the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -539,6 +546,8 @@ pub struct GuideUi {
     pub age: u32,
     /// The goal just met, shown a moment longer.
     pub done: Option<usize>,
+    /// The ticks left of the line that says where the guide went.
+    pub gone: u32,
 }
 
 impl GuideUi {
@@ -546,6 +555,7 @@ impl GuideUi {
     /// the next one comes in.
     pub fn tick(&mut self, sim: &Sim, ticks: u32) {
         self.age = self.age.saturating_add(ticks);
+        self.gone = self.gone.saturating_sub(ticks);
         if self.done.is_some() {
             if self.age < DONE_TICKS {
                 return;
@@ -572,6 +582,41 @@ impl GuideUi {
         self.age = 0;
     }
 
+    /// Closes the note: it says for a moment where the guide is had again, and
+    /// a second click takes that away too.
+    pub fn close(&mut self) {
+        self.gone = if self.kept.away { 0 } else { GONE_TICKS };
+        self.kept.away = true;
+        self.age = 0;
+    }
+
+    /// Shows the guide from here on, at the goal the player has reached, or
+    /// puts it away.
+    pub fn show(&mut self, on: bool) {
+        self.kept.away = !on;
+        self.gone = 0;
+        self.age = 0;
+    }
+
+    /// Whether nothing is left for it to say.
+    pub fn finished(&self) -> bool {
+        self.at.is_none() && self.done.is_none()
+    }
+
+    /// The line in the note's place once it was closed.
+    fn away_view(&self, text: &Text<'_>) -> GuideView {
+        GuideView {
+            id: GONE.to_owned(),
+            title: text.get("guide.away"),
+            how: text.get("guide.away.how"),
+            // check-text: not player text, an icon id
+            icon: IconRef::new("page.settings"),
+            age: self.age,
+            close: text.get("modal.close"),
+            ..GuideView::default()
+        }
+    }
+
     /// The page the goal shown is done on; none once it is put away.
     pub fn page(&self) -> Option<&'static str> {
         let at = self.done.or(self.at).filter(|_| !self.kept.away)?;
@@ -581,7 +626,7 @@ impl GuideUi {
     /// The note, unless it was put away or there is nothing left to say.
     pub fn view(&self, sim: &Sim, text: &Text<'_>) -> Option<GuideView> {
         if self.kept.away {
-            return None;
+            return (self.gone > 0).then(|| self.away_view(text));
         }
         let at = self.done.or(self.at)?;
         let goal = goals().nth(at)?;
@@ -728,6 +773,11 @@ fn runs(sim: &Sim, id: &str) -> bool {
 /// Goes to where the goal shown is done: its page, its tab, and its recipe
 /// picked, or while that is locked the one that raises its skill.
 pub fn go(ui: &mut UiState, sim: &Sim) {
+    if ui.guide.kept.away {
+        ui.page = PageRef::Settings;
+        ui.guide.gone = 0;
+        return;
+    }
     let Some(goal) = ui.guide.at.and_then(|at| goals().nth(at)) else {
         return;
     };
@@ -757,6 +807,16 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     }
     if place.action.is_empty() {
         return;
+    }
+    ui.aim = Some((place.action.clone(), false));
+    let area = |id: &str| {
+        let mut path = hunt::path(sim).into_iter();
+        path.position(|area| sim.content.areas.get(area).id == id)
+    };
+    if page == PageRef::Homestead {
+        ui.homestead.picked = Some(place.action.clone());
+    } else if let Some(row) = area(&place.action) {
+        ui.place = u16::try_from(row).ok();
     }
     let picked = &mut ui.bench.picked;
     picked.insert((page, place.tab), place.action.clone());
@@ -825,13 +885,10 @@ pub fn target(
         PageView::Upgrade(view) => {
             // What a step lacks first, then Start.
             let detail = view.detail.as_ref()?;
-            let lacks = detail.steps.iter().position(|s| s.source.is_some());
-            if let Some(n) = lacks {
-                let first = usize::try_from(upgrade::item::STEP).ok()?;
-                return on(widget::BUTTON, first + n);
-            }
-            if detail.foot.source.is_some() {
-                return on(widget::BUTTON, usize::try_from(upgrade::item::SOURCE).ok()?);
+            let steps = detail.steps.iter().filter(|s| s.missing).map(|s| &s.need);
+            let mut lacks = steps.chain(&detail.foot.lack);
+            if let Some(need) = lacks.find(|need| need.source.is_some()) {
+                return on(widget::NEED, usize::try_from(need.hit).ok()?);
             }
             let ready = detail.foot.button.enabled && detail.foot.progress.is_none();
             ready.then(|| on(widget::BUTTON, 0)).flatten()

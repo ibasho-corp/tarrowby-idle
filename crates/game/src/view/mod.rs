@@ -62,6 +62,9 @@ pub struct ShellView {
     pub guide: Option<GuideView>,
     /// The modal over the page, if one is open.
     pub modal: Option<ModalView>,
+    /// What the player came to the page for: it is lit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aim: Option<HoverRef>,
     /// What the pointer is over.
     pub hover: Option<HoverRef>,
     /// Whether the pointer holds it down.
@@ -147,6 +150,25 @@ impl PageView {
             PageView::Camps(view) => &view.tabs,
             _ => &[],
         }
+    }
+
+    /// The hit of the card or the offer of what has the id `id`, and its row
+    /// in the page's grid; none on a page that picks it by itself.
+    pub fn find(&self, id: &str) -> Option<(HoverRef, usize)> {
+        use crate::skin::widget;
+        let (on, at) = match self {
+            PageView::Cards(view) => (
+                widget::CARD,
+                view.cards.iter().position(|c| c.action == id)?,
+            ),
+            PageView::Shop(view) => (
+                widget::OFFER,
+                view.offers.iter().position(|o| o.item == id)?,
+            ),
+            _ => return None,
+        };
+        let item = u32::try_from(at).ok()?;
+        Some((HoverRef { widget: on.0, item }, at))
     }
 
     /// The same, to mark.

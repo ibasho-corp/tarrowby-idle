@@ -8,8 +8,8 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use crate::pages::settings::{
-    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, IMPORT, NOTCHES, OPEN_FOLDER, STILL, SettingsView,
-    VolumePart, VolumeRow, part_item,
+    CREDITS, EXPORT, FIRST_TOAST, FULLSCREEN, GUIDE, IMPORT, NOTCHES, OPEN_FOLDER, STILL,
+    SettingsView, VolumePart, VolumeRow, part_item,
 };
 use crate::shell::layout::Region;
 use crate::skin::space::{BUTTON, S1, S2, S3, S4};
@@ -19,7 +19,7 @@ use crate::view::ButtonView;
 /// Between the two columns.
 const GUTTER: i32 = 48;
 /// From a volume's top to the next's.
-const VOLUME: i32 = 40;
+const VOLUME: i32 = 36;
 /// From a switch's top to the next's, and its height.
 const SWITCH: (i32, i32) = (32, 28);
 /// A switch's mark.
@@ -73,7 +73,7 @@ fn left(kit: &mut Kit<'_>, view: &SettingsView, r: PxRect) {
     y += S3 + S4;
     y = part(kit, &view.display_title, r, y);
     let full = view.fullscreen.iter().map(|full| (full, FULLSCREEN));
-    for (it, item) in full.chain([(&view.still, STILL)]) {
+    for (it, item) in full.chain([(&view.still, STILL), (&view.guide, GUIDE)]) {
         let words = (it.label.as_str(), it.state.as_str());
         switch(kit, words, it.on, item, (r, y));
         y += SWITCH.0;

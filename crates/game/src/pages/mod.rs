@@ -34,6 +34,7 @@ pub mod homestead;
 pub mod hunt;
 pub mod kitchen;
 pub mod loads;
+pub mod need;
 pub mod picks;
 pub mod plots;
 pub mod ranch;
@@ -43,6 +44,7 @@ pub mod search;
 pub mod settings;
 pub mod sheet;
 pub mod shop;
+pub mod source;
 pub mod standing;
 pub mod treasure;
 pub mod upgrade;
@@ -54,9 +56,8 @@ use std::collections::BTreeSet;
 
 use rules::Sim;
 use rules::content::Content;
-use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
-use rules::content::kinds::shop::Give;
 use rules::content::kinds::skill::SkillKind;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
@@ -74,8 +75,11 @@ use crate::shell::intent::PageRef;
 use crate::shell::state::UiState;
 use crate::skin::ql_band;
 use crate::text::Text;
-use crate::view::sidebar;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
+
+pub use source::source;
+
+use need::{NeedView, Want};
 
 /// The kinds of action whose system hasn't landed on the skill pages.
 const LATER: [ActionKind; 1] = [ActionKind::Enchant];
@@ -180,8 +184,11 @@ pub struct PlanView {
     /// The stacks the inputs come from, with their quality.
     pub takes: Vec<StackChip>,
     /// What an attempt uses up, held or not, by the words of what it asks
-    /// for (`Any bait`).
-    pub uses: Vec<StackChip>,
+    /// for (`Any bait`), and where each is had.
+    pub uses: Vec<NeedView>,
+    /// The kind of tool it can't do without, held or not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks_tool: Option<NeedView>,
     /// What a success may find, the surest first.
     pub finds: Vec<FindView>,
     /// The tool it uses.
@@ -471,106 +478,6 @@ pub struct Place {
     pub action: String,
 }
 
-/// Where to get one of `items`: the first open action that gives one, on the
-/// first page that shows it; else the shop that sells one; else the fights whose
-/// creatures drop one, which name no action; else such an action that waits for
-/// a level, on a page the menu has.
-pub fn source(sim: &Sim, items: &[ItemId]) -> Option<Place> {
-    let content = &sim.content;
-    let work = |open: bool| {
-        let mut pages = content.pages.iter();
-        pages.find_map(|(_, page)| {
-            let shown = open || sidebar::listed(sim, page);
-            shown.then(|| work_on(sim, page, items, open)).flatten()
-        })
-    };
-    let whole = |page: &str| Place {
-        page: page.to_owned(),
-        ..Place::default()
-    };
-    let sold = || {
-        let mut offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
-        let sold = |give: &Give| matches!(give, Give::Item { item, .. } if items.contains(item));
-        offers
-            .any(|offer| sold(&offer.give))
-            .then(|| whole(PageRef::Shop.id()))
-    };
-    let dropped = || {
-        let left = |item: ItemId| {
-            let mut tables = content
-                .creatures
-                .iter()
-                .map(|(_, c)| content.loot.get(c.loot));
-            tables.any(|table| {
-                let mut rows = table.always.iter().chain(&table.entries);
-                rows.any(|row| row.item == item)
-            })
-        };
-        // What is cut from a corpse the player never had comes from a fight.
-        let cut = content.actions.iter().any(|(_, def)| {
-            let corpse = |input: &Input| matches!(input, Input::Item { item, .. } if left(*item));
-            def.kind == ActionKind::Butcher
-                && def.gives(content).any(|i| items.contains(&i))
-                && def.inputs.iter().any(corpse)
-        });
-        let dropped = cut || items.iter().any(|&item| left(item));
-        let mut pages = content.pages.iter();
-        let fights = pages.find(|(_, page)| page.layout == PageLayout::Combat)?;
-        dropped.then(|| whole(&fights.1.id))
-    };
-    let later = || work(false);
-    // What only the grove's old trees give.
-    let grown = || {
-        let mut pages = content.pages.iter();
-        let (_, page) = pages.find(|(_, p)| {
-            let own = |t: &rules::content::kinds::page::TabDef| t.layout == Some(PageLayout::Grove);
-            p.tabs.iter().any(own) && items.iter().any(|&i| grove::gives(sim, i))
-        })?;
-        let tabs = tabs(sim, page);
-        let layout = |t: Option<usize>| page.tabs.get(t?)?.layout;
-        let at = tabs
-            .iter()
-            .position(|(t, _)| layout(*t) == Some(PageLayout::Grove))?;
-        let round = rules::grove::round(content)?;
-        Some(Place {
-            page: page.id.clone(),
-            tab: u8::try_from(at).ok()?,
-            action: content.actions.get(round).id.clone(),
-        })
-    };
-    work(true)
-        .or_else(grown)
-        .or_else(|| sown(sim, items, true))
-        .or_else(sold)
-        .or_else(dropped)
-        .or_else(later)
-        .or_else(|| sown(sim, items, false))
-}
-
-/// The tab of the farm's page where one of `items` is grown: a crop the
-/// character can sow if so `open`, else any.
-fn sown(sim: &Sim, items: &[ItemId], open: bool) -> Option<Place> {
-    use rules::farm::{grown, work_of};
-    let content = &*sim.content;
-    let mut crops = content.crops.iter();
-    let (_, crop) = crops.find(|(id, c)| {
-        items.contains(&c.item) && (!open || grown(content, &sim.world, *id).is_ok())
-    })?;
-    let action = work_of(content, crop.garden)?;
-    if open && !sim.unlocked(action) {
-        return None;
-    }
-    let def = content.actions.get(action);
-    let page = content.pages.get(content.skills.get(def.skill).page?);
-    let tabs = tabs(sim, page);
-    let tab = tabs.iter().position(|(_, all)| all.contains(&action))?;
-    sidebar::listed(sim, page).then(|| Place {
-        page: page.id.clone(),
-        tab: u8::try_from(tab).unwrap_or(0),
-        action: def.id.clone(),
-    })
-}
-
 /// Where what runs is done: its page, its tab and its action, or the fights'
 /// page; none when nothing does.
 pub fn running_at(sim: &Sim) -> Option<Place> {
@@ -590,27 +497,6 @@ pub fn running_at(sim: &Sim) -> Option<Place> {
         }
     }
     Some(place)
-}
-
-/// The first action on `page` that gives one of `items`, only an `open` one
-/// if so.
-fn work_on(sim: &Sim, page: &PageDef, items: &[ItemId], open: bool) -> Option<Place> {
-    let content = &sim.content;
-    let tabs = tabs(sim, page);
-    let mut all = (0u8..)
-        .zip(&tabs)
-        .flat_map(|(n, (_, a))| a.iter().map(move |a| (n, *a)));
-    let (tab, action) = all.find(|&(_, action)| {
-        let def = content.actions.get(action);
-        // What is cut from a corpse never had comes from a fight.
-        let had = def.kind != ActionKind::Butcher || rules::butchery::met(sim, action);
-        had && def.gives(content).any(|i| items.contains(&i)) && (!open || sim.unlocked(action))
-    })?;
-    Some(Place {
-        page: page.id.clone(),
-        tab,
-        action: content.actions.get(action).id.clone(),
-    })
 }
 
 /// The level of its own skill `def` needs: what a list is ordered by,
@@ -1006,6 +892,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made,
         takes,
         uses: uses(sim, def, text, fmt),
+        asks_tool: asks_tool(sim, def, held.is_none(), text),
         finds,
         tool,
         tool_band,
@@ -1019,28 +906,23 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
 }
 
 /// What an attempt of `def` asks for and uses up.
-fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<StackChip> {
-    let content = &sim.content;
-    let chip = |item: Option<ItemId>, name: String, count: u32| StackChip {
-        icon: item.map_or_default(|i| IconRef::new(content.items.get(i).icon.clone())),
-        name,
-        count: fmt.count(i64::from(count)),
-        ql: String::new(),
+fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+    let inputs = projects::inputs(&sim.content, &sim.world, def).iter();
+    let need = |input: &Input| {
+        let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
+        let want = Want::of_input(input);
+        let short = want.held(sim, Pick::Best) < u64::from(*count);
+        let count = fmt.count(i64::from(*count));
+        need::plain(sim, want, short, text).said(count, text)
     };
-    let inputs = projects::inputs(content, &sim.world, def).iter();
-    inputs
-        .map(|input| match input {
-            Input::Item { item, count, .. } => {
-                chip(Some(*item), item_name(content, *item, text), *count)
-            }
-            Input::Tag { tag, count, .. } => {
-                let any = content.items_with_tag.get(tag);
-                let first = any.and_then(|items| plainest(content, items));
-                let name = text.get(&format!("tag.{}", content.tags.name(*tag)));
-                chip(first, name, *count)
-            }
-        })
-        .collect()
+    inputs.map(need).collect()
+}
+
+/// The tool `def` can't do without, `lacking` or not.
+fn asks_tool(sim: &Sim, def: &ActionDef, lacking: bool, text: &Text<'_>) -> Option<NeedView> {
+    let tool = def.tool.as_ref()?;
+    let must = tool.need == Need::Required;
+    must.then(|| need::plain(sim, Want::Tool(tool.kind), lacking, text))
 }
 
 /// What a full familiarity gives, by the rules' own curves.
@@ -1279,33 +1161,5 @@ mod tests {
         let worms = all.iter().filter(|f| f.name.contains("Worm")).count();
         assert_eq!(worms, 1, "{all:?}");
         assert!(all.iter().any(|f| f.name == "Flint"), "{all:?}");
-    }
-
-    #[test]
-    fn a_thing_comes_from_work_then_the_shop_then_a_fight() {
-        let page = |sim: &Sim, item: &str| {
-            let item = sim.content.items.find(item).unwrap().0;
-            source(sim, &[item]).map(|place| (place.page, place.action))
-        };
-        let place = |page: &str, action: &str| Some((page.to_owned(), action.to_owned()));
-        // The rat drops birch logs too, but felling comes first.
-        let sim = Sim::new(fixtures::tiny(), 1);
-        assert_eq!(page(&sim, "log_birch"), place("woodland", "fell_birch"));
-        assert_eq!(page(&sim, "saw"), place("shop", ""));
-        assert_eq!(page(&sim, "hatchet"), None);
-        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
-        let sim = Sim::new(ctx.game.own.clone(), 1);
-        assert_eq!(page(&sim, "raw_meat"), place("combat", ""));
-        // What is sold is no reason to wait for the level of a walk.
-        if sim.content.items.find("milk").is_none() {
-            return;
-        }
-        let mut sim = sim;
-        for item in ["milk", "wild_egg"] {
-            assert_eq!(page(&sim, item), place("shop", ""), "{item}");
-        }
-        let (foraging, _) = sim.content.skills.find("foraging").unwrap();
-        sim.world.skills[usize::from(foraging.0)] = rules::Pts::points(17);
-        assert_eq!(page(&sim, "milk").unwrap().0, "foraging");
     }
 }

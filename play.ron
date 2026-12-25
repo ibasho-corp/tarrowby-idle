@@ -162,12 +162,12 @@
             ],
         ),
         // Ticket 0214: with no tools left (one stack of logs is), the first
-        // offer is a basic one, and it is taken for nothing.
+        // offer is a basic one, and one click takes it for nothing (ticket 0617).
         (
             name: "a player with no tools takes one for nothing",
             steps: [
                 act("Confirm"), debug("cheat_sell_tools"), wait(0.2),
-                debug("click_sidebar_shop__offer_0__modal_4"), wait(0.2),
+                debug("click_sidebar_shop__offer_0"), wait(0.2),
             ],
             expect: [
                 Is("/scene/data/header/page", "shop"),
@@ -350,7 +350,7 @@
             expect: [
                 Is("/scene/data/page/Upgrade/detail/steps/2/name", "Quench"),
                 Is("/scene/data/page/Upgrade/detail/steps/2/missing", "true"),
-                Is("/scene/data/page/Upgrade/detail/steps/2/source/page", "shop"),
+                Is("/scene/data/page/Upgrade/detail/steps/2/need/source/page", "shop"),
                 Is("/scene/data/page/Upgrade/detail/foot/button/enabled", "false"),
             ],
         ),
@@ -514,7 +514,7 @@
             steps: [act("Confirm"), debug("cheat_roads,cheat_roads_none"), wait(0.1), debug("click_sidebar_roadbuilding"), wait(0.1)],
             expect: [
                 Is("/scene/data/page/Roads/detail/button/enabled", "false"),
-                Is("/scene/data/page/Roads/detail/stretch/needs/0/missing", "true"),
+                Is("/scene/data/page/Roads/detail/stretch/needs/0/short", "true"),
             ],
         ),
         (

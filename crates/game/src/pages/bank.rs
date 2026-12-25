@@ -45,6 +45,7 @@ use shuyi::ui::input::PointerInput;
 use super::draughts::{self, Sure};
 use super::search::{CLEAR_SEARCH, SearchBox};
 use crate::fmt::Fmt;
+use crate::shell::asks::{self, Loss};
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
 use crate::shell::layout::Region;
 use crate::shell::modal::ConfirmOpen;
@@ -1012,42 +1013,20 @@ fn auto_eat(sim: &Sim, item: ItemId) -> Option<bool> {
     food.then(|| sim.world.body.auto_eat.contains(&item))
 }
 
-/// The time a meal has left from which eating another asks first.
-const MUCH_LEFT: u32 = 3 * 60 * 60;
-
 /// What to ask before `h` is eaten, if it should be: a new meal takes the
 /// place of the one there is.
 fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     sim.content.items.get(h.item).food.as_ref()?;
+    let Holding::Stack(food) = h.holding else {
+        return None;
+    };
+    asks::loss(sim, &Command::Body(BodyCmd::Eat { food }))?;
     let meal = sim.world.body.meal.as_ref()?;
-    let left = meal.left.remaining();
-    // A rare one is never eaten over by a slip.
-    let rare = meal.rarity != Rarity::Common;
-    (rare || left > MUCH_LEFT).then(|| {
-        let now = &sim.content.items.get(meal.item).id;
-        let now = text.get(&format!("item.{now}"));
-        let left = fmt.duration_steps(u64::from(left));
-        let words = text.ctx();
-        words.text_with("bank.eat_question", &[("item", &now), ("left", &left)])
-    })
-}
-
-/// Whether `id` is the best tool held of its kind, the bow fights open with,
-/// or the best clothes for some work.
-fn is_best(sim: &Sim, id: rules::InstanceId) -> bool {
-    let (content, bank) = (&sim.content, &sim.world.bank);
-    let bow = rules::combat::volley::bow(content, &sim.world);
-    if bow.is_some_and(|b| b.id == id) && !sim.world.settings.no_bow {
-        return true;
-    }
-    let held = bank.instances.get(&id);
-    // Clothes for some work, on by themselves.
-    if rules::wardrobe::in_use(content, &sim.world, id) {
-        return true;
-    }
-    let tool = held.and_then(|i| content.items.get(i.item).tool.as_ref());
-    tool.and_then(|t| rules::gear::best_tool(content, bank, t.kind))
-        .is_some_and(|(best, _)| best == id)
+    let now = &sim.content.items.get(meal.item).id;
+    let now = text.get(&format!("item.{now}"));
+    let left = fmt.duration_steps(u64::from(meal.left.remaining()));
+    let words = text.ctx();
+    Some(words.text_with("bank.eat_question", &[("item", &now), ("left", &left)]))
 }
 
 /// What to ask before `h` is sold, if it should be: selling can't be
@@ -1055,16 +1034,11 @@ fn is_best(sim: &Sim, id: rules::InstanceId) -> bool {
 fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     let content = &sim.content;
     let def = content.items.get(h.item);
-    let kind = |item: ItemId| content.items.get(item).tool.as_ref().map(|t| t.kind);
-    let last = def.tool.is_some() && {
-        let same = sim.world.bank.instances.values();
-        same.filter(|i| kind(i.item) == kind(h.item)).count() <= 1
+    let sell = BankCmd::Sell {
+        what: h.holding,
+        count: 1,
     };
-    // The one work and fights use, with a worse one to fall back on.
-    let best = !last && matches!(h.holding, Holding::Instance(id) if is_best(sim, id));
-    if h.rarity == Rarity::Common && !last && !best {
-        return None;
-    }
+    let loss = asks::loss(sim, &Command::Bank(sell))?;
     let copper = [1, h.count].map(|n| h.sells(sim, n));
     let ctx = text.ctx();
     let titles = if h.count > 1 {
@@ -1079,11 +1053,11 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
         question,
         copper,
     };
-    if h.rarity == Rarity::Common {
+    if loss != Loss::Rare {
         let item = super::item_in_line(content, h.item, text);
         let ql = fmt.ql(h.ql.0);
         // check-text: not player text, text keys
-        let key = if last {
+        let key = if loss == Loss::LastTool {
             "bank.sell_last"
         } else {
             "bank.sell_best"

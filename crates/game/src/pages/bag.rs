@@ -15,6 +15,7 @@ use shuyi::core::TurnRules;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::wear_facts::does;
 use super::{BarView, item_name};
 use crate::fmt::Fmt;
@@ -82,6 +83,8 @@ pub struct KindView {
     pub button: ButtonView,
     /// What can be picked.
     pub choices: Vec<ChoiceView>,
+    /// The kind, and where one is had.
+    pub need: NeedView,
 }
 
 /// The medicine bag's body.
@@ -190,6 +193,11 @@ fn kind_view(sim: &Sim, kind: CureKind, text: &Text<'_>, fmt: &Fmt) -> KindView 
             lit: false,
         },
         choices: choices(sim, kind, pick, text, fmt),
+        need: {
+            let want = Want::Cure(kind);
+            let none = want.held(sim, rules::state::Pick::Best) == 0;
+            need::plain(sim, want, none, text)
+        },
     }
 }
 

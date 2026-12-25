@@ -42,12 +42,14 @@ use crate::pages::bank::Fact;
 use crate::pages::camps;
 use crate::pages::draughts;
 use crate::pages::hunt;
+use crate::pages::need::{self, Want};
 use crate::pages::picks::band_name;
 use crate::pages::plots;
 use crate::pages::ranch;
 use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
+use crate::pages::workbench;
 use crate::pages::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
@@ -534,6 +536,8 @@ pub struct Toast {
     pub icon: String,
     /// Ticks since it began or last grew.
     pub age: u32,
+    /// Where what it says there is no more of is had: a click goes there.
+    pub way: Option<Place>,
 }
 
 /// A floater rising.
@@ -583,8 +587,13 @@ impl Toasts {
 
     /// [`add`](Self::add) with the icon `icon` as its picture.
     pub fn add_with(&mut self, part: Part, icon: String) {
+        self.add_for(part, icon, None);
+    }
+
+    /// The same, which leads to `way`.
+    pub fn add_for(&mut self, part: Part, icon: String, way: Option<Place>) {
         self.note(&part, &icon);
-        self.show_with(part, icon);
+        self.show_with(part, icon, way);
     }
 
     /// Notes `part` in the tally and the log, with nothing shown.
@@ -596,11 +605,12 @@ impl Toasts {
     /// Shows `part` as [`add`](Self::add) does, for what the log has already.
     pub fn show(&mut self, part: Part) {
         let icon = part.icon().to_owned();
-        self.show_with(part, icon);
+        self.show_with(part, icon, None);
     }
 
-    /// [`show`](Self::show) with the icon `icon` as its picture.
-    fn show_with(&mut self, part: Part, icon: String) {
+    /// [`show`](Self::show) with the icon `icon` as its picture, leading to
+    /// `way`.
+    fn show_with(&mut self, part: Part, icon: String, way: Option<Place>) {
         if part.quiet() || self.off.contains(&part.kind()) && !part.always() {
             return;
         }
@@ -609,9 +619,15 @@ impl Toasts {
         if let Some(toast) = all.find(|t| t.age < MERGE_TICKS && t.part.same(&part)) {
             toast.part.merge(&part);
             toast.age = 0;
+            toast.way = way;
             return;
         }
-        self.waiting.push_back(Toast { part, icon, age: 0 });
+        self.waiting.push_back(Toast {
+            part,
+            icon,
+            age: 0,
+            way,
+        });
         self.fill();
         while self.waiting.len() > MAX_WAITING {
             self.waiting.pop_front();
@@ -679,6 +695,8 @@ impl Toasts {
     /// `what` ran, if anything did.
     pub fn away(&mut self, report: &AwayReport, what: Option<String>, sim: &Sim, text: &Text<'_>) {
         let short = away_steps(report) < AWAY_CARD_STEPS;
+        let lacks = report.stopped.as_ref();
+        let lacks = lacks.and_then(|(why, _)| Want::of_stop(why)?.source(sim));
         for (part, icon) in away_parts(report, what, sim, text) {
             self.log.push_front(Entry {
                 part: part.clone(),
@@ -687,7 +705,8 @@ impl Toasts {
                 away: true,
             });
             if short && !matches!(part, Part::Got { .. }) {
-                self.show_with(part, icon);
+                let stopped = matches!(part, Part::Stopped(_));
+                self.show_with(part, icon, lacks.clone().filter(|_| stopped));
             }
         }
         // cut: the oldest lines of a long visit go.
@@ -746,7 +765,11 @@ impl Toasts {
     /// Where a click on the toast at `index` goes, if it leads anywhere.
     pub fn goes(&self, index: usize) -> Option<Intent> {
         let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
-        let all = match &self.shown.get(index)?.part {
+        let toast = self.shown.get(index)?;
+        if let Some(way) = &toast.way {
+            return Some(workbench::visit(way));
+        }
+        let all = match &toast.part {
             Part::Opened(all) => all,
             Part::Beast(.., place) | Part::Camp(.., place) => {
                 return Some(Intent::Go(place.clone()));
@@ -788,22 +811,25 @@ impl Toasts {
 
     /// The toasts' views, the one that stays first.
     pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
-        let view = |part: &Part, icon: &str, age| ToastView {
+        let view = |part: &Part, icon: &str, age, way: Option<&Place>| ToastView {
             kind: part.kind(),
             icon: IconRef::new(icon),
             text: words(part, text, fmt),
             tail: tail(part, text, fmt),
-            lines: lines(part, text),
+            lines: match way {
+                Some(way) => vec![need::place_name(way, text)],
+                None => lines(part, text),
+            },
             copper: part.copper(),
             age,
             life: part.life(),
         };
         let pinned = self.pinned.iter();
         // In its place, neither coming in nor going.
-        let pinned = pinned.map(|part| view(part, part.icon(), LIFE_TICKS));
+        let pinned = pinned.map(|part| view(part, part.icon(), LIFE_TICKS, None));
         let shown = self.shown.iter().filter(|_| !self.hold);
         pinned
-            .chain(shown.map(|t| view(&t.part, &t.icon, t.age)))
+            .chain(shown.map(|t| view(&t.part, &t.icon, t.age, t.way.as_ref())))
             .collect()
     }
 
@@ -919,14 +945,15 @@ impl Toasts {
             sim,
             text,
         );
-        for (part, icon) in parts(events, sim, text) {
+        for (part, icon, want) in told(events, sim, text) {
             // A find's card tells of it (`super::finds`).
             let logged = matches!(part, Part::Failed(..) | Part::Rare(..))
                 || boxed.iter().any(|(told, _)| *told == part);
             if logged || (spoils && matches!(part, Part::Got { .. })) {
                 self.note(&part, &icon);
             } else {
-                self.add_with(part, icon);
+                let way = want.and_then(|want| want.source(sim));
+                self.add_for(part, icon, way);
             }
         }
     }
@@ -1096,6 +1123,12 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
 /// The parts of `events` a toast shows, named from `sim`'s content, each
 /// with its picture's icon id.
 pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)> {
+    let all = told(events, sim, text).into_iter();
+    all.map(|(part, icon, _)| (part, icon)).collect()
+}
+
+/// The same, each with what it says there is no more of.
+fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Option<Want>)> {
     let content = &sim.content;
     let item = |id| text.get(&format!("item.{}", content.items.get(id).id));
     let learned = events.iter().any(|e| matches!(e, Event::Learned { .. }));
@@ -1112,7 +1145,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
         _ => None,
     });
     let rare: Vec<_> = rare.collect();
-    let mut parts = Vec::new();
+    let mut parts: Vec<(Part, String, Option<Want>)> = Vec::new();
     for event in events {
         let part = match event {
             Event::Got { key, .. } if !key.is_plain() && rare.contains(&None) => None,
@@ -1188,18 +1221,18 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
         // The first of all is explained, once.
         let explained = matches!(event, Event::Rarity { how, .. } if !matches!(how, How::Again | How::Raised))
             && first_find(sim, rare.len())
-            && !parts.iter().any(|(part, _)| *part == Part::Lucky);
+            && !parts.iter().any(|(part, ..)| *part == Part::Lucky);
         parts.extend(part.map(|part| {
             let own = || match event {
                 Event::Stopped { why } => stop_icon(why).to_owned(),
                 _ => part.icon().to_owned(),
             };
             let icon = icon.unwrap_or_else(own);
-            (part, icon)
+            (part, icon, Want::of_event(sim, event))
         }));
-        parts.extend(page_news(event, sim, text));
+        parts.extend(page_news(event, sim, text).map(|(part, icon)| (part, icon, None)));
         if explained {
-            parts.push((Part::Lucky, Part::Lucky.icon().to_owned()));
+            parts.push((Part::Lucky, Part::Lucky.icon().to_owned(), None));
         }
     }
     parts

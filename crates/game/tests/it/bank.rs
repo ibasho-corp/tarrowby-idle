@@ -423,9 +423,8 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
         let at = shop(&h).offers.iter().position(|o| o.copper == 0).unwrap();
         let (x, y) = centre(&h, widget::OFFER, at);
         h.click(x, y);
-        assert_eq!(shop(&h).pick.expect("the picker").max, 1);
-        let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
-        h.click(x, y);
+        // One click takes it: there is nothing to ask (ticket 0617).
+        assert_eq!(shop(&h).pick, None);
         assert_eq!(free(&h).len(), left);
     }
 }
@@ -450,8 +449,6 @@ fn a_player_with_no_sword_or_shield_is_offered_crude_ones() {
     // Taken, each is in hand at once.
     for left in [1, 0] {
         let (x, y) = centre(&h, widget::OFFER, 0);
-        h.click(x, y);
-        let (x, y) = centre(&h, widget::MODAL, usize::from(BUY));
         h.click(x, y);
         assert_eq!(free(&h).len(), left);
     }

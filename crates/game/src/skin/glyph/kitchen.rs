@@ -157,6 +157,9 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &KitchenView, r: PxRect, look: &Look) {
         let down = look.touch(widget::BUTTON, item) == Touch::Down;
         paint_vessel(kit, vessel, at, down);
         kit.buf.hit(at, widget::BUTTON, item);
+        if let Some(lack) = &vessel.lack {
+            kit.need_hit(lack, at);
+        }
     }
 
     let y = r.y + 116;
@@ -293,6 +296,14 @@ fn paint_foot(skin: &dyn Skin, view: &KitchenView, r: PxRect, look: &Look, buf: 
     let tall = kit.line_height(Face::Body);
     let count = i32::try_from(lines.len()).unwrap_or(0);
     let top = r.y + (r.h - count * tall) / 2;
+    if let ([one], Some(_)) = (&lines[..], &view.lack) {
+        let ink = (Face::Body, ink);
+        kit.need_line(view.lack.as_ref(), one, ink, (x, top), right - x);
+        return;
+    }
+    if let Some(lack) = &view.lack {
+        kit.need_hit(lack, Rect::new(x, top, right - x, count * tall));
+    }
     for (n, line) in (0..).zip(&lines) {
         kit.text(Face::Body, line, x, top + n * tall, ink);
     }

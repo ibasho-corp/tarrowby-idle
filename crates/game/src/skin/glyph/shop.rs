@@ -20,7 +20,7 @@ use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Touch, kit, wid
 use crate::view::ScrollView;
 
 /// Offers in a row.
-const COLS: usize = 3;
+pub const COLS: usize = 3;
 /// The least an offer's card is tall.
 const CARD_H: i32 = 204;
 /// An offer's tray, its icon at five times its size in it.
@@ -218,14 +218,14 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
         (Some(why), _) => Some((why, Ink::Danger)),
         (None, growth) => growth.as_ref().map(|g| (g, Ink::Dim)),
     };
+    // The card first: the pointer over any of it lights it whole.
+    kit.buf.hit(r, widget::OFFER, item);
     if let Some((note, ink)) = note {
         let room = button.x - S2 - end - S2;
-        let note = kit.fitted(Face::Note, note, room);
         let y = kit.middle(Face::Note, line) + 1;
-        kit.text(Face::Note, &note, end + S2, y, ink);
+        let ink = (Face::Note, ink);
+        kit.need_line(offer.lack.as_ref(), note, ink, (end + S2, y), room);
     }
-    // The card last: the pointer over any of it lights it whole.
-    kit.buf.hit(r, widget::OFFER, item);
 }
 
 /// The quantity picker `pick` over `r`, `offer` what it buys.

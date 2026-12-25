@@ -27,6 +27,7 @@ use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::need::{self, Want};
 use crate::pages::roads;
 use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
 use crate::skin::widget;
@@ -441,27 +442,19 @@ pub fn shows_card(report: &AwayReport, sim: &Sim) -> bool {
 /// What to do about why the report's work stopped: the button's words, and
 /// where it goes.
 fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Place)> {
-    let content = &sim.content;
     let page = |page: PageRef| Place {
         page: page.id().to_owned(),
         ..Place::default()
     };
-    // The line over it says what ran out: this, where there is more.
-    let get = |items: &[rules::ItemId]| {
-        let place = pages::source(sim, items)?;
-        let page = text.get(&format!("page.{}", place.page));
-        let label = text.ctx().text_with("away.go", &[("page", &page)]);
-        Some((label, place))
-    };
-    match report.stopped.as_ref()?.0 {
-        StopReason::BankFull => Some((text.get("storage_full.open_bank"), page(PageRef::Bank))),
-        StopReason::NoTool(_) => Some((text.get("storage_full.open_shop"), page(PageRef::Shop))),
-        StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => get(&[item]),
-        StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => {
-            get(content.items_with_tag.get(&tag)?)
-        }
-        _ => None,
+    let why = &report.stopped.as_ref()?.0;
+    if *why == StopReason::BankFull {
+        return Some((text.get("storage_full.open_bank"), page(PageRef::Bank)));
     }
+    // The line over it says what ran out: this, where there is more.
+    let place = Want::of_stop(why)?.source(sim)?;
+    let from = need::place_name(&place, text);
+    let label = text.ctx().text_with("away.go", &[("page", &from)]);
+    Some((label, place))
 }
 
 /// The view of `report`, named from `sim`'s content.
@@ -809,6 +802,7 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         let def = sim.content.roads.get(road);
         let done = rules::roads::stretches(&sim.world, road);
         AwayRow {
+            lack: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: roads::road_name(sim, road, text),
@@ -869,6 +863,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let ql = ql_sum / n.max(1);
         let ql_text = fmt.ql(u32::try_from(ql).unwrap_or(u32::MAX));
         AwayRow {
+            lack: None,
             id: id.to_owned(),
             icon: IconRef::new(icon),
             name,
@@ -934,6 +929,7 @@ fn came_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
     let row = |&id: &rules::AnimalId| {
         let (name, what, icon) = crate::pages::ranch::called(sim, id, text)?;
         Some(AwayRow {
+            lack: None,
             id: icon.clone(),
             icon: IconRef::new(icon),
             name,
@@ -1020,6 +1016,7 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
         let def = sim.content.projects.get(top.map_or(id, |(top, _)| top));
         let icon = def.icon.clone().unwrap_or_default();
         AwayRow {
+            lack: None,
             id: def.id.clone(),
             icon: IconRef::new(icon),
             name: text.get(&format!("project.{}", def.id)),
@@ -1039,9 +1036,14 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
     let waits = report.waits.iter();
     let waits = waits.map(|&p| row(p, "away.load_waits", None));
     let dry = report.ran_dry.iter();
-    let dry = dry.map(|&p| row(p, "away.ran_dry", None));
+    // Its page shows what it wants.
+    let lacking = |p: rules::ProjectId, what: &str| AwayRow {
+        lack: Some(need::plain(sim, Want::Station(p), true, text)),
+        ..row(p, what, None)
+    };
+    let dry = dry.map(|&p| lacking(p, "away.ran_dry"));
     let out = report.went_out.iter();
-    let out = out.map(|&p| row(p, "away.fire_out", None));
+    let out = out.map(|&p| lacking(p, "away.fire_out"));
     let loads = built.chain(loads).chain(waits);
     loads.chain(dry).chain(out).collect()
 }
@@ -1057,6 +1059,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         let words = [("before", &before as _), ("after", &after as _)];
         let gained = fmt.ql(to.0.saturating_sub(from.0));
         Some(AwayRow {
+            lack: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1072,6 +1075,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         let item = sim.world.bank.instances.get(id)?.item;
         let def = sim.content.items.get(item);
         Some(AwayRow {
+            lack: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1100,6 +1104,7 @@ fn points_row(
     let short = |p: Pts| fmt.ql(p.0 / (Pts::SCALE / QL_SCALE));
     let gained = Pts(after.0.saturating_sub(before.0));
     AwayRow {
+        lack: None,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1127,6 +1132,7 @@ fn count_row(fmt: &Fmt, of: (&str, &str), name: String, what: String, n: u64) ->
 fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n: u64) -> AwayRow {
     let n = i64::try_from(n).unwrap_or(i64::MAX);
     AwayRow {
+        lack: None,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1138,6 +1144,12 @@ fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n:
     }
 }
 
+/// Whether a click on what `view` shows counts yet: the report of a time away
+/// comes by itself, under a pointer that may be clicking.
+pub fn takes(view: &ModalView, ui: &UiState) -> bool {
+    !matches!(view.body, ModalBody::Away(_)) || ui.modal_age >= SETTLE_TICKS
+}
+
 /// What the pointer asks of the modal `view` this frame, before the rest
 /// of the shell sees it: a click on a button does what it says; a click on its close mark, or outside it
 /// (the dimmed page, the sidebar, the header), closes it if it closes. A
@@ -1146,11 +1158,12 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     let Some(hit) = pointer.clicked else {
         return Vec::new();
     };
-    if hit.widget == widget::TOAST {
+    // The shell's own: a toast, and the way to something needed.
+    if hit.widget == widget::TOAST || hit.widget == widget::NEED {
         return Vec::new();
     }
     let outside = hit.widget != widget::MODAL || hit.item == hit::OUTSIDE;
-    if outside && matches!(view.body, ModalBody::Away(_)) && ui.modal_age < SETTLE_TICKS {
+    if outside && !takes(view, ui) {
         return Vec::new();
     }
     if outside || hit.item == hit::CLOSE {

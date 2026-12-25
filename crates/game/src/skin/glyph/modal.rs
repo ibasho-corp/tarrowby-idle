@@ -564,8 +564,8 @@ fn haul(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     kit.text(Face::Display, &row.note, x, top - S2, Ink::Script);
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, top + 42, Ink::Script);
-    let value = kit.fitted(Face::Note, &row.value, room);
-    kit.text(Face::Note, &value, x, top + 62, Ink::ScriptDim);
+    let ink = (Face::Note, Ink::ScriptDim);
+    kit.need_line(row.lack.as_ref(), &row.value, ink, (x, top + 62), room);
 }
 
 /// A row of the report over `r`: its icon in a tray, its name and what of
@@ -590,9 +590,9 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     let room = right - much - S2 - x;
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, r.y, ink);
-    let value = kit.fitted(Face::Note, &row.value, room + S1);
     let y = r.y + kit.line_height(Face::Body) - 2;
-    kit.text(Face::Note, &value, x, y, Ink::ScriptDim);
+    let ink = (Face::Note, Ink::ScriptDim);
+    kit.need_line(row.lack.as_ref(), &row.value, ink, (x, y), room + S1);
 }
 
 #[cfg(test)]

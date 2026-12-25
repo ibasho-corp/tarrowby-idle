@@ -70,7 +70,7 @@ pub struct ClosedView {
     pub opens: String,
     /// Each thing that opens it.
     pub ways: Vec<WayView>,
-    /// Said under them: that one is enough.
+    /// Said under them: what else opens it; empty for nothing.
     pub note: String,
     /// What heads what waits on it.
     pub title: String,
@@ -341,13 +341,8 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> ClosedVie
         (vec![way], text.get("closed.find"))
     } else {
         let ways = ways_of(sim, page);
-        let note = if ways.len() > 1 {
-            text.get("closed.any")
-        } else {
-            String::new()
-        };
         let lines = ways.iter().flat_map(|way| way_views(sim, way, text, fmt));
-        (lines.collect(), note)
+        (lines.collect(), String::new())
     };
     ClosedView {
         name: text.get(&format!("page.{}", page.id())),

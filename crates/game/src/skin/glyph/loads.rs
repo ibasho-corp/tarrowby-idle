@@ -128,7 +128,7 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
     kit.text(Face::Head, &name, x, r.y + 10, Ink::Script);
     let top = r.y + 48;
     kit.text(Face::Note, takes, x, top, Ink::ScriptDim);
-    for ((n, hit), input) in (0..).zip(item::SOURCE..).zip(&d.inputs) {
+    for (n, input) in (0..).zip(&d.inputs) {
         let y = top + 20 + n * 40;
         let words = format!("{} × {}", input.item.count, input.item.name);
         let words = kit.fitted(Face::Body, &words, half - S3 - x);
@@ -138,14 +138,10 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
         } else {
             Ink::ScriptDim
         };
-        let held = kit.fitted(Face::Note, &input.held_text, half - S3 - x);
-        let end = kit.text(Face::Note, &held, x, y + 19, ink);
-        if input.source.is_some() {
-            // Underlined: a click goes where it is had.
-            kit.fill(Rect::new(x, y + 36, end - x, 1), ink);
-            kit.buf
-                .hit(Rect::new(x, y, half - S3 - x, 38), widget::CLOTH, hit);
-        }
+        let ink = (Face::Note, ink);
+        let room = half - S3 - x;
+        kit.need_words(&input.need, &input.held_text, ink, (x, y + 19), room);
+        kit.need_hit(&input.need, Rect::new(x - S1, y, room + S1, 38));
     }
     for (n, (label, value)) in (0..).zip(&d.facts) {
         let line = Rect::new(half, top + n * 22, right - half, 22);
@@ -175,9 +171,9 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
     }
     if let Some(why) = &d.why {
         let line = Rect::new(at, foot, 0, BUTTON);
-        let why = kit.fitted(Face::Note, why, right - at - S1);
         let y = kit.middle(Face::Note, line);
-        kit.text(Face::Note, &why, at + S1, y, Ink::ScriptDanger);
+        let ink = (Face::Note, Ink::ScriptDanger);
+        kit.need_line(d.lack.as_ref(), why, ink, (at + S1, y), right - at - S1);
     }
 }
 

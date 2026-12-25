@@ -272,7 +272,11 @@ const STEPS: u32 = 1_000_000;
 // check-text: not a data name, text keys
 fn sums(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<(String, Vec<FactView>)> {
     let (content, world) = (&sim.content, &sim.world);
-    let fact = |label: String, value: String| FactView { label, value };
+    let fact = |label: String, value: String| FactView {
+        label,
+        value,
+        need: None,
+    };
     let blows = gear_facts::KINDS.iter().filter_map(|&(kind, key)| {
         let taken = i64::from(gear::armour(content, world, kind).0);
         let words = text

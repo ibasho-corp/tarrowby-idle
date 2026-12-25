@@ -67,6 +67,11 @@
         on: false,
         state: "Off",
     ),
+    guide: (
+        label: "Show the guide (every step is done)",
+        on: true,
+        state: "On",
+    ),
     credits_title: "Credits",
     credits: (
         label: "View credits",

@@ -18,6 +18,8 @@
 //! laid out by [`crate::skin::glyph::shell`]; tests
 //! read [`Shell::view`], never its cells.
 
+pub mod again;
+pub mod asks;
 #[cfg(feature = "tools")]
 pub mod cheats;
 pub mod finds;
@@ -55,7 +57,7 @@ use crate::fmt::Fmt;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bench_list, collection, combat, kitchen, roads, upgrade, workbench,
+    self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench,
 };
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
@@ -369,7 +371,17 @@ impl Shell {
         }
         let rows_shown = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = rows_shown.first;
-        let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
+        let mut scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
+        let found = ui.aim.as_ref().and_then(|(id, _)| page.find(id));
+        if let (Some((_, seen @ false)), Some((_, at))) = (&mut ui.aim, found) {
+            // Brought in sight, once.
+            *seen = true;
+            let row = crate::skin::glyph::scroll::row_of(&page, at, &layout);
+            scroll = ScrollView {
+                first: scroll.to_show(row),
+                ..scroll
+            };
+        }
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
         }
@@ -391,6 +403,7 @@ impl Shell {
             find: finds::card(ui, sim, &text, &fmt),
             guide,
             modal,
+            aim: found.map(|(on, _)| on),
             hover: ui.hover,
             held: ui.held,
         };
@@ -405,6 +418,9 @@ impl Shell {
             }
         });
         view.header.finished = ui.stopped == Some(StopReason::UntilMet);
+        let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
+        let lack = want.map(|want| need::plain(sim, want, true, &text));
+        view.header.lack = lack.filter(|need| need.source.is_some());
         let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
@@ -413,7 +429,7 @@ impl Shell {
         if let Some(pet) = &mut view.header.pet {
             pet.cheer = ui.toasts.cheer();
         }
-        view.hint = hint::of(view, &text);
+        view.hint = hint_of(view, sim, &text);
     }
 
     /// The view after a frame in which the player did nothing: only what the
@@ -426,7 +442,8 @@ impl Shell {
         view.held = ui.held;
         if view.hover != ui.hover {
             view.hover = ui.hover;
-            view.hint = hint::of(view, &Text::over(ctx, &session.sim.content.text));
+            let text = Text::over(ctx, &session.sim.content.text);
+            view.hint = hint_of(view, &session.sim, &text);
         }
     }
 
@@ -455,6 +472,7 @@ impl Shell {
             intents.extend(modal::pointer(modal, ui, pointer));
         }
         if let Some(hit) = pointer.clicked {
+            ui.aim = None;
             let item = usize::try_from(hit.item).unwrap_or(usize::MAX);
             match hit.widget {
                 // The save fails: to where it can be exported.
@@ -474,6 +492,19 @@ impl Shell {
                 widget::PET if hit.item == collection::item::IN_HEAD => {
                     let shown = session.sim.world.pets.shown;
                     intents.extend(shown.map(Intent::Pet));
+                }
+                // Something needed, wherever it is shown: to where it is had.
+                // A menu open over the page takes the click that closes it.
+                widget::NEED
+                    if ui.bench.menu.is_none()
+                        && ui.shop.pick.is_none()
+                        && view
+                            .modal
+                            .as_ref()
+                            .is_none_or(|open| modal::takes(open, ui)) =>
+                {
+                    intents.extend(view.modal.is_some().then_some(Intent::Close));
+                    intents.extend(need::go(&session.sim, hit.item));
                 }
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
@@ -534,7 +565,12 @@ impl Shell {
                 | Intent::Pet(_)
                 | Intent::UseIn(..) => self.travel(ctx, intent),
                 Intent::PutGuideAway => {
-                    self.ui.guide.kept.away = true;
+                    // The note says once where it is had again; then it goes.
+                    self.ui.guide.close();
+                    self.ui.guide.kept.write(ctx);
+                }
+                Intent::ShowGuide(on) => {
+                    self.ui.guide.show(on);
                     self.ui.guide.kept.write(ctx);
                 }
                 Intent::Tab(tab) => {
@@ -614,6 +650,7 @@ impl Shell {
             Intent::Open(page) => {
                 self.leave_bank();
                 self.ui.page = page;
+                self.ui.aim = None;
                 self.ui.notice = None;
                 self.ui.bench.leave();
                 self.ui.shop.pick = None;
@@ -885,7 +922,8 @@ impl Shell {
         let text = Text::over(ctx, &sim.content.text);
         let why = toasts::refusal_words(refusal, sim, &text);
         let icon = toasts::refusal_icon(refusal, sim);
-        ui.toasts.add_with(toasts::Part::Refused(why), icon);
+        let way = need::Want::of(refusal).and_then(|want| want.source(sim));
+        ui.toasts.add_for(toasts::Part::Refused(why), icon, way);
         if *refusal == Refusal::BankFull && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
         }
@@ -955,6 +993,14 @@ impl Shell {
     }
 }
 
+/// The hint of what the pointer is over in `view`: of something needed, where
+/// it is had.
+fn hint_of(view: &ShellView, sim: &rules::Sim, text: &Text<'_>) -> String {
+    let need = view.hover.filter(|on| on.widget == widget::NEED.0);
+    let need = need.and_then(|on| need::hint(sim, on.item, text));
+    need.unwrap_or_else(|| hint::of(view, text))
+}
+
 /// Whether the player does something this frame besides resting the pointer:
 /// moves, presses, holds, lets go or scrolls it, or presses any key.
 fn acts(input: &FrameInput<Action>) -> bool {
@@ -1003,6 +1049,9 @@ impl Screen<Data> for Shell {
             && self.session.sim.world.away.is_none()
             && let Some(words) = self.ui.later.take()
         {
+            let part = toasts::Part::Told(words.clone(), false);
+            let icon = part.icon();
+            self.ui.toasts.note(&part, icon);
             self.ui.open(ModalOpen::Notice(words));
         }
         self.ui.toasts.hold = matches!(self.ui.modal, Some(ModalOpen::Away(_)))

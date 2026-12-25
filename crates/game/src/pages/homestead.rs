@@ -16,7 +16,7 @@ use rules::ids::{ActionId, ItemId, ProjectId};
 use rules::mods::{Modifier, Op, Target};
 use rules::projects::{self, ProjectCmd};
 use rules::refusal::Refusal;
-use rules::state::{Rarity, Until};
+use rules::state::{Pick, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Command, Sim};
 use serde::Serialize;
@@ -24,9 +24,10 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::food::share;
-use super::{BarView, Place, item_name, refusal_text, running, source, workbench};
+use super::need::{self, NeedView, Want};
+use super::{BarView, Place, item_name, refusal_text, running, workbench};
 use crate::fmt::Fmt;
-use crate::shell::intent::Intent;
+use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
@@ -44,8 +45,6 @@ pub mod item {
     pub const FUEL: u32 = 10;
     /// The first room's button.
     pub const ROOM: u32 = 40;
-    /// The first thing the next grade takes.
-    pub const NEED: u32 = 60;
 }
 
 /// The page's own state in the shell.
@@ -109,6 +108,9 @@ pub struct FireView {
     pub title: String,
     /// What it does now, in a line.
     pub state: String,
+    /// The fuel it is out of, or any, with none held: where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// What is left of the piece burning.
     pub burning: Option<BarView>,
     /// No fire, then each fuel held (and the one picked), the hottest first.
@@ -123,6 +125,9 @@ pub struct RoomView {
     pub icon: Option<IconRef>,
     /// What is in it, or that it is empty, or what opens it.
     pub name: String,
+    /// The level that opens it, and where that is raised.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// How long it goes on.
     pub bar: Option<BarView>,
     /// Takes it out.
@@ -141,24 +146,6 @@ pub struct LoadsView {
     pub again: ButtonView,
     /// To the recipes.
     pub choose: Option<(ButtonView, Place)>,
-}
-
-/// What the rest of a grade takes of one thing.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct NeedView {
-    /// Its picture.
-    pub icon: IconRef,
-    /// Its name.
-    pub name: String,
-    /// How many are held of how many it takes.
-    pub count: String,
-    /// Whether that is too few.
-    pub short: bool,
-    /// The same with the page it is had on, for a line with the room.
-    pub from: String,
-    /// Where it is had, when it is short.
-    pub source: Option<Place>,
 }
 
 /// The next grade of a station, or a project to build.
@@ -186,6 +173,9 @@ pub struct NextView {
     pub quality: String,
     /// Why it can't be built now.
     pub locked: Option<String>,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// The running attempt.
     pub progress: Option<(u32, u32)>,
     /// Build, or Stop.
@@ -418,9 +408,21 @@ fn name_of(content: &Content, p: ProjectId, text: &Text<'_>) -> String {
 
 /// The picture of `p`: its own, or a cottage's.
 // check-text: not player text, icon ids
-fn icon_of(content: &Content, p: ProjectId) -> IconRef {
+pub fn icon_of(content: &Content, p: ProjectId) -> IconRef {
     let icon = content.projects.get(p).icon.clone();
     IconRef::new(icon.unwrap_or_else(|| "page.homestead".to_owned()))
+}
+
+/// The tray of station or project `p` on the page; none for one that nothing
+/// builds, which is there from the start.
+pub fn place_of(content: &Content, p: ProjectId) -> Option<Place> {
+    let of = |p: ProjectId| content.projects.get(p).station.as_ref().map_or(p, |s| s.of);
+    let mut works = content.actions.iter().filter_map(|(_, def)| def.project);
+    works.any(|built| of(built) == of(p)).then(|| Place {
+        page: PageRef::Homestead.id().to_owned(),
+        action: content.projects.get(of(p)).id.clone(),
+        ..Place::default()
+    })
 }
 
 /// Where work of `def` is done as things stand, and the fire there, in
@@ -538,6 +540,7 @@ fn fire_view(
     } else {
         (held, 0)
     };
+    let bare = held.is_empty();
     let none = FuelView {
         name: text.get("home.no_fire"),
         lit: feed.is_none(),
@@ -573,14 +576,28 @@ fn fire_view(
         (None, Some(_)) => text.get("home.lights"),
         (None, None) => text.get("home.pick_fuel"),
     };
+    // Out of the one picked; or nothing here burns.
+    let out = lit.is_none().then(|| match feed {
+        Some(fuel) => {
+            let want = Want::Item(fuel);
+            (want.held(sim, Pick::Best) == 0).then_some(want)
+        }
+        None if bare => content.tags.get(FUEL).map(Want::Tag),
+        None => None,
+    });
+    let lack = out.flatten();
     Some(FireView {
         title: text.get("home.fire"),
         state,
+        lack: lack.map(|want| need::plain(sim, want, true, text)),
         burning: lit.map(|(b, _)| BarView::of(b.left, fmt)),
         fuels: std::iter::once(none).chain(fuels).chain(others).collect(),
     })
 }
 
+/// The tag of what a fire burns.
+// check-text: not player text, a tag
+const FUEL: &str = "fuel";
 /// The most fuels a fire offers at once.
 const MOST_FUELS: usize = 7;
 
@@ -631,9 +648,12 @@ fn loads_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
         let load = inside.and_then(|r| r.loads.get(n)).and_then(Option::as_ref);
         let Some(load) = load else {
             let why = station.opens.get(n).filter(|_| !open);
-            let why = why.map(|req| refusal_text(sim, &Refusal::Locked(req.clone()), text));
+            let why = why.map(|req| Refusal::Locked(req.clone()));
+            let why = why.as_ref();
+            let words = why.map(|why| refusal_text(sim, why, text));
             return RoomView {
-                name: why.unwrap_or_else(|| text.get("home.empty")),
+                name: words.unwrap_or_else(|| text.get("home.empty")),
+                lack: why.and_then(|why| need::lack(sim, why, text)),
                 ..RoomView::default()
             };
         };
@@ -651,6 +671,7 @@ fn loads_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
                 name
             },
             bar: (!load.done).then(|| BarView::of(load.left, fmt)),
+            lack: None,
             // check-text: not a data name, text keys
             button: Some(button(if load.done {
                 "home.take"
@@ -706,33 +727,7 @@ fn needs(sim: &Sim, project: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedV
     let content = &sim.content;
     let done = sim.world.projects.going.get(&project).map_or(0, |g| g.done);
     let of = rest_of(content.projects.get(project), done);
-    let need = |(input, n): (Input, u64)| {
-        let held = workbench::held(sim, &input, rules::state::Pick::Best);
-        let (icon, name, items) = match &input {
-            Input::Item { item, .. } => (Some(*item), item_name(content, *item, text), vec![*item]),
-            Input::Tag { tag, .. } => {
-                let items = content.items_with_tag.get(tag).cloned().unwrap_or_default();
-                let name = text.get(&format!("tag.{}", content.tags.name(*tag)));
-                (items.first().copied(), name, items)
-            }
-        };
-        let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-        let words = [("held", &count(held) as _), ("n", &count(n) as _)];
-        let place = (held < n).then(|| source(sim, &items)).flatten();
-        let from = place.as_ref().map(|place| {
-            let page = text.get(&format!("page.{}", place.page));
-            let words = [words[0], words[1], ("page", &page as _)];
-            text.ctx().text_with("home.held_of_from", &words)
-        });
-        NeedView {
-            from: from.unwrap_or_default(),
-            icon: icon.map_or_default(|i| IconRef::new(content.items.get(i).icon.clone())),
-            name,
-            count: text.ctx().text_with("home.held_of", &words),
-            short: held < n,
-            source: place,
-        }
-    };
+    let need = |(input, n): (Input, u64)| need::need(sim, Want::of_input(&input), n, text, fmt);
     of.into_iter().map(need).collect()
 }
 
@@ -784,6 +779,7 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
         built: (done, pieces),
         needs: needs(sim, project, text, fmt),
         quality,
+        lack: locked.and_then(|r| need::lack(sim, r, text)),
         locked: locked.map(|r| refusal_text(sim, r, text)),
         progress: run.map(|(_, far)| far),
         button: ButtonView {
@@ -863,11 +859,6 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
     let station = ProjectId(d.station);
     let run = |cmd| vec![Intent::Run(Command::Project(cmd))];
     let at = |first: u32| usize::try_from(hit.item.checked_sub(first)?).ok();
-    if let Some(n) = at(item::NEED) {
-        let need = d.next.as_ref().and_then(|next| next.needs.get(n));
-        let place = need.and_then(|need| need.source.as_ref());
-        return place.map(workbench::visit).into_iter().collect();
-    }
     if let Some(n) = at(item::ROOM) {
         let room = d.loads.as_ref().and_then(|loads| loads.rooms.get(n));
         return match room {

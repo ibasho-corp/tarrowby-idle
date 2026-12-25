@@ -34,6 +34,8 @@ shots='
 title||2
 guide||0.5
 guide-done|click_card_0|1
+guide-away|click_guide_1|0.5
+settings-guide|click_guide_1__guide_0|0.5
 woodcutting||0.2
 woodcutting-running|click_card_0|9
 kit|look_kit|0.5
@@ -71,6 +73,7 @@ grove-running|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_200|3
 grove-choosing|cheat_grove,click_sidebar_woodcutting__tab_2__grove_2|0.2
 grove-choosing-fresh|click_sidebar_woodcutting__tab_2__grove_0|0.2
 mining|click_sidebar_mining|0.2
+ranch-widen|cheat_ranch,click_sidebar_ranch__ranch_100|0.2
 farming-fresh|cheat_skill_50,click_sidebar_farming|0.2
 farming|cheat_farm,click_sidebar_farming__slot_1|0.2
 farming-ripe|cheat_farm,click_sidebar_farming__slot_0|0.2
@@ -340,6 +343,7 @@ combat-forest|cheat_skill_50,click_sidebar_combat__place_1|0.2
 combat-forest-fighting|cheat_skill_50,click_sidebar_combat__place_1__creature_256|7
 combat-over|cheat_skill_50,click_sidebar_combat__place_2,look_over_creature_513|0.2
 combat-closed|click_sidebar_combat__place_4|0.2
+combat-disarmed|cheat_sell_tools,cheat_disarm,click_sidebar_combat|0.2
 combat-rest|click_sidebar_combat__creature_4|33 33 20
 combat-away|cheat_skill_50,click_sidebar_combat__place_1__creature_256,cheat_away_1h|2
 combat-knight|cheat_hunter,click_sidebar_combat__place_5__creature_1285|5
@@ -464,6 +468,7 @@ shop-free-more|cheat_sell_tools,cheat_disarm,click_sidebar_shop__scroll_4__scrol
 quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2
+toasts-out|show_out|0.4
 toasts-refused|click_sidebar_shop__offer_0__modal_3__modal_4__offer_0__modal_4|0.4
 toasts-bought|click_sidebar_shop__offer_1__modal_4|0.4
 toasts-level|click_card_0|22

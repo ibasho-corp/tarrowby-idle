@@ -166,7 +166,7 @@ better or worn. On the right, the one picked:
   for a worn thing **Repair only**. It can be changed while the work runs;
 - the five steps in a row, each with its chance and what it uses. One done has
   a green line, and asks for nothing more. One still to come that lacks
-  something is red, and a click goes where it is had;
+  something is marked. A click on any goes where what it uses is had;
 - under it, before Start: the quality it gets to and how long that takes, and
   what it uses, or in red what runs out first and at what quality. While it
   runs, the step's name over its bar. The tray shows the step's own work.
@@ -248,7 +248,7 @@ and in look.
 | **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
-| **Settings** | the volumes, fullscreen, less movement, toast kinds, save export and import, the credits, the version (no keys: §5) |
+| **Settings** | the volumes, fullscreen, less movement, the guide, toast kinds, save export and import, the credits, the version (no keys: §5) |
 
 ## 4. Feedback
 
@@ -272,7 +272,35 @@ and in look.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from.
 - **Stops are explained**: when the action stops, the header says why ("out
-  of iron ore", "bank full", "no hammer") and the Log keeps it.
+  of iron ore", "bank full", "no hammer") and the Log keeps it. A click on it
+  goes to where what ran out is had.
+- **What is needed leads to where it is had** (ticket 0615). Every material, tool,
+  station, cure or level a page asks for is a link, with one look: its icon in a tray,
+  empty and marked while there is too little of it, its name, how many are held of how
+  many, and the small arrow. It leads there when enough is held too. The line that
+  says why something can't be done is a link as well, and the hint row names the page.
+  What the player came for is picked there, or lit in the grid until the next click.
+  A notice of what ran out leads there too (its second line names the page), and so do the
+  away report's lines on a station that ran out. Who has nothing to eat or to fight with is led to
+  some. Code: `pages/need.rs`, `skin/need.rs`; no page paints its own.
+- **Where a thing is had** (ticket 0616) is decided in one place, `pages/source.rs`.
+  In this order: a shop that gives it for nothing; open work done for it, the one that
+  gives most an hour first; a crop or a tree; a walk or a cast that often finds it; a shop that
+  sells it; a foe that often drops it; then any of these that waits for a level, the lowest
+  first; and only when nothing else gives it, what turns it up by chance. A thing one
+  success in ten brings, or fewer, is a chance find. A page with a padlock is never named
+  while an open one gives the thing, and what needs a station built first comes after what only
+  waits for a level. Of a kind ("any log") the plainest is
+  meant, where it can be had now.
+- **What asks first** (ticket 0617): only what loses something for good that a slip could
+  cost (`shell/asks.rs`, where every command has its line): a meal or a draught another takes
+  the place of, the wishbone, a rare thing or the only or best tool sold, what has grown on a plot, an animal. All
+  else is done at once. What is free is taken with one click, and what costs has its price
+  on the picker.
+- **What was put away can be had again** (ticket 0618, `shell/again.rs`): the guide by its
+  switch in Settings, at the goal the player has reached (a line in its place says so
+  when it is closed); notices, finds and beasts beaten in the Log; the last time away by the Log's
+  button; a pet on the Collection page.
 - **The away card** (`actions-and-time.md` §7).
 
 ### Room for words

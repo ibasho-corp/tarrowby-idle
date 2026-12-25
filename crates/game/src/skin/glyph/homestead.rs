@@ -12,11 +12,11 @@ use super::cards::tip;
 use super::live;
 use super::scroll::height;
 use crate::pages::homestead::{
-    FireView, FuelView, HomesteadView, LoadsView, NeedView, NextView, RoomView, StationView,
-    TrayRow, item,
+    FireView, FuelView, HomesteadView, LoadsView, NextView, RoomView, StationView, TrayRow, item,
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
+use crate::skin::need::On;
 use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
 use crate::view::ScrollView;
@@ -37,6 +37,8 @@ const FOOT: i32 = 176;
 const PRESS: (i32, i32) = (124, 44);
 /// A room's button.
 const TAKE: (i32, i32) = (104, 30);
+/// The tray of what the next grade takes.
+const NEED: i32 = 36;
 /// A fuel's height.
 const FUEL: i32 = 32;
 
@@ -83,7 +85,14 @@ pub fn paint(
     };
     let r = right.px();
     let sheet = Rect::new(r.x, r.y + 2, r.w, SHEET);
-    let foot = if d.next.is_some() { FOOT } else { 0 };
+    // Two rows of needs have room in the foot, and it grows by each more.
+    let more = |next: &NextView| {
+        (1..)
+            .zip(next.needs.chunks(3).skip(2))
+            .last()
+            .map_or(0, |(n, _)| n * S4)
+    };
+    let foot = d.next.as_ref().map_or(0, |next| FOOT + more(next));
     let top = sheet.y + sheet.h + GAP;
     let middle = Rect::new(r.x, top, r.w, r.y + r.h - foot - GAP - top);
     if d.fire.is_some() || d.loads.is_some() {
@@ -103,7 +112,7 @@ pub fn paint(
         }
     }
     if let Some(next) = &d.next {
-        let at = Rect::new(r.x, r.y + r.h - FOOT, r.w, FOOT);
+        let at = Rect::new(r.x, r.y + r.h - foot, r.w, foot);
         paint_next(skin, next, at, look, buf);
     }
     paint_sheet(&mut Kit::new(skin, look, buf), view, d, sheet);
@@ -182,8 +191,9 @@ fn paint_fire(kit: &mut Kit<'_>, fire: &FireView, r: PxRect) {
         kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
         right = at.x - GAP;
     }
-    let state = kit.fitted(Face::Note, &fire.state, right - end);
-    kit.text(Face::Note, &state, end, r.y + 1, Ink::Tan);
+    let ink = (Face::Note, Ink::Tan);
+    let room = right - end;
+    kit.need_line(fire.lack.as_ref(), &fire.state, ink, (end, r.y + 1), room);
     let top = r.y + S4 + 2;
     let wide = (r.w - GAP) / 2;
     let fit = ((r.h - S4 - 2) / FUEL).max(1);
@@ -293,8 +303,14 @@ fn paint_room(kit: &mut Kit<'_>, room: &RoomView, r: PxRect, hit: u32) {
         Ink::Dim
     };
     let Some(bar) = &room.bar else {
-        let name = kit.fitted(Face::Body, &room.name, right - x);
-        kit.text(Face::Body, &name, x, kit.middle(Face::Body, r), ink);
+        let at = (x, kit.middle(Face::Body, r));
+        kit.need_line(
+            room.lack.as_ref(),
+            &room.name,
+            (Face::Body, ink),
+            at,
+            right - x,
+        );
         return;
     };
     let y = r.y + r.h / 2 - 20;
@@ -328,15 +344,17 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
 
     let button = Rect::new(right - PRESS.0, r.y + r.h - GAP - PRESS.1, PRESS.0, PRESS.1);
     let count = i32::try_from(next.needs.len()).unwrap_or(1).max(1);
-    let wide = (right - x) / count.max(2);
     let top = r.y + GAP + SMALL + S2;
-    for ((n, hit), need) in (0..).zip(item::NEED..).zip(&next.needs) {
-        paint_need(
-            &mut kit,
-            need,
-            Rect::new(x + n * wide, top, wide, SMALL),
-            hit,
-        );
+    // Side by side there is room for four. More stand in rows of three.
+    let wide = (right - x) / if count > 4 { 3 } else { count.max(2) };
+    for (n, need) in (0..).zip(&next.needs) {
+        if count > 4 {
+            let at = Rect::new(x + n % 3 * wide, top + n / 3 * S4, wide - S3, S4);
+            kit.need_row(need, at, On::Leather);
+        } else {
+            let at = Rect::new(x + n * wide, top, wide, SMALL);
+            kit.need(need, NEED, at, On::Leather);
+        }
     }
 
     let press = match (next.button.enabled, next.progress.is_some()) {
@@ -352,8 +370,8 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
     let bar = Rect::new(x, foot - BAR, stop - x, BAR);
     let line = foot - BAR - S1 - kit.line_height(Face::Note);
     if let Some(why) = &next.locked {
-        let why = kit.fitted(Face::Body, why, stop - x);
-        kit.text(Face::Body, &why, x, line - 2, Ink::Danger);
+        let ink = (Face::Body, Ink::Danger);
+        kit.need_line(next.lack.as_ref(), why, ink, (x, line - 2), stop - x);
     } else {
         let left = kit.text_right(Face::Note, &next.quality, stop, line, Ink::Tan) - S2;
         let words = kit.fitted(Face::Note, &next.words, left - x);
@@ -376,34 +394,4 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
             live::embers(skin, tip, look, buf);
         }
     }
-}
-
-/// One thing the rest takes, over `r`: with the mark of what lacks while it is
-/// short, and a link, the hit `hit`, to where it is had.
-// check-text: not a data name, the view's words in the player's language
-fn paint_need(kit: &mut Kit<'_>, need: &NeedView, r: PxRect, hit: u32) {
-    let side = 36;
-    let tray = Rect::new(r.x, r.y + (r.h - side) / 2, side, side);
-    let rim = if need.short { Rim::Empty } else { Rim::Common };
-    kit.item(&need.icon.id, need.short, tray, rim);
-    let x = tray.x + side + S2;
-    let room = r.x + r.w - S1 - x;
-    let name = kit.fitted(Face::Note, &need.name, room);
-    kit.text(Face::Note, &name, x, r.y + 1, Ink::Text);
-    if need.short {
-        kit.lack(tray);
-    }
-    if need.source.is_none() {
-        let ink = if need.short { Ink::Text } else { Ink::Tan };
-        kit.text(Face::Note, &need.count, x, r.y + 20, ink);
-        return;
-    }
-    // A click goes where it is had.
-    let words = if kit.link_width(Face::Note, &need.from) <= room {
-        &need.from
-    } else {
-        &need.count
-    };
-    kit.link(Face::Note, words, (x, r.y + 20), Ink::Text);
-    kit.link_to(Rect::new(r.x, r.y, r.w - S2, r.h), (widget::HOMESTEAD, hit));
 }

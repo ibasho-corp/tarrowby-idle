@@ -10,6 +10,7 @@ use super::scroll::ScrollView;
 use super::{ButtonView, HoverRef, IconRef, TabView};
 use crate::pages::Place;
 use crate::pages::bank::Fact;
+use crate::pages::need::NeedView;
 
 /// What a toast is about: each kind can be turned off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -418,6 +419,10 @@ pub struct AwayRow {
     pub raw: (i64, i64),
     /// Whether it is gone: used up or eaten.
     pub spent: bool,
+    /// What wants something now: a station out of fuel, or with nothing to load.
+    /// A click goes there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
 }
 
 /// A yes or no question: Yes, then No.

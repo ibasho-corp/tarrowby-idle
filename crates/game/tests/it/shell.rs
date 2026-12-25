@@ -272,10 +272,9 @@ fn a_missing_material_leads_to_where_it_is_made() {
         panic!("no bench")
     };
     let inputs = bench.detail.expect("a recipe").inputs;
-    let at = inputs.iter().position(|i| i.source.is_some()).unwrap();
-    let place = inputs[at].source.clone().unwrap();
-    assert!(inputs[at].missing);
-    h.show_debug(&format!("click_button_{}", at + 1));
+    let at = inputs.iter().position(|i| i.missing).unwrap();
+    let place = inputs[at].need.source.clone().unwrap();
+    click_hit(&mut h, widget::NEED, inputs[at].need.hit);
     h.steps(2);
     assert_eq!(view(&h).header.page, place.page);
 }

@@ -29,8 +29,9 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
-use super::{Place, gear_facts, item_name, refusal_text, source, toward};
+use super::{gear_facts, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
@@ -42,10 +43,6 @@ use crate::view::{ButtonView, IconRef, Motion, TabView};
 pub mod item {
     /// The first of how far to go.
     pub const AIM: u32 = 10;
-    /// The first step's tray: a click goes where what it lacks is had.
-    pub const STEP: u32 = 20;
-    /// The foot's second line: a click goes where what brings it back is had.
-    pub const SOURCE: u32 = 30;
 }
 
 /// How far to upgrade.
@@ -191,8 +188,8 @@ pub struct StepView {
     pub state: StepState,
     /// Whether what it uses lacks.
     pub missing: bool,
-    /// Where to get it then.
-    pub source: Option<Place>,
+    /// What it uses, and where it is had, there or not.
+    pub need: NeedView,
 }
 
 /// Where the thing is worked on: what it will take, or how it goes.
@@ -205,8 +202,9 @@ pub struct FootView {
     pub second: String,
     /// Which of them are a warning.
     pub warns: [bool; 2],
-    /// Where a click on the second goes, if anywhere.
-    pub source: Option<Place>,
+    /// What it waits for, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// How far the skill is toward the level asked, when that is why it
     /// can't start.
     pub toward: Option<(u32, u32)>,
@@ -721,19 +719,7 @@ impl Maker<'_> {
             let used = used.map(|t| t.item);
             let used = used.or_else(|| Some(plan.takes.first()?.item));
             // What there is of it in the game, without one.
-            let fits: Vec<ItemId> = match step.uses {
-                ImproveStep::Material(tag) => content
-                    .items_with_tag
-                    .get(&tag)
-                    .cloned()
-                    .unwrap_or_default(),
-                ImproveStep::Tool(kind) => {
-                    let tool = |i: &ItemId| content.items.get(*i).tool.as_ref();
-                    let all = content.items.names.ids();
-                    all.filter(|i| tool(i).is_some_and(|t| t.kind == kind))
-                        .collect()
-                }
-            };
+            let fits = want_of(step.uses).items(content);
             let words = match step.uses {
                 ImproveStep::Material(tag) => {
                     let n = i64::try_from(units(sim, tag, self.pick())).unwrap_or(i64::MAX);
@@ -769,20 +755,10 @@ impl Maker<'_> {
                     std::cmp::Ordering::Greater => StepState::Waiting,
                 },
                 missing,
-                source: missing.then(|| self.from(&fits)).flatten(),
+                need: need::plain(sim, want_of(step.uses), missing, text),
             }
         })
         .collect()
-    }
-
-    /// Where the plainest of `fits` is had: not at work that wants another of
-    /// them, or more than the player has.
-    fn from(&self, fits: &[ItemId]) -> Option<Place> {
-        let items = &self.sim.content.items;
-        let plain = fits.iter().min_by_key(|&&i| items.get(i).value);
-        plain
-            .and_then(|&i| source(self.sim, &[i]))
-            .or_else(|| source(self.sim, fits))
     }
 
     /// How many of the steps `of` of `profile` take what `uses` does.
@@ -944,6 +920,7 @@ impl Maker<'_> {
         if let Some(why) = locked {
             return FootView {
                 first: refusal_text(sim, why, text),
+                lack: need::lack_of(sim, why, sim.content.actions.get(self.action).skill, text),
                 warns: [true, false],
                 toward: toward(sim, why),
                 button: button("pages.start", false),
@@ -961,9 +938,10 @@ impl Maker<'_> {
             };
         }
         if let Some(first) = self.lacks(profile, held, steps) {
+            let lacks = steps.iter().find(|s| s.missing).map(|s| s.need.clone());
             return FootView {
                 first,
-                second: text.get("upgrade.lacks_how"),
+                lack: lacks.filter(|need| need.source.is_some()),
                 warns: [true, false],
                 button: button("pages.start", false),
                 ..FootView::default()
@@ -992,18 +970,12 @@ impl Maker<'_> {
             lit: true,
         };
         if units(sim, profile.restore, Pick::Best) == 0 {
-            let fits = sim.content.items_with_tag.get(&profile.restore);
-            let source = fits.and_then(|fits| self.from(fits));
-            // check-text: not player text, text keys
-            let how = if source.is_some() {
-                "upgrade.lacks_best_how"
-            } else {
-                "upgrade.lacks_best"
-            };
+            let why = Refusal::NoneOf(profile.restore);
+            let lack = need::lack(sim, &why, text);
             return FootView {
-                first: refusal_text(sim, &Refusal::NoneOf(profile.restore), text),
-                second: text.get(how),
-                source,
+                first: refusal_text(sim, &why, text),
+                second: text.get("upgrade.lacks_best"),
+                lack,
                 warns: [true, false],
                 button: button(false),
                 ..FootView::default()
@@ -1060,6 +1032,14 @@ impl Maker<'_> {
     }
 }
 
+/// What a step uses, as something wanted.
+const fn want_of(uses: ImproveStep) -> Want {
+    match uses {
+        ImproveStep::Material(tag) => Want::Tag(tag),
+        ImproveStep::Tool(kind) => Want::Tool(kind),
+    }
+}
+
 /// What a click on the foot's button asks.
 fn press(detail: &UpgradeDetail) -> Vec<Intent> {
     if detail.foot.progress.is_some() {
@@ -1098,12 +1078,6 @@ pub fn input(view: &UpgradeView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     let nth = |first: u32| usize::try_from(hit.item.checked_sub(first)?).ok();
     if hit.item == 0 {
         intents.extend(press(detail));
-    } else if hit.item == item::SOURCE {
-        let to = detail.foot.source.as_ref();
-        intents.extend(to.map(super::workbench::visit));
-    } else if let Some(n) = nth(item::STEP) {
-        let to = detail.steps.get(n).and_then(|s| s.source.as_ref());
-        intents.extend(to.map(super::workbench::visit));
     } else if let Some(n) = nth(item::AIM)
         && let Some((aim, _)) = detail.aims.get(n).filter(|(_, b)| b.enabled)
     {

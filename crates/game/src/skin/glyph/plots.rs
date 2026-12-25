@@ -21,6 +21,7 @@ use crate::pages::plots::{
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
 use crate::skin::measure::Label;
+use crate::skin::need::On;
 use crate::skin::space::{BAR, BUTTON, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
 use crate::view::{ButtonView, ScrollView};
@@ -220,9 +221,11 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     let name = kit.fitted(Face::Head, &d.name, right - left);
     kit.text(Face::Head, &name, left, y, Ink::Script);
     y += kit.line_height(Face::Head);
-    let about = kit.fitted(Face::Body, &d.about, right - left);
-    kit.text(Face::Body, &about, left, y, Ink::ScriptDim);
-    y += kit.line_height(Face::Body) + 2;
+    if !d.about.is_empty() {
+        let about = kit.fitted(Face::Body, &d.about, right - left);
+        kit.text(Face::Body, &about, left, y, Ink::ScriptDim);
+        y += kit.line_height(Face::Body) + 2;
+    }
     if let Some(growth) = d.growth {
         let bar = Rect::new(left, y, right - left, METER);
         kit.bar(bar, growth.into(), 1_000, Tone::Kept);
@@ -242,12 +245,14 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     // What stands between the facts and the buttons.
     let row = d.auto.is_some() || !d.steps.is_empty();
     let row = if row { STEP + S1 } else { 0 };
-    let trouble = d.trouble.as_ref().map(|t| said(kit, t, right - left));
-    let (face, trouble) = trouble.unwrap_or((Face::Body, Vec::new()));
-    let low = usize::from(d.next.is_some()) + trouble.len();
-    let low = 20 * i32::try_from(low).unwrap_or(0) + row;
+    let room = kit.need_room(d.lack.as_ref(), right - left);
+    let trouble = d.trouble.as_ref().map(|t| said(kit, t, room));
+    let (face, trouble_lines) = trouble.unwrap_or((Face::Body, 0));
+    let trouble_tall = trouble_lines * kit.line_height(face);
+    let low = 20 * i32::from(d.next.is_some()) + trouble_tall + row;
     let count = i32::try_from(d.facts.len()).unwrap_or(1).max(1);
-    let each = ((buttons - S1 - low - y) / count).clamp(16, 22);
+    let needs = 42 * i32::try_from(d.needs.len()).unwrap_or(0);
+    let each = ((buttons - S1 - low - needs - y) / count).clamp(16, 22);
     for fact in &d.facts {
         let line = Rect::new(left, y, right - left, each);
         match fact.coins {
@@ -258,6 +263,15 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
         }
         y += each;
     }
+    for need in &d.needs {
+        kit.need(
+            need,
+            32,
+            Rect::new(left, y + S1, right - left, 40),
+            On::Vellum,
+        );
+        y += 42;
+    }
     let mut y = buttons - S1 - low;
     if let Some((icon, words)) = &d.next {
         kit.icon(&icon.id, false, Rect::new(left, y + 1, 16, 16));
@@ -265,9 +279,10 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
         kit.text(Face::Body, &words, left + S4, y, Ink::Script);
         y += 20;
     }
-    for line in &trouble {
-        kit.text(face, line, left, y, Ink::ScriptDanger);
-        y += 20;
+    if let Some(trouble) = &d.trouble {
+        let ink = (face, Ink::ScriptDanger);
+        let at = Rect::new(left, y, right - left, trouble_tall);
+        kit.need_wrapped(d.lack.as_ref(), trouble, ink, at);
     }
     paint_steps(kit, d, (left, buttons - S1 - STEP), right);
     for (((item, button), at), label) in d.buttons.iter().zip(row_of).zip(labels) {
@@ -276,17 +291,13 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     }
 }
 
-/// `words` in one line `w` wide, else in two of smaller letters.
-fn said(kit: &Kit<'_>, words: &str, w: i32) -> (Face, Vec<String>) {
+/// How `words` go `w` wide: in one line, else in two of smaller letters.
+fn said(kit: &Kit<'_>, words: &str, w: i32) -> (Face, i32) {
     if kit.width(Face::Body, words) <= w {
-        return (Face::Body, vec![words.to_owned()]);
+        return (Face::Body, 1);
     }
-    let mut lines = kit.lines(Face::Note, words, w);
-    if lines.len() > 2 {
-        let rest = lines.split_off(1).join(" ");
-        lines.push(kit.fitted(Face::Note, &rest, w));
-    }
-    (Face::Note, lines)
+    let lines = kit.lines(Face::Note, words, w).len().min(2);
+    (Face::Note, i32::try_from(lines).unwrap_or(2))
 }
 
 /// The rotation of `d` from `(x, y)`: a tray a crop, the next one marked, and
@@ -400,13 +411,9 @@ fn paint_foot(skin: &dyn Skin, foot: &FarmFoot, r: PxRect, look: &Look, buf: &mu
     let top = kit.middle(Face::Note, at) - 1;
     kit.text_center(Face::Note, &foot.compost.label, at, top, ink);
     kit.buf.hit(at, widget::BUTTON, item::COMPOST);
-    kit.text(
-        Face::Note,
-        &foot.compost_held,
-        at.x + at.w + S2,
-        top,
-        Ink::Dim,
-    );
+    let (x, ink) = (at.x + at.w + S2, (Face::Note, Ink::Dim));
+    let need = foot.compost_need.as_ref();
+    kit.need_line(need, &foot.compost_held, ink, (x, top), right - x);
     if let Some(tip) = ember {
         live::embers(skin, tip, look, buf);
     }
@@ -464,6 +471,11 @@ fn paint_choose(
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         paint_crop(&mut kit, row, (item, view.season), at, look);
         kit.buf.hit(at, widget::RECIPE, item);
+        // How many seeds are held leads to where they are had.
+        if let Some(seed) = &row.seed {
+            let seeds = Rect::new(right - COLUMNS[3] - 52, at.y, 64, at.h);
+            kit.need_hit(seed, seeds);
+        }
     }
 }
 
@@ -508,7 +520,10 @@ fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, (item, season): (u32, u8), r: Px
         return;
     }
     let held = if row.enough { ink } else { Ink::Danger };
-    kit.text_right(Face::Body, &row.held, right - COLUMNS[3], y, held);
+    let from = right - COLUMNS[3] - kit.width(Face::Body, &row.held);
+    if let Some(seed) = &row.seed {
+        kit.need_words(seed, &row.held, (Face::Body, held), (from, y), 80);
+    }
     kit.text_right(Face::Body, &row.dishes, right - COLUMNS[2], y, ink);
     // The seasons it grows well in, this one underlined.
     let from = right - COLUMNS[1] - 4 * (PIP + 2);

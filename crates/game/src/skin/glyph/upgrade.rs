@@ -201,9 +201,9 @@ fn paint_sheet(
         return;
     }
     let wide = (right - tray.x) / 5 / 2 * 2;
-    for ((n, hit), view) in (0..).zip(item::STEP..).zip(&d.steps) {
+    for (n, view) in (0..).zip(&d.steps) {
         let at = Rect::new(tray.x + n * wide, y + S2, wide, 0);
-        step(&mut kit, view, d.restoring, at, hit);
+        step(&mut kit, view, d.restoring, at);
     }
     let mut wide = right - tray.x;
     if let Some(pick) = &d.pick {
@@ -216,9 +216,9 @@ fn paint_sheet(
 
 /// A step's column from the top of `r`: its tray, its name, what it uses
 /// and its chance; done, a green line under the tray; without what it uses,
-/// an empty tray and red words, the `BUTTON` hit `hit` where it can be had.
+/// an empty tray and its mark. It leads to where that is had.
 // check-text: not a data name, the view's words in the player's language
-fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect, hit: u32) {
+fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect) {
     let tray = Rect::new(r.x, r.y, STEP, STEP);
     let now = step.state == StepState::Now && !idle;
     let rim = match (step.missing, now) {
@@ -239,16 +239,20 @@ fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect, hit: u32) {
     kit.text(Face::Note, &name, x, r.y + 6, Ink::Script);
     kit.text(Face::Note, &step.chance, x, r.y + 28, Ink::ScriptDim);
     let y = r.y + STEP + S2;
-    if step.source.is_none() {
-        let uses = kit.fitted(Face::Note, &step.uses, r.w - S2);
-        kit.text(Face::Note, &uses, r.x, y, Ink::ScriptDim);
+    let ink = if step.missing {
+        Ink::Script
     } else {
-        // A click on it goes where it is had.
-        let uses = kit.fitted(Face::Note, &step.uses, r.w - S3 - S1);
-        kit.link(Face::Note, &uses, (r.x, y), Ink::Script);
-        let at = Rect::new(r.x, r.y, r.w - S1, STEP + S4 + S1);
-        kit.link_hit(at, hit);
-    }
+        Ink::ScriptDim
+    };
+    kit.need_words(
+        &step.need,
+        &step.uses,
+        (Face::Note, ink),
+        (r.x, y),
+        r.w - S2,
+    );
+    let at = Rect::new(r.x, r.y, r.w - S1, STEP + S4 + S1);
+    kit.need_hit(&step.need, at);
 }
 
 /// The quality of `d` on a rule over `r`: each band in its own ink, dark
@@ -288,7 +292,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         warns,
         toward,
         progress,
-        source,
+        lack,
         button,
     } = &d.foot;
     kit.patch(
@@ -327,33 +331,23 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         }
         return;
     }
-    let words = kit.fitted(Face::Body, first, wide);
-    kit.text(
-        Face::Body,
-        &words,
-        left,
-        middle - 26,
-        ink(warns[0], Ink::Parchment),
-    );
+    let how = (Face::Body, ink(warns[0], Ink::Parchment));
+    // With no second line it stands in the middle.
+    let y = middle
+        - if second.is_empty() && toward.is_none() {
+            12
+        } else {
+            26
+        };
+    kit.need_line(lack.as_ref(), first, how, (left, y), wide);
     if let &Some((done, of)) = toward {
         let bar = Rect::new(left, middle + S2, wide, METER);
         kit.bar(bar, done.into(), of.into(), Tone::Kept);
         return;
     }
     let mut low = middle + 2;
-    let lines = kit.some_lines(Face::Note, second, wide - S3, 2);
-    let last = lines.len();
-    for (n, line) in (1..).zip(&lines) {
-        let ink = ink(warns[1], Ink::Tan);
-        if source.is_some() && n == last {
-            // A click on it goes where it is had.
-            kit.link(Face::Note, line, (left, low), Ink::Parchment);
-            let first = low - i32::from(n == 2) * kit.line_height(Face::Note);
-            let at = Rect::new(left - S1, first, wide, low + 20 - first);
-            kit.link_hit(at, item::SOURCE);
-        } else {
-            kit.text(Face::Note, line, left, low, ink);
-        }
+    for line in kit.some_lines(Face::Note, second, wide - S3, 2) {
+        kit.text(Face::Note, &line, left, low, ink(warns[1], Ink::Tan));
         low += kit.line_height(Face::Note);
     }
 }

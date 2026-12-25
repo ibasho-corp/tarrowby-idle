@@ -34,11 +34,12 @@ use shuyi::ui::input::PointerInput;
 use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
 use super::homestead;
+use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
 use super::rares::{self, StrapView};
 use super::{
     BarView, Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view,
-    refusal_text, running, source, toward,
+    refusal_text, running, toward,
 };
 use crate::fmt::Fmt;
 use crate::shell::Shell;
@@ -153,8 +154,9 @@ pub struct InputLine {
     pub held_text: String,
     /// Whether the bank has too few.
     pub missing: bool,
-    /// Where to get it, when the bank has too few: a click goes there.
-    pub source: Option<Place>,
+    /// What it is and where it is had, enough of it or not: a click goes
+    /// there.
+    pub need: NeedView,
 }
 
 /// A part of the project a recipe builds.
@@ -222,6 +224,9 @@ pub struct RecipeDetail {
     pub project: Option<ProjectView>,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// How far the player's skill is toward the level it needs, when that
     /// is why.
     pub toward: Option<(u32, u32)>,
@@ -630,13 +635,8 @@ pub fn inputs(
             let count = held(sim, input, pick);
             let none = count == 0 && take.is_none();
             let held = fmt.count(i64::try_from(count).unwrap_or(i64::MAX));
-            let made = item.filter(|_| short).and_then(|item| match input {
-                Input::Tag { tag, .. } => {
-                    let kind = content.items_with_tag.get(tag);
-                    source(sim, kind.map_or(&[], Vec::as_slice))
-                }
-                Input::Item { .. } => source(sim, &[item]),
-            });
+            let need = need::plain(sim, Want::of_input(input), short, text);
+            let made = need.source.as_ref().filter(|_| short);
             // check-text: not a data name, text keys
             let room = text.get(if item.is_some_and(|i| content.in_pantry(i)) {
                 "bench.room.pantry"
@@ -644,14 +644,14 @@ pub fn inputs(
                 "bench.room.bank"
             });
             let ctx = text.ctx();
-            let words = match &made {
+            let words = match made {
                 // Of one quality only: what there is of it.
                 _ if let Pick::Only(band) = pick => {
                     let band = picks::band_name(band);
                     ctx.text_with("bench.held_in", &[("held", &held), ("band", &band)])
                 }
-                Some(place) => {
-                    let page = text.get(&format!("page.{}", place.page));
+                Some(_) => {
+                    let page = need.from.clone();
                     // check-text: not player text, text keys
                     let key = if none {
                         "bench.source"
@@ -676,7 +676,7 @@ pub fn inputs(
                 band: take.map_or(0, |_| ql_band(ql)),
                 held,
                 missing: short,
-                source: made,
+                need,
             }
         })
         .collect()
@@ -755,8 +755,7 @@ fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Vec<(IconRef, String, Pl
     out
 }
 
-/// The `BUTTON` items of what a thing goes into start here, past its
-/// inputs'.
+/// The `BUTTON` items of what a thing goes into start here.
 pub const USES: u32 = 100;
 
 /// All that `def`, a corpse's cut, gives: how many of each and how often.
@@ -886,6 +885,10 @@ fn detail(
         inputs: inputs(sim, def, plan, text, fmt),
         plan: plan_view,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
+        lack: plan
+            .missing
+            .first()
+            .and_then(|r| need::lack_of(sim, r, def.skill, text)),
         station: homestead::station_words(sim, def, text, fmt).filter(|_| load.is_none()),
         makes,
         food: def.outputs.first().and_then(|o| {
@@ -1015,15 +1018,12 @@ fn put_in(detail: &RecipeDetail, can: bool, units: u32) -> Vec<Intent> {
     can.then_some(Intent::Run(load)).into_iter().collect()
 }
 
-/// Where the `BUTTON` item `n` of the picked recipe goes: its `n - 1`th
-/// input's source, or from [`USES`] on what it goes into.
+/// Where the `BUTTON` item `n` of the picked recipe goes: from [`USES`] on
+/// what it goes into.
 pub fn source_of(view: &WorkbenchView, n: usize) -> Option<&Place> {
     let detail = view.detail.as_ref()?;
-    let first = usize::try_from(USES).ok()?;
-    if let Some(n) = n.checked_sub(first) {
-        return detail.uses.get(n).map(|(_, _, place)| place);
-    }
-    detail.inputs.get(n.checked_sub(1)?)?.source.as_ref()
+    let n = n.checked_sub(usize::try_from(USES).ok()?)?;
+    detail.uses.get(n).map(|(_, _, place)| place)
 }
 
 /// What a click on a link to `place` asks: the page, its recipe picked if it
@@ -1036,8 +1036,7 @@ pub fn visit(place: &Place) -> Intent {
     }
 }
 
-/// The `BUTTON` items round a long list; the detail's inputs are below
-/// them and [`USES`] above.
+/// The `BUTTON` items round a long list; [`USES`] are above them.
 pub mod item {
     /// The search box.
     pub const SEARCH: u32 = 50;

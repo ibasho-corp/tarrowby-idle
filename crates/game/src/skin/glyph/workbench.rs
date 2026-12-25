@@ -20,6 +20,7 @@ use super::scroll::height;
 use super::work::{self, Work};
 use super::{live, picks};
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
+use crate::pages::need::NeedView;
 use crate::pages::rares::StrapView;
 use crate::pages::search::SEARCH_W;
 use crate::pages::workbench::{
@@ -87,7 +88,7 @@ const FOOT: i32 = 92;
 
 /// How many trays recipe `d`'s sheet has: its inputs and its tool.
 fn trays(d: &RecipeDetail) -> usize {
-    d.inputs.len() + usize::from(d.plan.tool.is_some())
+    d.inputs.len() + usize::from(d.plan.tool.is_some() || d.plan.asks_tool.is_some())
 }
 
 /// How tall recipe `d`'s sheet is: it ends at its content.
@@ -614,17 +615,6 @@ fn paint_sheet(
     }
 }
 
-/// Whether an input is there.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Want {
-    /// The bank has enough.
-    Held,
-    /// It has too few, and nothing makes it yet.
-    Missing,
-    /// It has too few: the `BUTTON` item that goes where it is made.
-    From(u32),
-}
-
 /// How wide the recipe's time, count and gain are, at the sheet's right.
 const FACTS: i32 = 196;
 
@@ -646,8 +636,11 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         (side - SMALL) / 2
     };
     let right = r.x + r.w;
-    let mut line = |icon: &str, name: &str, ql: Option<(&str, u8)>, low: &str, from: Want| {
-        let missing = from != Want::Held;
+    let mut line = |icon: &str,
+                    name: &str,
+                    ql: Option<(&str, u8)>,
+                    low: &str,
+                    (missing, need): (bool, Option<&NeedView>)| {
         let rim = if missing { Rim::Empty } else { Rim::Common };
         let tray = Rect::new(r.x, y, side, side);
         kit.item(icon, missing, tray, rim);
@@ -670,8 +663,14 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         } else {
             (Face::Note, 2)
         };
-        let name = kit.fitted(face, name, room);
-        kit.text(face, &name, x, y + words + lower, Ink::Script);
+        let at = (x, y + words + lower);
+        // With no line under it to be the link, the name is.
+        if let Some(need) = need.filter(|_| low.is_empty()) {
+            kit.need_words(need, name, (face, Ink::Script), at, room);
+        } else {
+            let name = kit.fitted(face, name, room);
+            kit.text(face, &name, at.0, at.1, Ink::Script);
+        }
         let quiet = if missing { Ink::Script } else { Ink::ScriptDim };
         // Under its name; in one line, right of it, and only of what lacks.
         let (from_x, under) = if one_line {
@@ -679,33 +678,43 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         } else {
             (x, y + words + 19)
         };
-        if let Want::From(n) = from {
-            // A click on its row goes where it is made.
-            let arrow = kit.link_width(Face::Note, "");
-            let low = kit.fitted(Face::Note, low, right - from_x - arrow);
-            kit.link(Face::Note, &low, (from_x, under), quiet);
+        // A click on its row goes where it is had.
+        match need {
+            Some(need) if (missing || !one_line) && !low.is_empty() => {
+                let words = (Face::Note, quiet);
+                kit.need_words(need, low, words, (from_x, under), right - from_x);
+            }
+            None if missing || !one_line => {
+                let low = kit.fitted(Face::Note, low, right - from_x);
+                kit.text(Face::Note, &low, from_x, under, quiet);
+            }
+            _ => {}
+        }
+        if let Some(need) = need {
             let at = Rect::new(r.x - S1, y - 2, r.w + S1, side + S1);
-            kit.link_hit(at, n);
-        } else if missing || !one_line {
-            let low = kit.fitted(Face::Note, low, right - from_x);
-            kit.text(Face::Note, &low, from_x, under, quiet);
+            kit.need_hit(need, at);
         }
         y += side + gap;
     };
-    for (n, input) in (1..).zip(&d.inputs) {
+    for input in &d.inputs {
         let InputLine { item, band, .. } = input;
         let name = format!("{} × {}", item.count, item.name);
         let ql = (!input.missing).then_some((item.ql.as_str(), *band));
-        let want = match (input.missing, &input.source) {
-            (false, _) => Want::Held,
-            (true, None) => Want::Missing,
-            (true, Some(_)) => Want::From(n),
-        };
-        line(&item.icon.id, &name, ql, &input.held_text, want);
+        let need = (input.missing, Some(&input.need));
+        line(&item.icon.id, &name, ql, &input.held_text, need);
     }
     if let Some(tool) = &d.plan.tool {
         let ql = Some((tool.ql.as_str(), d.plan.tool_band));
-        line(&tool.icon.id, &tool.name, ql, &tool.best, Want::Held);
+        let need = (false, d.plan.asks_tool.as_ref());
+        line(&tool.icon.id, &tool.name, ql, &tool.best, need);
+    } else if let Some(tool) = &d.plan.asks_tool {
+        line(
+            &tool.icon.id,
+            &tool.name,
+            None,
+            &tool.full,
+            (true, Some(tool)),
+        );
     }
 }
 
@@ -803,10 +812,10 @@ fn paint_load(
         let at = Rect::new(x, low + 5, left - x, METER);
         kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
     } else if let Some(why) = &d.locked {
-        let why = kit.fitted(Face::Body, why, right - x);
-        kit.text(Face::Body, &why, x, low, Ink::Danger);
+        let ink = (Face::Body, Ink::Danger);
+        let end = kit.need_line(d.lack.as_ref(), why, ink, (x, low), right - x);
         if let Some((done, of)) = d.toward {
-            let end = x + kit.width(Face::Body, &why) + S3;
+            let end = end + S3;
             let at = Rect::new(end, low + 6, (right - end).max(0), METER);
             kit.bar(at, done.into(), of.into(), Tone::Kept);
         }
@@ -883,13 +892,13 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             live::embers(skin, tip, look, buf);
         }
     } else if let Some(why) = &d.locked {
-        let why = kit.fitted(Face::Action, why, right - x);
         let y = match d.toward {
             Some(_) => top,
             None if d.food.is_some() => top,
             None => kit.middle(Face::Action, r),
         };
-        kit.text(Face::Action, &why, x, y, Ink::Danger);
+        let ink = (Face::Action, Ink::Danger);
+        kit.need_line(d.lack.as_ref(), why, ink, (x, y), right - x);
         if let Some((done, of)) = d.toward {
             kit.bar(meter, done.into(), of.into(), Tone::Kept);
         }

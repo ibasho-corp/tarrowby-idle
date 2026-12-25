@@ -104,8 +104,8 @@ pub fn paint(
             Some(why) => (why, Ink::Danger),
             None => (&view.idle, Ink::Dim),
         };
-        let words = kit.fitted(Face::Body, words, room);
-        kit.text(Face::Body, &words, x, y, ink);
+        let lack = view.lack.as_ref().filter(|_| view.stopped.is_some());
+        kit.need_line(lack, words, (Face::Body, ink), (x, y), room);
     }
 }
 
