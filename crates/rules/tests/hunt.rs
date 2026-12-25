@@ -5,10 +5,12 @@
 
 use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, rest, swing};
 use rules::content::fixtures::with_hunt;
-use rules::hunt::{self, Lair};
+use rules::hunt;
+use rules::hunt::uniques::{Here, Uniques};
 use rules::ids::{ActionId, PrefixId};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Until};
+use rules::units::Wounds;
 use rules::{
     AreaId, Chance, Command, CreatureId, Event, ItemId, Mult, Pts, Ql, Refusal, Sim, Sink, Steps,
     StopReason,
@@ -108,12 +110,23 @@ fn count(events: &[Event], of: impl Fn(&CombatEvent) -> bool) -> usize {
         .count()
 }
 
-/// The world opened to the wood's beast.
-fn beast_open(level: u32, seed: u64) -> Sim {
+/// [`at`], with the wood's great beast in it.
+fn beast_here(level: u32, seed: u64) -> Sim {
     let mut sim = at(level, seed);
-    let hare = creature(&sim, "hare");
-    sim.world.records.kills.insert(hare, 5);
+    comes(&mut sim);
     sim
+}
+
+/// The wood's great beast turns up.
+fn comes(sim: &mut Sim) {
+    let here = Here {
+        creature: creature(sim, "old_boar"),
+        area: area(sim, "wood"),
+        leaves_at: sim.world.now.plus(72 * 216_000),
+    };
+    sim.world.hunt.beasts.entry(here.creature).or_default().last = 1;
+    let uniques = &mut sim.world.hunt.uniques;
+    (uniques.shown, uniques.here) = (1, Some(here));
 }
 
 #[test]
@@ -337,7 +350,7 @@ fn beaten_back(sim: &mut Sim) -> Vec<Event> {
             && let Some(foe) = &mut fight.foe
         {
             // It never falls.
-            foe.wounds = rules::units::Wounds::ZERO;
+            foe.wounds = Wounds::ZERO;
         }
     }
     all
@@ -389,7 +402,7 @@ fn a_foe_too_hard_is_dropped_for_the_easiest_and_that_one_stops_it() {
 #[test]
 fn twelve_hours_with_a_great_beast_end_in_a_fight() {
     // Won over some bouts or given up: something falls all night.
-    let mut sim = beast_open(12, 3);
+    let mut sim = beast_here(12, 3);
     let command = engage(&sim, Some("old_boar"));
     sim.apply(&command).unwrap();
     let events = advance(&mut sim, 12 * HOUR);
@@ -400,7 +413,7 @@ fn twelve_hours_with_a_great_beast_end_in_a_fight() {
 
 #[test]
 fn a_great_beast_no_bout_harms_is_given_up() {
-    let mut sim = beast_open(12, 3);
+    let mut sim = beast_here(12, 3);
     let command = engage(&sim, Some("old_boar"));
     sim.apply(&command).unwrap();
     let (hare, old) = (creature(&sim, "hare"), creature(&sim, "old_boar"));
@@ -419,49 +432,30 @@ fn a_great_beast_no_bout_harms_is_given_up() {
 }
 
 #[test]
-fn a_great_beast_opens_after_enough_kills_and_falls_over_several_bouts() {
+fn a_great_beast_falls_over_several_bouts_and_is_gone() {
     let mut sim = at(20, 7);
-    let wood = area(&sim, "wood");
     let old = creature(&sim, "old_boar");
-    let lair = |sim: &Sim| hunt::lair(&sim.content, &sim.world, wood).unwrap().1;
-    assert_eq!(lair(&sim), Lair::Closed { kills: 0, of: 5 });
     let command = engage(&sim, Some("old_boar"));
     assert_eq!(
         sim.apply(&command),
-        Err(Refusal::Rule(combat::REFUSED_CLOSED))
+        Err(Refusal::Rule(combat::REFUSED_AWAY))
     );
-    let any = engage(&sim, None);
-    sim.apply(&any).unwrap();
-    let mut events = Vec::new();
-    while sim.world.stats.kills < 5 {
-        events.extend(advance(&mut sim, 1));
-    }
-    let opened = CombatEvent::BeastOpened { beast: old };
-    assert_eq!(count(&events, |c| *c == opened), 1);
-    assert_eq!(lair(&sim), Lair::Open);
+    let mut sim = beast_here(20, 7);
     let before = sim.world.clone();
     let damage = |sim: &Sim| {
         let foe = Foe {
             creature: old,
             prefix: None,
-            wounds: rules::units::Wounds::ZERO,
+            wounds: Wounds::ZERO,
             swing: Countdown::new(1),
         };
-        swing::character(&sim.content, &sim.world, &foe)
-            .unwrap()
-            .0
-            .mults[1]
+        let (swing, ..) = swing::character(&sim.content, &sim.world, &foe).unwrap();
+        swing.mults[1]
     };
     let plain = damage(&sim);
     sim.apply(&command).unwrap();
     let mut events = Vec::new();
-    while sim
-        .world
-        .hunt
-        .beasts
-        .get(&old)
-        .is_none_or(|b| b.beaten == 0)
-    {
+    while sim.world.hunt.beasts[&old].beaten == 0 {
         events.extend(advance(&mut sim, 60));
         assert!(
             sim.world.now.0 < before.now.0 + u64::from(12 * HOUR),
@@ -481,26 +475,24 @@ fn a_great_beast_opens_after_enough_kills_and_falls_over_several_bouts() {
     let mut owned = sim.world.bank.instances.values().filter(|i| i.item == jaw);
     assert!(owned.next().is_some_and(|i| i.locked));
     assert_eq!(damage(&sim).0, plain.0 + 200);
-    // The fight goes on with anything else; it is away for twenty hours.
+    // The fight goes on with anything else, and the next one is a while off.
     assert_eq!(fight(&sim).pick, None);
-    let Lair::Away(left) = lair(&sim) else {
-        panic!("{:?}", lair(&sim));
-    };
-    assert!(left.0 <= hunt::AWAY.0 && left.0 > hunt::AWAY.0 - 60);
+    let Uniques { next_at, here, .. } = &sim.world.hunt.uniques;
+    assert_eq!(*here, None);
+    let wait = next_at.0 - sim.world.now.0;
+    assert!((23 * 216_000..=60 * 216_000).contains(&wait), "{wait}");
     assert_eq!(
         sim.check(&command),
         Err(Refusal::Rule(combat::REFUSED_AWAY))
     );
-    sim.world.now = sim.world.now.plus(hunt::AWAY.0);
-    assert_eq!(sim.check(&command), Ok(()));
 }
 
 #[test]
 fn a_great_beast_heals_while_it_is_left() {
-    let mut sim = beast_open(20, 7);
+    let mut sim = beast_here(20, 7);
     let old = creature(&sim, "old_boar");
     let hurt = hunt::Beast {
-        wounds: rules::units::Wounds(3_000_000),
+        wounds: Wounds(3_000_000),
         ..hunt::Beast::default()
     };
     sim.world.hunt.beasts.insert(old, hurt);
@@ -510,17 +502,14 @@ fn a_great_beast_heals_while_it_is_left() {
         hunt::wounds(&sim.content, &sim.world, old)
     };
     // One in a hundred of 650 a minute.
-    assert_eq!(wounds(0), rules::units::Wounds(3_000_000));
-    assert_eq!(wounds(10), rules::units::Wounds(3_000_000 - 650_000));
-    assert_eq!(wounds(50), rules::units::Wounds::ZERO);
+    assert_eq!(wounds(0), Wounds(3_000_000));
+    assert_eq!(wounds(10), Wounds(3_000_000 - 650_000));
+    assert_eq!(wounds(50), Wounds::ZERO);
     // Its wounds are kept through a save.
     let command = engage(&sim, Some("old_boar"));
     sim.world.now = Steps::secs(600);
     sim.apply(&command).unwrap();
-    assert_eq!(
-        fight(&sim).foe.as_ref().unwrap().wounds,
-        rules::units::Wounds(2_350_000)
-    );
+    assert_eq!(fight(&sim).foe.as_ref().unwrap().wounds, Wounds(2_350_000));
     assert_eq!(saved(&sim).world, sim.world);
 }
 
@@ -533,11 +522,8 @@ fn an_alpha_has_more_health_and_leaves_twice_as_much() {
     };
     let foe = fight.foe.as_mut().unwrap();
     foe.prefix = Some(alpha);
-    assert_eq!(
-        combat::health(&sim.content, foe),
-        rules::units::Wounds(450_000)
-    );
-    foe.wounds = rules::units::Wounds(449_999);
+    assert_eq!(combat::health(&sim.content, foe), Wounds(450_000));
+    foe.wounds = Wounds(449_999);
     while sim.world.stats.kills == 0 {
         advance(&mut sim, 1);
     }
@@ -554,7 +540,7 @@ fn a_style_changes_both_sides_and_trains_its_own_skill() {
     let foe = |prefix: Option<PrefixId>, sim: &Sim| Foe {
         creature: creature(sim, "boar"),
         prefix,
-        wounds: rules::units::Wounds::ZERO,
+        wounds: Wounds::ZERO,
         swing: Countdown::new(1),
     };
     let sides = |sim: &Sim| {
@@ -618,7 +604,7 @@ fn loaded(text: &str) -> Sim {
 /// count in its away report: it loads, and only those are gone.
 #[test]
 fn a_save_with_bounties_loads_without_them() {
-    let mut sim = beast_open(20, 7);
+    let mut sim = beast_here(20, 7);
     let command = engage(&sim, Some("old_boar"));
     sim.apply(&Command::Fight(FightCmd::Style(FightMode::Guard)))
         .unwrap();
@@ -642,7 +628,7 @@ fn a_save_with_bounties_loads_without_them() {
 #[test]
 fn a_night_with_all_of_it_is_the_same_live_away_split_and_saved() {
     for (level, seed) in [(12, 1), (20, 2), (45, 3)] {
-        let mut live = beast_open(level, seed);
+        let mut live = beast_here(level, seed);
         // Fragile enough to fall now and then.
         live.world.body.wounds = Ql(500_000);
         let command = engage(&live, Some("old_boar"));
@@ -688,71 +674,146 @@ const BOW: &str = r#"(
            "item.arrow": "Arrow", "item.arrow.about": "An arrow.", "action.carve_bow": "Bow"},
 )"#;
 
-/// [`beast_open`], with a bow and more arrows than are ever shot.
-fn beast_archer(level: u32, seed: u64) -> Sim {
+/// [`beast_here`], slower with its blows than the character, who has a bow and
+/// more arrows than are ever shot if `archer`.
+fn slow_beast(level: u32, seed: u64, archer: bool) -> Sim {
     use rules::content::{Content, ContentFile, fixtures};
+    let swing = r#"defense: "5", swing: "2.6s",
+         damage: ("1", "4")"#;
+    let hunt = fixtures::HUNT.replace(swing, &swing.replace("2.6s", "4.4s"));
+    assert_ne!(hunt, fixtures::HUNT);
     let files = [
         ("tiny.ron", fixtures::TINY),
-        ("hunt.ron", fixtures::HUNT),
+        ("hunt.ron", &hunt),
         ("bow.ron", BOW),
     ];
     let files = files.map(|(path, text)| ContentFile { path, text });
     let content = std::sync::Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
     let mut sim = Sim::new(content.clone(), seed);
     sim.world.skills.fill(Pts::points(level));
-    let hare = creature(&sim, "hare");
-    sim.world.records.kills.insert(hare, 5);
-    for (id, count) in [("bow", 1), ("arrow", 100_000)] {
-        let item = item(&sim, id);
-        sim.world.grant(&content, item, count, Ql(500_000));
+    comes(&mut sim);
+    if archer {
+        for (id, count) in [("bow", 1), ("arrow", 100_000)] {
+            let item = item(&sim, id);
+            sim.world.grant(&content, item, count, Ql(500_000));
+        }
     }
     sim
 }
 
-/// Fleeing before the great beast is near and coming back again and again is
-/// no way to shoot it for nothing: hurt, it is met with arrows only after a rest.
+/// `command` applied, which is never refused here.
+fn run(sim: &mut Sim, command: &Command) {
+    if let Err(why) = sim.apply(command) {
+        panic!("refused: {why:?}");
+    }
+}
+
+/// The harm done to the wood's great beast in `sim`, and how often it struck, by
+/// fighting it `steps` at a time and leaving, until it struck `strikes` times.
+/// The same goes for one who is away in every stretch.
+fn worn_down(mut sim: Sim, steps: u32, strikes: usize) -> (u32, usize) {
+    let old = creature(&sim, "old_boar");
+    let (go, flee) = (
+        engage(&sim, Some("old_boar")),
+        Command::Fight(FightCmd::Flee),
+    );
+    let mut away = sim.clone();
+    let (mut harm, mut struck, mut kept) = (0, 0, Wounds::ZERO);
+    for _ in 0..400 {
+        run(&mut sim, &go);
+        run(&mut away, &go);
+        // It heals while it is left: only what the bout did counts.
+        let before = hunt::wounds(&sim.content, &sim.world, old);
+        assert!(before <= kept, "gained by leaving");
+        let events = advance(&mut sim, steps);
+        pass_away(&mut away, steps);
+        assert_eq!(away.world.hunt, sim.world.hunt, "after {steps}");
+        struck += count(&events, |c| matches!(c, CombatEvent::Struck { .. }));
+        run(&mut sim, &flee);
+        run(&mut away, &flee);
+        kept = hunt::wounds(&sim.content, &sim.world, old);
+        harm += kept.0 - before.0.min(kept.0);
+        if struck >= strikes {
+            break;
+        }
+        // Back as soon as it may come, never beaten and never healed much.
+        advance(&mut sim, 240);
+        pass_away(&mut away, 240);
+        for sim in [&mut sim, &mut away] {
+            sim.world.body.wounds = Ql::ZERO;
+        }
+    }
+    (harm, struck)
+}
+
+/// Leaving a great beast before it strikes gains nothing, by hand or with a
+/// bow, and leaving it at any other time no more than staying does.
 #[test]
 fn a_great_beast_is_not_worn_down_by_fleeing_and_coming_back() {
-    let shot = |c: &CombatEvent| matches!(c, CombatEvent::Shot { .. });
-    for seed in 0..8 {
-        let mut sim = beast_archer(20, seed);
-        let old = creature(&sim, "old_boar");
-        let (go, flee) = (
-            engage(&sim, Some("old_boar")),
-            Command::Fight(FightCmd::Flee),
-        );
-        let (mut hurt, mut live, mut away) = (false, 0, sim.clone());
-        for _ in 0..60 {
-            sim.apply(&go).unwrap();
-            // It is hurt: it comes with no volley. Whole, it is shot at.
-            if fight(&sim).foe.is_some() {
-                assert_eq!(fight(&sim).volley.is_none(), hurt, "seed {seed}");
-            }
-            // Away before it could strike, and back once it may come.
-            let shots = count(&advance(&mut sim, 150), shot);
-            assert!(!hurt || shots == 0, "seed {seed}");
-            live += shots;
-            sim.apply(&flee).unwrap();
-            advance(&mut sim, 600);
-            // The same with the time passed away.
-            away.apply(&go).unwrap();
-            pass_away(&mut away, 150);
-            away.apply(&flee).unwrap();
-            pass_away(&mut away, 600);
-            assert_eq!(away.world.hunt, sim.world.hunt);
-            hurt = hunt::wounds(&sim.content, &sim.world, old) > rules::units::Wounds::ZERO;
+    let sim = slow_beast(20, 1, false);
+    let old = sim.content.creatures.get(creature(&sim, "old_boar"));
+    let mine = swing::character_steps(&sim.content, &sim.world).unwrap();
+    assert!(mine < old.swing, "{mine} {}", old.swing);
+    let before = old.swing - 1;
+    for seed in 0..4 {
+        for archer in [false, true] {
+            let sim = slow_beast(20, seed, archer);
+            let volley = fight_volley(&sim);
+            let (harm, struck) = worn_down(sim, before + volley, 1);
+            assert_eq!((harm, struck), (0, 0), "seed {seed}");
         }
-        assert!(live > 0, "it was shot at while it was whole");
-        // After a rest the arrows fly again.
-        sim.world.body.wounds = Ql(700_000);
-        sim.apply(&go).unwrap();
-        assert!(fight(&sim).resting);
-        let mut events = Vec::new();
-        while fight(&sim).foe.is_none() {
-            events.extend(advance(&mut sim, 60));
-        }
-        assert!(fight(&sim).volley.is_some() || count(&events, shot) > 0);
     }
+    // The harm of ten of its blows, over some worlds.
+    let harm = |steps: u32| {
+        let all = (0..12).map(|seed| worn_down(slow_beast(20, seed, false), steps, 10));
+        let (harm, struck) = all.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        u64::from(harm) / u64::try_from(struck).unwrap()
+    };
+    let stays = harm(old.swing * 10);
+    assert!(stays > 0);
+    for steps in [old.swing, old.swing + mine, 2 * old.swing, 3 * mine + 1] {
+        let left = harm(steps);
+        assert!(
+            left * 100 <= stays * 110,
+            "{left} a blow leaving after {steps}, {stays} staying"
+        );
+    }
+}
+
+/// How long the beast of `sim` is under arrows when it comes whole.
+fn fight_volley(sim: &Sim) -> u32 {
+    let mut sim = sim.clone();
+    let command = engage(&sim, Some("old_boar"));
+    run(&mut sim, &command);
+    fight(&sim).volley.map_or(0, |v| v.reach.length())
+}
+
+/// Hurt, it is met with arrows only after a rest.
+#[test]
+fn a_great_beast_that_is_hurt_is_shot_at_only_after_a_rest() {
+    let mut sim = slow_beast(20, 3, true);
+    let (go, flee) = (
+        engage(&sim, Some("old_boar")),
+        Command::Fight(FightCmd::Flee),
+    );
+    sim.apply(&go).unwrap();
+    assert!(fight(&sim).volley.is_some());
+    advance(&mut sim, 900);
+    sim.apply(&flee).unwrap();
+    advance(&mut sim, 600);
+    sim.apply(&go).unwrap();
+    assert!(fight(&sim).foe.as_ref().unwrap().wounds > Wounds::ZERO);
+    assert_eq!(fight(&sim).volley, None);
+    sim.apply(&flee).unwrap();
+    sim.world.body.wounds = Ql(700_000);
+    sim.apply(&go).unwrap();
+    assert!(fight(&sim).resting);
+    let mut shots = 0;
+    while fight(&sim).foe.is_none() {
+        let events = advance(&mut sim, 60);
+        shots += count(&events, |c| matches!(c, CombatEvent::Shot { .. }));
+    }
+    assert!(fight(&sim).volley.is_some() || shots > 0);
 }
 
 /// Lets `steps` pass while the player is away.
@@ -771,10 +832,7 @@ fn something_beside_the_character_can_fell_the_foe() {
     let mut sim = fighting(20, 7, Some("hare"));
     let mut all = All::default();
     combat::struck(&mut sim, Ql(50_000), &mut all);
-    assert_eq!(
-        fight(&sim).foe.as_ref().unwrap().wounds,
-        rules::units::Wounds(50_000)
-    );
+    assert_eq!(fight(&sim).foe.as_ref().unwrap().wounds, Wounds(50_000));
     combat::struck(&mut sim, Ql(50_000), &mut all);
     assert_eq!(
         count(&all.0, |c| matches!(c, CombatEvent::Killed { .. })),
@@ -867,4 +925,36 @@ fn two_away_reports_joined_keep_the_fights_numbers() {
     let mut report = one(1);
     report.join(one(10));
     assert_eq!((report.rests, report.deaths), (11, 13));
+}
+
+/// The time a great beast takes that its page shows is about what it takes, and
+/// one said to be too strong is given up.
+#[test]
+fn the_time_to_beat_a_great_beast_is_about_right() {
+    for level in [6, 14, 20, 30, 50] {
+        let told = combat::pace::to_beat(
+            &beast_here(level, 0),
+            creature(&beast_here(level, 0), "old_boar"),
+        );
+        let (mut took, mut won) = (0, 0);
+        for seed in 0..10 {
+            let mut sim = beast_here(level, seed);
+            let old = creature(&sim, "old_boar");
+            let command = engage(&sim, Some("old_boar"));
+            sim.apply(&command).unwrap();
+            while fight(&sim).pick == Some(old) {
+                advance(&mut sim, 600);
+            }
+            took += sim.world.now.0;
+            won += u64::from(sim.world.hunt.beasts[&old].beaten);
+        }
+        match told {
+            Some(told) => {
+                assert!(won >= 9, "level {level}: {won} of 10");
+                let share = told * 100 * 10 / took;
+                assert!((60..=170).contains(&share), "level {level}: {share}%");
+            }
+            None => assert!(won <= 3, "level {level}: {won} of 10"),
+        }
+    }
 }

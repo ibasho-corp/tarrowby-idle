@@ -69,11 +69,8 @@ pub const STOPPED_BEATEN: &str = "stopped.beaten";
 pub const STOPPED_NO_WEAPON: &str = "stopped.no_weapon";
 /// The text key of an `Engage` refused for want of a weapon.
 pub const REFUSED_NO_WEAPON: &str = "refused.no_weapon";
-/// The text key of an `Engage` refused because the area's great beast has
-/// not shown itself yet.
-pub const REFUSED_CLOSED: &str = "refused.beast_closed";
-/// The text key of an `Engage` refused because the great beast was beaten
-/// not long ago.
+/// The text key of an `Engage` refused because the great beast isn't there
+/// now.
 pub const REFUSED_AWAY: &str = "refused.beast_away";
 /// The text key of a `Style` refused because Fighting is too low for it.
 pub const REFUSED_STYLE: &str = "refused.style";
@@ -281,12 +278,7 @@ pub enum CombatEvent {
         /// What it fights now.
         to: CreatureId,
     },
-    /// The area's great beast can be fought from now on.
-    BeastOpened {
-        /// The beast.
-        beast: CreatureId,
-    },
-    /// The area's great beast was beaten, and paid its prize.
+    /// A great beast was beaten, and paid its prize.
     BeastBeaten {
         /// The beast.
         beast: CreatureId,
@@ -961,6 +953,11 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
         return After::On;
     }
     swing::by_foe(&content, &mut sim.world, fight, sink);
+    if let Some(foe) = &fight.foe
+        && fight.is_beast(&content, foe.creature)
+    {
+        hunt::hurt(&mut sim.world, foe.creature, foe.wounds);
+    }
     medicine::tend(&content, &mut sim.world, Moment::Blow, sink);
     let wounds = sim.world.body.wounds;
     if wounds < tuning.flee_at {
@@ -987,15 +984,11 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
 
 /// Adds `by` wounds to the foe standing in `fight`; says whether it dies of
 /// them (`false` with none standing).
-fn wounded(content: &Content, world: &mut World, fight: &mut Fight, by: Ql) -> bool {
-    let area = fight.area;
+fn wounded(content: &Content, fight: &mut Fight, by: Ql) -> bool {
     let Some(foe) = &mut fight.foe else {
         return false;
     };
     foe.wounds = foe.wounds.hurt(by);
-    if hunt::is_beast(content, area, foe.creature) {
-        hunt::hurt(world, foe.creature, foe.wounds);
-    }
     foe.wounds >= health(content, foe)
 }
 
@@ -1006,7 +999,7 @@ pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
         return;
     };
     let content = Arc::clone(&sim.content);
-    if wounded(&content, &mut sim.world, &mut fight, wounds) {
+    if wounded(&content, &mut fight, wounds) {
         // It may have died before it was near: no arrow flies at the next one
         // until that comes.
         fight.volley = None;
@@ -1051,7 +1044,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
         rarity::tier(&content, chance, world.rng.rarity.next_u32())
     });
     let lucky = lucky.map(|tier| (tier, rarity::dearest(&content, &mut [&mut drops])));
-    // A great beast's trophy comes in room or not, locked.
+    // All a great beast leaves comes in room or not, its trophy locked.
     loot::bring(&content, world, drops, beast, sink);
     match lucky {
         Some((tier, Some(drop))) => {
@@ -1071,7 +1064,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     hunt::killed(&content, world, (fight, foe.creature), sink);
     (fight.beaten, fight.bout) = (0, None);
     if beast {
-        // It is away now: any of the area's from here on.
+        // It is gone now: any of the area's from here on.
         fight.pick = None;
     }
     let cut = butchery::cut(sim, sink);

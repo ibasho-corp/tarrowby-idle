@@ -720,7 +720,7 @@ pub fn go(ui: &mut UiState, sim: &Sim) {
 pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     let page = PageRef::from_id(&place.page);
     ui.page = page.clone();
-    if !place.action.is_empty() {
+    if !place.action.is_empty() || place.tab > 0 {
         ui.tabs.insert(page.clone(), place.tab);
     }
     if shows_recipes(sim, ui) {

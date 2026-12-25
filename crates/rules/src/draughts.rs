@@ -1,29 +1,36 @@
 //! Blood draughts (ticket 0395): one drunk helps one skill for a while of
-//! work in it.
+//! work in it, and waits while anything else is done.
 //!
-//! The ground only: what is drunk is saved and its modifiers count, but
-//! nothing can be drunk yet. Ticket 0395 fills [`apply`] and [`HOOKS`].
+//! One is at work at a time. Another of the same kind adds its time to it;
+//! one of another kind takes its place, and what was left of it is lost: the
+//! page asks before that. Its clock runs only in its skill's own work
+//! (`pets::at_work`), so a night of other things costs nothing of it.
 
 use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
-use crate::event::Sink;
+use crate::event::{Event, Sink};
 use crate::ids::{ItemId, SkillId};
 use crate::mods::{Modifier, RawModifier};
+use crate::pets;
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::save::dto::{BuffsDto, Loader, TimerDto};
 use crate::sim::Sim;
-use crate::state::World;
+use crate::state::{StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Dec, Steps};
+
+/// The text key of a draught that can't be drunk because it is locked.
+pub const REFUSED_LOCKED: &str = "refused.draught_locked";
 
 /// What the player asks of draughts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DraughtCmd {
-    /// Drinks one, in place of the one at work.
-    Drink(ItemId),
+    /// Drinks one: more time of the same kind, or in place of the one at work.
+    Drink(StackKey),
 }
 
 /// What happened with a draught.
@@ -83,15 +90,61 @@ pub fn resolve(raw: &RawDraught, at: &Origin, cx: &mut Cx) -> DraughtDef {
     }
 }
 
-/// Applies `cmd`: nothing can be drunk yet.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &DraughtCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match cmd {
-        DraughtCmd::Drink(_) => Err(Refusal::NotYet),
-    }
+/// How long one of `key` helps: a rare one longer, as a rare meal gives more.
+#[must_use]
+pub fn lasts(content: &Content, key: StackKey) -> Option<u32> {
+    let def = content.items.get(key.item).draught.as_ref()?;
+    let (more, _) = rarity::gives::meal(content, key.rarity);
+    Some(Steps(more.apply(def.lasts.into())).clamp_u32().max(1))
 }
 
-/// This system's clock in the time loop.
-pub(crate) const HOOKS: Hooks = Hooks::IDLE;
+/// Applies `cmd`: `Unknown` for what is no draught or isn't held.
+pub(crate) fn apply(sim: &mut Sim, cmd: &DraughtCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let DraughtCmd::Drink(key) = *cmd;
+    let item = key.item;
+    if item.0 >= sim.content.items.len() {
+        return Err(Refusal::Unknown);
+    }
+    let lasts = lasts(&sim.content, key).ok_or(Refusal::Unknown)?;
+    let world = &mut sim.world;
+    let stack = world.bank.stack(key).filter(|s| s.count > 0);
+    if stack.ok_or(Refusal::Unknown)?.locked {
+        return Err(Refusal::Rule(REFUSED_LOCKED));
+    }
+    let same = world.buffs.draught.filter(|d| d.item == item);
+    let left = same.map_or(0, |d| d.left.remaining());
+    world.bank.take(key, 1);
+    sink.push(Event::Used { key, count: 1 });
+    let left = Countdown::new(left.saturating_add(lasts));
+    world.buffs.draught = Some(Draught { item, left });
+    sink.push(Event::Draught(DraughtEvent::Drunk { item }));
+    Ok(())
+}
+
+/// The time left of the draught at work, if its skill is being worked.
+fn runs(sim: &Sim) -> Option<u32> {
+    let draught = sim.world.buffs.draught?;
+    let def = sim.content.items.get(draught.item).draught.as_ref()?;
+    let at = pets::at_work(&sim.content, &sim.world);
+    (at == Some(def.skill)).then(|| draught.left.remaining())
+}
+
+/// This system's clock in the time loop: the draught at work running out.
+pub(crate) const HOOKS: Hooks = Hooks {
+    next_due: |sim| runs(sim).map_or(u64::MAX, u64::from),
+    elapse: |sim, n| {
+        if runs(sim).is_some()
+            && let Some(draught) = &mut sim.world.buffs.draught
+        {
+            draught.left.advance(Steps(n).clamp_u32());
+        }
+    },
+    fire: |sim, sink| {
+        if let Some(Draught { item, .. }) = sim.world.buffs.draught.take() {
+            sink.push(Event::Draught(DraughtEvent::Over { item }));
+        }
+    },
+};
 
 /// What the draught at work gives: a source of `mods::lasting`.
 pub(crate) fn mods<'a>(

@@ -24,11 +24,8 @@ pub struct RawArea {
     /// (the combat tuning's `drop_ql` if not written).
     #[serde(default)]
     pub ql: Option<(Dec<Ql>, Dec<Ql>)>,
-    /// Its great beast, and the kills in the area that open it.
-    #[serde(default)]
-    pub beast: Option<(String, u32)>,
     /// The great beasts that may turn up in it, and the level of Fighting
-    /// each does from (ticket 0333, which takes `beast` out).
+    /// each does from.
     #[serde(default)]
     pub beasts: Vec<(String, Dec<Pts>)>,
     /// The goblin camp that may be found in it.
@@ -49,8 +46,6 @@ pub struct AreaDef {
     pub foes: Vec<(CreatureId, u32)>,
     /// The quality of a drop whose loot row gives none.
     pub ql: Option<(Ql, Ql)>,
-    /// Its great beast, and the kills in the area that open it.
-    pub beast: Option<(CreatureId, u32)>,
     /// The great beasts that may turn up in it, and the level of Fighting
     /// each does from.
     pub beasts: Vec<(CreatureId, Pts)>,
@@ -82,6 +77,10 @@ pub fn resolve(raw: &RawArea, at: &Origin, cx: &mut Cx) -> AreaDef {
             format!("area `{}` has no foe that can come", raw.id),
         );
     }
+    if let Some((id, _)) = (raw.beasts.iter()).find(|(b, _)| raw.foes.iter().any(|(f, _)| f == b)) {
+        let why = format!("area `{}`: `{id}` is a great beast and a foe", raw.id);
+        cx.error(at, None, why);
+    }
     AreaDef {
         id: raw.id.clone(),
         requires: cx.reqs(at, &raw.requires),
@@ -91,7 +90,6 @@ pub fn resolve(raw: &RawArea, at: &Origin, cx: &mut Cx) -> AreaDef {
             .map(|(c, w)| (cx.creature(at, c), *w))
             .collect(),
         ql: raw.ql.map(|(lo, hi)| cx.range(at, "ql", (lo.0, hi.0))),
-        beast: raw.beast.as_ref().map(|(c, n)| (cx.creature(at, c), *n)),
         beasts: raw
             .beasts
             .iter()

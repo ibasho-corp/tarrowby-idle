@@ -880,8 +880,9 @@ impl Shell {
             .collect();
         let clicking =
             !self.script.is_empty() || ctx.debug_view.on().any(|id| id.starts_with(cheats::CLICK));
-        // Luck comes to the work before time passes.
-        on.sort_by_key(|id| id == cheats::AWAY_1H);
+        // A great beast comes once the fighter is ready, luck to the work before
+        // time passes.
+        on.sort_by_key(|id| (id == cheats::AWAY_1H, id.starts_with(cheats::BEAST)));
         for id in on {
             // Time passes once the clicks asked for with it are played.
             if cheats::waits(&id) && clicking {

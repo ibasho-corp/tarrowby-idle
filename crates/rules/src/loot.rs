@@ -215,9 +215,9 @@ pub(crate) fn has_room(content: &Content, world: &World, drop: &Drop) -> bool {
 }
 
 /// Puts `drops` in the bank (`Got` for stacks, `Made` for instances). One with
-/// no room is `LeftBehind`, and the others come in. One that doesn't stack comes in room
-/// or not, and locked, where it is `kept`: a great beast's trophy, which is
-/// never left behind or sold unasked.
+/// no room is `LeftBehind`, and the others come in. Where they are `kept`, a great
+/// beast's, all come in room or not, and what doesn't stack, its trophy, comes
+/// locked: nothing of it is left behind, and no trophy is sold unasked.
 pub(crate) fn bring(
     content: &Content,
     world: &mut World,
@@ -226,8 +226,7 @@ pub(crate) fn bring(
     sink: &mut dyn Sink,
 ) {
     for drop in drops {
-        let trophy = kept && !content.items.get(drop.item).stack;
-        if !trophy && !has_room(content, world, &drop) {
+        if !kept && !has_room(content, world, &drop) {
             let Drop { item, count, .. } = drop;
             sink.push(Event::LeftBehind { item, count });
             continue;

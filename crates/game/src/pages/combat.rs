@@ -26,13 +26,13 @@ use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, focus, volley};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
-use rules::hunt::{self, Lair};
+use rules::hunt;
 use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::medicine::MedicineEvent;
 use rules::mods::{Op, Target};
 use rules::ranch::RanchEvent;
 use rules::state::Activity;
-use rules::units::{Mult, Ql, Wounds, apply_mults};
+use rules::units::{Mult, Ql, Steps, Wounds, apply_mults};
 use rules::{AnimalId, Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -97,6 +97,18 @@ pub enum Threat {
 }
 
 impl Threat {
+    /// The threat of a great beast that takes `steps` to beat, if it can be: it
+    /// falls over several bouts, so what one costs says nothing.
+    fn of_beast(steps: Option<u64>) -> Threat {
+        let minutes = steps.map(|steps| steps / Steps::secs(60).0);
+        match minutes {
+            None => Threat::Deadly,
+            Some(..10) => Threat::Easy,
+            Some(..60) => Threat::Fair,
+            Some(_) => Threat::Hard,
+        }
+    }
+
     /// The threat of a kill costing `percent` of the flee line.
     const fn of(percent: u64) -> Threat {
         match percent {
@@ -159,10 +171,8 @@ pub struct FoeRow {
     pub threat: Option<ThreatView>,
     /// The fight is for this creature alone.
     pub active: bool,
-    /// It is the place's great beast.
+    /// It is a great beast, which is here now.
     pub beast: bool,
-    /// What is in the way of fighting it, for a great beast.
-    pub lair: Option<String>,
 }
 
 /// An area to fight in.
@@ -674,7 +684,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 line.drop(*item, 1, *ql, now);
             }
             // They come between a kill's drops.
-            Event::Combat(CombatEvent::BeastBeaten { .. } | CombatEvent::BeastOpened { .. }) => {}
+            Event::Combat(CombatEvent::BeastBeaten { .. }) => {}
             Event::Medicine(MedicineEvent::Used { item, heals, .. }) => {
                 // One used out of a fight is no part of it.
                 if fight_of(&sim.world.activity).is_some() {
@@ -850,13 +860,18 @@ pub fn threat_view(
     prefix: Option<PrefixId>,
     text: &Text<'_>,
 ) -> Option<ThreatView> {
-    let level = Threat::of(combat::cost(sim, creature, prefix)?);
+    let level = if hunt::uniques::home(&sim.content, creature).is_some() {
+        combat::weapon(&sim.content, &sim.world)?;
+        Threat::of_beast(combat::pace::to_beat(sim, creature))
+    } else {
+        Threat::of(combat::cost(sim, creature, prefix)?)
+    };
     let word = text.get(level.key());
     Some(ThreatView { level, word })
 }
 
 /// The fact labelled by the text key `key`.
-fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
+pub fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
     FactView {
         label: text.get(key),
         value,
@@ -917,7 +932,7 @@ const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
 const TOLD: Mult = Mult(1_000);
 
 /// What `def` hits with, is weak to and resists.
-fn kind_facts(def: &CreatureDef, text: &Text<'_>) -> Vec<FactView> {
+pub fn kind_facts(def: &CreatureDef, text: &Text<'_>) -> Vec<FactView> {
     let of = |shares: &std::collections::BTreeMap<DmgKind, Mult>| {
         let told = |kind: &&DmgKind| shares.get(*kind).is_some_and(|m| *m >= TOLD);
         let words = DEALT.iter().filter(told).map(|&kind| kind_word(kind, text));
@@ -946,7 +961,7 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
     let def = content.areas.get(area);
     let in_area = fight_of(&sim.world.activity).filter(|f| f.area == area);
     let weight: u64 = def.foes.iter().map(|&(_, w)| u64::from(w)).sum();
-    let row = |creature: CreatureId, share: String, lair: Option<Lair>| {
+    let row = |creature: CreatureId, share: String, beast: bool| {
         let c = content.creatures.get(creature);
         FoeRow {
             id: c.id.clone(),
@@ -957,14 +972,13 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
             drops: drops_text(sim, creature, text),
             threat: threat_view(sim, creature, None, text),
             active: in_area.is_some_and(|f| f.pick == Some(creature)),
-            beast: lair.is_some(),
-            lair: lair.and_then(|lair| places::lair_text(lair, text, fmt)),
+            beast,
         }
     };
     let foes = def.foes.iter().filter(|&&(_, w)| w > 0);
-    let foes = foes.map(|&(c, w)| row(c, share_text(w, weight, fmt), None));
-    let beast = hunt::lair(content, &sim.world, area);
-    let beast = beast.map(|(c, lair)| row(c, String::new(), Some(lair)));
+    let foes = foes.map(|&(c, w)| row(c, share_text(w, weight, fmt), false));
+    let here = sim.world.hunt.uniques.here.filter(|h| h.area == area);
+    let beast = here.map(|h| row(h.creature, text.get("combat.beast.word"), true));
     AreaRow {
         id: def.id.clone(),
         area: area.0,
@@ -991,11 +1005,10 @@ fn preview(
     let (at, slot) = untarget(over.item);
     let foe = place.foes.get(slot.checked_sub(1)?);
     let creature = CreatureId(foe.filter(|_| at == row)?.creature);
-    let beast = sim.content.areas.get(AreaId(place.area)).beast;
     let foe = Foe {
         creature,
         prefix: None,
-        wounds: if beast.is_some_and(|(c, _)| c == creature) {
+        wounds: if hunt::is_beast(&sim.content, AreaId(place.area), creature) {
             hunt::wounds(&sim.content, &sim.world, creature)
         } else {
             Wounds::ZERO
@@ -1624,7 +1637,7 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     let creature = match slot {
         0 => None,
         n => match view.place.foes.get(n - 1) {
-            Some(foe) if foe.lair.is_none() => Some(CreatureId(foe.creature)),
+            Some(foe) => Some(CreatureId(foe.creature)),
             _ => return Vec::new(),
         },
     };

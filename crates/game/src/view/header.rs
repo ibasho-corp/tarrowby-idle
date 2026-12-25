@@ -16,7 +16,7 @@ use shuyi::core::timer::Countdown;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
-use crate::pages::{self, collection, food, item_in_line, tabs};
+use crate::pages::{self, collection, draughts, food, item_in_line, tabs};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -88,6 +88,9 @@ pub struct SkillLine {
     /// When it reaches its next level at the work under way
     /// (`Level 38 in 2h 10m`); none when that doesn't teach it.
     pub next: Option<String>,
+    /// The draught that helps it, and the work it has left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draught: Option<String>,
 }
 
 /// What kind of thing is running.
@@ -223,6 +226,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             whole,
             decimals,
             next: next_level(sim, id, text, fmt),
+            draught: draughts::banner(sim, id, text, fmt),
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());

@@ -426,7 +426,7 @@ pub(crate) fn by_character(
     let taught = (skill, creature);
     train(content, world, (swing.steps, alone), taught, blow.hit, sink);
     gear::wear(content, world, held, swing.steps, sink);
-    let dead = wounded(content, world, fight, blow.damage);
+    let dead = wounded(content, fight, blow.damage);
     fight.swing =
         shuyi_core::timer::Countdown::new(character_steps(content, world).unwrap_or(swing.steps));
     buffs::settle(world);

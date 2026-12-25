@@ -206,6 +206,16 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
 // check-text: not player text, a text key
 pub const REFUSED_ITEM_LOCKED: &str = "refused.item_locked";
 
+/// The text key of a sale refused because the thing is worth more than coins.
+// check-text: not player text, a text key
+pub const REFUSED_NOT_SOLD: &str = "refused.not_sold";
+
+/// Whether `item` is sold at all: a wishbone is only used.
+#[must_use]
+pub fn sold(content: &Content, item: ItemId) -> bool {
+    !crate::rarity::pass::is_wishbone(content, item)
+}
+
 /// Sells `count` units of the stack of `key` as `pick` says, says what they
 /// paid.
 fn sell_of(
@@ -218,6 +228,9 @@ fn sell_of(
     let stack = sim.world.bank.stack(key).ok_or(Refusal::Unknown)?;
     if stack.locked {
         return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
+    }
+    if !sold(&sim.content, key.item) {
+        return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
     let (n, paid) = sale_of(sim, key, pick, count);
     if n == 0 {
@@ -272,7 +285,7 @@ fn sell_below(
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
     let poor: Vec<(StackKey, u64)> = stacks
-        .filter(|(_, s)| !s.locked)
+        .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
         .map(|(key, stack)| (*key, stack.count_below(below)))
         .filter(|(_, n)| *n > 0)
         .collect();

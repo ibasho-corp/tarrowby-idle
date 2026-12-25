@@ -1,0 +1,7 @@
+// The chests of the treeline's goblin camp, by its strength (ticket 0332): a camp cleared
+// gives them, and no work turns them up (`every` is not used). Stand-in numbers, invented.
+(caskets: [
+    (id: "chest_woodland_edge_small", icon: "casket.camp_small", every: "1h", coins: ("30c", "60c"), loot: "chest_woodland_edge"),
+    (id: "chest_woodland_edge_middle", icon: "casket.camp_middle", every: "1h", coins: ("30c", "60c"), loot: "chest_woodland_edge"),
+    (id: "chest_woodland_edge_stronghold", icon: "casket.camp_stronghold", every: "1h", coins: ("30c", "60c"), loot: "chest_woodland_edge"),
+])

@@ -182,6 +182,9 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             // check-text: not player text, text keys
             Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
         }
+        PageView::Beasts(_) if over.widget == widget::CREATURE.0 => {
+            Some(text.get("hint.fight_beast"))
+        }
         PageView::Workbench(bench) if (over.widget, over.item) == (widget::BUTTON.0, 0) => {
             let next = &bench.detail.as_ref()?.plan.next_level;
             let words = || text.ctx().text_with("hint.recipe_next", &[("next", next)]);
@@ -346,7 +349,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 }
 
 /// The hint of what is `over` on the combat page: a place's name and what it
-/// needs, what stands in the way of a creature, what a way to fight changes,
+/// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
     use crate::pages::combat::{BESIDE, CONDITION, FLEE, FOCUS, FOOD, GEAR, STYLE};
@@ -355,10 +358,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         return Some(place.words.clone());
     }
     if over.widget == widget::CREATURE.0 {
-        let (_, slot) = crate::pages::combat::untarget(over.item);
-        let foe = slot.checked_sub(1).and_then(|n| page.place.foes.get(n));
-        let lair = foe.and_then(|foe| foe.lair.as_ref());
-        return page.place.locked.as_ref().or(lair).cloned();
+        return page.place.locked.clone();
     }
     if over.widget != widget::BUTTON.0 {
         return None;

@@ -187,7 +187,10 @@ and the homestead for every page still to come.
   or a knife, a shield), each creature as itself. Ten creatures have two figures, a bought one and our own
   (0530); one line each in the private `skin/figures.ron` says which is shown. Both
   face the character, stand in our places and take the same dusk light on their
-  right side. A blow leans in; what it hits goes white for a tenth of a second
+  right side. The goblins of the camps
+  (0332) have a bought figure alone: a role is a pose, a people a skin, a cloth and a metal, and their camp
+  is a place of its own, with stakes, a tent and a watchtower. A grown dragon (0334) is larger than the
+  window, which shows its head, neck and forelegs; a young one stands in it whole. A blow leans in; what it hits goes white for a tenth of a second
   under a bright cut, is knocked back, and its wounds rise. The same figure,
   at home by the shelves, is the character's portrait.
 - **The log** has a line to each thing that happened: its picture, its words
@@ -263,9 +266,9 @@ numbers still move (`Look::still`, ticket 0422).
 
 ## Originality
 
-Every material, frame, mark and scene, and every figure but eight creatures', is
-drawn by the project's own scripts from noise and shapes. The eight are Megatiles'
-battlers, graded to the lamplight (0530, 0531). An item's icon is a bought one
+Every material, frame, mark and scene, and every figure but eight creatures' and
+the goblins' and the dragons', is drawn by the project's own scripts from noise and shapes. Those are Megatiles'
+battlers, graded to the lamplight (0530, 0531, 0332, 0334). An item's icon is a bought one
 (Clockwork Raven) where the packs have it and its set stays easy to tell apart,
 in a color for each metal, cloth and clay (0532); dishes, herbs, ores, woods and
 what the packs lack are ours. Nothing was traced. The sidebar of skills and the slot grid are the genre's;

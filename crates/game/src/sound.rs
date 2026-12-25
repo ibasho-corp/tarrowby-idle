@@ -174,9 +174,13 @@ pub mod phrase {
     pub const CHEST: Phrase = &[(0, "chest_open"), (14, "loot_note")];
     /// You fall.
     pub const DIED: Phrase = &[(6, "died")];
+    /// A great beast turned up.
+    pub const BEAST: Phrase = &[(0, "beast_came"), (40, "bell_low")];
+    /// A draught is drunk.
+    pub const DRINK: Phrase = &[(0, "draught"), (12, "draught"), (24, "draught")];
 
     /// Every phrase.
-    pub const ALL: [Phrase; 46] = [
+    pub const ALL: [Phrase; 48] = [
         STUNNED,
         CAMP_FOUND,
         CAMP_CLEARED,
@@ -223,6 +227,8 @@ pub mod phrase {
         MASTERWORK,
         FABLED,
         PET,
+        BEAST,
+        DRINK,
     ];
 }
 
@@ -609,7 +615,6 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Fled | CombatEvent::NoArrows { .. } => phrase::STOP,
             CombatEvent::Died { .. } => phrase::DIED,
             CombatEvent::Stunned { .. } => phrase::STUNNED,
-            CombatEvent::BeastOpened { .. } => phrase::LEVEL,
             // A beast's coins are heard, and a rest's foe is seen.
             CombatEvent::Spawned { .. }
             | CombatEvent::Rested
@@ -625,11 +630,11 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         },
         // Stand-ins until these have sounds of their own.
         Event::Beast(event) => match event {
-            BeastEvent::Came { .. } => phrase::LEVEL,
+            BeastEvent::Came { .. } => phrase::BEAST,
             BeastEvent::Left { .. } => return None,
         },
         Event::Draught(event) => match event {
-            DraughtEvent::Drunk { .. } => phrase::SPLASH,
+            DraughtEvent::Drunk { .. } => phrase::DRINK,
             DraughtEvent::Over { .. } => phrase::STOP,
         },
         _ => return None,

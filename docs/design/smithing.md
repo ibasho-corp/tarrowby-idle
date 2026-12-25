@@ -77,6 +77,10 @@ piece counts for its part of every blow, so nothing is drawn.
 | Mail (iron, steel, folded, sky) | 8 | 28 | 16 | 25 | 4 | 4 | 4% slower | +2 defence |
 | Plate (iron, steel, folded, sky) | 22 | 30 | 27 | 30 | 8 | 4 | 8% slower | 4% less of every blow |
 
+**Dragonscale** (ticket 0334) is made here too, from what grown dragons leave: six
+pieces at Armorsmithing 60 to 80. It takes 28 to 40 off every kind of blow by itself,
+4 more as a whole set, slows nothing, and a miss uses up no scale (`combat.md` §10).
+
 (Percent, a whole iron set at quality 50.) A set counts by its weight, metals
 mixed. Every piece takes a **lining**: a pelt, or cotton. Metal shields block
 1% (buckler), 3% (heater) or 5% (tower, swings 4% slower) more often.

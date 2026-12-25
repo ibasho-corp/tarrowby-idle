@@ -333,10 +333,8 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     // Treasure waits for content that has caskets, the grove for its round.
     let own = |tab: &Option<usize>| match tab.and_then(|t| page.tabs[t].layout) {
         Some(PageLayout::Treasure) => content.caskets.iter().any(|(_, c)| c.from.is_some()),
-        // From the first camp found on.
-        Some(PageLayout::Camps) => {
-            sim.world.hunt.camps.found > 0 || !rules::hunt::camps::chests(sim).is_empty()
-        }
+        // Before the first one is found it says how they are ([`camps_shut`]).
+        Some(PageLayout::Camps) => content.areas.iter().any(|(_, a)| a.camp.is_some()),
         Some(PageLayout::Grove) => grows,
         layout => layout.is_some(),
     };
@@ -645,11 +643,31 @@ pub fn tab_views(
                 id,
                 label,
                 current: i == shown,
-                closed: closed(sim, actions, text),
+                closed: match tab.and_then(|t| page.tabs[t].layout) {
+                    Some(PageLayout::Camps) => camps_shut(sim, text),
+                    _ => closed(sim, actions, text),
+                },
                 mark: String::new(),
             }
         })
         .collect()
+}
+
+/// What opens the tab of goblin camps while Fighting is too low for any and none
+/// was ever found.
+fn camps_shut(sim: &Sim, text: &Text<'_>) -> Option<String> {
+    let from = sim.content.tuning.hunt.camps.from;
+    let fighting = sim.content.tuning.combat.fighting?;
+    let shut = sim.world.hunt.camps.found == 0 && sim.world.skill(fighting) < from;
+    let levels = || level_text(sim, (fighting, from), text);
+    shut.then(|| text.ctx().text_with("open.at", &[("levels", &levels())]))
+}
+
+/// A level of a skill, in words (`Carpentry 10`).
+fn level_text(sim: &Sim, (skill, level): (SkillId, rules::Pts), text: &Text<'_>) -> String {
+    let name = text.get(&format!("skill.{}", sim.content.skills.get(skill).id));
+    let words = [("skill", &name as _), ("level", &level.whole() as _)];
+    text.ctx().text_with("open.level", &words)
 }
 
 /// What opens a tab of `actions` that waits for another trade: none is open,
@@ -667,9 +685,7 @@ fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
     let ctx = text.ctx();
     let waits = def.requires.iter().filter_map(|req| match req {
         Req::Skill(skill, level) if sim.world.skill(*skill) < *level => {
-            let name = text.get(&format!("skill.{}", sim.content.skills.get(*skill).id));
-            let words = [("skill", &name as _), ("level", &level.whole() as _)];
-            Some(ctx.text_with("open.level", &words))
+            Some(level_text(sim, (*skill, *level), text))
         }
         _ => None,
     });

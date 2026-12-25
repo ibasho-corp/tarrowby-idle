@@ -37,11 +37,11 @@ const ROOMY: i32 = 76;
 /// How far a creature's strap is set in under its area's.
 const INSET: i32 = 14;
 /// A fighter's portrait: its tray, the icon in it 160 pixels square.
-const PORTRAIT: i32 = 168;
+pub const PORTRAIT: i32 = 168;
 /// A fighter's patch's height.
 const FIGHTER_H: i32 = 326;
 /// A line of a side's facts: closer than a page's, to fit by its portrait.
-const FACT: i32 = 20;
+pub const FACT: i32 = 20;
 /// The spoils' trays, their icons at three times.
 const TRAY: i32 = 56;
 /// The spoils' heading.
@@ -150,7 +150,7 @@ fn place(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     area_strap(kit, view, area, combat::target(view.row, 0), at(0, 0));
     for (n, foe) in area.foes.iter().enumerate() {
         let r = at(n + 1, INSET);
-        let open = area.locked.is_none() && view.able && foe.lair.is_none();
+        let open = area.locked.is_none() && view.able;
         foe_strap(kit, foe, open, r);
         let hit = combat::target(view.row, n + 1);
         kit.buf.hit(r, widget::CREATURE, hit);
@@ -262,8 +262,7 @@ pub const fn threat_ink(level: Threat) -> Ink {
 }
 
 /// A creature's strap: its picture in a tray, its name, how it measures up
-/// and how often it comes; quiet when it can't be fought. A great beast's
-/// says what is in the way.
+/// and how often it comes; quiet when it can't be fought.
 // check-text: not a data name, the view's words in the player's language
 fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     kit.tag(r, foe.active);
@@ -305,7 +304,7 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
         }
         let line = kit.line_height(Face::Note);
         let left = usize::try_from((r.y + r.h - 2 - y - 19) / line).unwrap_or(0);
-        let mut drops = foe.lair.as_deref().unwrap_or(&foe.drops);
+        let mut drops = foe.drops.as_str();
         if kit.lines(Face::Note, drops, right - x).len() > left {
             // Too much for the lines under the threat: it begins beside it.
             let first = kit.lines(Face::Note, drops, right - end).swap_remove(0);
@@ -315,10 +314,6 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
         y += 19;
         let room = Rect::new(x, y, right - x, r.y + r.h - 2 - y);
         kit.text_wrapped(Face::Note, drops, room, Ink::Dim);
-    } else if let Some(lair) = &foe.lair {
-        kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
-        let lair = kit.fitted(Face::Note, lair, right - x);
-        kit.text(Face::Note, &lair, x, r.y + r.h / 2, Ink::Dim);
     } else if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
         let ink = threat_ink(threat.level);
@@ -357,7 +352,7 @@ fn jolt(view: &CombatView, mine: bool) -> i32 {
 /// The portrait of `id` (`icon` stands in for it) at `(x, y)` before the
 /// place `behind` it, `off` its own, dimmed when `spent`; white as `blow` lands on it,
 /// its cut across it.
-fn portrait(
+pub fn portrait(
     kit: &mut Kit<'_>,
     behind: &str,
     (id, icon): (&str, &str),
@@ -686,7 +681,12 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     if let Some(prefix) = &foe.prefix_word {
         let y = inside.y - S1 + 6;
         let right = inside.x + inside.w;
-        let from = kit.text_right(Face::Note, prefix, right, y, Ink::Tan);
+        let mut from = kit.text_right(Face::Note, prefix, right, y, Ink::Tan);
+        if let Some(id) = &foe.prefix {
+            from -= 20;
+            let sign = Rect::new(from, y, 16, 16);
+            kit.icon(&format!("prefix.{id}"), false, sign);
+        }
         let word = Rect::new(from, y, right - from, kit.line_height(Face::Note));
         kit.buf.hit(word, widget::BUTTON, combat::CONDITION);
     }

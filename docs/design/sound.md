@@ -62,6 +62,7 @@ the next of its mood begins.
 | A whole level | four bells going up, after the stroke that brought it |
 | The report of the time away opens | two of those bells |
 | A Rare find · a Masterwork · a Fabled one | two glints · the glints over a low bell · four bells going up through glints |
+| A great beast turns up · an elixir is drunk | a long low call and a bell · three gulps |
 | Coins move · spoils of a fight | two coins on the counter · leather and a note |
 | In a fight | your blow, a telling blow, your miss, the foe's blow, the foe's miss, the foe's fall, yours. When both strike in the same moment, the foe's is heard a fifth of a second after yours |
 

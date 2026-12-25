@@ -79,6 +79,15 @@ fn skill_key(content: &Content, skill: SkillId) -> String {
     format!("skill.{}", content.skills.get(skill).id)
 }
 
+/// What the words of great beasts' visits begin with.
+// check-text: not player text, a stored word
+const BEAST: &str = "beast.";
+
+/// The word of the visit of the great beast that is here.
+fn beast_key(sim: &Sim) -> Option<String> {
+    pages::hunt::visit(sim).map(|n| format!("{BEAST}{n}"))
+}
+
 /// Each skill with work open on `page`, with the first tab and action that
 /// has some, in the tabs' order.
 fn open_on(sim: &Sim, page: &PageDef) -> Vec<(SkillId, u8, ActionId)> {
@@ -171,6 +180,17 @@ impl News {
     pub fn look(&mut self, sim: &Sim, guided: Option<&str>, text: &Text<'_>) -> Vec<Opening> {
         let content = &sim.content;
         let mut all = Vec::new();
+        // A great beast has a toast of its own: here it is only marked. One that
+        // is gone is forgotten.
+        let beast = beast_key(sim);
+        for words in [&mut self.known, &mut self.fresh] {
+            words.retain(|w| !w.starts_with(BEAST) || Some(w) == beast.as_ref());
+        }
+        if let Some(beast) = beast
+            && self.known.insert(beast.clone())
+        {
+            self.fresh.insert(beast);
+        }
         for (_, page) in pages_open(sim) {
             let open = open_on(sim, page);
             let key = page_key(&page.id);
@@ -227,6 +247,10 @@ impl News {
         if self.fresh.is_empty() || ui.modal.is_some() {
             return;
         }
+        // Fought, it is no news.
+        if pages::hunt::fought(sim) {
+            self.fresh.retain(|w| !w.starts_with(BEAST));
+        }
         self.fresh.remove(&page_key(ui.page.id()));
         if kitchen::shown(sim, ui) {
             // Its own tab, past those of the work.
@@ -236,7 +260,11 @@ impl News {
             return;
         };
         let tabs = tabs(sim, page);
-        let Some((_, actions)) = tabs.get(pages::shown_tab(ui, tabs.len())) else {
+        let shown = pages::shown_tab(ui, tabs.len());
+        if pages::hunt::tab_of(page).map(usize::from) == Some(shown) {
+            self.fresh.retain(|w| !w.starts_with(BEAST));
+        }
+        let Some((_, actions)) = tabs.get(shown) else {
             return;
         };
         for &action in actions {
@@ -250,6 +278,17 @@ impl News {
         let mut hosts = page.hosts.iter();
         self.fresh.contains(&page_key(&page.id))
             || hosts.any(|&s| self.fresh.contains(&skill_key(content, s)))
+            || pages::hunt::tab_of(page).is_some() && self.beast()
+    }
+
+    /// Whether a great beast is here that the player has not looked at yet.
+    fn beast(&self) -> bool {
+        self.fresh.iter().any(|w| w.starts_with(BEAST))
+    }
+
+    /// Whether the great beast that is here was looked at, or none is.
+    fn beast_seen(&self, sim: &Sim) -> bool {
+        beast_key(sim).is_none_or(|key| self.known.contains(&key) && !self.fresh.contains(&key))
     }
 
     /// Puts the marks on `view`'s rows of the menu and tabs.
@@ -282,6 +321,11 @@ impl News {
         if !self.marks(content, page) {
             return;
         }
+        let beasts = pages::hunt::tab_of(page).filter(|_| self.beast());
+        let tab = beasts.and_then(|tab| view.page.tabs_mut().get_mut(usize::from(tab)));
+        if let Some(tab) = tab.filter(|tab| !tab.current) {
+            tab.mark.clone_from(&word);
+        }
         // The tab each of them is on first: the one the toast goes to.
         for (skill, tab, _) in open_on(sim, page) {
             let fresh = self.fresh.contains(&skill_key(content, skill));
@@ -312,6 +356,9 @@ impl News {
 pub fn settle(ui: &mut UiState, sim: &Sim, view: &mut ShellView, text: &Text<'_>) {
     let mut news = std::mem::take(&mut ui.news);
     news.visit(sim, ui);
+    if news.beast_seen(sim) {
+        ui.toasts.beast_seen();
+    }
     news.mark(view, sim, ui, text);
     ui.news = news;
 }

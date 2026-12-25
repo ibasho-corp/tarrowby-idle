@@ -27,11 +27,13 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{BankCmd, in_use, sale_of, sale_one};
+use rules::bank_cmd::{self, BankCmd, in_use, sale_of, sale_one};
 use rules::body::BodyCmd;
 use rules::content::Content;
+use rules::draughts::DraughtCmd;
 use rules::gear::GearCmd;
 use rules::improve;
+use rules::rarity::RareCmd;
 use rules::state::{Pick, Rarity, StackKey};
 use rules::units::{Band, Ql};
 use rules::{Command, Holding, ItemId, Sim, wardrobe};
@@ -40,6 +42,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
+use super::draughts::{self, Sure};
 use super::search::{CLEAR_SEARCH, SearchBox};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -99,6 +102,10 @@ pub enum Do {
     Wear,
     /// Shows the recipes it goes in, for a rare thing.
     Use,
+    /// Drinks one, for a blood draught.
+    Drink,
+    /// Uses a wishbone on it, for a single thing one can make rarer.
+    Raise,
 }
 
 impl Do {
@@ -125,6 +132,12 @@ impl Do {
         }
         if h.rarity != Rarity::Common && !super::rares::recipes(sim, h.holding).is_empty() {
             all.push(Do::Use);
+        }
+        if def.draught.is_some() {
+            all.push(Do::Drink);
+        }
+        if draughts::can_be_raised(sim, h.holding) {
+            all.push(Do::Raise);
         }
         all
     }
@@ -194,6 +207,10 @@ pub struct SlotView {
     pub auto_eat: Option<bool>,
     /// What is asked before it is eaten: another meal isn't over yet.
     pub eat_ask: Option<String>,
+    /// What is asked before one is drunk while another is at work, or before a
+    /// wishbone is used on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sure: Option<Sure>,
     /// What its buttons and its menu's rows do, in order.
     pub does: Vec<Do>,
 }
@@ -611,6 +628,7 @@ pub fn holdings(sim: &Sim, pantry: bool) -> BTreeSet<Holding> {
 /// Whether `h` may be sold.
 fn sellable(sim: &Sim, h: &Held) -> bool {
     !h.locked
+        && bank_cmd::sold(&sim.content, h.item)
         && match h.holding {
             Holding::Instance(id) => !in_use(&sim.world, id),
             Holding::Stack(_) => true,
@@ -699,6 +717,8 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Upgrade => "bank.upgrade",
         Do::Wear => "bank.wear",
         Do::Use => "find.use",
+        Do::Drink => "bank.drink",
+        Do::Raise => "bank.raise",
     }
 }
 
@@ -735,6 +755,18 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
             }));
         }
         Do::Upgrade | Do::Use => return None,
+        Do::Drink => {
+            let Holding::Stack(key) = holding else {
+                return None;
+            };
+            return Some(Command::Draught(DraughtCmd::Drink(key)));
+        }
+        Do::Raise => {
+            let Holding::Instance(id) = holding else {
+                return None;
+            };
+            return Some(Command::Rare(RareCmd::Raise(id)));
+        }
         Do::Wear => {
             let Holding::Instance(id) = holding else {
                 return None;
@@ -928,6 +960,7 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         },
         auto_eat: auto_eat(sim, h.item),
         eat_ask: eat_ask(sim, h, text, fmt),
+        sure: draughts::sure(sim, (h.item, h.holding), text, fmt),
         does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
@@ -964,6 +997,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         ask: None,
         auto_eat: None,
         eat_ask: None,
+        sure: None,
         does: Vec::new(),
     }
 }
@@ -1131,12 +1165,13 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellAll | Do::Use => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
+                Do::Drink | Do::Raise => !h.locked,
                 // Work clothes put themselves on.
                 Do::Wear if wardrobe::is_for_work(&sim.content, h.item) => false,
                 Do::Wear => !matches!(h.holding, Holding::Instance(id) if in_use(&sim.world, id)),
             },
             // No sale is the one to press: it can't be undone.
-            lit: matches!(what, Do::Eat | Do::Upgrade | Do::Use),
+            lit: matches!(what, Do::Eat | Do::Upgrade | Do::Use | Do::Drink),
         })
         .collect()
 }
@@ -1326,6 +1361,16 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
             copper: None,
             yes: view.ask.eat_yes.clone(),
             no: view.ask.eat_no.clone(),
+            then: Intent::Run(command),
+        })))];
+    }
+    if let (Do::Drink | Do::Raise, Some(sure)) = (what, &slot.sure) {
+        return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
+            title: sure.title.clone(),
+            question: sure.question.clone(),
+            copper: None,
+            yes: sure.yes.clone(),
+            no: sure.no.clone(),
             then: Intent::Run(command),
         })))];
     }

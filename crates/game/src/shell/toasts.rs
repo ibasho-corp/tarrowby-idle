@@ -24,6 +24,7 @@ use rules::away::AwayReport;
 use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
+use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
@@ -47,7 +48,7 @@ use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
 use crate::pages::{
-    action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
+    Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
 };
 use crate::skin::pets::PAW;
@@ -126,6 +127,11 @@ pub enum Part {
     /// Something of the hunt, in words: a place or a great beast that can be
     /// fought, an alpha or a beast beaten, an easier foe picked.
     Hunt(String),
+    /// A great beast turned up, in words, the name of its place, and where it is
+    /// told of: it stays until it is read.
+    Beast(String, String, Place),
+    /// Something found that comes once in weeks, in words: a wishbone.
+    Treasure(String),
     /// Money changed, in copper coins.
     Coins(i64),
     /// A thing was upgraded: its name, its quality before and now, and
@@ -226,6 +232,8 @@ impl Part {
             | Part::Level { .. }
             | Part::Learned(_)
             | Part::Hunt(_)
+            | Part::Beast(..)
+            | Part::Treasure(_)
             | Part::Opened(_) => "unknown",
         }
     }
@@ -247,10 +255,12 @@ impl Part {
             Part::Level { .. }
             | Part::Learned(_)
             | Part::Hunt(_)
+            | Part::Beast(..)
             | Part::Opened(_)
             | Part::Road(..) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
+            | Part::Treasure(_)
             | Part::Pet { .. }
             | Part::Vein(..)
             | Part::Casket(..)
@@ -292,6 +302,7 @@ impl Part {
     pub fn life(&self) -> u32 {
         match self {
             Part::Rare(..)
+            | Part::Treasure(_)
             | Part::RareAgain(..)
             | Part::Ordinary(_)
             | Part::RareLeft(..)
@@ -303,6 +314,7 @@ impl Part {
             | Part::Opened(_)
             | Part::Told(..) => LONG_LIFE_TICKS,
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
+            Part::Beast(..) => u32::MAX,
             _ => LIFE_TICKS,
         }
     }
@@ -310,7 +322,11 @@ impl Part {
     /// The longest its toast shows while others wait.
     fn least(&self) -> u32 {
         match self {
-            Part::Refused(_) | Part::MealOver(_) | Part::Told(..) | Part::Opened(_) => self.life(),
+            Part::Refused(_)
+            | Part::MealOver(_)
+            | Part::Told(..)
+            | Part::Opened(_)
+            | Part::Beast(..) => self.life(),
             _ => LIFE_TICKS,
         }
     }
@@ -461,6 +477,8 @@ impl Tally {
             | Part::Map(_)
             | Part::Step(..)
             | Part::Hunt(_)
+            | Part::Beast(..)
+            | Part::Treasure(_)
             | Part::Upgraded(..)
             | Part::Restored(..)
             | Part::CantRestore(..)
@@ -716,8 +734,10 @@ impl Toasts {
     /// Where a click on the toast at `index` goes, if it leads anywhere.
     pub fn goes(&self, index: usize) -> Option<Intent> {
         let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
-        let Part::Opened(all) = &self.shown.get(index)?.part else {
-            return None;
+        let all = match &self.shown.get(index)?.part {
+            Part::Opened(all) => all,
+            Part::Beast(.., place) => return Some(Intent::Go(place.clone())),
+            _ => return None,
         };
         let place = &all.first()?.place;
         Some(if place.action.is_empty() {
@@ -725,6 +745,14 @@ impl Toasts {
         } else {
             Intent::Go(place.clone())
         })
+    }
+
+    /// The great beast that is here was looked at: its toast goes.
+    pub fn beast_seen(&mut self) {
+        let other = |t: &Toast| !matches!(t.part, Part::Beast(..));
+        self.shown.retain(other);
+        self.waiting.retain(other);
+        self.fill();
     }
 
     /// Takes away every toast of `kind`.
@@ -803,6 +831,11 @@ impl Toasts {
                 let [what, at] = news::words(all, text);
                 let words = [("what", &what as _), ("at", &at as _)];
                 (text.ctx().text_with("open.log", &words), None)
+            }
+            Part::Beast(what, at, _) => {
+                // check-text: not player text, the names of the text's parts
+                let words = [("what", what as _), ("at", at as _)];
+                (text.ctx().text_with("log.beast", &words), None)
             }
             part => (words(part, text, fmt), None),
         };
@@ -1034,6 +1067,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     for event in events {
         let part = match event {
             Event::Got { key, .. } if !key.is_plain() && rare.contains(&None) => None,
+            Event::Got { key, .. } if draughts::is_find(content, key.item) => None,
             Event::Made { instance, .. } if rare.contains(&Some(*instance)) => None,
             // The one dish asked for is cooked: what it was is the news. So is
             // a finished project.
@@ -1103,7 +1137,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
         };
         let icon = event_icon(event, content);
         // The first of all is explained, once.
-        let explained = matches!(event, Event::Rarity { how, .. } if *how != How::Again)
+        let explained = matches!(event, Event::Rarity { how, .. } if !matches!(how, How::Again | How::Raised))
             && first_find(sim, rare.len())
             && !parts.iter().any(|(part, _)| *part == Part::Lucky);
         parts.extend(part.map(|part| {
@@ -1114,8 +1148,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
             let icon = icon.unwrap_or_else(own);
             (part, icon)
         }));
-        let news = page_news(event, sim, text);
-        parts.extend(news.map(|(words, icon)| (Part::Hunt(words), icon)));
+        parts.extend(page_news(event, sim, text));
         if explained {
             parts.push((Part::Lucky, Part::Lucky.icon().to_owned()));
         }
@@ -1124,11 +1157,22 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
 }
 
 /// What `event` is in the words of the page it belongs to, with its icon.
-fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
-    hunt::news(event, sim, text)
+fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)> {
+    let (words, icon) = hunt::news(event, sim, text)
         .or_else(|| camps::news(event, sim, text))
         .or_else(|| draughts::news(event, sim, text))
-        .or_else(|| ranch::news(event, sim, text))
+        .or_else(|| ranch::news(event, sim, text))?;
+    let came = match event {
+        Event::Beast(BeastEvent::Came { area, .. }) => hunt::page(&sim.content).zip(Some(*area)),
+        _ => None,
+    };
+    let Some((page, area)) = came else {
+        let found = matches!(event, Event::Got { .. });
+        let part = if found { Part::Treasure } else { Part::Hunt };
+        return Some((part(words), icon));
+    };
+    let at = text.get(&format!("area.{}", sim.content.areas.get(area).id));
+    Some((Part::Beast(words, at, page), icon))
 }
 
 /// The news of the last stretch of `road` that is finished.
@@ -1522,10 +1566,12 @@ fn tail(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
 }
 
 /// The lines under a toast's words, which make it a larger one: where what
-/// opened is, and what it is.
+/// opened is, and what it is; a great beast's place.
 fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
-    let Part::Opened(all) = part else {
-        return Vec::new();
+    let all = match part {
+        Part::Opened(all) => all,
+        Part::Beast(_, at, _) => return vec![at.clone()],
+        _ => return Vec::new(),
     };
     let [_, at] = news::words(all, text);
     let about = match &all[..] {
@@ -1592,7 +1638,11 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             what
         }
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
-        Part::Hunt(words) | Part::Gone(words) | Part::Told(words, _) => words.clone(),
+        Part::Hunt(words)
+        | Part::Beast(words, ..)
+        | Part::Treasure(words)
+        | Part::Gone(words)
+        | Part::Told(words, _) => words.clone(),
         Part::Coins(delta) => {
             let coins = fmt.coins(delta.unsigned_abs());
             let key = if *delta < 0 {

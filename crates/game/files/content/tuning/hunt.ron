@@ -1,0 +1,9 @@
+// Goblin camps (ticket 0332): from what level of Fighting they are found, the least and the
+// most time spent fighting before the first and before each later one, and how strong they
+// are: a prefix, how often it comes and how many chests it gives. The weakest first.
+(tuning: [Hunt((
+    camps: (
+        from: "5", first: ("1h", "2h"), wait: ("3h", "7h"),
+        grades: [("camp_small", 55, 1), ("camp_middle", 35, 2), ("camp_stronghold", 10, 3)],
+    ),
+))])

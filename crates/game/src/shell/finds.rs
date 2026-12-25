@@ -80,7 +80,7 @@ impl Finds {
                 tier,
                 item,
                 instance,
-                how: How::Luck | How::Passed,
+                how: How::Luck | How::Passed | How::Raised,
             } = *event
             else {
                 continue;

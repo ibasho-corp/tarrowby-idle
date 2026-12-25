@@ -221,7 +221,7 @@ pub(crate) fn step(
         if last {
             sink.push(Event::Combat(CombatEvent::NoArrows { item: key.item }));
         }
-        if super::wounded(content, world, fight, hit.damage) {
+        if super::wounded(content, fight, hit.damage) {
             fight.volley = None;
             return true;
         }

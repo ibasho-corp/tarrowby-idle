@@ -203,6 +203,8 @@ the two are worn together.
 | Boiled | 15 | 12 | 10 | 15 | 8 | 7 | 6 | |
 | Scaled | 15 | 19 | 15 | 26 | 12 | 9 | 14 | |
 | Thick | 22 | 20 | 17 | 24 | 12 | 20 | 10 | |
+| **Dragon hide**, its set bonus in | 22 | 22 | 18 | 26 | 25 | 21 | 19 | not slower |
+| **Dragon scale**, its set bonus in | 32 | 43 | 38 | 44 | 42 | 32 | 30 | not slower |
 
 ### What a new player holds
 
@@ -246,14 +248,14 @@ the treeline), the first is the easiest, and a great beast is last. Each says
 Easy to Deadly against you, what it hits with, what it is weak to and what it
 resists (ticket 0330).
 
-| Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), after kills there |
+| Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), from Fighting |
 |---|---|---|---|
 | **The treeline** | 1 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | |
-| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (650), 100 |
-| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (900), 150 |
-| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,400), 200 |
-| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,500), 250 |
-| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (2,600), 300 |
+| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (650), 26 |
+| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (900), 40; Cinder Whelp (800), 34 |
+| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,400), 54; Hollow Whelp (1,100), 48; Cinder Dragon (2,200), 58 |
+| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,500), 68; Rime Whelp (1,300), 62; Hollow Dragon (2,500), 72 |
+| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (2,600), 84; Rime Dragon (4,000), 89 |
 
 **Weapons and kinds.** Shells and stone take 30 to 45% less from a blade and 15
 to 25% more from something that crushes. A club and a sharpened spear come from
@@ -261,12 +263,72 @@ the carpenter's bench (Carpentry 7 and 10), so a fighter has one of each kind.
 
 ### Great beasts
 
-A great beast has far more health than one bout takes. It keeps its wounds
-while the character rests, and heals 1% of its health a minute; left for over
-an hour it is whole again. Beaten, it leaves its trophy (locked, so it isn't
-sold by accident) and a great corpse, and pays (5s to 3g). The first win over
-each gives **2% more damage for good**. It is back after 20 hours. A character
-whose bouts do it no new harm ten times over gives it up.
+A great beast has a name, and far more health than one bout takes. They come by
+themselves (ticket 0333; before, each opened after a number of kills):
+
+- **One at a time.** The next turns up 24 to 60 hours of game time after the last
+  is gone, whatever the character does. The first comes 6 to 18 hours after
+  Fighting is high enough for any. [tune]
+- **It stays 72 hours of game time**, never less than 12 after its last bout, and
+  as long as it is fought. A closed game counts no more than the longest time
+  away does.
+- **Which one**: one that Fighting is high enough for, out of the half not seen
+  for the longest. The same one never comes twice in a row once there are two.
+- **It waits for the player.** The character never goes for it by itself. One
+  click starts the fight, which goes on through every rest. After a win the
+  character hunts on in that place.
+
+It keeps its wounds while the character rests, and heals 1% of its health a
+minute; left for over an hour it is whole again. **What it keeps is what it had
+when it last struck**: leaving a fight before it strikes undoes what the character
+did, so fleeing and coming back never wears one down. A bow is shot at one that
+is hurt only after a rest.
+
+Beaten, it leaves its trophy (locked, so it isn't sold by accident) and a great
+corpse, and pays 15s to 12g. The first win over each gives **2% more damage for
+good**, dragons defense in its place. A character whose bouts do it no new harm ten times over gives it up for
+an easier foe.
+
+**Dragons** (ticket 0334) are six of the eleven: three young ones, the whelps, and
+three grown. The Cinder ones burn, the Hollow ones hit with venom, the Rime ones with
+cold, which metal hardly stops. The first win over a whelp gives **1 defense** for
+good, over a grown one **2**. A whelp leaves 5 to 7 **dragon hide**, a grown one 8
+to 12 **dragon scale**; a miss at the bench never uses any up.
+
+| Armor | Made of | Trade and levels | For |
+|---|---|---|---|
+| Dragonhide, six pieces | 12 hide, two whelps | Leatherworking 45 to 60 | the middle of the game, and the grown dragons |
+| Dragonscale, six pieces | 24 scale, about three dragons | Armorsmithing 60 to 80 | the best there is: about 20% more kills an hour than sky steel plate in the Sunderings |
+
+**Blood** (ticket 0395): every great beast leaves a vial of its blood, a grown dragon
+two. A vial, salt and a herb make one **elixir** (`draught` in the data) at Alchemy 30 to 75, and a miss uses
+up nothing. Drunk, it makes one skill count as **8 higher** through the next **12 hours
+of work in that skill**: more success and better quality. It waits while anything else
+is done. One is at work at a time; more of the same adds its time, another kind takes its
+place, which is asked first. A rare elixir lasts half as long again, a Masterwork
+twice, a Fabled one three times as long.
+
+| Blood of | Alchemy | Helps |
+|---|---|---|
+| Grey Matriarch | 30 | Woodcutting |
+| Cinder Whelp and Dragon | 36 | Hot food |
+| Saltmaw | 42 | Fishing |
+| Hollow Whelp and Dragon | 50 | Alchemy |
+| Mossback Chieftain | 55 | Digging |
+| Rime Whelp and Dragon | 62 | Carpentry |
+| Stone-eye Elder | 68 | Mining |
+| Sunder King | 75 | Weaponsmithing |
+
+A great corpse holds a **wishbone** one time in ten: it makes one single thing a tier
+rarer (`quality.md` §7).
+
+Nothing a great beast leaves is ever left behind for want of room.
+
+The Great beasts tab shows the one that is here, with its health, how long it
+stays and about how long it takes to beat as you are, and all the others with the
+level each turns up from. A toast tells of one that comes and stays until it is
+read, the place's picture on the path has its face, and Combat is marked New
+until the tab is looked at.
 
 ### Creature variants
 
@@ -400,7 +462,7 @@ has money, two of the goods a fighter and his crafts use at that level, and one 
 eight a map, whose trail starts as a casket's does. A chest is worth, on average, 0.6
 to 1.4 times the treasure casket of its level.
 
-**Where it shows.** The Camps tab of the Combat page, from the first camp on; a mark
+**Where it shows.** The Camps tab of the Combat page, with a padlock until Fighting 5; a mark
 on the camp's place; the defenders in the creatures' place while the character is
 in it; a line over the creatures while a camp waits there or a chest is held; a mark
 on Combat in the menu.

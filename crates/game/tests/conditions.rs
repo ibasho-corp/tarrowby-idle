@@ -129,7 +129,7 @@ fn an_alpha_stays_about_one_foe_in_a_hundred_and_no_great_beast_has_a_condition(
             let one_in = all / u64::from(content.prefixes.get(alpha).weight);
             assert!((90..=100).contains(&one_in), "{}: {one_in}", def.id);
         }
-        if let Some((beast, _)) = area.beast {
+        for &(beast, _) in &area.beasts {
             assert_eq!(content.creatures.get(beast).prefixes, []);
         }
     }

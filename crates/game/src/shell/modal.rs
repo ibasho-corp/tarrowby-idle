@@ -683,7 +683,9 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         ));
     }
     let mut kills: Vec<_> = report.kills.iter().collect();
-    kills.sort_by_key(|&(_, &n)| std::cmp::Reverse(n));
+    // A great beast before all others.
+    let common = |c| rules::hunt::uniques::home(content, c).is_none();
+    kills.sort_by_key(|&(&c, &n)| (common(c), std::cmp::Reverse(n)));
     let kills = kills.into_iter().map(|(&creature, &n)| {
         let name = text.get(&format!("creature.{}", content.creatures.get(creature).id));
         let words = [("count", &count(u64::from(n)) as _), ("item", &name as _)];
@@ -718,6 +720,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     }
     summary.extend(pages::hunt::told(report, sim, text));
     summary.extend(pages::camps::told(report, sim, text));
+    summary.extend(pages::draughts::told(report, sim, text));
     summary.extend(on_the_farm(sim, text));
     summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));

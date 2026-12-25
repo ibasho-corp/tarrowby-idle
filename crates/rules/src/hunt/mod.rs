@@ -27,8 +27,8 @@ use crate::sim::Sim;
 use crate::state::{World, is_default};
 use crate::time::Hooks;
 
-pub use uniques::{AWAY, Beast, BeastDto, Lair, is_beast, kills_in, lair, wounds};
-pub(crate) use uniques::{fightable, hurt, mods};
+pub use uniques::{Beast, BeastDto, is_beast, wounds};
+pub(crate) use uniques::{HEALS, fightable, hurt, mods};
 
 /// This system's part of the world. Left out of the hash and the save while
 /// it is the default, so a world without it is as before.

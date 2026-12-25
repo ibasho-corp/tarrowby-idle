@@ -1,26 +1,30 @@
 //! The painter of what a fighter comes back for: the path of places at the
 //! head of the combat page's list ([`path`]), and the page's Great beasts
-//! tab ([`paint`]): a strap each, one under another, its face dark until it
-//! shows itself, how it stands, what it pays and Fight (`CREATURE` hits).
+//! tab ([`paint`]): the one that is here, large, with all there is to know and
+//! Fight (a `CREATURE` hit), then the others in two columns.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::camps;
 use super::cards::tab_row;
-use super::combat::threat_ink;
-use crate::pages::hunt::{BeastView, BeastsView, PlaceView};
+use super::combat::{FACT, PORTRAIT, portrait, threat_ink};
+use crate::pages::hunt::{BeastView, BeastsView, HereView, PlaceView};
 use crate::shell::layout::Region;
-use crate::skin::space::{BUTTON, GAP, PAD, S1, S2, TAB};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, widget};
-use crate::view::IconRef;
+use crate::skin::space::{BUTTON, GAP, METER, PAD, S1, S2, S3, TAB};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
 
 /// A place's picture on the path.
 pub const PLACE: i32 = 44;
-/// The most a beast's strap is high.
-const STRAP: i32 = 108;
-/// The button of a beast's strap.
+/// The strap of the great beast that is here, and of none.
+const HERE: i32 = PORTRAIT + 2 * GAP;
+const NONE: i32 = 48;
+/// The most a strap of the others is high.
+const STRAP: i32 = 64;
+/// The button of the one that is here.
 const FIGHT: i32 = 128;
+/// A great beast's face on a place of the path.
+const ON_PATH: i32 = 24;
 
 /// `n` as a place in a row.
 fn nth(n: usize) -> i32 {
@@ -63,17 +67,15 @@ pub fn path(kit: &mut Kit<'_>, places: &[PlaceView], r: PxRect) {
         if place.camp {
             camps::on_path(kit, at);
         }
-        if let Some(beast) = &place.beast {
-            on_path(kit, beast, at);
+        if let Some((id, icon)) = &place.beast {
+            // At the top right: the fight's mark is below it.
+            let r = Rect::new(at.x + PLACE - ON_PATH + 4, at.y - 4, ON_PATH, ON_PATH);
+            kit.face(id, &icon.id, false, r, Rim::Picked);
         }
         kit.buf
             .hit(at, widget::PLACE, u32::try_from(n).unwrap_or(u32::MAX));
     }
 }
-
-/// The face of the great beast that is in a place, on its picture `at` on the
-/// path (ticket 0333).
-fn on_path(_kit: &mut Kit<'_>, _beast: &IconRef, _at: PxRect) {}
 
 /// Paints the Great beasts tab `view` in `body` (the page's inside).
 pub fn paint(
@@ -88,67 +90,104 @@ pub fn paint(
     let r = body.px();
     let r = Rect::new(r.x, r.y + TAB + S2, r.w - S2, r.h - TAB - S2);
     let mut y = r.y;
-    for line in kit.lines(Face::Body, &view.about, r.w) {
-        kit.text(Face::Body, &line, r.x, y, Ink::Tan);
-        y += kit.line_height(Face::Body);
+    if !view.about.is_empty() {
+        for line in kit.lines(Face::Body, &view.about, r.w) {
+            kit.text(Face::Body, &line, r.x, y, Ink::Tan);
+            y += kit.line_height(Face::Body);
+        }
+        y += S1;
     }
-    y += S1;
-    let count = nth(view.beasts.len()).max(1);
-    let step = ((r.y + r.h - y) / count).min(STRAP + S2);
+    if let Some(here) = &view.here {
+        this_one(&mut kit, view, here, Rect::new(r.x, y, r.w, HERE));
+        y += HERE + S2;
+    } else if !view.none.is_empty() {
+        let at = Rect::new(r.x, y, r.w, NONE);
+        kit.patch(at, Patch::Rest);
+        let line = kit.middle(Face::Body, at);
+        kit.text(Face::Body, &view.none, r.x + PAD, line, Ink::Parchment);
+        y += NONE + S2;
+    }
+    let rows = nth(view.beasts.len().max(1).div_ceil(2));
+    let step = ((r.y + r.h - y) / rows).min(STRAP + S1);
+    let w = (r.w - S2) / 2;
     for (n, beast) in view.beasts.iter().enumerate() {
-        let at = Rect::new(r.x, y + nth(n) * step, r.w, (step - S2) / 2 * 2);
-        let item = u32::try_from(n).unwrap_or(u32::MAX);
-        kit.buf.hit(at, widget::CREATURE, item);
-        strap(&mut kit, view, beast, item, at);
+        let n = nth(n);
+        let at = Rect::new(r.x + n % 2 * (w + S2), y + n / 2 * step, w, step - S1);
+        strap(&mut kit, beast, at);
     }
 }
 
-/// A great beast over `r`: its face, its name over its place and how it stands,
-/// then what it pays and Fight.
+/// The great beast that is here, over `r`: its picture, its name, its health on
+/// a bar and what there is to know, then what it pays and Fight.
 // check-text: not a data name, the view's words in the player's language
-fn strap(kit: &mut Kit<'_>, view: &BeastsView, beast: &BeastView, item: u32, r: PxRect) {
-    let open = beast.fight.enabled;
-    kit.patch(
-        r,
-        if beast.known {
-            Patch::Rest
-        } else {
-            Patch::Locked
-        },
-    );
-    let side = (r.h - 2 * GAP).max(0) / 2 * 2;
-    let face = Rect::new(r.x + GAP, r.y + GAP, side, side);
-    kit.face(&beast.id, &beast.icon.id, !beast.known, face, Rim::Common);
+fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
+    kit.patch(r, Patch::Rest);
+    let place = format!("place.{}", beast.place_id);
+    let who = (beast.id.as_str(), beast.icon.id.as_str());
+    portrait(kit, &place, who, false, (r.x + GAP, r.y + GAP), 0, None);
     let button = Rect::new(
         r.x + r.w - PAD - FIGHT,
-        r.y + (r.h - BUTTON) / 2,
+        r.y + r.h - PAD - BUTTON,
         FIGHT,
         BUTTON,
     );
+    let press = if beast.fight.enabled {
+        Press::Main
+    } else {
+        Press::Off
+    };
+    kit.button(&beast.fight.label, button, press, (widget::CREATURE, 0));
     // What it pays: its label over the coins.
-    let pay = Rect::new(button.x - FIGHT, r.y, FIGHT, r.h);
+    let top = r.y + PAD;
+    kit.text(Face::Note, &view.pays_label, button.x, top, Ink::Dim);
+    let coins = (button.x, top + S3);
+    kit.coins(Face::Body, beast.prize, coins, Ink::Parchment);
+    let (x, right) = (r.x + GAP + PORTRAIT + S3, button.x - S3);
+    let mut y = r.y + GAP;
+    let name = kit.fitted(Face::Name, &beast.name, right - x);
+    let end = kit.text(Face::Name, &name, x, y, Ink::Parchment) + GAP;
+    if let Some(threat) = &beast.threat {
+        let ink = threat_ink(threat.level);
+        kit.text(Face::Note, &threat.word, end, y + S1, ink);
+    }
+    kit.text_right(Face::Note, &beast.place, right, y + S1, Ink::Tan);
+    y += kit.line_height(Face::Name) + S1;
+    let bar = Rect::new(x, y, right - x, METER);
+    let (wounds, of) = beast.wounds;
+    kit.bar(bar, wounds.into(), of.into(), Tone::Wound);
+    y += METER + 2;
+    kit.text(Face::Note, &beast.health, x, y, Ink::Tan);
+    y += FACT;
+    for line in &beast.facts {
+        let at = Rect::new(x, y, right - x, FACT);
+        kit.fact(&line.label, &line.value, at, Ink::Parchment);
+        y += FACT;
+    }
+}
+
+/// A great beast that isn't here, over `r`: its face, dark until it may turn up,
+/// its name, its place and how it stands, and what it pays.
+// check-text: not a data name, the view's words in the player's language
+fn strap(kit: &mut Kit<'_>, beast: &BeastView, r: PxRect) {
+    kit.tag(r, false);
+    let side = (r.h - S1).max(0) / 2 * 2;
+    let face = Rect::new(r.x + 2, r.y + S1 / 2, side, side);
+    kit.face(&beast.id, &beast.icon.id, !beast.known, face, Rim::Common);
     let middle = r.y + r.h / 2;
-    kit.text(Face::Note, &view.pays_label, pay.x, middle - 22, Ink::Dim);
-    kit.coins(Face::Body, beast.prize, (pay.x, middle - 3), Ink::Parchment);
-    let press = if open { Press::Main } else { Press::Off };
-    kit.button(&beast.fight.label, button, press, (widget::CREATURE, item));
-    let (x, right) = (face.x + side + GAP, pay.x - S2);
+    let right = r.x + r.w - S2;
+    let coins = right - kit.coins_width(Face::Body, beast.prize);
+    let y = kit.middle(Face::Body, r);
+    kit.coins(Face::Body, beast.prize, (coins, y), Ink::Tan);
+    let x = face.x + side + GAP;
+    let right = coins - S2;
     let ink = if beast.known {
         Ink::Parchment
     } else {
         Ink::Tan
     };
-    let y = middle - 26;
-    let name = kit.fitted(Face::Name, &beast.name, right - x);
-    let end = kit.text(Face::Name, &name, x, y, ink) + GAP;
-    if let Some(threat) = beast.threat.as_ref().filter(|_| beast.known) {
-        let ink = threat_ink(threat.level);
-        kit.text(Face::Note, &threat.word, end, y + S1, ink);
-    }
-    let y = middle;
-    let end = kit.text(Face::Note, &beast.place, x, y + 1, Ink::Dim) + GAP;
-    let end = kit.text(Face::Body, &beast.note, end, y, Ink::Parchment) + GAP;
-    if let Some(beaten) = &beast.beaten {
-        kit.text(Face::Note, beaten, end, y + 1, Ink::Dim);
-    }
+    let name = kit.fitted(Face::Body, &beast.name, right - x);
+    kit.text(Face::Body, &name, x, middle - 21, ink);
+    let end = kit.text(Face::Note, &beast.place, x, middle, Ink::Dim) + GAP;
+    let note = kit.fitted(Face::Note, &beast.note, right - end);
+    kit.text(Face::Note, &note, end, middle, Ink::Tan);
 }

@@ -1,0 +1,11 @@
+// A great beast turned up: a long low call.
+(
+    wave: Saw,
+    hz: 98,
+    to_hz: 73,
+    attack_ms: 90,
+    hold_ms: 420,
+    fade_ms: 700,
+    volume: 30,
+    vibrato: (hz: 6, percent: 3),
+)
