@@ -13,8 +13,9 @@
 //! [`TRIES`] times beaten back without a kill, it goes for the area's first
 //! creature, beaten back by that one for the first of the place before it,
 //! and beaten back by the very first of all it stops. A great beast keeps its
-//! wounds between bouts, so a bout that hurt it more than any before is no
-//! defeat, and it is given up after [`BEAST_TRIES`].
+//! wounds between rounds, and has so many of them to win in
+//! (`hunt::uniques::round_lost`): lost to it, the character goes back to what it
+//! did before, else to an easier foe.
 
 use shuyi_core::timer::Countdown;
 
@@ -28,8 +29,6 @@ use crate::sim::Sim;
 
 /// The defeats after which a foe is given up.
 pub const TRIES: u8 = 3;
-/// The bouts that did a great beast no new harm after which it is given up.
-pub const BEAST_TRIES: u8 = 10;
 
 /// Begins a rest: no foe stands, wounds heal faster from now on, and its
 /// first piece starts: with what is left of the wait for a foe
@@ -73,17 +72,27 @@ pub(crate) fn beaten(sim: &mut Sim, fight: &mut Fight, foe: &Foe, sink: &mut dyn
     if hunt::camps::beaten(sim, fight, sink) {
         return false;
     }
+    if fight.is_beast(&sim.content, foe.creature) {
+        if !hunt::round_lost(
+            &sim.content,
+            &mut sim.world,
+            (fight.area, foe.creature),
+            sink,
+        ) {
+            return false;
+        }
+        if sim.world.waiting().next().is_some() {
+            // The fight was an errand, and is over.
+            (fight.pick, fight.beaten) = (None, 0);
+            return false;
+        }
+    } else {
+        fight.beaten = fight.beaten.saturating_add(1);
+        if fight.beaten < TRIES {
+            return false;
+        }
+    }
     let content = &sim.content;
-    let beast = fight.is_beast(content, foe.creature);
-    if beast && fight.bout.is_none_or(|most| foe.wounds > most) {
-        fight.bout = Some(foe.wounds);
-        fight.beaten = 0;
-        return false;
-    }
-    fight.beaten = fight.beaten.saturating_add(1);
-    if fight.beaten < if beast { BEAST_TRIES } else { TRIES } {
-        return false;
-    }
     let first = |area| content.areas.get(area).foes.first().map(|&(c, _)| c);
     let here = first(fight.area).filter(|&first| first != foe.creature);
     let level = content.areas.get(fight.area).level();
@@ -105,7 +114,6 @@ pub(crate) fn beaten(sim: &mut Sim, fight: &mut Fight, foe: &Foe, sink: &mut dyn
     fight.area = area;
     fight.pick = Some(to);
     fight.beaten = 0;
-    fight.bout = None;
     let from = foe.creature;
     sink.push(Event::Combat(CombatEvent::Settled { from, to }));
     false

@@ -33,6 +33,7 @@ use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::grove;
+use crate::hunt::uniques::Here;
 use crate::hunt::{self, camps};
 use crate::ids::{ActionId, InstanceId};
 use crate::improve;
@@ -53,7 +54,7 @@ use crate::wardrobe;
 use crate::units::{Mult, Pts, Ql, mul_div};
 use crate::{caskets, veins};
 
-use gain::Gains;
+use gain::{Gains, Lesson};
 
 /// The activity's clocks in the time loop: the attempt being worked, the
 /// time until a dead character is back.
@@ -170,12 +171,16 @@ pub fn errand(world: &World, work: &Work) -> bool {
 }
 
 /// Whether `activity` is an [`errand`], or a fight that may be one: a camp the
-/// player sent the character to (`crate::hunt::camps`), or a death in it.
+/// player sent the character to (`crate::hunt::camps`), the great beast that is
+/// here, or a death in either.
 #[must_use]
 pub fn is_errand(world: &World, activity: &Activity) -> bool {
     match activity {
         Activity::Working(work) => errand(world, work),
-        Activity::Fighting(fight) => fight.camp,
+        Activity::Fighting(fight) => {
+            let beast = |h: Here| (h.area, Some(h.creature)) == (fight.area, fight.pick);
+            fight.camp || world.hunt.uniques.here.is_some_and(beast)
+        }
         Activity::Dead { fight, .. } => fight.is_some(),
         Activity::Idle => false,
     }
@@ -286,7 +291,7 @@ pub(crate) fn begin_with(
     };
     if until == Until::Count(0) || matches!(until, Until::QlAtLeast(q) if there(q)) {
         let content = Arc::clone(&sim.content);
-        combat::leave(&content, &mut sim.world);
+        combat::leave(&content, &mut sim.world, sink);
         sim.world.wait(Vec::new());
         let was = std::mem::take(&mut sim.world.activity).action();
         rarity::lose(&mut sim.world, was, sink);
@@ -320,7 +325,7 @@ pub(crate) fn begin_with(
         Vec::new()
     };
     sim.world.wait(waiting);
-    combat::leave(&content, &mut sim.world);
+    combat::leave(&content, &mut sim.world, sink);
     sim.world.activity = Activity::Working(work);
     buffs::settle(&mut sim.world);
     body::top_up(sim, sink);
@@ -329,12 +334,12 @@ pub(crate) fn begin_with(
 
 /// `Command::Stop`: back to idle, an errand too (already idle: nothing to do). A dead
 /// character can't stop being dead.
-pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
+pub(crate) fn stop(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
     if matches!(sim.world.activity, Activity::Dead { .. }) {
         return Err(Refusal::Busy);
     }
     let content = Arc::clone(&sim.content);
-    combat::leave(&content, &mut sim.world);
+    combat::leave(&content, &mut sim.world, sink);
     sim.world.activity = Activity::Idle;
     sim.world.wait(Vec::new());
     rarity::take_lucky(&mut sim.world);
@@ -350,7 +355,7 @@ pub(crate) fn stop(sim: &mut Sim, _sink: &mut dyn Sink) -> Result<(), Refusal> {
 /// starts here once it lands (ticket T42).
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
-    combat::leave(&content, &mut sim.world);
+    combat::leave(&content, &mut sim.world, sink);
     let waiting = sim.world.take_waiting();
     let was = std::mem::take(&mut sim.world.activity);
     rarity::lose(&mut sim.world, was.action(), sink);
@@ -424,7 +429,7 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
 /// With nothing that can, that is said and the hunt goes on where it was.
 pub(crate) fn fight_over(sim: &mut Sim, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
-    combat::leave(&content, &mut sim.world);
+    combat::leave(&content, &mut sim.world, sink);
     let waiting = sim.world.take_waiting();
     let was = std::mem::take(&mut sim.world.activity);
     rarity::lose(&mut sim.world, None, sink);
@@ -846,6 +851,7 @@ fn learn(
     let gains = Gains {
         skill: for_its_time(skill),
         pre_tool: for_its_time(pre_tool),
+        lesson: Lesson::Work(plan.difficulty),
     };
     let def = content.actions.get(plan.action);
     gain::award(content, world, def.skill, plan.tool_skill, gains, sink);

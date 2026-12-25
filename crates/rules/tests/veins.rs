@@ -260,6 +260,47 @@ fn only_the_ores_looked_for_are_found() {
     assert_eq!(sim.check(&wrong), Err(Refusal::Unknown));
 }
 
+/// What a find at the rock teaches goes by the ore's level (ticket 0620): one far
+/// below the skill teaches a master little, one of its level all it can.
+#[test]
+fn a_find_far_below_the_skill_teaches_little() {
+    let build = |difficulty: &str, curve: &str| {
+        let hard = format!("time: \"30s\", difficulty: \"{difficulty}\"");
+        let rock = ROCK
+            .replace("time: \"30s\", difficulty: \"0\"", &hard)
+            .replace(
+                "base_gain: \"0.05\", never_fails: true, seeks",
+                "base_gain: \"0.05\", seeks",
+            );
+        let tiny = TINY.replace(" headroom: [", &format!(" {curve} headroom: ["));
+        let files = [("tiny.ron", tiny.as_str()), ("rock.ron", rock.as_str())];
+        let files = files.map(|(path, text)| ContentFile { path, text });
+        Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:?}")))
+    };
+    let taught = |difficulty| {
+        let curve = r#"outgrown_work: [("30", "1"), ("70", "0.3")],"#;
+        let mut sim = Sim::new(build(difficulty, curve), 5);
+        for skill in ["mining", "prospecting"] {
+            level(&mut sim, skill, 80);
+        }
+        let iron = action(&sim, "mine_iron");
+        let skip = Command::Setting(SettingCmd::Look {
+            action: iron,
+            on: false,
+        });
+        sim.apply_to(&skip, &mut Discard).unwrap();
+        start(&mut sim, "face", Until::Forever).unwrap();
+        let skill = sim.content.skills.names.get("prospecting").unwrap();
+        let before = sim.world.skill(skill).0;
+        advance(&mut sim, 7_200);
+        let finds = sim.world.veins.found[&action(&sim, "mine_tin")];
+        assert!(finds > 3);
+        (sim.world.skill(skill).0 - before) / finds
+    };
+    let (own, old) = (taught("80"), taught("0"));
+    assert!(old > 0 && old * 10 < own, "{old} of {own}");
+}
+
 #[test]
 fn the_chance_rises_with_skill_tool_and_every_miss() {
     let mut sim = sim(6);

@@ -11,6 +11,13 @@
     // the land or makes things of what its own hands bring in.
     headroom: [("0", "1.2"), ("10", "1.0"), ("20", "0.65"), ("30", "0.33"), ("50", "0.18"), ("70", "0.065"),
                ("90", "0.0095"), ("99", "0.002"), ("100", "0")],
+    // What is far below a skill teaches it little, by how far. A foe, from the
+    // level it is a match for: all of it to 10 levels past, then less and less,
+    // and next to nothing from 40 on. Work, from its difficulty: it is safe by
+    // then and teaches a fifth already, so this only takes more off what is very
+    // old, that an early recipe never teaches as much as a late one.
+    outgrown_foe: [("10", "1"), ("15", "0.7"), ("20", "0.35"), ("25", "0.14"), ("30", "0.05"), ("40", "0.01")],
+    outgrown_work: [("30", "1"), ("50", "0.5"), ("70", "0.3")],
     // Attempt time by effective skill.
     speed: [("0", "1.0"), ("50", "0.75"), ("100", "0.5")],
     // Effective-skill bonus and attempt time by tool quality.

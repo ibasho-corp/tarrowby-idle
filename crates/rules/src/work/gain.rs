@@ -5,6 +5,7 @@
 //! gain = base_gain x steps / 600            linear in attempt time (Wurmpedia)
 //!      x chance_factor(chance)              most near even odds (Wurmpedia)
 //!      x headroom(skill)
+//!      x outgrown(skill - what it is done on)  what is far below teaches little ([`Lesson`])
 //!      x (success ? 1 : fail_gain)          0 for skills with no gain on failure
 //!      x the meal x Rested                  (`body::gain_mults`)
 //! gain = min(gain, gain_cap)                one product, one floor
@@ -14,7 +15,8 @@
 //! `pre_tool x share x char_headroom(char)`, the tool skill
 //! `pre_tool x tool_skill_share`, where `pre_tool` is the same product at
 //! the chance the attempt has without the tool's help (Wurm: tool bonuses
-//! don't carry to the parent).
+//! don't carry to the parent). A parent or a tool skill that has outgrown the
+//! target more than the action's skill has gains by its own level.
 
 use crate::content::Content;
 use crate::content::kinds::tuning::CoreTuning;
@@ -28,14 +30,52 @@ use super::plan::{Plan, per_hour};
 /// The steps `base_gain` is written for: ten seconds of attempt.
 pub const BASE_STEPS: u64 = 600;
 
+/// What an attempt is made on, for how much there is still to learn from it.
+/// Everything that teaches says which it is, so what is far below a skill
+/// teaches it little wherever it is met: the one place of the taper.
+/// There is no lesson without a level and no default: a new thing that teaches
+/// doesn't build until it says one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lesson {
+    /// A foe that is a match for a fighter of this level.
+    Foe(Pts),
+    /// Work of this difficulty.
+    Work(Pts),
+}
+
+impl Lesson {
+    /// The share of a full lesson `skill` still gets from it.
+    #[must_use]
+    pub fn share(self, core: &CoreTuning, skill: Pts) -> Mult {
+        let over = |level: Pts| i64::from(skill.0) - i64::from(level.0);
+        match self {
+            Lesson::Foe(level) => core.outgrown_foe.at(over(level)),
+            Lesson::Work(level) => core.outgrown_work.at(over(level)),
+        }
+    }
+
+    /// `gain`, which was learned at the level `own`, as another skill at `other`
+    /// gets it, a parent or a tool's: less when that has outgrown it further.
+    pub(crate) fn for_other(self, core: &CoreTuning, (own, other): (Pts, Pts), gain: Pts) -> Pts {
+        let [own, its] = [own, other].map(|skill| self.share(core, skill).0.max(1));
+        if its >= own {
+            return gain;
+        }
+        let by = mul_div(gain.0.into(), its.into(), own.into());
+        Pts(u32::try_from(by).unwrap_or(u32::MAX))
+    }
+}
+
 /// What one attempt gains.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gains {
     /// The action's skill.
     pub skill: Pts,
     /// The same without the tool's help: what the parent, the
     /// characteristics and the tool skill take their shares of.
     pub pre_tool: Pts,
+    /// What it was made on.
+    pub lesson: Lesson,
 }
 
 /// The inputs of one gain: the action's numbers and the skill's level.
@@ -50,6 +90,8 @@ pub struct Basis {
     /// The share a failure gives (`fail_gain` of the action, else of the
     /// skill).
     pub fail_gain: Mult,
+    /// What it is made on.
+    pub lesson: Lesson,
 }
 
 /// The gain of one attempt on `basis` at `chance`, a success or not, with
@@ -85,17 +127,27 @@ pub fn uncapped(
     let x = u64::from(basis.base_gain.0).saturating_mul(u64::from(basis.steps));
     // One floor: flooring the exact product, then dividing by a whole
     // number, is the floor of the whole quotient.
-    let gain = apply_mults(x, &mults) / BASE_STEPS;
-    Pts(u32::try_from(gain).unwrap_or(u32::MAX))
+    let gain = |mults: &[Mult]| apply_mults(x, mults) / BASE_STEPS;
+    let share = basis.lesson.share(core, basis.skill);
+    if share == Mult::ONE {
+        return Pts(u32::try_from(gain(&mults)).unwrap_or(u32::MAX));
+    }
+    // What teaches at all never teaches nothing.
+    let least = gain(&mults).min(1);
+    mults.push(share);
+    Pts(u32::try_from(gain(&mults).max(least)).unwrap_or(u32::MAX))
 }
 
 /// The gain-rating pips of an attempt, 1 to 5: `chance_factor x
-/// headroom`, from 0 (one pip) to x1.0 (five).
+/// headroom x what there is to learn from it`, from 0 (one pip) to x1.0 (five).
 #[must_use]
-pub fn stars(core: &CoreTuning, chance: Chance, skill: Pts) -> u8 {
+pub fn stars(core: &CoreTuning, chance: Chance, skill: Pts, lesson: Lesson) -> u8 {
     let factor = core.chance_factor.at(i64::from(chance.0));
     let headroom = core.headroom.at(i64::from(skill.0));
-    let product = apply_mults(u64::from(Mult::SCALE), &[factor, headroom]);
+    let product = apply_mults(
+        u64::from(Mult::SCALE),
+        &[factor, headroom, lesson.share(core, skill)],
+    );
     let pips = 1 + product.saturating_mul(4) / u64::from(Mult::SCALE);
     u8::try_from(pips.min(5)).unwrap_or(5)
 }
@@ -114,9 +166,12 @@ pub(crate) fn award(
 ) {
     let core = &content.tuning.core;
     let def = content.skills.get(skill);
+    let level = world.skill(skill);
     raise(world, skill, gains.skill, sink);
     if let Some(parent) = def.parent {
-        raise(world, parent, share(def.parent_share, gains.pre_tool), sink);
+        let levels = (level, world.skill(parent));
+        let its = gains.lesson.for_other(core, levels, gains.pre_tool);
+        raise(world, parent, share(def.parent_share, its), sink);
     }
     for &(ch, part) in &def.chars {
         let headroom = core.char_headroom.at(i64::from(world.char(ch).0));
@@ -124,21 +179,22 @@ pub(crate) fn award(
         raise_char(world, ch, Pts(u32::try_from(by).unwrap_or(u32::MAX)), sink);
     }
     if let Some(tool) = tool {
-        raise(
-            world,
-            tool,
-            share(core.tool_skill_share, gains.pre_tool),
-            sink,
-        );
+        let levels = (level, world.skill(tool));
+        let its = gains.lesson.for_other(core, levels, gains.pre_tool);
+        raise(world, tool, share(core.tool_skill_share, its), sink);
     }
 }
 
 /// What an hour of attempts of `plan` teaches `skill`: the action's own, its
 /// parent or the tool's skill ([`award`]); 0 for any other.
 #[must_use]
-pub fn hourly(content: &Content, plan: &Plan, skill: SkillId) -> Pts {
+pub fn hourly(content: &Content, world: &World, plan: &Plan, skill: SkillId) -> Pts {
     let core = &content.tuning.core;
     let own = content.actions.get(plan.action).skill;
+    let levels = (world.skill(own), world.skill(skill));
+    let lesson = Lesson::Work(plan.difficulty);
+    let its = |gain| lesson.for_other(core, levels, gain);
+    let shared = (its(plan.pre_tool.0), its(plan.pre_tool.1));
     let mut won = Pts::ZERO;
     let mut lost = Pts::ZERO;
     let mut add = |gains: (Pts, Pts), part: Mult| {
@@ -150,10 +206,10 @@ pub fn hourly(content: &Content, plan: &Plan, skill: SkillId) -> Pts {
     }
     let def = content.skills.get(own);
     if def.parent == Some(skill) {
-        add(plan.pre_tool, def.parent_share);
+        add(shared, def.parent_share);
     }
     if plan.tool_skill == Some(skill) {
-        add(plan.pre_tool, core.tool_skill_share);
+        add(shared, core.tool_skill_share);
     }
     per_hour(plan.chance, won, lost, plan.steps)
 }
@@ -174,7 +230,7 @@ pub fn to_next(
     let left = u64::from(Pts::points(next.into()).0 - now.0);
     let steps: u64 = plans.iter().map(|p| u64::from(p.steps)).sum();
     let taught = plans.iter().map(|p| {
-        let hourly = u64::from(hourly(content, p, skill).0);
+        let hourly = u64::from(hourly(content, world, p, skill).0);
         hourly.saturating_mul(p.steps.into())
     });
     let mut hourly = taught.sum::<u64>().checked_div(steps)?;

@@ -9,6 +9,7 @@ use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, LootId, PrefixId};
 use crate::mods::{Modifier, RawModifier};
 use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps, Wounds};
+use crate::work::gain::Lesson;
 
 /// A kind of damage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -112,6 +113,10 @@ pub struct RawCreature {
     /// Its role among a camp's defenders.
     #[serde(default)]
     pub role: Option<Role>,
+    /// The level of a fighter it is a match for: well past it, it teaches little
+    /// (the middle of its attack and its defense if not written).
+    #[serde(default)]
+    pub match_for: Option<Dec<Pts>>,
     /// What it teaches Fighting itself, as a share of another's (the same if
     /// not written).
     #[serde(default)]
@@ -168,6 +173,8 @@ pub struct CreatureDef {
     pub mods: Vec<Modifier>,
     /// Its role among a camp's defenders.
     pub role: Option<Role>,
+    /// The level of a fighter it is a match for ([`Self::lesson`]).
+    pub match_for: Pts,
     /// What it teaches Fighting itself, as a share of another's.
     pub teaches: Mult,
     /// The chance it blocks a blow that hits.
@@ -180,6 +187,15 @@ pub struct CreatureDef {
     pub stuns: u32,
     /// Its icon id.
     pub icon: String,
+}
+
+impl CreatureDef {
+    /// What there is to learn from it: every skill a fight with it trains goes
+    /// by this one level.
+    #[must_use]
+    pub const fn lesson(&self) -> Lesson {
+        Lesson::Foe(self.match_for)
+    }
 }
 
 fn steps(d: Dec<Steps>) -> u32 {
@@ -206,6 +222,10 @@ pub fn resolve(raw: &RawCreature, at: &Origin, cx: &mut Cx) -> CreatureDef {
         prize: Cx::or(raw.prize.as_ref(), Coins(0)),
         mods: cx.mods(at, &raw.mods),
         role: raw.role,
+        match_for: Cx::or(
+            raw.match_for.as_ref(),
+            Pts(raw.attack.0.0.midpoint(raw.defense.0.0)),
+        ),
         teaches: Cx::or(raw.teaches.as_ref(), Mult::ONE),
         block: Cx::or(raw.block.as_ref(), Chance::ZERO),
         mends: Cx::or(raw.mends.as_ref(), Mult::ZERO),

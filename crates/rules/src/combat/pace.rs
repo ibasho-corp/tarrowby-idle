@@ -18,6 +18,7 @@ use crate::content::Content;
 use crate::hunt;
 use crate::ids::{CreatureId, SkillId};
 use crate::medicine;
+use crate::ranch;
 use crate::sim::Sim;
 use crate::state::{Activity, World};
 use crate::units::{Chance, Mult, Pts, Steps, Wounds, apply_mults};
@@ -40,6 +41,19 @@ pub(super) fn dealt(content: &Content, s: &swing::Swing) -> u128 {
     let crit = one + u128::from(s.crit.0) * u128::from(more) / u128::from(Mult::SCALE);
     let mean = (of(s.damage.0) + of(s.damage.1)) * DEALT / 2;
     mean * hits / one * crit / one
+}
+
+/// What the tamed beast beside the character deals `foe` a step on average, in the
+/// same parts; 0 with none.
+pub(super) fn beside(content: &Content, world: &World, foe: &Foe) -> u128 {
+    let Some((_, animal, def)) = ranch::beside::beast(content, world) else {
+        return 0;
+    };
+    let guard = super::guard_of(content, foe, def.kind);
+    let strike = ranch::beside::strike_of(content, world, (animal, def), guard);
+    let mean = u128::from(strike.damage.0.0) + u128::from(strike.damage.1.0);
+    let hits = u128::from(strike.hit.0.min(Chance::ONE.0));
+    mean * DEALT / 2 * hits / u128::from(Chance::ONE.0) / u128::from(strike.every.max(1))
 }
 
 /// The steps of a kill of `creature` on average, what heals after it included,
@@ -131,7 +145,8 @@ fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128,
     let health = u128::from(health(content, foe).0);
     let left = health.saturating_sub(foe.wounds.0.into());
     // What a step of a swing does.
-    let hurts = |mine: &swing::Swing| dealt(content, mine) / u128::from(mine.steps.max(1));
+    let beside = beside(content, world, foe);
+    let hurts = |mine: &swing::Swing| dealt(content, mine) / u128::from(mine.steps.max(1)) + beside;
     let tuning = &content.tuning.combat;
     let line = u128::from(tuning.flee_at.0.saturating_sub(tuning.return_at.0)) * FINE;
     let bout = line / hurt.max(1);
@@ -213,6 +228,7 @@ fn a_swing(
 ) -> u32 {
     let core = &content.tuning.core;
     let fed = body::gain_mults(content, world);
+    let lesson = content.creatures.get(taught.1).lesson();
     let mut sum = 0u32;
     for (own, base_gain) in swing::trains(content, world, taught) {
         let def = content.skills.get(own);
@@ -228,12 +244,20 @@ fn a_swing(
             steps: mine.steps,
             skill: world.skill(own),
             fail_gain: def.fail_gain,
+            lesson,
         };
         let gain = |hit| gain::per_attempt(core, &basis, alone, hit, &fed).0;
         let (won, lost) = (u64::from(gain(true)), u64::from(gain(false)));
         let one = u64::from(Chance::ONE.0);
         let hit = u64::from(mine.hit.0).min(one);
         let mean = (won * hit + lost * (one - hit)) / one;
+        let mean = if own == skill {
+            mean
+        } else {
+            let levels = (world.skill(own), world.skill(skill));
+            let mean = Pts(u32::try_from(mean).unwrap_or(u32::MAX));
+            lesson.for_other(core, levels, mean).0.into()
+        };
         sum = sum.saturating_add(u32::try_from(part.apply(mean)).unwrap_or(u32::MAX));
     }
     sum

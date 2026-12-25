@@ -42,6 +42,11 @@
                     level: Easy,
                     word: "Easy",
                 )),
+                teaches: (
+                    well: true,
+                    word: "Teaches well",
+                    words: "Teaches well up to 100",
+                ),
                 active: false,
                 beast: false,
             ),

@@ -56,6 +56,7 @@ gain = base gain of the action
      × attempt length          (a 10 s action gives twice what a 5 s one does)
      × chance factor           (best at a 50% success chance; see below)
      × headroom                (shrinks as the skill nears 100)
+     × what is left to learn   (little from what is far below the skill; see below)
      × success or failure      (a failure gives half by default; some skills none)
      × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +10%,
                                 rare work ×2/×5/×50 ...)
@@ -77,6 +78,39 @@ headroom, so the best action to train on is the one with the highest number.
 
 Because gain is linear in attempt length, a faster tool does not raise skill
 per hour; it raises **items per hour**. Every card shows both.
+
+### What is far below teaches little
+
+Nick, 2026-12-24, on fighting: weak targets should teach to some level, then less
+and less, down to barely anything. (Ticket 0620. The numbers are the agent's.)
+It holds for everything that teaches, through one rule (`Lesson` in
+`work/gain.rs`): a new kind of work or foe says how hard it is, and the rule does
+the rest.
+
+| Skill above it by | A foe teaches | Work teaches |
+|---|---|---|
+| 0 to 10 | all | all |
+| 15 | 70% | all |
+| 20 | 35% | all |
+| 25 | 14% | all |
+| 30 | 5% | all |
+| 40 | 1% | 75% |
+| 50 | 1% | 50% |
+| 70 or more | 1% | 30% |
+
+- **A foe** is measured by the level it is a match for: the middle of its attack
+  and its defense. **Work** is measured by its difficulty.
+- Work needs the milder one: success is near sure 40 levels past it, and the
+  chance factor alone leaves a fifth. What this takes away is an early recipe
+  that taught a master nearly as much as a late one (daub and stone blocks did).
+- Every skill goes by **its own** level: a fighter of 60 with his first club
+  learns clubs from rats, and no Fighting. A parent gets its share by its own
+  level too, and so does the skill of a tool. The time told to the next level counts
+  it.
+- A vein found while mining teaches Prospecting by the ore's level (ticket 0623).
+- What teaches at all never teaches nothing.
+- A crop is the exception it was before: one long outgrown counts as a harder one,
+  or good crop rotation would cost skill ([`farming.md`](farming.md)).
 
 ### Failures
 

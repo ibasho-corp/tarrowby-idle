@@ -44,6 +44,14 @@ happen on timers), shaped by Wurm:
 6. If your wounds pass the **retreat line**, you step back, heal and go on
    by yourself (§7).
 
+**A foe teaches up to a level** (Nick, 2026-12-24; ticket 0620): all it can to ten
+levels past the one it is a match for, then less and less, and barely anything
+from thirty past it on (`skills.md` §2). The page says so in few words: on the
+list *Teaches less*, *Teaches little* or *Barely teaches*, and with the foe the
+level up to which it teaches well (*Teaches little (well up to 34)*). The words go by Fighting; each skill a fight
+trains learns by its own level. At every level some foe of an open place teaches
+well: the last, the backward knight, to 100.
+
 Each swing trains the **weapon's skill** (one for each group: a longsword
 trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
 grows best against creatures near your own strength; easy kills teach little
@@ -159,7 +167,7 @@ Going back by itself is what makes idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
 built:** a retreat line of your own choice.
 
-**Too hard a foe** (ticket 0330). Beaten back three times with no kill between,
+**Too hard a foe** (ticket 0330; a great beast has its own rule, §10). Beaten back three times with no kill between,
 the character goes for the first creature of that place; beaten by that one
 too, for the first of the place before; only the very first creature of all
 stops it. So a night is never wasted. In a fight the food with the most
@@ -251,11 +259,11 @@ resists (ticket 0330).
 | Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), from Fighting |
 |---|---|---|---|
 | **The treeline** | 1 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | |
-| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (650), 26 |
-| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (900), 40; Cinder Whelp (800), 34 |
-| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,400), 54; Hollow Whelp (1,100), 48; Cinder Dragon (2,200), 58 |
-| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,500), 68; Rime Whelp (1,300), 62; Hollow Dragon (2,500), 72 |
-| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (2,600), 84; Rime Dragon (4,000), 89 |
+| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (590), 26 |
+| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (850), 40; Cinder Whelp (680), 34 |
+| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,290), 54; Hollow Whelp (880), 48; Cinder Dragon (1,660), 58 |
+| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,250), 68; Rime Whelp (1,150), 62; Hollow Dragon (1,840), 72 |
+| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (3,000), 84; Rime Dragon (3,420), 89 |
 
 **Weapons and kinds.** Shells and stone take 30 to 45% less from a blade and 15
 to 25% more from something that crushes. A club and a sharpened spear come from
@@ -275,8 +283,9 @@ themselves (ticket 0333; before, each opened after a number of kills):
 - **Which one**: one that Fighting is high enough for, out of the half not seen
   for the longest. The same one never comes twice in a row once there are two.
 - **It waits for the player.** The character never goes for it by itself. One
-  click starts the fight, which goes on through every rest. After a win the
-  character hunts on in that place.
+  click starts the fight, which goes on through every rest. It is an errand: won
+  or lost, the character goes back to what it did before, its work or its hunt. From
+  nothing it hunts on in that place.
 
 It keeps its wounds while the character rests, and heals 1% of its health a
 minute; left for over an hour it is whole again. **What it keeps is what it had
@@ -284,10 +293,48 @@ when it last struck**: leaving a fight before it strikes undoes what the charact
 did, so fleeing and coming back never wears one down. A bow is shot at one that
 is hurt only after a rest.
 
+**Ten rounds** (ticket 0621). A round ends when the beast beats the character back.
+After the tenth the fight is lost. Then the beast is whole again and stays its time, so
+it can be tried again in better gear. Nothing is lost but the wear, and the night
+goes on with other work. Leaving while the beast stands costs the round, however it
+is left (ticket 0623), so stepping back by hand wins no more than ten. Leaving wins
+back no rounds until the beast is left for an hour.
+
+**Gear decides** (Nick, 2026-12-24: "gear should matter yes"). Wins in a hundred of a
+fighter of the level it turns up from, with a meal eaten:
+
+| Great beast | Poor gear | Ordinary gear | Good gear |
+|---|---|---|---|
+| Grey Matriarch | 100 | 100 | 100 |
+| Cinder Whelp | 72 | 100 | 100 |
+| Saltmaw | 65 | 100 | 100 |
+| Hollow Whelp | 62 | 100 | 100 |
+| Mossback Chieftain | 37 | 100 | 100 |
+| Rime Whelp | 35 | 100 | 100 |
+| Stone-eye Elder, Sunder King | 0 | 100 | 100 |
+| **Cinder Dragon** | 0 | 47 | 100 |
+| **Hollow Dragon** | 0 | 55 | 100 |
+| **Rime Dragon** | 0 | 55 | 100 |
+
+Poor is mail, sword and shield of iron at a quality of 40% of the level. Ordinary is
+the metal of the level at 70% of it, good the same at 110%. Without a meal each is
+about a grade worse, as a rest takes twice as long and the beast heals through it. A
+bag of dressings is worth about a grade.
+
+The Great beasts tab says before the fight the **chance to win**, the rounds left, and
+up to three things that **would help**, the most first: armor against its kind of
+blow, a better weapon, a better shield, a meal with Protein, dressings. The chance is
+worked out from the numbers the swings roll with, the strikes of a tamed beast
+beside you included, and is within about 20 of what comes of it. Arrows are left out,
+so an archer does a little better than told. How much a thing would help goes by how
+far what you have is below your level. The words Easy to Deadly go by it for a great beast.
+
+Better gear also makes every other creature cost less at every level, which a test
+checks over all of them.
+
 Beaten, it leaves its trophy (locked, so it isn't sold by accident) and a great
 corpse, and pays 15s to 12g. The first win over each gives **2% more damage for
-good**, dragons defense in its place. A character whose bouts do it no new harm ten times over gives it up for
-an easier foe.
+good**, dragons defense in its place.
 
 **Dragons** (ticket 0334) are six of the eleven: three young ones, the whelps, and
 three grown. The Cinder ones burn, the Hollow ones hit with venom, the Rime ones with
@@ -324,8 +371,8 @@ rarer (`quality.md` §7).
 
 Nothing a great beast leaves is ever left behind for want of room.
 
-The Great beasts tab shows the one that is here, with its health, how long it
-stays and about how long it takes to beat as you are, and all the others with the
+The Great beasts tab shows the one that is here, with its health, the chance to
+win, how long it stays and about how long it takes to beat as you are, and all the others with the
 level each turns up from. A toast tells of one that comes and stays until it is
 read, the place's picture on the path has its face, and Combat is marked New
 until the tab is looked at.

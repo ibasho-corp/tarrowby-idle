@@ -1,0 +1,236 @@
+//! What is far below a skill teaches it little (ticket 0620), over the whole of
+//! the game's content: every foe and every piece of work, new ones included; and
+//! there is always something that still teaches well.
+
+use std::sync::Arc;
+
+use fighter::{FIGHTERS, armed};
+use rules::combat::{FightCmd, swing};
+use rules::content::kinds::action::{ActionKind, Req};
+use rules::event::Discard;
+use rules::{Command, Content, CreatureId, Mult, Pts, Ql, Sim, SkillId};
+use shuyi::core::TurnRules;
+
+mod fighter;
+
+const HOUR: u32 = 60 * 3_600;
+
+/// The game's content, the public files' where the private ones aren't there.
+fn content() -> Arc<Content> {
+    let content = game::content_files::build(&game::game().bundle());
+    Arc::new(content.unwrap_or_else(|errors| panic!("{errors:?}")))
+}
+
+fn skill(content: &Content, id: &str) -> SkillId {
+    let found = content.skills.find(id);
+    found.unwrap_or_else(|| panic!("no {id}")).0
+}
+
+/// Fights `creature` where it lives, for `steps`; false where that is closed.
+fn fight(sim: &mut Sim, creature: CreatureId, steps: u32) -> bool {
+    let content = sim.content.clone();
+    let mut areas = content.areas.iter();
+    let home = areas.find(|(_, def)| def.foes.iter().any(|f| f.0 == creature));
+    let (area, _) = home.unwrap_or_else(|| panic!("no home"));
+    let creature = Some(creature);
+    let engage = Command::Fight(FightCmd::Engage { area, creature });
+    if sim.apply(&engage).is_err() {
+        return false;
+    }
+    assert_eq!(
+        sim.apply_to(&Command::Advance { steps }, &mut Discard),
+        Ok(())
+    );
+    true
+}
+
+/// A foe is worth a whole lesson to ten levels past the one it is a match for,
+/// then less with every level, and never nothing. Every skill a fight trains goes
+/// by its own level, a parent too.
+#[test]
+fn every_foe_teaches_less_the_further_it_is_outgrown() {
+    let content = content();
+    let core = &content.tuning.core;
+    for (creature, def) in content.creatures.iter() {
+        let share = |over: u32| {
+            let at = Pts(def.match_for.0 + Pts::points(over).0);
+            def.lesson().share(core, at)
+        };
+        assert_eq!(share(10), Mult::ONE, "{}", def.id);
+        let shares: Vec<Mult> = (0..=100).map(share).collect();
+        assert!(shares.is_sorted_by(|a, b| a >= b), "{}", def.id);
+        assert!((2_500..=5_000).contains(&share(20).0), "{}", def.id);
+        assert!((200..=1_000).contains(&share(30).0), "{}", def.id);
+        assert!((1..=200).contains(&share(60).0), "{}", def.id);
+        // What the page says is what the rules do.
+        let mut sim = Sim::new(content.clone(), 1);
+        let best = swing::teaches(&content, &sim.world, creature).1;
+        sim.world.skills.fill(best);
+        assert_eq!(swing::teaches(&content, &sim.world, creature).0, Mult::ONE);
+        sim.world
+            .skills
+            .fill(Pts(best.0.saturating_add(Pts::points(10).0)));
+        if best < Pts::points(90) {
+            assert!(swing::teaches(&content, &sim.world, creature).0 < Mult(5_000));
+        }
+    }
+}
+
+/// Six nights on the first creature of all, which took Fighting to 60: they end in
+/// the thirties, for every skill a fight trains, live and away alike.
+#[test]
+fn nights_on_the_weakest_foe_end_in_the_thirties() {
+    let content = content();
+    let (rat, _) = content
+        .creatures
+        .find("large_rat")
+        .unwrap_or_else(|| panic!("no rat"));
+    let mut sim = Sim::new(content.clone(), 1);
+    let mut away = sim.clone();
+    for night in 1..=6 {
+        assert!(fight(&mut sim, rat, 12 * HOUR));
+        assert!(fight(&mut away, rat, 0));
+        let gone = Command::Away {
+            seconds: 12 * 3_600,
+        };
+        assert_eq!(away.apply_to(&gone, &mut Discard), Ok(()));
+        let steps = u32::MAX;
+        let caught_up = away.apply_to(&Command::CatchUp { steps }, &mut Discard);
+        assert_eq!(caught_up, Ok(()));
+        assert_eq!(sim.world.skills, away.world.skills, "night {night}");
+    }
+    for id in ["fighting", "swords", "footwork", "shields"] {
+        let level = sim.world.skill(skill(&content, id)).whole();
+        assert!((10..=39).contains(&level), "{id}: {level}");
+    }
+    // Later still it is next to nothing, but something.
+    let before = sim.world.skills.clone();
+    assert!(fight(&mut sim, rat, 12 * HOUR));
+    let fighting = usize::from(skill(&content, "fighting").0);
+    let more = sim.world.skills[fighting].0 - before[fighting].0;
+    assert!(more > 0 && more < Pts::points(1).0, "{more}");
+}
+
+/// A fighter whose style or weapon is new learns that from a weak foe, and no
+/// Fighting by it.
+#[test]
+fn a_new_style_against_a_weak_foe_is_no_way_round() {
+    let content = content();
+    let (rat, _) = content
+        .creatures
+        .find("large_rat")
+        .unwrap_or_else(|| panic!("no rat"));
+    let mut sim = Sim::new(content.clone(), 1);
+    sim.world.skills.fill(Pts::points(60));
+    let [fighting, footwork] = ["fighting", "footwork"].map(|id| skill(&content, id));
+    sim.world.skills[usize::from(footwork.0)] = Pts::points(1);
+    assert!(fight(&mut sim, rat, 12 * HOUR));
+    assert!(sim.world.skill(footwork) > Pts::points(10));
+    let more = sim.world.skill(fighting).0 - Pts::points(60).0;
+    assert!(more < Pts::points(1).0 / 4, "{more}");
+}
+
+/// At every level from 1 to 99 some foe of a place that is open still teaches all
+/// it can.
+#[test]
+fn some_foe_teaches_well_at_every_level() {
+    let content = content();
+    // The public files end with the first place.
+    let whole = content.areas.len() > 1;
+    for level in 1..=if whole { 99 } else { 30 } {
+        let mut sim = Sim::new(content.clone(), 1);
+        sim.world.skills.fill(Pts::points(level));
+        let open = content.areas.iter();
+        let open = open.filter(|(_, def)| sim.first_unmet(&def.requires).is_none());
+        let mut foes = open.flat_map(|(_, def)| def.foes.iter().map(|&(c, _)| c));
+        let well = |c: CreatureId| swing::teaches(&content, &sim.world, c).0 == Mult::ONE;
+        assert!(foes.any(well), "nothing teaches well at {level}");
+    }
+}
+
+/// Every fighter of a place's level learns more an hour from what the place has
+/// than from the first creature of all, which taught as well once.
+#[test]
+fn moving_on_teaches_more_than_staying() {
+    let Some(content) = fighter::content() else {
+        return;
+    };
+    let (rat, _) = content
+        .creatures
+        .find("large_rat")
+        .unwrap_or_else(|| panic!("no rat"));
+    for who in &FIGHTERS[1..] {
+        let learned = |creature: CreatureId| {
+            let hours = (0..4).map(|seed| {
+                let mut sim = armed(&content, who, seed);
+                assert!(fight(&mut sim, creature, 4 * HOUR));
+                let fighting = sim.world.skill(skill(&content, "fighting"));
+                fighting.0 - Pts::points(who.0).0
+            });
+            hours.sum::<u32>()
+        };
+        let place = content.areas.find(who.1);
+        let (_, place) = place.unwrap_or_else(|| panic!("no {}", who.1));
+        let here = place.foes.iter().map(|&(c, _)| learned(c)).max();
+        let share = learned(rat) * 100 / here.unwrap_or(0).max(1);
+        let most = match who.0 {
+            ..20 => 125,
+            20..30 => 25,
+            _ => 5,
+        };
+        assert!(share <= most, "at {}: {share}%", who.0);
+    }
+}
+
+/// Every piece of work far below a good hand teaches it far less an hour than the best
+/// it may do: whatever the skill and the kind of work, and however it was tuned. Left
+/// out is what doesn't go by a level of its own: upgrades, which go by the thing's
+/// quality, rounds, which last as long as something is due, and loads.
+#[test]
+fn old_work_teaches_a_good_hand_little() {
+    let content = content();
+    let mut all = Vec::new();
+    for (&skill, actions) in &content.actions_of_skill {
+        for level in [60, 80] {
+            let mut sim = Sim::new(content.clone(), 1);
+            sim.world.skills.fill(Pts::points(level));
+            for thing in sim.world.bank.instances.values_mut() {
+                thing.ql = Ql(level * Ql::SCALE);
+            }
+            let teaches = actions.iter().filter_map(|&action| {
+                let def = content.actions.get(action);
+                let by_hand = !matches!(
+                    def.kind,
+                    ActionKind::Improve | ActionKind::Tend | ActionKind::Burn | ActionKind::Grow
+                );
+                let open = def
+                    .requires
+                    .iter()
+                    .all(|req| !matches!(req, Req::Skill(_, at) if *at > Pts::points(level)));
+                let plan = sim.plan(action, None).ok().filter(|_| by_hand && open)?;
+                Some((def.difficulty, plan.gain_per_hour.0, def.id.clone()))
+            });
+            let teaches: Vec<_> = teaches.filter(|&(_, hour, _)| hour > 0).collect();
+            let best = teaches.iter().map(|&(_, hour, _)| hour).max();
+            let easiest = teaches.iter().map(|&(difficulty, ..)| difficulty).min();
+            // A skill with nothing old to do has nothing to say.
+            let old = teaches.into_iter();
+            let old = old.filter(|&(difficulty, ..)| difficulty <= Pts::points(level - 40));
+            all.extend(old.map(|(difficulty, hour, id)| {
+                let share = u64::from(hour) * 100 / u64::from(best.unwrap_or(1));
+                // One just 40 levels below may stand beside little that is better.
+                let most = if Some(difficulty) == easiest { 50 } else { 60 };
+                (content.skills.get(skill).id.clone(), id, share, most)
+            }));
+        }
+    }
+    let over: Vec<_> = all
+        .iter()
+        .filter(|(.., share, most)| share > most)
+        .collect();
+    assert_eq!(over, Vec::<&(String, String, u64, u64)>::new());
+    if content.areas.len() > 1 {
+        let skills: std::collections::BTreeSet<_> = all.iter().map(|(s, ..)| s).collect();
+        assert!(skills.len() > 25, "{skills:?}");
+    }
+}

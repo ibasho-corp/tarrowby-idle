@@ -588,6 +588,8 @@ pub struct CoreTuning {
     pub success: Curve<Pts, Chance>,        // x: margin (eff - difficulty), signed
     pub chance_factor: Curve<Chance, Mult>, // 1.0 at 50%, ~0.2 at the ends (Wurmpedia: peak near 50%)
     pub headroom: Curve<Pts, Mult>,         // gain falls as the skill nears 100
+    pub outgrown_foe: Curve<Pts, Mult>,     // what a foe still teaches, by skill - the level it is a match for
+    pub outgrown_work: Curve<Pts, Mult>,    // the same for work, by skill - difficulty
     pub speed: Curve<Pts, Mult>,            // attempt time by effective skill
     pub tool_bonus: Curve<Ql, Pts>,         // effective-skill bonus from tool QL
     pub tool_speed: Curve<Ql, Mult>,
@@ -887,13 +889,16 @@ chance = Mods(Chance) over tuning.success.at(margin), clamped [1%, 99%] unless n
 gain = base_gain x steps/600                    linear in attempt time (Wurmpedia)
      x chance_factor(chance)                    peak at 50% (Wurmpedia)
      x headroom(skill)
+     x lesson.share(skill)                      `Lesson::{Foe, Work}(level)`: little from what is far
+                                                below (`outgrown_foe`, `outgrown_work`), at least 1
      x (success ? 1 : fail_gain)                0 for no-gain-on-fail skills
      x Mods.mult(Gain(skill))                   Rested x1.5, talents, the meal,
                                                 rarity tick
 gain = min(gain, tuning.gain_cap)               1.000000 per attempt (Wurmpedia)
 ```
 
-One `apply_mults` product, one floor. The parent gains `gain_pre_tool x parent_share`, the
+One `apply_mults` product, one floor. Every `Basis` names its `Lesson`; a parent that has outgrown the
+lesson further than its child gets its share by its own level. The parent gains `gain_pre_tool x parent_share`, the
 characteristics `gain_pre_tool x share x char_headroom(char)`, the tool skill
 `gain_pre_tool x tool_skill_share`, where `gain_pre_tool` is a second product without tool and
 gear modifiers (Wurm: tool bonuses don't carry to the parent). Characteristics rise over weeks.

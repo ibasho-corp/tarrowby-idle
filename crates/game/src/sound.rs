@@ -7,10 +7,14 @@
 //! of the hatchet, the four bells of a level), and played by
 //! [`Sounds::frame`], which also keeps the music: a page has a [`Mood`],
 //! a mood a pool of tracks. The music follows the page once the player has
-//! stayed on it (at once on a fight's, [`SETTLE_TICKS`]; else after
-//! [`CALM_TICKS`]), so a visit to the bank doesn't cut a tune, and a track
-//! gives way to its pool's next after a few times round ([`TURN_MS`]) and a
-//! silence ([`QUIET_TICKS`]).
+//! stayed on it ([`settles`]): between calm pages after [`CALM_TICKS`], so a
+//! visit to the bank doesn't cut a tune, and into a fight's page or out of one
+//! almost at once. A track gives way to its pool's next after a few times round
+//! ([`TURN_MS`]) and a silence ([`QUIET_TICKS`]).
+//!
+//! What belongs to a place is heard on its pages ([`Mood::heard_on`]): a fight's
+//! blows and its music on the fight's, whatever goes on elsewhere. News is heard
+//! everywhere.
 //!
 //! Like toasts it is a look, never a rule: it counts the frames' ticks and
 //! reads the world's events, and the world knows nothing of it. How loud,
@@ -235,7 +239,10 @@ pub mod phrase {
 /// How long a fight's page must be shown before its music starts: a second
 /// and a half.
 pub const SETTLE_TICKS: u64 = 90;
-/// How long another page's must before the music follows it: 20 seconds, so
+/// How long after a fight's page is left its music goes: half a second, so that
+/// with its fade it is gone within two and a half.
+pub const LEAVE_TICKS: u64 = 30;
+/// How long another calm page's must before the music follows it: 20 seconds, so
 /// a visit to the bank or the shop leaves the tune playing.
 pub const CALM_TICKS: u64 = 20 * 60;
 /// The silence after each track's turn: a minute.
@@ -278,10 +285,20 @@ impl Mood {
         }
     }
 
+    /// Whether what is heard in a place of this mood is heard on a page of the
+    /// mood `page`: a fight only on its own, and work not over a fight.
+    pub const fn heard_on(self, page: Mood) -> bool {
+        match self {
+            Mood::Home => true,
+            Mood::Work => !matches!(page, Mood::Fight),
+            Mood::Fight => matches!(page, Mood::Fight),
+        }
+    }
+
     /// The mood of `page`.
     pub const fn of(page: &PageView) -> Mood {
         match page {
-            PageView::Combat(_) | PageView::Camps(_) => Mood::Fight,
+            PageView::Combat(_) | PageView::Beasts(_) | PageView::Camps(_) => Mood::Fight,
             PageView::Cards(_)
             | PageView::Workbench(_)
             | PageView::Upgrade(_)
@@ -293,9 +310,43 @@ impl Mood {
             | PageView::Treasure(_)
             | PageView::Kitchen(_)
             | PageView::Roads(_) => Mood::Work,
-            _ => Mood::Home,
+            // Each by name, so that a new page is asked what it is.
+            PageView::Sheet(_)
+            | PageView::Bank(_)
+            | PageView::Shop(_)
+            | PageView::Homestead(_)
+            | PageView::Shrine(_)
+            | PageView::Meditation(_)
+            | PageView::Character(_)
+            | PageView::Gear(_)
+            | PageView::Log(_)
+            | PageView::Settings(_)
+            | PageView::Almanac(_)
+            | PageView::Collection(_)
+            | PageView::Closed(_) => Mood::Home,
         }
     }
+}
+
+/// How long a page of the mood `to` must be shown before its music takes the
+/// place of `from`'s.
+pub const fn settles(from: Mood, to: Mood) -> u64 {
+    match (from, to) {
+        (_, Mood::Fight) => SETTLE_TICKS,
+        (Mood::Fight, _) => LEAVE_TICKS,
+        (Mood::Home | Mood::Work, Mood::Home | Mood::Work) => CALM_TICKS,
+    }
+}
+
+/// A cue to play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cue {
+    /// The tick it is due.
+    at: u64,
+    /// Its id.
+    id: &'static str,
+    /// The place it belongs to; none for news.
+    of: Option<Mood>,
 }
 
 /// The track playing for the shell.
@@ -322,8 +373,8 @@ enum Turn {
 pub struct Sounds {
     /// Ticks since the shell opened.
     now: u64,
-    /// Cues to play, each at its tick.
-    waiting: Vec<(u64, &'static str)>,
+    /// Cues to play.
+    waiting: Vec<Cue>,
     playing: Option<Playing>,
     /// The mood asked for now that isn't the one playing, since when.
     asked: Option<(Mood, u64)>,
@@ -334,22 +385,25 @@ pub struct Sounds {
 impl Sounds {
     /// Plays `phrase` from now on.
     pub fn say(&mut self, phrase: Phrase) {
-        self.say_after(0, phrase);
+        self.say_after(0, phrase, None);
     }
 
-    /// Plays `phrase` from `ticks` on.
-    fn say_after(&mut self, ticks: u64, phrase: Phrase) {
+    /// Plays `phrase`, a sound `of` a place, from `ticks` on.
+    fn say_after(&mut self, ticks: u64, phrase: Phrase, of: Option<Mood>) {
         let room = MOST_WAITING.saturating_sub(self.waiting.len());
         let cues = phrase.iter().take(room);
         let from = self.now + ticks;
-        self.waiting
-            .extend(cues.map(|&(after, cue)| (from + after, cue)));
+        self.waiting.extend(cues.map(|&(after, id)| Cue {
+            at: from + after,
+            id,
+            of,
+        }));
     }
 
     /// Says that what was clicked can't be done, in place of the click.
     pub fn deny(&mut self) {
         let click = |cue| phrase::CLICK.iter().any(|&(_, own)| own == cue);
-        self.waiting.retain(|&(_, cue)| !click(cue));
+        self.waiting.retain(|cue| !click(cue.id));
         self.say(phrase::DENIED);
     }
 
@@ -414,7 +468,7 @@ impl Sounds {
             )
         };
         let both = events.iter().any(swung) && events.iter().any(struck);
-        let mut said: Vec<(u64, Phrase)> = Vec::new();
+        let mut said: Vec<(u64, Phrase, Option<Mood>)> = Vec::new();
         for event in events {
             let after = if both && struck(event) {
                 ANSWER_TICKS
@@ -422,18 +476,18 @@ impl Sounds {
                 0
             };
             if let Some(phrase) = of_event(sim, step, event)
-                && !said.iter().any(|(_, one)| *one == phrase)
+                && !said.iter().any(|(_, one, _)| *one == phrase)
             {
-                said.push((after, phrase));
+                said.push((after, phrase, place_of(sim, event)));
             }
         }
         // A kill's spoils come in with it.
         let got = |e: &Event| matches!(e, Event::Got { .. } | Event::Made { .. });
-        if said.iter().any(|(_, one)| *one == phrase::FELLED) && events.iter().any(got) {
-            said.push((0, phrase::LOOT));
+        if said.iter().any(|(_, one, _)| *one == phrase::FELLED) && events.iter().any(got) {
+            said.push((0, phrase::LOOT, Some(Mood::Fight)));
         }
-        for (after, phrase) in said {
-            self.say_after(after, phrase);
+        for (after, phrase, of) in said {
+            self.say_after(after, phrase, of);
         }
     }
 
@@ -442,11 +496,12 @@ impl Sounds {
     pub fn frame(&mut self, ctx: &mut Ctx<Data>, ticks: u32, mood: Mood) {
         self.now += u64::from(ticks);
         let now = self.now;
-        self.waiting.retain(|&(at, cue)| {
-            if at <= now {
-                ctx.audio.play_sound(cue);
+        self.waiting.retain(|cue| {
+            // The page shown as it is due decides.
+            if cue.at <= now && cue.of.is_none_or(|of| of.heard_on(mood)) {
+                ctx.audio.play_sound(cue.id);
             }
-            at > now
+            cue.at > now
         });
         match self.track(ctx, mood) {
             Some(Turn::Play(track)) => ctx.audio.play_music(&track),
@@ -469,10 +524,7 @@ impl Sounds {
                     return Some(Turn::Quiet);
                 }
             } else {
-                let settled = match mood {
-                    Mood::Fight => SETTLE_TICKS,
-                    Mood::Home | Mood::Work => CALM_TICKS,
-                };
+                let settled = settles(playing.mood, mood);
                 let since = match self.asked {
                     Some((asked, since)) if asked == mood => since,
                     _ => now,
@@ -565,6 +617,73 @@ fn step_done(sim: &Sim, events: &[Event]) -> Option<Motion> {
     Some(Motion::of_step(&step?.id))
 }
 
+/// The place the sound of `event` belongs to; none for news, which is heard on
+/// every page.
+const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
+    match event {
+        Event::Grove(GroveEvent::Felled { .. }) => Some(Mood::Work),
+        // A corpse cut and gear kept up between two foes are part of the fight.
+        Event::Completed { .. } | Event::Improved { .. } => match sim.world.activity {
+            Activity::Fighting(_) => Some(Mood::Fight),
+            _ => Some(Mood::Work),
+        },
+        Event::Combat(
+            CombatEvent::Swung { .. }
+            | CombatEvent::Struck { .. }
+            | CombatEvent::Shot { .. }
+            | CombatEvent::Killed { .. }
+            | CombatEvent::Stunned { .. }
+            | CombatEvent::Fled,
+        ) => Some(Mood::Fight),
+        // News. Each by name, so that a new event is asked where it is heard.
+        Event::Combat(
+            CombatEvent::Died { .. }
+            | CombatEvent::NoArrows { .. }
+            | CombatEvent::BeastBeaten { .. }
+            | CombatEvent::Spawned { .. }
+            | CombatEvent::Rested
+            | CombatEvent::Settled { .. }
+            | CombatEvent::Mended { .. },
+        )
+        | Event::Learned { .. }
+        | Event::Gained { .. }
+        | Event::CharGained { .. }
+        | Event::Whole { .. }
+        | Event::Got { .. }
+        | Event::Made { .. }
+        | Event::LeftBehind { .. }
+        | Event::Used { .. }
+        | Event::Restored { .. }
+        | Event::CantRestore { .. }
+        | Event::Rarity { .. }
+        | Event::NotPassed { .. }
+        | Event::RareLeft { .. }
+        | Event::LuckLost { .. }
+        | Event::Ate { .. }
+        | Event::MealOver { .. }
+        | Event::Stopped { .. }
+        | Event::Sold { .. }
+        | Event::Bought { .. }
+        | Event::Coins { .. }
+        | Event::Project(_)
+        | Event::Farm(_)
+        | Event::Ranch(_)
+        | Event::Track(_)
+        | Event::Pet(_)
+        | Event::Tale(_)
+        | Event::Medicine(_)
+        | Event::Camp(_)
+        | Event::Beast(_)
+        | Event::Draught(_)
+        | Event::Grove(GroveEvent::Planted { .. } | GroveEvent::Tended { .. })
+        | Event::Vein(_)
+        | Event::Ghost(_)
+        | Event::Road(_)
+        | Event::Shelf(_)
+        | Event::AwayOver(_) => None,
+    }
+}
+
 /// The sound of `event`, if it has one; an upgrade's by the `step` done.
 fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
     let content = &sim.content;
@@ -631,6 +750,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         // Stand-ins until these have sounds of their own.
         Event::Beast(event) => match event {
             BeastEvent::Came { .. } => phrase::BEAST,
+            BeastEvent::Lost { .. } => phrase::STOP,
             BeastEvent::Left { .. } => return None,
         },
         Event::Draught(event) => match event {

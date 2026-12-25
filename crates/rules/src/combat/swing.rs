@@ -32,7 +32,8 @@
 //! swing trains the weapon's skill, the fighting style's and Fighting (and
 //! the first two's parents) by the actions' gain formula,
 //! a miss as a failed attempt; the style's `mods` are in every fold; a block trains the shield's skill (and its
-//! group). [`Swing`] is what the combat page shows:
+//! group). Each skill learns by its own level from the level the foe is a match
+//! for (`CreatureDef::lesson`): one far below it teaches it next to nothing. [`Swing`] is what the combat page shows:
 //! the numbers the rules roll.
 
 use super::{Fight, Foe, char_mods, fold, shield, weapon, wounded};
@@ -445,8 +446,10 @@ pub(crate) fn train(
     hit: bool,
     sink: &mut dyn Sink,
 ) {
+    let lesson = content.creatures.get(taught.1).lesson();
     for (skill, base_gain) in trains(content, world, taught) {
         let basis = Basis {
+            lesson,
             base_gain,
             steps,
             skill: world.skill(skill),
@@ -454,6 +457,27 @@ pub(crate) fn train(
         };
         raise(content, world, (skill, &basis), (chance, hit), sink);
     }
+}
+
+/// What a fight with `creature` still teaches the character's Fighting, as a
+/// share of all there is to learn from it, and the level up to which it teaches
+/// all of it.
+#[must_use]
+pub fn teaches(content: &Content, world: &World, creature: CreatureId) -> (Mult, Pts) {
+    let def = content.creatures.get(creature);
+    let core = &content.tuning.core;
+    let fighting = content.tuning.combat.fighting;
+    let level = fighting.map_or(Pts::ZERO, |s| world.skill(s));
+    let whole = |&&(_, share): &&(i64, i64)| share >= i64::from(Mult::SCALE);
+    let points = core.outgrown_foe.points();
+    let past = match points.last() {
+        // Content that knows no end to it.
+        Some(last) if whole(&last) => i64::from(Pts::MAX.0),
+        _ => (points.iter().rfind(whole)).map_or(0, |&(over, _)| over),
+    };
+    let best = i64::from(def.match_for.0).saturating_add(past).max(0);
+    let best = Pts(u32::try_from(best).unwrap_or(u32::MAX)).min(Pts::MAX);
+    (def.lesson().share(core, level), best)
 }
 
 /// The skills a swing with a weapon of `weapon_skill` at `creature` trains, with
@@ -488,6 +512,7 @@ fn raise(
     let gains = Gains {
         skill: by,
         pre_tool: by,
+        lesson: basis.lesson,
     };
     gain::award(content, world, skill, None, gains, sink);
 }
@@ -503,6 +528,7 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
     let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
     let blow = swing.roll(content.tuning.combat.crit_mult, d);
     f.swing = shuyi_core::timer::Countdown::new(swing.steps);
+    let lesson = content.creatures.get(f.creature).lesson();
     sink.push(Event::Combat(CombatEvent::Struck {
         hit: blow.hit,
         crit: blow.crit,
@@ -515,6 +541,7 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
             steps: swing.steps,
             skill: world.skill(skill),
             fail_gain: Mult::ZERO,
+            lesson,
         };
         raise(content, world, (skill, &basis), (chance, true), sink);
     }

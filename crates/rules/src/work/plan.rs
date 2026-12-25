@@ -30,7 +30,7 @@ use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
 use super::check::{self, Parts, ToolInHand};
-use super::gain::{self, Basis};
+use super::gain::{self, Basis, Lesson};
 use super::{familiarity, quality, tools};
 
 /// Steps in an hour of play.
@@ -347,6 +347,7 @@ pub(crate) fn attempt(
         fail_gain: def
             .fail_gain
             .unwrap_or(content.skills.get(def.skill).fail_gain),
+        lesson: Lesson::Work(difficulty),
     };
     let fed = body::gain_mults_by(content, world, mods::gain_by(help.lasting()));
     let gain = |chance, success| gain::per_attempt(core, &basis, chance, success, &fed);
@@ -363,7 +364,7 @@ pub(crate) fn attempt(
         gain_fail: lost,
         gain_per_hour: per_hour(chance, won, lost, steps),
         made_per_hour_milli: 0,
-        stars: gain::stars(core, unfed, parts.skill),
+        stars: gain::stars(core, unfed, parts.skill, basis.lesson),
         tool: hand.map(|t| t.instance),
         takes: Vec::new(),
         missing: Vec::new(),

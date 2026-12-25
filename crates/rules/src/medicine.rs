@@ -39,7 +39,7 @@ use crate::state::{Activity, Pick as Take, Rarity, StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps, apply_mults};
 use crate::work::check::{chance, margin};
-use crate::work::gain::{self, Basis, Gains};
+use crate::work::gain::{self, Basis, Gains, Lesson};
 
 /// The kinds, as the bag lists them.
 pub const KINDS: [CureKind; 3] = [CureKind::Dressing, CureKind::Salve, CureKind::Tonic];
@@ -416,6 +416,7 @@ fn apply_one(content: &Content, world: &mut World, key: StackKey, sink: &mut dyn
         return;
     };
     let odds = odds(content, world, cure);
+    let level = cure.level;
     let ql = world.bank.take(key, 1);
     sink.push(Event::Used { key, count: 1 });
     let kind = cure.kind;
@@ -448,12 +449,14 @@ fn apply_one(content: &Content, world: &mut World, key: StackKey, sink: &mut dyn
             steps: 600,
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
+            lesson: Lesson::Work(level),
         };
         let fed = body::gain_mults(content, world);
         let by = gain::per_attempt(&content.tuning.core, &basis, odds, well, &fed);
         let gains = Gains {
             skill: by,
             pre_tool: by,
+            lesson: basis.lesson,
         };
         gain::award(content, world, skill, None, gains, sink);
     }

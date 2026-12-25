@@ -331,6 +331,11 @@ proptest! {
     ) {
         let content = content();
         let mut live = at(&content, level, seed);
+        // Every other one has a hunt elsewhere to go back to.
+        if seed % 2 == 0 {
+            let rats = Command::Fight(FightCmd::Engage { area: AreaId(0), creature: None });
+            let _ = live.apply(&rats);
+        }
         let mut away = live.clone();
         for (go, cuts, steps) in looks {
             let steps = steps / 60 * 60;

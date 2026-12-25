@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use rules::away::AwayReport;
+use rules::combat::odds::Help;
 use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::kinds::action::Req;
 use rules::content::kinds::page::{PageDef, PageLayout};
@@ -23,7 +24,7 @@ use shuyi::ui::input::PointerInput;
 use super::camps;
 use super::cards::item_of;
 use super::combat::{
-    FactView, ThreatView, fact, fight_of, foe_name, kind_facts, req_text, threat_view,
+    FactView, ThreatView, fact, fight_of, foe_name, kind_facts, kind_word, req_text, threat_view,
 };
 use super::wear_facts::in_fight;
 use super::{Place, page_of, shown_tab, tab_views, tabs};
@@ -153,6 +154,7 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
         }
         Event::Beast(BeastEvent::Came { beast, .. }) => Some(named("toast.beast", *beast)),
         Event::Beast(BeastEvent::Left { beast, .. }) => Some(named("toast.beast_left", *beast)),
+        Event::Beast(BeastEvent::Lost { beast, .. }) => Some(named("toast.beast_lost", *beast)),
         Event::Combat(CombatEvent::BeastBeaten { beast, .. }) => {
             Some(named("toast.beast_beaten", *beast))
         }
@@ -337,6 +339,12 @@ pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
         let name = foe_name(sim, beast, text);
         text.ctx().text_with("away.beast_left", &[("name", &name)])
     });
+    // Lost to again and again, it is told once.
+    let lost: BTreeSet<CreatureId> = report.hunt.beasts.lost.iter().copied().collect();
+    let lost = lost.into_iter().map(|beast| {
+        let name = foe_name(sim, beast, text);
+        text.ctx().text_with("away.beast_lost", &[("name", &name)])
+    });
     let here = sim.world.hunt.uniques.here;
     let here = here.filter(|h| report.hunt.beasts.came.contains(&h.creature));
     let words = here.map(|here| {
@@ -349,7 +357,7 @@ pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
         ];
         text.ctx().text_with("away.beast", &words)
     });
-    left.chain(words).collect()
+    lost.chain(left).chain(words).collect()
 }
 
 /// The names of the great beast that is `here` and of its place.
@@ -425,9 +433,12 @@ pub struct HereView {
     pub wounds: (u32, u32),
     /// The same in words.
     pub health: String,
-    /// What it hits with, what it takes more and less of, how long it stays, how
-    /// long it takes to beat, what the first win gives.
+    /// The chance to win, the rounds there are left for it, how long it takes, how
+    /// long it stays, what it hits with, what it takes more and less of, and what
+    /// the first win gives.
     pub facts: Vec<FactView>,
+    /// What would better the chance; empty when nothing is needed.
+    pub helps: String,
     /// What beating it pays, in copper.
     pub prize: u64,
     /// Goes and fights it: disabled while it can't be, or is fought already.
@@ -516,13 +527,56 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView 
         about: if here.is_some() {
             String::new()
         } else {
-            text.get(about)
+            let rounds = sim.content.tuning.hunt.uniques.rounds;
+            text.ctx().text_with(about, &[("rounds", &rounds)])
         },
         here: here.map(|here| here_view(sim, &here, text, fmt)),
         none: if here.is_some() { String::new() } else { none },
         beasts: others.map(|&at| beast(sim, at, level, text)).collect(),
         pays_label: text.get("combat.beast.pays"),
     }
+}
+
+/// At these odds or worse a great beast is too strong.
+const HOPELESS: u8 = 4;
+
+/// The chance to win of `odds` in a hundred, in words: to the nearest five, as
+/// it is an estimate.
+pub fn odds_text(odds: u8, text: &Text<'_>) -> String {
+    match odds {
+        ..=HOPELESS => text.get("combat.beast.odds_none"),
+        96.. => text.get("combat.beast.odds_sure"),
+        _ => {
+            let n = (odds + 2) / 5 * 5;
+            text.ctx()
+                .text_with("combat.beast.odds_about", &[("n", &n)])
+        }
+    }
+}
+
+/// The three things that would better the chance against `beast` most, in words.
+fn helps_text(sim: &Sim, beast: CreatureId, text: &Text<'_>) -> String {
+    let kind = sim.content.creatures.get(beast).kind;
+    let words = |help: &Help| {
+        // check-text: not player text, text keys
+        let key = match help {
+            Help::Armor => "combat.help.armor",
+            Help::Weapon => "combat.help.weapon",
+            Help::Shield => "combat.help.shield",
+            Help::Meal => "combat.help.meal",
+            Help::Dressings => "combat.help.dressings",
+        };
+        let kind = kind_word(kind, text);
+        text.ctx().text_with(key, &[("kind", &kind)])
+    };
+    let helps = combat::odds::helps(sim, beast);
+    let words: Vec<String> = helps.iter().take(3).map(words).collect();
+    if words.is_empty() {
+        return String::new();
+    }
+    let what = words.join(&text.get("combat.drop_sep"));
+    text.ctx()
+        .text_with("combat.beast.helps", &[("what", &what)])
 }
 
 /// The great beast that is `here`.
@@ -539,25 +593,35 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
         |foe| foe.wounds,
     );
     let on = fight.is_some();
-    let mut facts = kind_facts(def, text);
+    let odds = combat::odds::odds(sim, here.creature);
+    let mut facts = Vec::new();
+    if let Some(odds) = odds {
+        facts.push(fact("combat.beast.odds", odds_text(odds, text), text));
+    }
+    let most = content.tuning.hunt.uniques.rounds;
+    let left = most.saturating_sub(hunt::rounds(world, here.creature));
+    let words = [("left", &left as _), ("of", &most as _)];
+    let rounds = ctx.text_with("combat.beast.of_rounds", &words);
+    facts.push(fact("combat.beast.rounds", rounds, text));
     let stays = if on {
         text.get("combat.beast.stays_fought")
     } else {
         stays(sim, here, text)
     };
-    facts.push(fact("combat.beast.stays", stays, text));
     let takes = combat::pace::to_beat(sim, here.creature);
-    let takes = takes.map_or_else(
-        || text.get("combat.beast.too_strong"),
-        |steps| {
-            let minute = Steps::secs(60).0;
-            match steps.div_ceil(minute) {
-                n @ ..60 => ctx.text_with("food.minutes", &[("n", &n)]),
-                n => fmt.duration_steps(n * minute),
-            }
-        },
-    );
-    facts.push(fact("combat.beast.takes", takes, text));
+    let takes = takes.map(|steps| {
+        let minute = Steps::secs(60).0;
+        match steps.div_ceil(minute) {
+            n @ ..60 => ctx.text_with("food.minutes", &[("n", &n)]),
+            n => fmt.duration_steps(n * minute),
+        }
+    });
+    // The chance says it all of one that can't be won.
+    if let Some(takes) = takes.filter(|_| odds.is_some_and(|odds| odds > HOPELESS)) {
+        facts.push(fact("combat.beast.takes", takes, text));
+    }
+    facts.push(fact("combat.beast.stays", stays, text));
+    facts.extend(kind_facts(def, text));
     let beaten = world
         .hunt
         .beasts
@@ -586,6 +650,7 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
         wounds: (wounds.0, def.wounds_max.0),
         health: ctx.text_with("combat.beast.health", &words),
         facts,
+        helps: helps_text(sim, here.creature, text),
         prize: def.prize.0,
         fight: ButtonView {
             label: text.get(if on {

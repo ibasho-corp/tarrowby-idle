@@ -12,11 +12,13 @@ use game::shell::Shell;
 use game::shell::modal::hit;
 use game::skin::widget;
 use game::sound::{
-    ANSWER_TICKS, CALM_TICKS, FIGHT, Mood, QUIET_TICKS, SETTLE_TICKS, Sounds, WORK, phrase,
+    ANSWER_TICKS, CALM_TICKS, FIGHT, LEAVE_TICKS, Mood, QUIET_TICKS, SETTLE_TICKS, Sounds, WORK,
+    phrase,
 };
 use game::view::sidebar::RowKind;
 use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
+use rules::grove::GroveEvent;
 use shuyi::assets::audio::{AudioManifest, track_length_ms};
 use shuyi::prelude::GameData;
 use shuyi::ui::audio::AudioRequest;
@@ -77,7 +79,12 @@ fn settle() -> u32 {
     u32::try_from(SETTLE_TICKS).unwrap_or(u32::MAX) + 2
 }
 
-/// How many it takes to follow them to any other page.
+/// How many it takes to follow them out of one.
+fn leave() -> u32 {
+    u32::try_from(LEAVE_TICKS).unwrap_or(u32::MAX) + 2
+}
+
+/// How many it takes to follow them from one calm page to another.
 fn calm() -> u32 {
     u32::try_from(CALM_TICKS).unwrap_or(u32::MAX) + 2
 }
@@ -199,15 +206,137 @@ fn the_music_follows_the_page_once_the_player_stays_on_it() {
     open(&mut h, "combat");
     h.steps(settle());
     assert_eq!(tracks(&h).last(), pool(Mood::Fight).first());
+    // It goes with it too: no other page has a fight's music (ticket 0622).
     open(&mut h, "shop");
-    h.steps(settle());
-    assert_eq!(tracks(&h).last(), pool(Mood::Fight).first());
+    h.steps(leave());
+    assert_eq!(tracks(&h).last(), pool(Mood::Home).get(1));
     open(&mut h, "woodcutting");
     h.steps(calm());
     assert_eq!(tracks(&h).last(), work.get(1));
 
     // One tune gives way to another over its fade, both sounding.
     assert!(manifest.music_overlap && manifest.music_fade_in_ms > 0);
+}
+
+/// Over every pair of moods: out of a fight's page or into one the music follows
+/// within two and a half seconds, its fade counted; between calm pages it stays
+/// until the player does.
+#[test]
+fn no_mood_is_heard_on_a_page_of_another() {
+    let manifest = manifest();
+    let fade = u64::from(manifest.music_fade_ms) * 60 / 1_000;
+    let pool = |mood: Mood| &manifest.pools[mood.pool()];
+    for from in Mood::ALL {
+        for to in Mood::ALL {
+            let mut h = in_the_world();
+            // The shell's own page has its tune by then.
+            h.steps(10);
+            let mut sounds = Sounds::default();
+            let mut play = |mood: Mood, ticks: u64| {
+                for _ in 0..ticks {
+                    sounds.frame(h.ctx_mut(), 1, mood);
+                    h.steps(1);
+                }
+                let all = tracks(&h);
+                all.last().cloned().unwrap_or_else(|| panic!("no music"))
+            };
+            assert!(pool(from).contains(&play(from, SETTLE_TICKS + 2)));
+            let fights = [from, to].contains(&Mood::Fight);
+            let most = if to == Mood::Fight {
+                SETTLE_TICKS
+            } else {
+                150 - fade
+            };
+            if from == to {
+                continue;
+            }
+            if fights {
+                let track = play(to, most + 2);
+                assert!(pool(to).contains(&track), "{from:?} to {to:?}: {track}");
+            } else {
+                let track = play(to, CALM_TICKS - 60);
+                assert!(pool(from).contains(&track), "{from:?} to {to:?}: {track}");
+            }
+        }
+    }
+}
+
+/// A fight that goes on is heard on its own pages, whatever else is shown: on
+/// every other page of the menu there is neither its music nor a blow of it.
+#[test]
+fn a_fight_is_heard_on_its_own_pages_alone() {
+    let mut h = in_the_world();
+    let manifest = manifest();
+    let fight = &manifest.pools[Mood::Fight.pool()];
+    let group = group_of;
+    let rows = shell(&h).view().sidebar.rows.clone();
+    let pages = rows.iter().filter(|r| r.kind != RowKind::Group);
+    let pages: Vec<String> = pages.map(|r| r.id.clone()).collect();
+    assert!(pages.len() > 10, "{pages:?}");
+    for page in pages.iter().filter(|id| *id != "combat") {
+        open(&mut h, "combat");
+        h.steps(settle());
+        assert!(fight.contains(tracks(&h).last().unwrap()));
+        if !matches!(
+            shell(&h).session().sim.world.activity,
+            rules::state::Activity::Fighting(_)
+        ) {
+            click_hit(&mut h, widget::CREATURE, 1);
+        }
+        h.clear_audio();
+        h.steps(60 * 4);
+        assert!(h.sounds().iter().any(|cue| group(cue) == FIGHT), "{page}");
+        open(&mut h, page);
+        if matches!(shell(&h).view().page, game::view::PageView::Combat(_)) {
+            continue;
+        }
+        h.steps(leave());
+        let track = tracks(&h).last().cloned();
+        assert!(track.is_some_and(|t| !fight.contains(&t)), "{page}");
+        h.clear_audio();
+        h.steps(60 * 4);
+        let blows: Vec<String> = h.sounds();
+        let blows: Vec<_> = blows.iter().filter(|cue| group(cue) == FIGHT).collect();
+        assert_eq!(blows, Vec::<&String>::new(), "{page}");
+    }
+}
+
+/// The sound group of `cue`.
+fn group_of(cue: &str) -> String {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    ctx.sound_groups().sound_group(cue).to_owned()
+}
+
+/// Work goes on under a visit to the bank, and is silent beside a fight; news is
+/// heard everywhere.
+#[test]
+fn each_place_keeps_its_own_sounds() {
+    let sim = shell(&in_the_world()).session().sim.clone();
+    let (action, _) = sim.content.actions.iter().next().unwrap();
+    let stroke = [Event::Completed {
+        action,
+        success: false,
+    }];
+    let felled = [Event::Grove(GroveEvent::Felled {
+        wood: action,
+        old: false,
+        logs: 3,
+        ql: rules::Ql::ZERO,
+    })];
+    let news = [Event::Stopped {
+        why: StopReason::BankFull,
+    }];
+    for (page, blow, work) in [
+        (Mood::Home, false, true),
+        (Mood::Work, false, true),
+        (Mood::Fight, true, false),
+    ] {
+        let silent = |events: &[Event]| heard_on(page, events).is_empty();
+        assert_eq!(!silent(&blows(true, true)), blow, "{page:?}");
+        assert_eq!(!silent(&stroke), work, "{page:?}");
+        assert_eq!(!silent(&felled), work, "{page:?}");
+        assert!(!silent(&news), "{page:?}");
+    }
 }
 
 #[test]
@@ -240,6 +369,12 @@ fn a_track_gives_way_to_its_pools_next_after_a_silence() {
 /// Says the sounds of `events` in a new world, and gives the frame each is
 /// heard on.
 fn heard(events: &[Event]) -> Vec<(u64, String)> {
+    let fight = events.iter().any(|e| matches!(e, Event::Combat(_)));
+    heard_on(if fight { Mood::Fight } else { Mood::Work }, events)
+}
+
+/// [`heard`], on a page of `mood`.
+fn heard_on(mood: Mood, events: &[Event]) -> Vec<(u64, String)> {
     let mut h = in_the_world();
     let sim = shell(&h).session().sim.clone();
     let mut sounds = Sounds::default();
@@ -248,7 +383,7 @@ fn heard(events: &[Event]) -> Vec<(u64, String)> {
     let mut out = Vec::new();
     for tick in 0..120 {
         let before = h.sounds().len();
-        sounds.frame(h.ctx_mut(), u32::from(tick > 0), Mood::Work);
+        sounds.frame(h.ctx_mut(), u32::from(tick > 0), mood);
         // The Harness takes down what was asked for as it steps.
         h.steps(1);
         let now = h.sounds().split_off(before);
