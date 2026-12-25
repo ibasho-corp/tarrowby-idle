@@ -19,6 +19,7 @@ use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
+use super::need::{self, NeedView};
 use super::veins::{self, RockView};
 use super::{
     PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
@@ -46,6 +47,10 @@ pub struct CardView {
     pub icon: IconRef,
     /// Why it can't start, if it can't.
     pub locked: Option<String>,
+    /// What that is for want of, and where it is had; none for a level this
+    /// very page raises.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// How far the player's skill is toward the level it needs, when that
     /// is why.
     pub toward: Option<(u32, u32)>,
@@ -117,13 +122,19 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
     let plan = sim.plan(id, None).ok()?;
     let run = running(sim).filter(|(a, _)| *a == id);
     let locked = plan.missing.first().map(|r| refusal_text(sim, r, text));
-    let plan_view = plan_view(sim, def, &plan, text, fmt);
+    let mut plan_view = plan_view(sim, def, &plan, text, fmt);
+    // A card has room for the tool only while there is none.
+    plan_view.asks_tool = plan_view.asks_tool.filter(|need| need.short);
     Some(CardView {
         id: id.0,
         action: def.id.clone(),
         name: action_name(def, text),
         icon: action_icon(&sim.content, def),
         locked,
+        lack: plan
+            .missing
+            .first()
+            .and_then(|r| need::lack_of(sim, r, def.skill, text)),
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
         toward_text: plan
             .missing

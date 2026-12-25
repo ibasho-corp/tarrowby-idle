@@ -16,6 +16,7 @@ use shuyi::core::timer::Countdown;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
+use crate::pages::need::NeedView;
 use crate::pages::{self, collection, draughts, food, item_in_line, tabs};
 use crate::shell::intent::PageRef;
 use crate::text::Text;
@@ -175,6 +176,9 @@ pub struct HeaderView {
     /// Said in their place when the work stopped by itself: why
     /// (`docs/design/ui.md` §4).
     pub stopped: Option<String>,
+    /// What it was for want of, and where that is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// Whether it stopped because it was done: no trouble.
     pub finished: bool,
     /// The words of the Menu button.
@@ -253,6 +257,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
         active: active(sim, text, fmt),
         idle: text.get("shell.idle"),
         stopped: None,
+        lack: None,
         finished: false,
         menu: text.get("shell.menu"),
         meal: meal(sim, text, fmt),

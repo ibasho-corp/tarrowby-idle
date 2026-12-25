@@ -148,12 +148,19 @@ fn paint_place(
     // In two lines where no bar stands under it.
     let lines = 1 + i32::from(place.progress.is_none());
     let note = Rect::new(x, y + 22, right - x, lines * kit.line_height(Face::Note));
-    kit.text_wrapped(Face::Note, &place.note, note, ink);
+    if place.lack.is_none() {
+        kit.text_wrapped(Face::Note, &place.note, note, ink);
+    }
     if let Some(done) = place.progress {
         let bar = Rect::new(x, y + 44, right - x, METER);
         kit.bar(bar, done.into(), 1_000, Tone::Kept);
     }
     kit.buf.hit(r, widget::GROVE, hit);
+    if let Some(lack) = &place.lack {
+        // Over the place's own hit.
+        let ink = (Face::Note, Ink::Danger);
+        kit.need_wrapped(Some(lack), &place.note, ink, note);
+    }
     if let Some(care) = place.care {
         for leaf in 0..3 {
             let at = Rect::new(x + i32::from(leaf) * 18, y + 56, 16, 16);
@@ -207,6 +214,9 @@ fn paint_woods(kit: &mut Kit<'_>, woods: &WoodsView, r: PxRect, look: &Look) {
     }
 }
 
+/// The room of how long a wood takes, at the right of its row.
+const TIME: i32 = 72;
+
 /// A wood of the list over `r`: the hit it is, and whether the pointer is on it.
 // check-text: not a data name, the view's words in the player's language
 fn paint_wood(kit: &mut Kit<'_>, row: &WoodRow, r: PxRect, (hit, over): (u32, bool)) {
@@ -229,7 +239,21 @@ fn paint_wood(kit: &mut Kit<'_>, row: &WoodRow, r: PxRect, (hit, over): (u32, bo
     let end = right - kit.width(Face::Note, &row.time);
     kit.text(Face::Note, &row.time, end, y, quiet);
     let name = kit.text(Face::Action, &row.name, x, kit.middle(Face::Action, r), ink) + S2;
-    let note = kit.fitted(Face::Note, &row.note, end - S2 - name);
-    kit.text(Face::Note, &note, name, y, quiet);
     kit.buf.hit(r, widget::GROVE, hit);
+    // The cuttings lead to where they are had. They stand at the right, so that a
+    // click on the name or the middle of the row picks it, as in any list.
+    let wide = match row.need {
+        Some(_) => kit.link_width(Face::Note, &row.note),
+        None => kit.width(Face::Note, &row.note),
+    };
+    let room = (right - TIME - name).max(0);
+    let at = (right - TIME - wide.min(room), y);
+    let ink = (Face::Note, quiet);
+    let Some(need) = &row.need else {
+        kit.need_line(None, &row.note, ink, at, room);
+        return;
+    };
+    kit.need_words(need, &row.note, ink, at, room);
+    let from = (at.0 - S1).max(r.x + r.w / 2 + S2);
+    kit.need_hit(need, Rect::new(from, r.y, right - TIME + S1 - from, r.h));
 }

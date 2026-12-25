@@ -13,15 +13,15 @@ use rules::content::kinds::page::PageLayout;
 use rules::mods::{Op, Sel, Target};
 use rules::roads::{self, Forecast};
 use rules::state::Until;
-use rules::work::plan::Plan;
-use rules::{ActionId, Command, ItemId, Refusal, RoadId, Sim, SkillId};
+use rules::{ActionId, Command, Refusal, RoadId, Sim, SkillId};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
-use super::{Place, PlanView, item_name, plan_view, refusal_text, running, source};
+use super::{PlanView, item_name, plan_view, refusal_text, running};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
@@ -34,8 +34,6 @@ use crate::view::{ButtonView, IconRef, TabView};
 pub mod item {
     /// Lay, or stop.
     pub const MAIN: u32 = 100;
-    /// The first thing the stretch takes: where it is had.
-    pub const NEED: u32 = 110;
     /// The tag of a road on its place's page.
     pub const TAG: u32 = 200;
 }
@@ -79,24 +77,6 @@ pub struct GradeView {
     pub needs: Option<String>,
 }
 
-/// A thing the stretch being laid still takes.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct NeedView {
-    /// Its icon.
-    pub icon: IconRef,
-    /// Its name.
-    pub name: String,
-    /// How many are held of how many it takes (`56 of 171`).
-    pub count: String,
-    /// Whether there are too few for one load.
-    pub missing: bool,
-    /// Whether there are enough for the stretch.
-    pub enough: bool,
-    /// Where it is had: a click goes there.
-    pub source: Option<Place>,
-}
-
 /// The stretch being laid.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -136,6 +116,9 @@ pub struct RoadDetail {
     pub facts: Vec<Fact>,
     /// Why it can't be laid now, or that it is finished.
     pub why: Option<String>,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// Lay, or Stop while it runs; none on a finished road.
     pub button: Option<ButtonView>,
     /// What it asks for.
@@ -424,14 +407,14 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     let says = roads::forecast(sim, action, &plan);
     view.stretch = says
         .as_ref()
-        .map(|says| stretch(sim, road, row, &plan, says, text, fmt));
-    let plan_view = plan_view(sim, row, &plan, text, fmt);
+        .map(|says| stretch(sim, road, row, says, text, fmt));
+    let mut plan_view = plan_view(sim, row, &plan, text, fmt);
+    // The line under the button says so while there is none.
+    plan_view.asks_tool = None;
     view.facts = facts(sim, row, &plan_view, says.as_ref(), text, fmt);
-    view.why = plan
-        .missing
-        .first()
-        .filter(|_| run.is_none())
-        .map(|why| refusal_text(sim, why, text));
+    let why = plan.missing.first().filter(|_| run.is_none());
+    view.why = why.map(|why| refusal_text(sim, why, text));
+    view.lack = why.and_then(|why| need::lack_of(sim, why, row.skill, text));
     view.button = Some(ButtonView {
         label: text.get(if run.is_some() {
             "pages.stop"
@@ -458,23 +441,6 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     view
 }
 
-/// The items `input` can be, the one held most of first.
-fn choices(sim: &Sim, input: &Input) -> Vec<ItemId> {
-    let mut items = match input {
-        Input::Item { item, .. } => vec![*item],
-        Input::Tag { tag, .. } => {
-            let tagged = sim.content.items_with_tag.get(tag);
-            tagged.cloned().unwrap_or_default()
-        }
-    };
-    let held = |item: &ItemId| -> u64 {
-        let stacks = sim.world.bank.stacks_of(*item);
-        stacks.map(|(_, s)| s.count).sum()
-    };
-    items.sort_by_key(|item| std::cmp::Reverse(held(item)));
-    items
-}
-
 /// What `input` is called.
 fn input_name(sim: &Sim, input: &Input, text: &Text<'_>) -> String {
     match input {
@@ -488,7 +454,6 @@ fn stretch(
     sim: &Sim,
     road: RoadId,
     def: &ActionDef,
-    plan: &Plan,
     says: &Forecast,
     text: &Text<'_>,
     fmt: &Fmt,
@@ -496,30 +461,11 @@ fn stretch(
     let ctx = text.ctx();
     let length = sim.content.roads.get(road).length;
     let part = roads::laid(&sim.world, road).part;
-    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
     let needs = def
         .inputs
         .iter()
         .zip(&says.needs)
-        .map(|(input, &(n, held))| {
-            let items = choices(sim, input);
-            let missing = plan.missing.iter().any(|why| match (why, input) {
-                (Refusal::NoInputs(a), Input::Item { item, .. }) => a == item,
-                (Refusal::NoneOf(a), Input::Tag { tag, .. }) => a == tag,
-                _ => false,
-            });
-            let icon = items
-                .first()
-                .map(|&i| sim.content.items.get(i).icon.clone());
-            NeedView {
-                icon: IconRef::new(icon.unwrap_or_default()),
-                name: input_name(sim, input, text),
-                count: ctx.text_with("roads.held", &[("held", &count(held)), ("of", &count(n))]),
-                missing,
-                enough: held >= n,
-                source: source(sim, &items),
-            }
-        });
+        .map(|(input, &(n, held))| need::counted(sim, Want::of_input(input), (held, n), text, fmt));
     let yards = [("done", &(part / 100) as _), ("of", &(length / 100) as _)];
     StretchView {
         label: text.get("roads.next"),
@@ -576,13 +522,6 @@ pub fn input(view: &RoadsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
         // The page follows the work from here, as it goes on to the next.
         ui.selection.remove(&ui.page);
         return view.detail.does.iter().cloned().collect();
-    }
-    let need = n.checked_sub(item::NEED).and_then(|n| {
-        let needs = &view.detail.stretch.as_ref()?.needs;
-        needs.get(usize::try_from(n).ok()?)?.source.clone()
-    });
-    if let Some(place) = need {
-        return vec![Intent::Go(place)];
     }
     let spot = usize::try_from(n).is_ok_and(|n| n < view.spots.len());
     let pick = u16::try_from(n).ok().filter(|_| spot);

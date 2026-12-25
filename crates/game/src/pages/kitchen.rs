@@ -17,6 +17,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
@@ -129,6 +130,9 @@ pub struct VesselView {
     pub any: bool,
     /// Why it is off, in full.
     pub why: Option<String>,
+    /// What that is for want of, and where it is had: a click goes there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
 }
 
 /// What the hint asks for, shown in the next empty slot.
@@ -205,6 +209,9 @@ pub struct KitchenView {
     pub cost: String,
     /// Whether `cost` says why not.
     pub lacking: bool,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// The button that does it.
     pub main: ButtonView,
     /// What it asks for.
@@ -554,6 +561,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> KitchenView {
             },
             note,
             any: fits > 0 && lacks.is_none(),
+            lack: lacks.as_ref().and_then(|why| need::lack(sim, why, text)),
             why: lacks.map(|why| refusal_text(sim, &why, text)),
         }
     });
@@ -784,6 +792,9 @@ fn new_dish(
         let missing = sim.plan(new, None).ok().map(|plan| plan.missing);
         let why = missing.and_then(|all| all.into_iter().next());
         view.more = text.get("kitchen.hard");
+        view.lack = why
+            .as_ref()
+            .and_then(|why| need::lack_of(sim, why, content.actions.get(new).skill, text));
         view.cost = why.map_or_default(|why| refusal_text(sim, &why, text));
         view.lacking = true;
         view.main = ButtonView {
@@ -812,12 +823,14 @@ fn new_dish(
             view.more = ctx.text_with("kitchen.get_more", &[("page", &from)]);
         }
     }
+    view.lack = few.map(|((item, _), _)| need::plain(sim, Want::Item(*item), true, text));
     let few = few.map(|(_, words)| ctx.text_with("kitchen.few", &[("what", words)]));
     let kept = kept.map(|lacks| refusal_text(sim, &lacks, text));
     let why = kept.or(few).or_else(|| {
         let missing = sim.plan(new, None).map_or_default(|plan| plan.missing);
         let mut other = missing.iter();
         let other = other.find(|w| !matches!(w, Refusal::NoInputs(_) | Refusal::NoneOf(_)));
+        view.lack = other.and_then(|why| need::lack(sim, why, text));
         other.map(|why| refusal_text(sim, why, text))
     });
     view.lacking = why.is_some();

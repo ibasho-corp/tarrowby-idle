@@ -3,7 +3,7 @@
 //! offers as cards with their price, how much it
 //! grows with each purchase and how many are left; a click on an offer
 //! opens its quantity picker (1, 10, 100, the most that can be bought),
-//! which shows the whole price and buys.
+//! which shows the whole price and buys. What is free is taken at once.
 //!
 //! The picker is drawn by the page itself, as the bank's item menu is (the
 //! shell's modal layer, ticket 0405, wasn't on its base); its close mark,
@@ -22,6 +22,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
+use super::need::{self, NeedView};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -88,9 +89,15 @@ pub struct OfferView {
     pub enabled: bool,
     /// Why not, if not.
     pub why: Option<String>,
+    /// The level it waits for, and where that is raised.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// Whether it waits for a level: it has a padlock.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// The thing's id, for what leads to it; empty for no item.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub item: String,
     /// The words of its button.
     pub buy: String,
 }
@@ -146,6 +153,12 @@ fn order(sim: &Sim) -> Vec<ShopId> {
     let mut all: Vec<ShopId> = sim.content.shops.names.ids().collect();
     all.sort_by_key(|&shop| (sim.content.shops.get(shop).sort, shop));
     all
+}
+
+/// The tab of `shop`.
+pub fn tab_of(sim: &Sim, shop: ShopId) -> Option<u8> {
+    let at = order(sim).iter().position(|&own| own == shop)?;
+    u8::try_from(at).ok()
 }
 
 /// A multiplier in words: its whole part and up to four decimals,
@@ -231,7 +244,7 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
 
 /// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
 /// free tool, weapon or shield to a player who has one of its kind.
-fn shown(sim: &Sim, offer: &Offer) -> bool {
+pub fn shown(sim: &Sim, offer: &Offer) -> bool {
     let Give::Item { item, .. } = offer.give else {
         return true;
     };
@@ -275,7 +288,7 @@ fn uses(content: &Content, def: &ActionDef, own: ToolKind) -> bool {
 }
 
 /// Whether `offer` costs nothing.
-fn is_free(offer: &Offer) -> bool {
+pub fn is_free(offer: &Offer) -> bool {
     price_at(offer, 0).0 == 0
 }
 
@@ -412,9 +425,21 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                     ctx.text_with("shop.stock", &[("bought", &bought), ("limit", &limit)])
                 }),
                 enabled: why.is_none(),
+                lack: sim
+                    .first_unmet(&offer.requires)
+                    .and_then(|req| need::lack(sim, &Refusal::Locked(req.clone()), text)),
                 why,
                 locked,
-                buy: text.get("shop.buy"),
+                item: match offer.give {
+                    Give::Item { item, .. } => content.items.get(item).id.clone(),
+                    _ => String::new(),
+                },
+                // check-text: not player text, text keys
+                buy: text.get(if is_free(offer) {
+                    "shop.take"
+                } else {
+                    "shop.buy"
+                }),
             }
         })
         .collect();
@@ -502,6 +527,14 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     if let Some(row) = hit(p.clicked, widget::OFFER)
         && let Some(offer) = view.offers.get(usize::from(row)).filter(|o| !o.locked)
     {
+        // What is free costs and loses nothing: it is taken, not asked about.
+        if offer.copper == 0 {
+            return vec![Intent::Run(Command::Shop(ShopCmd::Buy {
+                shop: ShopId(view.shop),
+                offer: offer.place,
+                count: 1,
+            }))];
+        }
         ui.shop.pick = Some((offer.place, 1));
     }
     if let Some(road) = super::roads::tag_input(view.road.as_ref(), p) {

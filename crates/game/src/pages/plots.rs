@@ -24,8 +24,10 @@ use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::{refusal_text, toward, toward_text};
 use crate::fmt::Fmt;
+use crate::shell::asks;
 use crate::shell::intent::{Intent, ModalOpen};
 use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
@@ -191,6 +193,9 @@ pub struct PlotDetail {
     pub growth: Option<u32>,
     /// What there is to know of it.
     pub facts: Vec<Fact>,
+    /// What one more plot is made of, and where each is had.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<NeedView>,
     /// What is sown next: its icon and its words.
     pub next: Option<(IconRef, String)>,
     /// A field's rotation, and the place of one more step.
@@ -204,6 +209,9 @@ pub struct PlotDetail {
     pub trouble: Option<String>,
     /// What the seed that lacks costs, in copper: said on its button.
     pub seed: Option<u64>,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// Its buttons, each with its `BUTTON` item.
     pub buttons: Vec<(u32, ButtonView)>,
 }
@@ -227,6 +235,9 @@ pub struct CropRow {
     pub held: String,
     /// Whether that is enough to sow a plot.
     pub enough: bool,
+    /// Its seed, and where it is had; none while the crop waits for a level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed: Option<NeedView>,
     /// How many dishes take it by name.
     pub dishes: String,
     /// The name of its family; none in the garden.
@@ -287,6 +298,9 @@ pub struct FarmFoot {
     pub compost: ButtonView,
     /// What is held of it.
     pub compost_held: String,
+    /// The same, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compost_need: Option<NeedView>,
 }
 
 /// The farm page's body.
@@ -705,7 +719,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
         }
         None => new_detail(&b, garden, &mut asks),
     };
-    let grows = own.get(picked).and_then(|(_, p)| p.grows);
+    let grows = own.get(picked).and_then(|&(at, p)| {
+        asks::loss(sim, &Command::Farm(FarmCmd::DigUp { plot: at }))?;
+        p.grows
+    });
     let keeps = own.get(picked).is_some_and(|(_, p)| p.rotates() || p.auto);
     PlotsView {
         sure: grows.map(|g| {
@@ -972,7 +989,9 @@ fn plot_detail(
     let facts = plot_facts(b, plot);
     let mut buttons = plot_buttons(b, (at, plot), step, asks);
     let wants = farm::wants(content, world, plot);
-    let mut trouble = wants.err().map(|why| match why {
+    let why = wants.err();
+    let lack = why.as_ref().and_then(|why| need::lack(sim, why, text));
+    let mut trouble = why.map(|why| match why {
         Refusal::BankFull => text.get("farm.trouble_room"),
         Refusal::NoInputs(item) => {
             let name = b.item(item);
@@ -1043,6 +1062,8 @@ fn plot_detail(
         auto,
         trouble,
         seed,
+        lack,
+        needs: Vec::new(),
         buttons,
     }
 }
@@ -1197,14 +1218,10 @@ fn new_detail(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> Pl
     let coins = more.coins.0;
     let price = Fact::price(text.get("farm.price"), fmt.coins(coins), coins);
     facts.push(price);
-    for input in &more.inputs {
-        let (name, need, held) = asked(b, input);
-        let words = [("held", &fmt.count(held) as _), ("need", &need as _)];
-        facts.push(Fact::new(
-            name,
-            text.ctx().text_with("farm.held_of", &words),
-        ));
-    }
+    let needs = more.inputs.iter().map(|input| {
+        let (want, need, held) = asked(b, input);
+        need::counted(sim, want, (held, need.into()), text, fmt)
+    });
     let key = if garden {
         "farm.make_bed"
     } else {
@@ -1217,17 +1234,17 @@ fn new_detail(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> Pl
         } else {
             "farm.new_field"
         }),
-        about: text.get(if garden {
-            "farm.new_bed_about"
-        } else {
-            "farm.new_field_about"
-        }),
         picture: Picture {
             garden,
             season: b.season().id().to_owned(),
             ..Picture::default()
         },
         facts,
+        needs: needs.collect(),
+        lack: can
+            .as_ref()
+            .err()
+            .and_then(|why| need::lack(sim, why, text)),
         trouble: can.as_ref().err().map(|why| match why {
             Refusal::NotEnoughCoins { .. } => text.get("shop.need"),
             why => refusal_text(sim, why, text),
@@ -1237,18 +1254,13 @@ fn new_detail(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> Pl
     }
 }
 
-/// What `input` is called, how many it takes and how many are held.
-fn asked(b: &Build<'_>, input: &Input) -> (String, u32, i64) {
-    let bank = &b.sim.world.bank;
-    let content = b.content();
-    let (name, need, held) = match *input {
-        Input::Item { item, count, .. } => (b.item(item), count, free(bank, item)),
-        Input::Tag { tag, count, .. } => {
-            let name = b.text.get(&format!("tag.{}", content.tags.name(tag)));
-            (name, count, tagged(b.sim, tag))
-        }
-    };
-    (name, need, i64::try_from(held).unwrap_or(i64::MAX))
+/// What `input` wants, how many it takes and how many are held.
+fn asked(b: &Build<'_>, input: &Input) -> (Want, u32, u64) {
+    let want = Want::of_input(input);
+    match *input {
+        Input::Item { item, count, .. } => (want, count, free(&b.sim.world.bank, item)),
+        Input::Tag { tag, count, .. } => (want, count, tagged(b.sim, tag)),
+    }
 }
 
 /// How many units of `tag` the bank holds.
@@ -1262,6 +1274,13 @@ fn free(bank: &Bank, item: ItemId) -> u64 {
     let stacks = bank.stacks_of(item);
     let free = stacks.filter(|(key, s)| key.is_plain() && !s.locked);
     free.map(|(_, s)| s.count).sum()
+}
+
+/// The seed of `crop` for `plot`, and where it is had.
+fn seed_need(b: &Build<'_>, plot: &Plot, crop: CropId) -> NeedView {
+    let short = farm::seed(b.content(), &b.sim.world, plot, crop).is_none();
+    let plant = b.crop(crop).plant;
+    need::plain(b.sim, Want::Item(plant), short, b.text)
 }
 
 /// The crops that can grow in `plot`, the `n`th of its kind, for `step` of what
@@ -1292,7 +1311,6 @@ fn crops(b: &Build<'_>, plot: &Plot, (n, step): (usize, usize)) -> ChooseView {
         let locked = farm::grown(content, world, id).err();
         let held = free(&world.bank, c.plant);
         let grow = farm::grows_for(content, world, id);
-        let dishes = dishes(content, c.item);
         let soil = rotation::soil_after(content, &ground, id, limit);
         let moved = i64::from(soil.0) - i64::from(plot.soil.0);
         CropRow {
@@ -1303,10 +1321,10 @@ fn crops(b: &Build<'_>, plot: &Plot, (n, step): (usize, usize)) -> ChooseView {
             grows: fmt.duration_steps(grow.0),
             held: fmt.count(i64::try_from(held).unwrap_or(i64::MAX)),
             enough: farm::seed(content, world, plot, id).is_some(),
-            dishes: if dishes == 0 {
-                String::new()
-            } else {
-                dishes.to_string()
+            seed: locked.is_none().then(|| seed_need(b, plot, id)),
+            dishes: match dishes(content, c.item) {
+                0 => String::new(),
+                n => n.to_string(),
             },
             family: if plot.garden {
                 String::new()
@@ -1415,8 +1433,12 @@ fn foot(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> FarmFoot
         ),
         (None, None) => due_words(b),
     };
-    let held = content.tuning.farm.compost;
-    let held = held.map_or(0, |(tag, _)| tagged(sim, tag));
+    let compost_tag = content.tuning.farm.compost.map(|(tag, _)| tag);
+    let held = compost_tag.map_or(0, |tag| tagged(sim, tag));
+    let compost_need = compost_tag.map(|tag| {
+        let need = need::plain(sim, Want::Tag(tag), held == 0, text);
+        need.source.is_some().then_some(need)
+    });
     let held = fmt.count(i64::try_from(held).unwrap_or(i64::MAX));
     let key = match (runs.is_some(), garden) {
         (true, _) => "pages.stop",
@@ -1446,6 +1468,7 @@ fn foot(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> FarmFoot
             compost,
         ),
         compost_held: ctx.text_with("farm.compost_held", &[("n", &held)]),
+        compost_need: compost_need.flatten(),
     }
 }
 

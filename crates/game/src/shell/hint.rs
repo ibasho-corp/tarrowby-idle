@@ -43,6 +43,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     if let Some(hint) = own {
         return hint;
     }
+    let gone = view
+        .guide
+        .as_ref()
+        .is_some_and(|g| g.id == super::guide::GONE);
     let key = match over {
         HoverRef { widget, item: MENU } if widget == widget::HEADER.0 => "hint.menu",
         HoverRef { widget, item: STOP } if widget == widget::HEADER.0 => "hint.stop_work",
@@ -85,8 +89,13 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             w if w == widget::TOAST.0 => "hint.toast",
             w if w == widget::FIND.0 => super::finds::hint(over.item),
             w if w == widget::GUIDE.0 && over.item == super::guide::item::CLOSE => {
-                "hint.guide_away"
+                if gone {
+                    "hint.toast"
+                } else {
+                    "hint.guide_away"
+                }
             }
+            w if w == widget::GUIDE.0 && gone => "hint.guide_back",
             w if w == widget::GUIDE.0 => "hint.guide",
             w if w == widget::SCROLL.0 => "hint.scroll",
             w if w == widget::BUTTON.0
@@ -100,12 +109,6 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
                 && matches!(view.page, PageView::Workbench(_)) =>
             {
                 "hint.use"
-            }
-            w if w == widget::BUTTON.0
-                && over.item > 0
-                && matches!(view.page, PageView::Workbench(_)) =>
-            {
-                "hint.source"
             }
             w if w == widget::BUTTON.0
                 && matches!(view.page, PageView::Sheet(_) | PageView::Character(_)) =>
@@ -248,6 +251,9 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         PageView::Shop(page) if over.widget == widget::OFFER.0 => {
             let offer = page.offers.get(usize::try_from(over.item).ok()?)?;
+            if offer.copper == 0 && !offer.locked {
+                return Some(text.get("hint.offer_free"));
+            }
             offer.why.clone().filter(|_| offer.locked)
         }
         PageView::Closed(page) if over.widget == widget::BUTTON.0 => {
@@ -342,7 +348,7 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
 
 /// The hint of what is `over` on the homestead.
 fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::homestead::item::{AGAIN, BUILD, CHOOSE, FUEL, NEED, ROOM};
+    use crate::pages::homestead::item::{AGAIN, BUILD, CHOOSE, FUEL, ROOM};
     if over.widget == widget::RECIPE.0 {
         return Some(text.get("hint.station"));
     }
@@ -362,7 +368,6 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
         AGAIN => "hint.home_again",
         CHOOSE => "hint.home_choose",
         FUEL => "hint.home_no_fire",
-        NEED.. => "hint.source",
         ROOM.. => {
             let rooms = detail.loads.as_ref().map(|l| &l.rooms);
             let room = rooms.and_then(|rooms| rooms.get(at(ROOM)?));
@@ -446,7 +451,7 @@ fn camps(over: HoverRef, page: &CampsView, text: &Text<'_>) -> Option<String> {
 /// The hint of what is `over` on a tab of pits or jars.
 fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
     use crate::pages::loads::RoomState;
-    use crate::pages::loads::item::{AGAIN, ROOM, SOURCE};
+    use crate::pages::loads::item::{AGAIN, ROOM};
     if over.widget == widget::RECIPE.0 {
         return Some(text.get("hint.load_row"));
     }
@@ -457,7 +462,6 @@ fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
     let room = room.and_then(|n| page.rooms.get(usize::try_from(n).ok()?));
     // check-text: not player text, text keys
     Some(text.get(match (over.item, room.map(|r| r.state)) {
-        (SOURCE.., _) => "hint.source",
         (_, Some(RoomState::Done)) => "hint.load_take",
         (_, Some(_)) => "hint.load_empty",
         (AGAIN, _) => "hint.load_again",
@@ -489,7 +493,7 @@ fn grove_of(item: u32, view: &GroveView, text: &Text<'_>) -> Option<String> {
 /// The hint of what is `over` on an Upgrade tab.
 fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String> {
     use crate::pages::upgrade::Aim;
-    use crate::pages::upgrade::item::{AIM, STEP};
+    use crate::pages::upgrade::item::AIM;
     if over.widget == widget::RECIPE.0 {
         return Some(text.get("hint.upgrade_thing"));
     }
@@ -497,9 +501,6 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
         return None;
     }
     let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
-    if at(STEP).is_some() {
-        return Some(text.get("hint.source"));
-    }
     let aim = page.detail.as_ref().and_then(|d| d.aims.get(at(AIM)?));
     // check-text: not player text, text keys
     aim.map(|(aim, _)| match aim {
@@ -514,7 +515,7 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
 
 /// The hint of what is `over` on the Roads tab.
 fn roads(over: HoverRef, page: &RoadsView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::roads::item::{MAIN, NEED};
+    use crate::pages::roads::item::MAIN;
     if over.widget != widget::ROAD.0 {
         return None;
     }
@@ -524,7 +525,6 @@ fn roads(over: HoverRef, page: &RoadsView, text: &Text<'_>) -> Option<String> {
         MAIN if running => "hint.stop",
         MAIN if page.detail.does.is_some() => "hint.lay_road",
         MAIN => return None,
-        NEED.. => "hint.source",
         _ => "hint.road",
     };
     Some(text.get(key))

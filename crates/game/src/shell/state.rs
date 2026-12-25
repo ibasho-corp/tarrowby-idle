@@ -51,6 +51,10 @@ pub struct UiState {
     /// Those opened by the player though all their pages have a padlock, by
     /// id: such a group is shut until then.
     pub unfolded: BTreeSet<String>,
+    /// What the player came to the page shown for, by its id (an action's, an
+    /// item's), and whether it was brought in sight: it is lit until the next
+    /// click.
+    pub aim: Option<(String, bool)>,
     /// The guide's goal whose row the sidebar was last scrolled to.
     pub led: Option<usize>,
     /// Each page's list scrolled by rows.
@@ -138,6 +142,7 @@ impl UiState {
             folded: BTreeSet::new(),
             unfolded: BTreeSet::new(),
             led: None,
+            aim: None,
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),
             modal: None,

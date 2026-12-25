@@ -32,6 +32,8 @@
 //!   icon in it.
 //! - [`kit::Kit::portrait`]: a fighter before its place; `coins`: a price in
 //!   coins; `padlock`: what is locked.
+//! - [`kit::Kit::need`]: something needed, a link to where it is had, the
+//!   only way one is painted ([`need`]); `need_line`, `need_tray`, `need_hit`.
 //! - [`kit::Kit::pet`]: a pet, whole or its shape alone; `pose_of`: how it
 //!   holds itself now.
 //! - [`kit::Kit::quality`]: the struck hallmark and the number beside it.
@@ -71,6 +73,7 @@ pub mod laid;
 pub mod letters;
 pub mod measure;
 pub mod motion;
+pub mod need;
 pub mod pets;
 pub mod picture;
 pub mod place;
@@ -491,6 +494,9 @@ pub mod widget {
     pub const FIND: WidgetKey = WidgetKey(24);
     /// Anything on the ranch's pens (`pages::ranch::item`).
     pub const RANCH: WidgetKey = WidgetKey(22);
+    /// Something needed, on any page: its item says what
+    /// (`pages::need::Want::hit`), and the shell goes to where it is had.
+    pub const NEED: WidgetKey = WidgetKey(28);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

@@ -13,6 +13,7 @@
 
     // What a recipe that takes any of a kind asks for.
     "tag.log": "Any log",
+    "tag.shaft": "Any shaft",
     "tag.plank": "Any plank",
     "tag.fuel": "Any fuel",
     "tag.bait": "Any bait",
@@ -141,7 +142,7 @@
     "item.mallet": "Mallet",
     "item.mallet.about": "An old wooden hammer. Can be sold.",
     "item.water_bucket": "Bucket of water",
-    "item.water_bucket.about": "An old bucket. Can be sold.",
+    "item.water_bucket.about": "Can be sold.",
 
     // The woodland's drops.
     "item.raw_meat": "Raw meat",

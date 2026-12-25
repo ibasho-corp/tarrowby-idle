@@ -103,8 +103,21 @@
         styles: [],
         food: (
             icon: None,
-            words: "No food picked in the pantry",
+            words: "You have no food",
             left: None,
+            lack: Some((
+                want: "need.food",
+                icon: (
+                    id: "",
+                    ink: None,
+                ),
+                name: "Food",
+                count: "",
+                short: true,
+                full: "Missing",
+                from: "",
+                source: None,
+            )),
         ),
     ),
     fight: Some((

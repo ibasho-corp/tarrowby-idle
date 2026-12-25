@@ -67,6 +67,63 @@ fn back_from_an_hour() -> (H, u32) {
     panic!("the hour never caught up");
 }
 
+/// What the game shows by itself and lets the player close is found again
+/// where `shell::again` says (ticket 0618).
+#[test]
+fn what_was_closed_is_found_again() {
+    use game::shell::again::{self, Again};
+    use game::shell::intent::ModalOpen;
+
+    let mut h = crate::in_the_world();
+    let logged = |h: &mut H, words: &str| {
+        h.show_debug("click_sidebar_log__tab_0");
+        h.steps(3);
+        let shell = h.screen::<Shell>().unwrap();
+        let PageView::Log(log) = &shell.view().page else {
+            panic!("no log");
+        };
+        log.rows.iter().any(|row| row.text.contains(words))
+    };
+    // A notice.
+    let notice = "This is the save before it.";
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.ui_mut().later = Some(notice.to_owned());
+    h.steps(2);
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let open = shell.ui().modal.clone().expect("a notice");
+    assert_eq!(again::of(&open), Again::Log, "{open:?}");
+    shell.ui_mut().modal = None;
+    assert!(logged(&mut h, notice));
+    // Something found, by its box or its card.
+    h.show_debug("cheat_lucky_fabled,click_sidebar_woodcutting__card_0");
+    let mut found = None;
+    for _ in 0..60 {
+        h.steps(30);
+        let shell = h.screen_mut::<Shell>().unwrap();
+        if let Some(open @ ModalOpen::Find(_)) = shell.ui().modal.clone() {
+            found = Some(open);
+            shell.ui_mut().modal = None;
+            break;
+        }
+    }
+    let found = found.expect("a find");
+    assert_eq!(again::of(&found), Again::Log);
+    assert!(logged(&mut h, "Fabled"));
+    // The last time away, by the log's own button.
+    h.show_debug("cheat_away_1h");
+    h.steps(120);
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let open = shell.ui().modal.clone().expect("the report");
+    assert_eq!(again::of(&open), Again::LastAway, "{open:?}");
+    shell.ui_mut().modal = None;
+    logged(&mut h, "");
+    let shell = h.screen::<Shell>().unwrap();
+    let PageView::Log(log) = &shell.view().page else {
+        panic!("no log");
+    };
+    assert!(log.last_away.is_some());
+}
+
 #[test]
 fn an_hour_away_shows_the_bar_then_a_report_of_the_rules_numbers() {
     let (h, bar_frames) = back_from_an_hour();
@@ -215,4 +272,75 @@ fn work_shows_its_gains_as_toasts_and_floaters_and_the_log_keeps_them() {
         panic!("{:?}", view(&h).page)
     };
     assert!(!log.rows.is_empty(), "{log:?}");
+}
+
+/// Work that runs out says so in a notice whose second line is the page the
+/// thing is had on; a click goes there, the work for it lit.
+#[test]
+fn a_click_on_the_notice_of_what_ran_out_goes_to_where_it_is_had() {
+    let mut h = shell();
+    let session = h.screen_mut::<Shell>().unwrap().session_mut();
+    let content = session.sim.content.clone();
+    let (saw, _) = content.actions.find("saw_plank_birch").unwrap();
+    let (log, _) = content.items.find("log_birch").unwrap();
+    let stacks = session.sim.world.bank.stacks.keys().copied();
+    let logs: Vec<_> = stacks.filter(|key| key.item == log).collect();
+    for key in logs {
+        session.sim.world.bank.stacks.remove(&key);
+    }
+    session
+        .sim
+        .world
+        .grant(&content, log, 1, rules::Ql(200_000));
+    let start = Command::Start {
+        action: saw,
+        target: None,
+        until: Until::Forever,
+    };
+    session.apply(&start).unwrap();
+    let mut at = None;
+    for _ in 0..600 {
+        h.steps(10);
+        let toasts = view(&h).toasts;
+        at = toasts.iter().position(|t| t.text.starts_with("Stopped"));
+        if at.is_some() {
+            break;
+        }
+    }
+    let at = at.expect("the work stops and says so");
+    let toast = view(&h).toasts[at].clone();
+    assert_eq!(toast.lines, ["Woodcutting"], "{toast:?}");
+    crate::click_hit(&mut h, widget::TOAST, u32::try_from(at).unwrap());
+    h.steps(1);
+    let v = view(&h);
+    assert_eq!(v.header.page, "woodcutting");
+    assert!(v.aim.is_some(), "the birch is lit");
+}
+
+/// A fire that went out while away leads from its line in the report to its
+/// station, once the report has settled.
+#[test]
+fn a_fire_that_went_out_leads_to_its_station_from_the_report() {
+    let mut h = shell();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let content = shell.session().sim.content.clone();
+    let Some((hearth, _)) = content.projects.iter().find(|(_, p)| p.station.is_some()) else {
+        return;
+    };
+    let mut report = rules::away::AwayReport {
+        credited: rules::Steps(rules::Steps::PER_SECOND * 3_600),
+        ..rules::away::AwayReport::default()
+    };
+    report.went_out.insert(hearth);
+    shell
+        .ui_mut()
+        .open(game::shell::intent::ModalOpen::Away(Box::new(report)));
+    h.steps(120);
+    let hit = hits(&h).into_iter().find(|hit| hit.widget == widget::NEED);
+    let (x, y) = centre(hit.expect("the line is a link"));
+    h.click(x, y);
+    h.steps(1);
+    let v = view(&h);
+    assert!(v.modal.is_none());
+    assert_eq!(v.header.page, "homestead");
 }

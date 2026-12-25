@@ -1,0 +1,412 @@
+//! Something the player needs, and the way to where it is had (ticket 0615):
+//! the one view of it for every page. A page that shows a material, a tool, a
+//! station or a level that is asked for builds a [`NeedView`] and paints it
+//! with `Kit::need` or `Kit::need_line`, and has nothing more to do: the hit
+//! says what is wanted, and the shell goes to its source ([`go`]) and says so
+//! in the hint row ([`hint`]).
+//!
+//! What is held enough of leads there too.
+
+use rules::combat::{CombatEvent, REFUSED_NO_WEAPON, STOPPED_NO_WEAPON};
+use rules::content::Content;
+use rules::content::kinds::action::{Input, Req};
+use rules::content::kinds::item::{CureKind, ItemDef};
+use rules::event::{Event, StopReason};
+use rules::farm::FarmEvent;
+use rules::ids::{ItemId, ProjectId, SkillId, TagId, ToolKind};
+use rules::medicine::MedicineEvent;
+use rules::projects::{self, ProjectEvent};
+use rules::refusal::Refusal;
+use rules::state::Pick;
+use rules::{Sim, body};
+use serde::Serialize;
+
+use super::{
+    Place, collection, homestead, item_name, locked_away, picks, plainest, source, tool_name,
+};
+use crate::fmt::Fmt;
+use crate::shell::intent::{Intent, PageRef};
+use crate::text::Text;
+use crate::view::IconRef;
+
+/// What is needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Want {
+    /// An item.
+    Item(ItemId),
+    /// Any of what has a tag.
+    Tag(TagId),
+    /// A tool of a kind.
+    Tool(ToolKind),
+    /// A station, or a project.
+    Station(ProjectId),
+    /// A level of a skill.
+    Skill(SkillId),
+    /// Any cure of a kind.
+    Cure(CureKind),
+    /// Anything to eat.
+    Food,
+    /// Anything to fight with.
+    Weapon,
+}
+
+/// The kinds of cure, in the order of their hits.
+const CURES: [CureKind; 3] = [CureKind::Dressing, CureKind::Salve, CureKind::Tonic];
+
+impl Want {
+    /// The `NEED` items of each kind of want: its id is the rest.
+    const EACH: u32 = 1 << 16;
+
+    /// The item of its `NEED` hit.
+    pub fn hit(self) -> u32 {
+        let (kind, id) = match self {
+            Want::Item(id) => (0, id.0),
+            Want::Tag(id) => (1, id.0),
+            Want::Tool(id) => (2, id.0),
+            Want::Station(id) => (3, id.0),
+            Want::Skill(id) => (4, id.0),
+            Want::Cure(kind) => {
+                let at = CURES.iter().position(|k| *k == kind).unwrap_or(0);
+                (5, u16::try_from(at).unwrap_or(0))
+            }
+            Want::Food => (6, 0),
+            Want::Weapon => (7, 0),
+        };
+        kind * Self::EACH + u32::from(id)
+    }
+
+    /// What the `NEED` item `hit` wants.
+    pub fn from_hit(hit: u32) -> Option<Want> {
+        let id = u16::try_from(hit % Self::EACH).ok()?;
+        Some(match hit / Self::EACH {
+            0 => Want::Item(ItemId(id)),
+            1 => Want::Tag(TagId(id)),
+            2 => Want::Tool(ToolKind(id)),
+            3 => Want::Station(ProjectId(id)),
+            4 => Want::Skill(SkillId(id)),
+            5 => Want::Cure(*CURES.get(usize::from(id))?),
+            6 => Want::Food,
+            7 => Want::Weapon,
+            _ => return None,
+        })
+    }
+
+    /// What `input` asks for.
+    pub fn of_input(input: &Input) -> Want {
+        match input {
+            Input::Item { item, .. } => Want::Item(*item),
+            Input::Tag { tag, .. } => Want::Tag(*tag),
+        }
+    }
+
+    /// What `refusal` is for want of; none for what nothing brings, as a full
+    /// bank.
+    pub fn of(refusal: &Refusal) -> Option<Want> {
+        Some(match refusal {
+            Refusal::NoInputs(item)
+            | Refusal::NoInputsIn(item, _)
+            | Refusal::Locked(Req::Item(item)) => Want::Item(*item),
+            Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => Want::Tag(*tag),
+            Refusal::NoTool(kind) => Want::Tool(*kind),
+            Refusal::NoStation(p) | Refusal::Locked(Req::Station(p)) => Want::Station(*p),
+            Refusal::Locked(Req::Skill(skill, _)) => Want::Skill(*skill),
+            Refusal::Rule(REFUSED_NO_WEAPON) => Want::Weapon,
+            _ => return None,
+        })
+    }
+
+    /// What the work that stopped because of `why` was out of.
+    pub fn of_stop(why: &StopReason) -> Option<Want> {
+        Some(match why {
+            StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => Want::Item(*item),
+            StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => Want::Tag(*tag),
+            StopReason::NoTool(kind) => Want::Tool(*kind),
+            StopReason::Rule(key) if key == STOPPED_NO_WEAPON => Want::Weapon,
+            _ => return None,
+        })
+    }
+
+    /// What `event` says there is no more of: a notice of it leads there.
+    pub fn of_event(sim: &Sim, event: &Event) -> Option<Want> {
+        let content = &sim.content;
+        Some(match event {
+            Event::Stopped { why } => return Want::of_stop(why),
+            Event::CantRestore { tag, .. } => Want::Tag(*tag),
+            Event::MealOver { .. } if body::next_food(sim).is_none() => Want::Food,
+            Event::Medicine(MedicineEvent::Out { item, .. }) => Want::Item(*item),
+            Event::Combat(CombatEvent::NoArrows { .. }) => return Want::arrows(content),
+            Event::Farm(FarmEvent::NoSeed { crop, .. }) => {
+                Want::Item(content.crops.get(*crop).plant)
+            }
+            Event::Project(ProjectEvent::Out { fuel, .. }) => Want::Item(*fuel),
+            Event::Project(ProjectEvent::Dry { action, .. }) => {
+                return Want::of(&projects::loadable(sim, *action).err()?);
+            }
+            _ => return None,
+        })
+    }
+
+    /// Any arrow.
+    // check-text: not player text, a tag
+    pub fn arrows(content: &Content) -> Option<Want> {
+        content.tags.get("arrow").map(Want::Tag)
+    }
+
+    /// The items that will do.
+    pub fn items(self, content: &Content) -> Vec<ItemId> {
+        match self {
+            Want::Item(item) => vec![item],
+            Want::Tag(tag) => content
+                .items_with_tag
+                .get(&tag)
+                .cloned()
+                .unwrap_or_default(),
+            Want::Tool(kind) => {
+                let all = content.items.iter();
+                let own = all.filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind));
+                own.map(|(id, _)| id).collect()
+            }
+            Want::Cure(kind) => {
+                let all = content.items.iter();
+                let own = all.filter(|(_, d)| d.cure.as_ref().is_some_and(|c| c.kind == kind));
+                own.map(|(id, _)| id).collect()
+            }
+            Want::Food => {
+                let all = content.items.iter();
+                let own = all.filter(|(_, d)| d.food.is_some());
+                own.map(|(id, _)| id).collect()
+            }
+            Want::Weapon => {
+                // A hatchet will do, but nobody looks for one to fight with.
+                let arms = |d: &ItemDef| {
+                    d.tool.is_none() && d.equip.as_ref().is_some_and(|e| e.weapon.is_some())
+                };
+                let own = content.items.iter().filter(|(_, d)| arms(d));
+                own.map(|(id, _)| id).collect()
+            }
+            Want::Station(_) | Want::Skill(_) => Vec::new(),
+        }
+    }
+
+    /// Its id, for tools and tests (`item.nails`).
+    // check-text: not a data name, ids
+    pub fn id(self, content: &Content) -> String {
+        match self {
+            Want::Item(id) => format!("item.{}", content.items.get(id).id),
+            Want::Tag(id) => format!("tag.{}", content.tags.name(id)),
+            Want::Tool(id) => format!("tool.{}", content.tool_kinds.name(id)),
+            Want::Station(id) => format!("project.{}", content.projects.get(id).id),
+            Want::Skill(id) => format!("skill.{}", content.skills.get(id).id),
+            Want::Cure(kind) => format!("bag.{}", rules::medicine::name(kind)),
+            Want::Food => "need.food".to_owned(),
+            Want::Weapon => "need.weapon".to_owned(),
+        }
+    }
+
+    /// What it is called.
+    // check-text: not a data name, text keys
+    pub fn name(self, content: &Content, text: &Text<'_>) -> String {
+        match self {
+            Want::Item(item) => item_name(content, item, text),
+            Want::Tool(kind) => tool_name(content, kind, text),
+            _ => text.get(&self.id(content)),
+        }
+    }
+
+    /// Its icon: of what is held of it, else of the plainest.
+    fn icon(self, sim: &Sim) -> IconRef {
+        let content = &sim.content;
+        let icon = match self {
+            Want::Station(p) => return homestead::icon_of(content, p),
+            Want::Skill(skill) => Some(content.skills.get(skill).icon.clone()),
+            _ => {
+                let items = self.items(content);
+                let mut held = items.iter().copied();
+                let held = held.find(|&i| items.len() > 1 && picks::held(sim, i, Pick::Best) > 0);
+                let item = held.or_else(|| plainest(content, &items));
+                item.map(|i| content.items.get(i).icon.clone())
+            }
+        };
+        icon.map_or_default(IconRef::new)
+    }
+
+    /// How many of it `pick` may take: none of what is locked.
+    pub fn held(self, sim: &Sim, pick: Pick) -> u64 {
+        let items = self.items(&sim.content);
+        items.iter().map(|&item| picks::held(sim, item, pick)).sum()
+    }
+
+    /// Where it is had.
+    pub fn source(self, sim: &Sim) -> Option<Place> {
+        match self {
+            Want::Item(_) | Want::Tag(_) => {
+                let items = self.items(&sim.content);
+                // It is there, but nothing may use it: it is unlocked there.
+                let kept = |refusal| locked_away(sim, &refusal);
+                let kept = match self {
+                    Want::Item(item) => kept(Refusal::NoInputs(item)),
+                    Want::Tag(tag) => kept(Refusal::NoneOf(tag)),
+                    _ => None,
+                };
+                if let Some(item) = kept.filter(|_| self.held(sim, Pick::Best) == 0) {
+                    let pantry = sim.content.in_pantry(item);
+                    let page = if pantry {
+                        PageRef::Pantry
+                    } else {
+                        PageRef::Bank
+                    };
+                    return Some(Place {
+                        page: page.id().to_owned(),
+                        ..Place::default()
+                    });
+                }
+                source(sim, &items)
+            }
+            Want::Food => source::meal(sim).or_else(|| source(sim, &self.items(&sim.content))),
+            Want::Tool(_) | Want::Cure(_) | Want::Weapon => source(sim, &self.items(&sim.content)),
+            Want::Station(p) => homestead::place_of(&sim.content, p),
+            Want::Skill(skill) => collection::work_of(sim, skill),
+        }
+    }
+}
+
+/// Something needed: what, how much of it there is, and where it is had.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct NeedView {
+    /// What is wanted, by its id (`item.nails`, `tag.log`, `tool.saw`).
+    pub want: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// How many are held of how many it takes (`2 of 24`), or how many it
+    /// takes.
+    pub count: String,
+    /// Whether that is too few.
+    pub short: bool,
+    /// The count and the page it is had on (`2 of 24 · from Smithing`).
+    pub full: String,
+    /// The name of the page it is had on; empty where nothing gives it.
+    pub from: String,
+    /// Where it is had: a click goes there.
+    pub source: Option<Place>,
+    /// The item of its `NEED` hit.
+    #[serde(skip)]
+    pub hit: u32,
+}
+
+impl NeedView {
+    /// The same counted as `words`, where a page counts in its own way.
+    #[must_use]
+    pub fn said(mut self, words: String, text: &Text<'_>) -> NeedView {
+        self.full = if self.from.is_empty() {
+            words.clone()
+        } else {
+            let words = [("count", &words as _), ("page", &self.from as _)];
+            text.ctx().text_with("need.from", &words)
+        };
+        self.count = words;
+        self
+    }
+}
+
+/// `want`, `short` or not, in words of its own.
+pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
+    let content = &sim.content;
+    let source = want.source(sim);
+    let from = source.as_ref();
+    let from = from.map_or_default(|place| place_name(place, text));
+    // check-text: not player text, text keys
+    let full = match (short, from.is_empty()) {
+        (false, _) => String::new(),
+        (true, true) => text.get("bench.missing"),
+        (true, false) => text.ctx().text_with("bench.source", &[("page", &from)]),
+    };
+    NeedView {
+        want: want.id(content),
+        icon: want.icon(sim),
+        name: want.name(content, text),
+        count: String::new(),
+        short,
+        full,
+        from,
+        source,
+        hit: want.hit(),
+    }
+}
+
+/// `n` of `want`, of which `held` are there.
+pub fn counted(
+    sim: &Sim,
+    want: Want,
+    (held, n): (u64, u64),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> NeedView {
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let words = [("held", &count(held) as _), ("n", &count(n) as _)];
+    let words = text.ctx().text_with("need.held_of", &words);
+    plain(sim, want, held < n, text).said(words, text)
+}
+
+/// `n` of `want`, of what the bank and the pantry have.
+pub fn need(sim: &Sim, want: Want, n: u64, text: &Text<'_>, fmt: &Fmt) -> NeedView {
+    counted(sim, want, (want.held(sim, Pick::Best), n), text, fmt)
+}
+
+/// What `refusal` is for want of: a line that says why something can't be
+/// done leads to what ends it.
+pub fn lack(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> Option<NeedView> {
+    let need = plain(sim, Want::of(refusal)?, true, text);
+    need.source.is_some().then_some(need)
+}
+
+/// The same for work of the skill `own`: none for a level of that skill, which
+/// the work beside it raises.
+pub fn lack_of(sim: &Sim, refusal: &Refusal, own: SkillId, text: &Text<'_>) -> Option<NeedView> {
+    let raised = matches!(refusal, Refusal::Locked(Req::Skill(skill, _)) if *skill == own);
+    (!raised).then(|| lack(sim, refusal, text)).flatten()
+}
+
+/// The name of the page `place` is on.
+pub fn place_name(place: &Place, text: &Text<'_>) -> String {
+    text.get(&format!("page.{}", place.page))
+}
+
+/// What a click on the `NEED` item `hit` asks for: where that is had.
+pub fn go(sim: &Sim, hit: u32) -> Option<Intent> {
+    let place = Want::from_hit(hit)?.source(sim)?;
+    Some(super::workbench::visit(&place))
+}
+
+/// The hint of the `NEED` item `hit` (`Nails: click to go to Smithing`).
+pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
+    let want = Want::from_hit(hit)?;
+    let page = place_name(&want.source(sim)?, text);
+    let name = want.name(&sim.content, text);
+    let words = [("what", &name as _), ("page", &page as _)];
+    Some(text.ctx().text_with("hint.need", &words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hit_says_what_is_wanted() {
+        for want in [
+            Want::Item(ItemId(7)),
+            Want::Tag(TagId(0)),
+            Want::Tool(ToolKind(3)),
+            Want::Station(ProjectId(60)),
+            Want::Skill(SkillId(u16::MAX)),
+            Want::Cure(CureKind::Tonic),
+            Want::Food,
+            Want::Weapon,
+        ] {
+            assert_eq!(Want::from_hit(want.hit()), Some(want));
+        }
+        assert_eq!(Want::from_hit(u32::MAX), None);
+    }
+}

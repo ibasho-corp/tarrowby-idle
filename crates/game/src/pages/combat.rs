@@ -41,6 +41,7 @@ use shuyi::ui::input::PointerInput;
 use super::camps::{self, CampView};
 use super::cards::item_of;
 use super::hunt::{self as places, PlaceView};
+use super::need::{self, NeedView, Want};
 use super::ranch::{self, RanchUi};
 use super::{BarView, action_name, item_name};
 use crate::fmt::Fmt;
@@ -180,6 +181,9 @@ pub struct FactView {
     pub label: String,
     /// It.
     pub value: String,
+    /// What it counts, where that is something to get: a click goes there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub need: Option<NeedView>,
 }
 
 /// A creature of an area.
@@ -264,6 +268,9 @@ pub struct YouView {
     pub weapon: Option<WeaponView>,
     /// Why there is none.
     pub no_weapon: String,
+    /// One, and where it is had, while there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arms: Option<NeedView>,
     /// The shield it blocks with, if there is one.
     pub shield: Option<WeaponView>,
     /// Its picture's id, by what it holds ([`figure`]).
@@ -329,6 +336,9 @@ pub struct FoodView {
     pub words: String,
     /// How many of the next one are left.
     pub left: Option<String>,
+    /// Where food is had, while there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
 }
 
 /// The foe standing.
@@ -911,6 +921,7 @@ pub fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
     FactView {
         label: text.get(key),
         value,
+        need: None,
     }
 }
 
@@ -1219,7 +1230,11 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     }
     if volley::bow(content, world).is_some() && !world.settings.no_bow {
         let left = i64::try_from(volley::arrows(content, world)).unwrap_or(i64::MAX);
-        facts.push(fact("combat.fact.quiver", fmt.count(left), text));
+        let arrows = Want::arrows(content);
+        facts.push(FactView {
+            need: arrows.map(|want| need::plain(sim, want, left == 0, text)),
+            ..fact("combat.fact.quiver", fmt.count(left), text)
+        });
     }
     let foe = standing.and_then(|f| f.foe.as_ref());
     let taken = foe.map(|f| content.creatures.get(f.creature).kind);
@@ -1242,6 +1257,9 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         wounds_text: wounds_text(world.body.wounds.into(), Ql::MAX.into(), text, fmt),
         weapon: weapon_view(sim, text, fmt),
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
+        arms: combat::weapon(content, world)
+            .is_none()
+            .then(|| need::plain(sim, Want::Weapon, true, text)),
         shield: shield_view(sim, text, fmt),
         figure: figure(sim),
         gear: gear_page(sim),
@@ -1395,6 +1413,7 @@ fn food(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FoodView {
             icon: Some(icon(meal.item)),
             words: ctx.text_with("combat.food.on", &words),
             left: next.filter(|key| key.item == meal.item).and(left),
+            lack: None,
         };
     }
     match next {
@@ -1404,12 +1423,20 @@ fn food(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FoodView {
                 icon: Some(icon(key.item)),
                 words: ctx.text_with("combat.food.next", &[("food", &name)]),
                 left,
+                lack: None,
             }
         }
+        // None at all: to where some is had, not to an empty pantry.
+        None if Want::Food.held(sim, rules::state::Pick::Best) == 0 => FoodView {
+            words: text.get("combat.food.out"),
+            lack: Some(need::plain(sim, Want::Food, true, text)),
+            ..FoodView::default()
+        },
         None => FoodView {
             icon: None,
             words: text.get("combat.food.none"),
             left: None,
+            lack: None,
         },
     }
 }

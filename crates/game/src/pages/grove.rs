@@ -16,6 +16,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::need::{self, NeedView, Want};
 use super::{action_icon, action_name, refusal_text};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -55,6 +56,9 @@ pub struct PlaceView {
     pub picture: Option<String>,
     /// How far it is, or what it waits for.
     pub note: String,
+    /// The cutting it waits for, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
     /// How many times its tree was tended, of three; none without a tree.
     pub care: Option<u8>,
     /// Whether something is to be done there now.
@@ -89,6 +93,9 @@ pub struct WoodRow {
     pub icon: IconRef,
     /// The cuttings held, or the level it waits for.
     pub note: String,
+    /// Its cutting, and where it is had; none while it waits for a level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub need: Option<NeedView>,
     /// How long it takes to be grown.
     pub time: String,
     /// Whether it can be chosen.
@@ -198,6 +205,7 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
         return PlaceView {
             name: action_name(content.actions.get(wood), text),
             note: text.get(note),
+            lack: mine.is_none().then(|| cutting(sim, wood, text)).flatten(),
             due: mine.is_some(),
             fell,
             old: here.old,
@@ -226,6 +234,7 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
     };
     let done = whole.saturating_sub(left) * 1_000 / whole.max(1);
     PlaceView {
+        lack: None,
         name: action_name(content.actions.get(tree.wood), text),
         picture: Some(format!("{}.{picture}", wood_id(sim, tree.wood))),
         note,
@@ -301,6 +310,13 @@ fn lines(sim: &Sim, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) -> (String, 
     (line, more)
 }
 
+/// The cutting `wood` grows from, and where it is had.
+fn cutting(sim: &Sim, wood: ActionId, text: &Text<'_>) -> Option<NeedView> {
+    let item = grove::cutting(&sim.content, wood)?;
+    let want = Want::Item(item);
+    Some(need::plain(sim, want, held(sim, item) == 0, text))
+}
+
 /// The list of woods for place `n`.
 fn woods(sim: &Sim, n: u8, text: &Text<'_>, fmt: &Fmt) -> WoodsView {
     let (content, ctx) = (&sim.content, text.ctx());
@@ -331,6 +347,7 @@ fn woods(sim: &Sim, n: u8, text: &Text<'_>, fmt: &Fmt) -> WoodsView {
             name: action_name(def, text),
             icon: action_icon(content, def),
             note,
+            need: locked.is_none().then(|| cutting(sim, id, text)).flatten(),
             time: fmt.duration_steps(grove::grows(content, id)),
             enabled: locked.is_none(),
             lit: here.wood == Some(id),
@@ -407,13 +424,6 @@ pub fn ready(sim: &Sim) -> usize {
     places
         .filter(|p| grove::ready_in(&sim.content, sim.world.now, p) == Some(0))
         .count()
-}
-
-/// Whether `item` comes of the grove's trees alone, and its tab is where to get
-/// it: heartwood.
-pub fn gives(sim: &Sim, item: ItemId) -> bool {
-    let mut actions = sim.content.actions.iter();
-    actions.any(|(_, def)| def.tree.as_ref().is_some_and(|t| t.heart == Some(item)))
 }
 
 /// What a click on `n` of the grove's items asks for.

@@ -339,7 +339,19 @@ fn the_note_goes_where_its_goal_is_done_and_can_be_put_away() {
     let picked = bench.detail.map(|d| d.action);
     assert_eq!(picked.as_deref(), Some("saw_plank_birch"));
     // Put away, it stays away when the world is opened again.
+    // A line in its place says where to turn it on again, and leads there.
     click_hit(&mut h, widget::GUIDE, item::CLOSE);
+    let gone = view(&h).guide.unwrap_or_else(|| panic!("nothing said"));
+    assert!(gone.how.contains("Settings"), "{gone:?}");
+    click_hit(&mut h, widget::GUIDE, item::GO);
+    assert_eq!(view(&h).header.page, "settings");
+    assert!(view(&h).guide.is_none());
+    // Its switch there brings it back at once, at the goal it was at.
+    let switch = game::pages::settings::GUIDE;
+    click_hit(&mut h, widget::BUTTON, switch);
+    let back = view(&h).guide.unwrap_or_else(|| panic!("no note"));
+    assert_eq!(back.id, "planks");
+    click_hit(&mut h, widget::BUTTON, switch);
     assert!(view(&h).guide.is_none());
     crate::choose_in_menu(&mut h, game::shell::pause::PauseChoice::Title);
     crate::click_key(&mut h, "title.continue");

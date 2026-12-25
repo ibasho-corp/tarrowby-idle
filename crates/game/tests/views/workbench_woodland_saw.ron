@@ -104,15 +104,40 @@
             ],
             uses: [
                 (
+                    want: "item.log_birch",
                     icon: (
                         id: "log",
                         ink: None,
                     ),
                     name: "Birch log",
                     count: "1",
-                    ql: "",
+                    short: false,
+                    full: "1 · from Woodland",
+                    from: "Woodland",
+                    source: Some((
+                        page: "woodland",
+                        tab: 0,
+                        action: "fell_birch",
+                    )),
                 ),
             ],
+            asks_tool: Some((
+                want: "tool.saw",
+                icon: (
+                    id: "saw",
+                    ink: None,
+                ),
+                name: "Saw",
+                count: "",
+                short: false,
+                full: "",
+                from: "Shop",
+                source: Some((
+                    page: "shop",
+                    tab: 0,
+                    action: "saw",
+                )),
+            )),
             finds: [],
             tool: Some((
                 icon: (
@@ -150,7 +175,23 @@
                 held: "2",
                 held_text: "2 in bank",
                 missing: false,
-                source: None,
+                need: (
+                    want: "item.log_birch",
+                    icon: (
+                        id: "log",
+                        ink: None,
+                    ),
+                    name: "Birch log",
+                    count: "",
+                    short: false,
+                    full: "",
+                    from: "Woodland",
+                    source: Some((
+                        page: "woodland",
+                        tab: 0,
+                        action: "fell_birch",
+                    )),
+                ),
             ),
         ],
         pick: Some((

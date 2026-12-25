@@ -72,6 +72,16 @@ pub fn uneven(at: u16, heights: &[i32], room: i32) -> ScrollView {
     ScrollView::new(at, least.max(1), heights.len())
 }
 
+/// The row of `page`'s grid its `n`th card or offer is in.
+pub fn row_of(page: &PageView, n: usize, layout: &ShellLayout) -> usize {
+    let across = match page {
+        PageView::Cards(view) => super::cards::across(view, &layout.page.framed()),
+        PageView::Shop(_) => super::shop::COLS,
+        _ => 1,
+    };
+    n / across.max(1)
+}
+
 /// How many cells tall `region` is.
 pub fn height(region: &Region) -> usize {
     usize::try_from(region.cells.h.max(0)).unwrap_or(0)

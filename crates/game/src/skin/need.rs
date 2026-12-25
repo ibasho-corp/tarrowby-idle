@@ -1,0 +1,186 @@
+//! The one look of something needed (ticket 0615), on every page: its icon
+//! in a tray, empty and marked while there is too little of it, its name, and
+//! how many are held with the small arrow of a link. The whole of it is one
+//! `NEED` hit, which leads to where the thing is had
+//! (`pages::need`), whether it lacks or not.
+//!
+//! [`Kit::need`] paints it with its name and count, [`Kit::need_row`] the same in
+//! one line, [`Kit::need_line`] a line
+//! of words that leads there, [`Kit::need_tray`] the tray alone, and
+//! [`Kit::need_hit`] makes any other painting of it the link.
+
+use shuyi::prelude::Rect;
+use shuyi::ui::frame::PxRect;
+
+use super::space::S2;
+use super::{Face, Ink, Kit, Rim, widget};
+use crate::pages::need::NeedView;
+
+/// What something needed is painted on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    /// The leather of a patch.
+    Leather,
+    /// The pale sheet.
+    Vellum,
+}
+
+impl On {
+    /// The ink of what lacks and stands out, and of what is there.
+    const fn inks(self) -> (Ink, Ink) {
+        match self {
+            On::Leather => (Ink::Parchment, Ink::Tan),
+            On::Vellum => (Ink::Script, Ink::ScriptDim),
+        }
+    }
+}
+
+impl Kit<'_> {
+    /// `need` over `r`: a tray `side` wide in its middle, beside it the name
+    /// over the count.
+    // check-text: not a data name, the view's words in the player's language
+    pub fn need(&mut self, need: &NeedView, side: i32, r: PxRect, on: On) {
+        let tray = Rect::new(r.x, r.y + (r.h - side) / 2 / 2 * 2, side, side);
+        self.need_tray(need, tray);
+        let (short, held) = on.inks();
+        let x = tray.x + side + S2;
+        let room = r.x + r.w - S2 - x;
+        let top = r.y + (r.h - 38) / 2;
+        let name = self.fitted(Face::Note, &need.name, room);
+        self.text(Face::Note, &name, x, top, short);
+        let ink = if need.short { short } else { held };
+        // Where it is had is said where there is room for it.
+        let words = if need.short && self.link_width(Face::Note, &need.full) <= room {
+            &need.full
+        } else {
+            &need.count
+        };
+        self.need_words(need, words, (Face::Note, ink), (x, top + 19), room);
+        self.need_hit(need, Rect::new(r.x, r.y, r.w - S2, r.h));
+    }
+
+    /// `need` in the one line `r`, where there is little room: its icon small,
+    /// its name, and at the right how many are held.
+    // check-text: not a data name, the view's words in the player's language
+    pub fn need_row(&mut self, need: &NeedView, r: PxRect, on: On) {
+        let (stands_out, held) = on.inks();
+        let y = self.middle(Face::Note, r);
+        let icon = Rect::new(r.x, r.y + (r.h - 16) / 2, 16, 16);
+        self.icon(&need.icon.id, need.short, icon);
+        let ink = match (need.short, on) {
+            (false, _) => held,
+            (true, On::Leather) => Ink::Danger,
+            (true, On::Vellum) => Ink::ScriptDanger,
+        };
+        let wide = if need.source.is_some() {
+            self.link_width(Face::Note, &need.count)
+        } else {
+            self.width(Face::Note, &need.count)
+        };
+        let from = r.x + r.w - wide;
+        self.need_words(need, &need.count, (Face::Note, ink), (from, y), wide);
+        let x = icon.x + icon.w + S2;
+        let name = self.fitted(Face::Note, &need.name, from - S2 - x);
+        self.text(Face::Note, &name, x, y, stands_out);
+        self.need_hit(need, r);
+    }
+
+    /// The tray of `need` over `r`: empty, its icon dim and marked, while
+    /// there is too little of it.
+    pub fn need_tray(&mut self, need: &NeedView, r: PxRect) {
+        let rim = if need.short { Rim::Empty } else { Rim::Common };
+        self.item(&need.icon.id, need.short, r, rim);
+        if need.short {
+            self.lack(r);
+        }
+    }
+
+    /// `words` about `need` from `(x, y)`, no wider than `width`, with a
+    /// link's arrow where it leads somewhere. Says where they end.
+    pub fn need_words(
+        &mut self,
+        need: &NeedView,
+        words: &str,
+        (face, ink): (Face, Ink),
+        (x, y): (i32, i32),
+        width: i32,
+    ) -> i32 {
+        if need.source.is_none() {
+            let words = self.fitted(face, words, width);
+            return self.text(face, &words, x, y, ink);
+        }
+        let arrow = self.link_width(face, "");
+        let words = self.fitted(face, words, width - arrow);
+        self.link(face, &words, (x, y), ink)
+    }
+
+    /// [`Kit::need_words`], a hit as they are: the line that says why
+    /// something can't be done. With no `need` they are words alone.
+    pub fn need_line(
+        &mut self,
+        need: Option<&NeedView>,
+        words: &str,
+        (face, ink): (Face, Ink),
+        (x, y): (i32, i32),
+        width: i32,
+    ) -> i32 {
+        let Some(need) = need else {
+            let words = self.fitted(face, words, width);
+            return self.text(face, &words, x, y, ink);
+        };
+        let end = self.need_words(need, words, (face, ink), (x, y), width);
+        let tall = self.line_height(face);
+        self.need_hit(need, Rect::new(x - 4, y - 2, end - x + 8, tall + 4));
+        end
+    }
+
+    /// [`Kit::need_line`] as a paragraph `r.w` wide from `r`'s top, no more lines
+    /// than `r` holds: the arrow stands after the last. Says how tall it is.
+    pub fn need_wrapped(
+        &mut self,
+        need: Option<&NeedView>,
+        words: &str,
+        (face, ink): (Face, Ink),
+        r: PxRect,
+    ) -> i32 {
+        let Some(need) = need.filter(|need| need.source.is_some()) else {
+            return self.text_wrapped(face, words, r, ink);
+        };
+        let step = self.line_height(face);
+        let most = usize::try_from(r.h / step.max(1)).unwrap_or(0);
+        let lines = self.some_lines(face, words, self.need_room(Some(need), r.w), most);
+        let (mut y, mut end) = (r.y, r.x);
+        for (n, line) in (1..).zip(&lines) {
+            end = end.max(if n == lines.len() {
+                self.link(face, line, (r.x, y), ink)
+            } else {
+                self.text(face, line, r.x, y, ink)
+            });
+            y += step;
+        }
+        self.need_hit(
+            need,
+            Rect::new(r.x - 4, r.y - 2, end - r.x + 8, y - r.y + 4),
+        );
+        y - r.y
+    }
+
+    /// What is left of `width` for the words of a line about `need`, beside
+    /// its arrow.
+    pub fn need_room(&self, need: Option<&NeedView>, width: i32) -> i32 {
+        let leads = need.is_some_and(|need| need.source.is_some());
+        width
+            - if leads {
+                self.link_width(Face::Note, "")
+            } else {
+                0
+            }
+    }
+
+    /// Makes `at` the link to where `need` is had, if it is anywhere.
+    pub fn need_hit(&mut self, need: &NeedView, at: PxRect) {
+        if need.source.is_some() {
+            self.link_to(at, (widget::NEED, need.hit));
+        }
+    }
+}

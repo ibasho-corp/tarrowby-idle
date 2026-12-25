@@ -459,7 +459,7 @@ fn mixed(sim: &Sim) -> Vec<Command> {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 20] = [
+const WIDGETS: [(&str, WidgetKey); 22] = [
     ("ranch", widget::RANCH),
     ("pet", widget::PET),
     ("find", widget::FIND),
@@ -480,6 +480,8 @@ const WIDGETS: [(&str, WidgetKey); 20] = [
     ("road", widget::ROAD),
     ("home", widget::HOMESTEAD),
     ("cloth", widget::CLOTH),
+    ("need", widget::NEED),
+    ("guide", widget::GUIDE),
 ];
 
 /// A click of a click channel, not yet played.
@@ -1206,11 +1208,24 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
     }
 }
 
+/// The notices of work that ran out of a material and of a tool.
+// check-text: not player text, content ids
+fn show_out(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+    let fmt = crate::fmt::Fmt::of(text.ctx());
+    let tool = sim.content.tool_kinds.get("saw").map(StopReason::NoTool);
+    let log = sim.content.items.find("log_birch");
+    let log = log.map(|(item, _)| StopReason::OutOfInputs(item));
+    for why in log.into_iter().chain(tool) {
+        let events = [Event::Stopped { why }];
+        ui.toasts.events(&events, false, sim, text, &fmt);
+    }
+}
+
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
-/// notice), `show_toasts` (one toast of each kind that fits), `show_won`
-/// (the great beast that leaves the most, beaten) or `show_log`
-/// (a visit's worth of log).
+/// notice), `show_toasts` (one toast of each kind that fits), `show_out` (what
+/// is out, and the page it is had on), `show_won` (the great beast that leaves
+/// the most, beaten) or `show_log` (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
@@ -1253,6 +1268,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
                 ui.toasts.add_with(part, icon(id));
             }
         }
+        Some("out") => show_out(ui, sim, text),
         Some("log") => {
             let content = &sim.content;
             let got = |id: &str, count: u64, ql: u64| {

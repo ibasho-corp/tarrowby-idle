@@ -16,8 +16,9 @@ use shuyi::ui::input::PointerInput;
 
 use super::bench_list;
 use super::cards::item_of;
-use super::workbench::{InputLine, inputs, visit};
-use super::{BarView, Place, action_icon, action_name, item_name, refusal_text, toward};
+use super::need::{self, NeedView};
+use super::workbench::{InputLine, inputs};
+use super::{BarView, action_icon, action_name, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -33,8 +34,6 @@ pub mod item {
     pub const AGAIN: u32 = 8;
     /// The first room's button.
     pub const ROOM: u32 = 10;
-    /// The first input's: a click goes where it is had.
-    pub const SOURCE: u32 = 30;
 }
 
 /// How many units each way to fill puts in; 0 for all that fits.
@@ -81,6 +80,9 @@ pub struct LoadDetail {
     pub fill: Vec<ButtonView>,
     /// Why nothing can go in now.
     pub why: Option<String>,
+    /// What that is for want of, and where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lack: Option<NeedView>,
 }
 
 /// How a room stands.
@@ -264,6 +266,9 @@ fn detail(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
         facts,
         does: super::wear_facts::short(sim, out.item, plan.ql.1.max(Ql::MIN_MADE), text, fmt),
         fill: fill.to_vec(),
+        lack: why
+            .as_ref()
+            .and_then(|why| need::lack_of(sim, why, def.skill, text)),
         why: why.map(|why| refused(sim, &why, text)),
     })
 }
@@ -333,11 +338,6 @@ fn rooms(sim: &Sim, station: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<RoomV
     .collect()
 }
 
-/// Where the source of the picked one's input `n` is.
-fn source(view: &LoadsView, n: usize) -> Option<&Place> {
-    view.detail.as_ref()?.inputs.get(n)?.source.as_ref()
-}
-
 /// What the pointer asks of the tab.
 pub fn input(view: &LoadsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
@@ -355,9 +355,6 @@ pub fn input(view: &LoadsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
     };
     let run = |cmd| vec![Intent::Run(Command::Project(cmd))];
     let at = |first: u32| usize::try_from(on.checked_sub(first)?).ok();
-    if let Some(n) = at(item::SOURCE) {
-        return source(view, n).map(visit).into_iter().collect();
-    }
     let Some(station) = view.station else {
         return Vec::new();
     };

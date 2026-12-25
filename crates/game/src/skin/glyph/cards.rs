@@ -122,6 +122,12 @@ pub fn rows(view: &CardsView, region: &Region) -> (usize, usize) {
     (grid.rows, view.cards.len().div_ceil(grid.per_row))
 }
 
+/// How many cards a row of the page's inside `region` has.
+pub fn across(view: &CardsView, region: &Region) -> usize {
+    let part = grid_part(region);
+    Grid::of(view.cards.len(), part.px(), BAR_COLS * part.cell.0).per_row
+}
+
 /// What the road to the page's place gives, at the right of its tabs.
 fn road_tag(
     skin: &dyn Skin,
@@ -160,9 +166,10 @@ pub fn paint(
                 n,
                 look,
                 buf,
+                lack: None,
             };
             painter.tall(r);
-            buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
+            painter.hits(r, i, true);
         };
         super::veins::paint(skin, (view, rock), part.px(), look, buf, card);
         tab_row(skin, &view.tabs, region, look, buf);
@@ -188,13 +195,15 @@ pub fn paint(
             n: i32::try_from(i).unwrap_or(0),
             look,
             buf,
+            lack: None,
         };
-        if grid.rows == 1 {
+        let tall = grid.rows == 1;
+        if tall {
             painter.tall(r);
         } else {
             painter.low(r);
         }
-        buf.hit(r, widget::CARD, u32::try_from(i).unwrap_or(u32::MAX));
+        painter.hits(r, i, tall);
     }
     tab_row(skin, &view.tabs, region, look, buf);
     road_tag(skin, view, region, look, buf);
@@ -313,9 +322,63 @@ struct CardPainter<'a> {
     n: i32,
     look: &'a Look,
     buf: &'a mut GlyphBuffer,
+    /// Where the line of what it lacks was painted.
+    lack: Option<PxRect>,
 }
 
+/// The tray of a thing a card uses up.
+const USED: i32 = 32;
+/// A card this narrow inside is one of four in a row.
+const NARROW: i32 = 260;
+
 impl CardPainter<'_> {
+    /// The card's hit over `r`, the `i`th, and over it what it uses up: a tray
+    /// each at the foot of its window, a link to where it is had, as the line
+    /// that says what lacks is.
+    fn hits(&mut self, r: PxRect, i: usize, tall: bool) {
+        let item = u32::try_from(i).unwrap_or(u32::MAX);
+        self.buf.hit(r, widget::CARD, item);
+        let (card, lack) = (self.card, self.lack);
+        let at = self.window(r, tall);
+        let mut kit = self.kit();
+        if let (Some(need), Some(at)) = (&card.lack, lack) {
+            kit.need_hit(need, at);
+        }
+        let mut x = at.x + 6;
+        for need in card.plan.uses.iter().chain(&card.plan.asks_tool) {
+            let tray = Rect::new(x, at.y + at.h - USED - 6, USED, USED);
+            kit.need_tray(need, tray);
+            kit.need_hit(need, tray);
+            x += USED + S2;
+        }
+    }
+
+    /// The window of the card over `r`.
+    fn window(&self, r: PxRect, tall: bool) -> PxRect {
+        let w = r.w - 2 * PAD;
+        let h = match (tall, self.card.locked.is_some()) {
+            (false, _) => 84,
+            (true, true) => 200,
+            (true, false) if w <= NARROW => 156,
+            (true, false) => 172,
+        };
+        Rect::new(r.x + PAD, r.y + PAD, w, h)
+    }
+
+    /// The line `why` it can't start from `(x, y)`, noted for its hit.
+    fn why(&mut self, why: &str, (face, ink): (Face, Ink), (x, y): (i32, i32), width: i32) {
+        let need = self.card.lack.as_ref();
+        let mut kit = self.kit();
+        let Some(need) = need else {
+            let why = kit.fitted(face, why, width);
+            kit.text(face, &why, x, y, ink);
+            return;
+        };
+        let end = kit.need_words(need, why, (face, ink), (x, y), width);
+        let tall = kit.line_height(face);
+        self.lack = Some(Rect::new(x - 4, y - 2, end - x + 8, tall + 4));
+    }
+
     fn kit(&mut self) -> Kit<'_> {
         Kit::new(self.skin, self.look, self.buf)
     }
@@ -449,8 +512,8 @@ impl CardPainter<'_> {
         let (x, w) = (r.x + PAD, r.w - 2 * PAD);
         let right = x + w;
         // Four to a row: two figures stand large, the time joins the list.
-        let narrow = w <= 260;
-        let at = Rect::new(x, r.y + PAD, w, if narrow { 156 } else { 172 });
+        let narrow = w <= NARROW;
+        let at = self.window(r, true);
         let tray = Rect::new(right - 76, at.y + at.h - 44, 72, 72);
         self.ground(r, at, tray);
         let y = at.y + at.h + S1;
@@ -518,7 +581,7 @@ impl CardPainter<'_> {
     fn tall_locked(&mut self, r: PxRect) {
         let card = self.card;
         let (x, w) = (r.x + PAD, r.w - 2 * PAD);
-        let at = Rect::new(x, r.y + PAD, w, 200);
+        let at = self.window(r, true);
         let tray = Rect::new(x + w - 76, at.y + at.h - 44, 72, 72);
         self.ground(r, at, tray);
         let mut kit = self.kit();
@@ -533,11 +596,11 @@ impl CardPainter<'_> {
         let about = Rect::new(x + 2, y + S1, w - 4, foot - 88 - y);
         kit.text_wrapped(Face::Note, &card.about, about, Ink::Dim);
         // What it needs just over how far that is.
-        let line = kit.fitted(Face::Name, why, w);
-        kit.text(Face::Name, &line, x + 2, foot - 74, Ink::Tan);
+        self.why(why, (Face::Name, Ink::Tan), (x + 2, foot - 74), w - 4);
         let Some((done, of)) = card.toward else {
             return;
         };
+        let mut kit = self.kit();
         let words = kit.fitted(Face::Note, &card.toward_text, w);
         kit.text(Face::Note, &words, x + 2, foot - 44, Ink::Dim);
         let bar = Rect::new(x, foot - BAR, w, BAR);
@@ -551,7 +614,7 @@ impl CardPainter<'_> {
         let plan = &card.plan;
         let (x, w) = (r.x + PAD, r.w - 2 * PAD);
         let right = x + w;
-        let at = Rect::new(x, r.y + PAD, w, 84);
+        let at = self.window(r, false);
         let tray = Rect::new(right - 44, at.y + at.h - 26, 40, 40);
         self.ground(r, at, tray);
         let y = at.y + at.h + S1;
@@ -572,8 +635,7 @@ impl CardPainter<'_> {
         let mut kit = self.kit();
         if let Some(why) = &card.locked {
             let y = kit.middle(Face::Note, row);
-            let why = kit.fitted(Face::Note, why, row.w);
-            kit.text(Face::Note, &why, row.x, y, Ink::Danger);
+            self.why(why, (Face::Note, Ink::Danger), (row.x, y), row.w);
         } else {
             let y = kit.middle(Face::Note, row);
             let end = kit.text(Face::Note, &plan.time, row.x, y, Ink::Tan) + S2;

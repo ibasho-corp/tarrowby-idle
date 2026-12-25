@@ -255,7 +255,7 @@ fn what_is_short_leads_to_where_it_is_had() {
     press(&mut h, item::BUILD);
     assert_eq!(doing(&mut h), None);
     let place = there(next.needs[0].source.clone());
-    press(&mut h, item::NEED);
+    click_hit(&mut h, widget::NEED, next.needs[0].hit);
     assert_eq!(shell(&h).view().header.page, place.page);
 }
 

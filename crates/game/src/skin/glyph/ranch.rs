@@ -8,14 +8,16 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::scroll::BAR_COLS;
+use crate::pages::need::NeedView;
 use crate::pages::ranch::{
     AnimalChip, GeneView, HomeView, PenSheet, PensView, RowView, Sex, SheetButton, item,
 };
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
 use crate::skin::measure::{Label, Measure, Way};
+use crate::skin::need::On;
 use crate::skin::space::{BAR, BUTTON, GAP, MARGIN, METER, S1, S2, S3, TAB};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, widget};
 use crate::view::{ButtonView, ScrollView};
 
 /// The page whose place the pens lie in.
@@ -130,8 +132,9 @@ fn strip(kit: &mut Kit<'_>, view: &PensView, r: PxRect) {
         let bar = Rect::new(r.x, r.y + r.h - BAR - 4, right - r.x, BAR);
         kit.bar(bar, done.into(), of.into(), Tone::Work);
     } else {
-        let words = kit.fitted(Face::Note, &view.fill_text, right - r.x);
-        kit.text(Face::Note, &words, r.x, r.y + 24, Ink::Tan);
+        let ink = (Face::Note, Ink::Tan);
+        let at = (r.x, r.y + 24);
+        kit.need_line(view.hay.as_ref(), &view.fill_text, ink, at, right - r.x);
     }
 }
 
@@ -278,27 +281,22 @@ fn stand(kit: &mut Kit<'_>, animal: &AnimalChip, r: PxRect) {
 fn next_pen(
     kit: &mut Kit<'_>,
     home: &HomeView,
-    (goods, build): (&[crate::view::StackChip], &ButtonView),
+    (goods, build): (&[NeedView], &ButtonView),
     r: PxRect,
 ) {
     let count = kit.lines(Face::Note, &home.count, WORDS_W - S3);
     for (n, line) in (0..).zip(&count) {
         kit.text(Face::Note, line, r.x + 12, r.y + 32 + n * 18, Ink::Danger);
     }
-    let mut x = r.x + WORDS_W + S1;
-    for thing in goods {
-        kit.item(
-            &thing.icon.id,
-            false,
-            Rect::new(x, r.y + 27, 40, 40),
-            Rim::Common,
-        );
-        let name = kit.text(Face::Note, &thing.name, x + 46, r.y + 28, Ink::Tan);
-        let count = kit.text(Face::Body, &thing.count, x + 46, r.y + 46, Ink::Parchment);
-        x = name.max(count) + S3;
-    }
     let w = kit.button_width(&build.label);
     let at = Rect::new(r.x + r.w - w - S3, r.y + (r.h - BUTTON) / 2, w, BUTTON);
+    let x = r.x + WORDS_W + S1;
+    let count = i32::try_from(goods.len()).unwrap_or(1).max(1);
+    let wide = (at.x - S2 - x) / count;
+    for (n, need) in (0..).zip(goods) {
+        let at = Rect::new(x + n * wide, r.y + 23, wide, 48);
+        kit.need(need, 40, at, On::Leather);
+    }
     kit.button(&build.label, at, press(build), (widget::RANCH, home.hit));
 }
 
@@ -340,8 +338,9 @@ fn sheet_of(page: &Region) -> PxRect {
 struct Spots {
     /// The sheet's inside.
     inside: PxRect,
-    /// The top of its numbers, its facts, its traits and its sentences.
-    tops: [i32; 4],
+    /// The top of its numbers, its facts, its traits, its sentences and what it
+    /// needs.
+    tops: [i32; 5],
     /// Its buttons.
     buttons: Vec<PxRect>,
     /// What is left for its list, on whole cells for the scroll bar.
@@ -378,6 +377,10 @@ fn spots(m: Measure<'_>, sheet: &PenSheet, page: &Region) -> Spots {
     for line in &sheet.lines {
         y += m.tall(Face::Note, line, w) + S1;
     }
+    let needs = y;
+    if !sheet.needs.is_empty() {
+        y += count(sheet.needs.len()) * NEED + S1;
+    }
     let labels: Vec<Label<'_>> = sheet.buttons.iter().map(label).collect();
     let (row, tall) = m.row(&labels, (w, BUTTON));
     let top = inside.y + inside.h - tall;
@@ -387,11 +390,14 @@ fn spots(m: Measure<'_>, sheet: &PenSheet, page: &Region) -> Spots {
     let cells = Rect::new(inside.x / cw, from, w / cw, (to - from).max(0));
     Spots {
         inside,
-        tops: [genes, facts, traits, lines],
+        tops: [genes, facts, traits, lines, needs],
         buttons: row.into_iter().map(place).collect(),
         list: Region::new(cells, page.cell),
     }
 }
+
+/// A row of what a sheet needs, with what parts it from the next.
+const NEED: i32 = 20;
 
 /// The tallest a sheet's words under its name are.
 const SUB: i32 = 72;
@@ -432,7 +438,7 @@ fn paint_sheet(
     for (button, at) in sheet.buttons.iter().zip(&spots.buttons) {
         put(&mut kit, button, *at);
     }
-    let [mut y, facts, traits, lines] = spots.tops;
+    let [mut y, facts, traits, lines, needs] = spots.tops;
     for gene in &sheet.genes {
         gene_line(&mut kit, gene, Rect::new(x, y, w, ROW + 2));
         y += ROW + 2;
@@ -459,6 +465,11 @@ fn paint_sheet(
     for line in &sheet.lines {
         let at = Rect::new(x, y, w, (foot - y).max(0));
         y += kit.text_wrapped(Face::Note, line, at, Ink::Script) + S1;
+    }
+    let mut y = needs;
+    for need in &sheet.needs {
+        kit.need_row(need, Rect::new(x, y, w, NEED), On::Vellum);
+        y += NEED;
     }
     list(skin, &sheet.rows, scroll, &spots.list, look, buf);
 }

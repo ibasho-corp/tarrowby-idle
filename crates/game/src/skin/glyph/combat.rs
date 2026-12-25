@@ -200,6 +200,17 @@ fn eats(kit: &mut Kit<'_>, food: &FoodView, r: PxRect) {
     if let Some(left) = &food.left {
         right = kit.text_right(Face::Note, left, right, y, Ink::Parchment) - S2;
     }
+    if let Some(need) = &food.lack {
+        kit.need_words(
+            need,
+            &food.words,
+            (Face::Note, Ink::Danger),
+            (x, y),
+            right - x,
+        );
+        kit.need_hit(need, r);
+        return;
+    }
     let words = kit.fitted(Face::Note, &food.words, right - x);
     kit.text(Face::Note, &words, x, y, Ink::Tan);
     kit.buf.hit(r, widget::BUTTON, combat::FOOD);
@@ -455,6 +466,12 @@ fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) 
     for fact in facts {
         let line = Rect::new(x, y, right - x, FACT);
         kit.fact(&fact.label, &fact.value, line, Ink::Parchment);
+        if let Some(need) = &fact.need {
+            let from = x + kit.width(Face::Note, &fact.label);
+            let ink = (Face::Note, Ink::Tan);
+            kit.need_words(need, "", ink, (from, line.y + 1), 20);
+            kit.need_hit(need, line);
+        }
         y += FACT;
     }
     y
@@ -635,7 +652,16 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         }
     } else {
         let room = Rect::new(x, y, right - x, 40);
-        kit.text_wrapped(Face::Note, &you.no_weapon, room, Ink::Danger);
+        let used = kit.text_wrapped(Face::Note, &you.no_weapon, room, Ink::Danger);
+        if let Some(arms) = &you.arms {
+            // Under why, the page one is had on.
+            let under = (x, y + used);
+            let ink = (Face::Note, Ink::Parchment);
+            kit.need_words(arms, &arms.from, ink, under, room.w);
+            let tall = used + kit.line_height(Face::Note);
+            kit.need_hit(arms, Rect::new(x, y, room.w, tall));
+            y += tall - 40;
+        }
     }
     y += 40 + S1;
     let y = facts(kit, &you.facts, (x, y), right);

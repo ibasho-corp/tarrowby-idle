@@ -15,7 +15,7 @@ use crate::pages::bank::BankLayout;
 use crate::shell::layout::{Head, Region, ShellLayout};
 use crate::skin::space::S3;
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin};
-use crate::view::{ButtonView, PageView, ShellView};
+use crate::view::{ButtonView, HoverRef, PageView, ShellView};
 
 /// How many cells `text` takes: one a character in this font.
 pub fn cols(text: &str) -> i32 {
@@ -47,6 +47,13 @@ pub fn button(
     let r = Rect::new(r.x, r.y - 4, r.w, r.h + 8);
     Kit::new(skin, look, buf).button(&button.label, r, press, hit);
     x + w
+}
+
+/// What is lit on the frame: what the player came to the page for, until the
+/// next click; else what the guide says to click next.
+fn lit(view: &ShellView) -> Option<HoverRef> {
+    let guide = view.guide.as_ref().and_then(|note| note.target);
+    view.aim.filter(|_| view.modal.is_none()).or(guide)
 }
 
 /// Paints `view` on `buf` through `skin`, its parts where `layout` puts
@@ -152,7 +159,7 @@ pub fn paint(
         super::toasts::floaters(skin, &view.floaters, &layout.head, pet.flatten(), look, buf);
     }
     notices(skin, view, layout, look, buf);
-    if let Some(aim) = view.guide.as_ref().and_then(|note| note.target) {
+    if let Some(aim) = lit(view) {
         super::hover::aim(skin, aim, look, buf);
     }
     super::hover::paint(skin, look, buf);

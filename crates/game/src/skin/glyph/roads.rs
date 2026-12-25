@@ -13,8 +13,9 @@ use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live::{self, Hour};
 use super::picks;
 use super::work::{self, Work};
-use crate::pages::roads::{GradeView, NeedView, RoadDetail, RoadTag, RoadsView, SpotView, item};
+use crate::pages::roads::{GradeView, RoadDetail, RoadTag, RoadsView, SpotView, item};
 use crate::shell::layout::{Region, Size};
+use crate::skin::need::On;
 use crate::skin::roadmap::RoadMap;
 use crate::skin::space::{BAR, GAP, METER, S1, S2, S3, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
@@ -253,9 +254,8 @@ fn paint_sheet(kit: &mut Kit<'_>, d: &RoadDetail, r: PxRect) {
     let count = i32::try_from(stretch.needs.len()).unwrap_or(1).max(2);
     let wide = (right - x) / count / 2 * 2;
     for (n, need) in (0..).zip(&stretch.needs) {
-        let at = i32::try_from(n).unwrap_or(0) * wide;
-        let at = Rect::new(x + at, y + 20, wide, NEED);
-        paint_need(kit, need, at, item::NEED + n);
+        let at = Rect::new(x + n * wide, y + 20, wide, NEED);
+        kit.need(need, NEED, at, On::Vellum);
     }
 }
 
@@ -275,38 +275,6 @@ fn paint_grade(kit: &mut Kit<'_>, grade: &GradeView, r: PxRect) {
         let y = kit.middle(Face::Note, r);
         kit.text_right(Face::Note, &words, r.x + r.w, y, Ink::ScriptDim);
     }
-}
-
-/// A thing a stretch takes over `r`, a link to where it can be had: the
-/// `ROAD` hit `hit`.
-// check-text: not a data name, the view's words in the player's language
-fn paint_need(kit: &mut Kit<'_>, need: &NeedView, r: PxRect, hit: u32) {
-    let tray = Rect::new(r.x, r.y, NEED, NEED);
-    let rim = if need.missing {
-        Rim::Empty
-    } else {
-        Rim::Common
-    };
-    kit.item(&need.icon.id, need.missing, tray, rim);
-    if need.missing {
-        kit.lack(tray);
-    }
-    let (x, w) = (r.x + NEED + 6, r.w - NEED - 6 - S1);
-    let name = kit.fitted(Face::Note, &need.name, w);
-    kit.text(Face::Note, &name, x, r.y + 1, Ink::Script);
-    let ink = match (need.missing, need.enough) {
-        (true, _) => Ink::ScriptDanger,
-        (false, true) => Ink::Script,
-        (false, false) => Ink::ScriptDim,
-    };
-    let count = kit.fitted(Face::Note, &need.count, w);
-    if need.source.is_none() {
-        kit.text(Face::Note, &count, x, r.y + 19, ink);
-        return;
-    }
-    kit.link(Face::Note, &count, (x, r.y + 19), ink);
-    let all = Rect::new(r.x, r.y, r.w - S1, r.h);
-    kit.link_to(all, (widget::ROAD, hit));
 }
 
 /// Where the road is laid, over `r`: its numbers, the button, and the bar of
@@ -348,8 +316,13 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
         let lines = kit.lines(Face::Note, why, wide);
         let count = i32::try_from(lines.len().min(2)).unwrap_or(1);
         let top = y + (PRESS.1 - count * tall) / 2;
-        let at = Rect::new(x, top, wide, 2 * tall);
-        kit.text_wrapped(Face::Note, why, at, Ink::Danger);
+        if d.lack.is_some() {
+            let ink = (Face::Note, Ink::Danger);
+            kit.need_line(d.lack.as_ref(), why, ink, (x, top), wide);
+        } else {
+            let at = Rect::new(x, top, wide, 2 * tall);
+            kit.text_wrapped(Face::Note, why, at, Ink::Danger);
+        }
     }
 }
 

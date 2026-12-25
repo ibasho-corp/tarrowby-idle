@@ -177,6 +177,11 @@ it (`it/names.rs`).
   reports. A goal is what to do ("Mine iron ore"), its line where to do it.
   Nick, 2026-12-22, on "Into the hill": "this reads weird should just be mine
   iron ore or smth".
+- **No sentence says what the heading over it says** (Nick, 2026-12-24, on "Any one of
+  these opens it" under "Opens at Digging 5 or Mining 7"). "Mushrooms, fried." under
+  "Fried mushrooms" is left out; a line with nothing to add is empty. A test
+  (`crates/game/tests/links.rs`) reads every name with its description, and every
+  heading of a question with its question.
 - **American English** in all a player reads, but for proper nouns (Nick,
   2026-12-23): armor, color, gray, cookies, beets. Ids keep their spelling. A test
   (`crates/game/tests/it/names.rs`) keeps it.

@@ -79,3 +79,5 @@ ignored = ["shuyi-app", "shuyi-assets", "rules"]
 [dev-dependencies]
 # The Harness and the tools, for the tests in tests/.
 "tarrowby-idle" = { path = ".", features = ["tools"] }
+# The views as plain values, to walk every one alike (tests/links.rs).
+serde_json = "1"

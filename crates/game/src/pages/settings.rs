@@ -41,6 +41,8 @@ pub const CREDITS: u32 = 3;
 pub const OPEN_FOLDER: u32 = 4;
 /// The `BUTTON` item of the switch for less movement.
 pub const STILL: u32 = 5;
+/// The `BUTTON` item of the switch for the guide.
+pub const GUIDE: u32 = 6;
 /// The `BUTTON` item of the first volume's first part; its other parts
 /// follow it, and the next volume's are [`VOLUME_PARTS`] on ([`part`]).
 pub const FIRST_VOLUME: u32 = 64;
@@ -202,6 +204,8 @@ pub struct SettingsView {
     pub fullscreen: Option<PictureSwitch>,
     /// Less movement.
     pub still: PictureSwitch,
+    /// The guide.
+    pub guide: PictureSwitch,
     /// The credits part's heading.
     pub credits_title: String,
     /// The way to the credits.
@@ -294,6 +298,16 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
             on: ui.still,
             state: state(ui.still),
         },
+        guide: PictureSwitch {
+            // check-text: not player text, text keys
+            label: text.get(if ui.guide.finished() {
+                "settings.guide_done"
+            } else {
+                "settings.guide"
+            }),
+            on: !ui.guide.kept.away,
+            state: state(!ui.guide.kept.away),
+        },
         credits_title: text.get("settings.credits_title"),
         credits: button("settings.credits"),
         credits_note: text.get("settings.credits_note"),
@@ -363,6 +377,7 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
             .map(|switch| Intent::Fullscreen(!switch.on))
             .collect(),
         STILL => vec![Intent::Still(!view.still.on)],
+        GUIDE => vec![Intent::ShowGuide(!view.guide.on)],
         CREDITS => vec![Intent::Credits],
         OPEN_FOLDER if view.folder.is_some() => vec![Intent::OpenFolder],
         item => item
@@ -430,6 +445,7 @@ mod tests {
             CREDITS,
             OPEN_FOLDER,
             STILL,
+            GUIDE,
             FIRST_TOAST,
         ] {
             assert_eq!(part_of(item), None);

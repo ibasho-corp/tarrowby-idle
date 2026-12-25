@@ -288,7 +288,7 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
     press(&mut h, item::BUILD);
     // 16 nails are left of 40.
     let because = |why: &str| (why.to_owned(), true);
-    assert_eq!(hint_of(&mut h, "Widen"), because("Nails 16 of 24"));
+    assert_eq!(hint_of(&mut h, "Widen"), because("Iron nails 16 of 24"));
     // A rooster lays nothing.
     assert_eq!(hint_of(&mut h, "Hen"), ("Gives eggs".to_owned(), false));
     let (rooster, _) = hint_of(&mut h, "Rooster");
@@ -425,11 +425,14 @@ fn button(h: &H, label: &str) -> Option<game::pages::ranch::SheetButton> {
     all.find(|b| b.button.label.starts_with(label))
 }
 
-/// Whether a line of the sheet begins with `words`.
+/// Whether a line of the sheet, or a sentence in it, begins with `words`.
 fn says(h: &H, words: &str) -> bool {
     let sheet = view(h).sheet;
     let mut all = sheet.lines.iter().chain([&sheet.sub]);
-    all.any(|line| line.starts_with(words))
+    all.any(|line| {
+        let mut said = line.split_inclusive(". ");
+        line.starts_with(words) || said.any(|one| one.starts_with(words))
+    })
 }
 
 /// A pair is made from the pen, from the female and from the male; the page says
@@ -452,7 +455,7 @@ fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
         ));
         // Two of four places are free, and three may hatch.
         assert!(says(&h, "There is room for 2 more"));
-        assert!(says(&h, "Young with no room wait"));
+        assert!(says(&h, "Young are born once there is room"));
         let pen = view(&h).homes[0].clone();
         let sexes: Vec<_> = pen.animals.iter().map(|a| a.sex).collect();
         assert_eq!(sexes, [Some(Sex::Female), Some(Sex::Male)]);
@@ -510,7 +513,8 @@ fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
     // On its words: its animals cover the rest.
     h.click(words.x + 20, words.y + 20);
     assert!(says(&h, "There is no room for more"));
-    assert!(says(&h, "Young with no room wait to be born. Sell"));
+    assert!(says(&h, "Young are born once there is room"));
+    assert!(says(&h, "Sell or move one"));
     // A rooster gives nothing that could be of any quality.
     let quality = |h: &H| {
         view(h)

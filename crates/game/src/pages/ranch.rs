@@ -21,6 +21,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
 use super::combat::BesideView;
+use super::need::{self, NeedView, Want};
 use super::{item_name, running};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -52,10 +53,6 @@ pub mod item {
     /// The first of the animals.
     pub const ANIMAL: u32 = 200;
 }
-
-/// The names of what a pen is built of.
-// check-text: not player text, text keys
-const GOODS: [&str; 3] = ["ranch.planks", "ranch.nails", "ranch.shafts"];
 
 /// What the sheet shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,7 +199,7 @@ pub struct HomeView {
     /// Whether it is picked.
     pub picked: bool,
     /// The next pen: what it takes, and the button that builds it.
-    pub build: Option<(Vec<StackChip>, ButtonView)>,
+    pub build: Option<(Vec<NeedView>, ButtonView)>,
     /// The item of the first of its animals' hits.
     #[serde(skip)]
     pub first: u32,
@@ -306,6 +303,9 @@ pub struct PenSheet {
     pub traits: Vec<TraitView>,
     /// What to know, in sentences.
     pub lines: Vec<String>,
+    /// What widening a pen takes, and where each is had.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<NeedView>,
     /// A list to choose from, or to read.
     pub rows: Vec<RowView>,
     /// Its buttons.
@@ -332,6 +332,9 @@ pub struct PensView {
     pub fill: ButtonView,
     /// What that takes, and what there is, in words.
     pub fill_text: String,
+    /// The hay it takes, where there is any to fill: where it is had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hay: Option<NeedView>,
     /// Shows the herd book.
     pub book: ButtonView,
     /// The pens, the den, and the next pen.
@@ -601,6 +604,13 @@ fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
             at.say(key, &[("n", &all), ("held", &held)])
         }
     };
+    let feed = content.tuning.ranch.feeds.first().filter(|_| eats);
+    // Any of it: by its tag, where it has one.
+    let feed = feed.map(|&(item, _)| {
+        let tag = content.items.get(item).tags.first();
+        tag.map_or(Want::Item(item), |&tag| Want::Tag(tag))
+    });
+    view.hay = feed.map(|want| need::plain(sim, want, held == 0, text));
     view.book = ButtonView {
         label: text.get("ranch.book"),
         enabled: true,
@@ -683,21 +693,11 @@ fn next_pen(at: &At<'_>, cost: ranch::PenCost, acts: &mut BTreeMap<u32, Act>) ->
     let open = sim.world.skill(ranching) >= cost.level;
     let goods = ranch::building(content, &sim.world, cost);
     let able = open && goods.iter().all(|(_, need, held)| held >= need);
-    let chips = goods.iter().zip(GOODS).map(|(&(item, need, held), key)| {
-        let (need, held) = (at.count(need), at.count(held));
-        StackChip {
-            icon: IconRef::new(content.items.get(item).icon.clone()),
-            name: text.get(key),
-            count: at.say("ranch.of", &[("n", &held), ("of", &need)]),
-            ql: String::new(),
-        }
-    });
     let build = ButtonView {
         label: text.get("ranch.build"),
         enabled: able,
         lit: able,
     };
-    let chips = chips.collect();
     if able {
         acts.insert(item::BUILD, Act::Do(RanchCmd::BuildPen));
     }
@@ -708,10 +708,23 @@ fn next_pen(at: &At<'_>, cost: ranch::PenCost, acts: &mut BTreeMap<u32, Act>) ->
         } else {
             needs_level(at, ranching, cost.level)
         },
-        build: Some((chips, build)),
+        build: Some((built_of(at, &goods), build)),
         hit: item::BUILD,
         ..HomeView::default()
     }
+}
+
+/// What a pen is built of, `goods`, each with where it is had.
+fn built_of(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> Vec<NeedView> {
+    let Some((planks, _, shafts)) = at.sim.content.tuning.ranch.built_of else {
+        return Vec::new();
+    };
+    let wants = [Want::Tag(planks), Want::Item(goods[1].0), Want::Tag(shafts)];
+    let all = wants.into_iter().zip(goods);
+    let need = |(want, &(_, n, held)): (Want, &(ItemId, u64, u64))| {
+        need::counted(at.sim, want, (held, n), at.text, &at.fmt)
+    };
+    all.map(need).collect()
 }
 
 /// That `skill` must be at `level`.
@@ -810,7 +823,6 @@ fn den(at: &At<'_>) -> PenSheet {
     let lines = [text.get("ranch.den_how"), text.get("ranch.den_along")];
     PenSheet {
         title: text.get("ranch.den"),
-        sub: text.get("ranch.den_about"),
         lines: lines.into_iter().chain(more).collect(),
         ..PenSheet::default()
     }
@@ -900,22 +912,30 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
             }));
         }
     }
-    let wide = world.ranch.pens[usize::from(pen)].wide;
-    if !wide {
-        let cost = content.tuning.ranch.pens[usize::from(pen)];
-        let goods = ranch::building(content, world, cost);
-        let able = goods.iter().all(|(_, need, held)| held >= need);
-        let [(_, p, _), (_, n, _), (_, s, _)] = goods;
-        let to = content.tuning.ranch.places.1;
-        let words: [(&str, &dyn ToArg); 4] =
-            [("to", &to), ("planks", &p), ("nails", &n), ("shafts", &s)];
-        sheet.lines.push(at.say("ranch.widen_about", &words));
-        let widen = Act::Do(RanchCmd::Widen { pen });
-        let label = text.get("ranch.widen");
-        let widen = buttons.add(label, able, false, widen);
-        sheet.buttons.push(widen.or(|| lacks(at, &goods)));
-    }
+    widening(at, pen, &mut sheet, buttons);
     sheet
+}
+
+/// What makes pen `pen` wider, on its sheet: what that takes, and the button.
+fn widening(at: &At<'_>, pen: u8, sheet: &mut PenSheet, buttons: &mut Buttons<'_>) {
+    let (content, world) = (&*at.sim.content, &at.sim.world);
+    if world.ranch.pens[usize::from(pen)].wide {
+        return;
+    }
+    let cost = content.tuning.ranch.pens[usize::from(pen)];
+    let goods = ranch::building(content, world, cost);
+    let able = goods.iter().all(|(_, need, held)| held >= need);
+    let to = content.tuning.ranch.places.1;
+    sheet
+        .lines
+        .push(at.say("ranch.widen_about", &[("to", &to)]));
+    sheet.needs = built_of(at, &goods);
+    let widen = Act::Do(RanchCmd::Widen { pen });
+    let widen = buttons.add(at.text.get("ranch.widen"), able, false, widen);
+    let lacks = sheet.needs.iter().filter(|n| n.short);
+    // check-text: not a data name, the view's words in the player's language
+    let lacks: Vec<String> = lacks.map(|n| format!("{} {}", n.name, n.count)).collect();
+    sheet.buttons.push(widen.or(|| lacks.join(", ")));
 }
 
 /// How the kind `species` of pen `pen` breeds, on the pen's sheet: that a pair
@@ -971,15 +991,17 @@ fn breeding(
 fn room(at: &At<'_>, species: SpeciesId) -> Vec<String> {
     let (content, world) = (&*at.sim.content, &at.sim.world);
     let (free, coming) = breed::room(content, world, species);
-    let mut lines = Vec::new();
-    if coming > 0 {
-        lines.push(at.say("ranch.on_the_way", &[("n", &coming)]));
-    }
-    lines.push(if free == 0 {
+    let spare = if free == 0 {
         at.text.get("ranch.room_none")
     } else {
         at.say("ranch.room", &[("n", &free)])
-    });
+    };
+    let mut lines = vec![if coming > 0 {
+        // check-text: not a data name, the view's words in the player's language
+        format!("{} {spare}", at.say("ranch.on_the_way", &[("n", &coming)]))
+    } else {
+        spare
+    }];
     if free < coming + usize::from(at.kind(species).young.1) {
         let own = ranch::pens(world).filter(|&pen| ranch::holds(world, pen) == Some(species));
         let mut own = own.map(|pen| world.ranch.pens[usize::from(pen)].wide);
@@ -1006,16 +1028,6 @@ fn young(at: &At<'_>, may: &breed::May) -> (String, String) {
 /// The numbers of `a`, summed: the best first in a list.
 fn sum(a: &Animal) -> u32 {
     a.genes.iter().map(|&g| u32::from(g)).sum()
-}
-
-/// What there is too little of in `goods`, as the next pen's row counts it.
-fn lacks(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> String {
-    let lacks = goods.iter().zip(GOODS).filter(|((_, n, held), _)| held < n);
-    let lacks = lacks.map(|(&(_, n, held), key)| {
-        let of = [("n", &at.count(held) as _), ("of", &at.count(n) as _)];
-        format!("{} {}", at.text.get(key), at.say("ranch.of", &of))
-    });
-    lacks.collect::<Vec<_>>().join(", ")
 }
 
 /// What a female or a male of a kind gives: a rooster lays nothing.
