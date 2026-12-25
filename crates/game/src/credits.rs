@@ -14,7 +14,9 @@ use shuyi::prelude::*;
 use shuyi::ui::audio::MenuSound;
 
 use crate::Data;
+use crate::pointing::{self, Gate};
 use crate::shell::modal::hit;
+use crate::shell::pause::{Left, PauseChoice};
 use crate::skin::glyph::credits as glyph;
 use crate::skin::{Look, widget};
 use crate::stages::Action;
@@ -104,6 +106,7 @@ pub struct CreditsScreen {
     sheet: usize,
     hover: Option<HoverRef>,
     held: bool,
+    gate: Gate,
 }
 
 /// Every work this build credits, in the order shown.
@@ -188,6 +191,13 @@ impl CreditsScreen {
     // check-text: not player text, the screen's id
     pub const NAME: &str = "credits";
 
+    /// The same, opened over the screen of `gate`.
+    #[must_use]
+    pub fn after(mut self, gate: Gate) -> Self {
+        self.gate = gate.next();
+        self
+    }
+
     /// What it shows.
     pub fn view(&self, ctx: &Ctx<Data>) -> CreditsView {
         let all = columns(lines(ctx));
@@ -245,11 +255,13 @@ impl Screen<Data> for CreditsScreen {
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
-        let Some(pointer) = input.pointer() else {
+        let pointer = self.gate.pass(input.pointer(), input.ticks());
+        let Some(pointer) = &pointer else {
             self.hover = None;
             self.held = false;
             return Transition::None;
         };
+        pointing::cursor(ctx, pointer.over, |on| on.item != hit::OUTSIDE);
         self.hover = pointer.over.map(HoverRef::of);
         self.held = HoverRef::held(pointer);
         if pointer.wheel != 0 {
@@ -259,7 +271,7 @@ impl Screen<Data> for CreditsScreen {
         match clicked.map(|h| h.item) {
             Some(hit::OUTSIDE | hit::CLOSE) => {
                 ctx.audio.menu(MenuSound::Cancel);
-                return Transition::Pop;
+                return Transition::pop_with(Left::by(PauseChoice::Resume, self.gate));
             }
             Some(EARLIER) => self.turn(ctx, false),
             Some(LATER) => self.turn(ctx, true),

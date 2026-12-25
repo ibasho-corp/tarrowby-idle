@@ -156,6 +156,10 @@ fn a_better_find_waits_in_a_modal_and_the_next_after_it() {
     click_hit(&mut h, widget::MODAL, 2);
     h.steps(1);
     assert!(view(&h).modal.is_some(), "the next one's");
+    // The same click in haste leaves it open: it wasn't read yet (ticket 0641).
+    click_hit(&mut h, widget::MODAL, 2);
+    assert!(view(&h).modal.is_some(), "closed unread");
+    h.steps(game::pointing::WAIT);
     click_hit(&mut h, widget::MODAL, 2);
     h.steps(1);
     assert!(view(&h).modal.is_none());

@@ -138,6 +138,9 @@ helpers, each a fixed number of draws that never changes (ADR-0143):
 - `range(1..7)` for a die, `chance(1, 4)` for one in four;
 - `pick(&free_tiles)` for a pickup's tile, `index(len)` for an index;
 - `shuffle(&mut deck)`, and `pick_weighted(&[(3, a), (1, b)])`;
+- `binomial(n, 1, 1000)` for how many of `n` tries succeed, in at most
+  256 draws, and `counts(n, &weights, &mut out)` to split `n` tries over
+  outcomes, a `binomial` a weight: time skipped in one step (ADR-0249);
 - `Bag::new(items)`, kept in the state, deals each item once before
   any repeats (a "7-bag" of pieces).
 

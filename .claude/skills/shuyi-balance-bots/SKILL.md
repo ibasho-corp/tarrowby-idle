@@ -75,6 +75,7 @@ same report on every machine and every thread count.
               want: Lower, than: "random"),
        Gap(entrant: "rollout", than: "random", success: [(measure: "won", min: Some(1))],
            most: 60),
+       Quantile(entrant: "rollout", measure: "turns", q: 90, band: (min: 40, max: 80)),
    ]
    ```
 
@@ -93,7 +94,18 @@ same report on every machine and every thread count.
    is at most `most` percentage points over `than`'s (the bot with the
    best deck wins at most 15 points more often than the one with the
    starter deck), compared in integers across any two try counts. It is
-   ✓ or ✗ in the report, and never blocks a run.
+   ✓ or ✗ in the report, and never blocks a run. A `Quantile` is the
+   `q`-th percentile (1 to 99, nearest rank: the value at rank
+   `ceil(q × n / 100)` of the sorted values) of a measure over the
+   entrant's tries that have it, which must fall in `band` (in the
+   measure's own units, ends included): pacing, "the slow tenth reach
+   the mark by turn 80". Out of the band, or no try having the measure,
+   blocks the run like a floor. Every report also gives each measure's
+   p10, p50 and p90 in the answer's `quantiles` (and `playtest`'s history
+   names a quantile check that moved: `was p90 of turns 120`). A try of
+   millions of turns sets `keep_commands = false` on its plan and plays
+   with `play_try_lean`, which keeps the count of commands and no
+   record.
 
 5. **Give the plan.** The stage's `GameTools::playtest_plan` returns a
    `PlaytestPlan::new(title, entrants, checks, play)`: the entrants by

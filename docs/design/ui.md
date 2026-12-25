@@ -31,7 +31,7 @@ not a web dashboard.
 ## 1. The shell
 
 One screen holds the whole game while you play. A fixed grid of text cells
-(160 × 45 cells of 8 × 16 pixels: **1280 × 720**, scaled by whole numbers;
+(160 × 45 cells of 8 × 16 pixels: **1280 × 720**, as large as the window has room for;
 960 × 540 at 6 × 12 waits for ticket 0003's answer and its font) (D02).
 
 ```
@@ -305,6 +305,15 @@ and in look.
   button; a pet on the Collection page.
 - **The away card** (`actions-and-time.md` §7).
 
+### The picture in the window
+
+Ticket 0640. The picture fills the window, the whole screen or the page's frame, with a
+border only where the shape is another: never more than a tenth of the room is left
+empty in the direction it fits, at any size and any zoom of a browser. Where a whole number
+of times is that close, it is taken, as every pixel is then the same size. Settings has
+"Fill the window": off, every pixel is always the same size, with a border as wide as it
+takes.
+
 ### Room for words
 
 Ticket 0611. No word or price leaves its box or covers its neighbor, on any page.
@@ -314,6 +323,7 @@ Ticket 0611. No word or price leaves its box or covers its neighbor, on any page
   written smaller; its price goes under it; only then is it cut with an ellipsis.
   Buttons in a row go on a second line. The buttons of one list are written alike.
 - A page draws its words with the kit and none by itself, which a test holds it to.
+- Nothing on a page lies across the seam at its sides and its foot.
 - No word of the game is cut short. Only in a list of recipes may a long name be, as the
   hint of its row says it whole.
 - The test `tests/it/fits.rs` looks at every picture of the gallery's list, and at
@@ -322,8 +332,8 @@ Ticket 0611. No word or price leaves its box or covers its neighbor, on any page
   with nothing in the bank. A
   new page or window is added to `scripts/gallery.sh`; a new kind of window without a
   picture there doesn't build.
-- The console is 1280 by 720 pixels in every window and is only scaled whole, so one
-  layout is all there is to look at.
+- The console is 1280 by 720 pixels in every window and is only shown larger or smaller, so
+  one layout is all there is to look at.
 
 ### Lists
 
@@ -353,6 +363,15 @@ controls*). Technical shape:
   grid.
 - Right-click on an item opens its menu; shift-click acts on many (not
   built yet); hover shows a number's breakdown (not built yet).
+- **A click ends where it changes what is on screen** (ticket 0641). After another
+  screen, window, page, tab, menu or list came up, the pointer points at nothing until it
+  moves, so no hint speaks of what happens to lie there. A second press on the same spot
+  within half a second does nothing, unless the same thing is still there: a row of the
+  sidebar, the header or the tab clicked. The same holds within a page, where a click
+  shows another recipe or takes a button away and something else lies there now. A press begun before a window came up by itself is
+  no click on it.
+- **The pointer is a hand** over what a click does something on, and an arrow over all
+  else, a button that is off too. What is off has no hint that says to click it.
 - **No keyboard shortcuts** for any game action, no help row naming keys,
   no keyboard focus or "walk the screen with the arrows".
 - The keyboard types text: a search box (the bank's, the pantry's, a long recipe list's, Discover's) and

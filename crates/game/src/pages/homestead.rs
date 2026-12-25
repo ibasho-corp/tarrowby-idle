@@ -872,6 +872,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
     }
 }
 
+/// Whether `item` is the button of a next grade that can't be built now.
+pub fn off(view: &HomesteadView, item: u32) -> bool {
+    let next = view.detail.as_ref().and_then(|d| d.next.as_ref());
+    let next = next.filter(|_| item == self::item::BUILD);
+    next.is_some_and(|next| next.progress.is_none() && !next.button.enabled)
+}
+
 /// What the pointer asks of the page this frame.
 pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(row) = item_of(pointer.clicked, widget::RECIPE).and_then(|n| view.trays.get(n)) {

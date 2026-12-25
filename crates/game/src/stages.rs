@@ -5,9 +5,10 @@
 
 use shuyi::prelude::*;
 
-/// The game's actions: the engine's six moves, and none of its
-/// own ([`crate::actions`]).
-pub use crate::actions::Action;
+/// The game's actions: the engine's six moves, which its menus take and a
+/// keymap must bind, and none of its own. The game is played with the mouse
+/// alone (ADR-0011): the world's screen reacts to none of them.
+pub use shuyi::prelude::UiAction as Action;
 
 use crate::Data;
 

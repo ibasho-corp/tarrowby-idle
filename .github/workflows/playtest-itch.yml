@@ -33,6 +33,7 @@ on:
       - ".github/workflows/playtest-itch.yml"
       - ".github/actions/butler/**"
       - "scripts/playtest-push*"
+      - "scripts/web-build.sh"
   workflow_dispatch:
 
 permissions:
@@ -128,13 +129,13 @@ jobs:
       - name: Set up Linux
         if: runner.os == 'Linux'
         run: bash scripts/setup-linux.sh
-      # wasm-opt makes the download smaller; the web build does without it
-      # when it isn't there.
+      # A release web export needs Binaryen's wasm-opt.
       - name: Set up Binaryen
         if: matrix.target == 'web'
         run: |
           sudo apt-get -o Acquire::Retries=20 update || echo "::warning::apt-get update failed for some source; installing from the lists it could refresh"
           sudo apt-get -o Acquire::Retries=20 install -y --no-install-recommends binaryen
+          wasm-opt --version
       # As export.yml: .cargo/config.toml links the GNU target with MSYS2's
       # mingw-w64 GCC, whose binutils give `objcopy`.
       - name: Set up Windows
@@ -146,19 +147,19 @@ jobs:
           bash scripts/install-rust.sh target add x86_64-pc-windows-gnu
       - name: Fetch the locked dependencies
         run: cargo fetch --locked
-      # Not `export web`: its page starts before its files have arrived
-      # (ticket 0524); this one has them in the program.
+      # scripts/web-build.sh is `export web --release` and the page's own icon
+      # (ticket 0642). .cargo/config.toml has wasm-opt use one core, for
+      # Windows; here it uses all.
       - name: Build
         id: build
         run: |
           set -euo pipefail
           if [ "$TARGET" = web ]; then
-            cargo shuyi web --release
-            folder=dist/web
+            BINARYEN_CORES=$(nproc) bash scripts/web-build.sh
           else
             cargo shuyi export windows --release
-            folder=dist/export/windows/$(jq -r .folder dist/export/windows/export-report.json | tr -d '\r')
           fi
+          folder=dist/export/$TARGET/$(jq -r .folder "dist/export/$TARGET/export-report.json" | tr -d '\r')
           echo "folder=$folder" >> "$GITHUB_OUTPUT"
       - name: Check the build
         env:

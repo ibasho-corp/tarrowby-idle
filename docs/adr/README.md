@@ -27,3 +27,4 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0014](0014-music-is-played-from-a-folder-the-build-lays-out.md) | The music is private files, laid beside the game by the build | Accepted |
 | [0015](0015-one-ground-for-the-systems-to-come.md) | One ground for the systems to come | Accepted |
 | [0016](0016-what-stands-still-is-painted-once.md) | What stands still is painted once | Accepted |
+| [0017](0017-each-screen-reads-the-pointer-through-a-gate.md) | Each screen reads the pointer through a gate | Accepted |

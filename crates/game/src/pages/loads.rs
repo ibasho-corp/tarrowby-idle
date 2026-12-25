@@ -338,6 +338,14 @@ fn rooms(sim: &Sim, station: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<RoomV
     .collect()
 }
 
+/// Whether `on` is a way to fill that can't be done now.
+pub fn off(view: &LoadsView, on: u32) -> bool {
+    let way = on.checked_sub(item::FILL).filter(|_| on < item::AGAIN);
+    let way = way.and_then(|n| usize::try_from(n).ok());
+    let detail = view.detail.as_ref().zip(way);
+    detail.is_some_and(|(d, n)| d.fill.get(n).is_some_and(|b| !b.enabled))
+}
+
 /// What the pointer asks of the tab.
 pub fn input(view: &LoadsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {

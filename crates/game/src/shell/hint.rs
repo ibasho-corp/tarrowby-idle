@@ -8,7 +8,7 @@ use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
-use crate::pages::loads::LoadsView;
+use crate::pages::loads::{self, LoadsView};
 use crate::pages::picks;
 use crate::pages::plots::{self, PlotsView};
 use crate::pages::roads::RoadsView;
@@ -18,7 +18,7 @@ use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::pages::yard::Go;
-use crate::pages::{camps, cards, grove};
+use crate::pages::{bag, camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
@@ -120,6 +120,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
                 match settings::part_of(over.item) {
                     Some((_, VolumePart::Mute)) => "hint.mute",
                     Some(_) => "hint.volume",
+                    None if over.item == settings::FILL => "hint.fill_window",
                     None => return String::new(),
                 }
             }
@@ -227,6 +228,8 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Roads(page) => roads(over, page, text),
         _ if over.widget == widget::ROAD.0 => Some(text.get("hint.road_tag")),
         PageView::Loads(page) => loads(over, page, text),
+        // A cure there is no use for says so by its button.
+        PageView::Bag(page) if over.widget == widget::CLOTH.0 && bag::off(page, over.item) => None,
         PageView::Bag(page) if over.widget == widget::CLOTH.0 => {
             use crate::pages::bag::item::{PICK, USE};
             // One alone may show as its icon only: its name is told here.
@@ -295,6 +298,9 @@ fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
     let why = plots::why_off(page, over.item);
     if let Some(why) = why.filter(|_| button) {
         return Some(why);
+    }
+    if button && plots::buttons(page).any(|(item, b)| item == over.item && !b.enabled) {
+        return Some(String::new());
     }
     if let Some(step) = page.step_at(over.item).filter(|_| button) {
         return Some(step.hint(text));
@@ -466,6 +472,9 @@ fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
     if over.widget != widget::CLOTH.0 {
         return None;
     }
+    if loads::off(page, over.item) {
+        return Some(String::new());
+    }
     let room = over.item.checked_sub(ROOM);
     let room = room.and_then(|n| page.rooms.get(usize::try_from(n).ok()?));
     // check-text: not player text, text keys
@@ -481,6 +490,9 @@ fn loads(over: HoverRef, page: &LoadsView, text: &Text<'_>) -> Option<String> {
 // check-text: not player text, text keys
 fn grove_of(item: u32, view: &GroveView, text: &Text<'_>) -> Option<String> {
     use grove::item::{CLOSE, OLD, ROUND, WOOD};
+    if grove::off(view, item) {
+        return None;
+    }
     let key = match item {
         CLOSE => return None,
         WOOD.. => "hint.wood",
@@ -579,6 +591,9 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     use workbench::item::{
         BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES,
     };
+    if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
+        return Some(String::new());
+    }
     if over.widget == widget::BUTTON.0 && matches!(over.item, BUTCHER | BUTCHER_ALL) {
         // check-text: not player text, text keys
         return Some(text.get(if over.item == BUTCHER {

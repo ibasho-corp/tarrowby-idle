@@ -17,7 +17,7 @@ ticket is, not when. A milestone closes when it has no open ticket left.
 - M1: the demo is built: every ticket of the table below, and past it the
   look (0504 to 0509), the sound (0510, 0514, 0517), cooking and finding
   recipes, Rested and the bed, the pantry, three coins, our own skills and
-  numbers, and upgrading. What is left: 0106, 0107, 0108, 0110, 0410, 0603,
+  numbers, and upgrading. What is left: 0106, 0107, 0108, 0110, 0603,
   0604.
 - M0: 0101 to 0105, 0109 and 0111 are open.
 - Decided by Nick: 0007 the title, 0008 the art family, 0010 mouse only
@@ -95,7 +95,6 @@ ticket in the engine's backlog). The game uses the workaround named in [`archite
 meanwhile and never waits:
 
 - engine#3386 wall time and missed time for a running game (P1; removes `clock.rs`; 0402)
-- engine#2429 optional actions and no-controller games (P12; 0401)
 - engine#4129 number and duration styles from the language pack (P8; 0401)
 - engine#4051 a ship bar for endless games (P16; `verify --complete` in CI)
 - engine#3613 bounded history and time as an advance command (P4; 0402)
@@ -103,19 +102,14 @@ meanwhile and never waits:
 - engine#4130 / engine#4131 a button and pressable card; a slot grid (P9 / P10; 0404, 0406)
 - engine#3847 / engine#3848 decimal text; keyed rows and references (P6 / P7; 0202, 0203)
 - engine#3387 keeping web saves (P3; 0402)
-- engine#4050 quantiles in playtests (P5; 0601)
-- engine#3612 binomial counts (P2), engine#2430 cursor and hand (P13),
-  engine#4133 pop-up menu (P14), engine#2431 pointer repeat and double
-  click (P15), engine#3849 baking a game's own kinds (P17), engine#3850
+- engine#3849 baking a game's own kinds (P17), engine#3850
   sheets into named pictures (P18; 0501 cuts grid sheets meanwhile),
-  engine#3851 smaller sizes (P19),
-  engine#4052 leak checks over packs and tables (P20), engine#3852
+  engine#3851 smaller sizes (P19), engine#3852
   spreadsheet tables (P21), engine#4053 art picks from bought packs (P22)
-- Setup found while bootstrapping: engine#4054 `shuyi repos` and an
-  empty private repository, engine#4055 a new game's first push carries
-  its `Cargo.lock`, engine#4241 game-green over several games,
-  engine#4056 the template's engine-changes dispatch, engine#4057 the
-  template's supply-chain checks.
+- Setup found while bootstrapping: engine#4056 the template's engine-changes
+  dispatch, engine#4057 the template's supply-chain checks.
+- Had since the pin of 2026-12-24 (ticket 0640): engine#2429, 2430, 2431, 3240, 3612,
+  4050, 4052, 4054, 4055, 4133 and 4241.
 - Still only proposed (architecture §15): several English files on the
   short path; a script step that passes time.
 - Proposed for a mouse-only game (ticket 0010, ADR-0011; not filed, each

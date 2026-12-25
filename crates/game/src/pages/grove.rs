@@ -426,6 +426,21 @@ pub fn ready(sim: &Sim) -> usize {
         .count()
 }
 
+/// Whether the grove's item `n` does nothing now, though it is drawn: nothing is
+/// due, or a level is short.
+pub fn off(view: &GroveView, n: u32) -> bool {
+    let nth = |first: u32| usize::try_from(n.checked_sub(first)?).ok();
+    if let Some(woods) = &view.woods {
+        let row = nth(item::WOOD).and_then(|i| woods.rows.get(i));
+        return row.is_some_and(|r| !r.enabled);
+    }
+    if n == item::ROUND {
+        return !view.running && !view.button.enabled;
+    }
+    let place = nth(item::OLD).or_else(|| nth(0));
+    place.is_some_and(|i| view.places.get(i).is_some_and(|place| place.locked))
+}
+
 /// What a click on `n` of the grove's items asks for.
 fn click(view: &GroveView, ui: &mut UiState, n: u32) -> Vec<Intent> {
     let run = |c| vec![Intent::Run(c)];

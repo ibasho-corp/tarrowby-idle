@@ -3,7 +3,7 @@ name: shuyi-perf
 description: Use when a frame takes too long, a stage stutters, a bot's turn is slow, the heap grows as the game plays, or a target runs out of memory. Covers frame times, a game's own spans, the heap by memory tag, as JSON lines from a headless run, an MCP session or a debug build. Not for a wrong result (shuyi-debug-replay) or win rates (shuyi-balance-bots).
 license: MIT OR Apache-2.0
 metadata:
-  version: "1.4"
+  version: "1.5"
 ---
 
 # Find what makes a game slow
@@ -255,13 +255,22 @@ turns on, and a program has one global allocator. A game with a
 its `.cargo/config.toml`:
 
 ```toml
-[build]
+[target.'cfg(all())']
 rustflags = ["--cfg", "shuyi_no_heap_count"]
 ```
+
+Keep it under `cfg(all())`: Cargo leaves out flags under `[build]` where
+the file has flags for the target, as a new game's has for Windows. A
+`RUSTFLAGS` variable replaces them all.
 
 Its frames then have no `heap`, and the times are still measured.
 `bench` can't count its instructions either (it tells frames apart by
 their heap reading): run it with `--no-instructions`.
+
+There is little speed to gain by it. The counter adds a few nanoseconds
+to each allocation, as many on every core as on one, since each thread
+counts for itself. So a peak is exact while one thread allocates and
+frees in a frame, and with more it is within 64 KiB for each that does.
 
 ## When it fails
 

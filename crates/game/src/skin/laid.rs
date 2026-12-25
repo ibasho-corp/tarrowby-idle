@@ -21,6 +21,8 @@ pub enum What {
     Button,
     /// Something words are written on: a patch, a sheet, a strap.
     Panel,
+    /// The seam at the page's sides and foot: nothing lies across it.
+    Seam,
     /// A picture or a bar: words lie on it whole, or beside it.
     Picture,
     /// All under it is gone: a window, or a part of the screen drawn anew.

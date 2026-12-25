@@ -1,4 +1,4 @@
-// The default keys and buttons (`shuyi_assets::keymap`) of the engine's six
+// The default keys (`shuyi_assets::keymap`) of the engine's six
 // moves, which its menus take and every game must bind. The game itself is
 // played with the mouse alone (ADR-0011): it has no action of its own, so
 // nothing else is bound here, and the world's screen reacts to none of
@@ -27,21 +27,17 @@
         "Down": ["Down"],
         "Confirm": ["Enter"],
     },
-    // Buttons by their place on an Xbox-shaped pad.
+    // The game takes no controller (`game()` says so): no button does
+    // anything.
     pad: {
-        "Up": ["DpadUp", "LeftStickUp"],
-        "Down": ["DpadDown", "LeftStickDown"],
-        "Left": ["DpadLeft", "LeftStickLeft"],
-        "Right": ["DpadRight", "LeftStickRight"],
-        "Confirm": ["South"],
-        "Cancel": ["East"],
+        "Up": [],
+        "Down": [],
+        "Left": [],
+        "Right": [],
+        "Confirm": [],
+        "Cancel": [],
     },
-    // Each target's own buttons, named after its profile (`targets/<id>.ron`
-    // in the engine's repository): a target of shuyi.ron that has no
-    // keyboard (a Steam Deck, a Playdate) needs a table here, as
-    // `"steam-deck": { "Up": ["DpadUp"], … }`. `cargo shuyi check --target`
-    // checks that every screen's actions fit them. Desktop and web play
-    // with the keys above.
+    // No target of shuyi.ron is without a keyboard, so none has buttons here.
     targets: {},
     repeat: (delay_ms: 300, interval_ms: 70),
     stick: (press_percent: 50, release_percent: 35),

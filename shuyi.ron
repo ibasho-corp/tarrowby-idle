@@ -64,8 +64,8 @@
     // game's `GameSettings::DEFAULT_SCALE`) and its smallest text's height
     // (the font's cell).
     targets: {
-        "desktop": (frame: (1280, 720), scale: integer, text_px: 16),
-        "web": (frame: (1280, 720), scale: integer, text_px: 16),
+        "desktop": (frame: (1280, 720), scale: fit, text_px: 16),
+        "web": (frame: (1280, 720), scale: fit, text_px: 16),
     },
 
     // `cargo shuyi web`: the web build, the page and the game's `.wasm` in

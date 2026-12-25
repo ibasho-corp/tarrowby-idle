@@ -9,6 +9,7 @@ cargo run -p tarrowby-idle       # run it
 cargo test --workspace       # its tests
 cargo shuyi                  # the engine's tools on it (AGENTS.md)
 cargo shuyi web              # its web page, in dist/web/ (serve it over HTTP)
+bash scripts/web-build.sh    # the web page for players, one zip in dist/export/web/
 ```
 
 ## Layout

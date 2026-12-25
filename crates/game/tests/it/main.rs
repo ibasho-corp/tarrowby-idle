@@ -28,11 +28,13 @@ mod opening;
 mod pages;
 mod picture;
 mod plots;
+mod pointing;
 mod quality;
 mod ranch;
 mod recovery;
 mod roads;
 mod saving;
+mod scale;
 mod sheets;
 mod shell;
 mod sound;
@@ -365,7 +367,8 @@ fn an_imported_world_brings_its_own_guide() {
     let mut other = Session::new_game(content, 42);
     other.sim.world.stats.completions = 9;
     h.system(picked(other.save_text(None)));
-    h.steps(1);
+    // A click in haste on the same spot is the one before's (ticket 0641).
+    h.steps(game::pointing::WAIT);
     click_hit(&mut h, widget::MODAL, 0);
     assert!(h.screen::<Shell>().unwrap().ui().guide.kept.away);
 }

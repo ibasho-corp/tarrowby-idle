@@ -7,11 +7,13 @@ Example(
     template: "grid",
     steps: [
         // The game's own id in place of the placeholder (its saves are
-        // kept under it), written into `app_info.rs` by `app-info`.
+        // kept under it), written into `app_info.rs` by `app-info`. Found
+        // with the comment above it: `created_with` holds the id too, as
+        // the game was made, and keeps it.
         Edit(
             file: "shuyi.ron",
-            find: "id: \"com.example.shuyi-ship\",",
-            replace: "id: \"io.github.someone.shuyi-ship\",",
+            find: "never change it after.\n        id: \"com.example.shuyi-ship\",",
+            replace: "never change it after.\n        id: \"io.github.someone.shuyi-ship\",",
         ),
         Cargo(args: ["shuyi", "app-info"]),
         // The targets `shuyi.ron` lists fit as the game is.

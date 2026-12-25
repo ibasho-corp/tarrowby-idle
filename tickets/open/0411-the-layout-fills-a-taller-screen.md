@@ -17,7 +17,7 @@ completed:
 
 The game is 16:9. On a 16:10 screen (many laptops, the Steam Deck) it has
 bars above and below. Nick, 2026-12-21: "def worth doing", before the Steam
-release. Engine ticket 2376 lets a console grow by whole cells to the
+release. Engine ticket 2376 (still open at the pin of 2026-12-24) lets a console grow by whole cells to the
 window's shape: 1280 × 720 (160 × 45 cells) becomes 1280 × 800 (160 × 50).
 
 ## Nick input

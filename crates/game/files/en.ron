@@ -170,6 +170,7 @@
     "hint.style.onslaught": "Onslaught: hits more often and 20% harder, defense -10. From Fighting 5",
     "hint.style.guard": "Guard: defense +10, hits less often and 20% softer. From Fighting 15",
     "hint.mute": "Click to mute or unmute",
+    "hint.fill_window": "Off, every pixel is the same size and the picture may have a border",
     "hint.volume": "Click or drag to set the volume",
     "hint.toast": "Click to dismiss",
     "hint.road": "Click to see this road",
@@ -1563,6 +1564,7 @@
     "settings.asked": "Pick a save file to import",
     "settings.display": "Display",
     "settings.fullscreen": "Fullscreen",
+    "settings.fill": "Fill the window",
     "settings.still": "Less movement",
     "settings.guide": "Show the guide",
     "settings.guide_done": "Show the guide (every step is done)",
@@ -1649,7 +1651,7 @@
     "over.title": "Back to the title",
     "over.help": "",
 
-    // The Key bindings rows: each action's label (`actions.rs`).
+    // The Key bindings rows: each action's label (`stages::Action`).
     "key_bindings.action.up": "Up",
     "key_bindings.action.down": "Down",
     "key_bindings.action.left": "Left",

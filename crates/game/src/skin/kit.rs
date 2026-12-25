@@ -30,6 +30,8 @@ use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
 
 /// Console pixels to an art pixel.
 const ZOOM: i32 = 2;
+/// From a patch's edge to the seam sewn round it.
+const SEAM: i32 = 8;
 /// How bright a banked button's copper is, of 255.
 const BANKED: u8 = 118;
 
@@ -539,6 +541,21 @@ impl<'a> Kit<'a> {
     /// Dark hide over `r`: the shell.
     pub fn strap(&mut self, r: PxRect) {
         self.material(Piece::Hide, r, Ink::Hide);
+    }
+
+    /// The page's own leather over `r`: all that is on the page stays within the
+    /// seam at its sides and its foot. At its top a row of buttons may hang.
+    pub fn page(&mut self, r: PxRect) {
+        self.patch(r, Patch::Plain);
+        let (left, top) = (r.x + SEAM, r.y + SEAM);
+        let (right, foot) = (r.x + r.w - SEAM - 2, r.y + r.h - SEAM - 2);
+        for seam in [
+            Rect::new(left, foot, r.w - 2 * SEAM, 2),
+            Rect::new(left, top, 2, r.h - 2 * SEAM),
+            Rect::new(right, top, 2, r.h - 2 * SEAM),
+        ] {
+            self.laid(What::Seam, seam);
+        }
     }
 
     /// A patch of leather over `r`.

@@ -26,8 +26,8 @@ stays green. If it can't read the page, it pushes nothing and fails.
   the site, so the workflow's `FIRST_VERSION` names the lowest version it
   pushes: above the one uploaded by hand. After another upload by hand, raise it.
   A merge to `main` below it says so and builds nothing.
-- The automatic push starts with the first version that fills the page's frame,
-  0.5.1 or later: don't raise `main` to it without that change.
+- The automatic push starts with 0.5.1: the versions after 0.5.0 fill the page's
+  frame.
 - The version is `Cargo.toml`'s. When a version comes to `main` in several
   pull requests, the last one raises the number.
 
@@ -56,21 +56,24 @@ gh secret set BUTLER_API_KEY
 ### A push from a machine
 
 With [butler](https://itch.io/docs/butler/) on the `PATH` and `butler login`
-done once. `BINARYEN_CORES=1` is for Windows, where `wasm-opt` crashes
-otherwise and the download is larger (ticket 0524).
+done once. The web build needs Python 3, and `wasm-opt` from
+[Binaryen](https://github.com/WebAssembly/binaryen) on the `PATH`, which takes
+about four minutes on Windows, where it runs on one core (`.cargo/config.toml`).
 
 ```bash
-BINARYEN_CORES=1 cargo shuyi web --release
-node scripts/playtest-push.mjs web dist/web --project <user>/<project>
-node scripts/playtest-push.mjs web dist/web --project <user>/<project> --push
+bash scripts/web-build.sh
+node scripts/playtest-push.mjs web dist/export/web/<folder> --project <user>/<project>
+node scripts/playtest-push.mjs web dist/export/web/<folder> --project <user>/<project> --push
 
 cargo shuyi export windows --release
 node scripts/playtest-push.mjs windows dist/export/windows/<folder> --project <user>/<project> --push
 ```
 
 Without `--push` it is a dry run that says what would happen. `<folder>` is
-the one `export-report.json` names; the `.debug` file beside it is never
-pushed. The web build is `web --release`, not `export web`, until ticket 0524.
+the one the target's `export-report.json` names, not the zip beside it; the
+`.debug` file beside the Windows one is never pushed. `web-build.sh` runs
+`cargo shuyi export web --release`: the program and a pack of its files, and
+then the game's icon on the page.
 
 ### What testers should know
 

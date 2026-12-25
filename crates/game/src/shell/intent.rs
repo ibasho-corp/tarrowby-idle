@@ -170,6 +170,9 @@ pub enum Intent {
     SwitchToast(ToastKind),
     /// Fill the screen, or go back to a window.
     Fullscreen(bool),
+    /// Fill the window with the picture, or draw every pixel as large as the
+    /// next.
+    Fill(bool),
     /// Less movement, or all of it.
     Still(bool),
     /// How loud a sound group plays: its place in

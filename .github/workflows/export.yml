@@ -105,11 +105,19 @@ jobs:
         if: runner.os != 'Linux'
         run: bash scripts/install-rust.sh
       # .cargo/config.toml links the GNU target with MSYS2's mingw-w64 GCC,
-      # whose binutils give `objcopy`.
+      # whose binutils give `objcopy`. Every pacman run is `-Syu`, never
+      # `-Sy`: the runner's MSYS2 is a snapshot, and a package installed
+      # from refreshed lists without upgrading the rest (a partial upgrade,
+      # which pacman doesn't support) can need newer libraries than the
+      # snapshot has. The first run may only update MSYS2's own core and
+      # then stop every MSYS2 process, itself included, so its status isn't
+      # read; the second finishes the upgrade, and the third installs.
       - name: Set up the Windows GNU target
         if: inputs.target == 'windows'
         run: |
-          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-lld
+          /c/msys64/usr/bin/pacman.exe -Syu --noconfirm || echo "the first upgrade stopped (an update of MSYS2's core does); the next run finishes it"
+          /c/msys64/usr/bin/pacman.exe -Syu --noconfirm
+          /c/msys64/usr/bin/pacman.exe -Syu --needed --noconfirm mingw-w64-x86_64-gcc mingw-w64-x86_64-lld
           echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
           bash scripts/install-rust.sh target add x86_64-pc-windows-gnu
       - name: Set up both Mac targets

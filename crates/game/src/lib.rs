@@ -13,7 +13,7 @@
 //! `cargo shuyi app-info` writes into [`app_info`].
 //!
 //! Its screens draw on one console of [`CONSOLE`]'s cells. Its UI is built
-//! from [`actions`] (what a player can ask for), [`fmt`] (numbers, skill,
+//! from [`fmt`] (numbers, skill,
 //! quality, chances, coins and durations as text), [`shell::layout`] (the
 //! shell's regions, from the buffer's size) and [`skin`] (palette roles, the
 //! glyph skin's primitives and the picture skin over them, chosen at start
@@ -25,13 +25,13 @@
 //! ([`session::saves`]), and the system hook saves it when the game is
 //! about to stop ([`session::system`]).
 
-pub mod actions;
 pub mod app_info;
 pub mod clock;
 pub mod content_files;
 pub mod credits;
 pub mod fmt;
 pub mod pages;
+pub mod pointing;
 pub mod session;
 pub mod shell;
 pub mod skin;
@@ -45,6 +45,7 @@ use std::sync::OnceLock;
 
 use shuyi::core::prelude::Made;
 use shuyi::prelude::*;
+use shuyi::ui::frame::console::ScaleMode;
 
 use skin::ground::{Ground, SETTLE, turn_on};
 
@@ -119,6 +120,11 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
         Box::new(title::Title::default())
     })
     .console(CONSOLE)
+    // As large as the window has room for, until the player says otherwise:
+    // a page in a browser is rarely a whole number of times the console (0640).
+    .scale(ScaleMode::Fit)
+    // The mouse alone plays it (ADR-0011).
+    .no_controller()
     // Work goes on without the window's focus, silent (0514).
     .background(shuyi::ui::settings::Background::KEEP_RUNNING.muted())
     .screens(screens)

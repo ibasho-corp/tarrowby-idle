@@ -977,8 +977,8 @@ fn every_settings_control_is_a_hit_that_stays_in_the_shell() {
     let sound = (3 + usize::from(settings::NOTCHES)) * settings::VOLUMES.len();
     assert_eq!(
         buttons,
-        5 + sound + kinds,
-        "Export, fullscreen, less movement, the guide, the credits, the volumes and the switches, nothing else"
+        6 + sound + kinds,
+        "Export, fullscreen, fill the window, less movement, the guide, the credits, the volumes and the switches, nothing else"
     );
     // Fullscreen and the volumes are the engine's own settings, saved.
     assert!(!h.ctx().settings().fullscreen);

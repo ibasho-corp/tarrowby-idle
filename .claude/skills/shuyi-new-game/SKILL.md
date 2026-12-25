@@ -102,7 +102,10 @@ game one part at a time.
    template starts it, which kits and modules it uses, which look related
    but aren't for it, and which example to read. Only the top-down grid
    with turns is built; a guide marked planned says what not to use
-   meanwhile. Then pick a template by its short name. `blank` is one
+   meanwhile. A game with no stage, all menus, panels and numbers (an
+   idle or management game), reads the guide *Idle or management,
+   played on panels* (`idle.md`): it starts from `blank` and adds a
+   rules crate of its own. Then pick a template by its short name. `blank` is one
    screen, the title. `grid` adds a turn-based grid stage, with its
    rules in a crate of their own, a bot and records. `--engine-rev
    <commit>` pins the engine to a commit:
@@ -111,8 +114,10 @@ game one part at a time.
    shuyi new moon-garden --template grid --name "Moon Garden" --engine-rev <commit>
    ```
 
-   Without `--engine-rev` the game follows the engine's `main`, and the
-   answer's `limits` say so. `--engine-path <dir>` builds with a checkout
+   Without it the game is on the engine this `shuyi` was built as: its
+   release or a later compatible one, from crates.io, or, built from the repository, the engine's
+   `main`, and then the answer's `limits` say so (`--engine-main` asks for
+   it by name). `--engine-path <dir>` builds with a checkout
    on this machine instead. The answer lists the files made, the parts,
    the stages and the skills. A folder that isn't empty is refused
    (`SH0001`); `--force` writes into it.
@@ -166,6 +171,11 @@ game one part at a time.
    `play.ron` has the title's scenario, and a grid game's three of its
    stage: write its `about`, and add a scenario for each thing the game
    must do.
+
+   - Keep the game's backlog in `work/` and its decisions in
+     `decisions/`, one file per entry, in the format each folder's
+     `README.md` gives.
+   - If Shuyi Crew is installed, `shuyi-crew check` lints those entries.
 
 4. **Build it and run its gates** from the game's folder. `cargo shuyi
    <command>` runs the engine's tools in the game's own tool program

@@ -34,8 +34,8 @@ Ship only what `check --target` passes.
 
 1. **Pass the gates first** (`shuyi-gates`). Give the game its own id
    in `shuyi.ron`'s `app` (`io.github.<you>.<game>` in place of
-   `com.example.…`), and its icon (`icon`, one square PNG of 512 pixels
-   or more), then run `cargo shuyi app-info`: the player's saves are
+   `com.example.…`; `created_with` keeps the first one), and its icon
+   (`icon`, one square PNG of 512 pixels or more), then run `cargo shuyi app-info`: the player's saves are
    kept under the id, so it never changes after a release, and the
    window's icons are downscaled from the icon, except the sizes
    `icon_sizes` draws by hand (`{ 16: "art/icon-16.png" }`, for art that
@@ -87,6 +87,12 @@ Ship only what `check --target` passes.
    - `export-report.json` beside it gives the version, the sizes, the
      check's warnings and the signing; `--run` runs the package, on its
      own system.
+   - Before a desktop package goes out, start it with no window:
+     `cargo shuyi try-package dist/export/windows/<package>.zip`, on its own
+     system. It loads the real pack, plays 60 frames in memory and prints a
+     report; exit code 0 is a pass. `--saves <folder>` gives it an old save
+     to read, and `--script <file.ron>` the steps to reach it
+     (`(steps: [act("Confirm")])`). It sees no picture and hears no sound.
    - `exposure-report.json` beside it lists what the final package holds:
      each file with its source and SHA-256, each file of each pack, the
      debug file and the features. Before a public demo, add a `disclosure`
@@ -223,6 +229,9 @@ Ship only what `check --target` passes.
    `bake --out <file> --check` proves a pack file already made. A game made
    with `shuyi new` bakes its English, palette and font atlas
    (`BasicTools::bake`), and a release export bakes it for you (step 2).
+   On the web the pack arrives while the game runs: a `BasicGame` waits for
+   all of it, and a game with its own load (`Start::in_steps`) polls
+   `shuyi::platform::Arrivals` before it reads, or a late file is an error.
    For a black-and-white target, its tools bake every picture
    as a one-bit picture (`Bake::under_as("", OneBitFile)`) from the
    bundle `Bundle::for_target` lays out, its `assets@<target>/` folder
