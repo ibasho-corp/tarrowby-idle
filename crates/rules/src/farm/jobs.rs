@@ -23,7 +23,8 @@ use crate::work::check;
 use crate::work::plan::{Pace, Plan, Take, attempt, of_stack, per_hour};
 use crate::work::quality;
 
-use super::{FarmEvent, Growing, Plant, Plot, care_due, in_garden, open, plots, turned};
+use super::rotation::{Order, keeps, order, place, soil_after, to_sow};
+use super::{FarmEvent, Growing, Plant, Plot, care_due, in_garden, in_season, open, plots};
 
 /// The tool quality a job done by hand takes its time as.
 const EVEN: Ql = Ql(50 * Ql::SCALE);
@@ -81,9 +82,7 @@ impl Seed {
 /// isn't enough. A rare unit is never sown.
 #[must_use]
 pub fn seed(content: &Content, world: &World, plot: &Plot, crop: CropId) -> Option<Seed> {
-    if let Some((kept, ql)) = plot.stock
-        && kept == crop
-    {
+    if let Some(ql) = plot.kept(crop) {
         return Some(Seed::Kept(ql));
     }
     let nursery = world.farm.nursery.iter().enumerate();
@@ -125,7 +124,7 @@ pub(super) fn wants_past_care(
             Err(Refusal::BankFull)
         };
     }
-    let Some(crop) = plot.plan else {
+    let Some(crop) = to_sow(content, world, plot) else {
         return Ok(None);
     };
     super::grown(content, world, crop)?;
@@ -155,7 +154,8 @@ pub fn next(content: &Content, world: &World, garden: bool) -> Option<Job> {
         .filter(|(_, p)| p.garden == garden);
     own.find_map(|(plot, p)| {
         let what = wants(content, world, p).ok()??;
-        let crop = p.grows.map(|g| g.crop).or(p.plan);
+        let crop = p.grows.map(|g| g.crop);
+        let crop = crop.or_else(|| to_sow(content, world, p));
         Some(Job { plot, what, crop })
     })
 }
@@ -180,19 +180,28 @@ pub struct Harvest {
     pub ql: (Ql, Ql),
 }
 
-/// `n`, what a harvest gives by itself, with all that makes it more.
-fn amount(content: &Content, plot: &Plot, crop: CropId, (cared, picked): (u8, u16), n: u32) -> u64 {
-    let (farm, def) = (&content.tuning.farm, content.crops.get(crop));
+/// A harvest as it was grown: how many times it was looked after and its plant
+/// was picked, and whether it was out of season when it was sown.
+type Grown = (u8, u16, bool);
+
+/// `n`, what a harvest gives by itself, with all that makes it more or less.
+fn amount(
+    content: &Content,
+    plot: &Plot,
+    crop: CropId,
+    (cared, picked, off): Grown,
+    n: u32,
+) -> u64 {
+    let farm = &content.tuning.farm;
     let soil = plot.soil.0 / Ql::SCALE;
-    let turned = if turned(content, plot, def) {
-        farm.turned.0
-    } else {
-        0
-    };
+    let follows = !plot.garden && order(content, plot.last, crop) == Order::Next;
+    let turned = if follows { farm.turned.0 } else { 0 };
     let more = Mult::SCALE
         .saturating_add(farm.care_more.0.saturating_mul(cared.into()))
         .saturating_add(farm.soil_more.0.saturating_mul(soil))
-        .saturating_add(turned);
+        .saturating_add(turned)
+        .saturating_add(if off { 0 } else { farm.in_season.0 })
+        .saturating_sub(if off { farm.off.1.0 } else { 0 });
     let age = if plot.garden {
         let (each, most) = farm.older;
         let picked = u32::from(picked.min(most));
@@ -224,15 +233,16 @@ fn aim(content: &Content, plot: &Plot, eff: Pts, seed: Ql, cared: u8) -> Ql {
 pub fn harvest(sim: &Sim, plot: &Plot, cared: u8) -> Option<Harvest> {
     let (content, world) = (&*sim.content, &sim.world);
     let action = super::work_of(content, plot.garden)?;
-    let (crop, ql, picked) = match (plot.grows, plot.plan) {
-        (Some(g), _) => (g.crop, g.ql, g.picked),
+    let (crop, ql, picked, off) = match (plot.grows, to_sow(content, world, plot)) {
+        (Some(g), _) => (g.crop, g.ql, g.picked, g.off),
         (None, Some(crop)) => {
             let seed = seed(content, world, plot, crop);
             let picked = match &seed {
                 Some(Seed::Plant(_, p)) => p.picked,
                 _ => 0,
             };
-            (crop, seed.map_or(Ql::MIN_MADE, |s| s.ql()), picked)
+            let off = !in_season(content, world, crop);
+            (crop, seed.map_or(Ql::MIN_MADE, |s| s.ql()), picked, off)
         }
         (None, None) => return None,
     };
@@ -241,7 +251,7 @@ pub fn harvest(sim: &Sim, plot: &Plot, cared: u8) -> Option<Harvest> {
     let aim = aim(content, plot, plan.eff, ql, cared);
     let work = content.actions.get(action);
     let spread = quality::spread(&content.tuning.core, work, plan.familiarity);
-    let of = |n| amount(content, plot, crop, (cared, picked), n);
+    let of = |n| amount(content, plot, crop, (cared, picked, off), n);
     Some(Harvest {
         count: (of(def.gives.0), of(def.gives.1)),
         ql: quality::range(aim, spread),
@@ -354,8 +364,17 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
     // What a crop teaches goes by how long it grows, as it comes up as often. Not
     // so its sowing, which digging it up again could repeat at once.
     if let Some(crop) = crop.filter(|_| job.what != Do::Sow) {
+        // One long known teaches as a harder one, or good order would cost skill.
+        let easiest = world.skill(def.skill).0.saturating_sub(farm.easiest.0);
+        if difficulty.0 < easiest {
+            let harder = by_hand(sim, action, kind, Pts(easiest));
+            (plan.gain, plan.gain_fail) = (harder.gain, harder.gain_fail);
+            plan.pre_tool = harder.pre_tool;
+        }
         let hours = mul_div(farm.crop_gain_hour.0.into(), crop.grow.into(), HOUR);
-        let gain = u64::from(farm.crop_gain.0).saturating_add(hours);
+        let (own, whole) = farm.crop_gain;
+        let grow = u64::from(crop.grow).min(whole.0);
+        let gain = mul_div(own.0.into(), grow, whole.0.max(1)).saturating_add(hours);
         let of = |p: Pts| {
             let by = mul_div(p.0.into(), gain, def.base_gain.0.max(1).into());
             Pts(u32::try_from(by).unwrap_or(u32::MAX)).min(core.gain_cap)
@@ -428,19 +447,27 @@ pub(crate) fn done(
                 crop,
                 sown: world.now,
                 ripe: ripe_from(content, world, crop),
+                off: !in_season(content, world, crop),
                 cared: 0,
                 ql,
                 picked,
                 told: false,
             };
             let plot = &mut world.farm.plots[at];
-            plot.stock = None;
+            plot.keep(|own| own != crop);
             plot.grows = Some(row);
+            plot.step_on(crop);
+            if plot.auto {
+                let mut own = *plot;
+                own.plan_itself(content, world, at);
+                world.farm.plots[at] = own;
+            }
             let plot = job.plot;
             sink.push(Event::Farm(FarmEvent::Sown { plot, crop }));
         }
         (Do::Harvest, Some(crop)) => {
-            gather(content, world, &plot, (job.plot, crop), ql, d[5], sink);
+            let ground = (&plot, soil_after(content, &plot, crop, limit));
+            gather(content, world, ground, (job.plot, crop), (ql, d[5]), sink);
         }
         (Do::Sow | Do::Harvest, None) => {}
     }
@@ -461,20 +488,41 @@ fn hidden(content: &Content, action: ActionId) -> Option<ItemId> {
     items.max_by_key(|&item| (content.items.get(item).value, std::cmp::Reverse(item)))
 }
 
-/// When `crop` is ripe if it starts to grow now.
-fn ripe_from(content: &Content, world: &World, crop: CropId) -> Steps {
+/// How long `crop` grows if it starts now: longer out of season.
+#[must_use]
+pub fn grows_for(content: &Content, world: &World, crop: CropId) -> Steps {
     let grow = mods::faster_growth(content, world, content.crops.get(crop).grow);
-    Steps(world.now.0.saturating_add(u64::from(grow)))
+    let grow = u64::from(grow);
+    if in_season(content, world, crop) {
+        Steps(grow)
+    } else {
+        Steps(grow.saturating_add(content.tuning.farm.off.0.apply(grow)))
+    }
 }
 
-/// Harvests `crop` from `plot`, at quality `ql` and by the draw `x`.
+/// When `crop` is ripe if it starts to grow now.
+fn ripe_from(content: &Content, world: &World, crop: CropId) -> Steps {
+    let grow = grows_for(content, world, crop);
+    Steps(world.now.0.saturating_add(grow.0))
+}
+
+/// The place in `plot`'s kept seed for that of `crop`: what its family had
+/// there, else a free one.
+fn slot(content: &Content, plot: &Plot, crop: CropId) -> Option<usize> {
+    let own = place(content, crop);
+    let mut stock = plot.stock.iter();
+    let family = stock.position(|s| s.is_some_and(|(kept, _)| place(content, kept) == own));
+    family.or_else(|| plot.stock.iter().position(Option::is_none))
+}
+
+/// Harvests `crop` from `plot`, at quality `ql` and by the draw `x`, which
+/// leaves its soil at `soil`.
 fn gather(
     content: &Content,
     world: &mut World,
-    plot: &Plot,
+    (plot, soil): (&Plot, Ql),
     (at, crop): (u8, CropId),
-    ql: Ql,
-    x: u32,
+    (ql, x): (Ql, u32),
     sink: &mut dyn Sink,
 ) {
     let Some(grows) = plot.grows else {
@@ -483,22 +531,63 @@ fn gather(
     let def = content.crops.get(crop);
     let n = span(x, def.gives.0.into(), def.gives.1.into());
     let n = u32::try_from(n).unwrap_or(u32::MAX);
-    let count = amount(content, plot, crop, (grows.cared, grows.picked), n);
+    let count = amount(
+        content,
+        plot,
+        crop,
+        (grows.cared, grows.picked, grows.off),
+        n,
+    );
     let again = Growing {
         crop,
         sown: world.now,
         ripe: ripe_from(content, world, crop),
+        off: !in_season(content, world, crop),
         cared: 0,
         ql,
         picked: grows.picked.saturating_add(1),
         told: false,
     };
-    // A field sown with the same again keeps back what that takes.
+    // A field sown with the same again, or its family, keeps back what that
+    // takes; older seed of the family goes back to the bank if it has room.
     let sown = u64::from(def.seed);
-    let keeps = !plot.garden && plot.plan == Some(crop) && def.plant == def.item && count >= sown;
+    let mut slot = slot(content, plot, crop)
+        .filter(|_| !plot.garden && def.plant == def.item && count >= sown)
+        .filter(|_| keeps(content, plot, crop));
+    let old = slot.and_then(|slot| plot.stock[slot]);
+    if let Some((old, old_ql)) = old {
+        let old = content.crops.get(old);
+        let key = StackKey {
+            tier: world.bank.tier_of(old.plant, old_ql),
+            ..StackKey::common(old.plant)
+        };
+        // The harvest was promised its place.
+        let bank = &world.bank;
+        let harvest = StackKey {
+            tier: bank.tier_of(def.item, ql),
+            ..StackKey::common(def.item)
+        };
+        let new = |key: &StackKey| !content.in_pantry(key.item) && bank.stack(*key).is_none();
+        let asks = [key, harvest].iter().filter(|key| new(key)).count();
+        if !new(&key) || asks <= usize::from(bank.free(content)) {
+            let count = u64::from(old.seed);
+            let key = world.bank.put(old.plant, Rarity::Common, count, old_ql);
+            sink.push(Event::Got {
+                key,
+                count,
+                ql: old_ql,
+            });
+        } else {
+            slot = None;
+        }
+    }
+    let keeps = slot.is_some();
     let row = &mut world.farm.plots[usize::from(at)];
     row.grows = plot.garden.then_some(again);
-    row.stock = keeps.then_some((crop, ql));
+    row.soil = soil;
+    if let Some(slot) = slot {
+        row.stock[slot] = Some((crop, ql));
+    }
     row.last = Some(crop);
     let put = if keeps { count - sown } else { count };
     if put > 0 {

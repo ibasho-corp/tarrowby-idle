@@ -1,6 +1,8 @@
 //! The farm's page (ticket 0351): a tile for each field or bed, the one
 //! picked told of beside them, and under it what is due and the buttons that
-//! have it done. *Change* turns the tiles into the list of crops.
+//! have it done. *Change* turns the tiles into the list of crops. The season is
+//! at the top; a field's rotation is a row of its crops, a click on one of which
+//! opens the list for that step (ticket 0352).
 //!
 //! What a plot does and gives is the rules' (`rules::farm`); this file only
 //! puts it in words. A click on a tile picks it; the one after the last tells
@@ -10,7 +12,9 @@
 use rules::content::Content;
 use rules::content::kinds::action::Input;
 use rules::content::kinds::crop::CropDef;
-use rules::farm::{self, Do, FarmCmd, Growing, Plot, Seed};
+use rules::event::Event;
+use rules::farm::rotation::{self, Order};
+use rules::farm::{self, Do, FarmCmd, FarmEvent, Growing, Plot, STEPS, Season, Seed};
 use rules::shop::{ShopCmd, total_price};
 use rules::state::{Activity, Bank, Until, Work};
 use rules::units::{Chance, Ql, Steps};
@@ -49,6 +53,10 @@ pub mod item {
     pub const LEAVE: u32 = 7;
     /// Switches compost.
     pub const COMPOST: u32 = 8;
+    /// Plans a rotation for the field picked.
+    pub const AUTO: u32 = 9;
+    /// The first step of the rotation of the field picked; the others follow.
+    pub const STEP: u32 = 20;
 }
 
 /// The farm page's own state in the shell.
@@ -58,6 +66,51 @@ pub struct FarmUi {
     pub picked: [u8; 2],
     /// Whether the list of crops shows in place of the tiles.
     pub choosing: bool,
+    /// The step of the field's rotation it is for.
+    pub step: u8,
+}
+
+/// The season, at the top of the page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct SeasonView {
+    /// Its id.
+    pub id: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// How long it goes on, in words.
+    pub left: String,
+}
+
+/// A step of a field's rotation.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct StepView {
+    /// The crop's icon; none for the place of one more.
+    pub icon: IconRef,
+    /// The crop's name.
+    pub name: String,
+    /// Whether it is sown next.
+    pub next: bool,
+    /// Whether it is out of season.
+    pub off: bool,
+    /// Whether the list of crops is open for it.
+    pub open: bool,
+}
+
+impl StepView {
+    /// Its hint: an icon alone doesn't say its crop.
+    // check-text: not a data name, text keys and the view's words
+    pub fn hint(&self, text: &Text<'_>) -> String {
+        let key = match (self.name.is_empty(), self.off) {
+            (true, _) => return text.get("hint.farm_step_new"),
+            (false, true) => "hint.farm_step_off",
+            (false, false) => "hint.farm_step",
+        };
+        text.ctx().text_with(key, &[("crop", &self.name)])
+    }
 }
 
 /// How a plot stands.
@@ -91,6 +144,8 @@ pub struct Picture {
     pub stage: u8,
     /// Whether it is a garden bed.
     pub garden: bool,
+    /// The season's id.
+    pub season: String,
     /// The icon of what it gives, for a skin without the picture.
     pub icon: IconRef,
 }
@@ -138,6 +193,10 @@ pub struct PlotDetail {
     pub facts: Vec<Fact>,
     /// What is sown next: its icon and its words.
     pub next: Option<(IconRef, String)>,
+    /// A field's rotation, and the place of one more step.
+    pub steps: Vec<StepView>,
+    /// The button that plans it, beside them.
+    pub auto: Option<ButtonView>,
     /// What keeps its next job from being done.
     pub trouble: Option<String>,
     /// Its buttons, each with its `BUTTON` item.
@@ -165,8 +224,15 @@ pub struct CropRow {
     pub enough: bool,
     /// How many dishes take it by name.
     pub dishes: String,
-    /// What it gives more for being of another family than the last.
-    pub turned: String,
+    /// The name of its family; none in the garden.
+    pub family: String,
+    /// Whether it grows well in each season.
+    pub seasons: [bool; 4],
+    /// Whether it is in season now.
+    pub in_season: bool,
+    /// What the soil gains or loses by it, and whether it gains, if it does
+    /// either (`+1.20`).
+    pub soil: Option<(String, Option<bool>)>,
     /// The level it waits for, if it does.
     pub locked: Option<String>,
     /// Whether it is what the plot is sown with next.
@@ -179,8 +245,17 @@ pub struct CropRow {
 pub struct ChooseView {
     /// Its words (`Sow in field 3`).
     pub title: String,
-    /// The words over its columns: grows, held, dishes.
-    pub heads: [String; 3],
+    /// The words over its columns: grows, held, dishes, seasons, soil.
+    pub heads: [String; 5],
+    /// The families in the order they go best, and which goes next here; none
+    /// for a bed.
+    pub wheel: Vec<(String, bool)>,
+    /// What that order brings, in words.
+    pub tip: String,
+    /// Which season it is, from 0.
+    pub season: u8,
+    /// The step of the rotation it is for.
+    pub step: u8,
     /// The crops, the lowest level first.
     pub rows: Vec<CropRow>,
 }
@@ -217,6 +292,8 @@ pub struct PlotsView {
     pub tabs: Vec<TabView>,
     /// Whether the garden shows.
     pub garden: bool,
+    /// The season.
+    pub season: SeasonView,
     /// The plots, and after the last the one more that can be made.
     pub tiles: Vec<TileView>,
     /// The list of crops, in place of the tiles.
@@ -232,6 +309,14 @@ pub struct PlotsView {
     /// What the buttons ask for, by their item (not shown).
     #[serde(skip)]
     pub asks: Vec<(u32, Command)>,
+}
+
+impl PlotsView {
+    /// The step of the rotation shown that `BUTTON` item `item` is.
+    pub fn step_at(&self, item: u32) -> Option<&StepView> {
+        let step = usize::try_from(item.checked_sub(item::STEP)?).ok()?;
+        self.detail.steps.get(step)
+    }
 }
 
 /// What the page builds with.
@@ -295,11 +380,66 @@ impl Build<'_> {
             crop: grows.map(|g| self.crop(g.crop).id.clone()),
             stage: growth.map_or(0, stage),
             garden: plot.garden,
-            icon: grows
-                .map(|g| g.crop)
-                .or(plot.plan)
-                .map_or_default(|crop| self.icon(crop)),
+            season: self.season().id().to_owned(),
+            icon: self.crop_of(plot).map_or_default(|crop| self.icon(crop)),
         }
+    }
+
+    fn season(&self) -> Season {
+        farm::season(self.content(), &self.sim.world)
+    }
+
+    /// What grows in `plot`, or is sown there next.
+    fn crop_of(&self, plot: &Plot) -> Option<CropId> {
+        let grows = plot.grows.map(|g| g.crop);
+        grows.or_else(|| farm::to_sow(self.content(), &self.sim.world, plot))
+    }
+
+    /// The name of the family of `crop`.
+    fn family(&self, crop: CropId) -> String {
+        self.text.get(&format!("family.{}", self.crop(crop).family))
+    }
+
+    /// The most soil the skill allows in `garden` or the fields.
+    fn limit(&self, garden: bool) -> Ql {
+        let action = farm::work_of(self.content(), garden);
+        action.map_or(Ql::ZERO, |a| {
+            rules::improve::limit(self.content(), &self.sim.world, a)
+        })
+    }
+
+    /// The soil of `plot` after a harvest of `crop`, and what does that.
+    // check-text: not player text, text keys
+    fn soil_after(&self, plot: &Plot, crop: CropId) -> String {
+        let content = self.content();
+        let soil = rotation::soil_after(content, plot, crop, self.limit(false));
+        let order = rotation::order(content, plot.last, crop);
+        if soil == plot.soil {
+            let again = order == Order::Again;
+            let key = if again {
+                "farm.soil_low"
+            } else {
+                "farm.soil_stays"
+            };
+            return self.text.get(key);
+        }
+        let up = soil > plot.soil;
+        let why = match (up, order) {
+            (true, Order::Next) => "farm.why_next",
+            (true, _) => "farm.why_feeds",
+            (false, Order::Again) => "farm.why_again",
+            (false, _) => "farm.why_takes",
+        };
+        let family = self.family(crop).to_lowercase();
+        let why = self.text.ctx().text_with(why, &[("family", &family)]);
+        let words = [("ql", &self.fmt.ql(soil.0) as _), ("why", &why as _)];
+        let key = if up { "farm.soil_up" } else { "farm.soil_down" };
+        self.text.ctx().text_with(key, &words)
+    }
+
+    /// How much more a crop in good order gives, in percent.
+    fn turned(&self) -> u32 {
+        self.content().tuning.farm.turned.0 / 100
     }
 
     /// How `plot` stands, and the words for it.
@@ -451,6 +591,41 @@ pub fn opened(
         .collect()
 }
 
+/// The season and how long it goes on.
+// check-text: not player text, text keys
+fn season_view(b: &Build<'_>) -> SeasonView {
+    let season = b.season();
+    let left = farm::seasons::season_left(b.content(), &b.sim.world);
+    let day = Steps::secs(86_400).0;
+    // The last day by the hour.
+    let left = if left.0 > day {
+        let days = left.0.div_ceil(day);
+        b.text.ctx().text_with("farm.days_left", &[("n", &days)])
+    } else {
+        let minute = Steps::secs(60).0;
+        let time = b.fmt.duration_steps(left.0.div_ceil(minute) * minute);
+        b.text.ctx().text_with("farm.time_left", &[("time", &time)])
+    };
+    SeasonView {
+        id: season.id().to_owned(),
+        icon: IconRef::new(format!("season.{}", season.id())),
+        name: b.text.get(&format!("season.{}", season.id())),
+        left,
+    }
+}
+
+/// The news of the season that turned, once the farm is there, with its icon.
+// check-text: not player text, text keys
+pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
+    let Event::Farm(FarmEvent::Season { season }) = event else {
+        return None;
+    };
+    farm::work_of(&sim.content, false).filter(|&a| sim.unlocked(a))?;
+    let id = season.id();
+    let words = text.get(&format!("toast.season.{id}"));
+    Some((words, format!("season.{id}")))
+}
+
 /// The body of the farm's page.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
     let Some((_, page)) = super::page_of(sim, ui) else {
@@ -499,6 +674,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
             }),
             picture: Picture {
                 garden,
+                season: b.season().id().to_owned(),
                 ..Picture::default()
             },
             stand: Stand::New,
@@ -515,22 +691,26 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
     let detail = match own.get(picked) {
         Some(&(at, plot)) => {
             if ui.farm.choosing && !(garden && plot.grows.is_some()) {
-                choose = Some(crops(&b, plot, picked));
+                let steps = plot.steps().len().min(STEPS - 1);
+                let step = usize::from(ui.farm.step).min(steps);
+                choose = Some(crops(&b, plot, (picked, step)));
             }
-            plot_detail(&b, (at, picked), plot, choose.is_some(), &mut asks)
+            let step = choose.as_ref().map(|c| c.step);
+            plot_detail(&b, (at, picked), plot, step, &mut asks)
         }
         None => new_detail(&b, garden, &mut asks),
     };
     let grows = own.get(picked).and_then(|(_, p)| p.grows);
+    let keeps = own.get(picked).is_some_and(|(_, p)| p.rotates() || p.auto);
     PlotsView {
         sure: grows.map(|g| {
             let words = [("crop", &b.name(g.crop) as _)];
             [
                 text.ctx().text_with("farm.sure", &words),
-                text.get(if garden {
-                    "farm.sure_bed"
-                } else {
-                    "farm.sure_why"
+                text.get(match garden {
+                    true => "farm.sure_bed",
+                    false if keeps => "farm.sure_plan",
+                    false => "farm.sure_why",
                 }),
                 text.get("farm.dig_up"),
                 text.get("farm.sure_no"),
@@ -538,6 +718,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
         }),
         tabs: super::tab_views(sim, page, &tabs, shown, text),
         garden,
+        season: season_view(&b),
         tiles,
         choose,
         detail,
@@ -551,7 +732,14 @@ fn tile(b: &Build<'_>, plot: &Plot, at: u8, (n, picked, worked): (usize, bool, b
     let now = b.sim.world.now;
     let grows = plot.grows.as_ref();
     let (stand, status) = b.stand(plot);
-    let crop = grows.map(|g| g.crop).or(plot.plan);
+    let status = match grows {
+        Some(g) if g.off && stand == Stand::Growing => {
+            let words = [("time", &status as _)];
+            b.text.ctx().text_with("farm.slow", &words)
+        }
+        _ => status,
+    };
+    let crop = b.crop_of(plot);
     TileView {
         plot: at,
         name: crop.map_or_else(|| b.number(plot.garden, n, false), |crop| b.name(crop)),
@@ -576,10 +764,9 @@ fn plot_facts(b: &Build<'_>, plot: &Plot) -> Vec<Fact> {
     let (content, world) = (b.content(), &sim.world);
     let ctx = text.ctx();
     let grows = plot.grows.as_ref();
-    let crop = grows.map(|g| g.crop).or(plot.plan);
+    let crop = b.crop_of(plot);
     let mut facts = Vec::new();
-    let action = farm::work_of(content, plot.garden);
-    let limit = action.map_or(Ql::ZERO, |a| rules::improve::limit(content, world, a));
+    let limit = b.limit(plot.garden);
     let soil = ctx.text_with(
         "farm.of_limit",
         &[("ql", &fmt.ql(plot.soil.0)), ("limit", &fmt.ql(limit.0))],
@@ -587,13 +774,24 @@ fn plot_facts(b: &Build<'_>, plot: &Plot) -> Vec<Fact> {
     facts.push(b.fact("farm.soil", soil));
     if let Some(crop) = crop {
         let def = b.crop(crop);
+        if !plot.garden {
+            facts.push(b.fact("farm.soil_after", b.soil_after(plot, crop)));
+        }
+        if grows.map_or(!farm::in_season(content, world, crop), |g| g.off) {
+            let (longer, less) = content.tuning.farm.off;
+            let words = [
+                ("longer", &(longer.0 / 100) as _),
+                ("less", &(less.0 / 100) as _),
+            ];
+            facts.push(b.fact("farm.off", ctx.text_with("farm.off_costs", &words)));
+        }
         let most = def.care;
-        if let Some(g) = grows {
+        if let Some(g) = grows.filter(|g| plot.garden || !g.off) {
             let care = ctx.text_with("farm.care_of", &[("done", &g.cared), ("of", &most)]);
             facts.push(b.fact("farm.care", care));
-        } else {
-            let grow = rules::mods::faster_growth(content, world, def.grow);
-            facts.push(b.fact("farm.grows", fmt.duration_steps(grow.into())));
+        } else if grows.is_none() {
+            let grow = farm::grows_for(content, world, crop);
+            facts.push(b.fact("farm.grows", fmt.duration_steps(grow.0)));
         }
         let seed = grows.map(|g| (g.ql, g.picked)).or_else(|| {
             let seed = farm::seed(content, world, plot, crop)?;
@@ -623,12 +821,19 @@ fn plot_facts(b: &Build<'_>, plot: &Plot) -> Vec<Fact> {
             } else {
                 format!("{}-{}", count(lo), count(hi))
             };
-            facts.push(b.fact("farm.gives", words));
-            let ql = format!("{}-{}", fmt.ql(all.ql.0.0), fmt.ql(all.ql.1.0));
-            facts.push(b.fact("farm.gives_ql", ql));
-        }
-        if farm::turned(content, plot, def) {
-            facts.push(b.fact("farm.turned", turned(content)));
+            let whole = |ql: Ql| ql.0 / Ql::SCALE;
+            let words = [
+                ("count", &words as _),
+                ("lo", &whole(all.ql.0) as _),
+                ("hi", &whole(all.ql.1) as _),
+            ];
+            let follows = rotation::order(content, plot.last, crop) == Order::Next;
+            let label = if follows && !plot.garden {
+                ctx.text_with("farm.gives_more", &[("n", &b.turned())])
+            } else {
+                text.get("farm.gives")
+            };
+            facts.push(Fact::new(label, ctx.text_with("farm.gives_of", &words)));
         }
     }
     facts
@@ -639,14 +844,16 @@ fn plot_facts(b: &Build<'_>, plot: &Plot) -> Vec<Fact> {
 fn plot_buttons(
     b: &Build<'_>,
     (at, plot): (u8, &Plot),
-    choosing: bool,
+    step: Option<u8>,
     asks: &mut Vec<(u32, Command)>,
 ) -> Vec<(u32, ButtonView)> {
     let grows = plot.grows.as_ref();
+    let choosing = step.is_some();
     let mut buttons = Vec::new();
     // A bed's plant stays: there is nothing to sow after it.
     let stays = plot.garden && grows.is_some();
-    if !stays {
+    // A field's crops are changed by a click on them.
+    if !stays && (choosing || plot.garden || plot.plan.is_none()) {
         let key = match (choosing, plot.plan) {
             (true, _) => "farm.back",
             (false, Some(_)) => "farm.change",
@@ -657,7 +864,7 @@ fn plot_buttons(
     if let Some(crop) = plot.plan
         && !stays
         && !choosing
-        && elsewhere(b, plot.garden, crop)
+        && elsewhere(b, at, plot)
     {
         let key = if plot.garden {
             "farm.all_beds"
@@ -665,12 +872,26 @@ fn plot_buttons(
             "farm.all_fields"
         };
         buttons.push((item::ALL, b.button(key, true, false)));
-        asks.push((item::ALL, Command::Farm(FarmCmd::PlanAll { crop })));
+        let all = if plot.rotates() {
+            FarmCmd::RotateAll { plot: at }
+        } else {
+            FarmCmd::PlanAll { crop }
+        };
+        asks.push((item::ALL, Command::Farm(all)));
     }
-    if grows.is_some() {
+    let steps = plot.steps().len();
+    if let Some(step) = step.filter(|&s| steps > 1 && usize::from(s) < steps) {
+        buttons.push((item::LEAVE, b.button("farm.take_out", true, false)));
+        let out = FarmCmd::Step {
+            plot: at,
+            step,
+            crop: None,
+        };
+        asks.push((item::LEAVE, Command::Farm(out)));
+    } else if grows.is_some() {
         buttons.push((item::DIG, b.button("farm.dig_up", true, false)));
         asks.push((item::DIG, Command::Farm(FarmCmd::DigUp { plot: at })));
-    } else if choosing && plot.plan.is_some() {
+    } else if choosing && steps == 1 {
         buttons.push((item::LEAVE, b.button("farm.leave", true, false)));
         let leave = FarmCmd::Plan {
             plot: at,
@@ -681,13 +902,54 @@ fn plot_buttons(
     buttons
 }
 
-/// What there is to know of `plot`, the `n`th of its kind.
+/// The rotation of the field at `at`, the place of one more step, and the
+/// button that plans it; `open` is the step the list of crops is open for.
+fn steps(
+    b: &Build<'_>,
+    (at, plot): (u8, &Plot),
+    open: Option<u8>,
+    asks: &mut Vec<(u32, Command)>,
+) -> (Vec<StepView>, Option<ButtonView>) {
+    let (content, world) = (b.content(), &b.sim.world);
+    let all = plot.steps();
+    let label = if plot.auto {
+        "farm.auto_on"
+    } else {
+        "farm.auto"
+    };
+    if plot.garden || all.is_empty() && open.is_none() {
+        let auto = (!plot.garden).then(|| b.button("farm.auto", true, true));
+        asks.push((item::AUTO, Command::Farm(FarmCmd::Auto { plot: at })));
+        return (Vec::new(), auto);
+    }
+    let mut steps: Vec<StepView> = (0u8..)
+        .zip(&all)
+        .map(|(step, &crop)| StepView {
+            icon: b.icon(crop),
+            name: b.name(crop),
+            next: plot.rotates() && step == plot.turn,
+            off: !farm::in_season(content, world, crop),
+            open: open == Some(step),
+        })
+        .collect();
+    if all.len() < STEPS {
+        steps.push(StepView {
+            open: open.is_some_and(|o| usize::from(o) == all.len()),
+            ..StepView::default()
+        });
+    }
+    asks.push((item::AUTO, Command::Farm(FarmCmd::Auto { plot: at })));
+    (steps, Some(b.button(label, !plot.auto, !plot.rotates())))
+}
+
+/// What there is to know of `plot`, the `n`th of its kind; `step` is the one
+/// the list of crops is open for.
 // check-text: not a data name, text keys and the view's words
 fn plot_detail(
     b: &Build<'_>,
     (at, n): (u8, usize),
     plot: &Plot,
-    choosing: bool,
+    step: Option<u8>,
     asks: &mut Vec<(u32, Command)>,
 ) -> PlotDetail {
     let (sim, text, fmt) = (b.sim, b.text, b.fmt);
@@ -701,9 +963,9 @@ fn plot_detail(
         Some(_) => text.get("farm.ripe"),
         None => status,
     };
-    let crop = grows.map(|g| g.crop).or(plot.plan);
+    let crop = b.crop_of(plot);
     let mut facts = plot_facts(b, plot);
-    let mut buttons = plot_buttons(b, (at, plot), choosing, asks);
+    let mut buttons = plot_buttons(b, (at, plot), step, asks);
     let wants = farm::wants(content, world, plot);
     let trouble = wants.err().map(|why| match why {
         Refusal::BankFull => text.get("farm.trouble_room"),
@@ -714,15 +976,27 @@ fn plot_detail(
         }
         why => refusal_text(sim, &why, text),
     });
-    let empty = plot.plan.filter(|_| grows.is_none() && !choosing);
-    if let Some((buy, copper, enabled)) = empty.and_then(|crop| seed_to_buy(sim, crop)) {
+    let lacks = step.is_none().then(|| seeds_to_buy(sim, plot));
+    let lacks = lacks.unwrap_or_default();
+    if !lacks.is_empty() {
+        let copper = lacks.iter().map(|(_, price)| price).sum();
+        let can = |(buy, _): &(Command, u64)| shuyi::core::TurnRules::check(sim, buy).is_ok();
+        let enabled = copper <= world.coins.0 && lacks.iter().all(can);
+        // It waits for it, or could go on without.
+        let lit = enabled && trouble.is_some();
         let price = text.get("farm.seed_price");
         facts.push(Fact::price(price, fmt.coins(copper), copper));
         // First: it is what the plot waits for.
-        buttons.insert(0, (item::BUY, b.button("farm.buy", enabled, enabled)));
-        asks.push((item::BUY, buy));
+        buttons.insert(0, (item::BUY, b.button("farm.buy", enabled, lit)));
+        asks.extend(lacks.into_iter().map(|(buy, _)| (item::BUY, buy)));
     }
-    let next = plot.plan.filter(|_| grows.is_some() && !plot.garden);
+    let next = farm::to_sow(content, world, plot).filter(|_| !plot.garden);
+    // Another goes in the place of the one planned.
+    let planned = plot.plan.filter(|_| next != plot.plan);
+    let next = next.filter(|_| grows.is_some() || planned.is_some());
+    let (steps, auto) = steps(b, (at, plot), step, asks);
+    let before = plot.grows.map(|g| g.crop).or(plot.last);
+    let follows = |crop| rotation::order(content, before, crop) == Order::Next;
     PlotDetail {
         about: if crop.is_some() {
             format!("{number} · {status}")
@@ -734,44 +1008,96 @@ fn plot_detail(
         growth: grows.map(|g| farm::growth(g, world.now)),
         facts,
         next: next.map(|crop| {
-            let words = ctx.text_with("farm.next", &[("crop", &b.name(crop))]);
+            let name = b.name(crop);
+            let words = match planned.map(|planned| b.name(planned)) {
+                Some(planned) => {
+                    let words = [("crop", &name as _), ("planned", &planned as _)];
+                    ctx.text_with("farm.next_for", &words)
+                }
+                None if follows(crop) => {
+                    let words = [("crop", &name as _), ("n", &b.turned() as _)];
+                    ctx.text_with("farm.next_more", &words)
+                }
+                None => ctx.text_with("farm.next", &[("crop", &name)]),
+            };
             (b.icon(crop), words)
         }),
+        steps,
+        auto,
         trouble,
         buttons,
     }
 }
 
-/// What another family than the last gives more, in words.
-fn turned(content: &Content) -> String {
-    format!("+{}%", content.tuning.farm.turned.0 / 100)
+/// `steps` without their order: a rotation is the same wherever it stands.
+fn sorted(mut steps: Vec<CropId>) -> Vec<CropId> {
+    steps.sort_unstable();
+    steps
 }
 
-/// Whether some other plot could be sown with `crop` and isn't to be.
-fn elsewhere(b: &Build<'_>, garden: bool, crop: CropId) -> bool {
+/// Whether some other plot could be sown as `plot`, at `at`, is and isn't to be.
+fn elsewhere(b: &Build<'_>, at: u8, plot: &Plot) -> bool {
+    let own_steps = (plot.auto, sorted(plot.steps()));
     let plots = farm::plots(b.content(), &b.sim.world);
-    let mut own = plots.iter().filter(|p| p.garden == garden);
-    own.any(|p| p.plan != Some(crop) && !(garden && p.grows.is_some()))
+    let others = (0u8..).zip(plots.iter()).filter(|(n, _)| *n != at);
+    let mut own = others.map(|(_, p)| p).filter(|p| p.garden == plot.garden);
+    own.any(|p| (p.auto, sorted(p.steps())) != own_steps && !(plot.garden && p.grows.is_some()))
+}
+
+/// The purchases of the seed that lacks for all `plot` is sown with this
+/// season, each with its price; none where no shop sells it.
+fn seeds_to_buy(sim: &Sim, plot: &Plot) -> Vec<(Command, u64)> {
+    let (content, world) = (&*sim.content, &sim.world);
+    if !plot.rotates() {
+        let empty = plot.plan.filter(|_| plot.grows.is_none());
+        return empty
+            .and_then(|crop| seed_to_buy(sim, crop, false))
+            .into_iter()
+            .collect();
+    }
+    let mut all: Vec<CropId> = Vec::new();
+    for step in plot.steps() {
+        let crop = rotation::stands_for(content, world, plot, step);
+        let grows = plot.grows.is_some_and(|g| g.crop == crop);
+        if !grows && plot.kept(crop).is_none() && !all.contains(&crop) {
+            all.push(crop);
+        }
+    }
+    all.into_iter()
+        .filter_map(|crop| seed_to_buy(sim, crop, true))
+        .collect()
 }
 
 /// The purchase of the seed that lacks for every empty plot to be sown with
-/// `crop`, its price, and whether it can be made; none when nothing lacks or
-/// no shop sells it.
-fn seed_to_buy(sim: &Sim, crop: CropId) -> Option<(Command, u64, bool)> {
+/// `crop`, for one at least if `later`, and its price; none when nothing lacks
+/// or no shop sells it.
+fn seed_to_buy(sim: &Sim, crop: CropId, later: bool) -> Option<(Command, u64)> {
     use rules::content::kinds::shop::Give;
     let (content, world) = (&*sim.content, &sim.world);
     let def = content.crops.get(crop);
     let plots = farm::plots(content, world);
-    let own = |plot: &&Plot| plot.garden == def.garden && plot.plan == Some(crop);
+    let own = |plot: &&Plot| {
+        let next = plot.plan.map(|plan| {
+            if plot.rotates() {
+                rotation::stands_for(content, world, plot, plan)
+            } else {
+                plan
+            }
+        });
+        plot.garden == def.garden && next == Some(crop)
+    };
     let mut waits = 0u32;
     let mut nursery = world.farm.nursery.iter().filter(|p| p.crop == crop).count();
     for plot in plots.iter().filter(own).filter(|p| p.grows.is_none()) {
-        let kept = plot.stock.is_some_and(|(kept, _)| kept == crop);
+        let kept = plot.kept(crop).is_some();
         if plot.garden && nursery > 0 {
             nursery -= 1;
         } else if !kept {
             waits += def.seed;
         }
+    }
+    if later {
+        waits = waits.max(def.seed);
     }
     // What a sowing takes is of one stack: the largest plain one counts.
     let plain = world.bank.stacks_of(def.plant);
@@ -795,8 +1121,7 @@ fn seed_to_buy(sim: &Sim, crop: CropId) -> Option<(Command, u64, bool)> {
             offer,
             count: lacks,
         });
-        let can = shuyi::core::TurnRules::check(sim, &buy).is_ok();
-        Some((buy, price, can))
+        Some((buy, price))
     })
 }
 
@@ -844,6 +1169,7 @@ fn new_detail(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> Pl
         }),
         picture: Picture {
             garden,
+            season: b.season().id().to_owned(),
             ..Picture::default()
         },
         facts,
@@ -883,9 +1209,10 @@ fn free(bank: &Bank, item: ItemId) -> u64 {
     free.map(|(_, s)| s.count).sum()
 }
 
-/// The crops that can grow in `plot`, the `n`th of its kind.
+/// The crops that can grow in `plot`, the `n`th of its kind, for `step` of what
+/// it is sown with in turn.
 // check-text: not a data name, text keys and the view's words
-fn crops(b: &Build<'_>, plot: &Plot, n: usize) -> ChooseView {
+fn crops(b: &Build<'_>, plot: &Plot, (n, step): (usize, usize)) -> ChooseView {
     let (sim, text, fmt) = (b.sim, b.text, b.fmt);
     let (content, world) = (b.content(), &sim.world);
     let ctx = text.ctx();
@@ -895,17 +1222,30 @@ fn crops(b: &Build<'_>, plot: &Plot, n: usize) -> ChooseView {
         .filter(|(_, c)| c.garden == plot.garden)
         .collect();
     rows.sort_by_key(|(id, c)| (c.level, *id));
+    // What comes before the step: what grows or grew here for the first of one.
+    let all = plot.steps();
+    let before = match step.checked_sub(1) {
+        Some(before) => all.get(before).copied(),
+        None => all.last().copied().filter(|_| all.len() > 1),
+    };
+    let last = before.or(plot.grows.map(|g| g.crop)).or(plot.last);
+    let ground = Plot { last, ..*plot };
+    let limit = b.limit(plot.garden);
+    let next = last.and_then(|last| rotation::after(content, last));
+    let next = next.filter(|_| !plot.garden);
     let row = |(id, c): (CropId, &CropDef)| {
         let locked = farm::grown(content, world, id).err();
         let held = free(&world.bank, c.plant);
-        let grow = rules::mods::faster_growth(content, world, c.grow);
+        let grow = farm::grows_for(content, world, id);
         let dishes = dishes(content, c.item);
+        let soil = rotation::soil_after(content, &ground, id, limit);
+        let moved = i64::from(soil.0) - i64::from(plot.soil.0);
         CropRow {
             id: id.0,
             crop: c.id.clone(),
             icon: b.icon(id),
             name: b.name(id),
-            grows: fmt.duration_steps(grow.into()),
+            grows: fmt.duration_steps(grow.0),
             held: fmt.count(i64::try_from(held).unwrap_or(i64::MAX)),
             enough: farm::seed(content, world, plot, id).is_some(),
             dishes: if dishes == 0 {
@@ -913,13 +1253,24 @@ fn crops(b: &Build<'_>, plot: &Plot, n: usize) -> ChooseView {
             } else {
                 dishes.to_string()
             },
-            turned: if farm::turned(content, plot, c) {
-                turned(content)
-            } else {
+            family: if plot.garden {
                 String::new()
+            } else {
+                b.family(id)
             },
+            seasons: Season::ALL.map(|s| c.seasons.contains(&s)),
+            in_season: farm::in_season(content, world, id),
+            soil: (!plot.garden).then(|| {
+                // A hundredth of a point at least.
+                if moved.unsigned_abs() < 100 {
+                    return ("0".to_owned(), None);
+                }
+                let by = fmt.ql(u32::try_from(moved.unsigned_abs()).unwrap_or(0));
+                let sign = if moved > 0 { '+' } else { '-' };
+                (format!("{sign}{by}"), Some(moved > 0))
+            }),
             locked: locked.map(|why| refusal_text(sim, &why, text)),
-            picked: plot.plan == Some(id),
+            picked: all.get(step) == Some(&id),
         }
     };
     let plot_name = b.number(plot.garden, n, true);
@@ -928,12 +1279,39 @@ fn crops(b: &Build<'_>, plot: &Plot, n: usize) -> ChooseView {
     } else {
         "farm.sow_in"
     };
+    let wheel = content.tuning.farm.wheel.iter().enumerate();
+    let wheel = wheel.filter(|_| !plot.garden);
+    let wheel = wheel.map(|(at, f)| (text.get(&format!("family.{}", f.id)), next == Some(at)));
+    let wheel: Vec<(String, bool)> = wheel.collect();
+    let best = wheel.iter().find(|(_, next)| *next).map(|(name, _)| name);
+    let tip = match best {
+        _ if plot.garden => String::new(),
+        Some(name) => {
+            let words = [("family", &name as _), ("n", &b.turned() as _)];
+            ctx.text_with("farm.best_next", &words)
+        }
+        None => ctx.text_with("farm.best_order", &[("n", &b.turned())]),
+    };
     ChooseView {
         title: ctx.text_with(key, &[("plot", &plot_name)]),
+        wheel,
+        tip,
+        season: Season::ALL
+            .iter()
+            .position(|s| *s == b.season())
+            .and_then(|at| u8::try_from(at).ok())
+            .unwrap_or(0),
+        step: u8::try_from(step).unwrap_or(0),
         heads: [
             text.get("farm.head_grows"),
             text.get("farm.head_held"),
             text.get("farm.head_dishes"),
+            text.get("farm.head_seasons"),
+            if plot.garden {
+                String::new()
+            } else {
+                text.get("farm.head_soil")
+            },
         ],
         rows: rows.into_iter().map(row).collect(),
     }
@@ -1106,10 +1484,12 @@ pub fn input(view: &PlotsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
     {
         let picked = view.tiles.iter().find(|t| t.picked);
         intents.extend(picked.map(|tile| {
-            let crop = Some(CropId(row.id));
-            Intent::Run(Command::Farm(FarmCmd::Plan {
-                plot: tile.plot,
-                crop,
+            let (plot, crop) = (tile.plot, Some(CropId(row.id)));
+            let step = choose.step;
+            Intent::Run(Command::Farm(if view.garden {
+                FarmCmd::Plan { plot, crop }
+            } else {
+                FarmCmd::Step { plot, step, crop }
             }))
         }));
         close(ui);
@@ -1121,17 +1501,25 @@ pub fn input(view: &PlotsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
         if ui.farm.choosing {
             close(ui);
         } else {
-            ui.farm.choosing = true;
-            ui.scrolls.remove(&ui.page);
+            open(ui, 0);
+        }
+        return intents;
+    }
+    if view.step_at(hit.item).is_some() {
+        let step = u8::try_from(hit.item - item::STEP).unwrap_or(0);
+        if view.choose.as_ref().is_some_and(|c| c.step == step) {
+            close(ui);
+        } else {
+            open(ui, step);
         }
         return intents;
     }
     let pressed = buttons(view)
         .filter(|(_, b)| b.enabled)
         .any(|(item, _)| item == hit.item);
-    let asks = view.asks.iter().find(|(item, _)| *item == hit.item);
-    if let Some((_, command)) = asks.filter(|_| pressed) {
-        if hit.item == item::LEAVE {
+    let asks = view.asks.iter().filter(|(item, _)| *item == hit.item);
+    for (_, command) in asks.filter(|_| pressed) {
+        if [item::LEAVE, item::AUTO].contains(&hit.item) {
             close(ui);
         }
         let sure = view.sure.clone().filter(|_| hit.item == item::DIG);
@@ -1156,11 +1544,19 @@ pub fn input(view: &PlotsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
 pub fn buttons(view: &PlotsView) -> impl Iterator<Item = (u32, &ButtonView)> {
     let foot = &view.foot;
     let own = view.detail.buttons.iter();
-    own.map(|(item, b)| (*item, b)).chain([
+    let auto = view.detail.auto.iter().map(|b| (item::AUTO, b));
+    own.map(|(item, b)| (*item, b)).chain(auto).chain([
         (item::ROUND, &foot.round),
         (item::WORK, &foot.work),
         (item::COMPOST, &foot.compost),
     ])
+}
+
+/// Shows the list of crops, for `step` of the rotation.
+fn open(ui: &mut UiState, step: u8) {
+    ui.farm.choosing = true;
+    ui.farm.step = step;
+    ui.scrolls.remove(&ui.page);
 }
 
 /// Whether crop `row` of the list still waits for a level, and which.
@@ -1201,6 +1597,10 @@ pub const fn hint(item: u32, view: &PlotsView) -> Option<&'static str> {
         item::CLEAR => "hint.farm_clear",
         item::LEAVE => "hint.farm_leave",
         item::COMPOST => "hint.farm_compost",
+        item::AUTO if matches!(view.detail.auto, Some(ButtonView { enabled: false, .. })) => {
+            "hint.farm_auto_on"
+        }
+        item::AUTO => "hint.farm_auto",
         _ => return None,
     })
 }

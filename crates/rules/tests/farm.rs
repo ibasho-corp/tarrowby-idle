@@ -25,7 +25,7 @@ fn sim() -> Sim {
 
 /// A farmer who never misses, with good tools, skilled enough for all.
 fn skilled() -> Sim {
-    let mut sim = sim();
+    let mut sim = bare(sim());
     set_skill(&mut sim, "farming", 80);
     for tool in ["rake", "scythe"] {
         give(&mut sim, tool, 1, 90);
@@ -141,7 +141,8 @@ fn a_new_farm_is_only_written_down_once_it_is_worked() {
     assert!(plots.iter().all(|p| p.soil == Ql(100_000)));
     assert_eq!(sim.world.farm.plots, []);
     pass(&mut sim, HOUR);
-    assert_eq!(sim.world.farm, rules::farm::Farm::default());
+    assert_eq!(sim.world.farm.plots, [], "only the date moves");
+    assert_eq!(sim.world.farm.year.date, sim.world.now);
     // With nothing due a round is refused; work on the soil isn't.
     let round = start(&sim, "work_fields", Until::Due);
     assert_eq!(
@@ -274,6 +275,16 @@ fn a_miss_only_takes_its_time() {
     assert!(missed > 0, "nothing was missed: this proves nothing");
 }
 
+/// No plan for any plot, so that a test sows what it says.
+fn bare(mut sim: Sim) -> Sim {
+    sim.world.farm.plots = plots(&sim);
+    for plot in &mut sim.world.farm.plots {
+        (plot.row, plot.plan, plot.turn) = ([None; farm::STEPS], None, 0);
+        plot.auto = false;
+    }
+    sim
+}
+
 /// A field with `soil` and a ripe crop looked after `cared` times.
 fn ripe(sim: &Sim, id: &str, soil: u32, cared: u8) -> Plot {
     Plot {
@@ -283,6 +294,7 @@ fn ripe(sim: &Sim, id: &str, soil: u32, cared: u8) -> Plot {
             crop: crop(sim, id),
             sown: Steps(0),
             ripe: Steps(1),
+            off: false,
             cared,
             ql: Ql(500_000),
             picked: 0,
@@ -309,12 +321,13 @@ fn what_a_harvest_gives() {
         let plot = ripe(&sim, "oats", soil, cared);
         assert_eq!(of(&plot, cared).count, count, "soil {soil}, care {cared}");
     }
-    // After another family 15 points more; after its own, none.
+    // After the family before it on the wheel 15 points more; after its own or
+    // any other, none.
     let after = |last| Plot {
         last: Some(crop(&sim, last)),
         ..ripe(&sim, "oats", 0, 0)
     };
-    assert_eq!(of(&after("bean"), 0).count, (46, 69));
+    assert_eq!(of(&after("bean"), 0).count, (40, 60));
     assert_eq!(of(&after("rye"), 0).count, (40, 60));
     // Soil and seed meet half way, and each care adds two.
     let plot = ripe(&sim, "oats", 30, 0);
@@ -392,10 +405,10 @@ fn another_plan_gives_the_kept_seed_back() {
     // No room to sow again in the same breath: only the harvest.
     let fields = start(&sim, "work_fields", Until::Due);
     run(&mut sim, &fields);
-    while sim.world.farm.plots[0].stock.is_none() {
+    while sim.world.farm.plots[0].stock[0].is_none() {
         pass(&mut sim, 10);
     }
-    let (_, ql) = sim.world.farm.plots[0].stock.unwrap();
+    let (_, ql) = sim.world.farm.plots[0].stock[0].unwrap();
     let before = held(&sim, "oats");
     let events = plan(&mut sim, 0, Some("bean")).unwrap();
     assert!(
@@ -404,7 +417,7 @@ fn another_plan_gives_the_kept_seed_back() {
             .any(|e| matches!(e, Event::Got { count: 4, ql: q, .. } if *q == ql))
     );
     assert_eq!(held(&sim, "oats"), before + 4);
-    assert_eq!(sim.world.farm.plots[0].stock, None);
+    assert_eq!(sim.world.farm.plots[0].stock, [None; farm::STEPS]);
 }
 
 #[test]
@@ -816,7 +829,7 @@ proptest! {
             let seed = u64::from(sim.content.crops.get(crop).seed);
             let plots = plots(sim);
             let sown = plots.iter().filter(|p| {
-                p.grows.is_some_and(|g| g.crop == crop) || p.stock.is_some_and(|s| s.0 == crop)
+                p.grows.is_some_and(|g| g.crop == crop) || p.kept(crop).is_some()
             });
             held(sim, id) + seed * sown.count() as u64
         };

@@ -248,6 +248,7 @@ impl Content {
             ..Content::default()
         };
         content.tuning = tuning(&raws.tuning, &mut cx);
+        families(&raws.crops, &content.tuning, &mut cx);
         content.pets = kinds::pet::resolve_all(&raws.pets, &content, &mut cx);
         content.renames = renames(&raws.renames, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
@@ -355,6 +356,18 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
         }
     }
     tuning
+}
+
+/// Whether every field crop's family is on the wheel of rotation.
+fn families(rows: &[Row<kinds::crop::RawCrop>], tuning: &Tuning, cx: &mut Cx) {
+    let wheel = &tuning.farm.wheel;
+    for row in rows.iter().filter(|r| !r.raw.garden) {
+        let family = &row.raw.family;
+        if !wheel.is_empty() && !family.is_empty() && wheel.iter().all(|f| f.id != *family) {
+            let message = format!("crop `{}`: no family `{family}` on the wheel", row.raw.id);
+            cx.error(&row.at, Some(family), message);
+        }
+    }
 }
 
 /// The items cut: each by an id no item has, with a name to tell of it by.

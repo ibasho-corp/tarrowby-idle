@@ -18,6 +18,7 @@ use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::draughts::DraughtEvent;
 use crate::event::{Event, Sink, StopReason};
+use crate::farm::{self, FarmEvent, Season};
 use crate::hunt;
 use crate::ids::{
     ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
@@ -176,6 +177,9 @@ pub struct AwayReport {
     /// What became of camps, and the great beasts that turned up.
     #[serde(default, skip_serializing_if = "crate::state::is_default")]
     pub hunt: hunt::Told,
+    /// The season that began, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<Season>,
 }
 
 /// Something found rare or better while away.
@@ -267,6 +271,11 @@ impl Sink for AwayReport {
             Event::Ranch(RanchEvent::Born { animal } | RanchEvent::Joined { animal }) => {
                 self.animals.push(animal);
             }
+            Event::Farm(event) => {
+                if let FarmEvent::Season { season } = event {
+                    self.season = Some(season);
+                }
+            }
             Event::Camp(event) => self.hunt.camps.note(&event),
             Event::Beast(event) => self.hunt.beasts.note(&event),
             // Skills and characteristics are read from the world after each
@@ -281,7 +290,6 @@ impl Sink for AwayReport {
             | Event::Sold { .. }
             | Event::Bought { .. }
             | Event::Combat(_)
-            | Event::Farm(_)
             | Event::Ranch(_)
             | Event::Track(_)
             // What it used is counted with the rest.
@@ -438,12 +446,12 @@ impl AwayReport {
             at,
             roads,
             hunt,
+            season,
         } = next;
         let first = self.credited.0.saturating_add(self.beyond_cap.0);
         let later = |at: Steps| Steps(first.saturating_add(at.0));
         self.began(activity_at_start, fighting_at_start, foe_at_start);
-        self.learned = learned.or(self.learned);
-        self.settled = settled.or(self.settled);
+        self.latest(learned, settled, season);
         let over = self.meal_over.filter(|_| eaten.is_empty());
         self.meal_over = meal_over.map(later).or(over);
         // Something went on after it.
@@ -469,8 +477,8 @@ impl AwayReport {
         moved_on(&mut self.upgraded, upgraded);
         let unused = |item: &ItemId| used.keys().all(|key| key.item != *item);
         self.ran_out.retain(|item, _| unused(item));
-        let ran_out = ran_out.into_iter().map(|(item, at)| (item, later(at)));
-        self.ran_out.extend(ran_out);
+        self.ran_out
+            .extend(ran_out.into_iter().map(|(item, at)| (item, later(at))));
         self.cant_restore.extend(cant_restore);
         summed(&mut self.got, got);
         summed(&mut self.veins, veins);
@@ -495,6 +503,18 @@ impl AwayReport {
             self.name(find);
         }
         self.at = at;
+    }
+
+    /// The dish learned, the easier foe and the season, as last told.
+    fn latest(
+        &mut self,
+        learned: Option<ActionId>,
+        settled: Option<(CreatureId, CreatureId)>,
+        season: Option<Season>,
+    ) {
+        self.learned = learned.or(self.learned);
+        self.settled = settled.or(self.settled);
+        self.season = season.or(self.season);
     }
 
     /// What ran when the run after this one opened, for one that opened with
@@ -660,6 +680,7 @@ pub(crate) fn catch_up(sim: &mut Sim, steps: u32, sink: &mut dyn Sink) -> Result
         }
         // The time past the cap comes last: the run doesn't use it up.
         run.report.rested_gained = buffs::earn(sim, run.beyond_cap);
+        farm::skip(sim, run.beyond_cap, &mut run.report);
         sink.push(Event::AwayOver(Box::new(run.report)));
     } else {
         sim.world.away = Some(run);
@@ -799,6 +820,7 @@ mod tests {
                     came: vec![CreatureId(2)],
                 },
             },
+            season: Some(Season::Winter),
         };
         let mut joined = AwayReport::default();
         joined.join(full.clone());

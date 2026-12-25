@@ -1161,7 +1161,8 @@ fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)
     let (words, icon) = hunt::news(event, sim, text)
         .or_else(|| camps::news(event, sim, text))
         .or_else(|| draughts::news(event, sim, text))
-        .or_else(|| ranch::news(event, sim, text))?;
+        .or_else(|| ranch::news(event, sim, text))
+        .or_else(|| plots::news(event, sim, text))?;
     let came = match event {
         Event::Beast(BeastEvent::Came { area, .. }) => hunt::page(&sim.content).zip(Some(*area)),
         _ => None,

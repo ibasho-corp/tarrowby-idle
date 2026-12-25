@@ -125,6 +125,7 @@
     ),
     header: (
         page: "woodland",
+        scene: "woodland",
         title: "Woodland",
         icon: (
             id: "page_woodland",

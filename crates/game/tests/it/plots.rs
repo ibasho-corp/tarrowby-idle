@@ -3,19 +3,21 @@
 //! brought in; and what the farm's content owes the rest of the game. On the
 //! public files alone, which grow nothing, there is nothing to test.
 
+use std::sync::Arc;
+
 use game::pages;
 use game::pages::plots::{PlotsView, Stand, item};
-use game::shell::{Shell, off};
+use game::shell::{Shell, cheats, off};
 use game::skin::widget;
-use game::view::PageView;
+use game::view::{HoverRef, PageView};
 use rules::content::Content;
-use rules::content::kinds::action::Input;
+use rules::content::kinds::action::{Input, Req};
 use rules::content::kinds::shop::Give;
-use rules::farm;
+use rules::farm::{self, Season, rotation};
 use rules::shop::total_price;
 use rules::state::Until;
 use rules::units::{Pts, Ql};
-use rules::{Command, Sim, VecSink};
+use rules::{Command, CropId, Sim, VecSink};
 use shuyi::prelude::Rect;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::Hit;
@@ -89,15 +91,19 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     open(&mut h, "farming", 0);
     let fresh = farm_of(&h);
     assert_eq!(fresh.tiles.len(), 5, "four fields, and one more to make");
-    assert!(!fresh.foot.round.enabled, "nothing is planned");
+    assert!(!fresh.foot.round.enabled, "there is no seed");
     let (x, y) = hit_px(&h, widget::BUTTON, item::ROUND).unwrap();
     h.point(x, y);
     h.steps(2);
-    let hint = "Choose a crop for each plot, then do the rounds.";
-    assert_eq!(shell(&h).view().hint, hint);
-    // The list opens in place of the tiles; a crop still locked does nothing.
+    assert_eq!(shell(&h).view().hint, "A plot waits for seed.");
+    // New fields come planned; this one is to grow onions alone.
     click_hit(&mut h, widget::SLOT, 1);
-    click_hit(&mut h, widget::BUTTON, item::CHANGE);
+    for _ in 0..3 {
+        click_hit(&mut h, widget::BUTTON, item::STEP);
+        click_hit(&mut h, widget::BUTTON, item::LEAVE);
+    }
+    // The list opens in place of the tiles; a crop still locked does nothing.
+    click_hit(&mut h, widget::BUTTON, item::STEP);
     let list = farm_of(&h).choose.unwrap();
     let onion = list.rows.iter().position(|r| r.crop == "onion").unwrap();
     let locked = list.rows.iter().position(|r| r.locked.is_some()).unwrap();
@@ -105,7 +111,7 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     let (x, y) = hit_px(&h, widget::RECIPE, locked).unwrap();
     h.point(x, y);
     h.steps(2);
-    assert_eq!(shell(&h).view().hint, "Needs Farming 5");
+    assert_eq!(shell(&h).view().hint, "Needs Farming 4");
     let on = Hit::new(Rect::new(0, 0, 1, 1), widget::RECIPE, locked);
     assert!(off::is(shell(&h).view(), on));
     click_hit(&mut h, widget::RECIPE, locked);
@@ -165,13 +171,15 @@ fn digging_up_asks_first_and_a_bed_keeps_its_plant() {
     assert_eq!(sim(&mut h).world.farm.nursery.len(), 1);
     open(&mut h, "farming", 0);
     click_hit(&mut h, widget::TAB, 0);
-    click_hit(&mut h, widget::BUTTON, item::CHANGE);
-    click_hit(&mut h, widget::RECIPE, 0);
     click_hit(&mut h, widget::BUTTON, item::BUY);
     click_hit(&mut h, widget::BUTTON, item::ROUND);
     pass(&mut h, 120);
     click_hit(&mut h, widget::BUTTON, item::DIG);
-    assert!(shell(&h).view().modal.is_some(), "what grew would be lost");
+    let asked = format!("{:?}", shell(&h).view().modal);
+    assert!(asked.contains("The field keeps its plan"), "{asked}");
+    click_hit(&mut h, widget::MODAL, 0);
+    let field = sim(&mut h).world.farm.plots[0];
+    assert!(field.grows.is_none() && field.auto && field.rotates());
 }
 
 fn content() -> Option<Sim> {
@@ -190,6 +198,8 @@ fn whatever_is_grown_is_used_and_the_kitchens_plants_are_grown() {
             Input::Item { item, .. } => *item == crop.item,
             Input::Tag { tag, .. } => content.items.get(crop.item).tags.contains(tag),
         });
+        let feeds = &content.tuning.ranch.feeds;
+        let used = used || feeds.iter().any(|(item, _)| *item == crop.item);
         assert!(used, "nothing takes {}", crop.id);
     }
     // Those the most dishes take, and those only a trader had.
@@ -214,6 +224,360 @@ fn whatever_is_grown_is_used_and_the_kitchens_plants_are_grown() {
         let grown = content.crops.iter().any(|(_, c)| c.item == item);
         assert!(grown, "{id} grows nowhere");
     }
+}
+
+/// The world of `sim` at Farming `level` in the `n`th season.
+fn at(sim: &Sim, level: u32, n: u32) -> Sim {
+    let mut sim = sim.clone();
+    let farming = farm::skill_of(&sim.content, false).unwrap_or_default();
+    sim.world.skills[usize::from(farming.0)] = Pts::points(level);
+    // The farm is open.
+    let foraging = sim.content.skills.find("foraging");
+    let foraging = foraging.map_or_default(|(id, _)| id);
+    sim.world.skills[usize::from(foraging.0)] = Pts::points(6);
+    for _ in 0..n {
+        let steps = farm::seasons::season_left(&sim.content, &sim.world);
+        let steps = u32::try_from(steps.0).unwrap_or(0);
+        let on = Command::Advance { steps };
+        assert_eq!(sim.apply_to(&on, &mut VecSink::default()), Ok(()));
+    }
+    sim
+}
+
+#[test]
+fn every_season_has_crops_for_every_farmer() {
+    let Some(sim) = content() else { return };
+    let content = Arc::clone(&sim.content);
+    let level = |crop: CropId| u32::from(content.crops.get(crop).level.whole());
+    // Every crop has seasons to look forward to, and some without.
+    for (_, crop) in content.crops.iter() {
+        let n = crop.seasons.len();
+        assert!((1..=3).contains(&n), "{}: {n} seasons", crop.id);
+    }
+    for n in 0..4 {
+        for farmer in 1..=100 {
+            let sim = at(&sim, farmer, 0);
+            let season = Season::ALL[n];
+            let open = content.crops.iter().filter(|(id, c)| {
+                c.seasons.contains(&season) && farm::grown(&content, &sim.world, *id).is_ok()
+            });
+            let (beds, fields): (Vec<CropId>, Vec<CropId>) = open
+                .map(|(id, _)| id)
+                .partition(|&id| content.crops.get(id).garden);
+            let best = |of: &[CropId]| of.iter().map(|&c| level(c)).max().unwrap_or(0);
+            let says = format!("{season:?} at {farmer}");
+            assert!(fields.len() >= 2 && !beds.is_empty(), "{says}: too few");
+            assert!(best(&fields) + 30 > farmer, "{says}: only old field crops");
+            assert!(best(&beds) + 40 > farmer, "{says}: only old garden crops");
+            // From 17 on the whole wheel is there to follow.
+            let mut families: Vec<_> = fields
+                .iter()
+                .filter_map(|&c| rotation::place(&content, c))
+                .collect();
+            families.sort_unstable();
+            families.dedup();
+            assert!(
+                families.len() >= if farmer < 17 { 2 } else { 4 },
+                "{says}: {families:?}"
+            );
+        }
+    }
+}
+
+/// A round, and `hours` until the next look.
+fn look_in(sim: &mut Sim, hours: u32) {
+    if let Some(action) = farm::round(sim) {
+        let start = Command::Start {
+            action,
+            target: None,
+            until: Until::Due,
+        };
+        let done = sim.apply_to(&start, &mut VecSink::default());
+        assert_eq!(done, Ok(()));
+    }
+    let on = Command::Advance {
+        steps: hours * 3_600 * 60,
+    };
+    assert_eq!(sim.apply_to(&on, &mut VecSink::default()), Ok(()));
+}
+
+#[test]
+fn a_new_farm_grows_whatever_seed_there_is_in_every_season() {
+    let Some(sim) = content() else { return };
+    let content = Arc::clone(&sim.content);
+    for n in 0..4 {
+        let new = at(&sim, 1, n);
+        let open = content.crops.iter();
+        let open =
+            open.filter(|(id, c)| !c.garden && farm::grown(&content, &new.world, *id).is_ok());
+        for (_, crop) in open {
+            let mut sim = new.clone();
+            sim.world.bank = bare_bank(&sim);
+            sim.world
+                .grant(&content, crop.plant, 200, Ql(20 * Ql::SCALE));
+            look_in(&mut sim, 1);
+            let fields = sim.world.farm.plots.iter().filter(|p| !p.garden);
+            let empty = fields.filter(|p| p.grows.is_none()).count();
+            let season = Season::ALL[n as usize];
+            assert_eq!(empty, 0, "only {} in {season:?}", crop.id);
+        }
+    }
+}
+
+/// The bank of `sim` without a crop in it.
+fn bare_bank(sim: &Sim) -> rules::state::Bank {
+    let mut bank = sim.world.bank.clone();
+    for (_, crop) in sim.content.crops.iter() {
+        let keys: Vec<_> = bank.stacks_of(crop.plant).map(|(key, _)| key).collect();
+        for key in keys {
+            bank.take(key, u64::MAX);
+        }
+    }
+    bank
+}
+
+/// The Farming a week of eight looks a day brings with `crop` in every field.
+fn week_of(sim: &Sim, level: u32, crop: CropId) -> u32 {
+    let mut sim = at(sim, level, 0);
+    let content = Arc::clone(&sim.content);
+    let farming = farm::skill_of(&content, false).unwrap_or_default();
+    let plant = content.crops.get(crop).plant;
+    sim.world.grant(&content, plant, 200, Ql(20 * Ql::SCALE));
+    let all = Command::Farm(farm::FarmCmd::PlanAll { crop });
+    assert_eq!(sim.apply_to(&all, &mut VecSink::default()), Ok(()));
+    for _ in 0..7 {
+        for hours in [2, 2, 2, 2, 2, 2, 2, 10] {
+            look_in(&mut sim, hours);
+        }
+    }
+    sim.world.skills[usize::from(farming.0)].0 - Pts::points(level).0
+}
+
+#[test]
+fn looking_in_often_pays_no_more_with_an_old_crop() {
+    let Some(sim) = content() else { return };
+    let content = Arc::clone(&sim.content);
+    for level in [20, 40, 60, 80] {
+        let gains = content.crops.iter().filter(|(_, c)| !c.garden);
+        let gains = gains.filter(|(_, c)| c.level <= Pts::points(level));
+        let gains: Vec<(bool, u32, &str)> = gains
+            .map(|(id, c)| {
+                let old = c.level.0 + Pts::points(15).0 < Pts::points(level).0;
+                (old, week_of(&sim, level, id), c.id.as_str())
+            })
+            .collect();
+        let best = |old| {
+            gains
+                .iter()
+                .filter(|g| g.0 == old)
+                .map(|g| (g.1, g.2))
+                .max()
+        };
+        let (old, new) = (best(true).unwrap(), best(false).unwrap());
+        assert!(
+            old.0 <= new.0 + new.0 / 20,
+            "at {level}: {old:?} against {new:?}"
+        );
+    }
+}
+
+#[test]
+fn no_dish_a_cook_knows_lacks_what_it_takes_in_any_season() {
+    let Some(sim) = content() else { return };
+    let content = Arc::clone(&sim.content);
+    let kitchen = ["hot_food", "baking", "drinks", "dairy", "cooking"];
+    for (level, least) in [(5, 1), (12, 3), (20, 6), (35, 8)] {
+        let known = content.actions.iter().map(|(_, d)| d).filter(|d| {
+            let skill = content.skills.get(d.skill).id.as_str();
+            let mut asks = d.requires.iter();
+            kitchen.contains(&skill)
+                && asks.all(|r| !matches!(r, Req::Skill(_, at) if *at > Pts::points(level)))
+        });
+        let known: Vec<_> = known.collect();
+        for (n, season) in (0u32..).zip(Season::ALL) {
+            let sim = at(&sim, level, n);
+            assert_eq!(farm::season(&content, &sim.world), season);
+            let mut fresh = Vec::new();
+            for dish in &known {
+                for input in &dish.inputs {
+                    let takes = |item| match input {
+                        Input::Item { item: i, .. } => *i == item,
+                        Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
+                    };
+                    let all = content.crops.iter().filter(|(_, c)| takes(c.item));
+                    let all: Vec<CropId> = all.map(|(id, _)| id).collect();
+                    if all.is_empty() {
+                        continue;
+                    }
+                    let grown = all.iter().copied().filter(|&c| {
+                        farm::grown(&content, &sim.world, c).is_ok()
+                            && farm::in_season(&content, &sim.world, c)
+                    });
+                    let grown: Vec<CropId> = grown.collect();
+                    // Out of season, or above the farmer, a stall sells it or
+                    // it grows wild, which knows no seasons.
+                    let mut offers = content.shops.iter().flat_map(|(_, s)| &s.offers);
+                    let sold = offers.any(|o| {
+                        matches!(o.give, Give::Item { item, .. } if takes(item))
+                            && sim.first_unmet(&o.requires).is_none()
+                    });
+                    let mut finds = content.loot.iter().flat_map(|(_, t)| &t.entries);
+                    let sold = sold || finds.any(|find| takes(find.item));
+                    assert!(
+                        sold || !grown.is_empty(),
+                        "{} at {level} in {season:?}: no source",
+                        dish.id
+                    );
+                    fresh.extend(grown);
+                }
+            }
+            fresh.sort_unstable();
+            fresh.dedup();
+            assert!(
+                fresh.len() >= least,
+                "{season:?} at {level}: only {} in season",
+                fresh.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_page_shows_the_season_and_a_click_plans_a_field_for_it() {
+    let Some(mut h) = world() else { return };
+    set(&mut h, "farming", 20);
+    open(&mut h, "farming", 0);
+    let view = farm_of(&h);
+    assert_eq!(
+        (view.season.id.as_str(), view.season.left.contains('7')),
+        ("spring", true)
+    );
+    let steps = |v: &PlotsView| {
+        v.detail
+            .steps
+            .iter()
+            .filter(|s| !s.icon.id.is_empty())
+            .count()
+    };
+    assert_eq!(steps(&view), 4, "a new field comes planned");
+    assert!(!has(&view, item::AUTO), "and stays so by itself");
+    // One click buys the seed of all four.
+    click_hit(&mut h, widget::BUTTON, item::BUY);
+    assert!(!has(&farm_of(&h), item::BUY));
+    let planned = |h: &mut H| {
+        let plots = &sim(h).world.farm.plots;
+        plots
+            .iter()
+            .filter(|p| !p.garden)
+            .map(|p| p.auto)
+            .collect::<Vec<_>>()
+    };
+    // One crop changed by hand, the field is the player's own.
+    click_hit(&mut h, widget::BUTTON, item::STEP);
+    let list = farm_of(&h).choose.unwrap();
+    let flax = list.rows.iter().position(|r| r.crop == "flax").unwrap();
+    click_hit(&mut h, widget::RECIPE, u32::try_from(flax).unwrap());
+    assert_eq!(planned(&mut h), [false, true, true, true]);
+    // Two seasons on its crops are out of season, which is marked; the others
+    // went with the year.
+    let later = at(sim(&mut h), 20, 2);
+    *sim(&mut h) = later;
+    h.steps(2);
+    let view = farm_of(&h);
+    assert_eq!(view.season.id, "fall");
+    assert!(view.detail.steps[0].off && has(&view, item::BUY));
+    click_hit(&mut h, widget::SLOT, 1);
+    let view = farm_of(&h);
+    assert!(view.detail.steps.iter().all(|s| !s.off));
+    click_hit(&mut h, widget::SLOT, 0);
+    click_hit(&mut h, widget::BUTTON, item::AUTO);
+    let view = farm_of(&h);
+    assert!(view.detail.steps.iter().all(|s| !s.off));
+    // The list tells what is out of season, and what it does to the soil.
+    click_hit(&mut h, widget::BUTTON, item::STEP + 1);
+    let list = farm_of(&h).choose.unwrap();
+    assert_eq!(
+        (list.step, list.wheel.iter().filter(|w| w.1).count()),
+        (1, 1)
+    );
+    // And what good order gives.
+    let best = list.wheel.iter().find(|w| w.1).unwrap();
+    assert_eq!(list.tip, format!("{} next: 25% more", best.0));
+    let oat = list.rows.iter().find(|r| r.crop == "oat").unwrap();
+    let cabbage = list.rows.iter().find(|r| r.crop == "cabbage").unwrap();
+    assert!(!oat.in_season && cabbage.in_season);
+    let at = list.rows.iter().position(|r| r.crop == "oat").unwrap();
+    click_hit(&mut h, widget::RECIPE, u32::try_from(at).unwrap());
+    let view = farm_of(&h);
+    assert!(view.choose.is_none() && view.detail.steps[1].off);
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut over = shell(&h).view().clone();
+    over.hover = Some(HoverRef {
+        widget: widget::BUTTON.0,
+        item: item::STEP + 1,
+    });
+    let hint = game::shell::hint::of(&over, &game::text::Text::of(&ctx));
+    assert!(hint.starts_with("Oats, out of season"), "{hint}");
+    // What follows its family is said to give more, in the ground or planned.
+    let (bean, _) = sim(&mut h).content.crops.find("clover").unwrap();
+    let (leaf, _) = sim(&mut h).content.crops.find("cabbage").unwrap();
+    let world = &mut sim(&mut h).world;
+    let held = world.farm.plots[1];
+    let grows = farm::Growing {
+        crop: leaf,
+        sown: world.now,
+        ripe: world.now,
+        off: false,
+        cared: 0,
+        ql: Ql(200_000),
+        picked: 0,
+        told: true,
+    };
+    (world.farm.plots[1].grows, world.farm.plots[1].last) = (Some(grows), Some(bean));
+    h.steps(2);
+    click_hit(&mut h, widget::SLOT, 1);
+    let facts = farm_of(&h).detail.facts;
+    assert!(
+        facts.iter().any(|f| f.label == "Harvest, 25% more"),
+        "{facts:?}"
+    );
+    sim(&mut h).world.farm.plots[1] = held;
+    click_hit(&mut h, widget::SLOT, 0);
+    // It is given to every field.
+    click_hit(&mut h, widget::BUTTON, item::ALL);
+    let plots = &sim(&mut h).world.farm.plots;
+    let first = plots[0].steps();
+    assert!(plots.iter().all(|p| p.garden || p.steps() == first));
+}
+
+#[test]
+fn a_season_that_turns_is_told_of_once_the_farm_is_there() {
+    let Some(mut h) = world() else { return };
+    let turns = rules::Event::Farm(farm::FarmEvent::Season {
+        season: Season::Winter,
+    });
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let told = |sim: &Sim| pages::plots::news(&turns, sim, &game::text::Text::of(&ctx));
+    let now = sim(&mut h).clone();
+    assert!(told(&now).is_some_and(|(_, icon)| icon == "season.winter"));
+    set(&mut h, "foraging", 1);
+    let now = sim(&mut h).clone();
+    assert_eq!(told(&now), None);
+}
+
+#[test]
+fn a_season_that_turned_while_away_is_in_the_report() {
+    let Some(mut h) = world() else { return };
+    // Three days away from the sixth on: twelve hours count, the date does all.
+    pass(&mut h, 5 * 86_400);
+    h.show_debug(cheats::AWAY_3D);
+    h.steps(120);
+    let view = shell(&h).view();
+    let Some(modal) = &view.modal else {
+        panic!("no report");
+    };
+    let body = format!("{modal:?}");
+    assert!(body.contains("Summer has begun"), "{body}");
 }
 
 #[test]

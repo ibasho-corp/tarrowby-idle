@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use crate::content::cx::{Cx, Origin};
+use crate::farm::Season;
 use crate::ids::{ItemId, ToolKind};
 use crate::units::{Dec, Pts, Steps};
 
@@ -29,9 +30,12 @@ pub struct RawCrop {
     pub seed: u32,
     /// The fewest and most a harvest gives, before care and soil.
     pub gives: (u32, u32),
-    /// What it is a kind of: another kind in the same field gives more.
+    /// Its family on the wheel of rotation (the tuning's); a field's only.
     #[serde(default)]
     pub family: String,
+    /// The seasons it grows well in (all, if not written).
+    #[serde(default)]
+    pub seasons: Vec<Season>,
     /// Whether it is planted in a garden bed, and stays.
     #[serde(default)]
     pub garden: bool,
@@ -64,8 +68,10 @@ pub struct CropDef {
     pub seed: u32,
     /// The fewest and most a harvest gives, before care and soil.
     pub gives: (u32, u32),
-    /// What it is a kind of.
+    /// Its family on the wheel of rotation.
     pub family: String,
+    /// The seasons it grows well in.
+    pub seasons: Vec<Season>,
     /// Whether it is planted in a garden bed, and stays.
     pub garden: bool,
     /// The tool that harvests it.
@@ -103,6 +109,11 @@ pub fn resolve(raw: &RawCrop, at: &Origin, cx: &mut Cx) -> CropDef {
         seed: raw.seed.max(1),
         gives: cx.range(at, "gives", raw.gives),
         family: raw.family.clone(),
+        seasons: if raw.seasons.is_empty() {
+            Season::ALL.to_vec()
+        } else {
+            raw.seasons.clone()
+        },
         garden: raw.garden,
         tool: cx.opt(at, raw.tool.as_ref(), Cx::tool_kind),
         item,

@@ -48,7 +48,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | 0212, 0215 + to file (00xx) | Food only adds, the four food values (0212) and finding recipes (0215) **decided**; the numbers proposed |
 | The smiths' trades: metals, weapons, armour in slots, jewelry, locks and strongboxes | [`smithing.md`](smithing.md) | 0320 to 0324 | Proposed, Nick to confirm |
 | Wood: twelve woods, the grove, furniture, projects and boats, bows and hunting | [`wood.md`](wood.md) | 0325, 0326, 0328, 0329 | Built with the agent's defaults 2026-12-23; Nick to confirm |
-| Farming: fields, the garden, seed, soil, the rounds | [`farming.md`](farming.md) | 0350, 0351 | Built with the agent's defaults 2026-12-23; Nick to confirm |
+| Farming: fields, the garden, seed, soil, seasons, crop rotation, the rounds | [`farming.md`](farming.md) | 0350, 0351, 0352 | Built with the agent's defaults 2026-12-23; seasons and rotation asked for by Nick 2026-12-24; Nick to confirm |
 | The ranch: pens, breeding, the rounds, taming, a beast beside you | [`ranch.md`](ranch.md) | 0355, 0356 | Built with the agent's defaults 2026-12-23; Nick to confirm |
 | Pets: one animal a skill, when it comes, what it gives, the Collection page | [`pets.md`](pets.md) | 0235, 0416 | The pace **decided** 2026-12-22 (0235); the rest proposed |
 | Spirit: four deities, faith, favor, priesthood, enchants, meditation paths | [`spirit.md`](spirit.md) | 0004 (D03) + to file | Proposed, Nick to confirm |

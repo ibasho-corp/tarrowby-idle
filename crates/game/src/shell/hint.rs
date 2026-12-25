@@ -226,6 +226,9 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             if let Some(why) = why.filter(|_| button) {
                 return Some(why);
             }
+            if let Some(step) = page.step_at(over.item).filter(|_| button) {
+                return Some(step.hint(text));
+            }
             let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
             key.map(|key| text.get(key))
         }

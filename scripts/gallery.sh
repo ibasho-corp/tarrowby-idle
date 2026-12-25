@@ -60,14 +60,22 @@ mining|click_sidebar_mining|0.2
 farming-fresh|cheat_skill_50,click_sidebar_farming|0.2
 farming|cheat_farm,click_sidebar_farming__slot_1|0.2
 farming-ripe|cheat_farm,click_sidebar_farming__slot_0|0.2
-farming-choosing|cheat_farm,click_sidebar_farming__slot_4__button_2|0.2
+farming-choosing|cheat_farm,click_sidebar_farming__slot_4__button_20|0.2
+farming-rotation|cheat_farm,click_sidebar_farming__slot_5|0.2
+farming-rotation-choosing|cheat_farm,click_sidebar_farming__slot_5__button_22|0.2
+farming-planned|cheat_farm,click_sidebar_farming__slot_1__button_9__button_3|0.2
+farming-summer|cheat_summer,cheat_farm,click_sidebar_farming__slot_5|0.2
+farming-fall|cheat_fall,cheat_farm,click_sidebar_farming__slot_5|0.2
+farming-fall-choosing|cheat_fall,cheat_farm,click_sidebar_farming__slot_3__button_20|0.2
+farming-winter|cheat_winter,cheat_farm,click_sidebar_farming__slot_3|0.2
+farming-winter-garden|cheat_winter,cheat_farm,click_sidebar_farming__tab_1__slot_1|0.2
 farming-running|cheat_farm,click_card_0__sidebar_farming__slot_0__button_0|3
 farming-soil|cheat_farm,click_sidebar_farming__button_8__button_1|30 30 30 30 30
 farming-new|cheat_farm,click_sidebar_farming__slot_6|0.2
 farming-garden|cheat_farm,click_sidebar_farming__tab_1__slot_1|0.2
 farming-garden-choosing|cheat_skill_50,click_sidebar_farming__tab_1__button_2|0.2
 farming-away|cheat_farm,click_card_0,cheat_away_1h|0.8
-farming-seed|cheat_skill_50,click_sidebar_farming__button_2__recipe_7|0.2
+farming-seed|cheat_skill_50,click_sidebar_farming__slot_1|0.2
 farming-shop|cheat_farm,click_sidebar_shop__tab_2|0.2
 mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
