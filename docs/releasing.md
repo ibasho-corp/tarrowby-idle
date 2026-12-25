@@ -25,6 +25,7 @@ stays green. If it can't read the page, it pushes nothing and fails.
 - butler sees only what butler pushed. The first build was uploaded by hand on
   the site, so the workflow's `FIRST_VERSION` names the lowest version it
   pushes: above the one uploaded by hand. After another upload by hand, raise it.
+  A merge to `main` below it says so and builds nothing.
 - The automatic push starts with the first version that fills the page's frame,
   0.5.1 or later: don't raise `main` to it without that change.
 - The version is `Cargo.toml`'s. When a version comes to `main` in several

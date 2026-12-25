@@ -15,11 +15,15 @@ name: Playtest page
 # holds a newer version: the page can get a build made on the owner's machine
 # before main has caught up, and a newer save must never meet an older build.
 #
+# The job `version` comes first: a version below FIRST_VERSION is never pushed,
+# so it isn't built either (ticket 0636).
+#
 # Pushes in a row cancel the build before them, so only the last uploads.
 # No rust-cache: what it builds goes out (zizmor's cache-poisoning finding).
 #
-# A pull request that changes these files builds and checks both, and
-# publishes nothing.
+# A pull request that changes these files builds and checks both, whatever the
+# version, and publishes nothing. Its builds never get as far as butler, so the
+# job `butler` installs it on both runners, with no key.
 
 on:
   push:
@@ -51,13 +55,54 @@ env:
   FIRST_VERSION: "0.5.1"
 
 jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Can this version go out?
+        id: version
+        if: github.event_name != 'pull_request'
+        run: node scripts/playtest-push.mjs source . --at-least "$FIRST_VERSION"
+
+  butler:
+    name: butler (${{ matrix.os }})
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: butler
+        uses: ./.github/actions/butler
+      # As playtest-push.mjs runs it: from Node, by the path the action gives.
+      - name: Print butler's version
+        shell: bash
+        env:
+          BUTLER: ${{ steps.butler.outputs.butler }}
+        run: |
+          echo "$BUTLER"
+          node -e 'require("node:child_process").execFileSync(process.env.BUTLER, ["-V"], { stdio: "inherit" })'
+
   publish:
     name: playtest (${{ matrix.target }})
+    needs: version
     # A fork's or Dependabot's pull request has no key to the private files,
     # without which there is no player's build to check.
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event_name != 'pull_request' && needs.version.outputs.build == 'true') ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]')
     strategy:
       fail-fast: false

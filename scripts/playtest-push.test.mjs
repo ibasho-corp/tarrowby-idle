@@ -1,11 +1,11 @@
 // The tests of playtest-push.mjs: `node --test scripts/playtest-push.test.mjs`.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { compareVersions, main, newestOnPage } from "./playtest-push.mjs";
+import { compareVersions, main, newestOnPage, versionOfSources } from "./playtest-push.mjs";
 
 const PAGE = { ITCH_PLAYTEST_PROJECT: "someone/a-page" };
 
@@ -95,6 +95,35 @@ test("a build older than what players had from the start is held back", (t) => {
   const args = (version) => ["web", build(t, "web", version), "--push", "--at-least", "0.5.0"];
   assert.deepEqual([run(args("0.3.1"), status([])).code, run(args("0.3.1"), status([])).pushes.length], [0, 0]);
   assert.equal(run(args("0.5.0"), status([])).pushes.length, 1);
+});
+
+test("sources too old to push aren't built", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "playtest-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const output = join(folder, "output");
+  const ask = (version) => {
+    writeFileSync(join(folder, "shuyi.ron"), "(\n    app: (\n    ),\n)\n");
+    writeFileSync(join(folder, "Cargo.toml"), `[workspace.package]\nversion = "${version}"\n`);
+    writeFileSync(output, "");
+    const { code, said } = run(["source", folder, "--at-least", "0.5.1"], "", { GITHUB_OUTPUT: output });
+    return [code, readFileSync(output, "utf8"), said];
+  };
+  assert.deepEqual(ask("0.3.1"), [0, "build=false\n", "Players have 0.5.1 already, this build is 0.3.1: not pushed."]);
+  assert.deepEqual(ask("0.5.1").slice(0, 2), [0, "build=true\n"]);
+  assert.deepEqual(ask("0.10.0").slice(0, 2), [0, "build=true\n"]);
+  assert.deepEqual(ask("soon").slice(0, 2), [1, ""]);
+  assert.equal(run(["source", folder], "").code, 2);
+});
+
+test("the sources' version is shuyi.ron's, else Cargo.toml's", () => {
+  const cargo = '[workspace]\n\n[workspace.package]\nedition = "2024"\nversion = "0.4.0"\n\n[x]\nversion = "9.0.0"\n';
+  const shuyi = (line) => `(\n    app: (\n        ${line}\n    ),\n    made: (\n        version: "1.0.0",\n    ),\n)\n`;
+  assert.equal(versionOfSources(shuyi('version: "0.6.0",'), cargo), "0.6.0");
+  assert.equal(versionOfSources(shuyi('// version: "0.1.0",'), cargo), "0.4.0");
+  assert.equal(versionOfSources(shuyi(""), "[x]\nversion = '9.0.0'\n"), null);
+  // The game's own files, so that a new layout of them is seen here.
+  const own = ["shuyi.ron", "Cargo.toml"].map((file) => readFileSync(join(import.meta.dirname, "..", file), "utf8"));
+  assert.match(versionOfSources(...own), /^\d+\.\d+\.\d+/);
 });
 
 test("a page that can't be read is not pushed to", (t) => {

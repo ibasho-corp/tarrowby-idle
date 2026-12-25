@@ -5,6 +5,7 @@
 //   node scripts/playtest-push.mjs <web|windows> <folder> [--push]
 //        [--project <user>/<project>] [--version <x.y.z>] [--commit <id>]
 //        [--at-least <x.y.z>]
+//   node scripts/playtest-push.mjs source <repository> --at-least <x.y.z>
 //
 // Without --push it is a dry run: it checks the build, reads the page if it
 // can, and says what a push would do. The project is ITCH_PLAYTEST_PROJECT's
@@ -14,12 +15,15 @@
 // the oldest version that may go out: a build uploaded by hand on the site is
 // on no channel, so butler can't tell that the page has it.
 //
+// `source` asks the same before a build is made, from the version the sources
+// name, and writes `build=true` or `build=false` to GITHUB_OUTPUT.
+//
 // It ends green when it pushed, on a dry run, and when the page is newer; it
 // fails on a build that isn't one for players and when it can't read what the
 // page holds, and pushes nothing then.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -92,6 +96,16 @@ export function versionIn(program) {
   return found && found[1];
 }
 
+/** The version a build of these sources will have: `shuyi.ron`'s `app` names
+ * it, else `Cargo.toml`'s workspace does. null when neither does. */
+export function versionOfSources(shuyi, cargo) {
+  const app = /^ {4}app: \($(.*?)^ {4}\),$/ms.exec(shuyi.replaceAll("\r", ""))?.[1] ?? "";
+  const named = /^ *version: *"([^"]+)"/m.exec(app);
+  if (named) return named[1];
+  const shared = /^\[workspace\.package\]$(.*?)(?=^\[|$(?![^]))/ms.exec(cargo.replaceAll("\r", ""))?.[1] ?? "";
+  return /^version *= *"([^"]+)"/m.exec(shared)?.[1] ?? null;
+}
+
 /** Why the folder isn't a build for players, a line each, and its version. */
 export function inspect(target, folder) {
   if (!existsSync(folder)) return { problems: [`there is no folder ${folder}`], version: null };
@@ -133,7 +147,8 @@ function options(args) {
 export function main(args, env, butler, say) {
   const { plain, push, commit, ...given } = options(args);
   const [target, folder] = plain;
-  if (plain.length !== 2 || !["web", "windows"].includes(target)) {
+  const source = target === "source" && given["at-least"];
+  if (plain.length !== 2 || !(source || ["web", "windows"].includes(target))) {
     say("usage: node scripts/playtest-push.mjs <web|windows> <folder> [--push] [--project <user>/<project>]");
     return 2;
   }
@@ -142,6 +157,23 @@ export function main(args, env, butler, say) {
     return 1;
   };
   const note = (text) => say(`${env.GITHUB_ACTIONS ? "::notice::" : ""}${text}`);
+
+  const tooOld = (version) => {
+    const oldest = given["at-least"];
+    if (!oldest || compareVersions(version, oldest) >= 0) return false;
+    note(`Players have ${oldest} already, this build is ${version}: not pushed.`);
+    return true;
+  };
+
+  if (source) {
+    const [shuyi, cargo] = ["shuyi.ron", "Cargo.toml"].map((file) => readFileSync(join(folder, file), "utf8"));
+    const version = versionOfSources(shuyi, cargo);
+    if (!version || !SEMVER.test(version)) return fail("shuyi.ron and Cargo.toml don't say the game's version");
+    const old = tooOld(version);
+    if (!old) say(`The sources are ${version}: to build.`);
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `build=${!old}\n`);
+    return 0;
+  }
 
   const build = inspect(target, folder);
   if (build.problems.length) return fail(`${folder} isn't a ${target} build to push: ${build.problems.join("; ")}`);
@@ -152,11 +184,7 @@ export function main(args, env, butler, say) {
   if (!version || !SEMVER.test(version)) return fail(`${folder} doesn't say its version: give it with --version`);
   say(`${folder}: a ${target} build of ${version}`);
 
-  const oldest = given["at-least"];
-  if (oldest && compareVersions(version, oldest) < 0) {
-    note(`Players have ${oldest} already, this build is ${version}: not pushed.`);
-    return 0;
-  }
+  if (tooOld(version)) return 0;
 
   const project = given.project ?? env.ITCH_PLAYTEST_PROJECT;
   if (!project) {
