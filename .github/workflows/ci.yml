@@ -150,7 +150,7 @@ jobs:
         run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
       - name: SonarCloud scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
 
   # The one required check of this workflow: a ruleset names it instead of
   # each job, so a job added here is required by adding it to `needs`.
