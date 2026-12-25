@@ -113,7 +113,8 @@ pub fn paint(
         PageView::Plots(page) => super::plots::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Gear(page) => super::gear::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Pens(page) => {
-            super::ranch::paint(skin, page, view.scroll, &layout.page, look, buf);
+            let scrolls = (view.scroll, view.side.0);
+            super::ranch::paint(skin, page, scrolls, &layout.page, look, buf);
         }
         PageView::Collection(page) => {
             super::collection::paint(skin, page, view.scroll, &body, look, buf);
@@ -150,10 +151,7 @@ pub fn paint(
         });
         super::toasts::floaters(skin, &view.floaters, &layout.head, pet.flatten(), look, buf);
     }
-    if let Some(find) = &view.find {
-        super::find::paint(skin, find, &layout.head, look, buf);
-    }
-    super::toasts::paint(skin, &view.toasts, &layout.toasts, look, buf);
+    notices(skin, view, layout, look, buf);
     if let Some(aim) = view.guide.as_ref().and_then(|note| note.target) {
         super::hover::aim(skin, aim, look, buf);
     }
@@ -162,6 +160,22 @@ pub fn paint(
         super::header::meal_slip(skin, &view.header, look, buf);
         super::header::coin_slip(skin, &view.header, look, buf);
     }
+}
+
+/// The card of a rare find, and the notices, which keep clear of it.
+fn notices(
+    skin: &dyn Skin,
+    view: &ShellView,
+    layout: &ShellLayout,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    if let Some(find) = &view.find {
+        super::find::paint(skin, find, &layout.head, look, buf);
+    }
+    let card = view.find.as_ref();
+    let card = card.map(|_| super::find::place(&layout.head));
+    super::toasts::paint(skin, &view.toasts, card, &layout.toasts, look, buf);
 }
 
 #[cfg(test)]

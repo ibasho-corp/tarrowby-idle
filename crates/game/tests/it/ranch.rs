@@ -8,10 +8,13 @@ use game::shell::{Shell, cheats, off};
 use game::skin::widget;
 use game::view::PageView;
 use game::view::sidebar::RowKind;
+use rules::ids::AnimalId;
 use rules::ranch::{DEN, RanchCmd};
 use rules::state::Until;
 use rules::units::Pts;
 use rules::{Command, Sim};
+use shuyi::assets::format::{AssetPath, DecodeCx, Formats};
+use shuyi::assets::image::Image;
 use shuyi::core::TurnRules;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::Hit;
@@ -361,4 +364,268 @@ fn the_log_keeps_the_name_of_the_beast_that_struck() {
     assert_eq!(struck(&h), Some(words.clone()));
     along(&mut h, None);
     assert_eq!(struck(&h), Some(words));
+}
+
+#[test]
+fn every_male_can_be_chosen_as_a_mate_however_many_there_are() {
+    use game::shell::scroll::{Bar, Part, item as arrow};
+    // Nine of them, the last the plainest in its numbers.
+    let nine = || {
+        let mut h = ranch(cheats::RANCH_FULL);
+        let ranch = &mut sim(&mut h).world.ranch;
+        let all = ranch.animals.iter();
+        let mut hens = all.filter(|(_, a)| a.home == 0);
+        let father = there(hens.clone().find(|(_, a)| !a.female)).1.clone();
+        let mother = *there(hens.find(|(_, a)| a.female && a.carrying.is_none())).0;
+        // In two pens, as one holds six.
+        ranch
+            .animals
+            .retain(|id, a| ![0, 7].contains(&a.home) || *id == mother);
+        let first = there(ranch.animals.keys().max()).0 + 1;
+        for n in 0..9u8 {
+            let mut one = father.clone();
+            (one.genes, one.coat) = ([90 - 10 * n; 3], n % 4);
+            one.home = if n < 5 { 0 } else { 7 };
+            ranch.animals.insert(AnimalId(first + u32::from(n)), one);
+        }
+        h.steps(1);
+        let first = view(&h).homes[0].first;
+        press(&mut h, first);
+        press_on(&mut h, "Pair");
+        (h, mother)
+    };
+    let (mut h, mother) = nine();
+    let rows = view(&h).sheet.rows;
+    assert_eq!(rows.len(), 9);
+    let last = rows[8].buttons[0].hit;
+    assert_eq!(hit_px(&h, widget::RANCH, last), None, "further down");
+    for _ in 0..9 {
+        if hit_px(&h, widget::RANCH, last).is_none() {
+            click_hit(&mut h, widget::SCROLL, arrow(Bar::Side, Part::Down));
+        }
+    }
+    press(&mut h, last);
+    let pair = there(sim(&mut h).world.ranch.animals[&mother].carrying.clone());
+    assert_eq!(pair.genes, [10; 3], "the ninth");
+    // The wheel turns the sheet's list where the pointer is over it.
+    let (mut h, _) = nine();
+    let first = view(&h).sheet.rows[0].buttons[0].hit;
+    let (x, y) = there(hit_px(&h, widget::RANCH, first));
+    h.point(x, y);
+    h.wheel(-1);
+    assert_eq!(hit_px(&h, widget::RANCH, first), None);
+    crate::fits::check(&mut h, "nine males");
+}
+
+/// The button of the sheet, or of its list, that begins with `label`.
+fn button(h: &H, label: &str) -> Option<game::pages::ranch::SheetButton> {
+    let sheet = view(h).sheet;
+    let rows = sheet.rows.into_iter().flat_map(|r| r.buttons);
+    let mut all = rows.chain(sheet.buttons);
+    all.find(|b| b.button.label.starts_with(label))
+}
+
+/// Whether a line of the sheet begins with `words`.
+fn says(h: &H, words: &str) -> bool {
+    let sheet = view(h).sheet;
+    let mut all = sheet.lines.iter().chain([&sheet.sub]);
+    all.any(|line| line.starts_with(words))
+}
+
+/// A pair is made from the pen, from the female and from the male; the page says
+/// what lacks for one, how many young come and when, and whether they have room,
+/// before it is made.
+#[test]
+fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
+    use game::pages::ranch::Sex;
+    for from in ["pen", "female", "male"] {
+        let mut h = ranch(cheats::RANCH_NEW);
+        assert!(says(&h, "Then press Pair"), "{:?}", view(&h).sheet);
+        press(&mut h, item::BUILD);
+        press_on(&mut h, "Hen");
+        assert!(says(&h, "You need a rooster to breed"));
+        assert!(button(&h, "Pair").is_none());
+        press_on(&mut h, "Rooster");
+        assert!(says(
+            &h,
+            "A hen and a rooster can be paired. 2-3 young come in"
+        ));
+        // Two of four places are free, and three may hatch.
+        assert!(says(&h, "There is room for 2 more"));
+        assert!(says(&h, "Young with no room wait"));
+        let pen = view(&h).homes[0].clone();
+        let sexes: Vec<_> = pen.animals.iter().map(|a| a.sex).collect();
+        assert_eq!(sexes, [Some(Sex::Female), Some(Sex::Male)]);
+        if from != "pen" {
+            press(&mut h, pen.first + u32::from(from == "male"));
+            assert_eq!(view(&h).sheet.sex, sexes[usize::from(from == "male")]);
+        }
+        press_on(&mut h, "Pair");
+        assert!(says(&h, "There is room for 2 more"), "said before");
+        let other = if from == "male" {
+            Sex::Female
+        } else {
+            Sex::Male
+        };
+        assert_eq!(view(&h).sheet.rows[0].sex, Some(other));
+        let sign = there(hit_px(&h, widget::RANCH, other.item()));
+        h.point(sign.0, sign.1);
+        h.steps(2);
+        let word = if from == "male" { "Female" } else { "Male" };
+        assert!(shell(&h).view().hint.starts_with(word));
+        press_on(&mut h, "Pair");
+        assert!(view(&h).homes[0].animals[0].carrying, "from the {from}");
+        // The male's sheet, too, says what came of it.
+        press(&mut h, pen.hit);
+        assert!(says(&h, "2 young are on the way") || says(&h, "3 young are on the way"));
+        let off = there(button(&h, "Pair"));
+        assert_eq!(
+            (off.button.enabled, off.hint.as_str()),
+            (false, "Carrying already")
+        );
+    }
+}
+
+/// An empty pen says how an animal comes to it from another, and the page how
+/// room is made in one that is wide already.
+#[test]
+fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
+    let mut h = ranch(cheats::RANCH_NEW);
+    press(&mut h, item::BUILD);
+    let move_here = "To move an animal here";
+    assert!(!says(&h, move_here), "there is none to move");
+    let mut h = ranch(cheats::RANCH);
+    let empty = view(&h).homes.into_iter().find(|p| p.title == "Empty pen");
+    let empty = there(empty).hit;
+    while hit_px(&h, widget::RANCH, empty).is_none() {
+        click_hit(&mut h, widget::SCROLL, 4);
+    }
+    press(&mut h, empty);
+    assert!(says(&h, move_here));
+    let mut h = ranch(cheats::RANCH_FULL);
+    let pen = view(&h).homes[0].hit;
+    let mut hits = h.game().buffer().hits().iter();
+    let own = hits.find(|hit| (hit.widget, hit.item) == (widget::RANCH, pen));
+    let words = there(own).rect;
+    // On its words: its animals cover the rest.
+    h.click(words.x + 20, words.y + 20);
+    assert!(says(&h, "There is no room for more"));
+    assert!(says(&h, "Young with no room wait to be born. Sell"));
+    // A rooster gives nothing that could be of any quality.
+    let quality = |h: &H| {
+        view(h)
+            .sheet
+            .facts
+            .iter()
+            .any(|f| f.label == "Best quality")
+    };
+    let first = view(&h).homes[0].first;
+    press(&mut h, first);
+    assert!(quality(&h));
+    press(&mut h, first + 1);
+    assert_eq!(view(&h).sheet.sex, Some(game::pages::ranch::Sex::Male));
+    assert!(!quality(&h));
+}
+
+/// The guide leads to a pen, to a hen and a rooster, and to a pair of them, and
+/// has nothing more to say to one who has bred already.
+#[test]
+fn the_guide_leads_to_a_first_pair() {
+    use game::shell::guide;
+    let last = guide::CHAINS.len() - 1;
+    assert_eq!(guide::CHAINS[last][0].id, "pen");
+    let mut h = ranch(cheats::RANCH_NEW);
+    let ui = there(h.screen_mut::<Shell>()).ui_mut();
+    ui.guide.kept.chain = last;
+    let asks = |h: &mut H, id: &str| {
+        h.steps(guide::DONE_TICKS + 5);
+        let goal = shell(h).view().guide.as_ref().map(|g| g.id.clone());
+        assert_eq!(goal.as_deref(), Some(id));
+        click_hit(h, widget::GUIDE, guide::item::GO);
+        assert_eq!(shell(h).view().header.page, "ranch");
+    };
+    asks(&mut h, "pen");
+    press(&mut h, item::BUILD);
+    asks(&mut h, "couple");
+    press_on(&mut h, "Hen");
+    press_on(&mut h, "Rooster");
+    asks(&mut h, "pair");
+    let pen = view(&h).homes[0].hit;
+    press(&mut h, pen);
+    press_on(&mut h, "Pair");
+    press_on(&mut h, "Pair");
+    h.steps(guide::DONE_TICKS + 5);
+    assert!(shell(&h).view().guide.is_none());
+}
+
+/// Every name an animal of either sex can have is written, each once, and there
+/// are enough for a ranch full of one sex.
+#[test]
+fn there_are_names_for_every_female_and_every_male() {
+    let h = in_the_world();
+    let content = there(h.screen::<Shell>()).session().sim.content.clone();
+    let t = &content.tuning.ranch;
+    if t.pens.is_empty() {
+        return;
+    }
+    let most = t.pens.len() * usize::from(t.places.1) + usize::from(t.den.0) + t.den.1.len();
+    let mut all = std::collections::BTreeSet::new();
+    for place in 0..t.names {
+        let name = content.text.get(&format!("animal_name.{place}"));
+        assert!(all.insert(there(name)), "{place} twice");
+    }
+    assert_eq!(content.text.get(&format!("animal_name.{}", t.names)), None);
+    for female in [true, false] {
+        assert!(t.names_for(female).count() >= most, "{female}");
+    }
+}
+
+/// The file of the animals' pictures: their sheet, and each one's place on it.
+#[derive(serde::Deserialize)]
+struct Sheet {
+    sheet: String,
+    pictures: std::collections::BTreeMap<String, (u32, u32, u32, u32)>,
+}
+
+/// The male of every kind is told from the female at a glance, in every coat: a
+/// good part of the two pictures differs, and of their outlines.
+#[test]
+fn a_male_looks_unlike_a_female_in_every_coat() {
+    let content = {
+        let h = in_the_world();
+        there(h.screen::<Shell>()).session().sim.content.clone()
+    };
+    let bundle = game::game().bundle();
+    let Some(places) = bundle.bytes(game::skin::art::RANCH_FILE) else {
+        return;
+    };
+    let sheet: Sheet = ron::de::from_bytes(&places).unwrap_or_else(|e| panic!("{e}"));
+    let png = there(bundle.bytes(&sheet.sheet));
+    let png: Image = Formats::standard()
+        .decode(&AssetPath::new(&sheet.sheet), &png, &DecodeCx::new())
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let mut close = Vec::new();
+    for (_, def) in content.species.iter().filter(|(_, d)| d.beast.is_none()) {
+        for coat in 0..4 {
+            let of = |form: &str| {
+                let name = format!("{}.{coat}{form}", def.id);
+                let &(x, y, w, h) = there(sheet.pictures.get(&name));
+                let at = move |n: u32| (x + n % w, y + n / w);
+                (0..w * h)
+                    .map(at)
+                    .map(|(x, y)| there(png.pixel(x, y)))
+                    .collect::<Vec<_>>()
+            };
+            let (a, b) = (of(""), of(".male"));
+            let both = a.iter().zip(&b);
+            let drawn = both.clone().filter(|(a, b)| a[3] > 0 || b[3] > 0).count();
+            let other = both.clone().filter(|(a, b)| a != b).count();
+            let outline = both.filter(|(a, b)| (a[3] > 0) != (b[3] > 0)).count();
+            let share = |n: usize| n * 100 / drawn.max(1);
+            if share(other) < 26 || share(outline) < 8 {
+                close.push((def.id.clone(), coat, share(other), share(outline)));
+            }
+        }
+    }
+    assert!(close.is_empty(), "{close:?}");
 }

@@ -230,7 +230,7 @@ struct Slip<'a> {
 
 impl<'a> Slip<'a> {
     /// A slip's width, in whole cells.
-    const W: i32 = 248;
+    const W: i32 = 272;
     /// From its edge to its words.
     const IN: i32 = PAD + 6;
     /// A heading's line, and a thing's.
@@ -381,7 +381,11 @@ impl CardPainter<'_> {
             Ink::Parchment
         };
         let mut kit = self.kit();
-        let name = kit.fitted(face, &card.name, width);
+        let whole = kit.line_height(face);
+        let faces = [face, Face::Action, Face::Note];
+        let (face, name) = kit.fitted_in(&faces, &card.name, width);
+        // Smaller letters stand on the same line.
+        let y = y + (whole - kit.line_height(face)) * 3 / 4;
         kit.text(face, &name, x, y, ink);
     }
 
@@ -450,7 +454,7 @@ impl CardPainter<'_> {
         let tray = Rect::new(right - 76, at.y + at.h - 44, 72, 72);
         self.ground(r, at, tray);
         let y = at.y + at.h + S1;
-        self.name(Face::Name, (x + 2, y), w - tray.w - S3 - S2);
+        self.name(Face::Name, (x + 2, y), w - tray.w - S2);
 
         let y = y + 34;
         let past = if narrow { 84 } else { 104 };
@@ -520,7 +524,7 @@ impl CardPainter<'_> {
         let mut kit = self.kit();
         kit.padlock(at.x + S2, at.y + S2, 2);
         let y = at.y + at.h + S2;
-        self.name(Face::Name, (x + 2, y), w - tray.w - S3 - S2);
+        self.name(Face::Name, (x + 2, y), w - tray.w - S2);
         let Some(why) = &card.locked else { return };
         let mut kit = self.kit();
         let y = y + 52;
@@ -551,7 +555,7 @@ impl CardPainter<'_> {
         let tray = Rect::new(right - 44, at.y + at.h - 26, 40, 40);
         self.ground(r, at, tray);
         let y = at.y + at.h + S1;
-        self.name(Face::Action, (x + 2, y), w - tray.w - S3 - S2);
+        self.name(Face::Action, (x + 2, y), w - tray.w - S2);
         let ink = self.ink(Ink::Parchment);
         let mut kit = self.kit();
         let y = y + 22;

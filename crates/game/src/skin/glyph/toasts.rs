@@ -60,12 +60,18 @@ fn coins(kit: &mut Kit<'_>, copper: i64, (x, y): (i32, i32), ink: Ink) {
     kit.coins(Face::Body, copper.unsigned_abs(), (end, y), ink);
 }
 
+/// How far a long toast comes out of its column, over the page's band.
+const OUT: i32 = 96;
+
 /// Paints `toasts` down from the top of `region`, the newest lowest: each
 /// as wide as its words against the region's right edge, its picture before
-/// them, a copper line round it so it stands off what it lies on.
+/// them, a copper line round it so it stands off what it lies on. None lies on
+/// the `card` of a find, which has buttons: one too wide for the room beside it
+/// goes under it.
 pub fn paint(
     skin: &dyn Skin,
     toasts: &[ToastView],
+    card: Option<PxRect>,
     region: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -87,10 +93,13 @@ pub fn paint(
             "" => 0,
             tail => S1 + kit.width(Face::Body, tail),
         };
-        let words = kit.fitted(Face::Body, &toast.text, r.w - before - 2 * S3 - tail);
+        let faces = [Face::Body, Face::Note];
+        // A long one comes out of its column.
+        let room = r.w + OUT - before - 2 * S3 - tail;
+        let (face, words) = kit.fitted_in(&faces, &toast.text, room);
         let long = match toast.copper {
             Some(copper) => coins_width(&kit, copper),
-            None => kit.width(Face::Body, &words) + tail,
+            None => kit.width(face, &words) + tail,
         };
         let most = r.w - before - 2 * S3;
         let under = toast.lines.iter().map(|l| kit.link_width(Face::Note, l));
@@ -102,15 +111,13 @@ pub fn paint(
         } else {
             SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE)
         };
-        let at = Rect::new(r.x + r.w - w + slid, y, w, tall(toast) - S1);
-        kit.fill(Rect::new(at.x + 4, at.y + 4, at.w, at.h), Ink::Shade);
-        kit.fill(at, Ink::Panel);
+        let from = r.x + r.w - w;
+        if let Some(card) = card.filter(|c| c.x + c.w + S1 > from && c.y + c.h + S2 > y) {
+            y = card.y + card.h + S2;
+        }
+        let at = Rect::new(from + slid, y, w, tall(toast) - S1);
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
-        kit.edge(at, if ending { Ink::Edge } else { Ink::Copper });
-        kit.edge(
-            Rect::new(at.x + 2, at.y + 2, at.w - 4, at.h - 4),
-            Ink::Shade,
-        );
+        kit.plate(at, if ending { Ink::Edge } else { Ink::Copper });
         let picture = Rect::new(at.x + S2, at.y + (at.h - ICON) / 2, ICON, ICON);
         kit.icon(&toast.icon.id, false, picture);
         if toast.kind == ToastKind::Rare {
@@ -123,7 +130,7 @@ pub fn paint(
         if let Some(copper) = toast.copper {
             coins(&mut kit, copper, (x, top), ink);
         } else {
-            let end = kit.text(Face::Body, &words, x, top, ink);
+            let end = kit.text(face, &words, x, top, ink);
             kit.text(Face::Body, &toast.tail, end + S1, top, ink);
         }
         let mut under = at.y + STEP - S1 - 8;
@@ -263,6 +270,7 @@ pub fn log(
     let r = super::scroll::paint(skin, Bar::Page, scroll, &list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
     let rows = view.rows.iter().skip(usize::from(scroll.first));
+    // cut: it scrolls.
     for (n, row) in (0..).zip(rows.take(usize::from(scroll.shown))) {
         let at = Rect::new(r.x, r.y + n * ROW.0, r.w - S2, ROW.0);
         log_line(&mut kit, row, at);
@@ -284,22 +292,24 @@ fn log_line(kit: &mut Kit<'_>, row: &LogRow, r: PxRect) {
     kit.text_right(Face::Note, &row.ago, right, y, Ink::Dim);
     // The quality in a column of its own, so the eye runs down it.
     let struck = right - 190;
-    let y = kit.middle(Face::Body, r);
+    let middle = |kit: &Kit<'_>, face| kit.middle(face, r);
+    let y = middle(kit, Face::Body);
     if let Some((ql, band)) = &row.ql {
         kit.quality(Face::Body, *band, ql, struck, y);
     }
     let room = if row.ql.is_some() {
         struck
     } else {
-        right - 100
+        right - kit.width(Face::Note, &row.ago)
     } - S2
         - x;
-    let words = kit.fitted(Face::Body, &row.text, room);
-    match row.copper {
-        Some(copper) => coins(kit, copper, (x, y), ink(row.kind)),
-        None => {
-            kit.text(Face::Body, &words, x, y, ink(row.kind));
-        }
+    // A long line is written smaller before it is cut.
+    let (face, words) = kit.fitted_in(&[Face::Body, Face::Note], &row.text, room);
+    if let Some(copper) = row.copper {
+        coins(kit, copper, (x, y), ink(row.kind));
+    } else {
+        let y = middle(kit, face);
+        kit.text(face, &words, x, y, ink(row.kind));
     }
     kit.fill(Rect::new(x, r.y + r.h - 1, right - x, 1), Ink::Edge);
 }

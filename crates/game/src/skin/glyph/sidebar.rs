@@ -72,6 +72,7 @@ pub fn paint(
     let first = usize::from(view.scroll.first);
     let shown = usize::from(view.scroll.shown);
     let mut y = list.y;
+    // cut: it scrolls.
     for (n, row) in view.rows.iter().enumerate().skip(first).take(shown) {
         let at = Rect::new(inside.x, y, right - inside.x, step);
         match row.kind {

@@ -275,6 +275,39 @@ and in look.
   of iron ore", "bank full", "no hammer") and the Log keeps it.
 - **The away card** (`actions-and-time.md` §7).
 
+### Room for words
+
+Ticket 0611. No word or price leaves its box or covers its neighbor, on any page.
+
+- What takes how much room is measured in one place (`skin/measure.rs`), and the kit's
+  buttons, facts, prices, straps and menus ask it. A label too long for its button is
+  written smaller; its price goes under it; only then is it cut with an ellipsis.
+  Buttons in a row go on a second line. The buttons of one list are written alike.
+- A page draws its words with the kit and none by itself, which a test holds it to.
+- No word of the game is cut short. Only in a list of recipes may a long name be, as the
+  hint of its row says it whole.
+- The test `tests/it/fits.rs` looks at every picture of the gallery's list, and at
+  every page and tab of a world that has everything with its things picked: as they
+  are, and with the longest name of its kind on everything and the dearest prices. A
+  new page or window is added to `scripts/gallery.sh`; a new kind of window without a
+  picture there doesn't build.
+- The console is 1280 by 720 pixels in every window and is only scaled whole, so one
+  layout is all there is to look at.
+
+### Lists
+
+Ticket 0612. A list never leaves rows out without a word. It scrolls; or it says how
+many more there are, and a click brings the next ones in (`view/wheel.rs`). The sheet
+beside a page's list scrolls by itself, with the wheel over it. A place in the code
+where a list may end early says why nothing is lost by it, or a test fails.
+
+### What concerns two things
+
+Ticket 0613. An action between two things (a pair of animals, an animal and the pen
+it moves to, a thing and what makes it rarer) can be begun from either of them, or
+the one it can't be begun from says where it is. A page that has all an action takes
+says that it can be done; one that lacks something says what.
+
 ## 5. Controls
 
 Decided: 2026-12-20 · Source: ticket 0010 · Nick's words above (*On

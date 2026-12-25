@@ -312,6 +312,7 @@ pub fn rows(sim: &Sim, folded: &BTreeSet<String>) -> Vec<RowRef> {
     groups.sort_unstable();
     let there = |page: &PageRef| standing(sim, page) != Standing::Empty;
     let mut fixed = PageRef::FIXED.into_iter().map(RowRef::Fixed);
+    // cut: the others go under the groups, below.
     let top = fixed.by_ref().take(ON_TOP);
     let mut rows: Vec<RowRef> = top
         .filter(|row| matches!(row, RowRef::Fixed(page) if there(page)))

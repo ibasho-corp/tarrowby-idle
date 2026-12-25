@@ -13,10 +13,11 @@ pub mod header;
 pub mod overlay;
 pub mod scroll;
 pub mod sidebar;
+pub mod wheel;
 pub mod work;
 
 use serde::Serialize;
-use shuyi::ui::frame::Hit;
+use shuyi::ui::frame::{Hit, PxRect};
 use shuyi::ui::input::PointerInput;
 
 pub use crate::pages::bank::BankView;
@@ -45,6 +46,10 @@ pub struct ShellView {
     pub page: PageView,
     /// The window on the page's list or grid, if it has one.
     pub scroll: ScrollView,
+    /// The window on the list of the page's sheet, and the sheet's place, where
+    /// the wheel turns it (not shown).
+    #[serde(skip)]
+    pub side: (ScrollView, Option<PxRect>),
     /// What a click does on what the pointer is over, in words.
     pub hint: String,
     /// The toasts, oldest first.

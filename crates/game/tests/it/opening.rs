@@ -180,14 +180,19 @@ fn chain_of(goal: &str) -> usize {
     at.unwrap_or_else(|| panic!("no {goal}"))
 }
 
+/// Whether the guide shows a goal just met.
+fn told_done(h: &H) -> bool {
+    view(h).guide.is_some_and(|g| g.done)
+}
+
 /// Follows the guide in the world of `seed` until it asks for a first upgrade,
 /// `minutes` at most.
 fn play(seed: u64, minutes: u32) -> Played {
     play_from(seed, minutes, 0)
 }
 
-/// [`play`] with the guide at its chain `first`, to its end if that is past the
-/// upgrades.
+/// [`play`] with the guide at its chain `first`, to that chain's end if it is
+/// past the upgrades.
 fn play_from(seed: u64, minutes: u32, first: usize) -> Played {
     let mut h = in_the_world();
     if let Some(shell) = h.screen_mut::<Shell>() {
@@ -222,8 +227,9 @@ fn play_from(seed: u64, minutes: u32, first: usize) -> Played {
             upgrade = Some(second);
             break;
         }
-        if second > 0 && view(&h).guide.is_none() {
-            // Past its last goal.
+        let past = |id: &str| first > 0 && !guide::CHAINS[first].iter().any(|g| g.id == id);
+        if second > 0 && guide.as_ref().is_none_or(|g| past(&g.id)) && !told_done(&h) {
+            // Past the last goal of its chain.
             upgrade = Some(second);
             break;
         }

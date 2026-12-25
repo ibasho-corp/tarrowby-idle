@@ -118,6 +118,7 @@ pub fn paint(
     let mut kit = Kit::new(skin, look, buf);
     let first = usize::from(scroll.first) * COLS;
     let most = usize::try_from(shown).unwrap_or(1) * COLS;
+    // cut: it scrolls.
     for (n, (i, offer)) in (0..).zip(view.offers.iter().enumerate().skip(first).take(most)) {
         let card = Rect::new(
             at.x + n % cols * (w + GAP),

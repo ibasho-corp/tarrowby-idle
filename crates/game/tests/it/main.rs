@@ -12,6 +12,7 @@ mod collection;
 mod combat;
 mod cookbook;
 mod finds;
+mod fits;
 mod gear;
 mod going_on;
 mod gpu;

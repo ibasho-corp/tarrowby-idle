@@ -195,10 +195,15 @@ pub struct PlotDetail {
     pub next: Option<(IconRef, String)>,
     /// A field's rotation, and the place of one more step.
     pub steps: Vec<StepView>,
+    /// Whether other fields go on with the same rotation, made by hand.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
     /// The button that plans it, beside them.
     pub auto: Option<ButtonView>,
     /// What keeps its next job from being done.
     pub trouble: Option<String>,
+    /// What the seed that lacks costs, in copper: said on its button.
+    pub seed: Option<u64>,
     /// Its buttons, each with its `BUTTON` item.
     pub buttons: Vec<(u32, ButtonView)>,
 }
@@ -952,7 +957,7 @@ fn plot_detail(
     step: Option<u8>,
     asks: &mut Vec<(u32, Command)>,
 ) -> PlotDetail {
-    let (sim, text, fmt) = (b.sim, b.text, b.fmt);
+    let (sim, text) = (b.sim, b.text);
     let (content, world) = (b.content(), &sim.world);
     let ctx = text.ctx();
     let grows = plot.grows.as_ref();
@@ -964,10 +969,10 @@ fn plot_detail(
         None => status,
     };
     let crop = b.crop_of(plot);
-    let mut facts = plot_facts(b, plot);
+    let facts = plot_facts(b, plot);
     let mut buttons = plot_buttons(b, (at, plot), step, asks);
     let wants = farm::wants(content, world, plot);
-    let trouble = wants.err().map(|why| match why {
+    let mut trouble = wants.err().map(|why| match why {
         Refusal::BankFull => text.get("farm.trouble_room"),
         Refusal::NoInputs(item) => {
             let name = b.item(item);
@@ -976,19 +981,26 @@ fn plot_detail(
         }
         why => refusal_text(sim, &why, text),
     });
+    let mut seed = None;
     let lacks = step.is_none().then(|| seeds_to_buy(sim, plot));
     let lacks = lacks.unwrap_or_default();
     if !lacks.is_empty() {
-        let copper = lacks.iter().map(|(_, price)| price).sum();
-        let can = |(buy, _): &(Command, u64)| shuyi::core::TurnRules::check(sim, buy).is_ok();
+        let copper = lacks.iter().map(|l| l.price).sum();
+        let can = |l: &Lack| shuyi::core::TurnRules::check(sim, &l.buy).is_ok();
         let enabled = copper <= world.coins.0 && lacks.iter().all(can);
         // It waits for it, or could go on without.
         let lit = enabled && trouble.is_some();
-        let price = text.get("farm.seed_price");
-        facts.push(Fact::price(price, fmt.coins(copper), copper));
+        seed = Some(copper);
+        let missing = lacks.iter().map(|l| {
+            let words = [("n", &l.units as _), ("item", &b.item(l.item) as _)];
+            ctx.text_with("farm.seed_of", &words)
+        });
+        let missing: Vec<String> = missing.collect();
+        let words = [("seed", &missing.join(", ") as _)];
+        trouble = Some(ctx.text_with("farm.seed_missing", &words));
         // First: it is what the plot waits for.
         buttons.insert(0, (item::BUY, b.button("farm.buy", enabled, lit)));
-        asks.extend(lacks.into_iter().map(|(buy, _)| (item::BUY, buy)));
+        asks.extend(lacks.into_iter().map(|l| (item::BUY, l.buy)));
     }
     let next = farm::to_sow(content, world, plot).filter(|_| !plot.garden);
     // Another goes in the place of the one planned.
@@ -1023,8 +1035,14 @@ fn plot_detail(
             (b.icon(crop), words)
         }),
         steps,
+        together: {
+            let all = farm::plots(content, world);
+            let own = all.iter().filter(|p| rotation::shares(p, plot));
+            own.count() > 1
+        },
         auto,
         trouble,
+        seed,
         buttons,
     }
 }
@@ -1041,13 +1059,43 @@ fn elsewhere(b: &Build<'_>, at: u8, plot: &Plot) -> bool {
     let plots = farm::plots(b.content(), &b.sim.world);
     let others = (0u8..).zip(plots.iter()).filter(|(n, _)| *n != at);
     let mut own = others.map(|(_, p)| p).filter(|p| p.garden == plot.garden);
-    own.any(|p| (p.auto, sorted(p.steps())) != own_steps && !(plot.garden && p.grows.is_some()))
+    let now = b.sim.world.now;
+    own.any(|p| {
+        // A rotation given to all goes on at one step in all.
+        let behind = rotation::shares(p, plot) && !rotation::in_step(p, plot, now);
+        let other = (p.auto, sorted(p.steps())) != own_steps;
+        behind || other && !(plot.garden && p.grows.is_some())
+    })
 }
 
-/// The purchases of the seed that lacks for all `plot` is sown with this
-/// season, each with its price; none where no shop sells it.
-fn seeds_to_buy(sim: &Sim, plot: &Plot) -> Vec<(Command, u64)> {
+/// Seed that lacks, and its purchase.
+struct Lack {
+    /// What is sown.
+    item: ItemId,
+    /// How many units.
+    units: u32,
+    /// What they cost, in copper.
+    price: u64,
+    /// Buys them.
+    buy: Command,
+}
+
+/// The seed that lacks for all `plot` is sown with this season, and for every
+/// field that shares a rotation made by hand; none where no shop sells it. With
+/// too few coins for all of that, only what they are sown with next.
+fn seeds_to_buy(sim: &Sim, plot: &Plot) -> Vec<Lack> {
     let (content, world) = (&*sim.content, &sim.world);
+    if plot.rotates() && !plot.auto {
+        let of = |due| {
+            let short = rotation::short(content, world, plot, due).into_iter();
+            let short = short.map(|(crop, n)| (crop, u32::try_from(n).unwrap_or(u32::MAX)));
+            short.filter_map(|(crop, n)| offer_of(sim, crop, n))
+        };
+        let all: Vec<Lack> = of(false).collect();
+        let can = all.iter().map(|l| l.price).sum::<u64>() <= world.coins.0;
+        let due: Vec<Lack> = of(true).filter(|_| !can).collect();
+        return if due.is_empty() { all } else { due };
+    }
     if !plot.rotates() {
         let empty = plot.plan.filter(|_| plot.grows.is_none());
         return empty
@@ -1071,8 +1119,7 @@ fn seeds_to_buy(sim: &Sim, plot: &Plot) -> Vec<(Command, u64)> {
 /// The purchase of the seed that lacks for every empty plot to be sown with
 /// `crop`, for one at least if `later`, and its price; none when nothing lacks
 /// or no shop sells it.
-fn seed_to_buy(sim: &Sim, crop: CropId, later: bool) -> Option<(Command, u64)> {
-    use rules::content::kinds::shop::Give;
+fn seed_to_buy(sim: &Sim, crop: CropId, later: bool) -> Option<Lack> {
     let (content, world) = (&*sim.content, &sim.world);
     let def = content.crops.get(crop);
     let plots = farm::plots(content, world);
@@ -1104,24 +1151,32 @@ fn seed_to_buy(sim: &Sim, crop: CropId, later: bool) -> Option<(Command, u64)> {
     let plain = plain.filter(|(key, s)| key.is_plain() && !s.locked);
     let held = plain.map(|(_, s)| s.count).max().unwrap_or(0);
     let lacks = waits.saturating_sub(u32::try_from(held).unwrap_or(u32::MAX));
-    if lacks == 0 {
-        return None;
-    }
+    (lacks > 0).then(|| offer_of(sim, crop, lacks))?
+}
+
+/// Where `units` of the seed of `crop` are bought, if a shop sells it.
+fn offer_of(sim: &Sim, crop: CropId, units: u32) -> Option<Lack> {
+    use rules::content::kinds::shop::Give;
+    let (content, world) = (&*sim.content, &sim.world);
+    let item = content.crops.get(crop).plant;
     content.shops.iter().find_map(|(shop, s)| {
         let mut offers = (0u16..).zip(&s.offers);
         let sells = |o: &rules::content::kinds::shop::Offer| {
-            matches!(o.give, Give::Item { item, .. } if item == def.plant)
+            matches!(o.give, Give::Item { item: sold, .. } if sold == item)
                 && sim.first_unmet(&o.requires).is_none()
         };
         let (offer, row) = offers.find(|(_, o)| sells(o))?;
         let bought = world.shops.count(shop, offer);
-        let price = total_price(row, bought, lacks).0;
-        let buy = Command::Shop(ShopCmd::Buy {
-            shop,
-            offer,
-            count: lacks,
-        });
-        Some((buy, price))
+        Some(Lack {
+            item,
+            units,
+            price: total_price(row, bought, units).0,
+            buy: Command::Shop(ShopCmd::Buy {
+                shop,
+                offer,
+                count: units,
+            }),
+        })
     })
 }
 
@@ -1593,6 +1648,7 @@ pub const fn hint(item: u32, view: &PlotsView) -> Option<&'static str> {
         item::ALL => "hint.farm_all",
         item::DIG if view.garden => "hint.farm_dig_bed",
         item::DIG => "hint.farm_dig",
+        item::BUY if view.detail.together => "hint.farm_buy_all",
         item::BUY => "hint.farm_buy",
         item::CLEAR => "hint.farm_clear",
         item::LEAVE => "hint.farm_leave",

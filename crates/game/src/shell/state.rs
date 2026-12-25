@@ -63,6 +63,8 @@ pub struct UiState {
     pub last_away: Option<Box<AwayReport>>,
     /// The rows the modal's lists are scrolled by.
     pub modal_scroll: u16,
+    /// The rows the list of the page's sheet is scrolled by.
+    pub side_scroll: u16,
     /// How long the modal has been open, in ticks.
     pub modal_age: u32,
     /// The toasts showing, the gains rising and the log.
@@ -141,6 +143,7 @@ impl UiState {
             modal: None,
             last_away: None,
             modal_scroll: 0,
+            side_scroll: 0,
             modal_age: 0,
             toasts: Toasts::default(),
             finds: Finds::default(),

@@ -41,6 +41,8 @@ pub fn paint(
     let mut kit = Kit::new(skin, look, buf);
     let list = left.px();
     let shown = usize::try_from(list.h / ROW).unwrap_or(0);
+    kit.left_out(view.rows.len().saturating_sub(shown), list);
+    // cut: the test of what is laid fails if some are left out.
     for ((n, at), row) in (0..).zip(0u32..).zip(view.rows.iter().take(shown)) {
         let r = Rect::new(list.x, list.y + 2 + n * ROW, list.w - S2, ROW - 2);
         load_row(&mut kit, row, at, r, look);
@@ -217,8 +219,8 @@ fn paint_room(kit: &mut Kit<'_>, room: &RoomView, r: PxRect, hit: u32) {
             RoomState::Done => Ink::Danger,
             _ => Ink::Tan,
         };
-        for line in kit.lines(Face::Note, &room.note, w).iter().take(3) {
-            kit.text_center(Face::Note, line, r, y, ink);
+        for line in kit.some_lines(Face::Note, &room.note, w, 3) {
+            kit.text_center(Face::Note, &line, r, y, ink);
             y += 18;
         }
     }

@@ -122,6 +122,7 @@ fn ways<'a>(sim: &Sim, all: impl Iterator<Item = &'a [Req]>) -> Vec<Levels> {
             out.push(levels);
         }
     }
+    // cut: the first ways to open it; one is enough.
     out.truncate(WAYS);
     out
 }
@@ -318,6 +319,7 @@ pub fn build(sim: &Sim, page: &PageRef, text: &Text<'_>, fmt: &Fmt) -> ClosedVie
     };
     let mut works = works(sim, page, text, fmt);
     let more = works.len().saturating_sub(WORKS);
+    // cut: `more` says how many follow.
     works.truncate(WORKS);
     let (ways, note) = if *page == PageRef::Collection {
         let worked = sim.world.pets.worked_in_all();

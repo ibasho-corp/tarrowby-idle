@@ -173,13 +173,14 @@ fn ways(kit: &mut Kit<'_>, styles: &[ButtonView], r: PxRect) {
         kit.tag(at, style.lit);
         let y = kit.middle(Face::Action, at) - 1;
         if style.enabled || style.lit {
-            kit.text_center(Face::Action, &style.label, at, y, Ink::Parchment);
+            kit.words_in(&style.label, at, y, Ink::Parchment);
         } else {
             // One that can't be fought yet has a lock before its name.
-            let name = kit.width(Face::Action, &style.label);
-            let x = at.x + (at.w - name - LOCK) / 2;
+            let faces = [Face::Action, Face::Note];
+            let (face, label) = kit.fitted_in(&faces, &style.label, at.w - LOCK - S2);
+            let x = at.x + (at.w - kit.width(face, &label) - LOCK) / 2;
             kit.padlock(x, at.y + (at.h - 18) / 2, 1);
-            kit.text(Face::Action, &style.label, x + LOCK, y, Ink::Ash);
+            kit.text(face, &label, x + LOCK, y, Ink::Ash);
         }
         kit.buf.hit(at, widget::BUTTON, item);
     }
@@ -558,10 +559,23 @@ fn focused(kit: &mut Kit<'_>, view: &CombatView, focus: &FocusView, r: PxRect) {
 /// A fighter's patch over `r` with its name at its head; says where its
 /// portrait goes and what is inside the patch.
 fn fighter(kit: &mut Kit<'_>, name: &str, patch: Patch, r: PxRect) -> ((i32, i32), PxRect) {
+    fighter_beside(kit, name, patch, r, 0)
+}
+
+/// The same, with `kept` pixels kept free after the name for what stands at the
+/// head's right.
+fn fighter_beside(
+    kit: &mut Kit<'_>,
+    name: &str,
+    patch: Patch,
+    r: PxRect,
+    kept: i32,
+) -> ((i32, i32), PxRect) {
     kit.patch(r, patch);
     let inside = Rect::new(r.x + PAD, r.y + PAD, r.w - 2 * PAD, r.h - 2 * PAD);
-    let name = kit.fitted(Face::Name, name, inside.w);
-    kit.text(Face::Name, &name, inside.x, inside.y - S1, Ink::Parchment);
+    let faces = [Face::Name, Face::Action];
+    let (face, name) = kit.fitted_in(&faces, name, inside.w - kept);
+    kit.text(face, &name, inside.x, inside.y - S1, Ink::Parchment);
     ((inside.x, inside.y + 30), inside)
 }
 
@@ -693,7 +707,10 @@ fn resting(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, rest: &RestV
 /// The foe `foe` standing, or one the pointer is over.
 // check-text: not a data name, the view's words in the player's language
 fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
-    let (at, inside) = fighter(kit, &foe.name, Patch::Rest, r);
+    let sign = if foe.prefix.is_some() { 20 } else { 0 };
+    let kept = foe.prefix_word.as_ref();
+    let kept = kept.map_or(0, |word| kit.width(Face::Note, word) + sign + S2);
+    let (at, inside) = fighter_beside(kit, &foe.name, Patch::Rest, r, kept);
     if let Some(prefix) = &foe.prefix_word {
         let y = inside.y - S1 + 6;
         let right = inside.x + inside.w;
@@ -760,8 +777,10 @@ fn between(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, r: PxRect) {
 
 /// `words` over the bar of `wait` in `r`.
 fn waiting(kit: &mut Kit<'_>, words: &str, wait: &BarView, r: PxRect) {
-    kit.text(Face::Body, words, r.x, r.y, Ink::Tan);
-    kit.text_right(Face::Body, &wait.left, r.x + r.w, r.y, Ink::Parchment);
+    let end = kit.text_right(Face::Body, &wait.left, r.x + r.w, r.y, Ink::Parchment);
+    let faces = [Face::Body, Face::Note];
+    let (face, words) = kit.fitted_in(&faces, words, end - S2 - r.x);
+    kit.text(face, &words, r.x, r.y, Ink::Tan);
     let bar = Rect::new(r.x, r.y + LINE, r.w, METER);
     let tone = Tone::Flat(Ink::Iron);
     kit.bar(bar, u64::from(wait.done), u64::from(wait.total), tone);
@@ -870,6 +889,7 @@ fn blow_by_blow(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     kit.text_right(Face::Note, &view.kills, right, r.y, Ink::Tan);
     let step = kit.line_height(Face::Body);
     let fit = count((r.h - 20) / step.max(1));
+    // cut: the latest blows; the log has the fight.
     for (n, blow) in view.blows.iter().take(fit).enumerate() {
         let ink = match (n, blow.mine, blow.crit) {
             (_, true, true) => Ink::Copper,

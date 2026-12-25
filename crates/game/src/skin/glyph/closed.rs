@@ -106,8 +106,10 @@ fn works(kit: &mut Kit<'_>, view: &ClosedView, r: PxRect) {
         + S1;
     let foot = r.y + r.h - LINE;
     let mut y = top;
-    for work in &view.works {
+    for (n, work) in view.works.iter().enumerate() {
         if y + ROW > foot {
+            kit.left_out(view.works.len() - n, r);
+            // cut: the test of what is laid fails if some are left out.
             break;
         }
         work_row(kit, work, Rect::new(r.x, y, r.w, ROW));

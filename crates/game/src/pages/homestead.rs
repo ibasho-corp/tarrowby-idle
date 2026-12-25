@@ -30,7 +30,7 @@ use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, IconRef, wheel};
 
 /// The items of the page's `HOMESTEAD` hits.
 pub mod item {
@@ -53,6 +53,8 @@ pub mod item {
 pub struct HomesteadUi {
     /// The station or project picked, by id.
     pub picked: Option<String>,
+    /// How often the next of the fuels were asked for.
+    pub turned: usize,
 }
 
 /// A station or a project in the list.
@@ -94,6 +96,9 @@ pub struct FuelView {
     pub note: String,
     /// Whether it is the one picked.
     pub lit: bool,
+    /// Whether it is no fuel but the way to those that don't show.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// A station's fire.
@@ -497,7 +502,13 @@ fn note(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> (String, Option<
 }
 
 /// The fire of `p`, if it has a hearth.
-fn fire_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<FireView> {
+fn fire_view(
+    sim: &Sim,
+    p: ProjectId,
+    turned: usize,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<FireView> {
     let (content, world) = (&sim.content, &sim.world);
     let ctx = text.ctx();
     let most = fires::hearth(content, world, p)?;
@@ -519,36 +530,40 @@ fn fire_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Fire
         held.push((item, heat, 0, Ql(50 * Ql::SCALE)));
     }
     held.sort_by_key(|&(item, heat, ..)| (std::cmp::Reverse(heat), item));
-    // The one picked shows, however many are hotter.
-    if let Some(at) = held.iter().position(|(i, ..)| Some(*i) == feed)
-        && at >= MOST_FUELS
-    {
-        let row = held.remove(at);
-        held.insert(MOST_FUELS - 1, row);
-    }
+    // The one picked shows, however many are hotter; the others in turn.
+    let (held, more) = if held.len() > MOST_FUELS {
+        held.sort_by_key(|&(item, ..)| Some(item) != feed);
+        let kept = usize::from(feed.is_some());
+        wheel::shown(held, kept, MOST_FUELS - 1, turned)
+    } else {
+        (held, 0)
+    };
     let none = FuelView {
         name: text.get("home.no_fire"),
         lit: feed.is_none(),
         ..FuelView::default()
     };
-    let fuels = held
-        .into_iter()
-        .take(MOST_FUELS)
-        .map(|(item, heat, count, ql)| {
-            let lasts = fires::lasts(content, world, item, ql).unwrap_or(0);
-            let words = [
-                ("share", &share(heat.min(most), fmt) as _),
-                ("lasts", &fmt.duration_steps(lasts.into()) as _),
-            ];
-            FuelView {
-                item: Some(item),
-                icon: IconRef::new(content.items.get(item).icon.clone()),
-                name: item_name(content, item, text),
-                held: fmt.count(i64::try_from(count).unwrap_or(i64::MAX)),
-                note: ctx.text_with("home.fuel", &words),
-                lit: feed == Some(item),
-            }
-        });
+    let fuels = held.into_iter().map(|(item, heat, count, ql)| {
+        let lasts = fires::lasts(content, world, item, ql).unwrap_or(0);
+        let words = [
+            ("share", &share(heat.min(most), fmt) as _),
+            ("lasts", &fmt.duration_steps(lasts.into()) as _),
+        ];
+        FuelView {
+            item: Some(item),
+            icon: IconRef::new(content.items.get(item).icon.clone()),
+            name: item_name(content, item, text),
+            held: fmt.count(i64::try_from(count).unwrap_or(i64::MAX)),
+            note: ctx.text_with("home.fuel", &words),
+            lit: feed == Some(item),
+            more: false,
+        }
+    });
+    let others = (more > 0).then(|| FuelView {
+        name: ctx.text_with("home.fuels_more", &[("n", &more)]),
+        more: true,
+        ..FuelView::default()
+    });
     let lit = fires::lit(content, world, p);
     let state = match (lit, feed) {
         (Some((_, heat)), _) => ctx.text_with("home.lit", &[("share", &share(heat, fmt))]),
@@ -562,7 +577,7 @@ fn fire_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Fire
         title: text.get("home.fire"),
         state,
         burning: lit.map(|(b, _)| BarView::of(b.left, fmt)),
-        fuels: std::iter::once(none).chain(fuels).collect(),
+        fuels: std::iter::once(none).chain(fuels).chain(others).collect(),
     })
 }
 
@@ -823,7 +838,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
                 gives(def, ql.copied().unwrap_or(given), text, fmt)
             }),
             stands: grade.is_some(),
-            fire: fire_view(sim, p, text, fmt),
+            fire: fire_view(sim, p, ui.homestead.turned, text, fmt),
             loads: loads_view(sim, p, text, fmt),
             next: next_view(sim, p, text, fmt),
         }
@@ -872,6 +887,10 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
     }
     if let Some(n) = at(item::FUEL) {
         let fuel = d.fire.as_ref().and_then(|fire| fire.fuels.get(n));
+        if fuel.is_some_and(|fuel| fuel.more) {
+            ui.homestead.turned = ui.homestead.turned.wrapping_add(1);
+            return Vec::new();
+        }
         return fuel.map_or_default(|fuel| {
             run(ProjectCmd::Feed {
                 station,

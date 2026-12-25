@@ -7,9 +7,13 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use crate::pages::ranch::{AnimalChip, HomeView, PenSheet, PensView, RowView, SheetButton, item};
+use super::scroll::BAR_COLS;
+use crate::pages::ranch::{
+    AnimalChip, GeneView, HomeView, PenSheet, PensView, RowView, Sex, SheetButton, item,
+};
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
+use crate::skin::measure::{Label, Measure, Way};
 use crate::skin::space::{BAR, BUTTON, GAP, MARGIN, METER, S1, S2, S3, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
 use crate::view::{ButtonView, ScrollView};
@@ -69,7 +73,7 @@ const fn press(button: &ButtonView) -> Press {
 pub fn paint(
     skin: &dyn Skin,
     view: &PensView,
-    scroll: ScrollView,
+    (scroll, side): (ScrollView, ScrollView),
     page: &Region,
     look: &Look,
     buf: &mut GlyphBuffer,
@@ -94,9 +98,7 @@ pub fn paint(
         let r = Rect::new(at.x, at.y + n * PEN_STEP, at.w, PEN_H);
         pen(&mut kit, home, r);
     }
-    let top = px.y + STRIP;
-    let sheet = Rect::new(right - SHEET_W, top, SHEET_W, px.h - STRIP - S2);
-    paint_sheet(&mut kit, &view.sheet, sheet);
+    paint_sheet(skin, &view.sheet, side, page, look, buf);
 }
 
 /// The strip over `r`: what is ready and what the troughs take, and the two
@@ -118,6 +120,7 @@ fn strip(kit: &mut Kit<'_>, view: &PensView, r: PxRect) {
     for thing in &view.ready {
         let w = kit.width(Face::Body, &thing.count);
         if x + 24 + w + S1 > right {
+            // cut: the words before it count them all.
             break;
         }
         kit.icon(&thing.icon.id, false, Rect::new(x, r.y - 2, 24, 24));
@@ -196,12 +199,43 @@ fn ground(kit: &mut Kit<'_>, r: PxRect, n: i32, hay: bool) {
     kit.window(r);
 }
 
+/// How large the sign of a sex is, on its plate.
+const SIGN: (i32, i32) = (18, 20);
+
+/// The sign of `sex` from `(x, y)`: a ring with a cross under it, or with an
+/// arrow. With `hit` the pointer over it says it in words.
+fn sign(kit: &mut Kit<'_>, sex: Sex, (x, y): (i32, i32), hit: bool) {
+    let (ink, shape) = match sex {
+        Sex::Female => (
+            Ink::QlOrange,
+            [
+                ".xxx.", "x...x", "x...x", ".xxx.", "..x..", ".xxx.", "..x..",
+            ],
+        ),
+        Sex::Male => (
+            Ink::QlBlue,
+            [
+                "..xxx", "...xx", "..x.x", ".xx..", "x..x.", "x..x.", ".xx..",
+            ],
+        ),
+    };
+    let r = Rect::new(x, y, SIGN.0, SIGN.1);
+    kit.sign(r, &shape, ink);
+    if hit {
+        kit.buf.hit(r, widget::RANCH, sex.item());
+    }
+}
+
 /// An animal in its place `r`: itself, its name, how full its store is, and
 /// the marks of what else is with it.
 // check-text: not player text, icon ids
 // check-text: not a data name, the view's words in the player's language
 fn stand(kit: &mut Kit<'_>, animal: &AnimalChip, r: PxRect) {
     kit.animal(&animal.picture, &animal.icon.id, r);
+    if let Some(sex) = animal.sex {
+        // By its feet, clear of its head.
+        sign(kit, sex, (r.x + 2, r.y + r.h - SIGN.1 - 2), false);
+    }
     if animal.picked {
         // The others say theirs under the pointer: over all, names hide heads.
         let name = kit.fitted(Face::Note, &animal.name, r.w - 4);
@@ -268,112 +302,149 @@ fn next_pen(
     kit.button(&build.label, at, press(build), (widget::RANCH, home.hit));
 }
 
-/// The rows of buttons at the foot of `r`: says where they begin.
-fn foot(kit: &mut Kit<'_>, buttons: &[SheetButton], r: PxRect) -> i32 {
-    let mut lines: Vec<Vec<(&SheetButton, i32)>> = Vec::new();
-    let mut room = 0;
-    for button in buttons {
-        let w = (kit.button_width(&button.button.label) - S2).min(r.w);
-        if lines.is_empty() || w > room {
-            lines.push(Vec::new());
-            room = r.w;
-        }
-        room -= w + S2;
-        if let Some(line) = lines.last_mut() {
-            line.push((button, w));
-        }
+/// The label of a button of the sheet.
+fn label(button: &SheetButton) -> Label<'_> {
+    Label {
+        words: &button.button.label,
+        price: button.price,
+        way: None,
     }
-    let count = i32::try_from(lines.len()).unwrap_or(0);
-    let top = r.y + r.h - count * (BUTTON + S1);
-    for (n, line) in (0..).zip(&lines) {
-        let mut x = r.x;
-        for (button, w) in line {
-            let at = Rect::new(x, top + n * (BUTTON + S1), *w, BUTTON);
-            put(kit, button, at);
-            x += w + S2;
-        }
-    }
-    top
 }
 
 fn put(kit: &mut Kit<'_>, button: &SheetButton, at: PxRect) {
+    put_as(kit, button, None, at);
+}
+
+/// `button` over `at`, written `way` if the others of its list are.
+fn put_as(kit: &mut Kit<'_>, button: &SheetButton, way: Option<Way>, at: PxRect) {
     let how = if button.danger && button.button.enabled {
         Press::Danger
     } else {
         press(&button.button)
     };
-    let hit = (widget::RANCH, button.hit);
-    let Some(price) = button.price else {
-        kit.button(&button.button.label, at, how, hit);
-        return;
+    let label = Label {
+        way,
+        ..label(button)
     };
-    kit.button("", at, how, hit);
-    let face = Face::Action;
-    let wide = kit.width(face, &button.button.label) + S2 + kit.coins_width(Face::Body, price);
-    let ink = if button.button.enabled {
-        Ink::Parchment
-    } else {
-        Ink::Dim
-    };
-    let (x, y) = (at.x + (at.w - wide) / 2, kit.middle(face, at) - 1);
-    let end = kit.text(face, &button.button.label, x, y, ink);
-    let y = kit.middle(Face::Body, at) - 1;
-    kit.coins(Face::Body, price, (end + S2, y), ink);
+    kit.button(label, at, how, (widget::RANCH, button.hit));
 }
 
-/// The sheet over `r`: who or what it is, its numbers, what to know, a list
-/// and its buttons.
+/// The sheet's place in the page's region `page`.
+fn sheet_of(page: &Region) -> PxRect {
+    let px = page.px();
+    let right = px.x + px.w - MARGIN;
+    Rect::new(right - SHEET_W, px.y + STRIP, SHEET_W, px.h - STRIP - S2)
+}
+
+/// Where the parts of a sheet go, from its words' lengths.
+struct Spots {
+    /// The sheet's inside.
+    inside: PxRect,
+    /// The top of its numbers, its facts, its traits and its sentences.
+    tops: [i32; 4],
+    /// Its buttons.
+    buttons: Vec<PxRect>,
+    /// What is left for its list, on whole cells for the scroll bar.
+    list: Region,
+}
+
+/// How far the words under a picture's side go in from the sheet's left.
+const BESIDE: i32 = 114;
+
+/// The places of `sheet`'s parts on the page `page`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_sheet(kit: &mut Kit<'_>, sheet: &PenSheet, r: PxRect) {
-    kit.vellum(r, false);
+fn spots(m: Measure<'_>, sheet: &PenSheet, page: &Region) -> Spots {
+    let r = sheet_of(page);
     let inside = Rect::new(r.x + S3, r.y + 12, r.w - 2 * S3, r.h - 22);
-    let (x, w) = (inside.x, inside.w);
+    let (w, count) = (inside.w, |n: usize| i32::try_from(n).unwrap_or(0));
     let mut y = inside.y;
-    let mut words = (x, w);
-    if !sheet.picture.is_empty() {
-        let at = Rect::new(x, y, 104, 80);
-        ground(kit, at, 3, false);
-        let within = Rect::new(at.x + 4, at.y + 4, 96, 72);
-        kit.animal(&sheet.picture, &sheet.icon.id, within);
-        words = (x + 114, w - 114);
-    }
-    let title = kit.fitted(Face::Name, &sheet.title, words.1);
-    kit.text(Face::Name, &title, words.0, y, Ink::Script);
-    let sub = Rect::new(words.0, y + 30, words.1, 60);
-    let tall = kit.text_wrapped(Face::Note, &sheet.sub, sub, Ink::ScriptDim);
     y += if sheet.picture.is_empty() {
-        36 + tall
+        36 + m.tall(Face::Note, &sheet.sub, w).min(SUB)
     } else {
         88
     };
-    let end = foot(kit, &sheet.buttons, inside);
+    let genes = y;
+    if !sheet.genes.is_empty() {
+        y += count(sheet.genes.len()) * (ROW + 2) + S1;
+    }
+    let facts = y;
+    y += count(sheet.facts.len()) * ROW + S1;
+    let traits = y;
+    for one in &sheet.traits {
+        let name = m.width(Face::Note, &one.name) + S2;
+        y += m.tall(Face::Note, &one.about, w - name);
+    }
+    let lines = y;
+    for line in &sheet.lines {
+        y += m.tall(Face::Note, line, w) + S1;
+    }
+    let labels: Vec<Label<'_>> = sheet.buttons.iter().map(label).collect();
+    let (row, tall) = m.row(&labels, (w, BUTTON));
+    let top = inside.y + inside.h - tall;
+    let place = |at: PxRect| Rect::new(inside.x + at.x, top + at.y, at.w, at.h);
+    let (cw, ch) = page.cell;
+    let (from, to) = ((y + ch - 1) / ch, (top - S1) / ch);
+    let cells = Rect::new(inside.x / cw, from, w / cw, (to - from).max(0));
+    Spots {
+        inside,
+        tops: [genes, facts, traits, lines],
+        buttons: row.into_iter().map(place).collect(),
+        list: Region::new(cells, page.cell),
+    }
+}
+
+/// The tallest a sheet's words under its name are.
+const SUB: i32 = 72;
+
+/// The sheet: who or what it is, its numbers, what to know, a list and its
+/// buttons.
+// check-text: not a data name, the view's words in the player's language
+fn paint_sheet(
+    skin: &dyn Skin,
+    sheet: &PenSheet,
+    scroll: ScrollView,
+    page: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let mut kit = Kit::new(skin, look, buf);
+    kit.vellum(sheet_of(page), false);
+    let spots = spots(kit.measure(), sheet, page);
+    let (x, w) = (spots.inside.x, spots.inside.w);
+    let y = spots.inside.y;
+    let mut words = (x, w);
+    if !sheet.picture.is_empty() {
+        let at = Rect::new(x, y, 104, 80);
+        ground(&mut kit, at, 3, false);
+        let within = Rect::new(at.x + 4, at.y + 4, 96, 72);
+        kit.animal(&sheet.picture, &sheet.icon.id, within);
+        words = (x + BESIDE, w - BESIDE);
+    }
+    let beside = sheet.sex.map_or(0, |_| SIGN.0 + S2);
+    let title = kit.fitted(Face::Name, &sheet.title, words.1 - beside);
+    let end = kit.text(Face::Name, &title, words.0, y, Ink::Script);
+    if let Some(sex) = sheet.sex {
+        let line = kit.line_height(Face::Name);
+        sign(&mut kit, sex, (end + S2, y + (line - SIGN.1) / 2), true);
+    }
+    let sub = Rect::new(words.0, y + 30, words.1, SUB);
+    kit.text_wrapped(Face::Note, &sheet.sub, sub, Ink::ScriptDim);
+    for (button, at) in sheet.buttons.iter().zip(&spots.buttons) {
+        put(&mut kit, button, *at);
+    }
+    let [mut y, facts, traits, lines] = spots.tops;
     for gene in &sheet.genes {
-        let line = Rect::new(x, y, w, ROW + 2);
-        let at = kit.middle(Face::Note, line);
-        kit.text(Face::Note, &gene.label, x, at, Ink::ScriptDim);
-        let bar = Rect::new(x + 74, y + 5, w - 74 - 34, METER);
-        kit.bar(bar, gene.value.into(), 100, Tone::Kept);
-        if gene.limit > 0 {
-            let mark = bar.x + bar.w * i32::from(gene.limit) / 100 / 2 * 2;
-            kit.fill(Rect::new(mark - 2, y + 2, 2, METER + 6), Ink::Script);
-        }
-        let at = kit.middle(Face::Body, line);
-        kit.text_right(Face::Body, &gene.value.to_string(), x + w, at, Ink::Script);
+        gene_line(&mut kit, gene, Rect::new(x, y, w, ROW + 2));
         y += ROW + 2;
     }
-    if !sheet.genes.is_empty() {
-        y += S1;
-    }
+    let mut y = facts;
     for fact in &sheet.facts {
-        kit.fact(
-            &fact.label,
-            &fact.value,
-            Rect::new(x, y, w, ROW),
-            Ink::Script,
-        );
+        let line = Rect::new(x, y, w, ROW);
+        kit.fact(&fact.label, &fact.value, line, Ink::Script);
         y += ROW;
     }
-    y += S1;
+    let mut y = traits;
+    let foot = spots.list.px().y + spots.list.px().h;
     for one in &sheet.traits {
         let ink = if one.fault {
             Ink::ScriptDanger
@@ -381,61 +452,156 @@ fn paint_sheet(kit: &mut Kit<'_>, sheet: &PenSheet, r: PxRect) {
             Ink::Script
         };
         let name = kit.text(Face::Note, &one.name, x, y, ink) + S2;
-        let about = Rect::new(name, y, x + w - name, (end - y).max(0));
+        let about = Rect::new(name, y, x + w - name, (foot - y).max(0));
         y += kit.text_wrapped(Face::Note, &one.about, about, Ink::ScriptDim);
     }
+    let mut y = lines;
     for line in &sheet.lines {
-        let at = Rect::new(x, y, w, (end - y).max(0));
+        let at = Rect::new(x, y, w, (foot - y).max(0));
         y += kit.text_wrapped(Face::Note, line, at, Ink::Script) + S1;
     }
-    list(kit, &sheet.rows, Rect::new(x, y, w, end - y));
+    list(skin, &sheet.rows, scroll, &spots.list, look, buf);
 }
 
-/// The sheet's list over `r`: with too little room for it all, its notes are
-/// left out where the buttons say enough.
-fn list(kit: &mut Kit<'_>, rows: &[RowView], r: PxRect) {
-    let high = |row: &RowView, notes: bool| {
-        let lines = i32::try_from(row.notes.len()).unwrap_or(0);
-        match row.buttons.len() {
-            2.. => 32 + if notes { lines * 18 } else { 0 },
-            _ => 24 + lines * 18,
+/// One of an animal's numbers over `line`, its limit marked on its bar.
+fn gene_line(kit: &mut Kit<'_>, gene: &GeneView, line: PxRect) {
+    let at = kit.middle(Face::Note, line);
+    kit.text(Face::Note, &gene.label, line.x, at, Ink::ScriptDim);
+    let bar = Rect::new(line.x + 74, line.y + 5, line.w - 74 - 34, METER);
+    kit.bar(bar, gene.value.into(), 100, Tone::Kept);
+    if gene.limit > 0 {
+        let mark = bar.x + bar.w * i32::from(gene.limit) / 100 / 2 * 2;
+        kit.fill(Rect::new(mark - 2, line.y + 2, 2, METER + 6), Ink::Script);
+    }
+    let at = kit.middle(Face::Body, line);
+    let value = gene.value.to_string();
+    kit.text_right(Face::Body, &value, line.x + line.w, at, Ink::Script);
+}
+
+/// How the rows of the sheet's list are laid out.
+struct Rows {
+    /// Whether their notes show: not where there is too little room for it all
+    /// and the buttons say enough.
+    notes: bool,
+    /// How the buttons side by side are written, and how tall they are.
+    way: Option<Way>,
+    button: i32,
+    /// How tall each row is, with what parts it from the next.
+    heights: Vec<i32>,
+}
+
+/// A row's picture, and from it to its words.
+const ICON: (i32, i32) = (32, 38);
+/// How tall a row's button is with its label in one line.
+const LOW: i32 = 28;
+/// The most a row's one button takes.
+const ONE: i32 = 120;
+/// A line of a row's notes.
+const NOTE: i32 = 18;
+
+/// How `rows` go in the list's `room`, `w` wide and `h` tall.
+fn rows_of(m: Measure<'_>, rows: &[RowView], (w, h): (i32, i32)) -> Rows {
+    let layout = |notes: bool, w: i32| {
+        // Two to a row, all written alike, or each on a line of its own.
+        let pairs = rows.iter().filter(|r| r.buttons.len() > 1);
+        let labels: Vec<Label<'_>> = pairs.flat_map(|r| &r.buttons).map(label).collect();
+        let way = m.same_way(&labels, ((w - ICON.1 - S1) / 2, LOW));
+        let button = way.map_or(LOW + S3, |way| way.tall(LOW));
+        let high = |row: &RowView| {
+            let lines = i32::try_from(row.notes.len()).unwrap_or(0) * NOTE;
+            S1 + match row.buttons.len() {
+                2.. => button.max(ICON.0) + if notes { lines } else { 0 },
+                _ => (LOW + lines).max(ICON.0),
+            }
+        };
+        Rows {
+            notes,
+            way,
+            button,
+            heights: rows.iter().map(high).collect(),
         }
     };
-    let all: i32 = rows.iter().map(|row| high(row, true) + S1).sum();
-    let notes = all <= r.h;
+    let fits = |r: &Rows| r.heights.iter().sum::<i32>() <= h;
+    let whole = layout(true, w);
+    if fits(&whole) {
+        return whole;
+    }
+    let short = layout(false, w);
+    if fits(&short) {
+        return short;
+    }
+    layout(true, w - BAR_COLS * 8)
+}
+
+/// The window on the sheet's list of the page `page` from row `at`, and the
+/// sheet's place.
+pub fn side(
+    view: &PensView,
+    at: u16,
+    page: &Region,
+    m: Measure<'_>,
+) -> (ScrollView, Option<PxRect>) {
+    let room = spots(m, &view.sheet, page).list.px();
+    let rows = rows_of(m, &view.sheet.rows, (room.w, room.h));
+    let window = super::scroll::uneven(at, &rows.heights, room.h);
+    (window, Some(sheet_of(page)))
+}
+
+/// The sheet's list in `room`: as many rows as fit, with a scroll bar for the
+/// others.
+fn list(
+    skin: &dyn Skin,
+    rows: &[RowView],
+    scroll: ScrollView,
+    room: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    if rows.is_empty() {
+        return;
+    }
+    let whole = room.px();
+    let r = super::scroll::paint(skin, Bar::Side, scroll, room, look, buf).px();
+    let mut kit = Kit::new(skin, look, buf);
+    let how = rows_of(kit.measure(), rows, (whole.w, whole.h));
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     let mut y = r.y;
-    for row in rows {
-        let tall = high(row, notes);
-        if y + tall > r.y + r.h {
-            break;
-        }
-        kit.icon(&row.icon.id, false, Rect::new(r.x, y - 2, 32, 32));
-        let x = r.x + 38;
-        let w = r.w - 38;
+    // cut: it scrolls.
+    let seen = rows.iter().zip(&how.heights).skip(first).take(shown);
+    for (row, tall) in seen {
+        kit.icon(&row.icon.id, false, Rect::new(r.x, y, ICON.0, ICON.0));
+        let (x, w) = (r.x + ICON.1, r.w - ICON.1);
         let mut at = y;
         if let [one, two] = row.buttons.as_slice() {
             let half = (w - S1) / 2;
-            put(kit, one, Rect::new(x, y, half, 28));
-            put(kit, two, Rect::new(x + half + S1, y, half, 28));
-            at += 30;
+            for (n, button) in (0..).zip([one, two]) {
+                let at = Rect::new(x + n * (half + S1), y, half, how.button);
+                put_as(&mut kit, button, how.way, at);
+            }
+            at += how.button.max(ICON.0);
         } else {
             let mut room = w;
             for button in &row.buttons {
-                let wide = (kit.button_width(&button.button.label) - S2).min(120);
-                put(kit, button, Rect::new(x + w - wide, y, wide, 28));
+                let wide = (kit.button_width(label(button)) - S2).min(ONE);
+                put(&mut kit, button, Rect::new(x + w - wide, y, wide, LOW));
                 room -= wide + S2;
             }
+            room -= row.sex.map_or(0, |_| SIGN.0 + S1);
             let title = kit.fitted(Face::Action, &row.title, room);
-            kit.text(Face::Action, &title, x, y, Ink::Script);
-            at += 24;
+            let end = kit.text(Face::Action, &title, x, y, Ink::Script);
+            if let Some(sex) = row.sex {
+                let line = kit.line_height(Face::Action);
+                sign(&mut kit, sex, (end + S1, y + (line - SIGN.1) / 2), true);
+            }
+            at += LOW;
         }
-        if notes || row.buttons.len() < 2 {
+        if how.notes || row.buttons.len() < 2 {
             for note in &row.notes {
                 let note = kit.fitted(Face::Note, note, w);
                 kit.text(Face::Note, &note, x, at, Ink::ScriptDim);
-                at += 18;
+                at += NOTE;
             }
         }
-        y += tall + S1;
+        y += tall;
     }
 }

@@ -4,9 +4,11 @@
 //! ([`crate::shell::scroll::item`]). A list that fits has no bar.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
 use crate::shell::layout::{Region, ShellLayout};
 use crate::shell::scroll::{Bar, Part, item};
+use crate::skin::measure::Measure;
 use crate::skin::{Kit, Look, Skin, target, widget};
 use crate::view::PageView;
 use crate::view::scroll::ScrollView;
@@ -34,6 +36,40 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
         _ => (0, 0),
     };
     ScrollView::new(at, shown, of)
+}
+
+/// The window on the list of the sheet beside `page`'s own from row `at`, and
+/// where on the screen the wheel turns it.
+pub fn side(
+    page: &PageView,
+    at: u16,
+    layout: &ShellLayout,
+    measure: Measure<'_>,
+) -> (ScrollView, Option<PxRect>) {
+    match page {
+        PageView::Pens(view) => super::ranch::side(view, at, &layout.page, measure),
+        _ => (ScrollView::default(), None),
+    }
+}
+
+/// The window from row `at` on rows of `heights` in a room `room` tall: as many
+/// as always fit, wherever it is scrolled to, so that every row can be reached.
+pub fn uneven(at: u16, heights: &[i32], room: i32) -> ScrollView {
+    if heights.iter().sum::<i32>() <= room {
+        return ScrollView::new(at, heights.len(), heights.len());
+    }
+    let from = |first: usize| {
+        let mut left = room;
+        let fit = heights[first..].iter().take_while(|&&tall| {
+            left -= tall;
+            left >= 0
+        });
+        let fit = fit.count();
+        // The last ones need no more after them.
+        (first + fit < heights.len()).then_some(fit)
+    };
+    let least = (0..heights.len()).filter_map(from).min().unwrap_or(1);
+    ScrollView::new(at, least.max(1), heights.len())
 }
 
 /// How many cells tall `region` is.
@@ -69,4 +105,35 @@ pub fn paint(
     target(buf, &down, widget::SCROLL, item(bar, Part::Down));
     target(buf, &track, widget::SCROLL, item(bar, Part::Track));
     Region::new(Rect::new(r.x, r.y, r.w - BAR_COLS, r.h), list.cell)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_uneven_row_is_whole_somewhere() {
+        for (heights, room) in [
+            (vec![40, 40, 40], 120),
+            (vec![100, 20, 20, 20, 100], 130),
+            (vec![20, 20, 20, 20, 90, 20], 100),
+            (vec![60; 12], 200),
+        ] {
+            let last = uneven(u16::MAX, &heights, room);
+            let mut seen = vec![false; heights.len()];
+            for first in 0..=last.last_first() {
+                let view = uneven(first, &heights, room);
+                let (from, shown) = (usize::from(view.first), usize::from(view.shown));
+                let rows = from..(from + shown).min(heights.len());
+                assert!(
+                    heights[rows.clone()].iter().sum::<i32>() <= room,
+                    "{heights:?}"
+                );
+                for n in rows {
+                    seen[n] = true;
+                }
+            }
+            assert!(seen.iter().all(|s| *s), "{heights:?}: {seen:?}");
+        }
+    }
 }

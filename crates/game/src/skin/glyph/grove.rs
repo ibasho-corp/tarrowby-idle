@@ -145,8 +145,10 @@ fn paint_place(
         kit.buf.hit(r, widget::GROVE, hit);
         return;
     }
-    let note = kit.fitted(Face::Note, &place.note, right - x);
-    kit.text(Face::Note, &note, x, y + 22, ink);
+    // In two lines where no bar stands under it.
+    let lines = 1 + i32::from(place.progress.is_none());
+    let note = Rect::new(x, y + 22, right - x, lines * kit.line_height(Face::Note));
+    kit.text_wrapped(Face::Note, &place.note, note, ink);
     if let Some(done) = place.progress {
         let bar = Rect::new(x, y + 44, right - x, METER);
         kit.bar(bar, done.into(), 1_000, Tone::Kept);

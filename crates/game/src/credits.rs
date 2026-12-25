@@ -269,6 +269,7 @@ impl Screen<Data> for CreditsScreen {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
+        crate::skin::laid::begin();
         let skin = crate::skin::of(&ctx.game);
         let look = Look::of(ctx).pointed(self.hover, self.held);
         glyph::paint(skin.as_ref(), &self.view(ctx), &look, buf);

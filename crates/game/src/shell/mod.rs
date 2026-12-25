@@ -60,6 +60,7 @@ use crate::pages::{
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
 use crate::session::{FrameOut, STEPS_PER_SECOND, Session};
+use crate::skin::measure::Measure;
 use crate::skin::{Look, widget};
 use crate::sound::{self, Mood, Sounds, phrase};
 use crate::stages::Action;
@@ -366,19 +367,24 @@ impl Shell {
                 ui.sidebar_scroll = side.to_show(row);
             }
         }
-        let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
-        ui.sidebar_scroll = side.first;
+        let rows_shown = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
+        ui.sidebar_scroll = rows_shown.first;
         let scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
         }
+        let look = Look::of(ctx);
+        let measure = Measure::new(look.letters(), layout.page.cell);
+        let side = crate::skin::glyph::scroll::side(&page, ui.side_scroll, &layout, measure);
+        ui.side_scroll = side.0.first;
         let modal = modal::shown(sim, ui, &layout.modal, &text, &fmt);
         ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
         *view = ShellView {
-            sidebar: sidebar::build(sim, &rows, &shut, &ui.page, side, &text, &fmt),
+            sidebar: sidebar::build(sim, &rows, &shut, &ui.page, rows_shown, &text, &fmt),
             header: header::build(sim, (&ui.page, ui.tab()), &text, &fmt),
             page,
             scroll,
+            side,
             hint: String::new(),
             toasts: ui.toasts.views(&text, &fmt),
             floaters: ui.toasts.floater_views(),
@@ -1097,6 +1103,7 @@ impl Screen<Data> for Shell {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
+        crate::skin::laid::begin();
         let now = self.session.sim.world.now.0;
         let (over, held) = (self.view.hover, self.view.held);
         #[cfg(feature = "tools")]

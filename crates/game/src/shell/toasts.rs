@@ -650,6 +650,7 @@ impl Toasts {
         // joins its line among the newest, if only such lines are newer.
         let streams = part.streams();
         let among = if streams { FINDS_AMONG } else { 1 };
+        // cut: where to look for the same line.
         let newest = self.log.iter_mut().take(among);
         let newest = newest.take_while(|line| !line.away);
         let mut joined = newest
@@ -668,6 +669,7 @@ impl Toasts {
             at: now,
             away: false,
         });
+        // cut: the oldest lines of a long visit go.
         self.log.truncate(LOG_LINES);
     }
 
@@ -688,6 +690,7 @@ impl Toasts {
                 self.show_with(part, icon);
             }
         }
+        // cut: the oldest lines of a long visit go.
         self.log.truncate(LOG_LINES);
     }
 
@@ -1079,7 +1082,8 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         Event::Farm(
             FarmEvent::Ripe { crop, .. }
             | FarmEvent::NoRoom { crop, .. }
-            | FarmEvent::NoSeed { crop, .. },
+            | FarmEvent::NoSeed { crop, .. }
+            | FarmEvent::Instead { crop, .. },
         ) => {
             let item = content.crops.get(*crop).item;
             Some(content.items.get(item).icon.clone())
@@ -1417,6 +1421,13 @@ fn farm_news(news: &FarmEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
         }
         FarmEvent::NoSeed { crop, .. } => {
             Some(passed("toast.no_seed", content.crops.get(crop).plant))
+        }
+        FarmEvent::Instead { crop, planned, .. } => {
+            let line = |crop| item_in_line(content, content.crops.get(crop).item, text);
+            let words = [("item", &line(crop) as _), ("planned", &line(planned) as _)];
+            Some(Part::Gone(
+                text.ctx().text_with("toast.sown_instead", &words),
+            ))
         }
         _ => None,
     }

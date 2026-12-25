@@ -153,6 +153,7 @@ impl News {
         for (_, page) in pages_open(sim) {
             news.known.insert(page_key(&page.id));
             let open = open_on(sim, page).into_iter();
+            // cut: a new game knows only the first of each page; the others are news.
             let told = open.take(if begun { usize::MAX } else { 1 });
             let told = told.map(|(skill, ..)| skill_key(&sim.content, skill));
             news.known.extend(told);

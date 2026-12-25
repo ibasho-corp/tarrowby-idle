@@ -264,7 +264,7 @@ const PAGES: [(&str, &str, u32, u32, u64); 9] = [
 const UPLOADED: u64 = 30 * 1024;
 
 /// The game on the page `channels` opens.
-fn on_page(channels: &str) -> H {
+pub fn on_page(channels: &str) -> H {
     let mut h = game::game().harness();
     h.keys("Enter");
     if !channels.is_empty() {
@@ -350,15 +350,7 @@ fn a_frame_asks_little_of_the_graphics_chip() {
 /// stand still long for.
 #[test]
 fn the_gallery_is_the_same_on_a_ground() {
-    let script = include_str!("../../../../scripts/gallery.sh");
-    let list = script.split_once("\nshots='").map(|(_, rest)| rest);
-    let list = list.and_then(|rest| rest.split_once('\''));
-    let shots: Vec<Vec<&str>> = list
-        .map_or("", |(list, _)| list)
-        .lines()
-        .map(|line| line.split('|').collect())
-        .filter(|parts: &Vec<&str>| parts.len() == 3)
-        .collect();
+    let shots = crate::fits::gallery();
     assert!(shots.len() > 200, "{}", shots.len());
     let all = std::env::var("TARROWBY_GALLERY").is_ok_and(|v| v == "all");
     let step = if all { 1 } else { 60 };
@@ -366,9 +358,7 @@ fn the_gallery_is_the_same_on_a_ground() {
     let (mut seen, mut moving) = (0, Vec::new());
     let mut painter: Option<Painter> = None;
     for shot in shots.iter().step_by(step) {
-        let [name, channels, waits] = shot[..] else {
-            continue;
-        };
+        let [name, channels, waits] = *shot;
         let h = if name == "title" {
             game::game().harness()
         } else {

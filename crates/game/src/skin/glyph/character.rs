@@ -127,6 +127,7 @@ fn tree(kit: &mut Kit<'_>, rows: &[SkillRow], picked: Option<&str>, scroll: Scro
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     for (n, column) in rows.chunks(tall).enumerate() {
         let x = r.x + place(n) * (w + S4);
+        // cut: it scrolls.
         for (i, skill) in column.iter().skip(first).take(shown).enumerate() {
             let line = Rect::new(x, r.y + place(i) * STEP, w, STEP);
             if picked == Some(skill.id.as_str()) {

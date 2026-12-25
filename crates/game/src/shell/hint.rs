@@ -75,10 +75,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
         }
         HoverRef { widget, .. } => match widget {
             w if w == widget::TAB.0 => "hint.tab",
-            w if w == widget::RECIPE.0 && !matches!(view.page, PageView::Workbench(_)) => {
-                "hint.skill"
-            }
-            w if w == widget::RECIPE.0 => "hint.recipe",
+            w if w == widget::RECIPE.0 => "hint.skill",
             w if w == widget::SLOT.0 => "hint.slot",
             w if w == widget::OFFER.0 => "hint.offer",
             w if w == widget::CREATURE.0 => match crate::pages::combat::untarget(over.item) {
@@ -302,7 +299,7 @@ fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
 /// The hint of what is `over` on the ranch's pens.
 // check-text: not a data name, the view's words in the player's language
 fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::ranch::item::{ANIMAL, BOOK, FILL, PEN, ROUNDS, SHEET};
+    use crate::pages::ranch::item::{ANIMAL, BOOK, FEMALE, FILL, MALE, PEN, ROUNDS, SHEET};
     if over.widget != widget::RANCH.0 {
         return None;
     }
@@ -318,6 +315,8 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         ROUNDS => "hint.rounds",
         FILL => "hint.fill",
         BOOK => "hint.herd_book",
+        FEMALE => "hint.female",
+        MALE => "hint.male",
         n if n >= ANIMAL => {
             let (_, chip) = chips.find(|(item, _)| *item == n)?;
             let key = match (chip.carrying, chip.young) {
@@ -351,7 +350,10 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
     let detail = detail.filter(|_| over.widget == widget::HOMESTEAD.0)?;
     let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
     // check-text: not player text, text keys
+    let fuels = detail.fire.as_ref().map(|fire| &fire.fuels);
+    let turns = at(FUEL).and_then(|n| fuels?.get(n)).is_some_and(|f| f.more);
     let key = match over.item {
+        _ if turns => "hint.more",
         BUILD => match &detail.next {
             Some(next) if next.progress.is_some() => "hint.stop",
             Some(next) if next.button.enabled => "hint.home_build",
@@ -564,6 +566,7 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
 
 /// The hint of what is `over` on a list of recipes to find more of, or on a
 /// long one and round it.
+// check-text: not a data name, the view's words in the player's language
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
     use workbench::item::{
         BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES,
@@ -582,14 +585,20 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     if (over.widget, over.item) == (widget::BUTTON.0, TO_FIND) {
         return Some(text.get("hint.to_find"));
     }
-    let filters = bench.filters.as_ref()?;
     if over.widget == widget::RECIPE.0 {
-        // Its rows are too low to say why one can't start.
-        let row = bench.recipe(usize::try_from(over.item).ok()?);
-        let row = row.filter(|row| row.locked)?;
-        let why = &row.note;
-        return Some(text.ctx().text_with("hint.recipe_short", &[("why", why)]));
+        // Its rows are too narrow for a long name, and those of a list with
+        // filters too low to say why one can't start.
+        let row = bench.recipe(usize::try_from(over.item).ok()?)?;
+        let words = [("name", &row.name as _), ("why", &row.note as _)];
+        let short = row.locked && bench.filters.is_some();
+        let key = if short {
+            "hint.recipe_short"
+        } else {
+            "hint.recipe"
+        };
+        return Some(text.ctx().text_with(key, &words));
     }
+    let filters = bench.filters.as_ref()?;
     if over.widget != widget::BUTTON.0 {
         return None;
     }

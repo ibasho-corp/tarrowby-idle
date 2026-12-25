@@ -235,7 +235,8 @@ pub fn halves(r: PxRect) -> (PxRect, Option<PxRect>) {
 pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
     kit.vellum(r, true);
     let skill = &view.skill;
-    let side = 112;
+    // One that rises in many places needs the room for them.
+    let side = if view.rises.len() > 5 { 72 } else { 112 };
     let tray = Rect::new(r.x + (r.w - side) / 2, r.y + 38, side, side);
     let icon = view.held.as_ref().map_or(&skill.icon, |held| &held.icon);
     let rarity = view.held.as_ref().map_or(0, |held| held.rarity);
@@ -317,14 +318,18 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         return;
     }
     y = rule(kit, &view.rises_title, y + S1) + S1;
-    for (item, (icon, name, _)) in (0..).zip(&view.rises) {
-        let at = Rect::new(inside.x, y, inside.w, BUTTON);
-        if at.y + at.h > r.y + r.h - S2 {
-            break;
-        }
-        kit.button(name, at, Press::Quiet, (widget::BUTTON, item));
-        kit.icon(&icon.id, false, Rect::new(at.x + S2, at.y, BUTTON, BUTTON));
-        y += BUTTON + S1;
+    // A line each, or two side by side where they are many.
+    let step = BUTTON + S1;
+    let lines = ((r.y + r.h - S2 + S1 - y) / step).max(1);
+    let lines = usize::try_from(lines).unwrap_or(1);
+    let across = if view.rises.len() > lines { 2 } else { 1 };
+    kit.left_out(view.rises.len().saturating_sub(2 * lines), r);
+    let w = (inside.w - (across - 1) * S1) / across / 2 * 2;
+    // cut: the test of what is laid fails if some are left out.
+    for ((n, item), (icon, name, _)) in (0..).zip(0..).zip(view.rises.iter().take(2 * lines)) {
+        let (col, row) = (n % across, n / across);
+        let at = Rect::new(inside.x + col * (w + S1), y + row * step, w, BUTTON);
+        kit.icon_button((&icon.id, name), at, Press::Quiet, (widget::BUTTON, item));
     }
 }
 
@@ -461,6 +466,7 @@ const fn inks(skill: &SkillRow) -> (Ink, Ink) {
 
 /// A skill's two decimals: all six are at the head of its page.
 fn two(skill: &SkillRow) -> String {
+    // cut: three digits of a number.
     skill.decimals.chars().take(3).collect()
 }
 

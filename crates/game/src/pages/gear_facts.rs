@@ -240,6 +240,7 @@ pub fn line(
     let sep = text.get("combat.drop_sep");
     // What comes to the same is said once: `Refining, Crafting 2% faster`.
     let mut said: Vec<(String, &str)> = Vec::new();
+    // cut: a line in short; the thing's own sheet has all its facts.
     for fact in facts.iter().take(most) {
         match said.last_mut() {
             Some((labels, value)) if *value == fact.value => {

@@ -1166,6 +1166,7 @@ pub fn next(
     });
     let title = text.ctx().text_with("sheet.next", &[("count", &all.len())]);
     let row = |&skill: &SkillId| skill_row(sim, skill, 0, text, fmt);
+    // cut: the heading counts them all.
     (all.iter().take(NEXT).map(row).collect(), title)
 }
 

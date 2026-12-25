@@ -299,6 +299,7 @@ fn ripe(sim: &Sim, id: &str, soil: u32, cared: u8) -> Plot {
             ql: Ql(500_000),
             picked: 0,
             told: true,
+            step: None,
         }),
         garden: sim.content.crops.get(crop(sim, id)).garden,
         ..Plot::default()

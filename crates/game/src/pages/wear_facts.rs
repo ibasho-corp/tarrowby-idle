@@ -169,13 +169,14 @@ pub fn short(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
     let equip = def.equip.as_ref()?;
     if wardrobe::is_for_work(content, item) {
         let (names, gives) = at_work(content, equip, ql, text, fmt)?;
-        // A long list is told whole in the bank.
+        // cut: it says how many more, and the thing's own words say for what
+        // kind of work it is.
         let list = match names.len() {
-            0..=4 => names.join(", "),
+            0..=3 => names.join(", "),
             all => {
                 let words = [
-                    ("names", &names[..3].join(", ") as _),
-                    ("n", &(all - 3) as _),
+                    ("names", &names[..2].join(", ") as _),
+                    ("n", &(all - 2) as _),
                 ];
                 text.ctx().text_with("wear.and_more", &words)
             }

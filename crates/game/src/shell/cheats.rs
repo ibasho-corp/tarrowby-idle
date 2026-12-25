@@ -905,6 +905,22 @@ fn hunter(sim: &Sim) -> Vec<Command> {
     std::iter::once(hunter).chain(corpses).collect()
 }
 
+/// The box of the great beast that leaves the most, as if it was beaten now.
+fn show_won(ui: &mut UiState, sim: &Sim) {
+    use crate::pages::hunt::{Won, leaves};
+    let content = &sim.content;
+    let beasts = content.creatures.iter().map(|(id, _)| id);
+    let beasts = beasts.filter(|&id| rules::hunt::uniques::home(content, id).is_some());
+    let all = beasts.map(|beast| (beast, leaves(content, beast)));
+    if let Some((beast, goods)) = all.max_by_key(|(_, goods)| goods.len()) {
+        ui.open(ModalOpen::Won(Won {
+            beast,
+            coins: 98_76_54,
+            goods: goods.into_iter().map(|item| (item, 12)).collect(),
+        }));
+    }
+}
+
 /// The toast of the great beast that is here, as if it came now.
 fn show_beast(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     let here = sim.world.hunt.uniques.here;
@@ -1192,7 +1208,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
 
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
-/// notice), `show_toasts` (one toast of each kind that fits) or `show_log`
+/// notice), `show_toasts` (one toast of each kind that fits), `show_won`
+/// (the great beast that leaves the most, beaten) or `show_log`
 /// (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
@@ -1219,6 +1236,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         })),
         Some("full") => ui.open(ModalOpen::StorageFull),
         Some("beast") => show_beast(ui, sim, text),
+        Some("won") => show_won(ui, sim),
         Some("toasts") => {
             for (part, id) in [
                 (Part::Rare(1, item("log_birch")), "log_birch"),

@@ -27,7 +27,8 @@ use crate::state::World;
 use crate::units::{Chance, Pts};
 
 use super::{
-    Animal, DEN, Litter, REFUSED_NO_PAIR, RanchEvent, VIGOR, animal_of, herd, kind, place_for,
+    Animal, DEN, Litter, REFUSED_NO_PAIR, Ranch, RanchEvent, VIGOR, animal_of, herd, holds, kind,
+    of_home, pens, place_for, places,
 };
 
 /// Raw draws of a young one: its sex, its coat (2), its genes (3), the
@@ -99,17 +100,33 @@ pub fn trait_places(content: &Content, world: &World) -> usize {
     1 + t.traits.iter().filter(|&&at| skill >= at).count()
 }
 
-/// A name no other animal has, from draw `x`, while there is one.
-fn name(content: &Content, world: &World, x: u32) -> u8 {
-    let names = content.tuning.ranch.names.max(1);
-    let first = gene(x, (0, names - 1));
-    let taken = |n: u8| world.ranch.animals.values().any(|a| a.name == n);
-    let round = (0..names).map(|step| {
-        let n = (u16::from(first) + u16::from(step)) % u16::from(names);
-        u8::try_from(n).unwrap_or(first)
-    });
-    let mut free = round.filter(|&n| !taken(n));
-    free.next().unwrap_or(first)
+/// A name that fits a `female` or a male, no other animal's while there is one,
+/// from draw `x`.
+fn name(content: &Content, ranch: &Ranch, female: bool, x: u32) -> u8 {
+    let all: Vec<u8> = content.tuning.ranch.names_for(female).collect();
+    let last = u64::try_from(all.len()).unwrap_or(1).max(1) - 1;
+    let first = usize::try_from(span(x, 0, last)).unwrap_or(0);
+    let taken = |n: &u8| ranch.animals.values().any(|a| a.name == *n);
+    let round = || all.iter().cycle().skip(first).take(all.len()).copied();
+    let free = round().find(|n| !taken(n));
+    free.or_else(|| round().next()).unwrap_or(0)
+}
+
+/// Gives each animal of `ranch` whose name doesn't fit it, as one of an earlier
+/// version may have, one that does: the same one each time the save is loaded.
+pub(super) fn rename(content: &Content, ranch: &mut Ranch) {
+    let t = &content.tuning.ranch;
+    let own = ranch.animals.iter();
+    let wrong = own.filter(|(_, a)| !t.name_fits(a.name, a.female));
+    let wrong: Vec<(AnimalId, bool)> = wrong.map(|(id, a)| (*id, a.female)).collect();
+    for (id, female) in wrong {
+        // Spread over the list by the animal's number.
+        let x = id.0.wrapping_add(1).wrapping_mul(2_654_435_769);
+        let name = name(content, ranch, female, x);
+        if let Some(animal) = ranch.animals.get_mut(&id) {
+            animal.name = name;
+        }
+    }
 }
 
 /// Puts `animal` in its home: the book notes it.
@@ -152,11 +169,12 @@ pub(super) fn arrive(
         .then(|| a_trait(content, species, &[], which))
         .flatten();
     let coat = pick_weighted(coat, &t.coats).unwrap_or(0);
+    let female = female.unwrap_or(sex & 1 == 0);
     let animal = Animal {
         species,
         home,
-        name: name(content, world, called),
-        female: female.unwrap_or(sex & 1 == 0),
+        name: name(content, &world.ranch, female, called),
+        female,
         coat: u8::try_from(coat).unwrap_or(0),
         genes,
         traits: traits.into_iter().collect(),
@@ -296,6 +314,37 @@ pub fn cant_pair(content: &Content, world: &World, animal: &Animal) -> Option<No
     }
 }
 
+/// The places free for young `species` in the pens of its kind, and how many
+/// young are on their way to them.
+#[must_use]
+pub fn room(content: &Content, world: &World, species: SpeciesId) -> (usize, usize) {
+    let own = pens(world).filter(|&pen| holds(world, pen) == Some(species));
+    let free = own.map(|pen| {
+        let count = of_home(world, pen).count();
+        places(content, world, pen).saturating_sub(count)
+    });
+    let animals = world.ranch.animals.values();
+    let litters = animals.filter(|a| a.species == species);
+    let litters = litters.filter_map(|a| a.carrying.as_ref());
+    (free.sum(), litters.map(|l| usize::from(l.young)).sum())
+}
+
+/// Whether a pair was ever made, as far as the animals there are tell: one
+/// carries young, one isn't grown, or there are more of a kind than were bought
+/// where none can be tamed.
+#[must_use]
+pub fn has_paired(content: &Content, world: &World) -> bool {
+    let ranch = &world.ranch;
+    let mut animals = ranch.animals.values();
+    let more = |(species, bought): (&SpeciesId, &u32)| {
+        let own = ranch.animals.values().filter(|a| a.species == *species);
+        let count = u32::try_from(own.count()).unwrap_or(u32::MAX);
+        content.species.get(*species).trust == 0 && count > *bought
+    };
+    animals.any(|a| a.carrying.is_some() || !herd::is_grown(world, a))
+        || ranch.bought.iter().any(more)
+}
+
 /// `RanchCmd::Pair`: the young are on their way, the father's part taken now.
 pub(super) fn pair(
     sim: &mut Sim,
@@ -377,11 +426,12 @@ fn born(
         traits.extend(a_trait(content, mother.species, &traits, d[15]));
     }
     let traits = keep(content, traits, trait_places(content, world));
+    let female = d[0] & 1 == 0;
     let mut animal = Animal {
         species: mother.species,
         home,
-        name: name(content, world, d[16]),
-        female: d[0] & 1 == 0,
+        name: name(content, &world.ranch, female, d[16]),
+        female,
         coat,
         genes,
         traits,

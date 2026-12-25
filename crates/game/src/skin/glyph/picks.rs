@@ -50,7 +50,16 @@ pub fn menu(kit: &mut Kit<'_>, view: &PickView, r: PxRect) {
     } else {
         under
     };
-    let at = Rect::new(button.x + button.w - MENU.0, y, MENU.0, tall);
+    let rows = view.menu.iter();
+    let held = rows
+        .clone()
+        .map(|row| kit.width(Face::Note, &row.held))
+        .max();
+    let beside = 2 * GAP + S1 + 22 + S3 + held.unwrap_or(0) + S2;
+    let labels = rows.map(|row| row.label.as_str());
+    let most = button.x + button.w - r.x;
+    let wide = kit.measure().menu(labels, beside, (MENU.0, most));
+    let at = Rect::new(button.x + button.w - wide, y, wide, tall);
     kit.clear(at);
     kit.patch(at, Patch::Plain);
     kit.buf.hit(at, widget::MODAL, hit::BOX);

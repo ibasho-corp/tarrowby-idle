@@ -20,6 +20,7 @@ use crate::pages::plots::{
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
+use crate::skin::measure::Label;
 use crate::skin::space::{BAR, BUTTON, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
 use crate::view::{ButtonView, ScrollView};
@@ -229,22 +230,29 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     }
     kit.fill(Rect::new(left, y, right - left, 2), Ink::ScriptRule);
     y += S1;
-    let buttons = r.y + r.h - S2 - BUTTON;
+    let mut labels: Vec<Label<'_>> = Vec::with_capacity(d.buttons.len());
+    for (item, button) in &d.buttons {
+        labels.push(Label {
+            price: d.seed.filter(|_| *item == item::BUY),
+            ..(&button.label).into()
+        });
+    }
+    let (row_of, tall) = kit.measure().row(&labels, (right - left, BUTTON));
+    let buttons = r.y + r.h - S2 - tall;
     // What stands between the facts and the buttons.
     let row = d.auto.is_some() || !d.steps.is_empty();
     let row = if row { STEP + S1 } else { 0 };
-    let low = [d.next.is_some(), d.trouble.is_some()];
-    let low = 20 * i32::try_from(low.iter().filter(|&&l| l).count()).unwrap_or(0) + row;
+    let trouble = d.trouble.as_ref().map(|t| said(kit, t, right - left));
+    let (face, trouble) = trouble.unwrap_or((Face::Body, Vec::new()));
+    let low = usize::from(d.next.is_some()) + trouble.len();
+    let low = 20 * i32::try_from(low).unwrap_or(0) + row;
     let count = i32::try_from(d.facts.len()).unwrap_or(1).max(1);
     let each = ((buttons - S1 - low - y) / count).clamp(16, 22);
     for fact in &d.facts {
         let line = Rect::new(left, y, right - left, each);
         match fact.coins {
             Some(copper) => {
-                let top = kit.middle(Face::Body, line);
-                kit.text(Face::Body, &fact.label, left, top, Ink::ScriptDim);
-                let from = right - kit.coins_width(Face::Body, copper);
-                kit.coins(Face::Body, copper, (from, top), Ink::Script);
+                kit.price(&fact.label, copper, line, Ink::Script);
             }
             None => kit.fact(&fact.label, &fact.value, line, Ink::Script),
         }
@@ -257,12 +265,28 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
         kit.text(Face::Body, &words, left + S4, y, Ink::Script);
         y += 20;
     }
-    if let Some(trouble) = &d.trouble {
-        let trouble = kit.fitted(Face::Body, trouble, right - left);
-        kit.text(Face::Body, &trouble, left, y, Ink::ScriptDanger);
+    for line in &trouble {
+        kit.text(face, line, left, y, Ink::ScriptDanger);
+        y += 20;
     }
     paint_steps(kit, d, (left, buttons - S1 - STEP), right);
-    paint_buttons(kit, &d.buttons, (left, buttons), right);
+    for (((item, button), at), label) in d.buttons.iter().zip(row_of).zip(labels) {
+        let at = Rect::new(left + at.x, buttons + at.y, at.w, at.h);
+        kit.button(label, at, press(button), (widget::BUTTON, *item));
+    }
+}
+
+/// `words` in one line `w` wide, else in two of smaller letters.
+fn said(kit: &Kit<'_>, words: &str, w: i32) -> (Face, Vec<String>) {
+    if kit.width(Face::Body, words) <= w {
+        return (Face::Body, vec![words.to_owned()]);
+    }
+    let mut lines = kit.lines(Face::Note, words, w);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(kit.fitted(Face::Note, &rest, w));
+    }
+    (Face::Note, lines)
 }
 
 /// The rotation of `d` from `(x, y)`: a tray a crop, the next one marked, and
@@ -295,16 +319,6 @@ fn paint_steps(kit: &mut Kit<'_>, d: &PlotDetail, (mut x, y): (i32, i32), right:
         let left = if d.steps.is_empty() { x } else { right - w };
         let at = Rect::new(left, y, w, BUTTON);
         kit.button(&auto.label, at, press(auto), (widget::BUTTON, item::AUTO));
-    }
-}
-
-/// `all` in a row from `(x, y)`, no further than `right`.
-fn paint_buttons(kit: &mut Kit<'_>, all: &[(u32, ButtonView)], (mut x, y): (i32, i32), right: i32) {
-    for (item, button) in all {
-        let w = kit.button_width(&button.label).min(right - x);
-        let at = Rect::new(x, y, w, BUTTON);
-        kit.button(&button.label, at, press(button), (widget::BUTTON, *item));
-        x += w + S1 + 2;
     }
 }
 
@@ -442,6 +456,7 @@ fn paint_choose(
     let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(left), look, buf);
     let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
     let mut kit = Kit::new(skin, look, buf);
+    // cut: it scrolls.
     for (n, (i, row)) in (0..).zip(view.rows.iter().enumerate().skip(first).take(shown)) {
         let l = list.px();
         let tall = ROW * list.cell.1;

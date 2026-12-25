@@ -48,8 +48,11 @@ again keeps back its own seed, at the quality of that harvest, so its line gets
 better each time; one with a rotation keeps back seed of each of its crops. The Seed stall sells a first sowing of every crop at quality
 20, from the level it is grown at, at twice its value. A rare unit is never sown.
 *Buy seed* buys all that a
-field's rotation lacks this season. A field dug up gives its seed back and goes
-on with its rotation at the next step, with the seed it kept for it; one with a
+field's rotation lacks this season, for every field that shares a rotation made by
+hand; with too few coins for all of it, what they are sown with next. The sheet
+says how much is missing, and the button what it costs. A field dug up gives its
+seed back and goes on with its rotation at the next step, with the seed it kept
+for it; one that shares its rotation waits at its step for the others; one with a
 crop alone is left empty. A plant dug up waits, as old as it was.
 
 ## 5. What a harvest gives
@@ -133,9 +136,20 @@ with flax, mustard and caraway, which are grown for their seed.
   When a crop is out of season, or
   its seed is gone, the best of its family that is in season and that there is
   seed for goes in its place; without one, the planned crop, slower, or another of
-  its family; without seed of any, the next in the rotation. So work never stops
+  its family; without seed of any, the next in the rotation. What goes in its place
+  counts as the step that was due, and a notice says so. So work never stops
   while there is seed for something.
+- **In all fields** (ticket 0610): a rotation made by hand and given to every field
+  starts at one step in all of them, and they go on together, whatever seed runs
+  out. A field given the same rotation by itself joins the others at their step. The
+  fields of a save from before, which drifted apart, are put at the step of the first
+  of them when it is loaded. The button is there again when one of them got out of
+  step. *Plan it for me* may give each field its own.
 - **One crop alone** is sown as chosen, in season or not.
+
+An order given to several things at once does the same to all of them, and the page
+says what is short. Those there are: a crop for all fields or all beds, a rotation
+for all fields, and hay for all troughs ([`ranch.md`](ranch.md) §3).
 
 ## 8. Crops
 

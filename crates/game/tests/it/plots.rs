@@ -532,6 +532,7 @@ fn the_page_shows_the_season_and_a_click_plans_a_field_for_it() {
         ql: Ql(200_000),
         picked: 0,
         told: true,
+        step: None,
     };
     (world.farm.plots[1].grows, world.farm.plots[1].last) = (Some(grows), Some(bean));
     h.steps(2);
@@ -548,6 +549,94 @@ fn the_page_shows_the_season_and_a_click_plans_a_field_for_it() {
     let plots = &sim(&mut h).world.farm.plots;
     let first = plots[0].steps();
     assert!(plots.iter().all(|p| p.garden || p.steps() == first));
+}
+
+#[test]
+fn a_rotation_given_to_every_field_goes_on_in_all_of_them_with_seed_from_one_click() {
+    let Some(mut h) = world() else { return };
+    set(&mut h, "farming", 20);
+    let content = Arc::clone(&sim(&mut h).content);
+    let id = |crop: &str| content.crops.find(crop).unwrap().0;
+    let rotation = ["barley", "clover", "lettuce", "potato"].map(id);
+    // Barley alone grows in every field, and is ripe.
+    let world = &mut sim(&mut h).world;
+    world.coins = rules::units::Coins(1_000_000);
+    let plots = farm::plots(&content, world).into_owned();
+    world.farm.plots = plots;
+    let command = Command::Farm(farm::FarmCmd::PlanAll { crop: rotation[0] });
+    let all = content.crops.get(rotation[0]).seed * 4;
+    let barley = content.crops.get(rotation[0]).plant;
+    world.grant(&content, barley, all, Ql(200_000));
+    sim(&mut h)
+        .apply_to(&command, &mut VecSink::default())
+        .unwrap();
+    open(&mut h, "farming", 0);
+    click_hit(&mut h, widget::BUTTON, item::ROUND);
+    pass(&mut h, 2 * 86_400);
+    // The other crops are put after it in the first field, and given to all.
+    for (step, crop) in (0u32..).zip(rotation).skip(1) {
+        click_hit(&mut h, widget::BUTTON, item::STEP + step);
+        let list = farm_of(&h).choose.unwrap();
+        let row = list.rows.iter().position(|r| r.id == crop.0).unwrap();
+        click_hit(&mut h, widget::RECIPE, u32::try_from(row).unwrap());
+    }
+    click_hit(&mut h, widget::BUTTON, item::ALL);
+    assert!(!has(&farm_of(&h), item::ALL), "all have it");
+    // Fields a save has at different steps are set right by the same click.
+    let last = &mut sim(&mut h).world.farm.plots[3];
+    (last.turn, last.plan) = (3, Some(rotation[3]));
+    if let Some(grows) = &mut last.grows {
+        // It is still growing: not only the first to be sown again.
+        grows.ripe = rules::Steps(u64::MAX);
+    }
+    h.steps(1);
+    click_hit(&mut h, widget::BUTTON, item::ALL);
+    let plots = &mut sim(&mut h).world.farm.plots;
+    assert_eq!(plots[3].turn, plots[0].turn);
+    if let Some(grows) = &mut plots[3].grows {
+        grows.ripe = grows.sown;
+    }
+    h.steps(1);
+    // It says how much seed lacks for all four, and one click buys it.
+    let missing = farm_of(&h).detail.trouble.unwrap();
+    assert!(missing.starts_with("Seed missing: "), "{missing}");
+    for crop in &rotation[1..] {
+        let def = content.crops.get(*crop);
+        let words = format!("{} ", 4 * def.seed);
+        assert!(missing.contains(&words), "{missing}");
+    }
+    click_hit(&mut h, widget::BUTTON, item::BUY);
+    assert!(!has(&farm_of(&h), item::BUY));
+    for lap in 1..9 {
+        click_hit(&mut h, widget::BUTTON, item::ROUND);
+        pass(&mut h, 2 * 86_400);
+        let fields = &sim(&mut h).world.farm.plots;
+        let grows = fields.iter().filter(|p| !p.garden);
+        let grows: Vec<_> = grows.map(|p| p.grows.map(|g| g.crop)).collect();
+        assert_eq!(grows, [Some(rotation[lap % 4]); 4], "round {lap}");
+        // The seasons are another test's.
+        sim(&mut h).world.farm.year = farm::Year::default();
+        h.steps(1);
+    }
+}
+
+#[test]
+fn one_plant_given_to_every_bed_is_bought_and_planted_for_all() {
+    let Some(mut h) = world() else { return };
+    set(&mut h, "farming", 20);
+    sim(&mut h).world.coins = rules::units::Coins(1_000_000);
+    open(&mut h, "farming", 1);
+    click_hit(&mut h, widget::BUTTON, item::CHANGE);
+    click_hit(&mut h, widget::RECIPE, 0);
+    click_hit(&mut h, widget::BUTTON, item::ALL);
+    click_hit(&mut h, widget::BUTTON, item::BUY);
+    assert!(!has(&farm_of(&h), item::BUY));
+    click_hit(&mut h, widget::BUTTON, item::ROUND);
+    pass(&mut h, 3_600);
+    let beds = &sim(&mut h).world.farm.plots;
+    let beds = beds.iter().filter(|p| p.garden);
+    let grows: Vec<_> = beds.map(|p| p.grows.map(|g| g.crop)).collect();
+    assert!(grows.len() > 1 && grows.iter().all(|g| g.is_some() && *g == grows[0]));
 }
 
 #[test]

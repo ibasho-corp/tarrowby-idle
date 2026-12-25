@@ -361,6 +361,7 @@ impl Screen<Data> for Title {
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {
+        crate::skin::laid::begin();
         let held = self.pointed.is_some_and(|(_, held)| held);
         let look = Look::of(ctx)
             .pointed(self.pointed.map(|(over, _)| over), held)

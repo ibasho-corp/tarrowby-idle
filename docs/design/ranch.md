@@ -47,18 +47,32 @@ pigs have so many young that they bring less: about a fifth and a tenth.
 - **Condition** falls by one in 96 minutes, never under 40. The care of each kind
   brings it back. Both of a pair need 50.
 - A **store** holds 24 hours of what it gives. Fed animals give 50% more. A trough
-  takes hay for a day; four kinds of hay last 1, 1.5, 2 and 3 hours.
+  takes hay for a day; four kinds of hay last 1, 1.5, 2 and 3 hours. With too little
+  hay for all troughs it is shared out so that each lasts as long, and the page says
+  how much a full round of them takes (ticket 0610).
 - One **trait** in the beginning, up to four at Ranching 30, 60 and 85: Heavy, Fine,
   Deep, Thrifty, Hardy, Early, Fruitful, Steady, Strong, Loyal, and three faults to
   breed out, Light, Greedy and Restless.
 
 ## 4. Breeding
 
-A pair is chosen where the animals are, with what the young may be before it is
-made. Each number of a young one is the parents' average and a draw of -5 to +9, and
+A pair is made from its pen, from the female or from the male (ticket 0613): *Pair*
+lists all of the other sex, the best first, with what the young may be before it is
+made: their numbers, and each coat with its chance (ticket 0612). A pen with both
+says that they can be paired, how many young come and in what time; one with one sex
+says what it needs. The room there is for young is told before a pair is made, and
+how to make more. The guide's last goals are a first pen, a hen and a rooster, and a
+pair of them. Each number of a young one is the parents' average and a draw of -5 to +9, and
 none passes the limit Ranching sets: 35 at 0, 50 at 20, 75 at 50, 95 at 80. Coats
 and traits pass from both parents. A line of hens reaches 50 in about ten days and
 75 in a month; cows take two and a half times as long.
+
+**Male and female** are told apart at a glance (ticket 0614): the males of all kinds
+have their own build, horns, mane or feathers in every coat, and a small sign of the
+sex stands by each animal in the pen, the list and the sheet. Each has a name that
+fits it: some of the 108 are for females, some for males, the others for either, and
+there are enough for a ranch full of one sex. An animal of an older save whose name
+doesn't fit gets another, once.
 
 ## 5. The rounds
 

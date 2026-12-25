@@ -632,6 +632,7 @@ impl LootLine {
 
     /// Adds a blow seen at `now`.
     fn blow(&mut self, mine: bool, blow: swing::Blow, now: u64) {
+        // cut: the latest blows; the log has the fight.
         self.blows.truncate(BLOWS - 1);
         self.blows.push_front(Blow {
             mine,
@@ -1065,6 +1066,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
     let health = combat::health(content, foe);
     let mut facts = swing_facts(&swing::foe(content, &sim.world, foe), text, fmt);
     // Its bar says how long a swing takes.
+    // cut: its bar says the third, how long a swing takes.
     facts.truncate(2);
     if def.block > rules::Chance::ZERO {
         let blocks = fmt.chance(def.block.0);

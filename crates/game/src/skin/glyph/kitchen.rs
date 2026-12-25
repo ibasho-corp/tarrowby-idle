@@ -113,6 +113,7 @@ fn paint_trays(
     let mut kit = Kit::new(skin, look, buf);
     let first = usize::from(scroll.first) * COLS;
     let shown = usize::from(scroll.shown) * COLS;
+    // cut: it scrolls.
     let trays = view.trays.iter().enumerate().skip(first).take(shown);
     for (n, tray) in trays {
         let place = |n: usize| i32::try_from(n).unwrap_or(0) * TRAY.1;

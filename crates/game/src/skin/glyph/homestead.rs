@@ -69,6 +69,7 @@ pub fn paint(
     let mut kit = Kit::new(skin, look, buf);
     let first = usize::from(scroll.first);
     let shown = view.trays.iter().enumerate().skip(first);
+    // cut: it scrolls.
     for (at, (n, row)) in (0..).zip(shown.take(usize::from(scroll.shown))) {
         let c = list.cells;
         let r = Region::new(Rect::new(c.x, c.y + at * ROW, c.w, ROW), list.cell).px();
@@ -188,6 +189,7 @@ fn paint_fire(kit: &mut Kit<'_>, fire: &FireView, r: PxRect) {
     let fit = ((r.h - S4 - 2) / FUEL).max(1);
     for ((n, hit), fuel) in (0..).zip(item::FUEL..).zip(&fire.fuels) {
         if n >= 2 * fit {
+            // cut: the test of what is laid fails if some are left out.
             break;
         }
         let (col, row) = (n % 2, n / 2);
@@ -385,7 +387,7 @@ fn paint_need(kit: &mut Kit<'_>, need: &NeedView, r: PxRect, hit: u32) {
     let rim = if need.short { Rim::Empty } else { Rim::Common };
     kit.item(&need.icon.id, need.short, tray, rim);
     let x = tray.x + side + S2;
-    let room = r.x + r.w - S2 - x;
+    let room = r.x + r.w - S1 - x;
     let name = kit.fitted(Face::Note, &need.name, room);
     kit.text(Face::Note, &name, x, r.y + 1, Ink::Text);
     if need.short {

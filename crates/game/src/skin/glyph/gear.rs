@@ -103,6 +103,7 @@ pub fn paint(
     }
     let first = usize::from(scroll.first);
     let shown = view.options.iter().enumerate().skip(first);
+    // cut: it scrolls.
     for (at, (n, option)) in (0..).zip(shown.take(usize::from(scroll.shown))) {
         let row = Rect::new(r.x, r.y + at * ROW, wide, ROW - S1);
         thing(&mut kit, option, row);
@@ -147,8 +148,8 @@ fn doll(kit: &mut Kit<'_>, view: &GearView, r: PxRect) {
         return;
     };
     let mut y = tray.y + tray.h + S2;
-    for line in kit.lines(Face::Name, name, FIGURE).iter().take(3) {
-        kit.text_center(Face::Name, line, tray, y, Ink::Parchment);
+    for line in kit.some_lines(Face::Name, name, FIGURE, 3) {
+        kit.text_center(Face::Name, &line, tray, y, Ink::Parchment);
         y += kit.line_height(Face::Name);
     }
     let x = tray.x + (tray.w - kit.width(Face::Body, ql) - 22) / 2;
