@@ -41,7 +41,7 @@ const ROW: i32 = 2;
 /// The rows over the list.
 const HEAD_ROWS: i32 = 3;
 /// How tall what is done on the farm is.
-const FOOT: i32 = 144;
+const FOOT: i32 = 138;
 /// The columns of the list, from its right edge: soil, seasons, dishes, held,
 /// grows.
 const COLUMNS: [i32; 5] = [8, 68, 150, 212, 288];
@@ -245,14 +245,14 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     // What stands between the facts and the buttons.
     let row = d.auto.is_some() || !d.steps.is_empty();
     let row = if row { STEP + S1 } else { 0 };
-    let room = kit.need_room(d.lack.as_ref(), right - left);
-    let trouble = d.trouble.as_ref().map(|t| said(kit, t, room));
-    let (face, trouble_lines) = trouble.unwrap_or((Face::Body, 0));
-    let trouble_tall = trouble_lines * kit.line_height(face);
-    let low = 20 * i32::from(d.next.is_some()) + trouble_tall + row;
+    let next = 20 * i32::from(d.next.is_some());
     let count = i32::try_from(d.facts.len()).unwrap_or(1).max(1);
     let needs = 42 * i32::try_from(d.needs.len()).unwrap_or(0);
-    let each = ((buttons - S1 - low - needs - y) / count).clamp(16, 22);
+    let spare = buttons - S1 - next - row - needs - y - LEAST * count;
+    let trouble = said(kit, d, right - left, spare);
+    let trouble_tall = trouble.as_ref().map_or(0, |t| t.2);
+    let low = next + trouble_tall + row;
+    let each = LEAST + ((spare - trouble_tall) / count).clamp(0, 22 - LEAST);
     for fact in &d.facts {
         let line = Rect::new(left, y, right - left, each);
         match fact.coins {
@@ -279,7 +279,7 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
         kit.text(Face::Body, &words, left + S4, y, Ink::Script);
         y += 20;
     }
-    if let Some(trouble) = &d.trouble {
+    if let Some((trouble, face, _)) = trouble {
         let ink = (face, Ink::ScriptDanger);
         let at = Rect::new(left, y, right - left, trouble_tall);
         kit.need_wrapped(d.lack.as_ref(), trouble, ink, at);
@@ -291,13 +291,30 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     }
 }
 
-/// How `words` go `w` wide: in one line, else in two of smaller letters.
-fn said(kit: &Kit<'_>, words: &str, w: i32) -> (Face, i32) {
-    if kit.width(Face::Body, words) <= w {
-        return (Face::Body, 1);
-    }
-    let lines = kit.lines(Face::Note, words, w).len().min(2);
-    (Face::Note, i32::try_from(lines).unwrap_or(2))
+/// The least a fact takes.
+const LEAST: i32 = 16;
+
+/// What keeps the plot `d` from its next job, as it goes in `w` by `h`, with its
+/// letters and how tall it is: in one line, else in two of smaller letters, else
+/// in fewer words.
+fn said<'d>(kit: &Kit<'_>, d: &'d PlotDetail, w: i32, h: i32) -> Option<(&'d str, Face, i32)> {
+    let whole = d.trouble.as_deref()?;
+    let w = kit.need_room(d.lack.as_ref(), w);
+    let short = d.trouble_short.as_deref().unwrap_or(whole);
+    let tall = |face, lines: i32| lines * kit.line_height(face);
+    let ways = [
+        (whole, Face::Body, 1),
+        (whole, Face::Note, 1),
+        (whole, Face::Note, 2),
+        (short, Face::Note, 1),
+    ];
+    let fits = |&(words, face, lines): &(&str, Face, i32)| {
+        let own = i32::try_from(kit.lines(face, words, w).len()).unwrap_or(i32::MAX);
+        own <= lines && tall(face, lines) <= h
+    };
+    let way = ways.into_iter().find(fits);
+    let (words, face, lines) = way.unwrap_or((short, Face::Note, 1));
+    Some((words, face, tall(face, lines)))
 }
 
 /// The rotation of `d` from `(x, y)`: a tray a crop, the next one marked, and
@@ -312,6 +329,9 @@ fn paint_steps(kit: &mut Kit<'_>, d: &PlotDetail, (mut x, y): (i32, i32), right:
             kit.fill(Rect::new(cx - 1, cy - 6, 2, 12), Ink::Tan);
         } else {
             kit.item(&step.icon.id, step.off, at, Rim::Common);
+        }
+        if step.lacks.is_some() {
+            kit.lack(at);
         }
         if step.open {
             kit.edge(at, Ink::Lit);
@@ -384,7 +404,7 @@ fn paint_foot(skin: &dyn Skin, foot: &FarmFoot, r: PxRect, look: &Look, buf: &mu
             kit.bar(at, done.into(), of.into(), Tone::Kept);
         }
     }
-    let y = r.y + 58;
+    let y = r.y + 56;
     let half = (right - left - S2) / 2 / 2 * 2;
     let round = Rect::new(left, y, half, BUTTON + S1);
     let work = Rect::new(right - half, y, half, BUTTON + S1);

@@ -652,9 +652,18 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             end -= kit.width(Face::Body, ql) + 22;
             kit.quality_in(Face::Body, band, ql, (end, y + words), Ink::Script);
         }
-        if one_line && missing {
+        let beside = kit.link_width(Face::Note, low);
+        let tight = kit.width(Face::Note, name) > end - beside - x - S2;
+        // With no room for both the name is the link; the mark on its tray says that
+        // it lacks, and the hint where it is had.
+        let low = if one_line && missing && need.is_some() && tight {
+            ""
+        } else {
+            low
+        };
+        if one_line && missing && !low.is_empty() {
             // What lacks stands at its right.
-            end -= kit.link_width(Face::Note, low);
+            end -= beside;
         }
         // A long name beside its quality is written small, not cut.
         let room = end - x - S2;

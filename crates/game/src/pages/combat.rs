@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 
 use rules::combat::swing::{self, Swing};
-use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, focus, volley};
+use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, volley};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::creature::{CreatureDef, DmgKind};
 use rules::content::kinds::page::PageLayout;
@@ -61,11 +61,9 @@ pub const STYLE: u32 = 2;
 pub const GEAR: u32 = 20;
 /// The `BUTTON` item of the beast beside the character.
 pub const BESIDE: u32 = 21;
-/// The `BUTTON` item of the focus bar, which only tells of itself: no page has
-/// another so high.
-pub const FOCUS: u32 = u32::MAX;
-/// The `BUTTON` item of the word of the foe's condition, which only tells too.
-pub const CONDITION: u32 = u32::MAX - 1;
+/// The `BUTTON` item of the word of the foe's condition, which only tells of
+/// itself: no page has another so high.
+pub const CONDITION: u32 = u32::MAX;
 
 /// The `CREATURE` item of the place at `row` of the path, slot `slot`: 0 for
 /// any of its creatures, `n` for its `n`th creature (at most 255), its great
@@ -283,9 +281,6 @@ pub struct YouView {
     pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
-    /// Its focus; none where the rules have none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub focus: Option<FocusView>,
     /// The ways to fight, the one it fights lit; none where there is one.
     pub styles: Vec<ButtonView>,
     /// What it eats.
@@ -293,22 +288,6 @@ pub struct YouView {
     /// The beast that fights beside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beside: Option<BesideView>,
-}
-
-/// The character's focus on the foe standing.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct FocusView {
-    /// What the bar measures.
-    pub label: String,
-    /// How full it is, in steps.
-    pub done: u32,
-    /// The steps it takes to fill.
-    pub total: u32,
-    /// What it adds to the aim and the damage now (`+7%`).
-    pub gives: String,
-    /// What it does, in words.
-    pub words: String,
 }
 
 /// The beast beside the character, as the fight shows it.
@@ -1204,10 +1183,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         let foe = f.foe.as_ref()?;
         let shot = || volley::shot(content, world, foe, volley::arrow(content, world)?);
         let shot = f.volley.and_then(|_| shot());
-        shot.or_else(|| {
-            let (swing, ..) = swing::character(content, world, foe)?;
-            Some(focus::sharpen(content, f, swing))
-        })
+        shot.or_else(|| swing::character(content, world, foe).map(|(swing, ..)| swing))
     });
     let mut facts = if let Some(swing) = &swing {
         swing_facts(swing, text, fmt)
@@ -1266,37 +1242,10 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         facts,
         // The bow's draw, while the foe is on its way.
         swing: standing.map(|f| BarView::of(f.volley.map_or(f.swing, |v| v.draw), fmt)),
-        focus: focus_view(sim, text, fmt),
         styles: styles(sim, text),
         food: food(sim, text, fmt),
         beside: ranch::beside(sim, text, fmt),
     }
-}
-
-/// How far the character's focus on the foe standing has come: empty with none
-/// there. None where the rules have no focus.
-fn focus_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<FocusView> {
-    let (total, most) = sim.content.tuning.combat.focus;
-    if total == 0 {
-        return None;
-    }
-    let fight = fight_of(&sim.world.activity).filter(|f| f.foe.is_some());
-    let clock = fight.and_then(|f| f.focus);
-    let gives = fight.map_or(Mult::ZERO, |f| focus::gives(&sim.content, f));
-    let percent = |m: Mult| super::gear_facts::percent(m.0.into(), fmt);
-    // Whole ones: it grows with every step.
-    let gives = fmt.count(i64::from(gives.0 / 100));
-    let time = fmt.duration_steps(total.into());
-    let words = [("gives", &percent(most) as _), ("time", &time as _)];
-    Some(FocusView {
-        label: text.get("combat.focus"),
-        done: clock.map_or(0, |c| c.elapsed()),
-        total: clock.map_or(total, |c| c.length()),
-        gives: text
-            .ctx()
-            .text_with("combat.focus_gives", &[("gives", &gives)]),
-        words: text.ctx().text_with("combat.focus_words", &words),
-    })
 }
 
 /// The panel of `fight` in `sim`'s world, `line` what is remembered of it.

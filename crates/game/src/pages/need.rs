@@ -48,6 +48,34 @@ pub enum Want {
     Food,
     /// Anything to fight with.
     Weapon,
+    /// The best gear of a kind that can be made now.
+    Better(Gear),
+}
+
+/// Gear there is better of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Gear {
+    /// Armor.
+    Armor,
+    /// A weapon.
+    Weapon,
+    /// A shield.
+    Shield,
+}
+
+/// The kinds of gear, in the order of their hits.
+const GEAR: [Gear; 3] = [Gear::Armor, Gear::Weapon, Gear::Shield];
+
+impl Gear {
+    /// Whether `def` is some of it.
+    fn is(self, def: &ItemDef) -> bool {
+        def.tool.is_none()
+            && def.equip.as_ref().is_some_and(|e| match self {
+                Gear::Armor => e.armour.is_some(),
+                Gear::Weapon => e.weapon.is_some(),
+                Gear::Shield => e.shield.is_some(),
+            })
+    }
 }
 
 /// The kinds of cure, in the order of their hits.
@@ -71,6 +99,10 @@ impl Want {
             }
             Want::Food => (6, 0),
             Want::Weapon => (7, 0),
+            Want::Better(gear) => {
+                let at = GEAR.iter().position(|g| *g == gear).unwrap_or(0);
+                (8, u16::try_from(at).unwrap_or(0))
+            }
         };
         kind * Self::EACH + u32::from(id)
     }
@@ -87,6 +119,7 @@ impl Want {
             5 => Want::Cure(*CURES.get(usize::from(id))?),
             6 => Want::Food,
             7 => Want::Weapon,
+            8 => Want::Better(*GEAR.get(usize::from(id))?),
             _ => return None,
         })
     }
@@ -178,10 +211,12 @@ impl Want {
             }
             Want::Weapon => {
                 // A hatchet will do, but nobody looks for one to fight with.
-                let arms = |d: &ItemDef| {
-                    d.tool.is_none() && d.equip.as_ref().is_some_and(|e| e.weapon.is_some())
-                };
-                let own = content.items.iter().filter(|(_, d)| arms(d));
+                let own = content.items.iter();
+                let own = own.filter(|(_, d)| Gear::Weapon.is(d));
+                own.map(|(id, _)| id).collect()
+            }
+            Want::Better(gear) => {
+                let own = content.items.iter().filter(|(_, d)| gear.is(d));
                 own.map(|(id, _)| id).collect()
             }
             Want::Station(_) | Want::Skill(_) => Vec::new(),
@@ -200,6 +235,9 @@ impl Want {
             Want::Cure(kind) => format!("bag.{}", rules::medicine::name(kind)),
             Want::Food => "need.food".to_owned(),
             Want::Weapon => "need.weapon".to_owned(),
+            Want::Better(Gear::Armor) => "need.better_armor".to_owned(),
+            Want::Better(Gear::Weapon) => "need.better_weapon".to_owned(),
+            Want::Better(Gear::Shield) => "need.better_shield".to_owned(),
         }
     }
 
@@ -264,6 +302,10 @@ impl Want {
             }
             Want::Food => source::meal(sim).or_else(|| source(sim, &self.items(&sim.content))),
             Want::Tool(_) | Want::Cure(_) | Want::Weapon => source(sim, &self.items(&sim.content)),
+            Want::Better(gear) => {
+                let items = self.items(&sim.content);
+                source::finest(sim, &items, gear == Gear::Weapon).or_else(|| source(sim, &items))
+            }
             Want::Station(p) => homestead::place_of(&sim.content, p),
             Want::Skill(skill) => collection::work_of(sim, skill),
         }
@@ -297,6 +339,13 @@ pub struct NeedView {
 }
 
 impl NeedView {
+    /// The same called `name`, where a page has its own words for it.
+    #[must_use]
+    pub fn called(mut self, name: String) -> NeedView {
+        self.name = name;
+        self
+    }
+
     /// The same counted as `words`, where a page counts in its own way.
     #[must_use]
     pub fn said(mut self, words: String, text: &Text<'_>) -> NeedView {
@@ -404,6 +453,7 @@ mod tests {
             Want::Cure(CureKind::Tonic),
             Want::Food,
             Want::Weapon,
+            Want::Better(Gear::Shield),
         ] {
             assert_eq!(Want::from_hit(want.hit()), Some(want));
         }

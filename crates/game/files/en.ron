@@ -408,6 +408,9 @@
     "need.from": "{count} · from {page}",
     "need.food": "Food",
     "need.weapon": "Weapon",
+    "need.better_armor": "Better armor",
+    "need.better_weapon": "Better weapon",
+    "need.better_shield": "Better shield",
     "home.pieces": "{done} of {all}",
     "home.pieces_left": "{part}: {built}, about {time} left",
     "home.again": "Raise its quality",
@@ -1156,6 +1159,7 @@
     "farm.auto": "Plan it for me",
     "farm.auto_on": "Planned for you",
     "farm.seed_missing": "Seed missing: {seed}",
+    "farm.seed_missing_all": "Seed missing for {crops} crops: {n}",
     "farm.seed_of": "{n} {item}",
     "farm.buy": "Buy seed",
     "farm.sure": "Dig up {crop}?",
@@ -1327,7 +1331,7 @@
     "combat.beast.odds_sure": "over 95%",
     "combat.beast.rounds": "Rounds left",
     "combat.beast.of_rounds": "{left} of {of}",
-    "combat.beast.helps": "Would help: {what}",
+    "combat.beast.helps": "Would help:",
     "combat.help.armor": "better armor against {kind}",
     "combat.help.weapon": "a better weapon",
     "combat.help.shield": "a better shield",
@@ -1505,11 +1509,7 @@
     "combat.prefix.slower": "attacks {by} slower",
     "combat.prefix.rolls": "twice the loot",
 
-    // Blood draughts, the wishbone and focus (`pages/draughts.rs`, tickets 0395
-    // and 0396).
-    "combat.focus": "Focus",
-    "combat.focus_gives": "+{gives}%",
-    "combat.focus_words": "Focus: up to {gives} more aim and damage after {time} with the same foe",
+    // Blood draughts and the wishbone (`pages/draughts.rs`, ticket 0395).
     "draught.banner": "Elixir: +{more} for {left} more",
     "draught.sure_title": "Drink it now?",
     "draught.sure": "Your {item} has {left} left. This one replaces it.",

@@ -1073,12 +1073,12 @@ Rested (ours for the sleep bonus): x1.5 gain, drains while working unless `save_
 ```rust
 pub struct Fight { pub area: AreaId, pub pick: Option<CreatureId> /* None: any of the area's */, pub mode: FightMode,
                    pub swing: Countdown, pub foe: Option<Foe> /* None: waiting for the next */, pub between: Countdown }
-                   // T47 adds focus and stance, T24 auto_heal_below
+                   // T47 adds stance, T24 auto_heal_below
 pub struct Foe { pub creature: CreatureId, pub prefix: Option<PrefixId>, pub wounds: Ql, pub swing: Countdown }
 pub enum FightMode { Normal }   // T24: Aggressive, Defensive (unlocks near weapon skill 50, Wurmpedia)
 ```
 
-A swing is a skill check (§9.3) with the weapon skill (+ Fighting / divisor + focus + mode +
+A swing is a skill check (§9.3) with the weapon skill (+ Fighting / divisor + mode +
 stance on the weak zone) against the foe's defense; damage = weapon damage range x QL x Might x
 mode, crit x1.6, less armour by kind. Trains the weapon skill, the
 mode's sub-skill and Fighting (parent). The foe swings back against Finesse, defensive fighting,

@@ -21,7 +21,7 @@ happen on timers), shaped by Wurm:
 - **Your weapon's skill** does the hitting, helped by **Fighting** (the
   parent) and a **fight mode** (Aggressive, Normal, Defensive), each its own
   skill.
-- **Focus** builds during a fight; **stance** aims at a creature's weak zone.
+- A **stance** aims at a creature's weak zone.
 - You take **wounds**, not hit points. Food doesn't heal; **natural healing
   and Healing** do. You **retreat** on your own before it goes badly.
 - Kills leave **corpses**: butcher them for meat, hide, fat and bone, which
@@ -43,14 +43,6 @@ happen on timers), shaped by Wurm:
    appears after a short pause (3-5 s).
 6. If your wounds pass the **retreat line**, you step back, heal and go on
    by yourself (§7).
-
-**A foe teaches up to a level** (Nick, 2026-12-24; ticket 0620): all it can to ten
-levels past the one it is a match for, then less and less, and barely anything
-from thirty past it on (`skills.md` §2). The page says so in few words: on the
-list *Teaches less*, *Teaches little* or *Barely teaches*, and with the foe the
-level up to which it teaches well (*Teaches little (well up to 34)*). The words go by Fighting; each skill a fight
-trains learns by its own level. At every level some foe of an open place teaches
-well: the last, the backward knight, to 100.
 
 Each swing trains the **weapon's skill** (one for each group: a longsword
 trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
@@ -96,23 +88,15 @@ Three buttons under your side of the page. The choice is kept, and can change
 in a fight: it counts from the next swing. Onslaught fells more Hard foes,
 Guard takes fewer wounds from Easy ones; neither is best everywhere.
 
-## 4. Focus
+## 4. What a foe teaches
 
-A bar that fills evenly over the **first 60 seconds** with a foe, whatever
-your skill. Full, it gives **+10% aim and +10% damage**, and in proportion
-before that [tune]. It starts empty with each foe, so long fights against big
-creatures ramp up. (Our own shape since ticket 0223; built in ticket 0396,
-`tuning/combat.ron`.)
-
-- It fills only while the foe stands near: not under arrows, not in a rest.
-- The bar is on your side of the Combat page with what it gives now. *Hit* and
-  *Damage* beside it count it as it grows.
-- It makes no lesson smaller: a blow teaches by what you can do without it.
-- A creature's word (Easy to Deadly) and *Level N in* count the focus an
-  average kill of it has.
-- What it is worth, measured over a level's own fights in the level's armor:
-  about 13% more kills an hour, nothing at Fighting 5 and 30% at 70, most where a
-  foe lives long. At 15% it was half as much again, so it was lowered.
+**A foe teaches up to a level** (Nick, 2026-12-24; ticket 0620): all it can to ten
+levels past the one it is a match for, then less and less, and barely anything
+from thirty past it on (`skills.md` §2). The page says so in few words: on the
+list *Teaches less*, *Teaches little* or *Barely teaches*, and with the foe the
+level up to which it teaches well (*Teaches little (well up to 34)*). The words go by Fighting; each skill a fight
+trains learns by its own level. At every level some foe of an open place teaches
+well: the last, the backward knight, to 100.
 
 ## 5. Stance and weak zones
 
@@ -258,12 +242,12 @@ resists (ticket 0330).
 
 | Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), from Fighting |
 |---|---|---|---|
-| **The treeline** | 1 | barn rat (20 · 3 · bite), acorn boar (45 · 8 · pierce), cinder wolf (70 · 14 · bite), moss bear (95 · 20 · slash) | |
-| **Wildwood** | 15 | red deer (35 · 11 · pierce), bramble hog (36 · 14 · pierce), lynx (36 · 23 · slash), web weaver (42 · 25 · venom), honey bear (75 · 28 · crush) | Grey Matriarch (590), 26 |
-| **The Fen** | 28 | marsh goose (38 · 30 · crush), mire crab (46 · 30 · crush), fen adder (45 · 39 · venom), bog ox (95 · 38 · crush), mudjaw (95 · 45 · bite) | Saltmaw (850), 40; Cinder Whelp (680), 34 |
-| **Highland Crags** | 42 | cliff ram (60 · 45 · crush), scree beetle (65 · 47 · pierce), crag eagle (52 · 57 · slash), snow cat (70 · 60 · slash), cairnback (160 · 58 · crush) | Mossback Chieftain (1,290), 54; Hollow Whelp (880), 48; Cinder Dragon (1,660), 58 |
-| **Deep Caves** | 56 | cave cricket (60 · 66 · bite), eyeless hound (85 · 67 · bite), ember newt (85 · 71 · burn), glass spider (90 · 79 · venom), pillarback (150 · 75 · crush) | Stone-eye Elder (1,250), 68; Rime Whelp (1,150), 62; Hollow Dragon (1,840), 72 |
-| **The Sunderings** | 70 | split stag (90 · 82 · pierce), shard wasp (80 · 90 · venom), pale wolf (120 · 91 · cold), stonehusk (175 · 92 · crush), backward knight (140 · 98 · slash) | Sunder King (3,000), 84; Rime Dragon (3,420), 89 |
+| **The treeline** | 1 | barn rat (19 · 3 · bite), acorn boar (42 · 8 · pierce), cinder wolf (64 · 14 · bite), moss bear (86 · 20 · slash) | |
+| **Wildwood** | 15 | red deer (34 · 11 · pierce), bramble hog (34 · 14 · pierce), lynx (34 · 23 · slash), web weaver (39 · 25 · venom), honey bear (68 · 28 · crush) | Grey Matriarch (500), 26 |
+| **The Fen** | 28 | marsh goose (36 · 30 · crush), mire crab (42 · 30 · crush), fen adder (41 · 39 · venom), bog ox (83 · 38 · crush), mudjaw (80 · 45 · bite) | Saltmaw (690), 40; Cinder Whelp (555), 34 |
+| **Highland Crags** | 42 | cliff ram (56 · 45 · crush), scree beetle (58 · 47 · pierce), crag eagle (47 · 57 · slash), snow cat (61 · 60 · slash), cairnback (131 · 58 · crush) | Mossback Chieftain (1,060), 54; Hollow Whelp (705), 48; Cinder Dragon (1,350), 58 |
+| **Deep Caves** | 56 | cave cricket (56 · 66 · bite), eyeless hound (77 · 67 · bite), ember newt (75 · 71 · burn), glass spider (75 · 79 · venom), pillarback (117 · 75 · crush) | Stone-eye Elder (1,030), 68; Rime Whelp (905), 62; Hollow Dragon (1,480), 72 |
+| **The Sunderings** | 70 | split stag (81 · 82 · pierce), shard wasp (70 · 90 · venom), pale wolf (102 · 91 · cold), stonehusk (132 · 92 · crush), backward knight (104 · 98 · slash) | Sunder King (2,460), 84; Rime Dragon (2,740), 89 |
 
 **Weapons and kinds.** Shells and stone take 30 to 45% less from a blade and 15
 to 25% more from something that crushes. A club and a sharpened spear come from
@@ -307,14 +291,14 @@ fighter of the level it turns up from, with a meal eaten:
 |---|---|---|---|
 | Grey Matriarch | 100 | 100 | 100 |
 | Cinder Whelp | 72 | 100 | 100 |
-| Saltmaw | 65 | 100 | 100 |
-| Hollow Whelp | 62 | 100 | 100 |
-| Mossback Chieftain | 37 | 100 | 100 |
-| Rime Whelp | 35 | 100 | 100 |
+| Saltmaw | 60 | 100 | 100 |
+| Hollow Whelp | 60 | 100 | 100 |
+| Mossback Chieftain | 32 | 100 | 100 |
+| Rime Whelp | 25 | 100 | 100 |
 | Stone-eye Elder, Sunder King | 0 | 100 | 100 |
 | **Cinder Dragon** | 0 | 47 | 100 |
-| **Hollow Dragon** | 0 | 55 | 100 |
-| **Rime Dragon** | 0 | 55 | 100 |
+| **Hollow Dragon** | 0 | 57 | 100 |
+| **Rime Dragon** | 0 | 45 | 100 |
 
 Poor is mail, sword and shield of iron at a quality of 40% of the level. Ordinary is
 the metal of the level at 70% of it, good the same at 110%. Without a meal each is
@@ -326,7 +310,8 @@ up to three things that **would help**, the most first: armor against its kind o
 blow, a better weapon, a better shield, a meal with Protein, dressings. The chance is
 worked out from the numbers the swings roll with, the strikes of a tamed beast
 beside you included, and is within about 20 of what comes of it. Arrows are left out,
-so an archer does a little better than told. How much a thing would help goes by how
+so an archer does a little better than told. Each thing that would help is a link to
+where it is had: gear to the best of its kind that can be made now. How much a thing would help goes by how
 far what you have is below your level. The words Easy to Deadly go by it for a great beast.
 
 Better gear also makes every other creature cost less at every level, which a test
@@ -454,12 +439,12 @@ it never runs out, and the next one found takes its place.
 
 | Place | Defenders | Chief (health · attack · defense) | Teach Fighting |
 |---|---|---|---|
-| The treeline | 4 to 6 | 80 · 18 · 14 | × 1.25 |
-| Wildwood | 5 to 7 | 80 · 40 · 24 | × 1.25 |
-| The Fen | 6 to 8 | 115 · 50 · 41 | × 1.25 |
-| Highland Crags | 7 to 9 | 180 · 59 · 57 | × 1.5 |
-| Deep Caves | 7 to 9 | 230 · 68 · 76 | × 2 |
-| The Sunderings | 8 to 10 | 320 · 80 · 95 | × 2.5 |
+| The treeline | 4 to 6 | 71 · 18 · 14 | × 1.25 |
+| Wildwood | 5 to 7 | 71 · 40 · 24 | × 1.25 |
+| The Fen | 6 to 8 | 93 · 50 · 41 | × 1.25 |
+| Highland Crags | 7 to 9 | 147 · 59 · 57 | × 1.5 |
+| Deep Caves | 7 to 9 | 177 · 68 · 76 | × 2 |
+| The Sunderings | 8 to 10 | 230 · 80 · 95 | × 2.5 |
 
 **Clearing it.** Before its next foe the character goes in by itself, live and
 away alike, if a kill of the chief would cost it no more than 66% of its
@@ -520,8 +505,8 @@ on Combat in the menu. What only camps give has a card of its own as it is found
 
 ## Where this came from
 
-The ideas of fight modes, a focus that builds and critical hits came from
-Wurmpedia *Fighting* and the fight-mode skills; when the modes open, how focus
-fills and what a critical hit does are ours since ticket 0223. Also Wurm's
+The ideas of fight modes and critical hits came from Wurmpedia *Fighting* and the
+fight-mode skills; when the modes open and what a critical hit does are ours since
+ticket 0223. Also Wurm's
 creature types and butchering. Melvor's auto-combat loop as the genre base. Numbers
 and names are ours.

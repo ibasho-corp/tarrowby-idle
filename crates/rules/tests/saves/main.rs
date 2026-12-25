@@ -915,3 +915,20 @@ fn a_fight_saved_with_its_style_in_it_goes_on() {
     assert!(!notes.stopped);
     assert_eq!(sim.world, load(&content, &new).0.world);
 }
+
+/// A fight saved with its focus, which is gone since ticket 0624, goes on.
+#[test]
+fn a_fight_saved_with_focus_in_it_goes_on() {
+    let content = fixtures::tiny();
+    let new = include_str!("v1_in_combat.ron");
+    let focus = "pick:None,focus:Some((length:3600,left:1200)),";
+    let old = new.replace("pick:None,", focus);
+    assert_ne!(old, new);
+    let (sim, _, notes) = load(&content, &old);
+    assert!(!notes.stopped);
+    assert!(matches!(
+        sim.world.activity,
+        rules::state::Activity::Fighting(_)
+    ));
+    assert_eq!(sim.world, load(&content, new).0.world);
+}

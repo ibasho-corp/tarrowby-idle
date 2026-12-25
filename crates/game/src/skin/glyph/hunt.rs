@@ -167,8 +167,26 @@ fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
         }
         y += FACT;
     }
-    let helps = kit.fitted(Face::Note, &beast.helps, right - x);
-    kit.text(Face::Note, &helps, x, y, Ink::Copper);
+    helps(kit, beast, (x, y), right);
+}
+
+/// What would help against `beast` from `(x, y)` to `right`: each a link, in as
+/// many lines as they take.
+// check-text: not a data name, the view's words in the player's language
+fn helps(kit: &mut Kit<'_>, beast: &HereView, (left, y): (i32, i32), right: i32) {
+    if beast.helps.is_empty() {
+        return;
+    }
+    let from = kit.text(Face::Note, &beast.helps_label, left, y, Ink::Tan) + S2;
+    let (mut x, mut y) = (from, y);
+    for need in &beast.helps {
+        let wide = kit.link_width(Face::Note, &need.name);
+        if x > from && x + wide > right {
+            (x, y) = (from, y + kit.line_height(Face::Note));
+        }
+        let ink = (Face::Note, Ink::Copper);
+        x = kit.need_line(Some(need), &need.name, ink, (x, y), right - x) + S3;
+    }
 }
 
 /// A great beast that isn't here, over `r`: its face, dark until it may turn up,

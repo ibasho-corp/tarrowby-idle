@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use game::Data;
-use game::pages::need::{self, Want};
+use game::pages::need::{self, Gear, Want};
 use game::pages::source::source;
 use game::pages::{self, homestead, kitchen, ranch};
 use game::session::Session;
@@ -38,6 +38,7 @@ use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::page::PageLayout;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
+use rules::hunt::uniques::Here;
 use rules::medicine::MedicineEvent;
 use rules::refusal::Refusal;
 use rules::shop::ShopCmd;
@@ -305,7 +306,8 @@ fn wants(content: &Content) -> BTreeMap<String, Want> {
     let cures = ids(3).filter_map(|n| Want::from_hit((5 << 16) + u32::from(n)));
     let all = items.chain(tags).chain(tools).chain(stations);
     let all = all.chain(skills).chain(cures);
-    let all = all.chain([Want::Food, Want::Weapon]);
+    let better = [Gear::Armor, Gear::Weapon, Gear::Shield].map(Want::Better);
+    let all = all.chain([Want::Food, Want::Weapon]).chain(better);
     all.map(|want| (want.id(content), want)).collect()
 }
 
@@ -320,7 +322,7 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             Want::Tool(kind) => Refusal::NoTool(kind),
             Want::Station(p) => Refusal::NoStation(p),
             Want::Weapon => Refusal::Rule(REFUSED_NO_WEAPON),
-            Want::Skill(_) | Want::Cure(_) | Want::Food => continue,
+            Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) => continue,
         };
         out.insert(pages::refusal_text(sim, &why, text), want);
     }
@@ -869,6 +871,19 @@ fn no_text_says_what_its_heading_says() {
     assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// Focus is gone (ticket 0624): no text of the game names it.
+#[test]
+fn no_text_names_focus() {
+    let ctx = game();
+    let own = include_str!("../files/en.ron").lines();
+    let named = own.filter(|line| !line.trim().starts_with("//"));
+    let all = ctx.game.own.text.values().map(String::as_str).chain(named);
+    let bad: Vec<_> = all
+        .filter(|text| text.to_lowercase().contains("focus"))
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
 #[test]
 fn the_guide_put_away_is_had_again_where_the_player_is() {
     let ctx = game();
@@ -952,7 +967,9 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             Want::Tool(kind) => stopped(StopReason::NoTool(kind)),
             Want::Weapon => stopped(StopReason::Rule(STOPPED_NO_WEAPON.into())),
             // Nothing stops for want of these.
-            Want::Station(_) | Want::Skill(_) | Want::Cure(_) | Want::Food => continue,
+            Want::Station(_) | Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) => {
+                continue;
+            }
         };
         all.push((want, event));
     }
@@ -1079,6 +1096,51 @@ fn a_fighter_with_nothing_is_led_to_food_and_a_weapon() {
             );
         }
     }
+}
+
+/// What would help against a great beast is no advice alone: each thing named is a
+/// link to a page that is open, whatever the beast and the fighter's level.
+#[test]
+fn what_would_help_against_a_great_beast_leads_to_where_it_is_had() {
+    let ctx = game();
+    let content = ctx.game.own.clone();
+    let mut pages = content.pages.iter();
+    let page = pages.find(|(_, p)| p.layout == PageLayout::Combat);
+    let page = PageRef::Page(page.unwrap().1.id.clone());
+    let mut named = BTreeSet::new();
+    for (area, def) in content.areas.iter() {
+        for &(beast, from) in &def.beasts {
+            let level = from.0 / Pts::SCALE;
+            let mut sim = at(&content, level);
+            // With nothing in hand worth the name.
+            for thing in sim.world.bank.instances.values_mut() {
+                (thing.ql, thing.best) = (Ql(Ql::SCALE), Ql(Ql::SCALE));
+            }
+            sim.world.hunt.uniques.here = Some(Here {
+                creature: beast,
+                area,
+                leaves_at: sim.world.now.plus(1_000_000),
+            });
+            let mut ui = UiState::on(page.clone());
+            ui.tabs.insert(page.clone(), 1);
+            let look = see(&ctx, &sim, &ui);
+            let PageView::Beasts(view) = &look.page else {
+                panic!("no great beasts");
+            };
+            let here = view.here.as_ref().unwrap();
+            assert!(!here.helps.is_empty(), "{}", here.id);
+            for help in &here.helps {
+                let place = help.source.as_ref();
+                let place = place.unwrap_or_else(|| panic!("{}: {}", here.id, help.name));
+                let to = PageRef::from_id(&place.page);
+                assert_eq!(standing(&sim, &to), Standing::Open, "{}", help.name);
+                let on = |hit: &Hit| (hit.widget, hit.item) == (widget::NEED, help.hit);
+                assert!(look.hits.iter().any(on), "{}", help.name);
+                named.insert(help.want.clone());
+            }
+        }
+    }
+    assert!(named.len() > 2, "{named:?}");
 }
 
 /// A crop is grown: the stall that sells its seed is named only while it has

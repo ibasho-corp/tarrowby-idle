@@ -12,6 +12,7 @@ use rules::away::AwayReport;
 use rules::combat::odds::Help;
 use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::kinds::action::Req;
+use rules::content::kinds::item::CureKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::hunt;
 use rules::hunt::uniques::{self, BeastEvent, Here};
@@ -26,6 +27,7 @@ use super::cards::item_of;
 use super::combat::{
     FactView, ThreatView, fact, fight_of, foe_name, kind_facts, kind_word, req_text, threat_view,
 };
+use super::need::{self, Gear, NeedView, Want};
 use super::wear_facts::in_fight;
 use super::{Place, page_of, shown_tab, tab_views, tabs};
 use crate::fmt::Fmt;
@@ -437,8 +439,11 @@ pub struct HereView {
     /// long it stays, what it hits with, what it takes more and less of, and what
     /// the first win gives.
     pub facts: Vec<FactView>,
-    /// What would better the chance; empty when nothing is needed.
-    pub helps: String,
+    /// What would better the chance, the most first, each with where it is had;
+    /// empty when nothing is needed.
+    pub helps: Vec<NeedView>,
+    /// The words before them.
+    pub helps_label: String,
     /// What beating it pays, in copper.
     pub prize: u64,
     /// Goes and fights it: disabled while it can't be, or is fought already.
@@ -554,30 +559,25 @@ pub fn odds_text(odds: u8, text: &Text<'_>) -> String {
     }
 }
 
-/// The three things that would better the chance against `beast` most, in words.
-fn helps_text(sim: &Sim, beast: CreatureId, text: &Text<'_>) -> String {
-    let kind = sim.content.creatures.get(beast).kind;
-    let words = |help: &Help| {
+/// The three things that would better the chance against `beast` most, each a
+/// link to where it is had.
+fn helps(sim: &Sim, beast: CreatureId, text: &Text<'_>) -> Vec<NeedView> {
+    let kind = kind_word(sim.content.creatures.get(beast).kind, text);
+    let need = |help: &Help| {
         // check-text: not player text, text keys
-        let key = match help {
-            Help::Armor => "combat.help.armor",
-            Help::Weapon => "combat.help.weapon",
-            Help::Shield => "combat.help.shield",
-            Help::Meal => "combat.help.meal",
-            Help::Dressings => "combat.help.dressings",
+        let (key, want) = match help {
+            Help::Armor => ("combat.help.armor", Want::Better(Gear::Armor)),
+            Help::Weapon => ("combat.help.weapon", Want::Better(Gear::Weapon)),
+            Help::Shield => ("combat.help.shield", Want::Better(Gear::Shield)),
+            Help::Meal => ("combat.help.meal", Want::Food),
+            Help::Dressings => ("combat.help.dressings", Want::Cure(CureKind::Dressing)),
         };
-        let kind = kind_word(kind, text);
-        text.ctx().text_with(key, &[("kind", &kind)])
+        let words = text.ctx().text_with(key, &[("kind", &kind)]);
+        need::plain(sim, want, true, text).called(words)
     };
     let helps = combat::odds::helps(sim, beast);
     // cut: the three that help the most.
-    let words: Vec<String> = helps.iter().take(3).map(words).collect();
-    if words.is_empty() {
-        return String::new();
-    }
-    let what = words.join(&text.get("combat.drop_sep"));
-    text.ctx()
-        .text_with("combat.beast.helps", &[("what", &what)])
+    helps.iter().take(3).map(need).collect()
 }
 
 /// The great beast that is `here`.
@@ -651,7 +651,8 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
         wounds: (wounds.0, def.wounds_max.0),
         health: ctx.text_with("combat.beast.health", &words),
         facts,
-        helps: helps_text(sim, here.creature, text),
+        helps: helps(sim, here.creature, text),
+        helps_label: text.get("combat.beast.helps"),
         prize: def.prize.0,
         fight: ButtonView {
             label: text.get(if on {

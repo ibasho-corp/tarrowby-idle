@@ -109,6 +109,34 @@ pub fn meal(sim: &Sim) -> Option<Place> {
     best.map(|(_, place)| place)
 }
 
+/// Where to make the finest of `items` that can be made now: the one whose recipe
+/// asks for the highest level. Of weapons, `alike` those of the skill the one in
+/// hand has, where one is.
+pub fn finest(sim: &Sim, items: &[ItemId], alike: bool) -> Option<Place> {
+    let (content, world) = (&sim.content, &sim.world);
+    let skill = |item: ItemId| {
+        let equip = content.items.get(item).equip.as_ref()?;
+        Some(equip.weapon.as_ref()?.skill)
+    };
+    let held = rules::gear::weapon(content, world).filter(|_| alike);
+    let held = held.and_then(|(id, _)| skill(world.bank.instances.get(&id)?.item));
+    let makes = content.actions.iter().filter_map(|(id, def)| {
+        let out = def.outputs.first()?.item;
+        let same = held.is_none() || skill(out) == held;
+        if def.kind != ActionKind::Make || !same || !items.contains(&out) || !sim.unlocked(id) {
+            return None;
+        }
+        let levels = def.requires.iter().filter_map(|req| match req {
+            Req::Skill(_, level) => Some(*level),
+            _ => None,
+        });
+        let place = place_of_work(sim, id)?;
+        Some(((levels.max(), std::cmp::Reverse(id)), place))
+    });
+    let best = makes.max_by(|(a, _), (b, _)| a.cmp(b));
+    best.map(|(_, place)| place)
+}
+
 /// The best of the ways to `items` whose rank `will_do`.
 fn best(sim: &Sim, items: &[ItemId], will_do: impl Fn(Rank) -> bool) -> Option<Place> {
     let givers = &sim.content.givers;

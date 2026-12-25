@@ -198,9 +198,9 @@ fn the_page_tells_the_chance_to_win_and_what_would_help() {
     // How long it would take is no fact then.
     let told = here(&sim).facts;
     assert!(told.iter().all(|f| f.label != "Time to beat"), "{told:?}");
-    let helps = here(&sim).helps;
-    assert_eq!(helps.matches(", ").count(), 2, "{helps}");
-    assert!(helps.starts_with("Would help: "), "{helps}");
+    let told = here(&sim);
+    assert_eq!(told.helps.len(), 3, "{:?}", told.helps);
+    assert_eq!(told.helps_label, "Would help:");
     // Rounds lost to it count.
     let known = sim.world.hunt.beasts.entry(beast).or_default();
     (known.rounds, known.left_at) = (4, sim.world.now);

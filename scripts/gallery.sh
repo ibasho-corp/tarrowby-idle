@@ -89,6 +89,8 @@ farming-winter|cheat_winter,cheat_farm,click_sidebar_farming__slot_3|0.2
 farming-winter-garden|cheat_winter,cheat_farm,click_sidebar_farming__tab_1__slot_1|0.2
 farming-running|cheat_farm,click_card_0__sidebar_farming__slot_0__button_0|3
 farming-soil|cheat_farm,click_sidebar_farming__button_8__button_1|30 30 30 30 30
+farming-short|cheat_farm,cheat_farm_short,click_sidebar_farming__slot_1|0.2
+farming-short-ripe|cheat_farm,cheat_farm_short,click_sidebar_farming__slot_0|0.2
 farming-new|cheat_farm,click_sidebar_farming__slot_6|0.2
 farming-garden|cheat_farm,click_sidebar_farming__tab_1__slot_1|0.2
 farming-garden-choosing|cheat_skill_50,click_sidebar_farming__tab_1__button_2|0.2
@@ -343,7 +345,7 @@ shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7
 combat-blocked|cheat_skill_50,click_sidebar_combat__place_0__creature_0|3.2
-combat-focus|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__place_5__creature_1286|30
+combat-king|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__place_5__creature_1286|30
 combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
 combat-next-foe|cheat_skill_50,click_sidebar_combat__place_0__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__place_0__creature_3|3.2
