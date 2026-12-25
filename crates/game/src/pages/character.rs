@@ -194,6 +194,7 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
         .filter_map(|(title, held)| Some((text.get(title), held?)))
         .collect(),
         best_title: text.get("character.best"),
+        // cut: the best ones, as the heading says; the next tab has all.
         best: skills
             .iter()
             .take(BEST)
@@ -271,6 +272,7 @@ pub fn tree(sim: &Sim) -> Vec<(SkillId, u8)> {
         // A cycle can't be built (content validation), but a tree never
         // goes deeper than the skills there are.
         if rows.len() > usize::from(content.skills.len()) {
+            // cut: a tree without end, which can't be built.
             break;
         }
         let next = depth.saturating_add(1);

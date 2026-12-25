@@ -171,7 +171,7 @@ pub fn paint(
                 top += S4;
             }
             let rest = Rect::new(l.x, top, l.w - S2, l.y + l.h - S2 - top);
-            paint_uses(&mut kit, &view.uses, d, rest);
+            paint_uses(&mut kit, view, d, rest);
         }
         let r = detail.px();
         let sheet = Rect::new(r.x, r.y + 2, r.w, sheet_height(d) / 2 * 2);
@@ -306,11 +306,13 @@ fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
         return;
     };
     let rows = i32::try_from(menu.rows.len()).unwrap_or(0);
+    let labels = menu.rows.iter().map(|row| row.label.as_str());
+    let wide = kit.measure().menu(labels, 5 * GAP, (MENU.0, r.w));
     // Inside the list where it can be, so it hides none of the sheet.
-    let x = under.x.min(r.x + r.w - MENU.0);
+    let x = under.x.min(r.x + r.w - wide);
     // On whole cells, which are what is cleared under it.
     let tall = (rows * MENU.1 + 2 * GAP + S3 - 1) / S3 * S3;
-    let at = Rect::new(x, under.y + under.h + S1, MENU.0, tall);
+    let at = Rect::new(x, under.y + under.h + S1, wide, tall);
     kit.clear(at);
     kit.patch(at, Patch::Plain);
     kit.buf.hit(at, widget::MODAL, hit::BOX);
@@ -321,20 +323,30 @@ fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
         }
         let ink = if row.lit { Ink::Parchment } else { Ink::Text };
         let y = kit.middle(Face::Action, line) - 1;
-        kit.text(Face::Action, &row.label, line.x + GAP, y, ink);
+        let label = kit.fitted(Face::Action, &row.label, line.w - 2 * GAP);
+        kit.text(Face::Action, &label, line.x + GAP, y, ink);
         kit.buf.hit(line, widget::MODAL, item);
     }
 }
 
 /// What the thing recipe `d` makes goes into, under a short list in what
 /// `r` has left of it: a line each, a `BUTTON` hit from [`USES`] on.
-fn paint_uses(kit: &mut Kit<'_>, title: &str, d: &RecipeDetail, r: PxRect) {
+fn paint_uses(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRect) {
     const ROW: i32 = 40;
     let fit = (r.h - S4) / ROW;
     if d.uses.is_empty() || fit <= 0 {
         return;
     }
-    kit.section(title, r.x + S2, r.y, r.x + r.w);
+    let more = d
+        .uses
+        .len()
+        .saturating_sub(usize::try_from(fit).unwrap_or(0));
+    let mut right = r.x + r.w;
+    if more > 0 {
+        let more = view.more.replace("{n}", &more.to_string());
+        right = kit.text_right(Face::Note, &more, right, r.y, Ink::Tan) - S2;
+    }
+    kit.section(&view.uses, r.x + S2, r.y, right);
     for ((n, item), (icon, name, _)) in (0..fit).zip(USES..).zip(&d.uses) {
         let at = Rect::new(r.x, r.y + S4 + n * ROW, r.w, ROW);
         kit.icon(&icon.id, false, Rect::new(at.x + S3, at.y + S1, 32, 32));
@@ -546,14 +558,18 @@ fn paint_sheet(
     let makes: Vec<&str> = d.makes.iter().map(String::as_str).collect();
     let makes = makes.into_iter().chain(d.station.as_deref());
     let makes = makes.collect::<Vec<_>>().join(" · ");
-    // A long line takes the smaller face before it is cut.
-    let (face, low) = if kit.width(Face::Body, &makes) <= right - x {
-        (Face::Body, 46)
+    // A long line takes the smaller face, then a second line, before it is cut.
+    if kit.width(Face::Body, &makes) <= right - x {
+        kit.text(Face::Body, &makes, x, r.y + 46, Ink::ScriptDim);
     } else {
-        (Face::Note, 49)
-    };
-    let makes = kit.fitted(face, &makes, right - x);
-    kit.text(face, &makes, x, r.y + low, Ink::ScriptDim);
+        // The second stands beside the facts.
+        let lines = kit.lines(Face::Note, &makes, right - x);
+        let (first, rest) = lines.split_first().map_or(("", &[][..]), |(l, r)| (l, r));
+        let top = if rest.is_empty() { 49 } else { 42 };
+        kit.text(Face::Note, first, x, r.y + top, Ink::ScriptDim);
+        let rest = kit.fitted(Face::Note, &rest.join(" "), right - FACTS - S2 - x);
+        kit.text(Face::Note, &rest, x, r.y + top + 16, Ink::ScriptDim);
+    }
 
     // At a glance: whether it works, how good it comes out; its facts.
     let labels = &view.labels;
@@ -572,7 +588,7 @@ fn paint_sheet(
             Ink::Script,
         );
     }
-    let x = right - 196;
+    let x = right - FACTS;
     // Under the line of what it makes, which may run over them.
     let line = |n: i32| Rect::new(x, r.y + 70 + n * 20, right - x, 20);
     kit.fact(&labels.time, &plan.time, line(0), Ink::Script);
@@ -589,7 +605,7 @@ fn paint_sheet(
     );
     // An input told of in one line is a longer one.
     let one_line = input_size(trays(d)).0 < TWO_LINES;
-    let half = tray.x + if one_line { 362 } else { 318 };
+    let half = tray.x + if one_line { 410 } else { 318 };
     paint_takes(&mut kit, view, d, Rect::new(tray.x, y, half - tray.x, 0));
     let r = Rect::new(half + S4, y, right - half - S4, 0);
     match &d.project {
@@ -608,6 +624,9 @@ enum Want {
     /// It has too few: the `BUTTON` item that goes where it is made.
     From(u32),
 }
+
+/// How wide the recipe's time, count and gain are, at the sheet's right.
+const FACTS: i32 = 196;
 
 /// What the recipe takes and the tool it uses, from the top of `r`: each
 /// in its tray, what is missing in an empty one.
@@ -662,11 +681,14 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         };
         if let Want::From(n) = from {
             // A click on its row goes where it is made.
-            kit.link(Face::Note, low, (from_x, under), quiet);
+            let arrow = kit.link_width(Face::Note, "");
+            let low = kit.fitted(Face::Note, low, right - from_x - arrow);
+            kit.link(Face::Note, &low, (from_x, under), quiet);
             let at = Rect::new(r.x - S1, y - 2, r.w + S1, side + S1);
             kit.link_hit(at, n);
         } else if missing || !one_line {
-            kit.text(Face::Note, low, from_x, under, quiet);
+            let low = kit.fitted(Face::Note, low, right - from_x);
+            kit.text(Face::Note, &low, from_x, under, quiet);
         }
         y += side + gap;
     };
@@ -829,12 +851,18 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         Rect::new(x, r.y + r.h / 2 + 6, right - x, BAR),
     );
     // What a meal of it is, over how it goes.
-    let (top, bar) = match &d.food {
+    let (top, bar) = match d.food.as_ref().filter(|_| d.rare.is_none()) {
         Some(food) => {
-            let food = kit.fitted(Face::Note, food, right - x);
+            let food = kit.some_lines(Face::Note, food, right - x, 2);
             // Closer together where the sheet leaves less room.
             let (up, down) = if r.h < FOOT { (3, 6) } else { (14, 10) };
-            kit.text(Face::Note, &food, x, top - up, Ink::Moss);
+            // Two lines closer to what is under them.
+            let low = if food.len() > 1 { 6 } else { 0 };
+            let mut y = top - up + low;
+            for line in food.iter().rev() {
+                kit.text(Face::Note, line, x, y, Ink::Moss);
+                y -= kit.line_height(Face::Note);
+            }
             let top = if r.h < FOOT { top + 15 } else { top + 12 };
             (top, Rect::new(bar.x, bar.y + down, bar.w, bar.h))
         }
@@ -909,11 +937,25 @@ fn paint_strap(
         }
         x += at.w + S1;
     }
+    if !rare.more.is_empty() && !rare.runs {
+        // The next ones, where there are more than the strap has room for.
+        let at = Rect::new(x, y, SMALL, tall);
+        kit.tag(at, false);
+        let line = kit.middle(Face::Action, at) - 1;
+        kit.words_in(&rare.more, at, line, Ink::Tan);
+        kit.buf.hit(at, widget::FIND, finds::hit::MORE);
+        x += at.w + S1;
+    }
     x += S2;
     let why = d.locked.as_deref().filter(|_| !d.active);
-    let odds = kit.fitted(Face::Body, &rare.odds, right - x);
-    kit.text(Face::Body, &odds, x, y, Ink::Parchment);
+    let faces = [Face::Body, Face::Note];
     if d.active {
+        // The bar takes the lines under it: what a meal is goes beside it.
+        let said = [rare.odds.as_str(), d.food.as_deref().unwrap_or("")];
+        let said = said.iter().filter(|s| !s.is_empty()).copied();
+        let said = said.collect::<Vec<_>>().join(" · ");
+        let (face, said) = kit.fitted_in(&faces, &said, right - x);
+        kit.text(face, &said, x, y, Ink::Parchment);
         let (done, of) = d.progress.unwrap_or((0, 1));
         kit.bar(
             Rect::new(x, bar.y, right - x, bar.h),
@@ -923,10 +965,25 @@ fn paint_strap(
         );
         return;
     }
+    let mut y = y;
+    let step = kit.line_height(Face::Note) - 2;
+    if kit.width(Face::Body, &rare.odds) <= right - x {
+        kit.text(Face::Body, &rare.odds, x, y, Ink::Parchment);
+        y += kit.line_height(Face::Body);
+    } else {
+        for line in kit.some_lines(Face::Note, &rare.odds, right - x, 2) {
+            kit.text(Face::Note, &line, x, y, Ink::Parchment);
+            y += step;
+        }
+    }
     let (low, ink) = why.map_or((rare.gains.as_str(), Ink::Tan), |why| (why, Ink::Danger));
-    let mut y = y + kit.line_height(Face::Body);
-    for line in kit.lines(Face::Note, low, right - x).iter().take(2) {
-        kit.text(Face::Note, line, x, y, ink);
-        y += kit.line_height(Face::Note) - 2;
+    // What a meal is, until something is chosen: then what that does.
+    let (low, ink) = match &d.food {
+        Some(food) if low.is_empty() => (food.as_str(), Ink::Moss),
+        _ => (low, ink),
+    };
+    for line in kit.some_lines(Face::Note, low, right - x, 2) {
+        kit.text(Face::Note, &line, x, y, ink);
+        y += step;
     }
 }

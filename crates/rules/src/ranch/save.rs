@@ -11,7 +11,7 @@ use crate::ids::{AnimalId, SpeciesId, TraitId};
 use crate::save::dto::{Loader, SavePart, TimerDto};
 use crate::state::is_default;
 
-use super::{Animal, DEN, Litter, Pen, Ranch, Seen, beside};
+use super::{Animal, DEN, Litter, Pen, Ranch, Seen, beside, breed};
 
 /// Young on their way, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +227,7 @@ impl SavePart for Ranch {
                 None => load.orphan(format!("book:{name}"), &line),
             }
         }
+        breed::rename(content, &mut ranch);
         let has = |id: &AnimalId| ranch.animals.contains_key(id);
         ranch.harness = dto.harness.map(AnimalId).filter(has);
         ranch.beside = dto.beside.map(AnimalId).filter(has);

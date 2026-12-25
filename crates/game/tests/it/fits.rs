@@ -1,0 +1,583 @@
+//! Nothing leaves its box and nothing covers its neighbor, on every page, tab,
+//! sheet and window of the game (ticket 0611): the gallery's pictures, and
+//! every page of a world that has everything, each of its things picked. Each is
+//! looked at twice: as it is, and with the longest name of its kind on
+//! everything and the dearest price on all that is sold.
+//!
+//! What was laid where is the kit's own word (`game::skin::laid`), so a new page
+//! painted with it is looked at too, once it is in the gallery's list or in the
+//! menu. The console is always 1280 by 720 pixels, whatever the window: a larger
+//! window shows the same one at a whole scale, so scales 1 and 2, 16:9 and 16:10
+//! all have this layout.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use game::shell::modal::hit as modal;
+use game::shell::{Shell, cheats};
+use game::skin::laid::{self, Laid, What};
+use game::skin::widget;
+use game::view::overlay::ModalBody;
+use game::view::sidebar::RowKind;
+use rules::ids::Table;
+use rules::units::{Coins, Pts};
+use shuyi::prelude::Rect;
+use shuyi::ui::frame::{Hit, PxRect};
+
+use crate::H;
+
+/// The pictures of `scripts/gallery.sh`: a name, the tools' channels that show
+/// it, and how long to wait.
+pub fn gallery() -> Vec<[&'static str; 3]> {
+    let script = include_str!("../../../../scripts/gallery.sh");
+    let list = script.split_once("\nshots='").map(|(_, rest)| rest);
+    let list = list.and_then(|rest| rest.split_once('\''));
+    let list = list.map_or("", |(list, _)| list).lines();
+    let shot = |line: &'static str| line.split('|').collect::<Vec<_>>().try_into().ok();
+    list.filter_map(shot).collect()
+}
+
+/// What the next frame of `h` lays.
+fn frame(h: &mut H) -> Vec<Laid> {
+    laid::watch();
+    h.steps(1);
+    laid::taken()
+}
+
+/// Whether `inner` lies whole in `outer`.
+fn holds(outer: PxRect, inner: PxRect) -> bool {
+    outer.x <= inner.x
+        && outer.y <= inner.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+/// Whether `a` and `b` share more than a hair.
+fn meet(a: PxRect, b: PxRect) -> bool {
+    a.intersect(&b).is_some_and(|both| both.w > 1 && both.h > 1)
+}
+
+/// What is laid, in words.
+fn words(one: &Laid) -> String {
+    let what = match &one.what {
+        What::Words(text) => format!("{text:?}"),
+        What::Mark => "a coin".to_owned(),
+        other => format!("{other:?}").to_lowercase(),
+    };
+    let r = one.rect;
+    format!("{what} at {},{} ({} by {})", r.x, r.y, r.w, r.h)
+}
+
+/// What is wrong in the frame `all`, a line each, `lists` being the rows of its
+/// recipe list. With `names` that long, what
+/// is cut short with an ellipsis is as it should be.
+fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
+    let screen = Rect::new(0, 0, 1280, 720);
+    // What is still seen: a window clears what is under it.
+    let mut seen: Vec<&Laid> = Vec::new();
+    for one in all {
+        if one.what == What::Cleared {
+            seen.retain(|under| !meet(under.rect, one.rect));
+        } else {
+            seen.push(one);
+        }
+    }
+    let mut out = Vec::new();
+    for (n, one) in seen.iter().enumerate() {
+        match &one.what {
+            What::LeftOut(rows) if !long => {
+                out.push(format!(
+                    "{} hides {rows} lines and says nothing",
+                    words(one)
+                ));
+                continue;
+            }
+            What::Words(_) | What::Mark => {}
+            _ => continue,
+        }
+        let said = words(one);
+        if !holds(screen, one.rect) {
+            out.push(format!("{said} leaves the screen"));
+        }
+        // The innermost box laid under its middle.
+        let (x, y) = (one.rect.x + one.rect.w / 2, one.rect.y + one.rect.h / 2);
+        let under = seen[..n].iter().enumerate();
+        let under = under.filter(|(_, b)| b.over == one.over && b.rect.contains(x, y));
+        let boxes = under.filter(|(_, b)| matches!(b.what, What::Button | What::Panel));
+        let own = boxes.min_by_key(|(at, b)| (b.rect.w * b.rect.h, std::cmp::Reverse(*at)));
+        if let Some((_, own)) = own {
+            if !holds(own.rect, one.rect) {
+                out.push(format!("{said} leaves its {}", words(own)));
+            }
+            let cut = matches!(&one.what, What::Words(text) if text.ends_with('…'));
+            // Only a name longer than any there is may be cut, and one in a list
+            // whose row says it whole under the pointer.
+            let told = lists.iter().any(|row| holds(*row, one.rect));
+            if cut && !long && !told {
+                out.push(format!("{said} is cut on its {}", words(own)));
+            }
+        }
+        for (m, other) in seen.iter().enumerate() {
+            if other.over != one.over || !meet(other.rect, one.rect) {
+                continue;
+            }
+            let bad = match &other.what {
+                // An outline is the same letters, a hair apart.
+                What::Words(text) if m > n => {
+                    let shift = (other.rect.x - one.rect.x, other.rect.y - one.rect.y);
+                    let same = one.what == What::Words(text.clone());
+                    !(same && shift.0.abs() < 6 && shift.1.abs() < 6)
+                }
+                What::Mark | What::Button => m > n,
+                // On a plate of its own it may stand over a picture's edge.
+                What::Picture => {
+                    let plated = own.is_some_and(|(at, own)| at > m && holds(own.rect, one.rect));
+                    !holds(other.rect, one.rect) && !plated
+                }
+                _ => false,
+            };
+            if bad {
+                out.push(format!("{} covers {said}", words(other)));
+            }
+        }
+    }
+    out
+}
+
+/// The world of `h`.
+fn sim(h: &mut H) -> Option<&mut rules::Sim> {
+    let shell = h.screen_mut::<Shell>()?;
+    Some(&mut shell.session_mut().sim)
+}
+
+/// Gives every kind of thing the longest name of its kind, everything sold a
+/// price of gold, silver and copper, and the player a purse to match.
+fn lengthen(h: &mut H) {
+    let dear = Coins(98_76_54);
+    let Some(sim) = sim(h) else { return };
+    let mut content = (*sim.content).clone();
+    // `item.oak_log`, and not `item.oak_log.about`.
+    let kind = |key: &str| {
+        let (kind, id) = key.split_once('.')?;
+        (!id.contains('.')).then(|| kind.to_owned())
+    };
+    let mut longest: BTreeMap<String, String> = BTreeMap::new();
+    for (key, name) in &content.text {
+        let Some(kind) = kind(key) else { continue };
+        let own = longest.entry(kind).or_default();
+        if name.chars().count() > own.chars().count() {
+            own.clone_from(name);
+        }
+    }
+    for (key, name) in &mut content.text {
+        if let Some(own) = kind(key).and_then(|kind| longest.get(&kind)) {
+            name.clone_from(own);
+        }
+    }
+    let shops = content.shops.iter().map(|(id, shop)| {
+        let mut shop = shop.clone();
+        for offer in shop.offers.iter_mut().filter(|o| o.price.0 > 0) {
+            offer.price = dear;
+        }
+        (content.shops.names.name(id).to_owned(), shop)
+    });
+    let shops = Table::new(shops.collect::<Vec<_>>());
+    let species = content.species.iter().map(|(id, animal)| {
+        let mut animal = animal.clone();
+        animal.price = (dear, dear);
+        (content.species.names.name(id).to_owned(), animal)
+    });
+    let species = Table::new(species.collect::<Vec<_>>());
+    let items = content.items.iter().map(|(id, item)| {
+        let mut item = item.clone();
+        item.value = dear;
+        (content.items.names.name(id).to_owned(), item)
+    });
+    let items = Table::new(items.collect::<Vec<_>>());
+    (content.shops, content.species, content.items) = (shops, species, items);
+    sim.content = std::sync::Arc::new(content);
+    sim.world.coins = Coins(987_654_321);
+}
+
+/// What is wrong where, each line with the places it was seen at.
+#[derive(Default)]
+struct Found(BTreeMap<String, BTreeSet<String>>);
+
+impl Found {
+    /// Looks at the next frame of `h`, shown at `place`.
+    fn look(&mut self, h: &mut H, place: &str, long: bool) {
+        let all = frame(h);
+        let hits = h.game().buffer().hits().iter();
+        let rows = hits.filter(|hit| hit.widget == widget::RECIPE);
+        let rows: Vec<PxRect> = rows.map(|hit| hit.rect).collect();
+        for line in wrong(&all, &rows, long) {
+            self.0.entry(line).or_default().insert(place.to_owned());
+        }
+    }
+
+    /// Fails with all that was found.
+    fn none(self) {
+        let line = |(line, places): (String, BTreeSet<String>)| {
+            let some: Vec<String> = places.iter().take(3).cloned().collect();
+            format!("{line} [{} places: {}]", places.len(), some.join(", "))
+        };
+        let all: Vec<String> = self.0.into_iter().map(line).collect();
+        assert!(all.is_empty(), "{} faults:\n{}", all.len(), all.join("\n"));
+    }
+}
+
+/// Fails if anything in the next frame of `h` leaves its box or covers its
+/// neighbor, as it is and with the longest names.
+pub fn check(h: &mut H, place: &str) {
+    let mut found = Found::default();
+    found.look(h, place, false);
+    lengthen(h);
+    h.steps(1);
+    found.look(h, place, true);
+    found.none();
+}
+
+/// Whether all is asked for, with the time each picture waits, as
+/// `TARROWBY_GALLERY=all` asks of the gallery's other test too.
+fn whole() -> bool {
+    std::env::var("TARROWBY_GALLERY").is_ok_and(|v| v == "all")
+}
+
+/// Every third picture of the gallery from the `part`th on.
+fn part_of_the_gallery(part: usize) {
+    let shots = gallery();
+    assert!(shots.len() > 200, "{}", shots.len());
+    let mut found = Found::default();
+    for [name, channels, waits] in shots.iter().skip(part).step_by(3) {
+        let mut h = if *name == "title" {
+            game::game().harness()
+        } else {
+            crate::gpu::on_page(channels)
+        };
+        for wait in waits.split(' ') {
+            let seconds: f32 = wait.parse().unwrap_or(0.0);
+            h.wait(seconds.min(if whole() { 9.0 } else { 0.3 }));
+        }
+        // The clicks of its channels are played one a frame.
+        h.steps(8);
+        found.look(&mut h, name, false);
+        lengthen(&mut h);
+        h.steps(1);
+        found.look(&mut h, name, true);
+    }
+    found.none();
+}
+
+#[test]
+fn nothing_leaves_its_box_in_the_first_third_of_the_gallery() {
+    part_of_the_gallery(0);
+}
+
+#[test]
+fn nothing_leaves_its_box_in_the_second_third_of_the_gallery() {
+    part_of_the_gallery(1);
+}
+
+#[test]
+fn nothing_leaves_its_box_in_the_last_third_of_the_gallery() {
+    part_of_the_gallery(2);
+}
+
+/// The picture of the gallery each kind of window is seen in. A new kind has none
+/// until it is added there and here.
+const fn picture_of(body: &ModalBody) -> &'static str {
+    match body {
+        ModalBody::CatchingUp(_) => "catching-up",
+        ModalBody::Away(_) => "away-report",
+        ModalBody::Confirm(_) => "confirm",
+        ModalBody::Quantity(_) => "quantity",
+        ModalBody::StorageFull(_) => "storage-full",
+        ModalBody::Find(_) => "find-masterwork",
+        ModalBody::Uses(_) => "rare-uses",
+        ModalBody::Won(_) => "beasts-won",
+        ModalBody::Pet(_) => "pet-card",
+    }
+}
+
+/// Every kind of window comes up in its picture, with all the time it takes, and
+/// nothing leaves its box there: the gallery's own tests wait less.
+#[test]
+fn nothing_leaves_its_box_in_any_kind_of_window() {
+    let shots = gallery();
+    let kinds = [
+        "catching-up",
+        "away-report",
+        "confirm",
+        "quantity",
+        "storage-full",
+        "find-masterwork",
+        "rare-uses",
+        "beasts-won",
+        "pet-card",
+    ];
+    let mut found = Found::default();
+    for name in kinds {
+        let shot = shots.iter().find(|[own, ..]| *own == name);
+        let Some([_, channels, waits]) = shot else {
+            panic!("no picture {name}")
+        };
+        let mut h = crate::gpu::on_page(channels);
+        let private = sim(&mut h).is_some_and(|sim| !sim.content.crops.is_empty());
+        for wait in waits.split(' ') {
+            h.wait(wait.parse().unwrap_or(0.0));
+        }
+        let shown = h.screen::<Shell>().and_then(|s| s.view().modal.as_ref());
+        let kind = shown.map(|modal| picture_of(&modal.body));
+        assert!(kind == Some(name) || !private, "{name} shows {kind:?}");
+        found.look(&mut h, name, false);
+        lengthen(&mut h);
+        h.steps(1);
+        found.look(&mut h, name, true);
+    }
+    found.none();
+}
+
+/// Letters are drawn by the kit alone, which says where it lays them: a painter
+/// that drew its own would not be looked at here.
+#[test]
+fn letters_are_drawn_by_the_kit_alone() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut folders = vec![src];
+    let mut others = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if !path.ends_with("skin/kit.rs")
+                // The game's name, drawn over the one the kit laid; and the
+                // letters that stand for icons where there are no pictures.
+                && !path.ends_with("skin/glyph/title.rs")
+                && !path.ends_with("skin/glyph/mod.rs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let draws = ["add_text(", "print_fg(", ".print("];
+                if draws.iter().any(|draw| text.contains(draw)) {
+                    others.push(name);
+                }
+            }
+        }
+    }
+    assert!(others.is_empty(), "{others:?}");
+}
+
+/// What a page is not looked at by clicking: the shell round it, and what takes
+/// the player elsewhere.
+const ROUND_IT: [shuyi::ui::frame::WidgetKey; 6] = [
+    widget::SIDEBAR,
+    widget::HEADER,
+    widget::TAB,
+    widget::SCROLL,
+    widget::TOAST,
+    widget::GUIDE,
+];
+
+/// The most things clicked on one tab, and the most screens of its list; four
+/// times as many if all is asked for ([`whole`]).
+const PICKS: usize = 14;
+const SCREENS: u32 = 2;
+
+/// A world that has everything, with the longest names if `long`.
+fn rich(long: bool) -> H {
+    let mut h = crate::in_the_world();
+    let all = [
+        cheats::SKILL_50,
+        cheats::HOARD,
+        cheats::GOODS,
+        cheats::RARES,
+        cheats::GEAR,
+        cheats::WORN,
+        cheats::FARM,
+        cheats::GROVE,
+        cheats::VEINS,
+        cheats::TREASURE,
+        cheats::CLOTH,
+        cheats::DRAUGHTS,
+        cheats::FIND_ALL,
+        cheats::HOMESTEAD_TOP,
+        cheats::ROADS_ALL,
+        cheats::RANCH_FULL,
+        cheats::PETS_ALL,
+        cheats::HUNTER,
+        cheats::CAMP_CHESTS,
+    ];
+    h.show_debug(&all.join(","));
+    h.steps(2);
+    if let Some(sim) = sim(&mut h) {
+        sim.world.skills.fill(Pts::points(99));
+        sim.world.coins = Coins(987_654_321);
+    }
+    if long {
+        lengthen(&mut h);
+    }
+    // A notice that slides in is past the screen's edge on its way.
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.ui_mut().still = true;
+    }
+    // The news of all that is over.
+    h.wait(12.0);
+    h
+}
+
+/// Looks at every page and tab of a world that has everything, at each thing on
+/// it picked, and at its list scrolled down; with the longest names if `long`.
+fn every_page(long: bool) {
+    let mut h = rich(long);
+    // On the public files alone there is little to look at.
+    let private = sim(&mut h).is_some_and(|sim| !sim.content.crops.is_empty());
+    let rows = |h: &H| {
+        let shell = h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"));
+        let rows = shell.view().sidebar.rows.iter();
+        rows.map(|r| (r.id.clone(), r.kind)).collect::<Vec<_>>()
+    };
+    let page_of = |h: &H| h.screen::<Shell>().map(|s| s.view().header.page.clone());
+    let mut found = Found::default();
+    let mut seen = 0;
+    let times = if whole() { 4 } else { 1 };
+    for (row, (id, kind)) in rows(&h).into_iter().enumerate() {
+        if kind == RowKind::Group {
+            continue;
+        }
+        let row = u32::try_from(row).unwrap_or(u32::MAX);
+        for tab in 0..12 {
+            let open = |h: &mut H| {
+                crate::click_hit(h, widget::SIDEBAR, row);
+                let there = crate::hit_px(h, widget::TAB, tab);
+                if let Some((x, y)) = there {
+                    h.click(x, y);
+                }
+                there.is_some()
+            };
+            if !open(&mut h) && tab > 0 {
+                break;
+            }
+            let page = page_of(&h);
+            found.look(&mut h, &format!("{id} {tab}"), long);
+            let mut clicked = BTreeSet::new();
+            while clicked.len() < PICKS * times {
+                let hits = h.game().buffer().hits();
+                let new = |hit: &&Hit| {
+                    !ROUND_IT.contains(&hit.widget) && !clicked.contains(&(hit.widget.0, hit.item))
+                };
+                let Some(hit) = hits.iter().find(new).copied() else {
+                    break;
+                };
+                clicked.insert((hit.widget.0, hit.item));
+                let (x, y) = (hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2);
+                h.click(x, y);
+                seen += 1;
+                let place = format!("{id} {tab}, a click on {}:{}", hit.widget.0, hit.item);
+                found.look(&mut h, &place, long);
+                assert_eq!(h.screens(), ["title", "shell"], "{place}");
+                // Out of a window, and back from another page.
+                if let Some((x, y)) = crate::hit_px(&h, widget::MODAL, modal::CLOSE) {
+                    h.click(x, y);
+                } else if crate::hit_px(&h, widget::MODAL, modal::OUTSIDE).is_some() {
+                    h.click(2, 2);
+                }
+                if page_of(&h) != page {
+                    open(&mut h);
+                }
+            }
+            open(&mut h);
+            for screen in 1..=SCREENS * u32::try_from(times).unwrap_or(1) {
+                h.point(500, 500);
+                h.wheel(-9);
+                found.look(&mut h, &format!("{id} {tab}, {screen} down"), long);
+            }
+        }
+    }
+    assert!(seen > 300 || !private, "{seen}");
+    found.none();
+}
+
+#[test]
+fn nothing_leaves_its_box_on_any_page_whatever_is_picked() {
+    every_page(false);
+}
+
+#[test]
+fn the_longest_names_and_the_dearest_prices_stay_in_their_boxes() {
+    every_page(true);
+}
+
+/// Every place of the pages and their painters where a list may end early says
+/// why nothing is lost by it, in a comment `cut:` on it or over it: it scrolls,
+/// it says how many more there are, a click brings the next, or a test fails if
+/// some are left out. A list that silently leaves rows out is a thing the player
+/// can't get at.
+#[test]
+fn no_list_ends_early_without_a_word() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    let mut folders: Vec<_> = ["pages", "view", "skin/glyph", "shell"]
+        .map(|f| src.join(f))
+        .into();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    // The tools' own, and what draws a figure, not a list.
+    let apart = [
+        "specimen.rs",
+        "cheats.rs",
+        "work.rs",
+        "gather.rs",
+        "wheel.rs",
+    ];
+    let (mut silent, mut told) = (Vec::new(), 0);
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        if apart.contains(&name.as_str()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        let lines: Vec<&str> = code.lines().collect();
+        for (n, line) in lines.iter().enumerate() {
+            let own = line.trim();
+            let cuts = [".take(", ".truncate(", "break;"];
+            let own = own.replace(".take()", "");
+            if own.starts_with("//") || !cuts.iter().any(|cut| own.contains(cut)) {
+                continue;
+            }
+            if lines[n.saturating_sub(4)..=n]
+                .iter()
+                .any(|l| l.contains("// cut:"))
+            {
+                told += 1;
+            } else {
+                silent.push(format!("{name}:{}: {own}", n + 1));
+            }
+        }
+    }
+    assert!(told > 20, "{told}");
+    assert!(silent.is_empty(), "{}", silent.join("\n"));
+}
+
+/// The menu of a list's kinds of ingredient is as tall as eleven of them and the
+/// row for all have room under it.
+#[test]
+fn the_menu_of_kinds_has_room_for_all_there_are() {
+    let mut h = crate::in_the_world();
+    let Some(sim) = sim(&mut h) else {
+        panic!("no world");
+    };
+    for (_, page) in sim.content.pages.iter() {
+        for (_, actions) in game::pages::tabs(sim, page) {
+            let kinds = game::pages::bench_list::kinds(&sim.content, &actions);
+            assert!(kinds.len() <= 11, "{}: {}", page.id, kinds.len());
+        }
+    }
+}

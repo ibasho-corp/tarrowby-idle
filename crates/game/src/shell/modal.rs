@@ -493,6 +493,7 @@ fn rare_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
     let ctx = text.ctx();
     let mut found: Vec<_> = report.finds.iter().collect();
     found.sort_by_key(|f| (std::cmp::Reverse(f.tier), f.at));
+    // cut: a last row says how many follow.
     let mut rows: Vec<AwayRow> = found
         .iter()
         .take(FOUND)

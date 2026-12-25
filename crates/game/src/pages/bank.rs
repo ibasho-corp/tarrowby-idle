@@ -680,6 +680,7 @@ fn shown_tabs(content: &Content, pantry: bool) -> Vec<u8> {
     let mut shown: BTreeSet<u8> = BTreeSet::from([0]);
     for (item, _) in content.items.iter() {
         if shown.len() == tabs(pantry).len() {
+            // cut: it ends once every tab is found.
             break;
         }
         if content.in_pantry(item) == pantry {
@@ -828,6 +829,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let (cols, rows) = (usize::from(layout.cols()), usize::from(layout.rows()));
     let window = ScrollView::new(ui.scroll(), rows, kept.len().div_ceil(cols));
     let first = usize::from(window.first) * cols;
+    // cut: the grid scrolls.
     let sight = kept.iter().skip(first).take(rows * cols);
     let slots: Vec<SlotView> = sight.map(|h| whole_slot(h)).collect();
     let find = |holding: Option<Holding>| all.iter().find(|h| Some(h.holding) == holding);

@@ -74,6 +74,7 @@ pub fn paint(
     let mut kit = Kit::new(skin, look, buf);
     let first = usize::from(scroll.first);
     let shown = view.things.iter().enumerate().skip(first);
+    // cut: it scrolls.
     for (at, (n, row)) in (0..).zip(shown.take(usize::from(scroll.shown))) {
         let c = list.cells;
         let r = Region::new(Rect::new(c.x, c.y + at * ROW, c.w, ROW), list.cell).px();
@@ -340,9 +341,9 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         return;
     }
     let mut low = middle + 2;
-    let lines = kit.lines(Face::Note, second, wide - S3);
-    let last = lines.len().min(2);
-    for (n, line) in (1..).zip(lines.iter().take(2)) {
+    let lines = kit.some_lines(Face::Note, second, wide - S3, 2);
+    let last = lines.len();
+    for (n, line) in (1..).zip(&lines) {
         let ink = ink(warns[1], Ink::Tan);
         if source.is_some() && n == last {
             // A click on it goes where it is had.

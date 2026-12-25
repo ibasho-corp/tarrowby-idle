@@ -23,7 +23,7 @@ use crate::work::check;
 use crate::work::plan::{Pace, Plan, Take, attempt, of_stack, per_hour};
 use crate::work::quality;
 
-use super::rotation::{Order, keeps, order, place, soil_after, to_sow};
+use super::rotation::{Order, keeps, order, place, soil_after, stands_for, to_sow};
 use super::{FarmEvent, Growing, Plant, Plot, care_due, in_garden, in_season, open, plots};
 
 /// The tool quality a job done by hand takes its time as.
@@ -452,11 +452,13 @@ pub(crate) fn done(
                 ql,
                 picked,
                 told: false,
+                step: None,
             };
+            let instead = in_place_of(content, world, &plot, crop);
             let plot = &mut world.farm.plots[at];
             plot.keep(|own| own != crop);
-            plot.grows = Some(row);
-            plot.step_on(crop);
+            let step = plot.step_on();
+            plot.grows = Some(Growing { step, ..row });
             if plot.auto {
                 let mut own = *plot;
                 own.plan_itself(content, world, at);
@@ -464,6 +466,13 @@ pub(crate) fn done(
             }
             let plot = job.plot;
             sink.push(Event::Farm(FarmEvent::Sown { plot, crop }));
+            if let Some(planned) = instead {
+                sink.push(Event::Farm(FarmEvent::Instead {
+                    plot,
+                    crop,
+                    planned,
+                }));
+            }
         }
         (Do::Harvest, Some(crop)) => {
             let ground = (&plot, soil_after(content, &plot, crop, limit));
@@ -479,6 +488,14 @@ pub(crate) fn done(
     };
     rarity::add(content, world, (item, tier, plan.ql.1), how, sink);
     true
+}
+
+/// The crop whose seed lacked where `crop` is sown in the player's rotation of
+/// `plot`; none where it is what the season asks for.
+fn in_place_of(content: &Content, world: &World, plot: &Plot, crop: CropId) -> Option<CropId> {
+    let due = plot.plan.filter(|_| plot.rotates() && !plot.auto)?;
+    let asked = stands_for(content, world, plot, due);
+    (crop != due && crop != asked).then_some(asked)
 }
 
 /// The dearest thing the soil hides from `action`.
@@ -547,6 +564,7 @@ fn gather(
         ql,
         picked: grows.picked.saturating_add(1),
         told: false,
+        step: None,
     };
     // A field sown with the same again, or its family, keeps back what that
     // takes; older seed of the family goes back to the bank if it has room.

@@ -25,6 +25,8 @@ pub enum Bar {
     Page,
     /// The modal's lists.
     Modal,
+    /// The list of the sheet beside a page's own.
+    Side,
 }
 
 /// A part of a scroll bar the pointer lands on.
@@ -44,6 +46,7 @@ pub fn item(bar: Bar, part: Part) -> u32 {
         Bar::Sidebar => 0,
         Bar::Page => 1,
         Bar::Modal => 2,
+        Bar::Side => 3,
     };
     let part = match part {
         Part::Up => 0,
@@ -59,6 +62,7 @@ fn unitem(item: u32) -> Option<(Bar, Part)> {
         0 => Bar::Sidebar,
         1 => Bar::Page,
         2 => Bar::Modal,
+        3 => Bar::Side,
         _ => return None,
     };
     let part = match item % 3 {
@@ -86,6 +90,7 @@ pub fn window(view: &ShellView, bar: Bar) -> ScrollView {
         Bar::Sidebar => view.sidebar.scroll,
         Bar::Page => view.scroll,
         Bar::Modal => view.modal.as_ref().map_or_default(|m| m.scroll),
+        Bar::Side => view.side.0,
     }
 }
 
@@ -97,18 +102,21 @@ fn set(ui: &mut UiState, bar: Bar, first: u16) {
             ui.scrolls.insert(ui.page.clone(), first);
         }
         Bar::Modal => ui.modal_scroll = first,
+        Bar::Side => ui.side_scroll = first,
     }
 }
 
 /// The list the wheel turns with the pointer where `p` has it: the
 /// modal's over the modal, the sidebar's over the sidebar, else the
-/// page's (none under a modal).
+/// page's, or that of its sheet (none under a modal).
 fn wheeled(view: &ShellView, layout: &ShellLayout, p: &PointerInput) -> Option<Bar> {
     let (x, y) = p.at;
     if layout.sidebar.px().contains(x, y) {
         Some(Bar::Sidebar)
     } else if view.modal.is_some() {
         Some(Bar::Modal)
+    } else if view.side.0.overflows() && view.side.1.is_some_and(|r| r.contains(x, y)) {
+        Some(Bar::Side)
     } else if layout.page.px().contains(x, y) {
         Some(Bar::Page)
     } else {
@@ -123,7 +131,7 @@ pub fn pointer(view: &ShellView, layout: &ShellLayout, ui: &mut UiState, p: &Poi
     if p.wheel != 0
         && let Some(bar) = wheeled(view, layout, p)
     {
-        let step = if view.rows_are_tall() && bar == Bar::Page {
+        let step = if view.rows_are_tall() && bar == Bar::Page || bar == Bar::Side {
             1
         } else {
             NOTCH
@@ -173,11 +181,11 @@ mod tests {
 
     #[test]
     fn a_scroll_item_round_trips_its_bar_and_part() {
-        for bar in [Bar::Sidebar, Bar::Page, Bar::Modal] {
+        for bar in [Bar::Sidebar, Bar::Page, Bar::Modal, Bar::Side] {
             for part in [Part::Up, Part::Down, Part::Track] {
                 assert_eq!(unitem(item(bar, part)), Some((bar, part)));
             }
         }
-        assert_eq!(unitem(9), None);
+        assert_eq!(unitem(12), None);
     }
 }

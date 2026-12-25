@@ -38,8 +38,10 @@ const MENU_HEAD: i32 = 48;
 const LARGE: i32 = 112;
 /// A food's: at four times its size.
 const SMALL: i32 = 72;
-/// A food's of several qualities, which are told too: at three.
+/// One's with more to say of it: at three.
 const TINY: i32 = 56;
+/// The closest its facts' lines come.
+const CLOSE: i32 = 19;
 /// The search box's mark while it takes typing.
 const CARET: &str = "_";
 
@@ -112,7 +114,6 @@ pub fn paint(
     }
     super::scroll::paint(skin, Bar::Page, scroll, &layout.grid, look, buf);
     let mut kit = Kit::new(skin, look, buf);
-    kit.vellum(layout.sheet, true);
     match &view.detail {
         Some(item) => detail(&mut kit, item, layout.sheet),
         None => ledger(&mut kit, &view.ledger, layout.sheet),
@@ -205,6 +206,26 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     }
 }
 
+/// How far from a sheet's top its tray is, under the ring it hangs by.
+const HUNG: i32 = 38;
+
+/// How tall [`sheet_head`] is for these words on a sheet `r`.
+fn head_height(
+    kit: &Kit<'_>,
+    (line, about): (&str, &str),
+    r: PxRect,
+    (side, top): (i32, i32),
+) -> i32 {
+    let said = kit.lines(Face::Note, about, r.w - 2 * PAD).len().min(3);
+    let said = i32::try_from(said).unwrap_or(0) * kit.line_height(Face::Note);
+    let line = if line.is_empty() {
+        0
+    } else {
+        kit.line_height(Face::Action) + S1
+    };
+    top + side + S1 + kit.line_height(Face::Head) + line + said + 2 * S2
+}
+
 /// The top of a sheet over `r`: a tray with `icon` in it, a name in the
 /// middle under it, a line and a paragraph; says where the next goes.
 fn sheet_head(
@@ -212,9 +233,11 @@ fn sheet_head(
     icon: (&str, Rim),
     (name, line, about): (&str, &str, &str),
     r: PxRect,
-    side: i32,
+    (side, top): (i32, i32),
 ) -> i32 {
-    let tray = Rect::new(r.x + (r.w - side) / 2, r.y + 38, side, side);
+    // Hung by its ring, but where the words need the room of it.
+    kit.vellum(r, top == HUNG);
+    let tray = Rect::new(r.x + (r.w - side) / 2, r.y + top, side, side);
     kit.item(icon.0, false, tray, icon.1);
     let w = r.w - 2 * PAD;
     let mut y = tray.y + side + S1;
@@ -231,8 +254,8 @@ fn sheet_head(
         kit.text_center(Face::Action, line, r, y, Ink::ScriptCoin);
         y += kit.line_height(Face::Action) + S1;
     }
-    for line in kit.lines(Face::Note, about, w).iter().take(3) {
-        kit.text_center(Face::Note, line, r, y, Ink::ScriptDim);
+    for line in kit.some_lines(Face::Note, about, w, 3) {
+        kit.text_center(Face::Note, &line, r, y, Ink::ScriptDim);
         y += kit.line_height(Face::Note);
     }
     y += S2;
@@ -242,10 +265,7 @@ fn sheet_head(
 
 /// A price: `label` quiet at `r`'s left, `copper` coins at its right.
 pub fn price(kit: &mut Kit<'_>, label: &str, copper: u64, r: PxRect, ink: Ink) {
-    kit.fact(label, "", r, ink);
-    let x = r.x + r.w - kit.coins_width(Face::Body, copper);
-    let y = kit.middle(Face::Body, r);
-    kit.coins(Face::Body, copper, (x, y), ink);
+    let x = kit.price(label, copper, r, ink);
     told(kit, copper, Rect::new(x, r.y, r.x + r.w - x, r.h));
 }
 
@@ -276,12 +296,24 @@ pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) ->
 // check-text: not a data name, the view's words in the player's language
 fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let icon = (picked.icon.id.as_str(), Rim::of_rarity(picked.rarity));
-    // Food says more, and has more buttons: its picture gives way.
-    let side = match (picked.buttons.len() > 4, picked.bands.is_empty()) {
-        (true, true) => SMALL,
-        (true, false) => TINY,
-        (false, _) => LARGE,
+    let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
+    let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
+    let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 };
+    // Food says more, and has more buttons: its picture gives way as far as its
+    // facts need the room.
+    let sides = [(LARGE, HUNG), (SMALL, HUNG), (TINY, HUNG), (TINY, S3)];
+    let facts_tall = i32::try_from(picked.facts.len()).unwrap_or(0) * CLOSE;
+    let bands_tall = if picked.bands.is_empty() {
+        0
+    } else {
+        2 * kit.line_height(Face::Note) + S2
     };
+    let room = foot - r.y - LINE - bands_tall - facts_tall;
+    let said = (picked.kind.as_str(), picked.about.as_str());
+    let from = usize::from(picked.buttons.len() > 4);
+    let fits = |side: &&(i32, i32)| head_height(kit, said, r, **side) <= room;
+    let side = sides[from..].iter().find(fits).or(sides.last());
+    let side = side.copied().unwrap_or((TINY, S3));
     let words = (
         picked.name.as_str(),
         picked.kind.as_str(),
@@ -295,9 +327,6 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let x = line.x + line.w - kit.width(Face::Body, &picked.ql) - 22;
     let at = kit.middle(Face::Body, line);
     kit.quality_in(Face::Body, picked.ql_band, &picked.ql, (x, at), Ink::Script);
-    let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
-    let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
-    let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 };
     let y = bands(kit, picked, r, y + LINE);
     facts(kit, &picked.facts, r, y, foot);
     if let Some(kept) = &picked.kept {
@@ -355,7 +384,7 @@ fn bands(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect, y: i32) -> i32 {
 fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
     let words = (view.name.as_str(), "", view.about.as_str());
     let icon = (view.icon.id.as_str(), Rim::Common);
-    let y = sheet_head(kit, icon, words, r, LARGE);
+    let y = sheet_head(kit, icon, words, r, (LARGE, HUNG));
     let y = facts(kit, &view.facts, r, y, r.y + r.h - KEY_H) + S2;
     key(kit, view, r, y);
 }

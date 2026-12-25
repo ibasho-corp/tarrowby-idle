@@ -21,6 +21,7 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId, TagId};
+use rules::ranch::breed;
 use rules::refusal::Refusal;
 use rules::units::{Pts, Ql};
 use rules::work::familiarity::completions;
@@ -80,6 +81,12 @@ pub enum Mark {
     Stands(&'static str),
     /// This went in its station, now or before.
     Fired(&'static str),
+    /// A pen stands on the ranch.
+    Pen,
+    /// A female and a male of this kind of animal, or young of any.
+    Couple(&'static str),
+    /// Two animals were paired.
+    Paired,
 }
 
 /// A goal.
@@ -127,10 +134,10 @@ const fn craft(
 /// The chains, in order: a first crate from the tree to the trader; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
 /// first levels opened; a first pass of upgrading; that work goes on while the
-/// game is closed; a tool worth keeping; and a first station, with what burns in
-/// it by itself.
+/// game is closed; a tool worth keeping; a first station, with what burns in it by
+/// itself; and a first pen, with a pair in it.
 // check-text: not player text, ids of goals, pages, actions and items
-pub const CHAINS: [&[Goal]; 10] = [
+pub const CHAINS: [&[Goal]; 11] = [
     &[
         goal(
             "lamp",
@@ -291,6 +298,11 @@ pub const CHAINS: [&[Goal]; 10] = [
             Mark::Fired("kiln_brick"),
         ),
     ],
+    &[
+        goal("pen", "ranch", "page.ranch", Mark::Pen),
+        goal("couple", "ranch", "animal.hen", Mark::Couple("hen")),
+        goal("pair", "ranch", "ranch.carrying", Mark::Paired),
+    ],
 ];
 
 /// Every goal, in order.
@@ -321,7 +333,9 @@ pub fn lessons(content: &Content) -> Vec<Lesson> {
             Mark::Tool(ql) => Lesson::Tool(Ql(ql * Ql::SCALE)),
             Mark::Stands(id) => Lesson::Build(content.projects.find(id)?.0),
             Mark::Fired(id) => Lesson::Burn(action(id)?),
-            Mark::Vein(..) | Mark::Running(_) => return None,
+            Mark::Vein(..) | Mark::Running(_) | Mark::Pen | Mark::Couple(_) | Mark::Paired => {
+                return None;
+            }
         })
     };
     goals().filter_map(of).collect()
@@ -404,6 +418,18 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
             let burns = loads.any(|load| load.action == id);
             (u64::from(burns || did(action)? > 0), 1)
         }
+        Mark::Pen if sim.content.tuning.ranch.pens.is_empty() => return None,
+        Mark::Pen => (u64::from(!world.ranch.pens.is_empty()), 1),
+        Mark::Couple(kind) => {
+            let (kind, _) = sim.content.species.find(kind)?;
+            let animals = world.ranch.animals.values();
+            let own: Vec<_> = animals.filter(|a| a.species == kind).collect();
+            let of = |female: bool| u64::from(own.iter().any(|a| a.female == female));
+            let bred = breed::has_paired(&sim.content, world);
+            (if bred { 2 } else { of(true) + of(false) }, 2)
+        }
+        Mark::Paired if sim.content.species.is_empty() => return None,
+        Mark::Paired => (u64::from(breed::has_paired(&sim.content, world)), 1),
     })
 }
 
@@ -449,6 +475,7 @@ fn doable(sim: &Sim, goal: &Goal) -> bool {
 /// The goal `sim`'s world is at from chain `first` on, `at` the one shown
 /// before: its chain, and its place in [`goals`].
 pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usize)> {
+    // cut: a count, no list.
     let mut before: usize = CHAINS.iter().take(first).map(|chain| chain.len()).sum();
     for (n, chain) in CHAINS.iter().enumerate().skip(first) {
         // Past the last one met: what a later one took is not asked again.

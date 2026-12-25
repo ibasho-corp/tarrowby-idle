@@ -578,6 +578,190 @@ fn seed_that_goes_back_leaves_the_harvest_its_place_in_the_bank() {
     }
 }
 
+/// The steps the first `n` fields stand at, and what grows in them.
+fn together(sim: &Sim, n: usize) -> Vec<(u8, Option<CropId>)> {
+    let fields = sim.world.farm.plots.iter().take(n);
+    fields.map(|p| (p.turn, p.grows.map(|g| g.crop))).collect()
+}
+
+/// Whether all of `all` are the same.
+fn alike<T: PartialEq>(all: &[T]) -> bool {
+    all.windows(2).all(|w| w[0] == w[1])
+}
+
+#[test]
+fn a_rotation_given_to_every_field_goes_on_at_one_step_whatever_seed_there_is() {
+    let row = ["oats", "bean", "flax"];
+    // Seed of the next step for one field alone, of none, and for all.
+    for beans in [2, 0, 6] {
+        let mut sim = farmer(21);
+        give(&mut sim, "oats", 12, 30);
+        // One kind of grain in all, but each field's last crop is another.
+        for (at, last) in [(0, "oats"), (1, "bean"), (2, "flax")] {
+            sim.world.farm.plots[at].last = Some(crop(&sim, last));
+        }
+        rotate(&mut sim, 0, &row);
+        run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+        let first = together(&sim, 3);
+        assert!(alike(&first), "{beans} beans: {first:?}");
+        give(&mut sim, "bean", beans, 30);
+        for lap in 0..7 {
+            let events = round(&mut sim);
+            let stand = together(&sim, 3);
+            let turns: Vec<u8> = stand.iter().map(|(turn, _)| *turn).collect();
+            assert!(alike(&turns), "{beans} beans, lap {lap}: {stand:?}");
+            assert_eq!(
+                usize::from(turns[0]),
+                (usize::from(first[0].0) + lap + 1) % 3
+            );
+            // What went in the place of beans is told of, field by field.
+            let instead = events.iter().filter(|e| {
+                matches!(e, Event::Farm(FarmEvent::Instead { planned, .. })
+                    if *planned == crop(&sim, "bean"))
+            });
+            if lap == 0 {
+                assert_eq!(instead.count(), 3 - usize::try_from(beans / 2).unwrap());
+            }
+            if beans == 6 && lap < 1 {
+                assert!(alike(&stand), "{stand:?}");
+            }
+            pass(&mut sim, 3 * HOUR);
+        }
+        if beans == 6 {
+            // Seed of the last one comes in: from then on all grow the same.
+            give(&mut sim, "flax", 6, 30);
+            for lap in 0..6 {
+                round(&mut sim);
+                let stand = together(&sim, 3);
+                assert!(alike(&stand) || lap < 3, "lap {lap}: {stand:?}");
+                pass(&mut sim, 3 * HOUR);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_field_dug_up_waits_at_its_step_for_the_others_that_share_its_rotation() {
+    let mut sim = farmer(22);
+    for id in ["oats", "bean", "flax"] {
+        give(&mut sim, id, 40, 30);
+    }
+    rotate(&mut sim, 0, &["bean", "flax", "oats"]);
+    run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+    round(&mut sim);
+    let before = together(&sim, 3);
+    assert!(alike(&before));
+    run(&mut sim, &Command::Farm(FarmCmd::DigUp { plot: 1 }));
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let (back, ..) = save::from_text(sim.content.clone(), &text).unwrap();
+    assert_eq!(back.world, sim.world);
+    round(&mut sim);
+    assert_eq!(together(&sim, 3), before);
+    // Fields put out of step by an older version are set right by one click.
+    sim.world.farm.plots[1].turn = 2;
+    sim.world.farm.plots[1].plan = Some(crop(&sim, "oats"));
+    let own = |sim: &Sim| (plot(sim, 0), plot(sim, 1));
+    let (a, b) = own(&sim);
+    assert!(rotation::shares(&a, &b) && !rotation::in_step(&a, &b, sim.world.now));
+    run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+    let (a, b) = own(&sim);
+    assert!(rotation::in_step(&a, &b, sim.world.now));
+    assert_eq!(together(&sim, 3), before);
+}
+
+/// One rotation made by hand field by field is one schedule too.
+#[test]
+fn a_field_given_the_rotation_of_another_goes_on_with_it() {
+    let mut sim = farmer(24);
+    for id in ["oats", "bean", "flax"] {
+        give(&mut sim, id, 60, 30);
+    }
+    for (at, last) in [(0, "oats"), (1, "bean"), (2, "flax")] {
+        sim.world.farm.plots[at].last = Some(crop(&sim, last));
+    }
+    for field in 0..3 {
+        rotate(&mut sim, field, &["oats", "bean", "flax"]);
+    }
+    for lap in 0..5 {
+        round(&mut sim);
+        assert!(alike(&together(&sim, 3)), "{lap}: {:?}", together(&sim, 3));
+        pass(&mut sim, 3 * HOUR);
+    }
+}
+
+/// Fields that drifted apart in an older version, which noted no step on what
+/// grew, are at one step once the save is loaded; those of this one stay as they
+/// are, in the middle of a round too.
+#[test]
+fn fields_an_older_save_has_out_of_step_go_on_together() {
+    let mut sim = farmer(25);
+    for id in ["oats", "bean", "flax"] {
+        give(&mut sim, id, 60, 30);
+    }
+    rotate(&mut sim, 0, &["oats", "bean", "flax"]);
+    run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+    round(&mut sim);
+    let load = |sim: &Sim| {
+        let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+        let text = save::to_text(sim, &made, &save::SaveMeta::default());
+        save::from_text(sim.content.clone(), &text).unwrap().0
+    };
+    let next = |sim: &Sim| -> Vec<Option<CropId>> {
+        let fields = sim.world.farm.plots.iter().take(3);
+        fields.map(|p| p.plan).collect()
+    };
+    let drift = |sim: &mut Sim| {
+        for (at, id) in [(1, "flax"), (2, "oats")] {
+            let id = crop(sim, id);
+            let field = &mut sim.world.farm.plots[at];
+            field.turn =
+                u8::try_from(field.steps().iter().position(|c| *c == id).unwrap()).unwrap();
+            field.plan = Some(id);
+        }
+    };
+    drift(&mut sim);
+    assert_eq!(load(&sim).world, sim.world, "a round under way");
+    for field in &mut sim.world.farm.plots {
+        if let Some(grows) = &mut field.grows {
+            grows.step = None;
+        }
+    }
+    drift(&mut sim);
+    assert!(!alike(&next(&sim)));
+    let mut sim = load(&sim);
+    assert!(alike(&next(&sim)), "{:?}", next(&sim));
+    for lap in 0..4 {
+        pass(&mut sim, 3 * HOUR);
+        round(&mut sim);
+        assert!(alike(&together(&sim, 3)), "{lap}: {:?}", together(&sim, 3));
+    }
+}
+
+#[test]
+fn what_seed_a_rotation_lacks_is_counted_for_every_field_that_shares_it() {
+    let mut sim = farmer(23);
+    let of = |sim: &Sim, id| crop(sim, id);
+    rotate(&mut sim, 0, &["bean", "flax", "oats"]);
+    let short = |sim: &Sim, due| rotation::short(&sim.content, &sim.world, &plot(sim, 0), due);
+    let all = |sim: &Sim, n: u64| {
+        vec![
+            (of(sim, "bean"), 2 * n),
+            (of(sim, "flax"), 2 * n),
+            (of(sim, "oats"), 4 * n),
+        ]
+    };
+    assert_eq!(short(&sim, false), all(&sim, 1), "one field");
+    run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+    assert_eq!(short(&sim, false), all(&sim, 3), "three");
+    assert_eq!(short(&sim, true), all(&sim, 3)[..1]);
+    // A stack too small for a sowing is none.
+    give(&mut sim, "bean", 3, 30);
+    assert_eq!(short(&sim, true), [(of(&sim, "bean"), 4)]);
+    give(&mut sim, "bean", 3, 30);
+    assert_eq!(short(&sim, true), []);
+}
+
 #[test]
 fn a_save_from_before_starts_in_spring_with_the_soil_it_had() {
     let mut sim = farmer(8);

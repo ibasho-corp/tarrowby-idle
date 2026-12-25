@@ -106,12 +106,8 @@ fn column(kit: &mut Kit<'_>, kind: &KindView, n: u32, r: PxRect, look: &Look) {
     let list = Rect::new(r.x, r.y + SHEET + S2, r.w, r.h - SHEET - S2);
     kit.patch(list, Patch::Rest);
     let mut y = list.y + GAP;
-    for line in kit
-        .lines(Face::Note, &kind.about, list.w - 2 * GAP)
-        .iter()
-        .take(2)
-    {
-        kit.text(Face::Note, line, list.x + GAP, y, Ink::Dim);
+    for line in kit.some_lines(Face::Note, &kind.about, list.w - 2 * GAP, 2) {
+        kit.text(Face::Note, &line, list.x + GAP, y, Ink::Dim);
         y += 18;
     }
     y += S1;

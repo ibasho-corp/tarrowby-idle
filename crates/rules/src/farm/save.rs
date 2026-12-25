@@ -10,7 +10,7 @@ use crate::save::dto::{Loader, SavePart};
 use crate::state::is_default;
 use crate::units::{Ql, Steps};
 
-use super::{Farm, Growing, Plant, Plot, STEPS, Year, first_plots};
+use super::{Farm, Growing, Plant, Plot, STEPS, Year, first_plots, rotation};
 
 /// A plant, or seed, saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +74,9 @@ pub struct PlotDto {
     /// Whether it was said to be ripe.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub told: bool,
+    /// The step of its rotation what grows was sown for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<u8>,
     /// The crop id last harvested here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
@@ -133,6 +136,7 @@ impl SavePart for Farm {
             off: p.grows.is_some_and(|g| g.off),
             cared: p.grows.map_or(0, |g| g.cared),
             told: p.grows.is_some_and(|g| g.told),
+            step: p.grows.and_then(|g| g.step),
             last: p.last.map(name),
             passed: p.passed,
         });
@@ -205,10 +209,16 @@ impl SavePart for Farm {
                     ql: good(g.ql),
                     picked: g.picked,
                     told: row.told,
+                    // A step this content cut out is none.
+                    step: row.step.filter(|&s| {
+                        let steps = empty.row.iter().flatten().count();
+                        usize::from(s) < steps
+                    }),
                 }),
                 ..empty
             });
         }
+        rotation::rejoin(&mut farm.plots);
         // This content may start with more than the save had.
         if !farm.plots.is_empty() {
             for garden in [false, true] {

@@ -20,7 +20,7 @@ use crate::fmt::Fmt;
 use crate::shell::state::UiState;
 use crate::shell::toasts::{rarity_key, tier_of};
 use crate::text::Text;
-use crate::view::IconRef;
+use crate::view::{IconRef, wheel};
 
 /// The tag of what the character can sleep in.
 // check-text: not player text, a tag
@@ -68,6 +68,10 @@ pub struct RareTray {
 pub struct StrapView {
     /// The things, those chosen first, then the best.
     pub trays: Vec<RareTray>,
+    /// How many more there are than the strap has room for, in words: a click
+    /// shows the next ones. Empty when all show.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub more: String,
     /// The chance of each tier (`Rare 13%, Masterwork 7%`), or what a click
     /// does while nothing is chosen.
     pub odds: String,
@@ -81,7 +85,7 @@ pub struct StrapView {
 }
 
 /// The most trays the strap has room for.
-const TRAYS: usize = 4;
+const TRAYS: usize = 3;
 
 /// The rare units chosen for `action`: those it runs with, else what the
 /// player picked for it, as far as it is still held and fits.
@@ -135,7 +139,7 @@ fn free(sim: &Sim, what: Holding) -> bool {
 pub fn strap(
     sim: &Sim,
     action: ActionId,
-    (plan, picked): (&Plan, &Picked),
+    (plan, picked, turned): (&Plan, &Picked, usize),
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<StrapView> {
@@ -160,9 +164,10 @@ pub fn strap(
         .filter(|&(what, most)| most > 0 && free(sim, what))
         .collect();
     held.sort_by_key(|&(what, _)| std::cmp::Reverse((chosen(what) > 0, pass::tier_of(bank, what))));
+    let kept = held.iter().filter(|(what, _)| chosen(*what) > 0).count();
+    let (held, more) = wheel::shown(held, kept, TRAYS, turned);
     let trays: Vec<RareTray> = held
         .into_iter()
-        .take(TRAYS)
         .filter_map(|(what, most)| {
             let item = pass::item_of(bank, what)?;
             let tier = pass::tier_of(bank, what);
@@ -186,6 +191,11 @@ pub fn strap(
     };
     Some(StrapView {
         trays,
+        more: if more == 0 {
+            String::new()
+        } else {
+            text.ctx().text_with("list.plus", &[("n", &more)])
+        },
         odds,
         gains,
         runs: !picked.is_empty() && runs_with(sim, action, picked),

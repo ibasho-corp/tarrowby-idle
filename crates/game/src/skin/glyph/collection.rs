@@ -12,7 +12,7 @@ use crate::pages::collection::{ACROSS, CollectionBody, CollectionView, FindTile,
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
 use crate::skin::pets::Pose;
-use crate::skin::space::{BUTTON, GAP, LINE, PAD, S1, S2, S3, TAB};
+use crate::skin::space::{BUTTON, LINE, PAD, S1, S2, S3, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Rim, Skin, widget};
 use crate::view::{ButtonView, ScrollView};
 
@@ -172,10 +172,12 @@ pub fn paint(
 /// In `r` the `shown` of the tiles `all` from the `first`.
 fn tiles(kit: &mut Kit<'_>, all: &[Tile<'_>], (first, shown): (usize, usize), r: PxRect) {
     let across = i32::try_from(ACROSS).unwrap_or(1);
-    let wide = (r.w - (across - 1) * GAP) / across / 2 * 2;
+    // Close together: the longest skill's name takes nearly all of one.
+    let wide = (r.w - (across - 1) * S1) / across / 2 * 2;
+    // cut: it scrolls.
     let some = (0..).zip(all).skip(first).take(shown);
     for (n, (at, one)) in (0..).zip(some) {
-        let x = r.x + n % across * (wide + GAP);
+        let x = r.x + n % across * (wide + S1);
         let place = Rect::new(x, r.y + n / across * TILE.1, wide, TILE.0);
         tile(kit, one, place);
         kit.buf.hit(place, widget::PET, item::TILE + at);
@@ -234,7 +236,7 @@ fn tile(kit: &mut Kit<'_>, view: &Tile<'_>, r: PxRect) {
     }
     let name = kit.fitted(face, view.name, r.w);
     kit.text_center(face, &name, r, y + down, ink);
-    let note = kit.fitted(Face::Note, view.note, r.w - S2);
+    let note = kit.fitted(Face::Note, view.note, r.w);
     kit.text_center(Face::Note, &note, r, y + 19, quiet);
 }
 

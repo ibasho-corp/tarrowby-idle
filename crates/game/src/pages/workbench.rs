@@ -287,6 +287,9 @@ pub struct WorkbenchView {
     pub bounds: String,
     /// What the thing made goes into, as a heading.
     pub uses: String,
+    /// How many of them have no room, `{n}` for the count (not shown).
+    #[serde(skip)]
+    pub more: String,
     /// How many recipes of the tab are still to find: a click goes to where
     /// they are found ([`super::kitchen`]).
     pub to_find: Option<String>,
@@ -380,7 +383,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
     let detail = picked.and_then(|id| {
         let rare = rares::picked(sim, ui, id);
         let plan = sim.plan_with(id, &rare).ok()?;
-        let mut detail = detail(sim, id, (&plan, &rare), text, &fmt);
+        let mut detail = detail(sim, id, (&plan, &rare, ui.bench.turned), text, &fmt);
         detail.pick = picks::build(sim, ui, id, text, &fmt);
         Some(Box::new(detail))
     });
@@ -397,6 +400,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         takes: text.get("bench.takes"),
         bounds: text.get("bench.bounds"),
         uses: text.get("bench.uses"),
+        more: text.get("list.more"),
         to_find: None,
         butcher: actions
             .first()
@@ -821,7 +825,7 @@ fn project(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Option<Pro
 fn detail(
     sim: &Sim,
     id: ActionId,
-    (plan, rare): (&Plan, &Picked),
+    (plan, rare, turned): (&Plan, &Picked, usize),
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> RecipeDetail {
@@ -899,7 +903,7 @@ fn detail(
         builds: def.project.is_some(),
         locked,
         progress: run.map(|(_, p)| p),
-        rare: rares::strap(sim, id, (plan, rare), text, fmt),
+        rare: rares::strap(sim, id, (plan, rare, turned), text, fmt),
         active,
     }
 }
@@ -1149,6 +1153,9 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
         }
     }
     let tray = pointer.clicked.filter(|hit| hit.widget == widget::FIND);
+    if tray.is_some_and(|hit| hit.item == finds::hit::MORE) {
+        ui.bench.turned = ui.bench.turned.wrapping_add(1);
+    }
     if let Some(n) = tray.and_then(|hit| hit.item.checked_sub(finds::hit::PICK))
         && let Some(detail) = view.detail.as_ref()
         && let Some(strap) = detail.rare.as_ref().filter(|s| !s.runs)

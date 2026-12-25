@@ -17,8 +17,9 @@
 //! **A field's rotation** is up to [`STEPS`] crops sown in turn. When the next
 //! one is out of season, or there is no seed of it, the best crop of its family
 //! that is in season is sown in its place, else it anyway or another of its
-//! family, else the step after it: work never stops for it. One crop alone is
-//! sown as chosen.
+//! family, else the step after it: work never stops for it. What goes in its
+//! place counts as the step that was due, so fields given one rotation stay at
+//! one step ([`shares`]) whatever seed runs out. One crop alone is sown as chosen.
 //!
 //! **Planned for the player** ([`Plot::auto`], as every new field is) it is made
 //! anew each time something is sown and when the season turns: the best crops the
@@ -187,20 +188,23 @@ impl Plot {
         self.set_steps(content, &steps);
     }
 
-    /// Goes on to the step after `sown`.
-    pub(super) fn step_on(&mut self, sown: CropId) {
+    /// Goes on to the next step, whichever crop was sown for the one due; says
+    /// which that was.
+    pub(super) fn step_on(&mut self) -> Option<u8> {
         if !self.rotates() {
-            return;
+            return None;
         }
+        let due = self.turn;
+        self.stand_at(due.saturating_add(1));
+        Some(due)
+    }
+
+    /// Has the step `turn` of its rotation sown next.
+    pub(super) fn stand_at(&mut self, turn: u8) {
         let steps = self.steps();
-        let mut at = usize::from(self.turn) % steps.len();
-        // Another of the rotation's took the place of the one due.
-        if steps[at] != sown {
-            at = steps.iter().position(|&c| c == sown).unwrap_or(at);
-        }
-        at = (at + 1) % steps.len();
+        let at = usize::from(turn) % steps.len().max(1);
         self.turn = u8::try_from(at).unwrap_or(0);
-        self.plan = Some(steps[at]);
+        self.plan = steps.get(at).copied();
     }
 
     /// Has it sown with `steps` in turn, first with the one that goes best
@@ -221,7 +225,93 @@ impl Plot {
         }
         self.turn = u8::try_from(at).unwrap_or(0);
         self.plan = steps.get(at).copied();
+        // What grows may be the step before it.
+        let before = (at + steps.len().max(1) - 1) % steps.len().max(1);
+        if let Some(grows) = &mut self.grows {
+            let own = !self.auto && self.row[0].is_some() && steps.get(before) == Some(&grows.crop);
+            grows.step = u8::try_from(before).ok().filter(|_| own);
+        }
     }
+}
+
+/// Whether the plots `a` and `b` have one rotation, made by the player.
+#[must_use]
+pub fn shares(a: &Plot, b: &Plot) -> bool {
+    a.rotates() && a.row == b.row && a.garden == b.garden && !a.auto && !b.auto
+}
+
+/// Whether `a` and `b`, which share a rotation ([`shares`]), go on together: one
+/// step is next in both, or will be once what waits at `now` is harvested and
+/// sown.
+#[must_use]
+pub fn in_step(a: &Plot, b: &Plot, now: Steps) -> bool {
+    let len = a.steps().len().max(1);
+    let after = |p: &Plot| {
+        let waits = p.grows.is_none_or(|g| g.ripe <= now);
+        (usize::from(p.turn) + usize::from(waits)) % len
+    };
+    a.turn == b.turn || after(a) == after(b)
+}
+
+/// Puts fields that share a rotation and were saved by a version that let them
+/// drift apart at the step of the first of them. It noted no step on what grows.
+pub(super) fn rejoin(plots: &mut [Plot]) {
+    for first in 0..plots.len() {
+        let own = plots[first];
+        let mut all = plots.iter().filter(|p| shares(p, &own));
+        if all.any(|p| p.grows.is_some_and(|g| g.step.is_some())) {
+            continue;
+        }
+        for plot in &mut plots[first + 1..] {
+            if shares(plot, &own) && plot.turn != own.turn {
+                plot.stand_at(own.turn);
+            }
+        }
+    }
+}
+
+/// The seed that lacks for `plot` to go once around its rotation this season,
+/// with every field that shares it ([`shares`]): each crop, and how many units
+/// of its seed. With `due`, only for the step that is sown next.
+#[must_use]
+pub fn short(content: &Content, world: &World, plot: &Plot, due: bool) -> Vec<(CropId, u64)> {
+    if !plot.rotates() {
+        return Vec::new();
+    }
+    let all = plots(content, world);
+    let together = |p: &&Plot| shares(p, plot);
+    let mut fields: Vec<&Plot> = all.iter().filter(together).collect();
+    if fields.is_empty() {
+        fields.push(plot);
+    }
+    let mut steps = plot.steps();
+    if due {
+        steps = plot.plan.into_iter().collect();
+    }
+    let mut crops: Vec<CropId> = Vec::new();
+    for step in steps {
+        let crop = stands_for(content, world, plot, step);
+        if !crops.contains(&crop) {
+            crops.push(crop);
+        }
+    }
+    let lacks = |crop: CropId| {
+        let def = content.crops.get(crop);
+        let waits = |p: &&&Plot| {
+            let grows = p.grows.is_some_and(|g| g.crop == crop);
+            !grows && p.kept(crop).is_none()
+        };
+        let need = u64::try_from(fields.iter().filter(waits).count()).unwrap_or(0);
+        // One sowing is of one stack.
+        let stacks = world.bank.stacks_of(def.plant);
+        let plain = stacks.filter(|(key, s)| key.is_plain() && !s.locked);
+        let held: u64 = plain
+            .map(|(_, s)| s.count / u64::from(def.seed.max(1)))
+            .sum();
+        (crop, need.saturating_sub(held) * u64::from(def.seed))
+    };
+    let lacks = crops.into_iter().map(lacks);
+    lacks.filter(|(_, n)| *n > 0).collect()
 }
 
 /// What seed `step` of the rotation of `plot` asks for this season: its own if
@@ -327,10 +417,22 @@ pub(super) fn set(
         return Err(Refusal::Rule(REFUSED_PLANTED));
     }
     let planned = row.plan;
+    row.auto = auto;
     row.set_steps(&content, steps);
+    // The same rotation as another field's goes on with it.
+    let own = *row;
+    let with = plots.iter().enumerate();
+    let mut with = with.filter(|(at, p)| *at != usize::from(plot) && shares(p, &own));
+    let turn = with.next().map(|(_, p)| p.turn);
+    let row = &mut plots[usize::from(plot)];
+    if let Some(turn) = turn.filter(|&turn| turn != row.turn) {
+        row.stand_at(turn);
+        if let Some(grows) = &mut row.grows {
+            grows.step = None;
+        }
+    }
     // Another crop is another lack: it is told of anew.
     row.passed &= row.plan == planned;
-    row.auto = auto;
     let own = *row;
     row.keep(|crop| keeps(&content, &own, crop));
     let back = own.stock.into_iter().flatten();

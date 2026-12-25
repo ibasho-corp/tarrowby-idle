@@ -271,10 +271,10 @@ fn chests(kit: &mut Kit<'_>, view: &CampsView, r: PxRect) {
         y += BUTTON + S2;
     }
     // Room for what the last ones held.
-    let rows = view
-        .chests
-        .iter()
-        .take(if view.opened.is_some() { 3 } else { 6 });
+    let most = if view.opened.is_some() { 3 } else { 6 };
+    kit.left_out(view.chests.len().saturating_sub(most), r);
+    // cut: the test of what is laid fails if some are left out.
+    let rows = view.chests.iter().take(most);
     for (item, chest) in (item::OPEN..).zip(rows) {
         y += treasure::row(kit, chest, item, Rect::new(r.x, y, r.w, 0));
     }

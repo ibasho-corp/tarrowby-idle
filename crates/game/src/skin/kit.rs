@@ -19,8 +19,10 @@ use shuyi::ui::frame::text::{Shadow, TextStyle};
 use shuyi::ui::frame::{Blend, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
 
 use super::art::MARKS;
+use super::laid::{self, What};
+use super::measure::{Label, Measure, Way};
 use super::pets::{PAW, Pose, SPOT};
-use super::space::{BUTTON, S1, S2, S3, TAB};
+use super::space::{S1, S2, S3, TAB};
 use crate::view::TabView;
 use crate::view::header::LINK;
 
@@ -30,8 +32,6 @@ use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
 const ZOOM: i32 = 2;
 /// How bright a banked button's copper is, of 255.
 const BANKED: u8 = 118;
-/// What a word cut short ends with.
-const CUT: char = '…';
 
 /// What a patch of leather is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -187,6 +187,12 @@ impl<'a> Kit<'a> {
             Rect::new(x, y, right - x, foot - y),
             Cell::new(' ', self.look.ink(Ink::Text), ground),
         );
+        self.laid(What::Cleared, r);
+    }
+
+    /// Keeps that `what` was laid over `r`, for the test of it.
+    fn laid(&self, what: What, r: PxRect) {
+        laid::note(|| what, r, self.layer == Layer::Over);
     }
 
     // ---- pieces
@@ -289,14 +295,19 @@ impl<'a> Kit<'a> {
         self.buf.spec().cell_px()
     }
 
+    /// What says how much room words, prices and buttons take.
+    pub fn measure(&self) -> Measure<'a> {
+        Measure::new(self.look.letters(), self.cell())
+    }
+
     /// How wide `text` is in `face`.
     pub fn width(&self, face: Face, text: &str) -> i32 {
-        self.look.letters().width(face, text, self.cell().0)
+        self.measure().width(face, text)
     }
 
     /// How tall a line of `face` is.
     pub fn line_height(&self, face: Face) -> i32 {
-        self.look.letters().line(face, self.cell().1)
+        self.measure().line_height(face)
     }
 
     /// The top of a line of `face` in the middle of `r`.
@@ -306,6 +317,11 @@ impl<'a> Kit<'a> {
 
     /// Draws `text` lit as `cast`; says where it ends.
     fn letters(&mut self, face: Face, text: &str, at: (i32, i32), ink: Ink, cast: Cast) -> i32 {
+        if laid::is_watched() && !text.trim().is_empty() {
+            let ink = self.look.letters().ink(face, text, self.cell());
+            let r = Rect::new(at.0 + ink.x, at.1 + ink.y, ink.w, ink.h);
+            self.laid(What::Words(text.to_owned()), r);
+        }
         let end = at.0 + self.width(face, text);
         let color = self.look.ink(ink);
         let shade = self.look.ink(Ink::Shade);
@@ -350,6 +366,13 @@ impl<'a> Kit<'a> {
     pub fn text_center(&mut self, face: Face, text: &str, r: PxRect, y: i32, ink: Ink) {
         let x = r.x + (r.w - self.width(face, text)) / 2;
         self.letters(face, text, (x, y), ink, cast_of(ink));
+    }
+
+    /// `text` in the middle of the strap or patch `r`, its line's top at `y`: in
+    /// a button's letters, or smaller, and never past `r`.
+    pub fn words_in(&mut self, text: &str, r: PxRect, y: i32, ink: Ink) {
+        let (face, text) = self.fitted_in(&[Face::Action, Face::Note], text, r.w - S2);
+        self.text_center(face, &text, r, y, ink);
     }
 
     /// `text` outlined, over a picture; says where it ends.
@@ -402,47 +425,41 @@ impl<'a> Kit<'a> {
 
     /// `text` as wide as `width` at most, an ellipsis where it is cut.
     pub fn fitted(&self, face: Face, text: &str, width: i32) -> String {
-        if self.width(face, text) <= width {
-            return text.to_owned();
-        }
-        let mut cut: String = text.to_owned();
-        while cut.pop().is_some() {
-            let short = format!("{}{CUT}", cut.trim_end());
-            if self.width(face, &short) <= width {
-                return short;
-            }
-        }
-        String::new()
+        self.measure().fitted(face, text, width)
     }
 
     /// The first of `faces` that `text` fits `width` in, whole, with `text`; cut
     /// in the last one if none.
     pub fn fitted_in(&self, faces: &[Face], text: &str, width: i32) -> (Face, String) {
-        let fits = faces.iter().find(|&&face| self.width(face, text) <= width);
-        let face = fits.or(faces.last()).copied().unwrap_or(Face::Note);
-        (face, self.fitted(face, text, width))
+        self.measure().fitted_in(faces, text, width)
     }
 
     /// `text` broken at its spaces into lines no wider than `width`.
     pub fn lines(&self, face: Face, text: &str, width: i32) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut line = String::new();
-        for word in text.split_whitespace() {
-            let longer = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if line.is_empty() || self.width(face, &longer) <= width {
-                line = longer;
-            } else {
-                out.push(std::mem::replace(&mut line, word.to_owned()));
+        self.measure().lines(face, text, width)
+    }
+
+    /// Tells the test of what is laid that `rows` of a list have no room over `r`
+    /// and nothing on the page says so. What does say so needs no word here.
+    pub fn left_out(&self, rows: usize, r: PxRect) {
+        if rows > 0 {
+            self.laid(What::LeftOut(rows), r);
+        }
+    }
+
+    /// `text` broken into lines no wider than `width`, `most` at most: the last
+    /// ends in an ellipsis where more would follow.
+    pub fn some_lines(&self, face: Face, text: &str, width: i32, most: usize) -> Vec<String> {
+        let mut lines = self.lines(face, text, width);
+        if lines.len() > most {
+            let left = lines.len() - most;
+            let rest = lines.split_off(most.saturating_sub(1));
+            if most > 0 {
+                lines.push(self.fitted(face, &rest.join(" "), width));
             }
+            self.left_out(left, Rect::new(0, 0, width, 0));
         }
-        if !line.is_empty() {
-            out.push(line);
-        }
-        out
+        lines
     }
 
     /// `text` as a paragraph `r.w` wide from `r`'s top, no more lines
@@ -451,8 +468,8 @@ impl<'a> Kit<'a> {
         let step = self.line_height(face);
         let most = usize::try_from(r.h / step.max(1)).unwrap_or(0);
         let mut y = r.y;
-        for line in self.lines(face, text, r.w).iter().take(most) {
-            self.text(face, line, r.x, y, ink);
+        for line in self.some_lines(face, text, r.w, most) {
+            self.text(face, &line, r.x, y, ink);
             y += step;
         }
         y - r.y
@@ -466,10 +483,36 @@ impl<'a> Kit<'a> {
         } else {
             Ink::Dim
         };
+        // What is long is written smaller; only where that is too long as well
+        // is the quiet word cut, and the value past three fifths.
+        let gap = if value.is_empty() { 0 } else { S1 };
+        let room = r.w - self.width(Face::Note, label) - gap;
+        let (face, value) = if self.width(Face::Body, value) <= room {
+            (Face::Body, value.to_owned())
+        } else {
+            let most = room.max(r.w * 3 / 5);
+            (Face::Note, self.fitted(Face::Note, value, most))
+        };
+        let left = r.x + r.w - self.width(face, &value);
+        let y = self.middle(face, r);
+        self.text(face, &value, left, y, ink);
+        let label = self.fitted(Face::Note, label, left - gap - r.x);
         let y = self.middle(Face::Note, r);
-        self.text(Face::Note, label, r.x, y, quiet);
-        let y = self.middle(Face::Body, r);
-        self.text_right(Face::Body, value, r.x + r.w, y, ink);
+        self.text(Face::Note, &label, r.x, y, quiet);
+    }
+
+    /// A price: `label` quiet at `r`'s left, `copper` coins in `ink` at its
+    /// right. Says where they begin.
+    pub fn price(&mut self, label: &str, copper: u64, r: PxRect, ink: Ink) -> i32 {
+        let faces = [Face::Body, Face::Note];
+        let own = self.width(Face::Note, label);
+        let fits = |face: &&Face| self.coins_width(**face, copper) + S2 + own <= r.w;
+        let face = faces.iter().find(fits).copied().unwrap_or(Face::Note);
+        let x = r.x + r.w - self.coins_width(face, copper);
+        self.fact(label, "", Rect::new(r.x, r.y, x - S2 - r.x, r.h), ink);
+        let y = self.middle(face, r);
+        self.coins(face, copper, (x, y), ink);
+        x
     }
 
     /// A group's `name` from `(x, y)` and a rule from it to `right`; says
@@ -498,6 +541,7 @@ impl<'a> Kit<'a> {
 
     /// A patch of leather over `r`.
     pub fn patch(&mut self, r: PxRect, kind: Patch) {
+        self.laid(What::Panel, r);
         self.fill(
             Rect::new(r.x + S2 / 2, r.y + r.h, r.w - S2 / 2, 4),
             Ink::Shade,
@@ -540,6 +584,7 @@ impl<'a> Kit<'a> {
     /// A sheet of vellum over `r`, hung by a ring if `hung`: what the
     /// player is reading. Words on it are in the `Script` inks.
     pub fn vellum(&mut self, r: PxRect, hung: bool) {
+        self.laid(What::Panel, r);
         self.fill(Rect::new(r.x + 4, r.y + r.h, r.w - 4, 4), Ink::Shade);
         let inside = Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
         self.material(Piece::Vellum, inside, Ink::Vellum);
@@ -551,6 +596,16 @@ impl<'a> Kit<'a> {
         }
     }
 
+    /// A small plate over `r` that stands off what it lies on, a line of `edge`
+    /// round it: a notice, a find's card.
+    pub fn plate(&mut self, r: PxRect, edge: Ink) {
+        self.laid(What::Panel, r);
+        self.fill(Rect::new(r.x + 4, r.y + 4, r.w, r.h), Ink::Shade);
+        self.fill(r, Ink::Panel);
+        self.edge(r, edge);
+        self.edge(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4), Ink::Shade);
+    }
+
     /// A copper frame round `r`, just inside it: a picture's.
     pub fn window(&mut self, r: PxRect) {
         if !self.slice(Piece::Molding, r, 5, false) {
@@ -560,6 +615,7 @@ impl<'a> Kit<'a> {
 
     /// A drawer over `r`: a copper frame on dark, to lay trays in.
     pub fn drawer(&mut self, r: PxRect) {
+        self.laid(What::Panel, r);
         self.fill(r, Ink::Shade);
         let inside = Rect::new(r.x + 6, r.y + 6, r.w - 12, r.h - 12);
         self.material(Piece::Hide, inside, Ink::Hide);
@@ -587,6 +643,7 @@ impl<'a> Kit<'a> {
 
     /// An item's recess over `r`.
     pub fn tray(&mut self, r: PxRect, rim: Rim) {
+        self.laid(What::Picture, r);
         let (piece, line) = match rim {
             Rim::Common => (Piece::Tray, Ink::Edge),
             Rim::Rare => (Piece::TrayRare, Ink::Iron),
@@ -619,6 +676,7 @@ impl<'a> Kit<'a> {
     /// The icon `id` as big as fits in `r` at a whole zoom, dimmed when
     /// `spent`.
     pub fn icon(&mut self, id: &str, spent: bool, r: PxRect) {
+        self.laid(What::Picture, r);
         let ink = spent.then_some(Ink::Ash);
         self.skin.icon_in(id, ink, r, self.look, self.buf);
     }
@@ -694,15 +752,25 @@ impl<'a> Kit<'a> {
     /// its coin: gold, silver, copper, bigger the more it is worth, each count
     /// in its metal's tint. What can't be paid, or is spent, is all in `ink`.
     /// None of any is no copper. Says where they end.
-    pub fn coins(&mut self, face: Face, copper: u64, (x, y): (i32, i32), ink: Ink) -> i32 {
+    pub fn coins(&mut self, face: Face, copper: u64, at: (i32, i32), ink: Ink) -> i32 {
+        self.coins_in(face, copper, at, |metal| metal.count_ink(ink))
+    }
+
+    /// The same, each count in the ink `of` says for its metal.
+    fn coins_in(
+        &mut self,
+        face: Face,
+        copper: u64,
+        (x, y): (i32, i32),
+        of: impl Fn(Metal) -> Ink,
+    ) -> i32 {
         let mut at = x;
         let line = self.line_height(face);
         for (n, (count, metal)) in purse(copper).into_iter().enumerate() {
             if n > 0 {
                 at += S2;
             }
-            let ink = metal.count_ink(ink);
-            at = self.text(face, &count.to_string(), at, y, ink) + 3;
+            at = self.text(face, &count.to_string(), at, y, of(metal)) + 3;
             let side = metal.side();
             self.coin(at, y + (line - side) / 2 + 1, metal);
             at += side;
@@ -721,17 +789,15 @@ impl<'a> Kit<'a> {
 
     /// How wide [`Kit::coins`] is.
     pub fn coins_width(&self, face: Face, copper: u64) -> i32 {
-        let kinds = purse(copper);
-        let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
-        let each =
-            |(count, metal): &(u64, Metal)| self.width(face, &count.to_string()) + 3 + metal.side();
-        kinds.iter().map(each).sum::<i32>() + gaps * S2
+        self.measure().coins(face, copper)
     }
 
     /// A coin of `metal` from `(x, y)`, on the art's pixels: copper small with
     /// a square hole, silver larger with a bar, gold round and large with a
     /// cross. Shape and mark tell them apart as well as colour.
     pub fn coin(&mut self, x: i32, y: i32, metal: Metal) {
+        let side = metal.side();
+        self.laid(What::Mark, Rect::new(x, y, side, side));
         let [light, face, dark] = metal.inks();
         for (row, line) in (0..).zip(metal.shape()) {
             let mut from = 0;
@@ -750,6 +816,26 @@ impl<'a> Kit<'a> {
                     self.fill(at, ink);
                 }
                 from += wide;
+            }
+        }
+    }
+
+    /// A small sign on a dark plate over `r`: `shape`'s marks in `ink`, two
+    /// pixels each, in the plate's middle.
+    pub fn sign(&mut self, r: PxRect, shape: &[&str], ink: Ink) {
+        self.laid(What::Mark, r);
+        self.fill(r, Ink::Shade);
+        let size = |n: usize| 2 * i32::try_from(n).unwrap_or(0);
+        let wide = size(shape.first().map_or(0, |line| line.len()));
+        let (x, y) = (r.x + (r.w - wide) / 2, r.y + (r.h - size(shape.len())) / 2);
+        for (row, line) in shape.iter().enumerate() {
+            let mut from = 0;
+            for run in line.as_bytes().chunk_by(|a, b| a == b) {
+                if run[0] == b'x' {
+                    let at = Rect::new(x + size(from), y + size(row), size(run.len()), 2);
+                    self.fill(at, ink);
+                }
+                from += run.len();
             }
         }
     }
@@ -870,6 +956,7 @@ impl<'a> Kit<'a> {
     pub fn count(&mut self, count: &str, right: i32, y: i32) {
         let w = self.width(Face::Body, count) + S2;
         let plate = Rect::new(right - w, y, w, 20);
+        self.laid(What::Panel, plate);
         self.fill(plate, Ink::Shade);
         self.text(Face::Body, count, plate.x + 4, y - 2, Ink::Parchment);
     }
@@ -908,6 +995,7 @@ impl<'a> Kit<'a> {
         if r.is_empty() {
             return;
         }
+        self.laid(What::Picture, r);
         if !self.slice(Piece::Trough, r, 3, true) {
             self.flat(r, Ink::Well, Ink::Edge);
         }
@@ -1097,14 +1185,22 @@ impl<'a> Kit<'a> {
     // ---- what is pressed
 
     /// The width a button needs for `label`.
-    pub fn button_width(&self, label: &str) -> i32 {
-        // Even, so its frame's pixels are the art's.
-        (self.width(Face::Action, label) + 2 * S3 + 1) / 2 * 2
+    pub fn button_width<'l>(&self, label: impl Into<Label<'l>>) -> i32 {
+        self.measure().button(label)
     }
 
-    /// A button over `r` saying `label`, the hit of `widget`'s `item`: it
-    /// goes down while it is held.
-    pub fn button(&mut self, label: &str, r: PxRect, press: Press, (on, item): (WidgetKey, u32)) {
+    /// A button over `r` saying `label`, words or a word and its price, the hit
+    /// of `widget`'s `item`: it goes down while it is held. The label is written
+    /// as large as `r` has room for, a price under its word if there is none
+    /// beside it.
+    pub fn button<'l>(
+        &mut self,
+        label: impl Into<Label<'l>>,
+        r: PxRect,
+        press: Press,
+        (on, item): (WidgetKey, u32),
+    ) {
+        self.laid(What::Button, r);
         let held = press != Press::Off && self.look.touch(on, item) == Touch::Down;
         let (piece, face, ink, cast) = match (press, held) {
             (Press::Main, false) => (Piece::Button, Ink::Button, Ink::Script, Cast::Struck),
@@ -1140,22 +1236,69 @@ impl<'a> Kit<'a> {
         if !self.lit_slice(piece, r, 3, true, light) {
             self.flat(r, face, Ink::Edge);
         }
-        // A low button's words are smaller: the painters' that lay out in
-        // rows of cells.
-        let font = if r.h >= BUTTON - 4 {
-            Face::Action
-        } else {
-            Face::Note
-        };
-        let label = self.fitted(font, label, r.w - S2);
-        let x = r.x + (r.w - self.width(font, &label)) / 2;
-        let y = self.middle(font, r) - 1 + if held { 2 } else { 0 };
-        self.letters(font, &label, (x, y), ink, cast);
+        self.label(label.into(), r, if held { 2 } else { 0 }, (ink, cast));
         self.buf.hit(r, on, item);
+    }
+
+    /// A [`button`](Self::button) with the icon `id` at its left and `words` in
+    /// the middle, or where the icon leaves them room.
+    pub fn icon_button(
+        &mut self,
+        (id, words): (&str, &str),
+        r: PxRect,
+        press: Press,
+        hit: (WidgetKey, u32),
+    ) {
+        self.button("", r, press, hit);
+        // Closer to the edge on a narrow one.
+        let edge = if r.w < 200 { 2 } else { S2 };
+        self.icon(id, false, Rect::new(r.x + edge, r.y, r.h, r.h));
+        let from = r.x + edge + r.h;
+        let room = r.x + r.w - edge - from;
+        let (face, words) = self.fitted_in(&[Face::Action, Face::Note], words, room);
+        let wide = self.width(face, &words);
+        let x = (r.x + (r.w - wide) / 2).max(from + (room - wide) / 2);
+        let y = self.middle(face, r) - 1;
+        self.text(face, &words, x, y, Ink::Parchment);
+    }
+
+    /// The `label` of a button over `r`, `down` pixels lower while it is held.
+    fn label(&mut self, label: Label<'_>, r: PxRect, down: i32, (ink, cast): (Ink, Cast)) {
+        let way = self.measure().way(label, (r.w, r.h));
+        let (font, figures) = (way.face(), way.figures());
+        let coins = label.price.map_or(0, |c| self.coins_width(figures, c));
+        let beside = match way {
+            Way::Line(_) if coins > 0 => coins + S2,
+            _ => 0,
+        };
+        let words = self.fitted(font, label.words, r.w - S2 - beside);
+        let wide = self.width(font, &words) + beside;
+        let x = r.x + (r.w - wide) / 2;
+        let y = match way {
+            Way::Line(_) => self.middle(font, r) - 1 + down,
+            Way::Under(_) => {
+                let tall = self.line_height(font) + self.line_height(figures);
+                r.y + (r.h - tall) / 2 + down
+            }
+        };
+        let end = self.letters(font, &words, (x, y), ink, cast);
+        let Some(copper) = label.price else {
+            return;
+        };
+        let at = match way {
+            Way::Line(_) => (end + S2, self.middle(figures, r) - 1 + down),
+            Way::Under(_) => (r.x + (r.w - coins) / 2, y + self.line_height(font)),
+        };
+        // On a copper button a metal's own tint is lost.
+        let on_copper = ink == Ink::Script;
+        self.coins_in(figures, copper, at, |metal| {
+            if on_copper { ink } else { metal.count_ink(ink) }
+        });
     }
 
     /// A strap over `r`, lit if it is the one chosen.
     pub fn tag(&mut self, r: PxRect, lit: bool) {
+        self.laid(What::Panel, r);
         let (piece, face) = if lit {
             (Piece::Tag, Ink::Tag)
         } else {
@@ -1342,7 +1485,7 @@ pub enum Metal {
 
 impl Metal {
     /// How far across its coin is.
-    fn side(self) -> i32 {
+    pub(super) fn side(self) -> i32 {
         2 * i32::try_from(self.shape().len()).unwrap_or(0)
     }
 
@@ -1407,7 +1550,7 @@ impl Metal {
 
 /// `copper` coins by metal, the dearest first, without those there are none
 /// of; no copper for none at all.
-fn purse(copper: u64) -> Vec<(u64, Metal)> {
+pub(super) fn purse(copper: u64) -> Vec<(u64, Metal)> {
     const STEP: u64 = crate::fmt::COIN_STEP;
     let kinds = [
         (copper / (STEP * STEP), Metal::Gold),
@@ -1486,6 +1629,8 @@ mod tests {
 
     use super::*;
     use crate::skin::glyph::GlyphSkin;
+    use crate::skin::measure::CUT;
+    use crate::skin::space::BUTTON;
     use shuyi::prelude::{ConsoleSpec, Rgb};
 
     /// Runs `paint` with a kit of the public files' skin and the game's

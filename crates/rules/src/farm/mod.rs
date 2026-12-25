@@ -88,8 +88,9 @@ pub enum FarmCmd {
         crop: CropId,
     },
     /// Takes out what grows: a field's seed comes back, a bed's plant goes to
-    /// the nursery as old and good as it is. A rotation stays, at its next step;
-    /// a plot with one crop alone is left empty.
+    /// the nursery as old and good as it is. A rotation stays, at its next step,
+    /// or at the one dug up where other fields share it, so that they go on
+    /// together; a plot with one crop alone is left empty.
     DigUp {
         /// The plot, by its place.
         plot: u8,
@@ -119,7 +120,7 @@ pub enum FarmCmd {
         /// The plot, by its place.
         plot: u8,
     },
-    /// Gives every field the rotation of this one.
+    /// Gives every field the rotation of this one, all at the same step.
     RotateAll {
         /// The plot, by its place.
         plot: u8,
@@ -187,6 +188,9 @@ pub struct Growing {
     pub picked: u16,
     /// Whether it was said to be ripe.
     pub told: bool,
+    /// The step of the field's rotation it was sown for, if it was for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u8>,
 }
 
 /// A garden plant out of the ground.
@@ -209,6 +213,16 @@ pub enum FarmEvent {
         plot: u8,
         /// The crop.
         crop: CropId,
+    },
+    /// It went in the place of the crop due in the player's rotation, for want
+    /// of seed.
+    Instead {
+        /// The plot.
+        plot: u8,
+        /// The crop sown.
+        crop: CropId,
+        /// The one there was no seed of.
+        planned: CropId,
     },
     /// A crop is ripe.
     Ripe {
@@ -706,15 +720,26 @@ fn put_back(
 fn dig_up(sim: &mut Sim, plot: u8, sink: &mut dyn Sink) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
     let plots = open(&content, &mut sim.world);
-    let row = plots.get_mut(usize::from(plot)).ok_or(Refusal::Unknown)?;
+    let at = usize::from(plot);
+    let own = *plots.get(at).ok_or(Refusal::Unknown)?;
+    let mut others = plots.iter().enumerate().filter(|(n, _)| *n != at);
+    let shared = others.any(|(_, p)| rotation::shares(p, &own));
+    let row = &mut plots[at];
     let Growing {
-        crop, ql, picked, ..
+        crop,
+        ql,
+        picked,
+        step,
+        ..
     } = row
         .grows
         .take()
         .ok_or(Refusal::Rule(REFUSED_NOTHING_GROWS))?;
     if !row.rotates() && !row.auto {
         row.set_steps(&content, &[]);
+    }
+    if let Some(step) = step.filter(|_| shared) {
+        row.stand_at(step);
     }
     if row.garden {
         sim.world.farm.nursery.push(Plant { crop, ql, picked });
@@ -825,9 +850,20 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FarmCmd, sink: &mut dyn Sink) -> Result
             let steps = own.steps();
             let fields = (0u8..).zip(&all).filter(|(_, p)| p.garden == own.garden);
             let fields: Vec<u8> = fields.map(|(at, _)| at).filter(|&at| at != plot).collect();
-            fields
-                .into_iter()
-                .try_for_each(|at| rotation::set(sim, at, (&steps, own.auto), sink))
+            for at in fields {
+                rotation::set(sim, at, (&steps, own.auto), sink)?;
+                // By hand, they all go on from one step.
+                let row = &mut sim.world.farm.plots[usize::from(at)];
+                if own.rotates() && !own.auto {
+                    row.stand_at(own.turn);
+                    let first = own.grows.and_then(|g| Some((g.crop, g.step?)));
+                    if let Some(grows) = &mut row.grows {
+                        let same = first.filter(|(crop, _)| *crop == grows.crop);
+                        grows.step = same.map(|(_, step)| step);
+                    }
+                }
+            }
+            Ok(())
         }
         FarmCmd::DigUp { plot } => dig_up(sim, plot, sink),
         FarmCmd::Clear { garden } => clear(sim, garden, sink),

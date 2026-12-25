@@ -7,6 +7,7 @@ use shuyi::assets::font::FontTable;
 use shuyi::assets::format::Formats;
 use shuyi::assets::image::ImageTable;
 use shuyi::prelude::{Bundle, ContentError};
+use shuyi::ui::frame::PxRect;
 use shuyi::ui::frame::text::{TextStyle, layout};
 
 /// A size and family of letters, by what it is for.
@@ -84,6 +85,25 @@ impl Type {
                 .unwrap_or(i32::MAX)
                 .saturating_mul(cell),
         }
+    }
+
+    /// The pixels `text` covers in `face` from its line's top left; `cell` a
+    /// character with no font.
+    pub fn ink(&self, face: Face, text: &str, cell: (i32, i32)) -> PxRect {
+        let Some((font, style)) = self.font(face) else {
+            return PxRect::new(0, 0, self.width(face, text, cell.0), cell.1);
+        };
+        let glyphs = layout(font, text, &style).glyphs;
+        let mut inked = glyphs.iter().map(|(_, r)| *r).filter(|r| !r.is_empty());
+        let Some(first) = inked.next() else {
+            return PxRect::new(0, 0, 0, 0);
+        };
+        inked.fold(first, |all, r| {
+            let (x, y) = (all.x.min(r.x), all.y.min(r.y));
+            let right = (all.x + all.w).max(r.x + r.w);
+            let bottom = (all.y + all.h).max(r.y + r.h);
+            PxRect::new(x, y, right - x, bottom - y)
+        })
     }
 
     /// How tall a line of `face` is, in pixels; `cell` with no font.

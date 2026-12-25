@@ -34,8 +34,6 @@ pub const LONG_ROW: i32 = 2;
 pub const FILTER_ROWS: i32 = 2;
 /// The rows of cells under it, for its count.
 pub const COUNT_ROWS: i32 = 1;
-/// The most kinds of ingredient the menu offers: as fit under it.
-const KINDS: usize = 11;
 /// The quality dishes are compared at by how nourishing they are.
 pub const FAIR: Ql = Ql(50 * Ql::SCALE);
 
@@ -140,6 +138,8 @@ pub enum BenchMenu {
 pub struct BenchUi {
     /// The rare units chosen for a recipe, by its action's id.
     pub rare: Option<(String, rules::rarity::Picked)>,
+    /// How often the next of the rare units were asked for.
+    pub turned: usize,
     /// The search.
     pub search: SearchBox,
     /// Whether only what can be made now is listed.
@@ -226,7 +226,7 @@ pub fn kinds(content: &Content, actions: &[ActionId]) -> Vec<TagId> {
         .map(|(tag, n)| (Reverse(n), tag))
         .collect();
     kinds.sort_unstable();
-    kinds.into_iter().take(KINDS).map(|(_, tag)| tag).collect()
+    kinds.into_iter().map(|(_, tag)| tag).collect()
 }
 
 /// Whether `def` takes `kind`, or a thing of that kind.

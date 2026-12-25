@@ -175,7 +175,7 @@ pub struct Won {
 }
 
 /// What `beast` always leaves but for its corpse, which is cut up in time.
-fn leaves(content: &Content, beast: CreatureId) -> Vec<ItemId> {
+pub fn leaves(content: &Content, beast: CreatureId) -> Vec<ItemId> {
     let loot = content.loot.get(content.creatures.get(beast).loot);
     // check-text: not player text, a tag
     let corpse = content.tags.get("corpse");
@@ -570,6 +570,7 @@ fn helps_text(sim: &Sim, beast: CreatureId, text: &Text<'_>) -> String {
         text.ctx().text_with(key, &[("kind", &kind)])
     };
     let helps = combat::odds::helps(sim, beast);
+    // cut: the three that help the most.
     let words: Vec<String> = helps.iter().take(3).map(words).collect();
     if words.is_empty() {
         return String::new();

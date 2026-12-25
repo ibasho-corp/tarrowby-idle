@@ -4,6 +4,7 @@
 //! its buttons their own.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 
 use super::header::SKILL_END;
 use crate::shell::finds::hit;
@@ -19,31 +20,29 @@ const LOW: (i32, i32, i32) = (500, 72, 48);
 /// A button's height.
 const PRESS: i32 = 28;
 
+/// Where the card lies over the head `head`.
+pub fn place(head: &Region) -> PxRect {
+    let over = head.px();
+    let low = over.h < TALL.1 + S2;
+    let (wide, tall, _) = if low { LOW } else { TALL };
+    // Past the page's name, and its skill's bar where it has one.
+    let from = if low { SKILL_END - 140 } else { SKILL_END + S2 };
+    let wide = wide.min(over.w - from - S2);
+    Rect::new(over.x + from, over.y + S1, wide, tall)
+}
+
 /// Paints `view` over the head `head`.
 // check-text: not a data name, the view's words in the player's language
 pub fn paint(skin: &dyn Skin, view: &FindView, head: &Region, look: &Look, buf: &mut GlyphBuffer) {
     let over = head.px();
     let low = over.h < TALL.1 + S2;
-    let (wide, tall, side) = if low { LOW } else { TALL };
-    // Past the page's name, and its skill's bar where it has one.
-    let from = if low { SKILL_END - 140 } else { SKILL_END + S2 };
-    let at = Rect::new(
-        over.x + from,
-        over.y + S1,
-        wide.min(over.w - from - S2),
-        tall,
-    );
+    let (_, _, side) = if low { LOW } else { TALL };
+    let at = place(head);
     if at.w < side * 3 {
         return;
     }
     let mut kit = Kit::new(skin, look, buf);
-    kit.fill(Rect::new(at.x + 4, at.y + 4, at.w, at.h), Ink::Shade);
-    kit.fill(at, Ink::Panel);
-    kit.edge(at, Ink::Copper);
-    kit.edge(
-        Rect::new(at.x + 2, at.y + 2, at.w - 4, at.h - 4),
-        Ink::Shade,
-    );
+    kit.plate(at, Ink::Copper);
     kit.buf.hit(at, widget::FIND, hit::CARD);
     let tray = Rect::new(at.x + GAP, at.y + (at.h - side) / 2, side, side);
     kit.item(&view.icon.id, false, tray, Rim::of_rarity(view.rarity));
@@ -63,12 +62,12 @@ pub fn paint(skin: &dyn Skin, view: &FindView, head: &Region, look: &Look, buf: 
     };
     let right = if low { press.0 } else { at.x + at.w } - S2;
     let name = kit.fitted(Face::Name, &view.name, right - x);
-    let lines = kit.lines(Face::Note, &view.line, right - x);
+    let lines = kit.some_lines(Face::Note, &view.line, right - x, 2);
     let line = kit.line_height(Face::Note) - 2;
     let y = at.y + if low { 2 } else { S1 };
     kit.text(Face::Name, &name, x, y, Ink::Parchment);
     let mut y = y + kit.line_height(Face::Name) - 2;
-    for words in lines.iter().take(2) {
+    for words in &lines {
         kit.text(Face::Note, words, x, y, Ink::Tan);
         y += line;
     }

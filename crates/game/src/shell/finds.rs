@@ -40,6 +40,9 @@ pub mod hit {
     pub const USE: u32 = 1;
     /// The card itself: a click closes it.
     pub const CARD: u32 = 2;
+    /// The next of the rare things a recipe can take, where there are more than
+    /// show.
+    pub const MORE: u32 = 3;
     /// The rare things a recipe can take, from here on (`pages::rares`).
     pub const PICK: u32 = 10;
 }
@@ -52,6 +55,7 @@ pub const fn hint(item: u32) -> &'static str {
         hit::SEE => "hint.find_see",
         hit::USE => "hint.find_use",
         hit::CARD => "hint.toast",
+        hit::MORE => "hint.more",
         _ => "hint.rare",
     }
 }

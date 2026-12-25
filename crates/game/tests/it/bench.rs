@@ -192,7 +192,9 @@ fn the_hint_row_says_what_each_filter_does_and_why_a_row_is_dim() {
     let at = view.recipes.iter().position(|r| r.locked).unwrap();
     let row = u32::from(view.first) + u32::try_from(at).unwrap();
     let why = hint(&mut h, widget::RECIPE, row);
-    assert!(why.starts_with(&view.recipes[at].note), "{why}");
+    // Its whole name first: a long one is cut in its row.
+    let own = format!("{}. {}", view.recipes[at].name, view.recipes[at].note);
+    assert!(why.starts_with(&own), "{why}");
 }
 
 #[test]

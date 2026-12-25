@@ -44,7 +44,8 @@ from what the world has done:
 | At Blacksmithing 3, with the blade | a first pass of upgrading a tool (0221) |
 | Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away |
 | A tool worth keeping | upgraded to quality 20; the note says when a step lacks a material |
-| A first station (0603) | 24 rock shards · 10 clay · 4 sand · 8 daub · the pit kiln · 8 raw bricks · the bricks in the kiln; then the guide is done |
+| A first station (0603) | 24 rock shards · 10 clay · 4 sand · 8 daub · the pit kiln · 8 raw bricks · the bricks in the kiln |
+| A first pair (0613) | a pen · a hen and a rooster · a pair of them; then the guide is done |
 
 When the guide leaves a page, that page's other skills are told of: Forestry
 after the first birches, Prospecting after the first ore (`skills.md` §9).

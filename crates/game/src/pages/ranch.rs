@@ -41,6 +41,10 @@ pub mod item {
     pub const BOOK: u32 = 2;
     /// Builds the next pen.
     pub const BUILD: u32 = 3;
+    /// The sign of a female.
+    pub const FEMALE: u32 = 4;
+    /// The sign of a male.
+    pub const MALE: u32 = 5;
     /// The first of the sheet's buttons.
     pub const SHEET: u32 = 10;
     /// The first of the pens.
@@ -52,9 +56,6 @@ pub mod item {
 /// The names of what a pen is built of.
 // check-text: not player text, text keys
 const GOODS: [&str; 3] = ["ranch.planks", "ranch.nails", "ranch.shafts"];
-
-/// The most mates the sheet lists.
-const MATES: usize = 4;
 
 /// What the sheet shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +114,36 @@ pub enum Act {
     Pick(Pick),
     /// Something to do with the animal picked.
     Mode(Mode),
+    /// An animal to choose a mate for.
+    Mate(AnimalId),
+}
+
+/// The sex of an animal of the pens, which says what it can be paired with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum Sex {
+    /// A female.
+    Female,
+    /// A male.
+    Male,
+}
+
+impl Sex {
+    const fn of(animal: &Animal) -> Sex {
+        if animal.female {
+            Sex::Female
+        } else {
+            Sex::Male
+        }
+    }
+
+    /// The item of its sign's hits.
+    pub const fn item(self) -> u32 {
+        match self {
+            Sex::Female => item::FEMALE,
+            Sex::Male => item::MALE,
+        }
+    }
 }
 
 /// An animal in a row of its pen.
@@ -131,6 +162,8 @@ pub struct AnimalChip {
     pub name: String,
     /// What it is.
     pub what: String,
+    /// Its sex; none for a beast, which has no young here.
+    pub sex: Option<Sex>,
     /// How full its fullest store is, of a thousand.
     pub full: u32,
     /// Whether it carries young.
@@ -213,6 +246,9 @@ pub struct RowView {
     pub icon: IconRef,
     /// What it is.
     pub title: String,
+    /// An animal's sex, by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sex: Option<Sex>,
     /// Quieter lines under it.
     pub notes: Vec<String>,
     /// Its buttons.
@@ -257,6 +293,9 @@ pub struct PenSheet {
     pub icon: IconRef,
     /// Its name.
     pub title: String,
+    /// An animal's sex, by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sex: Option<Sex>,
     /// What it is, under its name.
     pub sub: String,
     /// An animal's numbers.
@@ -341,6 +380,21 @@ impl At<'_> {
             (true, false) => "male",
         };
         self.text.get(&format!("species.{}.{form}", def.id))
+    }
+
+    /// The sex of `animal`, if it is one of the pens.
+    fn sex(&self, animal: &Animal) -> Option<Sex> {
+        let pens = self.kind(animal.species).beast.is_none();
+        pens.then_some(Sex::of(animal))
+    }
+
+    /// What a grown female or male of `species` is called.
+    // check-text: not a data name, text keys
+    fn grown(&self, species: SpeciesId, female: bool) -> String {
+        // check-text: not player text, the ends of text keys
+        let form = if female { "female" } else { "male" };
+        let id = &self.kind(species).id;
+        self.text.get(&format!("species.{id}.{form}"))
     }
 
     /// The kind `species`, several of it.
@@ -537,8 +591,14 @@ fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
         (true, 0, 0) => text.get("ranch.no_hay"),
         (true, 0, _) => text.get("ranch.all_fed"),
         (true, ..) => {
-            let (takes, held) = (at.count(takes), at.count(held));
-            at.say("ranch.takes_hay", &[("n", &takes), ("held", &held)])
+            let short = ranch::feed_short(content, world, None);
+            let (all, held) = (at.count(takes + short), at.count(held));
+            let key = if short > 0 {
+                "ranch.short_hay"
+            } else {
+                "ranch.takes_hay"
+            };
+            at.say(key, &[("n", &all), ("held", &held)])
         }
     };
     view.book = ButtonView {
@@ -671,6 +731,7 @@ fn chip(at: &At<'_>, id: AnimalId, a: &Animal, picked: bool) -> AnimalChip {
         icon: at.face(a),
         name: at.name(a),
         what: at.what(a).to_lowercase(),
+        sex: at.sex(a),
         full: full.unwrap_or(0),
         carrying: a.carrying.is_some(),
         hatches: at.kind(a.species).hatches,
@@ -686,6 +747,7 @@ fn welcome(at: &At<'_>) -> PenSheet {
     let lines = [
         "ranch.welcome.pen",
         "ranch.welcome.buy",
+        "ranch.welcome.pair",
         "ranch.welcome.give",
     ];
     PenSheet {
@@ -781,9 +843,7 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         if open {
             for female in [true, false] {
                 let price = ranch::price(content, world, species, female);
-                // check-text: not player text, the ends of text keys
-                let form = if female { "female" } else { "male" };
-                let what = text.get(&format!("species.{}.{form}", def.id));
+                let what = at.grown(species, female);
                 let able = price <= world.coins && ranch::fits(content, world, pen, species);
                 let buy = RanchCmd::Buy {
                     pen,
@@ -817,7 +877,11 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         rows,
         ..PenSheet::default()
     };
-    if holds.is_some() {
+    if holds.is_none() && world.ranch.animals.values().any(|a| a.home != DEN) {
+        sheet.lines.push(text.get("ranch.move_here"));
+    }
+    if let Some(species) = holds {
+        breeding(at, (pen, species), &mut sheet, buttons);
         if herd::pen_eats(content, world, pen) > 0 {
             sheet.lines.push(text.get("ranch.fed_about"));
         }
@@ -852,6 +916,96 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
         sheet.buttons.push(widen.or(|| lacks(at, &goods)));
     }
     sheet
+}
+
+/// How the kind `species` of pen `pen` breeds, on the pen's sheet: that a pair
+/// can be made, with the button for it, or what lacks for one; and the young on
+/// their way.
+fn breeding(
+    at: &At<'_>,
+    (pen, species): (u8, SpeciesId),
+    sheet: &mut PenSheet,
+    buttons: &mut Buttons<'_>,
+) {
+    let (content, world) = (&*at.sim.content, &at.sim.world);
+    let all = |female: bool| {
+        let own = world.ranch.animals.iter();
+        let own = own.filter(move |(_, a)| a.species == species && a.female == female);
+        // Those that can be paired first, of them the pen's own, then the best.
+        let mut own: Vec<(AnimalId, &Animal)> = own.map(|(id, a)| (*id, a)).collect();
+        own.sort_by_key(|(id, a)| {
+            let ready = breed::cant_pair(content, world, a).is_none();
+            (!ready, a.home != pen, std::cmp::Reverse(sum(a)), *id)
+        });
+        own
+    };
+    let (females, males) = (all(true), all(false));
+    let (Some(&(mother, f)), Some((_, m))) = (females.first(), males.first()) else {
+        let what = at.grown(species, females.is_empty()).to_lowercase();
+        let line = at.say("ranch.needs_mate", &[("what", &what)]);
+        sheet.lines.push(line);
+        return;
+    };
+    let why = [f, *m].map(|a| breed::cant_pair(content, world, a));
+    let why = why.into_iter().flatten().next();
+    if why.is_none() {
+        let words = [true, false].map(|female| at.grown(species, female).to_lowercase());
+        let (n, born) = young(at, &breed::may(content, world, f, m));
+        let words = [
+            ("female", &words[0] as _),
+            ("male", &words[1] as _),
+            ("n", &n as _),
+            ("born", &born as _),
+        ];
+        sheet.lines.push(at.say("ranch.can_pair", &words));
+    }
+    sheet.lines.extend(room(at, species));
+    let label = at.text.get("ranch.pair");
+    let pair = buttons.add(label, why.is_none(), true, Act::Mate(mother));
+    let pair = pair.or(|| why.map_or_default(|why| at.text.get(no_pair(why))));
+    sheet.buttons.push(pair);
+}
+
+/// The room there is for more young of `species`, and what makes more of it
+/// where there may be too little: said before a pair is made.
+fn room(at: &At<'_>, species: SpeciesId) -> Vec<String> {
+    let (content, world) = (&*at.sim.content, &at.sim.world);
+    let (free, coming) = breed::room(content, world, species);
+    let mut lines = Vec::new();
+    if coming > 0 {
+        lines.push(at.say("ranch.on_the_way", &[("n", &coming)]));
+    }
+    lines.push(if free == 0 {
+        at.text.get("ranch.room_none")
+    } else {
+        at.say("ranch.room", &[("n", &free)])
+    });
+    if free < coming + usize::from(at.kind(species).young.1) {
+        let own = ranch::pens(world).filter(|&pen| ranch::holds(world, pen) == Some(species));
+        let mut own = own.map(|pen| world.ranch.pens[usize::from(pen)].wide);
+        lines.push(at.text.get(if own.all(|wide| wide) {
+            "ranch.room_sell"
+        } else {
+            "ranch.room_widen"
+        }));
+    }
+    lines
+}
+
+/// The young of a pair, in words: how many, and in what time.
+fn young(at: &At<'_>, may: &breed::May) -> (String, String) {
+    let (lo, hi) = may.young;
+    let n = if lo == hi {
+        lo.to_string()
+    } else {
+        format!("{lo}-{hi}")
+    };
+    (n, at.duration(may.times.0.into()))
+}
+
+/// The numbers of `a`, summed: the best first in a list.
+fn sum(a: &Animal) -> u32 {
+    a.genes.iter().map(|&g| u32::from(g)).sum()
 }
 
 /// What there is too little of in `goods`, as the next pen's row counts it.
@@ -892,6 +1046,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
         picture: at.picture(a),
         icon: at.face(a),
         title: at.name(a),
+        sex: at.sex(a),
         sub: at.say("ranch.what", &words),
         genes: genes(at, a),
         facts: facts(at, id, a),
@@ -941,10 +1096,8 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
         let label = if along { "ranch.leave" } else { "ranch.along" };
         add(label, None, !along, Act::Do(RanchCmd::Beside { animal }));
     } else {
-        if a.female {
-            let why = breed::cant_pair(content, world, a).map(no_pair);
-            add("ranch.pair", why, true, Act::Mode(Mode::Pair));
-        }
+        let why = breed::cant_pair(content, world, a).map(no_pair);
+        add("ranch.pair", why, true, Act::Mode(Mode::Pair));
         if def.pulls {
             let pulls = world.ranch.harness == Some(id);
             let animal = (!pulls).then_some(id);
@@ -1041,7 +1194,8 @@ fn facts(at: &At<'_>, id: AnimalId, a: &Animal) -> Vec<Fact> {
             at.say("ranch.store", &words),
         ));
     }
-    if !def.gives.is_empty() {
+    let gives = |n| herd::gives(content, a, n);
+    if (0..def.gives.len()).any(gives) {
         let limit = at.fmt.ql(herd::limit(content, world, a).0);
         all.push(fact("ranch.limit", limit));
     }
@@ -1069,34 +1223,40 @@ const fn no_pair(why: NoPair) -> &'static str {
     }
 }
 
-/// The males `id` can be paired with, the best first, and what each brings.
+/// The animals `id` can be paired with, of the other sex, the best first, and
+/// what each brings.
 fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
     let (sim, text) = (at.sim, at.text);
     let (content, world) = (&*sim.content, &sim.world);
-    let mother = &world.ranch.animals[&id];
+    let own = &world.ranch.animals[&id];
     let all = world.ranch.animals.iter();
-    let mut males: Vec<(&AnimalId, &Animal)> = all
-        .filter(|(_, a)| a.species == mother.species && !a.female)
+    let mut others: Vec<(&AnimalId, &Animal)> = all
+        .filter(|(_, a)| a.species == own.species && a.female != own.female)
         .collect();
-    let sum = |a: &Animal| a.genes.iter().map(|&g| u32::from(g)).sum::<u32>();
-    males.sort_by_key(|(id, a)| {
+    others.sort_by_key(|(id, a)| {
         let ready = breed::cant_pair(content, world, a).is_none();
         (!ready, std::cmp::Reverse(sum(a)), **id)
     });
-    let count = males.len();
-    let rows = males.into_iter().take(MATES).map(|(&father, a)| {
+    let count = others.len();
+    let rows = others.into_iter().map(|(&other, a)| {
         let cant = breed::cant_pair(content, world, a);
-        let may = breed::may(content, world, mother, a);
+        let ((mother, m), (father, f)) = if own.female {
+            ((id, own), (other, a))
+        } else {
+            ((other, a), (id, own))
+        };
+        let may = breed::may(content, world, m, f);
         let notes = match cant {
             Some(why) => vec![text.get(no_pair(why))],
-            None => may_notes(at, &may, mother.species),
+            None => may_notes(at, &may, own.species),
         };
-        let pair = RanchCmd::Pair { mother: id, father };
+        let pair = RanchCmd::Pair { mother, father };
         let label = text.get("ranch.pair");
         RowView {
             picture: at.picture(a),
             icon: at.face(a),
             title: at.name(a),
+            sex: at.sex(a),
             notes,
             buttons: vec![
                 buttons
@@ -1107,14 +1267,20 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
     });
     let rows = rows.collect();
     let back = buttons.add(text.get("ranch.back"), true, false, Act::Mode(Mode::Look));
-    let name = at.name(mother);
+    let name = at.name(own);
     PenSheet {
         title: at.say("ranch.pair_with", &[("name", &name)]),
-        sub: text.get(if count == 0 {
-            "ranch.no_male"
+        sub: if count == 0 {
+            let what = at.grown(own.species, !own.female).to_lowercase();
+            at.say("ranch.needs_mate", &[("what", &what)])
         } else {
-            "ranch.pair_about"
-        }),
+            text.get("ranch.pair_about")
+        },
+        lines: if count == 0 {
+            Vec::new()
+        } else {
+            room(at, own.species)
+        },
         rows,
         buttons: vec![back],
         ..PenSheet::default()
@@ -1125,18 +1291,13 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
 fn may_notes(at: &At<'_>, may: &breed::May, species: SpeciesId) -> Vec<String> {
     let spans = may.genes.map(|(lo, hi)| format!("{lo}-{hi}"));
     let [a, b, c] = &spans;
-    let mut notes = vec![at.say("ranch.may_be", &[("a", &a), ("b", &b), ("c", &c)])];
-    let (born, grown) = (
-        at.duration(may.times.0.into()),
-        at.duration(may.times.1.into()),
-    );
-    let (lo, hi) = may.young;
-    let young = if lo == hi {
-        lo.to_string()
-    } else {
-        format!("{lo}-{hi}")
-    };
-    let words = [("n", &young as _), ("born", &born as _)];
+    let mut notes = vec![
+        at.say("ranch.may_be", &[("a", &a), ("b", &b)]),
+        at.say("ranch.may_vigor", &[("c", &c)]),
+    ];
+    let grown = at.duration(may.times.1.into());
+    let (n, born) = young(at, may);
+    let words = [("n", &n as _), ("born", &born as _)];
     notes.push(at.say("ranch.may_come", &words));
     notes.push(at.say("ranch.may_grow", &[("grown", &grown)]));
     let mut coats: Vec<(u32, u8)> = (0u8..).zip(may.coats).map(|(n, c)| (c.0, n)).collect();
@@ -1146,8 +1307,8 @@ fn may_notes(at: &At<'_>, may: &breed::May, species: SpeciesId) -> Vec<String> {
         let coat = at.coat(species, *n).to_lowercase();
         format!("{} {coat}", share(*c))
     };
-    let coats: Vec<String> = coats.iter().take(2).map(of).collect();
-    notes.push(coats.join(", "));
+    let coats: Vec<String> = coats.iter().filter(|c| c.0 > 0).map(of).collect();
+    notes.extend(coats.chunks(2).map(|two| two.join(", ")));
     let traits: Vec<String> = may
         .traits
         .iter()
@@ -1226,6 +1387,10 @@ pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
     let Some(act) = act.flatten() else {
         return Vec::new();
     };
+    if !matches!(act, Act::Rounds(_) | Act::Stop) {
+        // Another list, from its top.
+        ui.side_scroll = 0;
+    }
     let ranch = &mut ui.ranch;
     match act {
         Act::Pick(pick) => {
@@ -1237,6 +1402,13 @@ pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
         }
         Act::Mode(mode) => {
             ranch.mode = *mode;
+            Vec::new()
+        }
+        Act::Mate(id) => {
+            *ranch = RanchUi {
+                mode: Mode::Pair,
+                ..RanchUi::of(*id)
+            };
             Vec::new()
         }
         Act::Do(command) => {
@@ -1271,7 +1443,8 @@ pub fn waits(sim: &Sim) -> bool {
         || won.any(|(s, n)| *n >= content.species.get(*s).trust)
 }
 
-/// The news of an animal that was born or came home: its words and its icon.
+/// The news of an animal that was paired, born or came home: its words and its
+/// icon.
 /// None for any other event, and for one that is gone already.
 pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
     let hatches = |id: &AnimalId| {
@@ -1283,6 +1456,10 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
         Event::Ranch(RanchEvent::Born { animal }) if hatches(animal) => (*animal, "ranch.hatched"),
         Event::Ranch(RanchEvent::Born { animal }) => (*animal, "ranch.born"),
         Event::Ranch(RanchEvent::Joined { animal }) => (*animal, "ranch.joined"),
+        Event::Ranch(RanchEvent::Paired { mother }) if hatches(mother) => {
+            (*mother, "ranch.brooding")
+        }
+        Event::Ranch(RanchEvent::Paired { mother }) => (*mother, "ranch.paired"),
         _ => return None,
     };
     let (name, what, icon) = called(sim, id, text)?;

@@ -206,6 +206,23 @@ fn a_trough_that_runs_out_only_ends_the_bonus() {
 }
 
 #[test]
+fn too_little_hay_is_shared_out_so_that_every_trough_lasts_alike() {
+    let mut sim = yard();
+    buy(&mut sim, 0, "sheep", true);
+    buy(&mut sim, 1, "sheep", true);
+    buy(&mut sim, 1, "sheep", false);
+    grant(&mut sim, "hay", 18);
+    let (takes, _) = ranch::to_fill(&sim.content, &sim.world, None);
+    assert_eq!(takes.iter().map(|(_, n)| n).sum::<u64>(), 18);
+    let short = ranch::feed_short(&sim.content, &sim.world, None);
+    assert_eq!(short, 3 * 24 - 18, "three appetites for 24 hours");
+    run(&mut sim, RanchCmd::Feed { pen: None }).sure();
+    let lasts = [0, 1].map(|pen| herd::fed_for(&sim.content, &sim.world, pen));
+    assert_eq!(lasts, [Some(6 * 216_000); 2]);
+    assert_eq!(held(&sim, "hay"), 0);
+}
+
+#[test]
 fn the_rounds_bring_in_all_there_is_and_go_back_to_the_work_before() {
     let mut sim = yard();
     let hen = buy(&mut sim, 0, "hen", true);
@@ -671,4 +688,94 @@ fn the_rounds_of_the_fullest_yard_end() {
     pass(&mut sim, 80 * 360);
     let working = sim.world.activity.action();
     assert_eq!(working, Some(action(&sim, "cut_hay")));
+}
+
+/// Names for females and males: every animal that is bought or born has one that
+/// fits it, and one from an older save gets one, the same each time.
+#[test]
+fn every_animal_has_a_name_that_fits_it() {
+    let mut content = (*with_ranch()).clone();
+    content.tuning.ranch.names = 12;
+    content.tuning.ranch.names_of = (vec![0, 1, 2, 3], vec![4, 5, 6]);
+    let content = std::sync::Arc::new(content);
+    let fits = |sim: &Sim| {
+        let t = &sim.content.tuning.ranch;
+        let mut all = sim.world.ranch.animals.values();
+        all.all(|a| t.name_fits(a.name, a.female))
+    };
+    let mut sim = yard();
+    sim.content = content.clone();
+    for (n, female) in [(0, true), (0, false), (1, false), (1, true)] {
+        let kind = if n == 0 { "hen" } else { "sheep" };
+        for _ in 0..2 {
+            buy(&mut sim, n, kind, female);
+        }
+    }
+    let names: std::collections::BTreeSet<u8> =
+        sim.world.ranch.animals.values().map(|a| a.name).collect();
+    assert_eq!(names.len(), 8, "each its own");
+    assert!(fits(&sim));
+    // Born ones too.
+    let of = |sim: &Sim, female: bool| {
+        let mut all = sim.world.ranch.animals.iter();
+        *all.find(|(_, a)| a.female == female && a.home == 0)
+            .sure()
+            .0
+    };
+    let (mother, father) = (of(&sim, true), of(&sim, false));
+    let rooster = father;
+    run(
+        &mut sim,
+        RanchCmd::Sell {
+            animal: AnimalId(rooster.0 + 1),
+        },
+    )
+    .sure();
+    run(&mut sim, RanchCmd::Pair { mother, father }).sure();
+    pass(&mut sim, 12 * HOUR);
+    assert!(sim.world.ranch.animals.len() > 7);
+    assert!(fits(&sim));
+    // A save from when one list served both.
+    let kept = sim.world.ranch.animals[&mother].name;
+    sim.world.ranch.animals.get_mut(&father).sure().name = 0;
+    sim.world
+        .ranch
+        .animals
+        .get_mut(&AnimalId(mother.0 + 1))
+        .sure()
+        .name = 200;
+    assert!(!fits(&sim));
+    let made = Made::new("test", ContentHash(content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let load = |text: &str| save::from_text(content.clone(), text).sure().0;
+    let (once, twice) = (load(&text), load(&text));
+    assert!(fits(&once));
+    assert_eq!(once.world.ranch.animals, twice.world.ranch.animals);
+    assert_eq!(once.world.ranch.animals[&mother].name, kept, "it fitted");
+    let text = save::to_text(&once, &made, &save::SaveMeta::default());
+    assert_eq!(load(&text).world.ranch.animals, once.world.ranch.animals);
+}
+
+/// What the page says before a pair is made: how many places there are for
+/// young of the kind, and how many are on their way to them.
+#[test]
+fn the_room_for_young_is_counted_with_those_on_their_way() {
+    let mut sim = yard();
+    let hen = species(&sim, "hen");
+    assert_eq!(breed::room(&sim.content, &sim.world, hen), (0, 0));
+    assert!(!breed::has_paired(&sim.content, &sim.world));
+    let mother = buy(&mut sim, 0, "hen", true);
+    let father = buy(&mut sim, 0, "hen", false);
+    assert_eq!(breed::room(&sim.content, &sim.world, hen), (2, 0));
+    assert!(!breed::has_paired(&sim.content, &sim.world));
+    run(&mut sim, RanchCmd::Pair { mother, father }).sure();
+    let (free, coming) = breed::room(&sim.content, &sim.world, hen);
+    assert!(free == 2 && (2..=4).contains(&coming), "{coming}");
+    assert!(breed::has_paired(&sim.content, &sim.world));
+    pass(&mut sim, 30 * HOUR);
+    assert_eq!(breed::room(&sim.content, &sim.world, hen).0, 0);
+    assert!(
+        breed::has_paired(&sim.content, &sim.world),
+        "grown, and more than bought"
+    );
 }

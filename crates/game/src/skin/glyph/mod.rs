@@ -213,6 +213,7 @@ impl Skin for GlyphSkin {
         for i in 0..of {
             let x = at.x + i32::from(i) * (side + 1);
             if x + side > at.x + at.w {
+                // cut: a rating's marks, no list.
                 break;
             }
             let color = look.ink(if i < lit { ink } else { Ink::Well });

@@ -53,12 +53,16 @@ pub fn paint(skin: &dyn Skin, view: &GuideView, r: PxRect, look: &Look, buf: &mu
     } else {
         let y = line.y + line.h;
         let how = Rect::new(left, y, room, r.y + r.h - y);
+        let said = y + kit.measure().tall(Face::Note, &view.how, room);
         kit.text_wrapped(Face::Note, &view.how, how, Ink::ScriptDim);
         if view.progress.1 > 1 {
             let y = kit.middle(Face::Action, count);
             kit.text(Face::Action, &view.count, beside, y, Ink::ScriptCoin);
             let bar = Rect::new(left, r.y + r.h - S2 - BAR_H, room / 2 * 2, BAR_H);
-            kit.bar(bar, view.progress.0, view.progress.1, Tone::Kept);
+            // The count says it too, where the words need its room.
+            if said <= bar.y {
+                kit.bar(bar, view.progress.0, view.progress.1, Tone::Kept);
+            }
         }
     }
     kit.button(

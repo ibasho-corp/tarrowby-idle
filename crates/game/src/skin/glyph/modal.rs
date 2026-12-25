@@ -208,6 +208,7 @@ fn use_list(
     let mut kit = Kit::new(skin, look, buf);
     let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
     let mut y = at.y;
+    // cut: it scrolls.
     for (item, row) in rows.take(usize::from(scroll.shown)) {
         let r = Rect::new(at.x, y, at.w, ROW - S1);
         kit.tag(r, false);
@@ -284,7 +285,7 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
 
 /// What the name, the coins and the line of a great beast beaten take, and each
 /// thing it left.
-const WON: (i32, i32) = (92, 44);
+const WON: (i32, i32) = (100, 44);
 
 /// `n` as a place in a row.
 fn nth(n: usize) -> i32 {
@@ -517,6 +518,7 @@ fn away_lists(
         head(&mut kit, *over.unwrap_or(first), x, at.y);
         let mut y = at.y + HEADS;
         let shown = rest.iter().skip(usize::from(own));
+        // cut: it scrolls.
         for line in shown.take(usize::from(scroll.shown)) {
             match line {
                 AwayLine::Head(_) => head(&mut kit, *line, x, y + ROW - HEADS),
@@ -588,7 +590,7 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     let room = right - much - S2 - x;
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, r.y, ink);
-    let value = kit.fitted(Face::Note, &row.value, room);
+    let value = kit.fitted(Face::Note, &row.value, room + S1);
     let y = r.y + kit.line_height(Face::Body) - 2;
     kit.text(Face::Note, &value, x, y, Ink::ScriptDim);
 }

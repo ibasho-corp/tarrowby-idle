@@ -376,6 +376,10 @@ pub struct RawRanch {
     pub genes: [(u8, u8); 3],
     /// How many names there are.
     pub names: u8,
+    /// The names, by their places, that only a female has, and only a male; the
+    /// others go to either.
+    #[serde(default)]
+    pub names_of: (Vec<u8>, Vec<u8>),
     /// The share of a grown animal's price a sale gives, by a gene sum of 50.
     pub sale: Dec<Mult>,
     /// What a hundredth of a percent in harness is.
@@ -434,6 +438,9 @@ pub struct RanchTuning {
     pub genes: [(u8, u8); 3],
     /// How many names there are.
     pub names: u8,
+    /// The names, by their places, that only a female has, and only a male; the
+    /// others go to either.
+    pub names_of: (Vec<u8>, Vec<u8>),
     /// The share of a grown animal's price a sale gives, by a gene sum of 50.
     pub sale: Mult,
     /// What a hundredth of a percent in harness is.
@@ -442,6 +449,21 @@ pub struct RanchTuning {
     pub strike_gain: Pts,
     /// The bond by strikes.
     pub bond: Curve<Pts, Pts>,
+}
+
+impl RanchTuning {
+    /// Whether the name at `place` is one, and fits a `female` or a male.
+    #[must_use]
+    pub fn name_fits(&self, place: u8, female: bool) -> bool {
+        let (females, males) = &self.names_of;
+        let others = if female { males } else { females };
+        place < self.names && !others.contains(&place)
+    }
+
+    /// The names that fit a `female` or a male, by their places.
+    pub fn names_for(&self, female: bool) -> impl Iterator<Item = u8> {
+        (0..self.names).filter(move |&place| self.name_fits(place, female))
+    }
 }
 
 /// Builds `raw`.
@@ -453,6 +475,12 @@ pub fn resolve_tuning(raw: &RawRanch, at: &Origin, cx: &mut Cx) -> RanchTuning {
     }
     if raw.places.0 == 0 || raw.places.0 > raw.places.1 {
         cx.error(at, Some("places"), "a wide pen holds more than a pen does");
+    }
+    let (females, males) = &raw.names_of;
+    let mut own = females.iter().chain(males);
+    if own.any(|&n| n >= raw.names) || females.iter().any(|n| males.contains(n)) {
+        let why = "a name is one there is, and is a female's or a male's, not both";
+        cx.error(at, Some("names_of"), why);
     }
     RanchTuning {
         skill: cx.skill(at, &raw.skill),
@@ -483,6 +511,7 @@ pub fn resolve_tuning(raw: &RawRanch, at: &Origin, cx: &mut Cx) -> RanchTuning {
         coats: raw.coats,
         genes: raw.genes.map(|range| cx.range(at, "genes", range)),
         names: raw.names.max(1),
+        names_of: raw.names_of.clone(),
         sale: raw.sale.0,
         harness: cx.mods(at, &raw.harness),
         strike_gain: raw.strike_gain.0,
@@ -838,10 +867,74 @@ pub fn to_fill(content: &Content, world: &World, pen: Option<u8>) -> (Vec<(Stack
     let mut all = Vec::new();
     let mut held = feed_held(content, world);
     let whole = held.iter().map(|(_, n, _)| n).sum();
-    for pen in pens(world).filter(|&p| pen.is_none_or(|only| only == p)) {
-        fill_one(content, world, &mut trial, pen, &mut held, &mut all);
-    }
+    let wanted = pens(world).filter(|&p| pen.is_none_or(|only| only == p));
+    let wanted: Vec<u8> = wanted.collect();
+    fill(content, world, &wanted, &mut trial, &mut held, &mut all);
     (all, whole)
+}
+
+/// How many units more of the plainest feed it takes, over all that is held, to
+/// fill the trough of `pen`, or of every pen.
+#[must_use]
+pub fn feed_short(content: &Content, world: &World, pen: Option<u8>) -> u64 {
+    let wanted = pens(world).filter(|&p| pen.is_none_or(|only| only == p));
+    let whole = u64::from(content.tuning.ranch.trough);
+    let lacks: u64 = wanted.map(|p| to_level(content, world, p, whole)).sum();
+    let held = feed_held(content, world).into_iter();
+    let held: u64 = held.map(|(_, n, worth)| n.saturating_mul(worth)).sum();
+    let feed = content.tuning.ranch.feeds.first();
+    let worth = feed.map_or(1, |&(_, lasts)| u64::from(lasts) * herd::PER_STEP);
+    // What is left over by less than a unit a trough is full.
+    lacks.saturating_sub(held) / worth.max(1)
+}
+
+/// What the trough of `pen` lacks to last `level` steps.
+fn to_level(content: &Content, world: &World, pen: u8, level: u64) -> u64 {
+    let eats = herd::pen_eats(content, world, pen);
+    let want = eats.saturating_mul(level);
+    want.saturating_sub(herd::trough(content, world, pen))
+}
+
+/// Fills the troughs of `wanted` in `pens` from `held`, noting what it takes:
+/// full, or with too little for that, so that all of them last alike.
+fn fill(
+    content: &Content,
+    world: &World,
+    wanted: &[u8],
+    pens: &mut [Pen],
+    held: &mut [(StackKey, u64, u64)],
+    taken: &mut Vec<(StackKey, u64)>,
+) {
+    let whole = u64::from(content.tuning.ranch.trough);
+    let there = held.iter().map(|(_, n, worth)| n.saturating_mul(*worth));
+    let there: u64 = there.sum();
+    let lacks = |level: u64| -> u64 {
+        let all = wanted
+            .iter()
+            .map(|&pen| to_level(content, world, pen, level));
+        all.sum()
+    };
+    let (mut level, mut over) = (0, whole + 1);
+    while over - level > 1 {
+        let middle = u64::midpoint(level, over);
+        if lacks(middle) <= there {
+            level = middle;
+        } else {
+            over = middle;
+        }
+    }
+    for &pen in wanted {
+        if let Some(place) = pens.get_mut(usize::from(pen)) {
+            place.trough = herd::trough(content, world, pen);
+        }
+        fill_one(content, world, pens, (pen, level), held, taken);
+    }
+    // Less than a unit a trough was left over: it goes in the first of them.
+    if level < whole {
+        for &pen in wanted {
+            fill_one(content, world, pens, (pen, whole), held, taken);
+        }
+    }
 }
 
 /// The feed in the bank: each stack, its units and what one is worth in a
@@ -857,23 +950,21 @@ fn feed_held(content: &Content, world: &World) -> Vec<(StackKey, u64, u64)> {
     feeds.iter().flat_map(of).collect()
 }
 
-/// Fills the trough of `pen` in `pens` from `held`, noting what it takes.
+/// Fills the trough of `pen` in `pens` from `held` until it lasts `level` steps,
+/// noting what it takes.
 fn fill_one(
     content: &Content,
     world: &World,
     pens: &mut [Pen],
-    pen: u8,
+    (pen, level): (u8, u64),
     held: &mut [(StackKey, u64, u64)],
     taken: &mut Vec<(StackKey, u64)>,
 ) {
-    let eats = herd::pen_eats(content, world, pen);
-    let full = eats * u64::from(content.tuning.ranch.trough);
-    let now = herd::trough(content, world, pen);
+    let want = herd::pen_eats(content, world, pen).saturating_mul(level);
     let Some(place) = pens.get_mut(usize::from(pen)) else {
         return;
     };
-    let mut lacks = full.saturating_sub(now);
-    place.trough = now;
+    let mut lacks = want.saturating_sub(place.trough);
     for (key, left, worth) in held {
         // One that is nearly full takes no whole unit more.
         let n = (lacks / (*worth).max(1)).min(*left);
@@ -904,9 +995,7 @@ fn feed(sim: &mut Sim, pen: Option<u8>, sink: &mut dyn Sink) -> Result<(), Refus
     }
     let mut held = feed_held(&content, world);
     let (mut filled, mut taken) = (world.ranch.pens.clone(), Vec::new());
-    for &pen in &wanted {
-        fill_one(&content, world, &mut filled, pen, &mut held, &mut taken);
-    }
+    fill(&content, world, &wanted, &mut filled, &mut held, &mut taken);
     if taken.is_empty() {
         let none = held.iter().all(|(_, n, _)| *n == 0);
         let first = content.tuning.ranch.feeds.first().filter(|_| none);

@@ -77,6 +77,7 @@ farming-ripe|cheat_farm,click_sidebar_farming__slot_0|0.2
 farming-choosing|cheat_farm,click_sidebar_farming__slot_4__button_20|0.2
 farming-rotation|cheat_farm,click_sidebar_farming__slot_5|0.2
 farming-rotation-choosing|cheat_farm,click_sidebar_farming__slot_5__button_22|0.2
+farming-all|cheat_farm,click_sidebar_farming__slot_5__button_20__recipe_3__button_3|0.2
 farming-planned|cheat_farm,click_sidebar_farming__slot_1__button_9__button_3|0.2
 farming-summer|cheat_summer,cheat_farm,click_sidebar_farming__slot_5|0.2
 farming-fall|cheat_fall,cheat_farm,click_sidebar_farming__slot_5|0.2
@@ -281,6 +282,12 @@ ranch|cheat_ranch,click_sidebar_ranch|0.2
 ranch-animal|cheat_ranch,click_sidebar_ranch__ranch_204|0.2
 ranch-hen|cheat_ranch,click_sidebar_ranch__ranch_200|0.2
 ranch-pair|cheat_ranch,click_sidebar_ranch__ranch_202__ranch_10|0.2
+ranch-pair-male|cheat_ranch,click_sidebar_ranch__ranch_201__ranch_10|0.2
+ranch-pair-pen|cheat_ranch,click_sidebar_ranch__ranch_100__ranch_13|0.2
+ranch-male|cheat_ranch,click_sidebar_ranch__ranch_201|0.2
+ranch-pen-full|cheat_ranch_full,click_sidebar_ranch__ranch_100|0.2
+ranch-one-sex|cheat_ranch_new,click_sidebar_ranch__ranch_3__ranch_10|0.2
+guide-pair|cheat_ranch_new,click_sidebar_ranch__ranch_3__ranch_10__ranch_11|0.2
 ranch-move|cheat_ranch,click_sidebar_ranch__ranch_202__ranch_11|0.2
 ranch-sell|cheat_ranch,click_sidebar_ranch__ranch_204__ranch_12|0.2
 ranch-beast|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_211|0.2
@@ -378,6 +385,7 @@ bank-wishbone|cheat_draughts,click_sidebar_bank__tab_2__slot_0|0.2
 bank-wishbone-sure|cheat_draughts,click_sidebar_bank__tab_2__slot_0__button_6|0.2
 bank-raised|cheat_draughts,click_sidebar_bank__tab_2__slot_0__button_6__modal_0|0.6
 beasts-came|cheat_skill_50,cheat_beast,show_beast|1
+beasts-won|show_won|0.4
 beasts|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
 beasts-fighting|cheat_hunter,click_sidebar_combat__place_2__creature_518__tab_1|3
 butchery|cheat_hunter,click_sidebar_butchery|0.2
