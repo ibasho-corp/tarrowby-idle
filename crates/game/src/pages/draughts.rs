@@ -15,6 +15,8 @@ use serde::Serialize;
 use super::item_in_line;
 use crate::fmt::Fmt;
 use crate::shell::asks;
+use crate::shell::intent::{Intent, ModalOpen};
+use crate::shell::modal::ConfirmOpen;
 use crate::text::Text;
 
 /// What is asked before something that can't be undone.
@@ -29,6 +31,20 @@ pub struct Sure {
     pub yes: String,
     /// The answer that doesn't.
     pub no: String,
+}
+
+impl Sure {
+    /// Asks it, and does `command` once told to.
+    pub fn ask(self, command: Command) -> Intent {
+        Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
+            title: self.title,
+            question: self.question,
+            copper: None,
+            yes: self.yes,
+            no: self.no,
+            then: Intent::Run(command),
+        })))
+    }
 }
 
 /// Whether `what` is a single thing a wishbone makes rarer, and one is held. A

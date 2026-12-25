@@ -24,6 +24,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::draughts::Sure;
 use super::food::share;
 use super::need::{self, NeedView, Want};
 use super::yard::{self, YardUi, YardView};
@@ -152,6 +153,9 @@ pub struct RoomView {
     pub bar: Option<BarView>,
     /// Takes it out.
     pub button: Option<ButtonView>,
+    /// What is asked before it is taken out unfinished.
+    #[serde(skip)]
+    pub sure: Option<Sure>,
 }
 
 /// A station's loads.
@@ -702,6 +706,7 @@ fn loads_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
             } else {
                 "home.unload"
             })),
+            sure: super::loads::sure(sim, (p, n), text, fmt),
         }
     };
     let on = projects::loads_again(content, world, p);
@@ -901,11 +906,9 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
             Some(RoomView {
                 bar: Some(_),
                 button: Some(_),
+                sure,
                 ..
-            }) => run(ProjectCmd::Unload {
-                station,
-                room: u8::try_from(n).unwrap_or(u8::MAX),
-            }),
+            }) => vec![super::loads::unload(station, n, sure.as_ref())],
             Some(RoomView {
                 button: Some(_), ..
             }) => run(ProjectCmd::Take { station }),

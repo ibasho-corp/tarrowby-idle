@@ -930,6 +930,8 @@ fn export_then_import_restores_the_same_world() {
     };
     assert!(view.notice.is_some_and(|said| said.contains("save.ron")));
     assert!(view.folder.is_some(), "a way to it");
+    // Played for a while since: a game only just begun has nothing to lose.
+    crate::played(&mut h);
     h.steps(240);
     assert_ne!(the_shell(&h).session().sim.hash(), exported);
     h.system(SystemEvent::FileChosen(ChosenFile::picked(

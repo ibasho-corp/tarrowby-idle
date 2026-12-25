@@ -22,7 +22,7 @@ use crate::farm::{self, FarmEvent, Season};
 use crate::hunt;
 use crate::ids::{
     ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
-    SkillId, TagId,
+    SkillId, SpeciesId, TagId,
 };
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
@@ -121,6 +121,9 @@ pub struct AwayReport {
     /// The animals born, and those that came home tamed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animals: Vec<AnimalId>,
+    /// The coats owned for the first time, by kind, a bit each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub coats: BTreeMap<SpeciesId, u8>,
     /// How often the character stepped back to heal.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
@@ -270,6 +273,9 @@ impl Sink for AwayReport {
             }
             Event::Ranch(RanchEvent::Born { animal } | RanchEvent::Joined { animal }) => {
                 self.animals.push(animal);
+            }
+            Event::Ranch(RanchEvent::Coat { species, coat, .. }) => {
+                *self.coats.entry(species).or_default() |= 1 << coat.min(7);
             }
             Event::Farm(event) => {
                 if let FarmEvent::Season { season } = event {
@@ -426,6 +432,7 @@ impl AwayReport {
             kills,
             deaths,
             animals,
+            coats,
             rests,
             left_behind,
             rarities,
@@ -492,17 +499,30 @@ impl AwayReport {
         summed(&mut self.roads, roads);
         self.hunt.join(hunt);
         self.animals.extend(animals);
+        self.owned(coats);
         self.pets.extend(pets);
         self.no_room.extend(no_room);
         self.built.extend(built);
         self.went_out.extend(went_out);
         self.waits.extend(waits);
         self.ran_dry.extend(ran_dry);
+        self.found_later(finds, first);
+        self.at = at;
+    }
+
+    /// Names the finds of the run after this one, which was `first` steps long.
+    fn found_later(&mut self, finds: Vec<Find>, first: u64) {
         for mut find in finds {
-            find.at = later(find.at);
+            find.at = Steps(first.saturating_add(find.at.0));
             self.name(find);
         }
-        self.at = at;
+    }
+
+    /// Adds the coats the run after this one owned first.
+    fn owned(&mut self, coats: BTreeMap<SpeciesId, u8>) {
+        for (species, new) in coats {
+            *self.coats.entry(species).or_default() |= new;
+        }
     }
 
     /// The dish learned, the easier foe and the season, as last told.
@@ -785,6 +805,7 @@ mod tests {
             kills: BTreeMap::from([(CreatureId(1), 6)]),
             deaths: 1,
             animals: vec![AnimalId(3)],
+            coats: BTreeMap::from([(SpeciesId(0), 5)]),
             rests: 2,
             left_behind: BTreeMap::from([(ItemId(6), 5)]),
             rarities: [1, 0, 0],

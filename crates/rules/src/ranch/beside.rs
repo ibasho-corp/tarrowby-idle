@@ -7,7 +7,7 @@
 //! ```text
 //! effective = Ranching x 0.6 + vigor x 0.3 + its kind's edge
 //! chance    = success(effective - the foe's defense), 1% to 99%
-//! damage    = a draw in its range x (0.7 + vigor x 0.006) x bond x traits
+//! damage    = a draw in its range x (0.7 + vigor x 0.006) x bond x traits x coats
 //!             x (1 - the foe's armour)                       one product, one floor
 //! ```
 //!
@@ -32,7 +32,7 @@ use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check;
 use crate::work::gain::{self, Basis, Gains};
 
-use super::{Animal, REFUSED_NOT_THAT_ONE, RanchEvent, VIGOR, animal_of, breed, herd, kind};
+use super::{Animal, REFUSED_NOT_THAT_ONE, RanchEvent, VIGOR, animal_of, breed, coats, herd, kind};
 
 /// Raw draws of a strike: whether it hits, and how hard.
 pub const STRIKE_DRAWS: usize = 2;
@@ -93,6 +93,7 @@ pub fn strike_of(
         Mult(7_000 + vigor * 60),
         Mult(bond),
         Mult(u32::try_from(harder).unwrap_or(Mult::SCALE)),
+        coats::strikes(content, world, animal.species),
         Mult(Mult::SCALE.saturating_sub(armour.0)),
     ];
     let of = |ql: Ql| {

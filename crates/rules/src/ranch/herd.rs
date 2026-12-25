@@ -4,7 +4,7 @@
 //! fed       = trough / what the pen eats in a step                  steps, floored
 //! effective = 2 x grown steps + grown steps that were fed           fed is half as much again
 //! store     = min(24 h x 2, store + effective)
-//! units     = store x gives(yield) x traits / (2 x a unit's steps)  one floor
+//! units     = store x gives(yield) x traits x coats / (2 x a unit's steps)  one floor
 //! ```
 //!
 //! Every sum is of whole steps with no rounding on the way, and
@@ -16,7 +16,7 @@ use crate::ids::{AnimalId, ItemId};
 use crate::state::World;
 use crate::units::{Mult, Pts, Ql};
 
-use super::{Animal, DEN, FINENESS, YIELD, kind, of_home};
+use super::{Animal, DEN, FINENESS, YIELD, coats, kind, of_home};
 
 /// The feed one appetite eats in a step: a trough counts in twelfths of an
 /// appetite and in hundredths of a trait's share.
@@ -132,14 +132,16 @@ pub fn stores(content: &Content, world: &World, animal: &Animal) -> [u64; 2] {
 
 /// The two factors of a store's units: how much `animal` gives for what a
 /// store counts, and what one unit takes.
-fn rate(content: &Content, animal: &Animal, n: usize) -> (u128, u128) {
+fn rate(content: &Content, world: &World, animal: &Animal, n: usize) -> (u128, u128) {
     let product = kind(content, animal).gives.get(n);
     let every = u128::from(product.map_or(u32::MAX, |p| p.every));
     let by = content.tuning.ranch.gives.at(points(animal.genes[YIELD]));
     let more = share(content, animal, |t| t.gives);
+    let set = coats::gives(content, world, animal.species);
+    let scale = u128::from(Mult::SCALE);
     (
-        u128::from(by.0) * u128::from(more),
-        2 * every * u128::from(Mult::SCALE) * 100,
+        u128::from(by.0) * u128::from(more) * u128::from(set.0),
+        2 * every * scale * 100 * scale,
     )
 }
 
@@ -149,8 +151,8 @@ pub(crate) fn points(gene: u8) -> i64 {
 }
 
 /// The whole units in store `n` of `animal` when it holds `store`.
-fn units_of(content: &Content, animal: &Animal, n: usize, store: u64) -> u64 {
-    let (gives, each) = rate(content, animal, n);
+fn units_of(content: &Content, world: &World, animal: &Animal, n: usize, store: u64) -> u64 {
+    let (gives, each) = rate(content, world, animal, n);
     u64::try_from(u128::from(store) * gives / each).unwrap_or(u64::MAX)
 }
 
@@ -160,19 +162,19 @@ pub fn ready(content: &Content, world: &World, animal: &Animal, n: usize) -> u64
     if !gives(content, animal, n) {
         return 0;
     }
-    units_of(content, animal, n, stores(content, world, animal)[n])
+    units_of(content, world, animal, n, stores(content, world, animal)[n])
 }
 
 /// The most units store `n` of `animal` holds.
 #[must_use]
-pub fn most(content: &Content, animal: &Animal, n: usize) -> u64 {
-    units_of(content, animal, n, cap(content, animal))
+pub fn most(content: &Content, world: &World, animal: &Animal, n: usize) -> u64 {
+    units_of(content, world, animal, n, cap(content, animal))
 }
 
 /// The units `animal` gives of product `n` in `steps`, fed the whole time.
 #[must_use]
-pub fn in_steps(content: &Content, animal: &Animal, n: usize, steps: u64) -> u64 {
-    units_of(content, animal, n, 3 * steps)
+pub fn in_steps(content: &Content, world: &World, animal: &Animal, n: usize, steps: u64) -> u64 {
+    units_of(content, world, animal, n, 3 * steps)
 }
 
 /// How many of `out_of` (a thousand, say) store `n` of `animal` is full by.
@@ -210,14 +212,14 @@ pub(crate) fn empty(content: &Content, world: &mut World, id: AnimalId, n: usize
         return 0;
     };
     settle(content, world, home);
-    let Some(animal) = world.ranch.animals.get_mut(&id) else {
-        return 0;
-    };
-    let units = units_of(content, animal, n, animal.stores[n]);
-    let (gives, each) = rate(content, animal, n);
+    let animal = &world.ranch.animals[&id];
+    let units = units_of(content, world, animal, n, animal.stores[n]);
+    let (gives, each) = rate(content, world, animal, n);
     let used = (u128::from(units) * each).div_ceil(gives.max(1));
     let used = u64::try_from(used).unwrap_or(u64::MAX);
-    animal.stores[n] = animal.stores[n].saturating_sub(used);
+    if let Some(animal) = world.ranch.animals.get_mut(&id) {
+        animal.stores[n] = animal.stores[n].saturating_sub(used);
+    }
     units
 }
 

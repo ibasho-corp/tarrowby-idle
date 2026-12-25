@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::creature::DmgKind;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::ItemId;
+use crate::mods::{Modifier, Op, RawModifier, Target};
 use crate::units::{Coins, Dec, Mult, Pts, Ql, Steps};
 
 /// Which animals a trait is for.
@@ -49,6 +50,17 @@ pub struct RawBeast {
     /// The effective skill it strikes with above its tamer's and its own.
     #[serde(default)]
     pub edge: Option<Dec<Pts>>,
+}
+
+/// What owning each coat of a kind gives for good, as a content file writes
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum RawSet {
+    /// This much more of what the kind does: of all it gives, or for a beast
+    /// harder blows.
+    More(Dec<Mult>),
+    /// These modifiers, for a kind that gives nothing by itself.
+    Mods(Vec<RawModifier>),
 }
 
 /// An animal species as a content file writes it.
@@ -98,6 +110,9 @@ pub struct RawSpecies {
     /// How it fights: a beast of the den, never in a pen.
     #[serde(default)]
     pub beast: Option<RawBeast>,
+    /// What owning each of its coats gives.
+    #[serde(default)]
+    pub set: Option<RawSet>,
 }
 
 /// What an animal gives by itself.
@@ -157,6 +172,8 @@ pub struct SpeciesDef {
     pub pulls: bool,
     /// How it fights, for a beast of the den.
     pub beast: Option<BeastDef>,
+    /// What owning each of its coats gives.
+    pub set: Vec<Modifier>,
 }
 
 /// The most things one kind of animal gives.
@@ -180,8 +197,24 @@ pub fn resolve(raw: &RawSpecies, at: &Origin, cx: &mut Cx) -> SpeciesDef {
     if raw.beast.is_some() && (bred || raw.sold || !raw.gives.is_empty()) {
         wrong("is a beast of the den: it is not sold, bred or milked");
     }
+    if matches!(raw.set, Some(RawSet::More(_))) && raw.beast.is_none() && raw.gives.is_empty() {
+        wrong("gives nothing its set could give more of: write the set as `Mods`");
+    }
     let steps = |d: Option<&Dec<Steps>>| d.map_or(0, |d| d.0.clamp_u32());
     let price = raw.price.as_ref();
+    let own = cx.species(at, &raw.id);
+    let set = match &raw.set {
+        None => Vec::new(),
+        Some(RawSet::More(more)) => vec![Modifier {
+            target: if raw.beast.is_some() {
+                Target::Strikes(own)
+            } else {
+                Target::Gives(own)
+            },
+            op: Op::Pct(i32::try_from(more.0.0).unwrap_or(i32::MAX)),
+        }],
+        Some(RawSet::Mods(mods)) => cx.mods(at, mods),
+    };
     SpeciesDef {
         id: raw.id.clone(),
         sort: raw.sort,
@@ -211,6 +244,7 @@ pub fn resolve(raw: &RawSpecies, at: &Origin, cx: &mut Cx) -> SpeciesDef {
             kind: b.kind,
             edge: Cx::or(b.edge.as_ref(), Pts::ZERO),
         }),
+        set,
     }
 }
 

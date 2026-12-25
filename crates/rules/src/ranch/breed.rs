@@ -27,8 +27,8 @@ use crate::state::World;
 use crate::units::{Chance, Pts};
 
 use super::{
-    Animal, DEN, Litter, REFUSED_NO_PAIR, Ranch, RanchEvent, VIGOR, animal_of, herd, holds, kind,
-    of_home, pens, place_for, places,
+    Animal, DEN, Litter, REFUSED_NO_PAIR, Ranch, RanchEvent, VIGOR, animal_of, coats, herd, holds,
+    kind, of_home, pens, place_for, places,
 };
 
 /// Raw draws of a young one: its sex, its coat (2), its genes (3), the
@@ -129,11 +129,13 @@ pub(super) fn rename(content: &Content, ranch: &mut Ranch) {
     }
 }
 
-/// Puts `animal` in its home: the book notes it.
-fn join(content: &Content, world: &mut World, animal: Animal) -> AnimalId {
+/// Puts `animal` in its home: the book notes it. Says its number, and the
+/// coats of its kind the book had before.
+fn join(content: &Content, world: &mut World, animal: Animal) -> (AnimalId, u8) {
     herd::settle(content, world, animal.home);
     let ranch = &mut world.ranch;
     let line = ranch.book.entry(animal.species).or_default();
+    let before = line.coats;
     line.coats |= 1 << animal.coat.min(7);
     for (best, own) in line.best.iter_mut().zip(animal.genes) {
         *best = own.max(*best);
@@ -141,18 +143,18 @@ fn join(content: &Content, world: &mut World, animal: Animal) -> AnimalId {
     let id = AnimalId(ranch.next);
     ranch.next = ranch.next.saturating_add(1);
     ranch.animals.insert(id, animal);
-    id
+    (id, before)
 }
 
 /// A grown `species` comes to `home`, which has room for it: bought (its sex
-/// chosen) or tamed.
+/// chosen) or tamed. Says what [`join`] does.
 pub(super) fn arrive(
     content: &Content,
     world: &mut World,
     species: SpeciesId,
     female: Option<bool>,
     home: u8,
-) -> AnimalId {
+) -> (AnimalId, u8) {
     let [sex, coat, a, b, c, with, which, called] = luck::<COME_DRAWS>(world);
     let t = &content.tuning.ranch;
     let [bought, wild, vigor] = t.genes;
@@ -392,14 +394,14 @@ fn keep(content: &Content, mut traits: Vec<TraitId>, places: usize) -> Vec<Trait
     traits
 }
 
-/// One of `litter`, `mother`'s, is born in `home`.
+/// One of `litter`, `mother`'s, is born in `home`. Says what [`join`] does.
 fn born(
     content: &Content,
     world: &mut World,
     mother: &Animal,
     litter: &Litter,
     home: u8,
-) -> AnimalId {
+) -> (AnimalId, u8) {
     let d = luck::<BORN_DRAWS>(world);
     let limit = line_limit(content, world);
     let most = MOVES.0 + MOVES.1;
@@ -497,8 +499,9 @@ pub(super) fn land(sim: &mut Sim, sink: &mut dyn Sink) {
         let Some(mut litter) = mother.carrying.clone() else {
             return;
         };
-        let animal = born(&content, &mut sim.world, &mother, &litter, home);
+        let (animal, before) = born(&content, &mut sim.world, &mother, &litter, home);
         sink.push(Event::Ranch(RanchEvent::Born { animal }));
+        coats::tell(&sim.world, animal, before, sink);
         litter.young = litter.young.saturating_sub(1);
         if let Some(mother) = sim.world.ranch.animals.get_mut(&id) {
             mother.carrying = (litter.young > 0).then_some(litter);
@@ -506,8 +509,9 @@ pub(super) fn land(sim: &mut Sim, sink: &mut dyn Sink) {
     }
     while let Some((species, home)) = arrival(sim) {
         sim.world.ranch.trust.remove(&species);
-        let animal = arrive(&content, &mut sim.world, species, None, home);
+        let (animal, before) = arrive(&content, &mut sim.world, species, None, home);
         sink.push(Event::Ranch(RanchEvent::Joined { animal }));
+        coats::tell(&sim.world, animal, before, sink);
     }
 }
 

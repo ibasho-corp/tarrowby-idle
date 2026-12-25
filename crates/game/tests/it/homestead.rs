@@ -8,7 +8,7 @@ use game::shell::{Shell, cheats, toasts};
 use game::skin::widget;
 use game::text::Text;
 use game::view::sidebar::RowKind;
-use game::view::{Motion, PageView};
+use game::view::{ModalBody, Motion, PageView};
 use rules::projects::ProjectEvent;
 use rules::state::Until;
 use rules::units::Pts;
@@ -251,6 +251,36 @@ fn a_pile_is_loaded_and_taken_out_again() {
     assert!(!there(detail(&h).loads).again.lit);
     press(&mut h, item::ROOM);
     assert!(there(detail(&h).loads).rooms[0].icon.is_none());
+    assert_eq!(sim(&mut h).world.bank, before, "all of it came back");
+}
+
+/// A load that burned for a while is taken out only once told to: its time is
+/// lost, and what went in comes back.
+#[test]
+fn a_half_burnt_load_asks_before_it_is_taken_out() {
+    let mut h = home();
+    pick(&mut h, "charcoal_yard");
+    press(&mut h, item::CHOOSE);
+    let before = sim(&mut h).world.bank.clone();
+    click_hit(&mut h, widget::BUTTON, 0);
+    open(&mut h, "homestead");
+    press(&mut h, item::AGAIN);
+    pass(&mut h, 40 * 60);
+    let burns = |h: &H| there(detail(h).loads).rooms[0].bar.is_some();
+    let question = |h: &H| match there(shell(h).view().modal.clone()).body {
+        ModalBody::Confirm(view) => view.question,
+        other => panic!("no question: {other:?}"),
+    };
+    press(&mut h, item::ROOM);
+    assert!(question(&h).contains("40m 0"), "{}", question(&h));
+    // Leave it in.
+    click_hit(&mut h, widget::MODAL, 1);
+    h.steps(2);
+    assert!(burns(&h) && shell(&h).view().modal.is_none());
+    press(&mut h, item::ROOM);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(2);
+    assert!(!burns(&h));
     assert_eq!(sim(&mut h).world.bank, before, "all of it came back");
 }
 

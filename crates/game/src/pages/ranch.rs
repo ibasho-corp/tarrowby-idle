@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 
 use rules::content::kinds::animal::SpeciesDef;
 use rules::ranch::breed::{self, NoPair};
-use rules::ranch::{self, Animal, DEN, RanchCmd, RanchEvent, VIGOR, beside, herd, work};
+use rules::ranch::{
+    self, Animal, DEN, RanchCmd, RanchEvent, VIGOR, beside, coats as coat_rules, herd, work,
+};
 use rules::state::Until;
 use rules::units::Chance;
 use rules::{ActionId, AnimalId, Command, Event, ItemId, Sim, SpeciesId};
@@ -22,7 +24,7 @@ use shuyi::ui::input::PointerInput;
 use super::bank::Fact;
 use super::combat::BesideView;
 use super::need::{self, NeedView, Want};
-use super::{item_name, running};
+use super::{coats, item_name, running};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -111,6 +113,8 @@ pub enum Act {
     Pick(Pick),
     /// Something to do with the animal picked.
     Mode(Mode),
+    /// The coats of a kind, on the Collection page.
+    Coats(SpeciesId),
     /// An animal to choose a mate for.
     Mate(AnimalId),
 }
@@ -408,8 +412,7 @@ impl At<'_> {
 
     // check-text: not a data name, text keys
     fn coat(&self, species: SpeciesId, coat: u8) -> String {
-        let id = &self.kind(species).id;
-        self.text.get(&format!("species.{id}.coat.{coat}"))
+        coats::coat_name(self.sim, species, coat, self.text)
     }
 
     /// The picture of `animal`.
@@ -504,7 +507,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PensView {
     };
     view.sheet = match pick {
         None => welcome(&at),
-        Some(Pick::Book) => book(&at),
+        Some(Pick::Book) => book(&at, &mut buttons),
         Some(Pick::Pen(DEN)) => den(&at),
         Some(Pick::Pen(pen)) => pen_sheet(&at, pen, &mut buttons),
         Some(Pick::Animal(id)) => match ui.ranch.mode {
@@ -778,10 +781,11 @@ fn welcome(at: &At<'_>) -> PenSheet {
 
 /// The herd book: what was owned of each kind, a line each, and what an
 /// animal's numbers do.
-fn book(at: &At<'_>) -> PenSheet {
+fn book(at: &At<'_>, buttons: &mut Buttons<'_>) -> PenSheet {
     let content = &*at.sim.content;
     let mut seen: Vec<_> = at.sim.world.ranch.book.iter().collect();
     seen.sort_by_key(|(s, _)| content.species.get(**s).sort);
+    let first = seen.first().map(|(species, _)| **species);
     let facts = seen.into_iter().map(|(&species, line)| {
         let coats = line.coats.count_ones();
         let [a, b, c] = line.best;
@@ -810,8 +814,20 @@ fn book(at: &At<'_>) -> PenSheet {
         lines: (lines.iter().filter(|_| new))
             .map(|key| at.text.get(key))
             .collect(),
+        buttons: first
+            .map(|s| to_coats(at, s, buttons))
+            .into_iter()
+            .collect(),
         ..PenSheet::default()
     }
+}
+
+/// The button that leads to the coats of `species` on the Collection page.
+fn to_coats(at: &At<'_>, species: SpeciesId, buttons: &mut Buttons<'_>) -> SheetButton {
+    let label = at.text.get("tab.collection.coats");
+    let mut button = buttons.add(label, true, false, Act::Coats(species));
+    button.hint = at.text.get("hint.coats");
+    button
 }
 
 /// The den: how beasts come to it.
@@ -1094,6 +1110,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
         };
         let words = [("name", &name as _), ("price", &price as _)];
         sheet.lines.push(at.say(ask, &words));
+        sheet.lines.extend(price_lines(at, a, &coat));
         let sell = Act::Do(RanchCmd::Sell { animal: id });
         let mut part = buttons.add(label, ranch::can_go(world, id), false, sell);
         part.danger = true;
@@ -1144,6 +1161,16 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
     let part = part.or(|| text.get(ranch::REFUSED_STAYS));
     sheet.buttons.push(part);
     sheet
+}
+
+/// Why `a`, of the coat named `coat`, sells for more than another.
+fn price_lines(at: &At<'_>, a: &Animal, coat: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(more) = coats::dearer(at.sim, a.species, a.coat, &at.fmt) {
+        let words = [("coat", &coat as _), ("more", &more as _)];
+        lines.push(at.say("ranch.coat_price", &words));
+    }
+    lines
 }
 
 /// The numbers of `a`: a beast has its vigor alone.
@@ -1205,7 +1232,7 @@ fn facts(at: &At<'_>, id: AnimalId, a: &Animal) -> Vec<Fact> {
         }
         let ready = at.count(herd::ready(content, world, a, n));
         let day = 12 * 3_600 * rules::Steps::PER_SECOND;
-        let night = at.count(herd::in_steps(content, a, n, day));
+        let night = at.count(herd::in_steps(content, world, a, n, day));
         let words = [("n", &ready as _), ("night", &night as _)];
         all.push(Fact::new(
             at.item(product.item),
@@ -1285,6 +1312,7 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
     });
     let rows = rows.collect();
     let back = buttons.add(text.get("ranch.back"), true, false, Act::Mode(Mode::Look));
+    let coats = to_coats(at, own.species, buttons);
     let name = at.name(own);
     PenSheet {
         title: at.say("ranch.pair_with", &[("name", &name)]),
@@ -1300,7 +1328,7 @@ fn mates(at: &At<'_>, id: AnimalId, buttons: &mut Buttons<'_>) -> PenSheet {
             room(at, own.species)
         },
         rows,
-        buttons: vec![back],
+        buttons: vec![back, coats],
         ..PenSheet::default()
     }
 }
@@ -1325,8 +1353,15 @@ fn may_notes(at: &At<'_>, may: &breed::May, species: SpeciesId) -> Vec<String> {
         let coat = at.coat(species, *n).to_lowercase();
         format!("{} {coat}", share(*c))
     };
-    let coats: Vec<String> = coats.iter().filter(|c| c.0 > 0).map(of).collect();
-    notes.extend(coats.chunks(2).map(|two| two.join(", ")));
+    // Every coat it may have, two in a line; one never owned has its own.
+    let coats: Vec<(u32, u8)> = coats.into_iter().filter(|c| c.0 > 0).collect();
+    let owned = |&&(_, n): &&(u32, u8)| coat_rules::owned(&at.sim.world, species, n);
+    let known: Vec<String> = coats.iter().filter(owned).map(of).collect();
+    let new: Vec<String> = coats.iter().filter(|c| !owned(c)).map(of).collect();
+    notes.extend(known.chunks(2).map(|two| two.join(", ")));
+    // check-text: not player text, the names of the text's parts
+    let line = |coat: &String| at.say("ranch.may_new", &[("coat", coat)]);
+    notes.extend(new.iter().map(line));
     let traits: Vec<String> = may
         .traits
         .iter()
@@ -1443,6 +1478,7 @@ pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
             until: Until::Due,
         })],
         Act::Stop => vec![Intent::Run(Command::Stop)],
+        Act::Coats(species) => vec![Intent::Coats(*species)],
     }
 }
 

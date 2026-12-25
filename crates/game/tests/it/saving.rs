@@ -17,7 +17,7 @@ use shuyi::prelude::test::Harness;
 use shuyi::ui::profiles::ProfileStore;
 use shuyi::ui::storage::{MemoryStorage, Storage, StorageError};
 
-use crate::{choose_in_menu, click_hit, click_key, in_the_world, title_view};
+use crate::{choose_in_menu, click_hit, click_key, in_the_world, played, title_view};
 
 /// The game in the Harness.
 type H = Harness<game::Data>;
@@ -151,6 +151,7 @@ fn leaving_after_a_failed_save_asks_first() {
 #[test]
 fn a_dropped_save_replaces_the_game_only_once_told_to() {
     let mut h = in_the_world();
+    played(&mut h);
     h.steps(120);
     let new = other_save(&h, 42, 7_200);
     h.drop_file("Old Farm.RON", new.clone().into_bytes());
@@ -175,6 +176,38 @@ fn a_dropped_save_replaces_the_game_only_once_told_to() {
     let prev = h.ctx().storage.read(saves::PREV).unwrap().unwrap();
     let (prev, _) = Session::load(h.ctx().game.own.clone(), &prev, None).unwrap();
     assert!(prev.sim.world.now.0 >= before);
+}
+
+/// A game only just begun has nothing to lose: neither the world nor the title
+/// asks before a save takes its place.
+#[test]
+fn a_save_replaces_a_game_under_a_minute_old_at_once() {
+    let mut h = in_the_world();
+    h.steps(120);
+    let new = other_save(&h, 42, 7_200);
+    h.drop_file("save.ron", new.into_bytes());
+    h.steps(1);
+    assert_eq!(asked(&h), None);
+    assert!(is_of(&h, 42));
+    assert!(said(&h, &text(&h, "import.done")), "{:?}", view(&h).toasts);
+    // A minute old, the one that came asks.
+    let next = other_save(&h, 43, 600);
+    h.drop_file("save.ron", next.into_bytes());
+    h.steps(1);
+    assert!(asked(&h).is_some() && is_of(&h, 42));
+    let mut title = game::game().harness();
+    for seed in [5, 6] {
+        let save = other_save(&title, seed, 600);
+        title.drop_file("save.ron", save.into_bytes());
+        title.steps(1);
+        assert!(title_view(&title).asking.is_none());
+        assert_eq!(
+            title_view(&title).message,
+            Some(text(&title, "import.done"))
+        );
+    }
+    click_key(&mut title, "title.continue");
+    assert!(is_of(&title, 6));
 }
 
 #[test]
@@ -206,7 +239,7 @@ fn a_file_that_is_no_save_is_answered_in_the_world_and_on_the_title() {
 #[test]
 fn the_title_imports_at_once_with_no_game_and_asks_over_one() {
     let mut h = game::game().harness();
-    let first = other_save(&h, 5, 600);
+    let first = other_save(&h, 5, 36_000);
     h.drop_file("save.ron", first.into_bytes());
     h.steps(1);
     assert_eq!(title_view(&h).message, Some(text(&h, "import.done")));
@@ -219,7 +252,7 @@ fn the_title_imports_at_once_with_no_game_and_asks_over_one() {
         "{question}"
     );
     click_key(&mut h, "import.no");
-    assert_eq!(saves::head(&h.ctx().storage).unwrap().played_steps, 600);
+    assert_eq!(saves::head(&h.ctx().storage).unwrap().played_steps, 36_000);
     let second = other_save(&h, 6, 7_200);
     h.drop_file("save.ron", second.into_bytes());
     h.steps(1);

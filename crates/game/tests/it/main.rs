@@ -8,6 +8,7 @@ mod bench;
 mod camps;
 mod closed;
 mod cloth;
+mod coats;
 mod collection;
 mod combat;
 mod cookbook;
@@ -93,6 +94,19 @@ fn in_the_world() -> H {
     click_key(&mut h, "title.new_game");
     assert_eq!(h.screens(), ["title", "shell"]);
     h
+}
+
+/// The world open in `h` was played for a quarter of an hour: long enough to be
+/// asked before it is replaced.
+fn played(h: &mut H) {
+    let time = rules::Command::Advance { steps: 54_000 };
+    let shell = h.screen_mut::<Shell>();
+    let done = shell.map(|shell| {
+        let sim = &mut shell.session_mut().sim;
+        shuyi::core::TurnRules::apply(sim, &time).is_ok()
+    });
+    assert_eq!(done, Some(true));
+    h.steps(1);
 }
 
 /// The centre pixel of the hit of `widget`'s `item` on top in the frame
@@ -312,6 +326,7 @@ fn new_game_over_a_save_asks_first() {
 #[test]
 fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
     let mut h = in_the_world();
+    played(&mut h);
     h.steps(45);
     h.system(SystemEvent::Suspend);
     let played = h.screen::<Shell>().unwrap().session().sim.world.now;
@@ -352,6 +367,7 @@ fn the_system_hook_saves_on_suspend_and_imports_a_picked_save() {
 #[test]
 fn an_imported_world_brings_its_own_guide() {
     let mut h = in_the_world();
+    played(&mut h);
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.ui_mut().guide.kept.chain = 2;
     let export = shell.prepare_save(None).text;

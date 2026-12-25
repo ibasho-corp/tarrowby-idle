@@ -14,6 +14,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::{Blend, Layer, PxRect, Sprite};
 
 use crate::pages::yard::{Heat, WALKER, Walker, YardThing, YardView};
+use crate::shell::layout::Region;
 use crate::skin::space::{S1, S2, S3};
 use crate::skin::yard::{Stand, YardArt};
 use crate::skin::{Face, Ink, Kit, Look, Rim, Skin, motion, widget};
@@ -559,9 +560,16 @@ fn trays(kit: &mut Kit<'_>, view: &YardView, r: PxRect) {
 }
 
 /// The name of what the pointer is over in the yard over `place`, on a tag above
-/// it: over all that is painted there.
+/// it: over all that is painted there but the page's `title`.
 // check-text: not a data name, the view's words in the player's language
-pub fn label(skin: &dyn Skin, view: &YardView, place: PxRect, look: &Look, buf: &mut GlyphBuffer) {
+pub fn label(
+    skin: &dyn Skin,
+    (view, title): (&YardView, &str),
+    head: &Region,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let place = head.px();
     let Some(over) = look.over().filter(|o| o.widget == widget::YARD.0) else {
         return;
     };
@@ -597,6 +605,13 @@ pub fn label(skin: &dyn Skin, view: &YardView, place: PxRect, look: &Look, buf: 
     let up = at.y - tag_h - S3;
     let y = if up >= place.y { up } else { at.y + at.h + S1 };
     let y = y.min(place.y + place.h - tag_h).max(place.y) / 2 * 2;
+    let title = super::header::title_in(&kit, title, head);
+    let beside = x >= title.x + title.w || x + tag_w <= title.x;
+    let y = if beside || y >= title.y + title.h || y + tag_h <= title.y {
+        y
+    } else {
+        (title.y + title.h + S1 + 1) / 2 * 2
+    };
     let tag = Rect::new(x, y, tag_w, tag_h);
     kit.fill(tag, Ink::Shade);
     kit.tag(tag, true);

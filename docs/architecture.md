@@ -155,7 +155,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
 | `farm/{mod,jobs,rotation,seasons,save}.rs` | plots, `FarmCmd`; the jobs of a round; what follows what and the soil; the year; the save; `HOOKS` | T21 |
-| `ranch/` | pens, animals, breeding, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356 |
+| `ranch/` | pens, animals, breeding, coats and their sets, sales, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356, 0631, 0633 |
 | `tracks.rs` | deity, priesthood, meditation paths, `TrackCmd`; daily limits; `HOOKS` | T23 |
 | `kitchen.rs` | recipe discovery, cookbook, talents; `KitchenCmd` | T44 |
 | `settings.rs` | `SettingCmd` (toggles the rules read) | 0204 |
@@ -1159,7 +1159,9 @@ trough and each store as they were then, and `herd` works out what they are now 
 are of whole steps, so settling at any moment, or at none, comes to the same. Its clocks are the next birth
 or arrival with room for it, and the strike of the beast beside the character, which runs while a foe
 stands. Its luck is a stream of its own, made at the first draw. An action's `herd` says which animals it
-needs, what it brings in and which it looks after; the rounds are an errand (`Until::Due`).
+needs, what it brings in and which it looks after; the rounds are an errand (`Until::Due`). A whole set of
+coats (`ranch/coats.rs`) is a source of `lasting`, read from the herd book; its targets `Gives` and `Strikes`
+name one kind and are written by a species' `set` alone.
 
 **The grove** (`grove.rs`) has no clock: a tree's age is `world.now` less when it was planted, so live,
 away and any split of the time are one world. A wood is a `Grow` row, never started; the round is a

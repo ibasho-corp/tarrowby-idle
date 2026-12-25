@@ -16,10 +16,12 @@ use shuyi::ui::input::PointerInput;
 
 use super::bench_list;
 use super::cards::item_of;
+use super::draughts::Sure;
 use super::need::{self, NeedView};
 use super::workbench::{InputLine, inputs};
 use super::{BarView, action_icon, action_name, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
+use crate::shell::asks;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -119,6 +121,9 @@ pub struct RoomView {
     pub bar: Option<BarView>,
     /// What can be done with it.
     pub button: Option<ButtonView>,
+    /// What is asked before it is taken out unfinished.
+    #[serde(skip)]
+    pub sure: Option<Sure>,
 }
 
 /// The body of a tab of pits or jars.
@@ -273,6 +278,41 @@ fn detail(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
     })
 }
 
+/// Takes out what is in `room` of `station` before it is done: once told to, if
+/// that loses anything (`sure`).
+pub fn unload(station: ProjectId, room: usize, sure: Option<&Sure>) -> Intent {
+    let room = u8::try_from(room).unwrap_or(u8::MAX);
+    let command = Command::Project(ProjectCmd::Unload { station, room });
+    match sure {
+        Some(sure) => sure.clone().ask(command),
+        None => Intent::Run(command),
+    }
+}
+
+/// What is asked before the load in `room` of `station` is taken out: its time
+/// is lost.
+pub fn sure(
+    sim: &Sim,
+    (station, room): (ProjectId, usize),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<Sure> {
+    let at = u8::try_from(room).ok()?;
+    let command = ProjectCmd::Unload { station, room: at };
+    asks::loss(sim, &Command::Project(command))?;
+    let time = fmt.duration_steps(asks::time_in(sim, station, at)?.into());
+    let load = sim.world.projects.rooms.get(&station)?.loads.get(room)?;
+    let action = sim.content.actions.get(load.as_ref()?.action);
+    let name = action_name(action, text);
+    let ctx = text.ctx();
+    Some(Sure {
+        title: ctx.text_with("loads.sure_title", &[("load", &name)]),
+        question: ctx.text_with("loads.sure", &[("time", &time)]),
+        yes: text.get("loads.sure_yes"),
+        no: text.get("loads.sure_no"),
+    })
+}
+
 /// The rooms of `station`.
 fn rooms(sim: &Sim, station: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<RoomView> {
     let content = &sim.content;
@@ -322,6 +362,7 @@ fn rooms(sim: &Sim, station: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<RoomV
                 note: text.get("loads.bank_full"),
                 bar: None,
                 button: button("loads.take"),
+                sure: None,
             };
         }
         let bar = BarView::of(load.left, fmt);
@@ -333,6 +374,7 @@ fn rooms(sim: &Sim, station: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<RoomV
             note: ctx.text_with("loads.left", &[("time", &bar.left)]),
             bar: Some(bar),
             button: button("loads.unload"),
+            sure: sure(sim, (station, n), text, fmt),
         }
     })
     .collect()
@@ -367,11 +409,11 @@ pub fn input(view: &LoadsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
         return Vec::new();
     };
     if let Some(n) = at(item::ROOM) {
-        return match view.rooms.get(n).map(|r| r.state) {
-            Some(RoomState::Busy) => run(ProjectCmd::Unload {
-                station,
-                room: u8::try_from(n).unwrap_or(u8::MAX),
-            }),
+        let room = view.rooms.get(n);
+        return match room.map(|r| r.state) {
+            Some(RoomState::Busy) => {
+                vec![unload(station, n, room.and_then(|r| r.sure.as_ref()))]
+            }
             Some(RoomState::Done) => run(ProjectCmd::Take { station }),
             _ => Vec::new(),
         };

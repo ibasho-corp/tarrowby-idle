@@ -214,7 +214,7 @@ fn the_finds_have_a_tab_once_there_is_one() {
         PageView::Collection(page) => page.tabs.len(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(tabs(&h), 1);
+    let before = tabs(&h);
     let shell = h
         .screen_mut::<Shell>()
         .unwrap_or_else(|| panic!("no shell"));
@@ -226,12 +226,12 @@ fn the_finds_have_a_tab_once_there_is_one() {
     sim.world.finds.insert(log, [3, 0, 0]);
     sim.world.finds.insert(ore, [2, 1, 0]);
     h.steps(1);
-    assert_eq!(tabs(&h), 2);
+    assert_eq!(tabs(&h), before + 1);
     click_hit(&mut h, widget::TAB, 1);
     let finds = |h: &H| match view(h).page {
         PageView::Collection(page) => match page.body {
             CollectionBody::Finds(finds) => finds,
-            CollectionBody::Pets(_) => panic!("the pets"),
+            other => panic!("not the finds: {other:?}"),
         },
         other => panic!("{other:?}"),
     };

@@ -4,7 +4,8 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::BAND;
-use crate::pages::collection::item::IN_HEAD;
+use crate::pages::collection::CollectionBody;
+use crate::pages::collection::item::{IN_HEAD, TILE};
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
@@ -153,7 +154,17 @@ fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     }
     Some(match (&view.header.pet, over.item) {
         (Some(pet), IN_HEAD) => pet.hint.clone(),
-        _ => text.get("hint.pet_tile"),
+        (_, tile) => {
+            let PageView::Collection(page) = &view.page else {
+                return None;
+            };
+            let CollectionBody::Coats(coats) = &page.body else {
+                return Some(text.get("hint.pet_tile"));
+            };
+            let row = usize::try_from(tile.checked_sub(TILE)?).ok()?;
+            let page = text.get(&format!("page.{}", coats.kinds.get(row)?.place.page));
+            text.ctx().text_with("pets.go", &[("page", &page)])
+        }
     })
 }
 

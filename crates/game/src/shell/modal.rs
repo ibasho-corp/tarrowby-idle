@@ -48,9 +48,10 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 11] = [
+const SECTIONS: [&str; 12] = [
     "pets",
     "came",
+    "coats",
     "found",
     "homestead",
     "roads",
@@ -899,9 +900,10 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     let mut found = pages::hunt::away_rows(report, sim, text, fmt);
     found.extend(rare_rows(report, sim, text, fmt));
     found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 11] = [
+    let lists: [Vec<AwayRow>; 12] = [
         pets::away_rows(report, sim, text),
         came_rows(report, sim, text),
+        coat_rows(report, sim, text, fmt),
         found,
         homestead_rows(report, sim, text, fmt),
         road_rows(report, sim, text),
@@ -941,6 +943,39 @@ fn came_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         })
     };
     report.animals.iter().filter_map(row).collect()
+}
+
+/// A row of each kind of animal a coat was first owned of: the coats, and how
+/// many of all; for a set that is whole now, what it gives.
+fn coat_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    use pages::coats;
+    use rules::ranch::coats as rule;
+    let rows = report.coats.iter().map(|(&species, &new)| {
+        let def = sim.content.species.get(species);
+        let owned = rule::count(&sim.world, species);
+        let whole = rule::whole(&sim.world, species);
+        let coats = coats::of_bits(new).into_iter();
+        let coats = coats.map(|coat| coats::coat_name(sim, species, coat, text));
+        let coats = coats.collect::<Vec<_>>().join(&text.get("combat.drop_sep"));
+        let words = [("n", &owned as _), ("of", &rule::all().len() as _)];
+        AwayRow {
+            id: def.id.clone(),
+            icon: pages::ranch::icon(def),
+            // check-text: not a data name, text keys
+            name: text.get(&format!("species.{}", def.id)),
+            value: if whole {
+                coats::gives(sim, species, text, fmt)
+            } else {
+                coats
+            },
+            note: text.ctx().text_with("ranch.of", &words),
+            rarity: 0,
+            raw: (owned.into(), 0),
+            spent: false,
+            lack: None,
+        }
+    });
+    rows.collect()
 }
 
 /// A row of each kind of vein found, with the ore taken from it, of each

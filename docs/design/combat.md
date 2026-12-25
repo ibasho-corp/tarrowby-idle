@@ -404,7 +404,7 @@ Built in ticket 0330.
 
 - **Archery** (built, ticket 0328, `wood.md` §6): a bow opens each fight with
   two or three shots before the creature closes; uses arrows (Bowcraft).
-- **A tamed beast** fights beside you ([`ranch.md`](ranch.md) §7).
+- **A tamed beast** fights beside you ([`ranch.md`](ranch.md) §8).
 - **Ghost Hunting** (ticket 0228), a skill of its own beside Combat: weapons
   do nothing to spirits; the player prepares candles, salt, bells and herbs
   (`skills.md` §5.2).

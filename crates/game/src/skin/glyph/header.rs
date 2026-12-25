@@ -18,6 +18,7 @@ use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin, Tone, target, widget};
 use crate::view::header::{self, ActiveStrip, MENU, SkillLine};
 use crate::view::{HeaderView, Level};
+use shuyi::ui::frame::PxRect;
 
 /// The rail's height.
 const RAIL: i32 = 16;
@@ -241,6 +242,15 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
     }
 }
 
+/// Where the page's name stands in the head `region` without a skill's line
+/// under it: over the yard, in the sky.
+pub fn title_in(kit: &Kit<'_>, title: &str, region: &Region) -> PxRect {
+    let r = region.px();
+    let line = kit.line_height(Face::Display);
+    let y = r.y + ((r.h - RAIL).min(PLAIN) - line) / 2;
+    Rect::new(r.x + NAME_X, y, kit.width(Face::Display, title), line)
+}
+
 /// Paints the head of the page of `view` in `region`: its scene, or the
 /// homestead's `yard`, and the rail under it; the lamp; its name and skill.
 pub fn head(
@@ -277,11 +287,10 @@ pub fn head(
         super::pet::beside(&mut kit, pet, &view.page, place, look.now());
     }
     let x = r.x + NAME_X;
-    let line = kit.line_height(Face::Display);
     let Some(skill) = view.skill.as_ref().filter(|_| kind == Head::Scene) else {
         // Over the yard it is in the sky.
-        let y = place.y + (place.h.min(PLAIN) - line) / 2;
-        kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
+        let at = title_in(&kit, &view.title, region);
+        kit.text_on_scene(Face::Display, &view.title, at.x, at.y, Ink::Parchment);
         return;
     };
     let y = place.y + 12;

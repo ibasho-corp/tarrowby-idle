@@ -2,7 +2,7 @@
 
 Status: first version built by the agent, 2026-12-23 (tickets 0355 and 0356).
 Everything here is a default of the agent's and Nick's to change; the questions
-are in §9.
+are in §10.
 
 ## 1. The idea
 
@@ -31,12 +31,13 @@ made wide for the same again.
 | Sheep | 20 | 36s, 30s | wool in 60 min; a ewe milk in 40 min |
 | Cow | 28 | 1g 20s, 1g | milk in 15 min |
 | Pig | 33 | 1g 30s, 1g | a truffle in 8 h |
-| Horse | 48 | 4g, 3g 50s | nothing: the harness (§6) |
+| Horse | 48 | 4g, 3g 50s | nothing: the harness (§7) |
 | Bison | 60 | not sold, caught | milk in 12 min, wool in 40 min |
 
-Each of a kind bought makes the next 10% dearer, up to three times. A sale gives
-back a third or so for an animal as it was bought, more for a well-bred one. Geese and
-pigs have so many young that they bring less: about a fifth and a tenth.
+Each of a kind bought makes the next 10% dearer, up to three times. A sale gives back a
+part of the price, more for a well-bred animal and for a rare coat, and always the full
+sum, however many were sold before. How much is each kind's own: about a quarter for an
+average hen or goat as it was bought, less for the kinds that would earn too much (§5).
 
 ## 3. An animal
 
@@ -74,7 +75,65 @@ fits it: some of the 108 are for females, some for males, the others for either,
 there are enough for a ranch full of one sex. An animal of an older save whose name
 doesn't fit gets another, once.
 
-## 5. The rounds
+## 5. Coats
+
+Every kind has four coats. An animal bought or tamed has the first 60 times in 100, then
+25, 12 and 3. A young one has its mother's or its father's 45 times in 100 each, else any
+by the same chances.
+
+- **Price**: the third coat sells for 40% more, the fourth for twice as much, for every
+  kind of the pens. The sale says so. A bought animal costs the same whatever its coat,
+  as nobody knows it before.
+- **Collection**: the herd book keeps every coat ever owned. Once a kind has all four, its
+  set is complete for good, also when the animals are sold.
+
+| Set | Gives |
+|---|---|
+| Hens, goats, geese, sheep, cattle, pigs, bison | 3% more of all that kind gives |
+| Horses | Woodcutting, mining, digging, farming and roadbuilding 1% faster, with or without a harness |
+| Each beast of the den | that beast hits 3% harder |
+
+The Collection page has a **Coats** tab: a row for each kind with its four coats, the ones
+never owned in shadow, how many are missing and what the set gives. A kind never owned has a
+padlock. A click on a row goes to where the kind is bought, bred or tamed. The first animal
+of each coat has a notice, and so has a complete set; the away report has both. Where a pair is
+chosen, every coat never owned is named with its chance. The herd book and the pairing
+sheet have a button to the tab.
+
+**Breeding is good money** (ticket 0633), on top of whatever else the character does. A perfect
+ranch of one kind earns about as much as a second full-time job of the same level, and about twice
+that with the rarest coat. A price never falls: the tenth animal sold brings as much as the first,
+so a day, a week and a year earn at the same pace. The trader's road raises the price of goods, not of
+animals. Buying to sell again never gains, on average and for the rarest coat alone.
+
+A perfect ranch has every pen wide and full, the highest numbers its Ranching allows, the traits
+that bring more young and grow them sooner, and every female paired again at once. What the animals
+give is not counted. Each kind is measured at the level where it does best against work: hens and
+goats at 12, geese and sheep at 20, cows at 30, pigs at 33, horses at 48, bison at 60. Well bred
+means all three numbers at 95, the limit of Ranching 80.
+
+| Kind | Share of its price | Plain coat, times a job | Rarest coat, times a job | A female costs | An average one bought sells for | A well-bred one | A well-bred one of the rarest coat |
+|---|---|---|---|---|---|---|---|
+| Hen | 20% | 0.59 | 1.12 | 4s | 1s 08c | 2s 68c | 5s 36c |
+| Goat | 20% | 1.06 | 2.00 | 18s | 4s 85c | 12s 06c | 24s 12c |
+| Goose | 5.6% | 0.96 | 1.82 | 24s | 1s 81c | 4s 50c | 9s |
+| Sheep | 10% | 0.97 | 1.84 | 36s | 4s 85c | 12s 06c | 24s 12c |
+| Cow | 6.8% | 0.98 | 1.85 | 1g 20s | 11s | 27s 33c | 54s 66c |
+| Pig | 2.4% | 1.00 | 1.88 | 1g 30s | 4s 20c | 10s 45c | 20s 90c |
+| Horse | 5.2% | 0.98 | 1.85 | 4g | 28s 03c | 69s 68c | 1g 39s 36c |
+| Bison | 6.2% | 0.97 | 1.84 | not sold | 50s 13c | 1g 24s 62c | 2g 49s 24c |
+
+Hens bring less on purpose: they are the first kind and cost next to nothing. For the others the
+share is set so that plain coats earn 0.8 to 1.1 times a job. A ranch played by the rules for two
+weeks brings the same within a tenth: a horse ranch 0.90 in each week, a goat ranch 1.02 and 1.07.
+
+`crates/game/tests/coats.rs` holds both bands for every kind, from below and from above: 0.8 to 1.1
+for plain coats and 1.5 to 2.1 for the rarest, seven tenths of the lowest for hens. It works the numbers
+out and also plays two weeks of each. A new kind that earns too little or too much fails it: set its
+`sale`. It also checks that nothing bought sells at a gain, that each coat has a picture, a name
+and a price, and each kind a set.
+
+## 6. The rounds
 
 *Do the rounds* walks the pens, about six seconds a store, the fullest first, and
 brings in all that holds an hour or more, then goes back to the work or fight it took
@@ -83,12 +142,12 @@ shearing or gathering by hand asks for its own level. What the bank has no room 
 gathering eggs are work to stay at: each success brings its own few and the fullest
 store as well.
 
-## 6. The harness
+## 7. The harness
 
 One grown horse in harness makes woodcutting, mining, digging, farming and
 roadbuilding 2% faster, and up to 8% by its vigor; 10% with Steady.
 
-## 7. Taming
+## 8. Taming
 
 Each success wins one **trust**; when it is full an animal comes home. Trust is never
 lost. With no room it waits, and the card says so. Wild goats, horses and bison go to
@@ -109,12 +168,12 @@ character deals at the same level, and half as much again with a full **bond**, 
 grows with its strikes (90 hours of fighting for all of it). Its strikes train
 Ranching a little.
 
-## 8. What uses it
+## 9. What uses it
 
 Eggs and milk go to the kitchen, wool to Cloth tailoring, feathers to Bowcraft,
 truffles to the kitchen or the Trader, manure to the fields as compost.
 
-## 9. Questions for Nick (built as the default)
+## 10. Questions for Nick (built as the default)
 
 1. Does an animal ever go to the butcher? **No.** Meat stays with the hunt.
 2. What happens to animals that aren't fed? **Nothing bad.**

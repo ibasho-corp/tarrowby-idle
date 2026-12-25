@@ -146,7 +146,7 @@ pub fn paint(
     );
     page(skin, view, layout, look, buf);
     if let Some(yard) = yard {
-        super::yard::label(skin, yard, layout.head.px(), look, buf);
+        super::yard::label(skin, (yard, &view.header.title), &layout.head, look, buf);
     }
     // A modal darkens the page, pictures and all, before the parts that
     // stay lit are painted beside it.

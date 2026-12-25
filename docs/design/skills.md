@@ -102,7 +102,8 @@ the rest.
   and its defense. **Work** is measured by its difficulty.
 - Work needs the milder one: success is near sure 40 levels past it, and the
   chance factor alone leaves a fifth. What this takes away is an early recipe
-  that taught a master nearly as much as a late one (daub and stone blocks did).
+  that taught a master nearly as much as a late one (daub and stone blocks did). The
+  later recipes of Masonry teach a tenth more since (ticket 0647), so it is learned about as fast as before.
 - Every skill goes by **its own** level: a fighter of 60 with his first club
   learns clubs from rats, and no Fighting. A parent gets its share by its own
   level too, and so does the skill of a tool. The time told to the next level counts
@@ -296,7 +297,7 @@ skill tree names them first under "Not started yet", each with a sentence.
   - **Three grades**, each laid over the last: sand, gravel, stone. A grade is
     five stretches.
   - **A finished stretch** makes its place's work 2% faster for good; the
-    trader's makes all you sell bring 2% more. A whole road gives 30%.
+    trader's makes goods, but not animals, sell for 2% more. A whole road gives 30%.
   - Faster work brings more goods an hour, and the same skill an hour.
   - **Better material goes further**: a load of quality 100 lays twice as far
     as one of quality 1. The bonus is the same.
