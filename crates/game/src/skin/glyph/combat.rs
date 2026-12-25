@@ -302,6 +302,7 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
             };
             end = kit.text(Face::Note, &threat.word, x, y, ink) + S2;
         }
+        end = teaches(kit, foe, open, (end, y), right);
         let line = kit.line_height(Face::Note);
         let left = usize::try_from((r.y + r.h - 2 - y - 19) / line).unwrap_or(0);
         let mut drops = foe.drops.as_str();
@@ -317,11 +318,26 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     } else if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
         let ink = threat_ink(threat.level);
-        kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink);
+        let end = kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink) + S2;
+        teaches(kit, foe, open, (end, r.y + r.h / 2), share - S2);
     } else {
         let y = kit.middle(Face::Body, r);
         kit.text(Face::Body, &name, x, y, ink);
     }
+}
+
+/// What `foe` teaches from `(x, y)` to `right` where that is no longer all of it;
+/// says where it ends.
+// check-text: not a data name, the view's words in the player's language
+fn teaches(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, (x, y): (i32, i32), right: i32) -> i32 {
+    if foe.teaches.well || !open {
+        return x;
+    }
+    // A great beast's word leaves no room: its own side of the page has it.
+    if x + kit.width(Face::Note, &foe.teaches.word) > right {
+        return x;
+    }
+    kit.text(Face::Note, &foe.teaches.word, x, y, Ink::Dim) + S2
 }
 
 // ---- the fighters
@@ -714,6 +730,11 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     let swing = foe.swing.as_ref().map(|s| (s, Tone::Flat(Ink::Iron)));
     let leaves = foe.drops.as_deref();
     bars(kit, view, &wounds, swing, leaves, low);
+    // Under its swing's bar, beside the character's focus.
+    let line = Rect::new(low.x, low.y + 24 + 2 * BAR + S2, low.w, BAR);
+    let teaches = kit.fitted(Face::Note, &foe.teaches.words, line.w);
+    let y = kit.middle(Face::Note, line);
+    kit.text(Face::Note, &teaches, line.x, y, Ink::Tan);
     mark(kit, latest(view, true, RISE_TICKS).filter(|_| here), at);
 }
 

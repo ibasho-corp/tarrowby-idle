@@ -44,7 +44,7 @@ use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
 use crate::work::check::{self, Parts};
-use crate::work::gain::{self, Gains};
+use crate::work::gain::{self, Gains, Lesson};
 use crate::work::plan::{Pace, Plan, Source, Take, attempt, lacking_in, of_stack, per_hour};
 use crate::work::{familiarity, use_up};
 
@@ -497,6 +497,7 @@ pub(crate) fn upkeep(
         let gains = Gains {
             skill: plan.gain,
             pre_tool: plan.pre_tool.0,
+            lesson: Lesson::Work(plan.difficulty),
         };
         gain::award(&content, world, def.skill, None, gains, sink);
         steps = steps.saturating_add(plan.steps);

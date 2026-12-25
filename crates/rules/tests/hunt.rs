@@ -6,7 +6,7 @@
 use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, rest, swing};
 use rules::content::fixtures::with_hunt;
 use rules::hunt;
-use rules::hunt::uniques::{Here, Uniques};
+use rules::hunt::uniques::{BeastEvent, Here, Uniques};
 use rules::ids::{ActionId, PrefixId};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Until};
@@ -411,24 +411,142 @@ fn twelve_hours_with_a_great_beast_end_in_a_fight() {
     assert!(sim.world.stats.kills > 100, "{}", sim.world.stats.kills);
 }
 
+/// What an away report and the page tell of a fight lost to a great beast.
+fn lost(events: &[Event]) -> usize {
+    let lost = |e: &&Event| matches!(e, Event::Beast(BeastEvent::Lost { .. }));
+    events.iter().filter(lost).count()
+}
+
 #[test]
-fn a_great_beast_no_bout_harms_is_given_up() {
+fn a_great_beast_not_beaten_in_its_rounds_has_won() {
     let mut sim = beast_here(12, 3);
     let command = engage(&sim, Some("old_boar"));
     sim.apply(&command).unwrap();
     let (hare, old) = (creature(&sim, "hare"), creature(&sim, "old_boar"));
-    // The first bout is what the others are measured by.
-    for n in 0..rest::BEAST_TRIES {
-        beaten_back(&mut sim);
-        assert_eq!((fight(&sim).beaten, fight(&sim).pick), (n, Some(old)));
+    let visit = sim.world.hunt.uniques.here;
+    let most = sim.content.tuning.hunt.uniques.rounds;
+    for n in 1..most {
+        let events = beaten_back(&mut sim);
+        assert_eq!((lost(&events), fight(&sim).pick), (0, Some(old)));
+        assert_eq!(rules::hunt::rounds(&sim.world, old), n);
+        // Leaving and coming back wins no new ones, nor does loading.
+        if n == 3 {
+            sim.apply(&Command::Fight(FightCmd::Flee)).unwrap();
+            sim.apply(&command).unwrap();
+            assert_eq!(rules::hunt::rounds(&sim.world, old), n);
+        }
     }
     let settled = CombatEvent::Settled {
         from: old,
         to: hare,
     };
     let events = beaten_back(&mut sim);
+    assert_eq!(lost(&events), 1);
     assert_eq!(count(&events, |c| *c == settled), 1);
     assert_eq!((fight(&sim).beaten, fight(&sim).pick), (0, Some(hare)));
+    // It is whole again, and stays its time.
+    assert_eq!(rules::hunt::rounds(&sim.world, old), 0);
+    assert_eq!(
+        rules::hunt::wounds(&sim.content, &sim.world, old),
+        Wounds::ZERO
+    );
+    assert_eq!(sim.world.hunt.uniques.here, visit);
+    assert_eq!(sim.check(&command), Ok(()));
+}
+
+/// Leaving while the beast stands costs the round, however it is left: stepping back
+/// by hand just before the line wins no more rounds than there are.
+#[test]
+fn leaving_a_great_beast_that_stands_costs_the_round() {
+    let mut sim = beast_here(12, 3);
+    let command = engage(&sim, Some("old_boar"));
+    let old = creature(&sim, "old_boar");
+    let most = sim.content.tuning.hunt.uniques.rounds;
+    let work = Command::Start {
+        action: action(&sim, "fell_oak"),
+        target: None,
+        until: Until::Forever,
+    };
+    let ways = [Command::Fight(FightCmd::Flee), Command::Stop, work];
+    let mut events = Vec::new();
+    for n in 1..=most {
+        sim.apply(&command).unwrap();
+        while fight(&sim).foe.is_none() {
+            advance(&mut sim, 1);
+        }
+        // Engaging it again changes nothing.
+        sim.apply(&command).unwrap();
+        assert_eq!(rules::hunt::rounds(&sim.world, old), n - 1);
+        let mut all = All::default();
+        let way = &ways[usize::from(n) % ways.len()];
+        sim.apply_to(way, &mut all).unwrap();
+        events.extend(all.0);
+        assert_eq!(rules::hunt::rounds(&sim.world, old), n % most, "{way:?}");
+        assert_eq!(lost(&events), usize::from(n == most));
+    }
+    // Left in a rest it costs nothing more.
+    sim.apply(&command).unwrap();
+    beaten_back(&mut sim);
+    sim.apply(&Command::Fight(FightCmd::Flee)).unwrap();
+    assert_eq!(rules::hunt::rounds(&sim.world, old), 1);
+}
+
+/// Won or lost, the character goes back to what it did before a great beast: its
+/// work, or its hunt in another place.
+#[test]
+fn after_a_great_beast_the_character_goes_back_to_what_it_did() {
+    let work = |sim: &Sim| Command::Start {
+        action: action(sim, "fell_oak"),
+        target: None,
+        until: Until::Forever,
+    };
+    let rats = |sim: &Sim| {
+        Command::Fight(FightCmd::Engage {
+            area: area(sim, "edge"),
+            creature: None,
+        })
+    };
+    for hunts in [false, true] {
+        for wins in [false, true] {
+            let mut sim = beast_here(12, 3);
+            let before = if hunts { rats(&sim) } else { work(&sim) };
+            sim.apply(&before).unwrap();
+            let command = engage(&sim, Some("old_boar"));
+            sim.apply(&command).unwrap();
+            let old = creature(&sim, "old_boar");
+            // Through every round, and a save.
+            assert_eq!(sim.world.waiting().count(), 1);
+            let mut events = Vec::new();
+            if wins {
+                while fight(&sim).foe.is_none() {
+                    advance(&mut sim, 1);
+                }
+                let mut all = All::default();
+                combat::struck(&mut sim, Ql(u32::MAX / 2), &mut all);
+                assert_eq!(sim.world.hunt.beasts[&old].beaten, 1);
+            } else {
+                for _ in 0..sim.content.tuning.hunt.uniques.rounds {
+                    assert_eq!(fight(&sim).pick, Some(old));
+                    events.extend(beaten_back(&mut sim));
+                }
+                assert_eq!(lost(&events), 1);
+                assert_eq!(
+                    count(&events, |c| matches!(c, CombatEvent::Settled { .. })),
+                    0
+                );
+            }
+            assert_eq!(sim.world.waiting().count(), 0, "{hunts} {wins}");
+            match (&sim.world.activity, hunts) {
+                (Activity::Working(work), false) => {
+                    assert_eq!(work.action, action(&sim, "fell_oak"));
+                }
+                (Activity::Fighting(fight), true) => {
+                    assert_eq!((fight.area, fight.pick), (area(&sim, "edge"), None));
+                }
+                (other, _) => panic!("{hunts} {wins}: {other:?}"),
+            }
+        }
+    }
 }
 
 #[test]
@@ -936,6 +1054,8 @@ fn the_time_to_beat_a_great_beast_is_about_right() {
             &beast_here(level, 0),
             creature(&beast_here(level, 0), "old_boar"),
         );
+        let fresh = beast_here(level, 0);
+        let odds = combat::odds::odds(&fresh, creature(&fresh, "old_boar")).unwrap();
         let (mut took, mut won) = (0, 0);
         for seed in 0..10 {
             let mut sim = beast_here(level, seed);
@@ -948,9 +1068,11 @@ fn the_time_to_beat_a_great_beast_is_about_right() {
             took += sim.world.now.0;
             won += u64::from(sim.world.hunt.beasts[&old].beaten);
         }
+        let off = u64::from(odds).abs_diff(won * 10);
+        assert!(off <= 30, "level {level}: {won} of 10, {odds}% told");
         match told {
+            Some(_) if odds < 50 => {}
             Some(told) => {
-                assert!(won >= 9, "level {level}: {won} of 10");
                 let share = told * 100 * 10 / took;
                 assert!((60..=170).contains(&share), "level {level}: {share}%");
             }

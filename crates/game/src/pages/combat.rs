@@ -97,15 +97,16 @@ pub enum Threat {
 }
 
 impl Threat {
-    /// The threat of a great beast that takes `steps` to beat, if it can be: it
-    /// falls over several bouts, so what one costs says nothing.
-    fn of_beast(steps: Option<u64>) -> Threat {
+    /// The threat of a great beast that is beaten `odds` times in a hundred, in
+    /// `steps`: it falls over several rounds, so what one costs says nothing.
+    fn of_beast(odds: u8, steps: Option<u64>) -> Threat {
         let minutes = steps.map(|steps| steps / Steps::secs(60).0);
-        match minutes {
-            None => Threat::Deadly,
-            Some(..10) => Threat::Easy,
-            Some(..60) => Threat::Fair,
-            Some(_) => Threat::Hard,
+        match (odds, minutes) {
+            (..30, _) | (_, None) => Threat::Deadly,
+            (..75, _) => Threat::Hard,
+            (_, Some(..10)) => Threat::Easy,
+            (_, Some(..60)) => Threat::Fair,
+            (_, Some(_)) => Threat::Hard,
         }
     }
 
@@ -141,6 +142,36 @@ pub struct ThreatView {
     pub word: String,
 }
 
+/// What a creature still teaches the character's Fighting.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct TeachView {
+    /// All there is to learn from it.
+    pub well: bool,
+    /// How much, in a few words (`Teaches little`).
+    pub word: String,
+    /// The same with the level up to which it teaches well.
+    pub words: String,
+}
+
+/// What `creature` still teaches the character of `sim`.
+pub fn teach_view(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> TeachView {
+    let (share, best) = swing::teaches(&sim.content, &sim.world, creature);
+    // check-text: not player text, text keys
+    let (key, long) = match share.0 {
+        9_000.. => ("combat.teaches.well", "combat.teaches.well_to"),
+        4_000.. => ("combat.teaches.less", "combat.teaches.less_up_to"),
+        800.. => ("combat.teaches.little", "combat.teaches.little_up_to"),
+        _ => ("combat.teaches.nothing", "combat.teaches.nothing_up_to"),
+    };
+    let level = [("level", &best.whole() as _)];
+    TeachView {
+        well: share >= Mult(9_000),
+        word: text.get(key),
+        words: text.ctx().text_with(long, &level),
+    }
+}
+
 /// A number of a side of the fight and what it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -169,6 +200,8 @@ pub struct FoeRow {
     pub drops: String,
     /// How it measures up; none with no weapon to measure by.
     pub threat: Option<ThreatView>,
+    /// What it still teaches.
+    pub teaches: TeachView,
     /// The fight is for this creature alone.
     pub active: bool,
     /// It is a great beast, which is here now.
@@ -325,6 +358,8 @@ pub struct FoeView {
     pub swing: Option<BarView>,
     /// How its creature measures up.
     pub threat: Option<ThreatView>,
+    /// What it still teaches.
+    pub teaches: TeachView,
     /// How often it hits the character and how hard, its swing's
     /// length, and what it hits with, is weak to and resists.
     pub facts: Vec<FactView>,
@@ -861,8 +896,8 @@ pub fn threat_view(
     text: &Text<'_>,
 ) -> Option<ThreatView> {
     let level = if hunt::uniques::home(&sim.content, creature).is_some() {
-        combat::weapon(&sim.content, &sim.world)?;
-        Threat::of_beast(combat::pace::to_beat(sim, creature))
+        let odds = combat::odds::odds(sim, creature)?;
+        Threat::of_beast(odds, combat::pace::to_beat(sim, creature))
     } else {
         Threat::of(combat::cost(sim, creature, prefix)?)
     };
@@ -912,7 +947,7 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
 
 /// The words of a kind of damage.
 // check-text: not a data name, text keys
-fn kind_word(kind: DmgKind, text: &Text<'_>) -> String {
+pub fn kind_word(kind: DmgKind, text: &Text<'_>) -> String {
     text.get(match kind {
         DmgKind::Crush => "combat.kind.crush",
         DmgKind::Slash => "combat.kind.slash",
@@ -971,6 +1006,7 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
             share,
             drops: drops_text(sim, creature, text),
             threat: threat_view(sim, creature, None, text),
+            teaches: teach_view(sim, creature, text),
             active: in_area.is_some_and(|f| f.pick == Some(creature)),
             beast,
         }
@@ -1047,6 +1083,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         wounds_text: wounds_text(foe.wounds, health, text, fmt),
         swing: Some(BarView::of(foe.swing, fmt)),
         threat: threat_view(sim, foe.creature, foe.prefix, text),
+        teaches: teach_view(sim, foe.creature, text),
         facts,
         drops: None,
     }

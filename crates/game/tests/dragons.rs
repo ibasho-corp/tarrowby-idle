@@ -3,13 +3,15 @@
 
 use std::sync::Arc;
 
-use rules::combat::{FightCmd, pace};
+use rules::combat::{self, FightCmd, odds, pace};
 use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::creature::DmgKind;
 use rules::event::Discard;
 use rules::gear::{self, GearCmd};
 use rules::hunt::uniques::{self, Here};
-use rules::state::Rarity;
+use rules::ids::AnimalId;
+use rules::ranch::{Animal, RanchCmd};
+use rules::state::{Activity, Rarity};
 use rules::{Command, Content, CreatureId, InstanceId, ItemId, Mult, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 
@@ -171,14 +173,10 @@ fn fighter(
     sim
 }
 
-/// The minutes `sim` takes to beat `beast`, none if it doesn't in 12 hours.
+/// The minutes `sim` takes to beat `beast`, none if it loses or takes 12 hours.
 fn beats(mut sim: Sim, beast: CreatureId) -> Option<u32> {
     let area = uniques::home(&sim.content, beast).unwrap_or_else(|| panic!("no home"));
-    sim.world.hunt.uniques.here = Some(Here {
-        creature: beast,
-        area,
-        leaves_at: sim.world.now.plus(72 * u64::from(HOUR)),
-    });
+    turns_up(&mut sim, beast);
     let engage = FightCmd::Engage {
         area,
         creature: Some(beast),
@@ -196,6 +194,14 @@ fn beats(mut sim: Sim, beast: CreatureId) -> Option<u32> {
             .is_some_and(|b| b.beaten > 0)
         {
             return Some(minute);
+        }
+        let on = match &sim.world.activity {
+            Activity::Fighting(fight) => Some(fight),
+            Activity::Dead { fight, .. } => fight.as_ref(),
+            _ => None,
+        };
+        if on.is_none_or(|fight| fight.pick != Some(beast)) {
+            return None;
         }
     }
     None
@@ -273,6 +279,257 @@ fn the_time_told_counts_the_dressings_held() {
         let said = format!("{id}, {dressings} dressings: {told} min told, {took} taken");
         assert!((60..=165).contains(&share), "{said}: {all:?}");
     }
+}
+
+/// The great beast `beast` is where it turns up, for `sim`'s next three days.
+fn turns_up(sim: &mut Sim, beast: CreatureId) {
+    let area = uniques::home(&sim.content, beast).unwrap_or_else(|| panic!("no home"));
+    sim.world.hunt.uniques.here = Some(Here {
+        creature: beast,
+        area,
+        leaves_at: sim.world.now.plus(72 * u64::from(HOUR)),
+    });
+}
+
+/// How a fighter is armed for [`GRADES`]: plain iron, or the things of its level.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Things {
+    Iron,
+    Own,
+}
+
+/// Poor, ordinary and good gear: what it is, and its quality in percent of the
+/// fighter's level. Each has eaten.
+const GRADES: [(Things, u32); 3] = [(Things::Iron, 40), (Things::Own, 70), (Things::Own, 110)];
+
+/// A fighter of `level` in gear of a grade, with a meal in it.
+fn in_grade(
+    content: &Arc<Content>,
+    seed: u64,
+    level: u32,
+    own: ((&str, &str), [&str; 2]),
+    (things, percent): (Things, u32),
+) -> Sim {
+    let gear = match things {
+        Things::Iron => (("mail", "iron"), ["longsword_iron", "heater_iron"]),
+        Things::Own => own,
+    };
+    let mut sim = fighter(content, seed, level, gear, true);
+    let ql = Ql((level * percent / 100).clamp(10, 90) * Ql::SCALE);
+    for thing in sim.world.bank.instances.values_mut() {
+        (thing.ql, thing.best) = (ql, ql);
+    }
+    // It eats as it goes for a first foe.
+    let area = combat::first_area(content).unwrap_or_else(|| panic!("no place"));
+    let begin = FightCmd::Engage {
+        area,
+        creature: None,
+    };
+    for command in [begin, FightCmd::Flee] {
+        assert!(sim.apply(&Command::Fight(command)).is_ok());
+    }
+    sim
+}
+
+/// Gear decides (ticket 0621). At the level it turns up from, a grown dragon beats a
+/// fighter in poor gear, is an even fight in ordinary gear and falls to good gear;
+/// the other great beasts lean the same way, less. The odds told before the fight
+/// are about what comes of it.
+#[test]
+fn gear_decides_a_fight_with_a_great_beast() {
+    const SEEDS: u64 = 40;
+    let Some(content) = content() else {
+        return;
+    };
+    let all = each(&HUNTS, |&(id, from, armor, hands)| {
+        let beast = creature(&content, id);
+        GRADES.map(|grade| {
+            let ready = |seed| {
+                let mut sim = in_grade(&content, seed, from, (armor, hands), grade);
+                turns_up(&mut sim, beast);
+                sim
+            };
+            let told = odds::odds(&ready(0), beast).unwrap_or_else(|| panic!("no odds"));
+            let wins = (0..SEEDS).filter(|&seed| beats(ready(seed), beast).is_some());
+            let won = u64::try_from(wins.count()).unwrap_or(0) * 100 / SEEDS;
+            (won, u64::from(told))
+        })
+    });
+    for ((id, ..), [poor, ordinary, good]) in HUNTS.iter().zip(&all) {
+        let said = format!("{id}: {poor:?} {ordinary:?} {good:?}, won and told");
+        if id.ends_with("dragon") {
+            assert!(poor.0 <= 5, "{said}");
+            assert!((25..=75).contains(&ordinary.0), "{said}");
+        } else {
+            assert!(ordinary.0 >= 90, "{said}");
+        }
+        assert!(good.0 >= 95, "{said}");
+        for (won, told) in [poor, ordinary, good] {
+            assert!(won.abs_diff(*told) <= 25, "{said}");
+        }
+    }
+    // Some of the others are lost in poor gear, and all are harder.
+    let milder = HUNTS
+        .iter()
+        .zip(&all)
+        .filter(|((id, ..), _)| !id.ends_with("dragon"));
+    let poor: Vec<u64> = milder.map(|(_, grades)| grades[0].0).collect();
+    let mean = poor.iter().sum::<u64>() / poor.len() as u64;
+    assert!((20..=70).contains(&mean), "{poor:?}");
+}
+
+/// A tamed beast beside the character is in the chance told and in what comes of it:
+/// each kind of beast there is, against the grown dragons in ordinary gear.
+#[test]
+fn the_odds_count_the_beast_beside_the_character() {
+    const SEEDS: u64 = 20;
+    let Some(content) = content() else {
+        return;
+    };
+    let kinds = content.species.iter();
+    let kinds: Vec<_> = kinds.filter(|(_, def)| def.beast.is_some()).collect();
+    assert!(kinds.len() > 3);
+    let dragons = HUNTS.iter().filter(|(id, ..)| id.ends_with("dragon"));
+    let cases: Vec<_> = dragons
+        .flat_map(|hunt| kinds.iter().map(move |&(species, _)| (hunt, species)))
+        .collect();
+    let all = each(&cases, |&(&(id, from, armor, hands), species)| {
+        let dragon = creature(&content, id);
+        let ready = |seed, beside: bool| {
+            let mut sim = in_grade(&content, seed, from, (armor, hands), GRADES[1]);
+            turns_up(&mut sim, dragon);
+            if beside {
+                let beast = AnimalId(0);
+                sim.world
+                    .ranch
+                    .animals
+                    .insert(beast, Animal::beast(species, 50));
+                let along = Command::Ranch(RanchCmd::Beside {
+                    animal: Some(beast),
+                });
+                assert_eq!(sim.apply_to(&along, &mut Discard), Ok(()));
+            }
+            sim
+        };
+        let [alone, both] = [false, true].map(|beside| odds::odds(&ready(0, beside), dragon));
+        let wins = (0..SEEDS).filter(|&seed| beats(ready(seed, true), dragon).is_some());
+        let won = u64::try_from(wins.count()).unwrap_or(0) * 100 / SEEDS;
+        (id, alone.unwrap_or(0), both.unwrap_or(0), won)
+    });
+    for (id, alone, both, won) in &all {
+        assert!(both > alone, "{id}: {all:?}");
+        assert!(won.abs_diff(u64::from(*both)) <= 25, "{id}: {all:?}");
+    }
+}
+
+/// What would help is told, the most first, and does help; there is nothing to tell
+/// once a fight is as good as won.
+#[test]
+fn what_would_help_is_told_and_helps() {
+    let Some(content) = content() else {
+        return;
+    };
+    let mut named = std::collections::BTreeSet::new();
+    for (id, from, armor, hands) in HUNTS {
+        let beast = creature(&content, id);
+        let at = |level, grade, fed: bool| {
+            let mut sim = in_grade(&content, 1, level, (armor, hands), grade);
+            if !fed {
+                sim.world.body.meal = None;
+            }
+            turns_up(&mut sim, beast);
+            sim
+        };
+        let bare = at(from, GRADES[0], false);
+        let fed = at(from, GRADES[0], true);
+        let helps = odds::helps(&bare, beast);
+        assert!(helps.contains(&odds::Help::Meal), "{id}: {helps:?}");
+        assert!(odds::odds(&fed, beast) >= odds::odds(&bare, beast), "{id}");
+        assert!(!odds::helps(&fed, beast).contains(&odds::Help::Meal));
+        named.extend(helps);
+        // Far past it there is nothing left to say.
+        let past = at((from + 20).min(99), GRADES[2], true);
+        assert_eq!(odds::helps(&past, beast), [], "{id}");
+        assert!(odds::odds(&past, beast) >= Some(odds::SURE), "{id}");
+    }
+    assert_eq!(named.len(), odds::Help::ALL.len(), "{named:?}");
+    // Next to a sword far below the fighter nothing helps more than a better one,
+    // and who holds a weapon in both hands hears nothing of shields.
+    let (id, from, armor, hands) = HUNTS[5];
+    let beast = creature(&content, id);
+    let mut sim = in_grade(&content, 1, from, (armor, hands), GRADES[1]);
+    let sword = item(&content, hands[0]);
+    for thing in sim.world.bank.instances.values_mut() {
+        if thing.item == sword {
+            (thing.ql, thing.best) = (Ql(Ql::SCALE), Ql(Ql::SCALE));
+        }
+    }
+    let helps = odds::helps(&sim, beast);
+    assert_eq!(helps.first(), Some(&odds::Help::Weapon), "{helps:?}");
+    let mut two = content.items.iter().filter(|(_, def)| {
+        let weapon = def.equip.as_ref().and_then(|e| e.weapon.as_ref());
+        weapon.is_some_and(|w| w.two_handed)
+    });
+    let maul = two.next().unwrap_or_else(|| panic!("none for two hands")).0;
+    let id = InstanceId(sim.world.next_instance);
+    sim.world.grant(&content, maul, 1, Ql(10 * Ql::SCALE));
+    let worn = sim.apply(&Command::Gear(GearCmd::Wear(id)));
+    assert!(worn.is_ok(), "{worn:?}");
+    let helps = odds::helps(&sim, beast);
+    assert!(!helps.contains(&odds::Help::Shield), "{helps:?}");
+    assert_ne!(helps, []);
+}
+
+/// Better gear is worth having against everything there is to fight: each step up,
+/// of the weapon, of the armor or of the shield alone, makes every creature of the
+/// game cost a fighter of its level less, and all of them together much less.
+#[test]
+fn better_gear_helps_against_every_foe() {
+    let Some(content) = content() else {
+        return;
+    };
+    let of_level = |level: u32| {
+        let mut hunts = HUNTS.iter().filter(|(_, from, ..)| *from <= level.max(26));
+        let last = hunts.next_back().unwrap_or_else(|| panic!("no gear"));
+        (last.2, last.3)
+    };
+    let mut seen = 0;
+    for (creature, def) in content.creatures.iter() {
+        for past in [0, 10] {
+            let level = (def.match_for.0 / Pts::SCALE + past).clamp(5, 95);
+            let at = |grade| in_grade(&content, 1, level, of_level(level), grade);
+            let cost = |sim: &Sim| {
+                let cost = combat::cost(sim, creature, None);
+                cost.unwrap_or_else(|| panic!("no weapon"))
+            };
+            let [poor, ordinary, good] = GRADES.map(|grade| cost(&at(grade)));
+            let said = format!("{} at {level}: {poor} {ordinary} {good}", def.id);
+            // What costs nothing to begin with can't cost less.
+            assert!(good <= ordinary && ordinary <= poor, "{said}");
+            // Below that the first things are the best there are.
+            if poor >= 10 && level >= HUNTS[0].1 {
+                assert!(good * 100 <= poor * 80, "{said}");
+                seen += 1;
+            }
+            // Each alone, from ordinary things on.
+            for main in [true, false] {
+                let mut sim = at(GRADES[1]);
+                let sword = item(&content, of_level(level).1[0]);
+                for thing in sim.world.bank.instances.values_mut() {
+                    if (thing.item == sword) == main {
+                        let better = Ql(thing.ql.0 + 20 * Ql::SCALE).min(Ql::MAX);
+                        (thing.ql, thing.best) = (better, better);
+                    }
+                }
+                let alone = cost(&sim);
+                assert!(alone <= ordinary, "{said}, {main}: {alone}");
+                if ordinary >= 20 {
+                    assert!(alone < ordinary, "{said}, {main}: {alone}");
+                }
+            }
+        }
+    }
+    assert!(seen > usize::from(content.creatures.len()), "{seen}");
 }
 
 /// The kills of an hour in the Sunderings at 90, over many hours.

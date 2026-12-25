@@ -62,6 +62,11 @@ fn length<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     dec::<D, Steps>(d).map(|s| s.clamp_u32().max(1))
 }
 
+/// All of it, whatever the level.
+fn whole() -> Curve<Pts, Mult> {
+    Curve::flat(i64::from(Mult::SCALE))
+}
+
 /// The action engine's curves and constants (chance, gain, speed, quality,
 /// improving, prices, the offline cap). Content writes every field.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -73,6 +78,13 @@ pub struct CoreTuning {
     pub chance_factor: Curve<Chance, Mult>,
     /// Gain as the skill nears 100.
     pub headroom: Curve<Pts, Mult>,
+    /// The share of its lesson a foe still gives by how far the skill is above
+    /// the level the foe is a match for (all of it if not written).
+    #[serde(default = "whole")]
+    pub outgrown_foe: Curve<Pts, Mult>,
+    /// The same for work, by how far the skill is above its difficulty.
+    #[serde(default = "whole")]
+    pub outgrown_work: Curve<Pts, Mult>,
     /// Attempt time by effective skill.
     pub speed: Curve<Pts, Mult>,
     /// Effective-skill bonus by tool quality.
@@ -149,10 +161,12 @@ impl CoreTuning {
     /// The curves that must never turn back (each rises or falls the whole
     /// way), by name.
     #[must_use]
-    pub fn monotonic(&self) -> [(&'static str, bool); 13] {
+    pub fn monotonic(&self) -> [(&'static str, bool); 15] {
         [
             ("success", self.success.is_monotonic()),
             ("headroom", self.headroom.is_monotonic()),
+            ("outgrown_foe", self.outgrown_foe.is_monotonic()),
+            ("outgrown_work", self.outgrown_work.is_monotonic()),
             ("speed", self.speed.is_monotonic()),
             ("tool_bonus", self.tool_bonus.is_monotonic()),
             ("ql_from_skill", self.ql_from_skill.is_monotonic()),

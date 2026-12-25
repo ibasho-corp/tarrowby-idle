@@ -41,10 +41,11 @@ something is worth looking up for.
 | ---- | ----- | ------ |
 | Work | every page where something is made or gathered | Snowland Town · Pleasant Creek · The Old Tower Inn · Market Day |
 | Home | the title, bank, shop, tools and arms, character, log, settings | King's Feast · Minstrel Dance · Rejoicing |
-| Fight | the combat page | Determined Pursuit · Epic Departure · Battle · Battle Theme A |
+| Fight | the combat page with its great beasts and camps | Determined Pursuit · Epic Departure · Battle · Battle Theme A |
 
-A fight's music starts once you have been on its page a second and a half. For
-any other page the music follows after twenty seconds, so a visit to the bank or
+A fight's music starts once you have been on its page a second and a half, and
+begins to fade half a second after you leave it (Nick, 2026-12-24: a battle song went
+on in the smithy; ticket 0622). Between the other pages the music follows after twenty seconds, so a visit to the bank or
 the shop leaves the tune playing. One tune fades into the other over two
 seconds. A tune goes round for three and a half minutes or a little more, three
 times at most for one under a minute, then fades out. After a minute of silence
@@ -65,6 +66,16 @@ the next of its mood begins.
 | A great beast turns up · an elixir is drunk | a long low call and a bell · three gulps |
 | Coins move · spoils of a fight | two coins on the counter · leather and a note |
 | In a fight | your blow, a telling blow, your miss, the foe's blow, the foe's miss, the foe's fall, yours. When both strike in the same moment, the foe's is heard a fifth of a second after yours |
+
+## Each place keeps its own sounds
+
+The page shown decides, not what goes on (ticket 0622). A fight that goes on while you
+look at the smithy is not heard there: no music, no blow. Work is heard on every page
+but a fight's, so the workshop goes on under a visit to the bank, a tree felled in
+the grove included. **News is heard
+everywhere**: work that stopped, a level, a rare find, a fall, a great beast. A new
+page says which of the three moods it has, and a new event where it is heard, or the
+game doesn't build.
 
 ## Volumes
 

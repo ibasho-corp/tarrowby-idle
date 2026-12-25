@@ -167,3 +167,95 @@ fn a_dragon_beaten_in_a_minute_away_has_the_report() {
     let found = found.unwrap_or_else(|| panic!("{away:?}"));
     assert_eq!(found.rows[0].name, "Cinder Dragon");
 }
+
+/// Before a fight with a great beast the page tells the chance to win, the rounds
+/// and what would help (ticket 0621); a loss is told once, live and away.
+#[test]
+fn the_page_tells_the_chance_to_win_and_what_would_help() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let data: game::Data = game::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut sim = Sim::new(data.own, 5);
+    let Some((beast, _)) = sim.content.creatures.find("cinder_dragon") else {
+        return;
+    };
+    run(&mut sim, &Command::Cheat(CheatCmd::Beast(beast)));
+    let content = sim.content.clone();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let ui = game::shell::state::UiState::default();
+    let here = |sim: &Sim| {
+        let view = hunt::build(sim, &ui, &text, &fmt);
+        view.here.unwrap_or_else(|| panic!("none is here"))
+    };
+    let value = |sim: &Sim, label: &str| {
+        let facts = here(sim).facts;
+        let fact = facts.into_iter().find(|f| f.label == label);
+        fact.unwrap_or_else(|| panic!("no {label}")).value
+    };
+    // In what a new character has: hopeless, with three things that would help.
+    sim.world.skills.fill(Pts::points(58));
+    assert_eq!(value(&sim, "Chance to win"), "almost none");
+    assert_eq!(value(&sim, "Rounds left"), "10 of 10");
+    // How long it would take is no fact then.
+    let told = here(&sim).facts;
+    assert!(told.iter().all(|f| f.label != "Time to beat"), "{told:?}");
+    let helps = here(&sim).helps;
+    assert_eq!(helps.matches(", ").count(), 2, "{helps}");
+    assert!(helps.starts_with("Would help: "), "{helps}");
+    // Rounds lost to it count.
+    let known = sim.world.hunt.beasts.entry(beast).or_default();
+    (known.rounds, known.left_at) = (4, sim.world.now);
+    assert_eq!(value(&sim, "Rounds left"), "6 of 10");
+    // With nothing more to gain it says so by saying nothing.
+    sim.world.skills.fill(Pts::points(100));
+    for thing in sim.world.bank.instances.values_mut() {
+        thing.ql = rules::Ql::MAX;
+    }
+    assert_ne!(value(&sim, "Chance to win"), "almost none");
+    // The words of every chance.
+    for (odds, words) in [
+        (0, "almost none"),
+        (5, "about 5%"),
+        (52, "about 50%"),
+        (100, "over 95%"),
+    ] {
+        assert_eq!(hunt::odds_text(odds, &text), words);
+    }
+    let mut report = rules::away::AwayReport::default();
+    report.hunt.beasts.lost = vec![beast, beast];
+    let lines = hunt::told(&report, &sim, &text);
+    assert_eq!(lines, ["Cinder Dragon beat you."]);
+}
+
+/// The list of a place and the foe itself say how much there is still to learn from
+/// it, by the rules' own numbers (ticket 0620).
+#[test]
+fn every_creature_says_how_much_it_still_teaches() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let data: game::Data = game::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut sim = Sim::new(data.own, 5);
+    let content = sim.content.clone();
+    let text = Text::over(&ctx, &content.text);
+    for (creature, def) in content.creatures.iter() {
+        let mut last = None;
+        let mut said = Vec::new();
+        for level in 1..=99 {
+            sim.world.skills.fill(Pts::points(level));
+            let view = game::pages::combat::teach_view(&sim, creature, &text);
+            assert!(!view.word.contains('.') && !view.words.contains('{'));
+            if last.as_ref() != Some(&view.word) {
+                said.push(view.word.clone());
+                last = Some(view.word);
+            }
+        }
+        let all = [
+            "Teaches well",
+            "Teaches less",
+            "Teaches little",
+            "Barely teaches",
+        ];
+        assert_eq!(said, all[..said.len()], "{}", def.id);
+        if def.match_for < Pts::points(60) {
+            assert_eq!(said.len(), all.len(), "{}", def.id);
+        }
+    }
+}

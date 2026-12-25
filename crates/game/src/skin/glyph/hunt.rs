@@ -11,7 +11,7 @@ use super::cards::tab_row;
 use super::combat::{FACT, PORTRAIT, portrait, threat_ink};
 use crate::pages::hunt::{BeastView, BeastsView, HereView, PlaceView};
 use crate::shell::layout::Region;
-use crate::skin::space::{BUTTON, GAP, METER, PAD, S1, S2, S3, TAB};
+use crate::skin::space::{BUTTON, GAP, METER, PAD, S1, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
 
 /// A place's picture on the path.
@@ -158,11 +158,17 @@ fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
     y += METER + 2;
     kit.text(Face::Note, &beast.health, x, y, Ink::Tan);
     y += FACT;
-    for line in &beast.facts {
-        let at = Rect::new(x, y, right - x, FACT);
-        kit.fact(&line.label, &line.value, at, Ink::Parchment);
+    // In two columns, the first two facts side by side.
+    let w = (right - x - S4) / 2;
+    for pair in beast.facts.chunks(2) {
+        for (n, line) in pair.iter().enumerate() {
+            let at = Rect::new(x + nth(n) * (w + S4), y, w, FACT);
+            kit.fact(&line.label, &line.value, at, Ink::Parchment);
+        }
         y += FACT;
     }
+    let helps = kit.fitted(Face::Note, &beast.helps, right - x);
+    kit.text(Face::Note, &helps, x, y, Ink::Copper);
 }
 
 /// A great beast that isn't here, over `r`: its face, dark until it may turn up,

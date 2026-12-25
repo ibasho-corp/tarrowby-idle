@@ -1161,10 +1161,6 @@ impl SavePart for World {
                 None => load.orphan(format!("learned:{name}"), &true),
             }
         }
-        // Now that what the player knows is there.
-        if work::is_errand(&world, &world.activity) {
-            world.wait(waiting);
-        }
         world.rarity = rarity::RarityClock::from_dto(dto.rarity, load);
         world.finds = rarity::finds_from(dto.finds, load);
         world.settings = PlaySettings::from_dto(dto.settings, load);
@@ -1193,6 +1189,10 @@ impl SavePart for World {
         world.tales = tales::Tales::from_dto(dto.tales, load);
         world.medicine = medicine::Medicine::from_dto(dto.medicine, load);
         world.hunt = hunt::Hunt::from_dto(dto.hunt, load);
+        // Now that what the player knows is there, and the great beast that is.
+        if work::is_errand(&world, &world.activity) {
+            world.wait(waiting);
+        }
         world.grove = grove::Grove::from_dto(dto.grove, load);
         world.veins = veins::Veins::from_dto(dto.veins, load);
         world.ghosts = ghosts::Ghosts::from_dto(dto.ghosts, load);
@@ -2077,7 +2077,6 @@ mod tests {
             between: timer,
             resting: true,
             beaten: 2,
-            bout: Some(crate::units::Wounds(54_321)),
             ..Fight::new(AreaId(0), None)
         };
         let all = [

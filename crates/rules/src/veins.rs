@@ -293,26 +293,31 @@ pub(crate) fn turned(
 }
 
 /// What a find at the rock teaches: as much as one search for that ore, at even
-/// odds.
+/// odds, or at better ones when the skill is far above it.
 fn taught(sim: &mut Sim, mine: ActionId, sink: &mut dyn Sink) {
-    use crate::work::gain;
+    use crate::work::{check, gain};
     let content = std::sync::Arc::clone(&sim.content);
     let Some(search) = search_for(&content, mine) else {
         return;
     };
     let def = content.actions.get(search);
+    let skill = sim.world.skill(def.skill);
     let basis = gain::Basis {
         base_gain: def.base_gain,
         steps: def.time,
-        skill: sim.world.skill(def.skill),
+        skill,
         fail_gain: content.skills.get(def.skill).fail_gain,
+        lesson: gain::Lesson::Work(def.difficulty),
     };
     let fed = crate::body::gain_mults(&content, &sim.world);
-    let even = Chance(Chance::ONE.0 / 2);
-    let gain = gain::per_attempt(&content.tuning.core, &basis, even, true, &fed);
+    let core = &content.tuning.core;
+    let margin = check::margin(skill, def.difficulty);
+    let odds = check::chance(core, margin, false).max(Chance(Chance::ONE.0 / 2));
+    let gain = gain::per_attempt(core, &basis, odds, true, &fed);
     let gains = gain::Gains {
         skill: gain,
         pre_tool: gain,
+        lesson: basis.lesson,
     };
     gain::award(&content, &mut sim.world, def.skill, None, gains, sink);
 }

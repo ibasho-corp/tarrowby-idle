@@ -19,6 +19,10 @@
 //! of its health a minute; left for over [`FORGETS`] it is whole again. Beaten, it
 //! pays its prize, and the first win gives what its creature's `mods` say for
 //! good.
+//!
+//! It is beaten within [`UniquesTuning::rounds`] or not at all: a character beaten
+//! back so often has lost ([`round_lost`]). The beast is whole again then and stays
+//! its time, and the character goes back to what it did before.
 
 use std::collections::BTreeMap;
 
@@ -55,6 +59,10 @@ pub struct Beast {
     /// The number of its last visit ([`Uniques::shown`]); 0 for none.
     #[serde(default, skip_serializing_if = "is_default")]
     pub last: u32,
+    /// How often it has beaten the character back since it was whole
+    /// ([`rounds`]).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rounds: u8,
 }
 
 /// The great beast that is about, and when the next one comes.
@@ -96,6 +104,13 @@ pub enum BeastEvent {
         /// Where it was.
         area: AreaId,
     },
+    /// It beat the character back once too often.
+    Lost {
+        /// The beast.
+        beast: CreatureId,
+        /// Where.
+        area: AreaId,
+    },
 }
 
 /// The numbers of great beasts that turn up: each has a default.
@@ -111,6 +126,8 @@ pub struct UniquesTuning {
     pub stays: Dec<Steps>,
     /// How long it stays at least after a wound.
     pub stays_hurt: Dec<Steps>,
+    /// How often it beats the character back before the fight is lost.
+    pub rounds: u8,
 }
 
 impl Default for UniquesTuning {
@@ -121,6 +138,7 @@ impl Default for UniquesTuning {
             wait: (hours(24), hours(60)),
             stays: hours(72),
             stays_hurt: hours(12),
+            rounds: 10,
         }
     }
 }
@@ -313,12 +331,46 @@ pub fn wounds(content: &Content, world: &World, creature: CreatureId) -> Wounds 
         .less(Wounds(u32::try_from(healed).unwrap_or(u32::MAX)))
 }
 
+/// How many rounds `creature`, a great beast, has won since it was whole.
+#[must_use]
+pub fn rounds(world: &World, creature: CreatureId) -> u8 {
+    let known = world.hunt.beasts.get(&creature);
+    let fresh = |b: &&Beast| world.now.0.saturating_sub(b.left_at.0) <= FORGETS.0;
+    known.filter(fresh).map_or(0, |b| b.rounds)
+}
+
+/// The great beast `beast` of `area` has just won a round: it beat the character
+/// back, or was left standing. Says whether that was once too often: it is whole
+/// again then.
+pub(crate) fn round_lost(
+    content: &Content,
+    world: &mut World,
+    (area, beast): (AreaId, CreatureId),
+    sink: &mut dyn Sink,
+) -> bool {
+    let most = content.tuning.hunt.uniques.rounds.max(1);
+    // One left before it struck has no fresh wounds to go by: it is kept as it is.
+    let had = (rounds(world, beast), wounds(content, world, beast));
+    let now = world.now;
+    let known = world.hunt.beasts.entry(beast).or_default();
+    (known.rounds, known.wounds) = (had.0.saturating_add(1), had.1);
+    known.left_at = now;
+    if known.rounds < most {
+        return false;
+    }
+    (known.rounds, known.wounds) = (0, Wounds::ZERO);
+    sink.push(Event::Beast(BeastEvent::Lost { beast, area }));
+    true
+}
+
 /// Notes the wounds of `creature`, a great beast that struck just now: what it
 /// has if it is left. What the character did since doesn't count then, so that
 /// no quick blow and flight wears it down.
 pub(crate) fn hurt(world: &mut World, creature: CreatureId, wounds: Wounds) {
     let now = world.now;
+    let rounds = rounds(world, creature);
     let beast = world.hunt.beasts.entry(creature).or_default();
+    beast.rounds = rounds;
     beast.wounds = wounds;
     beast.left_at = now;
 }
@@ -336,7 +388,7 @@ pub(crate) fn killed(
     }
     let known = world.hunt.beasts.entry(creature).or_default();
     known.beaten = known.beaten.saturating_add(1);
-    known.wounds = Wounds::ZERO;
+    (known.rounds, known.wounds) = (0, Wounds::ZERO);
     world.hunt.uniques.here = None;
     world.hunt.uniques.next_at = Steps(0);
     let coins = content.creatures.get(creature).prize;
@@ -372,6 +424,9 @@ pub struct BeastDto {
     /// The number of its last visit.
     #[serde(skip_serializing_if = "is_default")]
     pub last: u32,
+    /// The rounds it has won since it was whole.
+    #[serde(skip_serializing_if = "is_default")]
+    pub rounds: u8,
 }
 
 /// Puts a great beast an earlier load didn't know back.
@@ -394,6 +449,7 @@ pub(crate) fn beasts_dto(
             wounds: b.wounds.0,
             left_at: b.left_at.0,
             last: b.last,
+            rounds: b.rounds,
         };
         (content.creatures.names.name(*c).to_owned(), row)
     });
@@ -416,6 +472,7 @@ pub(crate) fn beasts_from(
             wounds: Wounds(b.wounds),
             left_at: Steps(b.left_at),
             last: b.last,
+            rounds: b.rounds,
         };
         beasts.insert(creature, beast);
     }
@@ -429,6 +486,8 @@ pub struct Told {
     pub came: Vec<CreatureId>,
     /// Those that moved on, as they left.
     pub left: Vec<CreatureId>,
+    /// Those that beat the character.
+    pub lost: Vec<CreatureId>,
 }
 
 impl Told {
@@ -437,6 +496,7 @@ impl Told {
         match event {
             BeastEvent::Came { beast, .. } => self.came.push(*beast),
             BeastEvent::Left { beast, .. } => self.left.push(*beast),
+            BeastEvent::Lost { beast, .. } => self.lost.push(*beast),
         }
     }
 
@@ -444,6 +504,7 @@ impl Told {
     pub fn join(&mut self, next: &Told) {
         self.came.extend(&next.came);
         self.left.extend(&next.left);
+        self.lost.extend(&next.lost);
     }
 }
 
@@ -456,6 +517,9 @@ pub struct ToldDto {
     /// Those that moved on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
+    /// Those that beat the character.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<String>,
 }
 
 impl SavePart for Told {
@@ -466,6 +530,7 @@ impl SavePart for Told {
         ToldDto {
             came: self.came.iter().map(name).collect(),
             left: self.left.iter().map(name).collect(),
+            lost: self.lost.iter().map(name).collect(),
         }
     }
 
@@ -475,6 +540,7 @@ impl SavePart for Told {
         Told {
             came: all(&dto.came),
             left: all(&dto.left),
+            lost: all(&dto.lost),
         }
     }
 }

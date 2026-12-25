@@ -206,10 +206,18 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     let facts: Vec<_> = here.facts.iter().map(|f| f.label.as_str()).collect();
     assert_eq!(
         facts,
-        ["Type", "Stays", "Time to beat", "First win, for good"]
+        [
+            "Chance to win",
+            "Rounds left",
+            "Time to beat",
+            "Stays",
+            "Type",
+            "First win, for good"
+        ]
     );
-    assert_eq!(here.facts[1].value, "about 3 days");
-    assert_eq!(here.facts[3].value, "2.0% more damage");
+    assert_eq!(here.facts[1].value, "10 of 10");
+    assert_eq!(here.facts[3].value, "about 3 days");
+    assert_eq!(here.facts[5].value, "2.0% more damage");
     assert_eq!(here.health, "Health left: 650 of 650");
     let [Intent::Run(command)] = &click(&view)[..] else {
         panic!("no command");
@@ -219,7 +227,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     let view = build(&sim);
     let here = view.here.as_ref().expect("it is here");
     assert!(!here.fight.enabled, "it is fought already");
-    assert_eq!(here.facts[1].value, "while you fight it");
+    assert_eq!(here.facts[3].value, "while you fight it");
     assert_eq!(click(&view), []);
     // The other content has none.
     let bare = fresh();

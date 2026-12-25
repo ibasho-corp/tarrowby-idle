@@ -49,7 +49,7 @@ use crate::sim::Sim;
 use crate::state::{Bank, Instance, Lot, Pick, Rarity, StackKey, World};
 use crate::time::Hooks;
 use crate::units::{Band, Mult, Pts, Ql, mul_div};
-use crate::work::gain::{self, Gains};
+use crate::work::gain::{self, Gains, Lesson};
 use crate::work::plan::{Pace, attempt, lacking_in};
 use crate::work::quality;
 
@@ -710,6 +710,7 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
     let gains = Gains {
         skill: share(plan.gain),
         pre_tool: share(plan.pre_tool.0),
+        lesson: Lesson::Work(plan.difficulty),
     };
     let world = &mut sim.world;
     gain::award(&content, world, def.skill, None, gains, sink);

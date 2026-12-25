@@ -24,6 +24,7 @@
 //! [`fire`]). Focus is [`focus`]'s, and what a foe's role does [`roles`]'s.
 
 pub mod focus;
+pub mod odds;
 pub mod pace;
 pub mod rest;
 pub mod roles;
@@ -158,9 +159,6 @@ pub struct Fight {
     /// How often it was beaten back since its last kill (`rest::beaten`).
     #[serde(default, skip_serializing_if = "none")]
     pub beaten: u8,
-    /// The most wounds a bout has left the great beast fought.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bout: Option<Wounds>,
     /// The foes are a camp's defenders (`hunt::camps`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
@@ -187,7 +185,6 @@ impl Fight {
             between: Countdown::new(1),
             resting: false,
             beaten: 0,
-            bout: None,
             volley: None,
             camp: false,
             focus: None,
@@ -626,7 +623,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             hunt::camps::left(&mut sim.world);
             match &mut sim.world.activity {
                 Activity::Fighting(_) => {
-                    leave(&sim.content, &mut sim.world);
+                    leave(&sim.content, &mut sim.world, sink);
                     sim.world.activity = Activity::Idle;
                     rarity::take_lucky(&mut sim.world);
                 }
@@ -749,7 +746,8 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
 /// starts: with a rest for a character at the flee line, else its first foe at
 /// once, or after what is left of the wait for a foe ([`World::next_foe`]):
 /// leaving a fight never brings one sooner. In a camp any choice is one to
-/// leave it (`hunt::camps::left`).
+/// leave it (`hunt::camps::left`). Won or lost, a fight with a great beast goes
+/// back to what it took the place of.
 fn engage(
     sim: &mut Sim,
     area: AreaId,
@@ -757,6 +755,13 @@ fn engage(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     engageable(sim, area, creature)?;
+    // A great beast is an errand: the character goes back to what it did.
+    let beast = creature.is_some_and(|c| hunt::is_beast(&sim.content, area, c));
+    let waiting = if beast {
+        work::back_now(sim, |a| matches!(a, Activity::Fighting(_)))
+    } else {
+        Vec::new()
+    };
     if let Activity::Fighting(fight) = &mut sim.world.activity
         && fight.area == area
         && !fight.camp
@@ -764,12 +769,13 @@ fn engage(
     {
         if fight.pick != creature {
             fight.pick = creature;
-            (fight.beaten, fight.bout) = (0, None);
+            fight.beaten = 0;
+            sim.world.wait(waiting);
         }
         return Ok(());
     }
     hunt::camps::left(&mut sim.world);
-    begin(sim, Fight::new(area, creature), Vec::new(), sink)
+    begin(sim, Fight::new(area, creature), waiting, sink)
 }
 
 /// The character leaves what it does for `fight`, `waiting` for it to be over
@@ -781,7 +787,7 @@ pub(crate) fn begin(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
-    leave(&content, &mut sim.world);
+    leave(&content, &mut sim.world, sink);
     let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
     if sim.world.body.wounds >= content.tuning.combat.flee_at {
         rest::begin(sim, &mut fight, sink);
@@ -802,13 +808,19 @@ pub(crate) fn begin(
 
 /// The character leaves the fight it is in, if it is in one, for whatever is
 /// next: with a foe standing, the next one comes no sooner than if it had
-/// died.
-pub(crate) fn leave(content: &Content, world: &mut World) {
-    if let Activity::Fighting(fight) = &world.activity
-        && let Some(foe) = &fight.foe
-    {
-        let wait = content.creatures.get(foe.creature).respawn;
-        world.next_foe = world.next_foe.max(world.now.plus(wait.into()));
+/// died, and a great beast has won the round.
+pub(crate) fn leave(content: &Content, world: &mut World, sink: &mut dyn Sink) {
+    let Activity::Fighting(fight) = &world.activity else {
+        return;
+    };
+    let Some(creature) = fight.foe.as_ref().map(|foe| foe.creature) else {
+        return;
+    };
+    let wait = content.creatures.get(creature).respawn;
+    let (area, beast) = (fight.area, fight.is_beast(content, creature));
+    world.next_foe = world.next_foe.max(world.now.plus(wait.into()));
+    if beast {
+        hunt::round_lost(content, world, (area, creature), sink);
     }
 }
 
@@ -882,7 +894,7 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         After::Stop(why) => {
             let content = Arc::clone(&sim.content);
             sim.world.activity = Activity::Fighting(fight);
-            leave(&content, &mut sim.world);
+            leave(&content, &mut sim.world, sink);
             sink.push(Event::Stopped {
                 why: StopReason::Rule(Cow::Borrowed(why)),
             });
@@ -900,9 +912,11 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
 }
 
 /// `fight` goes on; one for a camp the player sent the character to is over with
-/// the camp, and what waited for it goes on.
+/// the camp, one with a great beast with the beast, and what waited for it goes on.
 fn go_on(sim: &mut Sim, fight: Box<Fight>, sink: &mut dyn Sink) {
-    let over = !fight.camp && sim.world.waiting().next().is_some();
+    let beast = fight.pick;
+    let beast = beast.is_some_and(|c| fight.is_beast(&sim.content, c));
+    let over = !fight.camp && !beast && sim.world.waiting().next().is_some();
     sim.world.activity = Activity::Fighting(fight);
     if over {
         work::fight_over(sim, sink);
@@ -1062,7 +1076,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
         records::did(world, &prefix.id);
     }
     hunt::killed(&content, world, (fight, foe.creature), sink);
-    (fight.beaten, fight.bout) = (0, None);
+    fight.beaten = 0;
     if beast {
         // It is gone now: any of the area's from here on.
         fight.pick = None;
@@ -1172,9 +1186,6 @@ pub struct FightDto {
     /// How often it was beaten back since its last kill.
     #[serde(default, skip_serializing_if = "none")]
     pub beaten: u8,
-    /// The most wounds a bout has left the great beast, in ten-thousandths.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bout: Option<u32>,
     /// The foe on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volley: Option<volley::VolleyDto>,
@@ -1206,7 +1217,6 @@ impl Fight {
             between: TimerDto::of(f.between),
             resting: f.resting,
             beaten: f.beaten,
-            bout: f.bout.map(|b| b.0),
             volley: f.volley.as_ref().map(volley::VolleyDto::of),
             camp: f.camp,
             focus: f.focus.map(TimerDto::of),
@@ -1253,7 +1263,6 @@ impl Fight {
             between: dto.between.countdown(),
             resting: dto.resting,
             beaten: dto.beaten,
-            bout: dto.bout.map(Wounds),
             camp: dto.camp,
             focus: dto.focus.map(TimerDto::countdown),
         })

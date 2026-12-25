@@ -29,7 +29,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, Rarity, StackKey, Until, World};
 use crate::units::{Chance, Pts, Ql, mul_div};
-use crate::work::gain::{self, Basis, Gains};
+use crate::work::gain::{self, Basis, Gains, Lesson};
 use crate::work::{self, Plan, check};
 
 use super::{gives_rare, place};
@@ -375,6 +375,7 @@ pub(crate) fn teach(
             steps: slice,
             skill: now,
             fail_gain,
+            lesson: Lesson::Work(plan.difficulty),
         };
         let rose = now.diff(plan.parts.skill);
         let average = |margin: i64| {
@@ -391,6 +392,7 @@ pub(crate) fn teach(
         let gains = Gains {
             skill: average(plan.margin).min(Pts(limit.0 - now.0)),
             pre_tool: average(before),
+            lesson: basis.lesson,
         };
         if gains.skill == Pts::ZERO {
             return;

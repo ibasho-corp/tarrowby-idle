@@ -169,6 +169,7 @@ pub(super) fn strike(sim: &mut Sim, sink: &mut dyn Sink) {
         steps: every,
         skill: world.skill(t.skill),
         fail_gain: Mult::ZERO,
+        lesson: content.creatures.get(foe.creature).lesson(),
     };
     let closer = herd::share(&content, animal, |t| t.bonds) * u64::from(QUARTERS) / 100;
     let [hits, hard] = breed::luck::<STRIKE_DRAWS>(&mut sim.world);
@@ -184,6 +185,7 @@ pub(super) fn strike(sim: &mut Sim, sink: &mut dyn Sink) {
     let gains = Gains {
         skill: gained,
         pre_tool: gained,
+        lesson: basis.lesson,
     };
     gain::award(&content, &mut sim.world, t.skill, None, gains, sink);
     let ranch = &mut sim.world.ranch;

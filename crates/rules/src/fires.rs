@@ -414,6 +414,7 @@ pub(crate) fn teach(
     let gains = Gains {
         skill: part,
         pre_tool: part,
+        lesson: gains.lesson,
     };
     crate::work::gain::award(content, world, skill, None, gains, sink);
 }

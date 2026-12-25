@@ -12,7 +12,7 @@ use rules::content::{Content, ContentFile};
 use rules::state::{Activity, Instance, Rarity, StackKey, Until};
 use rules::units::Curve;
 use rules::work::check::{self, Parts};
-use rules::work::gain::{self, Basis};
+use rules::work::gain::{self, Basis, Lesson};
 use rules::work::{familiarity, quality, tools};
 use rules::{
     ActionId, Chance, CharId, Command, Event, InstanceId, ItemId, Mult, Pts, Ql, Refusal, Sim,
@@ -73,6 +73,11 @@ fn tool(sim: &Sim, name: &str) -> InstanceId {
 /// skill on a second saw, an action whose tool only helps, one that
 /// never fails, and a skill that gains nothing on failure.
 fn extended() -> Arc<Content> {
+    extended_on(TINY)
+}
+
+/// [`extended`] on `tiny`.
+fn extended_on(tiny: &str) -> Arc<Content> {
     let extra = r#"(
         skills: [
             (id: "sawing", kind: Tool, icon: "skill_sawing"),
@@ -103,7 +108,7 @@ fn extended() -> Arc<Content> {
     let files = [
         ContentFile {
             path: "tiny.ron",
-            text: TINY,
+            text: tiny,
         },
         ContentFile {
             path: "extra.ron",
@@ -294,6 +299,43 @@ fn parents_and_tool_skills_take_no_tool_bonus() {
     }));
 }
 
+/// A lesson no skill has outgrown.
+const NEW: Lesson = Lesson::Foe(Pts::MAX);
+
+/// What is far below a skill teaches it little (ticket 0620), and what teaches at
+/// all never teaches nothing.
+#[test]
+fn a_lesson_outgrown_teaches_less_and_never_nothing() {
+    let mut core = tiny().tuning.core.clone();
+    // Content that says nothing of it: all of it, always.
+    assert_eq!(
+        Lesson::Foe(Pts::ZERO).share(&core, Pts::points(99)),
+        Mult::ONE
+    );
+    let points = [(10, 10_000), (20, 3_000), (40, 100)];
+    let points = points.map(|(at, share)| (i64::from(Pts::points(at).0), share));
+    core.outgrown_foe = Curve::new(points.into()).unwrap();
+    let at = |lesson, skill| {
+        let basis = Basis {
+            base_gain: Pts(30_000),
+            steps: 600,
+            skill: Pts::points(skill),
+            fail_gain: Mult(5_000),
+            lesson,
+        };
+        gain::per_attempt(&core, &basis, Chance(500_000_000), true, &[]).0
+    };
+    let foe = Lesson::Foe(Pts::points(5));
+    assert_eq!(at(foe, 15), at(NEW, 15));
+    assert_eq!(at(foe, 25), at(NEW, 25) * 3 / 10);
+    assert_eq!(at(foe, 60), at(NEW, 60) / 100);
+    assert!(at(NEW, 99) > 0 && at(foe, 99) > 0);
+    // A foe above the skill is no better a teacher for it.
+    assert_eq!(at(Lesson::Foe(Pts::points(90)), 15), at(NEW, 15));
+    // Work has a curve of its own.
+    assert_eq!(at(Lesson::Work(Pts::ZERO), 60), at(NEW, 60));
+}
+
 #[test]
 fn gain_peaks_near_even_odds_falls_with_skill_and_is_capped() {
     let core = &tiny().tuning.core;
@@ -302,6 +344,7 @@ fn gain_peaks_near_even_odds_falls_with_skill_and_is_capped() {
         steps: 600,
         skill,
         fail_gain: Mult(5_000),
+        lesson: NEW,
     };
     let at =
         |pct: u32| gain::per_attempt(core, &basis(Pts::ONE), Chance(pct * 10_000_000), true, &[]);
@@ -343,10 +386,10 @@ fn gain_peaks_near_even_odds_falls_with_skill_and_is_capped() {
     };
     assert_eq!(gain::per_attempt(core, &long, half, true, &[]), Pts(99_000));
     // The pips: five at the peak with headroom, one with none.
-    assert_eq!(gain::stars(core, half, Pts::ZERO), 5);
-    assert_eq!(gain::stars(core, half, Pts::points(100)), 1);
-    assert_eq!(gain::stars(core, Chance(50_000_000), Pts::ZERO), 2);
-    assert_eq!(gain::stars(core, Chance::ZERO, Pts::ZERO), 1);
+    assert_eq!(gain::stars(core, half, Pts::ZERO, NEW), 5);
+    assert_eq!(gain::stars(core, half, Pts::points(100), NEW), 1);
+    assert_eq!(gain::stars(core, Chance(50_000_000), Pts::ZERO, NEW), 2);
+    assert_eq!(gain::stars(core, Chance::ZERO, Pts::ZERO, NEW), 1);
 }
 
 #[test]
@@ -649,6 +692,55 @@ fn the_next_level_comes_when_it_was_said() {
         let took = sim.world.now.0 - began.0;
         let off = took.abs_diff(said) * 100 / took;
         assert!(off <= 8, "{name} from {from}: said {said}, took {took}");
+    }
+}
+
+/// The skill of a tool and an action's parent go by their own level too, and the
+/// time told to their next level is by the same (ticket 0620).
+#[test]
+fn the_shares_of_a_lesson_go_by_the_level_of_who_gets_them() {
+    let content = |curve: &str| {
+        let tiny = TINY.replace(" headroom: [", &format!(" {curve} headroom: ["));
+        extended_on(&tiny)
+    };
+    let run = |curve: &str| {
+        let mut sim = Sim::new(content(curve), 7);
+        let bow = item(&sim, "bow_saw");
+        sim.world.bank.instances.clear();
+        let held = Instance::new(bow, Ql(200_000));
+        sim.world.bank.instances.insert(InstanceId(50), held);
+        let log = item(&sim, "log_birch");
+        sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
+        let high = ["sawing", "woodcutting"].map(|name| skill(&sim, name));
+        for id in high {
+            sim.world.skills[usize::from(id.0)] = Pts::points(60);
+        }
+        let saw = action(&sim, "saw_plank_birch");
+        let plan = [sim.plan(saw, None).unwrap()];
+        let told = high.map(|id| {
+            gain::to_next(&sim.content, &sim.world, &plan, id)
+                .unwrap()
+                .1
+        });
+        sim.apply(&start(saw, Until::Count(1))).unwrap();
+        let steps = plan[0].steps;
+        let events = sim.apply(&Command::Advance { steps }).unwrap();
+        let by = high.map(|id| {
+            let mut all = events.iter();
+            let by = all.find_map(|e| match e {
+                Event::Gained { skill, by } if *skill == id => Some(by.0),
+                _ => None,
+            });
+            by.unwrap_or_else(|| panic!("nothing gained"))
+        });
+        (told, by)
+    };
+    let (told, by) = run("");
+    let (told_old, by_old) = run(r#"outgrown_work: [("30", "1"), ("40", "0.1")],"#);
+    for n in 0..2 {
+        assert!(by_old[n].abs_diff(by[n] / 10) <= 1, "{by_old:?} of {by:?}");
+        let times = told_old[n] / told[n];
+        assert!((9..=11).contains(&times), "{told_old:?} for {told:?}");
     }
 }
 

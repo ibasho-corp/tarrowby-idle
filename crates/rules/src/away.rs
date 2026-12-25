@@ -820,6 +820,7 @@ mod tests {
                 beasts: hunt::uniques::Told {
                     came: vec![CreatureId(2)],
                     left: vec![CreatureId(1)],
+                    lost: vec![CreatureId(1)],
                 },
             },
             season: Some(Season::Winter),

@@ -117,6 +117,8 @@ const PLOTS: usize = 16;
 /// How deep a chain a bot plans (a tool from its ore is five, plate of the
 /// last steel eleven, a bite dressed with salt twelve).
 const DEPTH: u8 = 12;
+/// The odds in percent at which a great beast is tried.
+const ODDS: u8 = 65;
 /// How long a great beast may take to beat, to be tried: four hours.
 const BEAST: u64 = 4 * 3_600 * Steps::PER_SECOND;
 /// The tool qualities worth a mark.
@@ -1568,7 +1570,8 @@ impl Bot {
         let here = self.sim.world.hunt.uniques.here;
         let here = here.filter(|h| {
             let takes = combat::pace::to_beat(&self.sim, h.creature);
-            takes.is_some_and(|steps| steps <= BEAST)
+            let odds = combat::odds::odds(&self.sim, h.creature);
+            takes.is_some_and(|steps| steps <= BEAST) && odds.is_some_and(|odds| odds >= ODDS)
         });
         let hunt = here.map(|h| engage(h.area, Some(h.creature)));
         if let Some(hunt) = hunt.filter(|hunt| self.sim.check(hunt).is_ok()) {
