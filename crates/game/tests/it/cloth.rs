@@ -229,9 +229,9 @@ fn a_page_waits_for_its_level_elsewhere() {
         return;
     }
     let rows = view(&h).sidebar.rows;
-    let there = |id: &str| rows.iter().any(|r| r.id == id);
+    let locked = |id: &str| rows.iter().any(|r| r.id == id && r.locked.is_some());
     for page in ["tailoring", "alchemy"] {
-        assert!(!there(page), "{page} at the start");
+        assert!(locked(page), "{page} at the start");
     }
     assert_ne!(PageRef::from_id("tailoring"), PageRef::Bank);
 }

@@ -16,7 +16,7 @@ use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BUTTON, GAP, LINE, MARGIN, PAD, S1, S2, S3, S4, TAB};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Touch, widget};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Touch, kit, widget};
 use crate::view::ScrollView;
 
 /// Offers in a row.
@@ -81,7 +81,12 @@ pub fn paint(
         kit.text(Face::Name, &only.label, x, y, Ink::Copper) + S3
     } else {
         let named = (0..).zip(&view.tabs);
-        let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
+        let named = named.map(|(i, tab)| kit::Tab {
+            label: &tab.label,
+            current: view.tab == i,
+            locked: tab.closed.is_some(),
+            mark: "",
+        });
         kit.tabs(named, (x, line.y), right) + S2
     };
     // What a silver is worth, at the line's end: most prices are in the two.
@@ -158,7 +163,11 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
         Patch::Locked
     };
     kit.patch(r, kind);
-    tray(kit, offer, Rect::new(r.x + PAD, r.y + PAD, TRAY, TRAY));
+    let at = Rect::new(r.x + PAD, r.y + PAD, TRAY, TRAY);
+    tray(kit, offer, at);
+    if offer.locked {
+        kit.padlock(at.x + TRAY - 14, at.y + TRAY - 18, 1);
+    }
     let x = r.x + PAD + TRAY + S3;
     let w = r.x + r.w - S3 - x;
     let mut y = r.y + PAD - S1;

@@ -14,12 +14,12 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bag, bank, camps, cards, character, collection, combat, gear, grove, homestead, hunt,
-    kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
+    Place, bag, bank, camps, cards, character, closed, collection, combat, gear, grove, homestead,
+    hunt, kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
-use crate::view::{AlmanacView, MeditationView, PageView, ShrineView};
+use crate::view::{AlmanacView, MeditationView, PageView, ShrineView, sidebar};
 
 use super::finds::Found;
 use super::layout::Head;
@@ -115,6 +115,8 @@ pub enum ModalOpen {
     Find(Found),
     /// The recipes a rare thing goes in.
     Uses(Holding),
+    /// A great beast that was beaten.
+    Won(hunt::Won),
 }
 
 /// What the player asked for.
@@ -185,6 +187,9 @@ pub enum Intent {
 /// Each page ticket swaps its line's empty view for its `build`.
 pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState) -> PageView {
     let fmt = Fmt::of(text.ctx());
+    if sidebar::standing(sim, page) == sidebar::Standing::Locked {
+        return PageView::Closed(Box::new(closed::build(sim, page, text, &fmt)));
+    }
     match page {
         PageRef::Bank | PageRef::Pantry => {
             let layout = bank::BankLayout::of(&super::Shell::layout(text.ctx(), Head::Plain).page);
@@ -285,6 +290,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Log(view) => super::toasts::log_input(view, ui, pointer),
         PageView::Collection(view) => collection::input(view, pointer),
         PageView::Gear(view) => gear::input(view, ui, pointer),
+        PageView::Closed(view) => closed::input(view, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }

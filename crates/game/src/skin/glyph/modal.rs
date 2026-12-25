@@ -8,6 +8,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::combat::{PORTRAIT, portrait};
 use super::shell::cols;
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
@@ -16,7 +17,7 @@ use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
+    AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView, WonView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -57,7 +58,7 @@ pub fn paint(
     target(buf, under, widget::MODAL, hit::OUTSIDE);
     let report = matches!(
         view.body,
-        ModalBody::Away(_) | ModalBody::Find(_) | ModalBody::Pet(_)
+        ModalBody::Away(_) | ModalBody::Find(_) | ModalBody::Pet(_) | ModalBody::Won(_)
     );
     let boxed = if let ModalBody::Away(away) = &view.body {
         away_box(away, modal)
@@ -138,6 +139,7 @@ pub fn paint(
             kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
         }
         ModalBody::Pet(card) => pet_card(&mut kit, card, body, look.now()),
+        ModalBody::Won(won) => won_body(&mut kit, won, body),
         ModalBody::StorageFull(lines) => {
             let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
             kit.item(CHEST, false, tray, Rim::Common);
@@ -268,6 +270,7 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),
         ModalBody::StorageFull(_) => PICTURE,
+        ModalBody::Won(won) => PORTRAIT.max(WON.0 + nth(won.goods.len()) * WON.1),
         ModalBody::Pet(card) => {
             let lines = |text: &str| {
                 let lines = kit.lines(Face::Body, text, w - PET - S3).len();
@@ -276,6 +279,43 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
             let head = kit.line_height(Face::Head) + LINE + S1;
             PET.max(head + lines(&card.about) + S1 + lines(&card.gives))
         }
+    }
+}
+
+/// What the name, the coins and the line of a great beast beaten take, and each
+/// thing it left.
+const WON: (i32, i32) = (92, 44);
+
+/// `n` as a place in a row.
+fn nth(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(0)
+}
+
+/// A great beast beaten over `r`: its portrait, and beside it its name, what it
+/// paid, what the win gives for good, and what it left.
+// check-text: not a data name, the view's words in the player's language
+fn won_body(kit: &mut Kit<'_>, won: &WonView, r: PxRect) {
+    let place = format!("place.{}", won.place_id);
+    let who = (won.id.as_str(), won.icon.id.as_str());
+    portrait(kit, &place, who, false, (r.x, r.y), 0, None);
+    let x = r.x + PORTRAIT + S3;
+    let room = r.x + r.w - x;
+    let name = kit.fitted(Face::Head, &won.name, room);
+    kit.text(Face::Head, &name, x, r.y - S1, Ink::Script);
+    let y = r.y + kit.line_height(Face::Head);
+    kit.coins(Face::Name, won.coins, (x, y), Ink::ScriptCoin);
+    let y = y + kit.line_height(Face::Name) + S1;
+    let line = kit.fitted(Face::Body, &won.line, room);
+    kit.text(Face::Body, &line, x, y, Ink::Script);
+    for (n, (icon, count, name)) in won.goods.iter().enumerate() {
+        let y = r.y + WON.0 + nth(n) * WON.1;
+        let tray = Rect::new(x, y, TRAY, TRAY);
+        kit.item(&icon.id, false, tray, Rim::Common);
+        let line = Rect::new(x + TRAY + S2 + S1, y, 0, TRAY);
+        let y = kit.middle(Face::Body, line);
+        let end = kit.text(Face::Body, count, line.x, y, Ink::ScriptCoin) + S2;
+        let name = kit.fitted(Face::Body, name, r.x + r.w - end);
+        kit.text(Face::Body, &name, end, y, Ink::Script);
     }
 }
 

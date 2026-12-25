@@ -65,7 +65,9 @@ impl Head {
             | PageView::Grove(_)
             | PageView::Kitchen(_)
             | PageView::Roads(_) => Head::Scene,
-            PageView::Sheet(_)
+            PageView::Closed(view) if !view.plain => Head::Scene,
+            PageView::Closed(_)
+            | PageView::Sheet(_)
             | PageView::Bank(_)
             | PageView::Character(_)
             | PageView::Gear(_)

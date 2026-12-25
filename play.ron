@@ -440,8 +440,20 @@
             expect: [
                 Is("/scene/data/page/Cards/tabs/1/id", "woodland"),
                 Is("/scene/data/page/Cards/tabs/1/mark", "New"),
-                Is("/scene/data/sidebar/rows/4/id", "woodcutting"),
-                Is("/scene/data/sidebar/rows/4/mark", "New"),
+                Is("/scene/data/sidebar/rows/5/id", "woodcutting"),
+                Is("/scene/data/sidebar/rows/5/mark", "New"),
+            ],
+        ),
+        // Ticket 0424: a page that can't be used yet is in the menu with a
+        // padlock, and opens on what gets there.
+        (
+            name: "a locked page says what opens it and its button goes there",
+            steps: [act("Confirm"), debug("click_sidebar_roadbuilding"), wait(0.1)],
+            expect: [
+                Is("/scene/data/sidebar/rows/10/id", "roadbuilding"),
+                Is("/scene/data/sidebar/rows/10/locked", "Opens at Digging 5"),
+                Is("/scene/data/page/Closed/opens", "Opens at Digging 5"),
+                Is("/scene/data/page/Closed/ways/0/button/label", "Go to Digging"),
             ],
         ),
         // Ticket 0392: a tab that waits for another trade is there, and says

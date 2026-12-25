@@ -118,6 +118,9 @@ pub enum PageView {
     Treasure(Box<TreasureView>),
     /// The grove (ticket 0326), boxed as the combat page is.
     Grove(Box<GroveView>),
+    /// A page the player can't use yet (ticket 0424), boxed as the combat page
+    /// is.
+    Closed(Box<ClosedView>),
     /// The roads, on a map of the land (ticket 0227), boxed as the combat
     /// page is.
     Roads(Box<RoadsView>),
@@ -179,6 +182,7 @@ macro_rules! empty_views {
 
 pub use crate::pages::bag::BagView;
 pub use crate::pages::cards::CardsView;
+pub use crate::pages::closed::ClosedView;
 pub use crate::pages::gear::GearView;
 pub use crate::pages::grove::GroveView;
 pub use crate::pages::homestead::HomesteadView;

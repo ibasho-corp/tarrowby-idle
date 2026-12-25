@@ -24,6 +24,7 @@ use rules::away::AwayReport;
 use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
+use rules::hunt::camps::CampEvent;
 use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
@@ -130,6 +131,9 @@ pub enum Part {
     /// A great beast turned up, in words, the name of its place, and where it is
     /// told of: it stays until it is read.
     Beast(String, String, Place),
+    /// News of a goblin camp in words, the lines under them, and where it is
+    /// told of.
+    Camp(String, Vec<String>, Place),
     /// Something found that comes once in weeks, in words: a wishbone.
     Treasure(String),
     /// Money changed, in copper coins.
@@ -233,6 +237,7 @@ impl Part {
             | Part::Learned(_)
             | Part::Hunt(_)
             | Part::Beast(..)
+            | Part::Camp(..)
             | Part::Treasure(_)
             | Part::Opened(_) => "unknown",
         }
@@ -256,6 +261,7 @@ impl Part {
             | Part::Learned(_)
             | Part::Hunt(_)
             | Part::Beast(..)
+            | Part::Camp(..)
             | Part::Opened(_)
             | Part::Road(..) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
@@ -312,6 +318,7 @@ impl Part {
             | Part::Waits(_)
             | Part::Out(..)
             | Part::Opened(_)
+            | Part::Camp(..)
             | Part::Told(..) => LONG_LIFE_TICKS,
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
             Part::Beast(..) => u32::MAX,
@@ -327,6 +334,7 @@ impl Part {
             | Part::Told(..)
             | Part::Opened(_)
             | Part::Beast(..) => self.life(),
+            Part::Camp(..) => READ_TICKS,
             _ => LIFE_TICKS,
         }
     }
@@ -478,6 +486,7 @@ impl Tally {
             | Part::Step(..)
             | Part::Hunt(_)
             | Part::Beast(..)
+            | Part::Camp(..)
             | Part::Treasure(_)
             | Part::Upgraded(..)
             | Part::Restored(..)
@@ -736,7 +745,9 @@ impl Toasts {
         let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
         let all = match &self.shown.get(index)?.part {
             Part::Opened(all) => all,
-            Part::Beast(.., place) => return Some(Intent::Go(place.clone())),
+            Part::Beast(.., place) | Part::Camp(.., place) => {
+                return Some(Intent::Go(place.clone()));
+            }
             _ => return None,
         };
         let place = &all.first()?.place;
@@ -837,6 +848,12 @@ impl Toasts {
                 let words = [("what", what as _), ("at", at as _)];
                 (text.ctx().text_with("log.beast", &words), None)
             }
+            Part::Camp(what, under, _) => {
+                let under = under.join(&text.get("combat.drop_sep"));
+                // check-text: not player text, the names of the text's parts
+                let words = [("what", what as _), ("under", &under as _)];
+                (text.ctx().text_with("camp.log", &words), None)
+            }
             part => (words(part, text, fmt), None),
         };
         // To the second, and only once it is a moment old.
@@ -894,9 +911,15 @@ impl Toasts {
         if failed {
             self.float(text.get("toast.failed"), true);
         }
+        let boxed = parts(
+            &in_a_box(events, sim, self.off.contains(&ToastKind::Rare)),
+            sim,
+            text,
+        );
         for (part, icon) in parts(events, sim, text) {
             // A find's card tells of it (`super::finds`).
-            let logged = matches!(part, Part::Failed(..) | Part::Rare(..));
+            let logged = matches!(part, Part::Failed(..) | Part::Rare(..))
+                || boxed.iter().any(|(told, _)| *told == part);
             if logged || (spoils && matches!(part, Part::Got { .. })) {
                 self.note(&part, &icon);
             } else {
@@ -904,6 +927,28 @@ impl Toasts {
             }
         }
     }
+}
+
+/// Those of `events` a card or a box tells of (`super::finds`): a great beast
+/// beaten with what it left, and what only a goblin camp gives, unless cards of
+/// finds are turned `off`.
+fn in_a_box(events: &[Event], sim: &Sim, off: bool) -> Vec<Event> {
+    let won = hunt::won(events, sim);
+    let prizes = events.iter().filter_map(|e| match e {
+        Event::Camp(CampEvent::Prize { item }) if !off => Some(*item),
+        _ => None,
+    });
+    let prizes: Vec<_> = prizes.collect();
+    let boxed = |event: &&Event| {
+        let prize = match event {
+            Event::Camp(CampEvent::Prize { item }) | Event::Made { item, .. } => Some(*item),
+            Event::Got { key, .. } => Some(key.item),
+            _ => None,
+        };
+        prize.is_some_and(|item| prizes.contains(&item))
+            || won.as_ref().is_some_and(|won| hunt::tells(won, event))
+    };
+    events.iter().filter(boxed).cloned().collect()
 }
 
 /// `secs` in its largest unit alone (`42s`, `3m`): how long ago a thing was.
@@ -1158,8 +1203,14 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
 
 /// What `event` is in the words of the page it belongs to, with its icon.
 fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)> {
+    if let Some((words, under, icon)) = camps::news(event, sim, text) {
+        let part = match camps::place(&sim.content).filter(|_| !under.is_empty()) {
+            Some(place) => Part::Camp(words, under, place),
+            None => Part::Hunt(words),
+        };
+        return Some((part, icon));
+    }
     let (words, icon) = hunt::news(event, sim, text)
-        .or_else(|| camps::news(event, sim, text))
         .or_else(|| draughts::news(event, sim, text))
         .or_else(|| ranch::news(event, sim, text))
         .or_else(|| plots::news(event, sim, text))?;
@@ -1572,6 +1623,7 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
     let all = match part {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
+        Part::Camp(_, under, _) => return under.clone(),
         _ => return Vec::new(),
     };
     let [_, at] = news::words(all, text);
@@ -1641,6 +1693,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Learned(dish) => ctx.text_with("toast.learned", &[("dish", dish)]),
         Part::Hunt(words)
         | Part::Beast(words, ..)
+        | Part::Camp(words, ..)
         | Part::Treasure(words)
         | Part::Gone(words)
         | Part::Told(words, _) => words.clone(),

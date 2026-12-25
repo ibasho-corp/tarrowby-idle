@@ -36,15 +36,27 @@ fn points(m: &Modifier, times: i64, fmt: &Fmt) -> String {
     fmt.ql(u32::try_from(by).unwrap_or(u32::MAX))
 }
 
-/// What a worn thing or a cure gives in a fight by `m`, counted `times`.
+/// What a worn thing or a cure gives in a fight by `m`, counted `times`, or takes.
 // check-text: not a data name, text keys
 pub fn in_fight(m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
-    let (key, n) = match m.target {
-        Target::SwingSpeed => ("wear.swing", percent(m, times, fmt)),
-        Target::Damage => ("wear.damage", percent(m, times, fmt)),
-        Target::Healing => ("wear.healing", percent(m, times, fmt)),
-        Target::Accuracy => ("wear.accuracy", points(m, times, fmt)),
-        Target::Defense => ("wear.defense", points(m, times, fmt)),
+    let by = match m.op {
+        Op::Add(by) => by,
+        Op::Pct(by) => by.into(),
+        Op::Block => return None,
+    };
+    let less = by.saturating_mul(times) < 0;
+    let (key, n) = match (&m.target, less) {
+        // A shorter time is a faster swing.
+        (Target::SwingSpeed, true) => ("wear.swing", percent(m, times, fmt)),
+        (Target::SwingSpeed, false) => ("wear.swing_slower", percent(m, times, fmt)),
+        (Target::Damage, false) => ("wear.damage", percent(m, times, fmt)),
+        (Target::Damage, true) => ("wear.damage_less", percent(m, times, fmt)),
+        (Target::Healing, false) => ("wear.healing", percent(m, times, fmt)),
+        (Target::Healing, true) => ("wear.healing_less", percent(m, times, fmt)),
+        (Target::Accuracy, false) => ("wear.accuracy", points(m, times, fmt)),
+        (Target::Accuracy, true) => ("wear.accuracy_less", points(m, times, fmt)),
+        (Target::Defense, false) => ("wear.defense", points(m, times, fmt)),
+        (Target::Defense, true) => ("wear.defense_less", points(m, times, fmt)),
         _ => return None,
     };
     Some(text.ctx().text_with(key, &[("n", &n)]))
@@ -108,10 +120,20 @@ pub fn facts(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec
         }
     }
     if let Some(cure) = &def.cure {
-        out.push(Fact::new(
-            text.get("wear.cure"),
-            does(sim, cure, ql, text, fmt),
-        ));
+        if cure.mods.len() > 1 {
+            // A line of the sheet has room for one.
+            let times = medicine::times(ql);
+            let all = super::gear_facts::sum(cure.mods.iter().map(|m| (m, times)));
+            let line = |(target, op): &(Target, Op)| {
+                super::gear_facts::gift(content, target, *op, text, fmt)
+            };
+            out.extend(all.iter().filter_map(line));
+        } else {
+            out.push(Fact::new(
+                text.get("wear.cure"),
+                does(sim, cure, ql, text, fmt),
+            ));
+        }
         if cure.lasts > 0 {
             let minutes = u64::from(cure.lasts) / (60 * crate::fmt::STEPS_PER_SECOND);
             let time = text.ctx().text_with("food.minutes", &[("n", &minutes)]);

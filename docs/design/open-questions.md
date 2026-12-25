@@ -385,8 +385,8 @@ moved by as much, so nothing is faster or slower than it was.
 **A. Once there is something to build or to load.**
 **B. From the start.**
 
-**My recommendation:** A. A new player's menu stays short. The game does it
-since ticket 0335.
+**Answered** (Nick, 2026-12-24): nothing is hidden, a padlock instead. The page
+is in the menu from the start and opens at A (ticket 0424).
 
 ### Q27. Do hours still count once a skill's pet has come?
 
@@ -403,7 +403,8 @@ year at 12 hours a day for who moves on, 4 or 5 for who keeps to five skills.
 **B. With the first pet.**
 **C. From the start.**
 
-**My recommendation:** A: something to look forward to.
+**Answered** (Nick, 2026-12-24): in the menu from the start with a padlock, which
+goes after the first hour of work (ticket 0424).
 
 ### Q29. The pets' animals and names
 

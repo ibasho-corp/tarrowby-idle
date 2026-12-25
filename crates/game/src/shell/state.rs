@@ -22,7 +22,7 @@ use crate::pages::shop::ShopUi;
 use crate::pages::upgrade::UpgradeUi;
 use crate::view::HoverRef;
 
-use super::finds::Finds;
+use super::finds::{Card, Finds};
 use super::guide::GuideUi;
 use super::intent::{ModalOpen, PageRef};
 use super::news::News;
@@ -48,6 +48,11 @@ pub struct UiState {
     pub still: bool,
     /// The sidebar groups folded shut, by id.
     pub folded: BTreeSet<String>,
+    /// Those opened by the player though all their pages have a padlock, by
+    /// id: such a group is shut until then.
+    pub unfolded: BTreeSet<String>,
+    /// The guide's goal whose row the sidebar was last scrolled to.
+    pub led: Option<usize>,
     /// Each page's list scrolled by rows.
     pub scrolls: BTreeMap<PageRef, u16>,
     /// The row or item picked on each sheet of skills.
@@ -129,6 +134,8 @@ impl UiState {
             sidebar_scroll: 0,
             still: false,
             folded: BTreeSet::new(),
+            unfolded: BTreeSet::new(),
+            led: None,
             scrolls: BTreeMap::new(),
             selection: BTreeMap::new(),
             modal: None,
@@ -183,9 +190,13 @@ impl UiState {
         self.tabs.get(&self.page).copied().unwrap_or(0)
     }
 
-    /// Folds group `id` shut, or opens it if it is folded.
-    pub fn fold(&mut self, id: &str) {
-        if !self.folded.remove(id) {
+    /// Folds group `id`, or opens it if it is `shut`.
+    pub fn fold(&mut self, id: &str, shut: bool) {
+        if shut {
+            self.folded.remove(id);
+            self.unfolded.insert(id.to_owned());
+        } else {
+            self.unfolded.remove(id);
             self.folded.insert(id.to_owned());
         }
     }
@@ -194,10 +205,13 @@ impl UiState {
     /// the place of comes back after it, unless it is what that box led to.
     pub fn open(&mut self, modal: ModalOpen) {
         let uses = matches!(modal, ModalOpen::Uses(_));
-        if let Some(ModalOpen::Find(found)) = self.modal.replace(modal)
-            && !uses
-        {
-            self.finds.waiting.push_front(found);
+        let again = match self.modal.replace(modal) {
+            Some(ModalOpen::Find(found)) if !uses => Some(Card::Find(found)),
+            Some(ModalOpen::Won(won)) => Some(Card::Won(won)),
+            _ => None,
+        };
+        if let Some(again) = again {
+            self.finds.waiting.push_front(again);
             self.finds.left = None;
         }
         self.modal_scroll = 0;
@@ -217,9 +231,9 @@ mod tests {
     #[test]
     fn folding_twice_opens_again() {
         let mut ui = UiState::default();
-        ui.fold("gathering");
+        ui.fold("gathering", false);
         assert!(ui.folded.contains("gathering"));
-        ui.fold("gathering");
+        ui.fold("gathering", true);
         assert!(ui.folded.is_empty());
     }
 

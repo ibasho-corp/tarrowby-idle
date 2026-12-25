@@ -1576,11 +1576,13 @@ row 41 │ Brawn  20.41 │                                                  └
 row 44 └ Craft/ Spirit┴ HINT  click to start or stop · right-click an item for its menu ──────┘
 ```
 
-- Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page row shows
-  once a hosted skill has an unlocked action (≈9 rows at start, 31 at the end); the row shows the
+- Sidebar (28 cols): groups as folding headers (our labels and order, roster §3); a page has a
+  row unless nothing in the content is behind it (`view/sidebar.rs` `Standing`: open, locked, empty);
+  a locked one has a padlock and the body of `pages/closed.rs`, which reads what opens it from the
+  content (ticket 0424); a group of locked pages alone is folded at first; the row shows the
   page's lead skill whole number and a 1 px `Overlay` bar for its fractional part; fixed rows
-  Bank, Pantry, Shop, Log, Settings (Homestead joins them with its ticket; Character is the content's
-  page in its group, shown always, as are the skill sheets; the combat page shows once an area
+  Bank, Pantry, Shop, Homestead, Collection, Log, Settings (Character is the content's
+  page in its group, always open, as are Gear and the skill sheets; the combat page opens once an area
   can be entered); footer: Brawn/Craft/Spirit with 2 decimals.
   A `ScrollView` window, the wheel and a scroll bar (`shell/scroll.rs`: arrows, a track and a thumb to drag).
 - Header (4 rows, `layout.rs` `HEADER_ROWS`): the **active strip** (visible on every page): action,

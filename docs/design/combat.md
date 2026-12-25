@@ -366,7 +366,7 @@ Built in ticket 0330.
   a better hand. **Butcher all** goes through every kind that waits.
 - A drop with no room is left behind, which is said once, and the away report has
   how many of each; the fight goes on.
-- Butchery shows in the menu from Fighting 2.
+- Butchery opens at Fighting 2. Its page lists every kind of corpse, held or not.
 
 ## 12. Later combat (Breadth phase)
 
@@ -415,10 +415,10 @@ it never runs out, and the next one found takes its place.
 | The Sunderings | 8 to 10 | 320 · 80 · 95 | × 2.5 |
 
 **Clearing it.** Before its next foe the character goes in by itself, live and
-away alike, if a kill of the chief would cost it no more than four fifths of its
+away alike, if a kill of the chief would cost it no more than 66% of its
 retreat line; else it hunts on and this is asked again before each foe. With the
-gear of the place's first level that is about 6 levels after the place opens for a
-small camp, 10 for a camp and 14 for a stronghold. A switch on the Camps tab turns that off. It never
+gear of the place's first level that is 4 to 8 levels after the place opens for a
+small camp, 8 to 12 for a camp and 12 to 16 for a stronghold; then it clears nearly every one. A switch on the Camps tab turns that off. It never
 leaves a great beast for a camp. A defender that fell stays fallen, through rests,
 a death and other work; the chief comes last. Then the hunt goes on as it was.
 
@@ -426,8 +426,11 @@ a death and other work; the chief comes last. Then the hunt goes on as it was.
 is an errand: that work goes on after it. From nothing, it hunts on in that place.
 
 **Too strong.** Beaten back 3 times with no kill between, or 6 times in all, it
-gives the camp up, which is no defeat of the hunt. It goes in again only when
-asked, as after the player had it leave.
+gives the camp up, which is no defeat of the hunt. It goes in again by itself once
+the chief would cost it no more than half of its retreat line and three quarters of
+what it did then, so every try is at better odds than the last. A camp the player
+had it leave it goes into only when asked. When a new one takes the place of a camp
+that was too strong, the away report says so.
 
 **Roles** (ticket 0312). One more to a place, and every place has those before it. A
 camp has at least one of each kind there is in its place. They come in the order
@@ -465,7 +468,8 @@ to 1.4 times the treasure casket of its level.
 **Where it shows.** The Camps tab of the Combat page, with a padlock until Fighting 5; a mark
 on the camp's place; the defenders in the creatures' place while the character is
 in it; a line over the creatures while a camp waits there or a chest is held; a mark
-on Combat in the menu.
+on Combat in the menu. What only camps give has a card of its own as it is found
+([`ui.md`](ui.md)).
 
 ## Where this came from
 

@@ -251,8 +251,8 @@ more are paid for, with a line in the log.
 
 Each is an active skill with a page of its own. They come after
 upgrading, more smithing and more combat areas, in this order; until one is in
-its page is hidden, as every page with no work yet is, and the skill tree names
-them first under "Not started yet", each with a sentence.
+the menu leaves its page out, as every page with nothing on it yet, and the
+skill tree names them first under "Not started yet", each with a sentence.
 
 - **Roadbuilding** (ticket 0227, in the game): lay roads from home to the
   places you work, with sand, gravel and stone. A map of your land fills in.
@@ -345,7 +345,28 @@ a small chance to keep an input.
 ## 9. Pages and groups (the sidebar)
 
 Child skills are **tabs on their host page**, so 75 skills fit on **30 pages
-in 8 groups**. A page appears once one of its skills has an unlocked action.
+in 8 groups**.
+
+**Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,
+ticket 0424). A page stands in one of three ways:
+
+- **Open**: one of its skills has work that can be done.
+- **Locked**: it has work in this version, but none that can be done yet. It is
+  in its usual place in the menu, dim, with a padlock. Pointing at it says what
+  opens it ("Opens at Digging 5"). A click shows what the page is for, what
+  opens it, how far the player is, a button to the work that gets there, and
+  what waits on it.
+- **Empty**: nothing is behind it in this version (Archaeology, Wayfaring, Ghost
+  Hunting, Thievery, Shrine, Meditation, Storytelling). The menu leaves it out.
+
+A group whose pages are all locked is folded at first, with a padlock and how
+many they are; it opens by itself with its first page. Homestead opens with the
+first thing that can be built or loaded, Collection after an hour of work or
+with the first pet or rare find. Gear is open from the start. The same rule
+holds inside a page: a shop that sells nothing yet, a free tool with no work
+yet, the ranch's den, every ore and every kind of corpse are listed with a
+padlock and what opens them. Two things stay secret until they are found:
+recipes to discover, and rare finds.
 
 **What opens is told of** (ticket 0392): a skill or a page that can be worked for
 the first time is news, once. A notice says what it is and where, and a click on
@@ -353,8 +374,8 @@ it goes there; the log and the away report have a line; its row in the menu and
 its tab say New until the player looks. Several at once are one notice. What a
 new world has open is no news, but a skill beside a page's first one, such as
 Forestry, is told of after six jobs on that page, once the guide has moved on.
-What is closed says what opens it: on the skill tree, and on a tab with a
-padlock ("Opens at Carpentry 8").
+The padlock goes at the same moment. What is closed says what opens it: in the
+menu, on the skill tree, and on a tab ("Opens at Carpentry 8").
 
 | Group | Pages |
 |---|---|
@@ -367,7 +388,8 @@ padlock ("Opens at Carpentry 8").
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
 | Character | Character (characteristics, the skill tree, Talents), Tools (tool skills), **Storytelling** |
 
-Plus fixed rows: Bank, Shop, Homestead, Log, Almanac, Settings.
+Plus fixed rows: Bank, Pantry, Shop and Homestead over the groups; Collection,
+Log and Settings under them.
 
 ## 10. Release phases
 

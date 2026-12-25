@@ -153,8 +153,11 @@ pub struct AnimalChip {
 pub struct HomeView {
     /// Its name: its kind's, or that it is empty.
     pub title: String,
-    /// How many of how many places (`3 of 4`).
+    /// How many of how many places (`3 of 4`), or what opens it.
     pub count: String,
+    /// Whether it can't be used yet: it has a padlock.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// How full its trough is, of a thousand; none where nothing eats.
     pub trough: Option<u32>,
     /// How long that lasts, in words.
@@ -546,20 +549,21 @@ fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
     view.acts.insert(item::BOOK, Act::Pick(Pick::Book));
 }
 
-/// Whether the den is shown: once a beast can be won.
-fn den_open(sim: &Sim) -> bool {
-    let tames = |a: &rules::content::kinds::action::ActionDef| {
-        a.herd.as_ref().is_some_and(|h| h.tames.is_some())
-    };
-    let mut all = sim.content.actions.iter();
-    all.any(|(id, a)| tames(a) && sim.unlocked(id))
+/// The works that win a beast for the den, as what they ask for.
+fn taming(sim: &Sim) -> Vec<&[rules::content::kinds::action::Req]> {
+    let all = sim.content.actions.iter().map(|(_, a)| a);
+    let tames = all.filter(|a| a.herd.as_ref().is_some_and(|h| h.tames.is_some()));
+    tames.map(|a| &a.requires[..]).collect()
 }
 
 /// The rows: each pen, the den, the next pen.
 fn homes(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
     let (sim, text) = (at.sim, at.text);
     let (content, world) = (&*sim.content, &sim.world);
-    let den = den_open(sim).then_some(DEN);
+    // The den has a padlock until a beast can be won.
+    let taming = taming(sim);
+    let den = (!taming.is_empty()).then_some(DEN);
+    let waits = super::closed::opens_first(sim, taming.into_iter(), text);
     let mut next = item::ANIMAL;
     for (n, home) in (0..).zip(ranch::pens(world).chain(den)) {
         let animals: Vec<(AnimalId, &Animal)> = ranch::of_home(world, home).collect();
@@ -582,7 +586,11 @@ fn homes(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
         let chips: Vec<AnimalChip> = chips.collect();
         view.homes.push(HomeView {
             title,
-            count: at.say("ranch.of", &[("n", &animals.len()), ("of", &places)]),
+            count: match waits.as_ref().filter(|_| home == DEN) {
+                Some(waits) => waits.clone(),
+                None => at.say("ranch.of", &[("n", &animals.len()), ("of", &places)]),
+            },
+            locked: home == DEN && waits.is_some(),
             trough: lasts.map(|steps| {
                 let part = steps.min(full) * 1_000 / full;
                 u32::try_from(part).unwrap_or(1_000)
@@ -603,6 +611,8 @@ fn homes(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
     if let Some(cost) = ranch::next_pen(content, world) {
         view.homes.push(next_pen(at, cost, &mut view.acts));
     }
+    // What can't be used yet comes after what can.
+    view.homes.sort_by_key(|home| home.locked);
 }
 
 /// The row of the pen that can be built next.

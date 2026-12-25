@@ -427,19 +427,23 @@ pub(crate) fn beasts_from(
 pub struct Told {
     /// Those that turned up, as they came.
     pub came: Vec<CreatureId>,
+    /// Those that moved on, as they left.
+    pub left: Vec<CreatureId>,
 }
 
 impl Told {
     /// Notes `event`.
     pub fn note(&mut self, event: &BeastEvent) {
-        if let BeastEvent::Came { beast, .. } = event {
-            self.came.push(*beast);
+        match event {
+            BeastEvent::Came { beast, .. } => self.came.push(*beast),
+            BeastEvent::Left { beast, .. } => self.left.push(*beast),
         }
     }
 
     /// Adds the report of the time right after this one's.
     pub fn join(&mut self, next: &Told) {
         self.came.extend(&next.came);
+        self.left.extend(&next.left);
     }
 }
 
@@ -449,6 +453,9 @@ impl Told {
 pub struct ToldDto {
     /// Those that turned up, by creature id.
     pub came: Vec<String>,
+    /// Those that moved on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
 }
 
 impl SavePart for Told {
@@ -458,13 +465,16 @@ impl SavePart for Told {
         let name = |c: &CreatureId| content.creatures.names.name(*c).to_owned();
         ToldDto {
             came: self.came.iter().map(name).collect(),
+            left: self.left.iter().map(name).collect(),
         }
     }
 
     fn from_dto(dto: ToldDto, load: &mut Loader<'_>) -> Told {
-        let came = dto.came.iter().filter_map(|c| load.creature(c));
+        let mut all =
+            |ids: &[String]| -> Vec<_> { ids.iter().filter_map(|c| load.creature(c)).collect() };
         Told {
-            came: came.collect(),
+            came: all(&dto.came),
+            left: all(&dto.left),
         }
     }
 }

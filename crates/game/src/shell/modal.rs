@@ -11,8 +11,8 @@
 //! catch-up bar). The mouse does everything (ADR-0011).
 //!
 //! [`after_away`] decides what an away run that closed shows: the report
-//! ("While you were away") for [`AWAY_CARD_STEPS`] or more, a toast for
-//! less.
+//! ("While you were away") for [`AWAY_CARD_STEPS`] or more, or if a great beast
+//! was beaten, a toast for less.
 
 use rules::Command;
 use rules::away::AwayReport;
@@ -63,6 +63,9 @@ const SECTIONS: [&str; 11] = [
 
 /// The new actions the report names before it counts the rest.
 const NEW_NAMED: usize = 3;
+
+/// The most letters of a line of the report that is made to fit.
+const SUMMARY: usize = 62;
 
 /// How long the report takes no click outside its box: it comes up when the
 /// player can't tell it will, over what they may be about to click.
@@ -351,6 +354,13 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 body: ModalBody::Find(find),
             }
         }
+        ModalOpen::Won(won) => ModalView {
+            title: text.get("won.title"),
+            close,
+            buttons: vec![button(text, "won.see"), lit(button(text, "away.continue"))],
+            scroll: ScrollView::default(),
+            body: ModalBody::Won(pages::hunt::won_view(won, sim, text, fmt)),
+        },
         ModalOpen::Pet(skill) => ModalView {
             title: text.get("pets.card_title"),
             close,
@@ -423,9 +433,9 @@ fn stepped(count: u32, max: u32, step: i64) -> u32 {
 }
 
 /// Whether the report of an away run that closed is shown whole: a short
-/// run's news are toasts.
-pub fn shows_card(report: &AwayReport) -> bool {
-    toasts::away_steps(report) >= AWAY_CARD_STEPS
+/// run's news are toasts, unless a great beast fell in it, which has none.
+pub fn shows_card(report: &AwayReport, sim: &Sim) -> bool {
+    toasts::away_steps(report) >= AWAY_CARD_STEPS || !pages::hunt::away_wins(report, sim).is_empty()
 }
 
 /// What to do about why the report's work stopped: the button's words, and
@@ -568,6 +578,10 @@ fn counted(n: u32, [one, many]: [&str; 2], text: &Text<'_>) -> Option<String> {
 /// has no seed left: a line of each there is.
 fn on_the_farm(sim: &Sim, text: &Text<'_>) -> Vec<String> {
     use rules::farm::Due;
+    if sim.world.farm.plots.is_empty() {
+        // Nobody has touched it yet: its fields want no seed.
+        return Vec::new();
+    }
     let due = [false, true].map(|garden| rules::farm::due(&sim.content, &sim.world, garden));
     let line = |key: &str, n: fn(&Due) -> u32| {
         let all = [
@@ -693,15 +707,20 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         ctx.text_with("combat.drop", &words)
     });
     // The most killed: a line's worth.
-    let mut kills: Vec<String> = kills.collect();
-    let more = kills.len().saturating_sub(4);
-    if more > 1 {
-        kills.truncate(3);
-        kills.push(ctx.text_with("away.kinds_more", &[("n", &(more + 1))]));
-    }
+    let kills: Vec<String> = kills.collect();
+    let sep = text.get("combat.drop_sep");
+    let line = |named: usize| {
+        let more = kills.len() - named;
+        let more = (more > 0).then(|| ctx.text_with("away.kinds_more", &[("n", &more)]));
+        let all = kills[..named].iter().cloned().chain(more);
+        let all = all.collect::<Vec<_>>().join(&sep);
+        ctx.text_with("away.killed", &[("kills", &all)])
+    };
     if !kills.is_empty() {
-        let kills = kills.join(&text.get("combat.drop_sep"));
-        summary.push(ctx.text_with("away.killed", &[("kills", &kills)]));
+        let most = kills.len().min(4);
+        let fits = |n: &usize| line(*n).chars().count() <= SUMMARY;
+        let named = (1..=most).rev().find(fits).unwrap_or(1);
+        summary.push(line(named));
     }
     if let Some(when) = report.meal_over {
         let when = fmt.duration_steps(when.0);
@@ -836,7 +855,11 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     });
     // What came in, the most of it first.
     // What was found rare has its own list.
-    let got = report.got.iter().filter(|(key, _)| key.is_plain());
+    // What a great beast left is told of with it.
+    let beasts = pages::hunt::away_wins(report, sim);
+    let left = |item| beasts.iter().any(|(_, left)| left.contains(&item));
+    let got = report.got.iter();
+    let got = got.filter(|(key, _)| key.is_plain() && !left(key.item));
     let got = got.map(|(key, &n)| (key.item, n));
     let mut got: Vec<_> = got.collect();
     got.sort_by_key(|&(_, (n, _))| std::cmp::Reverse(n));
@@ -876,8 +899,9 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let (id, icon, name) = item(food);
         spent(id, icon, name, "away.eaten", u64::from(n))
     });
-    // Rare finds first, then veins and caskets.
-    let mut found = rare_rows(report, sim, text, fmt);
+    // Great beasts beaten, then rare finds, veins and caskets.
+    let mut found = pages::hunt::away_rows(report, sim, text, fmt);
+    found.extend(rare_rows(report, sim, text, fmt));
     found.extend(found_rows(report, sim, text, fmt));
     let lists: [Vec<AwayRow>; 11] = [
         pets::away_rows(report, sim, text),
@@ -1186,6 +1210,10 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
         }
+        (ModalBody::Won(won), _) if i == 0 => {
+            let tab = won.tab.clone().map(Intent::Go);
+            std::iter::once(Intent::Close).chain(tab).collect()
+        }
         (ModalBody::Pet(_), Some(ModalOpen::Pet(skill))) if i == 0 => {
             vec![Intent::Close, Intent::Pet(*skill)]
         }
@@ -1395,13 +1423,14 @@ mod tests {
 
     #[test]
     fn five_minutes_away_shows_the_report_and_less_a_toast() {
+        let sim = Sim::new(fixtures::tiny(), 7);
         let mut report = AwayReport {
             credited: Steps(AWAY_CARD_STEPS - 1),
             ..AwayReport::default()
         };
-        assert!(!shows_card(&report));
+        assert!(!shows_card(&report, &sim));
         report.beyond_cap = Steps(1);
-        assert!(shows_card(&report));
+        assert!(shows_card(&report, &sim));
     }
 
     #[test]

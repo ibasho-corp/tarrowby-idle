@@ -28,8 +28,8 @@ use crate::skin::widget;
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef, TabView, sidebar};
 
-/// The time worked in all after which the page shows, with no pet yet.
-const SHOWS_AFTER: Steps = Steps(HOUR);
+/// The time worked in all after which the page opens, with no pet yet.
+pub const SHOWS_AFTER: Steps = Steps(HOUR);
 /// The stretch of work a missing pet's chance is told for: a night away.
 const NIGHT: Steps = Steps(12 * HOUR);
 /// Half of the least a chance is told to, a tenth of a percent: it is
@@ -100,7 +100,7 @@ pub fn tabs(sim: &Sim) -> Vec<CollectionTab> {
     all.filter(|tab| tab.shows(sim)).collect()
 }
 
-/// Whether the page shows in the sidebar: after an hour of work, or with
+/// Whether the page is open: after an hour of work, or with
 /// the first pet or find.
 pub fn begun(sim: &Sim) -> bool {
     let pets = &sim.world.pets;
@@ -130,7 +130,7 @@ pub struct PetTile {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub enum PetDoes {
-    /// Nothing: its skill's page isn't open yet.
+    /// Nothing: its skill has no page in the menu.
     #[default]
     Nothing,
     /// Shows it beside the work.
@@ -497,20 +497,20 @@ fn detail(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> PetDetail {
     }
 }
 
-/// Where `skill` is worked, if its page is open: the first work of it
+/// Where `skill` is worked, if the menu has its page: the first work of it
 /// there, or the fights.
-fn work_of(sim: &Sim, skill: SkillId) -> Option<Place> {
+pub fn work_of(sim: &Sim, skill: SkillId) -> Option<Place> {
     let content = &sim.content;
     let mut pages = content.pages.iter().map(|(_, page)| page);
     if content.tuning.combat.fighting == Some(skill) {
-        let page = pages.find(|p| p.layout == PageLayout::Combat && sidebar::visible(sim, p))?;
+        let page = pages.find(|p| p.layout == PageLayout::Combat && sidebar::listed(sim, p))?;
         return Some(Place {
             page: page.id.clone(),
             ..Place::default()
         });
     }
     let page = content.pages.get(content.skills.get(skill).page?);
-    if !sidebar::visible(sim, page) {
+    if !sidebar::listed(sim, page) {
         return None;
     }
     let mut tabs = (0u8..).zip(page_tabs(sim, page));

@@ -33,10 +33,11 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
     let view = view(&h);
     let content = &h.ctx().game.own;
     let rows = &view.sidebar.rows;
-    // The bank, the pantry and the shop, then the groups.
+    // The bank, the pantry, the shop and the homestead, then the groups.
     assert_eq!(rows[1].id, "pantry");
     assert_eq!(rows[2].id, "shop");
-    assert_eq!(rows[3].kind, RowKind::Group);
+    assert_eq!(rows[3].id, "homestead");
+    assert_eq!(rows[4].kind, RowKind::Group);
     let pages: Vec<&str> = rows
         .iter()
         .filter(|r| r.kind == RowKind::Page)
@@ -51,7 +52,16 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
         .filter(|r| r.kind == RowKind::Fixed)
         .map(|r| r.id.as_str())
         .collect();
-    assert_eq!(fixed, ["bank", "pantry", "shop", "log", "settings"]);
+    let all = [
+        "bank",
+        "pantry",
+        "shop",
+        "homestead",
+        "collection",
+        "log",
+        "settings",
+    ];
+    assert_eq!(fixed, all);
     // It opens on the first page shown, its lead skill in the header.
     assert_eq!(view.header.page, pages[0]);
     assert!(view.header.skill.is_some(), "{:?}", view.header);
@@ -80,7 +90,9 @@ fn clicking_a_sidebar_row_opens_its_page() {
         let after = view(&h);
         assert_eq!(after.header.page, row.id, "row {i}");
         assert!(after.sidebar.rows[i].current);
-        assert!(after.hint.contains(&row.name), "{:?}", after.hint);
+        // The hint names it, or says what opens it.
+        let said = row.locked.as_ref().unwrap_or(&row.name);
+        assert!(after.hint.contains(said), "{:?}", after.hint);
     }
 }
 

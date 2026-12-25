@@ -585,10 +585,10 @@ fn every_crop_can_be_started_from_the_stall_and_the_first_with_a_new_games_money
     let Some(sim) = content() else { return };
     let content = &sim.content;
     let shops = |h: &H| match &shell(h).view().page {
-        PageView::Shop(view) => view.tabs.len(),
+        PageView::Shop(view) => view.tabs.iter().filter(|t| t.closed.is_none()).count(),
         other => panic!("no shop: {other:?}"),
     };
-    // The stall comes with the farm.
+    // The stall opens with the farm.
     let mut h = in_the_world();
     open(&mut h, "shop", 0);
     let before = shops(&h);

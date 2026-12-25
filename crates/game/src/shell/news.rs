@@ -103,14 +103,18 @@ fn open_on(sim: &Sim, page: &PageDef) -> Vec<(SkillId, u8, ActionId)> {
     open
 }
 
-/// The pages of work and of fights that show.
+/// The pages of work and of fights that are open. What is worn has its page
+/// from the start, so it is never news.
 fn pages_open(sim: &Sim) -> impl Iterator<Item = (PageId, &PageDef)> {
-    let sheet = |p: &PageDef| matches!(p.layout, PageLayout::Sheet | PageLayout::Character);
+    let sheet = |p: &PageDef| {
+        use PageLayout::{Character, Gear, Sheet};
+        matches!(p.layout, Sheet | Character | Gear)
+    };
     let all = sim.content.pages.iter();
-    all.filter(move |(_, p)| !sheet(p) && sidebar::visible(sim, p))
+    all.filter(move |(_, p)| !sheet(p) && sidebar::open(sim, p))
 }
 
-/// The fixed pages that are not in the menu from the start and show now.
+/// The fixed pages that have a padlock at the start and are open now.
 fn fixed_open(sim: &Sim) -> impl Iterator<Item = PageRef> {
     let open = [
         (PageRef::Homestead, homestead::open(sim)),

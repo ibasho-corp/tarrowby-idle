@@ -655,7 +655,7 @@ pub fn first_area(content: &Content) -> Option<AreaId> {
 
 /// Whether the character has Fighting `level`.
 #[must_use]
-pub(crate) fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
+pub fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
     let fighting = content.tuning.combat.fighting;
     fighting.is_some_and(|s| world.skill(s) >= level)
 }

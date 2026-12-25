@@ -94,6 +94,7 @@ fn full(content: &Arc<Content>) -> Sim {
             chests: 1,
             beaten: 2,
             given_up: true,
+            too_strong: 70,
         }),
         cleared: 1,
         stay_out: true,

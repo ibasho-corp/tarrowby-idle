@@ -137,6 +137,8 @@ impl Do {
             all.push(Do::Drink);
         }
         if draughts::can_be_raised(sim, h.holding) {
+            // A single thing: all of it is one. The sheet has room for six.
+            all.retain(|what| *what != Do::SellAll);
             all.push(Do::Raise);
         }
         all
@@ -1209,6 +1211,8 @@ fn detail(
     let ctx = text.ctx();
     let kept = if h.locked {
         Some(text.get("bank.kept_locked"))
+    } else if !bank_cmd::sold(content, h.item) {
+        Some(text.get("bank.never_sold"))
     } else if !sellable(sim, h) {
         Some(text.get("bank.kept_in_use"))
     } else {
@@ -1291,6 +1295,9 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             text,
             fmt,
         ));
+    }
+    if !bank_cmd::sold(content, h.item) {
+        return out;
     }
     out.push(if worthless_alone(sim, h) {
         let label = text.get("bank.fact.alone");

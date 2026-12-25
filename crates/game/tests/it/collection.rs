@@ -144,10 +144,15 @@ fn tile(n: usize) -> u32 {
 }
 
 #[test]
-fn the_page_shows_after_an_hour_of_work() {
+fn the_page_opens_after_an_hour_of_work() {
     let mut h = in_the_world();
     h.steps(1);
-    assert_eq!(row(&h), None);
+    let locked = |h: &H| {
+        let mut rows = view(h).sidebar.rows.into_iter();
+        let row = rows.find(|r| r.id == PageRef::Collection.id());
+        row.is_some_and(|r| r.locked.as_deref() == Some("Opens after one hour of work"))
+    };
+    assert!(locked(&h));
     assert_eq!(view(&h).header.pet, None);
     let shell = h
         .screen_mut::<Shell>()
@@ -157,12 +162,13 @@ fn the_page_shows_after_an_hour_of_work() {
     let [a, b] = [rules::SkillId(0), rules::SkillId(1)];
     world.pets.worked.insert(a, half);
     h.steps(1);
-    assert_eq!(row(&h), None);
+    assert!(locked(&h));
     let shell = h
         .screen_mut::<Shell>()
         .unwrap_or_else(|| panic!("no shell"));
     shell.session_mut().sim.world.pets.worked.insert(b, half);
     h.steps(1);
+    assert!(!locked(&h));
     let row = row(&h).unwrap_or_else(|| panic!("no row"));
     click_hit(&mut h, widget::SIDEBAR, row);
     let pets = pets(&h);

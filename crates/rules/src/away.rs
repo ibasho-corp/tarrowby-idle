@@ -815,9 +815,11 @@ mod tests {
                     found: 1,
                     cleared: 2,
                     too_strong: Some((AreaId(0), PrefixId(0))),
+                    gone: Some((AreaId(0), PrefixId(0))),
                 },
                 beasts: hunt::uniques::Told {
                     came: vec![CreatureId(2)],
+                    left: vec![CreatureId(1)],
                 },
             },
             season: Some(Season::Winter),

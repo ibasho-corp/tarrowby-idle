@@ -201,6 +201,7 @@ fn a_camp_is_found_by_time_spent_hunting_and_cleared_for_its_chests() {
         area,
         grade: small,
         replaced: false,
+        strong: None,
     };
     assert_eq!(of_camps(&events), [&found], "the first is a small one");
     let foes = camp(&sim).foes.clone();
@@ -341,7 +342,8 @@ fn a_camp_too_strong_is_given_up_and_the_hunt_is_what_it_was() {
     assert!(!events.iter().any(settled), "no defeat of the hunt");
     let boar = creature(&sim, "boar");
     assert_eq!((fight(&sim).pick, fight(&sim).beaten), (Some(boar), 0));
-    // Not in again by itself; a click sends it, with all its tries.
+    // Not in again by itself while it is no stronger; a click sends it, with
+    // all its tries.
     let events = pass(&mut sim, HOUR);
     assert!(killed(&events).iter().all(|c| *c == boar));
     assert!(camp(&sim).given_up);
@@ -362,6 +364,84 @@ fn a_camp_too_strong_is_given_up_and_the_hunt_is_what_it_was() {
         }
     }
     assert!(!fight(&sim).camp);
+}
+
+/// A camp that beat the character is tried again by itself once it is clearly
+/// stronger, and then by better odds each time; one the player left is not.
+#[test]
+fn a_camp_that_beat_the_character_is_tried_again_when_it_has_grown() {
+    let mut sim = hunting(12, 5, Some("hare"));
+    soon(&mut sim);
+    run(&mut sim, &Command::Camp(CampCmd::Clear));
+    for _ in 0..3 {
+        beaten_back(&mut sim);
+    }
+    let then = camp(&sim).too_strong;
+    assert!(camp(&sim).given_up && then > 0);
+    assert_eq!(reloaded(&sim).world, sim.world);
+    let cost = |sim: &Sim| {
+        let chief = camp(sim).chief().unwrap();
+        combat::cost(sim, chief, Some(camp(sim).grade)).unwrap()
+    };
+    assert_eq!(u64::from(then), cost(&sim));
+    // Just as strong, or a little stronger: not yet.
+    assert!(!camps::dares(&sim));
+    let mut level = 12;
+    while !camps::dares(&sim) {
+        assert!(cost(&sim) > camps::AGAIN.min(u64::from(then) * 3 / 4));
+        level += 1;
+        sim.world.skills.fill(Pts::points(level));
+    }
+    let mut left = sim.clone();
+    until(&mut sim, |sim| fight(sim).camp);
+    let again = camp(&sim);
+    assert_eq!(
+        (again.given_up, again.too_strong, again.beaten),
+        (false, 0, 0)
+    );
+    until(&mut sim, |sim| sim.world.hunt.camps.cleared == 1);
+    // The player left it: only a click goes back.
+    if let Some(camp) = &mut left.world.hunt.camps.camp {
+        camp.too_strong = 0;
+    }
+    left.world.skills.fill(Pts::points(90));
+    assert!(!camps::dares(&left));
+}
+
+/// What was too strong and is gone since is told of, however the time away was
+/// split.
+#[test]
+fn a_camp_too_strong_and_then_replaced_is_told() {
+    let mut sim = hunting(50, 5, Some("hare"));
+    soon(&mut sim);
+    until(&mut sim, |sim| fight(sim).camp);
+    let mut events = Vec::new();
+    for _ in 0..3 {
+        events.extend(beaten_back(&mut sim));
+    }
+    let old = (camp(&sim).area, camp(&sim).grade);
+    // It stays out, so that the next is found while this one waits.
+    run(&mut sim, &Command::Camp(CampCmd::ByItself(false)));
+    pass(&mut sim, 60);
+    let mut later = soon(&mut sim);
+    let found = of_camps(&later);
+    assert!(matches!(
+        found[..],
+        [CampEvent::Found { replaced: true, strong, .. }] if *strong == Some(old)
+    ));
+    let told = |events: &[Event]| {
+        let mut told = camps::Told::default();
+        for event in of_camps(events) {
+            told.note(event);
+        }
+        told
+    };
+    let (mut one, two) = (told(&events), told(&later));
+    assert_eq!((one.too_strong, one.gone), (Some(old), None));
+    one.join(&two);
+    events.append(&mut later);
+    assert_eq!(one, told(&events));
+    assert_eq!((one.too_strong, one.gone), (None, Some(old)));
 }
 
 #[test]

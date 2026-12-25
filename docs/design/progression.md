@@ -62,8 +62,8 @@ Digging 5.
 |---|---|---|
 | 0 | New game lands on **Woodcutting**. "Fell a birch": 5 s, about 55%, QL 6-10 | the card shows chance, time, QL and Skill / hr from the first second |
 | 1-3 | Gain pop-ups on every attempt; Woodcutting crosses **2.000000**, a flash and a toast | the decimal skill and the whole-number moment |
-| 3 | You have logs: **Carpentry** appears. Carve shafts and kindling with the carving knife | a page appears because you can use it |
-| 4 | **Firemaking** appears: light the forge with kindling and a log (hot for 20 minutes) | Wurm's "the forge must be hot" rule, a light upkeep |
+| 3 | You have logs: **Carpentry**. Carve shafts and kindling with the carving knife | a page opens because you can use it |
+| 4 | **Firemaking** opens: light the forge with kindling and a log (hot for 20 minutes) | Wurm's "the forge must be hot" rule, a light upkeep |
 | 5-7 | **Mining**: rock shards, then iron ore (needs 3) | the second resource |
 | 8 | **Smithing**: smelt iron ore into lumps (QL 8-12) | refining; QL carries from ore to lump |
 | 10 | *Planned:* the guide shows **work orders**: "mine 20 iron ore, then smelt it all" | the game keeps going without you |
@@ -76,7 +76,7 @@ Smithing 1.5. [tune]
 | Around | Beat |
 |---|---|
 | 15 min | Smith iron nails; sell a batch to the Trader for your first coins |
-| 20 min | **Combat** appears: barn rats at the treeline. The shortsword and the buckler you start with are your arms. First kill gives meat and a pelt |
+| 20 min | **Combat**: barn rats at the treeline. The shortsword and the buckler you start with are your arms. First kill gives meat and a pelt |
 | 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |

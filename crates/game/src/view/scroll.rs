@@ -40,6 +40,14 @@ impl ScrollView {
         self.of.saturating_sub(self.shown)
     }
 
+    /// The first row shown once row `row` is in sight: moved no more than that
+    /// takes.
+    pub fn to_show(self, row: usize) -> u16 {
+        let row = u16::try_from(row).unwrap_or(u16::MAX);
+        let last = row.saturating_add(1).saturating_sub(self.shown);
+        self.first.min(row).max(last).min(self.last_first())
+    }
+
     /// Whether some rows aren't shown: only then is there a bar.
     pub fn overflows(self) -> bool {
         self.of > self.shown

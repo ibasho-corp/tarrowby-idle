@@ -314,7 +314,7 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
     for (id, page) in content
         .pages
         .iter()
-        .filter(|(_, p)| sidebar::visible(sim, p))
+        .filter(|(_, p)| sidebar::listed(sim, p))
     {
         let at = match page.layout {
             PageLayout::Sheet | PageLayout::Character | PageLayout::Gear => None,

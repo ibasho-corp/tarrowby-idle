@@ -28,8 +28,6 @@ pub mod item {
 
 /// A chance that is certain, in parts per billion.
 const PPB: u64 = 1_000_000_000;
-/// How many ores show that the player can't mine yet.
-const NEXT: usize = 3;
 
 /// An ore's row.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -78,10 +76,8 @@ pub struct RockView {
     pub mine: (String, String, bool),
     /// The heads of the rows' columns: the ore, its vein, looked for.
     pub heads: [String; 3],
-    /// The ores that can be found and the next few, the easiest first.
+    /// Every ore, the easiest first: one that waits for a level has a padlock.
     pub ores: Vec<OreRow>,
-    /// How many more there are, in words; empty for none.
-    pub more: String,
     /// How long ago the vein mined now was uncovered, in steps, while its
     /// first ore is still in it.
     pub fresh: Option<u32>,
@@ -185,15 +181,10 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
             active,
         })
     };
-    let mut ores: Vec<OreRow> = veins::ores(content, face)
+    let ores: Vec<OreRow> = veins::ores(content, face)
         .into_iter()
         .filter_map(row)
         .collect();
-    // Of those still locked, the next few.
-    let shut = |o: &OreRow| o.locked.is_some() && o.open.is_none();
-    let open = ores.iter().rposition(|o| !shut(o)).map_or(0, |n| n + 1);
-    let more = ores.len().saturating_sub(open + NEXT);
-    ores.truncate(open + NEXT);
     let mined = ores.iter().find(|o| o.active);
     let mine = !sim.world.veins.leave;
     let (title, note) = match mined {
@@ -216,11 +207,6 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
         },
         note,
         left: mined.and_then(|o| o.open),
-        more: if more > 0 {
-            ctx.text_with("rock.more", &[("n", &more)])
-        } else {
-            String::new()
-        },
         mine: (text.get("rock.switch"), on_off(mine), mine),
         heads: [
             text.get("rock.head_ore"),

@@ -70,7 +70,7 @@ pub(crate) fn go_on(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
 /// what beat it for the first of the open place before; `true` when there is
 /// no easier one. A camp counts its own.
 pub(crate) fn beaten(sim: &mut Sim, fight: &mut Fight, foe: &Foe, sink: &mut dyn Sink) -> bool {
-    if hunt::camps::beaten(&mut sim.world, fight, sink) {
+    if hunt::camps::beaten(sim, fight, sink) {
         return false;
     }
     let content = &sim.content;

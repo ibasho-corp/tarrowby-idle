@@ -240,6 +240,41 @@ fn every_great_beast_falls_to_a_fighter_of_its_level() {
     }
 }
 
+/// The time a great beast's page tells is about what it takes, with a bag full
+/// of dressings, with a few and with none.
+#[test]
+fn the_time_told_counts_the_dressings_held() {
+    const SEEDS: u32 = 10;
+    let Some(content) = content() else {
+        return;
+    };
+    let hunts: Vec<_> = HUNTS.iter().step_by(5).collect();
+    let cases: Vec<_> = hunts
+        .iter()
+        .flat_map(|hunt| [0, 8, 200].map(|dressings| (*hunt, dressings)))
+        .collect();
+    let all = each(&cases, |&(&(id, from, armor, hands), dressings)| {
+        let beast = creature(&content, id);
+        let ready = |seed: u32| {
+            let mut sim = fighter(&content, seed.into(), from + GROWN, (armor, hands), false);
+            if dressings > 0 {
+                let ql = Ql((from + GROWN).min(90) * Ql::SCALE);
+                let dressing = item(&content, "yarrow_dressing");
+                sim.world.bank.put(dressing, Rarity::Common, dressings, ql);
+            }
+            sim
+        };
+        let told = pace::to_beat(&ready(0), beast).unwrap_or(u64::MAX) / 3_600;
+        let took = (0..SEEDS).map(|seed| beats(ready(seed), beast).unwrap_or(720));
+        (id, dressings, told, took.sum::<u32>() / SEEDS)
+    });
+    for (id, dressings, told, took) in &all {
+        let share = told * 100 / u64::from(*took);
+        let said = format!("{id}, {dressings} dressings: {told} min told, {took} taken");
+        assert!((60..=165).contains(&share), "{said}: {all:?}");
+    }
+}
+
 /// The kills of an hour in the Sunderings at 90, over many hours.
 fn kills(content: &Arc<Content>, armor: (&str, &str)) -> u64 {
     let hours: Vec<u64> = (0..40).collect();

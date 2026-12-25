@@ -10,6 +10,7 @@ use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::loads::LoadsView;
 use crate::pages::picks;
+use crate::pages::plots::{self, PlotsView};
 use crate::pages::roads::RoadsView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
@@ -21,8 +22,9 @@ use crate::skin::widget;
 use crate::text::Text;
 
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
-use crate::view::sidebar::RowKind;
+use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
+use shuyi::ui::frame::WidgetKey;
 
 /// The button of which quality a craft uses.
 const PICK: HoverRef = HoverRef {
@@ -35,7 +37,6 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let Some(over) = view.hover else {
         return String::new();
     };
-    let ctx = text.ctx();
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
     let own = own.or_else(|| of_pet(over, view, text));
@@ -58,16 +59,8 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             _ => "hint.rested",
         },
         HoverRef { widget, .. } if widget == widget::SIDEBAR.0 => {
-            let Some(row) = view.sidebar.rows.get(item) else {
-                return String::new();
-            };
-            let key = match (row.kind, row.open) {
-                (RowKind::Group, Some(true)) => "hint.fold",
-                (RowKind::Group, _) => "hint.unfold",
-                _ => "hint.page",
-            };
-            // check-text: not a data name, the row's words from its text key
-            return ctx.text_with(key, &[("name", &row.name)]);
+            let row = view.sidebar.rows.get(item);
+            return row.map_or_default(|row| of_row(row, text));
         }
         HoverRef { widget, .. } if widget == widget::CARD.0 => {
             let PageView::Cards(cards) = &view.page else {
@@ -135,6 +128,22 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     text.get(key)
 }
 
+/// The hint of the menu's `row`: what opens it, or what a click does.
+fn of_row(row: &SidebarRow, text: &Text<'_>) -> String {
+    if let Some(opens) = &row.locked {
+        return opens.clone();
+    }
+    // check-text: not player text, text keys
+    let key = match (row.kind, row.open) {
+        (RowKind::Group, _) if row.shut.is_some() => "hint.unfold_locked",
+        (RowKind::Group, Some(true)) => "hint.fold",
+        (RowKind::Group, _) => "hint.unfold",
+        _ => "hint.page",
+    };
+    // check-text: not a data name, the row's words from its text key
+    text.ctx().text_with(key, &[("name", &row.name)])
+}
+
 /// The hint of the pet beside the work, and of the Collection page's tiles.
 fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     if over.widget != widget::PET.0 {
@@ -150,6 +159,9 @@ fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
 /// to what opened.
 fn opens(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     let item = usize::try_from(over.item).ok()?;
+    if let (widget::TAB, PageView::Shop(shop)) = (WidgetKey(over.widget), &view.page) {
+        return shop.tabs.get(item)?.closed.clone();
+    }
     if over.widget == widget::TAB.0 {
         return view.page.tabs().get(item)?.closed.clone();
     }
@@ -209,29 +221,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Workbench(bench) => long_list(over, bench, text),
         PageView::Kitchen(page) => kitchen(over, page, text),
         PageView::Upgrade(page) => upgrade(over, page, text),
-        PageView::Plots(page) => {
-            if over.widget == widget::SLOT.0 {
-                return Some(text.get("hint.farm_plot"));
-            }
-            if over.widget == widget::RECIPE.0 {
-                let locked = crate::pages::plots::locked(page, over.item);
-                return Some(
-                    locked
-                        .cloned()
-                        .unwrap_or_else(|| text.get("hint.farm_crop")),
-                );
-            }
-            let button = over.widget == widget::BUTTON.0;
-            let why = crate::pages::plots::why_off(page, over.item);
-            if let Some(why) = why.filter(|_| button) {
-                return Some(why);
-            }
-            if let Some(step) = page.step_at(over.item).filter(|_| button) {
-                return Some(step.hint(text));
-            }
-            let key = button.then(|| crate::pages::plots::hint(over.item, page))?;
-            key.map(|key| text.get(key))
-        }
+        PageView::Plots(page) => plots(over, page, text),
         PageView::Pens(page) => ranch(over, page, text),
         PageView::Roads(page) => roads(over, page, text),
         _ if over.widget == widget::ROAD.0 => Some(text.get("hint.road_tag")),
@@ -259,6 +249,15 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             let mine = over.item == crate::pages::veins::item::MINE;
             Some(text.get(if mine { "hint.mine_veins" } else { "hint.look" }))
         }
+        PageView::Shop(page) if over.widget == widget::OFFER.0 => {
+            let offer = page.offers.get(usize::try_from(over.item).ok()?)?;
+            offer.why.clone().filter(|_| offer.locked)
+        }
+        PageView::Closed(page) if over.widget == widget::BUTTON.0 => {
+            let way = page.ways.get(usize::try_from(over.item).ok()?)?;
+            let name = text.get(&format!("page.{}", way.go.as_ref()?.page));
+            Some(text.ctx().text_with("hint.page", &[("name", &name)]))
+        }
         PageView::Treasure(_) if over.widget == widget::BUTTON.0 => {
             let go = over.item == crate::pages::treasure::item::GO;
             Some(text.get(if go { "hint.trail" } else { "hint.open_casket" }))
@@ -273,6 +272,31 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the farm.
+fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
+    if over.widget == widget::SLOT.0 {
+        return Some(text.get("hint.farm_plot"));
+    }
+    if over.widget == widget::RECIPE.0 {
+        let locked = plots::locked(page, over.item);
+        return Some(
+            locked
+                .cloned()
+                .unwrap_or_else(|| text.get("hint.farm_crop")),
+        );
+    }
+    let button = over.widget == widget::BUTTON.0;
+    let why = plots::why_off(page, over.item);
+    if let Some(why) = why.filter(|_| button) {
+        return Some(why);
+    }
+    if let Some(step) = page.step_at(over.item).filter(|_| button) {
+        return Some(step.hint(text));
+    }
+    let key = button.then(|| plots::hint(over.item, page))?;
+    key.map(|key| text.get(key))
 }
 
 /// The hint of what is `over` on the ranch's pens.

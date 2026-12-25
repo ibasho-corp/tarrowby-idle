@@ -22,7 +22,7 @@ use shuyi::ui::input::PointerInput;
 use super::cards::item_of;
 use super::combat::{ThreatView, foe_name, threat_view};
 use super::treasure::{CasketRow, lines};
-use super::{action_name, hunt, item_name, refusal_text, tabs};
+use super::{Place, action_name, hunt, item_name, refusal_text, tabs};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -341,6 +341,16 @@ pub fn input(view: &CampView, hit: Hit) -> Option<Intent> {
     }
 }
 
+/// How camps are found, or from which level the first one is.
+fn about(sim: &Sim, text: &Text<'_>) -> String {
+    let from = sim.content.tuning.hunt.camps.from;
+    if rules::combat::fights_at(&sim.content, &sim.world, from) {
+        return text.get("camp.about");
+    }
+    let words = [("level", &from.whole() as _)];
+    text.ctx().text_with("camp.about_from", &words)
+}
+
 /// The Camps tab of the page `ui` shows.
 pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CampsView {
     let state = &sim.world.hunt.camps;
@@ -369,7 +379,7 @@ pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CampsView {
         tabs: hunt::page_tabs(sim, ui, text),
         heads: [text.get("camp.head"), text.get("camp.chests_head")],
         camp: state.camp.as_ref().map(|camp| card(sim, camp, text)),
-        about: text.get("camp.about"),
+        about: about(sim, text),
         by_itself: ButtonView {
             label: text.get("camp.by_itself"),
             enabled: true,
@@ -446,6 +456,7 @@ fn card(sim: &Sim, camp: &Camp, text: &Text<'_>) -> CampCard {
     let can = camps::can_clear(sim);
     let key = match () {
         () if inside => "camp.note.in",
+        () if camp.beat_you() => "camp.note.beaten",
         () if camp.given_up => "camp.note.given_up",
         () if state.stay_out => "camp.note.waits",
         () if !camps::dares(sim) => "camp.note.too_hard",
@@ -519,8 +530,22 @@ pub fn opens(sim: &Sim, command: &Command) -> bool {
     }
 }
 
-/// What `event` is in words, with its icon.
-pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String)> {
+/// The Camps tab, for what leads there.
+pub fn place(content: &rules::Content) -> Option<Place> {
+    let mut pages = content.pages.iter();
+    pages.find_map(|(_, page)| {
+        let mut tabs = page.tabs.iter();
+        let at = tabs.position(|t| t.layout == Some(PageLayout::Camps))?;
+        Some(Place {
+            page: page.id.clone(),
+            tab: u8::try_from(at).ok()?,
+            ..Place::default()
+        })
+    })
+}
+
+/// What `event` is in words, the lines under them, and its icon.
+pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, Vec<String>, String)> {
     let Event::Camp(event) = event else {
         return None;
     };
@@ -528,27 +553,32 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
         CampEvent::Prize { item } => {
             let name = item_name(&sim.content, item, text);
             let words = text.ctx().text_with("camp.prize", &[("item", &name)]);
-            return Some((words, sim.content.items.get(item).icon.clone()));
+            return Some((words, Vec::new(), sim.content.items.get(item).icon.clone()));
         }
         CampEvent::Found { area, grade, .. }
         | CampEvent::Cleared { area, grade, .. }
         | CampEvent::GivenUp { area, grade } => (area, grade),
     };
     let (place, grade_words) = (place_name(sim, area, text), grade_name(sim, grade, text));
-    let words = [("grade", &grade_words as _), ("place", &place as _)];
-    let said = |key: &str| text.ctx().text_with(key, &words);
-    let (said, icon) = match *event {
-        CampEvent::Found { replaced: true, .. } => (said("camp.found_new"), None),
-        CampEvent::Found { .. } => (said("camp.found"), None),
-        CampEvent::GivenUp { .. } | CampEvent::Prize { .. } => (said("camp.given_up"), None),
+    let said = |key: &str| text.ctx().text_with(key, &[("grade", &grade_words)]);
+    let (said, more, icon) = match *event {
+        CampEvent::Found { replaced, .. } => {
+            let gone = replaced.then(|| text.get("camp.old_gone"));
+            (said("camp.found"), gone, None)
+        }
+        CampEvent::GivenUp { .. } | CampEvent::Prize { .. } => {
+            let there = text.get("camp.still_there");
+            (said("camp.too_strong"), Some(there), None)
+        }
         CampEvent::Cleared { chests, .. } => {
-            let end = counted(chests.into(), "camp.to_open_one", "camp.to_open", text);
+            let open = counted(chests.into(), "camp.now_open_one", "camp.now_open", text);
             let chest = camps::chest_of(&sim.content, area, grade);
             let icon = chest.map(|c| sim.content.caskets.get(c).icon.clone());
-            (format!("{} {end}", said("camp.cleared")), icon)
+            (said("camp.cleared"), Some(open), icon)
         }
     };
-    Some((said, icon.unwrap_or_else(|| MARK.to_owned())))
+    let under = std::iter::once(place).chain(more).collect();
+    Some((said, under, icon.unwrap_or_else(|| MARK.to_owned())))
 }
 
 /// The away report's lines on camps.
@@ -568,6 +598,9 @@ pub fn told(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
         text.ctx()
             .text_with(key, &[("grade", &grade), ("place", &place)])
     };
+    if let Some((area, grade)) = told.gone {
+        out.push(line("camp.away_gone", area, grade));
+    }
     if let Some((area, grade)) = told.too_strong {
         out.push(line("camp.given_up", area, grade));
     } else if told.found > 0

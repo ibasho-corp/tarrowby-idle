@@ -6,7 +6,8 @@
 //!
 //! A group row is its fold mark, its name and a rule; a page row its icon,
 //! its name and its lead skill's whole points, the skill's fraction in a
-//! line under the name. The page shown is on a stitched tag; the page
+//! line under the name. A page that can't be used yet is dim, a padlock in its
+//! level's place; a shut group of such pages has a padlock and their count. The page shown is on a stitched tag; the page
 //! where something runs has a glowing stud before its icon.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
@@ -24,6 +25,8 @@ use crate::view::{GuideView, Level};
 const EDGE: i32 = 14;
 /// What a page's row keeps at its left for the light of what runs there.
 const LAMP: i32 = 18;
+/// A padlock's width.
+const LOCK: i32 = 14;
 /// A row from this tall has its icon twice as large.
 const TALL: i32 = 32;
 
@@ -113,6 +116,12 @@ fn group(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     }
     let line = kit.line_height(Face::Note);
     let mut right = r.x + r.w - S1;
+    if let Some(count) = row.shut {
+        let at = r.x + r.w - S3 + 2 - LOCK;
+        kit.padlock(at, mid - 9, 1);
+        let y = kit.middle(Face::Body, r) + 1;
+        right = kit.text_right(Face::Body, &count.to_string(), at - S1 - 2, y, Ink::Tan) - S2;
+    }
     if !row.mark.is_empty() {
         right -= kit.mark_width(&row.mark);
         kit.mark(&row.mark, right + S1, Rect::new(r.x, mid - 9, r.w, 18));
@@ -137,17 +146,20 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
     let tall = r.h >= TALL;
     let side = if tall { 32 } else { 16 };
     let icon = Rect::new(r.x + LAMP, r.y + (r.h - side) / 2, side, side);
-    kit.icon(&row.icon.id, false, icon);
+    kit.icon(&row.icon.id, row.locked.is_some(), icon);
     let x = icon.x + side + 6;
     let mut end = r.x + r.w - S3 + 2;
     // The line under the name takes its foot.
-    let line = row.level.is_some() && row.mark.is_empty();
+    let line = row.level.is_some() && row.mark.is_empty() && row.locked.is_none();
     let lift = i32::from(line) * if tall { 3 } else { 1 };
     let y = kit.middle(Face::Body, r) - lift;
     if !row.mark.is_empty() {
         // In its level's place, which says little yet.
         end = r.x + r.w - kit.mark_width(&row.mark) - 2;
         kit.mark(&row.mark, end + S1, r);
+    } else if row.locked.is_some() {
+        kit.padlock(end - LOCK, r.y + (r.h - 18) / 2, 1);
+        end -= LOCK + S2;
     } else if let Some(level) = row.level {
         let ink = if row.current {
             Ink::Ochre
@@ -163,10 +175,10 @@ fn page(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
             kit.line(x, r.y + r.h - low, w, done, u64::from(Level::SCALE));
         }
     }
-    let ink = if row.current {
-        Ink::Parchment
-    } else {
-        Ink::Tan
+    let ink = match (row.current, &row.locked) {
+        (true, _) => Ink::Parchment,
+        (false, None) => Ink::Tan,
+        (false, Some(_)) => Ink::Dim,
     };
     let name = kit.fitted(Face::Body, &row.name, end - x);
     kit.text(Face::Body, &name, x, y, ink);

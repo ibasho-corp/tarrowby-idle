@@ -1,5 +1,5 @@
 //! What a click does nothing on, though it is drawn to be clicked: a button
-//! that is off, or a card still locked. The sound of a click there is "can't
+//! that is off, or a card or an offer still locked. The sound of a click there is "can't
 //! be done" ([`crate::sound::Sounds::click`]).
 
 use shuyi::ui::frame::Hit;
@@ -34,6 +34,11 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
         let card = usize::try_from(on.item).ok();
         let card = card.and_then(|at| page.cards.get(at));
         return card.is_some_and(|card| card.locked.is_some());
+    }
+    if let (widget::OFFER, PageView::Shop(page)) = (on.widget, &view.page) {
+        let offer = usize::try_from(on.item).ok();
+        let offer = offer.and_then(|at| page.offers.get(at));
+        return offer.is_some_and(|offer| offer.locked);
     }
     if on.widget == widget::RANCH {
         return matches!(&view.page, PageView::Pens(page) if ranch::off(page, on.item));

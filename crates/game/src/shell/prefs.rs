@@ -28,6 +28,8 @@ pub struct Prefs {
     pub quiet: Vec<String>,
     /// The sidebar's groups folded shut, by their ids.
     pub folded: Vec<String>,
+    /// Those opened though all their pages have a padlock.
+    pub unfolded: Vec<String>,
     /// Less movement.
     pub still: bool,
 }
@@ -39,6 +41,7 @@ impl Prefs {
         Prefs {
             quiet: quiet.collect(),
             folded: ui.folded.iter().cloned().collect(),
+            unfolded: ui.unfolded.iter().cloned().collect(),
             still: ui.still,
         }
     }
@@ -49,6 +52,7 @@ impl Prefs {
         let off = kinds.filter(|kind| self.quiet.iter().any(|id| id == kind.id()));
         ui.toasts.off = off.collect();
         ui.folded = self.folded.iter().cloned().collect();
+        ui.unfolded = self.unfolded.iter().cloned().collect();
         ui.still = self.still;
     }
 
@@ -79,13 +83,15 @@ mod tests {
         assert_eq!(Prefs::read(&ctx), Prefs::default());
         let mut ui = UiState::default();
         ui.toasts.set_on(ToastKind::Got, false);
-        ui.fold("gathering");
+        ui.fold("gathering", false);
+        ui.fold("refining", true);
         ui.still = true;
         Prefs::of(&ui).write(&mut ctx);
         let mut later = UiState::default();
         Prefs::read(&ctx).put(&mut later);
         assert_eq!(later.toasts.off, ui.toasts.off);
         assert_eq!(later.folded, ui.folded);
+        assert_eq!(later.unfolded, ui.unfolded);
         assert!(later.still);
     }
 

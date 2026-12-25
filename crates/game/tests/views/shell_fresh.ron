@@ -72,6 +72,20 @@
             ),
             (
                 kind: Fixed,
+                id: "collection",
+                icon: (
+                    id: "page.collection",
+                    ink: None,
+                ),
+                name: "Collection",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+                locked: Some("Opens after one hour of work"),
+            ),
+            (
+                kind: Fixed,
                 id: "log",
                 icon: (
                     id: "page.log",
@@ -100,7 +114,7 @@
         scroll: (
             first: 0,
             shown: 24,
-            of: 7,
+            of: 8,
         ),
         chars: [
             (
