@@ -21,9 +21,8 @@
 //!
 //! The fight's clocks run in the activity's slot of the time loop
 //! (`work::HOOKS`, which hands a fight to [`next_due`], [`elapse`] and
-//! [`fire`]). Focus is [`focus`]'s, and what a foe's role does [`roles`]'s.
+//! [`fire`]). What a foe's role does is [`roles`]'s.
 
-pub mod focus;
 pub mod odds;
 pub mod pace;
 pub mod rest;
@@ -162,9 +161,6 @@ pub struct Fight {
     /// The foes are a camp's defenders (`hunt::camps`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
-    /// How long the character has been at the foe standing ([`focus`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub focus: Option<Countdown>,
 }
 
 /// For what a fight is saved without while it is 0.
@@ -187,7 +183,6 @@ impl Fight {
             beaten: 0,
             volley: None,
             camp: false,
-            focus: None,
         }
     }
 
@@ -360,10 +355,6 @@ pub struct RawCombat {
     /// share of its styles' (none if not written).
     #[serde(default)]
     pub fighting_gain: Option<Dec<Pts>>,
-    /// How long focus takes to fill at a foe, and what it then adds to the
-    /// aim and the damage (none if not written).
-    #[serde(default)]
-    pub focus: Option<(Dec<Steps>, Dec<Mult>)>,
     /// The other ways to fight.
     #[serde(default)]
     pub styles: Vec<RawStyle>,
@@ -465,9 +456,6 @@ pub struct CombatTuning {
     pub floor: Mult,
     /// What a swing teaches Fighting itself per ten seconds.
     pub fighting_gain: Pts,
-    /// The steps focus takes to fill (0: there is none), and what it then
-    /// adds to the aim and the damage ([`focus`]).
-    pub focus: (u32, Mult),
     /// The ways to fight but the first.
     pub styles: Vec<Style>,
     /// How long a dead character is out, in steps (at least 1).
@@ -532,7 +520,6 @@ impl Default for CombatTuning {
             mode_defense: Mult::ZERO,
             floor: Mult::ZERO,
             fighting_gain: Pts::ZERO,
-            focus: (0, Mult::ZERO),
             styles: Vec::new(),
             death: Self::DEATH,
             death_wear: Self::DEATH_WEAR,
@@ -570,12 +557,6 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     if crit_mult < Mult::ONE {
         cx.error(at, None, "combat `crit_mult` must be at least 1");
     }
-    let focus = raw.focus.map_or(d.focus, |(length, gives)| {
-        if length.0 == Steps(0) {
-            cx.error(at, None, "combat `focus` must take some time");
-        }
-        (length.0.clamp_u32(), gives.0)
-    });
     let sets = raw.sets.iter().map(|(id, pieces, mods)| SetDef {
         id: id.clone(),
         pieces: (*pieces).max(1),
@@ -601,7 +582,6 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
         mode_defense: Cx::or(raw.mode_defense.as_ref(), d.mode_defense),
         floor: Cx::or(raw.floor.as_ref(), d.floor),
         fighting_gain: Cx::or(raw.fighting_gain.as_ref(), d.fighting_gain),
-        focus,
         styles,
         death: raw
             .death
@@ -690,7 +670,6 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
     let health = health(content, &foe);
-    let mine = focus::average(content, mine, health);
     let its = swing::foe(content, world, &foe);
     // What a swing is expected to deal, crits aside; per step once divided
     // by `steps`.
@@ -845,7 +824,6 @@ pub(crate) fn elapse(fight: &mut Fight, n: u32) {
         Some(foe) => {
             fight.swing.advance(n);
             foe.swing.advance(n);
-            focus::elapse(fight, n);
         }
         None => {
             fight.between.advance(n);
@@ -1192,9 +1170,6 @@ pub struct FightDto {
     /// The foes are a camp's defenders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
-    /// How long the character has been at the foe standing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub focus: Option<TimerDto>,
 }
 
 impl Fight {
@@ -1219,7 +1194,6 @@ impl Fight {
             beaten: f.beaten,
             volley: f.volley.as_ref().map(volley::VolleyDto::of),
             camp: f.camp,
-            focus: f.focus.map(TimerDto::of),
         }
     }
 
@@ -1264,7 +1238,6 @@ impl Fight {
             resting: dto.resting,
             beaten: dto.beaten,
             camp: dto.camp,
-            focus: dto.focus.map(TimerDto::countdown),
         })
     }
 }

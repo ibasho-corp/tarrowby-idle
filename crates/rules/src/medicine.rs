@@ -359,15 +359,15 @@ pub fn dressings(content: &Content, world: &World) -> (Ql, u32, u64) {
     let kind = CureKind::Dressing;
     let best = next(content, world, kind);
     let cure = best.and_then(|(key, ql)| Some((content.items.get(key.item).cure.as_ref()?, ql)));
+    let busy = content.tuning.medicine.busy;
     let Some((cure, ql)) = cure else {
-        return (Ql::ZERO, 1, 0);
+        return (Ql::ZERO, busy, 0);
     };
     // Half of it is sure.
     let one = u64::from(Chance::ONE.0);
     let sure = one + u64::from(odds(content, world, cure).0).min(one);
     let heals = u64::from(heals(content, world, cure, ql).0) * sure / (2 * one);
     let heals = Ql(u32::try_from(heals).unwrap_or(u32::MAX));
-    let busy = content.tuning.medicine.busy;
     (heals, busy, left(content, world, kind))
 }
 

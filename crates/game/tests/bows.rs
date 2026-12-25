@@ -1,4 +1,4 @@
-//! What a bow (tickets 0328 and 0423) and focus (0396) are worth. A bow: the
+//! What a bow is worth (tickets 0328 and 0423): the
 //! kills an hour of a fight opened with a good bow of the level against those of
 //! the same fight without one, the time its arrows take to make taken off.
 
@@ -9,7 +9,7 @@ use rules::combat::FightCmd;
 use rules::event::Discard;
 use rules::settings::SettingCmd;
 use rules::state::Rarity;
-use rules::{Command, Content, Mult, Pts, Ql};
+use rules::{Command, Content, Pts, Ql};
 use shuyi::core::TurnRules;
 
 mod fighter;
@@ -85,35 +85,6 @@ fn of_each<T: Send>(share: impl Fn(&'static Fighter) -> T + Sync) -> Vec<T> {
         each.map(|one| one.unwrap_or_else(|_| panic!("a level failed")))
             .collect()
     })
-}
-
-/// Focus fells more of what the fighter meets, most of what lives long, and
-/// teaches as much an hour as without it.
-#[test]
-fn focus_fells_more_and_teaches_as_much() {
-    let Some(content) = content() else {
-        return;
-    };
-    let mut without = (*content).clone();
-    without.tuning.combat.focus = (0, Mult::ZERO);
-    let without = Arc::new(without);
-    let all = of_each(|who| {
-        let of = |content| {
-            (0..HOURS)
-                .map(|seed| hour(content, who, seed, false))
-                .sum::<Hour>()
-        };
-        let (with, without) = (of(&content), of(&without));
-        let percent = |a: u64, b: u64| a * 100 / b.max(1);
-        let kills = percent(with.kills, without.kills);
-        (who.0, kills, percent(with.learned, without.learned))
-    });
-    let mean = all.iter().map(|(_, kills, _)| kills).sum::<u64>() / FIGHTERS.len() as u64;
-    assert!((105..=125).contains(&mean), "{mean}: {all:?}");
-    for (level, kills, learned) in &all {
-        assert!((97..=145).contains(kills), "level {level}: {all:?}");
-        assert!((92..=108).contains(learned), "level {level}: {all:?}");
-    }
 }
 
 /// `who` with the longsword of its table, with a light weapon of the same metal,

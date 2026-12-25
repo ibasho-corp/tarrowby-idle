@@ -6,7 +6,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{CombatEvent, Fight, Foe, focus, swing, volley};
+use super::{CombatEvent, Fight, Foe, swing, volley};
 use crate::buffs;
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -76,7 +76,6 @@ pub(crate) fn next(
         swing: Countdown::new(foe_steps),
     });
     fight.swing = Countdown::new(steps);
-    focus::begin(content, fight);
     buffs::settle(world);
     fight.volley = if beast && !rested && wounds > Wounds::ZERO {
         None

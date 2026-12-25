@@ -50,7 +50,8 @@ better each time; one with a rotation keeps back seed of each of its crops. The 
 *Buy seed* buys all that a
 field's rotation lacks this season, for every field that shares a rotation made by
 hand; with too few coins for all of it, what they are sown with next. The sheet
-says how much is missing, and the button what it costs. A field dug up gives its
+says how much is missing, each step of the rotation is marked for its own, and the
+button says what it costs. A field dug up gives its
 seed back and goes on with its rotation at the next step, with the seed it kept
 for it; one that shares its rotation waits at its step for the others; one with a
 crop alone is left empty. A plant dug up waits, as old as it was.

@@ -100,6 +100,9 @@ pub struct StepView {
     pub off: bool,
     /// Whether the list of crops is open for it.
     pub open: bool,
+    /// The seed that lacks for it, in words; none where there is enough.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lacks: Option<String>,
 }
 
 impl StepView {
@@ -111,7 +114,12 @@ impl StepView {
             (false, true) => "hint.farm_step_off",
             (false, false) => "hint.farm_step",
         };
-        text.ctx().text_with(key, &[("crop", &self.name)])
+        let hint = text.ctx().text_with(key, &[("crop", &self.name)]);
+        match &self.lacks {
+            // check-text: not a data name, the view's words in the player's language
+            Some(lacks) => format!("{lacks}. {hint}"),
+            None => hint,
+        }
     }
 }
 
@@ -207,6 +215,10 @@ pub struct PlotDetail {
     pub auto: Option<ButtonView>,
     /// What keeps its next job from being done.
     pub trouble: Option<String>,
+    /// The same in fewer words, for where there is no room for it: each step says
+    /// its own part.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble_short: Option<String>,
     /// What the seed that lacks costs, in copper: said on its button.
     pub seed: Option<u64>,
     /// What that is for want of, and where it is had.
@@ -952,6 +964,7 @@ fn steps(
             next: plot.rotates() && step == plot.turn,
             off: !farm::in_season(content, world, crop),
             open: open == Some(step),
+            lacks: None,
         })
         .collect();
     if all.len() < STEPS {
@@ -962,6 +975,19 @@ fn steps(
     }
     asks.push((item::AUTO, Command::Farm(FarmCmd::Auto { plot: at })));
     (steps, Some(b.button(label, !plot.auto, !plot.rotates())))
+}
+
+/// Marks the `steps` of `plot` whose seed lacks, `short` in words for each.
+// check-text: not a data name, text keys and the view's words
+fn mark_short(b: &Build<'_>, plot: &Plot, steps: &mut [StepView], short: &[(ItemId, String)]) {
+    for (step, crop) in steps.iter_mut().zip(plot.steps()) {
+        let plant = b.crop(crop).plant;
+        let own = short.iter().find(|(item, _)| *item == plant);
+        step.lacks = own.map(|own| {
+            let words = [("seed", &own.1 as _)];
+            b.text.ctx().text_with("farm.seed_missing", &words)
+        });
+    }
 }
 
 /// What there is to know of `plot`, the `n`th of its kind; `step` is the one
@@ -1000,7 +1026,8 @@ fn plot_detail(
         }
         why => refusal_text(sim, &why, text),
     });
-    let mut seed = None;
+    let (mut seed, mut trouble_short) = (None, None);
+    let mut of_step: Vec<(ItemId, String)> = Vec::new();
     let lacks = step.is_none().then(|| seeds_to_buy(sim, plot));
     let lacks = lacks.unwrap_or_default();
     if !lacks.is_empty() {
@@ -1017,6 +1044,10 @@ fn plot_detail(
         let missing: Vec<String> = missing.collect();
         let words = [("seed", &missing.join(", ") as _)];
         trouble = Some(ctx.text_with("farm.seed_missing", &words));
+        let all: u32 = lacks.iter().map(|l| l.units).sum();
+        let words = [("n", &all as _), ("crops", &lacks.len() as _)];
+        trouble_short = Some(ctx.text_with("farm.seed_missing_all", &words));
+        of_step = lacks.iter().map(|l| l.item).zip(missing).collect();
         // First: it is what the plot waits for.
         buttons.insert(0, (item::BUY, b.button("farm.buy", enabled, lit)));
         asks.extend(lacks.into_iter().map(|l| (item::BUY, l.buy)));
@@ -1025,7 +1056,8 @@ fn plot_detail(
     // Another goes in the place of the one planned.
     let planned = plot.plan.filter(|_| next != plot.plan);
     let next = next.filter(|_| grows.is_some() || planned.is_some());
-    let (steps, auto) = steps(b, (at, plot), step, asks);
+    let (mut steps, auto) = steps(b, (at, plot), step, asks);
+    mark_short(b, plot, &mut steps, &of_step);
     let before = plot.grows.map(|g| g.crop).or(plot.last);
     let follows = |crop| rotation::order(content, before, crop) == Order::Next;
     PlotDetail {
@@ -1061,6 +1093,7 @@ fn plot_detail(
         },
         auto,
         trouble,
+        trouble_short,
         seed,
         lack,
         needs: Vec::new(),

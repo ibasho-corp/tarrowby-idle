@@ -235,7 +235,7 @@ and in look.
 | Page | Layout |
 |---|---|
 | **Roadbuilding** | Roads: a map of your land, home in its middle, a road to each place and what it gives there; the road picked at the right with its three grades, the stretch being laid, what that still takes (a click goes where it is had), how long it takes, how long the material lasts, and the button that lays it. Yard: a workbench. The page of each place has a tag with what its road gives, and a click on it shows the road |
-| **Combat** | area picker; your panel (wounds by kind, focus bar, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
+| **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
@@ -282,7 +282,9 @@ and in look.
   What the player came for is picked there, or lit in the grid until the next click.
   A notice of what ran out leads there too (its second line names the page), and so do the
   away report's lines on a station that ran out. Who has nothing to eat or to fight with is led to
-  some. Code: `pages/need.rs`, `skin/need.rs`; no page paints its own.
+  some. What would help against a great beast is a link too, gear to the best of its kind
+  that can be made now. On a sheet with little room a need is one line. Code:
+  `pages/need.rs`, `skin/need.rs`; no page paints its own.
 - **Where a thing is had** (ticket 0616) is decided in one place, `pages/source.rs`.
   In this order: a shop that gives it for nothing; open work done for it, the one that
   gives most an hour first; a crop or a tree; a walk or a cast that often finds it; a shop that
@@ -316,7 +318,8 @@ Ticket 0611. No word or price leaves its box or covers its neighbor, on any page
   hint of its row says it whole.
 - The test `tests/it/fits.rs` looks at every picture of the gallery's list, and at
   every page and tab of a world that has everything with its things picked: as they
-  are, and with the longest name of its kind on everything and the dearest prices. A
+  are, with the longest name of its kind on everything and the dearest prices, and
+  with nothing in the bank. A
   new page or window is added to `scripts/gallery.sh`; a new kind of window without a
   picture there doesn't build.
 - The console is 1280 by 720 pixels in every window and is only scaled whole, so one

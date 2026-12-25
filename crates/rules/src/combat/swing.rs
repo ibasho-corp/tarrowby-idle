@@ -52,7 +52,7 @@ use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
 use crate::work::gain::{self, Basis, Gains};
 
-use super::{CombatEvent, focus, roles};
+use super::{CombatEvent, roles};
 
 /// One side's swing, planned: the chances and the damage it can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -412,9 +412,6 @@ pub(crate) fn by_character(
     let foe = fight.foe.as_ref()?;
     let creature = foe.creature;
     let (swing, held, skill) = character(content, world, foe)?;
-    // It teaches by what the character can do alone: surer blows don't teach less.
-    let alone = swing.hit;
-    let swing = focus::sharpen(content, fight, swing);
     let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
     let tuning = &content.tuning.combat;
     let blow = swing.roll(tuning.crit_mult, d);
@@ -425,7 +422,14 @@ pub(crate) fn by_character(
         damage: blow.damage,
     }));
     let taught = (skill, creature);
-    train(content, world, (swing.steps, alone), taught, blow.hit, sink);
+    train(
+        content,
+        world,
+        (swing.steps, swing.hit),
+        taught,
+        blow.hit,
+        sink,
+    );
     gear::wear(content, world, held, swing.steps, sink);
     let dead = wounded(content, fight, blow.damage);
     fight.swing =

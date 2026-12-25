@@ -196,7 +196,7 @@ fn differ(a: &Image, b: &Image) -> (usize, u8) {
 /// A page of the game: its name, the tools' channels that open it (as
 /// `scripts/gallery.sh`'s), and the most a frame of it may cost on a
 /// ground: draw calls, hundredths of a frame blended, and the bytes uploaded a
-/// frame on average ([`UPLOADED`], twice that in a fight, whose focus, blows and
+/// frame on average ([`UPLOADED`], twice that in a fight, whose blows and
 /// loot change where the page else stands still). Each is about a tenth over what
 /// it was when the ground was made.
 const PAGES: [(&str, &str, u32, u32, u64); 10] = [

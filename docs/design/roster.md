@@ -57,7 +57,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | Husbandry | **Farming** | p2 | Farming | Field plots on real-time growth; sow, tend, harvest; Garden tab for herbs, bushes and climbers. Tabs: Fields / Garden ([`farming.md`](farming.md)) |
 | Husbandry | **Ranch** | p2 | Ranching | Pens of animals: feed, breed for traits, shear, milk; tame wild beasts ([`ranch.md`](ranch.md)). Tabs: Pens / Herd / Milking / Taming |
-| Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows | Areas and creatures; auto-fight with fight mode (style), focus, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
+| Combat | **Combat** | slice | Fighting, Onslaught, Footwork, Guard, Bare hands, Shield blows | Areas and creatures; auto-fight with fight mode (style), stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
 | Combat | **Gear** | next | none | The character with its slots: what is worn and held, what is owned for each, what it all comes to. Shown once something for the body, the neck or a finger is owned (`smithing.md` §6) |
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
@@ -184,7 +184,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `fighting` | Fighting | - | combat | combat | Quickness, Endurance | slice (active) | Fight a barn rat; Fight an acorn boar; Fight a cinder wolf; Fight a moss bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
 | `onslaught` | Onslaught | Fighting | combat | combat | Might, Quickness | p2 | Fight in aggressive mode (more offence, less defence); Sweep special move [verify] |
 | `footwork` | Footwork | Fighting | combat | combat | Quickness, Finesse | slice (passive) | Fight in normal mode |
-| `guard` | Guard | Fighting | combat | combat | Endurance, Resolve | p2 | Fight in defensive mode (unlocks at Fighting 15); Parry focus [verify] |
+| `guard` | Guard | Fighting | combat | combat | Endurance, Resolve | p2 | Fight in defensive mode (unlocks at Fighting 15) |
 | `bare_hands` | Bare hands | - | combat | combat | Quickness, Might | p3 | Fight bare-handed; Fight with gauntlets [verify] |
 | `shield_blows` | Shield blows | Shields | combat | combat | Might, Endurance | p3 | Shield bash (stun proc); Bash to interrupt a caster creature. |
 | `axes` | Axes | - | combat | arms | Might, Quickness | slice (passive) | Fight with any axe; Fell trees with a hatchet (woodcutting tool use) |

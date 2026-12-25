@@ -1,5 +1,5 @@
-//! The ground for camps, great beasts that turn up, blood draughts and focus
-//! (tickets 0332, 0333, 0395 and 0396): what content may say of them is read,
+//! The ground for camps, great beasts that turn up and blood draughts
+//! (tickets 0332, 0333 and 0395): what content may say of them is read,
 //! and all of it comes back from a save.
 
 use std::collections::BTreeMap;
@@ -113,7 +113,7 @@ fn full(content: &Arc<Content>) -> Sim {
         left: Countdown::new(900),
     });
     let mut fight = Fight::new(area, None);
-    (fight.camp, fight.focus) = (true, Some(Countdown::new(60)));
+    fight.camp = true;
     world.activity = Activity::Fighting(Box::new(fight));
     sim
 }

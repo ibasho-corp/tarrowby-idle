@@ -15,7 +15,7 @@ use rules::{AreaId, Command, Event, ItemId, Ql, Sim, Sink, Steps};
 use shuyi_core::TurnRules;
 
 /// The tiny content with no defense and the flee line at 100, where fights end
-/// in death, with focus, and with hardy foes that swing quicker.
+/// in death, and with hardy foes that swing quicker.
 fn deadly() -> Arc<Content> {
     static DEADLY: OnceLock<Arc<Content>> = OnceLock::new();
     DEADLY
@@ -27,10 +27,7 @@ fn deadly() -> Arc<Content> {
             let text = TINY
                 .replace(plain, quick)
                 .replace("defense: \"30\"", "defense: \"0\"")
-                .replace(
-                    "flee_at: \"70\"",
-                    "flee_at: \"100\", focus: (\"20s\", \"15%\")",
-                );
+                .replace("flee_at: \"70\"", "flee_at: \"100\"");
             let file = ContentFile {
                 path: "deadly.ron",
                 text: &text,

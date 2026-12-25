@@ -16,7 +16,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{Foe, focus, health, pace, swing};
+use super::{Foe, health, pace, swing};
 use crate::body;
 use crate::content::Content;
 use crate::gear;
@@ -25,7 +25,7 @@ use crate::ids::CreatureId;
 use crate::medicine;
 use crate::sim::Sim;
 use crate::state::World;
-use crate::units::{Mult, Ql, Steps, Wounds, apply_mults};
+use crate::units::{Mult, Ql, Steps, apply_mults};
 
 /// Wounds a step are tiny numbers: they are counted in millionths.
 const FINE: u128 = 1_000_000;
@@ -167,19 +167,12 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>) -> Option<Terms> {
     let minute = u128::from(Steps::secs(60).0);
     let heals = u128::from(whole.0) * u128::from(hunt::HEALS.0) * rest / minute;
     let left = u128::from(whole.0.saturating_sub(foe.wounds.0));
-    // Focus starts from nothing with each round.
     let beside = pace::beside(content, world, &foe);
-    let does =
-        |mine: &swing::Swing| pace::dealt(content, mine) / u128::from(mine.steps.max(1)) + beside;
-    let round = (line * does(&mine) / hurts).min(left);
-    let round = Wounds(u32::try_from(round).unwrap_or(u32::MAX));
-    let spreads = [spread(content, &mine), spread(content, &its)];
-    let mine = focus::average(content, mine, round);
     Some(Terms {
         left,
-        does: does(&mine),
+        does: pace::dealt(content, &mine) / u128::from(mine.steps.max(1)) + beside,
         hurts,
-        spread: spreads,
+        spread: [spread(content, &mine), spread(content, &its)],
         heals: heals / u128::from(Mult::SCALE),
         line,
         first: first.into(),

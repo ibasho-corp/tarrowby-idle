@@ -382,8 +382,18 @@ const ROUND_IT: [shuyi::ui::frame::WidgetKey; 6] = [
 const PICKS: usize = 14;
 const SCREENS: u32 = 2;
 
-/// A world that has everything, with the longest names if `long`.
-fn rich(long: bool) -> H {
+/// The worlds every page is looked at in: one that has everything, the same with
+/// the longest names, and the same with nothing left in the bank, where each page
+/// has the most to say of what lacks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum World {
+    Rich,
+    Long,
+    Bare,
+}
+
+/// The game in `world`.
+fn rich(world: World) -> H {
     let mut h = crate::in_the_world();
     let all = [
         cheats::SKILL_50,
@@ -412,8 +422,16 @@ fn rich(long: bool) -> H {
         sim.world.skills.fill(Pts::points(99));
         sim.world.coins = Coins(987_654_321);
     }
-    if long {
+    if world == World::Long {
         lengthen(&mut h);
+    }
+    if world == World::Bare {
+        h.show_debug(cheats::FARM_SHORT);
+        h.steps(2);
+        if let Some(sim) = sim(&mut h) {
+            sim.world.bank.stacks.clear();
+            sim.world.coins = Coins(330);
+        }
     }
     // A notice that slides in is past the screen's edge on its way.
     if let Some(shell) = h.screen_mut::<Shell>() {
@@ -424,10 +442,11 @@ fn rich(long: bool) -> H {
     h
 }
 
-/// Looks at every page and tab of a world that has everything, at each thing on
-/// it picked, and at its list scrolled down; with the longest names if `long`.
-fn every_page(long: bool) {
-    let mut h = rich(long);
+/// Looks at every page and tab, at each thing on
+/// it picked, and at its list scrolled down, in `world`.
+fn every_page(world: World) {
+    let long = world == World::Long;
+    let mut h = rich(world);
     // On the public files alone there is little to look at.
     let private = sim(&mut h).is_some_and(|sim| !sim.content.crops.is_empty());
     let rows = |h: &H| {
@@ -498,12 +517,17 @@ fn every_page(long: bool) {
 
 #[test]
 fn nothing_leaves_its_box_on_any_page_whatever_is_picked() {
-    every_page(false);
+    every_page(World::Rich);
+}
+
+#[test]
+fn what_lacks_is_said_within_its_box_on_every_page() {
+    every_page(World::Bare);
 }
 
 #[test]
 fn the_longest_names_and_the_dearest_prices_stay_in_their_boxes() {
-    every_page(true);
+    every_page(World::Long);
 }
 
 /// Every place of the pages and their painters where a list may end early says

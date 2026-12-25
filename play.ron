@@ -196,14 +196,6 @@
                 Has("/scene/data/page/Combat/blows/0/words"),
             ],
         ),
-        // Ticket 0396: a foe that stands a while fills the focus bar.
-        (
-            name: "focus grows while a foe stands",
-            steps: [act("Confirm"), debug("cheat_skill_50"), debug("click_sidebar_combat__place_0__creature_4"), wait(14.0)],
-            expect: [
-                Is("/scene/data/page/Combat/you/focus/gives", "+2%"),
-            ],
-        ),
         (
             name: "flee ends the fight",
             steps: [act("Confirm"), debug("click_sidebar_combat__creature_1__button_0"), wait(0.2)],

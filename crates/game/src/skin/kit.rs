@@ -487,7 +487,9 @@ impl<'a> Kit<'a> {
         // is the quiet word cut, and the value past three fifths.
         let gap = if value.is_empty() { 0 } else { S1 };
         let room = r.w - self.width(Face::Note, label) - gap;
-        let (face, value) = if self.width(Face::Body, value) <= room {
+        // So it is where the lines stand closer than large letters are tall.
+        let tall = r.h > 16;
+        let (face, value) = if tall && self.width(Face::Body, value) <= room {
             (Face::Body, value.to_owned())
         } else {
             let most = room.max(r.w * 3 / 5);

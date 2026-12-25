@@ -1,4 +1,4 @@
-//! Camps, great beasts, focus, bows and what is drunk in one world, in the
+//! Camps, great beasts, bows and what is drunk in one world, in the
 //! game's own content: what each does while another is under way, and that a
 //! night of all of it is the same live, away and split anywhere.
 

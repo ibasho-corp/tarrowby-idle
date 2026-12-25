@@ -12,7 +12,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{Fight, Foe, focus, health, swing};
+use super::{Fight, Foe, health, swing};
 use crate::body;
 use crate::content::Content;
 use crate::hunt;
@@ -67,7 +67,6 @@ fn kill(content: &Content, world: &World, creature: CreatureId) -> Option<(u64, 
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
     let health = health(content, &foe);
-    let mine = focus::average(content, mine, health);
     let its = swing::foe(content, world, &foe);
     let hurts = dealt(content, &mine).max(1);
     let life = u128::from(health.0) * DEALT;
@@ -145,15 +144,10 @@ fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128,
     let health = u128::from(health(content, foe).0);
     let left = health.saturating_sub(foe.wounds.0.into());
     // What a step of a swing does.
-    let beside = beside(content, world, foe);
-    let hurts = |mine: &swing::Swing| dealt(content, mine) / u128::from(mine.steps.max(1)) + beside;
+    let hurts = dealt(content, mine) / u128::from(mine.steps.max(1)) + beside(content, world, foe);
     let tuning = &content.tuning.combat;
     let line = u128::from(tuning.flee_at.0.saturating_sub(tuning.return_at.0)) * FINE;
     let bout = line / hurt.max(1);
-    // Focus starts from nothing with each bout.
-    let one = (bout.saturating_mul(hurts(mine)) / FINE).min(left);
-    let one = u32::try_from(one).unwrap_or(u32::MAX);
-    let hurts = hurts(&focus::average(content, mine.clone(), Wounds(one)));
     let whole = left * FINE / hurts.max(1);
     if whole <= bout {
         return Some((whole, whole));
@@ -198,13 +192,11 @@ pub fn to_next(sim: &Sim, skill: SkillId) -> Option<(u8, u64)> {
             swing: Countdown::new(1),
         };
         let (mine, _, held) = swing::character(content, world, &foe)?;
-        let alone = mine.hit;
-        let mine = focus::average(content, mine, health(content, &foe));
         let at = (held, creature);
         let (all, swinging) = kill(content, world, creature)?;
         steps = steps.saturating_add(all.saturating_mul(weight));
         let swings = u128::from(swinging.saturating_mul(weight));
-        taught += u128::from(a_swing(content, world, (&mine, alone), at, skill)) * swings
+        taught += u128::from(a_swing(content, world, &mine, at, skill)) * swings
             / u128::from(mine.steps.max(1));
     }
     let now = world.skill(skill);
@@ -217,12 +209,11 @@ pub fn to_next(sim: &Sim, skill: SkillId) -> Option<(u8, u64)> {
     Some((next, u64::try_from(time).ok()?))
 }
 
-/// What one swing `mine` teaches `skill` on average, by its chance to hit without
-/// focus `alone`: `taught` is the skill of the weapon and the creature swung at.
+/// What one swing `mine` teaches `skill` on average: `taught` is the skill of the weapon and the creature swung at.
 fn a_swing(
     content: &Content,
     world: &World,
-    (mine, alone): (&swing::Swing, Chance),
+    mine: &swing::Swing,
     taught: (SkillId, CreatureId),
     skill: SkillId,
 ) -> u32 {
@@ -246,7 +237,7 @@ fn a_swing(
             fail_gain: def.fail_gain,
             lesson,
         };
-        let gain = |hit| gain::per_attempt(core, &basis, alone, hit, &fed).0;
+        let gain = |hit| gain::per_attempt(core, &basis, mine.hit, hit, &fed).0;
         let (won, lost) = (u64::from(gain(true)), u64::from(gain(false)));
         let one = u64::from(Chance::ONE.0);
         let hit = u64::from(mine.hit.0).min(one);

@@ -19,8 +19,8 @@ use super::camps;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FocusView, FoeRow,
-    FoeView, FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView,
+    FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
@@ -553,26 +553,6 @@ fn bars(
     kit.text_right(Face::Body, &swing.left, r.x + r.w, top, Ink::Parchment);
 }
 
-/// The character's `focus` under its swing's bar in `r`, that one as wide: its
-/// name, how full it is, and what it adds.
-fn focused(kit: &mut Kit<'_>, view: &CombatView, focus: &FocusView, r: PxRect) {
-    let line = Rect::new(r.x, r.y + 24 + 2 * BAR + S2, r.w, BAR);
-    let y = kit.middle(Face::Note, line);
-    kit.text(Face::Note, &focus.label, line.x, y, Ink::Dim);
-    let from = line.x + kit.width(Face::Note, &view.swing_label) + S2;
-    let w = (line.x + line.w - kit.width(Face::Body, SWING_LEFT) - S2 - from) / 2 * 2;
-    let at = Rect::new(from, line.y + 3, w, BAR - 6);
-    let tone = if focus.done >= focus.total {
-        Tone::Flat(Ink::Ochre)
-    } else {
-        Tone::Flat(Ink::Copper)
-    };
-    kit.bar(at, focus.done.into(), focus.total.into(), tone);
-    let right = line.x + line.w;
-    kit.text_right(Face::Note, &focus.gives, right, y, Ink::Parchment);
-    kit.buf.hit(line, widget::BUTTON, combat::FOCUS);
-}
-
 /// A fighter's patch over `r` with its name at its head; says where its
 /// portrait goes and what is inside the patch.
 fn fighter(kit: &mut Kit<'_>, name: &str, patch: Patch, r: PxRect) -> ((i32, i32), PxRect) {
@@ -681,9 +661,6 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let swing = you.swing.as_ref().map(|s| (s, Tone::Work));
     let low = under(inside, at.1);
     bars(kit, view, &wounds, swing, None, low);
-    if let Some(focus) = &you.focus {
-        focused(kit, view, focus, low);
-    }
     mark(kit, latest(view, false, RISE_TICKS), at);
 }
 
@@ -773,7 +750,7 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     let swing = foe.swing.as_ref().map(|s| (s, Tone::Flat(Ink::Iron)));
     let leaves = foe.drops.as_deref();
     bars(kit, view, &wounds, swing, leaves, low);
-    // Under its swing's bar, beside the character's focus.
+    // Under its swing's bar.
     let line = Rect::new(low.x, low.y + 24 + 2 * BAR + S2, low.w, BAR);
     let teaches = kit.fitted(Face::Note, &foe.teaches.words, line.w);
     let y = kit.middle(Face::Note, line);

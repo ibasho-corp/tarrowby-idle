@@ -12,6 +12,7 @@ use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::draughts::DraughtCmd;
+use rules::event::Discard;
 use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
@@ -173,6 +174,11 @@ pub const GROVE: &str = "cheat_grove";
 // check-text: not player text, a debug channel's id
 pub const FARM: &str = "cheat_farm";
 
+/// After [`FARM`]: the longest rotation given to every field, and no seed left for
+/// it: the most a field's sheet has to say.
+// check-text: not player text, a debug channel's id
+pub const FARM_SHORT: &str = "cheat_farm_short";
+
 /// The time to the first day of a season of the farm's year.
 // check-text: not player text, the debug channels' ids
 pub const SEASONS: [&str; 3] = ["cheat_summer", "cheat_fall", "cheat_winter"];
@@ -303,7 +309,7 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 59] = [
+pub const ALL: [&str; 60] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -345,6 +351,7 @@ pub const ALL: [&str; 59] = [
     SEASONS[1],
     SEASONS[2],
     FARM,
+    FARM_SHORT,
     HOARD,
     SELL_TOOLS,
     DISARM,
@@ -471,6 +478,20 @@ fn mixed(sim: &Sim) -> Vec<Command> {
     });
     let room = Command::Cheat(CheatCmd::Slots(2_000));
     std::iter::once(room).chain(lots).collect()
+}
+
+/// What [`FARM_SHORT`] does.
+fn farm_short(sim: &mut Sim) {
+    let plots = (0..).zip(&sim.world.farm.plots);
+    let longest = plots.max_by_key(|(_, plot)| plot.steps().len());
+    if let Some((plot, _)) = longest {
+        let given = FarmCmd::RotateAll { plot };
+        let _ = sim.apply_to(&Command::Farm(given), &mut Discard);
+    }
+    let crops = sim.content.crops.iter();
+    let seed: Vec<ItemId> = crops.map(|(_, crop)| crop.plant).collect();
+    let stacks = &mut sim.world.bank.stacks;
+    stacks.retain(|key, _| !seed.contains(&key.item));
 }
 
 /// The widgets a click channel names.
@@ -1042,7 +1063,6 @@ fn kit(sim: &Sim) -> Vec<Command> {
 /// What the ranch's channels do. A content without animals stays as it is.
 // check-text: not player text, skills', items' and animals' ids
 fn ranch(sim: &mut Sim, id: &str) {
-    use rules::event::Discard;
     use rules::ranch::{RanchCmd, breed, pens};
     let content = sim.content.clone();
     let t = &content.tuning.ranch;
@@ -1556,7 +1576,7 @@ fn homestead_lit(sim: &mut Sim) {
         }
     }
     for command in all {
-        let _ = sim.apply_to(&command, &mut rules::event::Discard);
+        let _ = sim.apply_to(&command, &mut Discard);
     }
     // A piece burns in each, as while the character works there.
     if let Some(item) = fuel.first().copied() {
@@ -1616,6 +1636,10 @@ pub fn run(session: &mut Session, id: &str) {
     }
     if [ROADS, ROADS_HALF, ROADS_ALL].contains(&id) {
         roads(&mut session.sim, id);
+        return;
+    }
+    if id == FARM_SHORT {
+        farm_short(&mut session.sim);
         return;
     }
     if id == NO_SAND {

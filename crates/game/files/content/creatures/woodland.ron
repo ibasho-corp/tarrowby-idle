@@ -2,15 +2,15 @@
 // (generic animals), with two prefixes a creature may come with.
 // Stand-in numbers, invented.
 (creatures: [
-    (id: "large_rat", wounds_max: "20", attack: "4", defense: "3", swing: "2.4s", damage: ("0.5", "2"),
+    (id: "large_rat", wounds_max: "19", attack: "4", defense: "3", swing: "2.4s", damage: ("0.5", "2"),
      kind: Bite, loot: "small_beast", respawn: "3s", prefixes: ["hardy", "sickly"], icon: "creature.large_rat"),
-    (id: "wild_boar", wounds_max: "45", attack: "10", defense: "8", swing: "2.6s", damage: ("1.5", "4"),
+    (id: "wild_boar", wounds_max: "42", attack: "10", defense: "8", swing: "2.6s", damage: ("1.5", "4"),
      kind: Pierce, armour: {Slash: "5%"}, loot: "boar", respawn: "4s", prefixes: ["hardy", "sickly"],
      icon: "creature.wild_boar"),
-    (id: "black_wolf", wounds_max: "70", attack: "18", defense: "14", swing: "2.2s", damage: ("2", "6"),
+    (id: "black_wolf", wounds_max: "64", attack: "18", defense: "14", swing: "2.2s", damage: ("2", "6"),
      kind: Bite, armour: {Crush: "5%"}, weak: High, loot: "canine", respawn: "4s", prefixes: ["hardy", "sickly"],
      icon: "creature.black_wolf"),
-    (id: "brown_bear", wounds_max: "95", attack: "28", defense: "20", swing: "3s", damage: ("4", "10"),
+    (id: "brown_bear", wounds_max: "86", attack: "28", defense: "20", swing: "3s", damage: ("4", "10"),
      kind: Slash, armour: {Crush: "10%", Slash: "5%"}, weak: Low, loot: "bear", respawn: "6s",
      prefixes: ["hardy", "sickly"], icon: "creature.brown_bear"),
 ],
