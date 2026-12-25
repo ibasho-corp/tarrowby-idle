@@ -178,13 +178,7 @@ pub fn at_foe(
     );
     let eff = u32::try_from(eff).unwrap_or(u32::MAX);
     let creature = content.creatures.get(foe.creature);
-    let prefix = prefix_mods(content, foe);
-    let defense = fold(
-        prefix.iter().map(|m| (*m, 1)),
-        |t| matches!(t, Target::Defense),
-        i64::from(creature.defense.0),
-    );
-    let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
+    let defense = defense(content, foe);
     let might = fold(
         fighting_mods(content, world),
         |t| matches!(t, Target::Damage),
@@ -363,6 +357,17 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         mults,
         steps: creature.swing.max(1),
     }
+}
+
+/// The defense of `foe`, with its prefix's modifiers.
+pub(super) fn defense(content: &Content, foe: &Foe) -> Pts {
+    let prefix = prefix_mods(content, foe);
+    let defense = fold(
+        prefix.iter().map(|m| (*m, 1)),
+        |t| matches!(t, Target::Defense),
+        i64::from(content.creatures.get(foe.creature).defense.0),
+    );
+    Pts(u32::try_from(defense).unwrap_or(u32::MAX))
 }
 
 /// The modifiers `foe`'s prefix carries.

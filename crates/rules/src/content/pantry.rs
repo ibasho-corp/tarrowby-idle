@@ -56,7 +56,8 @@ pub(super) fn of(content: &Content) -> Vec<bool> {
         if in_kitchen(def) {
             kitchen.add(&def.inputs);
             cooked.extend(def.outputs.iter().map(|out| out.item));
-        } else {
+        } else if def.herd.is_none() {
+            // What shoes a horse or feeds one moves nothing out of the kitchen.
             other.add(&def.inputs);
         }
     }

@@ -558,6 +558,103 @@ pub fn with_hunt() -> Arc<Content> {
     built(&[("tiny.ron", &tiny), ("hunt.ron", HUNT), ("food.ron", FOOD)])
 }
 
+/// A file beside [`TINY`]: a small ranch (ticket 0355), its hens and sheep,
+/// a horse for the harness and a dog for the den.
+pub const RANCH: &str = r#"(
+    pages: [(id: "yard", group: "gathering", layout: Cards, icon: "yard", sort: 20,
+             hosts: ["ranching"],
+             tabs: [(id: "pens", skills: ["ranching"], layout: Pens),
+                    (id: "herd", skills: ["ranching"])])],
+    skills: [
+        (id: "ranching", kind: Main, page: "yard", icon: "ranching"),
+    ],
+    items: [
+        (id: "nails", stack: true, weight: "5g", value: "1c", icon: "nails"),
+        (id: "shaft", stack: true, tags: ["shaft"], weight: "1kg", value: "1c", icon: "shaft"),
+        (id: "hay", stack: true, tags: ["hay"], weight: "2kg", value: "1c", icon: "hay"),
+        (id: "good_hay", stack: true, tags: ["hay"], weight: "2kg", value: "2c", icon: "hay"),
+        (id: "egg", stack: true, weight: "50g", value: "6c", icon: "egg"),
+        (id: "wool", stack: true, weight: "1kg", value: "8c", icon: "wool"),
+        (id: "milk", stack: true, weight: "1kg", value: "2c", icon: "milk"),
+    ],
+    species: [
+        (id: "hen", sort: 1, level: "0", price: ("8s", "6s"), sold: true, carries: "10h",
+         grows: "10h", young: (2, 3), eats: 2, gives: [(item: "egg", every: "45m", female: true)]),
+        (id: "sheep", sort: 2, level: "0", price: ("10s", "9s"), sold: true, carries: "18h",
+         grows: "16h", young: (1, 2), eats: 12,
+         gives: [(item: "wool", every: "60m"), (item: "milk", every: "15m", female: true)]),
+        (id: "horse", sort: 3, level: "0", price: ("12s", "11s"), sold: true, trust: 2,
+         carries: "34h", grows: "30h", young: (1, 1), pulls: true),
+        (id: "dog", sort: 4, level: "0", trust: 3,
+         beast: (every: "2s", damage: ("3", "5"), kind: Bite, edge: "60")),
+    ],
+    traits: [
+        (id: "heavy", sort: 1, weight: 10, suits: Givers, gives: 15),
+        (id: "deep", sort: 2, weight: 10, suits: Givers, holds: 33),
+        (id: "twins", sort: 3, weight: 10, twins: 100),
+        (id: "strong", sort: 4, weight: 10, suits: Beasts, strikes: 10),
+        (id: "greedy", sort: 5, weight: 10, suits: Givers, fault: true, eats: 50),
+    ],
+    actions: [
+        (id: "do_rounds", skill: "ranching", kind: Tend, tab: "pens", time: "6s", difficulty: "0",
+         base_gain: "0.03", never_fails: true, herd: (rounds: true)),
+        (id: "cut_hay", skill: "ranching", kind: Gather, tab: "herd", time: "6s", difficulty: "0",
+         base_gain: "0.05", outputs: [(item: "hay", count: (2, 2))]),
+        (id: "gather_eggs", skill: "ranching", kind: Gather, tab: "herd", time: "6s",
+         difficulty: "0", base_gain: "0.05", never_fails: true, outputs: [(item: "egg")],
+         herd: (of: ["hen"], store: "egg")),
+        (id: "groom", skill: "ranching", kind: Tend, tab: "herd", time: "6s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, herd: (tends: 12)),
+        (id: "shear", skill: "ranching", kind: Gather, tab: "herd", time: "6s", difficulty: "0",
+         base_gain: "0.05", outputs: [(item: "wool")], herd: (of: ["sheep"], store: "wool")),
+        (id: "milk_ewe", skill: "ranching", kind: Gather, tab: "herd", time: "6s", difficulty: "20",
+         base_gain: "0.05", requires: [Skill("ranching", "20")], outputs: [(item: "milk")],
+         herd: (of: ["sheep"], store: "milk")),
+        (id: "tame_dog", skill: "ranching", kind: Tend, tab: "herd", time: "6s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, herd: (tames: "dog")),
+        (id: "catch_horse", skill: "ranching", kind: Tend, tab: "herd", time: "6s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, herd: (tames: "horse")),
+    ],
+    tuning: [Ranch((
+        skill: "ranching", rounds: "do_rounds",
+        built_of: ("plank", "nails", "shaft"),
+        pens: [(level: "0", planks: 2, nails: 3, shafts: 1), (level: "0", planks: 2, nails: 3, shafts: 1),
+               (level: "0", planks: 2, nails: 3, shafts: 1), (level: "9", planks: 4, nails: 6, shafts: 2)],
+        places: (4, 6), den: (1, ["20"]), feeds: [("hay", "1h"), ("good_hay", "3h")],
+        trough: "24h", store: "24h", gives: [("0", "0.6"), ("50", "1.0"), ("100", "2.0")],
+        limit: [("0", "35"), ("50", "75"), ("100", "100")], traits: ["30", "60"],
+        coats: (60, 25, 12, 3), genes: ((15, 35), (25, 45), (40, 60)), names: 12, sale: "20%",
+        harness: [(target: Speed(Skill("woodcutting")), op: Pct("-0.01%"))],
+        strike_gain: "0.012", bond: [("0", "0"), ("100", "100")],
+    ))],
+    text: {
+        "page.yard": "Yard", "tab.yard.pens": "Pens", "tab.yard.herd": "Herd",
+        "skill.ranching": "Ranching",
+        "item.nails": "Nails", "item.nails.about": "Nails.", "item.shaft": "Shaft",
+        "item.shaft.about": "A shaft.", "item.hay": "Hay", "item.hay.about": "Hay.",
+        "item.good_hay": "Good hay", "item.good_hay.about": "Hay.", "item.egg": "Egg",
+        "item.egg.about": "An egg.", "item.wool": "Wool", "item.wool.about": "Wool.",
+        "item.milk": "Milk", "item.milk.about": "Milk.",
+        "action.do_rounds": "Rounds", "action.cut_hay": "Cut hay",
+        "action.gather_eggs": "Gather eggs", "action.groom": "Groom", "action.shear": "Shear",
+        "action.milk_ewe": "Milk a ewe", "action.tame_dog": "Tame a dog",
+        "action.catch_horse": "Catch a horse",
+        "species.hen": "Hens", "species.sheep": "Sheep", "species.horse": "Horses",
+        "species.dog": "Dog",
+        "trait.heavy": "Heavy", "trait.heavy.about": "Gives more.",
+        "trait.deep": "Deep", "trait.deep.about": "Holds more.",
+        "trait.twins": "Twins", "trait.twins.about": "One more young.",
+        "trait.strong": "Strong", "trait.strong.about": "Strikes harder.",
+        "trait.greedy": "Greedy", "trait.greedy.about": "Eats more.",
+    },
+)"#;
+
+/// The tiny content with [`RANCH`], built.
+#[must_use]
+pub fn with_ranch() -> Arc<Content> {
+    built(&[("tiny.ron", TINY), ("ranch.ron", RANCH)])
+}
+
 /// The tiny content, built.
 #[must_use]
 pub fn tiny() -> Arc<Content> {

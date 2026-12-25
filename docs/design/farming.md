@@ -55,7 +55,7 @@ A field dug up gives its seed back; a plant dug up waits, as old as it was.
 - **Its quality**: halfway between the soil and the seed, 2 more for each time it
   was tended, and never above what the skill brings.
 - **Soil** starts at 10 and only gets better, by tending and by working it, up to
-  a limit the skill sets, slower the better it is. Compost (turf, moss, peat, one
+  a limit the skill sets, slower the better it is. Compost (manure, turf, moss, peat, one
   a time, by a switch) makes that three times as fast.
 - Working the soil turns up something small now and then. A lucky job in a plot
   brings one rare unit of what grows there.

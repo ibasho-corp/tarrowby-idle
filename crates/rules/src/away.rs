@@ -18,11 +18,12 @@ use crate::buffs;
 use crate::combat::{self, CombatEvent};
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{
-    ActionId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId,
+    ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, SkillId, TagId,
 };
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
 use crate::projects::ProjectEvent;
+use crate::ranch::RanchEvent;
 use crate::rarity::{self, How};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -111,6 +112,9 @@ pub struct AwayReport {
     pub kills: BTreeMap<CreatureId, u32>,
     /// Deaths.
     pub deaths: u32,
+    /// The animals born, and those that came home tamed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animals: Vec<AnimalId>,
     /// How often the character stepped back to heal.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
@@ -243,6 +247,9 @@ impl Sink for AwayReport {
             Event::Medicine(MedicineEvent::Out { item, .. })
             | Event::Combat(CombatEvent::NoArrows { item }) => {
                 self.ran_out.insert(item, self.since());
+            }
+            Event::Ranch(RanchEvent::Born { animal } | RanchEvent::Joined { animal }) => {
+                self.animals.push(animal);
             }
             // Skills and characteristics are read from the world after each
             // slice.

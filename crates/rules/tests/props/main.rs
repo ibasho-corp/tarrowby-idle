@@ -7,6 +7,7 @@ mod bounds;
 mod conservation;
 mod fight;
 mod monotonic;
+mod ranch;
 mod refusal;
 mod save;
 mod sink;
@@ -48,4 +49,17 @@ pub fn working(seed: u64, logs: u32, action: u16) -> Sim {
         until: Until::Forever,
     });
     sim
+}
+
+/// `n` steps as slices cut at `cuts` (each a share of `n` in millionths),
+/// in order; they add up to `n`.
+pub fn ground_pieces(n: u32, cuts: &[u32]) -> Vec<u32> {
+    let share = |c: &u32| u64::from(n) * u64::from(*c) / 1_000_000;
+    let mut at: Vec<u32> = cuts
+        .iter()
+        .map(|c| u32::try_from(share(c)).unwrap_or(n))
+        .collect();
+    at.extend([0, n]);
+    at.sort_unstable();
+    at.windows(2).map(|w| w[1] - w[0]).collect()
 }

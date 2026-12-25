@@ -11,8 +11,8 @@ use shuyi_assets::error::codes;
 use super::kinds::action::{RawReq, Req};
 use crate::ids::{
     ActionId, AreaId, CasketId, CharId, CreatureId, CropId, GroupId, ImproveId, ItemId, LootId,
-    MaterialId, Names, PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, TagId, ToolKind,
-    TrackId,
+    MaterialId, Names, PageId, PrefixId, ProjectId, ShopId, SkillId, SlotId, SpeciesId, TagId,
+    ToolKind, TrackId, TraitId,
 };
 use crate::mods::{Modifier, RawModifier, Sel};
 use crate::units::{Dec, Scaled};
@@ -79,6 +79,10 @@ pub struct AllNames {
     pub tracks: Names<TrackId>,
     /// Crops.
     pub crops: Names<CropId>,
+    /// Animal species.
+    pub species: Names<SpeciesId>,
+    /// Traits of animals.
+    pub traits: Names<TraitId>,
     /// Treasure caskets.
     pub caskets: Names<CasketId>,
 }
@@ -142,6 +146,7 @@ lookups! {
     prefix: prefixes PrefixId "prefix";
     project: projects ProjectId "project";
     track: tracks TrackId "track";
+    species: species SpeciesId "species";
 }
 
 impl Cx {

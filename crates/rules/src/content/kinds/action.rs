@@ -8,7 +8,9 @@ use serde::Deserialize;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::casket::{RawVein, VeinDef, resolve_vein};
-use crate::ids::{ActionId, ItemId, LootId, ProjectId, SkillId, TagId, ToolKind, TrackId};
+use crate::ids::{
+    ActionId, ItemId, LootId, ProjectId, SkillId, SpeciesId, TagId, ToolKind, TrackId,
+};
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
 
 /// What an action does.
@@ -193,6 +195,42 @@ pub struct Output {
     pub chance: Chance,
 }
 
+/// What an action has to do with the ranch's animals, as content writes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RawHerd {
+    /// The kinds of animal it is for (none written: any of the pens).
+    pub of: Vec<String>,
+    /// How many grown ones it asks for (1 if not written; those that give
+    /// `store`, where that is written).
+    pub need: Option<u16>,
+    /// The condition a success gives the animal of them that is worst off.
+    pub tends: u8,
+    /// The product a success brings in from the fullest store of them.
+    pub store: Option<String>,
+    /// Whether each attempt only empties the fullest store there is.
+    pub rounds: bool,
+    /// The kind whose trust a success wins.
+    pub tames: Option<String>,
+}
+
+/// What an action has to do with the ranch's animals.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HerdDef {
+    /// The kinds of animal it is for (none: any of the pens).
+    pub of: Vec<SpeciesId>,
+    /// How many grown ones it asks for.
+    pub need: u16,
+    /// The condition a success gives the animal that is worst off.
+    pub tends: u8,
+    /// The product a success brings in from the fullest store.
+    pub store: Option<ItemId>,
+    /// Whether each attempt only empties the fullest store there is.
+    pub rounds: bool,
+    /// The kind whose trust a success wins.
+    pub tames: Option<SpeciesId>,
+}
+
 /// What a rock face uncovers, as content writes it (`crate::veins`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -330,6 +368,9 @@ pub struct RawAction {
     /// is the project's, piece by piece, and a miss uses nothing.
     #[serde(default)]
     pub project: Option<String>,
+    /// What it has to do with the ranch's animals.
+    #[serde(default)]
+    pub herd: Option<RawHerd>,
     /// For a rock face: what it uncovers.
     #[serde(default)]
     pub face: Option<RawFace>,
@@ -393,6 +434,8 @@ pub struct ActionDef {
     pub icon: Option<String>,
     /// For a `Build`: the project it sets pieces of.
     pub project: Option<ProjectId>,
+    /// What it has to do with the ranch's animals.
+    pub herd: Option<HerdDef>,
     /// For a rock face: what it uncovers.
     pub face: Option<FaceDef>,
     /// For ore: the veins it is mined from.
@@ -469,6 +512,19 @@ pub fn resolve_inputs(raw: &[RawInput], at: &Origin, cx: &mut Cx) -> Vec<Input> 
             },
         })
         .collect()
+}
+
+/// Built ties to the ranch's animals.
+fn resolve_herd(raw: &RawHerd, at: &Origin, cx: &mut Cx) -> HerdDef {
+    let asks = u16::from(raw.tames.is_none() && !raw.rounds);
+    HerdDef {
+        of: raw.of.iter().map(|s| cx.species(at, s)).collect(),
+        need: raw.need.unwrap_or(asks),
+        tends: raw.tends,
+        store: cx.opt(at, raw.store.as_ref(), Cx::item),
+        rounds: raw.rounds,
+        tames: cx.opt(at, raw.tames.as_ref(), Cx::species),
+    }
 }
 
 /// Checks that a hidden recipe can be found by its ingredients: a `Make` of
@@ -624,6 +680,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         hidden: raw.hidden,
         icon: raw.icon.clone(),
         project: cx.opt(at, raw.project.as_ref(), Cx::project),
+        herd: raw.herd.as_ref().map(|h| resolve_herd(h, at, cx)),
         face: raw.face.as_ref().map(RawFace::built),
         vein: raw.vein.as_ref().map(|v| resolve_vein(v, at, cx)),
         seeks: cx.opt(at, raw.seeks.as_ref(), Cx::action),

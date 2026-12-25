@@ -2,7 +2,7 @@
 //! command changes nothing.
 
 use crate::content::kinds::action::Req;
-use crate::ids::{ItemId, ProjectId, TagId, ToolKind};
+use crate::ids::{ActionId, ItemId, ProjectId, TagId, ToolKind};
 use crate::units::{Band, Coins};
 
 /// Why a command was refused.
@@ -43,4 +43,6 @@ pub enum Refusal {
     NotYet,
     /// A system's own refusal: its text key, e.g. `"refused.priest_cannot_improve"`.
     Rule(&'static str),
+    /// The animals this action asks for aren't in the pens.
+    NoAnimal(ActionId),
 }

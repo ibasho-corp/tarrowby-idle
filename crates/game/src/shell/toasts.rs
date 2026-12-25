@@ -1368,6 +1368,7 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
         Refusal::Busy => text.get("refused.busy"),
         Refusal::NotYet => text.get("refused.not_yet"),
         Refusal::Rule(key) => text.get(key),
+        Refusal::NoAnimal(_) => crate::pages::refusal_text(sim, refusal, text),
     }
 }
 
