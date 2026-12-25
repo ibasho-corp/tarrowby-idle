@@ -69,11 +69,11 @@ game one part at a time.
    `shuyi setup` without `--yes` lists each missing piece with its
    command and changes nothing; `shuyi doctor` checks again. On a Mac,
    Apple's Command Line Tools need a person to click Install. Open a new
-   terminal after it, so that its `PATH` has what it installed. Before
-   the engine's first release the script installs nothing: it says so
-   and prints the `cargo install --git` line that builds `shuyi` from
-   source. Install Rust ([rustup](https://rustup.rs)) and a C linker
-   first, run that line, and then `shuyi setup --yes` for the rest. On
+   terminal after it, so that its `PATH` has what it installed. If the
+   script finds no `shuyi` for the system, it says so and installs
+   nothing. Then build it from source: install Rust
+   ([rustup](https://rustup.rs)) and a C linker first, run `cargo
+   install --locked shuyi-cli`, and then `shuyi setup --yes` for the rest. On
    Linux and macOS rustup says which linker. On Windows the linker
    follows Rust's toolchain: with the MSVC one, rustup's default, Visual
    Studio's C++ build tools and the Windows SDK, as rustup's installer

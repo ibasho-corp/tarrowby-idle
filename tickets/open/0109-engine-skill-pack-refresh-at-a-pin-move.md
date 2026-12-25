@@ -32,11 +32,12 @@ None.
 - First check whether the pinned engine has the command (`cargo shuyi
   docs skills`, `cargo shuyi skills --help`); if so, use it.
 - Otherwise a small `cargo xtask skill-pack [--check]` (needs 0101's
-  crate) or a script that copies the engine's `skills/` at the pin's rev
+  crate) or a script that copies the engine's `skills/` (in the released
+  `shuyi-cli` package: `.package/skills/`; at a patch's commit: `skills/`)
   for the skills present (module skills only when their module is on).
 - A CI step `--check` in `ci.yml`'s `gates`; then
   `scripts/sync-agent-skills.ps1 -Check`.
-- `engine-change` §3 step 6 names the command.
+- `engine-change` §4 names the command.
 
 **Out (do not do):**
 - Editing any `shuyi-*` skill.

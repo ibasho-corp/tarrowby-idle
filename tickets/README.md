@@ -75,8 +75,9 @@ completed:           # YYYY-MM-DD when done
 ```
 
 A Shuyi Engine ticket is written `engine#NNNN` in `blocked_by`. It is done
-when it is in the engine's `tickets/done/` and this game's engine pin
-(`Cargo.toml`'s `rev`) is at or past the commit that closed it
+when it is in the engine's `tickets/done/` and the engine this game builds
+on (`Cargo.toml`'s version, or the commit it is patched to) holds the
+commit that closed it
 (`work-ticket` §1). The optional `blocks` key is the other side of
 `blocked_by`: a ticket that says `blocks: ["0280"]` is one of 0280's
 blockers. A ticket's full list of blockers is its `blocked_by` plus every

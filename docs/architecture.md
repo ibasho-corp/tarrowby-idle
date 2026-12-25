@@ -11,8 +11,8 @@ content model), with the judge's fixes applied. Those working notes, and the
 `research/*.md` notes named below (engine gaps, engine ticket proposals P1-P22,
 art, the source MMO's facts), are the agent's research, not files of this
 repository (facts about the source MMO belong in the private repository,
-ADR-0002). Engine pin: `851831563441da4e510283c0f0e2924879aed235`. Every
-engine type named here was checked against the engine's source at that pin. Skill ids,
+ADR-0002). Engine: 0.1.0, from crates.io. Every
+engine type named here was checked against the engine's source at that version. Skill ids,
 pages and characteristic labels come from [`design/roster.md`](design/roster.md).
 
 Ticket numbers: the plan's ids `T01`-`T17` (milestone M1) are filed as the
@@ -56,8 +56,8 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 
 ```toml
 [workspace.dependencies]
-# existing: shuyi, shuyi-cli, shuyi-app, shuyi-assets (git, rev = the pin)
-shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+# existing: shuyi, shuyi-cli, shuyi-app, shuyi-assets (the same exact version)
+shuyi-core = "=0.1.0"
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 schemars = { version = "1", default-features = false, features = ["derive"] }
