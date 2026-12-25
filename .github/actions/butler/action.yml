@@ -9,7 +9,8 @@ description: >-
   version. To move it: download
   `https://broth.itch.zone/butler/<platform>/<version>/archive/default` for
   linux-amd64 and windows-amd64, hash both, change the three values. Used by
-  playtest-itch.yml (ticket 0635).
+  playtest-itch.yml (ticket 0635), whose job `butler` tries it on both runners
+  in a pull request that changes it.
 
 inputs:
   version:
@@ -53,7 +54,13 @@ runs:
         curl --proto '=https' --tlsv1.2 -sSfL -o butler.zip \
           "https://broth.itch.zone/butler/$platform/$VERSION/archive/default"
         echo "$sha256  butler.zip" | sha256sum --check --strict
-        unzip -q butler.zip
+        # A Windows runner's Git Bash has no unzip, and its own tar can't read
+        # a zip: Windows' tar can.
+        if [ "$RUNNER_OS" = Windows ]; then
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf butler.zip
+        else
+          unzip -q butler.zip
+        fi
         rm butler.zip
         chmod +x "$program"
         "./$program" -V
