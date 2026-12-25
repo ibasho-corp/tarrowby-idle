@@ -498,7 +498,9 @@ impl Shell {
                 Intent::Run(command) => match self.session.apply(&command) {
                     Ok(events) => {
                         self.sounds.ran(&command);
-                        if let Command::Bank(BankCmd::Open(casket)) = &command {
+                        if pages::camps::opens(&self.session.sim, &command) {
+                            self.ui.chests_opened = Some(events.clone());
+                        } else if let Command::Bank(BankCmd::Open(casket)) = &command {
                             self.ui.opened = Some((*casket, events.clone()));
                         }
                         self.show_events(ctx, &events);

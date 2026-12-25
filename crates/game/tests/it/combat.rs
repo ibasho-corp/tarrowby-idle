@@ -196,13 +196,15 @@ fn a_beast_beside_you_is_a_help_and_not_the_fighter() {
         let (&id, _) = held.rfind(|(_, i)| i.item == sword).unwrap();
         let wear = Command::Gear(GearCmd::Wear(id));
         sim.apply_to(&wear, &mut rules::event::Discard).unwrap();
-        // The creature nearest its level.
+        // The creature nearest its level, of those hunted: a camp's defenders
+        // block and wear armor.
         let far = |c: &rules::content::kinds::creature::CreatureDef| {
             c.defense.0.abs_diff(rules::Pts::points(level.into()).0 / 2)
         };
         let (creature, _) = content
             .creatures
             .iter()
+            .filter(|(_, c)| c.role.is_none())
             .min_by_key(|(_, c)| far(c))
             .unwrap();
         let standing = rules::combat::Foe {

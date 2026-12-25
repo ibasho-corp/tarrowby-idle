@@ -1,0 +1,10 @@
+// The last goblin of a camp fell: a short bright horn.
+(
+    wave: Saw,
+    hz: 220,
+    to_hz: 330,
+    attack_ms: 20,
+    hold_ms: 180,
+    fade_ms: 380,
+    volume: 26,
+)

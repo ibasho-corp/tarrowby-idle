@@ -11,6 +11,7 @@ use rules::content::fixtures::{FARM, ROADS, TINY, UPGRADE};
 use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
 use rules::farm::{self, FarmCmd};
+use rules::hunt::camps::CampCmd;
 use rules::kitchen::{KitchenCmd, Vessel};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
@@ -69,7 +70,13 @@ const GROUND: &str = r#"(
          base_gain: "0.05", hidden: true, outputs: [(item: "juice")],
          inputs: [Item(item: "root", count: 1), Item(item: "berry", count: 1)]),
     ],
-    tuning: [Pets((one_in: 2, certain: "4h", faster: "3%"))],
+    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("1c", "2c"), loot: "rat")],
+    areas: [(id: "warren", foes: [("large_rat", 1)], icon: "warren",
+             camp: (count: (3, 4), foes: [("large_rat", 1)], chief: "large_rat",
+                    chests: ("chest", "chest", "chest")))],
+    tuning: [Pets((one_in: 2, certain: "4h", faster: "3%")),
+             Hunt((camps: (from: "0", first: ("5m", "10m"), wait: ("10m", "40m"),
+                           grades: [("hardy", 1, 1), ("hardy", 1, 2)])))],
     pets: [(id: "mining"), (id: "prospecting"), (id: "cooking"), (id: "woodcutting"), (id: "fighting")],
     text: {
         "pet.mining": "A", "pet.mining.kind": "A", "pet.mining.about": "A.",
@@ -85,6 +92,7 @@ const GROUND: &str = r#"(
         "item.crown": "Crown", "item.crown.about": "A crown.",
         "action.face": "Rock face", "action.mine_iron": "Iron vein", "action.mine_tin": "Tin vein",
         "action.seek_iron": "Iron", "action.seek_tin": "Tin", "action.press_berry": "Berry juice",
+        "casket.chest": "Chest", "area.warren": "The warren",
         "action.press_root": "Root juice", "action.press_both": "Mixed juice",
     },
 )"#;
@@ -394,7 +402,7 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
         ),
         5 => restore(sim),
         6 => Command::Fight(FightCmd::Engage {
-            area: AreaId(0),
+            area: AreaId(n % 2),
             creature: None,
         }),
         7 => Command::Setting(SettingCmd::MineVeins(n.is_multiple_of(2))),
@@ -427,6 +435,9 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
             let lays = ["lay_wood_grit", "lay_market_grit", "lay_wood_slab"];
             start(sim, lays[usize::from(n % 3)])
         }
+        // Into a camp, whatever is under way.
+        18 | 19 => Command::Camp(CampCmd::Clear),
+        20 => Command::Camp(CampCmd::ByItself(n.is_multiple_of(2))),
         _ => return None,
     })
 }
@@ -472,7 +483,7 @@ proptest! {
     #[test]
     fn work_goes_on_or_says_why_not(
         seed in any::<u64>(),
-        plays in proptest::collection::vec((0u8..18, any::<u16>(), 0u32..9_000), 1..14),
+        plays in proptest::collection::vec((0u8..21, any::<u16>(), 0u32..9_000), 1..14),
         hours in 1u32..9,
         away in any::<bool>(),
     ) {

@@ -60,6 +60,7 @@ use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
 use crate::state::{Activity, World};
 use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Steps, Wounds, apply_mults};
+use crate::work;
 
 /// The text key of a fight stopped because even the area's easiest creature
 /// kept beating the character back.
@@ -629,19 +630,20 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
 pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
         FightCmd::Engage { area, creature } => engage(sim, area, creature, sink),
-        FightCmd::Flee => match &mut sim.world.activity {
-            Activity::Fighting(_) => {
-                leave(&sim.content, &mut sim.world);
-                sim.world.activity = Activity::Idle;
-                rarity::take_lucky(&mut sim.world);
-                Ok(())
+        FightCmd::Flee => {
+            hunt::camps::left(&mut sim.world);
+            match &mut sim.world.activity {
+                Activity::Fighting(_) => {
+                    leave(&sim.content, &mut sim.world);
+                    sim.world.activity = Activity::Idle;
+                    rarity::take_lucky(&mut sim.world);
+                }
+                Activity::Dead { fight, .. } if fight.is_some() => *fight = None,
+                _ => return Err(Refusal::Rule(REFUSED_NOT_FIGHTING)),
             }
-            Activity::Dead { fight, .. } if fight.is_some() => {
-                *fight = None;
-                Ok(())
-            }
-            _ => Err(Refusal::Rule(REFUSED_NOT_FIGHTING)),
-        },
+            sim.world.wait(Vec::new());
+            Ok(())
+        }
         FightCmd::Style(mode) => {
             if !can_fight_as(&sim.content, &sim.world, mode) {
                 return Err(Refusal::Rule(REFUSED_STYLE));
@@ -661,7 +663,7 @@ pub fn first_area(content: &Content) -> Option<AreaId> {
 
 /// Whether the character has Fighting `level`.
 #[must_use]
-fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
+pub(crate) fn fights_at(content: &Content, world: &World, level: Pts) -> bool {
     let fighting = content.tuning.combat.fighting;
     fighting.is_some_and(|s| world.skill(s) >= level)
 }
@@ -710,8 +712,12 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
         u128::from(hits) * (of(s.damage.0) + of(s.damage.1))
     };
     let line = u128::from(content.tuning.combat.flee_at.0);
-    let cost = u128::from(health.0) * dealt(&its) * u128::from(mine.steps) * 100;
-    let by = (dealt(&mine) * u128::from(its.steps) * line).max(1);
+    let steps = u128::from(roles::slowed(content, &mine, &its, &foe));
+    let cost = u128::from(health.0) * dealt(&its) * steps * 100;
+    // What a healer behind it gives it back is taken off, in the same parts.
+    let healed = 2 * u128::from(Chance::ONE.0) * u128::from(roles::heals(content, world, &foe));
+    let dealt = (dealt(&mine) * u128::from(its.steps)).saturating_sub(healed * steps);
+    let by = (dealt * line).max(1);
     Some(u64::try_from(cost / by).unwrap_or(u64::MAX))
 }
 
@@ -750,7 +756,8 @@ pub fn engageable(sim: &Sim, area: AreaId, creature: Option<CreatureId>) -> Resu
 /// next changes: the foe, its wounds and every clock go on. Else a new fight
 /// starts: with a rest for a character at the flee line, else its first foe at
 /// once, or after what is left of the wait for a foe ([`World::next_foe`]):
-/// leaving a fight never brings one sooner.
+/// leaving a fight never brings one sooner. In a camp any choice is one to
+/// leave it (`hunt::camps::left`).
 fn engage(
     sim: &mut Sim,
     area: AreaId,
@@ -760,6 +767,7 @@ fn engage(
     engageable(sim, area, creature)?;
     if let Activity::Fighting(fight) = &mut sim.world.activity
         && fight.area == area
+        && !fight.camp
         && (fight.foe.as_ref()).is_none_or(|foe| creature.is_none_or(|c| c == foe.creature))
     {
         if fight.pick != creature {
@@ -768,10 +776,21 @@ fn engage(
         }
         return Ok(());
     }
+    hunt::camps::left(&mut sim.world);
+    begin(sim, Fight::new(area, creature), Vec::new(), sink)
+}
+
+/// The character leaves what it does for `fight`, `waiting` for it to be over
+/// (as [`engage`]).
+pub(crate) fn begin(
+    sim: &mut Sim,
+    mut fight: Fight,
+    waiting: Vec<Activity>,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
     leave(&content, &mut sim.world);
     let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
-    let mut fight = Fight::new(area, creature);
     if sim.world.body.wounds >= content.tuning.combat.flee_at {
         rest::begin(sim, &mut fight, sink);
     } else if wait.0 > 0 {
@@ -783,7 +802,7 @@ fn engage(
     // What was under way before had its own luck.
     rarity::take_lucky(&mut sim.world);
     sim.world.activity = Activity::Fighting(Box::new(fight));
-    sim.world.wait(Vec::new());
+    sim.world.wait(waiting);
     medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
     body::top_up(sim, sink);
     Ok(())
@@ -867,21 +886,35 @@ pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         return;
     };
     match step(sim, &mut fight, sink) {
-        After::On => sim.world.activity = Activity::Fighting(fight),
+        After::On => go_on(sim, fight, sink),
         After::Stop(why) => {
             let content = Arc::clone(&sim.content);
             sim.world.activity = Activity::Fighting(fight);
             leave(&content, &mut sim.world);
-            sim.world.activity = Activity::Idle;
-            rarity::lose(&mut sim.world, None, sink);
             sink.push(Event::Stopped {
                 why: StopReason::Rule(Cow::Borrowed(why)),
             });
+            if sim.world.waiting().next().is_some() {
+                work::fight_over(sim, sink);
+            } else {
+                sim.world.activity = Activity::Idle;
+                rarity::lose(&mut sim.world, None, sink);
+            }
         }
         After::Died(by) => die(sim, fight, &by, sink),
     }
     // A drop that may be eaten, if there was no meal.
     body::top_up(sim, sink);
+}
+
+/// `fight` goes on; one for a camp the player sent the character to is over with
+/// the camp, and what waited for it goes on.
+fn go_on(sim: &mut Sim, fight: Box<Fight>, sink: &mut dyn Sink) {
+    let over = !fight.camp && sim.world.waiting().next().is_some();
+    sim.world.activity = Activity::Fighting(fight);
+    if over {
+        work::fight_over(sim, sink);
+    }
 }
 
 /// One firing of the fight's clocks.
@@ -979,7 +1012,7 @@ pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
         fight.volley = None;
         kill(sim, &mut fight, sink);
     }
-    sim.world.activity = Activity::Fighting(fight);
+    go_on(sim, fight, sink);
 }
 
 /// The foe died: the kill is counted, its loot rolled into the bank, and the
@@ -1084,7 +1117,7 @@ fn die(sim: &mut Sim, mut fight: Box<Fight>, by: &Foe, sink: &mut dyn Sink) {
 /// A dead character is back in `fight`: it rests first.
 pub(crate) fn rise(sim: &mut Sim, mut fight: Box<Fight>, sink: &mut dyn Sink) {
     rest::begin(sim, &mut fight, sink);
-    sim.world.activity = Activity::Fighting(fight);
+    go_on(sim, fight, sink);
     body::top_up(sim, sink);
 }
 

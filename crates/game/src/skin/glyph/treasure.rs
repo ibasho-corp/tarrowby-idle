@@ -6,10 +6,11 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
-use crate::pages::treasure::{StepRow, TrailView, TreasureView, item};
+use crate::pages::treasure::{CasketRow, StepRow, TrailView, TreasureView, item};
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BUTTON, METER, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, Tone, widget};
+use crate::view::IconRef;
 
 /// A casket's row, and a step's.
 const ROW: i32 = 60;
@@ -36,7 +37,7 @@ pub fn paint(
 }
 
 /// A side's name over `r`; says where what is under it starts.
-fn title(kit: &mut Kit<'_>, name: &str, r: PxRect) -> i32 {
+pub fn title(kit: &mut Kit<'_>, name: &str, r: PxRect) -> i32 {
     let end = kit.text(Face::Name, name, r.x, r.y, Ink::Copper) + S2;
     let line = kit.line_height(Face::Name);
     kit.rule(end, r.y + line / 4 * 2, r.x + r.w - end);
@@ -47,36 +48,49 @@ fn title(kit: &mut Kit<'_>, name: &str, r: PxRect) -> i32 {
 // check-text: not a data name, the view's words in the player's language
 fn caskets(kit: &mut Kit<'_>, view: &TreasureView, r: PxRect) {
     let mut y = title(kit, &view.heads[0], r);
-    for (n, casket) in (0u32..).zip(&view.caskets) {
-        let tray = Rect::new(r.x, y, 48, 48);
-        kit.item(&casket.icon.id, false, tray, Rim::Common);
-        kit.count(&casket.count, tray.x + tray.w, tray.y + 30);
-        let w = kit.button_width(&casket.button.label);
-        let button = Rect::new(r.x + r.w - w, y + (48 - BUTTON) / 2, w, BUTTON);
-        let room = button.x - S2 - tray.x - 60;
-        let name = kit.fitted(Face::Name, &casket.name, room);
-        let top = if casket.why.is_some() { y + 2 } else { y + 12 };
-        kit.text(Face::Name, &name, tray.x + 60, top, Ink::Parchment);
-        if let Some(why) = &casket.why {
-            let why = kit.fitted(Face::Note, why, room);
-            kit.text(Face::Note, &why, tray.x + 60, y + 26, Ink::Danger);
-        }
-        let press = if casket.button.enabled {
-            Press::Main
-        } else {
-            Press::Off
-        };
-        let hit = (widget::BUTTON, item::OPEN + n);
-        kit.button(&casket.button.label, button, press, hit);
-        y += ROW;
+    for (item, casket) in (item::OPEN..).zip(&view.caskets) {
+        y += row(kit, casket, item, Rect::new(r.x, y, r.w, 0));
     }
     let about = Rect::new(r.x, y, r.w, 48);
     y += kit.text_wrapped(Face::Note, &view.about, about, Ink::Dim) + S3;
-    let Some((name, things)) = &view.opened else {
-        return;
+    if let Some((name, things)) = &view.opened {
+        held(kit, name, things, 0, Rect::new(r.x, y, r.w, r.y + r.h - y));
+    }
+}
+
+/// The casket `casket` at the top of `r`, its button of `item`; says how high it
+/// is.
+// check-text: not a data name, the view's words in the player's language
+pub fn row(kit: &mut Kit<'_>, casket: &CasketRow, item: u32, r: PxRect) -> i32 {
+    let y = r.y;
+    let tray = Rect::new(r.x, y, 48, 48);
+    kit.item(&casket.icon.id, false, tray, Rim::Common);
+    kit.count(&casket.count, tray.x + tray.w, tray.y + 30);
+    let w = kit.button_width(&casket.button.label);
+    let button = Rect::new(r.x + r.w - w, y + (48 - BUTTON) / 2, w, BUTTON);
+    let room = button.x - S2 - tray.x - 60;
+    let name = kit.fitted(Face::Name, &casket.name, room);
+    let top = if casket.why.is_some() { y + 2 } else { y + 12 };
+    kit.text(Face::Name, &name, tray.x + 60, top, Ink::Parchment);
+    if let Some(why) = &casket.why {
+        let why = kit.fitted(Face::Note, why, room);
+        kit.text(Face::Note, &why, tray.x + 60, y + 26, Ink::Danger);
+    }
+    let press = if casket.button.enabled {
+        Press::Main
+    } else {
+        Press::Off
     };
-    y = kit.section(name, r.x, y, r.x + r.w).max(y + 20) + S1;
-    for (icon, words) in things {
+    let hit = (widget::BUTTON, item);
+    kit.button(&casket.button.label, button, press, hit);
+    ROW
+}
+
+/// What the last one opened held, under `name`, in `r`: the first `rare` lit.
+// check-text: not a data name, the view's words in the player's language
+pub fn held(kit: &mut Kit<'_>, name: &str, things: &[(IconRef, String)], rare: usize, r: PxRect) {
+    let mut y = kit.section(name, r.x, r.y, r.x + r.w).max(r.y + 20) + S1;
+    for (n, (icon, words)) in things.iter().enumerate() {
         if y + LINE > r.y + r.h {
             return;
         }
@@ -84,7 +98,12 @@ fn caskets(kit: &mut Kit<'_>, view: &TreasureView, r: PxRect) {
         let line = Rect::new(r.x + 34, y, r.w - 34, LINE);
         let words = kit.fitted(Face::Body, words, line.w);
         let top = kit.middle(Face::Body, line);
-        kit.text(Face::Body, &words, line.x, top, Ink::Parchment);
+        let ink = if n < rare {
+            Ink::Copper
+        } else {
+            Ink::Parchment
+        };
+        kit.text(Face::Body, &words, line.x, top, ink);
         y += LINE;
     }
 }

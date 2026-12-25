@@ -326,6 +326,85 @@ kill some of one creature for coins: too close to Slayer. Nick, 2026-12-23:
 is wurm based so make our combat more like wurm". The great beasts (§10) stay,
 and pay as before.
 
+## 14. Goblin camps
+
+Built in ticket 0332. Now and then, while hunting, the character finds a goblin
+camp: a set of defenders to beat one after another, and chests for who does.
+
+**Finding one.** From Fighting 5. A clock runs while the character fights, its
+rests too, and stands still in a camp, dead and at other work. The first comes
+after 1 to 2 hours of it, each later one after 3 to 7. The camp is where the
+character fights just then. The clock is not shown. There is one camp at a time;
+it never runs out, and the next one found takes its place.
+
+| Strength | Comes | Defenders | They have | Chests |
+|---|---|---|---|---|
+| Small camp (the first ever) | 55% | the least of the place | | 1 |
+| Camp | 35% | the most of the place | +15% health, +3 defense | 2 |
+| Stronghold | 10% | the most and 3 more | +30% health, +15% damage, +5 defense | 3 |
+
+| Place | Defenders | Chief (health · attack · defense) | Teach Fighting |
+|---|---|---|---|
+| The treeline | 4 to 6 | 80 · 18 · 14 | × 1.25 |
+| Wildwood | 5 to 7 | 80 · 40 · 24 | × 1.25 |
+| The Fen | 6 to 8 | 115 · 50 · 41 | × 1.25 |
+| Highland Crags | 7 to 9 | 180 · 59 · 57 | × 1.5 |
+| Deep Caves | 7 to 9 | 230 · 68 · 76 | × 2 |
+| The Sunderings | 8 to 10 | 320 · 80 · 95 | × 2.5 |
+
+**Clearing it.** Before its next foe the character goes in by itself, live and
+away alike, if a kill of the chief would cost it no more than four fifths of its
+retreat line; else it hunts on and this is asked again before each foe. With the
+gear of the place's first level that is about 6 levels after the place opens for a
+small camp, 10 for a camp and 14 for a stronghold. A switch on the Camps tab turns that off. It never
+leaves a great beast for a camp. A defender that fell stays fallen, through rests,
+a death and other work; the chief comes last. Then the hunt goes on as it was.
+
+**Clear** sends the character in from whatever it does. From other work the camp
+is an errand: that work goes on after it. From nothing, it hunts on in that place.
+
+**Too strong.** Beaten back 3 times with no kill between, or 6 times in all, it
+gives the camp up, which is no defeat of the hunt. It goes in again only when
+asked, as after the player had it leave.
+
+**Roles** (ticket 0312). One more to a place, and every place has those before it. A
+camp has at least one of each kind there is in its place. They come in the order
+shield, healer, the others, brute, chief.
+
+| New in | Role | What it does |
+|---|---|---|
+| The treeline | fighter | tougher than most of the place |
+| The treeline | thrower | burns, from very little to a lot |
+| Wildwood | shield | blocks 25% of the blows that hit it, and takes 30% less from a blade |
+| The Fen | healer | weak; while it stands behind, the goblin in front gets 1% of its health back at each of its own swings. Two give no more than one |
+| Highland Crags | brute | slow and heavy; its critical hits hold your next swing back 1.5 s |
+| Deep Caves | poisoner | quick, with venom |
+| all | chief | the strongest |
+
+No role draws luck of its own, and the threat words count what it does.
+
+**Only from camps** (ticket 0312). Beside the rest a chest may hold one of these: 1 time
+in 8 from a small camp, 1 in 4 from a camp, always from a stronghold, which has the better
+metal of its place.
+
+| Thing | Use |
+|---|---|
+| Goblin cleaver, spear, maul (iron to sky steel) | 5% more damage than our broadaxe, spear and maul of the metal. Upgraded, never made |
+| Mending stone | a dressing for about 45 wounds, which anyone can use |
+| Goblin brew | a tonic: 10% more damage, 3 less defense at quality 50 |
+| Goblin stew | a dish with full Protein |
+| Goblin banner, tent, torch stand | at home: swings, gathering or making up to 2% faster by quality |
+
+**Chests** lie beside the treasure caskets: no bank slot, no limit, no hurry. Each
+has money, two of the goods a fighter and his crafts use at that level, and one in
+eight a map, whose trail starts as a casket's does. A chest is worth, on average, 0.6
+to 1.4 times the treasure casket of its level.
+
+**Where it shows.** The Camps tab of the Combat page, from the first camp on; a mark
+on the camp's place; the defenders in the creatures' place while the character is
+in it; a line over the creatures while a camp waits there or a chest is held; a mark
+on Combat in the menu.
+
 ## Where this came from
 
 The ideas of fight modes, a focus that builds and critical hits came from

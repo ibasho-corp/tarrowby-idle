@@ -89,6 +89,9 @@
         (persona: "fighter", mark: "skill.fighting.50", from: "10h", to: "60h"),
         (persona: "fighter", mark: "kill.grey_matriarch", from: "6h", to: "48h"),
         (persona: "fighter", mark: "skill.fighting.70", from: "27h", to: "150h"),
+        // Goblin camps (ticket 0332): the first is found, and cleared soon after.
+        (persona: "fighter", mark: "camp.found", from: "1h", to: "4h"),
+        (persona: "fighter", mark: "camp.cleared", from: "1h", to: "8h"),
     ],
     dull: [
         (window: "10m", most: "3m"),

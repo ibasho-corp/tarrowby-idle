@@ -24,6 +24,9 @@ pub struct RawCasket {
     pub coins: (Dec<Coins>, Dec<Coins>),
     /// What else is in it.
     pub loot: String,
+    /// The chance of one roll of a table of its own: what is found only in it.
+    #[serde(default)]
+    pub only: Option<(Dec<Chance>, String)>,
     /// The chance that it holds a piece of a map.
     #[serde(default)]
     pub map: Option<Dec<Chance>>,
@@ -50,6 +53,8 @@ pub struct CasketDef {
     pub coins: (Coins, Coins),
     /// What else is in it.
     pub loot: LootId,
+    /// The chance of one roll of a table of its own: what is found only in it.
+    pub only: Option<(Chance, LootId)>,
     /// The chance that it holds a piece of a map.
     pub map: Chance,
     /// The least and the most steps of its trail.
@@ -82,6 +87,10 @@ pub fn resolve(raw: &RawCasket, at: &Origin, cx: &mut Cx) -> CasketDef {
         every: raw.every.0.0.max(1),
         coins: cx.range(at, "coins", (raw.coins.0.0, raw.coins.1.0)),
         loot: cx.loot(at, &raw.loot),
+        only: raw
+            .only
+            .as_ref()
+            .map(|(c, table)| (c.0, cx.loot(at, table))),
         map,
         steps: cx.range(at, "steps", raw.steps),
         ends: cx.opt(at, raw.ends.as_ref(), Cx::casket),

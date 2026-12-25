@@ -134,7 +134,15 @@ pub const LUCKY_FABLED: &str = "cheat_lucky_fabled";
 /// Whether cheat `id` is about the work under way, so the clicks asked for
 /// with it are played first.
 pub fn waits(id: &str) -> bool {
-    [AWAY_1H, AWAY_3D, LUCKY, LUCKY_MASTERWORK, LUCKY_FABLED].contains(&id)
+    [
+        AWAY_1H,
+        AWAY_3D,
+        LUCKY,
+        LUCKY_MASTERWORK,
+        LUCKY_FABLED,
+        CAMP,
+    ]
+    .contains(&id)
 }
 /// Rare and Masterwork materials, and plain ones beside them.
 // check-text: not player text, a debug channel's id
@@ -247,8 +255,18 @@ pub const RANCH: &str = "cheat_ranch";
 // check-text: not player text, a debug channel's id
 pub const RANCH_FULL: &str = "cheat_ranch_full";
 
+/// A goblin camp where the character fights, else in the last place open.
+// check-text: not player text, a debug channel's id
+pub const CAMP: &str = "cheat_camp";
+/// A seasoned fighter and the strongest camp of the last place.
+// check-text: not player text, a debug channel's id
+pub const CAMP_STRONG: &str = "cheat_camp_strong";
+/// One of each chest of that place's camp.
+// check-text: not player text, a debug channel's id
+pub const CAMP_CHESTS: &str = "cheat_camp_chests";
+
 /// Every cheat channel's id.
-pub const ALL: [&str; 43] = [
+pub const ALL: [&str; 46] = [
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -292,6 +310,10 @@ pub const ALL: [&str; 43] = [
     HOMESTEAD,
     HOMESTEAD_TOP,
     FULL_BANK,
+    // After the levels that open the places.
+    CAMP,
+    CAMP_STRONG,
+    CAMP_CHESTS,
 ];
 
 /// How many recipes [`long_list`] gives a tab.
@@ -1020,6 +1042,11 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         WORN => worn(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
+        CAMP => vec![Command::Cheat(CheatCmd::Camp(0))],
+        CAMP_STRONG => [CheatCmd::Hunter, CheatCmd::Camp(2)]
+            .map(Command::Cheat)
+            .into(),
+        CAMP_CHESTS => vec![Command::Cheat(CheatCmd::Camp(3))],
         GEAR => wardrobe(sim),
         HUNTER => hunter(sim),
         CLOTH => cloth(sim),

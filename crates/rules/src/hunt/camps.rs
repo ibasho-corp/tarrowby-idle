@@ -1,23 +1,58 @@
-//! Goblin camps (tickets 0332 and 0312): found now and then while hunting,
-//! defenders that stay fallen, and chests for who clears them.
+//! Goblin camps (`docs/design/combat.md` §14, ticket 0332): found now and
+//! then while hunting, cleared one defender after another, and chests for who
+//! clears them.
 //!
-//! The ground only: the state, its save and every place the fight, the time
-//! loop and the away report ask from are here, and nothing is ever found.
-//! Ticket 0332 fills the functions.
+//! ```text
+//! hunting     the clock runs, rests in too; at its end a camp is found where
+//!             the fight is, and takes the place of one that still waits
+//! before_foe  the character goes in by itself, if the chief costs it no more
+//!             than DARES of the flee line; else it is asked again before the next foe
+//! in the camp the clock stands still; each defender that falls stays fallen
+//! cleared     the chests are the player's, and what went on before goes on
+//! given up    beaten back TRIES times with no kill between or MOST times in
+//!             all: back to the hunt, and in again only when asked
+//! ```
+//!
+//! A click ([`CampCmd::Clear`]) sends the character there from whatever it
+//! does. From a hunt in the same place that hunt goes on after it; from any
+//! other work the camp is an errand, which goes back to it
+//! (`crate::work::is_errand`).
+//!
+//! All the luck of the camp of number `n` (the wait before it, its strength,
+//! its defenders) is of the stream `camp.<n>`: it touches no other luck, and a
+//! save read again finds the same camp. What is in a chest is drawn as it is
+//! opened (`crate::caskets`).
 
 use serde::{Deserialize, Serialize};
+use shuyi_core::SimRng;
 use shuyi_core::timer::Countdown;
 
-use crate::combat::Fight;
+use crate::caskets;
+use crate::combat::{self, Fight};
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
-use crate::event::Sink;
-use crate::ids::{AreaId, CasketId, CreatureId, PrefixId};
+use crate::content::kinds::creature::Role;
+use crate::event::{Event, Sink};
+use crate::ids::{AreaId, CasketId, CreatureId, ItemId, PrefixId};
+use crate::luck::{pick_weighted, span};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart, TimerDto};
 use crate::sim::Sim;
-use crate::state::{World, is_default};
+use crate::state::{Activity, World, is_default};
 use crate::units::{Dec, Pts, Steps};
+use crate::work;
+
+/// How often in a row the character is beaten back before it gives a camp up.
+pub const TRIES: u8 = 3;
+/// How often in all.
+pub const MOST: u8 = 6;
+/// The most a kill of the chief may cost, in percent of the flee line, for the
+/// character to go into a camp by itself. At more it is beaten back too often to
+/// clear it: a rest leaves it some of its wounds.
+pub const DARES: u64 = 80;
+/// What the strongest camps have beside the most defenders of their place.
+const MORE: u8 = 3;
 
 /// What the player asks of a camp.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +61,8 @@ pub enum CampCmd {
     Clear,
     /// Goes into camps by itself as they are found, or not.
     ByItself(bool),
+    /// Opens the chests held, until none is left or the bank has no room.
+    OpenAll,
 }
 
 /// What happened with a camp.
@@ -48,6 +85,11 @@ pub enum CampEvent {
         grade: PrefixId,
         /// The chests it gave.
         chests: u8,
+    },
+    /// One of its chests held something found only there.
+    Prize {
+        /// What.
+        item: ItemId,
     },
     /// It was too strong: back to the hunt.
     GivenUp {
@@ -93,6 +135,20 @@ pub struct Camp {
     pub given_up: bool,
 }
 
+impl Camp {
+    /// How many defenders stand.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        self.foes.len().saturating_sub(self.fallen.into())
+    }
+
+    /// The last of them.
+    #[must_use]
+    pub fn chief(&self) -> Option<CreatureId> {
+        self.foes.last().copied()
+    }
+}
+
 /// A place's camp as its area writes it:
 /// `camp: (count: (4, 6), foes: [("thicket_goblin_fighter", 3)], chief: "..", chests: ("..", "..", ".."))`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -123,6 +179,12 @@ pub struct CampDef {
 
 /// Builds `raw`.
 pub fn resolve(raw: &RawCamp, at: &Origin, cx: &mut Cx) -> CampDef {
+    let (least, most) = (usize::from(raw.count.0), usize::from(raw.count.1));
+    if least > most || least <= raw.foes.len() || raw.foes.iter().any(|(_, w)| *w == 0) {
+        let why = "a camp has room for one of each of its creatures and the chief, \
+                   each with a weight, and `count` is the least, then the most";
+        cx.error(at, Some("camp"), why);
+    }
     let foes = raw.foes.iter().map(|(c, w)| (cx.creature(at, c), *w));
     CampDef {
         count: raw.count,
@@ -186,60 +248,420 @@ pub fn resolve_tuning(raw: &RawCamps, at: &Origin, cx: &mut Cx) -> CampsTuning {
     }
 }
 
-/// Applies `cmd`: there is no camp to go to yet.
-pub(crate) fn apply(_sim: &mut Sim, cmd: &CampCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    match cmd {
-        CampCmd::Clear | CampCmd::ByItself(_) => Err(Refusal::NotYet),
+/// Applies `cmd`.
+///
+/// # Errors
+///
+/// `Clear`: `Unknown` with no camp, else as a fight in its place. `OpenAll`:
+/// `Unknown` with no chest, `BankFull` with no room for what the first holds.
+pub(crate) fn apply(sim: &mut Sim, cmd: &CampCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    match *cmd {
+        CampCmd::Clear => clear(sim, sink),
+        CampCmd::ByItself(on) => {
+            sim.world.hunt.camps.stay_out = !on;
+            Ok(())
+        }
+        CampCmd::OpenAll => open_all(sim, sink),
     }
 }
 
-/// Steps until a camp is found: only fighting brings one.
-pub(crate) fn next_due(_sim: &Sim) -> u64 {
-    u64::MAX
+/// Whether the character fights in a camp, or lies dead in one.
+#[must_use]
+pub fn is_in(world: &World) -> bool {
+    let fight = match &world.activity {
+        Activity::Fighting(fight) => Some(fight),
+        Activity::Dead { fight, .. } => fight.as_ref(),
+        Activity::Working(_) | Activity::Idle => None,
+    };
+    fight.is_some_and(|f| f.camp)
 }
 
-/// Moves the clock `n` steps, while the character fights.
-pub(crate) fn elapse(_sim: &mut Sim, _n: u64) {}
+/// Whether the character can be sent into the camp there is.
+///
+/// # Errors
+///
+/// As [`CampCmd::Clear`]'s.
+pub fn can_clear(sim: &Sim) -> Result<(), Refusal> {
+    let camp = sim.world.hunt.camps.camp.as_ref();
+    let area = camp.ok_or(Refusal::Unknown)?.area;
+    combat::engageable(sim, area, None)
+}
 
-/// A camp is found.
-pub(crate) fn fire(_sim: &mut Sim, _sink: &mut dyn Sink) {}
+/// Goes into the camp there is, now.
+fn clear(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    can_clear(sim)?;
+    let camp = sim.world.hunt.camps.camp.as_ref();
+    let area = camp.ok_or(Refusal::Unknown)?.area;
+    let here = match &sim.world.activity {
+        Activity::Fighting(fight) if fight.camp => return Ok(()),
+        Activity::Fighting(fight) if fight.area == area && !after_beast(sim, fight) => {
+            Some(fight.pick)
+        }
+        _ => None,
+    };
+    let waiting = if here.is_some() {
+        Vec::new()
+    } else {
+        work::back_now(sim, |_| false)
+    };
+    if let Some(camp) = &mut sim.world.hunt.camps.camp {
+        (camp.given_up, camp.beaten) = (false, 0);
+    }
+    let mut fight = Fight::new(area, here.flatten());
+    fight.camp = true;
+    combat::begin(sim, fight, waiting, sink)
+}
 
-/// A foe is about to come in `fight`, the last one done: the character may go
-/// into the camp that waits.
-pub(crate) fn before_foe(_sim: &mut Sim, _fight: &mut Fight, _sink: &mut dyn Sink) {}
+/// Goes on with `fight`, which was in a camp when an errand took its place;
+/// with the camp gone, with its hunt if it is the `last` that waited: else the
+/// camp was an errand too, and is over.
+pub(crate) fn back_in(
+    sim: &mut Sim,
+    (fight, last): (&Fight, bool),
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
+    combat::engageable(sim, fight.area, None)?;
+    let camp = sim.world.hunt.camps.camp.as_ref();
+    let mut again = Fight::new(fight.area, fight.pick);
+    again.camp = camp.is_some_and(|c| c.area == fight.area && !c.given_up);
+    if !again.camp && !last {
+        return Err(Refusal::Rule(work::REFUSED_NOTHING_DUE));
+    }
+    combat::begin(sim, again, Vec::new(), sink)
+}
+
+/// The player has the character leave the fight it is in: a camp it was in is
+/// given up, or it would go in again before the next foe.
+pub(crate) fn left(world: &mut World) {
+    if is_in(world)
+        && let Some(camp) = &mut world.hunt.camps.camp
+    {
+        camp.given_up = true;
+    }
+}
+
+/// Whether `fight` is for a great beast: no camp takes the character off one.
+fn after_beast(sim: &Sim, fight: &Fight) -> bool {
+    let beast = |c| fight.is_beast(&sim.content, c);
+    fight.pick.is_some_and(beast)
+}
+
+/// The place the character hunts in, if a camp may be found there now: it
+/// fights, in no camp, and is good enough for one.
+fn hunts_in(sim: &Sim) -> Option<AreaId> {
+    let Activity::Fighting(fight) = &sim.world.activity else {
+        return None;
+    };
+    let tuning = &sim.content.tuning.hunt.camps;
+    let has_one = sim.content.areas.get(fight.area).camp.is_some();
+    let may = !fight.camp
+        && has_one
+        && !tuning.grades.is_empty()
+        && combat::fights_at(&sim.content, &sim.world, tuning.from);
+    may.then_some(fight.area)
+}
+
+/// Steps until a camp is found: only hunting brings one. Now while the wait
+/// for it isn't drawn yet.
+pub(crate) fn next_due(sim: &Sim) -> u64 {
+    match hunts_in(sim) {
+        Some(_) => sim.world.hunt.camps.next.remaining().into(),
+        None => u64::MAX,
+    }
+}
+
+/// Moves the clock `n` steps, while the character hunts.
+pub(crate) fn elapse(sim: &mut Sim, n: u64) {
+    if hunts_in(sim).is_some() {
+        let n = u32::try_from(n).unwrap_or(u32::MAX);
+        sim.world.hunt.camps.next.advance(n);
+    }
+}
+
+/// The luck of the camp of number `n`; its first draw is the wait before it.
+fn luck(world: &World, n: u32) -> SimRng {
+    SimRng::stream(world.seed, &format!("camp.{n}"))
+}
+
+/// Draws the wait for the next camp if there is none; else it is found.
+pub(crate) fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
+    let Some(area) = hunts_in(sim) else {
+        return;
+    };
+    if sim.world.hunt.camps.next.length() == 0 {
+        let wait = wait(&sim.content, &sim.world);
+        sim.world.hunt.camps.next = Countdown::new(wait);
+    } else {
+        find(sim, area, None, sink);
+    }
+}
+
+/// The wait for the next camp, in steps.
+fn wait(content: &Content, world: &World) -> u32 {
+    let (tuning, n) = (&content.tuning.hunt.camps, world.hunt.camps.found);
+    let (least, most) = if n == 0 { tuning.first } else { tuning.wait };
+    let steps = span(luck(world, n).next_u32(), least.0, most.0);
+    Steps(steps).clamp_u32().max(1)
+}
+
+/// The next camp is found in `area`, of the strength `grade` (0 the weakest)
+/// or, with none said, of one drawn: the first ever is a small one.
+fn find(sim: &mut Sim, area: AreaId, grade: Option<usize>, sink: &mut dyn Sink) {
+    let content = std::sync::Arc::clone(&sim.content);
+    let world = &mut sim.world;
+    let n = world.hunt.camps.found;
+    let mut luck = luck(world, n);
+    let (_wait, strong) = (luck.next_u32(), luck.next_u32());
+    let grades = &content.tuning.hunt.camps.grades;
+    let weights: Vec<u32> = grades.iter().map(|&(_, weight, _)| weight).collect();
+    let drawn = || pick_weighted(strong, &weights).filter(|_| n > 0);
+    let at = grade.or_else(drawn).unwrap_or(0);
+    let camps = &mut world.hunt.camps;
+    (camps.found, camps.next) = (n.saturating_add(1), Countdown::default());
+    let def = content.areas.get(area).camp.as_ref();
+    let (Some(def), Some(&(grade, _, chests))) = (def, grades.get(at)) else {
+        return;
+    };
+    let replaced = camps.camp.is_some();
+    camps.camp = Some(Camp {
+        area,
+        grade,
+        foes: defenders(&content, def, at, &mut luck),
+        fallen: 0,
+        chests,
+        beaten: 0,
+        given_up: false,
+    });
+    sink.push(Event::Camp(CampEvent::Found {
+        area,
+        grade,
+        replaced,
+    }));
+}
+
+/// When a defender of `role` comes: who stands before the others, then who
+/// heals them, and the heavy ones last.
+const fn rank(role: Option<Role>) -> u8 {
+    match role {
+        Some(Role::Shield) => 0,
+        Some(Role::Healer) => 1,
+        Some(Role::Fighter | Role::Thrower | Role::Poisoner) | None => 2,
+        Some(Role::Brute) => 3,
+        Some(Role::Chief) => 4,
+    }
+}
+
+/// The defenders of a camp of `def` and strength `at`: one of each of its
+/// creatures, the rest by weight, in the order of their roles ([`rank`]) and the
+/// chief last.
+fn defenders(content: &Content, def: &CampDef, at: usize, luck: &mut SimRng) -> Vec<CreatureId> {
+    let count = match at {
+        0 => def.count.0,
+        1 => def.count.1,
+        _ => def.count.1.saturating_add(MORE),
+    };
+    let weights: Vec<u32> = def.foes.iter().map(|&(_, weight)| weight).collect();
+    let mut foes: Vec<CreatureId> = def.foes.iter().map(|&(c, _)| c).collect();
+    while foes.len() + 1 < usize::from(count) {
+        let Some(at) = pick_weighted(luck.next_u32(), &weights) else {
+            break;
+        };
+        foes.push(def.foes[at].0);
+    }
+    foes.sort_by_key(|&c| rank(content.creatures.get(c).role));
+    foes.push(def.chief);
+    foes
+}
+
+/// Whether the character would go into the camp that waits by itself when it
+/// is where the camp is: the player lets it, it didn't give the camp up, and
+/// the chief is not too much for it ([`DARES`]).
+#[must_use]
+pub fn dares(sim: &Sim) -> bool {
+    let camps = &sim.world.hunt.camps;
+    let Some(camp) = &camps.camp else {
+        return false;
+    };
+    let chief = || {
+        camp.chief()
+            .and_then(|c| combat::cost(sim, c, Some(camp.grade)))
+    };
+    !camps.stay_out && !camp.given_up && chief().is_some_and(|cost| cost <= DARES)
+}
+
+/// A foe is about to come in `fight`, the last one done: the character goes
+/// into the camp that waits where it is, unless it is after a great beast.
+pub(crate) fn before_foe(sim: &mut Sim, fight: &mut Fight, _sink: &mut dyn Sink) {
+    let camp = sim.world.hunt.camps.camp.as_ref();
+    let here = camp.is_some_and(|c| c.area == fight.area);
+    if fight.camp {
+        // A save may have come back without it.
+        fight.camp = here;
+    } else if here && !after_beast(sim, fight) && dares(sim) {
+        (fight.camp, fight.beaten) = (true, 0);
+    }
+}
 
 /// The defender that comes next in `fight`, if it is in a camp; the draws of
 /// a spawn are taken either way.
 #[must_use]
-pub fn defender(_world: &World, _fight: &Fight) -> Option<(CreatureId, Option<PrefixId>)> {
-    None
+pub fn defender(world: &World, fight: &Fight) -> Option<(CreatureId, Option<PrefixId>)> {
+    let camp = world.hunt.camps.camp.as_ref().filter(|_| fight.camp)?;
+    let foe = camp.foes.get(usize::from(camp.fallen))?;
+    Some((*foe, Some(camp.grade)))
+}
+
+/// The defenders that stand behind the one in front, in the camp there is.
+#[must_use]
+pub fn behind(world: &World) -> &[CreatureId] {
+    let camp = world.hunt.camps.camp.as_ref();
+    let behind = camp.and_then(|c| c.foes.get(usize::from(c.fallen) + 1..));
+    behind.unwrap_or_default()
 }
 
 /// `creature` died in `fight`: in a camp it stays fallen, and the last one
 /// leaves the chests.
 pub(crate) fn killed(
-    _content: &Content,
-    _world: &mut World,
-    (_fight, _creature): (&mut Fight, CreatureId),
-    _sink: &mut dyn Sink,
+    content: &Content,
+    world: &mut World,
+    (fight, _creature): (&mut Fight, CreatureId),
+    sink: &mut dyn Sink,
 ) {
+    let camps = &mut world.hunt.camps;
+    let Some(camp) = camps.camp.as_mut().filter(|_| fight.camp) else {
+        return;
+    };
+    camp.fallen = camp.fallen.saturating_add(1);
+    if camp.left() > 0 {
+        return;
+    }
+    fight.camp = false;
+    let &mut Camp {
+        area,
+        grade,
+        chests,
+        ..
+    } = camp;
+    camps.camp = None;
+    camps.cleared = camps.cleared.saturating_add(1);
+    records::did(world, "camp");
+    if let Some(chest) = chest_of(content, area, grade) {
+        for _ in 0..chests {
+            caskets::hold(world, chest, false, sink);
+        }
+    }
+    sink.push(Event::Camp(CampEvent::Cleared {
+        area,
+        grade,
+        chests,
+    }));
+}
+
+/// The casket a chest is of a camp in `area` of strength `grade`.
+#[must_use]
+pub fn chest_of(content: &Content, area: AreaId, grade: PrefixId) -> Option<CasketId> {
+    let mut grades = content.tuning.hunt.camps.grades.iter();
+    let at = grades.position(|&(g, ..)| g == grade)?;
+    let camp = content.areas.get(area).camp.as_ref()?;
+    camp.chests.get(at).copied()
+}
+
+/// Whether `casket` is a camp's chest.
+#[must_use]
+pub fn is_chest(content: &Content, casket: CasketId) -> bool {
+    let camps = content.areas.iter().filter_map(|(_, a)| a.camp.as_ref());
+    camps.flat_map(|camp| camp.chests).any(|c| c == casket)
+}
+
+/// The chests held, the plainest first.
+#[must_use]
+pub fn chests(sim: &Sim) -> Vec<(CasketId, u32)> {
+    let held = sim.world.veins.caskets.held.iter();
+    let held = held.filter(|&(&id, _)| is_chest(&sim.content, id));
+    let mut held: Vec<_> = held.map(|(&id, &n)| (id, n)).collect();
+    // Those of one place by how strong the camp was.
+    let strong = |chest: CasketId| {
+        let camps = sim
+            .content
+            .areas
+            .iter()
+            .filter_map(|(_, a)| a.camp.as_ref());
+        let mut at = camps.filter_map(|c| c.chests.iter().position(|&of| of == chest));
+        at.next()
+    };
+    held.sort_by_key(|&(id, _)| (sim.content.caskets.get(id).coins, strong(id)));
+    held
+}
+
+/// Opens the chests held, the plainest first, until none is left that the bank
+/// has room for.
+fn open_all(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let held = chests(sim);
+    let &(first, _) = held.first().ok_or(Refusal::Unknown)?;
+    let first = caskets::can_open(sim, first);
+    let mut opened = 0u32;
+    for (chest, count) in held {
+        for _ in 0..count {
+            if caskets::open(sim, chest, sink).is_err() {
+                break;
+            }
+            opened += 1;
+        }
+    }
+    if opened == 0 { first } else { Ok(()) }
 }
 
 /// The character was beaten back in `fight`. In a camp that is counted here
 /// and is no defeat of the hunt (`true`); else `false`.
-pub(crate) fn beaten(_world: &mut World, _fight: &mut Fight, _sink: &mut dyn Sink) -> bool {
-    false
+pub(crate) fn beaten(world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) -> bool {
+    let Some(camp) = world.hunt.camps.camp.as_mut().filter(|_| fight.camp) else {
+        return false;
+    };
+    camp.beaten = camp.beaten.saturating_add(1);
+    fight.beaten = fight.beaten.saturating_add(1);
+    if fight.beaten >= TRIES || camp.beaten >= MOST {
+        camp.given_up = true;
+        (fight.camp, fight.beaten) = (false, 0);
+        sink.push(Event::Camp(CampEvent::GivenUp {
+            area: camp.area,
+            grade: camp.grade,
+        }));
+    }
+    true
 }
 
-/// A camp of strength `grade` (0 to 2) in the place fought in, for the tools.
+/// For the tools: a camp of strength `what` (0 to 2) in the place fought in,
+/// else in the last one open; 3 for one of each chest of that place.
 #[cfg(feature = "cheats")]
-pub(crate) fn cheat(_sim: &mut Sim, _grade: u8) -> Result<(), Refusal> {
-    Err(Refusal::NotYet)
+pub(crate) fn cheat(sim: &mut Sim, what: u8, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    let content = std::sync::Arc::clone(&sim.content);
+    let fought = match &sim.world.activity {
+        Activity::Fighting(fight) => Some(fight.area),
+        _ => None,
+    };
+    let open = |&(area, _): &(AreaId, _)| combat::engageable(sim, area, None).is_ok();
+    let all = content.areas.iter().filter(|(_, a)| a.camp.is_some());
+    let last = all.filter(open).max_by_key(|(_, a)| a.level());
+    let area = fought.or(last.map(|(area, _)| area));
+    let area = area.ok_or(Refusal::Unknown)?;
+    if usize::from(what) < content.tuning.hunt.camps.grades.len() {
+        find(sim, area, Some(what.into()), sink);
+        return Ok(());
+    }
+    let found = &mut sim.world.hunt.camps.found;
+    *found = (*found).max(1);
+    let camp = content.areas.get(area).camp.as_ref();
+    for chest in camp.ok_or(Refusal::Unknown)?.chests {
+        caskets::hold(&mut sim.world, chest, false, sink);
+    }
+    Ok(())
 }
 
 /// What an away report tells of camps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
+    /// How many were found.
+    pub found: u32,
     /// How many were cleared.
     pub cleared: u32,
     /// The last one that was too strong, while it is still there.
@@ -250,21 +672,28 @@ impl Told {
     /// Notes `event`.
     pub fn note(&mut self, event: &CampEvent) {
         match *event {
-            CampEvent::Found { .. } => self.too_strong = None,
+            CampEvent::Found { .. } => {
+                self.found = self.found.saturating_add(1);
+                self.too_strong = None;
+            }
             CampEvent::Cleared { .. } => {
                 self.cleared = self.cleared.saturating_add(1);
                 self.too_strong = None;
             }
             CampEvent::GivenUp { area, grade } => self.too_strong = Some((area, grade)),
+            // Chests are opened by the player.
+            CampEvent::Prize { .. } => {}
         }
     }
 
     /// Adds the report of the time right after this one's.
     pub fn join(&mut self, next: &Told) {
-        // What was cleared after may be the one that was too strong before.
-        if next.cleared > 0 || next.too_strong.is_some() {
+        // What was cleared after may be the one that was too strong before, and
+        // one found after took its place.
+        if next.found > 0 || next.cleared > 0 || next.too_strong.is_some() {
             self.too_strong = next.too_strong;
         }
+        self.found = self.found.saturating_add(next.found);
         self.cleared = self.cleared.saturating_add(next.cleared);
     }
 }
@@ -273,6 +702,8 @@ impl Told {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToldDto {
+    /// How many were found.
+    pub found: u32,
     /// How many were cleared.
     pub cleared: u32,
     /// The area id and the prefix id of the one that was too strong.
@@ -284,6 +715,7 @@ impl SavePart for Told {
 
     fn to_dto(&self, content: &Content) -> ToldDto {
         ToldDto {
+            found: self.found,
             cleared: self.cleared,
             too_strong: self.too_strong.map(|(area, grade)| {
                 (
@@ -300,6 +732,7 @@ impl SavePart for Told {
             Some((load.area(&area)?, grade))
         });
         Told {
+            found: dto.found,
             cleared: dto.cleared,
             too_strong: strong,
         }

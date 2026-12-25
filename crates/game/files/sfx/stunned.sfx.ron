@@ -1,0 +1,10 @@
+// A brute's blow stuns: a dull ring that falls.
+(
+    wave: Triangle,
+    hz: 520,
+    to_hz: 180,
+    attack_ms: 4,
+    hold_ms: 60,
+    fade_ms: 300,
+    volume: 40,
+)

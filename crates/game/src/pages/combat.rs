@@ -502,6 +502,17 @@ pub struct Blow {
     /// The beast that struck, if it was the one beside the character: another
     /// may go along by the time this is read.
     pub beast: Option<AnimalId>,
+    /// What the foe's role did beside it.
+    pub role: RoleDid,
+}
+
+/// What a foe's role did as it swung.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoleDid {
+    /// The wounds a healer behind it took off it.
+    pub mended: Ql,
+    /// Whether it stunned the character.
+    pub stuns: bool,
 }
 
 /// An item of the fight's spoils, as [`LootLine`] keeps it.
@@ -584,7 +595,17 @@ impl LootLine {
             at: now,
             cure: None,
             beast: None,
+            role: RoleDid::default(),
         });
+    }
+
+    /// Notes what a foe's role did as it swung, with the blow just seen.
+    fn role(&mut self, event: &CombatEvent) {
+        match (self.blows.front_mut(), event) {
+            (Some(blow), CombatEvent::Mended { by }) => blow.role.mended = *by,
+            (Some(blow), CombatEvent::Stunned { .. }) => blow.role.stuns = true,
+            _ => {}
+        }
     }
 
     /// Adds a cure the character used, seen at `now`, which took `heals`
@@ -707,7 +728,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                         line.blow(false, blow_of(blow), now);
                     }
                     CombatEvent::Spawned { .. } if line.over => *line = LootLine::default(),
-                    _ => {}
+                    _ => line.role(other),
                 }
             }
             _ => {}
@@ -996,6 +1017,10 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
     let mut facts = swing_facts(&swing::foe(content, &sim.world, foe), text, fmt);
     // Its bar says how long a swing takes.
     facts.truncate(2);
+    if def.block > rules::Chance::ZERO {
+        let blocks = fmt.chance(def.block.0);
+        facts.push(fact("combat.fact.blocks", blocks, text));
+    }
     facts.extend(kind_facts(def, text));
     FoeView {
         id: def.id.clone(),
@@ -1230,6 +1255,10 @@ fn fight_view(
             if let (Some(swing), Some(volley)) = (&mut view.swing, &fight.volley) {
                 *swing = BarView::of(volley.reach, fmt);
             }
+            if fight.camp {
+                // The list of the defenders says how strong the camp is.
+                view.prefix_word = None;
+            }
             view
         }),
         fallen: (fight.foe.is_none() && !fight.resting)
@@ -1350,7 +1379,8 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
         } = b.blow;
         // check-text: not player text, text keys
         let key = match (b.mine, hit, crit) {
-            _ if blocked => "combat.blow.blocked",
+            (true, ..) if blocked => "combat.blow.shielded",
+            (false, ..) if blocked => "combat.blow.blocked",
             (true, true, false) if b.shot => "combat.blow.shot",
             (true, true, true) if b.shot => "combat.blow.shot_crit",
             (true, false, _) if b.shot => "combat.blow.shot_missed",
@@ -1393,6 +1423,7 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
         } else {
             text.ctx().text_with(key, &[("wounds", &wounds)])
         };
+        let words = role_words(b, words, text, fmt);
         BlowView {
             kind: if b.beast.is_some() {
                 BlowKind::Beast
@@ -1413,6 +1444,21 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
         }
     };
     line.blows.iter().map(view).collect()
+}
+
+/// The `words` of blow `b` with what the foe's role did beside it.
+fn role_words(b: &Blow, mut words: String, text: &Text<'_>, fmt: &Fmt) -> String {
+    if b.role.stuns {
+        words = text
+            .ctx()
+            .text_with("combat.blow.stunned", &[("blow", &words)]);
+    }
+    if b.role.mended > Ql::ZERO {
+        let wounds = fmt.ql(b.role.mended.0);
+        let said = [("blow", &words as _), ("wounds", &wounds as _)];
+        words = text.ctx().text_with("combat.blow.mended", &said);
+    }
+    words
 }
 
 /// What the fight of `line` brought in.
@@ -1494,7 +1540,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
             lit: false,
         },
         place,
-        camp: camps::build(sim, text, fmt),
+        camp: area.and_then(|area| camps::build(sim, area, text, fmt)),
         dead,
         spoils: spoils(sim, loot, text, fmt),
         blows: blows(sim, loot, text, fmt),

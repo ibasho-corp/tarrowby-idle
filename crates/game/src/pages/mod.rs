@@ -332,7 +332,11 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
     let grows = rules::grove::round(content).is_some();
     // Treasure waits for content that has caskets, the grove for its round.
     let own = |tab: &Option<usize>| match tab.and_then(|t| page.tabs[t].layout) {
-        Some(PageLayout::Treasure) => !content.caskets.is_empty(),
+        Some(PageLayout::Treasure) => content.caskets.iter().any(|(_, c)| c.from.is_some()),
+        // From the first camp found on.
+        Some(PageLayout::Camps) => {
+            sim.world.hunt.camps.found > 0 || !rules::hunt::camps::chests(sim).is_empty()
+        }
         Some(PageLayout::Grove) => grows,
         layout => layout.is_some(),
     };
@@ -386,7 +390,15 @@ pub fn ready(sim: &Sim, page: &PageDef) -> bool {
     }
     // Caskets to open.
     // check-text: not player text, a page's id
-    if page.id == "digging" && !sim.world.veins.caskets.held.is_empty() {
+    if page.id == "digging" {
+        let mut held = sim.world.veins.caskets.held.keys();
+        if held.any(|&c| !rules::hunt::camps::is_chest(&sim.content, c)) {
+            return true;
+        }
+    }
+    // A camp's chests, or a camp that waits.
+    // check-text: not player text, a page's id
+    if page.id == "combat" && camps::ready(sim) {
         return true;
     }
     // Crops to harvest.

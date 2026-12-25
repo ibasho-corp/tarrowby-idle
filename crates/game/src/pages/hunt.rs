@@ -16,6 +16,7 @@ use rules::{Command, Event, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::camps;
 use super::cards::item_of;
 use super::combat::{ThreatView, fight_of, foe_name, req_text, threat_view};
 use super::{page_of, shown_tab, tab_views, tabs};
@@ -105,7 +106,7 @@ pub fn places(sim: &Sim, shown: usize, text: &Text<'_>, fmt: &Fmt) -> Vec<PlaceV
             shown: n == shown,
             fought: fought == Some(area),
             fresh: open && hunt::kills_in(&sim.content, &sim.world, area) == 0,
-            camp: false,
+            camp: camps::waits_in(sim, area),
             beast: None,
         }
     };

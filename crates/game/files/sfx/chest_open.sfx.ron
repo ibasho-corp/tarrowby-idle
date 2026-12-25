@@ -1,0 +1,10 @@
+// A chest's lid creaks up.
+(
+    wave: Saw,
+    hz: 90,
+    to_hz: 190,
+    attack_ms: 20,
+    hold_ms: 90,
+    fade_ms: 120,
+    volume: 22,
+)

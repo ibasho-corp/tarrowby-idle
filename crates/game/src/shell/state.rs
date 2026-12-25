@@ -107,6 +107,8 @@ pub struct UiState {
     pub elsewhere: bool,
     /// The casket opened last, and what came of it.
     pub opened: Option<(rules::CasketId, Vec<rules::Event>)>,
+    /// What came of the camps' chests opened last.
+    pub chests_opened: Option<Vec<rules::Event>>,
 }
 
 impl Default for UiState {
@@ -156,6 +158,7 @@ impl UiState {
             later: None,
             elsewhere: false,
             opened: None,
+            chests_opened: None,
         }
     }
 

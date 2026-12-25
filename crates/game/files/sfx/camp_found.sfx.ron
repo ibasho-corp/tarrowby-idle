@@ -1,0 +1,10 @@
+// A goblin camp is found: a low horn.
+(
+    wave: Saw,
+    hz: 147,
+    to_hz: 165,
+    attack_ms: 60,
+    hold_ms: 240,
+    fade_ms: 320,
+    volume: 26,
+)

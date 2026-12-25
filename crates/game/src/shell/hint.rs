@@ -16,13 +16,13 @@ use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
-use crate::pages::{cards, grove};
+use crate::pages::{camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
 use crate::view::sidebar::RowKind;
-use crate::view::{CombatView, HoverRef, PageView, PensView, ShellView};
+use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
 
 /// The button of which quality a craft uses.
 const PICK: HoverRef = HoverRef {
@@ -247,6 +247,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             }))
         }
         PageView::Combat(page) => combat(over, page, text),
+        PageView::Camps(page) => camps(over, page, text),
         PageView::Homestead(page) => homestead(over, page, text),
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
             let mine = over.item == crate::pages::veins::item::MINE;
@@ -364,6 +365,8 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
     }
     // check-text: not player text, text keys
     Some(text.get(match over.item {
+        camps::item::CLEAR => "hint.camp_clear",
+        camps::item::SEE => "hint.camp_see",
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
         CONDITION => {
@@ -377,6 +380,37 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         STYLE => "hint.style.footwork",
         n if n == STYLE + 1 => "hint.style.onslaught",
         _ => "hint.style.guard",
+    }))
+}
+
+/// The hint of what is `over` on the Camps tab.
+fn camps(over: HoverRef, page: &CampsView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::camps::item::{BY_ITSELF, CLEAR, OPEN_ALL};
+    if over.widget == widget::CREATURE.0 {
+        let foes = &page.camp.as_ref()?.defenders;
+        let foe = foes.get(usize::try_from(over.item).ok()?)?;
+        let threat = foe.threat.as_ref();
+        let fallen = || text.get("combat.slain");
+        let how = threat.map_or_else(fallen, |t| t.word.clone());
+        // check-text: not a data name, the view's words
+        let words = [("name", &foe.name as _), ("how", &how as _)];
+        let foe_is = text.ctx().text_with("hint.camp_foe", &words);
+        return Some(if foe.does.is_empty() || foe.fallen {
+            foe_is
+        } else {
+            format!("{foe_is}. {}", foe.does)
+        });
+    }
+    if over.widget != widget::BUTTON.0 {
+        return None;
+    }
+    // check-text: not player text, text keys
+    Some(text.get(match over.item {
+        CLEAR => "hint.camp_clear",
+        BY_ITSELF if page.by_itself.lit => "hint.camp_off",
+        BY_ITSELF => "hint.camp_on",
+        OPEN_ALL => "hint.camp_open_all",
+        _ => "hint.open_casket",
     }))
 }
 

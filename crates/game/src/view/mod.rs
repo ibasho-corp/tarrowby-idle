@@ -20,6 +20,7 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 pub use crate::pages::bank::BankView;
+pub use crate::pages::camps::CampsView;
 pub use crate::pages::character::CharacterView;
 pub use crate::pages::collection::CollectionView;
 pub use crate::pages::combat::CombatView;
@@ -83,6 +84,8 @@ pub enum PageView {
     Combat(Box<CombatView>),
     /// Great beasts (ticket 0331), boxed as the combat page is.
     Beasts(Box<BeastsView>),
+    /// The goblin camp and its chests (ticket 0332), boxed as the combat page is.
+    Camps(Box<CampsView>),
     /// The bank (ticket 0406).
     Bank(Box<BankView>),
     /// The shop (ticket 0406).
@@ -133,6 +136,7 @@ impl PageView {
             PageView::Loads(view) => &view.tabs,
             PageView::Bag(view) => &view.tabs,
             PageView::Treasure(view) => &view.tabs,
+            PageView::Camps(view) => &view.tabs,
             _ => &[],
         }
     }
@@ -149,6 +153,7 @@ impl PageView {
             PageView::Loads(view) => &mut view.tabs,
             PageView::Bag(view) => &mut view.tabs,
             PageView::Treasure(view) => &mut view.tabs,
+            PageView::Camps(view) => &mut view.tabs,
             _ => &mut [],
         }
     }

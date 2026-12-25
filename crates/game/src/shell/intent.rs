@@ -14,8 +14,8 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bag, bank, cards, character, collection, combat, gear, grove, homestead, hunt, kitchen,
-    loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
+    Place, bag, bank, camps, cards, character, collection, combat, gear, grove, homestead, hunt,
+    kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -216,6 +216,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
                 }
                 PageLayout::Beasts => PageView::Beasts(Box::new(hunt::build(sim, ui, text, &fmt))),
+                PageLayout::Camps => PageView::Camps(Box::new(camps::page(sim, ui, text, &fmt))),
                 PageLayout::Plots => PageView::Plots(Box::new(plots::build(sim, ui, text))),
                 PageLayout::Pens => PageView::Pens(Box::new(ranch::build(sim, ui, text))),
                 PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
@@ -276,6 +277,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Homestead(view) => homestead::input(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, ui, pointer),
         PageView::Beasts(view) => hunt::input(view, pointer),
+        PageView::Camps(view) => camps::page_input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Plots(view) => plots::input(view, ui, pointer),
