@@ -1555,7 +1555,8 @@ checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
 [[package]]
 name = "shuyi"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f161501c52821beef93bba771e894c0f6048926102c6e50c09ec07310d5b8e41"
 dependencies = [
  "shuyi-app",
  "shuyi-assets",
@@ -1569,12 +1570,14 @@ dependencies = [
 [[package]]
 name = "shuyi-alloc-count"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "380d8774cbedd13b8379b9b358b0346fdf3eb394ffb8bd10c729a2530e8c69e3"
 
 [[package]]
 name = "shuyi-app"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2d8378bab68cf1c6060241c848ef0f5105211174084c8126a92d1e21fb8ba86"
 dependencies = [
  "getrandom",
  "gilrs",
@@ -1598,7 +1601,8 @@ dependencies = [
 [[package]]
 name = "shuyi-assets"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37f16f17349040a2eba7922a930b33e658c8180112366b74cfcc44f9abe8beae"
 dependencies = [
  "libm",
  "lz4_flex",
@@ -1615,7 +1619,8 @@ dependencies = [
 [[package]]
 name = "shuyi-cli"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9a78eab427142b794003ec235a3c5117532e54622cac939bf5fdb64f2dae686"
 dependencies = [
  "ab_glyph_rasterizer",
  "addr2line",
@@ -1648,7 +1653,8 @@ dependencies = [
 [[package]]
 name = "shuyi-core"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ab8f6ae8000203afa9283bfa3004b38c1df37768d9977b9dc6fb1def0dfcb85"
 dependencies = [
  "schemars",
  "serde",
@@ -1657,7 +1663,8 @@ dependencies = [
 [[package]]
 name = "shuyi-ecs"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "121eeaebf309efead26bc2ee485c95f446588f322c3fef8e5c53dbd361845b35"
 dependencies = [
  "serde",
  "shuyi-assets",
@@ -1667,12 +1674,14 @@ dependencies = [
 [[package]]
 name = "shuyi-embed"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "faf8fd21182377334e86bec2b5ea3e1f76488ba77631466abcd1e4a8d83bda80"
 
 [[package]]
 name = "shuyi-embed-macros"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07f846c6d90a516777ccefc0cb206d4c5585c6b0b6faa12ba20b761be9503526"
 dependencies = [
  "shuyi-embed",
 ]
@@ -1680,7 +1689,8 @@ dependencies = [
 [[package]]
 name = "shuyi-platform"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "479b60e18330a1e0826a3282a6dd4e6f10e4dafac0ac63fa791d10e60d983c8f"
 dependencies = [
  "ron",
  "schemars",
@@ -1695,7 +1705,8 @@ dependencies = [
 [[package]]
 name = "shuyi-procgen"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f1fbd397f27585a9095dd6bd217c8b0350187fadb28a54d36438a6a0009fc4d"
 dependencies = [
  "serde",
  "shuyi-core",
@@ -1704,7 +1715,8 @@ dependencies = [
 [[package]]
 name = "shuyi-sound"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba40464b620dab0ae9cc860ce14c19207740e89b5b65c94c758e16b29fd6f7a9"
 dependencies = [
  "claxon",
  "hound",
@@ -1716,7 +1728,8 @@ dependencies = [
 [[package]]
 name = "shuyi-sound-out"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e904d16492a3d60db43930eb36ae5c58ddcc597036d8cce0ded355960cc12e01"
 dependencies = [
  "cpal",
  "shuyi-sound",
@@ -1727,7 +1740,8 @@ dependencies = [
 [[package]]
 name = "shuyi-ui"
 version = "0.1.0"
-source = "git+https://github.com/ibasho-corp/shuyi-engine?rev=851831563441da4e510283c0f0e2924879aed235#851831563441da4e510283c0f0e2924879aed235"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aadbb964b88668e2cee90a18121c6ee52d0b4052684101b5687e6d34680bc5ba"
 dependencies = [
  "libm",
  "ron",

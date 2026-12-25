@@ -8,8 +8,8 @@ made with `shuyi new`. This file holds the rules a game on it keeps; the
 skills in `.claude/skills/` hold how to do each task. For the engine
 this game builds with, read:
 
-- its book, in Markdown: [`site/content/learn`](https://github.com/ibasho-corp/shuyi-engine/tree/851831563441da4e510283c0f0e2924879aed235/site/content/learn), whose code is in `site/snippets/` at the same commit
-- its guides, which kits and modules go with each kind of game: [`docs/guides`](https://github.com/ibasho-corp/shuyi-engine/tree/851831563441da4e510283c0f0e2924879aed235/docs/guides)
+- its book, in Markdown: [`site/content/learn`](https://github.com/ibasho-corp/shuyi-engine/tree/v0.1.0/site/content/learn), whose code is in `site/snippets/` at the same tag
+- its guides, which kits and modules go with each kind of game: [`docs/guides`](https://github.com/ibasho-corp/shuyi-engine/tree/v0.1.0/docs/guides)
 
 **What the game is:** an incremental / idle game built from the skills,
 materials and crafts of a sandbox crafting MMO, with a UI that takes heavy
@@ -228,7 +228,7 @@ its failure. Never weaken a gate to pass it: fix the code
 ## Which skill for what
 
 Before a task, read its skill's `SKILL.md` in `.claude/skills/`. The
-engine's (`shuyi-*`, copied at the pin, never edited here):
+engine's (`shuyi-*`, copied at that engine version, never edited here):
 
 - the short path, the stages, Linux setup, leaving the short path:
   `shuyi-new-game`;
@@ -262,8 +262,9 @@ When the engine, a skill or a tool is wrong or missing something (a
 skill names a command that doesn't exist, `docs` contradicts the code, a
 tool crashes, or fails and says nothing of why), try one fix, then
 stop. Add a note to `engine-notes.md` at the game's root: the command,
-its answer, what you expected, and the engine's revision (the commit
-after the `#` of `shuyi`'s `source` in `Cargo.lock`). Tell Nick, with the
+its answer, what you expected, and the engine's version (`shuyi`'s in
+`Cargo.lock`, or the commit after the `#` of its `source` when
+`Cargo.toml` patches the engine to one). Tell Nick, with the
 one-sentence change the `engine-change` skill asks for: an engine ticket
 or PR is filed only with his OK, by that skill. Never work around it
 silently.

@@ -10,21 +10,23 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-# The engine's crates. Until its first release on crates.io a game
-# depends on the engine's repository at a commit (its README).
+# The engine's crates, from crates.io: one exact version for all of them.
+# On a commit the engine hasn't released yet, a `[patch.crates-io]` at the
+# end of this file has all five at that commit, until the next release (the
+# engine-change skill, section 4).
 # `shuyi` is the engine by its front door: `shuyi add <module>` turns on
 # a module's feature here.
-shuyi = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
-shuyi-cli = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+shuyi = "=0.1.0"
+shuyi-cli = "=0.1.0"
 # The macroquad backend, already under `shuyi`, named for its `link`
 # feature (the game crate's).
-shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+shuyi-app = "=0.1.0"
 # The engine's assets, already under `shuyi`, named for the `sfx` feature
 # (the game crate's).
-shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+shuyi-assets = "=0.1.0"
 # The engine's core alone, for the rules crate, which depends on it and on
 # `shuyi-assets` only, which keeps it pure.
-shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+shuyi-core = "=0.1.0"
 # The rules' commands, state and content shapes, and their saves.
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"

@@ -9,9 +9,10 @@ metadata:
 
 The engine's code lives in its own repository,
 [`ibasho-corp/shuyi-engine`](https://github.com/ibasho-corp/shuyi-engine).
-The game builds on one engine commit, the **pin**: the `rev` of every
-engine crate in the root `Cargo.toml` (`shuyi`, `shuyi-cli`, `shuyi-app`,
-`shuyi-assets` and `shuyi-core`, all the same commit). An
+The game builds on one engine, the **pin**: a released version from
+crates.io, the same exact one for the five engine crates in the root
+`Cargo.toml` (`shuyi`, `shuyi-cli`, `shuyi-app`, `shuyi-assets`,
+`shuyi-core`), or for a while a commit of the engine's `main` (§4). An
 engine change is never a reason to wait: do it now, or ship the game with
 a marked workaround and let the engine catch up.
 
@@ -20,7 +21,7 @@ Words used here:
 - **the checkout**: `shuyi-engine/` inside the game's working folder, a
   clone of the engine's repository, git-ignored by the game.
 - **the patch**: `.cargo/engine-patch.toml`, git-ignored, which points the
-  engine's crates at the checkout. Ticket 0104 brings `cargo xtask engine
+  same five crates at the checkout. Ticket 0104 brings `cargo xtask engine
   [--off]`, which makes and removes both; until then, by hand (§3).
 - **engine#NNNN**: an engine ticket, in a game ticket's `blocked_by` or
   text. The engine names game tickets the other way round: `game#NNNN`.
@@ -89,16 +90,21 @@ one PR's worth or less and no larger than the game ticket itself: §3.
 
    ```bash
    git clone https://github.com/ibasho-corp/shuyi-engine shuyi-engine
-   git -C shuyi-engine switch --detach <the pin's rev>
+   git -C shuyi-engine switch --detach <the pin's tag, v0.1.0, or its rev>
    ```
 
    ```toml
-   [patch."https://github.com/ibasho-corp/shuyi-engine"]
+   [patch.crates-io]
    shuyi = { path = "D:/wurmvor-idle/shuyi-engine/crates/shuyi" }
    shuyi-cli = { path = "D:/wurmvor-idle/shuyi-engine/crates/cli" }
    shuyi-app = { path = "D:/wurmvor-idle/shuyi-engine/crates/app" }
    shuyi-assets = { path = "D:/wurmvor-idle/shuyi-engine/crates/assets" }
+   shuyi-core = { path = "D:/wurmvor-idle/shuyi-engine/crates/core" }
    ```
+
+   All five, or the build has two engines and Cargo says nothing of it.
+   `Cargo.lock` follows the patch: put it back (`git restore Cargo.lock`)
+   before a commit.
 
    Build and test with `--config .cargo/engine-patch.toml` on each cargo
    command (the `cargo shuyi` alias too). Check the paths with `cargo
@@ -122,21 +128,52 @@ one PR's worth or less and no larger than the game ticket itself: §3.
    t<NNNN>-<slug> --title "[NNNN] <title>" --body-file <file>`, from the
    game's folder. The body names the game ticket (`game#NNNN`) and says
    the engine PR merges first. It is squash-merged, by Nick.
-6. **When the engine PR has merged**, move the pin to the engine's
-   `main`, never to the branch commit: delete `.cargo/engine-patch.toml`,
-   set every engine `rev` in `Cargo.toml` to the merge commit, run
-   `cargo update -p shuyi` (and the other engine crates) so `Cargo.lock`
-   follows, and run the game's gates (`run-gates`) on the new pin. The
-   move passes every engine PR between the old pin and the new one, not
-   only yours: read `cargo shuyi changes` (the template's
-   `engine-changes.yml` runs it weekly) for what changed. Re-copy the
-   engine's skill pack at the new pin (ticket 0109). Run `cargo shuyi mcp
-   --ready` so the next MCP call doesn't wait for a compile.
+6. **When the engine PR has merged**, delete `.cargo/engine-patch.toml`
+   and move the pin to the engine's `main` (§4), or to a release that holds
+   the merge if one is out.
 7. **The game PR** goes up after the pin moves. CI never has the patch,
    so the game builds on the old pin until then: never merge a game PR
    built only against the patch.
 
-## 4. Link the two PRs
+## 4. Move the pin
+
+**To a release**, whenever one is out that the game wants: set the five
+versions in the root `Cargo.toml` (`"=X.Y.Z"`) and take the
+`[patch.crates-io]` away if there is one.
+
+**To a commit that isn't released yet**, only when a ticket needs it: the
+game never waits for a release. Commit this at the end of the root
+`Cargo.toml`, with one merged commit of the engine's `main` as every `rev`:
+
+```toml
+# The engine at a commit past <version>, for ticket NNNN; the next release ends it.
+[patch.crates-io]
+shuyi = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "<commit>" }
+shuyi-cli = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "<commit>" }
+shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "<commit>" }
+shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "<commit>" }
+shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "<commit>" }
+```
+
+Cargo uses a patch only when its version is the one asked for: if the
+engine's `Cargo.toml` has another version at that commit, the five
+versions follow it.
+
+Then, for both:
+
+1. `cargo update -p shuyi -p shuyi-cli -p shuyi-app -p shuyi-assets -p
+   shuyi-core`. In `Cargo.lock` every engine package must have the same
+   source: `cargo shuyi changes` refuses two pins.
+2. The move passes every engine PR between the old pin and the new one,
+   not only yours: read `cargo shuyi changes` before it
+   (`engine-changes.yml` runs it weekly) for what changed.
+3. Copy the engine's skill pack as the new pin has it (ticket 0109), and
+   move the links to the engine in `AGENTS.md` and the version in
+   `docs/architecture.md`.
+4. The game's gates (`run-gates`), and `cargo shuyi mcp --ready` so the
+   next MCP call doesn't wait for a compile.
+
+## 5. Link the two PRs
 
 - The engine PR's body names the game ticket and the game PR when it
   exists: `ibasho-corp/tarrowby-idle#N`.
@@ -148,7 +185,8 @@ one PR's worth or less and no larger than the game ticket itself: §3.
 
 - Don't put a game concept in the engine to make step 1 come out "engine".
 - Don't pin a branch commit or an unmerged commit.
-- Don't commit the game with the patch on, and don't commit
+- Don't leave a `[patch.crates-io]` once a release holds its commit.
+- Don't commit the game with the checkout's patch on, and don't commit
   `shuyi-engine/` (both are git-ignored).
 - Don't make two engine PRs that touch the same files at the same time.
 - Don't let the engine block the game ticket: do it now, or ship the

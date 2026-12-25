@@ -66,8 +66,10 @@ skip-tree = []
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# Shuyi Engine, pinned by revision in Cargo.toml until its first release on
-# crates.io. Its crates are MIT OR Apache-2.0.
+# Shuyi Engine comes from crates.io. Its repository is allowed for a patch
+# in Cargo.toml to a commit that isn't released yet (the engine-change
+# skill); cargo-deny warns that it is unused while there is none. Its
+# crates are MIT OR Apache-2.0.
 allow-git = ["https://github.com/ibasho-corp/shuyi-engine"]
 
 [sources.allow-org]

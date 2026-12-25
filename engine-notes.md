@@ -3,9 +3,11 @@
 Where the engine, a skill or a tool was wrong or missing something, and
 what the game does instead (AGENTS.md, "When the engine is wrong"). Each
 note: the command, its answer, what was expected, and the engine's
-revision (the commit after the `#` of `shuyi`'s `source` in
-`Cargo.lock`). Remove a note when the engine change lands and the game
-drops its workaround.
+version (`shuyi`'s in `Cargo.lock`, or the commit after the `#` of its
+`source` when `Cargo.toml` patches the engine to one). The commits below
+are from before the first release: the code of 0.1.0 that this game runs
+is that of `8518315`. Remove a note when the engine change lands and the
+game drops its workaround.
 
 ## No rules crate for a game without a map (engine 3746)
 

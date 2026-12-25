@@ -25,18 +25,19 @@ review, so discipline here is the whole quality system.
   none`. Say which and why.
 - **An `engine#NNNN` in `blocked_by`** is a Shuyi Engine ticket. It is
   done only when it is in the engine's `tickets/done/` **and** this game's
-  pin (the `rev` of the engine's crates in `Cargo.toml`) is at or past the
-  commit that closed it. Check both:
+  pin holds the commit that closed it. The pin is the version of the
+  engine's crates in `Cargo.toml`, whose tag is `v<version>`, or the `rev`
+  of its `[patch.crates-io]` while there is one. Check both:
 
   ```bash
   gh api repos/ibasho-corp/shuyi-engine/contents/tickets/done --jq '.[].name' | grep '^NNNN-'
   gh api "repos/ibasho-corp/shuyi-engine/commits?path=tickets/done/<that file>" --jq '.[-1].sha'
-  gh api "repos/ibasho-corp/shuyi-engine/compare/<that sha>...<the pin's rev>" --jq .status
+  gh api "repos/ibasho-corp/shuyi-engine/compare/<that sha>...<the pin's tag or rev>" --jq .status
   ```
 
   `ahead` or `identical`: the pin has it. `behind` or `diverged`: the
   engine ticket is done but the pin is not past it, so the ticket is ready
-  and its first step moves the pin (`engine-change` §6). Not in `done/`:
+  and its first step moves the pin (`engine-change` §4). Not in `done/`:
   blocked.
 - If the ticket's **Nick input** says *Answer first* and the design doc it
   needs doesn't exist yet in `docs/design/`, stop and tell the user which

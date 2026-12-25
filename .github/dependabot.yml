@@ -6,6 +6,14 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The engine moves by engine-changes.yml's issue, with its skills and
+    # links (the engine-change skill). A security fix still comes here.
+    ignore:
+      - dependency-name: "shuyi*"
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
     groups:
       cargo-minor-patch:
         update-types:
