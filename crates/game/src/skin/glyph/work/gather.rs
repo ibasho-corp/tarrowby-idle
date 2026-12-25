@@ -93,6 +93,43 @@ pub fn pick(set: &mut Set<'_>) {
     leaves(set, 48);
 }
 
+/// Looking after an animal, which the picture shows: a hand comes to it and
+/// strokes it twice.
+pub fn stroke(set: &mut Set<'_>) {
+    const TO: i32 = 66;
+    let down = set.arc(18, 40, 9) + set.arc(42, 64, 9);
+    let x = set.go(2, 18, OUT, -8) + set.go(20, 62, 0, 14) - set.go(TO, 82, 0, 14 - 8 - OUT);
+    set.prop("hand.open", x, -8 + down);
+    for (n, from) in (0..).zip([38, 60]) {
+        if set.in_(from, from + 14) {
+            let long = 1 + set.arc(from, from + 14, 3);
+            set.dot(Ink::Glint, 14 + n * 5, -9 - n * 3, long, 1);
+            set.dot(Ink::Glint, 14 + n * 5, -9 - n * 3, 1, long);
+        }
+    }
+}
+
+/// Milking: two hands draw down in turn, and a stream falls in the pail.
+pub fn milk(set: &mut Set<'_>) {
+    const RIM: i32 = 4;
+    for (n, side) in (0..).zip([-1, 1]) {
+        // Half a turn apart: down while the stream falls, up without it.
+        let t = (set.t + n * 36) % 72;
+        let down = if t < 24 { t / 6 } else { (72 - t) / 12 };
+        if (8..30).contains(&t) {
+            for y in (-6 + down..RIM).step_by(2) {
+                set.dot(Ink::Parchment, side * 3, y, 1, 2);
+            }
+        }
+        set.prop("hand.grip", side * 2, -12 + down).flip = side > 0;
+    }
+    let id = set.brought();
+    set.icon(id, 0, RIM + 7);
+    for (n, x) in (0..).zip([-3, 3]) {
+        set.splash([Ink::Parchment, Ink::Vellum], 12 + n * 36, (x, RIM));
+    }
+}
+
 /// Digging with bare hands: the same, out of a hole in the ground.
 pub fn grub(set: &mut Set<'_>) {
     const FREE: i32 = 54;

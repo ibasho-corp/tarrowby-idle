@@ -540,6 +540,12 @@ impl CardPainter<'_> {
         let y = y + 22;
         let end = kit.text(Face::Name, &plan.chance, x + 2, y, ink) + S2;
         let middle = y + kit.line_height(Face::Name) / 2;
+        if let Some(trust) = &card.trust {
+            let line = Rect::new(end, y, right - end, 28);
+            let y = kit.middle(Face::Note, line);
+            let trust = kit.fitted(Face::Note, trust, line.w);
+            kit.text(Face::Note, &trust, line.x, y, Ink::Tan);
+        }
         self.quality(&[Face::Body, Face::Note], end, middle, right - end);
         let row = Rect::new(x + 2, y + 27, w - 4, 20);
         let mut kit = self.kit();

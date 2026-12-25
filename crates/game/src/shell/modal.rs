@@ -44,7 +44,8 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 8] = [
+const SECTIONS: [&str; 9] = [
+    "came",
     "found",
     "homestead",
     "upgraded",
@@ -557,6 +558,22 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
     }
 }
 
+/// What is ripe on the farm now, if anything is.
+fn ripe(sim: &Sim, text: &Text<'_>) -> Option<String> {
+    let of = |garden, one: &str, many: &str| {
+        let n = rules::farm::due(&sim.content, &sim.world, garden).ripe;
+        let key = if n == 1 { one } else { many };
+        (n > 0).then(|| text.ctx().text_with(key, &[("n", &n)]))
+    };
+    let all = [
+        of(false, "away.field", "away.fields"),
+        of(true, "away.bed", "away.beds"),
+    ];
+    let all: Vec<String> = all.into_iter().flatten().collect();
+    let words = [("plots", &all.join(", ") as _)];
+    (!all.is_empty()).then(|| text.ctx().text_with("away.ripe", &words))
+}
+
 /// The line on how long the work went on: until it stopped, all the time, or
 /// as long as it can while the player is away.
 fn how_long(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> String {
@@ -589,11 +606,13 @@ fn how_long(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Strin
 fn opened(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
     let new = pages::opened(sim, |skill| report.skills.get(&skill).copied());
     let content = &sim.content;
+    let new = new
+        .iter()
+        .map(|&a| action_name(content.actions.get(a), text));
+    let crops = pages::plots::opened(sim, |skill| report.skills.get(&skill).copied(), text);
+    let new: Vec<String> = new.chain(crops).collect();
     let more = new.len().saturating_sub(NEW_NAMED);
-    let first = new.iter().take(NEW_NAMED);
-    let first = first.map(|&a| action_name(content.actions.get(a), text));
-    let first: Vec<String> = first.collect();
-    let first = first.join(&text.get("combat.drop_sep"));
+    let first = new[..new.len() - more].join(&text.get("combat.drop_sep"));
     let ctx = text.ctx();
     match (new.len(), more) {
         (0, _) => None,
@@ -647,6 +666,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let when = fmt.duration_steps(when.0);
         summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));
     }
+    summary.extend(ripe(sim, text));
     summary.extend(opened(report, sim, text));
     summary.extend(rested(report, sim, text, fmt));
     for (&item, &tag) in &report.cant_restore {
@@ -780,7 +800,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     // Rare finds first, then veins and caskets.
     let mut found = rare_rows(report, sim, text, fmt);
     found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 8] = [
+    let lists: [Vec<AwayRow>; 9] = [
+        came_rows(report, sim, text),
         found,
         homestead_rows(report, sim, text, fmt),
         upgraded_rows(report, sim, text, fmt),
@@ -800,6 +821,24 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             rows,
         })
         .collect()
+}
+
+/// A row of each animal that was born or came home tamed.
+fn came_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
+    let row = |&id: &rules::AnimalId| {
+        let (name, what, icon) = crate::pages::ranch::called(sim, id, text)?;
+        Some(AwayRow {
+            id: icon.clone(),
+            icon: IconRef::new(icon),
+            name,
+            value: what,
+            note: String::new(),
+            rarity: 0,
+            raw: (1, 0),
+            spent: false,
+        })
+    };
+    report.animals.iter().filter_map(row).collect()
 }
 
 /// A row of each kind of vein found, with the ore taken from it, of each

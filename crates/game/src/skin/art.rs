@@ -29,6 +29,12 @@ pub const FIGURES_FILE: &str = "skin/figures.ron";
 /// The file of what moves in them and on the workbench, beside it.
 // check-text: not player text, a file's path
 pub const PROPS_FILE: &str = "skin/props.ron";
+/// The crops' pictures' file, beside it.
+// check-text: not player text, a file's path
+pub const CROPS_FILE: &str = "skin/crops.ron";
+/// The ranch's animals' file, beside it.
+// check-text: not player text, a file's path
+pub const RANCH_FILE: &str = "skin/ranch.ron";
 /// The scene of a page that has none of its own.
 // check-text: not player text, a scene's id
 pub const HOME: &str = "home";
@@ -213,6 +219,8 @@ pub struct Art {
     cards: BTreeMap<String, Picture>,
     portraits: BTreeMap<String, Picture>,
     props: BTreeMap<String, Picture>,
+    crops: BTreeMap<String, Picture>,
+    animals: BTreeMap<String, Picture>,
     title: Option<TitlePlace>,
 }
 
@@ -293,6 +301,8 @@ impl Art {
                 cards: BTreeMap::new(),
                 portraits: BTreeMap::new(),
                 props: BTreeMap::new(),
+                crops: BTreeMap::new(),
+                animals: BTreeMap::new(),
                 title: None,
             })
         } else {
@@ -320,6 +330,12 @@ impl Art {
         }
         if let Some(source) = bundle.file(PROPS_FILE) {
             art.props = Self::parse_cards(&bundle.display_path(PROPS_FILE), &source, images)?;
+        }
+        if let Some(source) = bundle.file(CROPS_FILE) {
+            art.crops = Self::parse_cards(&bundle.display_path(CROPS_FILE), &source, images)?;
+        }
+        if let Some(source) = bundle.file(RANCH_FILE) {
+            art.animals = Self::parse_cards(&bundle.display_path(RANCH_FILE), &source, images)?;
         }
         Ok(Some(art))
     }
@@ -405,6 +421,17 @@ impl Art {
     /// as `item.shovel.45`), if it has one: it is set down by its middle.
     pub fn prop(&self, name: &str) -> Option<Picture> {
         self.props.get(name).copied()
+    }
+
+    /// The picture `name` of the farm's plots (`barley.3` ripe, `bare.field`,
+    /// `new.bed`), if it has one.
+    pub fn crop(&self, name: &str) -> Option<Picture> {
+        self.crops.get(name).copied()
+    }
+
+    /// The picture `id` of an animal (`sheep.2.young`), if it has one.
+    pub fn animal(&self, id: &str) -> Option<Picture> {
+        self.animals.get(id).copied()
     }
 
     /// `piece`'s picture.

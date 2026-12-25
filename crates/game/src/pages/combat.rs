@@ -29,15 +29,17 @@ use rules::content::kinds::page::PageLayout;
 use rules::hunt::{self, Lair};
 use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
 use rules::medicine::MedicineEvent;
+use rules::ranch::RanchEvent;
 use rules::state::Activity;
 use rules::units::{Mult, Ql, Wounds, apply_mults};
-use rules::{Command, Event, Refusal, Sim};
+use rules::{AnimalId, Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::hunt::{self as places, PlaceView};
+use super::ranch::{self, RanchUi};
 use super::{BarView, action_name, item_name};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
@@ -54,6 +56,8 @@ pub const FOOD: u32 = 1;
 pub const STYLE: u32 = 2;
 /// The `BUTTON` item of the character's picture: its Gear page.
 pub const GEAR: u32 = 20;
+/// The `BUTTON` item of the beast beside the character.
+pub const BESIDE: u32 = 21;
 
 /// The `CREATURE` item of the place at `row` of the path, slot `slot`: 0 for
 /// any of its creatures, `n` for its `n`th creature (at most 255), its great
@@ -226,6 +230,24 @@ pub struct YouView {
     pub styles: Vec<ButtonView>,
     /// What it eats.
     pub food: FoodView,
+    /// The beast that fights beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beside: Option<BesideView>,
+}
+
+/// The beast beside the character, as the fight shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct BesideView {
+    /// Its name.
+    pub name: String,
+    /// Its kind's icon.
+    pub icon: IconRef,
+    /// Who it is and how it strikes, in words.
+    pub words: String,
+    /// Which it is, for a click.
+    #[serde(skip)]
+    pub id: AnimalId,
 }
 
 /// What the character eats in a fight.
@@ -324,6 +346,8 @@ pub enum BlowKind {
     Blow,
     /// Something from the medicine bag, used by the character.
     Cure,
+    /// A strike of the beast beside the character.
+    Beast,
 }
 
 /// One of the fight's latest blows.
@@ -443,6 +467,9 @@ pub struct Blow {
     /// The dressing, salve or tonic the character used, where it is no blow
     /// at all: `blow.damage` is then the wounds it took away.
     pub cure: Option<ItemId>,
+    /// The beast that struck, if it was the one beside the character: another
+    /// may go along by the time this is read.
+    pub beast: Option<AnimalId>,
 }
 
 /// An item of the fight's spoils, as [`LootLine`] keeps it.
@@ -524,6 +551,7 @@ impl LootLine {
             blow,
             at: now,
             cure: None,
+            beast: None,
         });
     }
 
@@ -587,6 +615,19 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                 // One used out of a fight is no part of it.
                 if fight_of(&sim.world.activity).is_some() {
                     line.cure(*item, *heals, now);
+                }
+            }
+            Event::Ranch(RanchEvent::Struck { hit, damage }) => {
+                line.open = false;
+                let blow = swing::Blow {
+                    hit: *hit,
+                    crit: false,
+                    blocked: false,
+                    damage: *damage,
+                };
+                line.blow(true, blow, now);
+                if let Some(b) = line.blows.front_mut() {
+                    b.beast = sim.world.ranch.beside;
                 }
             }
             Event::Combat(other) => {
@@ -1048,6 +1089,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         swing: standing.map(|f| BarView::of(f.volley.map_or(f.swing, |v| v.draw), fmt)),
         styles: styles(sim, text),
         food: food(sim, text, fmt),
+        beside: ranch::beside(sim, text, fmt),
     }
 }
 
@@ -1227,13 +1269,30 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
                 ..BlowView::default()
             };
         }
+        let beast = b.beast.and_then(|id| ranch::called(sim, id, text));
+        let words = if let Some((name, ..)) = beast {
+            // check-text: not player text, text keys
+            let key = if hit {
+                "combat.blow.beast"
+            } else {
+                "combat.blow.beast_missed"
+            };
+            text.ctx()
+                .text_with(key, &[("name", &name), ("wounds", &wounds)])
+        } else {
+            text.ctx().text_with(key, &[("wounds", &wounds)])
+        };
         BlowView {
-            kind: BlowKind::Blow,
+            kind: if b.beast.is_some() {
+                BlowKind::Beast
+            } else {
+                BlowKind::Blow
+            },
             mine: b.mine,
             hit,
             crit,
             wounds: damage.0,
-            words: text.ctx().text_with(key, &[("wounds", &wounds)]),
+            words,
             mark: match (hit, blocked) {
                 (true, _) => wounds,
                 (false, true) => text.get("combat.block"),
@@ -1374,9 +1433,19 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
             FLEE if view.flee.enabled => run(FightCmd::Flee),
             FOOD => vec![Intent::Open(PageRef::Pantry)],
             GEAR => {
-                let page = view.you.gear.clone();
-                let open = page.map(|id| Intent::Open(PageRef::Page(id)));
-                open.into_iter().collect()
+                let page = view.you.gear.clone().map(PageRef::Page);
+                page.map(Intent::Open).into_iter().collect()
+            }
+            BESIDE => {
+                let Some(beast) = &view.you.beside else {
+                    return Vec::new();
+                };
+                ui.ranch = RanchUi::of(beast.id);
+                // check-text: not player text, a page's id
+                let page = PageRef::Page("ranch".to_owned());
+                // Its sheet is on the first tab, the pens'.
+                ui.tabs.remove(&page);
+                vec![Intent::Open(page)]
             }
             _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
                 Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),

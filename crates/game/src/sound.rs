@@ -19,6 +19,7 @@
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
+use rules::farm::FarmEvent;
 use rules::grove::GroveEvent;
 use rules::projects::ProjectEvent;
 use rules::state::{Activity, Rarity};
@@ -499,6 +500,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
         }
         Event::Improved { from, ql, .. } if ql > from => phrase::BETTER,
         Event::Project(ProjectEvent::Built { .. })
+        | Event::Farm(FarmEvent::Cleared { .. })
         | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,
         Event::Grove(GroveEvent::Felled { .. }) => phrase::CHOP,
         Event::Whole { .. } | Event::Learned { .. } => phrase::LEVEL,
@@ -554,7 +556,12 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Pick => phrase::RUSTLE,
         Motion::Cut | Motion::Carve | Motion::Chop => phrase::CARVE,
         Motion::Dig | Motion::Grub => phrase::DIG,
-        Motion::Rod | Motion::Spear | Motion::Trap | Motion::Scoop | Motion::Pour => phrase::SPLASH,
+        Motion::Rod
+        | Motion::Spear
+        | Motion::Trap
+        | Motion::Scoop
+        | Motion::Pour
+        | Motion::Milk => phrase::SPLASH,
         Motion::Pan | Motion::Pot | Motion::Roast => phrase::PAN,
         Motion::Bake | Motion::Knead | Motion::Churn | Motion::Throw => phrase::DOUGH,
         Motion::Mill | Motion::Stir => phrase::GRIND,
@@ -563,7 +570,7 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Heat | Motion::Smelt => phrase::HEAT,
         Motion::File => phrase::FILE,
         Motion::Quench => phrase::QUENCH,
-        Motion::Rub | Motion::Twist | Motion::Sew => phrase::RUB,
+        Motion::Rub | Motion::Stroke | Motion::Twist | Motion::Sew => phrase::RUB,
         Motion::Shoot => phrase::SHOT,
         Motion::Fit | Motion::Swing => phrase::CRAFT,
     }

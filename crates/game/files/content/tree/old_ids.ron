@@ -1,4 +1,4 @@
-// Skills that are part of another now (tickets 0390 to 0393): an old save's
+// Skills that are part of another now (tickets 0350, 0355 and 0390 to 0393): an old save's
 // level goes to that one, if it is the higher. `was.<id>` is what each was
 // called.
 (renames: [
@@ -10,6 +10,10 @@
     (kind: Skill, from: "metallurgy", to: "smithing"),
     (kind: Skill, from: "bowyery", to: "bowcraft"),
     (kind: Skill, from: "fletching", to: "bowcraft"),
+    (kind: Skill, from: "gardening", to: "farming"),
+    (kind: Skill, from: "livestock", to: "ranching"),
+    (kind: Skill, from: "milking", to: "ranching"),
+    (kind: Skill, from: "taming", to: "ranching"),
 ],
  text: {
     "was.charcoal_burning": "Charcoal burning",
@@ -20,4 +24,8 @@
     "was.metallurgy": "Metallurgy",
     "was.bowyery": "Bowyery",
     "was.fletching": "Fletching",
+    "was.gardening": "Gardening",
+    "was.livestock": "Livestock",
+    "was.milking": "Milking",
+    "was.taming": "Taming",
 })

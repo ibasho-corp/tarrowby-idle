@@ -278,6 +278,24 @@
                 Is("/scene/data/page/Grove/running", "false"),
             ],
         ),
+        // Tickets 0350 and 0351: seed bought and sown, and ripe crops brought
+        // in while the work before waits.
+        (
+            name: "a field is sown with seed from the stall",
+            steps: [act("Confirm"), debug("cheat_skill_50"), wait(0.1), debug("click_sidebar_farming__button_2__recipe_1__button_5__button_0"), wait(30.0)],
+            expect: [
+                Is("/scene/data/page/Plots/tiles/0/stand", "Growing"),
+                Is("/scene/data/page/Plots/tiles/0/picture/crop", "onion"),
+            ],
+        ),
+        (
+            name: "a round goes back to the work before",
+            steps: [act("Confirm"), debug("cheat_farm"), wait(0.1), debug("click_card_0__sidebar_farming__button_0"), wait(30.0), wait(30.0), wait(30.0), wait(30.0), wait(30.0), wait(30.0), wait(30.0), wait(30.0), wait(30.0)],
+            expect: [
+                Is("/scene/data/header/active/action", "fell_birch"),
+                Is("/scene/data/page/Plots/tiles/0/stand", "Growing"),
+            ],
+        ),
         (
             name: "a shed is built piece by piece",
             steps: [act("Confirm"), debug("cheat_kit_slice,cheat_skill_50"), wait(0.1), debug("click_sidebar_carpentry__type_shed__recipe_0__button_0"), wait(30.0)],

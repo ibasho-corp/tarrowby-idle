@@ -479,7 +479,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 78);
+    assert_eq!(content.skills.len(), 75);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -742,7 +742,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     // Every page a tool works on is open: a chisel's is the mason's.
     let shell = h.screen_mut::<Shell>().expect("the shell");
     let sim = &mut shell.session_mut().sim;
-    for id in ["digging", "mining"] {
+    for id in ["digging", "mining", "foraging"] {
         let (skill, _) = sim.content.skills.find(id).expect(id);
         sim.world.skills[usize::from(skill.0)] = rules::Pts::points(8);
     }

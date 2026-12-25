@@ -14,6 +14,8 @@ use crate::pages::combat::LootLine;
 use crate::pages::grove::GroveUi;
 use crate::pages::homestead::HomesteadUi;
 use crate::pages::kitchen::KitchenUi;
+use crate::pages::plots::FarmUi;
+use crate::pages::ranch::RanchUi;
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 use crate::pages::upgrade::UpgradeUi;
@@ -75,8 +77,12 @@ pub struct UiState {
     pub upgrade: UpgradeUi,
     /// What is put together on the Discover tab (ticket 0413).
     pub kitchen: KitchenUi,
+    /// The plot picked on the farm's page (ticket 0351).
+    pub farm: FarmUi,
     /// The grove's list of woods (ticket 0326).
     pub grove: GroveUi,
+    /// What is picked on the ranch (ticket 0355).
+    pub ranch: RanchUi,
     /// The shop's quantity picker (ticket 0406).
     pub shop: ShopUi,
     /// The station picked on the homestead page (ticket 0335).
@@ -133,7 +139,9 @@ impl UiState {
             bench: BenchUi::default(),
             upgrade: UpgradeUi::default(),
             kitchen: KitchenUi::default(),
+            farm: FarmUi::default(),
             grove: GroveUi::default(),
+            ranch: RanchUi::default(),
             shop: ShopUi::default(),
             homestead: HomesteadUi::default(),
             loot: LootLine::default(),

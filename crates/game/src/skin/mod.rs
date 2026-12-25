@@ -477,6 +477,8 @@ pub mod widget {
     /// A find's card (`shell::finds::hit`), and what is picked of rare
     /// material.
     pub const FIND: WidgetKey = WidgetKey(24);
+    /// Anything on the ranch's pens (`pages::ranch::item`).
+    pub const RANCH: WidgetKey = WidgetKey(22);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

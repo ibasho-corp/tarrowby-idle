@@ -18,8 +18,8 @@ use shuyi::ui::frame::PxRect;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView, FoodView,
-    GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView,
+    FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
@@ -319,7 +319,7 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
 /// The latest blow of a side, the character's if `mine`, if it is younger
 /// than `ticks`.
 fn latest(view: &CombatView, mine: bool, ticks: u32) -> Option<&BlowView> {
-    let mut blows = view.blows.iter().filter(|b| b.kind == BlowKind::Blow);
+    let mut blows = view.blows.iter().filter(|b| b.kind != BlowKind::Cure);
     let blow = blows.find(|b| b.mine == mine)?;
     (blow.age < ticks).then_some(blow)
 }
@@ -329,7 +329,9 @@ fn latest(view: &CombatView, mine: bool, ticks: u32) -> Option<&BlowView> {
 fn jolt(view: &CombatView, mine: bool) -> i32 {
     // There and back over the ticks, sharp first.
     let push = |blow: &BlowView, far: i32| far - motion::ease_out(blow.age, JOLT_TICKS, far);
-    let lean = latest(view, mine, JOLT_TICKS).map_or(0, |b| push(b, JOLT));
+    // The beast's strike moves the foe, not the character.
+    let own = latest(view, mine, JOLT_TICKS).filter(|b| b.kind == BlowKind::Blow);
+    let lean = own.map_or(0, |b| push(b, JOLT));
     let hit = latest(view, !mine, JOLT_TICKS).filter(|b| b.hit);
     let back = hit.map_or(0, |b| push(b, if b.crit { 2 * JOLT } else { JOLT }));
     let to = if mine { 1 } else { -1 };
@@ -565,6 +567,11 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         if let Some(shield) = &you.shield {
             let tray = Rect::new(x + 40 + S2, y, 40, 40);
             kit.item(&shield.icon.id, false, tray, Rim::of_rarity(shield.rarity));
+        }
+        if let Some(beast) = &you.beside {
+            let tray = Rect::new(right - 40, y, 40, 40);
+            kit.item(&beast.icon.id, false, tray, Rim::Common);
+            kit.buf.hit(tray, widget::BUTTON, BESIDE);
         }
     } else {
         let room = Rect::new(x, y, right - x, 40);

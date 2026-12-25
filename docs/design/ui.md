@@ -240,7 +240,7 @@ and in look.
 | **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
 | **Homestead** | every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, its fire or its loads, and its next grade: what the rest takes, how far it is, Build. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
-| **Farming / Ranch** | plot cards with growth bars; pen cards with each animal's traits and needs |
+| **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
 | **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |

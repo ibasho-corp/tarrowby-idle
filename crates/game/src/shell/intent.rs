@@ -15,11 +15,11 @@ use shuyi::ui::input::PointerInput;
 use crate::fmt::Fmt;
 use crate::pages::{
     Place, bag, bank, cards, character, combat, gear, grove, homestead, hunt, kitchen, loads,
-    settings, sheet, shop, treasure, upgrade, workbench,
+    plots, ranch, settings, sheet, shop, treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
-use crate::view::{AlmanacView, MeditationView, PageView, PensView, PlotsView, ShrineView};
+use crate::view::{AlmanacView, MeditationView, PageView, ShrineView};
 
 use super::finds::Found;
 use super::layout::Head;
@@ -205,8 +205,8 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
                 }
                 PageLayout::Beasts => PageView::Beasts(Box::new(hunt::build(sim, ui, text, &fmt))),
-                PageLayout::Plots => PageView::Plots(PlotsView::default()),
-                PageLayout::Pens => PageView::Pens(PensView::default()),
+                PageLayout::Plots => PageView::Plots(Box::new(plots::build(sim, ui, text))),
+                PageLayout::Pens => PageView::Pens(Box::new(ranch::build(sim, ui, text))),
                 PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
                 PageLayout::Meditation => PageView::Meditation(MeditationView::default()),
                 PageLayout::Kitchen => kitchen::page(sim, ui, text),
@@ -258,12 +258,14 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Bag(view) => bag::input(view, pointer),
         PageView::Kitchen(view) => kitchen::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
+        PageView::Pens(view) => ranch::input(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Homestead(view) => homestead::input(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, ui, pointer),
         PageView::Beasts(view) => hunt::input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
+        PageView::Plots(view) => plots::input(view, ui, pointer),
         PageView::Character(view) => character::input(view, pointer),
         PageView::Gear(view) => gear::input(view, ui, pointer),
         PageView::Log(view) => super::toasts::log_input(view, ui, pointer),

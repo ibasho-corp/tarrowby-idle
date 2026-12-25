@@ -149,7 +149,7 @@ Nick's words: "just make them uniform across the board in QL and being free".
 | What upgrading uses | animal fat at QL 20; a basic file for nothing |
 | Kitchen foods | milk, fowl, mutton, pepper, raisins, ginger, cinnamon, sugar, lemon and eggs, at QL 40 |
 | Bank slots | as above |
-| Planned | seeds for the first crops |
+| The Seed stall | a first sowing of every crop, from the level it is grown at, at twice its value |
 
 **The travelling merchant** [tune]: once per game day a cart brings **3
 special offers**: a tool or weapon at QL 40-60, a rare ingredient or seed, a
