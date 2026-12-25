@@ -8,8 +8,8 @@ made with `shuyi new`. This file holds the rules a game on it keeps; the
 skills in `.claude/skills/` hold how to do each task. For the engine
 this game builds with, read:
 
-- its book, in Markdown: [`site/content/learn`](https://github.com/ibasho-corp/shuyi-engine/tree/aec2415747a268641d67bf8253ec800192bcdad7/site/content/learn), whose code is in `site/snippets/` at the same commit
-- its guides, which kits and modules go with each kind of game: [`docs/guides`](https://github.com/ibasho-corp/shuyi-engine/tree/aec2415747a268641d67bf8253ec800192bcdad7/docs/guides)
+- its book, in Markdown: [`site/content/learn`](https://github.com/ibasho-corp/shuyi-engine/tree/851831563441da4e510283c0f0e2924879aed235/site/content/learn), whose code is in `site/snippets/` at the same commit
+- its guides, which kits and modules go with each kind of game: [`docs/guides`](https://github.com/ibasho-corp/shuyi-engine/tree/851831563441da4e510283c0f0e2924879aed235/docs/guides)
 
 **What the game is:** an incremental / idle game built from the skills,
 materials and crafts of a sandbox crafting MMO, with a UI that takes heavy

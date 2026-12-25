@@ -27,7 +27,8 @@ check:
 
 Neither ever removes, prunes or archives a worktree, nor deletes
 anything outside a `target/`. Both act on the worktrees of the game's own
-git repository, so a game not in git yet is refused (`SH1010`).
+git repository. In a game not in git yet, `trim-targets` has nothing to
+trim and says so (exit 0); `seed-target` is refused (`SH1010`).
 
 ## When to use it
 

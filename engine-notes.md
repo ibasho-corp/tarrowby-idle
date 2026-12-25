@@ -9,7 +9,7 @@ drops its workaround.
 
 ## No rules crate for a game without a map (engine 3746)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `shuyi new` with the `blank` template (how this game was
   made); there is no option or file list that adds the pure rules crate
   to an existing game.
@@ -25,7 +25,7 @@ drops its workaround.
 
 ## No exact decimal text for data (research proposal P6)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs decimal` ("nothing matched"); `docs Fixed`. The engine reads
   data tables and RON through serde, and has `Fixed` (binary fixed point)
   but no type that reads decimal text (`"23.5"`, `"62%"`, `"6s"`) exactly
@@ -37,42 +37,9 @@ drops its workaround.
   `parse_chance`, `parse_coins`, `parse_weight`). Not filed: engine
   proposals wait for Nick's OK.
 
-## A game on the short path can't make `fit` its default scale
-
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Where:** `BasicGame` (`shuyi_platform::basic`) has a builder for its
-  console (`.console(…)`) but none for its scale: its data,
-  `BasicData`, has `type Settings = ()`, and `<() as
-  GameSettings>::DEFAULT_SCALE` is `ScaleMode::Integer`. `shuyi.ron`'s
-  targets say their `scale` "matches the game's
-  `GameSettings::DEFAULT_SCALE`".
-- **Expected:** a short-path game picks its first scale, as it picks its
-  console (`BasicGame::scale(ScaleMode::Fit)`), without leaving the short
-  path for its own settings type.
-- **What the game does (ticket 0401):** the console is the architecture's
-  fallback, 1280 × 720 (`ConsoleSpec::text(160, 45)`), which wanted `fit`;
-  it keeps `integer` (crisp at 1×, 2× on a 1440p screen), and `fit` stays
-  the player's choice in the options. No engine ticket covers it yet
-  (a new proposal, for Nick's OK).
-
-## Optional actions, and a keymap's `pad` names every action (engine#2429)
-
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** `cargo test -p wurmvor-idle --lib` (`the_files_load`), with
-  shortcuts bound to keys only: `files/keymap.ron`: "pad: missing action
-  \"NextRegion\" (list it with [] to leave it unbound)", one per shortcut.
-- **Expected:** `action_set!` writes every action required, so a game
-  with keyboard-and-mouse shortcuts writes the long form; and a shortcut
-  with no button is left out of `pad`.
-- **What the game does (ticket 0401):** `crates/game/src/actions.rs` is
-  the long-form `ActionSet` (only the six moves required, the engine's
-  fixed keys read from `UiAction::fixed_keys`, labels named as the macro
-  names them), and `pad` lists each shortcut with `[]`. Drop the long form
-  when engine#2429 gives `action_set!` optional actions.
-
 ## Number and duration styles (engine#4129)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Where:** the engine's messages (`crates/assets/src/message.rs` at the
   pin) refuse any number style, `{n, number, ::compact-short}` included
   ("a number takes no style yet: expected `}`"); `{n, number}` writes
@@ -85,7 +52,7 @@ drops its workaround.
 
 ## Layout in whole cells (engine 2329)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Expected:** rows, columns and fills of a rectangle from the engine's
   layout (`shuyi_ui::layout`), which engine ticket 2329 plans.
 - **What the game does (ticket 0401):** `crates/game/src/shell/layout.rs`:
@@ -95,7 +62,7 @@ drops its workaround.
 
 ## Rows of a data file have no ids or positions (research proposal P7)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs "row id"` (it finds screen rows and
   `.map` grids, nothing on data rows); `shuyi_assets::parse_ron` gives a
   typed value and one error with a line, but no position inside the
@@ -113,7 +80,7 @@ drops its workaround.
 
 ## A game's own part can't report a warning and still load
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs "own part warning"` (nothing on it). The
   short path reads a game's own part with `Own<T> = fn(&Bundle) ->
   Result<T, Vec<ContentError>>` (`shuyi_ui::basic`): a `ContentError`
@@ -131,7 +98,7 @@ drops its workaround.
 
 ## No row templates in data files
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs template` (it finds the game templates
   of `shuyi new`, nothing on data rows). RON has no way to write one row
   per material, and `ron::Value` can't carry the enum variants the rows
@@ -148,7 +115,7 @@ drops its workaround.
 
 ## No wall time for a game, and no time missed while it runs (engine 2794, proposal P1)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs wall clock` (nothing on a game's wall
   time: the hits are examples that say they read no clock), `docs
   Resume` (the screens' page), and the source: `SystemEvent::Resume` carries no duration
@@ -177,7 +144,7 @@ drops its workaround.
 
 ## No catch-up runner for hours of simulated time (proposal P4)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Where:** a turn game's time moves by its commands; nothing in the
   engine runs a long command over several frames within a frame budget,
   nor keeps a bounded history for a game played for months (`History`
@@ -191,24 +158,9 @@ drops its workaround.
   checkpoint and the commands since (`Advance`s merged), rolled every ten
   minutes of play, as the crash record.
 
-## A screen can't read the game's files from its `Ctx`
-
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** `cargo shuyi docs Bundle`; `Ctx<BasicData<A, T>>` has the
-  language, the palette, the images and the game's own part, but no
-  `Bundle`: a screen can't read a file of its own format
-  (`files/skin/glyphs.ron`) at run time, nor see it change under
-  `run --watch`.
-- **Expected:** the bundle (or a hot-reloaded file of the game's own
-  format) reachable from `ctx.game`, as `own` is.
-- **What the game does (ticket 0403):** `GlyphSkin::game()` reads the
-  icon file once from `crate::game().bundle()` into a `OnceLock`; a
-  change to it shows after a restart. `Own` stays `Arc<Content>`
-  (architecture §13.1).
-
 ## The engine's pause menu has no Options or Key bindings row
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `shuyi::ui::screens::run::PauseMenu::new()`: Resume and
   "Back to the title" only, and no way to add a row.
 - **Expected:** the architecture's pause menu (Options, Key bindings,
@@ -220,7 +172,7 @@ drops its workaround.
 
 ## Grid sheets have no cutter into named pictures (engine#3850)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs sheet`: the engine cuts a sheet's frames
   for a clip (`shuyi-animate`), a tileset by its `terrain-tiles` file and
   pictures for one id by a `picture-set` file, but has no file that names
@@ -237,7 +189,7 @@ drops its workaround.
 
 ## `play.ron` has no pointer step (engine 3472)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** a `play.ron` scenario that clicks a card. The script's
   steps (`crates/platform/src/script.rs`, `Step`) are `keys`, `pad`,
   `act`, `wait`, `crank`, `debug` and `drop`: no click, no pointer
@@ -254,7 +206,7 @@ drops its workaround.
 
 ## A modal over a running simulation (engine 2367, parked)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `Transition::Push` of a dialog screen: the screen under it
   gets no `update`, so the world under a question or the away report
   would stop (`cargo shuyi docs overlay`: an overlay lets the screen
@@ -271,7 +223,7 @@ drops its workaround.
 
 ## Toasts, floating text and a message log (engine 4102, 3277, 2766)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs toast` finds no toast widget (only a
   quest skill's mention of one); `crates/ui` at the pin has no toast
   queue, no rising text and no message log.
@@ -284,37 +236,26 @@ drops its workaround.
   the log page. Ages count the frame's ticks; the glyph skin paints them
   (`skin/glyph/toasts.rs`).
 
-## No slot grid, no 2D focus, no pop-up menu at a hit
+## No slot grid and no 2D focus
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** `cargo shuyi docs grid focus`, `cargo shuyi docs popup`:
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
+- **Command:** `cargo shuyi docs grid focus`:
   the widgets are lists (`ListCursor`, menus); nothing lays out hundreds
   of items as a grid of slots with a focus that moves in two directions
-  (engine 2354, proposal P10), and nothing opens a small menu beside the
-  hit a right-click landed on (proposal P14).
+  (engine 2354, proposal P10).
 - **Expected:** a slot grid widget (its window, its hits, a 2D cursor and
-  wheel scrolling), and a pop-up menu anchored to a hit.
+  wheel scrolling).
 - **What the game does (ticket 0406):** `pages/bank.rs` lays the slots
   out itself (`BankLayout`, 6 × 3 cells each), scrolled by its rows
   (`shell/scroll.rs`), with no cursor; the item menu is drawn by the
   bank's painter beside its slot (`MODAL` hits), and the shop's
-  quantity picker by the shop's, both inside the shell (engine 2367,
+  quantity picker by the shop's, both inside the shell, as the engine's pop-up
+  menu (4133) is a screen of its own under which the world would stop (engine 2367,
   architecture §15).
-
-## A held key or button never repeats a count, so quantities are buttons
-
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** `cargo shuyi docs repeat`: only the four moves repeat
-  while held, and there is no double click (proposal P15).
-- **Expected:** a held "+" that counts up, or a double click to buy one
-  more.
-- **What the game does (ticket 0406):** the shop's picker offers ×1,
-  ×10, ×100 and Max (the most the purse, the stock and the bank allow),
-  and Sell all sells a whole bank slot.
 
 ## The pointer has no right button and no modifier
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `PointerInput` (`crates/ui/src/input/pointer.rs`): the other
   mouse buttons are keys (`Key::is_mouse`) and `held` holds only the
   game's own actions, so a game with no action of its own (ADR-0011) sees
@@ -328,7 +269,7 @@ drops its workaround.
 
 ## No scroll bar (proposed in `docs/ROADMAP.md`)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs scroll bar`: the lists scroll by the wheel
   and the focus only; none draws a bar to click or drag.
 - **Expected:** a bar with arrows, a track and a thumb to drag, on a scroll
@@ -338,21 +279,9 @@ drops its workaround.
   and `skin/glyph/scroll.rs` (the painter), for the sidebar, every page
   with a list or a grid, and the away report.
 
-## A packed web build doesn't wait for its pack (ticket 0524)
-
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
-- **Command:** `cargo shuyi export web --release`, its page opened in Edge:
-  "the game didn't load", every sound "not found" and pictures "not a valid
-  PNG"; other runs never drew the title.
-- **Expected:** the title. The page streams `<package>.pack` as the game starts;
-  `BasicGame::start` (`crates/platform/src/basic.rs`) loads every file at once
-  and never waits for `bundle().arrived("")`, though `Start::in_steps` could.
-- **What the game does:** it is published from `cargo shuyi web --release`,
-  which embeds the files and starts.
-
 ## `export.beside` and `web.music` are told apart by path, not by name
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi export web --release` with `beside: [(path:
   "private/files/music", name: "music")]` and `web.music: "music"`: SH1002,
   "which the package already holds".
@@ -364,18 +293,27 @@ drops its workaround.
 
 ## `wasm-opt` crashes on Windows with more than one thread (ticket 0524)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi export web --release` on Windows 11, Binaryen 133:
   "wasm-opt exited with a failure"; by hand, a segmentation fault.
-- **Expected:** a package. With `BINARYEN_CORES=1` every level finishes, `-Oz`
-  from 8.24 MB to 7.00 MB.
-- **What the game does:** run it as `BINARYEN_CORES=1 cargo shuyi export web
-  --release`. Never `wasm_opt: optional`, which would let an unoptimised program
-  ship.
+- **Expected:** a package. With `BINARYEN_CORES=1` it finishes.
+- **What the game does (ticket 0642):** `.cargo/config.toml` sets it for every
+  cargo command. Never `wasm_opt: optional`, which would let an unoptimised
+  program ship.
+
+## The web page has no icon (engine 3354)
+
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
+- **Command:** `cargo shuyi export web --release`: the page has no
+  `<link rel="icon">`, and `export` refuses a file of ours beside it that a web
+  build doesn't make.
+- **Expected:** the icon of `shuyi.ron`'s `app` on the page's tab.
+- **What the game does (ticket 0642):** `scripts/web-build.sh` puts it in the
+  package once it is made, and zips it again.
 
 ## The web build draws again between frames (ticket 0525)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** the web build in headless Edge at 240 calls a second.
 - **Expected:** a call before the next frame is due to cost nothing. It draws the
   whole unchanged picture again (`WebFrame::Skip`, `app.present_again`,
@@ -384,7 +322,7 @@ drops its workaround.
 
 ## No lower frame rate without the focus
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `cargo shuyi docs background`: `Background` pauses, mutes or goes
   on; a window without the focus runs at the full frame cap.
 - **Expected:** a cap in `Background`, for a game that is left open for hours.
@@ -393,7 +331,7 @@ drops its workaround.
 
 ## The window is drawn with two samples a pixel (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** the game on Windows. `conf_from` (`crates/app/src/window.rs`)
   leaves miniquad's `sample_count` at its default, 1. miniquad 0.4.11's
   `gl_choose_fbconfig` counts a pixel format with no samples as lacking
@@ -407,7 +345,7 @@ drops its workaround.
 
 ## The flat rectangle under a picture that covers it (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** any frame: `Renderer::draw_frame` (`crates/app/src/render.rs`)
   fills the console with the clear color, blended, before everything.
 - **Expected:** the window cleared to that color inside the console, or no
@@ -418,7 +356,7 @@ drops its workaround.
 
 ## A frame that is the same as the last is drawn again (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** any still screen: `Macroquad::present` draws and swaps each frame.
 - **Expected:** nothing drawn when the buffer, its pictures' revisions, the
   window's size and the clear color are the last frame's. `GlyphBuffer` compares
@@ -428,7 +366,7 @@ drops its workaround.
 
 ## A painted picture is uploaded whole (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `PaintedTextures::texture` (`crates/app/src/painted.rs`): a
   revision that moved uploads all of the picture, however little changed.
 - **Expected:** a changed rectangle beside the revision, uploaded by
@@ -438,7 +376,7 @@ drops its workaround.
 
 ## No frame rate a player or a tester can see (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** `Pacing::fps` is measured in every build and shown in none.
   `SHUYI_PERF` works in builds with debug tools only and has no graphics time.
 - **Expected:** a line with the frames a second and the graphics chip's time a
@@ -447,7 +385,7 @@ drops its workaround.
 
 ## A laptop runs the game on its integrated chip (ticket 0535)
 
-- **Engine rev:** `aec2415747a268641d67bf8253ec800192bcdad7`.
+- **Engine rev:** `851831563441da4e510283c0f0e2924879aed235`.
 - **Command:** the game on a Windows laptop with two graphics chips.
 - **Expected:** a choice for the game (`shuyi.ron`'s export) that puts
   `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance` in the

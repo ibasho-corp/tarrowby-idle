@@ -233,6 +233,13 @@ fn choices(sim: &Sim, kind: CureKind, pick: Pick, text: &Text<'_>, fmt: &Fmt) ->
     best.into_iter().chain([none]).chain(own).collect()
 }
 
+/// Whether `on` is the button of a cure that there is no use for now.
+pub fn off(view: &BagView, on: u32) -> bool {
+    let kind = on.checked_sub(item::USE).filter(|_| on < item::PICK);
+    let kind = kind.and_then(|n| view.kinds.get(usize::try_from(n).ok()?));
+    kind.is_some_and(|kind| !kind.button.enabled)
+}
+
 /// What the pointer asks of the bag.
 pub fn input(view: &BagView, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {

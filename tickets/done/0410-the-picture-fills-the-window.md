@@ -5,10 +5,10 @@ type: bug
 milestone: M1 Vertical slice
 model: opus-5.5 / gpt-6.1-sol
 effort: low
-status: blocked
+status: done
 blocked_by: ["engine#3240"]
 nick_input: none
-completed:
+completed: 2026-12-24
 ---
 
 # 0410 — Bug: fullscreen shrinks the picture on a scaled display
@@ -43,10 +43,10 @@ Estimated size: about 30 changed lines, and what the pin's move asks.
 
 ## Acceptance criteria
 
-- [ ] At 2560 × 1600 and 175 %, fullscreen fills the screen's width.
-- [ ] At 1920 × 1080 the picture fills the screen.
-- [ ] The GDD needs no change: no game system changes.
-- [ ] All gates in the `run-gates` skill pass.
+- [x] At 2560 × 1600 and 175 %, fullscreen fills the screen's width.
+- [x] At 1920 × 1080 the picture fills the screen.
+- [x] The GDD needs no change: no game system changes.
+- [x] All gates in the `run-gates` skill pass.
 
 ## Tests required
 
@@ -54,4 +54,4 @@ Estimated size: about 30 changed lines, and what the pin's move asks.
 
 ## Completion notes
 
-*(Filled in by the session that completes the ticket.)*
+Done by ticket 0640, whose test looks at both sizes and at a window a pixel or two too small.

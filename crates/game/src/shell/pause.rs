@@ -12,6 +12,7 @@ use shuyi::prelude::*;
 use shuyi::ui::audio::MenuSound;
 
 use crate::Data;
+use crate::pointing::{self, Gate};
 use crate::skin::glyph::pause as glyph;
 use crate::skin::{Look, widget};
 use crate::stages::Action;
@@ -48,6 +49,23 @@ impl PauseChoice {
     }
 }
 
+/// How a screen over the world or the title was left: what was chosen there,
+/// and where it left the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Left {
+    /// What was chosen.
+    pub choice: PauseChoice,
+    /// Its gate.
+    pub gate: Gate,
+}
+
+impl Left {
+    /// Left by `choice`, the pointer as `gate` has it.
+    pub const fn by(choice: PauseChoice, gate: Gate) -> Self {
+        Left { choice, gate }
+    }
+}
+
 /// What the menu shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PauseView {
@@ -75,6 +93,7 @@ pub struct PauseMenu {
     saved: bool,
     hover: Option<HoverRef>,
     held: bool,
+    gate: Gate,
 }
 
 impl PauseMenu {
@@ -88,7 +107,15 @@ impl PauseMenu {
             saved,
             hover: None,
             held: false,
+            gate: Gate::NEW,
         }
+    }
+
+    /// The same, opened over the screen of `gate`.
+    #[must_use]
+    pub fn after(mut self, gate: Gate) -> Self {
+        self.gate = gate.next();
+        self
     }
 
     /// Its rows on `platform`.
@@ -142,11 +169,12 @@ impl Screen<Data> for PauseMenu {
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
-        let over = input.pointer().and_then(|p| p.over);
+        let pointer = self.gate.pass(input.pointer(), input.ticks());
+        let over = pointer.and_then(|p| p.over);
+        pointing::cursor(ctx, over, |on| on.item != hit::OUTSIDE);
         self.hover = over.map(HoverRef::of);
-        self.held = input.pointer().is_some_and(HoverRef::held);
-        let Some(hit) = input
-            .pointer()
+        self.held = pointer.as_ref().is_some_and(HoverRef::held);
+        let Some(hit) = pointer
             .and_then(|p| p.clicked)
             .filter(|h| h.widget == widget::MODAL)
         else {
@@ -167,7 +195,7 @@ impl Screen<Data> for PauseMenu {
             PauseChoice::Resume => MenuSound::Cancel,
             _ => MenuSound::Select,
         });
-        Transition::pop_with(choice)
+        Transition::pop_with(Left::by(choice, self.gate))
     }
 
     fn draw(&self, ctx: &Ctx<Data>, buf: &mut GlyphBuffer) {

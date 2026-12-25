@@ -3,7 +3,7 @@ name: shuyi-test
 description: Use when adding or changing rules, a screen or a stage, when a change needs a test, or to see a frame without a window. Covers unit and property tests, the headless Harness, the contract in tests, snapshots and frame pictures. Not for pre-commit checks (shuyi-gates), a bug a record shows (shuyi-debug-replay) or difficulty (shuyi-balance-bots).
 license: MIT OR Apache-2.0
 metadata:
-  version: "1.7"
+  version: "1.8"
 ---
 
 # Test a game
@@ -40,6 +40,12 @@ can look at.
 | A screen, a stage, a flow between screens | a Harness test in `crates/game/tests/` | the screens, the screen's state or view |
 | What the contract answers | a test calling `shuyi_cli::contract::*` | the answer |
 | A look: layout, words on screen, colours | a text snapshot kept in the repository, or `frame-png` | the frame |
+
+Tests run on many threads at once, one a core, and share nothing. A debug
+build counts its heap (`shuyi-perf`), which adds a few nanoseconds to each
+allocation of a test, as many on every core as on one. To turn it off, and
+lose the heap in `perf` and `bench`, see *A game with its own allocator*
+there.
 
 Tests of what happened read the state or the view, never the frame: a
 new word or colour must not break them. Only tests of a look read cells,

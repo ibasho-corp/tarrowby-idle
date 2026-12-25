@@ -5,9 +5,29 @@
 use shuyi::ui::frame::Hit;
 
 use crate::pages::search::CLEAR_SEARCH;
-use crate::pages::{bank, combat, kitchen, plots, ranch, upgrade};
+use crate::pages::{
+    bag, bank, combat, grove, homestead, kitchen, loads, plots, ranch, upgrade, workbench,
+};
+use crate::shell::modal::hit;
 use crate::skin::widget;
+use crate::view::header::{COINS, PRICE};
 use crate::view::{ButtonView, PageView, ShellView};
+
+/// Whether a click on `on` does something in `view`'s frame: what only tells of
+/// itself, the ground around a window and what is off don't.
+pub fn does(view: &ShellView, on: Hit) -> bool {
+    let tells = match on.widget {
+        widget::HEADER => matches!(on.item, 0 | COINS | PRICE..),
+        widget::BUTTON => on.item == combat::CONDITION,
+        widget::MODAL => matches!(on.item, hit::BOX | hit::OUTSIDE),
+        widget::YARD => match &view.page {
+            PageView::Homestead(page) => page.yard.at(on.item).is_none_or(|(.., go)| go.is_none()),
+            _ => false,
+        },
+        _ => false,
+    };
+    !tells && !is(view, on)
+}
 
 /// Whether `on`, clicked in `view`'s frame, is off.
 pub fn is(view: &ShellView, on: Hit) -> bool {
@@ -46,14 +66,16 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
     if let (widget::RECIPE, PageView::Plots(page)) = (on.widget, &view.page) {
         return plots::locked(page, on.item).is_some();
     }
-    if on.widget != widget::BUTTON {
-        return false;
+    match (on.widget, &view.page) {
+        (widget::BUTTON, _) => {}
+        (widget::GROVE, PageView::Grove(page)) => return grove::off(page, on.item),
+        (widget::CLOTH, PageView::Bag(page)) => return bag::off(page, on.item),
+        (widget::CLOTH, PageView::Loads(page)) => return loads::off(page, on.item),
+        (widget::HOMESTEAD, PageView::Homestead(page)) => return homestead::off(page, on.item),
+        _ => return false,
     }
     match &view.page {
-        PageView::Workbench(page) => {
-            let detail = page.detail.as_ref().filter(|_| on.item == 0);
-            detail.is_some_and(|d| !d.active && !d.button.enabled)
-        }
+        PageView::Workbench(page) => workbench::off(page, on.item),
         PageView::Upgrade(page) => page.detail.as_ref().is_some_and(|d| match on.item {
             0 => d.foot.progress.is_none() && !d.foot.button.enabled,
             item => {

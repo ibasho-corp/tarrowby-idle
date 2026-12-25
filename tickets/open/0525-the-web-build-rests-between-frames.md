@@ -21,6 +21,9 @@ rate. On each call too many the engine draws the unchanged picture again: at
 2.6 ms for a real frame (`engine-notes.md`). It also undoes on the web most of
 what fewer frames without the focus save (0521).
 
+The engine pinned on 2026-12-24 (`8518315`, ticket 0640) still does so: its page
+and its loop didn't change.
+
 ## Nick input
 
 **Sign-off:** an engine pull request, in a sentence: the page asks the game for

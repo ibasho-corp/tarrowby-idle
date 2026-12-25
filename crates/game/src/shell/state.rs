@@ -4,22 +4,24 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use rules::ItemId;
 use rules::away::AwayReport;
 use rules::event::StopReason;
 use rules::ids::SkillId;
+use rules::{Holding, ItemId};
+use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankUi;
-use crate::pages::bench_list::BenchUi;
+use crate::pages::bench_list::{BenchMenu, BenchUi};
 use crate::pages::combat::LootLine;
 use crate::pages::grove::GroveUi;
 use crate::pages::homestead::HomesteadUi;
 use crate::pages::kitchen::KitchenUi;
 use crate::pages::plots::FarmUi;
-use crate::pages::ranch::RanchUi;
+use crate::pages::ranch::{Mode, RanchUi};
 use crate::pages::settings::Notice;
 use crate::pages::shop::ShopUi;
 use crate::pages::upgrade::UpgradeUi;
+use crate::skin::widget;
 use crate::view::HoverRef;
 
 use super::finds::{Card, Finds};
@@ -71,6 +73,8 @@ pub struct UiState {
     pub side_scroll: u16,
     /// How long the modal has been open, in ticks.
     pub modal_age: u32,
+    /// How many modals were opened: each is another window.
+    pub windows: u32,
     /// The toasts showing, the gains rising and the log.
     pub toasts: Toasts,
     /// What was found rare and not looked at yet.
@@ -122,6 +126,48 @@ pub struct UiState {
     pub chests_opened: Option<Vec<rules::Event>>,
 }
 
+/// Which screen the shell shows: its page and tab, the window over it, and the
+/// menu or list open on the page. Another of any of them is another screen to
+/// the pointer ([`crate::pointing`]): a page's new menu, or a list that takes
+/// the place of what was there, goes in here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    page: PageRef,
+    tab: u8,
+    /// The window over the page.
+    window: Option<Window>,
+    /// The bank's item menu, the shop's picker and the workbench's menu.
+    menus: (Option<Holding>, Option<u16>, Option<BenchMenu>),
+    /// The farm's list of crops, the grove's of woods, what is being done with
+    /// an animal.
+    lists: (bool, Option<u8>, Mode),
+}
+
+/// Which window lies over the page: two of them are shown over any other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Window {
+    /// The game is played in another one.
+    Elsewhere,
+    /// The bar of a time away worked through.
+    Away,
+    /// One that was opened, by how many were.
+    Opened(u32),
+}
+
+impl Shown {
+    /// What of `on`, under the pointer, is still what it was once this gave way
+    /// to `next`: the menu and the header beside every page, and the tabs of
+    /// the same page.
+    pub fn kept(&self, next: &Shown, on: HoverRef) -> bool {
+        self.window == next.window
+            && match WidgetKey(on.widget) {
+                widget::SIDEBAR | widget::HEADER => true,
+                widget::TAB => self.page == next.page,
+                _ => false,
+            }
+    }
+}
+
 impl Default for UiState {
     fn default() -> Self {
         UiState::on(PageRef::Bank)
@@ -150,6 +196,7 @@ impl UiState {
             modal_scroll: 0,
             side_scroll: 0,
             modal_age: 0,
+            windows: 0,
             toasts: Toasts::default(),
             finds: Finds::default(),
             news: News::default(),
@@ -224,6 +271,28 @@ impl UiState {
         }
         self.modal_scroll = 0;
         self.modal_age = 0;
+        self.windows = self.windows.wrapping_add(1);
+    }
+
+    /// Which screen this is, `window` being whether one is over the page and
+    /// `away` whether a time away is worked through.
+    pub fn shown(&self, window: bool, away: bool) -> Shown {
+        let over = match (self.elsewhere, away) {
+            (true, _) => Window::Elsewhere,
+            (false, true) => Window::Away,
+            (false, false) => Window::Opened(self.windows),
+        };
+        Shown {
+            page: self.page.clone(),
+            tab: self.tab(),
+            window: window.then_some(over),
+            menus: (
+                self.room().menu,
+                self.shop.pick.map(|(offer, _)| offer),
+                self.bench.menu,
+            ),
+            lists: (self.farm.choosing, self.grove.picking, self.ranch.mode),
+        }
     }
 
     /// The rows the page shown is scrolled by.

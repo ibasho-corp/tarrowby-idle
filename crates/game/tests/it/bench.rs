@@ -201,10 +201,12 @@ fn the_hint_row_says_what_each_filter_does_and_why_a_row_is_dim() {
 fn the_hint_row_says_what_the_two_buttons_over_the_corpses_do() {
     let h = in_the_world();
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
-    let hint = |item| {
+    let hint = |item, enabled| {
         let mut view = shell(&h).view().clone();
+        let mut butcher = game::pages::workbench::ButcherView::default();
+        (butcher.all.enabled, butcher.switch.enabled) = (enabled, true);
         view.page = PageView::Workbench(WorkbenchView {
-            butcher: Some(game::pages::workbench::ButcherView::default()),
+            butcher: Some(butcher),
             ..WorkbenchView::default()
         });
         view.hover = Some(HoverRef {
@@ -213,9 +215,11 @@ fn the_hint_row_says_what_the_two_buttons_over_the_corpses_do() {
         });
         game::shell::hint::of(&view, &Text::of(&ctx))
     };
-    assert_eq!(hint(item::BUTCHER_ALL), "Click to butcher every corpse");
+    let all = "Click to butcher every corpse";
+    assert_eq!(hint(item::BUTCHER_ALL, true), all);
+    assert_eq!(hint(item::BUTCHER_ALL, false), "", "with none it is off");
     let between = "Click to choose if you butcher between fights";
-    assert_eq!(hint(item::BUTCHER), between);
+    assert_eq!(hint(item::BUTCHER, true), between);
 }
 
 #[test]

@@ -53,7 +53,7 @@ their steps. Until then, use what is below.
   frames from `UnitClips` (an idle clip and a walk clip of frame
   numbers, from a RON file of the game's): `clips.idle_frame(clock_ms)`
   and `clips.gait(path, tiles, pace)`. A screen leaves its scene's
-  clock where it is while idle motion is off, so a test sees the same
+  clock where it is while idle motion doesn't show, so a test sees the same
   tiles a moment later.
 - **Text typing out.** The dialogue text box types a page at the
   player's text speed and shows it whole on a press (`shuyi-dialogue`).
@@ -61,16 +61,30 @@ their steps. Until then, use what is below.
   can hurry by holding a key and finish with a press (a tally counting
   up, a fight played back). `tick(dt, held)` gives the time passing
   this frame.
-- **Idle motion.** `ctx.idle_motion` (`IdleMotion::On` or `Off`) says
-  whether a screen left alone may move its decoration. A screen that
-  sways or twinkles on its own checks it first.
+- **Idle motion.** `ctx.shows_idle_motion()` says whether a screen left
+  alone may move its decoration: the platform's switch
+  (`ctx.idle_motion`, `IdleMotion::On` or `Off`, off in every test) is
+  on and the player's `settings.motion` is `Motion::Full`, not
+  `Reduced`. A screen that sways or twinkles on its own checks it first.
+- **Shake and flash.** `ctx.shake(Shake::new(trauma))` and
+  `ctx.flash(Flash::new(color, ms))` (both in the prelude), asked in
+  `update` like a sound, move and veil the whole
+  frame. The engine applies the player's shake strength, `Reduced`
+  motion and flashing settings and at most three flashes a second; with
+  idle motion off (every test) both are dropped, so read them with
+  `frame-png`, or in a test with idle motion on from the snapshot's
+  `--- shake: dx,dy ---` and `--- veil: … ---` lines.
 - **The graphics tier.** `ctx.platform.graphics` (`GraphicsTier`:
   `Minimal`, `Reduced` or `Full`, from the target's profile) says how
   much a game moves there. A moving look (a tile that loops, particles,
   an effect over the screen) says the lowest tier it plays at, and a
   skin draws its still below that: `tier.plays(lowest)`. The Playdate is
   `Reduced`. A debug build shows another tier with
-  `SHUYI_GRAPHICS=reduced`.
+  `SHUYI_GRAPHICS=reduced`. Write the look's tier and stills as a
+  `Motion` in its data file (`motion: (lowest: Reduced, stills: {
+  Minimal: (show: FirstFrame) })`, `shuyi::assets::target`), draw what
+  `motion.drawn(tier)` says, and hand every moving look to
+  `target::check` in a content test: a tier with no still fails it.
 - **Animation clips.** `AnimationClip`, `AnimationSet` and
   `frame_at`, in `shuyi::prelude`: a sheet's frames, each
   with its time, played forward, backward or back and forth, looped,
@@ -209,7 +223,7 @@ let y = POP.value_at(ms_since_the_score_changed);
    Never add one frame per update: a frame rate that changes would
    change the motion.
 3. **Respect the player.** Decoration moves only while
-   `ctx.idle_motion` is `On`; a walk's speed is `WalkSpeeds`'; text
+   `ctx.shows_idle_motion()`; a walk's speed is `WalkSpeeds`'; text
    types at the player's text speed. A setting that turns motion off
    leaves the screen readable, standing still. Below a look's lowest
    tier (`ctx.platform.graphics`) the skin draws the look's still.

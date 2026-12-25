@@ -18,6 +18,7 @@
 
 use rules::save::SaveError;
 use shuyi::prelude::*;
+use shuyi::ui::frame::Hit;
 use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
 use shuyi::ui::text::ToArg;
 use shuyi::ui::widgets::ask::AskView;
@@ -25,10 +26,13 @@ use shuyi::ui::widgets::menu::MenuView;
 use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 
 use crate::fmt::Fmt;
+use crate::pointing::{self, Gate};
 use crate::session;
 use crate::session::saves::{self, LoadError, Loaded, SaveHead};
 use crate::session::system::Mail;
+use crate::shell::Shell;
 use crate::shell::guide::Kept;
+use crate::shell::pause::Left;
 use crate::shell::prefs::Prefs;
 use crate::skin::{self, Look, widget};
 use crate::stages::Action;
@@ -101,6 +105,8 @@ pub struct Title {
     now: u64,
     /// What the pointer is over, and whether it holds it down.
     pointed: Option<(HoverRef, bool)>,
+    /// What the pointer may do since what is shown last changed.
+    gate: Gate,
 }
 
 impl Title {
@@ -153,6 +159,11 @@ impl Title {
         }
     }
 
+    /// What the pointer is over.
+    pub fn pointed(&self) -> Option<HoverRef> {
+        self.pointed.map(|(over, _)| over)
+    }
+
     /// Does what `row` says.
     fn choose(&mut self, ctx: &mut Ctx<Data>, row: Row) -> Transition<Data> {
         self.message = None;
@@ -160,7 +171,7 @@ impl Title {
             Row::Continue => {
                 let now = clock::now_ms();
                 match saves::load(&ctx.storage, &ctx.game.own, now) {
-                    Ok(loaded) => return Self::play(ctx, loaded),
+                    Ok(loaded) => return self.play(ctx, loaded),
                     // It may only be locked for a moment, so the player says.
                     Err(LoadError::Storage(_))
                         if saves::load_prev(&ctx.storage, &ctx.game.own, now).is_ok() =>
@@ -177,7 +188,7 @@ impl Title {
                 self.ask("title.replace", answers, Question::NewGame);
                 Transition::None
             }
-            Row::NewGame => Self::new_game(ctx),
+            Row::NewGame => self.new_game(ctx),
             Row::Quit => Transition::Quit,
         }
     }
@@ -189,25 +200,28 @@ impl Title {
             .focused_on(false)
             .cancelled_by(false);
         self.asking = Some((ask, about));
+        self.gate.change(None);
     }
 
     /// Opens a game just loaded, this window's from now on.
-    fn play(ctx: &mut Ctx<Data>, mut loaded: Loaded) -> Transition<Data> {
+    fn play(&self, ctx: &mut Ctx<Data>, mut loaded: Loaded) -> Transition<Data> {
         saves::claim(&mut ctx.storage, &mut loaded.session);
-        Transition::Push(session::open_loaded(ctx, loaded))
+        let mut shell = session::open_loaded(ctx, loaded);
+        shell.follow(self.gate);
+        Transition::Push(shell)
     }
 
     /// Does what a question about `about` was answered Yes to.
     fn answered(&mut self, ctx: &mut Ctx<Data>, about: Question) -> Transition<Data> {
         match about {
-            Question::NewGame => Self::new_game(ctx),
+            Question::NewGame => self.new_game(ctx),
             Question::Import(text, ..) => {
                 self.import(ctx, &text);
                 Transition::None
             }
             Question::Previous => {
                 match saves::load_prev(&ctx.storage, &ctx.game.own, clock::now_ms()) {
-                    Ok(loaded) => Self::play(ctx, loaded),
+                    Ok(loaded) => self.play(ctx, loaded),
                     Err(why) => {
                         self.message = Some(load_failed(&why, &ctx.platform));
                         Transition::None
@@ -256,10 +270,16 @@ impl Title {
     }
 
     /// Starts a new world and saves it at once, so Continue finds it.
-    fn new_game(ctx: &mut Ctx<Data>) -> Transition<Data> {
+    fn new_game(&self, ctx: &mut Ctx<Data>) -> Transition<Data> {
         // A failed write is told of and tried again; the world plays on.
         match crate::stages::start(ctx) {
-            Some(shell) => Transition::Push(shell),
+            Some(mut world) => {
+                let world_shell = world.as_any_mut();
+                if let Some(shell) = world_shell.and_then(|w| w.downcast_mut::<Shell>()) {
+                    shell.follow(self.gate);
+                }
+                Transition::Push(world)
+            }
             None => Transition::None,
         }
     }
@@ -307,42 +327,40 @@ impl Screen<Data> for Title {
 
     /// The menu's moves, and the question's.
     fn actions(&self) -> Option<Vec<Action>> {
-        Some(
-            [
-                Action::UP,
-                Action::DOWN,
-                Action::LEFT,
-                Action::RIGHT,
-                Action::CONFIRM,
-                Action::CANCEL,
-            ]
-            .to_vec(),
-        )
+        Some(Action::ALL.to_vec())
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
         crate::sound::title(ctx);
         self.now = self.now.saturating_add(u64::from(input.ticks()));
-        self.pointed = input
-            .pointer()
-            .and_then(|p| Some((HoverRef::of(p.over?), HoverRef::held(p))));
         self.read_mail(ctx);
+        let pointer = self.gate.pass(input.pointer(), input.ticks());
+        let pointer = pointer.as_ref();
+        self.pointed = pointer.and_then(|p| Some((HoverRef::of(p.over?), HoverRef::held(p))));
+        let asks = self.asking.is_some();
+        let over = pointer.and_then(|p| p.over);
+        pointing::cursor(ctx, over, |on| {
+            on.item != Hit::AREA && (on.widget == widget::MODAL || !asks)
+        });
         if self.menu.is_none() {
             self.still = Prefs::read(ctx).still;
         }
         let menu = self.menu.get_or_insert_with(|| Self::menu(ctx));
         if let Some((asking, _)) = &mut self.asking {
-            let mut answer = asking.point(input.pointer(), &mut ctx.audio);
+            let mut answer = asking.point(pointer, &mut ctx.audio);
             for &action in &input.actions {
                 answer = answer.or_else(|| asking.handle(action, &mut ctx.audio));
             }
             let asked = answer.and_then(|yes| Some((yes, self.asking.take()?.1)));
+            if asked.is_some() {
+                self.gate.change(None);
+            }
             return match asked {
                 Some((true, about)) => self.answered(ctx, about),
                 _ => Transition::None,
             };
         }
-        let mut event = menu.point_with_sound(input.pointer(), &mut ctx.audio);
+        let mut event = menu.point_with_sound(pointer, &mut ctx.audio);
         for &action in &input.actions {
             if event.is_some() {
                 break;
@@ -355,7 +373,9 @@ impl Screen<Data> for Title {
         }
     }
 
-    fn uncovered(&mut self, _: &mut Ctx<Data>, _: Option<ScreenResult>) -> Transition<Data> {
+    fn uncovered(&mut self, _: &mut Ctx<Data>, how: Option<ScreenResult>) -> Transition<Data> {
+        let left = how.and_then(ScreenResult::take::<Left>);
+        self.gate = left.map_or(self.gate, |left| left.gate).next();
         self.refresh();
         Transition::None
     }

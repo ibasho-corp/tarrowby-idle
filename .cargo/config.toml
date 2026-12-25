@@ -23,3 +23,7 @@ rustflags = ["-C", "link-arg=-fuse-ld=lld", "-C", "link-arg=-BC:/msys64/mingw64/
 # with this set, winapi links the system's import libraries instead.
 [env]
 WINAPI_NO_BUNDLED_LIBRARIES = "1"
+# `cargo shuyi web --release` and `export web` run Binaryen's `wasm-opt`, which
+# crashes on Windows with more than one thread (engine-notes.md). A value set
+# outside wins.
+BINARYEN_CORES = "1"

@@ -1,7 +1,8 @@
 //! The settings page (architecture §12, §13.9): each sound group's volume
 //! on a bar, louder or quieter by its buttons, by a click on the bar or a
 //! drag along it, and silenced or brought back by its switch, all kept in
-//! the engine's settings; fullscreen where the game has a window; the save
+//! the engine's settings; fullscreen where the game has a window; a picture
+//! that fills the window, or one of whole pixels; the save
 //! as a file the player keeps (Export), and back in from one (Import,
 //! where the platform has a file picker; where a file dropped on the
 //! window is heard, a line says so), with a line that the browser may
@@ -15,6 +16,7 @@ use serde::Serialize;
 use shuyi::prelude::{Ctx, GameData};
 use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX, UI};
 use shuyi::ui::frame::Hit;
+use shuyi::ui::frame::console::ScaleMode;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::platform_facts::{PlatformFacts, StoragePlace};
 use shuyi::ui::settings::MAX_VOLUME;
@@ -43,6 +45,8 @@ pub const OPEN_FOLDER: u32 = 4;
 pub const STILL: u32 = 5;
 /// The `BUTTON` item of the switch for the guide.
 pub const GUIDE: u32 = 6;
+/// The `BUTTON` item of the switch for a picture that fills the window.
+pub const FILL: u32 = 7;
 /// The `BUTTON` item of the first volume's first part; its other parts
 /// follow it, and the next volume's are [`VOLUME_PARTS`] on ([`part`]).
 pub const FIRST_VOLUME: u32 = 64;
@@ -202,6 +206,8 @@ pub struct SettingsView {
     pub display_title: String,
     /// Fullscreen, where the game has a window.
     pub fullscreen: Option<PictureSwitch>,
+    /// A picture as large as the window has room for, or whole pixels only.
+    pub fill: PictureSwitch,
     /// Less movement.
     pub still: PictureSwitch,
     /// The guide.
@@ -293,6 +299,11 @@ pub fn build(ui: &UiState, text: &Text<'_>, platform: &PlatformFacts) -> Setting
         playing: playing(ctx),
         display_title: text.get("settings.display"),
         fullscreen,
+        fill: PictureSwitch {
+            label: text.get("settings.fill"),
+            on: ctx.scale_mode() == ScaleMode::Fit,
+            state: state(ctx.scale_mode() == ScaleMode::Fit),
+        },
         still: PictureSwitch {
             label: text.get("settings.still"),
             on: ui.still,
@@ -376,6 +387,7 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
             .iter()
             .map(|switch| Intent::Fullscreen(!switch.on))
             .collect(),
+        FILL => vec![Intent::Fill(!view.fill.on)],
         STILL => vec![Intent::Still(!view.still.on)],
         GUIDE => vec![Intent::ShowGuide(!view.guide.on)],
         CREDITS => vec![Intent::Credits],
@@ -392,6 +404,17 @@ pub fn input(view: &SettingsView, pointer: &PointerInput) -> Vec<Intent> {
 fn before(group: &str) -> String {
     // check-text: not player text, a setting's key
     format!("{group}.before_mute")
+}
+
+/// Does what `intent` asks of the picture, and keeps it. A setting that can't be
+/// written holds until the game closes.
+pub fn set_picture(ctx: &mut Ctx<Data>, intent: &Intent) {
+    let _ = ctx.change_settings(|s| match intent {
+        Intent::Fullscreen(on) => s.fullscreen = *on,
+        Intent::Fill(true) => s.scale = Some(ScaleMode::Fit),
+        Intent::Fill(false) => s.scale = Some(ScaleMode::Integer),
+        _ => {}
+    });
 }
 
 /// Sets how loud the group at `row` of [`VOLUMES`] plays, and keeps it. A
@@ -446,6 +469,7 @@ mod tests {
             OPEN_FOLDER,
             STILL,
             GUIDE,
+            FILL,
             FIRST_TOAST,
         ] {
             assert_eq!(part_of(item), None);

@@ -14,7 +14,7 @@ use shuyi::ui::frame::WidgetKey;
 use crate::pages::bank::BankLayout;
 use crate::shell::layout::{Head, Region, ShellLayout};
 use crate::skin::space::S3;
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Skin};
+use crate::skin::{Face, Ink, Kit, Look, Press, Skin};
 use crate::view::{ButtonView, HoverRef, PageView, ShellView};
 
 /// How many cells `text` takes: one a character in this font.
@@ -130,7 +130,7 @@ pub fn paint(
     // Cards lie on the bench itself; every other page has its leather.
     if !matches!(view.page, PageView::Cards(_)) {
         let r = layout.page.px();
-        kit.patch(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 6), Patch::Plain);
+        kit.page(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 6));
     }
     let yard = match &view.page {
         PageView::Homestead(page) => Some(&page.yard),

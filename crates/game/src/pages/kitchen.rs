@@ -880,7 +880,8 @@ pub fn input(view: &KitchenView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     let slot = place(item::SLOT).filter(|n| *n < SLOTS);
     let vessel = place(item::VESSEL).filter(|n| *n < view.vessels.len());
     match pressed {
-        item::MAIN => {
+        // Off, it leaves what it says of the last dish.
+        item::MAIN if view.does.is_some() => {
             ui.kitchen.moved = false;
             let lit = view.vessels.iter().position(|v| v.button.lit);
             ui.kitchen.stays = lit;

@@ -7,8 +7,8 @@
 //! What was laid where is the kit's own word (`game::skin::laid`), so a new page
 //! painted with it is looked at too, once it is in the gallery's list or in the
 //! menu. The console is always 1280 by 720 pixels, whatever the window: a larger
-//! window shows the same one at a whole scale, so scales 1 and 2, 16:9 and 16:10
-//! all have this layout.
+//! window shows the same one larger, so every scale, 16:9 and 16:10 all have this
+//! layout.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -92,6 +92,17 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                 continue;
             }
             What::Words(_) | What::Mark => {}
+            What::Button => {
+                // Sewn round the patch it lies on, with nothing of its own between.
+                let (x, y) = (one.rect.x + one.rect.w / 2, one.rect.y + one.rect.h / 2);
+                let panel = |b: &&Laid| b.what == What::Panel && b.rect.contains(x, y);
+                let from = seen[..n].iter().rposition(panel).unwrap_or(0);
+                let mut seams = seen[from..n].iter().filter(|b| b.what == What::Seam);
+                if seams.any(|b| b.over == one.over && meet(b.rect, one.rect)) {
+                    out.push(format!("{} lies across a seam", words(one)));
+                }
+                continue;
+            }
             _ => continue,
         }
         let said = words(one);
@@ -128,6 +139,8 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                     !(same && shift.0.abs() < 6 && shift.1.abs() < 6)
                 }
                 What::Mark | What::Button => m > n,
+                // On a plate of its own it may hang over the edge.
+                What::Seam => m < n && own.is_none_or(|(at, _)| at < m),
                 // On a plate of its own it may stand over a picture's edge.
                 What::Picture => {
                     let plated = own.is_some_and(|(at, own)| at > m && holds(own.rect, one.rect));
@@ -440,6 +453,16 @@ fn rich(world: World) -> H {
     // The news of all that is over.
     h.wait(12.0);
     h
+}
+
+/// The game in a world that has everything.
+pub fn everything() -> H {
+    rich(World::Rich)
+}
+
+/// The same with the bank empty and little money: much of it is off.
+pub fn used_up() -> H {
+    rich(World::Bare)
 }
 
 /// Looks at every page and tab, at each thing on

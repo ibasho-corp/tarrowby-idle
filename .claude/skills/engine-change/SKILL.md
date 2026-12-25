@@ -11,7 +11,7 @@ The engine's code lives in its own repository,
 [`ibasho-corp/shuyi-engine`](https://github.com/ibasho-corp/shuyi-engine).
 The game builds on one engine commit, the **pin**: the `rev` of every
 engine crate in the root `Cargo.toml` (`shuyi`, `shuyi-cli`, `shuyi-app`,
-`shuyi-assets` and the `quad-alsa-sys` patch, all the same commit). An
+`shuyi-assets` and `shuyi-core`, all the same commit). An
 engine change is never a reason to wait: do it now, or ship the game with
 a marked workaround and let the engine catch up.
 

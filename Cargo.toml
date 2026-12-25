@@ -14,17 +14,17 @@ publish = false
 # depends on the engine's repository at a commit (its README).
 # `shuyi` is the engine by its front door: `shuyi add <module>` turns on
 # a module's feature here.
-shuyi = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
-shuyi-cli = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
+shuyi-cli = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
 # The macroquad backend, already under `shuyi`, named for its `link`
 # feature (the game crate's).
-shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi-app = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
 # The engine's assets, already under `shuyi`, named for the `sfx` feature
 # (the game crate's).
-shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi-assets = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
 # The engine's core alone, for the rules crate, which depends on it and on
 # `shuyi-assets` only, which keeps it pure.
-shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
 # The rules' commands, state and content shapes, and their saves.
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
@@ -80,10 +80,3 @@ debug-assertions = true
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
-
-# The engine's sound and its old sound library each bring a crate that links
-# the system's ALSA library, which Cargo allows once in a build, on every
-# system. Until the old library leaves the engine, the engine gives it the
-# same bindings under its name, and Cargo reads that from here alone.
-[patch.crates-io]
-quad-alsa-sys = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }

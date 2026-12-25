@@ -156,18 +156,34 @@ A picture from the game's image files is a **sprite**
 (`buf.add_sprite`): art made before the game runs, as tiles, units and
 portraits are. Use sprites whenever the pixels are in a file.
 
-Inside its layer (`Under` or `Over` the glyphs) a sprite or a rectangle
-is drawn by its `SortKey`: `z` (a band: ground, units, effects), then
-`y`, then `order`; lower is behind, and equal keys keep the order
-added. For "lower on screen in front", key a unit by its foot instead of
-sorting the units yourself:
-`Sprite::new(..).with_sort(SortKey::band(1)).sorted_by_foot()` (the
-bottom row of its `base`, else of its `dest`). The game sorts the frame
-once after the screens draw; a test that draws into a buffer itself
-calls `buf.seal()` before reading `buf.items()`. An `Over` health bar
-beside keyed `Over` units needs a higher band. A unit's hit area takes
-its key too, so a click picks the unit drawn in front:
+Inside its layer (`Under` or `Over` the glyphs) a sprite, a rectangle
+or a painted picture (an atlas sprite too) is drawn by its `SortKey`:
+`z` (a band), then `y`, then `order`; lower is behind, and equal keys
+keep the order added. The bands are named: `SortKey::GROUND` (the
+default, 0), `UNITS` (100), `EFFECTS` (200) and `UI` (300), with room
+between them for the game's own (`SortKey::band(150)`). For "lower on
+screen in front", key a unit by its foot instead of sorting the units
+yourself: `Sprite::new(..).with_sort(SortKey::UNITS).sorted_by_foot()`
+(the bottom row of its `base`, else of its `dest`), or
+`atlas::sprite(..)` with the same two calls (the bottom row of its
+`dest`). The game sorts the frame once after the screens draw; a test
+that draws into a buffer itself calls `buf.seal()` before reading
+`buf.items()`. An `Over` health bar beside keyed `Over` units goes in
+`EFFECTS`, or `UI` for a mark of the interface. The engine's own `Over`
+marks (the grid's cursor marks and threat tints, the key caps' arrows)
+are in `UI`, so the units stay under them. A unit's hit area takes its
+key too, so a click picks the unit drawn in front:
 `buf.add_hit(Hit::new(rect, widget, n).drawn_as(layer, sprite.sort))`.
+
+One white or grey picture drawn in many colours (a bullet, a pickup, an
+icon by its state, a colour pulse) is one sprite
+`.painted(Paint::Tinted(color))`: each pixel times the colour, free to
+change every frame, where `Paint::Shaded` makes a copy of the image for
+each light. `.blended(Blend::Add)` lights what is under it (fire, sparks,
+a glow) and `.blended(Blend::Multiply)` darkens it (a shadow, a stain).
+A rectangle (`Overlay`) takes `.with_opacity(n)` and `.blended(..)` too.
+A one-bit screen draws an added item's white pixels and a multiplied
+one's black ones only.
 
 When the skin makes the pixels while the game runs (a decoded video
 frame, an emulator's screen, a software renderer's view, a minimap of
@@ -198,6 +214,14 @@ revision moved. A one-bit target dithers an RGBA or indexed picture as
 it draws it; a one-bit picture shows as it is. Tests read the view; the
 snapshot lists the picture as one line with its revision and a hash of
 its pixels, so a test sees that it changed without reading it.
+
+A picture that is costly to make isn't made just to compare it: tag it
+with the bytes it was made from, and ask for the picture of those
+bytes. `buf.pictures_mut().tagged_or_insert_with(MINIMAP, &made_from,
+|| paint(..))` returns the table's picture when its tag is `made_from`
+and runs the closure only otherwise (an empty tag always runs it). The
+tag (`Painted::tag`) is copied with the picture, isn't in the snapshot,
+and holds the inputs themselves, not a hash of them.
 
 ### A frame shown small
 
@@ -270,7 +294,12 @@ Before writing one, look for it in the engine:
   settings, one per row), `KeyBindingsScreen` (rebinding),
   `LayoutPickerScreen` (the first-launch layout choice) and
   `ProfilesScreen` (the people who share a computer). Each takes the
-  game's rows or legend.
+  game's rows or legend. The engine's own settings are ready-made rows:
+  `OptionRow::scale()` lets the player pick sharp pixels or a filled
+  screen, its text keys `options.row.scale`, `options.value.sharp` and
+  `options.value.fill` in `files/en.ron`. Until they pick, the game's own
+  holds: `BasicGame::scale(ScaleMode::Fit)`, or `DEFAULT_SCALE` in its
+  `GameSettings`.
 - **Over a run** (`shuyi::ui::screens::run`, in `shuyi::prelude`, and
   `Label` in `shuyi::prelude::text`): `PauseMenu` (Resume, back
   to the title; Cancel resumes) and `RunOver` (a title and the game's

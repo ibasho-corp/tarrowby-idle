@@ -1103,6 +1103,20 @@ fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bo
     true
 }
 
+/// Whether the button `item` of the page is off.
+pub fn off(view: &WorkbenchView, item: u32) -> bool {
+    let detail = view.detail.as_ref();
+    match item {
+        0 => detail.is_some_and(|d| !d.active && !d.button.enabled),
+        item::LOAD_ONE => {
+            let one = detail.and_then(|d| d.load.as_ref()?.one.as_ref());
+            one.is_some_and(|one| !one.enabled)
+        }
+        item::BUTCHER_ALL => view.butcher.as_ref().is_some_and(|b| !b.all.enabled),
+        _ => false,
+    }
+}
+
 /// What the pointer asks of the Workbench body this frame.
 pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     let mut intents = Vec::new();

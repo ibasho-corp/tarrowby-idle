@@ -11,7 +11,7 @@ content model), with the judge's fixes applied. Those working notes, and the
 `research/*.md` notes named below (engine gaps, engine ticket proposals P1-P22,
 art, the source MMO's facts), are the agent's research, not files of this
 repository (facts about the source MMO belong in the private repository,
-ADR-0002). Engine pin: `aec2415747a268641d67bf8253ec800192bcdad7`. Every
+ADR-0002). Engine pin: `851831563441da4e510283c0f0e2924879aed235`. Every
 engine type named here was checked against the engine's source at that pin. Skill ids,
 pages and characteristic labels come from [`design/roster.md`](design/roster.md).
 
@@ -43,7 +43,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 11 | **Saves**: a string-keyed `SaveFile` RON envelope (`version`, `made`, wall times, hash, `WorldDto`, orphans); migrations are `ron::Value -> ron::Value` steps; renames are content data. Storage keys `save_auto`, `save_prev`, `save_head` per engine profile. |
 | 12 | **Wall time** is read in one game file, `clock.rs`, with `miniquad::date::now()` (native and web), installed at run time by the binary only; tools and the Harness have no clock, so they stay exact. |
 | 13 | **One root `Shell` screen** owns the `Session` (the live `Sim`). Modals, popups, tooltips and toasts are drawn inside it, so the simulation never stops under a dialog (engine 2367 is parked). `Own = Arc<Content>`; a hot reload re-maps the world through the save DTO. |
-| 14 | **Console 1280×720 logical px at 8×16 cells**: `CONSOLE = ConsoleSpec::text(160, 45)`, Terminus 16, `scale: integer`. This is the fallback 0401 took; 960×540 at 6×12 cells (Terminus 12) waits for ticket 0003's answer and its font. |
+| 14 | **Console 1280×720 logical px at 8×16 cells**: `CONSOLE = ConsoleSpec::text(160, 45)`, Terminus 16, `scale: fit`: the picture fills the window, and the player can ask for whole pixels in Settings (0640). This is the fallback 0401 took; 960×540 at 6×12 cells (Terminus 12) waits for ticket 0003's answer and its font. |
 | 15 | **Graphics are a skin.** Pages build plain views (`Serialize + JsonSchema + PartialEq`); every screen paints with `skin::of(&ctx.game)` (0503): `PictureSkin` wraps `GlyphSkin` and swaps sprites from the private `skin/icons.ron`, falling back to glyphs per icon. |
 | 16 | **Mouse only** (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)). Painters record a hit for everything; pages read `input.pointer()` only (click, hover, right button, wheel); a header Menu button replaces Cancel and opens the game's own menu ([ADR-0012](adr/0012-the-menu-button-opens-the-games-own-menu.md)); the `ActionSet` is the six `UiAction`s the engine requires, nothing more; no focus, no help row naming keys. *Superseded 2026-12-20:* "Mouse first, every click has a key path. Long-form `ActionSet`; focus regions; right-click is an action bound to `MouseRight`." |
 | 17 | **Parallel build by stubs.** Ticket 0201 declares every module file, every `Command`/`Event` sub-enum, every `World` part, every `Pack` kind and every time hook as compiling stubs. Later tickets edit only their own files. |
@@ -57,7 +57,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 ```toml
 [workspace.dependencies]
 # existing: shuyi, shuyi-cli, shuyi-app, shuyi-assets (git, rev = the pin)
-shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "aec2415747a268641d67bf8253ec800192bcdad7" }
+shuyi-core = { git = "https://github.com/ibasho-corp/shuyi-engine", rev = "851831563441da4e510283c0f0e2924879aed235" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 schemars = { version = "1", default-features = false, features = ["derive"] }
@@ -180,7 +180,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `session/ring.rs` | `RecentLog`: checkpoint + commands since, merged `Advance`s; crash record | 0402 |
 | `session/system.rs` | the `on_system` hook (save on Suspend/Quit/LowBattery, note wall time) | 0402 |
 | `fmt.rs` | numbers (`1.2K`), skill (`43.271654`), QL (`71.38`), chance (`62%`), coins (`1g 20s 5c`), durations (`1h 05m`, `6.0s`) with suffixes from text keys | 0401 |
-| `actions.rs` | the game's `ActionSet`: the six `UiAction`s only (ADR-0011) | 0401 |
+| `pointing.rs` | `Gate`: what the pointer may do right after something else came on screen (ADR-0017); `cursor` | 0641 |
 | `shell/mod.rs` | `Shell: Screen<Data>`; owns `Session`, `UiState`, last `ShellView`, the skin | 0403 |
 | `shell/layout.rs` | `Region`, `Size`, `ShellLayout::of(&GlyphBuffer)` (integer rows/columns; replaced by engine 2329 later) | 0401 |
 | `shell/state.rs` | `UiState`: page, tab per page, hover, scrolls, selection, modal, toasts, floaters, log | 0403 |
@@ -1549,7 +1549,7 @@ so `play.ron` reads `/scene/data/...`. Cheat channels (tools builds only), read 
 ```rust
 // lib.rs
 pub const CONSOLE: ConsoleSpec = ConsoleSpec::text(160, 45);   // 8 x 16 cells: 1280 x 720
-// shuyi.ron targets: "desktop"/"web": (frame: (1280, 720), scale: integer, text_px: 16)
+// shuyi.ron targets: "desktop"/"web": (frame: (1280, 720), scale: fit, text_px: 16)
 // font: files-src/ter-u16n.bdf baked by `cargo shuyi font-atlas`
 ```
 
@@ -1694,9 +1694,11 @@ pub struct PictureSkin { glyph: GlyphSkin, icons: BTreeMap<String, (ImageId, PxR
 Mouse only (Nick, ticket 0010; [ADR-0011](adr/0011-mouse-only-no-keyboard-shortcuts.md)).
 
 ```rust
-// actions.rs: only the six UiActions the engine's own screens require, with the keymap's defaults
-pub enum Action { Ui(UiAction) }
-// Shell::actions() -> Some(vec![]): the shell reacts to no action, only to input.pointer()
+// stages.rs: only the six UiActions the engine's own screens require, with the keymap's defaults
+pub use shuyi::prelude::UiAction as Action;
+// lib.rs: .no_controller(): no button does anything
+// Shell::actions() -> Some(vec![]): the shell reacts to no action, only to the pointer, which each
+// screen reads through its gate (pointing.rs, ADR-0017): self.gate.pass(input.pointer(), input.ticks())
 ```
 
 | Do | Mouse |
@@ -1825,7 +1827,6 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Button / pressable card / icon on a menu item | **P9** | own painters + `buf.hit` | P9 |
 | Slot grid for hundreds of items | **P10**; 2354 | own grid of hits, scrolled by `shell/scroll.rs` (no 2D focus: ADR-0011) | P10 |
 | Page host (persistent frame, swapping pages) | **P11** | `PageView` enum in `Shell` | P11 |
-| A game with no controller; optional actions | **P12** (2429) | the six `UiAction`s and a pad table, as the template has (ADR-0011) | 2429 |
 | A mouse-only game: the engine's Options and Key bindings left by pointer, their questions answered by pointer; the ship bar's `settings` part without Key bindings; `check --target` asking for a pointer | **new** (ticket 0010; [`ROADMAP.md`](ROADMAP.md)) | the game's own Settings page; neither engine screen opened | the new tickets |
 | A scroll bar to click | **new** (ticket 0010) | the game's own bar with `SCROLL` hits | the new ticket |
 | Clicks in a `play.ron` script | 3472 | Harness `click`/`click_text`; a tools-only debug channel | 3472 |
@@ -1840,7 +1841,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | `.xlsx` player sheets | **P21** | export to CSV by hand into `private/library/`; `examples/import.rs` | P21 |
 | Copying picked art from bought packs | **P22** | by hand into the private repo with credits rows | P22 |
 | Layout, widget contract, scroll, tabs, tooltips, toasts, floating text | 2329, 3230, 3234, 3266, 4102, 3277 | `shell/layout.rs`, `ListCursor` windows, shell tooltips and toasts | those land |
-| UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 1280×720 integer, `fit` as the player's option | 3231 / 2376 |
+| UI at window resolution; console that grows | 3231; 2376 (blocked by parked 2323) | 1280×720, `fit`, whole pixels as the player's option (0640) | 3231 / 2376 |
 | Short path reads English from one `en.ron` only | **new** ("a language pack in several files on the short path, each replaceable by the private layer, read by check-text and lang-status") | content text in `content/text/en/*.ron` loaded by `Own`, passed as `Arg::Text` | the new ticket |
 | `play.ron` has no pointer step (a mouse-only game, ADR-0011) | 3472 | the `click_` debug channels: each click named reaches the shell as the pointer's (tickets 0404, 0408) | 3472 |
 | `play.ron` can't pass time without frames | 3469 (until step) partly; **new** if P1 doesn't add a time-passing script step | `cheat_away_1h` debug channel | a script time step |
@@ -1870,7 +1871,7 @@ ticket nor a proposal covers it; it needs a proposal before filing (only with Ni
 | Id | Ticket | Question | Default used until answered |
 |---|---|---|---|
 | D01 | 0002 | Offline cap; Rested cap and accrual | 12 h; 8 h at +50% (decided 2026-12-22, 0224); 1 min Rested per 6 min beyond the cap, bed required |
-| D02 | 0003 | Console and scale | 1280×720 at 8×16, integer (960×540 at 6×12 waits for the answer) |
+| D02 | 0003 | Console and scale | 1280×720 at 8×16, `fit` (960×540 at 6×12 waits for the answer) |
 | D03 | 0004 | Ordination: priests can't improve | strict Wurm rule |
 | D04 | 0005 | Death's cost | gear wear only, coins and items kept |
 | D05 | 0006 | One character or a household | one character per engine profile |

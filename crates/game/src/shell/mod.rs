@@ -59,6 +59,7 @@ use crate::pages::settings::{self, Notice};
 use crate::pages::{
     self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench, yard,
 };
+use crate::pointing::{self, Gate};
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
 use crate::session::{FrameOut, STEPS_PER_SECOND, Session};
@@ -76,9 +77,9 @@ use rules::save::LoadNotes;
 use intent::{Intent, ModalOpen, SelectRef};
 use layout::{Head, Region, ShellLayout};
 use modal::ConfirmOpen;
-use pause::{PauseChoice, PauseMenu};
+use pause::{Left, PauseChoice, PauseMenu};
 use prefs::Prefs;
-use state::UiState;
+use state::{Shown, UiState};
 
 /// The live world's screen.
 #[derive(Debug)]
@@ -98,6 +99,10 @@ pub struct Shell {
     prefs: Prefs,
     /// What is heard.
     sounds: Sounds,
+    /// What the pointer may do since the screen last changed.
+    gate: Gate,
+    /// The screen last built.
+    shown: Option<Shown>,
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
@@ -129,9 +134,16 @@ impl Shell {
             mail: Vec::new(),
             prefs: Prefs::default(),
             sounds: Sounds::default(),
+            gate: Gate::default(),
+            shown: None,
             #[cfg(feature = "tools")]
             script: std::collections::VecDeque::new(),
         }
+    }
+
+    /// Goes on from the screen before with its pointer.
+    pub fn follow(&mut self, gate: Gate) {
+        self.gate = gate.next();
     }
 
     /// The session.
@@ -201,8 +213,9 @@ impl Shell {
     /// window's), its guide where `guide` has it. How the player set the
     /// screens stays.
     pub fn replace(&mut self, session: Session, guide: guide::Kept) {
-        let prefs = Prefs::of(&self.ui);
+        let (prefs, gate) = (Prefs::of(&self.ui), self.gate);
         *self = Shell::new(session);
+        self.follow(gate);
         self.ui.guide.kept = guide;
         self.set_prefs(prefs);
     }
@@ -338,7 +351,12 @@ impl Shell {
     /// Builds the view of the world and the player's state now.
     pub fn rebuild(&mut self, ctx: &Ctx<Data>) {
         let Shell {
-            session, ui, view, ..
+            session,
+            ui,
+            view,
+            gate,
+            shown: screen,
+            ..
         } = self;
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
@@ -365,17 +383,7 @@ impl Shell {
         let rows = sidebar::rows(sim, &shut);
         let guide = ui.guide.view(sim, &text);
         let shown = SidebarParts::of(&layout.sidebar, guide.is_some()).list_rows(rows.len());
-        if ui.led != ui.guide.at {
-            // A new goal's page is brought in sight, once.
-            ui.led = ui.guide.at;
-            let page = ui.guide.page().map(intent::PageRef::from_id);
-            let page = page.filter(|page| guide.is_some() && *page != ui.page);
-            let row = page.and_then(|page| sidebar::place(sim, &rows, &page));
-            if let Some(row) = row {
-                let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
-                ui.sidebar_scroll = side.to_show(row);
-            }
-        }
+        lead(ui, sim, &rows, (guide.is_some(), shown));
         let rows_shown = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = rows_shown.first;
         let mut scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
@@ -401,6 +409,8 @@ impl Shell {
         ui.side_scroll = side.0.first;
         let modal = modal::shown(sim, ui, &layout.modal, &text, &fmt);
         ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
+        let over = (modal.is_some(), sim.world.away.is_some());
+        came_up(ui, screen, gate, over);
         *view = ShellView {
             sidebar: sidebar::build(sim, &rows, &shut, &ui.page, rows_shown, &text, &fmt),
             header: header::build(sim, (&ui.page, ui.tab()), &text, &fmt),
@@ -625,13 +635,11 @@ impl Shell {
                     return Transition::None;
                 }
                 Intent::Leave(PauseChoice::Quit) => return Transition::Quit,
-                Intent::Leave(_) => return Transition::Pop,
-                // A setting that can't be written holds until the game
-                // closes.
-                Intent::Still(still) => self.ui.still = still,
-                Intent::Fullscreen(on) => {
-                    let _ = ctx.change_settings(|s| s.fullscreen = on);
+                Intent::Leave(choice) => {
+                    return Transition::pop_with(Left::by(choice, self.gate));
                 }
+                Intent::Still(still) => self.ui.still = still,
+                Intent::Fullscreen(_) | Intent::Fill(_) => settings::set_picture(ctx, &intent),
                 Intent::Volume(group, volume) => {
                     settings::set_volume(ctx, group, volume);
                     self.sample(group);
@@ -648,7 +656,7 @@ impl Shell {
         }
         if credits {
             self.let_go();
-            return Transition::Push(Box::new(CreditsScreen::default()));
+            return Transition::Push(Box::new(CreditsScreen::default().after(self.gate)));
         }
         Transition::None
     }
@@ -744,7 +752,8 @@ impl Shell {
     fn menu(&mut self, ctx: &mut Ctx<Data>) -> Transition<Data> {
         self.save(ctx);
         self.let_go();
-        Transition::Push(Box::new(PauseMenu::new(self.save_failed.is_none())))
+        let menu = PauseMenu::new(self.save_failed.is_none());
+        Transition::Push(Box::new(menu.after(self.gate)))
     }
 
     /// Shows what a frame did: its events as toasts and floaters; an away
@@ -1006,6 +1015,45 @@ impl Shell {
     }
 }
 
+/// Tells the pointer's `gate` if another screen shows than the one `before`, a
+/// `window` over it or not, a time `away` worked through or not: what came up
+/// under it is not what it was over.
+fn came_up(
+    ui: &mut UiState,
+    before: &mut Option<Shown>,
+    gate: &mut Gate,
+    (window, away): (bool, bool),
+) {
+    let now = ui.shown(window, away);
+    if let Some(before) = before.replace(now.clone())
+        && before != now
+    {
+        ui.hover = ui.hover.filter(|on| before.kept(&now, *on));
+        ui.held &= ui.hover.is_some();
+        gate.change(ui.hover);
+    }
+}
+
+/// Brings the page of a new goal of the guide in sight among the sidebar's
+/// `rows`, once, if the guide shows and `shown` rows do.
+fn lead(
+    ui: &mut UiState,
+    sim: &rules::Sim,
+    rows: &[sidebar::RowRef],
+    (guided, shown): (bool, usize),
+) {
+    if ui.led == ui.guide.at {
+        return;
+    }
+    ui.led = ui.guide.at;
+    let page = ui.guide.page().map(intent::PageRef::from_id);
+    let page = page.filter(|page| guided && *page != ui.page);
+    if let Some(row) = page.and_then(|page| sidebar::place(sim, rows, &page)) {
+        let side = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
+        ui.sidebar_scroll = side.to_show(row);
+    }
+}
+
 /// The hint of what the pointer is over in `view`: of something needed, where
 /// it is had.
 fn hint_of(view: &ShellView, sim: &rules::Sim, text: &Text<'_>) -> String {
@@ -1099,11 +1147,17 @@ impl Screen<Data> for Shell {
         let layout = Self::layout(ctx, Head::of(&self.view.page));
         // The mouse's other buttons come as presses of their own.
         let other = input.pressed_chords().iter().any(|c| c.key.is_mouse());
+        if other {
+            self.gate.other();
+        }
+        let pointer = self.gate.pass(input.pointer(), input.ticks());
+        let over = pointer.and_then(|p| p.over);
+        pointing::cursor(ctx, over, |on| off::does(&self.view, on));
         #[cfg_attr(
             not(feature = "tools"),
             expect(unused_mut, reason = "the click script's")
         )]
-        let mut intents = if let Some(pointer) = input.pointer() {
+        let mut intents = if let Some(pointer) = &pointer {
             self.input(pointer, other, &layout)
         } else {
             self.ui.hover = None;
@@ -1135,14 +1189,16 @@ impl Screen<Data> for Shell {
     /// Back on top from the game's menu: does what was chosen there, and
     /// goes on (the wall clock credits the time it was covered).
     fn uncovered(&mut self, ctx: &mut Ctx<Data>, result: Option<ScreenResult>) -> Transition<Data> {
-        match result.and_then(ScreenResult::take::<PauseChoice>) {
+        let left = result.and_then(ScreenResult::take::<Left>);
+        self.follow(left.map_or(self.gate, |left| left.gate));
+        match left.map(|left| left.choice) {
             Some(PauseChoice::Save) => return self.menu(ctx),
             Some(choice @ (PauseChoice::Title | PauseChoice::Quit)) => {
                 self.save(ctx);
                 if self.save_failed.is_none() {
                     return match choice {
                         PauseChoice::Quit => Transition::Quit,
-                        _ => Transition::Pop,
+                        _ => Transition::pop_with(Left::by(choice, self.gate)),
                     };
                 }
                 let ask = ConfirmOpen {
