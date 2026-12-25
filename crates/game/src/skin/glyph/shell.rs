@@ -90,6 +90,7 @@ pub fn paint(
         PageView::Kitchen(page) => {
             super::kitchen::paint(skin, page, view.scroll, &body, look, buf);
         }
+        PageView::Roads(page) => super::roads::paint(skin, page, &body, look, buf),
         PageView::Treasure(page) => super::treasure::paint(skin, page, &body, look, buf),
         PageView::Log(log) => super::toasts::log(skin, log, view.scroll, &layout.page, look, buf),
         PageView::Bank(page) => {
@@ -112,6 +113,9 @@ pub fn paint(
         PageView::Gear(page) => super::gear::paint(skin, page, view.scroll, &body, look, buf),
         PageView::Pens(page) => {
             super::ranch::paint(skin, page, view.scroll, &layout.page, look, buf);
+        }
+        PageView::Collection(page) => {
+            super::collection::paint(skin, page, view.scroll, &body, look, buf);
         }
         PageView::Settings(page) => super::settings::paint(skin, page, &body, look, buf),
         _ => {}

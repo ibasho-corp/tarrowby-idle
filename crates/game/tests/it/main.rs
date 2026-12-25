@@ -6,6 +6,7 @@
 mod bank;
 mod bench;
 mod cloth;
+mod collection;
 mod combat;
 mod cookbook;
 mod finds;
@@ -25,6 +26,7 @@ mod plots;
 mod quality;
 mod ranch;
 mod recovery;
+mod roads;
 mod saving;
 mod sheets;
 mod shell;

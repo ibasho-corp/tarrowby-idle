@@ -117,6 +117,14 @@ fn group(kit: &mut Kit<'_>, row: &SidebarRow, r: PxRect) {
         right -= kit.mark_width(&row.mark);
         kit.mark(&row.mark, right + S1, Rect::new(r.x, mid - 9, r.w, 18));
     }
+    if row.active {
+        right -= S3;
+        kit.glow(right + 9, mid, 40, 210);
+        kit.stud(right + 3, mid - 6);
+    } else if row.ready {
+        right -= S3;
+        kit.fill(Rect::new(right + 5, mid - 3, 6, 6), Ink::Ochre);
+    }
     kit.section(&row.name, r.x + S3 + 2, mid - line / 2 - 1, right);
 }
 

@@ -2,11 +2,12 @@
 //! at, never what the world holds. It is not saved: a load opens on the
 //! first page.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use rules::ItemId;
 use rules::away::AwayReport;
 use rules::event::StopReason;
+use rules::ids::SkillId;
 
 use crate::pages::bank::BankUi;
 use crate::pages::bench_list::BenchUi;
@@ -95,6 +96,8 @@ pub struct UiState {
     pub notice: Option<Notice>,
     /// Why the work stopped by itself, until something runs again.
     pub stopped: Option<StopReason>,
+    /// The pets that came and whose card is still to open, in order.
+    pub pets: VecDeque<SkillId>,
     /// What was left behind for want of room, told already: news again once
     /// some of it came in.
     pub left_behind: BTreeSet<ItemId>,
@@ -148,6 +151,7 @@ impl UiState {
             place: None,
             notice: None,
             stopped: None,
+            pets: VecDeque::new(),
             left_behind: BTreeSet::new(),
             later: None,
             elsewhere: false,

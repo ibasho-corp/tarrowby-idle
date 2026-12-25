@@ -169,6 +169,13 @@ and the homestead for every page still to come.
   that is on lit, and a menu of them on leather. The
   pattern says what sets the quality, and marks it on a rule
   from nothing to a hundred in the bands' colours.
+- **The roads**: the land at dusk in a copper window, seen from above: the
+  house with its windows lit, the forest, the rock face with the mine, the
+  meadow, the lake, the pits, the trader's stall. A worn track shows where a
+  road will go. The stretches lie on it in their own surface: pale sand with
+  two ruts, speckled gravel, set stones. Light falls where one is being laid,
+  and the work goes on in a small window at the corner. A place that waits for
+  a level is gray, under a lock.
 - **Discover**: trays on the leather, the six slots and the dish on vellum. The
   dish's tray is dark with nothing in, and burns once the ingredients make
   something new. Lit round a tray means "click this next".
@@ -234,6 +241,8 @@ tool and station; `skin/glyph/work` moves it. Work that fits none swings.
   churns, a quern sifts flour.
 - A saw goes through a board, a knife draws shavings, a hammer drives nails or
   strikes sparks, ore melts in a crucible, parts are knocked together.
+- A spade tips its load on a road and pats it flat; a stone is set and knocked
+  level; in the yard a hammer breaks one, chips flying (0227).
 - An upgrade's step (`Motion::of_step`, 0221) works on the thing itself: it lies
   in the coals, bellows blowing; a file goes back and forth over it; it goes
   down glowing into a tub of oil and comes up cold; a hand rubs it with a cloth

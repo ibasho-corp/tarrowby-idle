@@ -1,0 +1,7 @@
+// A stand-in road (ticket 0227), invented, for a build without the private
+// files, whose roads take this file's place: one to the mine, of rock shards.
+(roads: [
+    (id: "mine", sort: 10, icon: "page.mining", spot: (96, 30), length: 60,
+     gives: [(target: Speed(Skill("mining")), op: Pct("-2%"))],
+     grades: [(lay: "lay_mine_shards", stretches: 5, load: 100)]),
+])

@@ -21,6 +21,7 @@ use shuyi::ui::input::PointerInput;
 
 pub use crate::pages::bank::BankView;
 pub use crate::pages::character::CharacterView;
+pub use crate::pages::collection::CollectionView;
 pub use crate::pages::combat::CombatView;
 pub use crate::pages::hunt::BeastsView;
 pub use crate::pages::settings::SettingsView;
@@ -108,10 +109,15 @@ pub enum PageView {
     Settings(Box<SettingsView>),
     /// Where things come from and go.
     Almanac(AlmanacView),
+    /// The pets, and what else is gathered for good (ticket 0416).
+    Collection(CollectionView),
     /// Treasure caskets and the trail (ticket 0388), boxed as the combat page is.
     Treasure(Box<TreasureView>),
     /// The grove (ticket 0326), boxed as the combat page is.
     Grove(Box<GroveView>),
+    /// The roads, on a map of the land (ticket 0227), boxed as the combat
+    /// page is.
+    Roads(Box<RoadsView>),
 }
 
 impl PageView {
@@ -123,6 +129,7 @@ impl PageView {
             PageView::Upgrade(view) => &view.tabs,
             PageView::Kitchen(view) => &view.tabs,
             PageView::Grove(view) => &view.tabs,
+            PageView::Roads(view) => &view.tabs,
             PageView::Loads(view) => &view.tabs,
             PageView::Bag(view) => &view.tabs,
             PageView::Treasure(view) => &view.tabs,
@@ -138,6 +145,7 @@ impl PageView {
             PageView::Upgrade(view) => &mut view.tabs,
             PageView::Kitchen(view) => &mut view.tabs,
             PageView::Grove(view) => &mut view.tabs,
+            PageView::Roads(view) => &mut view.tabs,
             PageView::Loads(view) => &mut view.tabs,
             PageView::Bag(view) => &mut view.tabs,
             PageView::Treasure(view) => &mut view.tabs,
@@ -173,6 +181,7 @@ pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::loads::LoadsView;
 pub use crate::pages::plots::PlotsView;
 pub use crate::pages::ranch::PensView;
+pub use crate::pages::roads::RoadsView;
 pub use crate::pages::treasure::TreasureView;
 pub use crate::pages::upgrade::UpgradeView;
 pub use crate::pages::workbench::WorkbenchView;
@@ -338,6 +347,7 @@ impl ShellView {
                 | PageView::Bank(_)
                 | PageView::Shop(_)
                 | PageView::Kitchen(_)
+                | PageView::Collection(_)
                 | PageView::Gear(_)
                 | PageView::Pens(_)
         )

@@ -27,7 +27,7 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{BankCmd, in_use, sale_of};
+use rules::bank_cmd::{BankCmd, in_use, sale_of, sale_one};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::gear::GearCmd;
@@ -542,9 +542,7 @@ impl Held {
     fn sells(&self, sim: &Sim, n: u64) -> u64 {
         match self.holding {
             Holding::Stack(key) => sale_of(sim, key, self.pick, n).1.0,
-            Holding::Instance(_) => {
-                rules::rarity::worth(&sim.content, self.item, self.rarity, self.ql, n).0
-            }
+            Holding::Instance(id) => sale_one(&sim.content, &sim.world, id).0,
         }
     }
 

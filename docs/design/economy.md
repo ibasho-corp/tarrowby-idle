@@ -48,6 +48,7 @@ Income targets [tune]:
 price = base value of the item
       × QL factor
       × rarity factor
+      × the road to the trader (2% better a stretch, 30% at most)
       × 40%, the Trader's share
 ```
 

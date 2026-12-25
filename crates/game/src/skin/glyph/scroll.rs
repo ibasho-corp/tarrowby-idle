@@ -29,6 +29,7 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
         PageView::Pens(view) => super::ranch::rows(view, &layout.page),
         PageView::Character(view) => super::character::rows(view, &body),
         PageView::Gear(view) => super::gear::rows(view, &body),
+        PageView::Collection(view) => super::collection::rows(view, &body),
         PageView::Log(view) => super::toasts::log_rows(view, &layout.page),
         _ => (0, 0),
     };

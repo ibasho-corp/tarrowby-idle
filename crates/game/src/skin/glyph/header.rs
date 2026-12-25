@@ -264,6 +264,9 @@ pub fn head(
     // Its light stays in the head: the page under it has its own.
     kit.lamp(r.x + LAMP_X, top, lit, place);
     kit.rail(r.x, r.y + r.h - RAIL, r.w);
+    if let Some(pet) = &view.pet {
+        super::pet::beside(&mut kit, pet, &view.page, place, look.now());
+    }
     let x = r.x + NAME_X;
     let line = kit.line_height(Face::Display);
     let Some(skill) = view.skill.as_ref().filter(|_| kind == Head::Scene) else {

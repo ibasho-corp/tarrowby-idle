@@ -55,7 +55,7 @@ path: 0201 → 0202 → 0203 → 0204 → {0206, 0207} → 0402 → 0403 → 040
 Built in this order, after upgrading (0220), more smithing
 (T31) and more combat areas (T36):
 
-1. 0227 Roadbuilding: lay roads to the places you work, a bonus at each.
+1. 0227 Roadbuilding: lay roads to the places you work, a bonus at each. (Done.)
 2. 0228 Ghost Hunting: haunted places, fought with what you make.
 3. 0229 Storytelling: tales found while playing, told to a crowd.
 
@@ -64,14 +64,14 @@ Until one is built its page is hidden.
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
 - **M2 systems:** T18 modifiers · T19 upgrading (0220, 0221, 0231) · T20 projects,
-  stations, Homestead · T21 farm plots (0350, 0351: done) · T22 ranch v1 · T23 faith and
+  stations, Homestead · T21 farm plots (0350, 0351: done) · T22 ranch v1 (0355, 0356: done) · T23 faith and
   meditation tracks · T24 gear and combat v2 · T25 body and food (0305,
   0307, done) · T26 import tool and the deny list.
 - **M2 content packs** (each a private PR plus a public parity and pin
   PR): T27 gathering (foraging, digging and fishing: 0304, done) · T28 wayfaring and archaeology · T29 refining · T30
   carpentry and bowcraft · T31 smithing I · T32 smithing II · T33
-  tailoring and apothecary · T34 cooking (0305, 0307, 0308, done) and butchery · T35 farming (0350, done) and
-  ranch · T36 arms and the bestiary · T37 archery, thievery · T38 the
+  tailoring and apothecary · T34 cooking (0305, 0307, 0308, done) and butchery · T35 farming (0350, done) and the
+  ranch (0355, done) · T36 arms and the bestiary · T37 archery, thievery · T38 the
   faith pack.
 - **M2 closure:** T39.
 - **M3:** T40 rarity (0232, 0233, 0234, 0414, 0415: done) · T41 Rested (0306, done), buffs and talents · T42 work

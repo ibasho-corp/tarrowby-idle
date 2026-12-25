@@ -461,6 +461,32 @@
                 Is("/scene/data/header/active", "null"),
             ],
         ),
+        // Ticket 0227: the first road is laid from the map.
+        (
+            name: "a road is laid from its page",
+            steps: [act("Confirm"), debug("cheat_roads"), wait(0.1), debug("click_sidebar_roadbuilding__road_100"), wait(30.0)],
+            expect: [
+                Is("/scene/data/header/page", "roadbuilding"),
+                Is("/scene/data/page/Roads/spots/0/running", "true"),
+                Is("/scene/data/page/Roads/detail/begun", "false"),
+            ],
+        ),
+        (
+            name: "a road with nothing to lay it with says so",
+            steps: [act("Confirm"), debug("cheat_roads,cheat_roads_none"), wait(0.1), debug("click_sidebar_roadbuilding"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Roads/detail/button/enabled", "false"),
+                Is("/scene/data/page/Roads/detail/stretch/needs/0/missing", "true"),
+            ],
+        ),
+        (
+            name: "a road laid to its end gives its bonus on the map and has no button",
+            steps: [act("Confirm"), debug("cheat_roads_all"), wait(0.1), debug("click_sidebar_roadbuilding"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Roads/detail/begun", "true"),
+                Is("/scene/data/page/Roads/detail/button", "null"),
+            ],
+        ),
         // Ticket 0509: a new world's guide says what to do first; starting
         // work meets it, and a click on the note goes where the next goal
         // is done.
@@ -476,6 +502,45 @@
             name: "the guide goes on to the next goal",
             steps: [act("Confirm"), debug("click_card_0"), wait(3.0)],
             expect: [Is("/scene/data/guide/id", "wood"), Is("/scene/data/guide/done", "false")],
+        ),
+        // Ticket 0416: felling brings its pet (`cheat_pet_soon` leaves two
+        // seconds of work to it), a card tells of it, and its button shows it
+        // on the Collection page.
+        (
+            name: "a pet that comes has a card",
+            steps: [act("Confirm"), debug("cheat_pet_soon"), debug("click_card_0"), wait(3.5)],
+            expect: [
+                Is("/scene/data/modal/body/Pet/id", "woodcutting"),
+                Is("/scene/data/header/active/action", "fell_birch"),
+                Is("/scene/data/header/pet/id", "woodcutting"),
+                Is("/scene/data/header/pet/awake", "true"),
+            ],
+        ),
+        (
+            name: "and its button shows it in the collection",
+            steps: [act("Confirm"), debug("cheat_pet_soon"), debug("click_card_0"), wait(3.5), debug("click_modal_0"), wait(0.2)],
+            expect: [
+                Is("/scene/data/modal", "null"),
+                Is("/scene/data/header/page", "collection"),
+                Is("/scene/data/page/Collection/body/Pets/detail/id", "woodcutting"),
+                Is("/scene/data/page/Collection/body/Pets/detail/found", "true"),
+            ],
+        ),
+        (
+            name: "a pet put away is seen no more",
+            steps: [act("Confirm"), debug("cheat_pet"), debug("click_sidebar_collection__button_0"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Collection/body/Pets/tiles/0/shown", "false"),
+                Is("/scene/data/page/Collection/body/Pets/detail/found", "true"),
+            ],
+        ),
+        (
+            name: "a pet that came while away leads the report",
+            steps: [act("Confirm"), debug("cheat_pet_soon"), debug("click_card_0"), debug("cheat_away_1h"), wait(0.8)],
+            expect: [
+                Is("/scene/data/modal/body/Away/sections/0/id", "pets"),
+                Is("/scene/data/modal/body/Away/sections/0/rows/0/id", "woodcutting"),
+            ],
         ),
     ],
     // The bar the game ships at: `cargo shuyi verify --complete` plays the

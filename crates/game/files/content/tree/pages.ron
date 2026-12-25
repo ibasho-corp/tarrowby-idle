@@ -1,7 +1,7 @@
 // The sidebar's skill pages: each page's layout, the skills it hosts
 // and its tabs (a tab shows the actions of its skills, or of its kinds).
 // The character page hosts no skill: it shows them all. A page shows once
-// one of its skills has work, so Roadbuilding, Ghost Hunting and Storytelling
+// one of its skills has work, so Ghost Hunting and Storytelling
 // (ticket 0222) wait for theirs, and get their tabs with it.
 // The ids, tree and pages follow the roster (docs/design/roster.md).
 
@@ -49,8 +49,12 @@
          (id: "track", skills: ["tracking"]),
          (id: "survey", skills: ["mapmaking"]),
      ]),
-    (id: "roadbuilding", group: "gathering", layout: Cards, icon: "skill.roadbuilding", sort: 75,
-     hosts: ["roadbuilding"]),
+    (id: "roadbuilding", group: "gathering", layout: Workbench, icon: "skill.roadbuilding", sort: 75,
+     hosts: ["roadbuilding"],
+     tabs: [
+         (id: "roads", kinds: [Build], layout: Roads),
+         (id: "yard", kinds: [Make]),
+     ]),
     (id: "firemaking", group: "refining", layout: Workbench, icon: "page.firemaking", sort: 80,
      hosts: ["firemaking"],
      tabs: [

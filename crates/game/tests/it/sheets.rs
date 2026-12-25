@@ -811,11 +811,11 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     let begun = game::pages::begun(&the_shell(&h).session().sim);
     assert_eq!(rows.len(), begun.len());
     assert!(rows.len() < all && !view.next.is_empty());
-    // The three skills of our own first, in the order they are built, each
-    // with its sentence; the list scrolls on into them.
-    let told: Vec<&str> = view.next.iter().take(3).map(|s| s.id.as_str()).collect();
-    assert_eq!(told, ["roadbuilding", "ghost_hunting", "storytelling"]);
-    let (told, rest) = view.next.split_at(3);
+    // The skills of our own still to come first, in the order they are built,
+    // each with its sentence; the list scrolls on into them.
+    let told: Vec<&str> = view.next.iter().take(2).map(|s| s.id.as_str()).collect();
+    assert_eq!(told, ["ghost_hunting", "storytelling"]);
+    let (told, rest) = view.next.split_at(2);
     assert!(told.iter().all(|s| s.about.is_some()), "{told:?}");
     assert!(rest.iter().all(|s| s.about.is_none()), "{rest:?}");
     let lines = rows.len().div_ceil(2) + 1 + told.len() + rest.len().div_ceil(2);

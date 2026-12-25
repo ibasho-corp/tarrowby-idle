@@ -128,6 +128,9 @@ pub struct ShopView {
     pub coins: String,
     /// The open picker.
     pub pick: Option<QuantityPick>,
+    /// What the road to the trader gives, once a stretch is laid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub road: Option<super::roads::RoadTag>,
 }
 
 /// The shops that sell the player something yet, in the order of their tabs.
@@ -420,6 +423,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
         offers,
         coins: fmt.coins(sim.world.coins.0),
         pick,
+        road: super::roads::tag(sim, &[], text),
     }
 }
 
@@ -478,6 +482,9 @@ pub fn pointer(view: &ShopView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         && let Some(offer) = view.offers.get(usize::from(row))
     {
         ui.shop.pick = Some((offer.place, 1));
+    }
+    if let Some(road) = super::roads::tag_input(view.road.as_ref(), p) {
+        return vec![road];
     }
     match hit(p.clicked, widget::TAB) {
         Some(tab) => vec![Intent::Tab(u8::try_from(tab).unwrap_or(0))],

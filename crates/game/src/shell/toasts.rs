@@ -28,10 +28,11 @@ use rules::ids::{ActionId, SkillId};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
 use rules::rarity::How;
+use rules::roads::RoadEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
-use rules::{ProjectId, Refusal, Sim};
+use rules::{ProjectId, Refusal, RoadId, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
@@ -41,11 +42,13 @@ use crate::pages::picks::band_name;
 use crate::pages::plots;
 use crate::pages::ranch;
 use crate::pages::refusal_text;
+use crate::pages::roads;
 use crate::pages::upgrade::stuff;
 use crate::pages::{
     action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
 };
+use crate::skin::pets::PAW;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::overlay::{FloaterView, LogRow, LogView, ToastKind, ToastView};
@@ -175,6 +178,17 @@ pub enum Part {
     Waits(String),
     /// A fire went out: the station's name, and what it burnt.
     Out(String, String),
+    /// A stretch of road was finished: its road's name, and the news in words.
+    Road(String, String),
+    /// A pet came: a line of the log alone, as its card tells of it.
+    Pet {
+        /// Its name.
+        name: String,
+        /// The time worked until then, in words.
+        hours: String,
+        /// Its skill's name.
+        skill: String,
+    },
 }
 
 impl Part {
@@ -194,6 +208,7 @@ impl Part {
             Part::Map(_) | Part::Step(..) => "page.wayfaring",
             Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
             Part::Ripe(_) => "page.farming",
+            Part::Pet { .. } => PAW,
             Part::Away(..) => "meter.rested",
             Part::Stopped(_)
             | Part::MealOver(_)
@@ -203,6 +218,7 @@ impl Part {
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
             Part::Bought { .. } => "page.shop",
+            Part::Road(..) => "skill.roadbuilding",
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => "page.homestead",
             Part::Got { .. }
             | Part::Level { .. }
@@ -226,11 +242,14 @@ impl Part {
             Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Ripe(_) => {
                 ToastKind::Got
             }
-            Part::Level { .. } | Part::Learned(_) | Part::Hunt(_) | Part::Opened(_) => {
-                ToastKind::Level
-            }
+            Part::Level { .. }
+            | Part::Learned(_)
+            | Part::Hunt(_)
+            | Part::Opened(_)
+            | Part::Road(..) => ToastKind::Level,
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
+            | Part::Pet { .. }
             | Part::Vein(..)
             | Part::Casket(..)
             | Part::Map(_)
@@ -311,6 +330,7 @@ impl Part {
             | (Part::Ripe(_), Part::Ripe(_)) => true,
             (Part::Failed(a, _), Part::Failed(b, _))
             | (Part::Told(a, _), Part::Told(b, _))
+            | (Part::Road(a, _), Part::Road(b, _))
             | (Part::Restored(a, _), Part::Restored(b, _))
             | (Part::Waits(a), Part::Waits(b)) => a == b,
             // One that goes on from where the other ended.
@@ -374,6 +394,7 @@ impl Part {
                         .collect::<Vec<_>>(),
                 );
             }
+            (road @ Part::Road { .. }, Part::Road { .. }) => road.clone_from(other),
             _ => {}
         }
         true
@@ -457,7 +478,9 @@ impl Tally {
             | Part::Out(..)
             | Part::Failed(..)
             | Part::Told(..)
-            | Part::Away(..) => return,
+            | Part::Road(..)
+            | Part::Away(..)
+            | Part::Pet { .. } => return,
         };
         *to = to.saturating_add(1);
     }
@@ -564,6 +587,15 @@ impl Toasts {
         while self.waiting.len() > MAX_WAITING {
             self.waiting.pop_front();
         }
+    }
+
+    /// The ticks since a level was gained, while its toast shows.
+    pub fn cheer(&self) -> Option<u32> {
+        let levels = self
+            .shown
+            .iter()
+            .filter(|t| matches!(t.part, Part::Level { .. }));
+        levels.map(|t| t.age).min()
     }
 
     /// Lets in those waiting while there is room.
@@ -1028,6 +1060,7 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
                 level: *level,
                 new: opened_by(sim, *skill, *level, text),
             }),
+            Event::Road(RoadEvent::Stretch { road, .. }) => Some(stretch_done(sim, *road, text)),
             Event::Completed {
                 action,
                 success: false,
@@ -1077,6 +1110,30 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     parts
 }
 
+/// The news of the last stretch of `road` that is finished.
+fn stretch_done(sim: &Sim, road: RoadId, text: &Text<'_>) -> Part {
+    let stretches = rules::roads::stretches(&sim.world, road);
+    let def = sim.content.roads.get(road);
+    // The one before the next is of the grade that was being laid.
+    let (grade, before) = def.at(stretches.saturating_sub(1)).unwrap_or_default();
+    let name = roads::road_name(sim, road, text);
+    let (n, of) = (before + 1, def.grades[grade].stretches);
+    let (layer, gives) = (
+        roads::grade_name(grade, text),
+        roads::gives(sim, road, stretches, text),
+    );
+    // check-text: not player text, the names of the text's parts
+    let words = [
+        ("n", &n as _),
+        ("of", &of as _),
+        ("road", &name as _),
+        ("grade", &layer as _),
+        ("gives", &gives as _),
+    ];
+    let words = text.ctx().text_with("toast.road", &words);
+    Part::Road(name, words)
+}
+
 /// The steps `report` was away: counted and past the cap.
 pub const fn away_steps(report: &AwayReport) -> u64 {
     report.credited.0.saturating_add(report.beyond_cap.0)
@@ -1114,6 +1171,10 @@ fn away_parts(
             };
             parts.push((part, def.icon.clone()));
         }
+    }
+    for &road in report.roads.keys() {
+        let icon = sim.content.roads.get(road).icon.clone();
+        parts.push((stretch_done(sim, road, text), icon));
     }
     let mut own = |part: Part| {
         let icon = part.icon().to_owned();
@@ -1288,9 +1349,10 @@ pub fn first_find(sim: &Sim, new: usize) -> bool {
 
 /// The icon of why the work stopped, for a reason that is about no item.
 // check-text: not player text, icon ids
-pub const fn stop_icon(why: &StopReason) -> &'static str {
+pub fn stop_icon(why: &StopReason) -> &'static str {
     match why {
         StopReason::BankFull => "page.bank",
+        StopReason::Rule(key) if key == rules::roads::STOPPED_DONE => "skill.roadbuilding",
         StopReason::Died | StopReason::Rule(_) => "group.combat",
         StopReason::NoTool(_) => "page.tools",
         _ => "page.log",
@@ -1571,6 +1633,10 @@ fn luck_words(part: &Part, text: &Text<'_>) -> String {
         Part::LuckLost(true) => text.get("log.luck_lost_fight"),
         Part::LuckLost(false) => text.get("log.luck_lost"),
         Part::Lucky => text.get("log.lucky"),
+        Part::Pet { name, hours, skill } => ctx.text_with(
+            "log.pet",
+            &[("name", name), ("hours", hours), ("skill", skill)],
+        ),
         _ => String::new(),
     }
 }

@@ -8,14 +8,14 @@
 //! line, so the lines merge in ticket order.
 
 use rules::content::kinds::page::PageLayout;
-use rules::{ActionId, Command, Holding, InstanceId};
+use rules::{ActionId, Command, Holding, InstanceId, SkillId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
 use crate::pages::{
-    Place, bag, bank, cards, character, combat, gear, grove, homestead, hunt, kitchen, loads,
-    plots, ranch, settings, sheet, shop, treasure, upgrade, workbench,
+    Place, bag, bank, cards, character, collection, combat, gear, grove, homestead, hunt, kitchen,
+    loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -40,6 +40,8 @@ pub enum PageRef {
     Shop,
     /// The homestead: every station, its fire and its loads.
     Homestead,
+    /// What is gathered for good: the pets.
+    Collection,
     /// The log.
     Log,
     /// The settings.
@@ -48,11 +50,12 @@ pub enum PageRef {
 
 impl PageRef {
     /// The fixed pages, in the sidebar's order.
-    pub const FIXED: [PageRef; 6] = [
+    pub const FIXED: [PageRef; 7] = [
         PageRef::Bank,
         PageRef::Pantry,
         PageRef::Shop,
         PageRef::Homestead,
+        PageRef::Collection,
         PageRef::Log,
         PageRef::Settings,
     ];
@@ -66,6 +69,7 @@ impl PageRef {
             PageRef::Pantry => "pantry",
             PageRef::Shop => "shop",
             PageRef::Homestead => "homestead",
+            PageRef::Collection => "collection",
             PageRef::Log => "log",
             PageRef::Settings => "settings",
         }
@@ -103,6 +107,8 @@ pub enum ModalOpen {
     Confirm(Box<ConfirmOpen>),
     /// How many.
     Quantity(QuantityOpen),
+    /// The pet of this skill has come.
+    Pet(SkillId),
     /// Something to read, in words.
     Notice(String),
     /// Something found, better than Rare.
@@ -124,6 +130,8 @@ pub enum Intent {
     Go(Place),
     /// Show a thing on the Upgrade tab of its trade.
     Upgrade(InstanceId),
+    /// Show the pet of this skill on the Collection page.
+    Pet(SkillId),
     /// Show a thing in the bank or the pantry, picked.
     See(Holding),
     /// Show an action's recipe with one of a rare thing chosen for it.
@@ -168,6 +176,8 @@ pub enum Intent {
     Mute(usize),
     /// Open the credits ([`crate::credits`]).
     Credits,
+    /// Show a road on the map, by its place among them ([`roads::go`]).
+    Road(u16),
 }
 
 /// The body page `page` shows, by the layout of its tab (a fixed page by its
@@ -182,6 +192,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
         }
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
         PageRef::Homestead => PageView::Homestead(homestead::build(sim, ui, text, &fmt)),
+        PageRef::Collection => PageView::Collection(collection::build(sim, ui, text, &fmt)),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
         PageRef::Settings => {
             PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
@@ -191,7 +202,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 return PageView::Cards(cards::build(sim, ui, text));
             };
             match crate::pages::layout(sim, ui).unwrap_or_default() {
-                PageLayout::Cards | PageLayout::Rock | PageLayout::Roads => {
+                PageLayout::Cards | PageLayout::Rock => {
                     PageView::Cards(cards::build(sim, ui, text))
                 }
                 PageLayout::Workbench => match upgrade::shown(sim, ui) {
@@ -210,6 +221,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                 PageLayout::Shrine => PageView::Shrine(ShrineView::default()),
                 PageLayout::Meditation => PageView::Meditation(MeditationView::default()),
                 PageLayout::Kitchen => kitchen::page(sim, ui, text),
+                PageLayout::Roads => PageView::Roads(Box::new(roads::build(sim, ui, text))),
                 PageLayout::Treasure => {
                     PageView::Treasure(Box::new(treasure::build(sim, ui, text)))
                 }
@@ -257,6 +269,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Loads(view) => loads::input(view, ui, pointer),
         PageView::Bag(view) => bag::input(view, pointer),
         PageView::Kitchen(view) => kitchen::input(view, ui, pointer),
+        PageView::Roads(view) => roads::input(view, ui, pointer),
         PageView::Bank(view) => bank::pointer(view, ui, pointer),
         PageView::Pens(view) => ranch::input(view, ui, pointer),
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
@@ -267,8 +280,9 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Plots(view) => plots::input(view, ui, pointer),
         PageView::Character(view) => character::input(view, pointer),
-        PageView::Gear(view) => gear::input(view, ui, pointer),
         PageView::Log(view) => super::toasts::log_input(view, ui, pointer),
+        PageView::Collection(view) => collection::input(view, pointer),
+        PageView::Gear(view) => gear::input(view, ui, pointer),
         PageView::Settings(view) => settings::input(view, pointer),
         _ => Vec::new(),
     }

@@ -21,7 +21,7 @@ use rules::{Content, Sim};
 
 use super::intent::PageRef;
 use super::state::UiState;
-use crate::pages::{self, Place, homestead, kitchen, tabs};
+use crate::pages::{self, Place, collection, homestead, kitchen, tabs};
 use crate::text::Text;
 use crate::view::overlay::AwayRow;
 use crate::view::sidebar::{self, RowKind};
@@ -31,6 +31,8 @@ use crate::view::{IconRef, ShellView};
 pub const JOBS: u32 = 6;
 /// The names a toast gives before it counts the rest.
 const NAMED: usize = 3;
+/// The most letters they take together.
+const ROOM: usize = 26;
 /// The ticks between two looks at what is open, unless a level says so.
 const EVERY: u32 = 30;
 
@@ -99,6 +101,16 @@ fn pages_open(sim: &Sim) -> impl Iterator<Item = (PageId, &PageDef)> {
     all.filter(move |(_, p)| !sheet(p) && sidebar::visible(sim, p))
 }
 
+/// The fixed pages that are not in the menu from the start and show now.
+fn fixed_open(sim: &Sim) -> impl Iterator<Item = PageRef> {
+    let open = [
+        (PageRef::Homestead, homestead::open(sim)),
+        (PageRef::Collection, collection::begun(sim)),
+    ];
+    open.into_iter()
+        .filter_map(|(page, open)| open.then_some(page))
+}
+
 /// The jobs done of the skills `of` takes.
 fn jobs(sim: &Sim, of: impl Fn(SkillId) -> bool) -> u32 {
     let content = &sim.content;
@@ -132,9 +144,8 @@ impl News {
             let told = told.map(|(skill, ..)| skill_key(&sim.content, skill));
             news.known.extend(told);
         }
-        if homestead::open(sim) {
-            news.known.insert(page_key(PageRef::Homestead.id()));
-        }
+        let fixed = fixed_open(sim).map(|page| page_key(page.id()));
+        news.known.extend(fixed);
         news
     }
 
@@ -190,21 +201,23 @@ impl News {
                 all.push(skill_opening(sim, page, (skill, tab, action), text));
             }
         }
-        // check-text: not a data name, the fixed page's id
-        let home = PageRef::Homestead;
-        if homestead::open(sim) && self.known.insert(page_key(home.id())) {
-            self.fresh.insert(page_key(home.id()));
-            all.push(Opening {
-                skill: false,
-                name: text.get("page.homestead"),
-                at: text.get("open.homestead_at"),
-                about: text.get("open.homestead"),
-                icon: "page.homestead".to_owned(),
-                place: Place {
-                    page: home.id().to_owned(),
-                    ..Place::default()
-                },
-            });
+        for page in fixed_open(sim) {
+            let id = page.id();
+            let key = page_key(id);
+            if self.known.insert(key.clone()) {
+                all.push(Opening {
+                    skill: false,
+                    name: text.get(&key),
+                    at: text.get(&format!("open.{id}_at")),
+                    about: text.get(&format!("open.{id}")),
+                    icon: key.clone(),
+                    place: Place {
+                        page: id.to_owned(),
+                        ..Place::default()
+                    },
+                });
+                self.fresh.insert(key);
+            }
         }
         all
     }
@@ -368,8 +381,14 @@ pub fn words(all: &[Opening], text: &Text<'_>) -> [String; 2] {
         return [ctx.text_with(key, &[("name", &one.name)]), one.at.clone()];
     }
     let names: Vec<&str> = all.iter().map(|o| o.name.as_str()).collect();
-    let more = all.len().saturating_sub(NAMED);
-    let names = names[..all.len() - more].join(&text.get("combat.drop_sep"));
+    let sep = text.get("combat.drop_sep");
+    // As many as the toast has room for.
+    let mut some = all.len().min(NAMED);
+    while some > 1 && names[..some].join(&sep).chars().count() > ROOM {
+        some -= 1;
+    }
+    let more = all.len() - some;
+    let names = names[..some].join(&sep);
     let words = [("names", &names as _), ("n", &more as _)];
     // check-text: not player text, text keys
     let key = if more > 0 {

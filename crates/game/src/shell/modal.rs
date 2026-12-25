@@ -26,6 +26,7 @@ use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::roads;
 use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
 use crate::skin::widget;
 use crate::text::Text;
@@ -39,15 +40,18 @@ use crate::view::{ButtonView, IconRef};
 use super::finds;
 use super::intent::{Intent, ModalOpen, PageRef};
 use super::layout::Region;
+use super::pets;
 use super::state::UiState;
 use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 11] = [
+    "pets",
     "came",
     "found",
     "homestead",
+    "roads",
     "upgraded",
     "got",
     "used",
@@ -346,6 +350,13 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 body: ModalBody::Find(find),
             }
         }
+        ModalOpen::Pet(skill) => ModalView {
+            title: text.get("pets.card_title"),
+            close,
+            buttons: vec![lit(button(text, "pets.see")), button(text, "modal.cancel")],
+            scroll: ScrollView::default(),
+            body: ModalBody::Pet(pets::card(sim, *skill, text)),
+        },
         ModalOpen::Uses(holding) => ModalView {
             title: uses_title(sim, *holding, text),
             close,
@@ -633,10 +644,16 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let kind = sim.content.actions.get(action).kind;
         kind == ActionKind::Improve
     });
+    let laying = report.activity_at_start;
+    let laying = laying.is_some_and(|a| content.road_of(a).is_some());
     // Upgrading is told by what got better.
     if report.completions > 0 && !on_things {
         summary.push(ctx.text_with(
-            "away.attempts",
+            if laying {
+                "away.road_loads"
+            } else {
+                "away.attempts"
+            },
             &[
                 ("attempts", &count(report.completions)),
                 // Stacked things and single ones alike.
@@ -723,6 +740,25 @@ fn shows((before, after): (Pts, Pts)) -> bool {
     after.0.saturating_sub(before.0) >= Pts::SCALE / 100
 }
 
+/// The roads laid further, each with what it gives now.
+fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
+    let roads = report.roads.iter().map(|(&road, &n)| {
+        let def = sim.content.roads.get(road);
+        let done = rules::roads::stretches(&sim.world, road);
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: roads::road_name(sim, road, text),
+            value: roads::gives(sim, road, done, text),
+            note: text.ctx().text_with("away.stretches", &[("n", &n)]),
+            rarity: 0,
+            raw: (n.into(), done.into()),
+            spent: false,
+        }
+    });
+    roads.collect()
+}
+
 /// The report's lists, each only when it has a row.
 fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwaySection> {
     let content = &sim.content;
@@ -800,10 +836,12 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     // Rare finds first, then veins and caskets.
     let mut found = rare_rows(report, sim, text, fmt);
     found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 9] = [
+    let lists: [Vec<AwayRow>; 11] = [
+        pets::away_rows(report, sim, text),
         came_rows(report, sim, text),
         found,
         homestead_rows(report, sim, text, fmt),
+        road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
         got.collect(),
         used.collect(),
@@ -1096,6 +1134,9 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
         }
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
+        }
+        (ModalBody::Pet(_), Some(ModalOpen::Pet(skill))) if i == 0 => {
+            vec![Intent::Close, Intent::Pet(*skill)]
         }
         (ModalBody::StorageFull(_), _) if i == 1 => {
             vec![Intent::Close, Intent::Open(PageRef::Shop)]
