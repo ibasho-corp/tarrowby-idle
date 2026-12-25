@@ -253,6 +253,48 @@ pub fn in_step(a: &Plot, b: &Plot, now: Steps) -> bool {
     a.turn == b.turn || after(a) == after(b)
 }
 
+/// The step the field `plot` is sown with next to go on with `other`, whose
+/// rotation it shares ([`shares`]): both are to be sown with the same step in the
+/// round after what grows in either of them. So an empty one is sown now with what
+/// still grows there, the step before the one that comes next there; one where
+/// something still grows leaves the step an empty one is sown with now to it; any
+/// other goes on with what comes next.
+pub(super) fn joins(plot: &Plot, other: &Plot, now: Steps) -> u8 {
+    let len = u8::try_from(other.steps().len().max(1)).unwrap_or(1);
+    let turn = other.turn % len;
+    let grows = |p: &Plot| p.grows.is_some_and(|g| g.ripe > now);
+    if plot.grows.is_none() && grows(other) {
+        (turn + len - 1) % len
+    } else if other.grows.is_none() && grows(plot) {
+        (turn + 1) % len
+    } else {
+        turn
+    }
+}
+
+/// What the new field `plot` is sown with: what every one of `fields` has, if
+/// the player gave them all one rotation or one crop, at the step they are at.
+/// Says whether they did.
+pub(super) fn join_all(content: &Content, plot: &mut Plot, fields: &[Plot], now: Steps) -> bool {
+    let Some(first) = fields.iter().find(|p| !p.garden) else {
+        return false;
+    };
+    let mut others = fields.iter().filter(|p| !p.garden);
+    let alike = |p: &Plot| {
+        let one = !p.auto && !p.rotates() && p.plan.is_some() && p.plan == first.plan;
+        shares(p, first) || one && !first.rotates()
+    };
+    if first.auto || !others.all(alike) {
+        return false;
+    }
+    plot.auto = false;
+    plot.set_steps(content, &first.steps());
+    if first.rotates() {
+        plot.stand_at(joins(plot, first, now));
+    }
+    true
+}
+
 /// Puts fields that share a rotation and were saved by a version that let them
 /// drift apart at the step of the first of them. It noted no step on what grows.
 pub(super) fn rejoin(plots: &mut [Plot]) {
@@ -407,6 +449,7 @@ pub(super) fn set(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     let content = std::sync::Arc::clone(&sim.content);
+    let now = sim.world.now;
     let plots = open(&content, &mut sim.world);
     let row = plots.get_mut(usize::from(plot)).ok_or(Refusal::Unknown)?;
     let wrong = |&c: &CropId| content.crops.get(c).garden != row.garden;
@@ -423,7 +466,7 @@ pub(super) fn set(
     let own = *row;
     let with = plots.iter().enumerate();
     let mut with = with.filter(|(at, p)| *at != usize::from(plot) && shares(p, &own));
-    let turn = with.next().map(|(_, p)| p.turn);
+    let turn = with.next().map(|(_, p)| joins(&own, p, now));
     let row = &mut plots[usize::from(plot)];
     if let Some(turn) = turn.filter(|&turn| turn != row.turn) {
         row.stand_at(turn);

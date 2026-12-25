@@ -31,6 +31,7 @@ use crate::session;
 use crate::session::saves::{self, LoadError, Loaded, SaveHead};
 use crate::session::system::Mail;
 use crate::shell::Shell;
+use crate::shell::asks;
 use crate::shell::guide::Kept;
 use crate::shell::pause::Left;
 use crate::shell::prefs::Prefs;
@@ -255,6 +256,10 @@ impl Title {
                 }
                 Mail::Import { played, text } => {
                     let steps = saves::head(&ctx.storage).map(|h| h.played_steps);
+                    if !asks::import_asks(steps) {
+                        self.import(ctx, &text);
+                        continue;
+                    }
                     let now = steps.unwrap_or(0) / session::STEPS_PER_SECOND;
                     let answers = [(true, "import.yes"), (false, "import.no")];
                     // One that can't be read has no time to name.

@@ -10,7 +10,7 @@ use rules::content::{Content, ContentFile};
 use rules::farm::rotation::{self, Order};
 use rules::farm::{self, FarmCmd, FarmEvent, Plot, Season};
 use rules::state::Until;
-use rules::units::Ql;
+use rules::units::{Coins, Ql};
 use rules::{Command, CropId, Event, ItemId, Pts, Refusal, Sim, Steps, VecSink, save, work};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
@@ -688,6 +688,126 @@ fn a_field_given_the_rotation_of_another_goes_on_with_it() {
         assert!(alike(&together(&sim, 3)), "{lap}: {:?}", together(&sim, 3));
         pass(&mut sim, 3 * HOUR);
     }
+}
+
+/// A field made once all have one order has it too, at their step: whether they
+/// grow, are ripe or are empty when it is made.
+#[test]
+fn a_new_field_joins_what_every_field_was_given() {
+    let row = ["oats", "bean", "flax"];
+    for (rounds, waits) in [(0, 0), (1, HOUR / 4), (1, 3 * HOUR), (2, HOUR / 4)] {
+        let mut sim = farmer(26);
+        for id in row {
+            give(&mut sim, id, 80, 30);
+        }
+        sim.world.coins = Coins(1_000_000_000);
+        give(&mut sim, "plank_birch", 6, 30);
+        give(&mut sim, "shard", 2, 30);
+        rotate(&mut sim, 0, &row);
+        run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+        for lap in 0..rounds {
+            if lap > 0 {
+                pass(&mut sim, 3 * HOUR);
+            }
+            round(&mut sim);
+        }
+        pass(&mut sim, waits);
+        run(&mut sim, &Command::Farm(FarmCmd::Clear { garden: false }));
+        let (own, new) = (plot(&sim, 0), new_field(&sim));
+        assert!(rotation::shares(&own, &new), "{new:?}");
+        for lap in 0..5 {
+            round(&mut sim);
+            let (own, new) = (plot(&sim, 0), new_field(&sim));
+            let grows = |p: &Plot| p.grows.map(|g| (g.crop, g.step));
+            assert_eq!(grows(&own), grows(&new), "{rounds}, {waits}, lap {lap}");
+            assert!(rotation::in_step(&own, &new, sim.world.now));
+            pass(&mut sim, 3 * HOUR);
+        }
+    }
+    // One crop for all, too.
+    let mut sim = farmer(27);
+    sim.world.coins = Coins(1_000_000_000);
+    give(&mut sim, "plank_birch", 6, 30);
+    give(&mut sim, "shard", 2, 30);
+    let clear = Command::Farm(FarmCmd::Clear { garden: false });
+    let mut apart = sim.clone();
+    let oats = crop(&sim, "oats");
+    run(&mut sim, &Command::Farm(FarmCmd::PlanAll { crop: oats }));
+    run(&mut sim, &clear);
+    let new = new_field(&sim);
+    assert_eq!(
+        (new.auto, new.plan, new.rotates()),
+        (false, Some(oats), false)
+    );
+    // Not given to all: it is planned for the player, as every new field is.
+    rotate(&mut apart, 0, &row);
+    run(&mut apart, &clear);
+    assert!(new_field(&apart).auto);
+}
+
+/// Whatever stands in each field as a rotation is given, by one click or field
+/// by field, or as a field is made: once what grows is in, all are sown alike.
+#[test]
+fn fields_that_share_a_rotation_are_sown_alike_whatever_stood_in_them() {
+    let row = ["oats", "bean", "flax"];
+    // What each of three fields holds: nothing, or a crop still growing, which
+    // may be one the rotation has not.
+    let kinds = [None, Some("oats"), Some("flax"), Some("rye")];
+    for case in 0..64 {
+        let holds = [kinds[case % 4], kinds[case / 4 % 4], kinds[case / 16]];
+        for way in ["all", "each", "made"] {
+            let mut sim = farmer(28);
+            for id in row {
+                give(&mut sim, id, 200, 30);
+            }
+            sim.world.coins = Coins(1_000_000_000);
+            give(&mut sim, "plank_birch", 6, 30);
+            give(&mut sim, "shard", 2, 30);
+            pass(&mut sim, HOUR);
+            let now = sim.world.now;
+            for (at, held) in holds.iter().enumerate() {
+                let id = held.map(|id| crop(&sim, id));
+                sim.world.farm.plots[at].grows = id.map(|crop| farm::Growing {
+                    crop,
+                    sown: now,
+                    ripe: Steps(now.0 + u64::from(HOUR)),
+                    off: false,
+                    cared: 0,
+                    ql: Ql(300_000),
+                    picked: 0,
+                    told: false,
+                    step: None,
+                });
+            }
+            rotate(&mut sim, 0, &row);
+            if way == "each" {
+                rotate(&mut sim, 1, &row);
+                rotate(&mut sim, 2, &row);
+            } else {
+                run(&mut sim, &Command::Farm(FarmCmd::RotateAll { plot: 0 }));
+            }
+            if way == "made" {
+                run(&mut sim, &Command::Farm(FarmCmd::Clear { garden: false }));
+            }
+            if holds.contains(&None) || way == "made" {
+                round(&mut sim);
+            }
+            for lap in 0..4 {
+                pass(&mut sim, 3 * HOUR);
+                round(&mut sim);
+                let fields = sim.world.farm.plots.iter().filter(|p| !p.garden);
+                let fields = fields.map(|p| (p.turn, p.grows.map(|g| g.crop)));
+                let fields: Vec<_> = fields.collect();
+                assert!(alike(&fields), "{holds:?} {way}, lap {lap}: {fields:?}");
+            }
+        }
+    }
+}
+
+/// The field made last.
+fn new_field(sim: &Sim) -> Plot {
+    let mut fields = sim.world.farm.plots.iter().filter(|p| !p.garden);
+    known(fields.next_back().copied(), "field")
 }
 
 /// Fields that drifted apart in an older version, which noted no step on what

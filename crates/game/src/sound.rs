@@ -428,7 +428,11 @@ impl Sounds {
         let paged = |i: &Intent| {
             matches!(
                 i,
-                Intent::Open(_) | Intent::Tab(_) | Intent::Fold(_) | Intent::Pet(_)
+                Intent::Open(_)
+                    | Intent::Tab(_)
+                    | Intent::Fold(_)
+                    | Intent::Pet(_)
+                    | Intent::Coats(_)
             )
         };
         if intents.iter().any(loudness) {

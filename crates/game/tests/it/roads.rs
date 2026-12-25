@@ -81,7 +81,7 @@ fn a_click_on_a_place_picks_it_and_starts_nothing() {
     let second = view(&mut h);
     assert!(second.spots[1].picked && !second.spots[0].picked);
     assert_eq!(second.detail.id, "market");
-    assert!(second.detail.gives.contains("You sell for 2% more"));
+    assert!(second.detail.gives.contains("Goods sell for 2% more"));
     assert_eq!(second.detail.progress, None);
     assert!(sim(&mut h).world.activity.is_idle());
 }

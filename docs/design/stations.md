@@ -150,4 +150,6 @@ needs its picture in the yard. The test
 names each that has none. `one_more_of_a_kind_changes_the_yard` builds every pen and
 every chest in turn: the second of a kind has to show as well as the first. A thing left out on purpose goes on that test's list
 with the reason. `everything_in_a_full_yard_can_be_pointed_at` fails when one
-thing stands wholly behind others.
+thing stands wholly behind others, and `half_of_each_thing_is_in_sight_in_a_full_yard`
+(ticket 0648) when less than half of one is in sight, whichever grade it and the others
+are. The hearth stands beside the house for that, not before it.

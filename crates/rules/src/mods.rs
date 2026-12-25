@@ -21,6 +21,7 @@
 //! | `Growth` | [`faster_growth`]: a crop as it is sown, the ranch's young |
 //! | `Prices` | `bank_cmd::sale_of`, by [`prices`] |
 //! | `Healing` | `body::heal_every` |
+//! | `Gives`, `Strikes` | `ranch::coats`, for a store's units and a beast's blows |
 //! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
 //! A target no table row names waits for its system.
@@ -30,7 +31,7 @@ use serde::Deserialize;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::creature::DmgKind;
-use crate::ids::{GroupId, SkillId};
+use crate::ids::{GroupId, SkillId, SpeciesId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
@@ -128,6 +129,13 @@ pub enum Target<S = Sel> {
     Healing,
     /// Dread taken from a ghost.
     Calm,
+    /// How much every animal of one kind gives. Written by a kind's `set`
+    /// alone (`content::kinds::animal`).
+    #[serde(skip)]
+    Gives(SpeciesId),
+    /// How hard every beast of one kind strikes, written the same way.
+    #[serde(skip)]
+    Strikes(SpeciesId),
 }
 
 /// How a modifier changes its target.
@@ -220,6 +228,8 @@ impl<S> Target<S> {
             Target::Shield => Target::Shield,
             Target::Healing => Target::Healing,
             Target::Calm => Target::Calm,
+            Target::Gives(species) => Target::Gives(species),
+            Target::Strikes(species) => Target::Strikes(species),
         })
     }
 }
@@ -265,6 +275,7 @@ pub fn lasting<'a>(
         .chain(home::mods(content, world))
         .chain(gear::worn_mods(content, world))
         .chain(ranch::beside::mods(content, world))
+        .chain(ranch::coats::mods(content, world))
         .chain(roads::mods(content, world))
         .chain(pets::mods(content, world))
         .chain(hunt::mods(content, world))
@@ -453,7 +464,7 @@ fn one_and(content: &Content, world: &World, matches: impl Fn(&Target) -> bool) 
 }
 
 /// One and the shares of `mods` for the targets `matches` accepts.
-fn one_and_by<'a>(
+pub(crate) fn one_and_by<'a>(
     mods: impl Iterator<Item = (&'a Modifier, i64)>,
     matches: impl Fn(&Target) -> bool,
 ) -> Mult {

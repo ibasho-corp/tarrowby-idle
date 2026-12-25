@@ -303,7 +303,8 @@ ranch-pen-full|cheat_ranch_full,click_sidebar_ranch__ranch_100|0.2
 ranch-one-sex|cheat_ranch_new,click_sidebar_ranch__ranch_3__ranch_10|0.2
 guide-pair|cheat_ranch_new,click_sidebar_ranch__ranch_3__ranch_10__ranch_11|0.2
 ranch-move|cheat_ranch,click_sidebar_ranch__ranch_202__ranch_11|0.2
-ranch-sell|cheat_ranch,click_sidebar_ranch__ranch_204__ranch_12|0.2
+ranch-sell|cheat_ranch,click_sidebar_ranch__ranch_204__ranch_13|0.2
+ranch-sell-coat|cheat_ranch,click_sidebar_ranch__ranch_209__ranch_13|0.2
 ranch-beast|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_211|0.2
 ranch-den|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_106|0.2
 ranch-empty-pen|cheat_ranch,click_sidebar_ranch__ranch_104|0.2
@@ -444,6 +445,9 @@ collection-all|cheat_pets_all,click_sidebar_collection|0.4
 collection-put-away|cheat_pets_some,click_sidebar_collection__button_0|0.4
 collection-over|cheat_pets_some,click_sidebar_collection,look_over_pet_4|0.4
 collection-finds|cheat_pets_some,cheat_finds,click_sidebar_collection__tab_1__pet_2|0.4
+collection-coats|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10|0.4
+collection-coats-end|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
+collection-coats-late|cheat_ranch_full,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
 collection-running|cheat_pet,click_card_0__sidebar_collection|1
 pet-card|cheat_pet_soon,click_card_0|3.5
 pet-away|cheat_pet_soon,click_card_0__sidebar_mining,cheat_away_1h|0.8

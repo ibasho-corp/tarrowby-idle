@@ -12,10 +12,12 @@ use rules::bank_cmd::BankCmd;
 use rules::body::BodyCmd;
 use rules::draughts::DraughtCmd;
 use rules::farm::FarmCmd;
+use rules::projects::ProjectCmd;
 use rules::ranch::RanchCmd;
 use rules::rarity::RareCmd;
 use rules::state::Rarity;
-use rules::{Command, Holding, InstanceId, ItemId, Sim};
+use rules::units::Steps;
+use rules::{Command, Holding, InstanceId, ItemId, ProjectId, Sim};
 
 /// What a command loses for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,8 +36,20 @@ pub enum Loss {
     Best,
     /// What grows on a plot, once some of it has.
     Grown,
+    /// The time a load has been in, which starts again.
+    Burnt,
     /// An animal.
     Animal,
+}
+
+/// What went on for less than this, a game or a load, has nothing to lose yet
+/// (one minute).
+const A_START: u64 = Steps::secs(60).0;
+
+/// Whether importing a save over a game of `played` steps asks first: not over
+/// one that was only just begun. One that can't be read, `None`, may be long.
+pub fn import_asks(played: Option<u64>) -> bool {
+    played.is_none_or(|steps| steps >= A_START)
 }
 
 /// A meal with more than this left is not eaten over by a slip, in steps
@@ -67,6 +81,11 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
             (rules::farm::growth(grows, world.now) > 0).then_some(Loss::Grown)
         }
         Command::Ranch(RanchCmd::Sell { .. }) => Some(Loss::Animal),
+        // What went in comes back; the time it has been in doesn't.
+        Command::Project(ProjectCmd::Unload { station, room }) => {
+            let time = u64::from(time_in(sim, *station, *room)?);
+            (time >= A_START).then_some(Loss::Burnt)
+        }
         // The bank offers it for what is poorer than the best of its kind, and it
         // leaves what is rare, locked or in use.
         Command::Bank(BankCmd::SellBelow { .. }) => None,
@@ -107,7 +126,7 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
         | Command::Kitchen(_)
         | Command::Medicine(_)
         | Command::Rare(RareCmd::Use { .. }) => None,
-        // Work changes with a click, and a load taken out gives back what went in.
+        // Work changes with a click.
         Command::Start { .. } | Command::Stop | Command::Fight(_) | Command::Project(_) => None,
         // The clock's, and systems with nothing to ask for yet.
         Command::Advance { .. }
@@ -121,6 +140,14 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
         #[cfg(feature = "tools")]
         Command::Cheat(_) => None,
     }
+}
+
+/// The steps the load in `room` of `station` has been in, if it isn't done.
+pub fn time_in(sim: &Sim, station: ProjectId, room: u8) -> Option<u32> {
+    let loads = &sim.world.projects.rooms.get(&station)?.loads;
+    let load = loads.get(usize::from(room))?.as_ref()?;
+    let left = load.left;
+    (!load.done).then(|| left.length().saturating_sub(left.remaining()))
 }
 
 /// What selling `what` loses: a rare find, or the only or the best tool of

@@ -193,6 +193,121 @@ fn everything_in_a_full_yard_can_be_pointed_at() {
     }
 }
 
+/// All that can stand in the yard, by its place: of each row one stands at a
+/// time, the best last.
+fn places(content: &Content, art: &YardArt) -> Vec<Vec<String>> {
+    let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for id in projects(content) {
+        let (project, def) = there(content.projects.find(&id));
+        let of = def.station.as_ref().map_or(project, |s| s.of);
+        let of = content.projects.get(of).id.clone();
+        let own = all.entry(of.clone()).or_insert_with(|| {
+            let scaffold = format!("{of}.scaffold");
+            let there_is = art.thing(&scaffold).is_some();
+            there_is.then_some(scaffold).into_iter().collect()
+        });
+        own.push(id);
+    }
+    // One made takes the place of the one given: an anvil.
+    let bed = content.tags.get(BED);
+    let mut goods: Vec<_> = content.items.iter().map(|(_, def)| def).collect();
+    goods.sort_by_key(|def| def.value);
+    for def in goods {
+        let id = def.id.clone();
+        match &def.home {
+            Some(home) => all.entry(home.spot.clone()).or_default().push(id),
+            None if bed.is_some_and(|bed| def.tags.contains(&bed)) => {
+                all.entry(BED.to_owned()).or_default().push(id);
+            }
+            None => {}
+        }
+    }
+    let chests = all.get(CHEST).cloned().unwrap_or_default();
+    for n in 1..CHESTS {
+        let row = chests.iter().map(|id| format!("{id}.{n}")).collect();
+        all.insert(format!("{CHEST}.{n}"), row);
+    }
+    let farm = &content.tuning.farm;
+    for (kind, ground) in [("field", &farm.fields), ("bed_plot", &farm.beds)] {
+        for n in 0..usize::from(ground.start) + ground.more.len() {
+            all.insert(format!("{kind}.{n}"), vec![format!("{kind}.{n}.ripe")]);
+        }
+    }
+    let pens = content.tuning.ranch.pens.len();
+    for part in ["", ".mid", ".front"] {
+        let name = format!("pens.{pens}{part}");
+        if art.thing(&name).is_some() {
+            all.insert(format!("pens{part}"), vec![name]);
+        }
+    }
+    all.into_values().filter(|row| !row.is_empty()).collect()
+}
+
+/// With all of it built, at least half of each thing is in sight, of whichever
+/// grade it and all the others are, a scaffold among them too: no hearth
+/// before the bed. It reads the pictures themselves, so one that is drawn
+/// larger or put elsewhere is measured as it is.
+#[test]
+fn half_of_each_thing_is_in_sight_in_a_full_yard() {
+    let mut h = in_the_world();
+    let Some(art) = art(&h) else {
+        return;
+    };
+    let content = sim(&mut h).content.clone();
+    let places = places(&content, &art);
+    let game = &h.ctx().game;
+    let mut sheets: BTreeMap<String, Image> = BTreeMap::new();
+    // Where each thing is painted, on the land.
+    let mut dots: BTreeMap<String, Vec<(i32, i32)>> = BTreeMap::new();
+    let front = "house.front".to_owned();
+    for name in places.iter().flatten().chain([&front]) {
+        let stand = there(art.thing(name));
+        let path = stand.picture.image.path();
+        let sheet = sheets.entry(path.to_owned()).or_insert_with(|| {
+            let bytes = there(game.bundle.bytes(path));
+            let read = Formats::standard().decode(&AssetPath::new(path), &bytes, &DecodeCx::new());
+            read.unwrap_or_else(|e| panic!("{path}: {e:?}"))
+        });
+        let r = stand.picture.rect;
+        let all = (0..r.h).flat_map(|y| (0..r.w).map(move |x| (x, y)));
+        let seen = all.filter(|&(x, y)| {
+            let dot = sheet.pixel(r.x + x, r.y + y);
+            dot.is_some_and(|[.., a]| a > 127)
+        });
+        let far = |n: u32| i32::try_from(n).unwrap_or(0);
+        let on_land = seen.map(|(x, y)| (stand.to.0 + far(x), stand.to.1 + far(y)));
+        dots.insert(name.clone(), on_land.collect());
+    }
+    // How much of each shows with these built, in hundredths.
+    let shown = |mut all: Vec<&String>| -> Vec<(String, usize)> {
+        all.sort_by_key(|name| there(art.thing(name)).foot);
+        let mut top: BTreeMap<(i32, i32), usize> = BTreeMap::new();
+        for (n, name) in all.iter().enumerate() {
+            top.extend(dots[*name].iter().map(|&dot| (dot, n)));
+        }
+        let mut count = vec![0; all.len()];
+        for &n in top.values() {
+            count[n] += 1;
+        }
+        let rows = all.iter().zip(count);
+        let share = |(name, n): (&&String, usize)| ((*name).clone(), n * 100 / dots[*name].len());
+        rows.map(share).collect()
+    };
+    let mut hidden: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for (at, row) in places.iter().enumerate() {
+        for one in row {
+            let best = places.iter().enumerate().filter(|(n, _)| *n != at);
+            let best = best.filter_map(|(_, row)| row.last());
+            for (name, share) in shown(best.chain([one, &front]).collect()) {
+                if share < 50 && hidden.get(&name).is_none_or(|(least, _)| share < *least) {
+                    hidden.insert(name, (share, one.clone()));
+                }
+            }
+        }
+    }
+    assert!(hidden.is_empty(), "less than half shows, with: {hidden:#?}");
+}
+
 /// A yard shows what stands and what is begun, and nothing else: whatever could
 /// be built next, at any level, its place is plain ground.
 #[test]

@@ -1,14 +1,16 @@
 //! What the shell does when a pet comes (ticket 0416): a card over the page
 //! for each, one after another, once nothing else is open; the away
-//! report's rows; and the way to a pet's place on the Collection page.
+//! report's rows; and the way to a pet's place on the Collection page, and
+//! to a kind of animal's coats there.
 
 use rules::away::AwayReport;
 use rules::event::Event;
-use rules::ids::SkillId;
+use rules::ids::{SkillId, SpeciesId};
 use rules::pets::PetEvent;
 use rules::{Sim, Steps};
 
-use crate::pages::collection;
+use crate::pages::coats;
+use crate::pages::collection::{self, CollectionTab};
 use crate::skin::pets::face_of;
 use crate::text::Text;
 use crate::view::IconRef;
@@ -63,6 +65,19 @@ pub fn go(ui: &mut UiState, sim: &Sim, skill: SkillId) {
     ui.selection.insert(PageRef::Collection, place);
     let row = usize::from(place) / collection::ACROSS;
     let row = u16::try_from(row).unwrap_or(0);
+    ui.scrolls.insert(PageRef::Collection, row);
+}
+
+/// Shows the coats of `species` on the Collection page, its row in sight.
+pub fn go_to_coats(ui: &mut UiState, sim: &Sim, species: SpeciesId) {
+    let mut tabs = (0u8..).zip(collection::tabs(sim));
+    let Some((tab, _)) = tabs.find(|(_, tab)| *tab == CollectionTab::Coats) else {
+        return;
+    };
+    ui.page = PageRef::Collection;
+    ui.tabs.insert(PageRef::Collection, tab);
+    ui.selection.remove(&PageRef::Collection);
+    let row = coats::place(sim, species).unwrap_or(0);
     ui.scrolls.insert(PageRef::Collection, row);
 }
 

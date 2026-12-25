@@ -11,6 +11,7 @@ pub mod camps;
 pub mod cards;
 pub mod character;
 pub mod closed;
+pub mod coats;
 pub mod collection;
 pub mod combat;
 pub mod credits;

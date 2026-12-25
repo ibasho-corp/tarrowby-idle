@@ -801,8 +801,11 @@ fn clear(sim: &mut Sim, garden: bool, sink: &mut dyn Sink) -> Result<(), Refusal
         ..Plot::default()
     };
     if !garden {
-        let (n, _) = self::more(&content, world, garden);
-        plot.plan_itself(&content, world, n);
+        let fields = plots(&content, world);
+        if !rotation::join_all(&content, &mut plot, &fields, world.now) {
+            let (n, _) = self::more(&content, world, garden);
+            plot.plan_itself(&content, world, n);
+        }
     }
     open(&content, world).push(plot);
     sink.push(Event::Farm(FarmEvent::Cleared { garden }));
@@ -853,9 +856,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FarmCmd, sink: &mut dyn Sink) -> Result
             for at in fields {
                 rotation::set(sim, at, (&steps, own.auto), sink)?;
                 // By hand, they all go on from one step.
+                let now = sim.world.now;
                 let row = &mut sim.world.farm.plots[usize::from(at)];
                 if own.rotates() && !own.auto {
-                    row.stand_at(own.turn);
+                    row.stand_at(rotation::joins(row, own, now));
                     let first = own.grows.and_then(|g| Some((g.crop, g.step?)));
                     if let Some(grows) = &mut row.grows {
                         let same = first.filter(|(crop, _)| *crop == grows.crop);

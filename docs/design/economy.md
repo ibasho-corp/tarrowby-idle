@@ -72,6 +72,13 @@ the same hands, is worth about the same in every craft of a level, at quality
 |---|---|---|---|---|---|---|---|---|
 | Copper a minute [tune] | 60 | 70 | 80 | 100 | 160 | 290 | 510 | 920 |
 
+Sold to the Trader at the quality of its level, an hour of work brings about 3s at level
+1, 9s at 20, 23s at 35, 57s at 50, 1g 70s at 70 and 5g at 90. Breeding
+animals to sell is good money on top of that work: a perfect ranch of one kind earns about as much
+as a second job of the same level, and about twice that with the rarest coats (`ranch.md` §5). An
+animal's price never falls, however many are sold, and buying one to sell again never gains. The
+road to the trader raises the price of goods, not of animals.
+
 ## 3. The bank
 
 | What | Proposed [tune] |

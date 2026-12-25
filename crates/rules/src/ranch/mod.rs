@@ -18,12 +18,14 @@
 //! | [`herd`] | stores, feed, condition: what an animal is and has now |
 //! | [`breed`] | pairs, births, buying's and taming's draws |
 //! | [`work`] | what an action needs of the herd and gives it, the rounds |
+//! | [`coats`] | what a rare coat is worth, and what a whole set gives |
 //! | [`beside`] | the beast's strikes and its bond, the harness |
 //! | [`bot`] | what a bot does here |
 
 pub mod beside;
 pub mod bot;
 pub mod breed;
+pub mod coats;
 pub mod herd;
 mod save;
 pub mod work;
@@ -158,6 +160,15 @@ pub enum RanchEvent {
     Joined {
         /// The animal.
         animal: AnimalId,
+    },
+    /// A coat of a kind was owned for the first time.
+    Coat {
+        /// The kind.
+        species: SpeciesId,
+        /// The coat.
+        coat: u8,
+        /// Whether it was the last its set lacked.
+        whole: bool,
     },
     /// The beast beside the character struck.
     Struck {
@@ -372,6 +383,8 @@ pub struct RawRanch {
     pub traits: Vec<Dec<Pts>>,
     /// The weights of the coats, plainest first.
     pub coats: [u32; 4],
+    /// What a sale is multiplied by for each coat.
+    pub coat_prices: [Dec<Mult>; 4],
     /// The genes of an animal bought, of a wild one, and a wild one's vigor.
     pub genes: [(u8, u8); 3],
     /// How many names there are.
@@ -434,6 +447,8 @@ pub struct RanchTuning {
     pub traits: Vec<Pts>,
     /// The weights of the coats, plainest first.
     pub coats: [u32; 4],
+    /// What a sale is multiplied by for each coat ([`coats::price`]).
+    pub coat_prices: [Mult; 4],
     /// The genes of an animal bought, of a wild one, and a wild one's vigor.
     pub genes: [(u8, u8); 3],
     /// How many names there are.
@@ -509,6 +524,7 @@ pub fn resolve_tuning(raw: &RawRanch, at: &Origin, cx: &mut Cx) -> RanchTuning {
         limit: raw.limit.clone(),
         traits: points(&raw.traits),
         coats: raw.coats,
+        coat_prices: raw.coat_prices.map(|price| price.0),
         genes: raw.genes.map(|range| cx.range(at, "genes", range)),
         names: raw.names.max(1),
         names_of: raw.names_of.clone(),
@@ -620,8 +636,9 @@ fn rounded(copper: u64) -> Coins {
     Coins(copper.div_ceil(to) * to)
 }
 
-/// What `animal` sells for: a share of its kind's price by its numbers, half
-/// of it while it is young. A beast is let go for nothing.
+/// What `animal` sells for, however many were sold before: a share of its
+/// kind's price by its numbers and its coat, half of it while it is young. A
+/// beast is let go for nothing.
 #[must_use]
 pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let (f, m) = kind(content, animal).price;
@@ -629,7 +646,8 @@ pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let sum: u64 = animal.genes.iter().map(|&g| u64::from(g)).sum();
     let share = kind(content, animal).sale;
     let share = share.unwrap_or(content.tuning.ranch.sale);
-    let whole = share.apply(base.0 * (50 + sum)) / 100;
+    let coat = coats::price(content, animal.coat);
+    let whole = coat.apply(share.apply(base.0 * (50 + sum)) / 100);
     Coins(if herd::is_grown(world, animal) {
         whole
     } else {
@@ -836,7 +854,8 @@ fn buy(
     sink.push(Event::Coins {
         delta: -i64::try_from(need.0).unwrap_or(i64::MAX),
     });
-    breed::arrive(&content, world, species, Some(female), pen);
+    let (animal, before) = breed::arrive(&content, world, species, Some(female), pen);
+    coats::tell(world, animal, before, sink);
     Ok(())
 }
 
@@ -847,7 +866,8 @@ fn sell(sim: &mut Sim, id: AnimalId, sink: &mut dyn Sink) -> Result<(), Refusal>
     if !can_go(world, id) {
         return Err(Refusal::Rule(REFUSED_STAYS));
     }
-    let (paid, home) = (sale(&content, world, animal), animal.home);
+    let paid = sale(&content, world, animal);
+    let home = animal.home;
     herd::settle(&content, world, home);
     world.ranch.animals.remove(&id);
     if paid.0 > 0 {

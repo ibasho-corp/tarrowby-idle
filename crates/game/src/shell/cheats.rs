@@ -298,6 +298,10 @@ pub const RANCH: &str = "cheat_ranch";
 // check-text: not player text, a debug channel's id
 pub const RANCH_FULL: &str = "cheat_ranch_full";
 
+/// Coats of every kind: none of the last, all four of the first.
+// check-text: not player text, a debug channel's id
+pub const COATS: &str = "cheat_coats";
+
 /// A goblin camp where the character fights, else in the last place open.
 // check-text: not player text, a debug channel's id
 pub const CAMP: &str = "cheat_camp";
@@ -309,7 +313,8 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 60] = [
+pub const ALL: [&str; 61] = [
+    COATS,
     RANCH_NEW,
     RANCH,
     RANCH_FULL,
@@ -1616,6 +1621,20 @@ fn finds(sim: &mut Sim) {
     }
 }
 
+/// What [`COATS`] notes in the herd book: each kind has some of its coats, the
+/// first all of them and the last none.
+fn coats(sim: &mut Sim) {
+    let kinds = crate::pages::coats::kinds(sim);
+    let last = kinds.len().saturating_sub(1);
+    let bits = [0b1111, 0b0111, 0b0011, 0b1111, 0b0001, 0, 0b1011];
+    let some = kinds.into_iter().take(last);
+    for (species, coats) in some.zip(bits.into_iter().cycle()) {
+        if coats > 0 {
+            sim.world.ranch.book.entry(species).or_default().coats = coats;
+        }
+    }
+}
+
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
@@ -1672,6 +1691,10 @@ pub fn run(session: &mut Session, id: &str) {
     }
     if id == HOMESTEAD || id == HOMESTEAD_TOP {
         homestead(&mut session.sim, id == HOMESTEAD_TOP);
+        return;
+    }
+    if id == COATS {
+        coats(&mut session.sim);
         return;
     }
     if id == FINDS {

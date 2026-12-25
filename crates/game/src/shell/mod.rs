@@ -289,13 +289,18 @@ impl Shell {
     }
 
     /// Does what the system hook left.
-    fn read_mail(&mut self, ctx: &Ctx<Data>) {
+    fn read_mail(&mut self, ctx: &mut Ctx<Data>) {
         for mail in std::mem::take(&mut self.mail) {
             match mail {
                 Mail::Say(key) => self.tell(ctx, key, false),
                 Mail::Import { played, text } => {
+                    let now = self.session.sim.world.now.0;
+                    if !asks::import_asks(Some(now)) {
+                        self.import(ctx, &text);
+                        continue;
+                    }
                     let fmt = Fmt::of(ctx);
-                    let now = self.session.sim.world.now.0 / STEPS_PER_SECOND;
+                    let now = now / STEPS_PER_SECOND;
                     let (time, now) = (fmt.duration_secs(played), fmt.duration_secs(now));
                     let ask = ConfirmOpen {
                         title: ctx.text("import.title").to_owned(),
@@ -583,6 +588,7 @@ impl Shell {
                 | Intent::See(_)
                 | Intent::Road(_)
                 | Intent::Pet(_)
+                | Intent::Coats(_)
                 | Intent::UseIn(..) => self.travel(ctx, intent),
                 Intent::PutGuideAway => {
                     // The note says once where it is had again; then it goes.
@@ -696,6 +702,12 @@ impl Shell {
                 self.ui.bench.leave();
                 self.ui.shop.pick = None;
                 pets::go(&mut self.ui, &self.session.sim, skill);
+            }
+            Intent::Coats(species) => {
+                self.leave_bank();
+                self.ui.bench.leave();
+                self.ui.shop.pick = None;
+                pets::go_to_coats(&mut self.ui, &self.session.sim, species);
             }
             Intent::See(holding) => {
                 self.leave_bank();

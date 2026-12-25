@@ -142,7 +142,11 @@ with flax, mustard and caraway, which are grown for their seed.
   while there is seed for something.
 - **In all fields** (ticket 0610): a rotation made by hand and given to every field
   starts at one step in all of them, and they go on together, whatever seed runs
-  out. A field given the same rotation by itself joins the others at their step. The
+  out. A field given the same rotation by itself joins the others at their step, and
+  so does a field made once every field has one rotation, or one crop, given by hand
+  (ticket 0645). An empty field is sown at once and one where something grows after its
+  harvest, so an empty one takes the step before: from the next harvest on all are sown
+  alike, whatever stood in them. The
   fields of a save from before, which drifted apart, are put at the step of the first
   of them when it is loaded. The button is there again when one of them got out of
   step. *Plan it for me* may give each field its own.

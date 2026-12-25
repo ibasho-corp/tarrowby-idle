@@ -34,12 +34,13 @@ use rules::roads::RoadEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
-use rules::{ProjectId, Refusal, RoadId, Sim};
+use rules::{ProjectId, Refusal, RoadId, Sim, SpeciesId};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
 use crate::pages::bank::Fact;
 use crate::pages::camps;
+use crate::pages::coats;
 use crate::pages::draughts;
 use crate::pages::hunt;
 use crate::pages::need::{self, Want};
@@ -136,6 +137,9 @@ pub enum Part {
     /// News of a goblin camp in words, the lines under them, and where it is
     /// told of.
     Camp(String, Vec<String>, Place),
+    /// News of the coats of a kind of animal, in words, and the line under
+    /// them.
+    Coat(String, String, SpeciesId),
     /// Something found that comes once in weeks, in words: a wishbone.
     Treasure(String),
     /// Money changed, in copper coins.
@@ -240,6 +244,7 @@ impl Part {
             | Part::Hunt(_)
             | Part::Beast(..)
             | Part::Camp(..)
+            | Part::Coat(..)
             | Part::Treasure(_)
             | Part::Opened(_) => "unknown",
         }
@@ -269,6 +274,7 @@ impl Part {
             Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
             | Part::Treasure(_)
+            | Part::Coat(..)
             | Part::Pet { .. }
             | Part::Vein(..)
             | Part::Casket(..)
@@ -321,6 +327,7 @@ impl Part {
             | Part::Out(..)
             | Part::Opened(_)
             | Part::Camp(..)
+            | Part::Coat(..)
             | Part::Told(..) => LONG_LIFE_TICKS,
             Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
             Part::Beast(..) => u32::MAX,
@@ -489,6 +496,7 @@ impl Tally {
             | Part::Hunt(_)
             | Part::Beast(..)
             | Part::Camp(..)
+            | Part::Coat(..)
             | Part::Treasure(_)
             | Part::Upgraded(..)
             | Part::Restored(..)
@@ -774,6 +782,7 @@ impl Toasts {
             Part::Beast(.., place) | Part::Camp(.., place) => {
                 return Some(Intent::Go(place.clone()));
             }
+            Part::Coat(.., species) => return Some(Intent::Coats(*species)),
             _ => return None,
         };
         let place = &all.first()?.place;
@@ -882,6 +891,11 @@ impl Toasts {
                 // check-text: not player text, the names of the text's parts
                 let words = [("what", what as _), ("under", &under as _)];
                 (text.ctx().text_with("camp.log", &words), None)
+            }
+            Part::Coat(what, under, _) => {
+                // check-text: not player text, the names of the text's parts
+                let words = [("what", what as _), ("under", under as _)];
+                (text.ctx().text_with("coats.log", &words), None)
             }
             part => (words(part, text, fmt), None),
         };
@@ -1240,6 +1254,9 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
 
 /// What `event` is in the words of the page it belongs to, with its icon.
 fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)> {
+    if let Some(news) = coats::news(event, sim, text) {
+        return Some(coat_part(news));
+    }
     if let Some((words, under, icon)) = camps::news(event, sim, text) {
         let part = match camps::place(&sim.content).filter(|_| !under.is_empty()) {
             Some(place) => Part::Camp(words, under, place),
@@ -1262,6 +1279,12 @@ fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)
     };
     let at = text.get(&format!("area.{}", sim.content.areas.get(area).id));
     Some((Part::Beast(words, at, page), icon))
+}
+
+/// The news of a coat, with its icon.
+fn coat_part(news: coats::News) -> (Part, String) {
+    let part = Part::Coat(news.words, news.under, news.species);
+    (part, news.icon)
 }
 
 /// The news of the last stretch of `road` that is finished.
@@ -1329,6 +1352,11 @@ fn away_parts(
     for &road in report.roads.keys() {
         let icon = sim.content.roads.get(road).icon.clone();
         parts.push((stretch_done(sim, road, text), icon));
+    }
+    for (&species, &new) in &report.coats {
+        let whole = rules::ranch::coats::whole(&sim.world, species);
+        let news = coats::told(sim, species, &coats::of_bits(new), whole, text);
+        parts.push(coat_part(news));
     }
     let mut own = |part: Part| {
         let icon = part.icon().to_owned();
@@ -1667,6 +1695,7 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
     let all = match part {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
+        Part::Coat(_, under, _) => return vec![under.clone()],
         Part::Camp(_, under, _) => return under.clone(),
         _ => return Vec::new(),
     };
@@ -1824,6 +1853,7 @@ fn luck_words(part: &Part, text: &Text<'_>) -> String {
         Part::LuckLost(true) => text.get("log.luck_lost_fight"),
         Part::LuckLost(false) => text.get("log.luck_lost"),
         Part::Lucky => text.get("log.lucky"),
+        Part::Coat(words, ..) => words.clone(),
         Part::Pet { name, hours, skill } => ctx.text_with(
             "log.pet",
             &[("name", name), ("hours", hours), ("skill", skill)],

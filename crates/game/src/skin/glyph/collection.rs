@@ -44,6 +44,10 @@ fn list_of(view: &CollectionView, body: &Region) -> Region {
 /// How many rows of tiles `body` (the page's inside) shows, and how many
 /// there are.
 pub fn rows(view: &CollectionView, body: &Region) -> (usize, usize) {
+    if let CollectionBody::Coats(coats) = &view.body {
+        let shown = super::coats::shown(inside(view, body), body);
+        return (shown, coats.kinds.len());
+    }
     let shown = (list_of(view, body).px().h + TILE.1 - TILE.0) / TILE.1;
     (
         usize::try_from(shown.max(1)).unwrap_or(1),
@@ -135,6 +139,8 @@ fn parts(body: &CollectionBody) -> ([&str; 2], Vec<Tile<'_>>, Option<Told<'_>>) 
             });
             ([&view.count, &view.about], tiles.collect(), told)
         }
+        // Rows of their own (`super::coats`).
+        CollectionBody::Coats(view) => ([&view.count, &view.about], Vec::new(), None),
     }
 }
 
@@ -152,6 +158,11 @@ pub fn paint(
         let r = body.px();
         let named = view.tabs.iter().map(|t| (t.label.as_str(), t.current));
         Kit::new(skin, look, buf).tabs(named, (r.x + S2, r.y), r.x + r.w);
+    }
+    if let CollectionBody::Coats(coats) = &view.body {
+        let at = (inside(view, body), body);
+        super::coats::paint(skin, coats, scroll, at, look, buf);
+        return;
     }
     let (lines, all, detail) = parts(&view.body);
     let list = list_of(view, body);

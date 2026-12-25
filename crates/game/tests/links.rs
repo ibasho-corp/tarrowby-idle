@@ -673,6 +673,28 @@ fn sources_are_what_a_player_would_name() {
     }
 }
 
+/// A world whose every station holds a load begun a while ago.
+fn burning(content: &Arc<Content>) -> Sim {
+    use rules::projects::ProjectCmd;
+    let mut sim = stocked(content, 100, 5_000);
+    for (project, _) in content.projects.iter() {
+        sim.world.projects.built.insert(project, Ql(50 * Ql::SCALE));
+    }
+    for (action, _) in content.actions.iter() {
+        let load = ProjectCmd::Load { action, units: 1 };
+        let _ = sim.apply_to(&Command::Project(load), &mut rules::event::Discard);
+    }
+    let time = Command::Advance { steps: 7_200 };
+    let passed = sim.apply_to(&time, &mut rules::event::Discard);
+    assert_eq!(passed, Ok(()));
+    let loads = sim.world.projects.rooms.values();
+    let loads = loads.flat_map(|r| r.loads.iter().flatten()).count();
+    let burns = content.actions.iter();
+    let burns = burns.filter(|(_, a)| a.kind == ActionKind::Burn).count();
+    assert!(loads > 0 || burns == 0);
+    sim
+}
+
 #[test]
 fn what_costs_and_loses_nothing_is_done_at_once() {
     let ctx = game();
@@ -692,6 +714,7 @@ fn what_costs_and_loses_nothing_is_done_at_once() {
         fed.apply_to(&drink, &mut rules::event::Discard).unwrap();
     }
     worlds.push(("fed".to_owned(), fed));
+    worlds.push(("burning".to_owned(), burning(&content)));
     let mut bad = BTreeSet::new();
     let (mut asked, mut done) = (0, 0);
     for (name, sim) in &worlds {
@@ -813,7 +836,8 @@ fn says_the_same(heading: &str, line: &str) -> bool {
 }
 
 /// The lines on a screen that stand under a heading of another name.
-const UNDER: [(&str, &str); 12] = [
+const UNDER: [(&str, &str); 13] = [
+    ("loads.sure_title", "loads.sure"),
     ("leave.title", "leave.ask"),
     ("elsewhere.title", "elsewhere.body"),
     ("import.title", "import.ask"),

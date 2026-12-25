@@ -933,14 +933,29 @@ impl<'a> Kit<'a> {
     /// The animal of picture `id`, its feet on the foot of `r` and in its
     /// middle, two pixels to one of its own; its icon where it has none.
     pub fn animal(&mut self, id: &str, icon: &str, r: PxRect) {
+        self.animal_as(id, (icon, false), r);
+    }
+
+    /// [`animal`](Self::animal), its shape alone in shadow.
+    pub fn animal_shape(&mut self, id: &str, icon: &str, r: PxRect) {
+        self.animal_as(id, (icon, true), r);
+    }
+
+    fn animal_as(&mut self, id: &str, (icon, shadow): (&str, bool), r: PxRect) {
         let art = self.skin.art();
         let Some(picture) = art.and_then(|art| art.animal(id)) else {
-            self.icon(icon, false, r);
+            self.icon(icon, shadow, r);
             return;
         };
         let src = PxRect::from(picture.rect);
         let (w, h) = (src.w * ZOOM, src.h * ZOOM);
         let dest = Rect::new(r.x + (r.w - w) / 4 * 2, r.y + r.h - h, w, h);
+        if shadow {
+            let mut sprite = Sprite::new(picture.image, src, dest, self.layer);
+            sprite.paint = Paint::Solid(self.look.ink(Ink::Edge));
+            self.buf.add_sprite(sprite);
+            return;
+        }
         self.picture(picture, src, dest, r, false);
     }
 

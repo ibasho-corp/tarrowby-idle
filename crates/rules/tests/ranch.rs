@@ -181,7 +181,7 @@ fn stores_fill_with_time_by_yield_and_feed_up_to_a_day() {
     assert_eq!(ready(&fed, ewe, 1), 76, "24 hours at x0.8");
     assert_eq!(herd::fed_for(&fed.content, &fed.world, 0), Some(0));
     let animal = &fed.world.ranch.animals[&ewe];
-    assert_eq!(herd::most(&fed.content, animal, 1), 76);
+    assert_eq!(herd::most(&fed.content, &fed.world, animal, 1), 76);
 }
 
 #[test]

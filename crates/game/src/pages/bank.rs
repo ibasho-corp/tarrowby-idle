@@ -1348,14 +1348,7 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
         })))];
     }
     if let (Do::Drink | Do::Raise, Some(sure)) = (what, &slot.sure) {
-        return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
-            title: sure.title.clone(),
-            question: sure.question.clone(),
-            copper: None,
-            yes: sure.yes.clone(),
-            no: sure.no.clone(),
-            then: Intent::Run(command),
-        })))];
+        return vec![sure.clone().ask(command)];
     }
     let asked = slot
         .ask
