@@ -175,7 +175,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
 | `farming` | Farming | - | gathering | farming | Endurance, Attunement | p2 | Work the fields: tend, harvest, sow and better the soil; Tend the garden. Both by one button ([`farming.md`](farming.md)). |
-| `ranching` | Ranching | - | gathering | ranch | Attunement, Endurance | p2 | Cut hay; Gather eggs; Shear the sheep; Milk a cow; Groom the horses; Follow the pigs; Tame a black wolf; Catch a wild horse. *Note: a tamed beast fights beside you in Combat* |
+| `ranching` | Ranching | - | gathering | ranch | Attunement, Endurance | p2 | Cut hay; Gather eggs; Shear the sheep; Milk a cow; Groom the horses; Hunt for truffles; Tame a black wolf; Catch a wild horse. *Note: a tamed beast fights beside you in Combat* |
 
 ### Combat
 

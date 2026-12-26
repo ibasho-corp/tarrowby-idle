@@ -9,8 +9,12 @@
 //! focus: where the hand closes, the spade goes in, the bobber floats.
 
 mod bench;
+mod brook;
+mod craft;
 mod gather;
+mod ranch;
 mod road;
+mod tree;
 
 use shuyi::assets::image::Picture;
 use shuyi::prelude::{GlyphBuffer, Rect};
@@ -26,6 +30,9 @@ const ZOOM: i32 = 2;
 /// The part of a pan or a pot that is behind its food.
 // check-text: not player text, a picture's name
 const BACK: &str = "back";
+/// The shortest and the longest a scene that keeps a job's time is set.
+const SHORTEST: i32 = 54;
+const LONGEST: i32 = 3_600;
 /// Far past any window.
 const FAR: i32 = 1_000;
 /// The angles there are pictures of the spade at.
@@ -44,6 +51,12 @@ pub struct Work<'a> {
     takes: Vec<&'a str>,
     /// What it makes.
     makes: &'a str,
+    /// The action whose card it is on.
+    place: Option<&'a str>,
+    /// How far the job is, of how long, in ticks.
+    job: Option<(u32, u32)>,
+    /// The tray over the window's corner, which what is found goes to.
+    tray: Option<PxRect>,
 }
 
 impl<'a> Work<'a> {
@@ -51,9 +64,7 @@ impl<'a> Work<'a> {
     pub fn of(plan: &'a PlanView, makes: &'a str) -> Work<'a> {
         let finds = plan.finds.iter().map(|f| f.icon.id.as_str());
         let mut brings: Vec<&str> = finds.collect();
-        // What digging is for is what lies on the spade.
-        let named = matches!(plan.motion, Motion::Dig | Motion::Grub);
-        if brings.is_empty() || named {
+        if brings.is_empty() || plan.motion.is_for_one() {
             brings = vec![makes];
         }
         Work {
@@ -62,7 +73,18 @@ impl<'a> Work<'a> {
             brings,
             takes: plan.takes.iter().map(|t| t.icon.id.as_str()).collect(),
             makes,
+            ..Work::default()
         }
+    }
+
+    /// The same on the card of `action`, with its tray at `tray`, its job so
+    /// far on: work of one long sweep keeps the time of the job's bar.
+    #[must_use]
+    pub fn on_card(mut self, action: &'a str, job: Option<(u32, u32)>, tray: PxRect) -> Self {
+        self.place = Some(action);
+        self.job = job;
+        self.tray = Some(tray);
+        self
     }
 }
 
@@ -81,6 +103,7 @@ impl<'a> Work<'a> {
             brings: vec![thing],
             takes: stuff.into_iter().chain([thing]).collect(),
             makes: thing,
+            ..Work::default()
         }
     }
 }
@@ -138,16 +161,20 @@ impl<'a> Work<'a> {
             }
         };
         let motion = Motion::of(content, def, tool.is_some());
+        // As on its card, whose icon stands for an action that gives nothing.
+        let makes = crate::pages::action_icon_id(content, def);
         let mut brings: Vec<&str> = def.gives(content).map(icon).collect();
-        if motion == Motion::Dig {
-            brings.truncate(1);
+        if brings.is_empty() || motion.is_for_one() {
+            brings = vec![makes];
         }
         Work {
             motion,
             tool: tool.map(|(_, d)| d.icon.as_str()),
-            makes: brings.first().copied().unwrap_or("unknown"),
+            makes,
             brings,
             takes: def.inputs.iter().filter_map(first).collect(),
+            place: Some(def.id.as_str()),
+            ..Work::default()
         }
     }
 }
@@ -183,10 +210,30 @@ struct Bit<'a> {
     shown: [i32; 4],
 }
 
-/// A scene being set, at tick `t` of its `turn`th time round.
+/// The window a scene is set in, counted from the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stage {
+    /// How wide what is worked on is.
+    wide: i32,
+    /// The middle of the tray.
+    tray: (i32, i32),
+}
+
+impl Default for Stage {
+    fn default() -> Stage {
+        Stage {
+            wide: 20,
+            tray: (46, 14),
+        }
+    }
+}
+
+/// A scene being set, at tick `t` of `long`, its `turn`th time round.
 struct Set<'a> {
     work: &'a Work<'a>,
+    stage: Stage,
     t: i32,
+    long: i32,
     turn: usize,
     bits: Vec<Bit<'a>>,
 }
@@ -259,6 +306,26 @@ impl<'a> Set<'a> {
     /// Whether the time is in `from..to`.
     fn in_(&self, from: i32, to: i32) -> bool {
         (from..to).contains(&self.t)
+    }
+
+    /// What is found, `id`, on its way from `(x, y)` to the middle of the
+    /// tray, which it ends behind.
+    fn found(&mut self, id: &'a str, from: i32, to: i32, (x, y): (i32, i32)) {
+        if self.in_(from, to) {
+            let (left, top) = self.stage.tray;
+            let x = self.go(from, to, x, left);
+            let y = self.go(from, to, y, top) - self.arc(from, to, 9);
+            self.icon(id, x, y);
+        }
+    }
+
+    /// A spark of light that opens and closes at `(x, y)` from tick `from`.
+    fn glint(&mut self, from: i32, (x, y): (i32, i32)) {
+        if self.in_(from, from + 14) {
+            let long = 1 + self.arc(from, from + 14, 3) * 2;
+            self.dot(Ink::HeatTip, x, y, long, 1);
+            self.dot(Ink::HeatTip, x, y, 1, long);
+        }
     }
 
     /// Crumbs of `id` flying up and out from `(x, y)` at tick `from`.
@@ -344,7 +411,9 @@ impl Motion {
     /// [`live::strike`]'s.
     const fn script(self) -> (i32, Script) {
         match self {
-            Motion::Swing | Motion::Fell | Motion::Mine => (54, |_| {}),
+            Motion::Swing => (54, |_| {}),
+            Motion::Fell => (54, tree::fell),
+            Motion::Mine => (54, tree::mine),
             Motion::Pick => (96, gather::pick),
             Motion::Grub => (96, gather::grub),
             Motion::Cut => (110, gather::cut),
@@ -357,7 +426,7 @@ impl Motion {
             Motion::Pot => (120, bench::pot),
             Motion::Roast => (96, bench::roast),
             Motion::Bake => (110, bench::bake),
-            Motion::Knead => (72, bench::knead),
+            Motion::Knead => (108, bench::knead),
             Motion::Chop => (96, bench::chop),
             Motion::Pour => (104, bench::pour),
             Motion::Churn => (60, bench::churn),
@@ -375,14 +444,66 @@ impl Motion {
             Motion::Lay => (110, road::lay),
             Motion::Break => (100, road::break_stone),
             Motion::Throw => (108, bench::throw),
-            Motion::Chisel => (90, bench::chisel),
+            Motion::Chisel => (98, bench::chisel),
             Motion::Sew => (96, bench::sew),
             Motion::Twist => (72, bench::twist),
             Motion::Stir => (96, bench::stir),
             Motion::Shoot => (84, gather::shoot),
-            Motion::Milk => (72, gather::milk),
-            Motion::Stroke => (84, gather::stroke),
+            Motion::Milk => (112, ranch::milk),
+            Motion::Wash => (132, brook::wash),
+            Motion::Sift => (132, brook::sift),
+            Motion::Feed => (110, ranch::feed),
+            Motion::Groom => (100, ranch::groom),
+            Motion::Shear => (120, ranch::shear),
+            Motion::Offer => (110, ranch::offer),
+            Motion::Shoe => (90, ranch::shoe),
+            Motion::Trim => (80, ranch::trim),
+            Motion::Tap => (120, tree::tap),
+            Motion::Peel => (110, tree::peel),
+            Motion::Pluck => (96, tree::pluck),
+            Motion::Lop => (110, tree::lop),
+            Motion::Mix => (120, craft::mix),
+            Motion::Weave => (112, craft::weave),
+            Motion::Dip => (120, craft::dip),
+            Motion::Scrape => (96, craft::scrape),
+            Motion::Wall => (110, craft::wall),
+            Motion::Treat => (104, craft::treat),
         }
+    }
+
+    /// Whether it brings only what it is for: that lies on the spade.
+    const fn is_for_one(self) -> bool {
+        matches!(self, Motion::Dig | Motion::Grub)
+    }
+
+    /// Whether it is one sweep from the job's start to its end, in time with
+    /// the job's bar.
+    pub const fn keeps_time(self) -> bool {
+        matches!(self, Motion::Wash | Motion::Sift)
+    }
+
+    /// Whether it has to meet something its card's picture shows, so that the
+    /// picture says where that is ([`crate::skin::art::Mark`]).
+    #[cfg(test)]
+    const fn has_a_mark(self) -> bool {
+        matches!(
+            self,
+            Motion::Fell
+                | Motion::Shoot
+                | Motion::Milk
+                | Motion::Wash
+                | Motion::Sift
+                | Motion::Feed
+                | Motion::Groom
+                | Motion::Shear
+                | Motion::Offer
+                | Motion::Shoe
+                | Motion::Trim
+                | Motion::Tap
+                | Motion::Peel
+                | Motion::Pluck
+                | Motion::Lop
+        )
     }
 
     /// Whether it is done at its place, not at the bench.
@@ -402,12 +523,24 @@ impl Motion {
                 | Motion::Lay
                 | Motion::Shoot
                 | Motion::Milk
-                | Motion::Stroke
+                | Motion::Wash
+                | Motion::Sift
+                | Motion::Feed
+                | Motion::Groom
+                | Motion::Shear
+                | Motion::Offer
+                | Motion::Shoe
+                | Motion::Trim
+                | Motion::Tap
+                | Motion::Peel
+                | Motion::Pluck
+                | Motion::Lop
         )
     }
 
-    /// Where its focus is across its window, a percent: left of the middle
-    /// outdoors, clear of the tray in the window's corner.
+    /// Where its focus is across its window, a percent, on a picture that
+    /// has no mark: left of the middle outdoors, clear of the tray in the
+    /// window's corner.
     const fn focus(self) -> i32 {
         match self {
             Motion::Dig => 34,
@@ -419,15 +552,25 @@ impl Motion {
 }
 
 /// The scene of `work` at `now`, from the back to the front.
-fn scene<'a>(work: &'a Work<'a>, now: u64) -> Vec<Bit<'a>> {
+fn scene<'a>(work: &'a Work<'a>, stage: Stage, now: u64) -> Vec<Bit<'a>> {
     let (length, script) = work.motion.script();
     let ticks = u64::try_from(length).unwrap_or(1);
     let mut set = Set {
         work,
+        stage,
         t: i32::try_from(now % ticks).unwrap_or(0),
+        long: length,
         turn: usize::try_from(now / ticks).unwrap_or(0),
         bits: Vec::new(),
     };
+    if let Some((done, of)) = work.job.filter(|_| work.motion.keeps_time()) {
+        // A very short job runs through it faster.
+        let of = i32::try_from(of).unwrap_or(i32::MAX).max(1);
+        set.long = of.clamp(SHORTEST, LONGEST);
+        let done = i32::try_from(done).unwrap_or(of).clamp(0, of - 1);
+        let t = i64::from(done) * i64::from(set.long) / i64::from(of);
+        (set.t, set.turn) = (i32::try_from(t).unwrap_or(0), 0);
+    }
     script(&mut set);
     set.bits
 }
@@ -436,8 +579,7 @@ fn scene<'a>(work: &'a Work<'a>, now: u64) -> Vec<Bit<'a>> {
 pub fn paint(skin: &dyn Skin, work: &Work<'_>, within: PxRect, look: &Look, buf: &mut GlyphBuffer) {
     let motion = work.motion;
     let how = match motion {
-        Motion::Swing | Motion::Fell => Some((Ink::Vellum, false)),
-        Motion::Mine => Some((Ink::Iron, true)),
+        Motion::Swing => Some((Ink::Vellum, false)),
         _ => None,
     };
     if let Some((chip, from_right)) = how {
@@ -450,14 +592,40 @@ pub fn paint(skin: &dyn Skin, work: &Work<'_>, within: PxRect, look: &Look, buf:
     let edge = if motion.outdoors() { 6 } else { 4 };
     let (w, h) = (within.w - 2 * edge, within.h - 2 * edge);
     let room = Rect::new(within.x + edge, within.y + edge, w, h);
-    let focus = (
-        room.x + w * motion.focus() / 200 * 2,
-        room.y + h * if motion.outdoors() { 58 } else { 50 } / 200 * 2,
-    );
+    let (focus, stage) = set_in(skin, work, within, room);
+    // A player who wants less movement sees one moment, not the job's.
+    let calm = look.is_still().then(|| Work {
+        job: None,
+        ..work.clone()
+    });
     let mut kit = Kit::new(skin, look, buf);
-    for bit in scene(work, look.now()) {
+    for bit in scene(calm.as_ref().unwrap_or(work), stage, look.now()) {
         paint_bit(skin, &mut kit, &bit, focus, room);
     }
+}
+
+/// Where the focus of `work` is over the window `within`, `room` inside its
+/// frame, and what stage it has there.
+fn set_in(skin: &dyn Skin, work: &Work<'_>, within: PxRect, room: PxRect) -> ((i32, i32), Stage) {
+    let motion = work.motion;
+    let mut stage = Stage::default();
+    let mut focus = (
+        room.x + room.w * motion.focus() / 200 * 2,
+        room.y + room.h * if motion.outdoors() { 58 } else { 50 } / 200 * 2,
+    );
+    let place = work.place.filter(|_| motion.outdoors());
+    let mark = place.and_then(|p| Some((p, skin.art()?.mark(p)?)));
+    if let Some((place, mark)) = mark {
+        focus = live::spot(skin, place, within, mark.at).unwrap_or(focus);
+        if mark.wide > 0 {
+            stage.wide = mark.wide;
+        }
+    }
+    if let Some(tray) = work.tray {
+        let middle = (tray.x + tray.w / 2, tray.y + tray.h / 2);
+        stage.tray = ((middle.0 - focus.0) / ZOOM, (middle.1 - focus.1) / ZOOM);
+    }
+    (focus, stage)
 }
 
 /// What `a` and `b` share.

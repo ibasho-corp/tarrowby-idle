@@ -25,7 +25,7 @@ cones.
 
 - Four places, and one more at each ten levels of Forestry to 80: twelve.
 - The player chooses the wood of a place, and whether its trees are felled grown
-  or old. *See to the grove* fells what is ready, plants again and tends the
+  or old. *Tend the grove* fells what is ready, plants again and tends the
   rest, then goes back to the work or fight it took the place of.
 - A tree is a sapling, young, grown (4 hours for birch, a day for stillwood) and,
   after three times that, old. It is tended once in each of its first three ages;

@@ -160,29 +160,34 @@ pub fn bake(set: &mut Set<'_>) {
     }
 }
 
-/// Two fists press a dough by turns, flour flying.
+/// A pin rolls a dough out thinner and wider, from above.
 pub fn knead(set: &mut Set<'_>) {
-    board(set);
-    let left = set.t < 36;
-    let half = set.t % 36;
-    let press = match half {
-        0..8 => half * 12 / 8,
-        8..20 => 12,
-        _ => 12 - (half - 20) * 12 / 16,
+    const ROLL: i32 = 32;
+    const WIDER: [&str; 3] = ["rolled.0", "rolled.1", "rolled.2"];
+    set.prop("table", 0, 0);
+    let wide = (set.t / ROLL).min(2);
+    let gone = set.fall(98, 107, 0, 46) - set.go(0, 8, 46, 0);
+    set.prop(WIDER[at(wide, 3)], gone, 0);
+    let (from, reach) = (set.t / ROLL * ROLL, 5 + wide * 2);
+    let y = if set.t < ROLL * 3 {
+        let half = ROLL / 2;
+        set.go(from, from + half, -reach, reach) - set.go(from + half, from + ROLL, 0, 2 * reach)
+    } else {
+        -reach
     };
-    let down = press > 8;
-    let dough = match (down, left) {
-        (false, _) => "dough.rest",
-        (true, true) => "dough.left",
-        (true, false) => "dough.right",
+    let y = if set.t >= ROLL * 3 {
+        set.go(ROLL * 3, 107, y, -5)
+    } else {
+        y
     };
-    set.prop(dough, 0, TOP - 3);
-    for (side, x) in [(true, -9), (false, 9)] {
-        let low = if side == left { press } else { 0 };
-        set.prop("hand.down", x, -4 + low);
-    }
-    for (when, x) in [(8, -9), (44, 9)] {
-        set.splash([Ink::Parchment, Ink::Vellum], when, (x, TOP - 2));
+    set.prop("pin", 0, y);
+    for n in 0..5 {
+        // Flour off the board.
+        let age = (set.t + n * 13) % 32;
+        if age < 14 {
+            let x = (n * 9 - 18) + age / 5;
+            set.dot(Ink::Parchment, x, 13 + n % 3 - age / 5, 1, 1);
+        }
     }
 }
 
@@ -195,6 +200,9 @@ pub fn chop(set: &mut Set<'_>) {
     // It drops on the board; sliced, it is swept off to the right.
     let drop = set.fall(0, 10, -34, 0);
     let swept = set.fall(80, 94, 0, 44);
+    // Light behind it, as it comes and goes: a dark thing shows on the tray.
+    let light = set.go(2, 14, 0, 90) - set.go(80, 94, 0, 90);
+    set.add(What::Glow(56, u8::try_from(light).unwrap_or(0)), 1, TOP - 8);
     for n in 0..4 {
         // Cut from the right: each slice falls a little away.
         let away = (n + done - 3).max(0) * 2;
@@ -258,23 +266,14 @@ pub fn pour(set: &mut Set<'_>) {
     set.prop(jug, x, y);
 }
 
-/// A dasher goes up and down in a churn.
+/// A drum turns on its stand by its crank, and what it makes stands by.
 pub fn churn(set: &mut Set<'_>) {
-    let half = set.t % 30;
-    let up = match half {
-        0..8 => 9 - half * 9 / 8,
-        8..12 => 0,
-        _ => (half - 12) * 9 / 18,
-    };
+    const TURNS: [&str; 8] = [
+        "churn.0", "churn.1", "churn.2", "churn.3", "churn.4", "churn.5", "churn.6", "churn.7",
+    ];
     board(set);
-    let x = -5;
-    set.prop("dasher", x, -13 - up);
-    set.prop("churn", x, -7);
-    set.prop("hand.grip", x + 10, -20 - up);
+    set.prop(TURNS[at(set.t * 2 / 15, 8)], -7, -6);
     set.icon(set.work.makes, 14, TOP - 8);
-    for when in [8, 38] {
-        set.splash([Ink::Parchment, Ink::HeatTip], when, (x, -10));
-    }
 }
 
 /// A quern's upper stone goes round by its peg; grain goes in, flour sifts
@@ -370,8 +369,9 @@ pub fn saw(set: &mut Set<'_>) {
 /// A knife draws a long shaving off a stick, bare wood behind it.
 pub fn carve(set: &mut Set<'_>) {
     const PASS: (i32, i32) = (18, 62);
-    const LEFT: i32 = -17;
-    let y = 5;
+    const LEFT: i32 = -23;
+    let y = 7;
+    board(set);
     let along = set.go(PASS.0, PASS.1, -5, 24);
     let next = set.t >= 78;
     // The next one comes as the bare one goes.
@@ -380,9 +380,8 @@ pub fn carve(set: &mut Set<'_>) {
     } else {
         (along, set.fall(66, 78, 0, 30))
     };
+    // It lies on the bench, bark at the left.
     set.prop("stick", seam, y + dy).shown = [LEFT, -super::FAR, 24, super::FAR];
-    let off = set.go(64, 72, 0, 20) - set.go(86, 96, 0, 20);
-    set.prop("hand.grip", -5 - off, y + 3);
     // The shaving curls up before the edge, then falls.
     let long = (along + 5) / 6;
     if set.in_(PASS.0, PASS.1) {
@@ -594,10 +593,9 @@ pub fn rub(set: &mut Set<'_>) {
     }
     let step = at((set.t - FROM).max(0) / 3, 12);
     let away = set.go(8, FROM, 34, 0) + set.go(TO, 94, 0, 34);
+    // The cloth alone: a fist over it would hide what is rubbed.
     if set.in_(8, 94) {
-        let (dx, dy) = (ACROSS[step], DOWN[step]);
-        set.prop("cloth", dx, y - 5 + dy - away);
-        set.prop("hand.down", dx, y - 6 + dy - away);
+        set.prop("cloth", ACROSS[step], y - 6 + DOWN[step] - away);
     }
     // It shines where the cloth has been.
     for (n, (from, x)) in (0..).zip([(40, -6), (58, 5), (74, -1)]) {
@@ -609,41 +607,78 @@ pub fn rub(set: &mut Set<'_>) {
     }
 }
 
-/// A hammer drives a chisel into a stone, chips flying, till what is made
-/// stands there.
+/// A chisel stands on a squared block; a hammer drives it, chips fly off its
+/// edge and a cleft goes down, till the block is in two.
 pub fn chisel(set: &mut Set<'_>) {
-    const HITS: [i32; 3] = [20, 42, 64];
-    const DONE: i32 = 66;
+    const HITS: [i32; 3] = [26, 48, 70];
+    // check-text: not player text, words of icons' ids and pictures' names
+    const STONES: [(&str, [&str; 4]); 3] = [
+        (
+            "sandstone",
+            [
+                "block.sand.0",
+                "block.sand.1",
+                "block.sand.2",
+                "block.sand.3",
+            ],
+        ),
+        (
+            "marble",
+            [
+                "block.pale.0",
+                "block.pale.1",
+                "block.pale.2",
+                "block.pale.3",
+            ],
+        ),
+        (
+            "slate",
+            [
+                "block.dark.0",
+                "block.dark.1",
+                "block.dark.2",
+                "block.dark.3",
+            ],
+        ),
+    ];
+    // check-text: not player text, pictures' names
+    const GREY: [&str; 4] = [
+        "block.grey.0",
+        "block.grey.1",
+        "block.grey.2",
+        "block.grey.3",
+    ];
+    // Where the block is split, and how high it is.
+    const CLEFT: i32 = 5;
+    const TALL: i32 = 14;
     let stone = set.taken(0);
+    let mut looks = STONES.iter();
+    let looks = looks
+        .find(|(word, _)| stone.contains(word))
+        .map_or(GREY, |l| l.1);
     board(set);
-    let y = TOP - LIES;
-    let away = set.fall(80, 90, 0, 40) - set.go(0, 10, 40, 0);
-    let shown = if set.t < DONE { stone } else { set.work.makes };
-    set.icon(shown, -4 + away, y);
-    if set.t >= DONE {
-        return;
-    }
-    // The chisel leans on the stone's edge, and gives at each blow.
-    let struck = HITS.iter().any(|&hit| set.in_(hit, hit + 4));
-    let (x, top) = (6, y - 9 + i32::from(struck));
-    let steel = set.work.tool.unwrap_or("item.stone_chisel");
-    set.icon(steel, x, top);
+    let top = TOP - TALL;
+    let done = HITS.iter().filter(|&&hit| set.t >= hit).count();
+    let away = set.fall(84, 97, 0, 50) - set.go(0, 14, 50, 0);
+    set.prop(looks[done.min(3)], away, top);
+    // The chisel stands at the cleft, and is a little deeper at each blow.
+    let sunk = i32::try_from(done).unwrap_or(0);
+    let lifted = set.go(10, 20, 34, 0) + set.go(74, 84, 0, 34);
+    let foot = top + sunk - lifted;
+    set.prop("chisel", CLEFT, foot).shown[3] = if done > 0 { top + sunk } else { super::FAR };
     let ((dx, dy), pose) = swung(set, HITS);
     let hammer = What::Tool("item.hammer", "", pose);
-    set.add(hammer, x + 5 + dx, top - 8 + dy);
+    set.add(hammer, CLEFT + dx, top - 13 + sunk + dy - lifted);
     for hit in HITS {
-        set.burst(stone, hit, (0, y - 4), TOP);
-        set.splash([Ink::Vellum, Ink::Iron], hit, (2, y - 4));
+        set.burst(stone, hit, (CLEFT, top), TOP);
+        set.splash([Ink::Vellum, Ink::Iron], hit, (CLEFT, top));
     }
 }
 
-/// Clay drops on a turning wheel, and two hands draw it up into what is made.
-pub fn throw(set: &mut Set<'_>) {
-    const PLOP: i32 = 16;
-    const UP: i32 = 58;
+/// A potter's wheel going round, its top at `top`.
+fn wheel(set: &mut Set<'_>, top: i32) {
     const ACROSS: [i32; 12] = [15, 13, 8, 0, -8, -13, -15, -13, -8, 0, 8, 13];
-    let top = 11;
-    // The wheel, its near half lower, and two marks going round on it.
+    // Its near half is lower, and two marks go round on it.
     for (dy, half, ink) in [
         (-2, 13, Ink::Tan),
         (-1, 17, Ink::Tan),
@@ -664,6 +699,21 @@ pub fn throw(set: &mut Set<'_>) {
         };
         set.dot(Ink::Shade, x, top + near, 3, 1);
     }
+}
+
+/// Clay drops on a turning wheel, and two hands draw it up into what is made.
+pub fn throw(set: &mut Set<'_>) {
+    const PLOP: i32 = 16;
+    const UP: i32 = 58;
+    let top = 11;
+    // A brick or a tile is pressed on the board.
+    // check-text: not player text, parts of icons' ids
+    let pressed = ["brick", "tile"].iter().any(|w| set.work.makes.contains(w));
+    if pressed {
+        board(set);
+    } else {
+        wheel(set, top);
+    }
     let clay = set.taken(0);
     let y = top - 8;
     if set.t < PLOP {
@@ -675,24 +725,22 @@ pub fn throw(set: &mut Set<'_>) {
     let made = set.t >= UP;
     let thing = if made { set.work.makes } else { clay };
     // It wobbles till it is centred.
-    let wobble = if set.t < 36 {
+    let wobble = if set.t < 36 && !pressed {
         [0, 1, 0, -1][at(set.t / 3, 4)]
     } else {
         0
     };
     set.icon(thing, wobble, y - away);
     set.splash([Ink::Tan, Ink::Bark], PLOP, (0, top - 2));
-    // The hands close in, rise with the clay, and let go.
-    let apart = 24 - set.go(PLOP, 30, 0, 13) + set.go(82, 96, 0, 24);
-    let rise = set.go(34, UP, 0, 7) - set.go(UP, 80, 0, 4);
-    if set.t < 96 {
-        set.prop("hand.down", -apart, y - 6 - rise);
-        set.prop("hand.down", apart, y - 6 - rise).flip = true;
-    }
+    // Open hands close in from both sides, go up along the clay, and let go.
+    let apart = 32 - set.go(PLOP, 30, 0, 24) + set.go(82, 96, 0, 24);
+    let rise = set.go(34, UP, 0, 4) - set.go(UP, 80, 0, 3);
+    set.prop("hand.open", -apart, y + 2 - rise);
+    set.prop("hand.open", apart, y + 2 - rise).flip = true;
 }
 
-/// A needle goes through a thing and comes up again, a stitch further each
-/// time, its thread behind it.
+/// A needle goes in and out along a seam, its thread after it, stitches
+/// behind.
 pub fn sew(set: &mut Set<'_>) {
     const STITCH: i32 = 24;
     const STITCHES: i32 = 4;
@@ -702,39 +750,36 @@ pub fn sew(set: &mut Set<'_>) {
     let n = set.t / STITCH;
     let from = n * STITCH;
     let place = |n: i32| -7 + n * 4;
-    // The stitches made, then the thread from the last one to the needle.
+    // The stitches made.
     for done in 0..n {
         set.dot(Ink::Parchment, place(done), y - 1, 2, 1);
         set.dot(Ink::Shade, place(done), y, 2, 1);
     }
     let last = n == STITCHES - 1;
     let on = if last { -4 * (STITCHES - 1) } else { 4 };
-    let x = place(n) + set.go(from + 14, from + STITCH, 0, on);
-    let up = 11 - set.go(from, from + 6, 0, 11) + set.go(from + 8, from + 14, 0, 11);
-    let eye = (x + 3, y - up - 5);
-    for step in 0..6 {
-        let ink = if step == 0 { Ink::Glint } else { Ink::Iron };
-        let at = y - up + 1 - step;
-        if at < y {
-            set.dot(ink, x + step / 2, at, 1, 1);
-        }
-    }
-    for step in 1..5 {
-        let (sx, sy) = (place(n - 1) + 1, y - 2);
-        let tx = sx + (eye.0 - sx) * step / 5;
-        let ty = sy + (eye.1 - sy) * step / 5 + [0, 2, 3, 2, 0][at(step, 5)];
+    // It lies along the seam and leans back on it: in, and drawn out again.
+    let out = 6 - set.go(from, from + 7, 0, 6) + set.go(from + 11, from + 18, 0, 6);
+    let x = place(n) + set.go(from + 14, from + STITCH, 0, on) + out;
+    let point = y - out;
+    set.prop("needle", x, point);
+    // The thread, from the last stitch to its eye, slack.
+    let eye = (x + 9, point - 9);
+    let (sx, sy) = (place(n - 1) + 1, y - 1);
+    for step in 1..16 {
+        let tx = sx + (eye.0 - sx) * step / 16;
+        let sag = step * (16 - step) / 12;
+        let ty = sy + (eye.1 - sy) * step / 16 - sag;
         set.dot(Ink::Parchment, tx, ty, 1, 1);
     }
-    set.prop("hand.grip", eye.0 + 4, eye.1 - 3);
 }
 
 /// Two strands wind round each other over what they make.
 pub fn twist(set: &mut Set<'_>) {
     const ROUND: [i32; 12] = [0, 2, 4, 5, 4, 2, 0, -2, -4, -5, -4, -2];
     let turned = set.t / 3;
-    set.icon(set.work.makes, 0, 9);
+    set.icon(set.work.makes, 0, 12);
     for (strand, inks) in [(0, [Ink::Tan, Ink::Dim]), (6, [Ink::Parchment, Ink::Tan])] {
-        for n in -12..=12 {
+        for n in -7..=7 {
             let place = at((n + turned + strand).rem_euclid(12), 12);
             // The one in front is lighter.
             let ink = inks[usize::from(ROUND[(place + 3) % 12] < 0)];
@@ -742,24 +787,37 @@ pub fn twist(set: &mut Set<'_>) {
         }
     }
     let pull = [0, 1, 2, 1][at(set.t / 9, 4)];
-    set.prop("hand.grip", 26 + pull, -11);
-    set.prop("hand.grip", -26 - pull, -11).flip = true;
+    // One from each side, on the strands' ends.
+    set.prop("hand.grip", 14 + pull, -9).flip = true;
+    set.prop("hand.grip", -14 - pull, -9);
 }
 
-/// Something drops in a mortar, and is ground.
+/// Something drops in a mortar, and a pestle grinds it, round and round.
 pub fn stir(set: &mut Set<'_>) {
     const PLOP: i32 = 18;
-    const ROUND: [i32; 8] = [0, 2, 3, 2, 0, -2, -3, -2];
-    let bowl = set.work.tool.unwrap_or("item.mortar");
-    let mouth = 0;
+    const ACROSS: [i32; 8] = [0, 3, 5, 3, 0, -3, -5, -3];
+    const LEANS: [&str; 5] = [
+        "pestle.0",
+        "pestle.10",
+        "pestle.20",
+        "pestle.30",
+        "pestle.40",
+    ];
+    let mouth = -5;
     let goes_in = set.taken(set.turn);
+    board(set);
+    set.prop("mortar.back", 0, mouth);
     if set.t < PLOP {
-        let y = set.fall(0, PLOP, -34, mouth + 2);
-        set.icon(goes_in, 0, y).shown[3] = mouth;
+        let y = set.fall(0, PLOP, -34, mouth + 6);
+        set.icon(goes_in, 0, y).shown[3] = mouth + 2;
     }
-    let step = at((set.t - 26).max(0) / 4, 8);
-    let sway = if set.in_(26, 90) { ROUND[step] } else { 0 };
-    set.icon(bowl, sway / 2, 5);
-    set.burst(goes_in, 40, (0, mouth), 12);
-    set.burst(goes_in, 66, (0, mouth), 12);
+    let step = at((set.t - 24).max(0) / 4, 8);
+    let x = ACROSS[step];
+    let away = set.go(16, 26, 34, 0) + set.go(88, 95, 0, 34);
+    let lean = LEANS[at((x + 6) / 3, 5)];
+    set.prop(lean, x, mouth + 5 - away).shown[3] = mouth + 3;
+    set.prop("mortar.front", 0, mouth);
+    for ground in [40, 62, 84] {
+        set.burst(goes_in, ground, (0, mouth), TOP);
+    }
 }

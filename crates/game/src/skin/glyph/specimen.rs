@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use rules::Content;
+use rules::content::kinds::page::{PageLayout, TabDef};
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::WidgetKey;
 
@@ -54,6 +55,9 @@ pub fn motions(
     if page == STEPS {
         return steps(skin, content, look, buf);
     }
+    if page > STEPS {
+        return kinds(skin, content, page - STEPS - 1, look, buf);
+    }
     let outdoors = page < 3;
     let mut seen = BTreeMap::new();
     let mut works = Vec::new();
@@ -90,6 +94,58 @@ pub fn motions(
 
 /// The page of the upgrades' steps.
 const STEPS: usize = 4;
+
+/// One action of each kind of work there is (its motion, its tab and its
+/// tool), named: outdoors on the first two pages, then at the bench.
+fn kinds(skin: &dyn Skin, content: &Content, page: usize, look: &Look, buf: &mut GlyphBuffer) {
+    let outdoors = page < 2;
+    let mut seen = Vec::new();
+    let mut works = Vec::new();
+    // The pages of the grove, the pens and the plots show no motion.
+    let pages = content.pages.iter().flat_map(|(_, page)| {
+        let layout = |tab: &TabDef| tab.layout.unwrap_or(page.layout);
+        page.tabs.iter().map(move |tab| (&tab.id, layout(tab)))
+    });
+    let still: Vec<&String> = pages
+        .filter(|(_, l)| matches!(l, PageLayout::Grove | PageLayout::Pens | PageLayout::Plots))
+        .map(|(id, _)| id)
+        .collect();
+    for (_, def) in content.actions.iter() {
+        if def.tab.as_ref().is_some_and(|tab| still.contains(&tab)) {
+            continue;
+        }
+        let work = Work::shown(content, def, false);
+        let kind = (
+            work.motion,
+            def.tab.clone(),
+            def.tool.as_ref().map(|t| t.kind),
+        );
+        if work.motion.outdoors() == outdoors && !seen.contains(&kind) {
+            seen.push(kind);
+            works.push((def, work));
+        }
+    }
+    let (w, h, across, down) = if outdoors {
+        (218, 84, 5, 6)
+    } else {
+        (104, 104, 11, 5)
+    };
+    let from = page % 2 * across * down;
+    for (n, (def, work)) in works.iter().skip(from).take(across * down).enumerate() {
+        let step = |n: usize, by: i32| 8 + i32::try_from(n).unwrap_or(0) * by;
+        let r = Rect::new(step(n % across, w + 4), step(n / across, h + 28), w, h);
+        if outdoors {
+            let place = (def.id.as_str(), Ink::Moss.name(), 0);
+            live::place(skin, place, r, Hour::Lit, look, buf);
+        } else {
+            Kit::new(skin, look, buf).tray(r, Rim::Picked);
+        }
+        work::paint(skin, work, r, look, buf);
+        let mut kit = Kit::new(skin, look, buf);
+        let name = kit.fitted(Face::Note, &def.id, w);
+        kit.text(Face::Note, &name, r.x, r.y + h + 2, Ink::Dim);
+    }
+}
 
 /// Every step of every upgrade, in rows by the profile, on a few of the
 /// things it is for.

@@ -235,34 +235,73 @@ rises 32 pixels, fast then slow; a toast slides in over 12 ticks; a
 fantastic item's rim breathes; a hatchet or a pickaxe falls every 54 ticks,
 raised slowly and brought down in six.
 
-**Each work moves like itself** (0516). What runs shows its work as a small
-scene of 1 to 2 seconds: in a card's picture, or in a recipe's tray in place of
-what it makes. `Motion::of` (`view/work.rs`) picks it from the action's tab,
-tool and station; `skin/glyph/work` moves it. Work that fits none swings.
+**Each work moves like itself** (0516, 0658). What runs shows its work as a
+small scene of 1 to 2 seconds: in a card's picture, or in a recipe's tray in
+place of what it makes. `Motion::of` (`view/work.rs`) picks it from the action's
+tab, tool and station, and `Motion::own` for a job done otherwise than the rest
+of its kind; `skin/glyph/work` moves it. Work that fits none swings.
+
+What a scene keeps to:
+
+- **The right tool, on its work.** A tool's working end meets what it works on,
+  within three pixels: the hatchet's edge in the side of the trunk, the brush on
+  the back, the spout over the cup. A card's picture says where that is (its
+  mark, in `skin/cards.ron`), and the scene stands there at every size.
+- **The right size.** A hand beside an animal is a small one. Where the work is
+  too small to show, the running card shows it from close by, as a hoof. A
+  card's picture may have a second one for that, `<action>.work`, and one
+  without what the scene draws itself, so no tool is seen twice.
+- **No hand over a head.** No hand or arm is ever over an animal's head.
+- **What is found lands in the middle** of its basket or of the card's tray.
+- **Nothing that reads as rude.** Look at the bare outline of every frame. No
+  round things at the foot of a long one, no fist that slides on a rod, no rod
+  that goes in and out.
+- **A new kind of work gets a motion chosen for it.** The tests hold the table
+  of which motion serves which kind; one that isn't there fails.
+
+The scenes:
 
 - A hand in a blue sleeve picks one of the walk's own finds, a different one
   each time, tugs it out of the leaves and drops it in a basket; with a sickle,
-  one hand holds the plant and the other cuts it.
+  one hand holds the plant and the other cuts it. What hangs from a bough is
+  plucked, and goes with the hand.
+- **Panning** (0657): two hands hold a pan by its rim, from close above. It
+  comes up out of the brook full of gravel and is swirled round; water and grit
+  go over the far lip and off with the stream; at the end something glints on
+  its floor and goes to the tray. It is one sweep in time with the job's bar. A
+  sieve is shaken the same way, sand falling through.
+- A hatchet swings into the trunk and a pickaxe into the rock, each round the
+  foot of its handle. Sap drips into a cup; a blade takes a strip of bark down.
 - A spade goes in blade first, is pushed again, levered back, and tosses what
   is dug. Bare hands take it out of the hole.
 - A bobber dips and a fish comes up; a spear thrusts; a trap is hauled up; a
-  cupped hand scoops.
+  cupped hand scoops. A bow is drawn and its arrow flies into the mark. What is
+  hunted stands whole on its card, from the side, as fine as the trees.
+- Birds peck at grain a hand throws them (0659); a brush goes along a back;
+  shears go along a fleece; something to eat is held out before a mouth;
+  milk falls in a pail under the animal; a hammer shoes a hoof and a knife
+  pares one.
 - A pan tosses, a pot is stirred, food on a grate is turned with a fork, a loaf
-  on a stone with a peel; fists knead, a knife slices, a jug pours, a churn
-  churns, a quern sifts flour.
+  on a stone with a peel; a pin rolls dough out, a knife slices, a jug pours, a
+  churn is turned by its crank, a quern sifts flour, a spoon goes round in a
+  bowl, a pestle in a mortar.
 - A saw goes through a board, a knife draws shavings, a hammer drives nails or
-  strikes sparks, ore melts in a crucible, parts are knocked together.
+  strikes sparks, ore melts in a crucible, parts are knocked together. A chisel
+  stands on a squared block and splits it; stones are knocked level in a row; a
+  shuttle goes to and fro in a loom; candles are dipped.
 - A spade tips its load on a road and pats it flat; a stone is set and knocked
   level; in the yard a hammer breaks one, chips flying (0227).
 - An upgrade's step (`Motion::of_step`, 0221) works on the thing itself: it lies
-  in the coals, bellows blowing; a file goes back and forth over it; it goes
-  down glowing into a tub of oil and comes up cold; a hand rubs it with a cloth
-  till it shines.
+  in the coals, bellows blowing; a file or a knife goes over it; it goes
+  down glowing into a tub of oil and comes up cold; a cloth goes round on it
+  till it shines. A remedy is laid on what hurts, once: no arm or leg is ever
+  rubbed. Cloth, needle and knife work alone: at this size a fist hides
+  the work.
 
-A tool's working end meets the work: those that turn are drawn for the hand, a
-picture an angle, in iron and in stone. Only a swing jolts the place. Nothing
-leaves its window. `bash scripts/gallery.sh <folder> motions-gathering
-motions-more motions-tall motions-bench upgrade-steps` shows them all.
+The tools that turn are drawn for the hand, a picture an angle, in iron and in
+stone. Only a swing jolts the place. Nothing leaves its window. `bash
+scripts/gallery.sh <folder> motions-kinds-0 motions-kinds-1 motions-kinds-2
+motions-kinds-3 upgrade-steps` shows one of every kind, named.
 
 To come with the pages: the lamp fading in and out, the level struck like a
 stamp with sparks, a bar that cools when an attempt fails.
