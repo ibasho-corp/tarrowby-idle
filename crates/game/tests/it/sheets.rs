@@ -185,23 +185,32 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
         ("From Fighting 10", 500)
     );
     assert!(!beast.known && view.here.is_none());
-    assert_eq!(
-        view.none,
-        "None here now. The first turns up from Fighting 10."
-    );
+    assert_eq!(view.none, "The first one comes from Fighting 10.");
     assert_eq!(click(&view), []);
 
     sim.world.skills.fill(rules::Pts::points(20));
     let view = build(&sim);
     assert!(view.beasts[0].known);
     assert_eq!(view.beasts[0].note, "Not beaten yet");
-    assert_eq!(view.none, "None here now. One turns up every few days.");
+    let none = |sim: &Sim| build(sim).none;
+    assert!(
+        view.none
+            .contains("6 to 18 hours after you reach Fighting 10"),
+        "{}",
+        view.none
+    );
+    sim.world.hunt.uniques.shown = 1;
+    assert!(none(&sim).contains("1 to 2.5 days after"), "{}", none(&sim));
+    sim.world.hunt.uniques.shown = 0;
+    // The rules of the fight are told where there is one.
+    assert_eq!(view.about, "");
     let boar = content.creatures.names.get("old_boar").expect("a boar");
     let come = Command::Cheat(CheatCmd::Beast(boar));
     sim.apply_to(&come, &mut rules::event::Discard)
         .unwrap_or_else(|e| panic!("refused: {e:?}"));
     let view = build(&sim);
     assert!(view.beasts.is_empty() && view.none.is_empty());
+    assert!(view.about.contains("heals fully if you lose"));
     let here = view.here.as_ref().expect("it is here");
     let facts: Vec<_> = here.facts.iter().map(|f| f.label.as_str()).collect();
     assert_eq!(
@@ -211,13 +220,14 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
             "Rounds left",
             "Time to beat",
             "Stays",
+            "Skill / hr",
             "Type",
             "First win, for good"
         ]
     );
     assert_eq!(here.facts[1].value, "10 of 10");
     assert_eq!(here.facts[3].value, "about 3 days");
-    assert_eq!(here.facts[5].value, "2.0% more damage");
+    assert_eq!(here.facts[6].value, "2.0% more damage");
     assert_eq!(here.health, "Health left: 650 of 650");
     let [Intent::Run(command)] = &click(&view)[..] else {
         panic!("no command");
@@ -232,7 +242,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     // The other content has none.
     let bare = fresh();
     let view = hunt::build(&bare, &on_tab("combat", 1), &text, &fmt);
-    assert!(view.beasts.is_empty() && view.here.is_none() && !view.about.is_empty());
+    assert!(view.beasts.is_empty() && view.here.is_none() && !view.none.is_empty());
 }
 
 #[test]

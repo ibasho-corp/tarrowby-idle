@@ -91,21 +91,24 @@ pub fn paint(
     let r = Rect::new(r.x, r.y + TAB + S2, r.w - S2, r.h - TAB - S2);
     let mut y = r.y;
     if !view.about.is_empty() {
-        for line in kit.lines(Face::Body, &view.about, r.w) {
-            kit.text(Face::Body, &line, r.x, y, Ink::Tan);
-            y += kit.line_height(Face::Body);
-        }
-        y += S1;
+        // Beside the tabs: the beasts need all the height.
+        let tabs = Rect::new(r.x, body.px().y - 6, r.w, TAB);
+        let line = kit.middle(Face::Note, tabs);
+        kit.text_right(Face::Note, &view.about, r.x + r.w, line, Ink::Tan);
     }
     if let Some(here) = &view.here {
         this_one(&mut kit, view, here, Rect::new(r.x, y, r.w, HERE));
         y += HERE + S2;
     } else if !view.none.is_empty() {
-        let at = Rect::new(r.x, y, r.w, NONE);
+        let words = r.w - 2 * PAD;
+        let more = nth(kit.lines(Face::Body, &view.none, words).len()) - 1;
+        let more = more.max(0) * kit.line_height(Face::Body);
+        let at = Rect::new(r.x, y, r.w, NONE + more);
         kit.patch(at, Patch::Rest);
-        let line = kit.middle(Face::Body, at);
-        kit.text(Face::Body, &view.none, r.x + PAD, line, Ink::Parchment);
-        y += NONE + S2;
+        let line = kit.middle(Face::Body, at) - more / 2;
+        let words = Rect::new(r.x + PAD, line, words, at.h);
+        kit.text_wrapped(Face::Body, &view.none, words, Ink::Parchment);
+        y += at.h + S2;
     }
     let rows = nth(view.beasts.len().max(1).div_ceil(2));
     let step = ((r.y + r.h - y) / rows).min(STRAP + S1);

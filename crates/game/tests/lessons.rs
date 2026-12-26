@@ -2,12 +2,18 @@
 //! the game's content: every foe and every piece of work, new ones included; and
 //! there is always something that still teaches well.
 
+#![expect(
+    clippy::print_stdout,
+    reason = "`--nocapture` shows how near the skill told an hour is"
+)]
+
 use std::sync::Arc;
 
 use fighter::{FIGHTERS, armed};
-use rules::combat::{FightCmd, swing};
+use rules::combat::{FightCmd, pace, swing};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::event::Discard;
+use rules::state::Activity;
 use rules::{Command, Content, CreatureId, Mult, Pts, Ql, Sim, SkillId};
 use shuyi::core::TurnRules;
 
@@ -180,6 +186,69 @@ fn moving_on_teaches_more_than_staying() {
         };
         assert!(share <= most, "at {}: {share}%", who.0);
     }
+}
+
+/// The skill an hour a page tells of a foe is what an hour of it brings, near
+/// enough: for a fighter of each place's level, on every foe there and on the
+/// weakest of all, corpses cut and rests included (ticket 0671).
+#[test]
+fn the_skill_an_hour_told_is_what_a_fight_brings() {
+    let Some(content) = fighter::content() else {
+        return;
+    };
+    let fighting = skill(&content, "fighting");
+    let rat = content.creatures.find("large_rat");
+    let (rat, _) = rat.unwrap_or_else(|| panic!("no rat"));
+    let mut off = Vec::new();
+    for who in &FIGHTERS {
+        let place = content.areas.find(who.1);
+        let (_, place) = place.unwrap_or_else(|| panic!("no {}", who.1));
+        let here = place.foes.iter().map(|&(c, _)| c).filter(|&c| c != rat);
+        for creature in here.chain([rat]) {
+            let (mut told, mut came) = (0, 0);
+            for seed in 0..4 {
+                let mut sim = armed(&content, who, seed);
+                // Deadly ones beat the character back: it gives them up.
+                if rules::combat::cost(&sim, creature, None).is_none_or(|c| c >= 100) {
+                    continue;
+                }
+                let hour = pace::an_hour(&sim, &[(creature, None, 1)]);
+                let hour = hour.unwrap_or_else(|| panic!("no weapon")).0;
+                let (skills, chars) = (sim.world.skills.clone(), sim.world.chars.clone());
+                assert!(fight(&mut sim, creature, 0));
+                for _ in 0..180 {
+                    // Beaten back too often, it went for another.
+                    let at = match &sim.world.activity {
+                        Activity::Fighting(fight) => fight.pick,
+                        _ => None,
+                    };
+                    if at != Some(creature) {
+                        break;
+                    }
+                    let minute = Command::Advance { steps: HOUR / 60 };
+                    assert_eq!(sim.apply_to(&minute, &mut Discard), Ok(()));
+                    told += hour / 60;
+                    came += sim.world.skill(fighting).0 - skills[usize::from(fighting.0)].0;
+                    // The level stays, to weigh like with like.
+                    sim.world.skills.clone_from(&skills);
+                    sim.world.chars.clone_from(&chars);
+                }
+            }
+            if came == 0 {
+                continue;
+            }
+            let share = u64::from(told) * 100 / u64::from(came);
+            println!("{} {}: {share}%", who.0, content.creatures.get(creature).id);
+            if !(75..=133).contains(&share) {
+                off.push(format!(
+                    "at {}, {}: {share}% told",
+                    who.0,
+                    content.creatures.get(creature).id
+                ));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
 }
 
 /// Every piece of work far below a good hand teaches it far less an hour than the best

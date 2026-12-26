@@ -239,7 +239,7 @@ pub struct RawFace {
     pub chance: Dec<Chance>,
     /// What each attempt without one adds.
     pub creep: Dec<Chance>,
-    /// The chance until the first vein of the easiest ore.
+    /// The chance of the first vein of an ore never found yet.
     pub first: Dec<Chance>,
     /// What each attempt without one adds until then.
     pub first_creep: Dec<Chance>,
@@ -263,7 +263,7 @@ pub struct FaceDef {
     pub chance: Chance,
     /// What each attempt without one adds.
     pub creep: Chance,
-    /// The chance until the first vein of the easiest ore.
+    /// The chance of the first vein of an ore never found yet.
     pub first: Chance,
     /// What each attempt without one adds until then.
     pub first_creep: Chance,

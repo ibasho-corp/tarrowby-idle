@@ -221,20 +221,54 @@ fn left_alone_a_vein_waits_and_is_not_found_again() {
     assert_eq!(working(&sim), "face");
 }
 
-/// A new ore doesn't wait for a large vein to run out, nor the vein for it.
+/// Only the rock face uncovers veins (ticket 0670): mining one finds no other,
+/// not even an ore never found yet, and brings the next find no nearer.
 #[test]
-fn a_new_ore_turns_up_while_a_vein_is_mined() {
+fn mining_a_vein_uncovers_no_other() {
     let mut sim = sim(4);
     level(&mut sim, "mining", 5);
     let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
     sim.world.veins.open.insert(iron, vein(5_000));
     sim.world.veins.found.insert(iron, 1);
-    start(&mut sim, "face", Until::Forever).unwrap();
+    start(&mut sim, "mine_iron", Until::Forever).unwrap();
     advance(&mut sim, 6);
-    assert_eq!(working(&sim), "mine_iron", "it is mined at once");
-    advance(&mut sim, 600);
+    let turns = sim.world.veins.turns;
+    advance(&mut sim, 3_600);
     assert_eq!(working(&sim), "mine_iron");
-    assert!(sim.world.veins.open.contains_key(&tin));
+    assert!(!sim.world.veins.found.contains_key(&tin));
+    assert_eq!(sim.world.veins.turns, turns);
+    // Back at the rock, it turns up.
+    sim.world.veins.open.insert(iron, vein(1));
+    advance(&mut sim, 1_200);
+    assert!(sim.world.veins.found.contains_key(&tin));
+}
+
+/// Work begun at the rock with a vein left there from before mines it, but not
+/// before an ore never found yet has turned up.
+#[test]
+fn a_vein_left_from_before_waits_for_a_new_ore() {
+    let mut stayed = false;
+    for seed in 0..12 {
+        let mut sim = sim(seed);
+        level(&mut sim, "mining", 5);
+        let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
+        sim.world.veins.open.insert(iron, vein(1_000));
+        sim.world.veins.found.insert(iron, 1);
+        let mut old = sim.clone();
+        start(&mut sim, "face", Until::Forever).unwrap();
+        advance(&mut sim, 6);
+        stayed |= working(&sim) == "face";
+        advance(&mut sim, 900);
+        assert!(sim.world.veins.found.contains_key(&tin), "{seed}");
+        let left = sim.world.veins.open.get(&iron).map(|v| v.left);
+        assert!(left.is_some_and(|left| left < 1_000), "{seed}: {left:?}");
+        // With none new, or one not looked for, it is mined at once.
+        old.world.veins.skip.insert(tin);
+        start(&mut old, "face", Until::Forever).unwrap();
+        advance(&mut old, 6);
+        assert_eq!(working(&old), "mine_iron");
+    }
+    assert!(stayed, "it is found at the first try in every world");
 }
 
 #[test]
@@ -323,13 +357,13 @@ fn the_chance_rises_with_skill_tool_and_every_miss() {
     more(chance(&sim, 50));
     sim.world.veins.turns = 5;
     more(chance(&sim, 50));
-    // The rows add up to the whole, and the harder ore is found less, but for
-    // its first vein.
+    // A new ore comes alone, and three times as easily as the first of all did. Then the rows add
+    // up to the whole, and the harder ore is found less.
     level(&mut sim, "mining", 5);
     let tin = action(&sim, "mine_tin");
     sim.world.veins.turns = 0;
     let odds = veins::odds(&sim, face, Ql::ZERO);
-    assert!(odds.rows[0].1 < odds.rows[1].1);
+    assert_eq!(odds.rows, [(tin, Chance(300_000_000))]);
     sim.world.veins.found.insert(tin, 1);
     sim.world.veins.turns = 0;
     let odds = veins::odds(&sim, face, Ql::ZERO);
@@ -586,7 +620,8 @@ fn with_no_room_for_the_hardest_ore_an_easier_vein_is_mined() {
     assert_eq!(told(&advance(&mut sim, 3_600)), 0);
     // With room again the tin is mined, and no room later is news again.
     sim.world.bank.slots += 3;
-    advance(&mut sim, 120);
+    // The iron vein it is at comes first.
+    advance(&mut sim, 900);
     assert!(held(&sim, "tin") > 0 && sim.world.veins.full.is_empty());
 }
 

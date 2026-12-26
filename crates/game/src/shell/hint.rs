@@ -4,8 +4,7 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::{BAND, OTHER, SlotMark};
-use crate::pages::collection::CollectionBody;
-use crate::pages::collection::item::{IN_HEAD, TILE};
+use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
@@ -170,20 +169,11 @@ fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     if over.widget != widget::PET.0 {
         return None;
     }
-    Some(match (&view.header.pet, over.item) {
-        (Some(pet), IN_HEAD) => pet.hint.clone(),
-        (_, tile) => {
-            let PageView::Collection(page) = &view.page else {
-                return None;
-            };
-            let CollectionBody::Coats(coats) = &page.body else {
-                return Some(text.get("hint.pet_tile"));
-            };
-            let row = usize::try_from(tile.checked_sub(TILE)?).ok()?;
-            let page = text.get(&format!("page.{}", coats.kinds.get(row)?.place.page));
-            text.ctx().text_with("pets.go", &[("page", &page)])
-        }
-    })
+    if let (Some(pet), IN_HEAD) = (&view.header.pet, over.item) {
+        return Some(pet.hint.clone());
+    }
+    let on = matches!(view.page, PageView::Collection(_));
+    on.then(|| text.get("hint.pet_tile"))
 }
 
 /// The hint of a tab that is closed: what opens it; and of a toast that leads
@@ -352,9 +342,14 @@ fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
 /// The hint of what is `over` on the ranch's pens.
 // check-text: not a data name, the view's words in the player's language
 fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::ranch::item::{ANIMAL, BOOK, FEMALE, FILL, MALE, PEN, ROUNDS, SHEET};
+    use crate::pages::ranch::item::{ANIMAL, BOOK, FEMALE, FILL, GENES, MALE, PEN, ROUNDS, SHEET};
     if over.widget != widget::RANCH.0 {
         return None;
+    }
+    if let Some(book) = &page.open
+        && let Some(kind) = book.kinds.iter().find(|k| k.hit == over.item)
+    {
+        return Some(kind.leads.clone());
     }
     let mut chips = page.homes.iter().flat_map(|h| {
         let animals = h.animals.iter();
@@ -367,7 +362,9 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         ROUNDS if page.progress.is_some() => "hint.stop",
         ROUNDS => "hint.rounds",
         FILL => "hint.fill",
+        BOOK if page.open.is_some() => "hint.herd_book_close",
         BOOK => "hint.herd_book",
+        GENES => "ranch.about_mark",
         FEMALE => "hint.female",
         MALE => "hint.male",
         n if n >= ANIMAL => {
@@ -441,7 +438,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, CONDITION, FLEE, FOOD, GEAR, STYLE};
+    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
@@ -458,6 +455,10 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         camps::item::SEE => "hint.camp_see",
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
+        BETTER => {
+            let foe = page.fight.as_ref()?.foe.as_ref()?;
+            return Some(foe.better.as_ref()?.words.clone());
+        }
         CONDITION => {
             let foe = page.preview.as_ref();
             let foe = foe.or_else(|| page.fight.as_ref()?.foe.as_ref());
@@ -562,15 +563,19 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
     }
     let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
     let aim = page.detail.as_ref().and_then(|d| d.aims.get(at(AIM)?));
+    let (aim, button) = aim?;
+    if !button.enabled {
+        // The page says why.
+        return Some(String::new());
+    }
     // check-text: not player text, text keys
-    aim.map(|(aim, _)| match aim {
+    Some(text.get(match aim {
         Aim::Five => "hint.aim_five",
         Aim::Ten => "hint.aim_ten",
         Aim::Limit => "hint.aim_limit",
         Aim::On => "hint.aim_on",
         Aim::Best => "hint.aim_best",
-    })
-    .map(|key| text.get(key))
+    }))
 }
 
 /// The hint of what is `over` on the Roads tab.

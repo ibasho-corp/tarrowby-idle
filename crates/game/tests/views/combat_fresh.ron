@@ -42,11 +42,11 @@
                     level: Easy,
                     word: "Easy",
                 )),
-                teaches: (
-                    well: true,
-                    word: "Teaches well",
-                    words: "Teaches well up to 100",
-                ),
+                hour: Some((
+                    label: "Skill / hr",
+                    gain: "+1.65",
+                    raw: 1655402,
+                )),
                 active: false,
                 beast: false,
             ),
@@ -131,6 +131,10 @@
     dead_text: "Recovering from death",
     able: true,
     idle: "Pick a creature to fight",
+    most: Some((
+        words: "Most skill / hr: Large rat, The edge of the wood",
+        row: 0,
+    )),
     flee: (
         label: "Flee",
         enabled: false,

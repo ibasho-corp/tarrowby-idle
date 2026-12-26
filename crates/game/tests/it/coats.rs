@@ -1,9 +1,8 @@
 //! Coats by the mouse (tickets 0630 to 0632): why a rare one sells for more,
-//! the mark of one never owned where a pair is chosen, the Collection's tab,
+//! the mark of one never owned where a pair is chosen, the ranch's herd book,
 //! the notices and the away report.
 
-use game::pages::coats::CoatsView;
-use game::pages::collection::{CollectionBody, item as tile};
+use game::pages::coats::BookView;
 use game::pages::ranch::{Mode, PenSheet, Pick, item};
 use game::shell::{Shell, cheats};
 use game::skin::widget;
@@ -37,13 +36,12 @@ fn sheet(h: &H) -> PenSheet {
     }
 }
 
-fn tab(h: &H) -> CoatsView {
+/// The herd book, open; where its list begins.
+fn book(h: &H) -> (BookView, u16) {
+    let from = there(h.screen::<Shell>()).view().scroll.first;
     match page(h) {
-        PageView::Collection(view) => match view.body {
-            CollectionBody::Coats(coats) => coats,
-            other => panic!("not the coats: {other:?}"),
-        },
-        other => panic!("not the collection: {other:?}"),
+        PageView::Pens(view) => (there(view.open), from),
+        other => panic!("no pens: {other:?}"),
     }
 }
 
@@ -94,7 +92,7 @@ fn the_sale_says_what_a_rare_coat_adds() {
 }
 
 #[test]
-fn a_pair_marks_each_coat_never_owned_and_leads_to_the_tab() {
+fn a_pair_marks_each_coat_never_owned_and_leads_to_the_book() {
     let Some(mut h) = ranch() else {
         return;
     };
@@ -114,7 +112,7 @@ fn a_pair_marks_each_coat_never_owned_and_leads_to_the_tab() {
         }
         look(&mut h, id, Mode::Pair);
         let notes = there(sheet(&h).rows.first().cloned()).notes;
-        let new = notes.into_iter().filter(|n| n.starts_with("New coat"));
+        let new = notes.into_iter().filter(|n| n.starts_with("New color"));
         new.collect::<Vec<_>>().join("; ")
     };
     let new = marked(0b0011);
@@ -122,13 +120,14 @@ fn a_pair_marks_each_coat_never_owned_and_leads_to_the_tab() {
     assert!(!new.contains(&name(1)), "{new}");
     assert_eq!(marked(0b1111), "");
     let button = sheet(&h).buttons;
-    let button = there(button.into_iter().find(|b| b.button.label == "Coats"));
+    let button = there(button.into_iter().find(|b| b.button.label == "Colors"));
     click_hit(&mut h, widget::RANCH, button.hit);
-    assert!(tab(&h).kinds.iter().any(|k| k.id == def.id && k.whole));
+    let (view, _) = book(&h);
+    assert!(view.kinds.iter().any(|k| k.id == def.id && k.whole));
 }
 
 #[test]
-fn the_tab_shows_every_kind_and_locks_the_ones_never_owned() {
+fn the_book_shows_every_kind_and_locks_the_ones_never_owned() {
     let Some(mut h) = ranch() else {
         return;
     };
@@ -136,9 +135,12 @@ fn the_tab_shows_every_kind_and_locks_the_ones_never_owned() {
     cheats::run(shell(&mut h).session_mut(), cheats::COATS);
     h.steps(1);
     click_hit(&mut h, widget::RANCH, item::BOOK);
-    let to = there(sheet(&h).buttons.first().cloned());
-    click_hit(&mut h, widget::RANCH, to.hit);
-    let view = tab(&h);
+    let (view, _) = book(&h);
+    // What the book stands before is not on the page: no link that can't be clicked.
+    let PageView::Pens(pens) = page(&h) else {
+        panic!("no pens");
+    };
+    assert!(pens.homes.is_empty() && pens.hay.is_none() && pens.fill_text.is_empty());
     let world = sim(&mut h);
     assert_eq!(view.kinds.len(), usize::from(world.content.species.len()));
     for kind in &view.kinds {
@@ -148,16 +150,61 @@ fn the_tab_shows_every_kind_and_locks_the_ones_never_owned() {
         assert_eq!((kind.coats.len(), shown), (4, owned), "{}", kind.id);
         assert_eq!((kind.whole, kind.locked), (owned == 4, owned == 0));
         assert!(!kind.count.is_empty() && !kind.gives.is_empty());
-        assert!(!kind.place.page.is_empty(), "{} leads nowhere", kind.id);
+        assert!(!kind.leads.is_empty(), "{} leads nowhere", kind.id);
+        assert_eq!(kind.best.is_empty(), kind.locked, "{}", kind.id);
     }
     assert!(view.kinds[0].whole && there(view.kinds.last()).locked);
-    // A click on a kind leads to its work.
-    click_hit(&mut h, widget::PET, tile::TILE);
-    assert!(matches!(page(&h), PageView::Pens(_)));
+    // A click on a kind shows its pen, and the button closes the book.
+    click_hit(&mut h, widget::RANCH, view.kinds[0].hit);
+    let open = |h: &H| matches!(page(h), PageView::Pens(view) if view.open.is_some());
+    assert!(matches!(page(&h), PageView::Pens(_)) && !open(&h));
+    click_hit(&mut h, widget::RANCH, item::BOOK);
+    assert!(open(&h));
+    click_hit(&mut h, widget::RANCH, item::BOOK);
+    assert!(!open(&h));
+}
+
+/// Every kind there is has its row in the herd book, which can be scrolled to and
+/// leads somewhere: a tamed beast to where it is tamed.
+#[test]
+fn the_colors_of_every_kind_are_reached_in_the_book() {
+    let Some(mut h) = ranch() else {
+        return;
+    };
+    let content = sim(&mut h).content.clone();
+    for (kind, def) in content.species.iter() {
+        sim(&mut h).world.ranch.animals.clear();
+        let shell = shell(&mut h);
+        let session = shell.session().sim.clone();
+        game::shell::pets::go_to_coats(shell.ui_mut(), &session, kind);
+        h.steps(2);
+        let (view, from) = book(&h);
+        let row = there(view.kinds.iter().position(|k| k.id == def.id));
+        assert!(usize::from(from) <= row, "{}", def.id);
+        // A click on the same spot too soon after another page is no new one.
+        h.steps(60);
+        click_hit(&mut h, widget::RANCH, view.kinds[row].hit);
+        let tamed = matches!(page(&h), PageView::Cards(_));
+        assert_eq!(tamed, !def.sold, "{}: {:?}", def.id, page(&h));
+    }
+}
+
+/// The Collection opens with work, a pet or a rare find, not with an animal, and has
+/// no tab for them.
+#[test]
+fn an_animal_does_not_open_the_collection() {
+    let Some(mut h) = ranch() else {
+        return;
+    };
+    let sim = sim(&mut h);
+    sim.world.pets = rules::pets::Pets::default();
+    sim.world.finds.clear();
+    assert!(!sim.world.ranch.book.is_empty());
+    assert!(!game::pages::collection::begun(sim));
 }
 
 #[test]
-fn a_new_coat_is_told_of_and_its_notice_leads_to_the_tab() {
+fn a_new_coat_is_told_of_and_its_notice_leads_to_the_book() {
     let Some(mut h) = ranch() else {
         return;
     };
@@ -194,12 +241,12 @@ fn a_new_coat_is_told_of_and_its_notice_leads_to_the_tab() {
     let toasts = there(h.screen::<Shell>()).view().toasts.clone();
     let at = toasts
         .iter()
-        .position(|t| t.text.contains("all coats owned"));
+        .position(|t| t.text.contains("all colors owned"));
     let at = there(at);
     assert!(toasts[at].lines[0].contains('%'), "{toasts:?}");
     let at = u32::try_from(at).unwrap_or(u32::MAX);
     click_hit(&mut h, widget::TOAST, at);
-    assert!(tab(&h).kinds[0].whole);
+    assert!(book(&h).0.kinds[0].whole);
 }
 
 #[test]
