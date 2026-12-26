@@ -12,17 +12,20 @@
 //! ```
 //!
 //! `counts` is how much quality it is worth when the game picks a tool
-//! ([`tool_rank`]). A material with no `tool:` (iron, rock, wood) gives nothing.
+//! ([`tool_rank`]), at work it does something for ([`helps`]). A material with no `tool:` (iron, rock, wood) gives nothing.
 //! A sword is no tool, and gets nothing from here.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::material::ToolGives;
 use crate::farm;
-use crate::ids::{ActionId, InstanceId, ItemId};
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId, ToolKind};
+use crate::in_use;
 use crate::mods::{self, Modifier, Op, Target};
 use crate::rarity;
-use crate::state::{Bank, Instance};
+use crate::state::{Bank, ImproveStep, Instance};
 use crate::units::{Chance, Mult, Ql};
 
 /// What the metal of the tool `item` gives; `None` for a thing that is no
@@ -45,11 +48,139 @@ pub fn tool_mods<'a>(
     gives.into_iter().flat_map(|g| &g.mods).map(|m| (m, 1))
 }
 
-/// How good `held` is as a tool, when the game picks one: its quality, and what
-/// its rarity and its metal are worth beside it.
+/// The work a tool is picked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Work {
+    /// All work with a tool of its kind.
+    All,
+    /// All of it that is a skill's.
+    Of(SkillId),
+    /// This piece of work.
+    At(ActionId),
+}
+
+impl From<Option<SkillId>> for Work {
+    fn from(skill: Option<SkillId>) -> Work {
+        skill.map_or(Work::All, Work::Of)
+    }
+}
+
+impl From<SkillId> for Work {
+    fn from(skill: SkillId) -> Work {
+        Work::Of(skill)
+    }
+}
+
+impl From<ActionId> for Work {
+    fn from(action: ActionId) -> Work {
+        Work::At(action)
+    }
+}
+
+/// For each kind of tool and each skill, one piece of work for each way the
+/// metals help there: what holds for these holds for all its work.
+pub type Samples = BTreeMap<(ToolKind, SkillId), Vec<ActionId>>;
+
+/// A tool of `kind` of each metal that gives something.
+fn of_each(content: &Content, kind: ToolKind) -> Vec<ItemId> {
+    let mut own: BTreeMap<_, ItemId> = BTreeMap::new();
+    for (item, def) in content.items.iter() {
+        if def.tool.as_ref().is_some_and(|t| t.kind == kind) && metal(content, item).is_some() {
+            own.entry(def.material).or_insert(item);
+        }
+    }
+    own.into_values().collect()
+}
+
+/// Which of `tools` have a metal that does something for `action`, and what a
+/// second one is there.
+fn way(content: &Content, tools: &[ItemId], action: ActionId) -> (Vec<bool>, Option<Second>) {
+    let helped = tools.iter().map(|&item| helps(content, item, action));
+    let second = second(content, content.actions.get(action));
+    (helped.collect(), second)
+}
+
+/// Works out `content`'s [`Samples`].
+pub(crate) fn samples(content: &Content) -> Samples {
+    let mut kinds: BTreeSet<ToolKind> = BTreeSet::new();
+    for (item, def) in content.items.iter() {
+        let tool = def.tool.as_ref().filter(|_| metal(content, item).is_some());
+        kinds.extend(tool.map(|t| t.kind));
+    }
+    let mut all = Samples::new();
+    let mut seen = BTreeSet::new();
+    for kind in kinds {
+        let tools = of_each(content, kind);
+        // The trades with a step done with it.
+        let mut trades = BTreeSet::new();
+        for (profile, skill) in content.items.iter().filter_map(|(_, item)| item.improve) {
+            let mut steps = content.improve.get(profile).steps.iter();
+            if steps.any(|step| step.uses == ImproveStep::Tool(kind)) {
+                trades.insert(skill);
+            }
+        }
+        for (action, def) in content.actions.iter() {
+            let upgrades = def.kind == ActionKind::Improve && trades.contains(&def.skill);
+            let with = upgrades || in_use::works_with(content, action, kind);
+            if with && seen.insert((kind, def.skill, way(content, &tools, action))) {
+                all.entry((kind, def.skill)).or_default().push(action);
+            }
+        }
+    }
+    all
+}
+
+/// One piece of work with a tool of `kind` for each way the metals help at
+/// `work`.
 #[must_use]
-pub fn tool_rank(content: &Content, held: &Instance) -> Ql {
-    let counts = metal(content, held.item).map_or(Ql::ZERO, |g| g.counts);
+pub fn sampled(content: &Content, kind: ToolKind, work: Work) -> Vec<ActionId> {
+    let all = &content.tool_work;
+    match work {
+        Work::All => {
+            let own = all.range((kind, SkillId(0))..=(kind, SkillId(u16::MAX)));
+            own.flat_map(|(_, all)| all).copied().collect()
+        }
+        Work::Of(skill) => all.get(&(kind, skill)).cloned().unwrap_or_default(),
+        Work::At(action) => vec![action],
+    }
+}
+
+/// Which of the samples of its skill's work with a tool of `kind` stands for
+/// `action`, by its place there.
+#[must_use]
+pub fn sample_of(content: &Content, kind: ToolKind, action: ActionId) -> usize {
+    let skill = content.actions.get(action).skill;
+    let own = content.tool_work.get(&(kind, skill));
+    let own = own.map_or(&[][..], Vec::as_slice);
+    let tools = of_each(content, kind);
+    let ways = way(content, &tools, action);
+    let at = own
+        .iter()
+        .position(|&one| way(content, &tools, one) == ways);
+    at.unwrap_or(0)
+}
+
+/// Whether the metal of the tool `item` does something for any of `work`.
+#[must_use]
+pub fn helps_at(content: &Content, item: ItemId, work: Work) -> bool {
+    let Some(tool) = content.items.get(item).tool.as_ref() else {
+        return false;
+    };
+    let mut all = match (metal(content, item), work) {
+        (None, _) => return false,
+        (_, Work::At(action)) => return helps(content, item, action),
+        (_, work) => sampled(content, tool.kind, work).into_iter(),
+    };
+    all.any(|action| helps(content, item, action))
+}
+
+/// How good `held` is as a tool, when the game picks one for `work`: its quality,
+/// what its rarity is worth beside it, and its metal, where that does something
+/// for the work.
+#[must_use]
+pub fn tool_rank(content: &Content, held: &Instance, work: Work) -> Ql {
+    let gives = metal(content, held.item).filter(|_| helps_at(content, held.item, work));
+    let counts = gives.map_or(Ql::ZERO, |g| g.counts);
     Ql(rarity::rank(content, held).0.saturating_add(counts.0))
 }
 
@@ -93,7 +224,7 @@ pub fn wear_every(content: &Content, item: ItemId, every: u32) -> u32 {
 }
 
 /// What the chance of a second one that a tool's metal gives comes to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Second {
     /// As much again of what the work brings.
     Twice,

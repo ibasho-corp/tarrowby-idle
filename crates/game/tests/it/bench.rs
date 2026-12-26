@@ -12,6 +12,7 @@ use game::shell::{Shell, guide};
 use game::skin::widget;
 use game::text::Text;
 use game::view::{HoverRef, PageView};
+use rules::Pts;
 
 use crate::{H, click_hit, hit_px, in_the_world};
 
@@ -322,4 +323,169 @@ fn the_guide_points_at_start_though_the_picks_row_is_out_of_sight() {
     assert_eq!(note.id, "planks");
     let aim = note.target.unwrap();
     assert_eq!((aim.widget, aim.item), (widget::BUTTON.0, 0));
+}
+
+/// The smith's Tools tab with every trade at `level`; none without the private
+/// files, which have the better metals.
+fn smiths_tools(level: u32) -> Option<H> {
+    let mut h = in_the_world();
+    let shell = h.screen_mut::<Shell>()?;
+    let sim = &mut shell.session_mut().sim;
+    sim.content.items.find("hatchet_steel")?;
+    sim.world.skills.fill(Pts::points(level));
+    h.steps(1);
+    to_tools(&mut h);
+    Some(h)
+}
+
+/// To the smith's tab of tools from any page.
+fn to_tools(h: &mut H) {
+    let sidebar = |h: &H, id: &str| {
+        let rows = &shell(h).view().sidebar.rows;
+        let mut rows = (0..).zip(rows);
+        rows.find(|(_, r)| r.id == id)
+            .map_or_else(|| panic!("no such row"), |(row, _)| row)
+    };
+    let bank = sidebar(h, "bank");
+    click_hit(h, widget::SIDEBAR, bank);
+    let smithing = sidebar(h, "smithing");
+    click_hit(h, widget::SIDEBAR, smithing);
+    let tabs = &shell(h).view().page.tabs().to_vec();
+    let mut tabs = (0..).zip(tabs);
+    let tab = tabs.find(|(_, t)| t.id == "tools");
+    let (tab, _) = tab.unwrap_or_else(|| panic!("no Tools tab"));
+    click_hit(h, widget::TAB, tab);
+}
+
+/// The metal the list says it has, and the ids of its recipes.
+fn listed(h: &H) -> (String, Vec<String>) {
+    let label = filters(h)
+        .metal
+        .unwrap_or_else(|| panic!("no metals"))
+        .label;
+    let sim = &shell(h).session().sim;
+    let ui = shell(h).ui();
+    let page = sim
+        .content
+        .pages
+        .find("smithing")
+        .unwrap_or_else(|| panic!("no smithing"))
+        .1;
+    let at = usize::from(ui.tabs[&ui.page]);
+    let tabs = tabs(sim, page);
+    let text = Text::over(h.ctx(), &sim.content.text);
+    let kept = game::pages::bench_list::kept(sim, &tabs[at].1, &ui.bench, &text);
+    let id = |a: &rules::ActionId| sim.content.actions.get(*a).id.clone();
+    (label, kept.iter().map(id).collect())
+}
+
+/// The tools of one metal are listed: of the best mostly open until the player
+/// chooses, which holds on every later visit. Steel's list has no sky steel.
+#[test]
+fn the_smiths_tools_are_listed_by_their_metal() {
+    for (level, metal) in [
+        (1, "Iron"),
+        // A bronze hammer and its head are open at 8, and two of steel at 20.
+        (8, "Iron"),
+        (14, "Bronze"),
+        (20, "Bronze"),
+        (30, "Steel"),
+        (50, "Hard silver"),
+        (100, "Sky steel"),
+    ] {
+        let Some(h) = smiths_tools(level) else {
+            return;
+        };
+        assert_eq!(listed(&h).0, metal, "at {level}");
+        assert!(
+            filters(&h).clear.is_none(),
+            "nothing was filtered by the player"
+        );
+        let picked = bench(&h).detail.unwrap().action;
+        assert!(listed(&h).1.contains(&picked), "{picked}");
+    }
+    let mut h = smiths_tools(50).unwrap();
+    click_hit(&mut h, widget::BUTTON, item::METAL);
+    let menu = filters(&h).menu.unwrap();
+    let words: Vec<&str> = menu.rows.iter().map(|r| r.label.as_str()).collect();
+    let all = [
+        "All metals",
+        "Iron",
+        "Bronze",
+        "Steel",
+        "Hard silver",
+        "Black bronze",
+        "Sky steel",
+    ];
+    assert_eq!(words, all);
+    let shut: Vec<bool> = menu.locks.iter().map(Option::is_some).collect();
+    assert_eq!(shut, [false, false, false, false, false, true, true]);
+    assert!(
+        menu.rows.iter().all(|r| r.enabled),
+        "what is closed can be read"
+    );
+    click_hit(&mut h, widget::MODAL, 3);
+    let (label, ids) = listed(&h);
+    assert_eq!(label, "Steel");
+    assert_eq!(ids.len(), 23);
+    assert!(ids.iter().all(|id| !id.contains("sky")), "{ids:?}");
+    assert!(bench(&h).detail.unwrap().name.starts_with("Steel"));
+    // It is remembered, over another page and a rise in skill.
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.session_mut().sim.world.skills.fill(Pts::points(100));
+    h.steps(1);
+    to_tools(&mut h);
+    assert_eq!(listed(&h).0, "Steel");
+}
+
+/// Until the player chose a metal a search looks through all of them, so nothing
+/// that is there is said to be missing; with one chosen it looks through that.
+#[test]
+fn a_search_looks_through_every_metal_until_one_is_chosen() {
+    let Some(mut h) = smiths_tools(50) else {
+        return;
+    };
+    click_hit(&mut h, widget::BUTTON, item::SEARCH);
+    h.type_text("bronze hatchet");
+    let (label, ids) = listed(&h);
+    assert_eq!(label, "All metals");
+    assert!(ids.iter().any(|id| id.contains("black_bronze")), "{ids:?}");
+    click_hit(&mut h, widget::BUTTON, CLEAR_SEARCH);
+    assert_eq!(listed(&h).0, "Hard silver");
+    click_hit(&mut h, widget::BUTTON, item::METAL);
+    click_hit(&mut h, widget::MODAL, 3);
+    click_hit(&mut h, widget::BUTTON, item::SEARCH);
+    h.type_text("steel");
+    let (_, ids) = listed(&h);
+    assert!(
+        !ids.is_empty() && ids.iter().all(|id| !id.contains("sky")),
+        "{ids:?}"
+    );
+    h.type_text(" pizza");
+    assert!(filters(&h).empty.is_some() && filters(&h).clear.is_some());
+    click_hit(&mut h, widget::BUTTON, item::CLEAR);
+    assert_eq!(
+        (listed(&h).0.as_str(), listed(&h).1.len()),
+        ("Hard silver", 23)
+    );
+}
+
+/// A link to a recipe of another metal lists that one, and the player's own choice
+/// is back on the next visit.
+#[test]
+fn a_link_lists_the_metal_of_its_recipe() {
+    let Some(mut h) = smiths_tools(50) else {
+        return;
+    };
+    click_hit(&mut h, widget::BUTTON, item::METAL);
+    click_hit(&mut h, widget::MODAL, 1);
+    let sim = &shell(&h).session().sim;
+    let (sky, _) = sim.content.items.find("hatchet_head_sky_steel").unwrap();
+    let place = game::pages::source::source(sim, &[sky]).unwrap();
+    go_to(&mut h, &place);
+    h.steps(1);
+    assert_eq!(listed(&h).0, "Sky steel");
+    assert_eq!(bench(&h).detail.unwrap().action, place.action);
+    to_tools(&mut h);
+    assert_eq!(listed(&h).0, "Iron");
 }

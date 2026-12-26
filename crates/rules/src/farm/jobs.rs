@@ -274,8 +274,8 @@ fn with_more((lo, hi): (Ql, Ql), more: Ql) -> (Ql, Ql) {
 /// nobody is ever stuck for want of one.
 fn by_hand(sim: &Sim, action: ActionId, kind: Option<ToolKind>, difficulty: Pts) -> Plan {
     let (content, world, bank) = (&*sim.content, &sim.world, &sim.world.bank);
-    let skill = Some(content.actions.get(action).skill);
-    let tool = kind.and_then(|kind| gear::best_tool(content, world, bank, (kind, skill)));
+    let tool =
+        kind.and_then(|kind| gear::best_tool(content, world, bank, (kind, gear::Work::At(action))));
     let hand = tool.map(|(id, ql)| check::in_hand(content, bank, id, ql));
     let pace = match (kind, hand) {
         (None, _) => EVEN,

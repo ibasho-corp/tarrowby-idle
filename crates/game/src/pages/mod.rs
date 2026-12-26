@@ -35,6 +35,7 @@ pub mod grove;
 pub mod homestead;
 pub mod hunt;
 pub mod in_use;
+pub mod kit_list;
 pub mod kitchen;
 pub mod loads;
 pub mod need;
@@ -49,6 +50,7 @@ pub mod sheet;
 pub mod shop;
 pub mod source;
 pub mod standing;
+pub mod tool_pick;
 pub mod treasure;
 pub mod upgrade;
 pub mod veins;
@@ -589,7 +591,13 @@ fn closed(sim: &Sim, actions: &[ActionId], text: &Text<'_>) -> Option<String> {
 
 /// The levels `def` waits for, in words (`Opens at Carpentry 10`).
 fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
-    let ctx = text.ctx();
+    let levels = levels_of(sim, def, text)?;
+    let words = [("levels", &levels as _)];
+    Some(text.ctx().text_with("open.at", &words))
+}
+
+/// The levels `def` waits for (`Carpentry 10`); none when it waits for none.
+fn levels_of(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
     let waits = def.requires.iter().filter_map(|req| match req {
         Req::Skill(skill, level) if sim.world.skill(*skill) < *level => {
             Some(level_text(sim, (*skill, *level), text))
@@ -597,7 +605,7 @@ fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
         _ => None,
     });
     let levels = waits.collect::<Vec<_>>().join(&text.get("open.and"));
-    (!levels.is_empty()).then(|| ctx.text_with("open.at", &[("levels", &levels)]))
+    (!levels.is_empty()).then_some(levels)
 }
 
 /// What opens `skill`, in words, while none of its work can be done and it was

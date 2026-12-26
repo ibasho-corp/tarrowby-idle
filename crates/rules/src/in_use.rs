@@ -4,8 +4,10 @@
 //!
 //! ```text
 //! role      what fills it                                   picked by
-//! Tool      the tool of its kind that all work uses         gear::best_tool
-//! ToolFor   the same for a skill with a pick of its own     gear::best_tool
+//! Tool      the best of its kind, a metal that helps any
+//!           of the work counted                             gear::best_tool
+//! ToolFor   the same for a skill with a pick of its own, or
+//!           whose work is better done with another          gear::best_tool
 //! Weapon    what the hand holds, else the best owned        gear::weapon
 //! Shield    the same                                        gear::shield
 //! Bow       the one that does most, while there are arrows  combat::volley::bow
@@ -39,6 +41,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::item::CureKind;
 use crate::event::{Event, Sink};
+use crate::gear::Work;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::rarity;
 use crate::sim::Sim;
@@ -49,11 +52,12 @@ use crate::{buffs, farm, gear, home, medicine, wardrobe};
 /// What one thing is used for at a time, or a few.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Role {
-    /// Work with a tool of this kind, but for the skills that have a pick of
+    /// Work with a tool of this kind, but for the skills that have a tool of
     /// their own ([`Role::ToolFor`]).
     Tool(ToolKind),
     /// This skill's work with a tool of this kind, where the player picked one
-    /// for it alone.
+    /// for it alone, or some of it uses another than [`Role::Tool`]'s: there a metal
+    /// counts that helps any work, here only one that helps the skill's.
     ToolFor(ToolKind, SkillId),
     /// The weapon swung in fights.
     Weapon,
@@ -178,7 +182,17 @@ fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
     let bow = || volley::bow(content, world).filter(|_| !world.settings.no_bow);
     match role {
         Role::Tool(kind) => tool(*kind, None),
-        Role::ToolFor(kind, skill) => tool(*kind, Some(*skill)),
+        Role::ToolFor(kind, skill) => {
+            // The best for any of its work first, then what some of it uses instead.
+            let mut all = tool(*kind, Some(*skill));
+            for action in gear::sampled(content, *kind, Work::Of(*skill)) {
+                let used = (*kind, Work::At(action));
+                let used = gear::best_tool(content, world, &world.bank, used);
+                let used = used.map(|(id, _)| Holding::Instance(id));
+                all.extend(used.filter(|used| !all.contains(used)));
+            }
+            all
+        }
         Role::Weapon => one(gear::weapon(content, world).map(|t| t.0)),
         Role::Shield => one(gear::shield(content, world).map(|t| t.0)),
         // With no arrow left it stays in the bag.
@@ -259,6 +273,7 @@ pub struct InUse<'a> {
     world: &'a World,
     filled: RefCell<BTreeMap<Role, Rc<Vec<Holding>>>>,
     roles: RefCell<BTreeMap<ItemId, Rc<Vec<Role>>>>,
+    own: RefCell<BTreeMap<ToolKind, Rc<Vec<SkillId>>>>,
 }
 
 impl<'a> InUse<'a> {
@@ -276,10 +291,12 @@ impl<'a> InUse<'a> {
             world,
             filled: RefCell::new(BTreeMap::new()),
             roles: RefCell::new(BTreeMap::new()),
+            own: RefCell::new(BTreeMap::new()),
         }
     }
 
-    /// What fills `role`: one thing, or none; up to eight chests.
+    /// What fills `role`: one thing, or none; up to eight chests, or the tools of
+    /// a skill whose work is not all best done with one.
     #[must_use]
     pub fn filling(&self, role: &Role) -> Rc<Vec<Holding>> {
         if let Some(there) = self.filled.borrow().get(role) {
@@ -313,12 +330,31 @@ impl<'a> InUse<'a> {
         all
     }
 
-    /// The roles of a tool of `kind`: for all work, unless every skill has a pick
-    /// of its own, then for each skill that has.
+    /// The skills with a tool of `kind` of their own: picked, or another than all
+    /// work uses.
+    fn own(&self, kind: ToolKind) -> Rc<Vec<SkillId>> {
+        if let Some(there) = self.own.borrow().get(&kind) {
+            return there.clone();
+        }
+        let picks = &self.world.settings.tools;
+        let all = self.filling(&Role::Tool(kind));
+        let mut own = works(self.content, &Role::Tool(kind));
+        own.retain(|&skill| {
+            picks.own(kind, skill).is_some() || self.filling(&Role::ToolFor(kind, skill)) != all
+        });
+        own.sort_unstable();
+        let own = Rc::new(own);
+        self.own.borrow_mut().insert(kind, own.clone());
+        own
+    }
+
+    /// The roles of a tool of `kind`: for all work, unless every skill has one of
+    /// its own, then for each skill that has.
     #[must_use]
     pub fn tools(&self, kind: ToolKind) -> Vec<Role> {
-        let own = self.world.settings.tools.skills(kind);
-        let own: Vec<Role> = own.map(|skill| Role::ToolFor(kind, skill)).collect();
+        let own = self.own(kind);
+        let own = own.iter().map(|&skill| Role::ToolFor(kind, skill));
+        let own: Vec<Role> = own.collect();
         let all = Role::Tool(kind);
         let every = own.is_empty() || !self.works(&all).is_empty();
         every.then_some(all).into_iter().chain(own).collect()
@@ -330,18 +366,18 @@ impl<'a> InUse<'a> {
     pub fn works(&self, role: &Role) -> Vec<SkillId> {
         let mut all = works(self.content, role);
         if let Role::Tool(kind) = role {
-            let picks = &self.world.settings.tools;
-            all.retain(|&skill| picks.own(*kind, skill).is_none());
+            let own = self.own(*kind);
+            all.retain(|skill| !own.contains(skill));
         }
         all
     }
 
-    /// The tool of `kind` that the work of `skill` uses.
+    /// The tool of `kind` that `work` uses: a piece of work, or most of a skill's.
     #[must_use]
-    pub fn tool(&self, kind: ToolKind, skill: SkillId) -> Option<Holding> {
-        let own = self.world.settings.tools.own(kind, skill);
-        let role = own.map_or(Role::Tool(kind), |_| Role::ToolFor(kind, skill));
-        self.filling(&role).first().copied()
+    pub fn tool(&self, kind: ToolKind, work: impl Into<Work>) -> Option<Holding> {
+        let used = (kind, work);
+        let used = gear::best_tool(self.content, self.world, &self.world.bank, used);
+        used.map(|(id, _)| Holding::Instance(id))
     }
 
     /// Whether `what` is in use for anything.
@@ -359,7 +395,10 @@ impl<'a> InUse<'a> {
             let there = self.filling(role);
             if there.contains(&what) {
                 answer.used.push(role.clone());
-            } else if let Some(&other) = there.last() {
+            } else if let Some(&other) = match role {
+                Role::ToolFor(..) => there.first(),
+                _ => there.last(),
+            } {
                 answer.others.push(Other {
                     role: role.clone(),
                     what: other,
@@ -394,10 +433,17 @@ impl<'a> InUse<'a> {
             Holding::Stack(_) => None,
         };
         let same = held(what).zip(held(other)).is_some_and(|(a, b)| {
-            let tool = matches!(role, Role::Tool(_) | Role::ToolFor(..));
-            let ranked = tool || matches!(role, Role::Weapon | Role::Shield | Role::Bed);
-            let rank = if tool { gear::tool_rank } else { rarity::rank };
-            let rank = |i| rank(self.content, i);
+            let job = match role {
+                Role::Tool(_) => Some(Work::All),
+                Role::ToolFor(_, skill) => Some(Work::Of(*skill)),
+                _ => None,
+            };
+            let ranked = matches!(role, Role::Weapon | Role::Shield | Role::Bed);
+            let ranked = ranked || job.is_some();
+            let rank = |i| match job {
+                Some(job) => gear::tool_rank(self.content, i, job),
+                None => rarity::rank(self.content, i),
+            };
             let alike = (a.item, a.ql, a.rarity) == (b.item, b.ql, b.rarity);
             alike || (ranked && rank(a) == rank(b))
         });

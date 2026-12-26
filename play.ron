@@ -72,7 +72,7 @@
         // button goes there.
         (
             name: "a tool's skill says where it rises",
-            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_1"), wait(0.1)],
+            steps: [act("Confirm"), debug("click_sidebar_tools__tab_1__recipe_1"), wait(0.1)],
             expect: [
                 Is("/scene/data/page/Sheet/detail/skill/id", "pickaxe"),
                 Is("/scene/data/page/Sheet/detail/rises/0/2/page", "mining"),
@@ -80,7 +80,7 @@
         ),
         (
             name: "and its button goes there",
-            steps: [act("Confirm"), debug("click_sidebar_tools__recipe_1__button_0"), wait(0.1)],
+            steps: [act("Confirm"), debug("click_sidebar_tools__tab_1__recipe_1__button_0"), wait(0.1)],
             expect: [Is("/scene/data/header/page", "mining")],
         ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
@@ -173,6 +173,30 @@
                 Is("/scene/data/header/page", "shop"),
                 Is("/scene/data/header/bank/0", "4"),
             ],
+        ),
+        // Tickets 0667 and 0668: the best tool is used until the player picks
+        // another, at the head of a page or on the Tools page, and one click
+        // gives the choice back.
+        (
+            name: "the best tool is used by itself",
+            steps: [act("Confirm"), debug("cheat_metal"), wait(0.2), debug("click_sidebar_woodcutting"), wait(0.2)],
+            expect: [Is("/scene/data/header/tool/words", "Steel hatchet")],
+        ),
+        (
+            name: "the lower hatchet is picked at the head of the page",
+            steps: [
+                act("Confirm"), debug("cheat_metal"), wait(0.2),
+                debug("click_sidebar_woodcutting__need_felling__modal_103__modal_1"), wait(0.2),
+            ],
+            expect: [Is("/scene/data/header/tool/words", "Iron hatchet")],
+        ),
+        (
+            name: "and the first row picks the best again",
+            steps: [
+                act("Confirm"), debug("cheat_metal"), wait(0.2),
+                debug("click_sidebar_woodcutting__need_felling__modal_103__modal_100__modal_1"), wait(0.2),
+            ],
+            expect: [Is("/scene/data/header/tool/words", "Steel hatchet")],
         ),
         // Ticket 0219: what a new player fights with.
         (

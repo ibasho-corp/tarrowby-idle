@@ -324,7 +324,12 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             Want::Tool(kind) => Refusal::NoTool(kind),
             Want::Station(p) => Refusal::NoStation(p),
             Want::Weapon => Refusal::Rule(REFUSED_NO_WEAPON),
-            Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) | Want::Thing(_) => {
+            Want::Skill(_)
+            | Want::Cure(_)
+            | Want::Food
+            | Want::Better(_)
+            | Want::Thing(_)
+            | Want::Pick(..) => {
                 continue;
             }
         };
@@ -999,7 +1004,8 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             | Want::Cure(_)
             | Want::Food
             | Want::Better(_)
-            | Want::Thing(_) => continue,
+            | Want::Thing(_)
+            | Want::Pick(..) => continue,
         };
         all.push((want, event));
     }

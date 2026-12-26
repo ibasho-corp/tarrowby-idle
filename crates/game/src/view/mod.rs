@@ -88,6 +88,9 @@ pub enum PageView {
     Bag(Box<BagView>),
     /// A sheet of passive skills (ticket 0407).
     Sheet(SheetView),
+    /// The kinds of tool, and which one is used (ticket 0667), boxed as the
+    /// combat page is.
+    Kit(Box<KitView>),
     /// Areas, foes and the fight (ticket 0407), boxed: the largest body.
     Combat(Box<CombatView>),
     /// Great beasts (ticket 0331), boxed as the combat page is.
@@ -148,6 +151,8 @@ impl PageView {
             PageView::Bag(view) => &view.tabs,
             PageView::Treasure(view) => &view.tabs,
             PageView::Camps(view) => &view.tabs,
+            PageView::Kit(view) => &view.tabs,
+            PageView::Sheet(view) => &view.tabs,
             _ => &[],
         }
     }
@@ -184,6 +189,8 @@ impl PageView {
             PageView::Bag(view) => &mut view.tabs,
             PageView::Treasure(view) => &mut view.tabs,
             PageView::Camps(view) => &mut view.tabs,
+            PageView::Kit(view) => &mut view.tabs,
+            PageView::Sheet(view) => &mut view.tabs,
             _ => &mut [],
         }
     }
@@ -213,6 +220,7 @@ pub use crate::pages::closed::ClosedView;
 pub use crate::pages::gear::GearView;
 pub use crate::pages::grove::GroveView;
 pub use crate::pages::homestead::HomesteadView;
+pub use crate::pages::kit_list::KitView;
 pub use crate::pages::kitchen::KitchenView;
 pub use crate::pages::loads::LoadsView;
 pub use crate::pages::plots::PlotsView;

@@ -45,6 +45,7 @@ use crate::pages::bank::Fact;
 use crate::pages::camps;
 use crate::pages::coats;
 use crate::pages::draughts;
+use crate::pages::gear_facts;
 use crate::pages::hunt;
 use crate::pages::in_use;
 use crate::pages::need::{self, Want};
@@ -225,6 +226,8 @@ pub struct TookOver {
     instead: String,
     /// The name of that.
     from: String,
+    /// What its metal gives, of a tool of a better one.
+    gives: Option<String>,
     /// It: a click goes to where it is told of.
     what: Holding,
 }
@@ -449,6 +452,7 @@ impl Part {
             // Of several in a row, what was used before the first of them.
             (Part::TookOver(a), Part::TookOver(b)) => {
                 (a.now, a.what) = (b.now.clone(), b.what);
+                a.gives.clone_from(&b.gives);
             }
             (Part::Ripe(all), Part::Ripe(more)) => {
                 all.extend(
@@ -1319,6 +1323,7 @@ fn took_over(sim: &Sim, role: &Role, (from, to): (&Thing, &Thing), text: &Text<'
         now,
         instead,
         from,
+        gives: gear_facts::metal_line(&sim.content, to.item, rules::gear::Work::All, text, &fmt),
         what: to.what,
     }))
 }
@@ -1784,7 +1789,10 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
         Part::Coat(_, under, _) => return vec![under.clone()],
-        Part::TookOver(news) => return vec![news.instead.clone()],
+        Part::TookOver(news) => {
+            let gives = news.gives.iter().cloned();
+            return [news.instead.clone()].into_iter().chain(gives).collect();
+        }
         Part::Camp(_, under, _) => return under.clone(),
         _ => return Vec::new(),
     };

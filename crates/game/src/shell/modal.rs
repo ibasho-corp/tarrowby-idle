@@ -92,6 +92,8 @@ pub mod hit {
     pub const OUTSIDE: u32 = u32::MAX - 1;
     /// Its close mark.
     pub const CLOSE: u32 = u32::MAX - 2;
+    /// The buttons on top of its list, from here on.
+    pub const SCOPE: u32 = 50;
     /// Its list's rows, from here on.
     pub const ROW: u32 = 100;
     /// "Only this" of each row of the list of what may be used, from here on.
@@ -388,6 +390,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
         },
         ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
+        ModalOpen::Tool(open) => pages::tool_pick::view(sim, *open, close, text, fmt),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
@@ -1331,11 +1334,17 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     if let (ModalBody::Allow(allow), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
         let nth = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
         let act = match hit.item.checked_sub(hit::ONLY).map(nth) {
-            Some(n) if allow.rows.get(n).is_some_and(|row| row.only.enabled) => allow.onlys.get(n),
-            Some(_) => None,
+            Some(n) => {
+                let only = allow.rows.get(n).and_then(|row| row.only.as_ref());
+                only.filter(|b| b.enabled).and_then(|_| allow.onlys.get(n))
+            }
             None => allow.acts.get(nth(row)),
         };
         return act.map_or_default(|act| vec![Intent::Run(Command::Setting(act.clone()))]);
+    }
+    if let (ModalBody::Allow(allow), Some(n)) = (&view.body, hit.item.checked_sub(hit::SCOPE)) {
+        let nth = usize::try_from(n).unwrap_or(usize::MAX);
+        return allow.scope_opens.get(nth).cloned().into_iter().collect();
     }
     match usize::try_from(hit.item) {
         Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => {
@@ -1378,9 +1387,7 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
                 _ => vec![Intent::Close],
             }
         }
-        (ModalBody::Allow(allow), _) if let Some(press) = allow.presses.get(i) => {
-            vec![Intent::Run(Command::Setting(press.clone()))]
-        }
+        (ModalBody::Allow(allow), _) if let Some(press) = allow.presses.get(i) => press.clone(),
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
         }
