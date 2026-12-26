@@ -654,12 +654,8 @@ fn put_away(
                 left.push(u);
                 continue;
             }
-            let stack = world.bank.stacks.entry(key).or_default();
-            stack.put_lot(Lot {
-                count: u.count,
-                ql_sum: u.ql_sum,
-            });
-            let count = u.count;
+            let (count, ql_sum) = (u.count, u.ql_sum);
+            world.bank.put_lot(key, Lot { count, ql_sum });
             Event::Got { key, count, ql }
         } else {
             if !world.bank.has_room_for_instances(content, 1) {
@@ -726,8 +722,13 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         for row in &def.outputs {
             let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
             let stacks = content.items.get(row.item).stack;
-            // Each quality band by itself, as the bank keeps them.
-            let alike = |u: &&mut Units| u.item == row.item && u.ql().band() == ql.band();
+            // Each quality band by itself, as the bank keeps them; each quality of
+            // what helps at home, whose stacks know their best unit.
+            let known = sim.world.bank.best_known.contains(&row.item);
+            let alike = |u: &&mut Units| {
+                let same = u.ql().band() == ql.band() && (!known || u.ql() == ql);
+                u.item == row.item && same
+            };
             let have = out.iter_mut().find(|u| stacks && alike(u));
             let sum = n.saturating_mul(u64::from(ql.0));
             match have {

@@ -419,6 +419,8 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
         },
         splits: BTreeMap::new(),
         slots: bank.slots,
+        // Nothing is put in it.
+        best_known: BTreeSet::new(),
     }
 }
 

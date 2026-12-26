@@ -991,7 +991,7 @@ pub struct StackKey { pub item: ItemId, pub rarity: Rarity, pub tier: u8 /* 0, o
 pub enum Rarity { Common, Rare, Supreme, Fantastic }
 pub struct Lot { pub count: u64, pub ql_sum: u64 }        // units of one band; ql_sum = Σ ql_raw x count
 pub enum Pick { Best, Worst, Only(Band) }                 // which units go first
-pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6] }   // the sums of the bands'
+pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6], tops: [Ql; 6] }   // the sums of the bands'
 impl Stack {
     pub fn ql(&self) -> Ql;                   // ql_sum / count, floor; Ql(0) when empty
     pub fn put(&mut self, n: u64, ql: Ql);    // Wurm combines by weight; every unit of an item weighs the same
@@ -1002,7 +1002,7 @@ impl Stack {
 pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
 pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: BTreeMap<InstanceId, Instance>,
-                  pub splits: BTreeMap<ItemId, Ql>, pub slots: u16 }
+                  pub splits: BTreeMap<ItemId, Ql>, pub slots: u16, pub best_known: BTreeSet<ItemId> }
 impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool; }
 ```
 
@@ -1011,6 +1011,11 @@ The pantry (0217) is no second store: its stacks are in `stacks` too, and only t
 
 A save writes a stack's bands only when its units aren't all in the band of its average, so one from
 before ticket 0380 loads with each stack in that band and hashes as it did.
+
+A stack of an item in `best_known` (what stacks and helps at home, `home::stacks`; from the content, never saved)
+knows the best unit of each band, `tops`, where it is better than the band's average (ticket 0702). That unit is one of the
+band's: it goes first with `Best`, else last, at its own quality, and the others at the average of the rest. So a
+poorer unit put in never lowers what `peek(1, Best)` says. Everything goes in through `Bank::put_lot` and `Bank::join`.
 
 `PlaySettings.picks` keeps, by action, which units it takes (`SettingCmd::Pick`; `Best` where nothing
 is kept). `Plan.takes` says it for each input (`Take.pick`), and a completion takes just those. With
@@ -1145,7 +1150,7 @@ takes are as before; a block awards the shield's skill `block_gain`.
   `refused.nothing_due`.
 - **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;
   eight chests do. Its `mods` count `home::times`: `quality / 10`, and 1, 2 or 3 more by its rarity (`tuning/rarity`'s
-  `home`). A stack counts as one thing, by its best unit, and adds no slots; `SellBelow` leaves that unit. `Bank::room` is the slots and what they hold.
+  `home`). A stack counts as one thing, by its best unit (§10.1), and adds no slots; `SellBelow` leaves that unit. `Bank::room` is the slots and what they hold.
 - **How long a meal lasts** (`body::lasts`): the food's time or a rare meal's, times `mods::lasts` for a
   dish or a drink (`Target::Lasts`). Eating and every page ask it; a meal under way keeps its `Countdown`.
 - **What adds to the skill gained** (`fed.rs`): `parts` names the sources of `body::gain_mults`, and the
