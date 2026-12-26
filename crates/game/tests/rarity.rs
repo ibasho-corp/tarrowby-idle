@@ -16,12 +16,13 @@ use game::shell::layout::Head;
 use game::shell::state::UiState;
 use game::text::Text;
 use game::view::{PageView, header};
+use rules::bank_cmd::BankCmd;
 use rules::body::{self, BodyCmd};
 use rules::content::kinds::action::{ActionDef, ActionKind};
 use rules::content::kinds::item::ItemDef;
 use rules::ids::Table;
 use rules::rarity::{self, gives};
-use rules::state::{Instance, Rarity};
+use rules::state::{Instance, Pick, Rarity};
 use rules::work::check::CHANCE_MAX;
 use rules::{Chance, Command, Content, Holding, ItemId, Mult, Pts, Ql, Sim, fed, home, mods};
 use shuyi::core::TurnRules;
@@ -606,6 +607,56 @@ fn a_sale_asks_when_it_takes_what_a_stack_gives_at_home() {
             .bank
             .put(item, Rarity::Fantastic, 1, Ql(90 * Ql::SCALE));
         assert_eq!(ask(&sim, what, None), None, "{}", def.id);
+    }
+}
+
+/// One poorer unit more leaves what a stack gives at home as it was, on its sheet too,
+/// which says the best one's quality then. "Sell one" sells the poorer, and asks nothing.
+#[test]
+fn a_sheet_says_the_best_of_a_stack_at_home() {
+    let ctx: Ctx<Data> = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = &ctx.game.own;
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let stacks = home_things(content).into_iter().filter(|(_, d)| d.stack);
+    for (item, def) in stacks {
+        let (mut sim, what) = with_one(content, item, Rarity::Common, 79);
+        let best = fmt.ql(79 * Ql::SCALE);
+        let sheet = |sim: &Sim, band| {
+            let mut ui = UiState::on(PageRef::Bank);
+            ui.room_mut().picked = Some(what);
+            ui.room_mut().band = band;
+            let layout = BankLayout::of(&Shell::layout(&ctx, Head::Plain).page);
+            let bank = bank::build(sim, &ui, &text, &fmt, &layout);
+            let facts = bank.detail.map_or_default(|detail| detail.facts);
+            let fact = |key| {
+                let label = text.get(key);
+                let own = facts.iter().find(|fact| fact.label == label);
+                own.map(|fact| fact.value.clone())
+            };
+            let asks = bank.picked.and_then(|slot| slot.ask);
+            let asks = asks.map(|ask| (ask.asks, ask.question.contains(&best)));
+            (fact("bank.fact.best"), fact("home.fact"), asks)
+        };
+        let (said, alone, _) = sheet(&sim, None);
+        assert_eq!(said, None, "{}: all are as good", def.id);
+        assert!(alone.is_some(), "{}", def.id);
+        let poorer = Ql(60 * Ql::SCALE);
+        let key = sim.world.bank.put(item, Rarity::Common, 1, poorer);
+        let want = (Some(best.clone()), alone, Some(([false, true], true)));
+        assert_eq!(sheet(&sim, None), want, "{}", def.id);
+        // With the two picked by their band, beside a third in another.
+        let third = Ql(31 * Ql::SCALE);
+        sim.world.bank.put(item, Rarity::Common, 1, third);
+        let band = Some(poorer.band());
+        assert_eq!(sheet(&sim, band), want, "{}", def.id);
+        sim.world.bank.take_as(key, 1, Pick::Worst);
+        let one = BankCmd::Sell {
+            what: Holding::Stack(key),
+            count: 1,
+        };
+        assert!(sim.apply(&Command::Bank(one)).is_ok(), "{}", def.id);
+        let left = sim.world.bank.stack(key).map(|s| (s.count, s.ql()));
+        assert_eq!(left, Some((1, Ql(79 * Ql::SCALE))), "{}", def.id);
     }
 }
 

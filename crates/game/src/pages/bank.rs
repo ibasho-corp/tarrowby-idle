@@ -608,11 +608,15 @@ impl Held {
         })
     }
 
-    /// The units shown, the best first.
-    const fn best_first(&self) -> Pick {
-        match self.pick {
-            Pick::Only(band) => Pick::Only(band),
-            _ => Pick::Best,
+    /// The quality of the best unit shown.
+    fn best_unit(&self, sim: &Sim) -> Ql {
+        let held = &sim.world.bank;
+        match (self.holding, self.pick) {
+            (Holding::Stack(key), Pick::Only(band)) => {
+                held.stack(key).map_or(self.ql, |s| s.best_of(band))
+            }
+            (Holding::Stack(key), _) => held.peek(key, 1, Pick::Best),
+            (Holding::Instance(_), _) => self.ql,
         }
     }
 
@@ -1104,11 +1108,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     if loss != Loss::Rare {
         let item = super::item_in_line(content, h.item, text);
         // Of a stack at home its best unit is in use.
-        let ql = match h.holding {
-            Holding::Stack(key) => sim.world.bank.peek(key, 1, h.best_first()),
-            Holding::Instance(_) => h.ql,
-        };
-        let ql = fmt.ql(ql.0);
+        let ql = fmt.ql(h.best_unit(sim).0);
         // check-text: not player text, text keys
         let key = if loss == Loss::LastTool {
             "bank.sell_last"
@@ -1328,10 +1328,13 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
     // At home a stack counts by its best unit.
-    let best = match h.holding {
-        Holding::Stack(key) => sim.world.bank.peek(key, 1, h.best_first()),
-        Holding::Instance(_) => h.ql,
-    };
+    let best = h.best_unit(sim);
+    let stacks = matches!(h.holding, Holding::Stack(_));
+    let helps = def.home.is_some() && stacks;
+    if helps && fmt.ql(best.0) != fmt.ql(h.ql.0) {
+        let label = text.get("bank.fact.best");
+        out.push(Fact::new(label, fmt.ql(best.0)));
+    }
     let best = (best, h.rarity);
     out.extend(super::goods::facts(content, def, h.ql, best, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));

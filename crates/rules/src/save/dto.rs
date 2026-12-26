@@ -755,6 +755,10 @@ pub struct StackDto {
     /// all are in the band of the average.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bands: Vec<(u8, u64, u64)>,
+    /// The best unit of a band, `(band, quality)`, in ten-thousandths: only of a
+    /// thing that helps at home, where it is known to be better than the average.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tops: Vec<(u8, u32)>,
 }
 
 impl StackDto {
@@ -1335,6 +1339,7 @@ impl SavePart for Bank {
                     ql_sum: s.ql_sum,
                     locked: s.locked,
                     bands: s.rows(),
+                    tops: s.tops(),
                 })
                 .collect(),
             instances: self
@@ -1368,6 +1373,7 @@ impl SavePart for Bank {
     fn from_dto(dto: BankDto, load: &mut Loader<'_>) -> Bank {
         let mut bank = Bank {
             slots: dto.slots,
+            best_known: crate::home::stacks(load.content),
             ..Bank::default()
         };
         for (name, below) in dto.splits {
@@ -1397,9 +1403,9 @@ impl SavePart for Bank {
                 tier: s.tier,
             };
             // A renamed id can meet its new one: the two stacks join.
-            let stack: &mut Stack = bank.stacks.entry(key).or_default();
-            stack.join(&Stack::of_rows(s.count, s.ql_sum, &s.bands));
-            stack.locked |= s.locked;
+            let mut stack = Stack::of_rows(s.count, s.ql_sum, &s.bands).with_tops(&s.tops);
+            stack.locked = s.locked;
+            bank.join(key, &stack);
         }
         for mut i in dto.instances {
             let (Some(item), Some(rarity)) = (load.item(&i.item), rarity_of(&i.rarity)) else {

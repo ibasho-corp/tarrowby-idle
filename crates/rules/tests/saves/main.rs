@@ -583,6 +583,7 @@ fn maxed_stack(i: usize) -> StackDto {
         bands: (0..6)
             .map(|band| (band, 99_999_999, 99_999_999_999))
             .collect(),
+        tops: (0..6).map(|band| (band, 999_999)).collect(),
     }
 }
 

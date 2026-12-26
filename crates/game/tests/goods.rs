@@ -221,3 +221,24 @@ fn every_good_has_a_use() {
     let old: Vec<_> = listed.difference(&none).collect();
     assert!(old.is_empty(), "on the list, but used or not made: {old:?}");
 }
+
+/// What stands at home in a stack counts by its best unit, and what work uses up by the
+/// average (ticket 0702): nothing is both.
+#[test]
+fn no_stack_at_home_is_used_by_work() {
+    let content = match content_files::build(&game::game().bundle()) {
+        Ok(content) => content,
+        Err(errors) => panic!("{errors:?}"),
+    };
+    for item in rules::home::stacks(&content) {
+        let id = &content.items.get(item).id;
+        assert!(!content.wares.contains(&item), "{id} is a ware");
+        for work in content.actions.iter() {
+            assert!(
+                !work_takes(&content, work, item),
+                "{} takes {id}",
+                work.1.id
+            );
+        }
+    }
+}

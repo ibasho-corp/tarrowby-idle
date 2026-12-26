@@ -1,16 +1,20 @@
 //! What stands at home counts by its quality and its rarity, a single thing and
 //! a stack alike (ticket 0692): the plan, the work and the time away agree, the
-//! limits hold, and an old save only gains by it.
+//! limits hold, and an old save only gains by it. A stack knows its best unit, so
+//! a poorer one more takes nothing from it (ticket 0702).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use proptest::prelude::*;
 use rules::bank_cmd::BankCmd;
 use rules::content::fixtures::{PARTS, TINY};
 use rules::content::{Content, ContentFile};
 use rules::home::{self, AtHome};
 use rules::in_use::{InUse, Role};
+use rules::projects::ProjectCmd;
 use rules::shop::ShopCmd;
-use rules::state::{Activity, Instance, Rarity, StackKey, Until};
+use rules::state::{Activity, Instance, Pick, Rarity, Stack, StackKey, Until};
 use rules::units::{Chance, Pts, Ql};
 use rules::work::Plan;
 use rules::{
@@ -28,6 +32,10 @@ const TIERS: [Rarity; 4] = [
 
 /// Single things and stacks for home, some in the same spot.
 const HOME: &str = r#"(
+    projects: [(id: "kiln", station: (of: "kiln", rooms: 1, room: 8), parts: [
+        (id: "wall", pieces: 1, inputs: [Tag(tag: "log", count: 2)])])],
+    actions: [(id: "fire_jug", skill: "carpentry", kind: Burn, tab: "saw", time: "10m", difficulty: "20",
+        base_gain: "0.002", station: "kiln", inputs: [Item(item: "log_birch")], outputs: [(item: "jug")])],
     items: [
         (id: "rack", weight: "9kg", value: "9c", icon: "rack",
          home: (spot: "rack", mods: [(target: Speed(Kind(Gather)), op: Pct("-1%"))])),
@@ -50,6 +58,7 @@ const HOME: &str = r#"(
         (give: Item(item: "fine_jug", ql: "50"), price: "1c"), (give: Item(item: "fine_jug", ql: "70"), price: "1c"),
     ])],
     text: {
+        "project.kiln": "Kiln", "part.wall": "Wall", "action.fire_jug": "Fire a jug",
         "shop.giver": "Giver", "item.rack": "Rack", "item.rack.about": "A rack.", "item.chair": "Chair", "item.chair.about": "A chair.",
         "item.cart": "Cart", "item.cart.about": "A cart.", "item.clock": "Clock", "item.clock.about": "A clock.",
         "item.chest": "Chest", "item.chest.about": "A chest.", "item.jug": "Jug", "item.jug.about": "A jug.",
@@ -423,4 +432,407 @@ fn what_stacks_adds_no_slots() {
     assert_ne!(shelf, HOME);
     let why = build(&shelf).err().unwrap_or_default();
     assert!(why.contains("must not stack"), "{why}");
+}
+
+fn sell(what: StackKey, pick: Pick, count: u64) -> Command {
+    let key = what;
+    Command::Bank(BankCmd::SellOf { key, pick, count })
+}
+
+/// How many times what stands on the shelf counts.
+fn shelf(sim: &Sim) -> i64 {
+    counts(sim, "shelf").map_or(0, |(_, times)| times)
+}
+
+#[test]
+fn one_poorer_jug_more_takes_nothing_from_what_the_best_gives() {
+    let content = content();
+    let mut sim = sim(&content);
+    let jug = put(&mut sim, "jug", Rarity::Common, 1, 79);
+    assert_eq!(shelf(&sim), 7);
+    // In the same band of quality: their average is 69.5.
+    put(&mut sim, "jug", Rarity::Common, 1, 60);
+    assert_eq!(shelf(&sim), 7);
+    put(&mut sim, "jug", Rarity::Common, 40, 61);
+    assert_eq!(shelf(&sim), 7);
+    assert_eq!(saved(&sim, &content).world, sim.world);
+    // A lone one sells for what it is worth itself, whichever goes.
+    let value = |ql: u32| {
+        let jug = jug.item;
+        rules::bank_cmd::sale_value(&content, jug, Ql(ql * Ql::SCALE), 1)
+    };
+    let two = |sim: &mut Sim| {
+        run(sim, &sell(jug, Pick::Worst, 40));
+        assert_eq!((sim.world.bank.count(jug), shelf(sim)), (2, 7));
+    };
+    two(&mut sim);
+    let mut kept = sim.clone();
+    run(&mut kept, &sell(jug, Pick::Worst, 1));
+    let left = kept.world.bank.stack(jug).map(|s| (s.count, s.ql_sum));
+    assert_eq!((left, shelf(&kept)), (Some((1, 790_000)), 7));
+    // The good one can't be sold and what it gives kept.
+    let coins = sim.world.coins.0;
+    run(&mut sim, &sell(jug, Pick::Best, 1));
+    assert_eq!(sim.world.coins.0, coins + value(79).0);
+    assert_eq!(shelf(&sim), 6);
+}
+
+/// A kiln's load comes out at once, each unit at its own quality: the stack knows
+/// the best of them, in the bank and out of a load that waited for room.
+#[test]
+fn the_best_unit_of_a_load_is_known() {
+    let content = content();
+    // The same jugs where they do nothing at home.
+    let bare = HOME.replacen(
+        r#"icon: "jug",
+         home: (spot: "shelf", mods: [(target: Gain(All), op: Pct("0.1%"))])),"#,
+        r#"icon: "jug"),"#,
+        1,
+    );
+    assert_ne!(bare, HOME);
+    let bare = Arc::new(build(&bare).unwrap_or_else(|e| panic!("{e}")));
+    let fired = |content: &Arc<Content>, seed: u64, wait: bool| {
+        let mut sim = Sim::new(content.clone(), seed);
+        sim.world.bank.slots = 200;
+        sim.world.skills.fill(Pts::points(70));
+        let (kiln, _) = content.projects.find("kiln").unwrap();
+        sim.world.projects.built.insert(kiln, Ql(50 * Ql::SCALE));
+        put(&mut sim, "log_birch", Rarity::Common, 9, 80);
+        let action = action(&sim, "fire_jug");
+        run(
+            &mut sim,
+            &Command::Project(ProjectCmd::Load { action, units: 8 }),
+        );
+        let slots = if wait { 0 } else { 200 };
+        sim.world.bank.slots = slots;
+        run(&mut sim, &Command::Advance { steps: 40_000 });
+        let jug = StackKey::common(item(&sim, "jug"));
+        if wait {
+            assert_eq!(sim.world.bank.count(jug), 0);
+            sim = saved(&sim, content);
+            sim.world.bank.slots = 200;
+            run(
+                &mut sim,
+                &Command::Project(ProjectCmd::Take { station: kiln }),
+            );
+        }
+        sim.world.bank.stack(jug).copied().unwrap()
+    };
+    let mut better = 0;
+    for seed in 0..40 {
+        let stack = fired(&content, seed, false);
+        assert_eq!(fired(&content, seed, true), stack, "{seed}");
+        let plain = fired(&bare, seed, false);
+        assert_eq!((stack.count, stack.ql_sum), (8, plain.ql_sum), "{seed}");
+        assert_eq!(stack.rows(), plain.rows(), "{seed}");
+        let (band, all) = stack.bands().last().unwrap();
+        // No two of these come out alike.
+        assert_eq!(stack.best_of(band) > all.ql(), all.count > 1, "{seed}");
+        let times = |ql| home::times(&content, ql, Rarity::Common);
+        better += u32::from(times(stack.best_of(band)) > times(all.ql()));
+    }
+    assert!(better > 0, "it never counts for more");
+}
+
+#[test]
+fn selling_lower_sells_the_poorer_of_one_band_and_keeps_the_best() {
+    let content = content();
+    let mut sim = sim(&content);
+    let jug = put(&mut sim, "jug", Rarity::Common, 1, 79);
+    put(&mut sim, "jug", Rarity::Common, 3, 62);
+    let below = |ql: u32| {
+        Command::Bank(BankCmd::SellBelow {
+            item: Some(jug.item),
+            below: Ql(ql * Ql::SCALE),
+        })
+    };
+    let nothing = Refusal::Rule("refused.nothing_to_sell");
+    assert_eq!(sim.check(&below(62)), Err(nothing));
+    // In use at home or a spare, the good one is no poorer for the others.
+    let mut spare = sim.clone();
+    own(&mut spare, "statue", Rarity::Common, 90);
+    for sim in [&mut sim, &mut spare] {
+        run(sim, &below(70));
+        assert_eq!(sim.world.bank.peek(jug, 1, Pick::Best), Ql(790_000));
+        assert_eq!(sim.world.bank.count(jug), 1);
+        // Nor are the others better for it: 60 is below 65, their average isn't.
+        put(sim, "jug", Rarity::Common, 1, 60);
+        run(sim, &below(65));
+        assert_eq!(sim.world.bank.count(jug), 1);
+    }
+    assert_eq!((shelf(&sim), shelf(&spare)), (7, 9));
+}
+
+#[test]
+fn a_split_and_its_end_keep_the_best_known() {
+    let content = content();
+    let mut sim = sim(&content);
+    let item = item(&sim, "jug");
+    let split = |below: Option<u32>| {
+        let below = below.map(|ql| Ql(ql * Ql::SCALE));
+        Command::Bank(BankCmd::Split { item, below })
+    };
+    run(&mut sim, &split(Some(76)));
+    let high = put(&mut sim, "jug", Rarity::Common, 1, 76);
+    let low = put(&mut sim, "jug", Rarity::Common, 1, 70);
+    put(&mut sim, "jug", Rarity::Common, 9, 61);
+    assert_eq!((high.tier, low.tier, shelf(&sim)), (0, 1, 7));
+    // The low stack's own best stands once the high one is gone.
+    let mut low_only = sim.clone();
+    run(&mut low_only, &sell(high, Pick::Worst, 1));
+    assert_eq!(counts(&low_only, "shelf"), Some((Holding::Stack(low), 7)));
+    run(&mut low_only, &split(None));
+    assert_eq!(counts(&low_only, "shelf"), Some((Holding::Stack(high), 7)));
+    run(&mut sim, &split(None));
+    let best = sim.world.bank.peek(high, 1, Pick::Best);
+    assert_eq!((best, shelf(&sim)), (Ql(760_000), 7));
+}
+
+/// A stack of a save from before ticket 0702 says no more than its average: it
+/// counts as it did, and no poorer one lowers it from then on.
+#[test]
+fn an_old_stack_counts_by_its_average_and_falls_no_more() {
+    let content = content();
+    let mut was = sim(&content);
+    was.world.bank.best_known.clear();
+    // What it gives, in the game as it is now.
+    let shelf = |sim: &Sim| {
+        let mut sim = sim.clone();
+        sim.world.bank.best_known = home::stacks(&content);
+        shelf(&sim)
+    };
+    let jug = put(&mut was, "jug", Rarity::Common, 1, 79);
+    put(&mut was, "jug", Rarity::Common, 1, 63);
+    assert_eq!(shelf(&was), 7, "71 on average");
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let text = save::to_text(&was, &made, &save::SaveMeta::default());
+    assert!(!text.contains("tops"), "as a save was written before");
+    let mut now = saved(&was, &content);
+    assert_eq!(now.world.bank.stacks, was.world.bank.stacks);
+    assert_eq!(shelf(&now), 7);
+    for sim in [&mut was, &mut now] {
+        put(sim, "jug", Rarity::Common, 5, 60);
+    }
+    assert_eq!((shelf(&was), shelf(&now)), (6, 7));
+    assert_eq!(now.world.bank.peek(jug, 1, Pick::Best), Ql(710_000));
+}
+
+/// What a stack says of its best unit is believed only where it can be so.
+#[test]
+fn a_best_unit_that_can_not_be_is_not_read() {
+    let content = content();
+    let mut sim = sim(&content);
+    let jug = put(&mut sim, "jug", Rarity::Common, 1, 79);
+    put(&mut sim, "jug", Rarity::Common, 1, 61);
+    let stack = sim.world.bank.stacks[&jug];
+    let plain = Stack::of_rows(stack.count, stack.ql_sum, &stack.rows());
+    assert_eq!(plain.with_tops(&stack.tops()), stack);
+    // Above its band, under the average, or more than leaves the other in its
+    // band; and of a band with no units or that isn't.
+    for rows in [
+        (3, 990_000),
+        (3, 610_000),
+        (3, 799_999),
+        (4, 850_000),
+        (9, 1),
+    ] {
+        let read = plain.with_tops(&[rows]);
+        let fits = rows.1 == 799_999;
+        assert_eq!(read == plain, !fits, "{rows:?}");
+    }
+    let thin = Stack::of_rows(2, 1_390_000, &[]);
+    assert_eq!(
+        thin.with_tops(&[(3, 795_000)]),
+        thin,
+        "59.5 is no unit of it"
+    );
+}
+
+/// Something done to the jugs.
+#[derive(Clone, Debug)]
+enum Do {
+    Put(Rarity, u64, u32),
+    SellWorst(usize, u64),
+    SellBelow(u32),
+    Split(Option<u32>),
+    Save,
+}
+
+fn things() -> impl Strategy<Value = Do> {
+    let ql = || 10_000u32..=1_000_000;
+    prop_oneof![
+        6 => (0usize..4, 1u64..4, ql()).prop_map(|(t, n, ql)| Do::Put(TIERS[t.saturating_sub(1)], n, ql)),
+        3 => (0usize..8, 1u64..5).prop_map(|(at, n)| Do::SellWorst(at, n)),
+        1 => ql().prop_map(Do::SellBelow),
+        1 => proptest::option::of(ql()).prop_map(Do::Split),
+        1 => Just(Do::Save),
+    ]
+}
+
+proptest! {
+    /// Beside a list of every single jug: while the poorest go first, a stack's best is
+    /// the best there is, however it was filled, split, joined, sold from and saved. No
+    /// jug put in lowers what the shelf gives, and quality comes from nowhere.
+    #[test]
+    fn a_stack_knows_its_best_unit(all in proptest::collection::vec(things(), 1..40)) {
+        let content = content();
+        let mut sim = sim(&content);
+        let jug = item(&sim, "jug");
+        let mut units: BTreeMap<StackKey, Vec<u32>> = BTreeMap::new();
+        for one in all {
+            match one {
+                Do::Put(tier, n, ql) => {
+                    let before = shelf(&sim);
+                    let key = sim.world.bank.put(jug, tier, n, Ql(ql));
+                    prop_assert!(shelf(&sim) >= before);
+                    let own = units.entry(key).or_default();
+                    own.extend((0..n).map(|_| ql));
+                    own.sort_unstable();
+                }
+                Do::SellWorst(at, n) => {
+                    let Some(key) = units.keys().copied().nth(at) else {
+                        continue;
+                    };
+                    run(&mut sim, &sell(key, Pick::Worst, n));
+                    let own = units.get_mut(&key).unwrap();
+                    let n = usize::try_from(n).unwrap().min(own.len());
+                    own.drain(..n);
+                }
+                Do::SellBelow(ql) => {
+                    let (item, below) = (Some(jug), Ql(ql));
+                    let sale = Command::Bank(BankCmd::SellBelow { item, below });
+                    let given = shelf(&sim);
+                    if sim.check(&sale).is_ok() {
+                        run(&mut sim, &sale);
+                    }
+                    prop_assert_eq!(shelf(&sim), given);
+                    for (key, own) in &mut units {
+                        let left = usize::try_from(sim.world.bank.count(*key)).unwrap();
+                        own.drain(..own.len() - left);
+                    }
+                }
+                Do::Split(below) => {
+                    let below = below.map(Ql);
+                    run(&mut sim, &Command::Bank(BankCmd::Split { item: jug, below }));
+                    if below.is_none() {
+                        for (key, own) in std::mem::take(&mut units) {
+                            let kept = units.entry(StackKey { tier: 0, ..key }).or_default();
+                            kept.extend(own);
+                            kept.sort_unstable();
+                        }
+                    }
+                }
+                Do::Save => {
+                    let back = saved(&sim, &content);
+                    prop_assert_eq!(&back.world, &sim.world);
+                    sim = back;
+                }
+            }
+            units.retain(|_, own| !own.is_empty());
+            for (key, own) in &units {
+                let stack = sim.world.bank.stacks[key];
+                prop_assert_eq!(stack.count, own.len() as u64);
+                prop_assert_eq!(stack.peek(1, Pick::Best), own.last().map(|&ql| Ql(ql)));
+                let real: u64 = own.iter().map(|&ql| u64::from(ql)).sum();
+                // What went was the average of the poorer ones: never less.
+                prop_assert!(stack.ql_sum <= real + own.len() as u64);
+            }
+            prop_assert_eq!(sim.world.bank.stacks.len(), units.len());
+        }
+    }
+}
+
+/// Something done to one stack of jugs, or to the two that a split makes.
+#[derive(Clone, Debug)]
+enum Moved {
+    Put(u64, u32),
+    /// Taken by the best first, the worst first or of one band.
+    Take(u8, u64),
+    /// Two stacks become one: the first is filled apart.
+    Join(Vec<(u64, u32)>),
+    Lock,
+    Save,
+}
+
+fn moves() -> impl Strategy<Value = Moved> {
+    // Many of one band, where the best one and the average part.
+    let ql = || prop_oneof![600_000u32..800_000, 10_000u32..=1_000_000];
+    prop_oneof![
+        4 => (1u64..5, ql()).prop_map(|(n, ql)| Moved::Put(n, ql)),
+        4 => (0u8..8, 1u64..6).prop_map(|(pick, n)| Moved::Take(pick, n)),
+        1 => proptest::collection::vec((1u64..4, ql()), 1..5).prop_map(Moved::Join),
+        1 => Just(Moved::Lock),
+        1 => Just(Moved::Save),
+    ]
+}
+
+proptest! {
+    /// In whatever order the units go, all the quality that went in is what came out and
+    /// what is there, to the last part: the best one is counted once. None is better than
+    /// the best ever put in, and a look at the best says what then comes.
+    #[test]
+    fn a_stack_gives_back_what_went_in(all in proptest::collection::vec(moves(), 1..60)) {
+        let content = content();
+        let mut sim = sim(&content);
+        let jug = StackKey { item: item(&sim, "jug"), rarity: Rarity::Rare, tier: 0 };
+        let (mut held, mut most) = ((0u64, 0u64), 0u32);
+        for one in all {
+            match one {
+                Moved::Put(n, ql) => {
+                    sim.world.bank.put(jug.item, jug.rarity, n, Ql(ql));
+                    held = (held.0 + n, held.1 + n * u64::from(ql));
+                    most = most.max(ql);
+                }
+                Moved::Take(pick, n) => {
+                    let pick = match pick {
+                        0 => Pick::Best,
+                        1 => Pick::Worst,
+                        band => Pick::Only(rules::units::Band(band - 2)),
+                    };
+                    let Some(stack) = sim.world.bank.stacks.get_mut(&jug) else {
+                        continue;
+                    };
+                    let first = stack.peek(1, pick);
+                    let lots = stack.take_lots(n, pick);
+                    let first = first.filter(|_| pick == Pick::Best);
+                    if let (Some(first), Some(lot)) = (first, lots.first()) {
+                        prop_assert_eq!(lot.ql(), first);
+                    }
+                    for lot in lots {
+                        prop_assert!(lot.ql() <= Ql(most));
+                        held = (held.0 - lot.count, held.1 - lot.ql_sum);
+                    }
+                }
+                Moved::Join(units) => {
+                    let mut apart = Sim::new(content.clone(), 1).world.bank;
+                    apart.stacks.clear();
+                    for (n, ql) in units {
+                        apart.put(jug.item, jug.rarity, n, Ql(ql));
+                        held = (held.0 + n, held.1 + n * u64::from(ql));
+                        most = most.max(ql);
+                    }
+                    sim.world.bank.join(jug, &apart.stacks[&jug]);
+                }
+                Moved::Lock => {
+                    if let Some(stack) = sim.world.bank.stacks.get_mut(&jug) {
+                        stack.locked = !stack.locked;
+                    }
+                }
+                Moved::Save => {
+                    let back = saved(&sim, &content);
+                    let was = sim.world.bank.stack(jug).copied().unwrap_or_default();
+                    let is = back.world.bank.stack(jug).copied().unwrap_or_default();
+                    prop_assert_eq!((is.count, is.ql_sum), (was.count, was.ql_sum));
+                    prop_assert_eq!((is.rows(), is.tops()), (was.rows(), was.tops()));
+                    sim = back;
+                }
+            }
+            let stack = sim.world.bank.stack(jug).copied().unwrap_or_default();
+            prop_assert_eq!((stack.count, stack.ql_sum), held);
+            let bands = stack.bands().map(|(_, lot)| (lot.count, lot.ql_sum));
+            let bands = bands.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            prop_assert_eq!(bands, held);
+            prop_assert!(stack.peek(1, Pick::Best).unwrap_or_default() <= Ql(most));
+        }
+    }
 }

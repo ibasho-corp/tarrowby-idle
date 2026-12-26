@@ -938,6 +938,70 @@ fn sowing_and_digging_up_again_gains_nothing() {
     assert_eq!(quality(&sim), best);
 }
 
+const MINUTE: u32 = 60 * 60;
+
+/// Works the fields without end from `seed` and puts a crop at a step of a
+/// field's rotation every eight hours: (field, step, crop) each. Looks at every
+/// minute of it. A field is empty between its harvest and its next sowing, which
+/// is one job of a few seconds, so an empty one must have its sowing due and
+/// must not have been empty for all of the minute before.
+fn works_on(seed: u64, rows: &[(u8, u8, u16)]) -> Result<(), TestCaseError> {
+    let mut sim = farmer(seed);
+    for id in ["oats", "bean", "flax", "rye"] {
+        give(&mut sim, id, 40, 25);
+    }
+    let fields = start(&sim, Until::Forever);
+    run(&mut sim, &fields);
+    let mut waited = vec![false; sim.world.farm.plots.len()];
+    for &(plot, step, crop) in rows {
+        let crop = Some(CropId(crop));
+        let _ = sim.apply(&Command::Farm(FarmCmd::Step { plot, step, crop }));
+        for minute in 0..DAY / 3 / MINUTE {
+            let events = pass(&mut sim, MINUTE);
+            let action = sim.world.activity.action();
+            let action = action.ok_or_else(|| TestCaseError::fail("the work ended"))?;
+            let limit = rules::improve::limit(&sim.content, &sim.world, action);
+            let plots = (0u8..).zip(&sim.world.farm.plots);
+            for ((at, own), waited) in plots.zip(&mut waited) {
+                prop_assert!((Ql(100_000)..=limit).contains(&own.soil));
+                let empty = !own.garden && own.plan.is_some() && own.grows.is_none();
+                if empty {
+                    let due = farm::wants(&sim.content, &sim.world, own);
+                    prop_assert_eq!(due, Ok(Some(farm::Do::Sow)), "field {}", at);
+                }
+                let sown = |e: &Event| matches!(e, Event::Farm(FarmEvent::Sown { plot, .. }) if *plot == at);
+                prop_assert!(
+                    !(*waited && empty) || events.iter().any(sown),
+                    "field {} stood empty for all of minute {}",
+                    at,
+                    minute
+                );
+                *waited = empty;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The input that found a field between its harvest and its sowing (ticket 0701):
+/// eight hours after the last row it is harvested, and four seconds later sown.
+#[test]
+fn a_field_just_harvested_is_sown_next() {
+    let rows = [
+        (0, 2, 0),
+        (2, 0, 1),
+        (2, 2, 0),
+        (2, 3, 2),
+        (0, 1, 3),
+        (2, 3, 2),
+        (2, 0, 3),
+        (0, 2, 2),
+        (0, 2, 1),
+        (1, 2, 0),
+    ];
+    works_on(3_149_396_801_586_687_666, &rows).unwrap_or_else(|e| panic!("{e}"));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(6))]
 
@@ -987,29 +1051,13 @@ proptest! {
     }
 
     /// Whatever is planned, no field gets worse than new or better than the
-    /// skill allows, and none stands empty while there is seed for it.
+    /// skill allows, and none stands empty while there is seed for it but for
+    /// the moment it takes to sow it.
     #[test]
     fn soil_stays_within_its_bounds_and_work_never_stops(
         seed in any::<u64>(),
-        rows in proptest::collection::vec((0u8..3, 0u8..4, 0u16..4), 1..12),
+        rows in proptest::collection::vec((0u8..3, 0u8..4, 0u16..6), 1..12),
     ) {
-        let mut sim = farmer(seed);
-        for id in ["oats", "bean", "flax", "rye"] {
-            give(&mut sim, id, 40, 25);
-        }
-        let fields = start(&sim, Until::Forever);
-        run(&mut sim, &fields);
-        for (plot, step, crop) in rows {
-            let crop = Some(CropId(crop));
-            let _ = sim.apply(&Command::Farm(FarmCmd::Step { plot, step, crop }));
-            pass(&mut sim, DAY / 3);
-            let limit = rules::improve::limit(&sim.content, &sim.world, sim.world.activity.action().unwrap());
-            for plot in &sim.world.farm.plots {
-                prop_assert!((Ql(100_000)..=limit).contains(&plot.soil));
-            }
-            let planned = sim.world.farm.plots.iter().filter(|p| p.plan.is_some());
-            let mut planned = planned.filter(|p| !p.garden);
-            prop_assert!(planned.all(|p| p.grows.is_some()));
-        }
+        works_on(seed, &rows)?;
     }
 }

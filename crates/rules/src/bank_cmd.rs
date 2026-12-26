@@ -193,11 +193,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
                 let Some(stack) = bank.stacks.remove(&key) else {
                     continue;
                 };
-                let kept = bank
-                    .stacks
-                    .entry(crate::state::StackKey { tier: 0, ..key })
-                    .or_default();
-                kept.join(&stack);
+                bank.join(StackKey { tier: 0, ..key }, &stack);
             }
             Ok(())
         }
