@@ -505,7 +505,7 @@ metal of its place.
 | Mending stone | a dressing for about 45 wounds, which anyone can use |
 | Goblin brew | a tonic: 10% more damage, 3 less defense at quality 50 |
 | Goblin stew | a dish with full Protein |
-| Goblin banner, tent, torch stand | at home: swings, gathering or making up to 2% faster by quality |
+| Goblin banner, tent, torch stand | at home: swings, gathering or making up to 2% faster by quality, 2.6% for a Fabled one |
 
 **Chests** lie beside the treasure caskets: no bank slot, no limit, no hurry. Each
 has money, two of the goods a fighter and his crafts use at that level, and one in

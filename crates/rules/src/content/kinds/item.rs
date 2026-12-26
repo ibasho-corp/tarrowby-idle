@@ -161,10 +161,11 @@ impl Counts {
 pub struct RawHome {
     /// Its spot: of a spot, only the best thing owned counts (`crate::home`).
     pub spot: String,
-    /// What it gives, for each ten points of its quality.
+    /// What it gives, for each ten points of its quality, and more for a rare
+    /// one (`crate::home::times`).
     #[serde(default)]
     pub mods: Vec<RawModifier>,
-    /// The bank slots it adds, whatever its quality.
+    /// The bank slots it adds, whatever its quality. Not for what stacks.
     #[serde(default)]
     pub holds: u16,
 }
@@ -533,6 +534,10 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     });
     if food.is_some() && !raw.stack {
         cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
+    }
+    if raw.stack && raw.home.as_ref().is_some_and(|h| h.holds > 0) {
+        let why = format!("`{}` adds bank slots at home: it must not stack", raw.id);
+        cx.error(at, Some("holds"), why);
     }
     if let Some(s) = &raw.shoots
         && (s.skill.is_some() != s.draw.is_some() || raw.stack == s.draw.is_some())

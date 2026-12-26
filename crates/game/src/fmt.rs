@@ -165,6 +165,17 @@ impl Fmt {
         }
     }
 
+    /// [`chance`](Self::chance) with a second decimal under 10% where there is one
+    /// (`0.35%`): for what grows by less than a tenth of a percent.
+    pub fn chance_fine(&self, ppb: u32) -> String {
+        let hundredths = ppb / (CHANCE_SCALE / 10_000);
+        if hundredths.is_multiple_of(10) || hundredths >= 1_000 {
+            return self.chance(ppb);
+        }
+        let (mark, pct) = (&self.decimal, &self.percent);
+        format!("{}{mark}{:02}{pct}", hundredths / 100, hundredths % 100)
+    }
+
     /// Coins from copper coins: each kind that isn't zero, largest first
     /// (`1g 20s 5c`); none is `0c`.
     pub fn coins(&self, copper: u64) -> String {
@@ -311,6 +322,18 @@ mod tests {
         ];
         for (ppb, want) in cases {
             assert_eq!(f.chance(ppb), want, "{ppb}");
+        }
+        // A second decimal only where there is one.
+        let fine: [(u32, &str); 6] = [
+            (0, "0%"),
+            (500_000, "0.05%"),
+            (3_500_000, "0.35%"),
+            (3_000_000, "0.3%"),
+            (45_000_000, "4.5%"),
+            (123_400_000, "12%"),
+        ];
+        for (ppb, want) in fine {
+            assert_eq!(f.chance_fine(ppb), want, "{ppb}");
         }
     }
 

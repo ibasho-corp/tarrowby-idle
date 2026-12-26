@@ -55,6 +55,7 @@ use shuyi::ui::storage::StorageError;
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::in_use;
+use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
@@ -621,6 +622,7 @@ impl Shell {
                 | Intent::Upgrade(_)
                 | Intent::See(_)
                 | Intent::Thing(_)
+                | Intent::Kit(_)
                 | Intent::Road(_)
                 | Intent::Pet(_)
                 | Intent::OldPet(_)
@@ -750,8 +752,19 @@ impl Shell {
                 self.ui.shop.pick = None;
                 pets::go_to_coats(&mut self.ui, &self.session.sim, species);
             }
-            Intent::Thing(what) => {
-                let (page, Some(row)) = in_use::way(&self.session.sim, what) else {
+            Intent::Thing(_) | Intent::Kit(_) => {
+                let sim = &self.session.sim;
+                let (what, found) = match intent {
+                    Intent::Thing(what) => (what, in_use::way(sim, what)),
+                    Intent::Kit(id) => {
+                        let row = kit_list::row_of(sim, id);
+                        let row = row.map(|(page, row)| (page, Some(row)));
+                        let bank = (intent::PageRef::Bank, None);
+                        (rules::Holding::Instance(id), row.unwrap_or(bank))
+                    }
+                    _ => return,
+                };
+                let (page, Some(row)) = found else {
                     self.travel(ctx, Intent::See(what));
                     return;
                 };

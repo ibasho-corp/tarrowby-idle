@@ -17,7 +17,8 @@
 //! | `Crit`, `Through`, `Shield` | `combat::swing` |
 //! | `Armour`, a share of a blow | [`crate::gear::armour`] |
 //! | `Healing`, a share | `body::heal_every` |
-//! | `Gain(All)`, a share | `body::gain_mults` |
+//! | `Gain(All)`, a share | `body::gain_mults`; [`crate::fed`] names each |
+//! | `Lasts`, a share | `body::lasts` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //! | `Growth` | [`faster_growth`]: a crop as it is sown, the ranch's young |
@@ -72,6 +73,27 @@ impl Sel {
     }
 }
 
+/// A kind of food, by the tag its item has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Served {
+    /// On a plate: the tag `dish`.
+    Dish,
+    /// In a cup: the tag `drink`. A tonic is medicine, and none.
+    Drink,
+}
+
+impl Served {
+    /// The tag of its items.
+    // check-text: not player text, tags
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Served::Dish => "dish",
+            Served::Drink => "drink",
+        }
+    }
+}
+
 /// What a modifier changes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum Target<S = Sel> {
@@ -97,6 +119,8 @@ pub enum Target<S = Sel> {
     Blocks(ActionKind),
     /// Nutrition.
     Nutrition,
+    /// How long a meal of one kind lasts.
+    Lasts(Served),
     /// How much away time counts.
     OfflineCap,
     /// Time between lucky moments.
@@ -214,6 +238,7 @@ impl<S> Target<S> {
             Target::Wear(s) => Target::Wear(f(s)?),
             Target::Blocks(k) => Target::Blocks(k),
             Target::Nutrition => Target::Nutrition,
+            Target::Lasts(k) => Target::Lasts(k),
             Target::OfflineCap => Target::OfflineCap,
             Target::RarityGap => Target::RarityGap,
             Target::Damage => Target::Damage,
@@ -496,7 +521,22 @@ pub fn gain(content: &Content, world: &World) -> Mult {
 
 /// [`gain`] by `mods`.
 pub(crate) fn gain_by<'a>(mods: impl Iterator<Item = (&'a Modifier, i64)>) -> Mult {
-    one_and_by(mods, |t| matches!(t, Target::Gain(Sel::All)))
+    one_and_by(mods, gains)
+}
+
+/// Whether `target` is all skill gained.
+pub(crate) const fn gains(target: &Target) -> bool {
+    matches!(target, Target::Gain(Sel::All))
+}
+
+/// What the [`lasting`] bonuses multiply the time a meal of `kind` lasts by.
+#[must_use]
+pub fn lasts(content: &Content, world: &World, kind: Served) -> Mult {
+    one_and(
+        content,
+        world,
+        |t| matches!(t, Target::Lasts(k) if *k == kind),
+    )
 }
 
 /// How much faster the [`lasting`] bonuses heal wounds (`Target::Healing`).

@@ -7,18 +7,22 @@
 
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::fed::{self, From};
+use rules::in_use::Thing;
 use rules::kitchen;
 use rules::state::{Activity, Until, Work};
+use rules::units::Mult;
 use rules::{InstanceId, Sim, SkillId, combat, farm, improve};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
-use crate::fmt::Fmt;
+use crate::fmt::{CHANCE_SCALE, Fmt};
 use crate::pages::bank::Fact;
 use crate::pages::in_use::ToolHead;
 use crate::pages::need::NeedView;
 use crate::pages::{self, collection, draughts, food, item_in_line, tabs};
+use crate::shell::finds;
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -48,6 +52,9 @@ pub const MEAL: u32 = 4;
 
 /// The item of Rested: a click keeps it for later, or uses it again.
 pub const RESTED: u32 = 5;
+
+/// The item of a page's skill, whose slip says what adds to the skill gained.
+pub const SKILL: u32 = 7;
 
 /// The Rested the character has.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -93,6 +100,9 @@ pub struct SkillLine {
     /// The draught that helps it, and the work it has left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draught: Option<String>,
+    /// What adds to the skill gained, by name, and what it comes to: for the slip.
+    #[serde(skip)]
+    pub more: Vec<Fact>,
 }
 
 /// What kind of thing is running.
@@ -158,6 +168,9 @@ pub struct HeaderView {
     pub icon: IconRef,
     /// Its lead skill, for a content page that hosts one.
     pub skill: Option<SkillLine>,
+    /// The name of the slip of what adds to the skill gained.
+    #[serde(skip)]
+    pub gains: String,
     /// The coins, as text.
     pub coins: String,
     /// The coins, in copper.
@@ -238,6 +251,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             decimals,
             next: next_level(sim, id, text, fmt),
             draught: draughts::banner(sim, id, text, fmt),
+            more: adds(sim, text, fmt),
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
@@ -253,6 +267,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
         title: text.get(&format!("page.{}", page.id())),
         icon: IconRef::new(icon),
         skill,
+        gains: text.get("gain.title"),
         coins: fmt.coins(world.coins.0),
         copper: world.coins.0,
         coin_names: ["coin.gold", "coin.silver", "coin.copper"].map(|key| text.get(key)),
@@ -348,6 +363,41 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
         _ => vec![sim.plan_until(work.action, work.target, work.until).ok()?],
     };
     pages::next_level(sim, &plans, skill, text, fmt)
+}
+
+/// What adds to all skill gained, a line each, and all of it where there are a few
+/// (`rules::fed`): the same for every skill, at work and in fights.
+// check-text: not a data name, text keys
+fn adds(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    let (content, world) = (&sim.content, &sim.world);
+    let by = |share: i64| {
+        let share = u32::try_from(share.max(0)).unwrap_or(u32::MAX);
+        let share = fmt.chance_fine(share.saturating_mul(CHANCE_SCALE / Mult::SCALE));
+        text.ctx().text_with("gain.by", &[("share", &share)])
+    };
+    let name = |from: From| match from {
+        From::Meal => world
+            .body
+            .meal
+            .as_ref()
+            .map_or_default(|meal| finds::name(sim, meal.item, meal.rarity, text)),
+        From::Rested => text.get("shell.meter.rested"),
+        From::Thing(what) => Thing::of(world, what)
+            .map_or_default(|thing| finds::name(sim, thing.item, thing.rarity, text)),
+        From::Rest => text.get("gain.other"),
+    };
+    let parts = fed::parts(content, world);
+    let mut all: Vec<Fact> = parts
+        .iter()
+        .map(|&(from, share)| Fact::new(name(from), by(share)))
+        .collect();
+    if all.is_empty() {
+        all.push(Fact::new(text.get("gain.none"), String::new()));
+    } else if all.len() > 1 {
+        let whole = i64::from(fed::whole(content, world).0) - i64::from(Mult::SCALE);
+        all.push(Fact::new(text.get("gain.all"), by(whole)));
+    }
+    all
 }
 
 /// The meal of `sim`'s character, if it is on one.

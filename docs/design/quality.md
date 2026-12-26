@@ -354,6 +354,7 @@ hour.
 | Shield: chance to block | +3% | +6% | +10% |
 | Armour, a full set: less damage taken | 3% | 6% | 10% |
 | Bed: Rested earned | +25% | +50% | +100% |
+| At home (furniture, a stove, a lamp): counts as so much more quality | 10 | 20 | 30 |
 | Meal: all it gives | ×1.5 | ×2 | ×3 |
 | Meal: lasts | 6 h | 12 h | 48 h |
 | Elixir: lasts | ×1.5 | ×2 | ×3 |
@@ -361,7 +362,7 @@ hour.
 | Sells for: single things and food | ×10 | ×100 | ×1,000 |
 
 **Nothing takes a rare thing by itself**: no work, no meal eaten alone, no
-upkeep, no "sell worse". Rare tools, weapons, shields and beds are used, as that is
+upkeep, no "sell worse". Rare tools, weapons, shields, beds and things at home are used, as that is
 what they are for.
 
 **Using rare material.** On the workbench the player picks rare units for a

@@ -435,6 +435,9 @@ pub struct BankView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SaleAsk {
+    /// Whether it is asked before one, and before all of it.
+    #[serde(skip)]
+    pub asks: [bool; 2],
     /// The question's title, for one and for all of it.
     pub titles: [String; 2],
     /// The question.
@@ -603,6 +606,14 @@ impl Held {
             count: lot.count,
             ..self
         })
+    }
+
+    /// The units shown, the best first.
+    const fn best_first(&self) -> Pick {
+        match self.pick {
+            Pick::Only(band) => Pick::Only(band),
+            _ => Pick::Best,
+        }
     }
 
     /// It, or of the slot picked the band the player picked.
@@ -1065,11 +1076,16 @@ fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
 fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     let content = &sim.content;
     let def = content.items.get(h.item);
-    let sell = BankCmd::Sell {
-        what: h.holding,
-        count: 1,
-    };
-    let loss = asks::loss(sim, &Command::Bank(sell))?;
+    // The commands of "Sell one" and "Sell all", as [`command`] has them.
+    let losses = [1, u64::MAX].map(|count| {
+        let sell = match (h.holding, h.pick) {
+            (Holding::Stack(key), pick @ Pick::Only(_)) => BankCmd::SellOf { key, pick, count },
+            (what, _) => BankCmd::Sell { what, count },
+        };
+        asks::loss(sim, &Command::Bank(sell))
+    });
+    let asks = losses.map(|loss| loss.is_some());
+    let loss = losses.into_iter().flatten().next()?;
     let copper = [1, h.count].map(|n| h.sells(sim, n));
     let ctx = text.ctx();
     let titles = if h.count > 1 {
@@ -1080,13 +1096,19 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
         ["bank.sell_title"; 2].map(|key| text.get(key))
     };
     let sale = |question| SaleAsk {
+        asks,
         titles,
         question,
         copper,
     };
     if loss != Loss::Rare {
         let item = super::item_in_line(content, h.item, text);
-        let ql = fmt.ql(h.ql.0);
+        // Of a stack at home its best unit is in use.
+        let ql = match h.holding {
+            Holding::Stack(key) => sim.world.bank.peek(key, 1, h.best_first()),
+            Holding::Instance(_) => h.ql,
+        };
+        let ql = fmt.ql(ql.0);
         // check-text: not player text, text keys
         let key = if loss == Loss::LastTool {
             "bank.sell_last"
@@ -1236,7 +1258,7 @@ fn detail(
     };
     ItemDetailView {
         name: text.get(&format!("item.{}", def.id)),
-        about: super::rares::does(content, h.item, h.rarity, text, fmt)
+        about: super::rares::does(sim, h.item, h.rarity, text, fmt)
             .unwrap_or_else(|| text.get(&format!("item.{}.about", def.id))),
         icon: IconRef::new(def.icon.clone()),
         rarity: rarity_rank(h.rarity),
@@ -1291,14 +1313,27 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
     if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt) {
-        say("bank.fact.metal", line);
+        // Two of them fill the row, and say what they are without its label.
+        let two = line.contains(text.get("combat.drop_sep").as_str());
+        if two {
+            out.push(Fact::new(String::new(), line));
+        } else {
+            out.push(Fact::new(text.get("bank.fact.metal"), line));
+        }
     }
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     let tool = def.tool.as_ref().and_then(|t| t.skill);
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
-    out.extend(super::goods::facts(content, def, h.ql, text, fmt));
+    // At home a stack counts by its best unit.
+    let best = match h.holding {
+        Holding::Stack(key) => sim.world.bank.peek(key, 1, h.best_first()),
+        Holding::Instance(_) => h.ql,
+    };
+    let best = (best, h.rarity);
+    out.extend(super::goods::facts(content, def, h.ql, best, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));
@@ -1306,7 +1341,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if let Some(food) = &def.food {
         say(
             "food.lasts",
-            super::food::lasts(content, food, h.rarity, text),
+            super::food::lasts(sim, h.item, h.rarity, text, fmt),
         );
         out.extend(super::food::facts(
             content,
@@ -1397,10 +1432,11 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     if let (Do::Drink | Do::Raise, Some(sure)) = (what, &slot.sure) {
         return vec![sure.clone().ask(command)];
     }
-    let asked = slot
-        .ask
-        .as_ref()
-        .filter(|_| matches!(what, Do::SellOne | Do::SellAll));
+    let asked = slot.ask.as_ref().filter(|ask| match what {
+        Do::SellOne => ask.asks[0],
+        Do::SellAll => ask.asks[1],
+        _ => false,
+    });
     vec![match asked {
         Some(ask) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: ask.titles[usize::from(what == Do::SellAll)].clone(),

@@ -271,7 +271,10 @@ and in look.
   none; beside them the odds, what they teach and the quality they add. Start then
   reads **Make one**. **Use it** in the bank lists the recipes it goes in.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
-  bonus, where it came from.
+  bonus, where it came from. Built for the skill gained (ticket 0693): the pointer on the
+  skill of a page's head opens a slip with a line for the meal, Rested and each thing at
+  home or worn that adds to it, and what they come to together. It is the same for every
+  skill, at work and in fights.
 - **Stops are explained**: when the action stops, the header says why ("out
   of iron ore", "bank full", "no hammer") and the Log keeps it. A click on it
   goes to where what ran out is had.
@@ -288,7 +291,8 @@ and in look.
   that can be made now. On a sheet with little room a need is one line. Code:
   `pages/need.rs`, `skin/need.rs`; no page paints its own.
 - **What is in use is told of** (tickets 0651 to 0653). The game picks the best tool,
-  clothes, bow, arrows, bed, home things and cures by itself, so it always says which. There
+  clothes, bow, arrows, bed, home things and cures by itself, so it always says which.
+  A rare home thing's sheet says how much quality it counts for more, and what it gives with that. There
   is one answer (`rules::in_use`) and one set of words and one sign, a check (`pages/in_use.rs`);
   no page works it out.
   - **At the head of a page of work** stands the tool of the work under the pointer, the one
@@ -335,7 +339,7 @@ and in look.
   meant, where it can be had now.
 - **What asks first** (ticket 0617): only what loses something for good that a slip could
   cost (`shell/asks.rs`, where every command has its line): a meal or a draught another takes
-  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold, what has grown on a plot, an animal,
+  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold (of a stack at home, only where home gives less without it), what has grown on a plot, an animal,
   a load that has been in its station for a minute or more (ticket 0646: its time is lost). A save
   imported over a game asks too, but not over one played for under a minute. All
   else is done at once. What is free is taken with one click, and what costs has its price
@@ -403,7 +407,7 @@ controls*). Technical shape:
 - **Scroll** with the mouse wheel, or the scroll bar beside every list and
   grid.
 - Right-click on an item opens its menu; shift-click acts on many (not
-  built yet); hover shows a number's breakdown (not built yet).
+  built yet); hover shows a number's breakdown (built for the skill gained).
 - **A click ends where it changes what is on screen** (ticket 0641). After another
   screen, window, page, tab, menu or list came up, the pointer points at nothing until it
   moves, so no hint speaks of what happens to lie there. A second press on the same spot

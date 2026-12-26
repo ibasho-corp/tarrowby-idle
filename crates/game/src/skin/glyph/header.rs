@@ -12,6 +12,7 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use crate::pages::bank::Fact;
 use crate::pages::in_use::ToolHead;
 use crate::pages::yard::YardView;
 use crate::shell::layout::{Head, Region};
@@ -118,32 +119,81 @@ pub fn paint(
 /// everything else, as it hangs over the page.
 // check-text: not a data name, the view's words in the player's language
 pub fn meal_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
-    const W: i32 = 320;
-    const LINE: i32 = 24;
-    let on = look
-        .over()
-        .is_some_and(|o| o.widget == widget::HEADER.0 && o.item == header::MEAL);
+    if let (Some(meal), Some(at)) = (&view.meal, pointed(header::MEAL, look, buf)) {
+        slip(
+            skin,
+            (&meal.name, &meal.facts),
+            (Side::Right, at),
+            look,
+            buf,
+        );
+    }
+}
+
+/// The slip under a page's skill while the pointer is on it: what adds to the
+/// skill gained.
+pub fn gain_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
+    if let (Some(skill), Some(at)) = (&view.skill, pointed(header::SKILL, look, buf)) {
+        slip(
+            skin,
+            (&view.gains, &skill.more),
+            (Side::Left, at),
+            look,
+            buf,
+        );
+    }
+}
+
+/// Where the header's `item` is, while the pointer is on it.
+fn pointed(item: u32, look: &Look, buf: &GlyphBuffer) -> Option<PxRect> {
+    let over = look.over();
+    over.filter(|o| o.widget == widget::HEADER.0 && o.item == item)?;
     let hits = buf.hits().iter();
-    let at = hits.filter(|h| h.widget == widget::HEADER && h.item == header::MEAL);
-    let (true, Some(meal), Some(at)) = (on, &view.meal, at.map(|h| h.rect).next_back()) else {
-        return;
-    };
-    let lines = i32::try_from(meal.facts.len()).unwrap_or(0);
+    let at = hits.filter(|h| h.widget == widget::HEADER && h.item == item);
+    at.map(|h| h.rect).next_back()
+}
+
+/// How wide a slip of facts is, if no line of it is longer.
+const SLIP: i32 = 320;
+
+/// The end that a slip shares with what it hangs under.
+#[derive(Clone, Copy)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// A slip with a `name` and `facts` under `at`, wide enough for the longest of them:
+/// a rare dish has a long name.
+// check-text: not a data name, the view's words in the player's language
+fn slip(
+    skin: &dyn Skin,
+    (name, facts): (&str, &[Fact]),
+    (side, at): (Side, PxRect),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    const LINE: i32 = 24;
+    const EDGES: i32 = 2 * S3 + 4;
+    let lines = i32::try_from(facts.len()).unwrap_or(0);
     let tall = (S3 + 32 + lines * LINE + S3 + 15) / 16 * 16;
-    let r = Rect::new(
-        (at.x + at.w - W) / 8 * 8,
-        (at.y + at.h + S4) / 16 * 16,
-        W,
-        tall,
-    );
     let mut kit = Kit::new(skin, look, buf);
+    let line = |f: &Fact| kit.width(Face::Note, &f.label) + S3 + kit.width(Face::Body, &f.value);
+    let longest = facts.iter().map(line).max().unwrap_or(0);
+    let longest = longest.max(kit.width(Face::Name, name)) + EDGES;
+    let wide = (longest.max(SLIP) + 15) / 16 * 16;
+    let left = match side {
+        Side::Left => at.x,
+        Side::Right => at.x + at.w - wide,
+    };
+    let r = Rect::new(left / 8 * 8, (at.y + at.h + S4) / 16 * 16, wide, tall);
     kit.clear(r);
     kit.patch(r, Patch::Rest);
-    let (x, w) = (r.x + S3 + 2, r.w - 2 * S3 - 4);
-    let name = kit.fitted(Face::Name, &meal.name, w);
+    let (x, w) = (r.x + S3 + 2, r.w - EDGES);
+    let name = kit.fitted(Face::Name, name, w);
     kit.text(Face::Name, &name, x, r.y + S3 - 2, Ink::Copper);
     let mut y = r.y + S3 + 30;
-    for fact in &meal.facts {
+    for fact in facts {
         kit.fact(
             &fact.label,
             &fact.value,
@@ -365,6 +415,8 @@ fn paint_skill(
 ) {
     let low = y + 13;
     let mut at = x;
+    let own = Rect::new(x - S1, y, end - x + 2 * S1, low + 3 + BAR - y);
+    kit.buf.hit(own, widget::HEADER, header::SKILL);
     if skill.name != title {
         at = kit.text_on_scene(Face::Body, &skill.name, at, low, Ink::Tan) + S2;
     }

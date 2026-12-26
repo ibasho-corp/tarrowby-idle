@@ -12,8 +12,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::Content;
+use rules::home::AtHome;
 use rules::ids::{ItemId, PetId, ProjectId, SkillId};
-use rules::state::Instance;
+use rules::state::Rarity;
 use rules::{Ql, Sim, farm, fires, home, projects, ranch};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -21,6 +22,7 @@ use shuyi::ui::input::PointerInput;
 use super::homestead;
 use super::{Place, collection, goods, item_name};
 use crate::fmt::Fmt;
+use crate::shell::finds;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -163,11 +165,9 @@ fn bed(sim: &Sim) -> Option<ItemId> {
 
 /// What stands at home: each thing that counts, and its place among those of
 /// its spot.
-fn at_home(sim: &Sim) -> impl Iterator<Item = (usize, &Instance)> {
-    let bank = &sim.world.bank;
-    let all = home::stand(&sim.content, bank).into_values();
-    let all = all.flat_map(|spot| spot.into_iter().enumerate());
-    all.filter_map(move |(n, id)| Some((n, bank.instances.get(&id)?)))
+fn at_home(sim: &Sim) -> impl Iterator<Item = (usize, AtHome<'_>)> {
+    let all = home::stand(&sim.content, &sim.world.bank).into_values();
+    all.flat_map(|spot| spot.into_iter().enumerate())
 }
 
 /// The names of what stands in the yard now, and what quality each was built
@@ -279,10 +279,7 @@ fn built(sim: &Sim, ui: &UiState, trays: &[homestead::TrayRow], text: &Text<'_>)
             go: Some(Go::Pick(tray.id.clone())),
         });
     }
-    let taken: BTreeSet<&str> = at_home(sim)
-        .filter_map(|(_, i)| content.items.get(i.item).home.as_ref())
-        .map(|def| def.spot.as_str())
-        .collect();
+    let taken: BTreeSet<&str> = at_home(sim).map(|(_, own)| own.def.spot.as_str()).collect();
     let bare = |p: &&ProjectId| {
         let own = &content.projects.get(**p).id;
         // A better one of the same kind takes its place.
@@ -302,7 +299,7 @@ fn built(sim: &Sim, ui: &UiState, trays: &[homestead::TrayRow], text: &Text<'_>)
 /// The things that help at home, and the bed.
 fn furniture(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Vec<YardThing> {
     let content = &*sim.content;
-    let thing = |item: ItemId, n: usize, note: String| {
+    let thing = |item: ItemId, tier: Rarity, n: usize, note: String| {
         let id = content.items.get(item).id.clone();
         let picture = nth_name(&id, n);
         let place = super::source(sim, &[item]);
@@ -313,7 +310,7 @@ fn furniture(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Vec<YardThi
             icon: IconRef::new(content.items.get(item).icon.clone()),
             // A lamp and a torch are always lit.
             heat: Heat::Lit,
-            name: item_name(content, item, text),
+            name: finds::name(sim, item, tier, text),
             note,
             go: place.map(Go::To),
             ..YardThing::default()
@@ -321,10 +318,10 @@ fn furniture(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Vec<YardThi
     };
     let owned = at_home(sim).map(|(n, i)| {
         let def = content.items.get(i.item);
-        let gives = goods::at_home(content, def, i.ql, text, fmt);
-        thing(i.item, n, gives.unwrap_or_default())
+        let gives = goods::at_home(content, def, (i.ql, i.rarity), text, fmt);
+        thing(i.item, i.rarity, n, gives.unwrap_or_default())
     });
-    let bed = bed(sim).map(|item| thing(item, 0, String::new()));
+    let bed = bed(sim).map(|item| thing(item, Rarity::Common, 0, String::new()));
     owned.chain(bed).collect()
 }
 

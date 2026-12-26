@@ -22,7 +22,7 @@ use crate::pages::{bag, camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
-use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
+use crate::view::header::{COINS, MEAL, MENU, RESTED, SKILL, STOP};
 use crate::view::overlay::ModalBody;
 use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
@@ -74,6 +74,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             item: COINS,
         } if widget == widget::HEADER.0 => "hint.coins",
         HoverRef { widget, item: MEAL } if widget == widget::HEADER.0 => "hint.meal",
+        HoverRef {
+            widget,
+            item: SKILL,
+        } if widget == widget::HEADER.0 => "hint.gain",
         HoverRef {
             widget,
             item: RESTED,
