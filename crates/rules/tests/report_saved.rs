@@ -138,6 +138,7 @@ fn full(c: &Content) -> AwayReport {
             (Role::Arrow, (some, some)),
         ]),
         coins: -29,
+        paid: BTreeMap::from([(fell, 38)]),
         veins: BTreeMap::from([(fell, (30, 31))]),
         no_room: BTreeSet::from([fell]),
         caskets: BTreeMap::from([(there(c.caskets.names.get("chest")), 32)]),

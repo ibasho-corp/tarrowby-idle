@@ -10,6 +10,7 @@
 pub mod check;
 pub mod familiarity;
 pub mod gain;
+pub mod pay;
 pub mod plan;
 pub mod quality;
 pub mod tools;
@@ -52,7 +53,7 @@ use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 use crate::wardrobe;
 
-use crate::units::{Mult, Pts, Ql, mul_div};
+use crate::units::{Coins, Mult, Pts, Ql, mul_div};
 use crate::{caskets, veins};
 
 use gain::{Gains, Lesson};
@@ -904,7 +905,7 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
     }
 }
 
-/// Step 6: a success's outputs into the bank (the plan checked the room
+/// Step 6: what a success pays, its outputs into the bank (the plan checked the room
 /// for each at its most, or work that passes things by leaves it), then its
 /// finds, then the one that is `rare`, room or not. Says whether something came
 /// out rare.
@@ -918,6 +919,12 @@ fn give(
     let def = content.actions.get(plan.action);
     let ql = plan.made(d[1]);
     let double = ppb_hit(d[3], plan.double);
+    if let Some(coins) = pay::paid(content, world, def, ql, (d[5], d[4])) {
+        let coins = Coins(coins.0.saturating_mul(if double { 2 } else { 1 }));
+        world.coins = Coins(world.coins.0.saturating_add(coins.0));
+        let action = plan.action;
+        sink.push(Event::Paid { action, coins });
+    }
     let mut made: Vec<Drop> = Vec::new();
     for out in &def.outputs {
         if !ppb_hit(d[4], out.chance) {

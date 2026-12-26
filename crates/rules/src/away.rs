@@ -155,6 +155,9 @@ pub struct AwayReport {
     pub took_over: BTreeMap<Role, (Thing, Thing)>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
+    /// Of that, what patients paid, by the action that treats them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paid: BTreeMap<ActionId, u64>,
     /// The veins found and the ore taken, by the action that mines it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub veins: BTreeMap<ActionId, (u32, u64)>,
@@ -283,9 +286,9 @@ impl Sink for AwayReport {
             Event::TookOver { role, from, to } => self.took_over(&role, from, to),
             Event::Pet(PetEvent::Joined { skill, after }) => self.pets.push((skill, after)),
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
+            Event::Paid { action, coins } => self.was_paid(action, coins.0),
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
-                let n = self.kills.entry(creature).or_insert(0);
-                *n = n.saturating_add(1);
+                self.kills.entry(creature).or_default().add(1);
             }
             Event::Butchered { action, success, got } => self.cut_up(action, (success, got)),
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
@@ -351,6 +354,25 @@ impl Sink for AwayReport {
 }
 
 impl AwayReport {
+    /// The patient of `action` paid `coins`.
+    fn was_paid(&mut self, action: ActionId, coins: u64) {
+        let delta = i64::try_from(coins).unwrap_or(i64::MAX);
+        self.coins = self.coins.saturating_add(delta);
+        let paid = self.paid.entry(action).or_default();
+        *paid = paid.saturating_add(coins);
+    }
+
+    /// What patients paid, and the rest of the money gained or lost.
+    #[must_use]
+    pub fn earned(&self) -> (u64, i64) {
+        let paid = self
+            .paid
+            .values()
+            .fold(0, |all: u64, n| all.saturating_add(*n));
+        let rest = i64::try_from(paid).unwrap_or(i64::MAX);
+        (paid, self.coins.saturating_sub(rest))
+    }
+
     /// The most finds a report names.
     pub const FINDS: usize = 40;
 
@@ -508,6 +530,7 @@ impl AwayReport {
             pets,
             finds,
             coins,
+            paid,
             veins,
             no_room,
             caskets,
@@ -541,7 +564,7 @@ impl AwayReport {
         self.deaths.add(deaths);
         self.rests.add(rests);
         self.trail_steps.add(trail_steps);
-        self.coins = self.coins.saturating_add(coins);
+        self.earned_more(coins, paid);
         for (have, n) in self.rarities.iter_mut().zip(rarities) {
             have.add(n);
         }
@@ -557,8 +580,7 @@ impl AwayReport {
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
         summed(&mut self.left_behind, left_behind);
-        self.wares_used.extend(wares_used);
-        summed(&mut self.wares_broke, wares_broke);
+        self.wares(wares_used, wares_broke);
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
         summed(&mut self.kills, kills);
@@ -574,6 +596,18 @@ impl AwayReport {
         self.stations([built, went_out, waits, ran_dry]);
         self.found_later(finds, first);
         self.at = at;
+    }
+
+    /// Adds the money of the run after this one, and what of it patients paid.
+    fn earned_more(&mut self, coins: i64, paid: BTreeMap<ActionId, u64>) {
+        self.coins = self.coins.saturating_add(coins);
+        summed(&mut self.paid, paid);
+    }
+
+    /// Adds the wares the run after this one first used, and those that broke.
+    fn wares(&mut self, used: BTreeSet<ItemId>, broke: BTreeMap<ItemId, u32>) {
+        self.wares_used.extend(used);
+        summed(&mut self.wares_broke, broke);
     }
 
     /// Adds what came of building and of the stations in the run after this one:
@@ -922,6 +956,7 @@ mod tests {
                 at: Steps(4),
             }],
             coins: 12,
+            paid: BTreeMap::from([(ActionId(2), 12)]),
             veins: BTreeMap::from([(ActionId(1), (1, 9))]),
             no_room: BTreeSet::from([ActionId(1)]),
             caskets: BTreeMap::from([(CasketId(0), 1)]),

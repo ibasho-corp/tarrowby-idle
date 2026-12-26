@@ -120,8 +120,10 @@ list's other filters do, and **Clear filters** goes back to the first. A metal s
 there and what opens it. A search looks through all metals until one is chosen.
 
 Built in tickets 0665 and 0666. Each is made in all six metals, on Smithing's **Tools** tab, by
-Blacksmithing. The iron ones open as they always did and are named for their metal too ("Iron
-pickaxe"). In another metal a tool opens at the metal's first tool's level plus its step.
+Blacksmithing. Only the flat iron isn't made in black bronze: it is used for nothing but upgrading
+cloth, and an upgrade has no second one (ticket 0695). The iron ones open as they always did and are
+named for their metal too ("Iron pickaxe"). In another metal a tool opens at the metal's first
+tool's level plus its step.
 
 | Tool | Lumps | Step | Made of |
 |---|---|---|---|

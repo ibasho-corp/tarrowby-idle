@@ -149,6 +149,8 @@ pub enum Part {
     Treasure(String),
     /// Money changed, in copper coins.
     Coins(i64),
+    /// Patients paid, in copper coins.
+    Paid(u64),
     /// A thing was upgraded: its name, its quality before and now, and
     /// whether no step of the last pass missed.
     Upgraded(String, (u32, u32), bool),
@@ -238,7 +240,7 @@ impl Part {
     // check-text: not player text, icon ids
     pub fn icon(&self) -> &'static str {
         match self {
-            Part::Coins(_) => "coins",
+            Part::Coins(_) | Part::Paid(_) => "coins",
             Part::Rare(..)
             | Part::Vein(..)
             | Part::Casket(..)
@@ -299,7 +301,7 @@ impl Part {
             | Part::Camp(..)
             | Part::Opened(_)
             | Part::Road(..) => ToastKind::Level,
-            Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
+            Part::Coins(_) | Part::Paid(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
             | Part::Treasure(_)
             | Part::Coat(..)
@@ -336,7 +338,11 @@ impl Part {
     const fn streams(&self) -> bool {
         matches!(
             self,
-            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Failed(..)
+            Part::Got { .. }
+                | Part::Paid(_)
+                | Part::Upgraded(..)
+                | Part::Restored(..)
+                | Part::Failed(..)
         )
     }
 
@@ -389,6 +395,7 @@ impl Part {
             | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_))
+            | (Part::Paid(_), Part::Paid(_))
             | (Part::Opened(_), Part::Opened(_))
             | (Part::Ripe(_), Part::Ripe(_)) => true,
             (Part::Failed(a, _), Part::Failed(b, _))
@@ -446,6 +453,7 @@ impl Part {
                 *copper = copper.saturating_add(*c);
             }
             (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
+            (Part::Paid(a), Part::Paid(b)) => *a = a.saturating_add(*b),
             (Part::Upgraded(_, (_, to), clean), Part::Upgraded(_, (_, now), c)) => {
                 (*to, *clean) = (*now, *c);
             }
@@ -513,6 +521,10 @@ impl Tally {
                     &mut self.earned
                 };
                 *to = to.saturating_add(delta.unsigned_abs());
+                return;
+            }
+            Part::Paid(copper) => {
+                self.earned = self.earned.saturating_add(*copper);
                 return;
             }
             Part::Bought { copper, .. } => {
@@ -1283,6 +1295,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
             }),
             Event::Coins { .. } if paid.is_some() => None,
             Event::Coins { delta } => Some(Part::Coins(*delta)),
+            Event::Paid { coins, .. } => Some(Part::Paid(coins.0)),
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
@@ -1457,8 +1470,12 @@ fn away_parts(
         let icon = part.icon().to_owned();
         parts.push((part, icon));
     };
-    if report.coins != 0 {
-        own(Part::Coins(report.coins));
+    let (paid, coins) = report.earned();
+    if paid > 0 {
+        own(Part::Paid(paid));
+    }
+    if coins != 0 {
+        own(Part::Coins(coins));
     }
     if let Some((why, _)) = &report.stopped
         && !(report.learned.is_some() && *why == StopReason::UntilMet)
@@ -1939,16 +1956,17 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
         }
-        _ => luck_words(part, text),
+        _ => luck_words(part, text, fmt),
     }
 }
 
 /// `part` in words, one of what luck brought: a rare thing, a vein, a casket; and
-/// what is used in the place of another.
-fn luck_words(part: &Part, text: &Text<'_>) -> String {
+/// what is used in the place of another, and what patients paid.
+fn luck_words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
     match part {
         Part::TookOver(news) => news.now.clone(),
+        Part::Paid(copper) => ctx.text_with("toast.paid", &[("coins", &fmt.coins(*copper))]),
         Part::Rare(tier, item) => {
             let key = match tier {
                 3 => "toast.fabled",

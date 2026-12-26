@@ -13,7 +13,7 @@ use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind}
 use crate::in_use::{Role, Thing};
 use crate::rarity::How;
 use crate::state::{Rarity, StackKey};
-use crate::units::{Band, Pts, Ql, Steps};
+use crate::units::{Band, Coins, Pts, Ql, Steps};
 use crate::{
     combat, draughts, farm, ghosts, grove, hunt, medicine, pets, projects, ranch, roads, shelf,
     tales, tracks, veins,
@@ -258,6 +258,13 @@ pub enum Event {
     Shelf(shelf::ShelfEvent),
     /// An away run was caught up.
     AwayOver(Box<AwayReport>),
+    /// A patient paid for being treated (`crate::work::pay`).
+    Paid {
+        /// The action that treats them.
+        action: ActionId,
+        /// How much.
+        coins: Coins,
+    },
 }
 
 /// Why an activity stopped by itself. Saved inside an open away run's
@@ -314,12 +321,14 @@ pub struct VecSink {
     merged: BTreeMap<Merge, (usize, u64)>,
 }
 
-/// What coalesces: one skill's gains, one stack's gets, one stack's uses.
+/// What coalesces: one skill's gains, one stack's gets, one stack's uses, what
+/// patients of a kind pay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Merge {
     Gained(SkillId),
     Got(StackKey),
     Used(StackKey),
+    Paid(ActionId),
 }
 
 impl VecSink {
@@ -343,6 +352,7 @@ impl VecSink {
             Event::Gained { skill, .. } => Merge::Gained(*skill),
             Event::Got { key, .. } => Merge::Got(*key),
             Event::Used { key, .. } => Merge::Used(*key),
+            Event::Paid { action, .. } => Merge::Paid(*action),
             _ => return false,
         };
         let Some((at, sum)) = self.merged.get_mut(&key) else {
@@ -366,6 +376,9 @@ impl VecSink {
             (Some(Event::Used { count, .. }), Event::Used { count: more, .. }) => {
                 *count = count.saturating_add(*more);
             }
+            (Some(Event::Paid { coins, .. }), Event::Paid { coins: more, .. }) => {
+                coins.0 = coins.0.saturating_add(more.0);
+            }
             _ => return false,
         }
         true
@@ -379,6 +392,7 @@ impl VecSink {
                 (Merge::Got(*key), count.saturating_mul(u64::from(ql.0)))
             }
             Event::Used { key, .. } => (Merge::Used(*key), 0),
+            Event::Paid { action, .. } => (Merge::Paid(*action), 0),
             _ => return,
         };
         self.merged.insert(key, (at, sum));

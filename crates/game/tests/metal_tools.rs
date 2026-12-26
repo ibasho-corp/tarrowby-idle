@@ -1,6 +1,7 @@
 //! The smith's tools in every metal, with the game's own content (tickets 0665
-//! and 0666): each kind is made in all of them, with a name, a picture and a
-//! price of its own, and a better metal is worth having in the work it is for.
+//! and 0666): each kind is made in all that do something for it, with a name, a
+//! picture and a price of its own, and a better metal is worth having in the work
+//! it is for.
 
 #![expect(
     clippy::print_stdout,
@@ -16,7 +17,7 @@ use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::material::MaterialClass;
 use rules::content::kinds::shop::Give;
 use rules::gear::{ToolPick, metal};
-use rules::in_use::{InUse, works_with};
+use rules::in_use::{self, InUse, Role, works_with};
 use rules::settings::SettingCmd;
 use rules::state::{ImproveStep, Until};
 use rules::work::Plan;
@@ -65,6 +66,12 @@ const HEADS: [&str; 8] = [
     "scythe_blade",
 ];
 
+/// Whether `tool` is made of `metal`: all but the flat iron of black bronze, which
+/// would do nothing (ticket 0695).
+fn made_of(tool: &str, metal: &str) -> bool {
+    (tool, metal) != ("flat_iron", "black_bronze")
+}
+
 /// The game, and whether it has the smith's tools: they are in the private
 /// files, and without these there is nothing here to test.
 fn game() -> (Ctx<Data>, Arc<Content>, bool) {
@@ -102,14 +109,14 @@ fn opens(def: &ActionDef) -> u32 {
 
 /// Every tool of the smith's metals, and what each is a part of.
 fn metal_tools(content: &Content) -> Vec<ItemId> {
-    let ids = METALS
-        .iter()
-        .flat_map(|m| IRON.iter().map(move |t| format!("{t}_{m}")));
-    ids.map(|id| item(content, &id)).collect()
+    let all = METALS.iter().flat_map(|m| IRON.iter().map(move |t| (t, m)));
+    let made = all.filter(|(t, m)| made_of(t, m));
+    made.map(|(t, m)| item(content, &format!("{t}_{m}")))
+        .collect()
 }
 
 /// Every tool made of a metal is of iron, or its metal gives it something; and
-/// every kind that is made in one of the metals is made in them all.
+/// every kind that is made in one of the metals is made in all that do something.
 #[test]
 fn a_kind_of_tool_is_made_in_every_metal() {
     let (_, content, there_is) = game();
@@ -130,10 +137,37 @@ fn a_kind_of_tool_is_made_in_every_metal() {
         kinds.entry(tool.kind).or_default().insert(&of.id);
     }
     assert_eq!(kinds.len(), IRON.len());
-    let all: BTreeSet<&str> = METALS.into_iter().chain(["iron"]).collect();
     for (kind, metals) in kinds {
-        assert_eq!(metals, all, "{}", content.tool_kinds.name(kind));
+        let kind = content.tool_kinds.name(kind);
+        let all = METALS.into_iter().chain(["iron"]);
+        let all: BTreeSet<&str> = all.filter(|m| made_of(kind, m)).collect();
+        assert_eq!(metals, all, "{kind}");
     }
+}
+
+/// No tool is made in a metal that does nothing for any of its work.
+#[test]
+fn each_metal_helps_some_work_of_its_tool() {
+    let (_, content, there_is) = game();
+    if !there_is {
+        return;
+    }
+    let mut idle = Vec::new();
+    for (item, def) in content.items.iter() {
+        let Some(tool) = &def.tool else { continue };
+        if metal::metal(&content, item).is_none() {
+            continue;
+        }
+        let skills = in_use::works(&content, &Role::Tool(tool.kind));
+        let mut works = content.actions.iter().filter(|(action, d)| {
+            let upgrades = d.kind == ActionKind::Improve && skills.contains(&d.skill);
+            upgrades || works_with(&content, *action, tool.kind)
+        });
+        if !works.any(|(action, _)| metal::helps(&content, item, action)) {
+            idle.push(&def.id);
+        }
+    }
+    assert!(idle.is_empty(), "{idle:?} do nothing");
 }
 
 /// Each has its metal in its name and a picture and a sign of its own; so has
@@ -173,7 +207,7 @@ fn each_tool_has_a_name_and_a_picture_of_its_own() {
         let drawn = skin.art().is_none() || skin.picture_of(&def.icon).is_some();
         assert!(drawn, "no picture: {}", def.icon);
     }
-    assert_eq!(seen, 23 * 5);
+    assert_eq!(seen, 23 * 5 - 1);
 }
 
 /// It opens after the iron one, each metal after the one before it, and what a
@@ -186,7 +220,7 @@ fn a_better_metal_opens_later() {
     }
     for tool in IRON.into_iter().chain(HEADS) {
         let mut last = opens(maker(&content, item(&content, tool)));
-        for metal in METALS {
+        for metal in METALS.into_iter().filter(|m| made_of(tool, m)) {
             let def = maker(&content, item(&content, &format!("{tool}_{metal}")));
             assert!(opens(def) > last, "{} at {}", def.id, opens(def));
             last = opens(def);
@@ -267,6 +301,7 @@ fn a_tool_opens_once_its_metal_can_be_made() {
     for metal in METALS {
         let lump = levels[&item(&content, &format!("lump_{metal}"))];
         let of = IRON.iter().chain(&HEADS);
+        let of = of.filter(|tool| made_of(tool, metal));
         let made = of.map(|tool| maker(&content, item(&content, &format!("{tool}_{metal}"))));
         let mut first = u32::MAX;
         for def in made {
@@ -479,7 +514,14 @@ fn table(content: &Arc<Content>, level: u32, ql: u32) -> BTreeMap<usize, [f64; 5
             sim
         };
         let iron = world(plain);
-        let better = METALS.map(|m| world(&format!("{plain}_{m}")));
+        // One that isn't made has no work here in any metal.
+        let better = METALS.map(|m| {
+            if made_of(plain, m) {
+                world(&format!("{plain}_{m}"))
+            } else {
+                world(plain)
+            }
+        });
         let kind = there(content.items.get(item(content, plain)).tool.as_ref(), plain).kind;
         for (action, def) in content.actions.iter() {
             let ours = def.tool.as_ref().is_some_and(|t| t.kind == kind);
@@ -729,7 +771,7 @@ fn a_metal_counts_only_at_work_it_helps() {
             plain,
         )
         .kind;
-        for metal in METALS {
+        for metal in METALS.into_iter().filter(|m| made_of(plain, m)) {
             let mut sim = Sim::new(content.clone(), 1);
             sim.world.skills.fill(Pts::points(100));
             sim.world.bank.instances.clear();

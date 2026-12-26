@@ -738,6 +738,24 @@ fn butchered(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
     cut.into_iter().chain(got).collect()
 }
 
+/// What patients paid, which goes before the things that came in.
+// check-text: not player text, an icon's id
+fn paid_row(report: &AwayReport, text: &Text<'_>, fmt: &Fmt) -> Option<AwayRow> {
+    const COINS: &str = "coins";
+    let (paid, _) = report.earned();
+    (paid > 0).then(|| AwayRow {
+        lack: None,
+        id: COINS.to_owned(),
+        icon: IconRef::new(COINS),
+        name: text.get("away.paid"),
+        value: String::new(),
+        note: fmt.coins(paid),
+        rarity: 0,
+        raw: (i64::try_from(paid).unwrap_or(i64::MAX), 0),
+        spent: false,
+    })
+}
+
 /// What needs repair and has nothing to repair it with: a line of each kind of
 /// thing that takes, and what waits for it.
 // check-text: not player text, text keys and their words' names
@@ -789,7 +807,12 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     let cuts: u64 = cuts.map(|b| u64::from(b.cut) + u64::from(b.missed)).sum();
     let attempts = report.completions.saturating_sub(cuts);
     // Upgrading is told by what got better.
-    if attempts > 0 && !on_things {
+    let (paid, coins) = report.earned();
+    if attempts > 0 && paid > 0 && report.got.is_empty() {
+        let words = [("attempts", &count(attempts)), ("coins", &fmt.coins(paid))];
+        let words = words.each_ref().map(|(key, word)| (*key, *word as _));
+        summary.push(ctx.text_with("away.attempts_paid", &words));
+    } else if attempts > 0 && !on_things {
         summary.push(ctx.text_with(
             if laying {
                 "away.road_loads"
@@ -851,13 +874,13 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let rests = count(report.rests.into());
         summary.push(ctx.text_with("away.rests", &[("n", &rests)]));
     }
-    if report.coins != 0 {
-        let coins = fmt.coins(report.coins.unsigned_abs());
-        let key = if report.coins < 0 {
+    if coins != 0 {
+        let key = if coins < 0 {
             "away.coins_spent"
         } else {
             "away.coins_got"
         };
+        let coins = fmt.coins(coins.unsigned_abs());
         summary.push(ctx.text_with(key, &[("coins", &coins)]));
     }
     summary
@@ -1020,7 +1043,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         homestead_rows(report, sim, text, fmt),
         road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
-        got.collect(),
+        paid_row(report, text, fmt).into_iter().chain(got).collect(),
         used.chain(broke_rows(report, sim, text, fmt)).collect(),
         eaten.collect(),
         skills.collect(),

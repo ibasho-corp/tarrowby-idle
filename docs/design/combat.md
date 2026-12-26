@@ -151,7 +151,10 @@ and on each item; all of it the agent's defaults, Nick's to change):
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.
 - Dressings and salves teach Healing. So do **callers**, people who come with a
-  hurt, take a dressing or a salve and leave a small gift.
+  hurt and take a dressing or a salve. Five of the eighteen bring eggs, wool or
+  other goods in return; the rest pay coins (ticket 0697): more for a better
+  cure, and with a bonus to prices, as goods sell for more. A lucky second one
+  pays twice. What they pay has no quality and no rarity.
 
 Going back by itself is what makes idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
