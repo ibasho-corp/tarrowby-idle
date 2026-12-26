@@ -285,6 +285,26 @@ and in look.
   some. What would help against a great beast is a link too, gear to the best of its kind
   that can be made now. On a sheet with little room a need is one line. Code:
   `pages/need.rs`, `skin/need.rs`; no page paints its own.
+- **What is in use is told of** (tickets 0651 to 0653). The game picks the best tool,
+  clothes, bow, arrows, bed, home things and cures by itself, so it always says which. There
+  is one answer (`rules::in_use`) and one set of words and one sign, a check (`pages/in_use.rs`);
+  no page works it out.
+  - **At the head of a page of work** stands the tool of the work under the pointer, the one
+    running or the one picked: its icon, name and quality. Its hint says what it adds and its
+    wear, and a click shows it on its page. With none owned the same place says which is
+    needed and leads to its source.
+  - **When a better one takes over** one notice says so, in the Log and the away report too:
+    "You now use Hatchet 24.10 instead of Basic hatchet 5.00". A click shows it. Nothing is
+    said of the first of its kind, of the steps of upgrading the one in use, or of one that takes over
+    because the other wore down. Arrows and cures are told of the first time there are any.
+    A bow is used in fights only while there are arrows for it; for hunting it is a tool like any other.
+  - **In the bank** what is in use has the check on its tile, and its sheet says what for. A
+    spare's sheet names the one that is used instead, a click away. The Upgrade tab and the
+    Gear, Arms and Tools pages have the same check and words.
+  - Armor, jewelry, and a weapon or shield in hand are the player's choice: a spare's sheet
+    says what is worn, not that it is better.
+- **The report of a time away** (ticket 0680) shows two rows of its lists at least: the lines of a
+  long summary that find no room above them come after them, in the same scroll.
 - **Where a thing is had** (ticket 0616) is decided in one place, `pages/source.rs`.
   In this order: a shop that gives it for nothing; open work done for it, the one that
   gives most an hour first; a crop or a tree; a walk or a cast that often finds it; a shop that
@@ -296,7 +316,7 @@ and in look.
   meant, where it can be had now.
 - **What asks first** (ticket 0617): only what loses something for good that a slip could
   cost (`shell/asks.rs`, where every command has its line): a meal or a draught another takes
-  the place of, the wishbone, a rare thing or the only or best tool sold, what has grown on a plot, an animal,
+  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold, what has grown on a plot, an animal,
   a load that has been in its station for a minute or more (ticket 0646: its time is lost). A save
   imported over a game asks too, but not over one played for under a minute. All
   else is done at once. What is free is taken with one click, and what costs has its price

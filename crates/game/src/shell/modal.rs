@@ -20,6 +20,7 @@ use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::ids::ActionId;
+use rules::in_use::Thing;
 use rules::rarity::pass;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
@@ -27,6 +28,7 @@ use rules::{Holding, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::in_use;
 use crate::pages::need::{self, Want};
 use crate::pages::roads;
 use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
@@ -48,7 +50,8 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 12] = [
+const SECTIONS: [&str; 13] = [
+    "in_use",
     "pets",
     "came",
     "coats",
@@ -172,7 +175,8 @@ pub fn shown(
     if let ModalBody::Away(away) = &mut view.body {
         add_opened(away, ui.news.away_rows(text), text);
         let shown = crate::skin::glyph::modal::away_rows(away, region);
-        view.scroll = ScrollView::new(ui.modal_scroll, shown, away.lines());
+        let all = crate::skin::glyph::modal::away_total(away, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, all);
     }
     if let ModalBody::Uses(uses) = &view.body {
         let shown = crate::skin::glyph::modal::use_rows(uses, region);
@@ -719,6 +723,30 @@ fn butchered(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
     cut.into_iter().chain(got).collect()
 }
 
+/// What needs repair and has nothing to repair it with: a line of each kind of
+/// thing that takes, and what waits for it.
+// check-text: not player text, text keys and their words' names
+fn not_repaired(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let mut kinds: std::collections::BTreeMap<_, Vec<String>> = std::collections::BTreeMap::new();
+    for (&item, &tag) in &report.cant_restore {
+        let item = pages::item_name(content, item, text);
+        kinds.entry(tag).or_default().push(item);
+    }
+    let lines = kinds.into_iter().filter_map(|(tag, items)| {
+        let what = pages::some_of(content, tag, text);
+        if let [item] = &items[..] {
+            let words = [("item", item as _), ("what", &what as _)];
+            return Some(ctx.text_with("toast.cant_restore", &words));
+        }
+        kinds_line(&items, text, |all| {
+            let words = [("what", &what as _), ("items", &all as _)];
+            ctx.text_with("away.cant_restore", &words)
+        })
+    });
+    lines.collect()
+}
+
 /// The report's lines above its lists.
 fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
     let (content, ctx) = (&sim.content, text.ctx());
@@ -792,12 +820,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));
     summary.extend(rested(report, sim, text, fmt));
-    for (&item, &tag) in &report.cant_restore {
-        let item = pages::item_name(content, item, text);
-        let what = pages::some_of(content, tag, text);
-        let words = [("item", &item as _), ("what", &what as _)];
-        summary.push(ctx.text_with("toast.cant_restore", &words));
-    }
+    summary.extend(not_repaired(report, sim, text));
     if report.deaths > 0 {
         summary.push(ctx.text_with("away.deaths", &[("deaths", &report.deaths)]));
     }
@@ -949,7 +972,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     let mut found = pages::hunt::away_rows(report, sim, text, fmt);
     found.extend(rare_rows(report, sim, text, fmt));
     found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 12] = [
+    let lists: [Vec<AwayRow>; 13] = [
+        used_rows(report, sim, text, fmt),
         pets::away_rows(report, sim, text),
         came_rows(report, sim, text),
         coat_rows(report, sim, text, fmt),
@@ -973,6 +997,26 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             rows,
         })
         .collect()
+}
+
+/// A row of each thing that took the place of another, which leads to it.
+fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let row = |(role, (from, to)): (_, &(Thing, Thing))| {
+        let def = sim.content.items.get(to.item);
+        let [.., before] = in_use::took_over(sim, role, (from, to), text, fmt);
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: finds::name(sim, to.item, to.rarity, text),
+            value: text.ctx().text_with("use.was", &[("thing", &before)]),
+            note: fmt.ql(to.ql.0),
+            rarity: toasts::tier_of(to.rarity),
+            raw: (i64::from(from.ql.0), i64::from(to.ql.0)),
+            spent: false,
+            lack: in_use::named(sim, to.what, text, fmt),
+        }
+    };
+    report.took_over.iter().map(row).collect()
 }
 
 /// A row of each animal that was born or came home tamed.

@@ -27,6 +27,7 @@ use rules::farm::FarmEvent;
 use rules::hunt::camps::CampEvent;
 use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ActionId, SkillId};
+use rules::in_use::{Role, Thing};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
 use rules::rarity::How;
@@ -34,7 +35,7 @@ use rules::roads::RoadEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
-use rules::{ProjectId, Refusal, RoadId, Sim, SpeciesId};
+use rules::{Holding, ProjectId, Refusal, RoadId, Sim, SpeciesId};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
@@ -43,6 +44,7 @@ use crate::pages::camps;
 use crate::pages::coats;
 use crate::pages::draughts;
 use crate::pages::hunt;
+use crate::pages::in_use;
 use crate::pages::need::{self, Want};
 use crate::pages::picks::band_name;
 use crate::pages::plots;
@@ -177,6 +179,8 @@ pub enum Part {
     Stopped(String),
     /// A meal is over and nothing is next: what it was.
     MealOver(String),
+    /// Something is used from now on in the place of another.
+    TookOver(Box<TookOver>),
     /// The medicine bag used the last of a cure.
     OutOfCure(String),
     /// Something of the player's is out: the arrows. In words.
@@ -209,6 +213,21 @@ pub enum Part {
     },
 }
 
+/// The news that something is used in the place of another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TookOver {
+    /// For what: one that takes over again for the same joins it.
+    role: Role,
+    /// What is used now, in a sentence.
+    now: String,
+    /// The same of what it is used in the place of.
+    instead: String,
+    /// The name of that.
+    from: String,
+    /// It: a click goes to where it is told of.
+    what: Holding,
+}
+
 impl Part {
     /// The icon of its kind, for one with none of its own.
     // check-text: not player text, icon ids
@@ -224,7 +243,9 @@ impl Part {
             | Part::LuckLost(_)
             | Part::Lucky => "spark",
             Part::Map(_) | Part::Step(..) => "page.wayfaring",
-            Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
+            Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) | Part::TookOver(_) => {
+                "page.tools"
+            }
             Part::Ripe(_) => "page.farming",
             Part::Pet { .. } => PAW,
             Part::Away(..) => "meter.rested",
@@ -261,9 +282,11 @@ impl Part {
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
-            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Ripe(_) => {
-                ToastKind::Got
-            }
+            Part::Got { .. }
+            | Part::Upgraded(..)
+            | Part::Restored(..)
+            | Part::Ripe(_)
+            | Part::TookOver(_) => ToastKind::Got,
             Part::Level { .. }
             | Part::Learned(_)
             | Part::Hunt(_)
@@ -329,7 +352,7 @@ impl Part {
             | Part::Camp(..)
             | Part::Coat(..)
             | Part::Told(..) => LONG_LIFE_TICKS,
-            Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
+            Part::Refused(_) | Part::MealOver(_) | Part::TookOver(_) => READ_TICKS,
             Part::Beast(..) => u32::MAX,
             _ => LIFE_TICKS,
         }
@@ -343,7 +366,7 @@ impl Part {
             | Part::Told(..)
             | Part::Opened(_)
             | Part::Beast(..) => self.life(),
-            Part::Camp(..) => READ_TICKS,
+            Part::Camp(..) | Part::TookOver(_) => READ_TICKS,
             _ => LIFE_TICKS,
         }
     }
@@ -368,6 +391,7 @@ impl Part {
             | (Part::Road(a, _), Part::Road(b, _))
             | (Part::Restored(a, _), Part::Restored(b, _))
             | (Part::Waits(a), Part::Waits(b)) => a == b,
+            (Part::TookOver(a), Part::TookOver(b)) => a.role == b.role,
             // One that goes on from where the other ended.
             (Part::Upgraded(a, (_, to), _), Part::Upgraded(b, (from, _), _)) => {
                 a == b && to == from
@@ -421,6 +445,10 @@ impl Part {
                 (*to, *clean) = (*now, *c);
             }
             (Part::Restored(_, ql), Part::Restored(_, now)) => *ql = *now,
+            // Of several in a row, what was used before the first of them.
+            (Part::TookOver(a), Part::TookOver(b)) => {
+                (a.now, a.what) = (b.now.clone(), b.what);
+            }
             (Part::Ripe(all), Part::Ripe(more)) => {
                 all.extend(
                     more.iter()
@@ -509,6 +537,7 @@ impl Tally {
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
+            | Part::TookOver(_)
             | Part::Gone(_)
             | Part::Refused(_)
             | Part::Ripe(_)
@@ -782,6 +811,7 @@ impl Toasts {
             Part::Beast(.., place) | Part::Camp(.., place) => {
                 return Some(Intent::Go(place.clone()));
             }
+            Part::TookOver(news) => return Some(Intent::Thing(news.what)),
             Part::Coat(.., species) => return Some(Intent::Coats(*species)),
             _ => return None,
         };
@@ -891,6 +921,11 @@ impl Toasts {
                 // check-text: not player text, the names of the text's parts
                 let words = [("what", what as _), ("under", &under as _)];
                 (text.ctx().text_with("camp.log", &words), None)
+            }
+            Part::TookOver(news) => {
+                // check-text: not player text, the names of the text's parts
+                let words = [("now", &news.now as _), ("from", &news.from as _)];
+                (text.ctx().text_with("use.log", &words), None)
             }
             Part::Coat(what, under, _) => {
                 // check-text: not player text, the names of the text's parts
@@ -1093,6 +1128,10 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::CantRestore { item, .. }
         | Event::MealOver { item }
         | Event::Bought { item, .. }
+        | Event::TookOver {
+            to: Thing { item, .. },
+            ..
+        }
         | Event::Medicine(MedicineEvent::Out { item, .. })
         // What it stopped for want of.
         | Event::Stopped {
@@ -1252,6 +1291,19 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
     parts
 }
 
+/// The news that `to` is used for `role` in the place of `from`.
+fn took_over(sim: &Sim, role: &Role, (from, to): (&Thing, &Thing), text: &Text<'_>) -> Part {
+    let fmt = Fmt::of(text.ctx());
+    let [now, instead, from] = in_use::took_over(sim, role, (from, to), text, &fmt);
+    Part::TookOver(Box::new(TookOver {
+        role: role.clone(),
+        now,
+        instead,
+        from,
+        what: to.what,
+    }))
+}
+
 /// What `event` is in the words of the page it belongs to, with its icon.
 fn page_news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(Part, String)> {
     if let Some(news) = coats::news(event, sim, text) {
@@ -1348,6 +1400,10 @@ fn away_parts(
             };
             parts.push((part, def.icon.clone()));
         }
+    }
+    for (role, (from, to)) in &report.took_over {
+        let icon = content.items.get(to.item).icon.clone();
+        parts.push((took_over(sim, role, (from, to), text), icon));
     }
     for &road in report.roads.keys() {
         let icon = sim.content.roads.get(road).icon.clone();
@@ -1526,6 +1582,7 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
 fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let item = |id| text.get(&format!("item.{}", sim.content.items.get(id).id));
     Some(match event {
+        Event::TookOver { role, from, to } => took_over(sim, role, (from, to), text),
         Event::LeftBehind { item: id, .. } => {
             let item = item_in_line(&sim.content, *id, text);
             let words = text
@@ -1696,6 +1753,7 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
         Part::Coat(_, under, _) => return vec![under.clone()],
+        Part::TookOver(news) => return vec![news.instead.clone()],
         Part::Camp(_, under, _) => return under.clone(),
         _ => return Vec::new(),
     };
@@ -1815,10 +1873,12 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     }
 }
 
-/// `part` in words, one of what luck brought: a rare thing, a vein, a casket.
+/// `part` in words, one of what luck brought: a rare thing, a vein, a casket; and
+/// what is used in the place of another.
 fn luck_words(part: &Part, text: &Text<'_>) -> String {
     let ctx = text.ctx();
     match part {
+        Part::TookOver(news) => news.now.clone(),
         Part::Rare(tier, item) => {
             let key = match tier {
                 3 => "toast.fabled",

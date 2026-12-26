@@ -10,11 +10,12 @@
 //! is kept up with the tool.
 
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::item::EquipDef;
-use crate::ids::{InstanceId, ItemId};
+use crate::ids::{InstanceId, ItemId, SkillId};
 use crate::mods::{Modifier, Op, Target};
 use crate::state::World;
 
@@ -78,21 +79,40 @@ pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId
     best.into_iter().flatten().map(|(_, _, id)| id.0).collect()
 }
 
-/// Whether `id` is worn for some work: nothing owned helps that work more in
-/// its slot.
+/// The place in [`SLOTS`] of the slot `item` is worn in for work, and the skills
+/// some work of which it helps; none for what isn't worn for work.
 #[must_use]
-pub fn in_use(content: &Content, world: &World, id: InstanceId) -> bool {
-    let held = world.bank.instances.get(&id);
-    let Some(held) = held.filter(|i| is_for_work(content, i.item)) else {
-        return false;
-    };
-    let equip = content.items.get(held.item).equip.as_ref();
-    let helped = |def: &ActionDef| {
-        let mut mods = equip.into_iter().flat_map(|e| &e.mods);
-        mods.any(|m| helps(content, def, m))
-    };
-    let mut works = content.actions.iter();
-    works.any(|(_, def)| helped(def) && worn(content, world, def).contains(&id))
+pub fn works(content: &Content, item: ItemId) -> Option<(u8, Vec<SkillId>)> {
+    let equip = content.items.get(item).equip.as_ref()?;
+    let at = u8::try_from(slot(content, equip)?).ok()?;
+    let helped = |def: &ActionDef| equip.mods.iter().any(|m| helps(content, def, m));
+    let all = content.actions_of_skill.iter();
+    let skills = all.filter(|(_, own)| own.iter().any(|&a| helped(content.actions.get(a))));
+    Some((at, skills.map(|(&skill, _)| skill).collect()))
+}
+
+/// What the character wears for some work of `skill`, each with the place of its
+/// slot in [`SLOTS`]: more than one of a slot where two kinds of its work are
+/// helped by two things.
+#[must_use]
+pub fn worn_for(content: &Content, world: &World, skill: SkillId) -> BTreeSet<(u8, InstanceId)> {
+    let mut all = BTreeSet::new();
+    let mut kinds = Vec::new();
+    for &action in content.actions_of_skill.get(&skill).into_iter().flatten() {
+        // What helps goes by the skill and the kind of work alone.
+        let def = content.actions.get(action);
+        if kinds.contains(&def.kind) {
+            continue;
+        }
+        kinds.push(def.kind);
+        for id in worn(content, world, def) {
+            let item = world.bank.instances[&id].item;
+            let equip = content.items.get(item).equip.as_ref();
+            let at = equip.and_then(|e| slot(content, e));
+            all.extend(at.and_then(|at| Some((u8::try_from(at).ok()?, id))));
+        }
+    }
+    all
 }
 
 /// What the work clothes give the work `def`, each modifier with its times.

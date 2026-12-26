@@ -55,7 +55,7 @@ pub mod rotation;
 mod save;
 pub mod seasons;
 
-pub use jobs::{Do, Harvest, Job, Seed, grows_for, harvest, next, seed, stroke, wants};
+pub use jobs::{Do, Harvest, Job, Seed, grows_for, harvest, next, seed, stroke, tool, wants};
 pub(crate) use jobs::{done, plan};
 pub use rotation::{Family, Order, STEPS, to_sow};
 pub(crate) use save::adopt;

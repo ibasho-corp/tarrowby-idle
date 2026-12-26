@@ -292,6 +292,39 @@ pub fn stroke(sim: &Sim, action: ActionId) -> Plan {
     by_hand(sim, action, own, difficulty)
 }
 
+/// The kind of tool `job` is done with: a crop's own for its harvest, none for
+/// sowing the garden, the work's `own` for all else.
+fn tool_of(job: Job, content: &Content, garden: bool, own: Option<ToolKind>) -> Option<ToolKind> {
+    let crop = job.crop.map(|crop| content.crops.get(crop));
+    match (job.what, crop) {
+        (Do::Harvest, Some(crop)) => crop.tool,
+        (Do::Sow, _) if garden => None,
+        _ => own,
+    }
+}
+
+/// The kind of tool the farm's work `action` is done with on `plot`, or with none
+/// named on the next that waits for it; while nothing does, what its crop will be
+/// harvested with, else what the soil is worked with.
+#[must_use]
+pub fn tool(sim: &Sim, action: ActionId, plot: Option<u8>) -> Option<ToolKind> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let garden = in_garden(content, action);
+    let own = content.actions.get(action).tool.as_ref().map(|t| t.kind);
+    let plots = plots(content, world);
+    let there = plot.and_then(|at| Some((at, plots.get(usize::from(at))?)));
+    let Some((plot, there)) = there else {
+        let job = next(content, world, garden);
+        return job.map_or(own, |job| tool_of(job, content, garden, own));
+    };
+    let crop = there.grows.as_ref().map(|g| g.crop);
+    let harvest = crop.and_then(|crop| content.crops.get(crop).tool);
+    match wants(content, world, there) {
+        Ok(Some(what)) => tool_of(Job { plot, what, crop }, content, garden, own),
+        _ => harvest.or(own),
+    }
+}
+
 /// The plan of the next job of the farm's work `def`, which goes on `until`
 /// then.
 pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -> Plan {
@@ -320,11 +353,7 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
     let plot = &plots[usize::from(job.plot)];
     let crop = job.crop.map(|crop| content.crops.get(crop));
     let limit = improve::limit(content, world, action);
-    let kind = match (job.what, crop) {
-        (Do::Harvest, Some(crop)) => crop.tool,
-        (Do::Sow, _) if garden => None,
-        _ => own,
-    };
+    let kind = tool_of(job, content, garden, own);
     let difficulty = crop.map_or_else(
         || hard(content, plot, limit),
         |crop| Pts(crop.level.0.saturating_add(farm.harder.0)),

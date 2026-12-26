@@ -1,0 +1,579 @@
+//! What is in use (ticket 0651): the one answer for all the game picks for the
+//! player by itself, read by the pages, the bank, the notices and the report of
+//! a time away. No page works it out: it asks [`InUse`].
+//!
+//! ```text
+//! role      what fills it                                   picked by
+//! Tool      the best tool of its kind                       gear::best_tool
+//! Weapon    what the hand holds, else the best owned        gear::weapon
+//! Shield    the same                                        gear::shield
+//! Bow       the one that does most, while there are arrows  combat::volley::bow
+//! Arrow     the one that does most                          combat::volley::arrow
+//! Worn      what the slot holds                             the player, or gear::take_up
+//! Clothes   of each work, what helps it most in its slot    wardrobe::worn
+//! Bed       the best bed                                    buffs::bed
+//! Home      the best of its spot, eight chests              home::stand
+//! Cure      the best the medicine bag may use               medicine::next
+//! ```
+//!
+//! A new thing the game picks by itself gets a [`Role`] here, and with it its
+//! mark in the bank, its words and its notice.
+//!
+//! When something comes in or gets better and takes the place of another, that is
+//! said once ([`Event::TookOver`]): what was in use is worked out again as if it
+//! had not come. So nothing is said of the first of its kind, of a thing in use
+//! that gets better, nor of one that takes over because the other wore down.
+//! What is used up (arrows, cures) comes over and over: it is told of the first
+//! time there is any of it.
+
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::combat::volley;
+use crate::command::Holding;
+use crate::content::Content;
+use crate::content::kinds::item::CureKind;
+use crate::event::{Event, Sink};
+use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, ToolKind};
+use crate::rarity;
+use crate::sim::Sim;
+use crate::state::{Activity, ImproveStep, Instance, Rarity, World};
+use crate::units::Ql;
+use crate::{buffs, farm, gear, home, medicine, wardrobe};
+
+/// What one thing is used for at a time, or a few.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Role {
+    /// Work with a tool of this kind.
+    Tool(ToolKind),
+    /// The weapon swung in fights.
+    Weapon,
+    /// The shield of fights.
+    Shield,
+    /// The bow fights open with.
+    Bow,
+    /// The arrow it shoots.
+    Arrow,
+    /// What is worn in this slot: armor and jewelry.
+    Worn(SlotId),
+    /// The clothes worn in this one of [`wardrobe::SLOTS`] for a skill's work.
+    Clothes(u8, SkillId),
+    /// The bed.
+    Bed,
+    /// A spot at home.
+    Home(String),
+    /// The medicine bag's cure of this kind.
+    Cure(CureKind),
+}
+
+impl Role {
+    /// Its id, for saves and tests (`tool.felling`).
+    // check-text: not player text, stored words
+    #[must_use]
+    pub fn id(&self, content: &Content) -> String {
+        match self {
+            Role::Tool(kind) => format!("tool.{}", content.tool_kinds.name(*kind)),
+            Role::Weapon => "weapon".to_owned(),
+            Role::Shield => "shield".to_owned(),
+            Role::Bow => "bow".to_owned(),
+            Role::Arrow => "arrow".to_owned(),
+            Role::Worn(slot) => format!("worn.{}", content.slots.name(*slot)),
+            Role::Clothes(at, skill) => {
+                format!("clothes.{at}.{}", content.skills.get(*skill).id)
+            }
+            Role::Bed => "bed".to_owned(),
+            Role::Home(spot) => format!("home.{spot}"),
+            Role::Cure(kind) => format!("cure.{}", medicine::name(*kind)),
+        }
+    }
+
+    /// The role with the id `id`, if this content has it.
+    // check-text: not player text, stored words
+    #[must_use]
+    pub fn from_id(content: &Content, id: &str) -> Option<Role> {
+        let (kind, of) = id.split_once('.').unwrap_or((id, ""));
+        Some(match kind {
+            "tool" => Role::Tool(content.tool_kinds.get(of)?),
+            "weapon" => Role::Weapon,
+            "shield" => Role::Shield,
+            "bow" => Role::Bow,
+            "arrow" => Role::Arrow,
+            "worn" => Role::Worn(content.slots.get(of)?),
+            "clothes" => {
+                let (at, skill) = of.split_once('.')?;
+                Role::Clothes(at.parse().ok()?, content.skills.find(skill)?.0)
+            }
+            "bed" => Role::Bed,
+            "home" => Role::Home(of.to_owned()),
+            "cure" => {
+                let all = [CureKind::Dressing, CureKind::Salve, CureKind::Tonic];
+                Role::Cure(all.into_iter().find(|k| medicine::name(*k) == of)?)
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The roles `item` could fill, its main one first.
+#[must_use]
+pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
+    let def = content.items.get(item);
+    let mut all = Vec::new();
+    // One of a kind no work takes yet is in no use.
+    let tool = def.tool.as_ref().map(|t| Role::Tool(t.kind));
+    all.extend(tool.filter(|role| !works(content, role).is_empty()));
+    if let Some(equip) = &def.equip {
+        if let Some((at, skills)) = wardrobe::works(content, item) {
+            all.extend(skills.into_iter().map(|skill| Role::Clothes(at, skill)));
+        } else if equip.weapon.is_some() {
+            all.push(Role::Weapon);
+        } else if equip.shield.is_some() {
+            all.push(Role::Shield);
+        } else {
+            all.push(Role::Worn(equip.slot));
+            all.extend(equip.also.map(Role::Worn));
+        }
+    }
+    if let Some(shoots) = &def.shoots {
+        all.push(if shoots.draw.is_some() {
+            Role::Bow
+        } else {
+            Role::Arrow
+        });
+    }
+    if buffs::is_bed(content, item) {
+        all.push(Role::Bed);
+    }
+    all.extend(def.home.as_ref().map(|h| Role::Home(h.spot.clone())));
+    all.extend(def.cure.as_ref().map(|c| Role::Cure(c.kind)));
+    all
+}
+
+/// What fills `role` in `world`.
+fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
+    let one = |id: Option<InstanceId>| id.map(Holding::Instance).into_iter().collect();
+    let bow = || volley::bow(content, world).filter(|_| !world.settings.no_bow);
+    match role {
+        Role::Tool(kind) => one(gear::best_tool(content, &world.bank, *kind).map(|t| t.0)),
+        Role::Weapon => one(gear::weapon(content, world).map(|t| t.0)),
+        Role::Shield => one(gear::shield(content, world).map(|t| t.0)),
+        // With no arrow left it stays in the bag.
+        Role::Bow => one(volley::kept_up(content, world)),
+        Role::Arrow => {
+            let arrow = bow().and_then(|_| volley::arrow(content, world));
+            arrow.map(Holding::Stack).into_iter().collect()
+        }
+        Role::Worn(slot) => {
+            let worn = world.equipped.get(slot).copied();
+            one(worn.filter(|id| world.bank.instances.contains_key(id)))
+        }
+        Role::Clothes(at, skill) => {
+            let worn = wardrobe::worn_for(content, world, *skill);
+            let there = worn.into_iter().filter(|(own, _)| own == at);
+            there.map(|(_, id)| Holding::Instance(id)).collect()
+        }
+        Role::Bed => one(buffs::bed(content, world).map(|t| t.0)),
+        Role::Home(spot) => {
+            let mut all = home::stand(content, &world.bank);
+            let there = all.remove(spot.as_str()).unwrap_or_default();
+            there.into_iter().map(Holding::Instance).collect()
+        }
+        Role::Cure(kind) => {
+            let next = medicine::next(content, world, *kind);
+            next.map(|(key, _)| Holding::Stack(key))
+                .into_iter()
+                .collect()
+        }
+    }
+}
+
+/// How what is used stands beside a thing that isn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Than {
+    /// The game picked it as the better one.
+    Better,
+    /// It is as good, and was there first.
+    AsGood,
+    /// The slot holds it, better or not: the player may change it.
+    Chosen,
+    /// It is used up first, then this.
+    First,
+}
+
+/// Something else that is used in a thing's place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Other {
+    /// For what.
+    pub role: Role,
+    /// What is used.
+    pub what: Holding,
+    /// How it stands beside the thing.
+    pub than: Than,
+}
+
+/// Whether a thing is in use, for what, and what is used in its place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    /// What it is used for; nothing for one that isn't.
+    pub used: Vec<Role>,
+    /// For what else it could be used, what is.
+    pub others: Vec<Other>,
+}
+
+impl Answer {
+    /// What is used in its place, while it is in no use at all.
+    #[must_use]
+    pub fn instead(&self) -> Option<&Other> {
+        self.others.first().filter(|_| self.used.is_empty())
+    }
+}
+
+/// What is in use in a world. It works out each role once, when it is first
+/// asked for.
+pub struct InUse<'a> {
+    content: &'a Content,
+    world: &'a World,
+    filled: RefCell<BTreeMap<Role, Rc<Vec<Holding>>>>,
+    roles: RefCell<BTreeMap<ItemId, Rc<Vec<Role>>>>,
+}
+
+impl<'a> InUse<'a> {
+    /// That of `sim`'s world.
+    #[must_use]
+    pub fn of(sim: &'a Sim) -> InUse<'a> {
+        InUse::new(&sim.content, &sim.world)
+    }
+
+    /// That of `world`.
+    #[must_use]
+    pub const fn new(content: &'a Content, world: &'a World) -> InUse<'a> {
+        InUse {
+            content,
+            world,
+            filled: RefCell::new(BTreeMap::new()),
+            roles: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    /// What fills `role`: one thing, or none; up to eight chests.
+    #[must_use]
+    pub fn filling(&self, role: &Role) -> Rc<Vec<Holding>> {
+        if let Some(there) = self.filled.borrow().get(role) {
+            return there.clone();
+        }
+        let there = Rc::new(filled(self.content, self.world, role));
+        self.filled.borrow_mut().insert(role.clone(), there.clone());
+        there
+    }
+
+    /// The roles of the item of `what`, if it is there.
+    fn roles_of(&self, what: Holding) -> Rc<Vec<Role>> {
+        let Some(thing) = Thing::of(self.world, what) else {
+            return Rc::default();
+        };
+        let mut known = self.roles.borrow_mut();
+        let own = known.entry(thing.item);
+        own.or_insert_with(|| Rc::new(roles(self.content, thing.item)))
+            .clone()
+    }
+
+    /// Whether `what` is in use for anything.
+    #[must_use]
+    pub fn uses(&self, what: Holding) -> bool {
+        let roles = self.roles_of(what);
+        roles.iter().any(|role| self.filling(role).contains(&what))
+    }
+
+    /// What there is to know of `what`.
+    #[must_use]
+    pub fn about(&self, what: Holding) -> Answer {
+        let mut answer = Answer::default();
+        for role in self.roles_of(what).iter() {
+            let there = self.filling(role);
+            if there.contains(&what) {
+                answer.used.push(role.clone());
+            } else if let Some(&other) = there.last() {
+                answer.others.push(Other {
+                    role: role.clone(),
+                    what: other,
+                    than: self.than(role, what, other),
+                });
+            }
+        }
+        answer
+    }
+
+    /// How `other`, which fills `role`, stands beside `what`.
+    fn than(&self, role: &Role, what: Holding, other: Holding) -> Than {
+        let worn = |id| self.world.equipped.values().any(|&on| on == id);
+        match (role, other) {
+            (Role::Arrow | Role::Cure(_), _) => return Than::First,
+            (Role::Worn(_), _) => return Than::Chosen,
+            (Role::Weapon | Role::Shield, Holding::Instance(id)) if worn(id) => {
+                return Than::Chosen;
+            }
+            _ => {}
+        }
+        let held = |what| match what {
+            Holding::Instance(id) => self.world.bank.instances.get(&id),
+            Holding::Stack(_) => None,
+        };
+        let same = held(what).zip(held(other)).is_some_and(|(a, b)| {
+            let ranked = matches!(
+                role,
+                Role::Tool(_) | Role::Weapon | Role::Shield | Role::Bed
+            );
+            let rank = |i| rarity::rank(self.content, i);
+            let alike = (a.item, a.ql, a.rarity) == (b.item, b.ql, b.rarity);
+            alike || (ranked && rank(a) == rank(b))
+        });
+        if same { Than::AsGood } else { Than::Better }
+    }
+}
+
+/// Whether `action` is done with a tool of `kind`: its own, or for the
+/// farm's work one some crop is harvested with.
+#[must_use]
+pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
+    let crops = || {
+        let garden = farm::in_garden(content, action);
+        let mut crops = content.crops.iter();
+        crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
+    };
+    let own = content.actions.get(action).tool.as_ref();
+    own.is_some_and(|t| t.kind == kind) || (farm::plans(content, action) && crops())
+}
+
+/// The skills whose work `role` is for: for a tool, all whose work takes one, or
+/// whose upgrading does, those with the most such work first.
+#[must_use]
+pub fn works(content: &Content, role: &Role) -> Vec<SkillId> {
+    let kind = match role {
+        Role::Tool(kind) => *kind,
+        Role::Clothes(_, skill) => return vec![*skill],
+        _ => return Vec::new(),
+    };
+    let all = content.actions.iter();
+    let with = all.filter(|(id, _)| works_with(content, *id, kind));
+    let mut skills: BTreeMap<SkillId, usize> = BTreeMap::new();
+    for (_, def) in with {
+        *skills.entry(def.skill).or_default() += 1;
+    }
+    let improved = content.items.iter().filter_map(|(_, item)| item.improve);
+    for (profile, skill) in improved {
+        let mut steps = content.improve.get(profile).steps.iter();
+        if steps.any(|s| s.uses == ImproveStep::Tool(kind)) {
+            skills.entry(skill).or_default();
+        }
+    }
+    let mut skills: Vec<(SkillId, usize)> = skills.into_iter().collect();
+    skills.sort_by_key(|&(skill, n)| (Reverse(n), skill));
+    skills.into_iter().map(|(skill, _)| skill).collect()
+}
+
+/// A thing as a notice names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Thing {
+    /// Which one.
+    pub what: Holding,
+    /// Its item.
+    pub item: ItemId,
+    /// Its rarity.
+    pub rarity: Rarity,
+    /// Its quality then.
+    pub ql: Ql,
+}
+
+impl Thing {
+    /// `what` of `world`, if it is there.
+    #[must_use]
+    pub fn of(world: &World, what: Holding) -> Option<Thing> {
+        let (item, rarity, ql) = match what {
+            Holding::Instance(id) => {
+                let held = world.bank.instances.get(&id)?;
+                (held.item, held.rarity, held.ql)
+            }
+            Holding::Stack(key) => (key.item, key.rarity, world.bank.stack(key)?.ql()),
+        };
+        Some(Thing {
+            what,
+            item,
+            rarity,
+            ql,
+        })
+    }
+}
+
+/// What came in or got better: which thing, and how it was before, if it was
+/// there.
+type Came = Vec<(Holding, Option<Instance>)>;
+
+/// Says what of all that `came` took the place of something else in `sim`'s
+/// world.
+fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
+    let content = sim.content.clone();
+    let now = InUse::of(sim);
+    // Few things that come in are used at once: only those are looked at.
+    let mut taken: Vec<(Holding, Role, Rc<Vec<Holding>>)> = Vec::new();
+    for &(what, _) in came {
+        for role in now.roles_of(what).iter() {
+            let there = now.filling(role);
+            if there.contains(&what) {
+                taken.push((what, role.clone(), there));
+            }
+        }
+    }
+    drop(now);
+    if taken.is_empty() {
+        return;
+    }
+    // The bank as if none of it had come.
+    let bank = sim.world.bank.clone();
+    for (what, was) in came {
+        match (what, was) {
+            (Holding::Instance(id), Some(was)) => {
+                sim.world.bank.instances.insert(*id, was.clone());
+            }
+            (Holding::Instance(id), None) => {
+                sim.world.bank.instances.remove(id);
+            }
+            (Holding::Stack(key), _) => {
+                sim.world.bank.stacks.remove(key);
+            }
+        }
+    }
+    let mut events = Vec::new();
+    let mut told: BTreeSet<Holding> = BTreeSet::new();
+    let mut gone: BTreeSet<(Role, Holding)> = BTreeSet::new();
+    let before = InUse::new(&content, &sim.world);
+    for (what, role, there) in taken {
+        let was = before.filling(&role);
+        if told.contains(&what) || was.contains(&what) {
+            continue;
+        }
+        let mut out = was.iter().copied().filter(|old| !there.contains(old));
+        let Some(old) = out.find(|&old| !gone.contains(&(role.clone(), old))) else {
+            continue;
+        };
+        gone.insert((role.clone(), old));
+        told.insert(what);
+        events.push((role, old, what));
+    }
+    drop(before);
+    sim.world.bank = bank;
+    for (role, from, to) in events {
+        let of = |what| Thing::of(&sim.world, what);
+        // What it was made of is gone: it took the place of nothing.
+        if let (Some(from), Some(to)) = (of(from), of(to)) {
+            sink.push(Event::TookOver { role, from, to });
+        }
+    }
+}
+
+/// Whether the units of `item` are told of when they are first there: they are
+/// used up.
+fn used_up(content: &Content, item: ItemId) -> bool {
+    let def = content.items.get(item);
+    def.cure.is_some() || def.shoots.as_ref().is_some_and(|s| s.draw.is_none())
+}
+
+/// Says what took the place of something else by a command: `sim` is the world
+/// after it, `before` the one it was given to.
+pub(crate) fn after_command(before: &World, sim: &mut Sim, sink: &mut dyn Sink) {
+    let mut came: Came = Vec::new();
+    for (&id, held) in &sim.world.bank.instances {
+        let was = before.bank.instances.get(&id);
+        if was.is_none_or(|was| (was.ql, was.rarity) < (held.ql, held.rarity)) {
+            came.push((Holding::Instance(id), was.cloned()));
+        }
+    }
+    for &key in sim.world.bank.stacks.keys() {
+        let known = before.records.things.contains_key(&key.item) || before.bank.owns(key.item);
+        if !known && used_up(&sim.content, key.item) {
+            came.push((Holding::Stack(key), None));
+        }
+    }
+    if !came.is_empty() {
+        tell(sim, &came, sink);
+    }
+}
+
+/// The sink of the time loop: it hands on all it hears, and notes what of it
+/// may take over.
+pub(crate) struct Ears<'a> {
+    to: &'a mut dyn Sink,
+    /// The stacks that got units of what is used up, and how many.
+    got: BTreeMap<crate::state::StackKey, u64>,
+    /// The number of the next single thing, as the pass began.
+    next: u32,
+    /// The thing worked on, as it was then.
+    worked: Option<(InstanceId, Instance)>,
+    content: std::sync::Arc<Content>,
+}
+
+impl<'a> Ears<'a> {
+    /// The ears of a loop over `sim` that tells `to`.
+    pub(crate) fn new(sim: &Sim, to: &'a mut dyn Sink) -> Ears<'a> {
+        Ears {
+            to,
+            got: BTreeMap::new(),
+            next: 0,
+            worked: None,
+            content: sim.content.clone(),
+        }
+    }
+
+    /// A pass of the loop begins.
+    pub(crate) fn begin(&mut self, sim: &Sim) {
+        self.got.clear();
+        self.next = sim.world.next_instance;
+        let target = match &sim.world.activity {
+            Activity::Working(work) => work.target,
+            _ => None,
+        };
+        let held = target.and_then(|id| Some((id, sim.world.bank.instances.get(&id)?.clone())));
+        self.worked = held;
+    }
+
+    /// It is over: says what took the place of something else.
+    pub(crate) fn end(&mut self, sim: &mut Sim) {
+        let new = InstanceId(self.next)..;
+        let new = sim.world.bank.instances.range(new);
+        let mut came: Came = new.map(|(&id, _)| (Holding::Instance(id), None)).collect();
+        if let Some((id, was)) = self.worked.take() {
+            let held = sim.world.bank.instances.get(&id);
+            if held.is_some_and(|i| (was.ql, was.rarity) < (i.ql, i.rarity)) {
+                came.push((Holding::Instance(id), Some(was)));
+            }
+        }
+        for (key, n) in &self.got {
+            let had = sim.world.records.things.get(&key.item);
+            if had.is_some_and(|had| had.count <= *n) {
+                came.push((Holding::Stack(*key), None));
+            }
+        }
+        if !came.is_empty() {
+            tell(sim, &came, self.to);
+        }
+    }
+}
+
+impl Sink for Ears<'_> {
+    fn push(&mut self, e: Event) {
+        if let Event::Got { key, count, .. } = &e
+            && used_up(&self.content, key.item)
+        {
+            let n = self.got.entry(*key).or_default();
+            *n = n.saturating_add(*count);
+        }
+        self.to.push(e);
+    }
+
+    fn now(&mut self, now: crate::units::Steps) {
+        self.to.now(now);
+    }
+}

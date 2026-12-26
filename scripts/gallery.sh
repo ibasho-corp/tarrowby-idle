@@ -478,6 +478,8 @@ away-days|click_card_0,cheat_away_3d|6
 away-idle|cheat_away_3d|2
 away-fight|click_sidebar_combat__creature_1,cheat_away_1h|0.8
 away-fled|click_sidebar_combat__creature_4,cheat_away_1h|0.8
+away-full|cheat_worn,show_away_full|0.8
+away-full-end|cheat_worn,show_away_full,click_scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7|0.8
 away-ran-out|click_sidebar_carpentry__recipe_0__button_0,cheat_away_1h|0.8
 log-last-away|click_card_0__sidebar_mining,cheat_away_1h,click_modal_0__sidebar_log|0.8
 confirm|show_confirm|0.2
@@ -488,6 +490,11 @@ quantity|show_quantity|0.2
 storage-full|show_full|0.2
 toasts|show_toasts|0.2
 toasts-out|show_out|0.4
+in-use|cheat_worn,show_in_use|0.4
+in-use-running|cheat_worn,click_card_0,show_in_use|2
+in-use-away|cheat_worn,show_in_use_away|0.8
+in-use-spare|cheat_worn,click_sidebar_bank__tab_2__slot_6|0.2
+in-use-none|cheat_sell_tools,click_sidebar_woodcutting|0.2
 toasts-refused|click_sidebar_shop__offer_0__modal_3__modal_4__offer_0__modal_4|0.4
 toasts-bought|click_sidebar_shop__offer_1__modal_4|0.4
 toasts-level|click_card_0|22

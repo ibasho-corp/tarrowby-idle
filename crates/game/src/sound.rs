@@ -659,6 +659,7 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Used { .. }
         | Event::Restored { .. }
         | Event::CantRestore { .. }
+        | Event::TookOver { .. }
         | Event::Rarity { .. }
         | Event::NotPassed { .. }
         | Event::RareLeft { .. }

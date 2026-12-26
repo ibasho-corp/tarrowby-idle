@@ -657,6 +657,24 @@ pub fn news(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<(String, String
     Some((words, format!("season.{id}")))
 }
 
+/// The tile picked of the fields or the `garden`'s beds, of `count`.
+fn place(ui: &UiState, garden: bool, count: usize) -> usize {
+    usize::from(ui.farm.picked[usize::from(garden)]).min(count.saturating_sub(1))
+}
+
+/// The plot picked among the fields or the `garden`'s beds, if it is one there is.
+pub fn picked(sim: &Sim, ui: &UiState, garden: bool) -> Option<u8> {
+    let plots = farm::plots(&sim.content, &sim.world);
+    let own: Vec<u8> = (0u8..)
+        .zip(plots.iter())
+        .filter(|(_, p)| p.garden == garden)
+        .map(|(at, _)| at)
+        .collect();
+    let (_, more) = farm::more(&sim.content, &sim.world, garden);
+    let count = own.len() + usize::from(more.is_some());
+    own.get(place(ui, garden, count)).copied()
+}
+
 /// The body of the farm's page.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
     let Some((_, page)) = super::page_of(sim, ui) else {
@@ -681,8 +699,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PlotsView {
         .filter(|(_, p)| p.garden == garden)
         .collect();
     let (_, more) = farm::more(content, &sim.world, garden);
-    let last = own.len() + usize::from(more.is_some());
-    let picked = usize::from(ui.farm.picked[usize::from(garden)]).min(last.saturating_sub(1));
+    let picked = place(ui, garden, own.len() + usize::from(more.is_some()));
     let worked = working(sim)
         .and_then(|w| sim.plan_until(w.action, None, w.until).ok()?.plot)
         .map(|job| job.plot);

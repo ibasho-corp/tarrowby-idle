@@ -336,7 +336,8 @@ fn a_fire_that_went_out_leads_to_its_station_from_the_report() {
         .ui_mut()
         .open(game::shell::intent::ModalOpen::Away(Box::new(report)));
     h.steps(120);
-    let hit = hits(&h).into_iter().find(|hit| hit.widget == widget::NEED);
+    // The last: the head of the page under it has a link of its own.
+    let hit = hits(&h).into_iter().rfind(|hit| hit.widget == widget::NEED);
     let (x, y) = centre(hit.expect("the line is a link"));
     h.click(x, y);
     h.steps(1);

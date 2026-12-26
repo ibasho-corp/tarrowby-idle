@@ -195,7 +195,8 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 9] = [
+    const THINGS: [&'static str; 10] = [
+        "in_use",
         "pets",
         "came",
         "found",

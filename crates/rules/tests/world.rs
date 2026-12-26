@@ -428,6 +428,7 @@ fn tag_inputs_take_the_pin_else_the_highest_quality_then_the_lowest_item() {
 #[cfg(feature = "cheats")]
 #[test]
 fn cheats_grant_items_and_set_skills() {
+    use rules::Holding;
     use rules::cheat::CheatCmd;
     let mut sim = sim();
     let log = item(&sim, "log_oak");
@@ -454,7 +455,20 @@ fn cheats_grant_items_and_set_skills() {
             ql: Ql(500_000),
         }))
         .unwrap();
-    assert_eq!(events.len(), 2);
+    // Both, and the first in the place of the poorer saw there was.
+    let [
+        Event::Made { instance, .. },
+        Event::Made { .. },
+        Event::TookOver { from, to, .. },
+    ] = &events[..]
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!((from.item, from.ql), (saw, Ql(200_000)));
+    assert_eq!(
+        (to.what, to.ql),
+        (Holding::Instance(*instance), Ql(500_000))
+    );
     assert_eq!(sim.world.bank.instances.len(), 4);
     let skill = rules::SkillId(1);
     sim.apply(&Command::Cheat(CheatCmd::SetSkill {

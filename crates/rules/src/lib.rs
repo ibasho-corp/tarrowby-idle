@@ -42,6 +42,7 @@ pub mod grove;
 pub mod home;
 pub mod hunt;
 pub mod improve;
+pub mod in_use;
 pub mod kitchen;
 pub mod medicine;
 pub mod mods;

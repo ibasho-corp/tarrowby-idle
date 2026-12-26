@@ -18,6 +18,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CasketId, InstanceId, ItemId};
+use crate::in_use::InUse;
 use crate::mods;
 use crate::rarity;
 use crate::refusal::Refusal;
@@ -125,8 +126,9 @@ pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins)
     (n, paid)
 }
 
-/// Whether instance `id` is worn, or the item the activity works on, or the
-/// one catching up goes back to.
+/// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
+/// one catching up goes back to. What it is used for besides, and whether the
+/// game picked it, says [`InUse`].
 #[must_use]
 pub fn in_use(world: &World, id: InstanceId) -> bool {
     fn target(activity: &Activity) -> Option<InstanceId> {
@@ -269,8 +271,8 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 }
 
 /// Sells everything of `item` (or every item) below `below` that may be
-/// sold, but never a rare find: those are sold by themselves, one question
-/// each. Refused when that is nothing.
+/// sold, but never what is in use, nor a rare find: those are sold by
+/// themselves, one question each. Refused when that is nothing.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -291,8 +293,13 @@ fn sell_below(
         .collect();
     let what = bank.instances.iter();
     let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
-    let what = what.filter(|(id, i)| !i.locked && i.best < below && !in_use(&sim.world, **id));
+    let used = InUse::of(sim);
+    let what = what.filter(|(id, i)| {
+        let free = !i.locked && !in_use(&sim.world, **id);
+        free && i.best < below && !used.uses(Holding::Instance(**id))
+    });
     let what: Vec<Holding> = what.map(|(id, _)| Holding::Instance(*id)).collect();
+    drop(used);
     if poor.is_empty() && what.is_empty() {
         return Err(Refusal::Rule("refused.nothing_to_sell"));
     }
@@ -430,30 +437,25 @@ mod tests {
             ),
             Err(Refusal::Rule(REFUSED_ITEM_LOCKED))
         );
-        assert_eq!(
-            run(
-                &mut sim,
-                BankCmd::SellBelow {
-                    item: None,
-                    below: Ql::MAX
-                }
-            ),
-            Ok(vec![
-                // Only the two tools sell: the logs are locked.
-                Event::Sold {
-                    item: item(&sim, "hatchet"),
-                    count: 1,
-                    ql: Ql(200_000)
-                },
-                Event::Sold {
-                    item: item(&sim, "saw"),
-                    count: 1,
-                    ql: Ql(200_000)
-                },
-                // QL 20: x0.46. Hatchet 120 x 0.46 x 0.4 = 22, saw 90 -> 16.
-                Event::Coins { delta: 38 },
-            ])
-        );
+        // The logs are locked, and the two tools are the ones in use.
+        let all = BankCmd::SellBelow {
+            item: None,
+            below: Ql::MAX,
+        };
+        let nothing = Err(Refusal::Rule("refused.nothing_to_sell"));
+        assert_eq!(run(&mut sim, all.clone()), nothing);
+        // A spare of one sells, and only it.
+        let saw = item(&sim, "saw");
+        let content = sim.content.clone();
+        sim.world.grant(&content, saw, 1, Ql(200_000));
+        let one = Event::Sold {
+            item: saw,
+            count: 1,
+            ql: Ql(200_000),
+        };
+        // QL 20: x0.46. Saw 90 x 0.46 x 0.4 = 16.
+        let sold = Ok(vec![one, Event::Coins { delta: 16 }]);
+        assert_eq!(run(&mut sim, all), sold);
         assert_ne!(sim.hash(), before);
         assert_eq!(sim.world.bank.count(key), 5);
         // A worn instance stays.
@@ -519,7 +521,7 @@ mod tests {
         assert_eq!(sim.world.bank.count(high), 3, "at the line: kept");
         assert_eq!(sim.world.bank.count(rare), 2, "a rare find: kept");
         assert_eq!(sim.world.bank.count(other), 3, "another item: kept");
-        // Every item: the tools at QL 20 and the oak go.
+        // Every item: the oak goes, and the tools at QL 20 are in use.
         run(
             &mut sim,
             BankCmd::SellBelow {
@@ -529,7 +531,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(sim.world.bank.count(other), 0);
-        assert!(sim.world.bank.instances.is_empty());
+        assert_eq!(sim.world.bank.instances.len(), 2);
     }
 
     #[test]

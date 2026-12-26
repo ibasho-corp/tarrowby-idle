@@ -12,12 +12,13 @@ use rules::bank_cmd::BankCmd;
 use rules::body::BodyCmd;
 use rules::draughts::DraughtCmd;
 use rules::farm::FarmCmd;
+use rules::in_use::InUse;
 use rules::projects::ProjectCmd;
 use rules::ranch::RanchCmd;
 use rules::rarity::RareCmd;
 use rules::state::Rarity;
 use rules::units::Steps;
-use rules::{Command, Holding, InstanceId, ItemId, ProjectId, Sim};
+use rules::{Command, Holding, ItemId, ProjectId, Sim};
 
 /// What a command loses for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +33,8 @@ pub enum Loss {
     Rare,
     /// The only tool of its kind.
     LastTool,
-    /// The best of what work or fights use.
-    Best,
+    /// What the game uses now: a tool, a weapon, clothes, a bed, a thing at home.
+    InUse,
     /// What grows on a plot, once some of it has.
     Grown,
     /// The time a load has been in, which starts again.
@@ -150,8 +151,8 @@ pub fn time_in(sim: &Sim, station: ProjectId, room: u8) -> Option<u32> {
     (!load.done).then(|| left.length().saturating_sub(left.remaining()))
 }
 
-/// What selling `what` loses: a rare find, or the only or the best tool of
-/// its kind.
+/// What selling `what` loses: a rare find, the only tool of its kind, or what is
+/// in use.
 fn sold(sim: &Sim, what: Holding) -> Option<Loss> {
     let id = match what {
         Holding::Stack(key) => return (key.rarity != Rarity::Common).then_some(Loss::Rare),
@@ -165,26 +166,10 @@ fn sold(sim: &Sim, what: Holding) -> Option<Loss> {
     };
     match held.rarity {
         Rarity::Common if last => Some(Loss::LastTool),
-        // The one work and fights use, with a worse one to fall back on.
-        Rarity::Common => is_best(sim, id).then_some(Loss::Best),
+        // What is used now, with a worse one to fall back on or none.
+        Rarity::Common => InUse::of(sim)
+            .uses(Holding::Instance(id))
+            .then_some(Loss::InUse),
         _ => Some(Loss::Rare),
     }
-}
-
-/// Whether `id` is the best tool held of its kind, the bow fights open with,
-/// or the best clothes for some work.
-fn is_best(sim: &Sim, id: InstanceId) -> bool {
-    let (content, bank) = (&sim.content, &sim.world.bank);
-    let bow = rules::combat::volley::bow(content, &sim.world);
-    if bow.is_some_and(|b| b.id == id) && !sim.world.settings.no_bow {
-        return true;
-    }
-    let held = bank.instances.get(&id);
-    // Clothes for some work, on by themselves.
-    if rules::wardrobe::in_use(content, &sim.world, id) {
-        return true;
-    }
-    let tool = held.and_then(|i| content.items.get(i.item).tool.as_ref());
-    tool.and_then(|t| rules::gear::best_tool(content, bank, t.kind))
-        .is_some_and(|(best, _)| best == id)
 }

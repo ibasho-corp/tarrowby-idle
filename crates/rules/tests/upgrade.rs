@@ -714,7 +714,8 @@ fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     assert_eq!(value(&sim), before.0);
     let taught = sim.world.skill(carpentry).0 - before.1.0;
     assert!(taught < Pts::ONE.0 / 5, "{taught} for 80 hours of wear");
-    // Worn, it is still no worse than a spare that was never as good.
+    // Worn, it is still no worse than a spare that was never as good; and that is
+    // the one in use until it is back at its best.
     let content = sim.content.clone();
     let spare = InstanceId(sim.world.next_instance);
     sim.world.grant(&content, item(&sim, "saw"), 1, ql(15));
@@ -722,6 +723,8 @@ fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     let what = Some(item(&sim, "saw"));
     let below = ql(20);
     let bulk = Command::Bank(rules::bank_cmd::BankCmd::SellBelow { item: what, below });
+    assert!(sim.apply(&bulk).is_err(), "one worn, one in use");
+    worn(&mut sim, SAW, ql(16));
     done(sim.apply(&bulk));
     assert!(sim.world.bank.instances.contains_key(&SAW));
     assert!(!sim.world.bank.instances.contains_key(&spare));

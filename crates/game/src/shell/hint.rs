@@ -3,7 +3,7 @@
 //! click it is empty.
 
 use crate::pages::PlanView;
-use crate::pages::bank::BAND;
+use crate::pages::bank::{BAND, OTHER, SlotMark};
 use crate::pages::collection::CollectionBody;
 use crate::pages::collection::item::{IN_HEAD, TILE};
 use crate::pages::grove::GroveView;
@@ -200,12 +200,23 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         _ if over == PICK && matches!(page, PageView::Workbench(_) | PageView::Upgrade(_)) => {
             Some(text.get("hint.pick"))
         }
-        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item >= BAND => {
+        PageView::Bank(bank)
+            if over.widget == widget::BUTTON.0 && (BAND..OTHER).contains(&over.item) =>
+        {
             let bands = bank.detail.iter().flat_map(|d| &d.bands);
             let mut on = bands.filter(|b| BAND + u32::from(b.band) == over.item);
             let lit = on.next()?.lit;
             // check-text: not player text, text keys
             Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
+        }
+        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item == OTHER => {
+            bank.detail.as_ref()?.used.as_ref()?.other?;
+            Some(text.get("hint.other"))
+        }
+        PageView::Bank(bank) if over.widget == widget::SLOT.0 => {
+            let slot = bank.slot(u16::try_from(over.item).ok()?)?;
+            slot.has(SlotMark::InUse)
+                .then(|| text.get("hint.slot_used"))
         }
         PageView::Beasts(_) if over.widget == widget::CREATURE.0 => {
             Some(text.get("hint.fight_beast"))

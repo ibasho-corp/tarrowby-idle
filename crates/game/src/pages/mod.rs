@@ -33,6 +33,7 @@ pub mod goods;
 pub mod grove;
 pub mod homestead;
 pub mod hunt;
+pub mod in_use;
 pub mod kitchen;
 pub mod loads;
 pub mod need;
@@ -79,6 +80,7 @@ use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
+pub use rules::in_use::works_with;
 pub use source::source;
 
 use need::{NeedView, Want};
@@ -438,19 +440,6 @@ pub fn ready(sim: &Sim, page: &PageDef) -> bool {
         let skill = sim.content.actions.get(load.action).skill;
         load.done && page.hosts.contains(&skill)
     })
-}
-
-/// Whether `action` is done with a tool of `kind`: its own, or for the
-/// farm's work one some crop is harvested with.
-pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
-    use rules::farm::{in_garden, plans};
-    let crops = || {
-        let garden = in_garden(content, action);
-        let mut crops = content.crops.iter();
-        crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
-    };
-    let own = content.actions.get(action).tool.as_ref();
-    own.is_some_and(|t| t.kind == kind) || (plans(content, action) && crops())
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.
