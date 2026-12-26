@@ -84,8 +84,12 @@ pub fn times(content: &Content, ql: Ql, tier: Rarity) -> i64 {
 }
 
 /// What `bank` holds that does something at home: the stacks, then the single
-/// things, the oldest first.
-fn owned<'a>(content: &'a Content, bank: &'a Bank) -> impl Iterator<Item = AtHome<'a>> + 'a {
+/// things of `items`, the oldest first.
+fn owned<'a>(
+    content: &'a Content,
+    bank: &'a Bank,
+    items: &[ItemId],
+) -> impl Iterator<Item = AtHome<'a>> + use<'a> {
     let at_home = |what, item: ItemId, rarity, ql: &dyn Fn() -> Option<Ql>| {
         // Content with no items holds nothing (the bank's own tests).
         if item.0 >= content.items.len() {
@@ -114,7 +118,8 @@ fn owned<'a>(content: &'a Content, bank: &'a Bank) -> impl Iterator<Item = AtHom
         let best = || stack.peek(1, Pick::Best);
         at_home(Holding::Stack(key), key.item, key.rarity, &best)
     });
-    let single = bank.instances.iter().filter_map(move |(&id, held)| {
+    let single = bank.instances.of_items(items).into_iter();
+    let single = single.filter_map(move |(id, held)| {
         let ql = || Some(held.ql);
         at_home(Holding::Instance(id), held.item, held.rarity, &ql)
     });
@@ -126,7 +131,8 @@ fn owned<'a>(content: &'a Content, bank: &'a Bank) -> impl Iterator<Item = AtHom
 #[must_use]
 pub fn best<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, AtHome<'a>> {
     let mut best: BTreeMap<&str, AtHome<'_>> = BTreeMap::new();
-    for thing in owned(content, bank).filter(|thing| !thing.def.mods.is_empty()) {
+    let owned = owned(content, bank, &content.uses.helps);
+    for thing in owned.filter(|thing| !thing.def.mods.is_empty()) {
         let spot = best.entry(thing.def.spot.as_str()).or_insert(thing);
         if (thing.worth(), thing.ql) > (spot.worth(), spot.ql) {
             *spot = thing;
@@ -148,7 +154,7 @@ pub(crate) fn mods<'a>(
 #[must_use]
 pub fn holds(content: &Content, bank: &Bank) -> u16 {
     let mut spots: BTreeMap<&str, Vec<u16>> = BTreeMap::new();
-    for def in owned(content, bank).map(|thing| thing.def) {
+    for def in owned(content, bank, &content.uses.home).map(|thing| thing.def) {
         if def.holds > 0 {
             spots.entry(def.spot.as_str()).or_default().push(def.holds);
         }
@@ -172,7 +178,7 @@ fn counts(spot: &str) -> usize {
 #[must_use]
 pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<AtHome<'a>>> {
     let mut spots: BTreeMap<&str, Vec<AtHome<'_>>> = BTreeMap::new();
-    for thing in owned(content, bank) {
+    for thing in owned(content, bank, &content.uses.home) {
         spots.entry(&thing.def.spot).or_default().push(thing);
     }
     for (spot, all) in &mut spots {

@@ -21,10 +21,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::allow::Rule;
 use crate::content::Content;
-use crate::ids::{EnchantId, InstanceId, ItemId};
+use crate::ids::{EnchantId, ItemId};
 use crate::units::{BANDS, Band, Power, Ql};
 
 use super::activity::is_zero;
+use super::singles::Singles;
 
 /// Every stack and instance the character owns.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +33,7 @@ pub struct Bank {
     /// Stacks of stacking items. An emptied stack goes, unless it is locked.
     pub stacks: BTreeMap<StackKey, Stack>,
     /// Item instances: tools, gear, corpses.
-    pub instances: BTreeMap<InstanceId, Instance>,
+    pub instances: Singles,
     /// Each item's split: units below this quality go to tier 1.
     pub splits: BTreeMap<ItemId, Ql>,
     /// How many stacks and instances the bank holds by itself, the pantry's
@@ -570,6 +571,15 @@ impl Bank {
         stacks.map(|(key, stack)| (*key, *stack))
     }
 
+    /// The stacks of all of `items`; of items in ascending order, by their keys.
+    pub fn stacks_of_all<'a>(
+        &'a self,
+        items: impl IntoIterator<Item = &'a ItemId, IntoIter: 'a>,
+    ) -> impl Iterator<Item = (StackKey, Stack)> + 'a {
+        let items = items.into_iter();
+        items.flat_map(|&item| self.stacks_of(item))
+    }
+
     /// How many units of `key` the bank holds.
     #[must_use]
     pub fn count(&self, key: StackKey) -> u64 {
@@ -648,16 +658,15 @@ impl Bank {
     pub fn plain(&self, item: ItemId) -> u64 {
         let stacks = self.stacks_of(item).filter(|(key, _)| key.is_plain());
         let units: u64 = stacks.map(|(_, s)| s.count).sum();
-        let singles = self.instances.values();
-        let singles = singles.filter(|i| i.item == item && i.rarity == Rarity::Common);
+        let singles = self.instances.of(item);
+        let singles = singles.filter(|(_, i)| i.rarity == Rarity::Common);
         units.saturating_add(singles.count() as u64)
     }
 
     /// Whether the bank owns any unit or instance of `item`, rare ones too.
     #[must_use]
     pub fn owns(&self, item: ItemId) -> bool {
-        self.stacks_of(item).any(|(_, s)| s.count > 0)
-            || self.instances.values().any(|i| i.item == item)
+        self.stacks_of(item).any(|(_, s)| s.count > 0) || self.instances.of(item).next().is_some()
     }
 
     /// The plain stack an input of `count` units of `item` takes from: the
@@ -776,6 +785,7 @@ fn choose(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::InstanceId;
 
     fn stack(puts: &[(u64, u32)]) -> Stack {
         let mut s = Stack::default();

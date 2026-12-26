@@ -394,6 +394,18 @@ fn the_gallery_is_the_same_on_a_ground() {
     assert!(moving.len() * 10 <= seen, "no ground: {moving:?}");
 }
 
+/// The page darkened under the credits too: a tile is painted by the engine's own
+/// rules, in integers. In floats it was a step of color off here and there.
+#[test]
+fn the_credits_are_the_same_on_a_ground() {
+    let mut on = Laid::new(on_page("click_sidebar_settings__button_3"), 3);
+    let painter = painter(&on.h);
+    for _ in 0..12 {
+        on.step();
+    }
+    assert_same("credits", &painter, &on, &[1, 2]);
+}
+
 /// From one page to the next, into a question and out of it, and back to a page
 /// seen before: every frame on the way is the one painted, not only the one
 /// things have come to rest in.

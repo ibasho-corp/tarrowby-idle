@@ -117,6 +117,9 @@ pub struct QuantityPick {
     pub offer: u16,
     /// What it gives, in words.
     pub name: String,
+    /// What the count of lessons picked makes of the skill's gain; empty for
+    /// what isn't a lesson.
+    pub about: String,
     /// The count picked.
     pub count: u32,
     /// The most that can be bought now.
@@ -125,7 +128,8 @@ pub struct QuantityPick {
     pub facts: Vec<Fact>,
     /// Its close mark.
     pub close: String,
-    /// 1, 10, 100, Max, Buy, Cancel: the count picked and Buy lit.
+    /// 1, 10, 100, Max, Buy, Cancel: the count picked and Buy lit. A count over
+    /// what is left has no label and isn't drawn.
     pub buttons: Vec<ButtonView>,
 }
 
@@ -257,10 +261,34 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
         Give::Lesson(skill) => Given {
             name: super::collection::skill_name(sim, *skill, text),
             about: lesson(sim, *skill, text, fmt),
-            icon: IconRef::new(sim.content.skills.get(*skill).icon.clone()),
+            icon: IconRef::new(skill_icon(&sim.content, *skill)),
             ql: None,
         },
     }
+}
+
+/// The icon of `skill` as the menu has it: its page's, where the page is first of
+/// all that skill's; else its own.
+fn skill_icon(content: &Content, skill: SkillId) -> String {
+    let mut pages = content.pages.iter().map(|(_, page)| page);
+    let page = pages.find(|page| page.hosts.first() == Some(&skill));
+    page.map_or_else(
+        || content.skills.get(skill).icon.clone(),
+        |p| p.icon.clone(),
+    )
+}
+
+/// What `more` lessons in `skill` on top of those learned make of its gain, for the
+/// window that asks how many.
+fn lesson_of(sim: &Sim, skill: SkillId, more: u32, text: &Text<'_>, fmt: &Fmt) -> String {
+    let Some(def) = &sim.content.lessons else {
+        return String::new();
+    };
+    let n = sim.world.lessons.count(skill).saturating_add(more);
+    let name = super::collection::skill_name(sim, skill, text);
+    let next = share(lessons::share_of(def, n), fmt);
+    let words = [("skill", &name as _), ("next", &next as _)];
+    text.ctx().text_with("shop.lesson_first", &words)
 }
 
 /// What the lessons in `skill` give now, and what the next one makes of it.
@@ -373,12 +401,18 @@ fn picker(
     let bought = bought(&sim.world, shop, place, offer);
     let total = total_price(offer, bought, count);
     let purse = sim.world.coins.0;
+    let left = left(&sim.world, offer, bought).unwrap_or(MOST);
     let mut buttons: Vec<ButtonView> = COUNTS
         .iter()
-        .map(|n| ButtonView {
-            label: ctx.text_with("shop.times", &[("count", n)]),
-            enabled: *n <= max,
-            lit: *n == count,
+        .map(|n| {
+            if *n > left {
+                return ButtonView::default();
+            }
+            ButtonView {
+                label: ctx.text_with("shop.times", &[("count", n)]),
+                enabled: *n <= max,
+                lit: *n == count,
+            }
         })
         .collect();
     buttons.push(ButtonView {
@@ -399,6 +433,10 @@ fn picker(
     Some(QuantityPick {
         offer: place,
         name: given(sim, offer, text, fmt).name,
+        about: match offer.give {
+            Give::Lesson(skill) => lesson_of(sim, skill, count, text, fmt),
+            _ => String::new(),
+        },
         count,
         max,
         facts: vec![

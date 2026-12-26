@@ -451,6 +451,8 @@ pub(crate) fn train(
     sink: &mut dyn Sink,
 ) {
     let lesson = content.creatures.get(taught.1).lesson();
+    // The same for each skill, and the dearest part of a blow.
+    let fed = body::gain_mults(content, world);
     for (skill, base_gain) in trains(content, world, taught) {
         let basis = Basis {
             lesson,
@@ -459,7 +461,7 @@ pub(crate) fn train(
             skill: world.skill(skill),
             fail_gain: content.skills.get(skill).fail_gain,
         };
-        raise(content, world, (skill, &basis), (chance, hit), sink);
+        raise(content, world, (skill, &basis), (chance, hit), &fed, sink);
     }
 }
 
@@ -503,16 +505,17 @@ pub(crate) fn trains(
     trains.map(move |skill| (skill, gain)).chain(fighting)
 }
 
-/// Raises `skill` by an attempt on `basis` at `chance`, a success or not.
+/// Raises `skill` by an attempt on `basis` at `chance`, a success or not, times
+/// all of `fed`.
 fn raise(
     content: &Content,
     world: &mut World,
     (skill, basis): (SkillId, &Basis),
     (chance, success): (Chance, bool),
+    fed: &[Mult],
     sink: &mut dyn Sink,
 ) {
-    let fed = body::gain_mults(content, world);
-    let by = gain::per_attempt(&content.tuning.core, basis, chance, success, &fed);
+    let by = gain::per_attempt(&content.tuning.core, basis, chance, success, fed);
     let gains = Gains {
         skill: by,
         pre_tool: by,
@@ -539,7 +542,9 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
         blocked: blow.blocked,
         damage: blow.damage,
     }));
-    if let Some((skill, chance)) = block(content, world).filter(|_| blow.blocked) {
+    if blow.blocked
+        && let Some((skill, chance)) = block(content, world)
+    {
         let basis = Basis {
             base_gain: content.tuning.combat.block_gain,
             steps: swing.steps,
@@ -547,7 +552,8 @@ pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, si
             fail_gain: Mult::ZERO,
             lesson,
         };
-        raise(content, world, (skill, &basis), (chance, true), sink);
+        let fed = body::gain_mults(content, world);
+        raise(content, world, (skill, &basis), (chance, true), &fed, sink);
     }
     let armed = weapon(content, world).map(|(id, _)| id);
     for id in gear::fights_with(content, world) {

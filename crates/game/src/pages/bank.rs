@@ -27,16 +27,17 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{self, BankCmd, sale_of, sale_one};
+use rules::bank_cmd::{self, BankCmd, sale_of_at, sale_one_at};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::draughts::DraughtCmd;
 use rules::gear::{GearCmd, Work};
 use rules::improve;
 use rules::in_use::InUse;
+use rules::mods;
 use rules::rarity::RareCmd;
 use rules::state::{Pick, Rarity, StackKey};
-use rules::units::{Band, Ql};
+use rules::units::{Band, Mult, Ql};
 use rules::{Command, Holding, ItemId, Sim, wardrobe};
 use serde::Serialize;
 use shuyi::prelude::Rect;
@@ -585,9 +586,14 @@ struct Held {
 impl Held {
     /// What `n` of it sell for, those that go first.
     fn sells(&self, sim: &Sim, n: u64) -> u64 {
+        self.sells_at(sim, n, mods::prices(&sim.content, &sim.world))
+    }
+
+    /// [`sells`](Self::sells) at `better` times the price.
+    fn sells_at(&self, sim: &Sim, n: u64, better: Mult) -> u64 {
         match self.holding {
-            Holding::Stack(key) => sale_of(sim, key, self.pick, n).1.0,
-            Holding::Instance(id) => sale_one(&sim.content, &sim.world, id).0,
+            Holding::Stack(key) => sale_of_at(sim, key, (self.pick, n), better).1.0,
+            Holding::Instance(id) => sale_one_at(&sim.content, &sim.world, id, better).0,
         }
     }
 
@@ -842,10 +848,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let query = bank_ui.search.query.to_lowercase();
     let name_of = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
     let all = held(sim, pantry);
+    let better = mods::prices(content, &sim.world);
     let total: u64 = all
         .iter()
         .filter(|h| sellable(sim, h))
-        .map(|h| h.sells(sim, h.count))
+        .map(|h| h.sells_at(sim, h.count, better))
         .fold(0, u64::saturating_add);
     let kept: Vec<&Held> = all
         .iter()
