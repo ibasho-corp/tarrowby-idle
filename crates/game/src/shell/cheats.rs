@@ -313,9 +313,15 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 /// One of each chest of that place's camp.
 // check-text: not player text, a debug channel's id
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
+/// Tools of two metals beside the first ones: something to pick from.
+// check-text: not player text, a debug channel's id
+pub const METAL: &str = "cheat_metal";
+/// One of every tool there is, and the slots for them.
+// check-text: not player text, a debug channel's id
+pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 61] = [
+pub const ALL: [&str; 63] = [
     COATS,
     RANCH_NEW,
     RANCH,
@@ -378,6 +384,8 @@ pub const ALL: [&str; 61] = [
     CAMP,
     CAMP_STRONG,
     CAMP_CHESTS,
+    METAL,
+    ALL_TOOLS,
 ];
 
 /// How many recipes [`long_list`] gives a tab.
@@ -557,6 +565,12 @@ impl Click {
                 return u32::try_from(tabs.position(|t| t.id == self.item)?).ok();
             }
             if self.widget == widget::NEED {
+                // The tool at the page's head, by its kind.
+                let tool = view.header.tool.as_ref().map(|tool| &tool.need);
+                let kind = format!("tool.{}", self.item);
+                if let Some(tool) = tool.filter(|need| need.want == kind) {
+                    return Some(tool.hit);
+                }
                 // Any of a kind a recipe takes, by its tag.
                 let PageView::Workbench(bench) = &view.page else {
                     return None;
@@ -871,16 +885,43 @@ fn rares(sim: &Sim) -> Vec<Command> {
 
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
-fn worn(sim: &Sim) -> Vec<Command> {
-    let content = &sim.content;
+const WORN_TOOLS: [(&str, u32, u32); 3] = [
+    ("pickaxe", 19, 31),
+    ("hatchet", 24, 27),
+    ("shortsword", 27, 33),
+];
+/// What [`METAL`] gives, in the same way.
+// check-text: not player text, items' ids
+const METAL_TOOLS: [(&str, u32, u32); 5] = [
+    ("hatchet_bronze", 28, 28),
+    ("hatchet_steel", 41, 44),
+    ("pickaxe_bronze", 22, 22),
+    ("hammer_steel", 38, 38),
+    ("hammer_black_bronze", 35, 35),
+];
 
-    let all = [
-        ("pickaxe", 19, 31),
-        ("hatchet", 24, 27),
-        ("shortsword", 27, 33),
-    ];
-    let stock = |(id, ql, best): (&str, u32, u32)| {
-        let (item, _) = content.items.find(id)?;
+/// What [`ALL_TOOLS`] gives.
+fn all_tools(sim: &Sim) -> Vec<Command> {
+    let items = sim.content.items.iter();
+    let tools = items.filter(|(_, def)| def.tool.is_some() && !def.stack);
+    let tools = (0u32..).zip(tools).map(|(n, (item, _))| {
+        let ql = Ql((30 + n * 17 % 25) * Ql::SCALE);
+        Command::Cheat(CheatCmd::Stock {
+            item,
+            rarity: rules::state::Rarity::Common,
+            count: 1,
+            ql,
+            best: ql,
+        })
+    });
+    let slots = Command::Cheat(CheatCmd::Slots(400));
+    std::iter::once(slots).chain(tools).collect()
+}
+
+/// Each of `all` in the bank.
+fn stock(sim: &Sim, all: &[(&str, u32, u32)]) -> Vec<Command> {
+    let stock = |&(id, ql, best): &(&str, u32, u32)| {
+        let (item, _) = sim.content.items.find(id)?;
         Some(Command::Cheat(CheatCmd::Stock {
             item,
             rarity: rules::state::Rarity::Common,
@@ -889,7 +930,7 @@ fn worn(sim: &Sim) -> Vec<Command> {
             best: Ql(best * Ql::SCALE),
         }))
     };
-    all.into_iter().filter_map(stock).collect()
+    all.iter().filter_map(stock).collect()
 }
 
 /// What the cheat `id` of the pets does: hours worked, and pets that come.
@@ -1216,7 +1257,9 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             let steps = u32::try_from(steps).unwrap_or(0);
             vec![Command::Advance { steps }]
         }
-        WORN => worn(sim),
+        WORN => stock(sim, &WORN_TOOLS),
+        METAL => stock(sim, &METAL_TOOLS),
+        ALL_TOOLS => all_tools(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
         CAMP => vec![Command::Cheat(CheatCmd::Camp(0))],

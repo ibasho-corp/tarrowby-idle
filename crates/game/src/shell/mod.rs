@@ -756,6 +756,8 @@ impl Shell {
                     return;
                 };
                 self.travel(ctx, Intent::Open(page.clone()));
+                // What tells of a thing is on the first tab.
+                self.ui.tabs.remove(&page);
                 self.ui.scrolls.remove(&page);
                 self.ui.selection.insert(page, row);
             }
@@ -1296,11 +1298,24 @@ impl Screen<Data> for Shell {
             Some((over, held)) => (Some(over), held),
             None => (over, held),
         };
+        // What is pretended to be pointed at has its hint too.
+        #[cfg(feature = "tools")]
+        let pretended = (over != self.view.hover).then(|| {
+            let text = Text::over(ctx, &self.session.sim.content.text);
+            let mut view = self.view.clone();
+            view.hover = over;
+            view.hint = hint_of(&view, &self.session.sim, &text);
+            view
+        });
+        #[cfg(feature = "tools")]
+        let shown = pretended.as_ref().unwrap_or(&self.view);
+        #[cfg(not(feature = "tools"))]
+        let shown = &self.view;
         let look = Look::of(ctx).pointed(over, held).at(now);
         let look = look.still(self.ui.still);
         let layout = ShellLayout::of(buf, Head::of(&self.view.page));
         let skin = crate::skin::of(&ctx.game);
-        crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
+        crate::skin::glyph::shell::paint(skin.as_ref(), shown, &layout, &look, buf);
         #[cfg(feature = "tools")]
         if ctx.debug_view.is_on(cheats::LOOK_KIT) {
             let rims = bank::rarity_names(&Text::of(ctx));

@@ -196,7 +196,8 @@
     (id: "tools", group: "character", layout: Sheet, icon: "page.tools", sort: 290,
      hosts: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"],
      tabs: [
-         (id: "tool_skills", skills: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"]),
+         (id: "kit", layout: Kit),
+         (id: "tool_skills", layout: Sheet, skills: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"]),
      ]),
     (id: "storytelling", group: "character", layout: Cards, icon: "skill.storytelling", sort: 300,
      hosts: ["storytelling"]),

@@ -212,10 +212,9 @@ impl Sim {
             .project
             .and_then(|p| projects::barred(content, world, p));
         missing.extend(built.or_else(|| roads::barred(content, world, action)));
-        let tool = def
-            .tool
-            .as_ref()
-            .and_then(|u| gear::best_tool(content, world, &world.bank, (u.kind, Some(def.skill))));
+        let at = gear::Work::At(action);
+        let best = |kind| gear::best_tool(content, world, &world.bank, (kind, at));
+        let tool = def.tool.as_ref().and_then(|u| best(u.kind));
         if let Some(u) = &def.tool
             && u.need == Need::Required
             && tool.is_none()

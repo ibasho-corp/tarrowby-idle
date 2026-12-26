@@ -130,9 +130,9 @@ struct Own<'a> {
 impl<'a> Own<'a> {
     fn of(content: &'a Content, world: &'a World, def: &'a ActionDef) -> Own<'a> {
         let tool = def.tool.as_ref();
-        let tool = tool
-            .and_then(|t| gear::best_tool(content, world, &world.bank, (t.kind, Some(def.skill))));
         let done = content.actions.names.get(&def.id);
+        let at = done.map_or(gear::Work::Of(def.skill), gear::Work::At);
+        let tool = tool.and_then(|t| gear::best_tool(content, world, &world.bank, (t.kind, at)));
         let done = done.map_or(0, |a| familiarity::completions(world, a));
         let lasting = mods::lasting(content, world);
         Own {

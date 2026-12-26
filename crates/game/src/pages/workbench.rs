@@ -19,7 +19,7 @@
 use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::ids::{ProjectId, TagId};
+use rules::ids::{MaterialId, ProjectId, TagId};
 use rules::projects::{self, ProjectCmd};
 use rules::rarity::{Picked, RareCmd};
 use rules::refusal::Refusal;
@@ -98,6 +98,9 @@ pub struct MenuView {
     pub under: u32,
     /// Its rows, the one chosen lit.
     pub rows: Vec<ButtonView>,
+    /// What opens each row whose recipes are all closed: it has a padlock.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locks: Vec<Option<String>>,
 }
 
 /// What stands round a long list: its search, its filters, its count.
@@ -115,12 +118,19 @@ pub struct FiltersView {
     /// What the list is ordered by, lit when it isn't the level; none where
     /// there is nothing else to order by.
     pub order: Option<ButtonView>,
+    /// The metal the tools listed are of, lit when it is one; none where no
+    /// tools of better metals are made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metal: Option<ButtonView>,
     /// The kind of ingredient the recipes take, lit when one is chosen;
     /// none where they take no kinds.
     pub uses: Option<ButtonView>,
     /// The kinds it offers, in its menu's order.
     #[serde(skip)]
     pub kinds: Vec<TagId>,
+    /// The metals, in their menu's order.
+    #[serde(skip)]
+    pub metals: Vec<MaterialId>,
     /// The menu open.
     pub menu: Option<MenuView>,
     /// How many recipes are listed of how many.
@@ -506,6 +516,12 @@ fn filters(
     let kind = |tag| text.get(&format!("tag.{}", content.tags.name(tag)));
     let order = bench_list::order(content, actions, ui);
     let feeds = bench_list::feeds(content, actions);
+    let metals = bench_list::metals(content, actions);
+    let named = |metal| {
+        let id = &content.materials.get(metal).id;
+        text.get(&format!("material.{id}"))
+    };
+    let listed = ui.one_metal(content, actions);
     let menu = ui.menu.and_then(|menu| match menu {
         BenchMenu::Order => Some(MenuView {
             under: item::ORDER,
@@ -513,6 +529,7 @@ fn filters(
                 .iter()
                 .map(|&o| button(text.get(o.key()), o == order))
                 .collect(),
+            locks: Vec::new(),
         }),
         BenchMenu::Uses => {
             let any = button(text.get("bench.all_kinds"), ui.uses.is_none());
@@ -522,6 +539,28 @@ fn filters(
             Some(MenuView {
                 under: item::USES,
                 rows: std::iter::once(any).chain(each).collect(),
+                locks: Vec::new(),
+            })
+        }
+        BenchMenu::Metal => {
+            let any = button(text.get("bench.all_metals"), listed.is_none());
+            let each = metals
+                .iter()
+                .map(|&metal| button(named(metal), listed == Some(metal)));
+            let lock = |&metal: &MaterialId| {
+                let own = actions.iter().copied();
+                let own = own.filter(|&a| bench_list::metal_of(content, a) == Some(metal));
+                let own: Vec<ActionId> = own.collect();
+                let shut = !own.iter().any(|&a| sim.unlocked(a));
+                let first = content.actions.get(*own.first()?);
+                shut.then(|| super::levels_of(sim, first, text)).flatten()
+            };
+            Some(MenuView {
+                under: item::METAL,
+                rows: std::iter::once(any).chain(each).collect(),
+                locks: std::iter::once(None)
+                    .chain(metals.iter().map(lock))
+                    .collect(),
             })
         }
         BenchMenu::Quality => None,
@@ -553,14 +592,19 @@ fn filters(
                 _ => button(by, true),
             }
         }),
+        metal: (!metals.is_empty()).then(|| {
+            let label = listed.map_or_else(|| text.get("bench.all_metals"), named);
+            button(label, listed.is_some())
+        }),
         uses: (!kinds.is_empty()).then(|| {
             let label = ui.uses.map_or_else(|| text.get("bench.all_kinds"), kind);
             button(label, ui.uses.is_some())
         }),
         kinds,
+        metals,
         menu,
         count,
-        clear: ui.filters(order).then(|| text.get("bench.clear")),
+        clear: (shown == 0 || ui.filters(order)).then(|| text.get("bench.clear")),
         empty: (shown == 0).then(|| text.get("bench.no_match")),
     }
 }
@@ -908,7 +952,12 @@ fn detail(
             let food = item.food.as_ref();
             let food = food.map(|food| super::food::short(content, food, text, fmt));
             let line = food.or_else(|| super::goods::line(sim, item, plan.ql.1, text, fmt));
-            line.or_else(|| super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt))
+            let line = line.or_else(|| super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt));
+            // What a tool's metal gives goes before what it does in a fight.
+            let metal =
+                super::gear_facts::metal_named(content, o.item, rules::gear::Work::All, text, fmt);
+            let said: Vec<String> = metal.into_iter().chain(line).collect();
+            (!said.is_empty()).then(|| said.join(" · "))
         }),
         project,
         uses: uses(sim, def, text),
@@ -1069,6 +1118,8 @@ pub mod item {
     pub const BUTCHER_ALL: u32 = 59;
     /// Whether the character cuts corpses between foes.
     pub const BUTCHER: u32 = 58;
+    /// The menu of metals.
+    pub const METAL: u32 = 60;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -1076,6 +1127,14 @@ fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
     match menu {
         BenchMenu::Order => ui.bench.order = Order::ALL.get(n).copied().unwrap_or_default(),
         BenchMenu::Quality => {}
+        BenchMenu::Metal => {
+            // The first row is every metal.
+            let metal = n
+                .checked_sub(1)
+                .and_then(|n| filters.metals.get(n).copied());
+            ui.bench.list_metal(metal);
+            ui.bench.reveal = true;
+        }
         BenchMenu::Uses => {
             // The first row is every kind.
             ui.bench.uses = n.checked_sub(1).and_then(|n| filters.kinds.get(n).copied());
@@ -1108,6 +1167,7 @@ fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bo
             ui.scrolls.remove(&ui.page);
         }
         Some(item::ORDER) => ui.bench.menu = Some(BenchMenu::Order),
+        Some(item::METAL) => ui.bench.menu = Some(BenchMenu::Metal),
         Some(item::USES) => ui.bench.menu = Some(BenchMenu::Uses),
         Some(item::CLEAR) => ui.bench.clear(),
         _ => return false,

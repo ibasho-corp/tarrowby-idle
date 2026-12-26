@@ -65,6 +65,8 @@ use crate::command::{Command, Holding};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req, ToolUse};
 use crate::content::kinds::area::AreaDef;
+use crate::content::kinds::item::ItemDef;
+use crate::content::kinds::material::MaterialClass;
 use crate::content::kinds::shop::Give;
 use crate::content::pantry::CORPSE;
 use crate::event::{Event, Sink, StopReason};
@@ -77,6 +79,7 @@ use crate::ids::{
     ActionId, CreatureId, CropId, InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind,
 };
 use crate::improve;
+use crate::in_use::InUse;
 use crate::kitchen::{self, KitchenCmd, Vessel};
 use crate::loot;
 use crate::medicine::{self, MedicineEvent};
@@ -1128,11 +1131,11 @@ impl Bot {
         })
     }
 
-    /// Room in the bank: sells all but the best two of each item that
+    /// Room in the bank: sells all but the best two of each [`Pile`] of what
     /// doesn't stack, besides what is in use; short of slots, buys some or sells the biggest stack.
     fn tidy(&self) -> Option<Command> {
         let (content, bank) = (&self.sim.content, &self.sim.world.bank);
-        let mut by_item: BTreeMap<ItemId, Vec<(Ql, InstanceId)>> = BTreeMap::new();
+        let mut piles: BTreeMap<Pile, Vec<(Ql, InstanceId)>> = BTreeMap::new();
         // The game sells nothing in use: asked for, it would end every look here.
         let free = |id: &InstanceId| !bank_cmd::in_use(&self.sim.world, *id);
         for (id, i) in bank
@@ -1140,13 +1143,15 @@ impl Bot {
             .iter()
             .filter(|(id, i)| free(id) && !i.locked)
         {
-            by_item.entry(i.item).or_default().push((i.best, *id));
+            let (pile, more) = self.pile(i.item);
+            let good = Ql(i.best.0.saturating_add(more.0));
+            piles.entry(pile).or_default().push((good, *id));
         }
         let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
         if let Some(what) = self.spare_rare() {
             return Some(sale(what, u64::MAX));
         }
-        for owned in by_item.values_mut() {
+        for owned in piles.values_mut() {
             owned.sort_unstable();
             if owned.len() > 2 {
                 return Some(sale(Holding::Instance(owned[0].1), 1));
@@ -1165,6 +1170,28 @@ impl Bot {
             })
     }
 
+    /// The pile `item` is kept in, and the quality its metal counts for there.
+    fn pile(&self, item: ItemId) -> (Pile, Ql) {
+        let content = &self.sim.content;
+        let metal = |item: ItemId| {
+            let of = content.items.get(item).material;
+            let of = of.map(|m| content.materials.get(m));
+            of.filter(|m| m.class == MaterialClass::Metal)
+        };
+        let Some(own) = metal(item) else {
+            return (Pile::Item(item), Ql::ZERO);
+        };
+        let kind = |def: &ItemDef| def.tool.as_ref().map(|t| t.kind);
+        let tool = kind(content.items.get(item)).map(Pile::Tool);
+        let pile = tool.or_else(|| {
+            let mut all = content.items.iter();
+            let whole = all.find(|(i, d)| d.keeps_rarity_of == Some(item) && metal(*i).is_some());
+            whole.and_then(|(_, d)| kind(d)).map(Pile::Part)
+        });
+        let more = own.tool.as_ref().map_or(Ql::ZERO, |g| g.counts);
+        pile.map_or((Pile::Item(item), Ql::ZERO), |pile| (pile, more))
+    }
+
     /// A rare thing the bot has no use for: every one but what it works,
     /// fights and sleeps with.
     fn spare_rare(&self) -> Option<Holding> {
@@ -1177,10 +1204,10 @@ impl Bot {
         }
         let armed = gear::fights_with(content, world);
         let bed = buffs::bed(content, world).map(|(id, _)| id);
+        let in_use = InUse::of(&self.sim);
         let used = |id: InstanceId, item: ItemId| {
-            let tool = content.items.get(item).tool.as_ref();
-            let best = tool.and_then(|t| self.best_tool(t.kind));
-            best.is_some_and(|(best, _)| best == id)
+            let tool = content.items.get(item).tool.is_some();
+            tool && in_use.uses(Holding::Instance(id))
                 || armed.contains(&id)
                 || bed == Some(id)
                 || bank_cmd::in_use(world, id)
@@ -1869,6 +1896,17 @@ impl Bot {
     }
 }
 
+/// What the bot keeps the best two of.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Pile {
+    /// A thing.
+    Item(ItemId),
+    /// A kind of tool, whatever metal it is of: it works with one.
+    Tool(ToolKind),
+    /// The metal part of a kind of tool.
+    Part(ToolKind),
+}
+
 /// How big a job: its length, and its most attempts.
 #[derive(Clone, Copy)]
 struct Job {
@@ -1887,7 +1925,7 @@ fn start(action: ActionId, attempts: u32) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::fixtures;
+    use crate::content::{ContentFile, fixtures};
 
     const HOUR: Steps = Steps::secs(3_600);
     const DAY: Steps = Steps::secs(86_400);
@@ -2043,6 +2081,62 @@ mod tests {
         bot.sim.apply_to(&sale, &mut bot.log).unwrap();
         assert!(bot.sim.world.bank.instances.contains_key(&worst.unwrap()));
         assert_eq!(bot.tidy(), None);
+    }
+
+    /// Two metals beside the tiny content, with a saw and its blade of each.
+    const METALS: &str = r#"(
+        materials: [
+            (id: "tin", class: Metal, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1", ink: "wood_pale"),
+            (id: "steel", class: Metal, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1", ink: "wood_pale",
+             tool: (counts: "6", mods: [(target: Speed(All), op: Pct("-5%"))])),
+        ],
+        items: [
+            (id: "blade_{m}", over: ["tin", "steel"], tags: ["tool_head"], material: "{m}", weight: "1kg", value: "1c",
+             icon: "x"),
+            (id: "saw_{m}", over: ["tin", "steel"], material: "{m}", weight: "1kg", value: "1c", icon: "x",
+             tool: (kind: "saw"), keeps_rarity_of: "blade_{m}"),
+        ],
+        shops: [(id: "smith", offers: [
+            (give: Item(item: "blade_tin", ql: "20"), price: "1c"), (give: Item(item: "blade_steel", ql: "20"), price: "1c"),
+            (give: Item(item: "saw_tin", ql: "20"), price: "1c"), (give: Item(item: "saw_steel", ql: "20"), price: "1c"),
+        ])],
+        text: {
+            "material.tin": "Tin", "material.steel": "Steel", "shop.smith": "Smith",
+            "item.blade_{m}": "{M} blade", "item.blade_{m}.about": "A blade.",
+            "item.saw_{m}": "{M} saw", "item.saw_{m}.about": "A saw.",
+        },
+    )"#;
+
+    #[test]
+    fn a_bot_keeps_two_tools_of_a_kind_whatever_their_metal() {
+        let files = [("tiny.ron", fixtures::TINY), ("metals.ron", METALS)];
+        let files = files.map(|(path, text)| ContentFile { path, text });
+        let content = Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        sim.world.bank.instances.clear();
+        // The steel ones count as six better than they are.
+        for (id, ql) in [("tin", 30), ("tin", 29), ("steel", 20), ("steel", 27)] {
+            for part in ["saw", "blade"] {
+                let item = content.items.names.get(&format!("{part}_{id}")).unwrap();
+                sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
+            }
+        }
+        let mut bot = at_screen(sim);
+        while let Some(sale) = bot.tidy() {
+            bot.sim.apply_to(&sale, &mut bot.log).unwrap();
+        }
+        let held = bot.sim.world.bank.instances.values();
+        let mut left: Vec<(&str, u32)> = held
+            .map(|i| (content.items.get(i.item).id.as_str(), i.best.0 / Ql::SCALE))
+            .collect();
+        left.sort_unstable();
+        let best = [
+            ("blade_steel", 27),
+            ("blade_tin", 30),
+            ("saw_steel", 27),
+            ("saw_tin", 30),
+        ];
+        assert_eq!(left, best);
     }
 
     #[test]

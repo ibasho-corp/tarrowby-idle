@@ -796,6 +796,10 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     h.steps(1);
     for id in &sheets {
         open(&mut h, id);
+        // The Tools page has its list of tools first.
+        if id == "tools" {
+            click(&mut h, widget::TAB, 1);
+        }
         let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {
             panic!("{id} isn't a sheet");
         };
@@ -880,10 +884,44 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     assert_eq!((rows.len(), view.next.len()), (all, 0));
 }
 
+/// "Go to Tools" in the window that picks a tool goes to its row there, also for a
+/// hatchet in hand, which is told of on Arms, and from the page's second tab.
+#[test]
+fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
+    use game::pages::need::Want;
+    use rules::gear::GearCmd;
+    use shuyi::core::TurnRules;
+    let mut h = shell();
+    open(&mut h, "tools");
+    click(&mut h, widget::TAB, 1);
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let content = sim.content.clone();
+    for (id, ql) in [("crude_hatchet", 20), ("hatchet", 40)] {
+        let (item, _) = content.items.find(id).unwrap();
+        sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
+    }
+    let held = *sim.world.bank.instances.keys().next_back().unwrap();
+    sim.apply(&Command::Gear(GearCmd::Wear(held))).unwrap();
+    open(&mut h, "woodcutting");
+    let need = the_shell(&h).view().header.tool.clone().unwrap().need;
+    assert!(matches!(Want::from_hit(need.hit), Some(Want::Pick(..))));
+    click(&mut h, widget::NEED, need.hit);
+    let buttons = the_shell(&h).view().modal.clone().unwrap().buttons;
+    let tools = Text::of(h.ctx()).get("tools.page");
+    let at = (0..).zip(&buttons).find(|(_, b)| b.label == tools);
+    click(&mut h, widget::MODAL, at.unwrap().0);
+    assert!(the_shell(&h).view().modal.is_none());
+    let PageView::Kit(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the list of tools: {:?}", the_shell(&h).ui().page);
+    };
+    assert_eq!(view.rows[view.selected].id, "felling");
+}
+
 #[test]
 fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     let mut h = shell();
     open(&mut h, "tools");
+    click(&mut h, widget::TAB, 1);
     let sheet = |h: &H| match the_shell(h).view().page.clone() {
         PageView::Sheet(view) => view,
         other => panic!("not a sheet: {other:?}"),

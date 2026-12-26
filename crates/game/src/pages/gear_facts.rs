@@ -6,7 +6,7 @@ use rules::combat::swing::block_with;
 use rules::content::Content;
 use rules::content::kinds::creature::DmgKind;
 use rules::content::kinds::item::EquipDef;
-use rules::gear;
+use rules::gear::{self, Second, Work};
 use rules::ids::ItemId;
 use rules::mods::{Modifier, Op, Sel, Target};
 use rules::units::{Chance, Mult, Pts, Ql, apply_mults};
@@ -94,6 +94,110 @@ pub fn gift(
         _ => return None,
     };
     Some(Fact::new(label, value))
+}
+
+/// What the metal of the tool `item` gives at `work`, in a line (`12% faster, wears
+/// half as fast`), or that it gives nothing there; none for a metal that gives
+/// nothing anywhere.
+// check-text: not a data name, text keys
+pub fn metal_line(
+    content: &Content,
+    item: ItemId,
+    work: Work,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let gives = gear::metal(content, item)?;
+    if !gear::helps_at(content, item, work) {
+        return Some(match work {
+            Work::All => text.get("gear.metal.no_work"),
+            Work::Of(skill) => {
+                let skill = text.get(&format!("skill.{}", content.skills.get(skill).id));
+                let words = [("skill", &skill as _)];
+                text.ctx().text_with("tools.no_help_for", &words)
+            }
+            Work::At(_) => text.get("tools.no_help"),
+        });
+    }
+    // A second one is twice as much if anything there comes in numbers.
+    let kind = content.items.get(item).tool.as_ref()?.kind;
+    let all = gear::sampled(content, kind, work);
+    let is = |what| {
+        let mut all = all.iter();
+        all.any(|&a| gear::second(content, content.actions.get(a)) == Some(what))
+    };
+    let back = is(Second::Back) && !is(Second::Twice);
+    // Whole percents, as they are, without a tenth.
+    let share = |by: i64| match by.unsigned_abs() {
+        by if by % 100 == 0 => format!("{}%", by / 100),
+        _ => percent(by, fmt),
+    };
+    let said = |key: &str, by: String| text.ctx().text_with(key, &[("by", &by)]);
+    let lines = gives.mods.iter().filter_map(|m| match (&m.target, m.op) {
+        (Target::Speed(_), Op::Pct(by)) => Some(said("gear.faster", share(by.into()))),
+        (Target::Chance(_), Op::Add(by)) => {
+            // Parts per billion to ten-thousandths.
+            Some(said("gear.metal.success", share(by / 100_000)))
+        }
+        (Target::Ql(_), Op::Add(by)) => {
+            let whole = by / i64::from(Ql::SCALE);
+            Some(said("gear.metal.quality", whole.to_string()))
+        }
+        (Target::Double(_), Op::Pct(by)) => {
+            let key = if back {
+                "gear.metal.back"
+            } else {
+                "gear.metal.double"
+            };
+            Some(said(key, share(by.into())))
+        }
+        (Target::Wear(_), Op::Pct(-5_000)) => Some(text.get("gear.metal.half_wear")),
+        (Target::Wear(_), Op::Pct(by)) => Some(said("gear.metal.wear", share(by.into()))),
+        _ => None,
+    });
+    let lines: Vec<String> = lines.collect();
+    (!lines.is_empty()).then(|| lines.join(&text.get("combat.drop_sep")))
+}
+
+/// [`metal_line`] with the metal's name where it gives something (`Steel: 5%
+/// faster`), also of a part a tool is put together from.
+// check-text: not a data name, text keys
+pub fn metal_named(
+    content: &Content,
+    item: ItemId,
+    work: Work,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let tool = match content.items.get(item).tool {
+        Some(_) => item,
+        None => tool_of(content, item)?,
+    };
+    let line = metal_line(content, tool, work, text, fmt)?;
+    if !gear::helps_at(content, tool, work) {
+        return Some(line);
+    }
+    let metal = content.items.get(tool).material?;
+    let metal = &content.materials.get(metal).id;
+    let metal = text.get(&format!("material.{metal}"));
+    let words = [("metal", &metal as _), ("line", &line as _)];
+    Some(text.ctx().text_with("gear.metal.named", &words))
+}
+
+/// The tool of the same material that `part`, a single thing, goes into.
+pub fn tool_of(content: &Content, part: ItemId) -> Option<ItemId> {
+    let def = content.items.get(part);
+    let of = content.materials.get(def.material?);
+    if of.tool.is_none() || def.stack {
+        return None;
+    }
+    let mut all = content.actions.iter().map(|(_, action)| action);
+    all.find_map(|action| {
+        let made = action.outputs.first()?.item;
+        let tool = content.items.get(made);
+        let own = tool.tool.is_some() && tool.material == def.material;
+        (own && action.uses_up(content, part)).then_some(made)
+    })
 }
 
 /// `mods` added up by what they change, in the order they first came.

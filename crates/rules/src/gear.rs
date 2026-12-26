@@ -39,8 +39,12 @@ use crate::wardrobe;
 pub mod metal;
 pub mod pick;
 
-pub use metal::{helps, metal, more_ql, tool_mods, tool_rank};
-pub use pick::{ToolPick, ToolPicks, best_tool};
+pub(crate) use metal::samples;
+pub use metal::{
+    Samples, Second, Work, helps, helps_at, metal, more_ql, sample_of, sampled, second, tool_mods,
+    tool_rank,
+};
+pub use pick::{ToolPick, ToolPicks, best_tool, tool_of};
 
 /// The slot a weapon is held in.
 pub const MAIN_HAND: &str = "main_hand";
