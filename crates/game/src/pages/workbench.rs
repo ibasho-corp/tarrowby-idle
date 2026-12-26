@@ -27,7 +27,7 @@ use rules::settings::SettingCmd;
 use rules::state::{Pick, Until};
 use rules::units::{Chance, Ql};
 use rules::work::plan::Plan;
-use rules::work::quality;
+use rules::work::{pay, quality};
 use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -419,7 +419,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
         detail,
         labels: PlanLabels::of(sim, picked, text),
         takes: text.get("bench.takes"),
-        bounds: text.get("bench.bounds"),
+        bounds: text.get(
+            if picked.is_some_and(|a| content.actions.get(a).pays.is_some()) {
+                "bench.bounds_pay"
+            } else {
+                "bench.bounds"
+            },
+        ),
         uses: text.get("bench.uses"),
         more: text.get("list.more"),
         to_find: None,
@@ -919,6 +925,17 @@ fn detail(
                 ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
             })
             .collect()
+    };
+    let makes = match pay::range(content, &sim.world, def, plan) {
+        Some((least, most)) => {
+            let coins = if least == most {
+                fmt.coins(least.0)
+            } else {
+                format!("{}-{}", fmt.coins(least.0), fmt.coins(most.0))
+            };
+            vec![ctx.text_with("bench.pays", &[("coins", &coins)])]
+        }
+        None => makes,
     };
     let active = run.is_some();
     let load = (def.kind == ActionKind::Burn).then(|| load_view(sim, id, text, fmt));

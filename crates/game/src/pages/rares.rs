@@ -6,7 +6,7 @@ use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::ids::ItemId;
 use rules::rarity::gives::{self, TierGives};
-use rules::rarity::{Picked, pass};
+use rules::rarity::{Picked, gives_rare, pass};
 use rules::refusal::Refusal;
 use rules::state::{Activity, Rarity};
 use rules::units::{Mult, Ql};
@@ -261,11 +261,12 @@ pub fn place_of(sim: &Sim, action: ActionId) -> Option<Place> {
     })
 }
 
-/// Whether some recipe takes `item` as a part of what it makes, or cuts it up.
+/// Whether some recipe that can give something rare takes `item`, or cuts it up.
 fn is_material(content: &Content, item: ItemId) -> bool {
     let mut all = content.actions.iter();
     all.any(|(_, def)| {
-        matches!(def.kind, ActionKind::Make | ActionKind::Butcher) && def.uses_up(content, item)
+        let takes = matches!(def.kind, ActionKind::Make | ActionKind::Butcher);
+        takes && gives_rare(def) && def.uses_up(content, item)
     })
 }
 

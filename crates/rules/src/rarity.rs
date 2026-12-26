@@ -151,7 +151,7 @@ pub(crate) const HOOKS: Hooks = Hooks {
 };
 
 /// Whether `def` can give something rare. A project's pieces are no things of
-/// their own, and a search or a round of the grove brings none by itself.
+/// their own, coins are none, and a search or a round of the grove brings none by itself.
 #[must_use]
 pub fn gives_rare(def: &ActionDef) -> bool {
     let brings = !def.outputs.is_empty() || def.extra.is_some();

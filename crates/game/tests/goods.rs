@@ -40,14 +40,6 @@ const FOUND: &[&str] = &[
     "venom",
 ];
 
-/// What the people a healer treats give.
-const THANKS: &[&str] = &[
-    "carved_button",
-    "pewter_mug",
-    "silver_thimble",
-    "wooden_comb",
-];
-
 /// What only goes into things that are only sold.
 const PARTS: &[&str] = &[
     "baluster",
@@ -177,8 +169,8 @@ fn work_takes(content: &Content, (action, def): (ActionId, &ActionDef), id: Item
 }
 
 /// Whether the use of `def` isn't in what it makes: it builds, betters, heals or finds.
-fn for_itself(content: &Content, def: &ActionDef) -> bool {
-    def.outputs.is_empty() || content.skills.get(def.skill).id == "healing"
+fn for_itself(def: &ActionDef) -> bool {
+    def.outputs.is_empty()
 }
 
 /// Everything with a use: by itself, or in work that is for itself or makes such a thing.
@@ -190,7 +182,7 @@ fn useful(content: &Content) -> BTreeSet<ItemId> {
             .actions
             .iter()
             .filter(|(_, def)| {
-                for_itself(content, def) || def.outputs.iter().any(|o| useful.contains(&o.item))
+                for_itself(def) || def.outputs.iter().any(|o| useful.contains(&o.item))
             })
             .collect();
         let more = ids().filter(|id| !useful.contains(id));
@@ -221,7 +213,7 @@ fn every_good_has_a_use() {
         .collect();
     let none = made.difference(&useful);
     let none: BTreeSet<&str> = none.map(|&id| content.items.get(id).id.as_str()).collect();
-    let lists = [FOUND, THANKS, PARTS, MADE].concat();
+    let lists = [FOUND, PARTS, MADE].concat();
     let listed: BTreeSet<&str> = lists.iter().copied().collect();
     assert_eq!(listed.len(), lists.len(), "one is listed twice");
     let new: Vec<_> = none.difference(&listed).collect();

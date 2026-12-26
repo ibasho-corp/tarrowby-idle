@@ -74,7 +74,7 @@ use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance, Pick};
 use rules::units::{Mult, Pts};
 use rules::work::plan::Plan;
-use rules::work::{self, familiarity, gain};
+use rules::work::{self, familiarity, gain, pay};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -186,7 +186,8 @@ pub struct PlanView {
     pub next_level: String,
     /// The same with two decimals and no unit (`+0.14`), beside a label.
     pub gain: String,
-    /// The outputs expected per hour (`611/h`), or nothing.
+    /// The outputs expected per hour (`611/h`), the coins of what is paid for, or
+    /// nothing.
     pub made_per_hour: String,
     /// The same with no unit (`611`), beside a label.
     pub made: String,
@@ -250,6 +251,12 @@ impl PlanLabels {
             text.ctx()
                 .text_with("pages.label_made_own", &[("made", &word)])
         });
+        let pays = action.is_some_and(|a| content.actions.get(a).pays.is_some());
+        let made = if pays {
+            Some(text.get("pages.label_paid"))
+        } else {
+            made
+        };
         PlanLabels {
             chance: text.get("pages.label_chance"),
             quality: text.get("pages.label_quality"),
@@ -857,7 +864,11 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
         format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
     });
-    let (made, made_per_hour) = if ql.is_none() && def.project.is_none() {
+    let (made, made_per_hour) = if let Some(coins) = pay::per_hour(content, &sim.world, def, plan) {
+        let n = fmt.coins(coins.0);
+        let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
+        (n, words)
+    } else if ql.is_none() && def.project.is_none() {
         (String::new(), String::new())
     } else {
         let n = if def.project.is_some() {

@@ -674,6 +674,7 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Sold { .. }
         | Event::Bought { .. }
         | Event::Coins { .. }
+        | Event::Paid { .. }
         | Event::Butchered { .. }
         | Event::Project(_)
         | Event::Farm(_)
@@ -718,7 +719,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             Rarity::Supreme => phrase::MASTERWORK,
             Rarity::Fantastic => phrase::FABLED,
         },
-        Event::Coins { .. } => phrase::COIN,
+        Event::Coins { .. } | Event::Paid { .. } => phrase::COIN,
         Event::Stopped { why } => match why {
             StopReason::UntilMet => phrase::STOP,
             // The fall is heard.

@@ -11,7 +11,7 @@ use crate::content::kinds::casket::{RawVein, VeinDef, resolve_vein};
 use crate::ids::{
     ActionId, ItemId, LootId, ProjectId, SkillId, SpeciesId, TagId, ToolKind, TrackId,
 };
-use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps};
+use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps};
 
 /// What an action does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -339,6 +339,10 @@ pub struct RawAction {
     /// What it makes.
     #[serde(default)]
     pub outputs: Vec<RawOutput>,
+    /// For a `Make` that is done for coins: the fewest and most a success pays
+    /// at quality 50 (`crate::work::pay`).
+    #[serde(default)]
+    pub pays: Option<(Dec<Coins>, Dec<Coins>)>,
     /// A loot table rolled on success.
     #[serde(default)]
     pub extra: Option<String>,
@@ -419,6 +423,8 @@ pub struct ActionDef {
     pub fail_consumes: Mult,
     /// What it makes.
     pub outputs: Vec<Output>,
+    /// The fewest and most coins a success pays at quality 50.
+    pub pays: Option<(Coins, Coins)>,
     /// A loot table rolled on success.
     pub extra: Option<LootId>,
     /// A gathering source's highest quality.
@@ -586,6 +592,23 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
     }
 }
 
+/// What a `Make` done for coins pays.
+fn pays(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(Coins, Coins)> {
+    let (least, most) = raw.pays?;
+    if raw.kind != ActionKind::Make || !raw.outputs.is_empty() || raw.extra.is_some() {
+        cx.error(
+            at,
+            Some("pays"),
+            format!(
+                "action `{}` pays coins: it must be a `Make` that gives nothing else",
+                raw.id
+            ),
+        );
+    }
+    let (least, most) = cx.range(at, "pays", (least.0.0, most.0.0));
+    Some((Coins(least), Coins(most)))
+}
+
 /// The tree of a `Grow` row, and an error for a row that is half of one.
 fn tree(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<TreeDef> {
     let grows = raw.kind == ActionKind::Grow;
@@ -690,6 +713,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         face: raw.face.as_ref().map(RawFace::built),
         vein: raw.vein.as_ref().map(|v| resolve_vein(v, at, cx)),
         seeks: cx.opt(at, raw.seeks.as_ref(), Cx::action),
+        pays: pays(raw, at, cx),
         tree: tree(raw, at, cx),
     }
 }
