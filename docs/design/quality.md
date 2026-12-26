@@ -244,7 +244,9 @@ work the owned one that helps it most is worn, as the best tool is used. They
 help by their quality: at 100, a body piece makes its work 4% faster, gloves 3%,
 shoes 2%, and the three packs give a 2, 4 or 8% chance to find double when
 gathering. They never change how much skill an hour teaches, are never worn in
-a fight, wear with the work they help and are kept up with the tool.
+a fight, wear with the work they help and are kept up with the tool. The best is
+the highest QL with its rarity's help; what is in use is marked everywhere
+(`ui.md`, *What is in use is told of*).
 
 ## 7. Rarity: rare, supreme, fantastic
 

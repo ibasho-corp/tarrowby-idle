@@ -13,19 +13,22 @@ use rules::content::kinds::action::{Input, Req};
 use rules::content::kinds::item::{CureKind, ItemDef};
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
-use rules::ids::{ItemId, ProjectId, SkillId, TagId, ToolKind};
+use rules::ids::{InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
+use rules::in_use::Thing;
 use rules::medicine::MedicineEvent;
 use rules::projects::{self, ProjectEvent};
 use rules::refusal::Refusal;
-use rules::state::Pick;
-use rules::{Sim, body};
+use rules::state::{Pick, Rarity, StackKey};
+use rules::{Holding, Sim, body};
 use serde::Serialize;
 
 use super::{
-    Place, collection, homestead, item_name, locked_away, picks, plainest, source, tool_name,
+    Place, collection, homestead, in_use, item_name, locked_away, picks, plainest, source,
+    tool_name,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
+use crate::shell::toasts::tier_of;
 use crate::text::Text;
 use crate::view::IconRef;
 
@@ -50,7 +53,13 @@ pub enum Want {
     Weapon,
     /// The best gear of a kind that can be made now.
     Better(Gear),
+    /// Something held, to look at: what is in use.
+    Thing(Holding),
 }
+
+/// The `NEED` items of single things begin here, those of stacks at half of it.
+const SINGLE: u32 = 1 << 30;
+const STACK: u32 = 1 << 29;
 
 /// Gear there is better of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -88,6 +97,11 @@ impl Want {
     /// The item of its `NEED` hit.
     pub fn hit(self) -> u32 {
         let (kind, id) = match self {
+            Want::Thing(Holding::Instance(id)) => return SINGLE | id.0,
+            Want::Thing(Holding::Stack(key)) => {
+                let rarity = u32::from(tier_of(key.rarity));
+                return STACK | u32::from(key.tier) << 18 | rarity << 16 | u32::from(key.item.0);
+            }
             Want::Item(id) => (0, id.0),
             Want::Tag(id) => (1, id.0),
             Want::Tool(id) => (2, id.0),
@@ -110,6 +124,22 @@ impl Want {
     /// What the `NEED` item `hit` wants.
     pub fn from_hit(hit: u32) -> Option<Want> {
         let id = u16::try_from(hit % Self::EACH).ok()?;
+        if hit >= SINGLE {
+            let id = InstanceId(hit - SINGLE);
+            return (hit < SINGLE * 2).then_some(Want::Thing(Holding::Instance(id)));
+        }
+        if hit >= STACK {
+            return Some(Want::Thing(Holding::Stack(StackKey {
+                item: ItemId(id),
+                rarity: match hit >> 16 & 3 {
+                    0 => Rarity::Common,
+                    1 => Rarity::Rare,
+                    2 => Rarity::Supreme,
+                    _ => Rarity::Fantastic,
+                },
+                tier: u8::try_from((hit - STACK) >> 18).ok()?,
+            })));
+        }
         Some(match hit / Self::EACH {
             0 => Want::Item(ItemId(id)),
             1 => Want::Tag(TagId(id)),
@@ -219,7 +249,7 @@ impl Want {
                 let own = content.items.iter().filter(|(_, d)| gear.is(d));
                 own.map(|(id, _)| id).collect()
             }
-            Want::Station(_) | Want::Skill(_) => Vec::new(),
+            Want::Station(_) | Want::Skill(_) | Want::Thing(_) => Vec::new(),
         }
     }
 
@@ -227,6 +257,10 @@ impl Want {
     // check-text: not a data name, ids
     pub fn id(self, content: &Content) -> String {
         match self {
+            Want::Thing(Holding::Stack(key)) => {
+                format!("used.{}", content.items.get(key.item).id)
+            }
+            Want::Thing(Holding::Instance(id)) => format!("used.{}", id.0),
             Want::Item(id) => format!("item.{}", content.items.get(id).id),
             Want::Tag(id) => format!("tag.{}", content.tags.name(id)),
             Want::Tool(id) => format!("tool.{}", content.tool_kinds.name(id)),
@@ -308,6 +342,13 @@ impl Want {
             }
             Want::Station(p) => homestead::place_of(&sim.content, p),
             Want::Skill(skill) => collection::work_of(sim, skill),
+            Want::Thing(what) => {
+                Thing::of(&sim.world, what)?;
+                Some(Place {
+                    page: in_use::way(sim, what).0.id().to_owned(),
+                    ..Place::default()
+                })
+            }
         }
     }
 }
@@ -425,13 +466,20 @@ pub fn place_name(place: &Place, text: &Text<'_>) -> String {
 
 /// What a click on the `NEED` item `hit` asks for: where that is had.
 pub fn go(sim: &Sim, hit: u32) -> Option<Intent> {
-    let place = Want::from_hit(hit)?.source(sim)?;
+    let want = Want::from_hit(hit)?;
+    if let Want::Thing(what) = want {
+        return Some(Intent::Thing(what));
+    }
+    let place = want.source(sim)?;
     Some(super::workbench::visit(&place))
 }
 
 /// The hint of the `NEED` item `hit` (`Nails: click to go to Smithing`).
 pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     let want = Want::from_hit(hit)?;
+    if let Want::Thing(what) = want {
+        return in_use::hint(sim, what, text);
+    }
     let page = place_name(&want.source(sim)?, text);
     let name = want.name(&sim.content, text);
     let words = [("what", &name as _), ("page", &page as _)];
@@ -454,6 +502,12 @@ mod tests {
             Want::Food,
             Want::Weapon,
             Want::Better(Gear::Shield),
+            Want::Thing(Holding::Instance(InstanceId(70_000))),
+            Want::Thing(Holding::Stack(StackKey {
+                item: ItemId(900),
+                rarity: Rarity::Supreme,
+                tier: 1,
+            })),
         ] {
             assert_eq!(Want::from_hit(want.hit()), Some(want));
         }

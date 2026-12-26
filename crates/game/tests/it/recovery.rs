@@ -3,10 +3,11 @@
 //! a hammer and a saw made from ore and logs.
 
 use rules::bank_cmd::BankCmd;
+use rules::command::Holding;
 use rules::event::Discard;
 use rules::shop::ShopCmd;
 use rules::state::{Activity, Until};
-use rules::{Coins, Command, ItemId, Ql, Sim};
+use rules::{Coins, Command, ItemId, Sim};
 
 /// The trader's free tools.
 const CRUDE: [&str; 5] = [
@@ -67,15 +68,19 @@ fn work(sim: &mut Sim, name: &str, count: u32) {
     }
 }
 
-/// Sells everything of `name`.
+/// Sells every single thing of `name`, one by one: the one in use too.
 fn sell(sim: &mut Sim, name: &str) {
-    let what = Some(item(sim, name));
-    let below = Ql::MAX;
-    // Nothing to sell is refused: the round made none.
-    let _ = sim.apply_to(
-        &Command::Bank(BankCmd::SellBelow { item: what, below }),
-        &mut Discard,
-    );
+    let what = item(sim, name);
+    let held = sim.world.bank.instances.iter();
+    let held: Vec<_> = held
+        .filter(|(_, i)| i.item == what)
+        .map(|(id, _)| Holding::Instance(*id))
+        .collect();
+    for what in held {
+        let sale = Command::Bank(BankCmd::Sell { what, count: 1 });
+        sim.apply_to(&sale, &mut Discard)
+            .unwrap_or_else(|why| panic!("{name}: {why:?}"));
+    }
 }
 
 #[test]

@@ -24,6 +24,7 @@ use crate::ids::{
     ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
     SkillId, SpeciesId, TagId,
 };
+use crate::in_use::{Role, Thing};
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
 use crate::pets::PetEvent;
@@ -142,6 +143,10 @@ pub struct AwayReport {
     /// What they were, the best [`AwayReport::FINDS`] of them, as they came.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finds: Vec<Find>,
+    /// What was used in the place of something else, by what for: what was used
+    /// when the run opened, and what is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub took_over: BTreeMap<Role, (Thing, Thing)>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
     /// The veins found and the ore taken, by the action that mines it.
@@ -269,6 +274,7 @@ impl Sink for AwayReport {
                     at: self.since(),
                 });
             }
+            Event::TookOver { role, from, to } => self.took_over(&role, from, to),
             Event::Pet(PetEvent::Joined { skill, after }) => self.pets.push((skill, after)),
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
@@ -427,6 +433,16 @@ impl AwayReport {
         }
     }
 
+    /// Notes that `to` is used in the place of `from`: of several that came one
+    /// after the other, the first that was used and the last.
+    fn took_over(&mut self, role: &Role, from: Thing, to: Thing) {
+        let row = self.took_over.entry(role.clone()).or_insert((from, to));
+        row.1 = to;
+        if row.0.what == row.1.what {
+            self.took_over.remove(role);
+        }
+    }
+
     /// Notes `count` of `key` used up: of what ran out there was more (a jar
     /// was done).
     fn spent(&mut self, key: StackKey, count: u64) {
@@ -498,6 +514,7 @@ impl AwayReport {
             roads,
             hunt,
             season,
+            took_over,
         } = next;
         let first = self.credited.0.saturating_add(self.beyond_cap.0);
         let later = |at: Steps| Steps(first.saturating_add(at.0));
@@ -540,15 +557,21 @@ impl AwayReport {
         summed(&mut self.roads, roads);
         self.hunt.join(hunt);
         self.animals.extend(animals);
-        self.owned(coats);
+        self.owned(coats, took_over);
         self.pets.extend(pets);
         self.no_room.extend(no_room);
+        self.stations([built, went_out, waits, ran_dry]);
+        self.found_later(finds, first);
+        self.at = at;
+    }
+
+    /// Adds what came of building and of the stations in the run after this one:
+    /// built, out, waiting for room, and with nothing to load.
+    fn stations(&mut self, [built, went_out, waits, ran_dry]: [BTreeSet<ProjectId>; 4]) {
         self.built.extend(built);
         self.went_out.extend(went_out);
         self.waits.extend(waits);
         self.ran_dry.extend(ran_dry);
-        self.found_later(finds, first);
-        self.at = at;
     }
 
     /// Names the finds of the run after this one, which was `first` steps long.
@@ -559,8 +582,12 @@ impl AwayReport {
         }
     }
 
-    /// Adds the coats the run after this one owned first.
-    fn owned(&mut self, coats: BTreeMap<SpeciesId, u8>) {
+    /// Adds the coats the run after this one owned first, and what it used in the
+    /// place of something else.
+    fn owned(&mut self, coats: BTreeMap<SpeciesId, u8>, took_over: BTreeMap<Role, (Thing, Thing)>) {
+        for (role, (from, to)) in took_over {
+            self.took_over(&role, from, to);
+        }
         for (species, new) in coats {
             *self.coats.entry(species).or_default() |= new;
         }
@@ -830,6 +857,12 @@ mod tests {
     #[test]
     fn a_report_with_everything_in_it_joins_whole() {
         let key = StackKey::common(ItemId(1));
+        let thing = |id| Thing {
+            what: crate::command::Holding::Instance(InstanceId(id)),
+            item: ItemId(1),
+            rarity: Rarity::Common,
+            ql: Ql(id),
+        };
         // No field may be left out here either.
         let full = AwayReport {
             credited: Steps(600),
@@ -889,6 +922,7 @@ mod tests {
             from: Steps(0),
             at: Steps(600),
             roads: BTreeMap::from([(RoadId(0), 2)]),
+            took_over: BTreeMap::from([(Role::Weapon, (thing(1), thing(2)))]),
             hunt: hunt::Told {
                 camps: hunt::camps::Told {
                     found: 1,

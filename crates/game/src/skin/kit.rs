@@ -991,6 +991,13 @@ impl<'a> Kit<'a> {
         }
     }
 
+    /// The sign of what the game uses now, on every page: a check on a dark plate
+    /// over `r`.
+    pub fn in_use(&mut self, r: PxRect) {
+        const CHECK: [&str; 5] = ["....x", "...xx", "x.xx.", "xxx..", ".x..."];
+        self.sign(r, &CHECK, Ink::Moss);
+    }
+
     /// `count` on a dark plate that ends at `right`, from `y`.
     pub fn count(&mut self, count: &str, right: i32, y: i32) {
         let w = self.width(Face::Body, count) + S2;

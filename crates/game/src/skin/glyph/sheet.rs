@@ -269,8 +269,13 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
         let line = Rect::new(inside.x, y, inside.w, LINE);
         let at = kit.middle(Face::Body, line);
         let from = line.x + line.w - kit.width(Face::Body, &held.ql) - 22;
-        let name = kit.fitted(Face::Body, &held.name, from - S2 - line.x);
-        kit.text(Face::Body, &name, line.x, at, Ink::Script);
+        let mut x = line.x;
+        if held.used {
+            kit.in_use(Rect::new(x, line.y + (LINE - 16) / 2, 16, 16));
+            x += 16 + S1;
+        }
+        let name = kit.fitted(Face::Body, &held.name, from - S2 - x);
+        kit.text(Face::Body, &name, x, at, Ink::Script);
         kit.quality_in(Face::Body, held.band, &held.ql, (from, at), Ink::Script);
         y += LINE;
         if let Some(best) = &held.best {
@@ -507,6 +512,9 @@ fn tile(kit: &mut Kit<'_>, skill: &SkillRow, notes: Notes<'_>, r: PxRect) {
         let from = right - kit.width(Face::Body, &held.ql) - 22;
         if from > end + S2 {
             kit.quality(Face::Body, held.band, &held.ql, from, y + 13);
+            if held.used && from - 20 > end + S1 {
+                kit.in_use(Rect::new(from - 20, y + 15, 16, 16));
+            }
         }
     }
     let done = u64::from(skill.level.micro);

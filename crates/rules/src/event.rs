@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::in_use::{Role, Thing};
 use crate::rarity::How;
 use crate::state::{Rarity, StackKey};
 use crate::units::{Band, Pts, Ql, Steps};
@@ -148,6 +149,16 @@ pub enum Event {
     LuckLost {
         /// The work; `None` for a fight.
         action: Option<ActionId>,
+    },
+    /// Something that came in or got better is used from now on in the place of
+    /// something else.
+    TookOver {
+        /// For what.
+        role: Role,
+        /// What was used.
+        from: Thing,
+        /// What is.
+        to: Thing,
     },
     /// The character ate.
     Ate {

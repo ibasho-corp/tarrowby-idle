@@ -7,21 +7,25 @@
 //! (`GearCmd::Wear`), from there. The
 //! character page's skill tree has the same sheet.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rules::content::kinds::page::PageLayout;
-use rules::gear::{self, GearCmd};
+use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::gear::GearCmd;
 use rules::ids::{InstanceId, PageId, SkillId};
 use rules::improve;
+use rules::in_use::{InUse, Role};
+use rules::rarity::rank;
 use rules::settings::SettingCmd;
 use rules::units::Ql;
-use rules::{ActionId, Command, Sim};
+use rules::{ActionId, Command, Holding, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::{Place, SkillRow, begun, best, item_name, next, skill_row, tabs};
+use super::{Place, SkillRow, begun, best, next, skill_row, tabs};
 use crate::fmt::Fmt;
+use crate::shell::finds;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::shell::toasts::tier_of;
@@ -98,6 +102,8 @@ pub struct HeldView {
     pub upgrades: bool,
     /// It, for commands.
     pub instance: Option<InstanceId>,
+    /// Whether it is in use.
+    pub used: bool,
     /// For a weapon or a shield, whether it is the one in hand.
     pub in_hand: Option<bool>,
 }
@@ -143,6 +149,33 @@ impl SheetView {
     }
 }
 
+/// The skills of the sheet page `def`, in the order of its rows: each tab's, then
+/// the hosted ones no tab names.
+fn rows(sim: &Sim, def: &PageDef) -> Vec<SkillId> {
+    let begun = begun(sim);
+    let tabbed = def.tabs.iter().flat_map(|tab| tab.skills.iter());
+    let rest = def.hosts.iter();
+    let rest = rest.filter(|s| !def.tabs.iter().any(|t| t.skills.contains(s)));
+    let all = tabbed.chain(rest).copied();
+    all.filter(|skill| begun.contains(skill)).collect()
+}
+
+/// The page and the row that tell of `id` as what is used, if one does.
+pub fn row_of(sim: &Sim, id: InstanceId) -> Option<(PageRef, u16)> {
+    let held = held(sim);
+    let mut own = held.iter().filter(|(_, used)| **used == id);
+    let sheets = || {
+        let all = sim.content.pages.iter();
+        all.filter(|(_, p)| p.layout == PageLayout::Sheet)
+    };
+    own.find_map(|(skill, _)| {
+        sheets().find_map(|(_, page)| {
+            let row = rows(sim, page).iter().position(|s| s == skill)?;
+            Some((PageRef::Page(page.id.clone()), u16::try_from(row).ok()?))
+        })
+    })
+}
+
 /// The sheet of page `page` in `sim`'s world, looked at as `ui` says: each
 /// tab's skills, then the hosted skills no tab names.
 pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> SheetView {
@@ -157,16 +190,15 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
     let rest = def.hosts.iter().copied();
     let rest = rest.filter(|s| !def.tabs.iter().any(|t| t.skills.contains(s)));
     let rest = (String::new(), String::new(), rest.collect::<Vec<_>>());
-    let mut ids = Vec::new();
     let mut groups = Vec::new();
     for (id, name, skills) in tabbed.chain([rest]) {
         let shown: Vec<SkillId> = skills.iter().filter(open).copied().collect();
         if !shown.is_empty() {
             let skills = shown.iter().map(row).collect();
             groups.push(SheetGroup { id, name, skills });
-            ids.extend(shown);
         }
     }
+    let ids = rows(sim, def);
     // The weapon in hand's skill until another is picked.
     let swung = rules::combat::weapon(&sim.content, &sim.world).and_then(|(id, _)| {
         let item = sim.world.bank.instances.get(&id)?.item;
@@ -233,7 +265,10 @@ pub fn picked(
     let at = ui.selection.get(&ui.page).map_or(first, |&i| i.into());
     let &skill = ids.get(at).or(ids.first())?;
     let all = family(sim, skill);
-    let ql = |id: &InstanceId| sim.world.bank.instances.get(id).map(|i| i.ql);
+    let ql = |id: &InstanceId| {
+        let held = sim.world.bank.instances.get(id);
+        held.map(|i| rank(&sim.content, i))
+    };
     let of = |things: BTreeMap<SkillId, InstanceId>| {
         let ids = all.iter().filter_map(|s| things.get(s).copied());
         ids.max_by_key(|id| ql(id))
@@ -248,6 +283,7 @@ pub fn picked(
     });
     // check-text: not player text, text keys
     let title = match held {
+        Some(id) if !InUse::of(sim).uses(Holding::Instance(id)) => Some("sheet.held_spare"),
         Some(_) => Some("sheet.held"),
         None => has_things.then_some("sheet.held_none"),
     };
@@ -355,35 +391,45 @@ fn rises_names(sim: &Sim, skill: SkillId, text: &Text<'_>) -> (String, Vec<Strin
 }
 
 /// What `sim`'s character uses for each skill a thing raises: the weapon or
-/// shield in hand, else the best held.
+/// shield in hand, else the tool in use, else the best held.
 fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
     let mut used = best_held(sim);
-    for of in [gear::weapon, gear::shield] {
-        if let Some((id, _)) = of(&sim.content, &sim.world)
-            && let Some(inst) = sim.world.bank.instances.get(&id)
-            && let Some(skill) = sim.content.items.get(inst.item).fights_with()
-        {
-            used.insert(skill, id);
+    let in_use = InUse::of(sim);
+    let kinds = sim.content.tool_kinds.ids().map(Role::Tool);
+    // What fights comes last: it is told of before a tool of the same skill.
+    for role in kinds.chain([Role::Weapon, Role::Shield]) {
+        for &there in in_use.filling(&role).iter() {
+            if let Holding::Instance(id) = there
+                && let Some(inst) = sim.world.bank.instances.get(&id)
+            {
+                let def = sim.content.items.get(inst.item);
+                let skill = match role {
+                    Role::Tool(_) => def.tool.as_ref().and_then(|t| t.skill),
+                    _ => def.fights_with(),
+                };
+                used.extend(skill.map(|skill| (skill, id)));
+            }
         }
     }
     used
 }
 
 /// The best tool, weapon or shield `sim`'s character holds for each skill one
-/// raises.
+/// raises, in use or not.
 fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
-    let mut best: BTreeMap<SkillId, (Ql, InstanceId)> = BTreeMap::new();
+    let mut best: BTreeMap<SkillId, (Ql, Reverse<InstanceId>)> = BTreeMap::new();
     for (&id, inst) in &sim.world.bank.instances {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
         let raises = tool.into_iter().chain(def.fights_with());
+        let own = (rank(&sim.content, inst), Reverse(id));
         for skill in raises.collect::<BTreeSet<_>>() {
-            let had = best.entry(skill).or_insert((inst.ql, id));
-            *had = (*had).max((inst.ql, id));
+            let had = best.entry(skill).or_insert(own);
+            *had = (*had).max(own);
         }
     }
     best.into_iter()
-        .map(|(skill, (_, id))| (skill, id))
+        .map(|(skill, (_, id))| (skill, id.0))
         .collect()
 }
 
@@ -392,12 +438,15 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
     let Some(inst) = sim.world.bank.instances.get(&id) else {
         return HeldView::default();
     };
-    let hands = [gear::weapon, gear::shield].map(|of| of(&sim.content, &sim.world));
+    let in_use = InUse::of(sim);
+    let what = Holding::Instance(id);
+    let hands = [Role::Weapon, Role::Shield].map(|role| in_use.filling(&role));
     let fights = sim.content.items.get(inst.item).fights_with();
     HeldView {
         instance: Some(id),
-        in_hand: fights.map(|_| hands.iter().flatten().any(|&(held, _)| held == id)),
-        name: item_name(&sim.content, inst.item, text),
+        in_hand: fights.map(|_| hands.iter().any(|there| there.contains(&what))),
+        used: in_use.uses(what),
+        name: finds::name(sim, inst.item, inst.rarity, text),
         icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
         ql: fmt.ql(inst.ql.0),
         band: ql_band(inst.ql.0),

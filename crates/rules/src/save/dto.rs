@@ -36,10 +36,12 @@ use crate::command::Holding;
 use crate::content::{Content, RenameKind, Renames};
 use crate::draughts::DraughtDto;
 use crate::event::StopReason;
+use crate::farm::Season;
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
     RoadId, SkillId, SlotId, TagId,
 };
+use crate::in_use::{Role, Thing};
 use crate::luck::Rngs;
 use crate::projects::{self, Projects, ProjectsDto};
 use crate::ranch::{self, Ranch, RanchDto};
@@ -550,6 +552,9 @@ pub struct ReportDto {
     /// The animals that came, by their numbers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animals: Vec<u32>,
+    /// The coats owned for the first time, by species id, a bit each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub coats: BTreeMap<String, u8>,
     /// Deaths.
     pub deaths: u32,
     /// How often the character stepped back.
@@ -566,6 +571,10 @@ pub struct ReportDto {
     /// What they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finds: Vec<FindDto>,
+    /// What was used in the place of something else: for what, by its id, what
+    /// was used and what is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub took_over: Vec<(String, ThingDto, ThingDto)>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
     /// The veins found and the ore taken, by the id of the action that mines it.
@@ -608,6 +617,9 @@ pub struct ReportDto {
     /// What became of camps, and the great beasts that turned up.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hunt: hunt::ToldDto,
+    /// The season that began, by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<String>,
 }
 
 /// What was cut of one kind of corpse while away, saved.
@@ -634,6 +646,21 @@ pub struct FindDto {
     pub passed: bool,
     /// Steps from the run's start.
     pub at: u64,
+}
+
+/// A thing as a notice names it, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThingDto {
+    /// The item id.
+    pub item: String,
+    /// Its rarity.
+    pub rarity: String,
+    /// Its tier, of a stack.
+    pub tier: u8,
+    /// Its number, of a thing that doesn't stack.
+    pub instance: Option<u32>,
+    /// Its quality then, raw.
+    pub ql: u32,
 }
 
 /// Why an activity stopped, and when, saved.
@@ -1845,6 +1872,58 @@ fn cuts_from(
     all.into_iter().filter_map(one).collect()
 }
 
+/// A thing a notice named, saved.
+fn thing_dto(t: &Thing, content: &Content) -> ThingDto {
+    let (tier, instance) = match t.what {
+        Holding::Stack(key) => (key.tier, None),
+        Holding::Instance(id) => (0, Some(id.0)),
+    };
+    ThingDto {
+        item: content.items.names.name(t.item).to_owned(),
+        rarity: rarity_name(t.rarity).to_owned(),
+        tier,
+        instance,
+        ql: t.ql.0,
+    }
+}
+
+/// `t`, loaded, if its item is still known.
+fn thing_from(t: &ThingDto, load: &mut Loader<'_>) -> Option<Thing> {
+    let (item, rarity) = (load.item(&t.item)?, rarity_of(&t.rarity)?);
+    let tier = t.tier;
+    let stack = StackKey { item, rarity, tier };
+    let instance = t.instance.map(|id| Holding::Instance(InstanceId(id)));
+    Some(Thing {
+        what: instance.unwrap_or(Holding::Stack(stack)),
+        item,
+        rarity,
+        ql: Ql(t.ql),
+    })
+}
+
+/// What took the place of what, saved.
+fn took_over_dto(
+    all: &BTreeMap<Role, (Thing, Thing)>,
+    content: &Content,
+) -> Vec<(String, ThingDto, ThingDto)> {
+    let of = |t| thing_dto(t, content);
+    let rows = all.iter();
+    rows.map(|(role, (from, to))| (role.id(content), of(from), of(to)))
+        .collect()
+}
+
+/// `all`, loaded: the rows whose role and things are still known.
+fn took_over_from(
+    all: &[(String, ThingDto, ThingDto)],
+    load: &mut Loader<'_>,
+) -> BTreeMap<Role, (Thing, Thing)> {
+    let one = |(role, from, to): &(String, ThingDto, ThingDto)| {
+        let role = Role::from_id(load.content, role)?;
+        Some((role, (thing_from(from, load)?, thing_from(to, load)?)))
+    };
+    all.iter().filter_map(one).collect()
+}
+
 impl SavePart for AwayReport {
     type Dto = ReportDto;
 
@@ -1919,6 +1998,7 @@ impl SavePart for AwayReport {
                 .collect(),
             eaten: self.eaten.iter().map(|(i, n)| (item(*i), *n)).collect(),
             animals: self.animals.iter().map(|id| id.0).collect(),
+            coats: named(&self.coats, |s| content.species.names.name(s).to_owned()),
             meal_over: self.meal_over.map(|at| at.0),
             kills: self.kills.iter().map(|(&c, n)| (foe(c), *n)).collect(),
             butchered: cuts_dto(&self.butchered, content),
@@ -1928,6 +2008,7 @@ impl SavePart for AwayReport {
             rarities: self.rarities.to_vec(),
             pets: pets::came_dto(&self.pets, content),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
+            took_over: took_over_dto(&self.took_over, content),
             coins: self.coins,
             veins: self.veins.iter().map(|(a, v)| (action(*a), *v)).collect(),
             no_room: self.no_room.iter().map(|a| action(*a)).collect(),
@@ -1943,6 +2024,7 @@ impl SavePart for AwayReport {
             at: self.at.0,
             roads: named(&self.roads, |r| content.roads.names.name(r).to_owned()),
             hunt: self.hunt.to_dto(content),
+            season: self.season.map(|season| season.id().to_owned()),
         }
     }
 
@@ -2011,6 +2093,9 @@ impl SavePart for AwayReport {
             }
         }
         report.animals = dto.animals.into_iter().map(AnimalId).collect();
+        report.coats = known(dto.coats, |name| load.content.species.names.get(name));
+        let season = dto.season;
+        report.season = season.and_then(|name| Season::ALL.into_iter().find(|s| s.id() == name));
         report.veins = known(dto.veins, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
@@ -2037,6 +2122,7 @@ impl SavePart for AwayReport {
         report.settled = settled.and_then(|(a, b)| Some((load.creature(&a)?, load.creature(&b)?)));
         let finds = dto.finds.iter();
         report.finds = finds.filter_map(|f| find_from(f, load)).collect();
+        report.took_over = took_over_from(&dto.took_over, load);
         for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
             *have = n;
         }

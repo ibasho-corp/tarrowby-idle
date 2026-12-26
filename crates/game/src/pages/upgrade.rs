@@ -12,19 +12,19 @@
 
 use std::ops::Range;
 
-use rules::combat::volley;
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::improve::ImproveDef;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{InstanceId, ItemId, TagId};
 use rules::improve::{self, Forecast};
+use rules::in_use::InUse;
 use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance, Pick, Until, Work};
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
-use rules::{ActionId, Command, Sim, gear, home};
+use rules::{ActionId, Command, Holding, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -151,6 +151,8 @@ pub struct ThingRow {
     /// Its best if it is worn, else whether it is in use or at the limit, in
     /// words.
     pub note: String,
+    /// Whether it is in use.
+    pub used: bool,
     /// Whether it is the one picked.
     pub selected: bool,
     /// The running attempt on it: steps done of its length.
@@ -307,6 +309,13 @@ pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
     own.or_else(|| trades.first().copied())
 }
 
+/// The thing the Upgrade tab `ui` shows tells of, and the action that works on it.
+pub fn told(sim: &Sim, ui: &UiState) -> Option<(ActionId, InstanceId)> {
+    let trades = trades(sim, ui);
+    let thing = subject(sim, &ui.upgrade, &things(sim, &trades))?;
+    Some((shown(sim, ui)?, thing))
+}
+
 /// The one of `trades` that works on `item`.
 fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
     let content = &sim.content;
@@ -314,38 +323,13 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
     trades.find(|&a| improve::profile(content, content.actions.get(a), item).is_some())
 }
 
-/// Whether the character uses `id`: the best tool of its kind, what is in its
-/// hands, the bow its fights open with, or a thing that counts at home.
-fn in_use(sim: &Sim, id: InstanceId, item: ItemId) -> bool {
-    let (content, world) = (&sim.content, &sim.world);
-    let def = content.items.get(item);
-    let at_home = |held: (InstanceId, _, _)| held.0 == id;
-    if let Some(home) = &def.home
-        && (home.holds > 0 || home::best(content, &world.bank).into_values().any(at_home))
-    {
-        return true;
-    }
-    // Not always the best one to hunt with: a fight's does the most damage.
-    let bow = volley::bow(content, world).filter(|_| !world.settings.no_bow);
-    if bow.is_some_and(|b| b.id == id) {
-        return true;
-    }
-    let tool = def.tool.as_ref();
-    let best = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
-    let hands = [gear::weapon, gear::shield].map(|of| of(content, world));
-    let mut used = hands.into_iter().chain([best]).flatten();
-    used.any(|(held, _)| held == id)
-        || world.equipped.values().any(|&worn| worn == id)
-        // Or the work clothes some work is done in.
-        || rules::wardrobe::in_use(content, world, id)
-}
-
 /// What `trades` work on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
 fn things(sim: &Sim, trades: &[ActionId]) -> Vec<InstanceId> {
     let held = sim.world.bank.instances.iter();
+    let in_use = InUse::of(sim);
     let mut all: Vec<_> = held
         .filter(|(_, i)| trade(sim, trades, i.item).is_some())
-        .map(|(&id, i)| (!in_use(sim, id, i.item), i.item, id))
+        .map(|(&id, i)| (!in_use.uses(Holding::Instance(id)), i.item, id))
         .collect();
     all.sort_unstable();
     all.into_iter().map(|(.., id)| id).collect()
@@ -499,6 +483,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     let things = things(sim, &trades);
     let picked = subject(sim, &ui.upgrade, &things);
     let limit = improve::limit(&sim.content, &sim.world, action);
+    let in_use = InUse::of(sim);
     let row = |&id: &InstanceId| {
         let held = sim.world.bank.instances.get(&id)?;
         let own = trade(sim, &trades, held.item)?;
@@ -509,7 +494,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
         // check-text: not player text, text keys
         let note = match () {
             () if raised && held.ql >= limit => "upgrade.row_limit",
-            () if in_use(sim, id, held.item) => "upgrade.in_use",
+            () if in_use.uses(Holding::Instance(id)) => "use.mark",
             () => "upgrade.spare",
         };
         let work = work_on(sim).filter(|(_, on)| *on == id);
@@ -524,6 +509,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
                 Some(best) => text.ctx().text_with("upgrade.worn", &[("best", &best)]),
                 None => text.get(note),
             },
+            used: in_use.uses(Holding::Instance(id)),
             selected: Some(id) == picked,
             progress: work.map(|(w, _)| (w.timer.elapsed(), w.timer.length())),
         })

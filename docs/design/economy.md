@@ -104,7 +104,8 @@ The whole list of bank tools (meeting what Melvor Idle 2 added):
 - **Lock** an item so it can't be sold or used up: no work, upgrade or meal by
   itself takes from it, and what lacks it says that it is locked.
 - **Sell below QL...**: sell every unit of an item under a QL line in one go
-  (respecting locks).
+  (respecting locks). It never takes a single thing that is in use, nor a rare thing. Of a
+  stack that is used up, arrows and cures, it sells the units under the line, in use or not.
 - **Split stack** at a QL line (see `quality.md` §4).
 - An **item panel**: QL (and the best it was, while worn), rarity, enchants, maker, value, "where from"
   and "what uses it" links to the Almanac.

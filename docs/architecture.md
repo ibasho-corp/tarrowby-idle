@@ -143,6 +143,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
+| `in_use.rs` | `InUse`: whether a thing is in use, for what, and what is used in its place; `Event::TookOver` | 0651 |
 | `gear.rs` | `GearCmd` (`Wear`, `TakeOff`), slots, armour, sets, two hands | 0205 (tools), 0219 (hands), T24 (armour) |
 | `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
 | `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |

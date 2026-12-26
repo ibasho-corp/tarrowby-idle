@@ -322,7 +322,9 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             Want::Tool(kind) => Refusal::NoTool(kind),
             Want::Station(p) => Refusal::NoStation(p),
             Want::Weapon => Refusal::Rule(REFUSED_NO_WEAPON),
-            Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) => continue,
+            Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) | Want::Thing(_) => {
+                continue;
+            }
         };
         out.insert(pages::refusal_text(sim, &why, text), want);
     }
@@ -991,9 +993,12 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             Want::Tool(kind) => stopped(StopReason::NoTool(kind)),
             Want::Weapon => stopped(StopReason::Rule(STOPPED_NO_WEAPON.into())),
             // Nothing stops for want of these.
-            Want::Station(_) | Want::Skill(_) | Want::Cure(_) | Want::Food | Want::Better(_) => {
-                continue;
-            }
+            Want::Station(_)
+            | Want::Skill(_)
+            | Want::Cure(_)
+            | Want::Food
+            | Want::Better(_)
+            | Want::Thing(_) => continue,
         };
         all.push((want, event));
     }

@@ -12,6 +12,7 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use crate::pages::in_use::ToolHead;
 use crate::pages::yard::YardView;
 use crate::shell::layout::{Head, Region};
 use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
@@ -296,14 +297,72 @@ pub fn head(
     let y = place.y + 12;
     kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
     let end = r.x + SKILL_END;
-    paint_skill(&mut kit, skill, &view.title, (x + 2, y + 58), end);
+    let under = (x + 2, place.y + place.h - TOOL_H - 2);
+    let after = view.tool.as_ref().map_or(x, |tool| {
+        paint_tool(&mut kit, tool, under, r.x + TOOL_END) + S3
+    });
+    paint_skill(&mut kit, skill, &view.title, (x + 2, y + 58), (end, after));
 }
+
+/// The line of the tool at a head's foot, and the farthest it goes, from the
+/// head's left: short of where a notice of two lines comes down.
+const TOOL_H: i32 = 22;
+const TOOL_END: i32 = 500;
+
+/// The tool of the work the page shows from `(x, y)`, no farther than `end`: its
+/// picture, its name and its quality, or that one is needed. All of it is a link.
+/// Says where it ends.
+// check-text: not a data name, the view's words in the player's language
+fn paint_tool(kit: &mut Kit<'_>, tool: &ToolHead, (x, y): (i32, i32), end: i32) -> i32 {
+    let lacks = tool.need.short;
+    let ql = if lacks {
+        0
+    } else {
+        S2 + 22 + kit.width(Face::Note, &tool.ql)
+    };
+    let arrow = if tool.need.source.is_some() {
+        kit.link_width(Face::Note, "")
+    } else {
+        0
+    };
+    let from = x + ICON + S2;
+    let words = kit.fitted(Face::Note, &tool.words, end - from - ql - arrow - S2);
+    let wide = kit.width(Face::Note, &words) + ql + arrow;
+    let plate = Rect::new(x - S1, y, (from - x + wide + 2 * S1 + 1) / 2 * 2, TOOL_H);
+    kit.plate(plate, if tool.stops { Ink::Danger } else { Ink::Edge });
+    let icon = Rect::new(x, y + (TOOL_H - ICON) / 2, ICON, ICON);
+    kit.icon(&tool.need.icon.id, lacks, icon);
+    let line = kit.middle(Face::Note, plate);
+    let ink = if tool.stops {
+        Ink::Danger
+    } else {
+        Ink::Parchment
+    };
+    let mut at = kit.text(Face::Note, &words, from, line, ink);
+    if !lacks {
+        at = kit.quality_in(Face::Note, tool.band, &tool.ql, (at + S2, line), Ink::Tan);
+    }
+    if arrow > 0 {
+        kit.link(Face::Note, "", (at, line), ink);
+    }
+    kit.need_hit(&tool.need, plate);
+    plate.x + plate.w
+}
+
+/// The tool's picture.
+const ICON: i32 = 16;
 
 /// A page's lead skill from `(x, y)`: its name when it isn't the page's,
 /// its whole points large, its decimals, and the way to the next point, to
-/// `end`.
+/// `end`; the draught that helps it stands under the bar, past `after`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, i32), end: i32) {
+fn paint_skill(
+    kit: &mut Kit<'_>,
+    skill: &SkillLine,
+    title: &str,
+    (x, y): (i32, i32),
+    (end, after): (i32, i32),
+) {
     let low = y + 13;
     let mut at = x;
     if skill.name != title {
@@ -322,7 +381,7 @@ fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, 
         kit.text_on_scene(
             Face::Note,
             draught,
-            bar.x + 2,
+            after.max(bar.x + 2),
             bar.y + BAR + 1,
             Ink::Parchment,
         );

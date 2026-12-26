@@ -4,6 +4,7 @@
 //! puts it on, and *Take off* leaves the slot empty.
 
 use rules::content::Content;
+use rules::content::kinds::page::PageLayout;
 use rules::gear::{self, GearCmd};
 use rules::ids::{InstanceId, SlotId};
 use rules::state::Instance;
@@ -15,7 +16,7 @@ use super::bank::Fact;
 use super::combat::{FactView, figure};
 use super::{gear_facts, item_name};
 use crate::fmt::Fmt;
-use crate::shell::intent::{Intent, SelectRef};
+use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
@@ -223,6 +224,19 @@ fn inside(sim: &Sim, slot: SlotId) -> Option<InstanceId> {
     world.equipped.get(&slot).copied().or_else(used)
 }
 
+/// The Gear page and the place among [`SLOTS`] of the slot `id` is in use in, if
+/// it is worn or held.
+pub fn slot_of(sim: &Sim, id: InstanceId) -> Option<(PageRef, u16)> {
+    let content = &sim.content;
+    let mut pages = content.pages.iter();
+    let (_, page) = pages.find(|(_, p)| p.layout == PageLayout::Gear)?;
+    let slot = |name: &&str| content.slots.get(name);
+    let at = SLOTS
+        .iter()
+        .position(|name| slot(name).and_then(|slot| inside(sim, slot)) == Some(id))?;
+    Some((PageRef::Page(page.id.clone()), u16::try_from(at).ok()?))
+}
+
 /// What is owned for `slot`, best first.
 fn options(sim: &Sim, slot: SlotId, text: &Text<'_>, fmt: &Fmt) -> Vec<OptionRow> {
     let (content, world) = (&sim.content, &sim.world);
@@ -243,7 +257,7 @@ fn options(sim: &Sim, slot: SlotId, text: &Text<'_>, fmt: &Fmt) -> Vec<OptionRow
     all.into_iter()
         .map(|(id, i)| {
             let worn = if here == Some(id) {
-                Some(text.get("gear.worn"))
+                Some(text.get("use.mark"))
             } else {
                 let elsewhere = world.equipped.values().any(|&held| held == id);
                 elsewhere.then(|| text.get("gear.worn_other"))

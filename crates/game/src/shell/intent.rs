@@ -138,6 +138,8 @@ pub enum Intent {
     Coats(SpeciesId),
     /// Show a thing in the bank or the pantry, picked.
     See(Holding),
+    /// Show where a thing in use is told of, else the thing in the bank.
+    Thing(Holding),
     /// Show an action's recipe with one of a rare thing chosen for it.
     UseIn(ActionId, Holding),
     /// Put the guide away for this world, by its close mark.

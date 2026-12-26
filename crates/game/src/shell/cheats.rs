@@ -7,21 +7,23 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rules::away::AwayReport;
 use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::draughts::DraughtCmd;
-use rules::event::Discard;
+use rules::event::{Discard, Sink};
 use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
 use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ItemId, Table};
+use rules::in_use::{InUse, Role, Thing};
 use rules::projects::ProjectCmd;
-use rules::state::{ImproveStep, Rarity, Until};
+use rules::state::{ImproveStep, Rarity, StackKey, Until};
 use rules::units::{Mult, Pts, Ql};
-use rules::{Command, Sim};
+use rules::{Command, Holding, InstanceId, Sim};
 
 use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
@@ -1224,16 +1226,14 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         }
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
-            let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
-            let owned = tools.filter(|(item, _)| sim.world.bank.owns(*item));
-            owned
-                .map(|(item, _)| {
-                    Command::Bank(BankCmd::SellBelow {
-                        item: Some(item),
-                        below: Ql::MAX,
-                    })
-                })
-                .collect()
+            // One by one: "Sell lower" leaves those in use.
+            let held = sim.world.bank.instances.iter();
+            let tools = held.filter(|(_, i)| content.items.get(i.item).tool.is_some());
+            let sell = |(id, _): (&InstanceId, _)| BankCmd::Sell {
+                what: Holding::Instance(*id),
+                count: 1,
+            };
+            tools.map(sell).map(Command::Bank).collect()
         }
         SKILL_50 => content
             .skills
@@ -1263,11 +1263,109 @@ fn show_out(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     }
 }
 
+/// A better hatchet than the one before it takes over, in `sim`'s world: what was
+/// used, and what is.
+// check-text: not player text, an item's id
+fn taken_over(sim: &Sim) -> Option<(Role, Thing, Thing)> {
+    let (hatchet, def) = sim.content.items.find("hatchet")?;
+    let role = Role::Tool(def.tool.as_ref()?.kind);
+    let best = *InUse::of(sim).filling(&role).first()?;
+    let held = sim.world.bank.instances.iter();
+    let other = held.map(|(id, i)| (Holding::Instance(*id), i.item));
+    let mut other = other.filter(|&(what, item)| item == hatchet && what != best);
+    let of = |what| Thing::of(&sim.world, what);
+    Some((role, of(other.next()?.0)?, of(best)?))
+}
+
+/// Its notice, or the report of an hour `away` in which it came.
+fn show_in_use(ui: &mut UiState, sim: &Sim, text: &Text<'_>, away: bool) {
+    let Some((role, from, to)) = taken_over(sim) else {
+        return;
+    };
+    let news = Event::TookOver { role, from, to };
+    if !away {
+        let fmt = crate::fmt::Fmt::of(text.ctx());
+        ui.toasts.events(&[news], false, sim, text, &fmt);
+        return;
+    }
+    let mut report = AwayReport {
+        credited: rules::Steps::secs(3_600),
+        ..AwayReport::default()
+    };
+    report.push(Event::Got {
+        key: StackKey::common(to.item),
+        count: 1,
+        ql: to.ql,
+    });
+    report.push(news);
+    ui.open(ModalOpen::Away(Box::new(report)));
+}
+
+/// The report of three days away in which about everything happened: what the
+/// character did by itself, a better hatchet, and more lines and rows than fit.
+// check-text: not player text, items' and creatures' ids
+fn show_away_full(ui: &mut UiState, sim: &Sim) {
+    let content = &sim.content;
+    let hour = rules::Steps::secs(3_600);
+    let mut report = AwayReport {
+        credited: rules::Steps(hour.0 * 14),
+        beyond_cap: rules::Steps(hour.0 * 58),
+        fighting_at_start: true,
+        completions: 1_934,
+        meal_over: Some(rules::Steps(hour.0 * 9)),
+        season: Some(rules::farm::Season::Winter),
+        deaths: 2,
+        rests: 66,
+        coins: 12_345,
+        ..AwayReport::default()
+    };
+    if let Some((role, from, to)) = taken_over(sim) {
+        report.push(Event::TookOver { role, from, to });
+    }
+    for (n, (creature, _)) in (1..=7u32).zip(content.creatures.iter()) {
+        report.kills.insert(creature, n * 23);
+    }
+    let cuts = content.actions.iter();
+    let cuts = cuts.filter(|(_, def)| def.kind == ActionKind::Butcher);
+    for (n, (action, def)) in (1..=6u32).zip(cuts) {
+        let got = def.outputs.iter().map(|o| (o.item, u64::from(n) * 40));
+        let cut = rules::away::Butchered {
+            cut: n * 31,
+            missed: n,
+            got: got.collect(),
+        };
+        report.butchered.insert(action, cut);
+    }
+    for (n, (item, def)) in (1u64..).zip(content.items.iter()) {
+        if def.stack && report.got.len() < 14 {
+            let sum = n * 7 * 312_000;
+            report.got.insert(StackKey::common(item), (n * 7, sum));
+        } else if def.improve.is_some() {
+            // Four things want one kind, and others one each.
+            let kinds = [
+                "lump", "lump", "lump", "lump", "plank", "log", "shaft", "cloth",
+            ];
+            let tag = kinds.get(report.cant_restore.len());
+            let tag = tag.and_then(|tag| content.tags.get(tag));
+            report.cant_restore.extend(tag.map(|tag| (item, tag)));
+        }
+    }
+    for (species, _) in content.species.iter().take(2) {
+        report.coats.insert(species, 0b10);
+    }
+    for (skill, _) in content.skills.iter().take(9) {
+        let points = (Pts::points(20), Pts::points(23));
+        report.skills.insert(skill, points);
+    }
+    ui.open(ModalOpen::Away(Box::new(report)));
+}
+
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
 /// notice), `show_toasts` (one toast of each kind that fits), `show_out` (what
 /// is out, and the page it is had on), `show_won` (the great beast that leaves
-/// the most, beaten) or `show_log` (a visit's worth of log).
+/// the most, beaten), `show_in_use` (a better hatchet that takes over; with
+/// `_away` the report of it), `show_away_full` (a report with more than fits) or `show_log` (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
@@ -1311,6 +1409,9 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
             }
         }
         Some("out") => show_out(ui, sim, text),
+        Some("in_use") => show_in_use(ui, sim, text, false),
+        Some("in_use_away") => show_in_use(ui, sim, text, true),
+        Some("away_full") => show_away_full(ui, sim),
         Some("log") => {
             let content = &sim.content;
             let got = |id: &str, count: u64, ql: u64| {

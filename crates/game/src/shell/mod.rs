@@ -54,6 +54,7 @@ use shuyi::ui::storage::StorageError;
 
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
+use crate::pages::in_use;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
@@ -471,6 +472,7 @@ impl Shell {
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
         }
+        view.header.tool = in_use::tool(sim, ui, &view.page, &text, &fmt);
         news::settle(ui, sim, view, &text);
         if let Some(pet) = &mut view.header.pet {
             pet.cheer = ui.toasts.cheer();
@@ -607,6 +609,7 @@ impl Shell {
                 | Intent::Go(_)
                 | Intent::Upgrade(_)
                 | Intent::See(_)
+                | Intent::Thing(_)
                 | Intent::Road(_)
                 | Intent::Pet(_)
                 | Intent::Coats(_)
@@ -633,11 +636,7 @@ impl Shell {
                 Intent::Modal(modal) => self.ui.open(modal),
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
-                Intent::Fold(group) => {
-                    let ui = &mut self.ui;
-                    let shut = sidebar::shut(&self.session.sim, &ui.folded, &ui.unfolded);
-                    ui.fold(&group, shut.contains(&group));
-                }
+                Intent::Fold(group) => self.fold(&group),
                 Intent::Export => {
                     self.keep();
                     saves::offer(ctx, &self.session, clock::now_ms());
@@ -688,6 +687,13 @@ impl Shell {
         Transition::None
     }
 
+    /// Folds the sidebar's `group`, or unfolds it.
+    fn fold(&mut self, group: &str) {
+        let ui = &mut self.ui;
+        let shut = sidebar::shut(&self.session.sim, &ui.folded, &ui.unfolded);
+        ui.fold(group, shut.contains(group));
+    }
+
     /// Shows the place `intent` leads to.
     fn travel(&mut self, ctx: &Ctx<Data>, intent: Intent) {
         self.ui.farm.choosing = false;
@@ -729,6 +735,15 @@ impl Shell {
                 self.ui.bench.leave();
                 self.ui.shop.pick = None;
                 pets::go_to_coats(&mut self.ui, &self.session.sim, species);
+            }
+            Intent::Thing(what) => {
+                let (page, Some(row)) = in_use::way(&self.session.sim, what) else {
+                    self.travel(ctx, Intent::See(what));
+                    return;
+                };
+                self.travel(ctx, Intent::Open(page.clone()));
+                self.ui.scrolls.remove(&page);
+                self.ui.selection.insert(page, row);
             }
             Intent::See(holding) => {
                 self.leave_bank();

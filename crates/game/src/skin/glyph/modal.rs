@@ -45,6 +45,10 @@ const HEADLINE: i32 = 32;
 const LAMP: (i32, i32) = (48 + S3, 88);
 /// What the columns' heads take.
 const HEADS: i32 = 28;
+/// The rows of its lists that show at least, however much there is to say over them.
+const LEAST: usize = 2;
+/// The lines of a long summary that take a row under the lists.
+const LINES: usize = 2;
 
 /// Paints `view` over `under`, in the box `modal` holds at most.
 pub fn paint(
@@ -108,9 +112,10 @@ pub fn paint(
             kit.bar(at, bar.done, bar.total, Tone::Work);
         }
         ModalBody::Away(away) => {
-            let list = away_summary(&mut kit, away, body, r);
+            let over = over_lists(away, modal);
+            let list = away_summary(&mut kit, away, over, body, r);
             let large = large(away, modal);
-            away_lists(skin, away, large, view.scroll, &list, look, buf);
+            away_lists(skin, away, (large, over), view.scroll, &list, look, buf);
         }
         ModalBody::Find(find) => {
             find_body(&mut kit, find, body, look);
@@ -397,29 +402,59 @@ fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], gone: bool, r: PxRect) {
     }
 }
 
-/// What the away report's summary takes: its headline and lines, beside
-/// the lamp.
-fn summary_height(view: &AwayView) -> i32 {
-    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+/// How many lines of the away report's summary stand over its lists in the box
+/// `modal` holds: all of them, or as many as leave [`LEAST`] rows. The others
+/// come after the lists.
+fn over_lists(view: &AwayView, modal: &Region) -> usize {
+    let room = modal.px().h - TITLE - HEADLINE - S3 - HEADS - FOOT;
+    let fits = |rows: usize| {
+        let rows = i32::try_from(rows).unwrap_or(0);
+        usize::try_from((room - rows * ROW) / LINE).unwrap_or(0)
+    };
+    let all = view.summary.len();
+    if all <= fits(view.lines().min(LEAST)) {
+        all
+    } else {
+        fits(LEAST)
+    }
+}
+
+/// What the away report's summary takes: its headline and its first `lines`,
+/// beside the lamp.
+fn summary_height(lines: usize) -> i32 {
+    let lines = i32::try_from(lines).unwrap_or(0);
     (HEADLINE + lines * LINE).max(LAMP.1)
 }
 
-/// What it takes but for its rows.
-fn around(view: &AwayView) -> i32 {
-    let heads = if view.lines() == 0 { 0 } else { HEADS };
-    TITLE + summary_height(view) + S3 + heads + FOOT
+/// What the report takes but for its rows.
+fn around(view: &AwayView, modal: &Region) -> i32 {
+    let heads = if away_total(view, modal) == 0 {
+        0
+    } else {
+        HEADS
+    };
+    TITLE + summary_height(over_lists(view, modal)) + S3 + heads + FOOT
 }
 
 /// The rows the away report's lists show in the box `modal` holds: what
 /// its summary leaves above the buttons.
 pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
-    usize::try_from(((modal.px().h - around(view)) / ROW).max(0)).unwrap_or(0)
+    usize::try_from(((modal.px().h - around(view, modal)) / ROW).max(0)).unwrap_or(0)
+}
+
+/// The rows there are: those of the lists, then what of a long summary found no
+/// room over them.
+pub fn away_total(view: &AwayView, modal: &Region) -> usize {
+    let after = view.summary.len() - over_lists(view, modal);
+    view.lines() + after.div_ceil(LINES)
 }
 
 /// Whether its things stand large: they are a haul, and the box has room for
 /// them all.
 fn large(view: &AwayView, modal: &Region) -> bool {
-    view.haul() && view.columns()[0].len().saturating_sub(1) * HAUL <= away_rows(view, modal)
+    let things = view.columns()[0].len().saturating_sub(1);
+    let whole = over_lists(view, modal) == view.summary.len();
+    whole && view.haul() && things * HAUL <= away_rows(view, modal)
 }
 
 /// The report's box: as tall as its rows need, `modal` at most.
@@ -428,24 +463,30 @@ fn away_box(view: &AwayView, modal: &Region) -> Region {
     let lines = if large(view, modal) {
         view.lines().max(things * HAUL)
     } else {
-        view.lines()
+        away_total(view, modal)
     };
     let rows = i32::try_from(lines).unwrap_or(i32::MAX / ROW).min(64);
     let ch = modal.cell.1.max(1);
-    let tall = around(view) + rows * ROW;
+    let tall = around(view, modal) + rows * ROW;
     modal.centered(modal.cells.w, (tall + ch - 1) / ch)
 }
 
 /// The away report's top in `body`: the lamp, lit if the work goes on, the
-/// headline and the lines under it, and a rule, its light kept on the
-/// `sheet`; says the cells left for its lists.
-fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect) -> Region {
+/// headline and the first `over` lines under it, and a rule, its light kept on
+/// the `sheet`; says the cells left for its lists.
+fn away_summary(
+    kit: &mut Kit<'_>,
+    view: &AwayView,
+    over: usize,
+    body: PxRect,
+    sheet: PxRect,
+) -> Region {
     let top = body.y - S2;
-    let tall = summary_height(view);
+    let tall = summary_height(over);
     kit.lamp(body.x, top + (tall - LAMP.1) / 2, view.going, sheet);
     let x = body.x + LAMP.0;
     let room = body.w - LAMP.0;
-    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+    let lines = i32::try_from(over).unwrap_or(0);
     let mut y = top + (tall - HEADLINE - lines * LINE) / 2;
     let time = kit.width(Face::Body, &view.time);
     let line = kit.fitted(Face::Name, &view.headline, room - time - S3);
@@ -453,7 +494,7 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
     let base = y + (kit.line_height(Face::Name) - kit.line_height(Face::Body)) / 2 + 2;
     kit.text(Face::Body, &view.time, end + GAP, base, Ink::ScriptCoin);
     y += HEADLINE;
-    for line in &view.summary {
+    for line in &view.summary[..over] {
         let line = kit.fitted(Face::Body, line, room);
         kit.text(Face::Body, &line, x, y, Ink::ScriptDim);
         y += LINE;
@@ -462,7 +503,7 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
     let left = body.x / cw;
     // On the nearest cell, and the rule over it, so its head never lies on it.
     let from = (top + tall + 2 * S2 + ch / 2) / ch * ch;
-    if view.lines() > 0 {
+    if view.lines() > 0 || over < view.summary.len() {
         kit.fill(Rect::new(body.x, from - S2, body.w, 2), Ink::ScriptRule);
     }
     let foot = body.y + body.h;
@@ -476,11 +517,12 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
 }
 
 /// The away report's two columns in `list`, from the row they are scrolled
-/// to: the things, and what was learned; one alone takes the whole width.
+/// to: the things, and what was learned; one alone takes the whole width. Under
+/// both come the summary's lines from `over` on, which found no room above.
 fn away_lists(
     skin: &dyn Skin,
     view: &AwayView,
-    large: bool,
+    (large, over): (bool, usize),
     scroll: ScrollView,
     list: &Region,
     look: &Look,
@@ -488,6 +530,21 @@ fn away_lists(
 ) {
     let at = super::scroll::paint(skin, Bar::Modal, scroll, list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    for (row, lines) in (view.lines()..).zip(view.summary[over..].chunks(LINES)) {
+        if row < first || row >= first + shown {
+            continue;
+        }
+        let mut y = at.y + HEADS + i32::try_from(row - first).unwrap_or(0) * ROW;
+        for line in lines {
+            let line = kit.fitted(Face::Body, line, at.w);
+            kit.text(Face::Body, &line, at.x, y, Ink::ScriptDim);
+            y += LINE;
+        }
+    }
+    if first >= view.lines() && first > 0 {
+        return;
+    }
     let columns = view.columns();
     let filled = columns.iter().filter(|rows| !rows.is_empty()).count();
     let w = if filled > 1 { (at.w - S4) / 2 } else { at.w };
@@ -629,6 +686,24 @@ mod tests {
         }
         assert!(large(&report(2, 8), &modal));
         assert!(!large(&report(4, 8), &modal));
+    }
+
+    #[test]
+    fn a_long_summary_leaves_room_for_the_lists() {
+        let modal = Region::new(Rect::new(0, 0, 84, 36), (8, 16));
+        for lines in 0..40 {
+            for things in 0..12 {
+                let mut view = report(things, 0);
+                view.summary = vec![String::new(); lines];
+                let rows = away_rows(&view, &modal);
+                assert!(rows >= view.lines().min(LEAST), "{lines} {things}");
+                let over = over_lists(&view, &modal);
+                assert_eq!(away_total(&view, &modal) == view.lines(), over == lines);
+                let tall = around(&view, &modal);
+                assert!(tall <= modal.px().h, "{lines} {things}: {tall}");
+            }
+        }
+        assert_eq!(over_lists(&report(0, 0), &modal), 3);
     }
 
     #[test]
