@@ -36,7 +36,7 @@ cones.
 
 ## 4. Furniture
 
-Carpentry and Joinery make things that help at home for as long as they are
+Carpentry makes things that help at home for as long as they are
 owned. Of each kind the best one counts, more with its quality; Upgrade raises it.
 
 | Kind | Things | At quality 100 |
@@ -49,6 +49,10 @@ owned. Of each kind the best one counts, more with its quality; Upgrade raises i
 | Cart | handcart, wagon | 3%, 6% chance of double when gathering |
 | Clock | longcase clock | 50 minutes more offline progress |
 | Chest | oak chest, cedar chest | 4, 8 bank slots each; the best eight count |
+
+The furniture has a tab of its own, Joinery, from Carpentry 8 on. It is the same
+skill (Nick, 2026-12-25, ticket 0673): the one ladder has something new in one tab
+or the other every few levels.
 
 Furniture sells for little: it is made to be kept, and upgrading it to sell must
 not beat a trade. Ladders, gates, trusses, barrels, casks and doors are made to be

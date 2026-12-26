@@ -57,16 +57,23 @@ it is, and one plain sentence. A skill that gets its first work needs a row,
 three texts and a drawing; a test names any skill without them. A pet is on the
 page once its skill has work, so rows can stand before their skill does.
 
-A skill that became part of another shares that one's pet: Firemaking has one
-for charcoal too, Smithing for alloys, Cloth tailoring for rope, Farming for the
-garden, Ranching for the herd, milking and taming, and Alchemy, Healing and
-Bowcraft one each. The hours of an old save's skill go to the one it joined.
+A skill that became part of another shares that one's pet: Firemaking has one for
+charcoal too, Smithing for alloys, Cloth tailoring for rope, Farming for the
+garden, Carpentry for joinery, Cooking for hot food, drinks, dairy and the mill,
+Ranching for the herd, milking and taming, and Alchemy, Healing and Bowcraft one
+each. The hours of an old save's skill go to the one it joined.
 
-The whole list, 47 pets, 37 of them for skills with work today, is in the
+A pet that already came by a skill that is no more **stays** (tickets 0673, 0675
+and 0676). Its tile is after the others, says which skill it came by, and it can
+be shown beside the work. It makes the work its skill joined 3% faster until that
+skill's own pet comes, never beside it (Hot food's own became Cooking's); two such
+pets of one skill count once. One whose skill was cut gives nothing now.
+
+The whole list, 42 pets, 32 of them for skills with work today, is in the
 private files; the public ones hold stand-ins for the skills with public work.
 
 No pet for the parents whose children do the work (Tailoring, Devotion,
-Cooking, Thievery), the tool skills or the arms.
+Thievery), the tool skills or the arms.
 
 ## 4. On screen
 

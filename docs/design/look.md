@@ -142,7 +142,7 @@ is painted with those and adds none of its own. `bash scripts/gallery.sh
   it stopped; then what is on the bench and what is in your hands, a tray to
   each.
 
-Painted places so far: woods, mine, joiner's bench, forge, wilds (combat),
+Painted places so far: woods, mine, carpenter's bench, forge, wilds (combat),
 the trader's cart; the storeroom (bank and pantry), the parlour (character), the tool
 wall, the rack of arms, the writing desk (log), the lamp bench (settings);
 and the homestead for every page still to come. The Homestead page has its yard instead.

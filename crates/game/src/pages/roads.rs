@@ -465,7 +465,11 @@ fn stretch(
         .inputs
         .iter()
         .zip(&says.needs)
-        .map(|(input, &(n, held))| need::counted(sim, Want::of_input(input), (held, n), text, fmt));
+        .map(|(input, &(n, held))| {
+            let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
+            let all = (held, n, u64::from(*count));
+            need::by_loads(sim, Want::of_input(input), all, text, fmt)
+        });
     let yards = [("done", &(part / 100) as _), ("of", &(length / 100) as _)];
     StretchView {
         label: text.get("roads.next"),

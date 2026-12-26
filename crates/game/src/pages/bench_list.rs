@@ -53,7 +53,8 @@ pub fn shown_at_once(count: usize, cells: i32) -> usize {
     let round = if count > LONG {
         FILTER_ROWS + COUNT_ROWS
     } else {
-        0
+        // Where some are still to find, a line says so.
+        COUNT_ROWS
     };
     usize::try_from((cells - round) / row_cells(count)).unwrap_or(0)
 }

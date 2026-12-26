@@ -343,7 +343,7 @@ twice, a Fabled one three times as long.
 | Blood of | Alchemy | Helps |
 |---|---|---|
 | Grey Matriarch | 30 | Woodcutting |
-| Cinder Whelp and Dragon | 36 | Hot food |
+| Cinder Whelp and Dragon | 36 | Cooking |
 | Saltmaw | 42 | Fishing |
 | Hollow Whelp and Dragon | 50 | Alchemy |
 | Mossback Chieftain | 55 | Digging |

@@ -384,7 +384,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
     if over.widget == widget::YARD.0 {
         return Some(match page.yard.at(over.item)?.2? {
             Go::Pick(_) => text.get("hint.station"),
-            Go::Pet(_) => text.get("hint.pet_tile"),
+            Go::Pet(_) | Go::OldPet(_) => text.get("hint.pet_tile"),
             Go::To(place) => {
                 let name = text.get(&format!("page.{}", place.page));
                 text.ctx().text_with("hint.page", &[("name", &name)])

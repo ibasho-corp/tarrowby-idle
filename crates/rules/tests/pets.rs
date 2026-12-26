@@ -337,6 +337,88 @@ fn a_save_keeps_them_and_those_of_a_skill_it_lost() {
     assert_eq!(pets::mods(&bare.content, &bare.world).count(), 0);
 }
 
+/// Two skills that are part of woodcutting now and one that is gone, each
+/// with the pet it had.
+const OLD: &str = r#"(
+    pets: [(id: "woodcutting"), (id: "fighting"), (id: "carving", old: true),
+        (id: "whittling", old: true), (id: "flying", old: true)],
+    renames: [(kind: Skill, from: "carving", to: "woodcutting"),
+        (kind: Skill, from: "whittling", to: "woodcutting")],
+    text: {
+        "pet.woodcutting": "Owl", "pet.woodcutting.kind": "Owl", "pet.woodcutting.about": "An owl.",
+        "pet.fighting": "Wolf", "pet.fighting.kind": "Wolf", "pet.fighting.about": "A wolf.",
+        "pet.carving": "Tit", "pet.carving.kind": "Tit", "pet.carving.about": "A tit.",
+        "pet.whittling": "Rat", "pet.whittling.kind": "Rat", "pet.whittling.about": "A rat.",
+        "pet.flying": "Jay", "pet.flying.kind": "Jay", "pet.flying.about": "A jay.",
+        "was.carving": "Carving", "was.whittling": "Whittling", "was.flying": "Flying",
+    },
+)"#;
+
+/// Pets of skills that became part of another, or are gone, stay with who has
+/// them: shown or not, saved, and never two at once for one skill.
+#[test]
+fn a_pet_of_a_skill_that_is_no_more_stays() {
+    let content = content(&[fixtures::TINY, OLD]);
+    let mut before = felling(content.clone(), 5);
+    nearly(&mut before, 1);
+    run(&mut before, &Command::Advance { steps: 90 });
+    // The save had felling's pet: here it is the old skills' instead.
+    let own = saved(&before, std::collections::BTreeMap::new());
+    let row = own.split_once("found:{").map(|(_, rest)| rest);
+    let row = row
+        .and_then(|rest| rest.split_once('}'))
+        .map(|(row, _)| row);
+    let row = row.unwrap_or_else(|| panic!("{own}")).to_owned();
+    let with = |ids: &[&str], shown: &str| {
+        let rows = ids.iter().map(|id| row.replace("woodcutting", id));
+        let rows = rows.collect::<Vec<_>>().join(",");
+        let text = own.replace(&row, &rows);
+        text.replace(
+            "shown:Some(\"woodcutting\")",
+            &format!("shown:Some(\"{shown}\")"),
+        )
+    };
+    let gives = |sim: &Sim| pets::mods(&sim.content, &sim.world).count();
+    for (ids, shown, old, helps) in [
+        (&["carving"][..], "carving", 1, 1),
+        (&["carving", "whittling"], "whittling", 2, 1),
+        (&["flying"], "flying", 1, 0),
+        (
+            &["woodcutting", "carving", "whittling", "flying"],
+            "carving",
+            3,
+            1,
+        ),
+    ] {
+        let (mut sim, meta) = loaded(content.clone(), &with(ids, shown));
+        assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+        assert_eq!(sim.world.pets.old.len(), old, "{ids:?}");
+        assert_eq!(gives(&sim), helps, "{ids:?}");
+        let id = sim
+            .world
+            .pets
+            .shown_old
+            .unwrap_or_else(|| panic!("{ids:?}"));
+        let of = pets::old(&content, id).unwrap_or_else(|| panic!("{id:?}"));
+        assert_eq!(of.def.id, shown);
+        let (back, _) = loaded(content.clone(), &saved(&sim, meta.orphans));
+        assert_eq!(back.world, sim.world);
+        // Put away and shown again; what it gives stays.
+        run(&mut sim, &Command::Pet(PetCmd::Show(None)));
+        assert_eq!((sim.world.pets.shown_old, gives(&sim)), (None, helps));
+        run(&mut sim, &Command::Pet(PetCmd::ShowOld(id)));
+        assert_eq!(sim.world.pets.shown_old, Some(id));
+        // The skill's own pet still comes, and is then the one that helps.
+        nearly(&mut sim, 1);
+        run(&mut sim, &Command::Advance { steps: 90 });
+        assert_eq!(sim.world.pets.found.len(), 1);
+        assert_eq!((sim.world.pets.shown_old, gives(&sim)), (Some(id), 1));
+    }
+    // One that didn't come can't be shown.
+    let show = Command::Pet(PetCmd::ShowOld(rules::ids::PetId(0)));
+    assert_eq!(before.apply(&show), Err(Refusal::Unknown));
+}
+
 #[test]
 fn a_world_that_never_worked_is_as_before_pets() {
     let sim = Sim::new(with_pets(), 7);
@@ -375,6 +457,8 @@ fn a_pet_is_told_of_once_its_skill_has_work() {
 fn bad_rows_and_numbers_are_refused() {
     let bad = |text: &str| built(&[fixtures::TINY, text]).err().unwrap_or_default();
     assert!(bad(r#"(pets: [(id: "flying")])"#).contains("no skill `flying`"));
+    let there = bad(r#"(pets: [(id: "woodcutting", old: true)])"#);
+    assert!(there.contains("its skill is still there"), "{there}");
     assert!(bad(r#"(pets: [(id: "woodcutting")])"#).contains("no text `pet.woodcutting.kind`"));
     let tuning = |t: &str| bad(&format!("(tuning: [Pets({t})])"));
     let good = r#"(one_in: 383, certain: "1080h", faster: "3%")"#;

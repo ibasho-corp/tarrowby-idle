@@ -301,13 +301,12 @@ pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PageView {
         && tab(sim, page).is_some()
     {
         let hidden = sim.content.kitchen.hidden.iter().copied();
-        let skills = page
-            .tabs
-            .iter()
-            .find(|t| bench.tabs.iter().any(|b| b.current && b.id == t.id));
-        let skills = skills.map_or(&[][..], |t| &t.skills);
+        // One skill's dishes lie on several tabs: each counts its own.
+        let mut tabs = page.tabs.iter();
+        let shown = tabs.position(|t| bench.tabs.iter().any(|b| b.current && b.id == t.id));
         let left = hidden.filter(|&id| {
-            let own = skills.contains(&sim.content.actions.get(id).skill);
+            let def = sim.content.actions.get(id);
+            let own = page.hosts.contains(&def.skill) && super::tab_of(page, def) == shown;
             own && !kitchen::knows(&sim.content, &sim.world, id)
         });
         let left = left.count();

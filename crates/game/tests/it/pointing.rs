@@ -72,6 +72,8 @@ fn kept(h: &H) -> Option<UiState> {
     (ui.hover, ui.held, ui.modal_age, ui.aim) = (None, false, 0, None);
     (ui.toasts, ui.finds, ui.guide, ui.news) = <_>::default();
     ui.led = None;
+    // What a fight that goes on writes by itself, whenever a blow lands.
+    ui.loot = <_>::default();
     Some(ui)
 }
 

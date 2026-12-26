@@ -23,6 +23,9 @@ pub enum What {
     Panel,
     /// The seam at the page's sides and foot: nothing lies across it.
     Seam,
+    /// Words that had no room at all, not even for a letter: nothing of them is
+    /// drawn, so they have no place.
+    Gone(String),
     /// A picture or a bar: words lie on it whole, or beside it.
     Picture,
     /// All under it is gone: a window, or a part of the screen drawn anew.

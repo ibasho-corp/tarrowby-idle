@@ -432,6 +432,7 @@ impl Sounds {
                     | Intent::Tab(_)
                     | Intent::Fold(_)
                     | Intent::Pet(_)
+                    | Intent::OldPet(_)
                     | Intent::Coats(_)
             )
         };

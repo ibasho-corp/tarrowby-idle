@@ -277,7 +277,36 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
 
 /// The pet of `sim`'s world that is shown beside the work.
 fn pet(sim: &Sim, text: &Text<'_>) -> Option<PetView> {
-    let skill = sim.world.pets.shown?;
+    let pets = &sim.world.pets;
+    let awake = rules::pets::at_work(&sim.content, &sim.world).is_some();
+    if let Some(id) = pets.shown_old {
+        let ([name, kind, _], was) = collection::old_words(sim, id, text)?;
+        let kind_name = kind.to_lowercase();
+        let faster = collection::faster(sim);
+        let hint = match collection::old_helps(sim, id, text) {
+            Some(skill) => text.ctx().text_with(
+                "hint.pet",
+                &[
+                    ("name", &name),
+                    ("kind", &kind_name),
+                    ("skill", &skill),
+                    ("faster", &faster),
+                ],
+            ),
+            None => text.ctx().text_with(
+                "hint.pet_old",
+                &[("name", &name), ("kind", &kind_name), ("skill", &was)],
+            ),
+        };
+        return Some(PetView {
+            id: rules::pets::old(&sim.content, id)?.def.id.clone(),
+            name,
+            hint,
+            awake,
+            cheer: None,
+        });
+    }
+    let skill = pets.shown?;
     let def = sim.content.pets.get(&skill)?;
     let [name, kind, _] = collection::words(sim, skill, text);
     let hint = text.ctx().text_with(
@@ -293,7 +322,7 @@ fn pet(sim: &Sim, text: &Text<'_>) -> Option<PetView> {
         id: def.id.clone(),
         name,
         hint,
-        awake: rules::pets::at_work(&sim.content, &sim.world).is_some(),
+        awake,
         cheer: None,
     })
 }

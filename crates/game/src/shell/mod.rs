@@ -538,8 +538,9 @@ impl Shell {
                 }
                 widget::GUIDE => intents.push(Intent::Guide),
                 widget::PET if hit.item == collection::item::IN_HEAD => {
-                    let shown = session.sim.world.pets.shown;
-                    intents.extend(shown.map(Intent::Pet));
+                    let pets = &session.sim.world.pets;
+                    let old = pets.shown_old.map(Intent::OldPet);
+                    intents.extend(pets.shown.map(Intent::Pet).or(old));
                 }
                 // Something needed, wherever it is shown: to where it is had.
                 // A menu open over the page takes the click that closes it.
@@ -582,6 +583,12 @@ impl Shell {
         intents
     }
 
+    /// Closes the guide: its note says once where it is had again, then it goes.
+    fn put_guide_away(&mut self, ctx: &mut Ctx<Data>) {
+        self.ui.guide.close();
+        self.ui.guide.kept.write(ctx);
+    }
+
     /// Carries out `intents`: the last of them that pauses saves and
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
@@ -612,13 +619,10 @@ impl Shell {
                 | Intent::Thing(_)
                 | Intent::Road(_)
                 | Intent::Pet(_)
+                | Intent::OldPet(_)
                 | Intent::Coats(_)
                 | Intent::UseIn(..) => self.travel(ctx, intent),
-                Intent::PutGuideAway => {
-                    // The note says once where it is had again; then it goes.
-                    self.ui.guide.close();
-                    self.ui.guide.kept.write(ctx);
-                }
+                Intent::PutGuideAway => self.put_guide_away(ctx),
                 Intent::ShowGuide(on) => {
                     self.ui.guide.show(on);
                     self.ui.guide.kept.write(ctx);
@@ -729,6 +733,12 @@ impl Shell {
                 self.ui.bench.leave();
                 self.ui.shop.pick = None;
                 pets::go(&mut self.ui, &self.session.sim, skill);
+            }
+            Intent::OldPet(id) => {
+                self.leave_bank();
+                self.ui.bench.leave();
+                self.ui.shop.pick = None;
+                pets::go_to_old(&mut self.ui, &self.session.sim, id);
             }
             Intent::Coats(species) => {
                 self.leave_bank();

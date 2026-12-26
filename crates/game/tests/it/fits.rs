@@ -91,6 +91,10 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                 ));
                 continue;
             }
+            What::Gone(text) if !long => {
+                out.push(format!("{text:?} has no room and is left out"));
+                continue;
+            }
             What::Words(_) | What::Mark => {}
             What::Button => {
                 // Sewn round the patch it lies on, with nothing of its own between.
@@ -138,7 +142,7 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                     let same = one.what == What::Words(text.clone());
                     !(same && shift.0.abs() < 6 && shift.1.abs() < 6)
                 }
-                What::Mark | What::Button => m > n,
+                What::Mark | What::Button | What::Panel => m > n,
                 // On a plate of its own it may hang over the edge.
                 What::Seam => m < n && own.is_none_or(|(at, _)| at < m),
                 // On a plate of its own it may stand over a picture's edge.
@@ -346,6 +350,68 @@ fn nothing_leaves_its_box_in_any_kind_of_window() {
         h.steps(1);
         found.look(&mut h, name, true);
     }
+    found.none();
+}
+
+/// What each kind of fault looks like: the check itself is checked.
+#[test]
+fn a_covered_line_and_a_word_left_out_are_faults() {
+    let laid = |what, (x, y, w, h)| Laid {
+        what,
+        rect: PxRect::new(x, y, w, h),
+        over: false,
+    };
+    let words = || laid(What::Words("Oak log".to_owned()), (100, 100, 60, 16));
+    let panel = |at| laid(What::Panel, at);
+    let around = || panel((90, 90, 100, 40));
+    assert_eq!(wrong(&[around(), words()], &[], false).len(), 0);
+    let covered = wrong(&[around(), words(), panel((120, 90, 80, 40))], &[], false);
+    assert_eq!(covered.len(), 1, "{covered:?}");
+    let gone = laid(What::Gone("Oak log".to_owned()), (0, 0, 0, 0));
+    assert_eq!(wrong(&[around(), gone.clone()], &[], false).len(), 1);
+    assert_eq!(wrong(&[around(), gone], &[], true).len(), 0);
+}
+
+/// A tab with recipes to find says so under its list, however many of them are
+/// known, up to where the list has filters.
+#[test]
+fn what_is_to_find_has_its_line_under_every_length_of_list() {
+    let mut h = crate::in_the_world();
+    h.show_debug("cheat_skill_50");
+    h.show_debug("click_sidebar_cooking");
+    h.steps(1);
+    crate::click_hit(&mut h, widget::TAB, 2);
+    let recipes = |h: &H| match h.screen::<Shell>().map(|s| s.view().page.clone()) {
+        Some(game::view::PageView::Workbench(bench)) => bench.recipes.len(),
+        _ => 0,
+    };
+    let hidden = |h: &mut H| {
+        let content = sim(h)?.content.clone();
+        let all = content.kitchen.hidden.iter().copied();
+        let own = |id: &rules::ActionId| {
+            let tab = &content.actions.get(*id).tab;
+            tab.as_deref() == Some("beverages")
+        };
+        Some(all.filter(own).collect::<Vec<_>>())
+    };
+    let hidden = hidden(&mut h).unwrap_or_default();
+    if hidden.is_empty() {
+        return;
+    }
+    let mut found = Found::default();
+    let mut lengths = BTreeSet::new();
+    for n in 0..14 {
+        if let Some(sim) = sim(&mut h) {
+            sim.world.kitchen.learned = hidden.iter().copied().take(n).collect();
+        }
+        h.steps(2);
+        lengths.insert(recipes(&h));
+        found.look(&mut h, &format!("{n} known"), false);
+        let line = (widget::BUTTON, game::pages::workbench::item::TO_FIND);
+        let mut hits = h.game().buffer().hits().iter();
+        assert!(hits.any(|hit| (hit.widget, hit.item) == line), "{n} known");
+    }
+    assert!((9..=12).all(|n| lengths.contains(&n)), "{lengths:?}");
     found.none();
 }
 

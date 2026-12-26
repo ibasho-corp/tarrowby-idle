@@ -151,6 +151,50 @@ fn the_guide_is_done_with_a_page_before_its_other_skills_are_told_of() {
     assert_eq!(told(&h), ["Forestry"]);
 }
 
+/// Joinery is Carpentry work: its tab opens with a level, not with a skill.
+#[test]
+fn a_tab_that_opens_later_than_its_skill_is_marked_until_it_is_looked_at() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    h.wait(1.0);
+    let known = shell(&h).ui().news.text();
+    assert!(!known.contains("tab.carpentry.joinery"), "{known}");
+    learn(&mut h, "carpentry", 8);
+    h.wait(1.0);
+    assert!(told(&h).iter().all(|name| name != "Joinery"));
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "New");
+    there(h.screen_mut::<Shell>()).ui_mut().page = PageRef::Page("carpentry".to_owned());
+    h.wait(0.1);
+    // Upgrading opened with it: each keeps its mark until it is looked at.
+    let marked = |h: &H| {
+        let tabs = view(h).page.tabs().to_vec();
+        let new = tabs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, t)| t.mark == "New");
+        new.map(|(n, t)| (u32::try_from(n).unwrap(), t.id))
+            .collect::<Vec<_>>()
+    };
+    let new = marked(&h);
+    let ids: Vec<&str> = new.iter().map(|(_, id)| id.as_str()).collect();
+    assert_eq!(ids, ["joinery", "improve"]);
+    click_hit(&mut h, widget::TAB, new[0].0);
+    h.wait(0.1);
+    assert_eq!(marked(&h), [new[1].clone()]);
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "New");
+    click_hit(&mut h, widget::TAB, new[1].0);
+    h.wait(0.1);
+    assert_eq!(marked(&h).len(), 0);
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "");
+    // A save of 0.6.0 knows no tabs: those open there are no news.
+    let sim = &shell(&h).session().sim;
+    let old = game::shell::news::News::read("page.carpentry,skill.carpentry;", sim);
+    assert!(old.text().contains("tab.carpentry.joinery"));
+    assert!(old.text().ends_with(';'), "{}", old.text());
+}
+
 #[test]
 fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
     let mut h = alone();

@@ -113,6 +113,12 @@ pub struct RawGone {
     pub item: String,
     /// What one was worth.
     pub value: Dec<Coins>,
+    /// Whether each was a thing of its own, not one of a stack.
+    #[serde(default)]
+    pub single: bool,
+    /// The `rare_sells` it had.
+    #[serde(default)]
+    pub rare_sells: Option<u32>,
 }
 
 /// The kinds of row whose ids saves hold, so a rename keeps them loading.

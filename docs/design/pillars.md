@@ -46,7 +46,7 @@ Test: if a new system ignores QL, ask why.
 
 ### 2. Every skill counts
 
-There are 75 skills (tickets 0222, 0231, 0350, 0355 and 0390 to 0393). All of them exist in every build and all of
+There are 69 skills (tickets 0222, 0231, 0350, 0355, 0390 to 0393, 0673, 0675 and 0676). All of them exist in every build and all of
 them can rise. None is a dead entry in a list.
 
 - **Parents and children**: training Blacksmithing also raises Smithing, and

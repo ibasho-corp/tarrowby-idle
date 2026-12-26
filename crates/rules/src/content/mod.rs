@@ -126,6 +126,8 @@ pub struct Content {
     pub roads: Table<RoadId, RoadDef>,
     /// Pets, by the skill each comes from.
     pub pets: BTreeMap<SkillId, PetDef>,
+    /// The pets of skills that are no more, by their place ([`PetId`]).
+    pub old_pets: Vec<kinds::pet::OldPet>,
     /// Tracks.
     pub tracks: Table<TrackId, TrackDef>,
     /// Treasure caskets.
@@ -146,8 +148,8 @@ pub struct Content {
     pub tuning: Tuning,
     /// Renamed ids, so old saves still load.
     pub renames: Renames,
-    /// What one of each item cut from the game was worth, by its old id.
-    pub gone: BTreeMap<String, Coins>,
+    /// What each item cut from the game sold for, by its old id.
+    pub gone: BTreeMap<String, GoneItem>,
     /// Content display text, English, templates filled.
     pub text: BTreeMap<String, String>,
     /// Each skill's actions.
@@ -169,6 +171,17 @@ pub struct Content {
     pub fingerprint: u64,
     /// What only warns on a build of the public stand-ins.
     pub warnings: Vec<ContentError>,
+}
+
+/// What sets the price of an item cut from the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GoneItem {
+    /// What one was worth.
+    pub value: Coins,
+    /// Whether each was a thing of its own, not one of a stack.
+    pub single: bool,
+    /// Its own number of times a Rare one sold for, if it had one.
+    pub rare_sells: Option<u32>,
 }
 
 /// Builds each row of `rows` with `resolve` into a table.
@@ -254,6 +267,7 @@ impl Content {
         families(&raws.crops, &content.tuning, &mut cx);
         content.pets = kinds::pet::resolve_all(&raws.pets, &content, &mut cx);
         content.renames = renames(&raws.renames, &mut cx);
+        content.old_pets = kinds::pet::resolve_old(&raws.pets, &content, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
         content.index();
         validate::all(&content, &raws, &text_at, options, &mut cx);
@@ -379,7 +393,7 @@ fn gone(
     rows: &[Row<pack::RawGone>],
     text: &BTreeMap<String, String>,
     cx: &mut Cx,
-) -> BTreeMap<String, Coins> {
+) -> BTreeMap<String, GoneItem> {
     let mut gone = BTreeMap::new();
     for row in rows {
         let id = &row.raw.item;
@@ -391,7 +405,12 @@ fn gone(
         if !text.contains_key(&key) {
             cx.error(&row.at, Some(id), format!("no text `{key}`"));
         }
-        gone.insert(id.clone(), row.raw.value.0);
+        let item = GoneItem {
+            value: row.raw.value.0,
+            single: row.raw.single,
+            rare_sells: row.raw.rare_sells,
+        };
+        gone.insert(id.clone(), item);
     }
     gone
 }

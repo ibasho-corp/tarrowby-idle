@@ -53,7 +53,8 @@ fn every_skill_with_work_has_a_pet_of_its_own_name() {
         assert!(actions.iter().any(by_hand), "{} has only loads", pet.id);
     }
     let mut names = BTreeSet::new();
-    for pet in content.pets.values() {
+    let old = content.old_pets.iter().map(|pet| &pet.def);
+    for pet in content.pets.values().chain(old) {
         let text = |suffix: &str| &content.text[&format!("pet.{}{suffix}", pet.id)];
         assert!(names.insert(text("")), "two pets are called {}", text(""));
         assert!(text(".about").ends_with('.'), "{}", text(".about"));
@@ -68,7 +69,9 @@ fn every_pet_is_drawn_where_the_art_is_there() {
     let Some(art) = skin.art() else {
         return;
     };
-    for id in own().pets.values().map(|pet| pet.id.as_str()) {
+    let own = own();
+    let old = own.old_pets.iter().map(|pet| pet.def.id.as_str());
+    for id in own.pets.values().map(|pet| pet.id.as_str()).chain(old) {
         for pose in Pose::ALL {
             assert!(art.pets().figure(id, pose).is_some(), "{id}: no {pose:?}");
         }
@@ -279,6 +282,48 @@ fn a_pet_is_picked_shown_and_put_away_by_clicks() {
     assert_eq!(view(&h).header.pet, None);
     assert_eq!(hit_px(&h, widget::PET, item::IN_HEAD), None);
     assert_eq!(gives(&h), before);
+}
+
+/// A pet whose skill is no more is after the others, and is shown, named beside
+/// the work and put away as they are.
+#[test]
+fn a_pet_of_a_skill_that_is_no_more_is_on_the_page() {
+    let mut h = some();
+    let all = pets(&h).tiles.len();
+    let old = sim(&h).content.old_pets.len();
+    if old == 0 {
+        return;
+    }
+    let shell = h
+        .screen_mut::<Shell>()
+        .unwrap_or_else(|| panic!("no shell"));
+    let world = &mut shell.session_mut().sim.world;
+    for n in (0..old).filter_map(|n| u16::try_from(n).ok()) {
+        let id = rules::ids::PetId(n);
+        world.pets.old.insert(id, rules::pets::Found::default());
+    }
+    h.steps(1);
+    assert_eq!(pets(&h).tiles.len(), all + old);
+    for n in all..all + old {
+        click_tile(&mut h, n);
+        let told = pets(&h).detail.unwrap_or_else(|| panic!("no detail"));
+        assert_eq!(told.title, pets(&h).tiles[n].name);
+        assert!(told.found && told.button.enabled);
+        assert_eq!(told.facts.len(), 3);
+        click_hit(&mut h, widget::BUTTON, 0);
+        assert!(pets(&h).tiles[n].shown);
+        assert_eq!(pets(&h).tiles.iter().filter(|t| t.shown).count(), 1);
+        let pet = view(&h).header.pet.unwrap_or_else(|| panic!("no pet"));
+        assert_eq!((&pet.id, &pet.name), (&told.id, &told.title));
+        // The one beside the work leads back to it.
+        let (x, y) = hit_px(&h, widget::PET, item::IN_HEAD).unwrap_or_else(|| panic!("no hit"));
+        h.point(x, y);
+        assert!(view(&h).hint.contains(&pet.name), "{}", view(&h).hint);
+        h.click(x, y);
+        assert!(pets(&h).tiles[n].picked);
+        click_hit(&mut h, widget::BUTTON, 0);
+        assert_eq!(view(&h).header.pet, None);
+    }
 }
 
 #[test]
