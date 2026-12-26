@@ -702,7 +702,17 @@ fn the_slip_under_a_skill_names_all_that_adds_to_it() {
         let (rested, all) = (text.get("shell.meter.rested"), text.get("gain.all"));
         assert_eq!(lines, [&rested, &name, &all]);
         let whole = fed::whole(content, &sim.world, rules::SkillId(0)).0 - Mult::SCALE;
-        let share = fmt.chance_fine(whole * (Chance::ONE.0 / Mult::SCALE));
-        assert_eq!(told[0][2].value, format!("+{share}"));
+        // As many decimals each, and the last what the others come to as shown.
+        let read = |n: usize| {
+            let said = told[0][n].value.trim_matches(['+', '%']);
+            let (all, after) = said.split_once('.').unwrap_or((said, ""));
+            let hundredths = format!("{all}{after:0<2}").parse::<u32>().unwrap();
+            (hundredths, after.len())
+        };
+        let ((a, one), (b, two), (all, three)) = (read(0), read(1), read(2));
+        assert_eq!((one, two), (three, three));
+        assert_eq!(all, whole);
+        let both = (Mult::SCALE + a) * (Mult::SCALE + b) / Mult::SCALE;
+        assert_eq!(all, both - Mult::SCALE);
     }
 }

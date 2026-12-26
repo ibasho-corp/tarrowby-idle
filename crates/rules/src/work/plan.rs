@@ -28,7 +28,7 @@ use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, Rarity, StackKey, Until};
+use crate::state::{Bank, Pick, Rarity, Singles, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
@@ -411,12 +411,10 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
             .flat_map(|&item| bank.stacks_of(item))
             .collect(),
         instances: if items.clone().all(|&item| content.items.get(item).stack) {
-            BTreeMap::new()
+            Singles::default()
         } else {
-            let items: BTreeSet<ItemId> = items.copied().collect();
-            let held = bank.instances.iter();
-            let held = held.filter(|(_, i)| items.contains(&i.item));
-            held.map(|(id, i)| (*id, i.clone())).collect()
+            let held = items.flat_map(|&item| bank.instances.of(item));
+            held.map(|(id, i)| (id, i.clone())).collect()
         },
         splits: BTreeMap::new(),
         slots: bank.slots,
@@ -602,12 +600,12 @@ fn instances_of(
         let fits = !matches!(pick, Pick::Only(only) if only != ql.band());
         fits && min_ql.is_none_or(|min| ql >= min)
     };
-    let held = bank.instances.iter();
+    let held = bank.instances.of(item);
     let mut free: Vec<(Ql, InstanceId)> = held
-        .filter(|(id, i)| i.item == item && !i.locked && may(i.ql) && !kept.contains(id))
+        .filter(|(id, i)| !i.locked && may(i.ql) && !kept.contains(id))
         .filter(|(_, i)| i.rarity == Rarity::Common)
-        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, **id))
-        .map(|(id, i)| (i.ql, *id))
+        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, *id))
+        .map(|(id, i)| (i.ql, id))
         .collect();
     free.sort_unstable_by_key(|&(ql, id)| match pick {
         Pick::Worst => (ql.0, id),

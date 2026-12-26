@@ -148,12 +148,13 @@ pub fn tool_of(
     work: Work,
 ) -> Option<(InstanceId, Ql)> {
     let best_of = |item: Option<ItemId>| {
-        let held = bank.instances.iter();
-        let held = held.filter(|(_, i)| item.is_none_or(|item| i.item == item));
-        // Instances come in ascending id order: only a strictly better one
-        // replaces the one found first.
-        held.filter(|(_, i)| is_a(content, i.item, kind))
-            .map(|(id, i)| (*id, i.ql, tool_rank(content, i, work)))
+        let all = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
+        let item = item.filter(|&item| is_a(content, item, kind));
+        let items = item.as_ref().map_or(all, std::slice::from_ref);
+        // They come in ascending id order: only a strictly better one replaces
+        // the one found first.
+        let held = bank.instances.of_items(items).into_iter();
+        held.map(|(id, i)| (id, i.ql, tool_rank(content, i, work)))
             .reduce(|best, next| if next.2 > best.2 { next } else { best })
     };
     let picked = picked.and_then(|item| best_of(Some(item)));

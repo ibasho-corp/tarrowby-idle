@@ -9,6 +9,7 @@
 //! the pointer is over, lit ([`super::hover`]).
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankLayout;
@@ -147,7 +148,10 @@ pub fn paint(
     );
     page(skin, view, layout, look, buf);
     if let Some(yard) = yard {
-        super::yard::label(skin, (yard, &view.header.title), &layout.head, look, buf);
+        let kit = Kit::new(skin, look, buf);
+        let notices = super::toasts::places(&kit, &view.toasts, card(view, layout), &layout.toasts);
+        let head = (&layout.head, &notices[..]);
+        super::yard::label(skin, (yard, &view.header.title), head, look, buf);
     }
     // A modal darkens the page, pictures and all, before the parts that
     // stay lit are painted beside it.
@@ -189,6 +193,12 @@ pub fn paint(
     }
 }
 
+/// Where the card of a rare find is, if there is one.
+fn card(view: &ShellView, layout: &ShellLayout) -> Option<PxRect> {
+    let find = view.find.as_ref();
+    find.map(|_| super::find::place(&layout.head))
+}
+
 /// The card of a rare find, and the notices, which keep clear of it.
 fn notices(
     skin: &dyn Skin,
@@ -200,8 +210,7 @@ fn notices(
     if let Some(find) = &view.find {
         super::find::paint(skin, find, &layout.head, look, buf);
     }
-    let card = view.find.as_ref();
-    let card = card.map(|_| super::find::place(&layout.head));
+    let card = card(view, layout);
     super::toasts::paint(skin, &view.toasts, card, &layout.toasts, look, buf);
 }
 

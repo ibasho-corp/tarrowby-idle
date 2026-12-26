@@ -88,8 +88,14 @@ pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins 
 /// What the single thing `id` sells for now, the bonuses to prices with it.
 #[must_use]
 pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Coins {
+    sale_one_at(content, world, id, mods::prices(content, world))
+}
+
+/// [`sale_one`] at `better` times the price: `mods::prices`, asked for once where
+/// many things are priced.
+#[must_use]
+pub fn sale_one_at(content: &Content, world: &World, id: InstanceId, better: Mult) -> Coins {
     world.bank.instances.get(&id).map_or(Coins(0), |i| {
-        let better = mods::prices(content, world);
         rarity::sells_for(content, (i.item, i.rarity), i.ql, 1, better)
     })
 }
@@ -116,12 +122,23 @@ pub fn lots_value(
 /// to `count`, and what they would sell for.
 #[must_use]
 pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins) {
+    let better = mods::prices(&sim.content, &sim.world);
+    sale_of_at(sim, key, (pick, count), better)
+}
+
+/// [`sale_of`] at `better` times the price, as [`sale_one_at`].
+#[must_use]
+pub fn sale_of_at(
+    sim: &Sim,
+    key: StackKey,
+    (pick, count): (Pick, u64),
+    better: Mult,
+) -> (u64, Coins) {
     let Some(mut stack) = sim.world.bank.stack(key).copied() else {
         return (0, Coins(0));
     };
     let lots = stack.take_lots(count, pick);
     let n = lots.iter().map(|lot| lot.count).sum();
-    let better = mods::prices(&sim.content, &sim.world);
     let paid = lots_value(&sim.content, (key.item, key.rarity), &lots, better);
     (n, paid)
 }

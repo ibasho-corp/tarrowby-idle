@@ -176,6 +176,29 @@ impl Fmt {
         format!("{}{mark}{:02}{pct}", hundredths / 100, hundredths % 100)
     }
 
+    /// What is made in an hour, from thousandths: whole numbers, and two decimals
+    /// under one (`0.42`), `<0.01` for less than that but some.
+    pub fn an_hour(&self, milli: u64) -> String {
+        match milli {
+            0 | 1_000.. => self.count(i64::try_from(milli / 1_000).unwrap_or(i64::MAX)),
+            1..10 => format!("<0{}01", self.decimal),
+            _ => format!("0{}{:02}", self.decimal, milli / 10),
+        }
+    }
+
+    /// Shares from hundredths of a percent, each whole and all with as many decimals
+    /// as the one that needs most (`10.00%`, `0.35%`): parts to be put together.
+    pub fn shares(&self, hundredths: &[u64]) -> Vec<String> {
+        let all = |by: u64| hundredths.iter().all(|n| n.is_multiple_of(by));
+        let (mark, pct) = (&self.decimal, &self.percent);
+        let say = |&n: &u64| match (all(100), all(10)) {
+            (true, _) => format!("{}{pct}", n / 100),
+            (_, true) => format!("{}{mark}{}{pct}", n / 100, n % 100 / 10),
+            _ => format!("{}{mark}{:02}{pct}", n / 100, n % 100),
+        };
+        hundredths.iter().map(say).collect()
+    }
+
     /// Coins from copper coins: each kind that isn't zero, largest first
     /// (`1g 20s 5c`); none is `0c`.
     pub fn coins(&self, copper: u64) -> String {
@@ -335,6 +358,14 @@ mod tests {
         for (ppb, want) in fine {
             assert_eq!(f.chance_fine(ppb), want, "{ppb}");
         }
+        // Less than one an hour is some.
+        let hours = [(0, "0"), (9, "<0.01"), (10, "0.01"), (999, "0.99")];
+        for (milli, want) in hours.into_iter().chain([(1_000, "1"), (12_900, "12")]) {
+            assert_eq!(f.an_hour(milli), want, "{milli}");
+        }
+        assert_eq!(f.shares(&[1_000, 200]), ["10%", "2%"]);
+        assert_eq!(f.shares(&[1_050, 200]), ["10.5%", "2.0%"]);
+        assert_eq!(f.shares(&[1_000, 35]), ["10.00%", "0.35%"]);
     }
 
     #[test]

@@ -321,9 +321,8 @@ pub fn free(bank: &Bank, item: ItemId, pick: Pick) -> u64 {
     let stacks = stacks.filter(|(key, s)| key.is_plain() && !s.locked);
     let units: u64 = stacks.map(|(_, s)| s.count_of(pick)).sum();
     let fits = |ql: crate::units::Ql| !matches!(pick, Pick::Only(only) if only != ql.band());
-    let singles = bank.instances.values();
-    let singles =
-        singles.filter(|i| i.item == item && !i.locked && i.rarity == Rarity::Common && fits(i.ql));
+    let singles = bank.instances.of(item);
+    let singles = singles.filter(|(_, i)| !i.locked && i.rarity == Rarity::Common && fits(i.ql));
     units.saturating_add(singles.count() as u64)
 }
 

@@ -267,13 +267,17 @@ fn picker(
     if let Some((ql, band)) = offer.and_then(|o| o.ql.as_ref()) {
         kit.quality(Face::Body, *band, ql, x - 2, y);
     }
+    if !pick.about.is_empty() {
+        let about = kit.fitted(Face::Note, &pick.about, r.x + r.w - PAD - x);
+        kit.text(Face::Note, &about, x, y, Ink::Tan);
+    }
     // The counts are a choice: tags, the one picked lit.
     let (counts, ends) = pick
         .buttons
         .split_at(usize::from(BUY).min(pick.buttons.len()));
     let y = r.y + PAD + TRAY - TAB;
     let mut at = x;
-    for (item, b) in (0..).zip(counts) {
+    for (item, b) in (0..).zip(counts).filter(|(_, b)| !b.label.is_empty()) {
         let w = kit.button_width(&b.label);
         let tag = Rect::new(at, y, w, TAB);
         kit.tag(tag, b.lit);

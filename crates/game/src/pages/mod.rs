@@ -872,14 +872,13 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     } else if ql.is_none() && def.project.is_none() {
         (String::new(), String::new())
     } else {
-        let n = if def.project.is_some() {
+        let n = fmt.an_hour(if def.project.is_some() {
             // The courses laid.
-            let hour = STEPS_PER_SECOND * 3_600 * u64::from(chance_ppb);
+            let hour = STEPS_PER_SECOND * 3_600_000 * u64::from(chance_ppb);
             hour / u64::from(plan.steps).max(1) / u64::from(CHANCE_SCALE)
         } else {
-            plan.made_per_hour_milli / 1_000
-        };
-        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+            plan.made_per_hour_milli
+        });
         let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
         (n, words)
     };

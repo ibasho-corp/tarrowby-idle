@@ -63,7 +63,7 @@ fn size(m: &Modifier) -> i64 {
 #[must_use]
 pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId> {
     let mut best: [Option<(i64, u32, Reverse<InstanceId>)>; SLOTS.len()] = [None; SLOTS.len()];
-    for (&id, held) in &world.bank.instances {
+    for (id, held) in world.bank.instances.of_items(&content.uses.clothes) {
         let Some(equip) = &content.items.get(held.item).equip else {
             continue;
         };

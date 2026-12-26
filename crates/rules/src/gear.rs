@@ -24,7 +24,7 @@ use crate::allow::{self, Taker};
 use crate::combat::SetDef;
 use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
-use crate::content::kinds::item::{ArmourDef, EquipDef, ItemDef};
+use crate::content::kinds::item::{ArmourDef, EquipDef};
 use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::improve;
@@ -150,23 +150,24 @@ pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
 
 /// What the character uses in slot `slot`: what is worn there if it `fits`,
 /// else of the owned things that do the highest quality with its tier's help
-/// ([`rarity::rank`]), then the lowest `InstanceId` (as tools are picked, §9.5). Says the instance and its
-/// quality.
+/// ([`rarity::rank`]), then the lowest `InstanceId` (as tools are picked, §9.5). `fits` has
+/// the items that do, in ascending order. Says the instance and its quality.
 fn in_slot(
     content: &Content,
     world: &World,
     slot: &str,
-    fits: impl Fn(&ItemDef) -> bool,
+    fits: &[ItemId],
 ) -> Option<(InstanceId, Ql)> {
+    let ranked = |(id, inst): (InstanceId, &Instance)| (id, inst.ql, rarity::rank(content, inst));
     let usable = |id: &InstanceId| {
         let inst = world.bank.instances.get(id)?;
-        let rank = rarity::rank(content, inst);
-        fits(content.items.get(inst.item)).then_some((*id, inst.ql, rank))
+        let fits = fits.binary_search(&inst.item).is_ok();
+        fits.then(|| ranked((*id, inst)))
     };
     let worn = content.slots.get(slot);
     let worn = worn.and_then(|slot| world.equipped.get(&slot));
     let used = worn.and_then(usable).or_else(|| {
-        let owned = world.bank.instances.keys().filter_map(usable);
+        let owned = world.bank.instances.of_items(fits).into_iter().map(ranked);
         // Ids come in ascending order: only a strictly better one replaces
         // the one found first.
         owned.reduce(|best, next| if next.2 > best.2 { next } else { best })
@@ -177,9 +178,7 @@ fn in_slot(
 /// The weapon the character swings, and its quality ([`in_slot`]).
 #[must_use]
 pub fn weapon(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
-    in_slot(content, world, MAIN_HAND, |item| {
-        item.equip.as_ref().is_some_and(|e| e.weapon.is_some())
-    })
+    in_slot(content, world, MAIN_HAND, &content.uses.weapons)
 }
 
 /// Whether the weapon in use takes both hands.
@@ -197,9 +196,7 @@ pub fn shield(content: &Content, world: &World) -> Option<(InstanceId, Ql)> {
     if both_hands(content, world) {
         return None;
     }
-    in_slot(content, world, OFF_HAND, |item| {
-        item.equip.as_ref().is_some_and(|e| e.shield.is_some())
-    })
+    in_slot(content, world, OFF_HAND, &content.uses.shields)
 }
 
 /// What a thing is for: two of one kind do the same work.

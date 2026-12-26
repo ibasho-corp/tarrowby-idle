@@ -1001,10 +1001,15 @@ impl Stack {
 }
 pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
-pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: BTreeMap<InstanceId, Instance>,
+pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: Singles,
                   pub splits: BTreeMap<ItemId, Ql>, pub slots: u16, pub best_known: BTreeSet<ItemId> }
 impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool; }
 ```
+
+`Singles` is a map of the instances by their ids that also knows which are of an item (`of`,
+`of_items`); a save holds the map alone. `Content.uses` lists the items that are a tool of a kind, a
+weapon, a shield, a home thing and so on. So a plan or a blow asks for the few things it needs and
+never goes over all that is held: with metal tools and their parts that is over a thousand (0703).
 
 The pantry (0217) is no second store: its stacks are in `stacks` too, and only take no slot.
 `Content::in_pantry(item)` says which those are, from the content and never from a save.

@@ -570,18 +570,37 @@ fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
     let has = coins(&h);
     click_hit(&mut h, widget::OFFER, 0);
     assert_eq!(coins(&h), has, "one click buys nothing");
-    assert_eq!(there(shop(&h).pick).max, 10);
+    let pick = |h: &H| there(shop(h).pick);
+    assert_eq!(pick(&h).max, 10);
+    let says = |h: &H, by: &str| format!("{} skill rises {by} faster, for good.", pick(h).name);
+    assert_eq!(pick(&h).about, says(&h, "2%"));
+    // No amount beyond what is left, and what is picked says what it comes to.
+    let counts = pick(&h).buttons[..3].to_vec();
+    let counts: Vec<&str> = counts.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(counts, ["×1", "×10", ""]);
+    click_hit(&mut h, widget::MODAL, 1);
+    assert_eq!(pick(&h).about, says(&h, "20%"));
+    click_hit(&mut h, widget::MODAL, 0);
+    // The icon is the menu's.
+    let offers = shop(&h).offers;
+    for (name, page) in [("Woodcutting", "woodcutting"), ("Mining", "mining")] {
+        let offer = offers.iter().find(|o| o.name == name).unwrap();
+        assert_eq!(offer.icon, row(&h, page).unwrap().icon, "{name}");
+    }
     click_hit(&mut h, widget::MODAL, u32::from(game::pages::shop::BUY));
     assert_eq!(coins(&h), has - 50_000);
     let first = shop(&h).offers[0].clone();
     assert_eq!(first.stock.as_deref(), Some("1 of 10 learned"));
     assert_eq!(first.copper, 67_500);
-    let words = format!("You gain 2% more {}. The next makes it 4%.", first.name);
+    let words = format!(
+        "{} skill rises 2% faster. The next makes it 4%.",
+        first.name
+    );
     assert_eq!(first.about, words);
     h.show_debug("cheat_lessons_all");
     h.steps(2);
     let last = shop(&h).offers[0].clone();
-    assert_eq!(last.about, format!("You gain 20% more {}.", last.name));
+    assert_eq!(last.about, format!("{} skill rises 20% faster.", last.name));
     assert_eq!(
         (last.copper, last.price.as_str()),
         (0, "Nothing more to learn")

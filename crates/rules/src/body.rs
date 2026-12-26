@@ -357,14 +357,14 @@ pub fn next_food(sim: &Sim) -> Option<StackKey> {
     let used = |item| work.is_some_and(|def| def.uses_up(&sim.content, item));
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<((Mult, Mult), StackKey)> = None;
-    for (key, stack) in &world.bank.stacks {
+    for (key, stack) in world.bank.stacks_of_all(&world.body.auto_eat) {
         let Some(ql) = stack
             .peek(1, Pick::Best)
             .filter(|_| !stack.locked && key.is_plain())
         else {
             continue;
         };
-        if !world.body.auto_eat.contains(&key.item) || used(key.item) {
+        if used(key.item) {
             continue;
         }
         let Some(food) = &sim.content.items.get(key.item).food else {
@@ -373,7 +373,7 @@ pub fn next_food(sim: &Sim) -> Option<StackKey> {
         let protein = if fights { food.protein } else { Mult::ZERO };
         let worth = (protein, nourishment(tuning, food, ql));
         if best.is_none_or(|(most, _)| worth > most) {
-            best = Some((worth, *key));
+            best = Some((worth, key));
         }
     }
     best.map(|(_, key)| key)
@@ -488,14 +488,13 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
 /// Adds `by` wounds (at most 100). Natural healing's clock starts when it
 /// isn't running, so a first wound heals a whole period later.
 pub(crate) fn wound(content: &Content, world: &mut World, by: Ql) {
-    let every = heal_every(content, world);
-    let body = &mut world.body;
     if by == Ql::ZERO {
         return;
     }
-    body.wounds = body.wounds.add_capped(by);
-    if body.heal.ready() {
-        body.heal = Countdown::new(every);
+    world.body.wounds = world.body.wounds.add_capped(by);
+    // Asked for only where it is used: it goes by every lasting bonus.
+    if world.body.heal.ready() {
+        world.body.heal = Countdown::new(heal_every(content, world));
     }
 }
 

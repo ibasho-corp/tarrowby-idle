@@ -12,7 +12,7 @@
 //! Each attempt says what came of it ([`Event::Butchered`]).
 
 use crate::combat::Fight;
-use crate::content::kinds::action::{ActionKind, Input};
+use crate::content::kinds::action::Input;
 use crate::event::{Event, Sink};
 use crate::ids::{ActionId, CreatureId, ItemId};
 use crate::sim::Sim;
@@ -45,9 +45,8 @@ pub fn met(sim: &Sim, action: ActionId) -> bool {
 /// those locked, which are the player's to use.
 #[must_use]
 pub fn waiting(sim: &Sim) -> u64 {
-    let cuts = sim.content.actions.iter();
-    let cuts = cuts.filter(|(_, def)| def.kind == ActionKind::Butcher);
-    let kinds = cuts.flat_map(|(_, def)| &def.inputs);
+    let cuts = sim.content.cuts.iter();
+    let kinds = cuts.flat_map(|&cut| &sim.content.actions.get(cut).inputs);
     let kinds = kinds.filter_map(|input| match *input {
         Input::Item { item, .. } => Some(item),
         Input::Tag { .. } => None,
@@ -61,15 +60,15 @@ pub fn waiting(sim: &Sim) -> u64 {
 /// has room to cut, the one with the best chance, then the lowest id.
 #[must_use]
 pub fn best(sim: &Sim) -> Option<ActionId> {
-    let kinds = sim.content.actions.iter();
-    let kinds = kinds.filter(|(_, def)| {
+    // Looked for at every kill.
+    let kinds = sim.content.cuts.iter().copied().filter(|&cut| {
         let held = |input: &Input| match *input {
             Input::Item { item, .. } => sim.world.bank.stacks_of(item).any(|(_, s)| s.count > 0),
             Input::Tag { .. } => true,
         };
-        def.kind == ActionKind::Butcher && def.inputs.iter().all(held)
+        sim.content.actions.get(cut).inputs.iter().all(held)
     });
-    let open = kinds.filter_map(|(action, _)| {
+    let open = kinds.filter_map(|action| {
         let plan = sim.plan(action, None).ok()?;
         (plan.missing.is_empty() && plan.chance >= LEAST).then_some((plan.chance, action))
     });
@@ -91,11 +90,10 @@ pub fn waits(sim: &Sim, creature: CreatureId, respawn: u32) -> u32 {
         Input::Item { item, .. } => loot.always.iter().any(|row| row.item == item),
         Input::Tag { .. } => false,
     };
-    let kinds = content.actions.iter();
-    let mut cuts = kinds.filter(|(action, def)| {
-        def.kind == ActionKind::Butcher && def.inputs.iter().all(left) && sim.unlocked(*action)
+    let mut cuts = content.cuts.iter().copied().filter(|&action| {
+        content.actions.get(action).inputs.iter().all(left) && sim.unlocked(action)
     });
-    let plan = cuts.find_map(|(action, _)| sim.plan(action, None).ok());
+    let plan = cuts.find_map(|action| sim.plan(action, None).ok());
     let Some(plan) = plan.filter(|plan| plan.chance >= LEAST) else {
         return respawn;
     };

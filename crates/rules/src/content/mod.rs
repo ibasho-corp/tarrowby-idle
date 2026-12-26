@@ -29,6 +29,7 @@ use crate::ids::{
     ItemId, LootId, MaterialId, Names, PageId, PrefixId, ProjectId, RecipeId, RoadId, ShopId,
     SkillId, SlotId, SpeciesId, Table, TagId, ToolKind, TrackId, TraitId,
 };
+use crate::state::singles::Uses;
 use crate::units::Coins;
 use cx::{Cx, Origin, Row};
 use kinds::tuning::RawTuning;
@@ -159,8 +160,12 @@ pub struct Content {
     /// What stands for each skill's work with each kind of tool, by how the
     /// metals help there.
     pub tool_work: crate::gear::Samples,
+    /// What of the single things is picked for each use.
+    pub uses: Uses,
     /// The items some work is better with (`ActionDef::ware`).
     pub wares: BTreeSet<ItemId>,
+    /// The actions that cut a corpse up.
+    pub cuts: Vec<ActionId>,
     /// Each tag's items.
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
     /// What gives each item ([`givers`]).
@@ -321,6 +326,10 @@ impl Content {
         self.kitchen = crate::kitchen::Book::of(self);
         let wares = self.actions.iter().filter_map(|(_, def)| def.ware);
         self.wares = wares.collect();
+        let cuts = self.actions.iter();
+        let cuts = cuts.filter(|(_, def)| def.kind == kinds::action::ActionKind::Butcher);
+        self.cuts = cuts.map(|(id, _)| id).collect();
+        self.uses = Uses::of(self);
         self.tool_work = crate::gear::samples(self);
     }
 

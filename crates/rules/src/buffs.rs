@@ -7,6 +7,8 @@
 //! swing on ([`settle`]). Nothing fires when it ends: the loop stops at
 //! that step ([`HOOKS`]), and what completes after it gains as usual.
 
+use std::cmp::Reverse;
+
 use serde::{Deserialize, Serialize};
 
 use crate::body;
@@ -121,11 +123,9 @@ pub fn is_bed(content: &Content, item: ItemId) -> bool {
 /// help, then the oldest.
 #[must_use]
 pub fn bed<'a>(content: &Content, world: &'a World) -> Option<(InstanceId, &'a Instance)> {
-    let owned = world.bank.instances.iter();
-    owned
-        .filter(|(_, i)| is_bed(content, i.item))
-        .max_by_key(|(id, i)| (rarity::rank(content, i), std::cmp::Reverse(**id)))
-        .map(|(id, i)| (*id, i))
+    let owned = world.bank.instances.of_items(&content.uses.beds);
+    let best = |(id, i): &(InstanceId, &Instance)| (rarity::rank(content, i), Reverse(*id));
+    owned.into_iter().max_by_key(best)
 }
 
 /// Credits the Rested `beyond` past the cap gives; says how much came in.

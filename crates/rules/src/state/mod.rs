@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 pub mod activity;
 pub mod bank;
+pub mod singles;
 
 pub use activity::{Activity, ImproveStep, Until, Work};
 pub use bank::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey};
+pub use singles::Singles;
 
 use crate::allow::Choices;
 use crate::away::AwayRun;
