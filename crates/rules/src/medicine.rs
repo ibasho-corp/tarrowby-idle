@@ -317,9 +317,9 @@ pub fn next(content: &Content, world: &World, kind: CureKind) -> Option<(StackKe
         Pick::Item(item) => key.item == item,
     };
     let mut best: Option<((u64, Ql), StackKey, Ql)> = None;
-    for (key, stack) in &world.bank.stacks {
+    for (key, stack) in world.bank.stacks_of_all(&content.uses.cures) {
         let cure = content.items.get(key.item).cure.as_ref();
-        let Some(cure) = cure.filter(|c| c.kind == kind && fits(key)) else {
+        let Some(cure) = cure.filter(|c| c.kind == kind && fits(&key)) else {
             continue;
         };
         // A rare one is only used when the player asks.
@@ -329,7 +329,7 @@ pub fn next(content: &Content, world: &World, kind: CureKind) -> Option<(StackKe
         };
         let worth = worth(content, world, cure, ql);
         if best.as_ref().is_none_or(|(most, ..)| worth > *most) {
-            best = Some((worth, *key, ql));
+            best = Some((worth, key, ql));
         }
     }
     best.map(|(_, key, ql)| (key, ql))
@@ -344,11 +344,14 @@ pub fn left(content: &Content, world: &World, kind: CureKind) -> u64 {
         Pick::None => false,
         Pick::Item(own) => item == own,
     };
-    let held = world.bank.stacks.iter().filter(|(key, s)| {
-        let cure = content.items.get(key.item).cure.as_ref();
-        let free = !s.locked && key.rarity == Rarity::Common;
-        free && cure.is_some_and(|c| c.kind == kind) && fits(key.item)
-    });
+    let held = world
+        .bank
+        .stacks_of_all(&content.uses.cures)
+        .filter(|(key, s)| {
+            let cure = content.items.get(key.item).cure.as_ref();
+            let free = !s.locked && key.rarity == Rarity::Common;
+            free && cure.is_some_and(|c| c.kind == kind) && fits(key.item)
+        });
     held.map(|(_, s)| s.count).sum()
 }
 
@@ -569,9 +572,9 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &MedicineCmd, sink: &mut dyn Sink) -> Re
             if on.is_some_and(|dose| dose.item == item) {
                 return Err(Refusal::Rule(REFUSED_TONIC_ON));
             }
-            let stacks = world.bank.stacks.iter();
-            let held = stacks.filter(|(key, s)| key.item == item && s.count > 0 && !s.locked);
-            let best = held.max_by_key(|(_, s)| s.ql()).map(|(key, _)| *key);
+            let stacks = world.bank.stacks_of(item);
+            let held = stacks.filter(|(_, s)| s.count > 0 && !s.locked);
+            let best = held.max_by_key(|(_, s)| s.ql()).map(|(key, _)| key);
             let key = best.ok_or(Refusal::NoInputs(item))?;
             apply_one(&content, world, key, sink);
             Ok(())
@@ -582,8 +585,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &MedicineCmd, sink: &mut dyn Sink) -> Re
 /// The stack of `item` [`MedicineCmd::Use`] takes from, for the bag's page.
 #[must_use]
 pub fn held(world: &World, item: ItemId) -> (u64, Ql) {
-    let stacks = world.bank.stacks.iter();
-    let own = stacks.filter(|(key, s)| key.item == item && s.count > 0);
+    let own = world.bank.stacks_of(item).filter(|(_, s)| s.count > 0);
     own.fold((0, Ql::ZERO), |(n, ql), (_, s)| {
         (n + s.count, ql.max(s.peek(1, Take::Best).unwrap_or(ql)))
     })

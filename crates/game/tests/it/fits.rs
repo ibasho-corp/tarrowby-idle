@@ -319,6 +319,19 @@ fn nothing_leaves_its_box_in_the_last_third_of_the_gallery() {
     part_of_the_gallery(2);
 }
 
+/// A notice doesn't lie on the name of what the pointer is over in the yard, however
+/// long the two are: the name keeps beside it.
+#[test]
+fn a_notice_keeps_off_the_name_of_a_thing_in_the_yard() {
+    let shots = gallery();
+    for name in ["homestead-rare", "ware-yard-bare"] {
+        let shot = shots.iter().find(|shot| shot[0] == name).unwrap();
+        let mut h = crate::gpu::on_page(shot[1]);
+        h.wait(9.0);
+        check(&mut h, name);
+    }
+}
+
 /// The picture of the gallery each kind of window is seen in. A new kind has none
 /// until it is added there and here.
 const fn picture_of(body: &ModalBody) -> &'static str {

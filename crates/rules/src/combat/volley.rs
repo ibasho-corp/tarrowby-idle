@@ -67,11 +67,12 @@ pub struct Bow<'a> {
 /// does most in the time it takes, then the oldest.
 #[must_use]
 pub fn bow<'a>(content: &'a Content, world: &World) -> Option<Bow<'a>> {
-    let bows = world.bank.instances.iter().filter_map(|(id, i)| {
+    let owned = world.bank.instances.of_items(&content.uses.bows);
+    let bows = owned.into_iter().filter_map(|(id, i)| {
         let shoots = content.items.get(i.item).shoots.as_ref()?;
         shoots.draw?;
         Some(Bow {
-            id: *id,
+            id,
             ql: i.ql,
             rarity: i.rarity,
             shoots,
@@ -101,14 +102,14 @@ fn does(content: &Content, bow: &Bow<'_>) -> u64 {
 fn quiver<'a>(
     content: &'a Content,
     world: &'a World,
-) -> impl Iterator<Item = (StackKey, &'a Stack, &'a ShootsDef)> {
+) -> impl Iterator<Item = (StackKey, Stack, &'a ShootsDef)> {
     let rule = allow::arrow(content).map(|tag| allow::rule(content, world, Taker::Bow, tag));
     let on = move |item| rule.is_none_or(|rule| !rule.fits(item) || rule.may(item));
-    let stacks = world.bank.stacks.iter();
+    let stacks = world.bank.stacks_of_all(&content.uses.arrows);
     let free = stacks.filter(|(key, s)| !s.locked && key.rarity == Rarity::Common);
     free.filter_map(move |(key, s)| {
         let shoots = content.items.get(key.item).shoots.as_ref()?;
-        (shoots.draw.is_none() && on(key.item)).then_some((*key, s, shoots))
+        on(key.item).then_some((key, s, shoots))
     })
 }
 

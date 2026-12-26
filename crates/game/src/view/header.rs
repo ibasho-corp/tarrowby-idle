@@ -17,7 +17,7 @@ use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
-use crate::fmt::{CHANCE_SCALE, Fmt};
+use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
 use crate::pages::in_use::ToolHead;
 use crate::pages::need::NeedView;
@@ -371,11 +371,6 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
 // check-text: not a data name, text keys
 fn adds(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let (content, world) = (&sim.content, &sim.world);
-    let by = |share: i64| {
-        let share = u32::try_from(share.max(0)).unwrap_or(u32::MAX);
-        let share = fmt.chance_fine(share.saturating_mul(CHANCE_SCALE / Mult::SCALE));
-        text.ctx().text_with("gain.by", &[("share", &share)])
-    };
     let name = |from: From| match from {
         From::Meal => world
             .body
@@ -389,17 +384,28 @@ fn adds(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         From::Rest => text.get("gain.other"),
     };
     let parts = fed::parts(content, world, skill);
-    let mut all: Vec<Fact> = parts
-        .iter()
-        .map(|&(from, share)| Fact::new(name(from), by(share)))
-        .collect();
-    if all.is_empty() {
-        all.push(Fact::new(text.get("gain.none"), String::new()));
-    } else if all.len() > 1 {
+    let (mut names, mut shares): (Vec<String>, Vec<i64>) =
+        parts.iter().map(|&(from, by)| (name(from), by)).unzip();
+    if parts.len() > 1 {
         let whole = i64::from(fed::whole(content, world, skill).0) - i64::from(Mult::SCALE);
-        all.push(Fact::new(text.get("gain.all"), by(whole)));
+        names.push(text.get("gain.all"));
+        shares.push(whole);
     }
-    all
+    if names.is_empty() {
+        return vec![Fact::new(text.get("gain.none"), String::new())];
+    }
+    // To the hundredth of a percent the rules reckon in, so the last line is what the
+    // others come to as they are shown.
+    let shares: Vec<u64> = shares.iter().map(|by| by.max(&0).unsigned_abs()).collect();
+    let said = fmt.shares(&shares);
+    let said = said
+        .iter()
+        .map(|by| text.ctx().text_with("gain.by", &[("share", by)]));
+    names
+        .into_iter()
+        .zip(said)
+        .map(|(name, by)| Fact::new(name, by))
+        .collect()
 }
 
 /// The meal of `sim`'s character, if it is on one.
