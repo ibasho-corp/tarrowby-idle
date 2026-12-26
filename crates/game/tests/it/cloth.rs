@@ -80,6 +80,108 @@ fn open(h: &mut H, id: &str, tab: &str) {
     click_hit(h, widget::TAB, u32::try_from(at).unwrap_or(u32::MAX));
 }
 
+fn bench(h: &H) -> game::pages::workbench::WorkbenchView {
+    match view(h).page {
+        PageView::Workbench(v) => v,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Picks the patient `id` of the open tab.
+fn patient(h: &mut H, id: &str) -> game::pages::workbench::RecipeDetail {
+    let rows = bench(h).recipes;
+    let at = there(rows.iter().position(|r| r.action == id));
+    click_hit(h, widget::RECIPE, u32::try_from(at).unwrap_or(u32::MAX));
+    *there(bench(h).detail)
+}
+
+/// What a patient pays is on their card, in the notice, the log and the report of
+/// a time away; one who gives a thing still says so (ticket 0697).
+#[test]
+fn a_patient_who_pays_says_so_everywhere() {
+    let Some(mut h) = world() else { return };
+    give(&mut h, "honey", 500, 40);
+    give(&mut h, "sage", 900, 40);
+    give(&mut h, "bandage", 500, 40);
+    open(&mut h, "alchemy", "healing");
+    let ankle = patient(&mut h, "see_twisted_ankle");
+    assert!(ankle.makes[0].contains("Egg"), "{:?}", ankle.makes);
+    assert_eq!(bench(&h).bounds, "Quality comes from");
+    let cough = patient(&mut h, "see_cough");
+    let [pays] = &cough.makes[..] else {
+        panic!("{:?}", cough.makes);
+    };
+    assert!(pays.starts_with("Pays ") && pays.contains('c'), "{pays}");
+    assert_eq!(bench(&h).bounds, "Pay depends on");
+    assert!(!cough.bounds.is_empty(), "the cure's quality counts");
+    assert_eq!(cough.plan.ql, None, "coins have no quality");
+    assert_eq!(bench(&h).labels.made, "Coins / hr");
+    assert!(cough.plan.made.ends_with('c'), "{}", cough.plan.made);
+    let had = there(h.screen::<Shell>()).session().sim.world.coins;
+    click_hit(&mut h, widget::BUTTON, 0);
+    h.wait(30.0);
+    let sim = &there(h.screen::<Shell>()).session().sim;
+    let paid = sim.world.coins.0 - had.0;
+    let text = game::text::Text::over(h.ctx(), &sim.content.text);
+    let fmt = game::fmt::Fmt::of(h.ctx());
+    let says = format!("Earned from healing: {}", fmt.coins(paid));
+    let ui = there(h.screen::<Shell>()).ui();
+    let kinds = [game::view::overlay::ToastKind::Coins];
+    let log = ui.toasts.log_rows(&kinds, &text, &fmt);
+    assert!(log.iter().any(|r| r.text == says), "{says}: {log:?}");
+    let toasts = view(&h).toasts;
+    // The notice is of the last ones alone.
+    let paid = toasts
+        .iter()
+        .any(|t| t.text.starts_with("Earned from healing: "));
+    assert!(paid, "{toasts:?}");
+    // An hour away.
+    let mut sim = sim.clone();
+    let mut report = rules::away::AwayReport::default();
+    let had = sim.world.coins;
+    let hour = Command::Advance { steps: 216_000 };
+    let done = sim.apply_to(&hour, &mut report);
+    done.unwrap_or_else(|why| panic!("{why:?}"));
+    let coins = fmt.coins(sim.world.coins.0 - had.0);
+    let away = game::shell::modal::away_view(&report, &sim, &text, &fmt);
+    assert!(
+        away.summary
+            .iter()
+            .any(|l| l.ends_with(&format!("Earned from healing: {coins}"))),
+        "{:?}",
+        away.summary
+    );
+    assert!(!away.summary.iter().any(|l| l.starts_with("Coins")));
+    let rows = away.sections.iter().flat_map(|s| &s.rows);
+    let mut rows = rows.filter(|r| r.name == "Earned from healing");
+    assert_eq!(rows.next().map(|r| &r.note), Some(&coins));
+}
+
+/// Nothing gives, asks for or lists what patients gave before they paid, and a
+/// save that has some is paid for it.
+#[test]
+fn what_patients_gave_before_is_paid_for() {
+    let Some(h) = world() else { return };
+    let sim = &there(h.screen::<Shell>()).session().sim;
+    let content = &sim.content;
+    let gifts = [
+        "carved_button",
+        "wooden_comb",
+        "pewter_mug",
+        "silver_thimble",
+    ];
+    for id in gifts {
+        assert!(content.items.find(id).is_none(), "{id}");
+        assert!(content.gone.contains_key(id), "{id}");
+        assert!(content.text.contains_key(&format!("gone.{id}")), "{id}");
+    }
+    let healing = there(content.skills.find("healing")).0;
+    let patients = content.actions.iter().filter(|(_, d)| d.skill == healing);
+    let (pay, give): (Vec<_>, Vec<_>) = patients.partition(|(_, d)| d.pays.is_some());
+    assert_eq!((pay.len(), give.len()), (13, 5));
+    assert!(give.iter().all(|(_, d)| d.outputs.len() == 1));
+}
+
 fn loads(h: &H) -> Box<game::pages::loads::LoadsView> {
     match view(h).page {
         PageView::Loads(v) => v,

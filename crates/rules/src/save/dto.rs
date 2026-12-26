@@ -45,6 +45,7 @@ use crate::ids::{
 };
 use crate::in_use::{Role, Thing};
 use crate::luck::Rngs;
+use crate::mods;
 use crate::projects::{self, Projects, ProjectsDto};
 use crate::ranch::{self, Ranch, RanchDto};
 use crate::records::{HadDto, Records, RecordsDto};
@@ -53,7 +54,7 @@ use crate::state::{
     Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, PlaySettings, Rarity, Stack, StackKey,
     Stats, Until, Work, World, is_default,
 };
-use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps};
+use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps, apply_mults};
 use crate::{
     draughts, farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work,
 };
@@ -135,6 +136,16 @@ impl<'a> Loader<'a> {
             None => {}
         }
         true
+    }
+
+    /// Gives `world` what the things that are no more sold for, the bonuses to
+    /// prices with it.
+    fn pay_out(&mut self, world: &mut World) {
+        let better = mods::prices(self.content, world);
+        for (_, _, paid) in &mut self.notes.gone {
+            paid.0 = apply_mults(paid.0, &[better]);
+            world.coins.0 = world.coins.0.saturating_add(paid.0);
+        }
     }
 
     /// The characteristic `id` is now.
@@ -585,6 +596,9 @@ pub struct ReportDto {
     pub took_over: Vec<(String, ThingDto, ThingDto)>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
+    /// Of that, what patients paid, by the id of the action that treats them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paid: BTreeMap<String, u64>,
     /// The veins found and the ore taken, by the id of the action that mines it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub veins: BTreeMap<String, (u32, u64)>,
@@ -1257,8 +1271,7 @@ impl SavePart for World {
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);
         world.away = dto.away.map(|run| AwayRun::from_dto(run, load));
-        let paid = load.notes.gone.iter().map(|(_, _, paid)| paid.0);
-        world.coins.0 = paid.fold(world.coins.0, u64::saturating_add);
+        load.pay_out(&mut world);
         world
     }
 }
@@ -1967,7 +1980,6 @@ impl SavePart for AwayReport {
             after: after.0,
         };
         let project = |p: &ProjectId| content.projects.names.name(*p).to_owned();
-        let left = self.left_behind.iter();
         let action = |a: ActionId| content.actions.names.name(a).to_owned();
         let foe = |c: CreatureId| content.creatures.names.name(c).to_owned();
         ReportDto {
@@ -2030,7 +2042,7 @@ impl SavePart for AwayReport {
             butchered: cuts_dto(&self.butchered, content),
             deaths: self.deaths,
             rests: self.rests,
-            left_behind: left.map(|(i, n)| (item(*i), *n)).collect(),
+            left_behind: named(&self.left_behind, item),
             wares_used: self.wares_used.iter().map(|i| item(*i)).collect(),
             wares_broke: named(&self.wares_broke, item),
             rarities: self.rarities.to_vec(),
@@ -2038,6 +2050,7 @@ impl SavePart for AwayReport {
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
             took_over: took_over_dto(&self.took_over, content),
             coins: self.coins,
+            paid: self.paid.iter().map(|(a, n)| (action(*a), *n)).collect(),
             veins: self.veins.iter().map(|(a, v)| (action(*a), *v)).collect(),
             no_room: self.no_room.iter().map(|a| action(*a)).collect(),
             caskets: named(&self.caskets, |c| content.caskets.names.name(c).to_owned()),
@@ -2125,6 +2138,7 @@ impl SavePart for AwayReport {
         let season = dto.season;
         report.season = season.and_then(|name| Season::ALL.into_iter().find(|s| s.id() == name));
         report.veins = known(dto.veins, |name| load.action(name));
+        report.paid = known(dto.paid, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
         report.wares_used = dto.wares_used.iter().filter_map(|i| load.item(i)).collect();
         report.wares_broke = known(dto.wares_broke, |name| load.item(name));

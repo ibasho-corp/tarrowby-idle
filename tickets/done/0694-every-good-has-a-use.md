@@ -57,7 +57,8 @@ Estimated size: about 400 (100 of them private) changed lines (code, tests, docs
   tool, worn, food, a remedy, fuel, shot, at home, a bed, a ware, sown, fed, or taken by a plot, a pen, the compost or a
   wish. Work gives a use to what it takes when it builds, betters or heals, or makes something that has a use. So a part of a
   thing that is only sold has none.
-- **The lists** hold 92 things: 26 finds, 4 thanks from Healing's patients, 14 parts and 48 made goods. With the uses of
+- **The lists** hold 92 things: 26 finds, 4 thanks from Healing's patients, 14 parts and 48 made goods. (Ticket 0697 took the
+  four thanks out of the game, and their list with them.) With the uses of
   0690 to 0693, the clay lamp and its raw one are all that is left of Pottery.
 - **Seen failing**: with empty lists it names those 92; with the porcelain teapot's use at home taken away it names the
   teapot and its raw one.

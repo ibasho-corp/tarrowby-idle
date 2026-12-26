@@ -237,7 +237,8 @@ pub enum Second {
 #[must_use]
 pub fn second(content: &Content, def: &ActionDef) -> Option<Second> {
     let mut outs = def.outputs.iter();
-    let twice = def.only_finds() || outs.any(|out| content.items.get(out.item).stack);
+    let one = def.only_finds() || def.pays.is_some();
+    let twice = one || outs.any(|out| content.items.get(out.item).stack);
     match def.kind {
         ActionKind::Gather | ActionKind::Butcher | ActionKind::Make if twice => Some(Second::Twice),
         ActionKind::Make if !def.inputs.is_empty() => Some(Second::Back),
@@ -272,7 +273,7 @@ pub fn helps(content: &Content, item: ItemId, action: ActionId) -> bool {
     let harvests = farm::harvests_with(content, action, tool.kind);
     let has_quality = match def.kind {
         ActionKind::Gather | ActionKind::Make | ActionKind::Butcher => {
-            !def.outputs.is_empty() || def.extra.is_some()
+            !def.outputs.is_empty() || def.extra.is_some() || def.pays.is_some()
         }
         ActionKind::Improve => true,
         // A road has none.

@@ -52,7 +52,12 @@ fn every_recipe_makes_more_than_it_takes() {
             let (lo, hi) = o.count;
             content.items.get(o.item).value.0 * u64::from(lo + hi)
         });
-        let made: u64 = made.sum::<u64>() / 2;
+        // Coins are what a thing sells for, which is a share of its value.
+        let share = u64::from(content.tuning.core.sell_ratio.0);
+        let paid = def.pays.map_or(0, |(least, most)| {
+            (least.0 + most.0) * u64::from(Mult::SCALE) / share
+        });
+        let made: u64 = made.sum::<u64>().midpoint(paid);
         assert!(made > cost(&content, def), "{}: {made}", def.id);
         // A miss keeps three quarters, and never takes a single thing: nor any of
         // what a great beast leaves.

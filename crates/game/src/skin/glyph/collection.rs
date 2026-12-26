@@ -267,9 +267,12 @@ fn told(kit: &mut Kit<'_>, view: &Told<'_>, r: PxRect, now: u64) {
     }
     let inner = Rect::new(r.x + PAD, 0, r.w - 2 * PAD, LINE);
     let mut y = tray.y + LARGE + S2;
-    let title = kit.fitted(Face::Head, view.title, inner.w);
-    kit.text_center(Face::Head, &title, r, y, Ink::Script);
-    y += kit.line_height(Face::Head) + S1;
+    // A long name takes a second line.
+    for line in kit.lines(Face::Head, view.title, inner.w) {
+        kit.text_center(Face::Head, &line, r, y, Ink::Script);
+        y += kit.line_height(Face::Head);
+    }
+    y += S1;
     if !view.kind.is_empty() {
         kit.text_center(Face::Body, view.kind, r, y, Ink::ScriptCoin);
         y += LINE;

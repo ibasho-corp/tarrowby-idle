@@ -19,7 +19,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::units::{Chance, Pts};
+use rules::units::{Chance, Mult, Pts};
 use rules::work::ware;
 use rules::{Content, ItemId, Ql};
 
@@ -83,6 +83,13 @@ fn gives(content: &Content, def: &ActionDef) -> Vec<(ItemId, f64)> {
         out.extend(rows.map(|r| (r.item, half(r.count) * each * f64::from(r.weight))));
     }
     out
+}
+
+/// What a thing is worth that sells for what a success of `def` pays on average.
+fn paid(content: &Content, def: &ActionDef) -> f64 {
+    let share = f64::from(content.tuning.core.sell_ratio.0) / f64::from(Mult::SCALE);
+    let both = def.pays.map_or(0, |(least, most)| least.0 + most.0);
+    f64::from(u32::try_from(both).unwrap_or(u32::MAX)) / 2.0 / share
 }
 
 /// The minutes an attempt of `def` takes with all it uses, by the minutes
@@ -167,7 +174,8 @@ fn main() -> ExitCode {
         let skill = content.skills.get(def.skill);
         let page = skill.page.map_or("", |p| content.pages.get(p).id.as_str());
         let made = gives(content, def);
-        let worth: f64 = made.iter().map(|&(i, n)| value(content, i) * n).sum();
+        let goods: f64 = made.iter().map(|&(i, n)| value(content, i) * n).sum();
+        let worth = goods + paid(content, def);
         let Some(took) = minutes(content, def, &of).filter(|_| worth > 0.0) else {
             continue;
         };
