@@ -701,7 +701,7 @@ fn the_slip_under_a_skill_names_all_that_adds_to_it() {
         let lines: Vec<&str> = told[0].iter().map(|f| f.label.as_str()).collect();
         let (rested, all) = (text.get("shell.meter.rested"), text.get("gain.all"));
         assert_eq!(lines, [&rested, &name, &all]);
-        let whole = fed::whole(content, &sim.world).0 - Mult::SCALE;
+        let whole = fed::whole(content, &sim.world, rules::SkillId(0)).0 - Mult::SCALE;
         let share = fmt.chance_fine(whole * (Chance::ONE.0 / Mult::SCALE));
         assert_eq!(told[0][2].value, format!("+{share}"));
     }

@@ -326,10 +326,15 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
     }
 }
 
+/// How wide the tag `road` is.
+pub fn tag_width(kit: &Kit<'_>, road: &RoadTag) -> i32 {
+    kit.link_width(Face::Note, &road.label) + 2 * S2
+}
+
 /// The tag `road` on its place's page, its right end at `right`, in a line of
 /// tabs at `y`; says where it begins.
 pub fn tag(kit: &mut Kit<'_>, road: &RoadTag, right: i32, y: i32) -> i32 {
-    let w = kit.link_width(Face::Note, &road.label) + 2 * S2;
+    let w = tag_width(kit, road);
     let r = Rect::new(right - w, y, w, TAB);
     let top = kit.middle(Face::Note, r) - 1;
     kit.link(Face::Note, &road.label, (r.x + S2, top), Ink::Moss);

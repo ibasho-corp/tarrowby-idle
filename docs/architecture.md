@@ -1155,6 +1155,10 @@ takes are as before; a block awards the shield's skill `block_gain`.
   dish or a drink (`Target::Lasts`). Eating and every page ask it; a meal under way keeps its `Countdown`.
 - **What adds to the skill gained** (`fed.rs`): `parts` names the sources of `body::gain_mults`, and the
   rest it can't name, so that they always come to the whole.
+- **Lessons** (`lessons.rs`, ticket 0698): a shop with `lessons` gets an offer for each skill that rises, made when
+  the content is built. `gain::raise` alone pays them, for every way a skill rises, with `lessons::more`: it goes by
+  the points there were, so the smallest gains lose nothing to rounding. `Plan.gain` is without them, what is
+  told an hour with them. State: `World.lessons.learned` by skill, not by the shop's places.
 - **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.

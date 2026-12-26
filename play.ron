@@ -161,6 +161,18 @@
                 Is("/scene/data/header/bank/1", "72"),
             ],
         ),
+        // Ticket 0698: a lesson is bought as anything else is; the shop's last tab.
+        (
+            name: "the shop teaches a lesson",
+            steps: [
+                act("Confirm"), debug("cheat_lessons"), wait(0.2),
+                debug("click_sidebar_shop__tab_3__offer_0__modal_4"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/header/coins", "295g"),
+                Is("/scene/data/page/Shop/offers/0/stock", "1 of 10 learned"),
+            ],
+        ),
         // Ticket 0214: with no tools left (one stack of logs is), the first
         // offer is a basic one, and one click takes it for nothing (ticket 0617).
         (

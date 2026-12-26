@@ -359,6 +359,11 @@ shop-free|cheat_sell_tools,cheat_disarm,click_sidebar_shop|0.2
 shop-disarmed|cheat_disarm,click_sidebar_shop|0.2
 shop-free-taking|cheat_sell_tools,click_sidebar_shop__offer_0|0.2
 shop-over|click_sidebar_shop,look_over_offer_0|0.2
+shop-lessons-closed|click_sidebar_shop__tab_3|0.2
+shop-lessons|cheat_lessons,click_sidebar_shop__tab_3|0.2
+shop-lessons-buying|cheat_lessons,click_sidebar_shop__tab_3__offer_0|0.2
+shop-lessons-last|cheat_lessons_last,click_sidebar_shop__tab_3|0.2
+shop-lessons-all|cheat_lessons_all,click_sidebar_shop__tab_3|0.2
 shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7

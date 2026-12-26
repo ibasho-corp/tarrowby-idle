@@ -5,8 +5,8 @@ use serde::Deserialize;
 
 use super::action::{RawReq, Req};
 use crate::content::cx::{Cx, Origin};
-use crate::ids::ItemId;
-use crate::units::{Coins, Dec, Mult, Ql};
+use crate::ids::{ItemId, SkillId};
+use crate::units::{Coins, Dec, Mult, Pts, Ql};
 
 /// What an offer gives, as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -38,6 +38,9 @@ pub enum Give {
     BankSlots(u16),
     /// An upgrade, by its id.
     Upgrade(String),
+    /// A lesson in a skill ([`crate::lessons`]). No content writes one: a shop's
+    /// `lessons` makes them.
+    Lesson(SkillId),
 }
 
 /// An offer as content writes it.
@@ -74,6 +77,38 @@ pub struct Offer {
     pub requires: Vec<Req>,
 }
 
+/// The lessons a shop teaches, one ladder for every skill, as content writes
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawLessons {
+    /// The first one's price.
+    pub price: Dec<Coins>,
+    /// What each multiplies the next one's price by.
+    pub growth: Dec<Mult>,
+    /// How many there are of a skill.
+    pub most: u16,
+    /// The level a skill asks for first.
+    pub level: Dec<Pts>,
+    /// The share each adds to the skill gained.
+    pub gain: Dec<Mult>,
+}
+
+/// The lessons a shop teaches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LessonsDef {
+    /// The first one's price.
+    pub price: Coins,
+    /// What each multiplies the next one's price by.
+    pub growth: Mult,
+    /// How many there are of a skill.
+    pub most: u16,
+    /// The level a skill asks for first.
+    pub level: Pts,
+    /// The share each adds to the skill gained.
+    pub gain: Mult,
+}
+
 /// A shop as a content file writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,7 +119,11 @@ pub struct RawShop {
     #[serde(default)]
     pub sort: u16,
     /// Its offers.
+    #[serde(default)]
     pub offers: Vec<RawOffer>,
+    /// The lessons it teaches in place of them: one shop's at most.
+    #[serde(default)]
+    pub lessons: Option<RawLessons>,
 }
 
 /// A shop, built and resolved to dense ids.
@@ -96,6 +135,8 @@ pub struct ShopDef {
     pub sort: u16,
     /// Its offers.
     pub offers: Vec<Offer>,
+    /// The lessons it teaches, which [`crate::lessons`] makes its offers of.
+    pub lessons: Option<LessonsDef>,
 }
 
 /// Builds `raw`.
@@ -122,5 +163,12 @@ pub fn resolve(raw: &RawShop, at: &Origin, cx: &mut Cx) -> ShopDef {
         id: raw.id.clone(),
         sort: raw.sort,
         offers,
+        lessons: raw.lessons.as_ref().map(|l| LessonsDef {
+            price: l.price.0,
+            growth: l.growth.0,
+            most: l.most,
+            level: l.level.0,
+            gain: l.gain.0,
+        }),
     }
 }

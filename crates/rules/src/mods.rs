@@ -17,7 +17,7 @@
 //! | `Crit`, `Through`, `Shield` | `combat::swing` |
 //! | `Armour`, a share of a blow | [`crate::gear::armour`] |
 //! | `Healing`, a share | `body::heal_every` |
-//! | `Gain(All)`, a share | `body::gain_mults`; [`crate::fed`] names each |
+//! | `Gain(All)`, a share | `body::gain_mults`; [`crate::fed`] names each. Lessons are apart ([`crate::lessons`]) |
 //! | `Lasts`, a share | `body::lasts` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |

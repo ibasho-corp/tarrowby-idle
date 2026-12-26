@@ -69,6 +69,7 @@ use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::skill::SkillKind;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
+use rules::lessons;
 use rules::projects;
 use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance, Pick};
@@ -1031,35 +1032,13 @@ pub struct SkillRow {
 /// those. The rest are names with nothing behind them yet.
 pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
     let content = &sim.content;
-    let fight = &content.tuning.combat;
-    let tools = content
-        .items
-        .iter()
-        .filter_map(|(_, def)| def.tool.as_ref()?.skill);
-    let weapons = content.items.iter().filter_map(|(_, i)| i.fights_with());
     let risen = content
         .skills
         .iter()
         .map(|(id, _)| id)
         .filter(|&id| sim.world.skill(id) > rules::Pts::points(1));
-    let raised = content
-        .actions
-        .iter()
-        .filter(|(_, def)| !LATER.contains(&def.kind))
-        .map(|(_, def)| def.skill)
-        .chain(tools)
-        .chain(weapons)
-        .chain([fight.fighting, fight.normal].into_iter().flatten())
-        .chain(fight.styles.iter().map(|style| style.skill))
-        .chain(risen);
-    let mut all = BTreeSet::new();
-    for skill in raised {
-        // Up to its root; a parent already in has its own in too.
-        let mut at = Some(skill);
-        while let Some(skill) = at.filter(|&skill| all.insert(skill)) {
-            at = content.skills.get(skill).parent;
-        }
-    }
+    let mut all = lessons::can_rise(content);
+    all.extend(lessons::and_parents(content, risen));
     all
 }
 

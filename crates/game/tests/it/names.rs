@@ -213,7 +213,10 @@ fn no_text_has_a_thing_do_what_a_person_does() {
     let mut found = Vec::new();
     for (key, text) in texts {
         let low = text.to_lowercase();
-        for (said, plain) in NOT_PLAIN.iter().filter(|(said, _)| low.contains(said)) {
+        // The Shop's tab has this name; no other text may say it.
+        let name = key == "shop.lessons" && text == "Lessons";
+        let not_plain = NOT_PLAIN.iter().filter(|(said, _)| low.contains(said));
+        for (said, plain) in not_plain.filter(|_| !name) {
             found.push(format!("{key}: \"{text}\" says {said:?}: {plain}"));
         }
         if says_coat(&key, &text) {

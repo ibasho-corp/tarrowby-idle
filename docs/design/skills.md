@@ -60,7 +60,8 @@ gain = base gain of the action
      × success or failure      (a failure gives half by default; some skills none)
      × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +10%,
                                 rare work ×2/×5/×50 ...)
-capped at +1.000000 per attempt
+capped at +1.000000 per attempt, then
+     × lessons                 (2% each, up to 20%, for the skill they were bought in: `economy.md` §6)
 ```
 
 ### The chance factor: the sweet spot

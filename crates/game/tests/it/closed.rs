@@ -518,3 +518,73 @@ fn the_den_the_ores_and_the_corpses_are_told_of_before_they_can_be_used() {
     h.steps(2);
     assert!(!den(&h).locked);
 }
+
+/// Lessons (ticket 0698): their tab, its mark, and what each row says from the
+/// first to the last.
+#[test]
+fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
+    let mut h = in_the_world();
+    h.wait(0.2);
+    let shop = |h: &H| match view(h).page {
+        PageView::Shop(view) => view,
+        other => panic!("not the shop: {other:?}"),
+    };
+    let coins = |h: &H| there(h.screen::<Shell>()).session().sim.world.coins.0;
+    open(&mut h, "shop");
+    let at = shop(&h).tabs.iter().position(|t| t.id == "lessons");
+    let at = at.expect("lessons are there");
+    let tab = |h: &H| shop(h).tabs[at].clone();
+    let closed = Some("Opens at level 50 in any skill");
+    assert_eq!(tab(&h).closed.as_deref(), closed);
+    let at = u32::try_from(at).unwrap();
+    click_hit(&mut h, widget::TAB, at);
+    let all = shop(&h).offers;
+    assert_eq!(all.len(), rules::lessons::can_rise(&sim(&h).content).len());
+    let why = Some("Needs level 50");
+    assert!(all.iter().all(|o| o.locked && o.why.as_deref() == why));
+    click_hit(&mut h, widget::OFFER, 0);
+    assert_eq!(shop(&h).pick, None);
+
+    // One skill opens the tab: the menu and the tab are marked till it is seen.
+    click_hit(&mut h, widget::TAB, 0);
+    learn(&mut h, "mining", 50);
+    h.wait(0.5);
+    assert_eq!(tab(&h).closed, None);
+    assert_eq!(tab(&h).mark, "New");
+    assert_eq!(row(&h, "shop").unwrap().mark, "New");
+    click_hit(&mut h, widget::TAB, at);
+    assert_eq!(tab(&h).mark, "");
+    assert_eq!(row(&h, "shop").unwrap().mark, "");
+    let offers = shop(&h).offers;
+    assert_eq!(offers[0].name, "Mining", "what is open is first");
+    assert!(!offers[0].locked && offers[1..].iter().all(|o| o.locked));
+    assert_eq!(offers[0].why.as_deref(), Some("Not enough coins"));
+    // Other shops stay as they are, and nothing is new again.
+    learn(&mut h, "carpentry", 50);
+    h.wait(0.5);
+    assert_eq!(row(&h, "shop").unwrap().mark, "");
+
+    // The first click asks how many, the second pays.
+    h.show_debug("cheat_lessons");
+    h.steps(2);
+    let has = coins(&h);
+    click_hit(&mut h, widget::OFFER, 0);
+    assert_eq!(coins(&h), has, "one click buys nothing");
+    assert_eq!(there(shop(&h).pick).max, 10);
+    click_hit(&mut h, widget::MODAL, u32::from(game::pages::shop::BUY));
+    assert_eq!(coins(&h), has - 50_000);
+    let first = shop(&h).offers[0].clone();
+    assert_eq!(first.stock.as_deref(), Some("1 of 10 learned"));
+    assert_eq!(first.copper, 67_500);
+    let words = format!("You gain 2% more {}. The next makes it 4%.", first.name);
+    assert_eq!(first.about, words);
+    h.show_debug("cheat_lessons_all");
+    h.steps(2);
+    let last = shop(&h).offers[0].clone();
+    assert_eq!(last.about, format!("You gain 20% more {}.", last.name));
+    assert_eq!(
+        (last.copper, last.price.as_str()),
+        (0, "Nothing more to learn")
+    );
+    assert!(last.done && !last.enabled);
+}

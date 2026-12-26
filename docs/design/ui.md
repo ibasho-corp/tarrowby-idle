@@ -238,7 +238,7 @@ and in look.
 | **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
-| **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
+| **Shop** | the Trader's stock and buy-back, bank slots, the travelling merchant's cart, and a tab of lessons with a row for every skill (`economy.md` §6) |
 | **Collection** | a tab of pets (a tile each, those to come in shadow) and one of rare finds; the one picked told of on vellum. In the sidebar after the first hour of work, a pet or a find ([`pets.md`](pets.md) §4) |
 | **Homestead** | the yard over the whole width at the top: everything built stands in it ([`stations.md`](stations.md) §6); under it every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, and side by side its fire or its loads and its next grade: what the rest takes, how far it is, Build. A click in the yard picks the tray. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
@@ -273,8 +273,8 @@ and in look.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from. Built for the skill gained (ticket 0693): the pointer on the
   skill of a page's head opens a slip with a line for the meal, Rested and each thing at
-  home or worn that adds to it, and what they come to together. It is the same for every
-  skill, at work and in fights.
+  home or worn that adds to it, and what they come to together. Lessons are of the one
+  skill, the rest the same for all, at work and in fights.
 - **Stops are explained**: when the action stops, the header says why ("out
   of iron ore", "bank full", "no hammer") and the Log keeps it. A click on it
   goes to where what ran out is had.
