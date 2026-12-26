@@ -123,8 +123,12 @@ impl Fmt {
     }
 
     /// A skill gain from raw points, signed, its decimals cut to two
-    /// (`+0.14`): for a list, where the page's head has all six.
+    /// (`+0.14`): for a list, where the page's head has all six. One too small
+    /// for them is `<0.01`, not none.
     pub fn gain_short(&self, raw: i64) -> String {
+        if (1..SKILL_SCALE / 100).contains(&raw) {
+            return format!("<0{}01", self.decimal);
+        }
         let whole = self.gain(raw);
         whole[..whole.len() - 4].to_owned()
     }
@@ -264,6 +268,14 @@ mod tests {
         assert_eq!(f.gain(-22_230), "-0.022230");
         assert_eq!(f.gain_short(13_748_498), "+13.74");
         assert_eq!(f.gain_short(-22_230), "-0.02");
+        assert_eq!(
+            (&*f.gain_short(9_999), &*f.gain_short(1)),
+            ("<0.01", "<0.01")
+        );
+        assert_eq!(
+            (&*f.gain_short(10_000), &*f.gain_short(0)),
+            ("+0.01", "+0.00")
+        );
         assert_eq!(f.gain_small(22_230), "+0.0222");
         assert_eq!(f.skill(i64::MAX), "9223372036854.775807");
     }

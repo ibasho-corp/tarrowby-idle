@@ -450,6 +450,13 @@ fn a_worn_tool_goes_back_to_its_best_with_no_skill_and_the_work_goes_on() {
     assert_eq!((&*d.ql, d.best.as_deref()), ("3.00", Some("best 10.00")));
     let open: Vec<Aim> = d.aims.iter().filter(|a| a.1.enabled).map(|a| a.0).collect();
     assert_eq!(open, [Aim::Best]);
+    // One that is off isn't said to do something on a click.
+    for ((_, aim), n) in d.aims.iter().zip(item::AIM..) {
+        let (x, y) = hit_px(&h, widget::BUTTON, n).unwrap();
+        h.point(x, y);
+        h.steps(1);
+        assert_eq!(shell(&h).view().hint.is_empty(), !aim.enabled, "{aim:?}");
+    }
     assert!(d.aims[4].1.lit);
     assert!(d.foot.button.enabled, "{:?}", d.foot);
     assert!(d.foot.first.starts_with("Quality 10.00 in about "));

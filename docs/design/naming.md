@@ -199,5 +199,9 @@ it (`it/names.rs`).
   lower case.
 - One set, one pattern: four tool heads may say the same thing four times.
 - Every fact is true in the game today: a use it doesn't have isn't promised.
+- **No thing does what a person does** (Nick, 2026-12-25). A creature has a Skill / hr, a tool is 5% faster, a plot has no seed. Not:
+  teaches, waits for you, waits for a better hand, hungry, its work is faster. A number other pages show is
+  shown the same way here. A test (`crates/game/tests/it/names.rs`) reads every text for these.
+- An animal has a **color**, never a coat (ticket 0672).
 - Other games are read for how short and plain they are; no line is taken or
   reworded from one.

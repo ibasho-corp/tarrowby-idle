@@ -96,7 +96,7 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     let (x, y) = hit_px(&h, widget::BUTTON, item::ROUND).unwrap();
     h.point(x, y);
     h.steps(2);
-    assert_eq!(shell(&h).view().hint, "A plot waits for seed.");
+    assert_eq!(shell(&h).view().hint, "A plot has no seed.");
     // New fields come planned; this one is to grow onions alone.
     click_hit(&mut h, widget::SLOT, 1);
     for _ in 0..3 {

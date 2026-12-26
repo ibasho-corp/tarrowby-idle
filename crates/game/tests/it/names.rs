@@ -173,6 +173,57 @@ fn british(text: &str) -> Vec<String> {
     all.filter(|w| text.contains(&format!(" {w}"))).collect()
 }
 
+/// Ways of saying that a thing does what a person does, each with its plain word
+/// (`docs/design/naming.md` §5, tickets 0670 to 0672), as pieces of a text in lower
+/// case.
+const NOT_PLAIN: [(&str, &str); 14] = [
+    ("teach", "skill / hr"),
+    ("lesson", "skill / hr"),
+    ("you learned from", "you gained skill"),
+    ("its work is", "faster"),
+    ("better hand", "a higher skill"),
+    ("waits for you", "there is still time"),
+    ("waits for a better", "needs a higher skill"),
+    ("waits for its turn", "starts after"),
+    ("as long as you like", "no time limit"),
+    ("hungry", "uses up"),
+    ("whole again", "heals fully"),
+    ("happy to", "can"),
+    ("patient", "slow"),
+    ("willing", "can"),
+];
+
+/// Whether `text`, of the text `key`, calls an animal's color a coat. A dish and a
+/// glaze may have one.
+fn says_coat(key: &str, text: &str) -> bool {
+    // `{coat}` is a value's name, which nobody reads.
+    let read = text
+        .split('{')
+        .map(|t| t.split_once('}').map_or(t, |(_, after)| after));
+    let read = read.collect::<Vec<_>>().join(" ");
+    let mut words = read.split(|c: char| !c.is_alphanumeric());
+    let coat = words.any(|w| ["coat", "coats"].contains(&w.to_lowercase().as_str()));
+    coat && !key.starts_with("item.")
+}
+
+#[test]
+fn no_text_has_a_thing_do_what_a_person_does() {
+    let content = game::content_files::build(&shipped()).unwrap_or_else(|e| panic!("{e:?}"));
+    let texts = own_words().into_iter().chain(content.text.clone());
+    let mut found = Vec::new();
+    for (key, text) in texts {
+        let low = text.to_lowercase();
+        for (said, plain) in NOT_PLAIN.iter().filter(|(said, _)| low.contains(said)) {
+            found.push(format!("{key}: \"{text}\" says {said:?}: {plain}"));
+        }
+        if says_coat(&key, &text) {
+            found.push(format!("{key}: \"{text}\": an animal has a color"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    assert!(says_coat("coats.new", "New coat: black") && !says_coat("item.vase.about", "A coat"));
+}
+
 /// Nick, 2026-12-23: "unless it is a proper noun use American English".
 /// Ids keep their spelling: only what is read is looked at.
 #[test]

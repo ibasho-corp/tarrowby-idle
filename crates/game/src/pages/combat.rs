@@ -21,6 +21,7 @@
 
 use std::collections::VecDeque;
 
+use rules::combat::pace::Met;
 use rules::combat::swing::{self, Swing};
 use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, volley};
 use rules::content::kinds::action::{ActionKind, Req};
@@ -61,6 +62,8 @@ pub const STYLE: u32 = 2;
 pub const GEAR: u32 = 20;
 /// The `BUTTON` item of the beast beside the character.
 pub const BESIDE: u32 = 21;
+/// The `BUTTON` item of the way to a creature that brings more skill.
+pub const BETTER: u32 = 22;
 /// The `BUTTON` item of the word of the foe's condition, which only tells of
 /// itself: no page has another so high.
 pub const CONDITION: u32 = u32::MAX;
@@ -141,34 +144,99 @@ pub struct ThreatView {
     pub word: String,
 }
 
-/// What a creature still teaches the character's Fighting.
+/// The Fighting an hour of play spent on a creature brings, told as every other
+/// work tells its skill.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct TeachView {
-    /// All there is to learn from it.
-    pub well: bool,
-    /// How much, in a few words (`Teaches little`).
-    pub word: String,
-    /// The same with the level up to which it teaches well.
-    pub words: String,
+pub struct HourView {
+    /// What it is (`Skill / hr`).
+    pub label: String,
+    /// It (`+0.41`).
+    pub gain: String,
+    /// It, in raw points.
+    pub raw: u32,
+    /// That it is low, for a creature the character has outgrown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low: Option<String>,
+    /// That it is the best of its place, of those that aren't Deadly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<String>,
 }
 
-/// What `creature` still teaches the character of `sim`.
-pub fn teach_view(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> TeachView {
-    let (share, best) = swing::teaches(&sim.content, &sim.world, creature);
-    // check-text: not player text, text keys
-    let (key, long) = match share.0 {
-        9_000.. => ("combat.teaches.well", "combat.teaches.well_to"),
-        4_000.. => ("combat.teaches.less", "combat.teaches.less_up_to"),
-        800.. => ("combat.teaches.little", "combat.teaches.little_up_to"),
-        _ => ("combat.teaches.nothing", "combat.teaches.nothing_up_to"),
-    };
-    let level = [("level", &best.whole() as _)];
-    TeachView {
-        well: share >= Mult(9_000),
-        word: text.get(key),
-        words: text.ctx().text_with(long, &level),
-    }
+/// Where a fight brings more: a creature in words, and the row of its place on
+/// the path, which a click shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct BetterView {
+    /// The creature and its place, with what they are.
+    pub words: String,
+    /// The place's row.
+    pub row: u32,
+}
+
+/// The share of all there is to learn from a creature under which its gain is
+/// called low, in ten-thousandths.
+const LOW: Mult = Mult(4_000);
+
+/// Whether the character has outgrown `creature` so far that its gain is low.
+fn outgrown(sim: &Sim, creature: CreatureId) -> bool {
+    swing::teaches(&sim.content, &sim.world, creature).0 < LOW
+}
+
+/// The skill an hour spent on `foes` brings, one after another; none with no
+/// weapon.
+pub fn hour_view(sim: &Sim, foes: &[Met], text: &Text<'_>, fmt: &Fmt) -> Option<HourView> {
+    let hour = combat::pace::an_hour(sim, foes)?;
+    let low = !foes.is_empty() && foes.iter().all(|&(c, ..)| outgrown(sim, c));
+    Some(HourView {
+        label: text.get("pages.label_gain"),
+        gain: fmt.gain_short(i64::from(hour.0)),
+        raw: hour.0,
+        low: low.then(|| text.get("combat.low_gain")),
+        best: None,
+    })
+}
+
+/// The creature of the open places that brings the most skill an hour, of those
+/// that aren't Deadly, with its row on the path. A great beast is left out: it is
+/// there for a while only.
+pub fn best_foe(sim: &Sim) -> Option<(usize, CreatureId)> {
+    let content = &sim.content;
+    let rows = places::path(sim).into_iter().enumerate();
+    let open = rows.filter(|(_, area)| {
+        let def = content.areas.get(*area);
+        sim.first_unmet(&def.requires).is_none()
+    });
+    let foes = open.flat_map(|(row, area)| {
+        let foes = content.areas.get(area).foes.iter();
+        foes.filter(|&&(_, w)| w > 0).map(move |&(c, _)| (row, c))
+    });
+    let mut all: Vec<_> = foes
+        .filter_map(|(row, c)| {
+            let hour = combat::pace::an_hour(sim, &[(c, None, 1)])?;
+            Some((hour, row, c))
+        })
+        .collect();
+    all.sort_by_key(|&(hour, row, _)| std::cmp::Reverse((hour, row)));
+    let fits = |c| threat(sim, c, None).is_some_and(|t| t != Threat::Deadly);
+    let best = all.into_iter().find(|&(.., c)| fits(c));
+    best.map(|(_, row, c)| (row, c))
+}
+
+/// The way to [`best_foe`], told with the text `key`; none if it is `than`.
+fn better(sim: &Sim, than: Option<CreatureId>, key: &str, text: &Text<'_>) -> Option<BetterView> {
+    let (row, creature) = best_foe(sim).filter(|&(_, c)| Some(c) != than)?;
+    let area = *places::path(sim).get(row)?;
+    // check-text: not a data name, text keys
+    let place = text.get(&format!("area.{}", sim.content.areas.get(area).id));
+    let words = [
+        ("name", &foe_name(sim, creature, text) as _),
+        ("place", &place as _),
+    ];
+    Some(BetterView {
+        words: text.ctx().text_with(key, &words),
+        row: u32::try_from(row).ok()?,
+    })
 }
 
 /// A number of a side of the fight and what it is.
@@ -202,8 +270,8 @@ pub struct FoeRow {
     pub drops: String,
     /// How it measures up; none with no weapon to measure by.
     pub threat: Option<ThreatView>,
-    /// What it still teaches.
-    pub teaches: TeachView,
+    /// The skill an hour of it brings.
+    pub hour: Option<HourView>,
     /// The fight is for this creature alone.
     pub active: bool,
     /// It is a great beast, which is here now.
@@ -347,8 +415,11 @@ pub struct FoeView {
     pub swing: Option<BarView>,
     /// How its creature measures up.
     pub threat: Option<ThreatView>,
-    /// What it still teaches.
-    pub teaches: TeachView,
+    /// The skill an hour of it brings.
+    pub hour: Option<HourView>,
+    /// Where a fight brings more, if its gain is low.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub better: Option<BetterView>,
     /// How often it hits the character and how hard, its swing's
     /// length, and what it hits with, is weak to and resists.
     pub facts: Vec<FactView>,
@@ -507,6 +578,9 @@ pub struct CombatView {
     pub able: bool,
     /// Nothing is fought: what to do.
     pub idle: String,
+    /// The creature that brings the most skill an hour, while nothing is fought.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub most: Option<BetterView>,
     /// Flee: pressable while fighting, and while dead to stay out of it.
     pub flee: ButtonView,
     /// What the whole fight brought in.
@@ -888,14 +962,19 @@ pub fn threat_view(
     prefix: Option<PrefixId>,
     text: &Text<'_>,
 ) -> Option<ThreatView> {
-    let level = if hunt::uniques::home(&sim.content, creature).is_some() {
-        let odds = combat::odds::odds(sim, creature)?;
-        Threat::of_beast(odds, combat::pace::to_beat(sim, creature))
-    } else {
-        Threat::of(combat::cost(sim, creature, prefix)?)
-    };
+    let level = threat(sim, creature, prefix)?;
     let word = text.get(level.key());
     Some(ThreatView { level, word })
+}
+
+/// The threat of `creature` with `prefix`; none with no weapon.
+fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<Threat> {
+    if hunt::uniques::home(&sim.content, creature).is_some() {
+        let odds = combat::odds::odds(sim, creature)?;
+        let takes = combat::pace::to_beat(sim, creature);
+        return Some(Threat::of_beast(odds, takes));
+    }
+    Some(Threat::of(combat::cost(sim, creature, prefix)?))
 }
 
 /// The fact labelled by the text key `key`.
@@ -1000,13 +1079,15 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
             share,
             drops: drops_text(sim, creature, text),
             threat: threat_view(sim, creature, None, text),
-            teaches: teach_view(sim, creature, text),
+            hour: hour_view(sim, &[(creature, None, 1)], text, fmt),
             active: in_area.is_some_and(|f| f.pick == Some(creature)),
             beast,
         }
     };
     let foes = def.foes.iter().filter(|&&(_, w)| w > 0);
     let foes = foes.map(|&(c, w)| row(c, share_text(w, weight, fmt), false));
+    let mut foes: Vec<FoeRow> = foes.collect();
+    mark_best(&mut foes, text);
     let here = sim.world.hunt.uniques.here.filter(|h| h.area == area);
     let beast = here.map(|h| row(h.creature, text.get("combat.beast.word"), true));
     AreaRow {
@@ -1019,7 +1100,24 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
             .map(|req| req_text(sim, req, text, fmt)),
         active: in_area.is_some(),
         any: in_area.is_some_and(|f| f.pick.is_none()),
-        foes: foes.chain(beast).collect(),
+        foes: foes.into_iter().chain(beast).collect(),
+    }
+}
+
+/// Marks the one of `foes` that brings the most skill an hour, of those that
+/// aren't Deadly; one alone needs no mark, nor does a low gain.
+fn mark_best(foes: &mut [FoeRow], text: &Text<'_>) {
+    if foes.len() < 2 {
+        return;
+    }
+    let fits = |foe: &&mut FoeRow| {
+        let threat = foe.threat.as_ref();
+        threat.is_some_and(|t| t.level != Threat::Deadly)
+    };
+    let hours = foes.iter_mut().filter(fits).filter_map(|f| f.hour.as_mut());
+    let best = hours.max_by_key(|hour| hour.raw);
+    if let Some(best) = best.filter(|hour| hour.low.is_none()) {
+        best.best = Some(text.get("combat.best_gain"));
     }
 }
 
@@ -1078,7 +1176,10 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         wounds_text: wounds_text(foe.wounds, health, text, fmt),
         swing: Some(BarView::of(foe.swing, fmt)),
         threat: threat_view(sim, foe.creature, foe.prefix, text),
-        teaches: teach_view(sim, foe.creature, text),
+        better: (outgrown(sim, foe.creature))
+            .then(|| better(sim, Some(foe.creature), "combat.better", text))
+            .flatten(),
+        hour: hour_view(sim, &[(foe.creature, foe.prefix, 1)], text, fmt),
         facts,
         drops: None,
     }
@@ -1582,6 +1683,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
             _ if place.locked.is_some() => text.get("combat.idle_locked"),
             _ => text.get("combat.idle"),
         },
+        most: (fight.is_none() && dead.is_none())
+            .then(|| better(sim, None, "combat.most", text))
+            .flatten(),
         flee: ButtonView {
             label: text.get(if returns {
                 "combat.stay_out"
@@ -1645,6 +1749,13 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
         return match hit.item {
             FLEE if view.flee.enabled => run(FightCmd::Flee),
             FOOD => vec![Intent::Open(PageRef::Pantry)],
+            BETTER => {
+                let foe = view.fight.as_ref().and_then(|f| f.foe.as_ref());
+                if let Some(better) = foe.and_then(|foe| foe.better.as_ref()) {
+                    ui.place = u16::try_from(better.row).ok();
+                }
+                Vec::new()
+            }
             GEAR => {
                 let page = view.you.gear.clone().map(PageRef::Page);
                 page.map(Intent::Open).into_iter().collect()

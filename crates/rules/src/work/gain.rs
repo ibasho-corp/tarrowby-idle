@@ -251,7 +251,7 @@ pub fn to_next(
 }
 
 /// `m` of `p`, floored.
-fn share(m: Mult, p: Pts) -> Pts {
+pub(crate) fn share(m: Mult, p: Pts) -> Pts {
     Pts(u32::try_from(m.apply(u64::from(p.0))).unwrap_or(u32::MAX))
 }
 

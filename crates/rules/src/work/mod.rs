@@ -1012,8 +1012,9 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     }
     let (target, until) = (work.target, work.until);
     let rare = work.rare.clone();
-    // A vein found is mined, then this goes on.
-    if turn(sim, (was.action, Until::Due), sink) {
+    // A vein found is mined, then this goes on. One left from before waits until
+    // an ore never found yet turns up.
+    if !veins::seeks_new(sim, was.action) && turn(sim, (was.action, Until::Due), sink) {
         return;
     }
     let content = Arc::clone(&sim.content);

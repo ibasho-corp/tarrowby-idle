@@ -1,12 +1,11 @@
-//! The Collection page's Coats tab, painted: a patch for each kind of
-//! animal, its name and what its set gives at the left, its four coats
+//! The ranch's herd book, painted: a patch for each kind of animal, its name,
+//! the best numbers owned and what its set gives at the left, its four coats
 //! beside them, the ones never owned as their shapes alone.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use crate::pages::coats::{CoatView, CoatsView, KindView};
-use crate::pages::collection::item;
+use crate::pages::coats::{BookView, CoatView, KindView};
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{LINE, PAD, S1, S2, S3};
@@ -18,7 +17,7 @@ const ROW: (i32, i32) = (132, 140);
 /// A coat's tray: its picture at twice its size, with its rim.
 const TRAY: (i32, i32) = (108, 84);
 /// What the lines over the rows take.
-const TOP: i32 = 48;
+const TOP: i32 = 68;
 /// The padlock's width at twice its size, and what stands before its words.
 const LOCK: i32 = 32;
 
@@ -40,7 +39,7 @@ pub fn shown(r: PxRect, body: &Region) -> usize {
 /// Paints `view` in `r`, the inside of the page `body`.
 pub fn paint(
     skin: &dyn Skin,
-    view: &CoatsView,
+    view: &BookView,
     scroll: ScrollView,
     (r, body): (PxRect, &Region),
     look: &Look,
@@ -52,11 +51,13 @@ pub fn paint(
     kit.text(Face::Name, &view.count, r.x, r.y - 2, Ink::Copper);
     let about = kit.fitted(Face::Note, &view.about, r.w);
     kit.text(Face::Note, &about, r.x, r.y + LINE, Ink::Tan);
-    let rows = (0u32..).zip(&view.kinds).skip(scroll.first.into());
-    for (n, (at, one)) in (0..i32::from(scroll.shown.max(1))).zip(rows) {
+    let numbers = kit.fitted(Face::Note, &view.numbers, r.w);
+    kit.text(Face::Note, &numbers, r.x, r.y + 2 * LINE - 4, Ink::Tan);
+    let rows = view.kinds.iter().skip(scroll.first.into());
+    for (n, one) in (0..i32::from(scroll.shown.max(1))).zip(rows) {
         let place = Rect::new(list.x, list.y + n * ROW.1, list.w, ROW.0);
         kind(&mut kit, one, place);
-        kit.buf.hit(place, widget::PET, item::TILE + at);
+        kit.buf.hit(place, widget::RANCH, one.hit);
     }
 }
 
@@ -68,7 +69,15 @@ fn kind(kit: &mut Kit<'_>, view: &KindView, r: PxRect) {
     let each = TRAY.0 + S2;
     let coats = r.x + r.w - PAD + S2 - count * each;
     let (x, w) = (r.x + PAD, coats - S3 - r.x - PAD);
-    let name = kit.fitted(Face::Name, &view.name, w);
+    // What is missing stands at the end of the name's line, but for what opens it.
+    let mut room = w;
+    if !view.locked {
+        let ink = if view.whole { Ink::Lit } else { Ink::Tan };
+        let y = r.y + S3 + 1;
+        kit.text_right(Face::Note, &view.count, x + w, y, ink);
+        room -= kit.width(Face::Note, &view.count) + S3;
+    }
+    let name = kit.fitted(Face::Name, &view.name, room);
     let ink = if view.locked {
         Ink::Dim
     } else {
@@ -76,19 +85,19 @@ fn kind(kit: &mut Kit<'_>, view: &KindView, r: PxRect) {
     };
     kit.text(Face::Name, &name, x, r.y + S3 - 2, ink);
     let mut y = r.y + S3 + LINE + S1;
-    let (left, ink) = if view.locked {
+    if !view.best.is_empty() {
+        let best = kit.fitted(Face::Note, &view.best, w);
+        kit.text(Face::Note, &best, x, y, Ink::Tan);
+        y += LINE;
+    }
+    if view.locked {
+        y += S1;
         kit.padlock(x, y - S2, 2);
-        (LOCK, Ink::Tan)
-    } else if view.whole {
-        (0, Ink::Lit)
-    } else {
-        (0, Ink::Tan)
-    };
-    let words = Rect::new(x + left, y, w - left, 2 * LINE);
-    y += kit
-        .text_wrapped(Face::Body, &view.count, words, ink)
-        .max(LINE)
-        + S1;
+        let words = Rect::new(x + LOCK, y, w - LOCK, 2 * LINE);
+        let taken = kit.text_wrapped(Face::Body, &view.count, words, Ink::Tan);
+        y += taken.max(LINE);
+    }
+    y += S1;
     let ink = if view.whole { Ink::Parchment } else { Ink::Dim };
     let words = Rect::new(x, y, w, r.y + r.h - y);
     kit.text_wrapped(Face::Body, &view.gives, words, ink);

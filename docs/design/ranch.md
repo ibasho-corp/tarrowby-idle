@@ -75,7 +75,9 @@ fits it: some of the 108 are for females, some for males, the others for either,
 there are enough for a ranch full of one sex. An animal of an older save whose name
 doesn't fit gets another, once.
 
-## 5. Coats
+## 5. Colors
+
+The player reads **color** everywhere (ticket 0672); the code and the ids say coat.
 
 Every kind has four coats. An animal bought or tamed has the first 60 times in 100, then
 25, 12 and 3. A young one has its mother's or its father's 45 times in 100 each, else any
@@ -84,7 +86,7 @@ by the same chances.
 - **Price**: the third coat sells for 40% more, the fourth for twice as much, for every
   kind of the pens. The sale says so. A bought animal costs the same whatever its coat,
   as nobody knows it before.
-- **Collection**: the herd book keeps every coat ever owned. Once a kind has all four, its
+- **Herd book**: it keeps every coat ever owned. Once a kind has all four, its
   set is complete for good, also when the animals are sold.
 
 | Set | Gives |
@@ -93,12 +95,15 @@ by the same chances.
 | Horses | Woodcutting, mining, digging, farming and roadbuilding 1% faster, with or without a harness |
 | Each beast of the den | that beast hits 3% harder |
 
-The Collection page has a **Coats** tab: a row for each kind with its four coats, the ones
-never owned in shadow, how many are missing and what the set gives. A kind never owned has a
-padlock. A click on a row goes to where the kind is bought, bred or tamed. The first animal
-of each coat has a notice, and so has a complete set; the away report has both. Where a pair is
-chosen, every coat never owned is named with its chance. The herd book and the pairing
-sheet have a button to the tab.
+The **Herd book** opens from the Pens tab, in the pens' place: a row for each kind, the
+tamed beasts too, with the best numbers owned, its four colors, the ones never owned in
+shadow, how many are missing and what the set gives. A kind never owned has a padlock and
+says what opens it. A click on a row shows the pen or den that holds the kind, else it goes to
+where one is bought or tamed. The first animal
+of each color has a notice, which opens the book at its row, and so has a complete set; the
+away report has both. Where a pair is
+chosen, every color never owned is named with its chance, and a button opens the book. The
+Collection page has nothing of it, and an animal doesn't open that page.
 
 **Breeding is good money** (ticket 0633), on top of whatever else the character does. A perfect
 ranch of one kind earns about as much as a second full-time job of the same level, and about twice

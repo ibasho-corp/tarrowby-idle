@@ -10,6 +10,7 @@ use super::cards::{TAB_ROWS, tab_row};
 use super::combat::threat_ink;
 use super::treasure;
 use crate::pages::camps::{CampCard, CampView, CampsView, DefenderView, MARK, StripView, item};
+use crate::pages::combat::HourView;
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BUTTON, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, widget};
@@ -61,8 +62,27 @@ pub fn strip(kit: &mut Kit<'_>, view: &StripView, r: PxRect) -> i32 {
         ) + S2;
     }
     let note = kit.fitted(Face::Note, &view.note, x + room - at);
-    kit.text(Face::Note, &note, at, r.y + 23, Ink::Tan);
+    let end = kit.text(Face::Note, &note, at, r.y + 23, Ink::Tan) + S2;
+    hour(kit, view.hour.as_ref(), (end, r.y + 23), x + room);
     STRIP + S1
+}
+
+/// The skill an hour a camp brings from `at` to `right`, where there is room; its
+/// label goes first.
+// check-text: not a data name, the view's words in the player's language
+fn hour(kit: &mut Kit<'_>, view: Option<&HourView>, (x, y): (i32, i32), right: i32) {
+    let Some(hour) = view else {
+        return;
+    };
+    let label = kit.width(Face::Note, &hour.label) + S1;
+    let gain = kit.width(Face::Note, &hour.gain);
+    let mut at = x;
+    if at + label + gain <= right {
+        at = kit.text(Face::Note, &hour.label, at, y, Ink::Dim) + S1;
+    }
+    if at + gain <= right {
+        kit.text(Face::Note, &hour.gain, at, y, Ink::Tan);
+    }
 }
 
 /// `button` over `r`, a `BUTTON` hit.
@@ -172,10 +192,14 @@ pub fn paint(
     let mut y = treasure::title(&mut kit, &view.heads[0], left);
     if let Some(camp) = &view.camp {
         y = card(&mut kit, camp, Rect::new(left.x, y, half, r.h)) + S3;
+        let about = Rect::new(left.x, y, half, 60);
+        y += kit.text_wrapped(Face::Note, &view.about, about, Ink::Dim) + S2;
+    } else {
+        // Nothing but when one is found.
+        let about = Rect::new(left.x, y, half, 80);
+        y += kit.text_wrapped(Face::Body, &view.about, about, Ink::Parchment) + S3;
     }
     switch(&mut kit, &view.by_itself, (left.x, y));
-    let about = Rect::new(left.x, y + S4 + S1, half, 60);
-    kit.text_wrapped(Face::Note, &view.about, about, Ink::Dim);
     let right = Rect::new(r.x + half + S4, r.y + S2, half, r.h - S2);
     chests(&mut kit, view, right);
     tab_row(skin, &view.tabs, region, look, buf);
@@ -209,7 +233,8 @@ fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
             threat_ink(threat.level),
         );
     }
-    kit.text(Face::Note, &camp.place, x, r.y + 24, Ink::Tan);
+    let end = kit.text(Face::Note, &camp.place, x, r.y + 24, Ink::Tan) + S2;
+    hour(kit, camp.hour.as_ref(), (end, r.y + 24), button.x - S2);
     let left = kit.fitted(Face::Note, &camp.left, room);
     kit.text(Face::Note, &left, x, r.y + 44, Ink::Tan);
     let mut y = r.y + side + S2;

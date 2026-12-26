@@ -2,21 +2,23 @@
 //! fought now, for the page's bar (ticket 0330). An average, drawn from nothing:
 //!
 //! ```text
-//! a kill   = the swings its health takes x a swing
-//!          + the wait for the next foe
+//! a kill   = the swings its health takes x a swing, a tamed beast's strikes beside
+//!          + the wait for the next foe, or the cut of its corpse if longer
 //!          + the rest that heals what it cost beyond what heals meanwhile
-//! an hour  = the gains of those swings / a kill
+//! an hour  = the gains of those swings, and of the blocks meanwhile / a kill
 //! ```
 //!
-//! Arrows, crits of the foe's prefix and corpses cut on the way are left out.
+//! [`an_hour`] is the same for any foe, fought or not: the skill an hour of it
+//! brings (ticket 0671). Arrows are left out.
 
 use shuyi_core::timer::Countdown;
 
 use super::{Fight, Foe, health, swing};
 use crate::body;
+use crate::butchery;
 use crate::content::Content;
 use crate::hunt;
-use crate::ids::{CreatureId, SkillId};
+use crate::ids::{CreatureId, PrefixId, SkillId};
 use crate::medicine;
 use crate::ranch;
 use crate::sim::Sim;
@@ -56,24 +58,25 @@ pub(super) fn beside(content: &Content, world: &World, foe: &Foe) -> u128 {
     mean * DEALT / 2 * hits / u128::from(Chance::ONE.0) / u128::from(strike.every.max(1))
 }
 
-/// The steps of a kill of `creature` on average, what heals after it included,
-/// and those of them the character swings for.
-fn kill(content: &Content, world: &World, creature: CreatureId) -> Option<(u64, u64)> {
-    let foe = Foe {
-        creature,
-        prefix: None,
-        wounds: Wounds::ZERO,
-        swing: Countdown::new(1),
-    };
-    let (mine, ..) = swing::character(content, world, &foe)?;
-    let health = health(content, &foe);
-    let its = swing::foe(content, world, &foe);
-    let hurts = dealt(content, &mine).max(1);
+/// A foe that is met: which, the prefix it always comes with (with none, those it
+/// comes with now and then count as often as they do), and how often.
+pub type Met = (CreatureId, Option<PrefixId>, u64);
+
+/// The steps of a kill of `foe`, whole, on average, what heals after it included,
+/// and those of them the character swings for, as `mine`.
+fn kill(sim: &Sim, foe: &Foe, mine: &swing::Swing) -> Option<(u64, u64)> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let health = health(content, foe);
+    let its = swing::foe(content, world, foe);
+    // What a swing and the strikes beside it do.
+    let beside = beside(content, world, foe) * u128::from(mine.steps);
+    let hurts = (dealt(content, mine) + beside).max(1);
     let life = u128::from(health.0) * DEALT;
     // The last swing deals more than was left: half a swing on average.
     let half = u128::from(mine.steps) / 2;
     let swings = (life * u128::from(mine.steps) / hurts + half).max(mine.steps.into());
-    let wait = u128::from(content.creatures.get(creature).respawn);
+    let respawn = content.creatures.get(foe.creature).respawn;
+    let wait = u128::from(butchery::waits(sim, foe.creature, respawn));
     let cost = dealt(content, &its) * swings / u128::from(its.steps.max(1));
     let by = u128::from(content.tuning.body.heal_by.0) * DEALT;
     let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
@@ -165,12 +168,68 @@ fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128,
 }
 
 /// The creatures `fight` meets, by weight.
-fn foes(content: &Content, fight: &Fight) -> Vec<(CreatureId, u64)> {
+fn foes(content: &Content, fight: &Fight) -> Vec<Met> {
     if let Some(one) = fight.pick {
-        return vec![(one, 1)];
+        return vec![(one, None, 1)];
     }
     let foes = content.areas.get(fight.area).foes.iter();
-    foes.map(|&(c, weight)| (c, weight.into())).collect()
+    foes.map(|&(c, weight)| (c, None, weight.into())).collect()
+}
+
+/// `met` split into the foe plain and with each prefix it may come with, as often as
+/// [`super::spawn::pick`] draws them.
+fn as_they_come(content: &Content, (creature, always, weight): Met) -> Vec<Met> {
+    if always.is_some() {
+        return vec![(creature, always, weight.saturating_mul(1_000))];
+    }
+    let prefixes = content.creatures.get(creature).prefixes.iter();
+    let prefixes = prefixes.map(|&p| (Some(p), u64::from(content.prefixes.get(p).weight)));
+    let plain = (None, u64::from(content.tuning.combat.plain_weight));
+    let all: Vec<_> = std::iter::once(plain).chain(prefixes).collect();
+    let whole: u64 = all.iter().map(|&(_, often)| often).sum();
+    // In thousandths, so that foes with more prefixes come no more often.
+    let share = |often: u64| (often * 1_000).checked_div(whole).unwrap_or(1_000);
+    let met = |(prefix, often)| (creature, prefix, weight.saturating_mul(share(often)));
+    all.into_iter().map(met).collect()
+}
+
+/// What an hour of play spent on `foes` teaches `skill`, in raw points; `None`
+/// with no weapon.
+fn hourly(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<u128> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let mut steps = 0u64;
+    let mut taught = 0u128;
+    let foes = foes.iter().flat_map(|&met| as_they_come(content, met));
+    for (creature, prefix, weight) in foes {
+        let foe = Foe {
+            creature,
+            prefix,
+            wounds: Wounds::ZERO,
+            swing: Countdown::new(1),
+        };
+        let (mine, _, held) = swing::character(content, world, &foe)?;
+        let at = (held, creature);
+        let (all, swinging) = kill(sim, &foe, &mine)?;
+        steps = steps.saturating_add(all.saturating_mul(weight));
+        let its = swing::foe(content, world, &foe);
+        let swinging = u128::from(swinging.saturating_mul(weight));
+        taught +=
+            a_swing(content, world, &mine, at, skill) * swinging / u128::from(mine.steps.max(1));
+        taught += a_block(content, world, &its, creature, skill) * swinging
+            / u128::from(its.steps.max(1));
+    }
+    // Per hour first: a swing's gain is a small number.
+    let hour = u128::from(3_600 * Steps::PER_SECOND);
+    Some(taught * hour / u128::from(steps.max(1)) / PARTS)
+}
+
+/// The Fighting an hour of play spent on `foes` brings the character as it is
+/// now; `None` with no weapon to fight with, or no foes.
+#[must_use]
+pub fn an_hour(sim: &Sim, foes: &[Met]) -> Option<Pts> {
+    let fighting = sim.content.tuning.combat.fighting?;
+    let hour = hourly(sim, foes, fighting).filter(|_| !foes.is_empty())?;
+    Some(Pts(u32::try_from(hour).unwrap_or(u32::MAX)))
 }
 
 /// The steps of play until `skill` reaches its next whole level in the fight
@@ -182,74 +241,98 @@ pub fn to_next(sim: &Sim, skill: SkillId) -> Option<(u8, u64)> {
     let Activity::Fighting(fight) = &world.activity else {
         return None;
     };
-    let mut steps = 0u64;
-    let mut taught = 0u128;
-    for (creature, weight) in foes(content, fight) {
-        let foe = Foe {
-            creature,
-            prefix: None,
-            wounds: Wounds::ZERO,
-            swing: Countdown::new(1),
-        };
-        let (mine, _, held) = swing::character(content, world, &foe)?;
-        let at = (held, creature);
-        let (all, swinging) = kill(content, world, creature)?;
-        steps = steps.saturating_add(all.saturating_mul(weight));
-        let swings = u128::from(swinging.saturating_mul(weight));
-        taught += u128::from(a_swing(content, world, &mine, at, skill)) * swings
-            / u128::from(mine.steps.max(1));
-    }
+    let hourly = hourly(sim, &foes(content, fight), skill)?;
     let now = world.skill(skill);
     let next = now.whole().checked_add(1).filter(|&n| n <= 100)?;
     let left = u128::from(Pts::points(next.into()).0 - now.0);
-    // Per hour first: a swing's gain is a small number.
     let hour = u128::from(3_600 * Steps::PER_SECOND);
-    let hourly = taught * hour / u128::from(steps.max(1));
     let time = (left * hour).checked_div(hourly)?;
     Some((next, u64::try_from(time).ok()?))
 }
 
-/// What one swing `mine` teaches `skill` on average: `taught` is the skill of the weapon and the creature swung at.
+/// The parts of a raw point [`a_swing`] counts in: a strong character's swing
+/// brings one or two of them.
+const PARTS: u128 = 1_000;
+
+/// What an attempt at `chance` on `basis`, a success or not, brings `skill` when it
+/// trains `own` (`gain::award`), in raw points.
+fn brings(
+    content: &Content,
+    world: &World,
+    (own, basis): (SkillId, &Basis),
+    (chance, success): (Chance, bool),
+    skill: SkillId,
+) -> u64 {
+    let core = &content.tuning.core;
+    let def = content.skills.get(own);
+    if own != skill && def.parent != Some(skill) {
+        return 0;
+    }
+    let fed = body::gain_mults(content, world);
+    let gain = gain::per_attempt(core, basis, chance, success, &fed);
+    if own == skill {
+        return gain.0.into();
+    }
+    let levels = (world.skill(own), world.skill(skill));
+    let its = basis.lesson.for_other(core, levels, gain);
+    gain::share(def.parent_share, its).0.into()
+}
+
+/// What one swing `mine` teaches `skill` on average, in [`PARTS`] of a raw point:
+/// `taught` is the skill of the weapon and the creature swung at.
 fn a_swing(
     content: &Content,
     world: &World,
     mine: &swing::Swing,
     taught: (SkillId, CreatureId),
     skill: SkillId,
-) -> u32 {
-    let core = &content.tuning.core;
-    let fed = body::gain_mults(content, world);
-    let lesson = content.creatures.get(taught.1).lesson();
-    let mut sum = 0u32;
-    for (own, base_gain) in swing::trains(content, world, taught) {
-        let def = content.skills.get(own);
-        let part = if own == skill {
-            Mult::ONE
-        } else if def.parent == Some(skill) {
-            def.parent_share
-        } else {
-            continue;
-        };
+) -> u128 {
+    let one = Chance::ONE.0;
+    let hit = mine.hit.0.min(one);
+    let of = |(own, base_gain)| {
         let basis = Basis {
             base_gain,
             steps: mine.steps,
             skill: world.skill(own),
-            fail_gain: def.fail_gain,
-            lesson,
+            fail_gain: content.skills.get(own).fail_gain,
+            lesson: content.creatures.get(taught.1).lesson(),
         };
-        let gain = |hit| gain::per_attempt(core, &basis, mine.hit, hit, &fed).0;
-        let (won, lost) = (u64::from(gain(true)), u64::from(gain(false)));
-        let one = u64::from(Chance::ONE.0);
-        let hit = u64::from(mine.hit.0).min(one);
-        let mean = (won * hit + lost * (one - hit)) / one;
-        let mean = if own == skill {
-            mean
-        } else {
-            let levels = (world.skill(own), world.skill(skill));
-            let mean = Pts(u32::try_from(mean).unwrap_or(u32::MAX));
-            lesson.for_other(core, levels, mean).0.into()
+        let gain = |won| {
+            u128::from(brings(
+                content,
+                world,
+                (own, &basis),
+                (mine.hit, won),
+                skill,
+            ))
         };
-        sum = sum.saturating_add(u32::try_from(part.apply(mean)).unwrap_or(u32::MAX));
-    }
-    sum
+        gain(true) * u128::from(hit) + gain(false) * u128::from(one - hit)
+    };
+    let all: u128 = swing::trains(content, world, taught).map(of).sum();
+    all * PARTS / u128::from(one)
+}
+
+/// What one swing `its` of `creature` at the character teaches `skill` on average,
+/// in the same parts: the shield's gain, when it blocks.
+fn a_block(
+    content: &Content,
+    world: &World,
+    its: &swing::Swing,
+    creature: CreatureId,
+    skill: SkillId,
+) -> u128 {
+    let Some((own, chance)) = swing::block(content, world) else {
+        return 0;
+    };
+    let basis = Basis {
+        base_gain: content.tuning.combat.block_gain,
+        steps: its.steps,
+        skill: world.skill(own),
+        fail_gain: Mult::ZERO,
+        lesson: content.creatures.get(creature).lesson(),
+    };
+    let gain = brings(content, world, (own, &basis), (chance, true), skill);
+    let one = u128::from(Chance::ONE.0);
+    let blocked = u128::from(its.hit.0) * u128::from(its.block.0) / one;
+    u128::from(gain) * PARTS * blocked / one
 }

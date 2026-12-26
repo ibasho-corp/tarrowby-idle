@@ -1,7 +1,8 @@
-//! The Collection page's Coats tab (`docs/design/ranch.md` §5): a row for
-//! each kind of animal with its coats, the ones never owned in shadow, and
-//! what owning all of them gives for good. A kind never owned has a padlock.
-//! And the news of a coat owned for the first time.
+//! The ranch's herd book (`docs/design/ranch.md` §5): a row for each kind of
+//! animal with the best numbers owned and its coats, which a player reads as
+//! its colors, the ones never owned in shadow, and what owning all of them
+//! gives for good. A kind never owned has a padlock. And the news of a coat
+//! owned for the first time.
 
 use rules::content::kinds::action::Req;
 use rules::content::kinds::page::PageLayout;
@@ -11,7 +12,7 @@ use rules::units::Mult;
 use rules::{Event, Refusal, Sim, SpeciesId};
 use serde::Serialize;
 
-use super::ranch::icon;
+use super::ranch::{Act, Pick, icon};
 use super::{Place, closed, rares, refusal_text};
 use crate::fmt::Fmt;
 use crate::text::Text;
@@ -39,6 +40,8 @@ pub struct KindView {
     pub icon: IconRef,
     /// Its name.
     pub name: String,
+    /// The best numbers owned; empty while it has a padlock.
+    pub best: String,
     /// How many of its coats are missing; while it has a padlock, what opens
     /// it.
     pub count: String,
@@ -50,18 +53,23 @@ pub struct KindView {
     pub locked: bool,
     /// Its coats, the plainest first.
     pub coats: Vec<CoatView>,
-    /// Where it is bought, bred or tamed.
-    pub place: Place,
+    /// Where a click leads: its pen, or where it is bought or tamed.
+    pub leads: String,
+    /// Its hit's item.
+    #[serde(skip)]
+    pub hit: u32,
 }
 
-/// The coats' tab.
+/// The herd book, open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub struct CoatsView {
+pub struct BookView {
     /// How many sets are whole, of how many.
     pub count: String,
     /// What a set is for, and what the rarer coats sell for.
     pub about: String,
+    /// What an animal's numbers do.
+    pub numbers: String,
     /// The kinds, in the ranch's order.
     pub kinds: Vec<KindView>,
 }
@@ -171,10 +179,9 @@ fn opens(sim: &Sim, species: SpeciesId, text: &Text<'_>) -> String {
     waits.unwrap_or_else(|| text.get("coats.never"))
 }
 
-/// Where `species` is bought and bred, or tamed.
-fn found_at(sim: &Sim, species: SpeciesId) -> Place {
-    let content = &sim.content;
-    let pens = |(_, page): (_, &rules::content::kinds::page::PageDef)| {
+/// The ranch's Pens tab, where the herd book opens.
+pub fn pens(sim: &Sim) -> Option<Place> {
+    let of = |(_, page): (_, &rules::content::kinds::page::PageDef)| {
         let tab = page.tabs.iter();
         let tab = tab
             .clone()
@@ -185,16 +192,47 @@ fn found_at(sim: &Sim, species: SpeciesId) -> Place {
             ..Place::default()
         })
     };
+    sim.content.pages.iter().find_map(of)
+}
+
+/// Where `species` is bought and bred, or tamed.
+fn found_at(sim: &Sim, species: SpeciesId) -> Place {
+    let content = &sim.content;
     let tame = taming(sim, species).first().map(|(action, _)| *action);
     let tame = tame.filter(|_| !content.species.get(species).sold);
     tame.and_then(|action| rares::place_of(sim, action))
-        .or_else(|| content.pages.iter().find_map(pens))
+        .or_else(|| pens(sim))
         .unwrap_or_default()
 }
 
-/// A row of the tab.
+/// What a click on the row of `species` does: it shows the pen or the den
+/// that holds one, else where it is had.
+pub fn act(sim: &Sim, species: SpeciesId) -> Act {
+    let mut animals = sim.world.ranch.animals.values();
+    let home = animals.find(|a| a.species == species).map(|a| a.home);
+    home.map_or_else(
+        || Act::Go(found_at(sim, species)),
+        |home| Act::Pick(Pick::Pen(home)),
+    )
+}
+
+/// The best numbers of `species` that were owned, in words.
+fn best(sim: &Sim, species: SpeciesId, text: &Text<'_>) -> String {
+    let Some(line) = sim.world.ranch.book.get(&species) else {
+        return String::new();
+    };
+    let [a, b, c] = line.best;
+    if sim.content.species.get(species).beast.is_some() {
+        let words = [("c", &c as _)];
+        return text.ctx().text_with("ranch.best_beast", &words);
+    }
+    let words = [("a", &a as _), ("b", &b as _), ("c", &c as _)];
+    text.ctx().text_with("ranch.best", &words)
+}
+
+/// A row of the book, whose hit is `item`.
 // check-text: not player text, a picture's id
-fn kind(sim: &Sim, species: SpeciesId, text: &Text<'_>, fmt: &Fmt) -> KindView {
+fn kind(sim: &Sim, (species, hit): (SpeciesId, u32), text: &Text<'_>, fmt: &Fmt) -> KindView {
     let def = sim.content.species.get(species);
     let owned = coats::count(&sim.world, species);
     let missing = coats::all().len().saturating_sub(owned.into());
@@ -202,6 +240,11 @@ fn kind(sim: &Sim, species: SpeciesId, text: &Text<'_>, fmt: &Fmt) -> KindView {
         id: def.id.clone(),
         icon: icon(def),
         name: name(sim, species, text),
+        best: if owned == 0 {
+            String::new()
+        } else {
+            best(sim, species, text)
+        },
         count: match (owned, missing) {
             (0, _) => opens(sim, species, text),
             (_, 0) => text.get("coats.whole"),
@@ -217,22 +260,30 @@ fn kind(sim: &Sim, species: SpeciesId, text: &Text<'_>, fmt: &Fmt) -> KindView {
                 owned: coats::owned(&sim.world, species, coat),
             })
             .collect(),
-        place: found_at(sim, species),
+        leads: match act(sim, species) {
+            Act::Go(place) => {
+                let page = text.get(&format!("page.{}", place.page));
+                text.ctx().text_with("pets.go", &[("page", &page)])
+            }
+            _ => text.get("hint.pen"),
+        },
+        hit,
     }
 }
 
-/// The tab of `sim`'s world.
-pub fn build(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> CoatsView {
-    let kinds = kinds(sim).into_iter();
-    let kinds: Vec<KindView> = kinds.map(|id| kind(sim, id, text, fmt)).collect();
+/// The herd book of `sim`'s world, its rows' hits from `first` on.
+pub fn build(sim: &Sim, first: u32, text: &Text<'_>, fmt: &Fmt) -> BookView {
+    let kinds = kinds(sim).into_iter().zip(first..);
+    let kinds: Vec<KindView> = kinds.map(|one| kind(sim, one, text, fmt)).collect();
     let whole = kinds.iter().filter(|k| k.whole).count();
     let words = [("whole", &whole as _), ("all", &kinds.len() as _)];
     let more = |coat| adds(sim, coat, fmt).unwrap_or_else(|| percent(0, fmt));
-    CoatsView {
+    BookView {
         count: text.ctx().text_with("coats.count", &words),
         about: text
             .ctx()
             .text_with("coats.about", &[("third", &more(2)), ("fourth", &more(3))]),
+        numbers: text.get("ranch.about_numbers"),
         kinds,
     }
 }

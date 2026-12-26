@@ -140,7 +140,7 @@ pub enum Intent {
     Pet(SkillId),
     /// Show this one of a skill that is no more.
     OldPet(PetId),
-    /// Show the coats of this kind of animal on the Collection page.
+    /// Show the coats of this kind of animal in the herd book.
     Coats(SpeciesId),
     /// Show a thing in the bank or the pantry, picked.
     See(Holding),
