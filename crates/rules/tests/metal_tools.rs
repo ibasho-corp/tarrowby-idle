@@ -342,7 +342,10 @@ fn a_thing_that_is_no_tool_gives_nothing() {
     let bar = content.items.find("bar_sky").unwrap().0;
     assert_eq!(gear::metal(&content, bar), None);
     let held = Instance::new(bar, Ql(500_000));
-    assert_eq!(gear::tool_rank(&content, &held), Ql(500_000));
+    assert_eq!(
+        gear::tool_rank(&content, &held, gear::Work::All),
+        Ql(500_000)
+    );
     assert_eq!(gear::more_ql(&content, &held), Ql::ZERO);
 }
 

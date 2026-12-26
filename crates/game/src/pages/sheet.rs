@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::gear::GearCmd;
-use rules::gear::tool_rank;
+use rules::gear::{Work, tool_rank};
 use rules::ids::{InstanceId, PageId, SkillId};
 use rules::improve;
 use rules::in_use::{InUse, Role};
@@ -23,7 +23,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::{Place, SkillRow, begun, best, next, skill_row, tabs};
+use super::{Place, SkillRow, begun, best, next, shown_tab, skill_row, tab_views, tabs};
 use crate::fmt::Fmt;
 use crate::shell::finds;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
@@ -32,7 +32,7 @@ use crate::shell::toasts::tier_of;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::sidebar;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, IconRef, TabView};
 
 /// A group of a sheet: one of the page's tabs and its skills.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -50,6 +50,9 @@ pub struct SheetGroup {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SheetView {
+    /// The page's tabs, where it has more than this one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<TabView>,
     /// The groups, in the page's order: those of skills that have begun.
     pub groups: Vec<SheetGroup>,
     /// How these skills rise.
@@ -190,11 +193,14 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
     let rest = def.hosts.iter().copied();
     let rest = rest.filter(|s| !def.tabs.iter().any(|t| t.skills.contains(s)));
     let rest = (String::new(), String::new(), rest.collect::<Vec<_>>());
+    // With tabs of their own to its page, the one shown has said its name.
+    let own = def.tabs.iter().any(|tab| tab.layout.is_some());
     let mut groups = Vec::new();
     for (id, name, skills) in tabbed.chain([rest]) {
         let shown: Vec<SkillId> = skills.iter().filter(open).copied().collect();
         if !shown.is_empty() {
             let skills = shown.iter().map(row).collect();
+            let name = if own { String::new() } else { name };
             groups.push(SheetGroup { id, name, skills });
         }
     }
@@ -214,7 +220,13 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
     });
     let (next, next_title) = next(sim, def.hosts.iter().copied(), text, fmt);
     let held = held(sim);
+    let page_tabs = || {
+        let all = tabs(sim, def);
+        let shown = shown_tab(ui, all.len());
+        tab_views(sim, def, &all, shown, text)
+    };
     SheetView {
+        tabs: if own { page_tabs() } else { Vec::new() },
         groups,
         about: text.get("sheet.about"),
         pick: text.get("sheet.pick"),
@@ -234,7 +246,7 @@ pub fn build(sim: &Sim, page: PageId, ui: &UiState, text: &Text<'_>, fmt: &Fmt) 
 }
 
 /// Keeping gear up in `sim`'s world: its switch, and what it does.
-fn upkeep_view(sim: &Sim, text: &Text<'_>) -> UpkeepView {
+pub fn upkeep_view(sim: &Sim, text: &Text<'_>) -> UpkeepView {
     let on = !sim.world.settings.no_upkeep;
     // check-text: not player text, text keys
     let label = if on {
@@ -267,7 +279,7 @@ pub fn picked(
     let all = family(sim, skill);
     let ql = |id: &InstanceId| {
         let held = sim.world.bank.instances.get(id);
-        held.map(|i| tool_rank(&sim.content, i))
+        held.map(|i| tool_rank(&sim.content, i, Work::All))
     };
     let of = |things: BTreeMap<SkillId, InstanceId>| {
         let ids = all.iter().filter_map(|s| things.get(s).copied());
@@ -424,7 +436,7 @@ fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
         let raises = tool.into_iter().chain(def.fights_with());
-        let own = (tool_rank(&sim.content, inst), Reverse(id));
+        let own = (tool_rank(&sim.content, inst, Work::All), Reverse(id));
         for skill in raises.collect::<BTreeSet<_>>() {
             let had = best.entry(skill).or_insert(own);
             *had = (*had).max(own);
@@ -436,7 +448,7 @@ fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
 }
 
 /// The tool or weapon `id` of `sim`'s bank.
-fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView {
+pub fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView {
     let Some(inst) = sim.world.bank.instances.get(&id) else {
         return HeldView::default();
     };
@@ -461,6 +473,9 @@ fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView 
 /// What the pointer asks of the sheet `view`: what it asks of its skills
 /// ([`input`]), and of keeping gear up.
 pub fn pointer(view: &SheetView, pointer: &PointerInput) -> Vec<Intent> {
+    if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
+        return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
+    }
     if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(UPKEEP).ok() {
         let turned = SettingCmd::Upkeep(!view.upkeep.switch.lit);
         return vec![Intent::Run(Command::Setting(turned))];

@@ -42,7 +42,7 @@ fn of_only(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> 
     let row = over.item.checked_sub(super::modal::hit::ONLY);
     let row = row.filter(|_| over.widget == widget::MODAL.0)?;
     let row = allow.rows.get(usize::try_from(row).ok()?)?;
-    let key = if row.only.enabled {
+    let key = if row.only.as_ref()?.enabled {
         "hint.only"
     } else {
         "hint.only_on"
@@ -299,6 +299,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             let go = over.item == crate::pages::treasure::item::GO;
             Some(text.get(if go { "hint.trail" } else { "hint.open_casket" }))
         }
+        PageView::Kit(_) => kit(over, text),
         PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::BUTTON.0 => {
             match over.item {
                 UPKEEP => Some(text.get("hint.upkeep")),
@@ -309,6 +310,19 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the Tools page's list.
+fn kit(over: HoverRef, text: &Text<'_>) -> Option<String> {
+    // check-text: not player text, text keys
+    let key = match over.item {
+        _ if over.widget == widget::RECIPE.0 => "hint.kit",
+        _ if over.widget != widget::BUTTON.0 => return None,
+        UPKEEP => "hint.upkeep",
+        UPGRADE => "hint.upgrade_thing",
+        _ => "hint.kit_pick",
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on the farm.
@@ -634,7 +648,7 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
 // check-text: not a data name, the view's words in the player's language
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
     use workbench::item::{
-        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES,
+        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, METAL, ORDER, SEARCH, TO_FIND, USES,
     };
     if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
         return Some(String::new());
@@ -676,6 +690,7 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
         CAN_MAKE if filters.can_make.lit => "hint.can_make_off",
         CAN_MAKE => "hint.can_make",
         ORDER => "hint.order",
+        METAL => "hint.metal",
         USES => "hint.uses",
         CLEAR => "hint.clear",
         _ => return None,

@@ -44,7 +44,7 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             && on.widget == widget::MODAL
         {
             let row = usize::try_from(row).ok().and_then(|n| allow.rows.get(n));
-            return row.is_some_and(|row| !row.only.enabled);
+            return row.is_some_and(|row| row.only.as_ref().is_some_and(|b| !b.enabled));
         }
         return on.widget == widget::MODAL && nth(&modal.buttons, 0);
     }

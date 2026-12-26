@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use game::pages::{Place, tabs};
+use game::pages::{Place, tabs, tool_pick};
 use game::shell::intent::ModalOpen;
 use game::shell::modal::hit as modal;
 use game::shell::{Shell, cheats, guide};
@@ -829,6 +829,122 @@ fn a_tool_of_the_longest_name_is_whole_wherever_it_is_used() {
             }
         }
     }
+    // The Tools page's list, each of its kinds told of, and its window.
+    let page = |h: &mut H, item: u32| {
+        let rows = h.screen::<Shell>().map(|s| s.view().sidebar.rows.clone());
+        let mut rows = (0..).zip(rows.into_iter().flatten());
+        let tools = rows.find(|(_, row)| row.id == "tools").map(|(n, _)| n);
+        crate::click_hit(h, widget::SIDEBAR, tools.unwrap());
+        crate::click_hit(h, widget::RECIPE, item);
+    };
+    page(&mut h, 0);
+    let kinds = h.game().buffer().hits().iter();
+    let kinds = kinds.filter(|hit| hit.widget == widget::RECIPE).count();
+    for kind in (0..).take(kinds) {
+        page(&mut h, kind);
+        for window in [false, true] {
+            if window {
+                let there = h.game().buffer().hits().iter();
+                let mut there = there.map(|hit| (hit.widget, hit.item));
+                if !there.any(|hit| hit == (widget::BUTTON, 0)) {
+                    continue;
+                }
+                crate::click_hit(&mut h, widget::BUTTON, 0);
+            }
+            for one in &frame(&mut h) {
+                if let What::Words(text) = &one.what
+                    && text.starts_with("Black")
+                {
+                    seen += 1;
+                    if text.ends_with('…') {
+                        cut.insert(format!("tools {kind}: {}", words(one)));
+                    }
+                }
+            }
+            if window {
+                crate::click_hit(&mut h, widget::MODAL, modal::CLOSE);
+            }
+        }
+    }
     assert!(seen > 200 || places.len() < 100, "{seen}");
     assert!(cut.is_empty(), "{} are cut: {cut:#?}", cut.len());
+}
+
+/// The hint of the tool at a page's head is whole on the hint row, with the
+/// longest name, the longest line of a metal, and wear (ticket 0668).
+#[test]
+fn the_longest_hint_of_a_heads_tool_is_whole() {
+    let mut seen = 0;
+    for metal in ["black_bronze", "sky_steel"] {
+        let mut h = rich(World::Rich);
+        let Some(sim) = sim(&mut h) else {
+            return;
+        };
+        let content = sim.content.clone();
+        for (item, def) in content.items.iter() {
+            if def.tool.is_some() && def.id.ends_with(metal) {
+                sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+                let last = sim.world.bank.instances.values_mut().next_back();
+                last.unwrap().ql = Ql(88 * Ql::SCALE + 88);
+            }
+        }
+        h.steps(1);
+        let rows = h.screen::<Shell>().map(|s| s.view().sidebar.rows.clone());
+        for (row, what) in (0..).zip(rows.into_iter().flatten()) {
+            if what.kind == RowKind::Group {
+                continue;
+            }
+            crate::click_hit(&mut h, widget::SIDEBAR, row);
+            let head = h
+                .screen::<Shell>()
+                .and_then(|s| s.view().header.tool.clone());
+            let at = head.and_then(|tool| crate::hit_px(&h, widget::NEED, tool.need.hit));
+            let Some((x, y)) = at else {
+                continue;
+            };
+            h.point(x, y);
+            h.steps(2);
+            let hint = h.screen::<Shell>().map(|s| s.view().hint.clone());
+            let hint = hint.unwrap_or_default();
+            let all = frame(&mut h);
+            let own = |one: &&Laid| one.what == What::Words(hint.clone());
+            let drawn = all.iter().find(own);
+            let drawn = drawn.unwrap_or_else(|| panic!("no hint {hint:?}"));
+            assert!(
+                holds(Rect::new(0, 0, 1280, 720), drawn.rect),
+                "{}",
+                words(drawn)
+            );
+            seen += u32::from(hint.contains("Click to pick"));
+        }
+    }
+    assert!(seen > 3, "{seen}");
+}
+
+/// The two buttons that say whose work a pick is for are whole in the window of
+/// every tool, from the page of every skill that uses it (ticket 0669).
+#[test]
+fn whose_work_a_tool_is_picked_for_is_said_in_whole() {
+    let mut h = crate::in_the_world();
+    let content = sim(&mut h).unwrap().content.clone();
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for &(kind, skill) in content.tool_work.keys() {
+        let open = tool_pick::at_head(sim(&mut h).unwrap(), (kind, skill, 0));
+        let shell = h.screen_mut::<Shell>().unwrap();
+        shell.ui_mut().open(ModalOpen::Tool(open.unwrap()));
+        h.steps(2);
+        let all = frame(&mut h);
+        let said = all.iter().filter_map(|one| match &one.what {
+            What::Words(text) => Some(text),
+            _ => None,
+        });
+        for text in said.filter(|t| t.starts_with("Only for ") || t.starts_with("For all work: ")) {
+            seen += 1;
+            if text.ends_with('…') {
+                cut.insert(text.clone());
+            }
+        }
+    }
+    assert!(seen > content.tool_work.len(), "{seen}");
+    assert!(cut.is_empty(), "{cut:#?}");
 }

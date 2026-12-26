@@ -35,7 +35,7 @@ use crate::Data;
 use crate::fmt::Fmt;
 use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, hunt, tabs};
+use crate::pages::{Place, bench_list, combat, hunt, tabs};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -801,7 +801,13 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
         ui.tabs.insert(page.clone(), place.tab);
     }
     if shows_recipes(sim, ui) {
+        // The metal the player lists stays; here it is that of the recipe.
+        let metal = ui.bench.metal;
         ui.bench.clear();
+        ui.bench.metal = metal;
+        let action = sim.content.actions.find(&place.action);
+        let of = action.map(|(id, _)| bench_list::metal_of(&sim.content, id));
+        ui.bench.listed = of;
     } else {
         ui.bench.leave();
     }

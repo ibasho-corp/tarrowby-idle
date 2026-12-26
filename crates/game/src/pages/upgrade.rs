@@ -253,6 +253,9 @@ pub struct UpgradeDetail {
     pub facts: Vec<(String, String)>,
     /// What the goal's quality is good for.
     pub effect: String,
+    /// What a tool's metal gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metal: Option<String>,
     /// How far to go, each with its button, the one chosen lit.
     pub aims: Vec<(Aim, ButtonView)>,
     /// The steps of a pass, in order.
@@ -639,6 +642,7 @@ impl Maker<'_> {
             limit: limit.0,
             facts: self.facts(&plans),
             effect: self.effect(held, goal),
+            metal: gear_facts::metal_named(content, held.item, rules::gear::Work::All, text, fmt),
             aims,
             steps,
             pass,

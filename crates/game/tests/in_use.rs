@@ -21,6 +21,7 @@ use game::shell::toasts;
 use game::shell::{Shell, cheats, guide, modal};
 use game::text::Text;
 use game::view::PageView;
+use game::view::overlay::ModalBody;
 use rules::away::AwayReport;
 use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
@@ -284,6 +285,39 @@ fn head(ctx: &Ctx<Data>, sim: &Sim, ui: &UiState) -> (PageView, Option<in_use::T
     (page, tool)
 }
 
+/// Which tool of `sim`'s bank the head `tool` shows, by its link; or where the
+/// click picks another, by its name and quality, which is the one marked as used
+/// in the window it opens.
+fn shown(ctx: &Ctx<Data>, sim: &Sim, tool: &in_use::ToolHead) -> Option<InstanceId> {
+    let text = Text::over(ctx, &sim.content.text);
+    let fmt = Fmt::of(ctx);
+    match Want::from_hit(tool.need.hit)? {
+        Want::Thing(Holding::Instance(id)) => return Some(id),
+        Want::Pick(..) => {}
+        _ => return None,
+    }
+    let Some(Intent::Modal(open)) = pages::need::go(sim, tool.need.hit) else {
+        panic!("no window: {tool:?}");
+    };
+    let ModalBody::Allow(list) = modal::build(&open, sim, &text, &fmt).body else {
+        panic!("another window: {tool:?}");
+    };
+    let used: Vec<_> = list.rows.iter().filter(|row| row.used).collect();
+    assert_eq!(used.len(), 1, "one is used: {used:?}");
+    let ql = used[0].ql.as_ref().map(|(ql, _)| ql.as_str());
+    assert_eq!(
+        (&used[0].name, ql),
+        (&tool.need.name, Some(&*tool.need.count))
+    );
+    let mut all = sim.world.bank.instances.keys().copied();
+    all.find(|&id| {
+        let own = in_use::named(sim, Holding::Instance(id), &text, &fmt);
+        own.is_some_and(|own| {
+            (own.name, own.count) == (tool.need.name.clone(), tool.need.count.clone())
+        })
+    })
+}
+
 /// Every work that takes a tool shows it at its page's head, picked or running:
 /// the best one owned, a click away; and with none owned the one it needs, which
 /// leads to its source.
@@ -468,8 +502,8 @@ fn a_tool_picked_for_a_skill_is_named_everywhere() {
                     continue;
                 }
                 heads += 1;
-                let hit = tool.and_then(|t| Want::from_hit(t.need.hit));
-                if hit != Some(Want::Thing(Holding::Instance(own))) {
+                let hit = tool.as_ref().and_then(|t| shown(&ctx, &sim, t));
+                if hit != Some(own) {
                     wrong.push(format!("{}: the head has {hit:?}", def.id));
                 }
             }
@@ -552,11 +586,11 @@ fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
             let (view, tool) = head(&ctx, &sim, &ui);
             assert!(matches!(view, PageView::Kitchen(_)), "{view:?}");
             let own = if skill == cook { picked } else { best };
-            let hit = tool.and_then(|t| Want::from_hit(t.need.hit));
+            let hit = tool.as_ref().and_then(|t| shown(&ctx, &sim, t));
             let name = &content.skills.get(skill).id;
             assert_eq!(
                 hit,
-                Some(Want::Thing(Holding::Instance(own))),
+                Some(own),
                 "{} with {name}'s own pick",
                 content.tool_kinds.name(kind)
             );
@@ -571,13 +605,17 @@ fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
 #[test]
 fn only_the_rule_compares_tools() {
     /// Those that hold things against each other by their quality, and what.
-    const KNOWN: [(&str, &str); 6] = [
+    const KNOWN: [(&str, &str); 7] = [
         ("rules/src/gear/", "the rule itself"),
         ("rules/src/gear.rs", "weapons and shields"),
         ("rules/src/in_use.rs", "how a spare stands to what is used"),
         ("rules/src/buffs.rs", "beds"),
         ("rules/src/rarity/gives.rs", "what a tier counts for"),
         ("game/src/pages/sheet.rs", "the best held, used or not"),
+        (
+            "game/src/pages/tool_pick.rs",
+            "the order of those to pick from",
+        ),
     ];
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut folders = vec![crates.join("rules/src"), crates.join("game/src")];
@@ -1029,6 +1067,11 @@ fn a_click_on_what_is_in_use_shows_that_very_thing() {
         let name = in_use::named(&sim, what, &text, &fmt).map(|n| (n.name, n.count));
         let shown = match page_view(&ui.page, &text, &sim, &ui) {
             PageView::Sheet(view) => {
+                let held = view.detail.and_then(|d| d.held);
+                assert_eq!(held.as_ref().and_then(|h| h.instance), Some(one), "{id}");
+                held.map(|h| (h.name, h.ql))
+            }
+            PageView::Kit(view) => {
                 let held = view.detail.and_then(|d| d.held);
                 assert_eq!(held.as_ref().and_then(|h| h.instance), Some(one), "{id}");
                 held.map(|h| (h.name, h.ql))

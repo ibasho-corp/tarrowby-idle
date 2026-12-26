@@ -164,18 +164,29 @@ pub struct AllowRow {
     pub ql: Option<(String, u8)>,
     /// Whether it may be used: a switch, lit while on.
     pub switch: ButtonView,
-    /// Switches it on and all others off; off itself while that is so.
-    pub only: ButtonView,
+    /// Switches it on and all others off; off itself while that is so. None
+    /// where one alone is lit anyway.
+    pub only: Option<ButtonView>,
+    /// Whether it is what is used now.
+    pub used: bool,
+    /// Whether it shows bright though its switch is off: it is there to pick.
+    pub bright: bool,
 }
 
 /// Everything that fits a need of any of a kind, a switch each.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AllowView {
-    /// What the choice holds for.
+    /// What the choice holds for, where no button says it.
     pub about: String,
-    /// That nothing is on, if so.
+    /// That nothing is on, or what else a click changes, if so.
     pub warn: Option<String>,
+    /// The buttons on top, of what the choice holds for; none where it can't be
+    /// another.
+    pub scopes: Vec<ButtonView>,
+    /// What each of them opens.
+    #[serde(skip)]
+    pub scope_opens: Vec<crate::shell::intent::Intent>,
     /// The things, those held first.
     pub rows: Vec<AllowRow>,
     /// What a click on each row does.
@@ -186,7 +197,7 @@ pub struct AllowView {
     pub onlys: Vec<rules::settings::SettingCmd>,
     /// What each button does; the last only closes.
     #[serde(skip)]
-    pub presses: Vec<rules::settings::SettingCmd>,
+    pub presses: Vec<Vec<crate::shell::intent::Intent>>,
 }
 
 /// The guide's note: one small goal, or the one just met.

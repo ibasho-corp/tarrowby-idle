@@ -15,9 +15,11 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
+use crate::pages::tool_pick::ToolOpen;
 use crate::pages::{
     Place, bag, bank, camps, cards, character, closed, collection, combat, gear, grove, homestead,
-    hunt, kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
+    hunt, kit_list, kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade,
+    workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -121,6 +123,8 @@ pub enum ModalOpen {
     Allow(Taker, TagId),
     /// A great beast that was beaten.
     Won(hunt::Won),
+    /// Which tool is used.
+    Tool(ToolOpen),
 }
 
 /// What the player asked for.
@@ -236,6 +240,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
                 }
                 PageLayout::Beasts => PageView::Beasts(Box::new(hunt::build(sim, ui, text, &fmt))),
+                PageLayout::Kit => PageView::Kit(Box::new(kit_list::build(sim, ui, text, &fmt))),
                 PageLayout::Camps => PageView::Camps(Box::new(camps::page(sim, ui, text, &fmt))),
                 PageLayout::Plots => PageView::Plots(Box::new(plots::build(sim, ui, text))),
                 PageLayout::Pens => PageView::Pens(Box::new(ranch::build(sim, ui, text))),
@@ -299,6 +304,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Beasts(view) => hunt::input(view, pointer),
         PageView::Camps(view) => camps::page_input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
+        PageView::Kit(view) => kit_list::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Plots(view) => plots::input(view, ui, pointer),
         PageView::Character(view) => character::input(view, pointer),

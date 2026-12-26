@@ -31,7 +31,7 @@ use rules::bank_cmd::{self, BankCmd, sale_of, sale_one};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::draughts::DraughtCmd;
-use rules::gear::GearCmd;
+use rules::gear::{GearCmd, Work};
 use rules::improve;
 use rules::in_use::InUse;
 use rules::rarity::RareCmd;
@@ -46,6 +46,7 @@ use shuyi::ui::input::PointerInput;
 use super::draughts::{self, Sure};
 use super::in_use::{self, UseView};
 use super::search::{CLEAR_SEARCH, SearchBox};
+use super::{gear_facts, tool_pick};
 use crate::fmt::Fmt;
 use crate::shell::asks::{self, Loss};
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -109,6 +110,8 @@ pub enum Do {
     Drink,
     /// Uses a wishbone on it, for a single thing one can make rarer.
     Raise,
+    /// Uses this tool for all work, where another is used.
+    Pick,
 }
 
 impl Do {
@@ -143,6 +146,10 @@ impl Do {
             // A single thing: all of it is one. The sheet has room for six.
             all.retain(|what| *what != Do::SellAll);
             all.push(Do::Raise);
+        }
+        if tool_pick::other(sim, h.holding).is_some() {
+            all.retain(|what| *what != Do::SellAll);
+            all.push(Do::Pick);
         }
         all
     }
@@ -216,6 +223,9 @@ pub struct SlotView {
     /// wishbone is used on it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sure: Option<Sure>,
+    /// What "Use for all work" does, for a tool another is used in place of.
+    #[serde(skip)]
+    pub pick: Option<Intent>,
     /// What its buttons and its menu's rows do, in order.
     pub does: Vec<Do>,
 }
@@ -735,6 +745,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Use => "find.use",
         Do::Drink => "bank.drink",
         Do::Raise => "bank.raise",
+        Do::Pick => "bank.use_tool",
     }
 }
 
@@ -770,7 +781,7 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
                 on: slot.auto_eat == Some(false),
             }));
         }
-        Do::Upgrade | Do::Use => return None,
+        Do::Upgrade | Do::Use | Do::Pick => return None,
         Do::Drink => {
             let Holding::Stack(key) = holding else {
                 return None;
@@ -983,6 +994,8 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         auto_eat: auto_eat(sim, h.item),
         eat_ask: eat_ask(sim, h, text, fmt),
         sure: draughts::sure(sim, (h.item, h.holding), text, fmt),
+        pick: tool_pick::other(sim, h.holding)
+            .map(|(kind, item)| tool_pick::for_all(sim, kind, item)),
         does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
@@ -997,6 +1010,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         holding: h.holding,
         item: def.id.clone(),
         item_id: h.item,
+        pick: None,
         icon: IconRef::new(def.icon.clone()),
         count: match h.holding {
             Holding::Stack(_) => fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
@@ -1166,7 +1180,7 @@ fn buttons(
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
                 Do::SellAll | Do::Use => can_sell,
                 Do::SellBelow => lower,
-                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
+                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade | Do::Pick => true,
                 Do::Drink | Do::Raise => !h.locked,
                 // Work clothes put themselves on.
                 Do::Wear if wardrobe::is_for_work(&sim.content, h.item) => false,
@@ -1276,6 +1290,9 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         let id = &content.materials.get(material).id;
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
+    if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt) {
+        say("bank.fact.metal", line);
+    }
     let tool = def.tool.as_ref().and_then(|t| t.skill);
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
@@ -1360,6 +1377,9 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     }
     if what == Do::Use {
         return vec![Intent::Modal(ModalOpen::Uses(slot.holding))];
+    }
+    if what == Do::Pick {
+        return slot.pick.clone().into_iter().collect();
     }
     let Some(command) = command(what, slot) else {
         return Vec::new();

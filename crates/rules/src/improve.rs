@@ -388,7 +388,7 @@ fn step(
     let ImproveStepDef { uses, .. } = &profile.steps[usize::from(at).min(last)];
     let (hand, take, missing) = match *uses {
         ImproveStep::Tool(kind) => {
-            let own = (kind, Some(content.actions.get(action).skill));
+            let own = (kind, gear::Work::At(action));
             let hand = gear::best_tool(content, &sim.world, bank, own);
             let hand = hand.map(|(id, ql)| check::in_hand(content, bank, id, ql));
             (hand, None, Refusal::NoTool(kind))

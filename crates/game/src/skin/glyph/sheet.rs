@@ -9,9 +9,10 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::bank::press;
+use super::cards::{TAB_ROWS, tab_row};
 use crate::pages::SkillRow;
 use crate::pages::sheet::{HeldView, SheetView, SkillDetail, UPGRADE, UPKEEP, UpkeepView};
-use crate::shell::layout::Region;
+use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, Tone, widget};
 use crate::view::Level;
@@ -120,7 +121,12 @@ fn plan_in(view: &SheetView, h: i32) -> Plan {
 /// hit of its place, and beside them the sheet of the one picked.
 // check-text: not a data name, the view's words in the player's language
 pub fn paint(skin: &dyn Skin, view: &SheetView, body: &Region, look: &Look, buf: &mut GlyphBuffer) {
-    let r = body.px();
+    let mut r = body.px();
+    if !view.tabs.is_empty() {
+        let parts = body.split_rows(&[Size::Cells(TAB_ROWS), Size::Fill]);
+        r = parts.get(1).copied().unwrap_or(*body).px();
+        tab_row(skin, &view.tabs, body, look, buf);
+    }
     // Clear of the page's stitches.
     let r = Rect::new(r.x + S2, r.y, r.w - S3, r.h);
     let mut kit = Kit::new(skin, look, buf);

@@ -48,19 +48,24 @@ In the data these are a material's `vars`; `worth` prices the things of it.
 Asked for and decided by Nick, 2026-12-25 (tickets 0663 to 0669). Tools come in six
 metals, and each is good at something:
 
-| Metal | rank | Hard | Slow | A tool of it | Counts as |
+| Metal | First tool | Hard | Slow | A tool of it | Counts as |
 |---|---|---|---|---|---|
 | Iron | | | | nothing special | 0 |
-| Bronze | 4 | 12 | 1.0 | works 2 points more often; wears half as fast | 3 |
+| Bronze | 8 | 16 | 1.0 | works 2 points more often; wears half as fast | 3 |
 | Steel | 20 | 28 | 1.3 | 5% faster | 6 |
-| Hard silver | 40 | 50 | 1.7 | +2 quality of what comes of the work | 6 |
-| Black bronze | 62 | 70 | 2.2 | 6% chance of a second one | 6 |
-| Sky steel | 66 | 72 | 2.6 | 12% faster; wears half as fast | 12 |
+| Hard silver | 42 | 52 | 1.7 | +2 quality of what comes of the work | 6 |
+| Black bronze | 71 | 79 | 2.2 | 6% chance of a second one | 6 |
+| Sky steel | 73 | 81 | 2.6 | 12% faster; wears half as fast | 12 |
 
 - It holds for every kind of tool, at any quality and rarity. The metal's `tool:` in the
   data says it once; a tool's own row says nothing of it. A sword is no tool and gets nothing.
 - **Counts as** is the quality the metal is worth when the game picks a tool by itself
-  ([`quality.md`](quality.md) §4). The player may pick another.
+  ([`quality.md`](quality.md) §4), at work the metal does something for. The player may pick another.
+- **It is said in one line** wherever a tool is seen ("Steel: 5% faster"): the bank's sheet, the
+  recipe, the Upgrade tab, the Tools page, the list to pick from and the hint at a page's head.
+  At work a metal does nothing for, the hint says "No bonus for this work". The list speaks of all
+  the work its picks are for: "No bonus for Tailoring", or "(not for this work)" after what it gives
+  to the skill's other work.
 - **A second one** is twice what was gathered, harvested, cut from a corpse or made in a
   stack. Where one single thing is made, a piece is built or a road is laid, the materials
   come back in its place. Upgrading, sowing, tending and prospecting have no second one.
@@ -68,11 +73,52 @@ metals, and each is good at something:
   counts as 2 better.
 - Faster work teaches the same an hour, as everywhere.
 
+**A tool opens once its metal can be made.** Whoever has every skill at the level of a metal's
+first tool can make the metal, from its ores up: bronze at 8 (copper ore), steel at 19, hard
+silver at 42, black bronze at 71, sky steel at 71 (the ore's smelting). So **First tool** and
+**Hard** are the tools' own (`tool_rank`, `tool_hard`), and weapons and armor keep theirs above.
+Sky steel comes 2 levels after black bronze, because its scythe opens at 90 and no tool later.
+
+**What an hour brings**, in percent more than with an iron tool of the same quality. It is the
+mean over the work of the last 25 levels, counted in what the goods sell for, with the time the
+materials take. The test `every_metal_is_worth_its_tool_and_none_is_best_at_everything` prints it
+(ticket 0669). Hard is work that succeeds less than 80% of the time.
+
+| Level, quality | Work | Bronze | Steel | Hard silver | Black bronze | Sky steel |
+|---|---|---|---|---|---|---|
+| 25, 25 | Gather, easy | 2.3 | 5.2 | 7.2 | 6.0 | 12.3 |
+| 25, 25 | Gather, hard | 2.9 | 5.2 | 7.1 | 6.0 | 12.2 |
+| 25, 25 | A stack, easy | 1.5 | 2.5 | 7.3 | 6.0 | 5.7 |
+| 25, 25 | A stack, hard | 2.0 | 2.5 | 7.3 | 6.0 | 5.7 |
+| 25, 25 | One thing, easy | 1.0 | 2.5 | 7.3 | 3.0 | 5.7 |
+| 25, 25 | One thing, hard | 2.1 | 2.5 | 7.3 | 2.7 | 5.7 |
+| 50, 45 | Gather, easy | 2.2 | 5.2 | 4.0 | 6.0 | 12.2 |
+| 50, 45 | Gather, hard | 2.8 | 5.2 | 4.5 | 6.0 | 12.2 |
+| 50, 45 | A stack, easy | 1.5 | 2.5 | 4.4 | 6.0 | 5.7 |
+| 50, 45 | A stack, hard | 1.9 | 2.5 | 4.4 | 6.0 | 5.7 |
+| 50, 45 | One thing, easy | 1.2 | 2.5 | 4.4 | 3.0 | 5.7 |
+| 50, 45 | One thing, hard | 1.9 | 2.5 | 4.4 | 2.8 | 5.7 |
+| 85, 80 | Gather, easy | 1.8 | 5.2 | 7.1 | 6.0 | 12.2 |
+| 85, 80 | Gather, hard | 2.6 | 5.2 | 6.5 | 6.0 | 12.2 |
+| 85, 80 | A stack, easy | 1.4 | 2.5 | 5.4 | 6.0 | 5.7 |
+| 85, 80 | A stack, hard | 1.8 | 2.5 | 5.4 | 6.0 | 5.7 |
+| 85, 80 | One thing, easy | 1.2 | 2.5 | 5.4 | 3.0 | 5.7 |
+| 85, 80 | One thing, hard | 2.0 | 2.5 | 5.4 | 2.7 | 5.7 |
+
+Sky steel is the best at gathering. For what is made at 50, black bronze is the best where the
+goods stack, and sky steel where one thing is made at a time. A new tool of the next metal is
+behind an upgraded one of the last: it takes some upgrading to be the better one.
+
 ### The tools
+
+The tab lists the tools of one metal at a time: of the best with at least half its recipes open, until the player
+chooses another or all in the menu of metals. The choice stays until the game is closed, as the
+list's other filters do, and **Clear filters** goes back to the first. A metal still closed has a padlock
+there and what opens it. A search looks through all metals until one is chosen.
 
 Built in tickets 0665 and 0666. Each is made in all six metals, on Smithing's **Tools** tab, by
 Blacksmithing. The iron ones open as they always did and are named for their metal too ("Iron
-pickaxe"). In another metal a tool opens at the metal's rank plus its step.
+pickaxe"). In another metal a tool opens at the metal's first tool's level plus its step.
 
 | Tool | Lumps | Step | Made of |
 |---|---|---|---|
@@ -91,9 +137,9 @@ pickaxe"). In another metal a tool opens at the metal's rank plus its step.
 | Scythe | 3 | 17 | blade, shaft, handle |
 
 - **A tool's value** is the metal's `worth` (bronze 30, steel 70, hard silver 130, black bronze
-  360, sky steel 720) three times for one lump, five times for two, eight for three; two times
-  for a needle, a file and a chisel, and four for a pan, which take little work. No shop sells one.
-- **Fitting** a head is as hard as the metal's rank and 3.
+  360, sky steel 720) three times for one lump, five times for two, eight for a pot, nine for a
+  scythe; two times for a needle, a file and a chisel, and four for a pan, which take little work. No shop sells one.
+- **Fitting** a head is as hard as the metal's first tool's level and 3.
 - **A miss** loses half the lumps, rounded down: one lump or one head is never lost.
 - **Caskets** of iron hold bronze tools, of silver and gold steel ones, and the jeweled one sky
   steel. The wooden one holds iron.
@@ -200,6 +246,6 @@ a minute of work is worth about the same across the trades of a level.
 4. New armour goes on by itself when the slot is empty. **Yes.**
 5. A two-handed weapon: more damage, no shield. **Yes.**
 6. Strongboxes that add bank slots. **Cut with Locksmithing (ticket 0675).**
-7. New weapons are forged in one step; tools stay in two. **Yes.**
+7. New weapons are forged in one step; tools with a haft stay in two. **Yes.**
 8. The names folded steel, sky steel, black bronze, pale gold, evenbright,
    banded. **As written.**

@@ -95,6 +95,7 @@ fn page(
         PageView::Combat(page) => super::combat::paint(skin, page, &body, look, buf),
         PageView::Beasts(page) => super::hunt::paint(skin, page, &body, look, buf),
         PageView::Camps(page) => super::camps::paint(skin, page, &body, look, buf),
+        PageView::Kit(page) => super::kit_list::paint(skin, page, &body, look, buf),
         PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
         PageView::Character(page) => {
             super::character::paint(skin, page, view.scroll, &body, look, buf);

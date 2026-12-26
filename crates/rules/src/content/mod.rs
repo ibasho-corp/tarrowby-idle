@@ -154,6 +154,9 @@ pub struct Content {
     pub text: BTreeMap<String, String>,
     /// Each skill's actions.
     pub actions_of_skill: BTreeMap<SkillId, Vec<ActionId>>,
+    /// What stands for each skill's work with each kind of tool, by how the
+    /// metals help there.
+    pub tool_work: crate::gear::Samples,
     /// Each tag's items.
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
     /// What gives each item ([`givers`]).
@@ -311,6 +314,7 @@ impl Content {
         self.givers = givers::of(self);
         self.pantry = pantry::of(self);
         self.kitchen = crate::kitchen::Book::of(self);
+        self.tool_work = crate::gear::samples(self);
     }
 
     /// The road `action` lays, and which of its grades.

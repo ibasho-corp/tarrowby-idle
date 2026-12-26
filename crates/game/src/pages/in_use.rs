@@ -12,8 +12,10 @@
 
 use rules::content::Content;
 use rules::content::kinds::action::Need;
+use rules::gear::Work;
 use rules::ids::{ActionId, InstanceId, SkillId, ToolKind};
 use rules::in_use::{InUse, Role, Than, Thing};
+use rules::mods::{Op, Target};
 use rules::rarity::gives;
 use rules::state::{Activity, ImproveStep};
 use rules::units::{Mult, Pts, Ql};
@@ -22,7 +24,9 @@ use rules::{Holding, Sim, farm, grove, improve};
 use serde::Serialize;
 
 use super::need::{self, NeedView, Want};
-use super::{Place, best, gear, gear_facts, kitchen, plots, sheet, tool_name, upgrade};
+use super::{
+    Place, best, gear, gear_facts, kit_list, kitchen, plots, sheet, tool_name, tool_pick, upgrade,
+};
 use crate::fmt::Fmt;
 use crate::shell::finds;
 use crate::shell::intent::PageRef;
@@ -32,7 +36,7 @@ use crate::text::Text;
 use crate::view::{PageView, sidebar};
 
 /// The most skills a line names before it counts the rest.
-const NAMED: usize = 3;
+pub const NAMED: usize = 3;
 
 /// What a sheet says of a thing's use.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -63,19 +67,20 @@ pub struct ToolHead {
     pub band: u8,
 }
 
-/// `all` in a line: `Mining`, `Mining and Digging`, `Mining, Digging, Masonry and 2 more`.
+/// `all` in a line, `most` of them named: `Mining`, `Mining and Digging`, `Mining,
+/// Digging, Masonry and 2 more`.
 // check-text: not a data name, text keys
-fn listed(all: &[String], text: &Text<'_>) -> String {
+pub fn listed(all: &[String], most: usize, text: &Text<'_>) -> String {
     let sep = text.get("combat.drop_sep");
     let ctx = text.ctx();
     match all {
         [] => String::new(),
         [one] => one.clone(),
         // cut: it says how many more.
-        _ if all.len() > NAMED => {
+        _ if all.len() > most => {
             let words = [
-                ("names", &all[..NAMED].join(&sep) as _),
-                ("n", &(all.len() - NAMED) as _),
+                ("names", &all[..most].join(&sep) as _),
+                ("n", &(all.len() - most) as _),
             ];
             ctx.text_with("wear.and_more", &words)
         }
@@ -96,7 +101,7 @@ fn skills(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>
             names.push(name);
         }
     }
-    listed(&names, text)
+    listed(&names, NAMED, text)
 }
 
 /// What a thing that fills `roles` is used for, a sentence each.
@@ -206,7 +211,21 @@ pub fn took_over(
 pub fn way(sim: &Sim, what: Holding) -> (PageRef, Option<u16>) {
     let content = &sim.content;
     let found = match what {
-        Holding::Instance(id) => sheet::row_of(sim, id).or_else(|| gear::slot_of(sim, id)),
+        Holding::Instance(id) => {
+            let own = || sheet::row_of(sim, id).or_else(|| gear::slot_of(sim, id));
+            let tool = || kit_list::row_of(sim, id);
+            // What fights is told of as that first, a tool as a tool.
+            let in_use = InUse::of(sim);
+            let fights = [Role::Weapon, Role::Shield, Role::Bow];
+            if fights
+                .iter()
+                .any(|role| in_use.filling(role).contains(&what))
+            {
+                own().or_else(tool)
+            } else {
+                tool().or_else(own)
+            }
+        }
         Holding::Stack(_) => None,
     };
     let open = |page: &PageRef| sidebar::standing(sim, page) != sidebar::Standing::Locked;
@@ -246,28 +265,80 @@ pub fn named(sim: &Sim, what: Holding, text: &Text<'_>, fmt: &Fmt) -> Option<Nee
 }
 
 /// The hint of something in use: what a tool adds, its wear, where a click goes.
-// check-text: not a data name, text keys
 pub fn hint(sim: &Sim, what: Holding, text: &Text<'_>) -> Option<String> {
-    let ctx = text.ctx();
-    let fmt = Fmt::of(ctx);
+    let fmt = Fmt::of(text.ctx());
+    let mut said = tells(sim, what, None, text, &fmt)?;
+    let page = need::place_name(&named(sim, what, text, &fmt)?.source?, text);
+    // check-text: not player text, a text key
+    said.push(text.ctx().text_with("use.go", &[("page", &page)]));
+    Some(said.join(" "))
+}
+
+/// The hint of the tool of `kind` at the head of a page of `skill`'s work, where
+/// a click picks another.
+pub fn pick_hint(sim: &Sim, of: (ToolKind, SkillId, u8), text: &Text<'_>) -> Option<String> {
+    let fmt = Fmt::of(text.ctx());
+    let action = tool_pick::action_of(&sim.content, of)?;
+    let used = InUse::of(sim).tool(of.0, action)?;
+    let mut said = tells(sim, used, Some(action), text, &fmt)?;
+    // check-text: not player text, a text key
+    said.push(text.get("use.pick"));
+    Some(said.join(" "))
+}
+
+/// What there is to say of `what`, a sentence each: its name, or what its metal
+/// gives, `at` some work or at any, what it adds, and its wear.
+// check-text: not a data name, text keys
+fn tells(
+    sim: &Sim,
+    what: Holding,
+    at: Option<ActionId>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<Vec<String>> {
     let there = Thing::of(&sim.world, what)?;
     let def = sim.content.items.get(there.item);
-    let mut said = vec![format!("{}.", thing(sim, &there, text, &fmt))];
+    let mut said = vec![format!("{}.", thing(sim, &there, text, fmt))];
     if def.tool.is_some() {
-        let (faster, points) = adds(sim, &there);
-        let faster = gear_facts::percent(faster, &fmt);
-        let points = fmt.ql(points.0 / (Pts::SCALE / Ql::SCALE));
-        let words = [("n", &faster as _), ("points", &points as _)];
-        said.push(ctx.text_with("use.adds", &words));
+        let work = at.map_or(Work::All, Work::At);
+        if let Some(line) = gear_facts::metal_named(&sim.content, there.item, work, text, fmt) {
+            // Its name is under the pointer, and the hint has one row.
+            said = vec![format!("{line}.")];
+        }
+        said.push(adds_words(sim, &there, text, fmt));
     }
     if let Holding::Instance(id) = what
-        && let Some(best) = best(sim.world.bank.instances.get(&id)?, text, &fmt)
+        && let Some(best) = best(sim.world.bank.instances.get(&id)?, text, fmt)
     {
-        said.push(ctx.text_with("use.wear", &[("best", &best)]));
+        said.push(text.ctx().text_with("use.wear", &[("best", &best)]));
     }
-    let page = need::place_name(&named(sim, what, text, &fmt)?.source?, text);
-    said.push(ctx.text_with("use.go", &[("page", &page)]));
-    Some(said.join(" "))
+    Some(said)
+}
+
+/// What the tool `there` adds to work, in words, what its metal gives counted.
+// check-text: not a data name, text keys
+pub fn adds_words(sim: &Sim, there: &Thing, text: &Text<'_>, fmt: &Fmt) -> String {
+    let (faster, points) = adds(sim, there);
+    let faster = gear_facts::percent(faster, fmt);
+    let points = fmt.ql(points.0 / (Pts::SCALE / Ql::SCALE));
+    let words = [("n", &faster as _), ("points", &points as _)];
+    let key = if metal_speed(sim, there) > 0 {
+        "use.adds_all"
+    } else {
+        "use.adds"
+    };
+    text.ctx().text_with(key, &words)
+}
+
+/// How much faster the metal of the tool `there` makes work, in ten-thousandths.
+fn metal_speed(sim: &Sim, there: &Thing) -> i64 {
+    let gives = rules::gear::metal(&sim.content, there.item);
+    let mods = gives.map_or(&[][..], |gives| &gives.mods);
+    let faster = mods.iter().map(|m| match (&m.target, m.op) {
+        (Target::Speed(_), Op::Pct(by)) => -i64::from(by),
+        _ => 0,
+    });
+    faster.sum()
 }
 
 /// How much faster work is with the tool `there` than with one of no quality, in
@@ -281,7 +352,11 @@ fn adds(sim: &Sim, there: &Thing) -> (i64, Pts) {
     let faster = (speed(Ql::ZERO) * one / speed(ql)).saturating_sub(one);
     let faster = faster.saturating_add(u64::from(rare.0));
     let points = check::tool_bonus(core, ql);
-    (i64::try_from(faster).unwrap_or(i64::MAX), points)
+    // The metal's share is a factor of its own, as the rules have it.
+    let one = i64::from(Mult::SCALE);
+    let faster = one.saturating_add(i64::try_from(faster).unwrap_or(i64::MAX));
+    let faster = faster.saturating_mul(one.saturating_add(metal_speed(sim, there))) / one;
+    (faster - one, points)
 }
 
 /// The work a page shows: what is pointed at, what runs there, what is picked
@@ -354,6 +429,7 @@ fn job(sim: &Sim, ui: &UiState, page: &PageView) -> Option<Job> {
         PageView::Loads(_)
         | PageView::Bag(_)
         | PageView::Sheet(_)
+        | PageView::Kit(_)
         | PageView::Combat(_)
         | PageView::Beasts(_)
         | PageView::Camps(_)
@@ -401,12 +477,16 @@ fn kind_of(sim: &Sim, job: Job) -> Option<(ToolKind, bool)> {
     }
 }
 
-/// The skill whose work `job` is.
-fn skill_of(sim: &Sim, job: Job) -> SkillId {
-    let actions = &sim.content.actions;
+/// The piece of work `job` is; for a dish, the first of its skill cooked so.
+fn action_of(sim: &Sim, job: Job) -> Option<ActionId> {
+    let content = &sim.content;
     match job {
-        Job::Action(id) | Job::Upgrade(id, _) | Job::Plot(id, _) => actions.get(id).skill,
-        Job::Vessel(_, skill) => skill,
+        Job::Action(id) | Job::Upgrade(id, _) | Job::Plot(id, _) => Some(id),
+        Job::Vessel(kind, skill) => {
+            let with = |action: ActionId| rules::in_use::works_with(content, action, kind);
+            let all = content.actions_of_skill.get(&skill)?;
+            all.iter().copied().find(|&action| with(action))
+        }
     }
 }
 
@@ -421,9 +501,17 @@ pub fn tool(
 ) -> Option<ToolHead> {
     let job = job(sim, ui, page)?;
     let (kind, must) = kind_of(sim, job)?;
-    let used = InUse::of(sim).tool(kind, skill_of(sim, job));
-    if let Some(held) = used {
-        let need = named(sim, held, text, fmt)?;
+    let action = action_of(sim, job)?;
+    if let Some(held) = InUse::of(sim).tool(kind, action) {
+        let mut need = named(sim, held, text, fmt)?;
+        // With another to pick the click picks; else it goes to where it is told of.
+        if tool_pick::choice(sim, kind) {
+            let nth = rules::gear::sample_of(&sim.content, kind, action);
+            let skill = sim.content.actions.get(action).skill;
+            let pick = Want::Pick(kind, skill, u8::try_from(nth).unwrap_or(0));
+            (need.hit, need.want) = (pick.hit(), pick.id(&sim.content));
+            need.choice = true;
+        }
         let there = Thing::of(&sim.world, held)?;
         return Some(ToolHead {
             words: need.name.clone(),

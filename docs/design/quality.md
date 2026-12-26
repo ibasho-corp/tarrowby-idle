@@ -135,9 +135,13 @@ held or not, with a switch each and a button that leaves that one alone on.
 
 ### Which tool is used
 
-Ticket 0664. **The tool with the highest quality is used. A rare one and one of a better metal
+Tickets 0664 and 0667. **The tool with the highest quality is used. A rare one and one of a better metal
 count as some quality more**: 3, 6 or 10 for the rarity, 3, 6 or 12 for the metal
 ([`smithing.md`](smithing.md) §2). Of two alike, the one had first.
+
+**The metal counts only at work it helps.** Black bronze does nothing for an upgrade, so there a
+black bronze file counts as an iron one of its quality. Two works of one skill may use two tools:
+both are told of as used.
 
 **The player may pick another**, by its item ("Steel hatchet"), for all work or for one skill's.
 
@@ -149,6 +153,9 @@ count as some quality more**: 3, 6 or 10 for the rarity, 3, 6 or 12 for the meta
   is one again.
 - Wear changes no pick. A locked tool is used as any other.
 - It is the same live and away, and the save keeps it.
+- It is picked at the head of a page of work and on the Tools page ([`ui.md`](ui.md)), with one
+  click, and one click on "Best one" gives it back. The bank's **Use for all work** does what it says; where
+  that would clear a skill's own pick it opens the window first.
 
 ## 5. Upgrading
 

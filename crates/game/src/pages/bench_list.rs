@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, Input};
 use rules::content::kinds::item::FoodDef;
-use rules::ids::TagId;
+use rules::content::kinds::material::MaterialClass;
+use rules::gear;
+use rules::ids::{MaterialId, TagId};
 use rules::units::{Mult, Ql};
 use rules::{ActionId, ItemId, Refusal, Sim, body};
 
@@ -130,6 +132,8 @@ pub enum BenchMenu {
     Order,
     /// Which kind of ingredient.
     Uses,
+    /// Which metal the tools made are of.
+    Metal,
     /// Which quality the craft shown uses ([`super::picks`]).
     Quality,
 }
@@ -149,6 +153,11 @@ pub struct BenchUi {
     pub order: Order,
     /// The kind of ingredient the recipes listed take.
     pub uses: Option<TagId>,
+    /// The metal the player chose to list the tools of, or all of them; until
+    /// then the best one that is mostly open is listed.
+    pub metal: Option<Option<MaterialId>>,
+    /// The metal listed on the tab shown, once it is settled ([`settle`]).
+    pub listed: Option<Option<MaterialId>>,
     /// The menu open.
     pub menu: Option<BenchMenu>,
     /// The recipe picked on each page's tab, by its action's id.
@@ -179,15 +188,32 @@ impl BenchUi {
     pub fn leave(&mut self) {
         self.search = SearchBox::default();
         self.uses = None;
+        self.listed = None;
         self.menu = None;
         self.reveal = true;
     }
 
-    /// Lists every recipe again, by level.
+    /// Lists every recipe again, by level; of a tab of tools those of the metal it
+    /// begins with.
     pub fn clear(&mut self) {
         self.leave();
         self.can_make = false;
         self.order = Order::Level;
+        self.metal = None;
+    }
+
+    /// Lists the tools of `metal`, or all, here and from now on.
+    pub fn list_metal(&mut self, metal: Option<MaterialId>) {
+        self.metal = Some(metal);
+        self.listed = self.metal;
+    }
+
+    /// The one metal whose tools a list of `actions` has; none lists them all. A
+    /// search looks through every metal until the player chose one.
+    pub fn one_metal(&self, content: &Content, actions: &[ActionId]) -> Option<MaterialId> {
+        let listed = self.listed.flatten()?;
+        let search = self.metal.is_none() && !self.search.query.is_empty();
+        (!search && metals(content, actions).contains(&listed)).then_some(listed)
     }
 
     /// Whether a list in `order` ([`order`]) isn't the whole of it by level.
@@ -228,6 +254,64 @@ pub fn kinds(content: &Content, actions: &[ActionId]) -> Vec<TagId> {
         .collect();
     kinds.sort_unstable();
     kinds.into_iter().map(|(_, tag)| tag).collect()
+}
+
+/// The metals the tools of a tab's `actions` are made of, by the level each
+/// begins at; none on a tab that makes no tools of better metals.
+pub fn metals(content: &Content, actions: &[ActionId]) -> Vec<MaterialId> {
+    let better = |&a: &ActionId| {
+        let made = content.actions.get(a).outputs.first();
+        made.is_some_and(|made| gear::metal(content, made.item).is_some())
+    };
+    if actions.len() <= LONG || !actions.iter().any(better) {
+        return Vec::new();
+    }
+    let mut metals: Vec<MaterialId> = Vec::new();
+    // They come by level.
+    for metal in actions.iter().filter_map(|&a| metal_of(content, a)) {
+        if !metals.contains(&metal) {
+            metals.push(metal);
+        }
+    }
+    metals
+}
+
+/// The metal of what `action` makes.
+pub fn metal_of(content: &Content, action: ActionId) -> Option<MaterialId> {
+    let made = content.actions.get(action).outputs.first()?.item;
+    let metal = content.items.get(made).material?;
+    (content.materials.get(metal).class == MaterialClass::Metal).then_some(metal)
+}
+
+/// The best metal of `metals` that at least half the recipes of `actions` are open
+/// for, else the first: the first hammer of a metal doesn't put the rest away.
+fn best_metal(sim: &Sim, actions: &[ActionId], metals: &[MaterialId]) -> Option<MaterialId> {
+    let open = |&metal: &MaterialId| {
+        let own = actions.iter().copied();
+        let own = own.filter(|&a| metal_of(&sim.content, a) == Some(metal));
+        let (open, shut): (Vec<_>, Vec<_>) = own.partition(|&a| sim.unlocked(a));
+        open.len() >= shut.len()
+    };
+    let best = metals.iter().rev().copied().find(open);
+    best.or(metals.first().copied())
+}
+
+/// Before the list of `actions` is built: settles which metal's tools it has, as
+/// the player chose, else of the recipe that runs, else of the best metal mostly open.
+/// It holds until the player leaves, so the list never changes under the pointer.
+fn settle_metal(sim: &Sim, ui: &mut BenchUi, actions: &[ActionId]) {
+    if ui.listed.is_some() {
+        return;
+    }
+    let metals = metals(&sim.content, actions);
+    if metals.is_empty() {
+        return;
+    }
+    let run = running(sim).map(|(action, _)| action);
+    let run = run.filter(|action| actions.contains(action));
+    let run = run.and_then(|action| metal_of(&sim.content, action));
+    let own = || run.or_else(|| best_metal(sim, actions, &metals));
+    ui.listed = Some(ui.metal.unwrap_or_else(own));
 }
 
 /// Whether `def` takes `kind`, or a thing of that kind.
@@ -287,6 +371,9 @@ pub fn kept(sim: &Sim, actions: &[ActionId], ui: &BenchUi, text: &Text<'_>) -> V
     let mut kept = found.map_or_else(|| search(content, actions, query, text), Vec::clone);
     if let Some(kind) = ui.uses {
         kept.retain(|&a| uses(content, def(a), kind));
+    }
+    if let Some(metal) = ui.one_metal(content, actions) {
+        kept.retain(|&a| metal_of(content, a) == Some(metal));
     }
     let order = order(content, actions, ui);
     if order != Order::Level {
@@ -366,13 +453,32 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>, cells: i32) {
         return;
     };
     look(sim, &mut ui.bench, actions, text);
+    settle_metal(sim, &mut ui.bench, actions);
+    // A recipe of another metal than those listed is no pick.
+    let content = &sim.content;
+    let of = |id: &String| Some(metal_of(content, content.actions.find(id)?.0));
+    let one = ui.bench.one_metal(content, actions);
+    if let Some(metal) = one
+        && let Some(of) = ui.bench.picked.get(&place).and_then(of)
+        && of != Some(metal)
+    {
+        ui.bench.picked.remove(&place);
+    }
     let new = !ui.bench.picked.contains_key(&place);
     if !new && !ui.bench.reveal {
         return;
     }
     ui.bench.reveal = false;
     let id = |action| &sim.content.actions.get(action).id;
-    if new && let Some(first) = first_pick(sim, actions) {
+    let listed: Vec<ActionId> = match one {
+        Some(metal) => {
+            let all = actions.iter().copied();
+            all.filter(|&a| metal_of(content, a) == Some(metal))
+                .collect()
+        }
+        None => actions.clone(),
+    };
+    if new && let Some(first) = first_pick(sim, &listed) {
         ui.bench.picked.insert(place.clone(), id(first).clone());
     }
     let picked = ui.bench.picked.get(&place);

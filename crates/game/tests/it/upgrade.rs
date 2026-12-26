@@ -585,6 +585,7 @@ fn the_sheets_switch_keeping_gear_up_and_lead_to_the_upgrade_tab() {
     let mut h = in_the_world();
     wear(&mut h, "saw", 7);
     open(&mut h, "tools");
+    click_hit(&mut h, widget::TAB, 1);
     assert!(sheet(&h).upkeep.switch.lit, "on in a new world");
     click_hit(&mut h, widget::BUTTON, UPKEEP);
     assert!(sim(&mut h).world.settings.no_upkeep);

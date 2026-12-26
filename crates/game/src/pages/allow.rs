@@ -11,11 +11,12 @@ use rules::content::givers::Giver;
 use rules::refusal::Refusal;
 use rules::settings::SettingCmd;
 use rules::state::{Pick, Stack};
-use rules::{ItemId, Ql, Sim, TagId, improve, kitchen};
+use rules::{Command, ItemId, Ql, Sim, TagId, improve, kitchen};
 
 use super::need::{self, Want};
 use super::{action_name, item_name, some_of};
 use crate::fmt::Fmt;
+use crate::shell::intent::Intent;
 use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::overlay::{AllowRow, AllowView, ModalBody, ModalView};
@@ -168,11 +169,12 @@ pub fn view(
                 enabled: true,
                 lit: on,
             },
-            only: ButtonView {
+            only: Some(ButtonView {
                 label: text.get("allow.only"),
                 enabled: !rule.only(item),
                 lit: false,
-            },
+            }),
+            ..AllowRow::default()
         }
     });
     let rows = rows.collect();
@@ -181,6 +183,7 @@ pub fn view(
         enabled,
         lit: false,
     };
+    let press = |what| vec![Intent::Run(Command::Setting(asks(what)))];
     let (mut buttons, mut presses) = (Vec::new(), Vec::new());
     let everywhere = allow::everywhere(content, &sim.world, tag);
     if !allow::for_all(content, tag) {
@@ -193,12 +196,12 @@ pub fn view(
             },
             true,
         ));
-        presses.push(asks(Allow::Everywhere(!everywhere)));
+        presses.push(press(Allow::Everywhere(!everywhere)));
     }
     buttons.push(button("allow.nothing", !rule.all_off()));
-    presses.push(asks(Allow::Nothing));
+    presses.push(press(Allow::Nothing));
     buttons.push(button("allow.at_first", rule.chosen()));
-    presses.push(asks(Allow::AtFirst));
+    presses.push(press(Allow::AtFirst));
     buttons.push(ButtonView {
         lit: true,
         ..button("modal.cancel", true)
@@ -223,6 +226,7 @@ pub fn view(
             onlys: onlys.collect(),
             rows,
             presses,
+            ..AllowView::default()
         }),
     }
 }

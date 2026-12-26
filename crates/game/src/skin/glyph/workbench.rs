@@ -255,13 +255,17 @@ fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>
     };
     strap(&filters.can_make, (0, FILTERS[0]), item::CAN_MAKE, false);
     // Without an order the kinds come next to the first.
-    let menus = [(&filters.order, item::ORDER), (&filters.uses, item::USES)];
+    let menus = [
+        (&filters.order, item::ORDER),
+        (&filters.metal, item::METAL),
+        (&filters.uses, item::USES),
+    ];
     let menus = menus
         .into_iter()
         .filter_map(|(b, i)| Some((b.as_ref()?, i)));
     let mut x = FILTERS[0] + BETWEEN;
     for (button, item) in menus {
-        let w = FILTERS[if item == item::ORDER { 1 } else { 2 }];
+        let w = FILTERS[if item == item::USES { 2 } else { 1 }];
         strap(button, (x, w), item, true);
         x += w + BETWEEN;
     }
@@ -310,6 +314,9 @@ fn paint_to_find(kit: &mut Kit<'_>, words: &str, r: PxRect) {
     kit.link_hit(at, item::TO_FIND);
 }
 
+/// The width of a padlock.
+const LOCK: i32 = 14;
+
 /// The open `menu` over the list in `r`, under its button.
 fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
     let hits = kit.buf.hits().iter();
@@ -321,7 +328,10 @@ fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
     };
     let rows = i32::try_from(menu.rows.len()).unwrap_or(0);
     let labels = menu.rows.iter().map(|row| row.label.as_str());
-    let wide = kit.measure().menu(labels, 5 * GAP, (MENU.0, r.w));
+    let locks = menu.locks.iter().flatten();
+    let locks = locks.map(|opens| kit.width(Face::Note, opens) + LOCK + S3);
+    let more = locks.max().unwrap_or(0);
+    let wide = kit.measure().menu(labels, 5 * GAP + more, (MENU.0, r.w));
     // Inside the list where it can be, so it hides none of the sheet.
     let x = under.x.min(r.x + r.w - wide);
     // On whole cells, which are what is cleared under it.
@@ -337,7 +347,19 @@ fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
         }
         let ink = if row.lit { Ink::Parchment } else { Ink::Text };
         let y = kit.middle(Face::Action, line) - 1;
-        let label = kit.fitted(Face::Action, &row.label, line.w - 2 * GAP);
+        let mut room = line.w - 2 * GAP;
+        let opens = usize::try_from(n)
+            .ok()
+            .and_then(|n| menu.locks.get(n)?.as_ref());
+        if let Some(opens) = opens {
+            let right = line.x + line.w - GAP;
+            kit.padlock(right - LOCK, line.y + (line.h - 18) / 2, 1);
+            let top = kit.middle(Face::Note, line) - 1;
+            let from = right - LOCK - S1;
+            kit.text_right(Face::Note, opens, from, top, Ink::Dim);
+            room -= kit.width(Face::Note, opens) + LOCK + S2;
+        }
+        let label = kit.fitted(Face::Action, &row.label, room);
         kit.text(Face::Action, &label, line.x + GAP, y, ink);
         kit.buf.hit(line, widget::MODAL, item);
     }

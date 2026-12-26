@@ -312,6 +312,7 @@ impl Mood {
             | PageView::Roads(_) => Mood::Work,
             // Each by name, so that a new page is asked what it is.
             PageView::Sheet(_)
+            | PageView::Kit(_)
             | PageView::Bank(_)
             | PageView::Shop(_)
             | PageView::Homestead(_)

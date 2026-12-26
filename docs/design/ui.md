@@ -245,7 +245,8 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
+| **Tools** | its first tab lists every kind of tool some work takes, in two columns: the one in use with its quality and what its metal gives, one of none held, and with a padlock one whose work is closed, with what opens it. The one picked is told of on vellum: what it adds, Upgrade, and each work it is for, a click away from the window that picks another. Auto-repair at the top. The second tab is the sheet of tool skills |
+| **Arms / Tool skills** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | the volumes, fullscreen, less movement, the guide, toast kinds, save export and import, the credits, the version (no keys: §5) |
@@ -294,6 +295,15 @@ and in look.
     running or the one picked: its icon, name and quality. Its hint says what it adds and its
     wear, and a click shows it on its page. With none owned the same place says which is
     needed and leads to its source.
+    With two to pick from, the click opens **the list of tools held** instead (tickets 0667 and 0668), the same
+    widget as the list of what may be used: best first, each with its quality, what its metal gives
+    and its wear, the one in use with the check. **Two buttons on top say whose work a pick is for**,
+    the one that holds lit: "Only for Carpentry", and "For all work", which names the skills,
+    of more than two the first and how many more. From a skill's page it begins with the skill's, where others use the tool too; from the Tools page's "All
+    work" and from the bank with all. One click picks, with no question; "Best one" gives the choice
+    back. A pick for all work clears every skill's own, and a red line says whose. **Use for all
+    work** in the bank picks with one click, but opens the window where a skill has its own pick. A pick with none
+    left says "None held" and where it is had. The Tools page opens the same window. Code: `pages/tool_pick.rs`.
   - **When a better one takes over** one notice says so, in the Log and the away report too:
     "You now use Hatchet 24.10 instead of Basic hatchet 5.00". A click shows it. Nothing is
     said of the first of its kind, of the steps of upgrading the one in use, or of one that takes over

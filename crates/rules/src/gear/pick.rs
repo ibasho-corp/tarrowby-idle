@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! the skill's own pick, else the pick for all work     while one of that item is owned
-//! else, and among those of the item picked: the highest tool_rank, then the one had first
+//! else, and among those of the item picked: the highest tool_rank for that work, then the
+//! one had first
 //! ```
 //!
 //! A pick stays when the last of its item goes, and holds again once there is
@@ -15,7 +16,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::metal::tool_rank;
+use super::metal::{Work, tool_rank};
 use crate::content::Content;
 use crate::ids::{InstanceId, ItemId, SkillId, ToolKind};
 use crate::in_use::{self, Role};
@@ -115,16 +116,36 @@ fn works_with(content: &Content, skill: SkillId, kind: ToolKind) -> bool {
     in_use::works(content, &Role::Tool(kind)).contains(&skill)
 }
 
-/// The tool of `kind` that the work of `skill` uses, or with none all work that
-/// has no pick of its own, of those in `bank`: its instance and its quality. The
-/// picks are `world`'s; `bank` is another only where something is worked out
-/// ahead.
+/// The tool of `kind` that `work` uses, of those in `bank`: its instance and its
+/// quality. For a piece of work that is what does it. For a skill, or for all work,
+/// a metal counts if it helps any of it, so a piece of work it doesn't help may use
+/// another ([`crate::in_use`] has those). The picks are `world`'s; `bank` is
+/// another only where something is worked out ahead.
 #[must_use]
 pub fn best_tool(
     content: &Content,
     world: &World,
     bank: &Bank,
-    (kind, skill): (ToolKind, Option<SkillId>),
+    (kind, work): (ToolKind, impl Into<Work>),
+) -> Option<(InstanceId, Ql)> {
+    let work = work.into();
+    let skill = match work {
+        Work::All => None,
+        Work::Of(skill) => Some(skill),
+        Work::At(action) => Some(content.actions.get(action).skill),
+    };
+    let picked = world.settings.tools.item(kind, skill);
+    tool_of(content, bank, (kind, picked), work)
+}
+
+/// The best tool of `kind` in `bank` for `work`, or of the item `picked` while
+/// there is one.
+#[must_use]
+pub fn tool_of(
+    content: &Content,
+    bank: &Bank,
+    (kind, picked): (ToolKind, Option<ItemId>),
+    work: Work,
 ) -> Option<(InstanceId, Ql)> {
     let best_of = |item: Option<ItemId>| {
         let held = bank.instances.iter();
@@ -132,10 +153,9 @@ pub fn best_tool(
         // Instances come in ascending id order: only a strictly better one
         // replaces the one found first.
         held.filter(|(_, i)| is_a(content, i.item, kind))
-            .map(|(id, i)| (*id, i.ql, tool_rank(content, i)))
+            .map(|(id, i)| (*id, i.ql, tool_rank(content, i, work)))
             .reduce(|best, next| if next.2 > best.2 { next } else { best })
     };
-    let picked = world.settings.tools.item(kind, skill);
     let picked = picked.and_then(|item| best_of(Some(item)));
     picked.or_else(|| best_of(None)).map(|(id, ql, _)| (id, ql))
 }

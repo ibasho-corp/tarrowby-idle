@@ -185,8 +185,17 @@ fn paint_sheet(
         let line = Rect::new(facts, r.y + 18 + n * 20, right - facts, 20);
         kit.fact(label, value, line, Ink::Script);
     }
-    let effect = kit.fitted(Face::Note, &d.effect, right - x);
-    kit.text(Face::Note, &effect, x, r.y + 82, Ink::ScriptDim);
+    // One line or two over the rule.
+    let lines = [
+        Some(&d.effect).filter(|words| !words.is_empty()),
+        d.metal.as_ref(),
+    ];
+    let lines: Vec<&String> = lines.into_iter().flatten().collect();
+    let top = if lines.len() > 1 { 72 } else { 82 };
+    for (n, words) in (0..).zip(lines) {
+        let words = kit.fitted(Face::Note, words, right - x);
+        kit.text(Face::Note, &words, x, r.y + top + n * 15, Ink::ScriptDim);
+    }
     rule(&mut kit, d, Rect::new(x, r.y + 110, right - x, METER));
     let mut at = x;
     for (n, (aim, view)) in (item::AIM..).zip(&d.aims) {
