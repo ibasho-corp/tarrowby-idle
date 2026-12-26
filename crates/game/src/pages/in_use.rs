@@ -118,8 +118,13 @@ fn uses(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>) 
         own
     };
     let tools = of(|r| matches!(r, Role::Tool(_) | Role::ToolFor(..)));
+    let wares = of(|r| matches!(r, Role::Ware(_)));
     let clothes = of(|r| matches!(r, Role::Clothes(..)));
-    for (own, key) in [(tools, "use.tool"), (clothes, "use.clothes")] {
+    for (own, key) in [
+        (tools, "use.tool"),
+        (wares, "use.ware"),
+        (clothes, "use.clothes"),
+    ] {
         let names = skills(content, in_use, &own, text);
         if !names.is_empty() {
             say(text.ctx().text_with(key, &[("skills", &names)]));
@@ -127,7 +132,7 @@ fn uses(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>) 
     }
     for role in roles {
         let key = match role {
-            Role::Tool(_) | Role::ToolFor(..) | Role::Clothes(..) => continue,
+            Role::Tool(_) | Role::ToolFor(..) | Role::Clothes(..) | Role::Ware(_) => continue,
             Role::Weapon | Role::Shield | Role::Arrow => "use.fights",
             Role::Bow => "use.bow",
             Role::Worn(_) => "use.worn",

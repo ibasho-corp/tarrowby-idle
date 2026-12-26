@@ -529,9 +529,7 @@ impl Bank {
     /// Whether the bank owns any unit or instance of `item`, rare ones too.
     #[must_use]
     pub fn owns(&self, item: ItemId) -> bool {
-        self.stacks
-            .iter()
-            .any(|(k, s)| k.item == item && s.count > 0)
+        self.stacks_of(item).any(|(_, s)| s.count > 0)
             || self.instances.values().any(|i| i.item == item)
     }
 
@@ -553,7 +551,7 @@ impl Bank {
         asks: (u64, Option<Ql>),
         pick: Pick,
     ) -> Option<(StackKey, Pick)> {
-        self.choose(asks, pick, |key| key.item == item)
+        choose(self.stacks_of(item), asks, pick)
     }
 
     /// The plain stack an input of `count` units by a tag takes from, of what its
@@ -588,7 +586,8 @@ impl Bank {
         {
             return Some((pin, way));
         }
-        self.choose(asks, pick, |key| rule.may(key.item))
+        let held = self.stacks.iter().filter(|(key, _)| rule.may(key.item));
+        choose(held.map(|(key, stack)| (*key, *stack)), asks, pick)
     }
 
     /// The plain stack a gathering's input of `count` units by a tag takes from, of
@@ -619,37 +618,32 @@ impl Bank {
         let stack = self.stack(key).and_then(|s| s.peek(count, pick));
         stack.unwrap_or(Ql::ZERO)
     }
+}
 
-    /// Of the plain stacks `wanted` keeps that offer what an input `asks` for, the
-    /// highest quality of those units (the lowest, with the worst first), then
-    /// the lowest key (whose first part is the item).
-    fn choose(
-        &self,
-        asks: (u64, Option<Ql>),
-        pick: Pick,
-        wanted: impl Fn(&StackKey) -> bool,
-    ) -> Option<(StackKey, Pick)> {
-        let mut found: Option<(StackKey, Pick, Ql)> = None;
-        for (key, stack) in self
-            .stacks
-            .iter()
-            .filter(|(key, _)| key.is_plain() && wanted(key))
-        {
-            let Some((ql, way)) = stack.offers(asks, pick) else {
-                continue;
-            };
-            // Keys come in ascending order: only a strictly better one
-            // replaces the one found first.
-            let better = |than: Ql| match pick {
-                Pick::Worst => ql < than,
-                _ => ql > than,
-            };
-            if found.is_none_or(|(_, _, than)| better(than)) {
-                found = Some((*key, way, ql));
-            }
+/// Of the plain stacks among `held`, in the order of their keys, that offer what an
+/// input `asks` for, the highest quality of those units (the lowest, with the worst
+/// first), then the lowest key (whose first part is the item).
+fn choose(
+    held: impl Iterator<Item = (StackKey, Stack)>,
+    asks: (u64, Option<Ql>),
+    pick: Pick,
+) -> Option<(StackKey, Pick)> {
+    let mut found: Option<(StackKey, Pick, Ql)> = None;
+    for (key, stack) in held.filter(|(key, _)| key.is_plain()) {
+        let Some((ql, way)) = stack.offers(asks, pick) else {
+            continue;
+        };
+        // Keys come in ascending order: only a strictly better one
+        // replaces the one found first.
+        let better = |than: Ql| match pick {
+            Pick::Worst => ql < than,
+            _ => ql > than,
+        };
+        if found.is_none_or(|(_, _, than)| better(than)) {
+            found = Some((key, way, ql));
         }
-        found.map(|(key, way, _)| (key, way))
     }
+    found.map(|(key, way, _)| (key, way))
 }
 
 #[cfg(test)]

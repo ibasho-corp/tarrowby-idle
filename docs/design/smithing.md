@@ -79,6 +79,9 @@ silver at 42, black bronze at 71, sky steel at 71 (the ore's smelting). So **Fir
 **Hard** are the tools' own (`tool_rank`, `tool_hard`), and weapons and armor keep theirs above.
 Sky steel comes 2 levels after black bronze, because its scythe opens at 90 and no tool later.
 
+**A crucible** makes steel and the finer metals better, and so the star ores ([`quality.md`](quality.md) §4).
+Bronze, pewter and brass take none.
+
 **What an hour brings**, in percent more than with an iron tool of the same quality. It is the
 mean over the work of the last 25 levels, counted in what the goods sell for, with the time the
 materials take. The test `every_metal_is_worth_its_tool_and_none_is_best_at_everything` prints it

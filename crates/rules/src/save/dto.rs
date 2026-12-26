@@ -565,6 +565,12 @@ pub struct ReportDto {
     /// What was left behind for want of room, by item id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_behind: BTreeMap<String, u64>,
+    /// The wares used for the first time, by item id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wares_used: Vec<String>,
+    /// The wares that broke, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wares_broke: BTreeMap<String, u32>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
     /// The pets that came: skill id, and the steps worked in it.
@@ -2025,6 +2031,8 @@ impl SavePart for AwayReport {
             deaths: self.deaths,
             rests: self.rests,
             left_behind: left.map(|(i, n)| (item(*i), *n)).collect(),
+            wares_used: self.wares_used.iter().map(|i| item(*i)).collect(),
+            wares_broke: named(&self.wares_broke, item),
             rarities: self.rarities.to_vec(),
             pets: pets::came_dto(&self.pets, content),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
@@ -2118,6 +2126,8 @@ impl SavePart for AwayReport {
         report.season = season.and_then(|name| Season::ALL.into_iter().find(|s| s.id() == name));
         report.veins = known(dto.veins, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
+        report.wares_used = dto.wares_used.iter().filter_map(|i| load.item(i)).collect();
+        report.wares_broke = known(dto.wares_broke, |name| load.item(name));
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
         report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
         for (name, n) in dto.kills {
