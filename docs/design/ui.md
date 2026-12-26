@@ -57,7 +57,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 | Part | What it shows |
 |---|---|
-| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); every page with something in this version has its row from the start, dim and with a padlock until it can be used ([`skills.md`](skills.md) §9); a group of padlocks alone is folded at first and says how many they are; each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); every page with something in this version has its row from the start, dim and with a padlock until it can be used ([`skills.md`](skills.md) §9); a group of padlocks alone is folded at first and says how many they are; each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; a tab that opens at a level of a skill already worked (Joinery at Carpentry 8) is marked New on its page's row and on itself until it is looked at, without a notice; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
 | **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
@@ -277,7 +277,8 @@ and in look.
 - **What is needed leads to where it is had** (ticket 0615). Every material, tool,
   station, cure or level a page asks for is a link, with one look: its icon in a tray,
   empty and marked while there is too little of it, its name, how many are held of how
-  many, and the small arrow. It leads there when enough is held too. The line that
+  many, and the small arrow. For a road and a building, which take their material a load or a piece at a time,
+  too little is less than the next one takes. It leads there when enough is held too. The line that
   says why something can't be done is a link as well, and the hint row names the page.
   What the player came for is picked there, or lit in the grid until the next click.
   A notice of what ran out leads there too (its second line names the page), and so do the

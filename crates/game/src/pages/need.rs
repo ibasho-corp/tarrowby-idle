@@ -440,6 +440,20 @@ pub fn counted(
     plain(sim, want, held < n, text).said(words, text)
 }
 
+/// `n` of `want` for work that goes on a `load` at a time, of which `held`
+/// are there: too little only when not even the next load can be had.
+pub fn by_loads(
+    sim: &Sim,
+    want: Want,
+    (held, n, load): (u64, u64, u64),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> NeedView {
+    let mut need = counted(sim, want, (held, n), text, fmt);
+    need.short = held < load.min(n);
+    need
+}
+
 /// `n` of `want`, of what the bank and the pantry have.
 pub fn need(sim: &Sim, want: Want, n: u64, text: &Text<'_>, fmt: &Fmt) -> NeedView {
     counted(sim, want, (want.held(sim, Pick::Best), n), text, fmt)

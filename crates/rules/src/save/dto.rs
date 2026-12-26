@@ -119,10 +119,10 @@ impl<'a> Loader<'a> {
     /// Pays for `count` of the item `id` of quality `ql` if it is one the
     /// game has no more; says whether it is.
     fn pay_gone(&mut self, id: &str, rarity: Rarity, ql: Ql, count: u64) -> bool {
-        let Some(&value) = self.content.gone.get(id) else {
+        let Some(&item) = self.content.gone.get(id) else {
             return false;
         };
-        let coins = rarity::gone_worth(self.content, value, rarity, ql, count);
+        let coins = rarity::gone_worth(self.content, item, rarity, ql, count);
         let gone = &mut self.notes.gone;
         match gone.iter_mut().find(|(have, ..)| have == id) {
             Some((_, n, paid)) => {

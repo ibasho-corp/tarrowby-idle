@@ -1194,7 +1194,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 75 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 69 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1245,7 +1245,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "woodcutting", group: "gathering", layout: Cards, hosts: ["woodcutting", "forestry"], icon: "page_woodcutting", sort: 10,
      tabs: [(id: "fell", skills: ["woodcutting"]), (id: "grove", skills: ["forestry"])]),
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page_smithing", sort: 140,
-     hosts: ["smithing", "blacksmithing", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
+     hosts: ["smithing", "blacksmithing", "weaponsmithing", "armoursmithing", "jewelry_making"],
      tabs: [(id: "smelt", skills: ["smithing"]), (id: "blacksmithing", skills: ["blacksmithing"]),
             (id: "improve", kinds: [Improve])]),
 ])
@@ -1445,7 +1445,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (75 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (69 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1756,12 +1756,12 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Firemaking | Refining | Workbench | firemaking | M2 |
 | Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
-| Carpentry | Crafting | Workbench | carpentry, joinery, boatbuilding | M1 (carpentry) |
+| Carpentry | Crafting | Workbench | carpentry, boatbuilding (Carpentry, Joinery, Boatbuilding, Upgrade) | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowcraft | M2 |
-| Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
+| Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Improve) | M1 (smelt, blacksmithing) |
 | Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
 | Alchemy | Crafting | Workbench | alchemy, healing | M2 |
-| Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
+| Cooking | Kitchen | Kitchen / Workbench | cooking, baking (Hot food, Baking, Beverages, Dairy, Mill, Discover) | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |

@@ -9,7 +9,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 ## Summary
 
 The game opens small (one clearing, a few tools, about 9 sidebar rows) and
-grows into a homestead with 75 skills. The first hour teaches the core
+grows into a homestead with 69 skills. The first hour teaches the core
 chain (**gather → refine → make → improve**) and the first meal; the first
 day teaches **time away**; the first week brings the **big choices**
 (priest or improver, a deity, a meditation path); months go to **QL 90+,
@@ -88,7 +88,7 @@ Smithing 1.5. [tune]
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,
 Blacksmithing ~7, Carpentry ~6, Firemaking ~5, Fighting ~4, Foraging ~4,
-Hot food ~3; the tool skills Axes, Pickaxe, Hammer and Saw 3-5;
+Cooking ~3; the tool skills Axes, Pickaxe, Hammer and Saw 3-5;
 characteristics a little over 10.
 
 ## 4. The first day
@@ -108,7 +108,7 @@ characteristics a little over 10.
 
 | Day | Beats |
 |---|---|
-| 1-2 | Pick a **deity** at the Shrine; start daily prayers. Build a **bed** (Joinery): away time past the cap now becomes **Rested** |
+| 1-2 | Pick a **deity** at the Shrine; start daily prayers. Build a **bed** (Carpentry): away time past the cap now becomes **Rested** |
 | 2-3 | First **projects**: a stone oven (Masonry) for baking, a storage shed (+16 slots). First **fields** sown; the first animals in a pen |
 | 3-4 | **Meditation 15**: choose a path. The first level comes 12 hours later |
 | 3-5 | The **notice board**: contracts at a minimum QL push you past "good enough". Fen and Riverbank opens (Fighting 25) |
@@ -140,8 +140,8 @@ The first playable build proves the core loop end to end.
 
 | Area | Content |
 |---|---|
-| Skills with actions | Woodcutting, Mining, Digging, Fishing, Foraging, Herb picking, Carpentry, Smithing, Blacksmithing, Hot food, Baking, Beverages, Dairy, Milling, Fighting |
-| Skills that rise passively (and the 7 characteristics) | Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw and the other tools' |
+| Skills with actions | Woodcutting, Mining, Digging, Fishing, Foraging, Herb picking, Carpentry, Smithing, Blacksmithing, Cooking, Baking, Fighting |
+| Skills that rise passively (and the 7 characteristics) | Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw and the other tools' |
 | Pages | Woodcutting, Mining, Digging, Fishing, Foraging, Carpentry, Smithing, Cooking, Combat, Character; the Arms and Tools sheets; Bank, Pantry, Shop, Log, Settings |
 | Content | 3 trees (birch, pine, oak); rock and 3 ores (iron, copper, tin); planks, shafts, handles, crates, shields and a bed; smelting 3 metals, nails, tool heads and blades, tools fitted together; upgrading metal and wood; 703 cooking recipes, 623 of them to find; the treeline with 4 creatures (Normal mode, fixed drops); the Trader |
 | Systems | QL everywhere, tool wear, upgrading, Familiarity, meals, Rested (with a bed), the save, time away with the summary card |

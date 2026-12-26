@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::Content;
-use rules::ids::{ItemId, ProjectId, SkillId};
+use rules::ids::{ItemId, PetId, ProjectId, SkillId};
 use rules::state::Instance;
 use rules::{Ql, Sim, farm, fires, home, projects, ranch};
 use serde::Serialize;
@@ -69,6 +69,8 @@ pub enum Go {
     To(Place),
     /// To a pet.
     Pet(SkillId),
+    /// To a pet of a skill that is no more.
+    OldPet(PetId),
 }
 
 /// A thing in the yard.
@@ -456,6 +458,22 @@ fn walkers(sim: &Sim, text: &Text<'_>) -> Vec<Walker> {
             go: Some(Go::Pet(skill)),
         })
     });
+    let shown_old = world.pets.shown_old;
+    let old = |id| {
+        let ([name, ..], _) = collection::old_words(sim, id, text)?;
+        Some(Walker {
+            picture: format!("pet.{}", rules::pets::old(content, id)?.def.id),
+            name,
+            go: Some(Go::OldPet(id)),
+        })
+    };
+    let others = collection::stayed(sim).into_iter();
+    let others = others.filter(|&id| Some(id) != shown_old).filter_map(old);
+    let found = shown_old
+        .and_then(old)
+        .into_iter()
+        .chain(found)
+        .chain(others);
     let beast = ranch::beside::beast(content, world).and_then(|(id, own, _)| {
         let (name, ..) = super::ranch::called(sim, id, text)?;
         Some(Walker {
@@ -516,6 +534,7 @@ pub fn input(view: &YardView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
         }
         Some(Go::To(place)) => vec![super::workbench::visit(&place)],
         Some(Go::Pet(skill)) => vec![Intent::Pet(skill)],
+        Some(Go::OldPet(id)) => vec![Intent::OldPet(id)],
         None => Vec::new(),
     }
 }

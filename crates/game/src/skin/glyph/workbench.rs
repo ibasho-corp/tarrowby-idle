@@ -54,6 +54,15 @@ fn recipe_rows(view: &WorkbenchView) -> i32 {
         None => row_cells(view.recipes.len()),
     }
 }
+
+/// The rows of cells at the foot of a short list kept for what is still to
+/// find; a long one has its count there.
+fn foot_rows(view: &WorkbenchView) -> i32 {
+    match (&view.filters, &view.to_find) {
+        (None, Some(_)) => COUNT_ROWS,
+        _ => 0,
+    }
+}
 /// The picked recipe's tray.
 const LARGE: i32 = 104;
 /// A recipe's tray, and an input's when there are many.
@@ -141,34 +150,38 @@ pub fn paint(
     let Some((left, detail)) = halves(region) else {
         return;
     };
-    let list = match &view.filters {
-        Some(filters) => {
-            let r = region.px();
-            let at = Rect::new(r.x + r.w - SEARCH_W, r.y - 6, SEARCH_W, TAB);
-            let mut kit = Kit::new(skin, look, buf);
-            let words = (
-                filters.search.as_str(),
-                filters.searching,
-                filters.search_clear.as_deref(),
-            );
-            super::bank::search(&mut kit, words, at, item::SEARCH);
-            paint_filters(&mut kit, filters, view.to_find.as_deref(), left.px());
-            let c = left.cells;
-            let tall = c.h - FILTER_ROWS - COUNT_ROWS;
-            Region::new(Rect::new(c.x, c.y + FILTER_ROWS, c.w, tall), left.cell)
-        }
-        None => left,
+    let list = if let Some(filters) = &view.filters {
+        let r = region.px();
+        let at = Rect::new(r.x + r.w - SEARCH_W, r.y - 6, SEARCH_W, TAB);
+        let mut kit = Kit::new(skin, look, buf);
+        let words = (
+            filters.search.as_str(),
+            filters.searching,
+            filters.search_clear.as_deref(),
+        );
+        super::bank::search(&mut kit, words, at, item::SEARCH);
+        paint_filters(&mut kit, filters, view.to_find.as_deref(), left.px());
+        let c = left.cells;
+        let tall = c.h - FILTER_ROWS - COUNT_ROWS;
+        Region::new(Rect::new(c.x, c.y + FILTER_ROWS, c.w, tall), left.cell)
+    } else {
+        let c = left.cells;
+        let tall = c.h - foot_rows(view);
+        Region::new(Rect::new(c.x, c.y, c.w, tall), left.cell)
     };
     paint_list(skin, view, scroll, &list, look, buf);
     if let Some(d) = &view.detail {
         if view.filters.is_none() {
             let tall = recipe_rows(view) * list.cell.1;
             let used = tall * i32::try_from(view.recipes.len()).unwrap_or(0);
-            let l = list.px();
+            // Where more are listed than fit, it stands under them.
+            let used = used.min(list.px().h);
+            let l = left.px();
             let mut kit = Kit::new(skin, look, buf);
             let mut top = l.y + used + S3;
             if let Some(words) = &view.to_find {
-                paint_to_find(&mut kit, words, Rect::new(l.x + S2, top - S2, 0, 20));
+                let y = (top - S2).min(l.y + l.h - 20);
+                paint_to_find(&mut kit, words, Rect::new(l.x + S2, y, 0, 20));
                 top += S4;
             }
             let rest = Rect::new(l.x, top, l.w - S2, l.y + l.h - S2 - top);
@@ -363,7 +376,7 @@ fn paint_uses(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxRe
 pub fn rows(view: &WorkbenchView, region: &Region) -> (usize, usize) {
     let round = match view.filters {
         Some(_) => TAB_ROWS + FILTER_ROWS + COUNT_ROWS,
-        None => TAB_ROWS,
+        None => TAB_ROWS + foot_rows(view),
     };
     let round = usize::try_from(round).unwrap_or(0);
     let each = usize::try_from(recipe_rows(view)).unwrap_or(1);

@@ -1,28 +1,25 @@
 //! The smiths' trades with the game's own content (tickets 0321, 0323 and
 //! 0324): their ladders, that nothing a player made is ever lost, what a set
-//! of armour, a ring and a strongbox do, and that away equals live with all
-//! of it on.
+//! of armour and a ring do, and that away equals live with all of it on.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rules::bank_cmd::BankCmd;
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::action::{ActionDef, Input, Req};
 use rules::event::Discard;
 use rules::gear::{self, GearCmd};
 use rules::state::{Activity, Rarity, Until};
-use rules::{Command, Content, Event, Holding, InstanceId, ItemId, Pts, Ql, Sim, save};
+use rules::{Command, Content, Event, InstanceId, ItemId, Pts, Ql, Sim, save};
 use shuyi::core::TurnRules;
 use shuyi::core::made::{ContentHash, Made};
 
 /// The trades that came with the tickets, and where their ladder ends.
-const TRADES: [(&str, u32); 5] = [
+const TRADES: [(&str, u32); 4] = [
     ("smithing", 80),
     ("weaponsmithing", 90),
     ("armoursmithing", 90),
     ("jewelry_making", 90),
-    ("locksmithing", 85),
 ];
 
 /// The game's content, and whether it has the smiths' trades: they are in the
@@ -110,7 +107,7 @@ fn each_trade_opens_something_new_all_the_way_up() {
     }
 }
 
-/// A miss may cost half of a heap, never the one ring or lock that went in.
+/// A miss may cost half of a heap, never the one ring that went in.
 #[test]
 fn no_miss_takes_the_only_one_of_anything() {
     let (content, _) = content();
@@ -203,32 +200,6 @@ fn a_stone_set_in_a_ring_makes_the_work_it_is_for_faster() {
     assert_eq!(worn.item, item(&sim, "topaz_ring_silver"));
     assert!(each(&sim, fell) < before.0, "gathering is faster");
     assert_eq!(each(&sim, saw), before.1, "nothing else is");
-}
-
-#[test]
-fn only_the_best_strongbox_counts_and_selling_it_drops_nothing() {
-    let (content, there_is) = content();
-    if !there_is {
-        return;
-    }
-    let mut sim = at(&content, 3, 40);
-    sim.world.bank.slots = 20;
-    let room = |sim: &Sim| sim.world.bank.room(&sim.content);
-    assert_eq!(room(&sim), 20);
-    give(&mut sim, "cash_box", 30);
-    assert_eq!(room(&sim), 23);
-    let chest = give(&mut sim, "iron_chest", 10);
-    assert_eq!(room(&sim), 29);
-    while sim.world.bank.free(&content) > 0 {
-        give(&mut sim, "dagger_iron", 20);
-    }
-    let held = sim.world.bank.instances.len();
-    done(sim.apply(&Command::Bank(BankCmd::Sell {
-        what: Holding::Instance(chest),
-        count: 1,
-    })));
-    assert_eq!(room(&sim), 23);
-    assert_eq!(sim.world.bank.instances.len(), held - 1);
 }
 
 /// The wounds a kill of `creature` costs in the first area, over two hours of

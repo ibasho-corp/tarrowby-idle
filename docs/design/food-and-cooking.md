@@ -134,7 +134,7 @@ Our name for Wurm's affinities.
 | Required ingredients | specific items or **groups**: any meat, any fish, any vegetable, any berry, any mushroom, any herb, any spice, any flour, any dairy, water, salt, oil |
 | Optional ingredients | each adds about +5 difficulty and raises complexity and the food values (Wurmpedia) |
 
-The dish's QL comes from the Cooking child skill, the ingredients' QL and
+The dish's QL comes from Cooking, or Baking for a bake, the ingredients' QL and
 the container's QL. Complexity counts the ingredients and the steps behind
 them (flour that was milled, meat that was minced).
 
@@ -178,8 +178,8 @@ The numbers and the details below are the agent's.
 
 ### How many
 
-703 (tickets 0305, 0307, 0308 and 0218): Hot food 360, Baking 188, Beverages 88,
-Dairy 44, the Mill 23.
+703 (tickets 0305, 0307, 0308 and 0218), and two more of the farm's goods. By tab: Hot
+food 361, Baking 189, Beverages 88, Dairy 44, the Mill 23.
 
 The datamined Wurm cooking sheet can guide the **structure** (which
 containers, which groups, how complexity works). Every recipe name, number
@@ -205,14 +205,27 @@ only.
 
 ## 6. The cooking skills
 
-| Skill | Page tab | What it adds |
+Two (Nick, 2026-12-25, ticket 0676: "yea this can work sure"), five until then:
+
+| Skill | Tabs of its page | What it is |
 |---|---|---|
-| Hot food cooking | Hot food | fried, boiled, stewed and roasted dishes |
-| Baking | Baking | bread, pies, cakes; goes better in an oven ([`stations.md`](stations.md)), at the campfire without one |
-| Beverages | Beverages | juice, tea, coffee, beer, cider, wine, spirits. **Alcohol** carries Carbs; **tea and coffee** slow Rested drain 10% for 30 min [tune]. Wine and spirits in a sealed barrel **gain QL slowly** over game days (Wurmpedia) |
-| Dairy | Dairy | butter, cheese, cream from the Ranch's milk |
-| Milling | Mill | flour from grain, salt from rock salt |
-| Butchering | Butchery page | corpses into meat, hide, fat, bone (`combat.md` §11) |
+| **Cooking** | Hot food, Beverages, Dairy, Mill | hot food, drinks, butter and cheese, flour and salt: 516 recipes |
+| **Baking** | Baking | bread, pies and cakes: 189 recipes. Goes better in an oven ([`stations.md`](stations.md)), at the campfire without one |
+
+- **Cooking is one ladder.** Its four tabs have something new at almost every level
+  from 1 to 95, eleven recipes at most at one. What goes in a dish opens no later than
+  the dish does (a test holds it). The recipes kept their levels, so nobody lost one.
+- **The mill and the drinks teach less** a piece than a dish does (half, and seven
+  tenths), so that grinding flour isn't the quick way to every dish.
+- **Baking stands alone**, no child of Cooking: nothing needs the tie, and a baker
+  isn't asked to cook.
+- An old save's Cooking is the best of Cooking, Hot food, Beverages, Dairy and Milling. Their
+  pets stay (`pets.md` §3).
+- Of the drinks, later: **alcohol** carries Carbs; **tea and coffee** slow Rested
+  drain 10% for 30 min [tune]; wine and spirits in a sealed barrel **gain QL
+  slowly** over game days (Wurmpedia).
+- Butchering has a page of its own: corpses into meat, hide, fat and bone
+  (`combat.md` §11).
 
 ## 7. Spoiling
 

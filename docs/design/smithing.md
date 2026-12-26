@@ -2,8 +2,8 @@
 
 Status: Proposed by the agent, 2026-12-23 (tickets 0320 to 0324); Nick to confirm
 
-Four trades beside Blacksmithing, on the Smithing page's tabs, and what comes
-of them: arms, armour worn in six slots, jewelry, locks and a bigger bank.
+Three trades beside Blacksmithing, on the Smithing page's tabs, and what comes
+of them: arms, armour worn in six slots, and jewelry.
 **Metal has a character, a type of weapon has a use, and slow small parts are
 what a player leaves for the night.** Every number is ours and may be tuned.
 
@@ -15,13 +15,12 @@ what a player leaves for the night.** Every number is ours and may be tuned.
 | Weaponsmithing | five groups, each good at something | a weapon in 12 to 70 s | arrowheads |
 | Armoursmithing | three weights, six pieces, a bonus for a full set | the next piece | mail links |
 | Jewelry making | the metal says how strong, the stone what for | set a stone | cut gems |
-| Locksmithing | locks to sell, boxes that make the bank bigger | the next lock | lock parts |
 
 The slow part of each trade stacks, takes one lump, and never loses it to a
 miss. So a night of it doesn't stop for want of room or metal.
 
 A tab with nothing open has a padlock and says what opens it. Weapons
-open at Blacksmithing 6, armour at 8, locks at 10, jewelry at Smithing 8,
+open at Blacksmithing 6, armour at 8, jewelry at Smithing 8,
 bronze at Smithing 5.
 
 ## 2. Metals
@@ -123,18 +122,12 @@ no stone isn't worn: it only sells, or takes a stone. Jewelry never wears.
 - What is worn isn't sold. A bare hand uses the best weapon or shield owned, as
   before, so the hands have no *Take off*.
 
-## 7. Strongboxes
+## 7. Locks and strongboxes
 
-| Box | Locksmithing | Bank slots |
-|---|---|---|
-| Cash box | 8 | 3 |
-| Strongbox | 21 | 6 |
-| Iron chest | 37 | 9 |
-| Steel safe | 53 | 13 |
-| Vault | 71 | 18 |
-
-Only the best one owned counts. Sold, the bank keeps what it has and takes
-nothing new until there is room.
+Cut from 1.0 with Locksmithing (Nick, 2026-12-25, ticket 0675): "lets just cut
+it from 1.0". An old save is paid what its locks and boxes sold for. A bank that is
+over its room without its box loses nothing and takes nothing new until there is
+room.
 
 ## 8. Upgrading and price
 
@@ -149,7 +142,7 @@ a minute of work is worth about the same across the trades of a level.
 3. Rings for work, necklaces for fights. **Yes.**
 4. New armour goes on by itself when the slot is empty. **Yes.**
 5. A two-handed weapon: more damage, no shield. **Yes.**
-6. Strongboxes add bank slots, the best one counts. **Yes.**
+6. Strongboxes that add bank slots. **Cut with Locksmithing (ticket 0675).**
 7. New weapons are forged in one step; tools stay in two. **Yes.**
 8. The names folded steel, sky steel, black bronze, pale gold, evenbright,
    banded. **As written.**

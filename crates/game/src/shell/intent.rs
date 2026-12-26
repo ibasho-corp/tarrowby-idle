@@ -8,6 +8,7 @@
 //! line, so the lines merge in ticket order.
 
 use rules::content::kinds::page::PageLayout;
+use rules::ids::PetId;
 use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
@@ -134,6 +135,8 @@ pub enum Intent {
     Upgrade(InstanceId),
     /// Show the pet of this skill on the Collection page.
     Pet(SkillId),
+    /// Show this one of a skill that is no more.
+    OldPet(PetId),
     /// Show the coats of this kind of animal on the Collection page.
     Coats(SpeciesId),
     /// Show a thing in the bank or the pantry, picked.

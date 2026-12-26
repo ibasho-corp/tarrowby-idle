@@ -8,6 +8,9 @@
 //! after [`JOBS`] jobs there, and with the guide's goal elsewhere. So Forestry
 //! comes up as the first logs are in, and not on the first screen.
 //!
+//! A tab that opens later than its skill, as Joinery does, has no toast: only
+//! its mark.
+//!
 //! What was told, and what of it is still marked, is kept in the save, in this
 //! file's words ([`News::text`]). A save from before has none: all it has open
 //! is known.
@@ -79,6 +82,25 @@ fn skill_key(content: &Content, skill: SkillId) -> String {
     format!("skill.{}", content.skills.get(skill).id)
 }
 
+/// What the words of tabs begin with.
+// check-text: not player text, a stored word
+const TAB: &str = "tab.";
+
+/// The tabs of `page` with work open on them: each its place, its word and
+/// the skill of the first work open there. One skill may have several, which
+/// open one after another.
+fn tabs_open(sim: &Sim, page: &PageDef) -> Vec<(u8, String, SkillId)> {
+    let mut open = Vec::new();
+    for (at, (tab, actions)) in (0u8..).zip(tabs(sim, page)) {
+        let first = actions.into_iter().find(|&action| sim.unlocked(action));
+        if let (Some(tab), Some(first)) = (tab, first) {
+            let key = format!("{TAB}{}.{}", page.id, page.tabs[tab].id);
+            open.push((at, key, sim.content.actions.get(first).skill));
+        }
+    }
+    open
+}
+
 /// What the words of great beasts' visits begin with.
 // check-text: not player text, a stored word
 const BEAST: &str = "beast.";
@@ -142,11 +164,16 @@ impl News {
             words.map(str::to_owned).collect()
         };
         if let Some((known, fresh)) = text.split_once(';') {
-            return News {
+            let mut news = News {
                 known: words(known),
                 fresh: words(fresh),
                 ..News::default()
             };
+            // One from before tabs were marked: those open are no news.
+            if !news.known.iter().any(|w| w.starts_with(TAB)) {
+                news.know_tabs(sim);
+            }
+            return news;
         }
         let begun = sim.world.now.0 > 0;
         let mut news = News::default();
@@ -160,7 +187,30 @@ impl News {
         }
         let fixed = fixed_open(sim).map(|page| page_key(page.id()));
         news.known.extend(fixed);
+        news.know_tabs(sim);
         news
+    }
+
+    /// The tabs open in `sim`'s world are no news.
+    fn know_tabs(&mut self, sim: &Sim) {
+        for (_, page) in pages_open(sim) {
+            let open = tabs_open(sim, page).into_iter();
+            self.known.extend(open.map(|(_, key, _)| key));
+        }
+    }
+
+    /// Marks the tabs of `page` that opened since the last look: a skill that
+    /// is known has work on one more. One that opens with its page or its
+    /// skill is marked by them.
+    fn look_at_tabs(&mut self, sim: &Sim, page: &PageDef, new_page: bool) {
+        for (_, key, skill) in tabs_open(sim, page) {
+            let skill = skill_key(&sim.content, skill);
+            let known = self.known.contains(&skill);
+            if (known || new_page) && self.known.insert(key.clone()) {
+                let told = new_page || self.fresh.contains(&skill);
+                self.fresh.extend((!told).then_some(key));
+            }
+        }
     }
 
     /// The same as text, for the save.
@@ -204,6 +254,7 @@ impl News {
                 let first = open.first().map(|(skill, ..)| *skill);
                 self.known.extend(first.map(|s| skill_key(content, s)));
                 self.fresh.insert(key);
+                self.look_at_tabs(sim, page, true);
                 all.push(page_opening(sim, page, first, text));
                 continue;
             }
@@ -225,6 +276,7 @@ impl News {
                 self.fresh.insert(key);
                 all.push(skill_opening(sim, page, (skill, tab, action), text));
             }
+            self.look_at_tabs(sim, page, false);
         }
         for page in fixed_open(sim) {
             let id = page.id();
@@ -276,6 +328,10 @@ impl News {
             let skill = sim.content.actions.get(action).skill;
             self.fresh.remove(&skill_key(&sim.content, skill));
         }
+        let mut open = tabs_open(sim, page).into_iter();
+        if let Some((_, key, _)) = open.find(|(at, ..)| usize::from(*at) == shown) {
+            self.fresh.remove(&key);
+        }
     }
 
     /// Whether the player has something on `page` to look at.
@@ -283,7 +339,14 @@ impl News {
         let mut hosts = page.hosts.iter();
         self.fresh.contains(&page_key(&page.id))
             || hosts.any(|&s| self.fresh.contains(&skill_key(content, s)))
+            || self.tab_of(page)
             || pages::hunt::tab_of(page).is_some() && self.beast()
+    }
+
+    /// Whether a tab of `page` opened that the player has not looked at yet.
+    fn tab_of(&self, page: &PageDef) -> bool {
+        let own = format!("{TAB}{}.", page.id);
+        self.fresh.iter().any(|w| w.starts_with(&own))
     }
 
     /// Whether a great beast is here that the player has not looked at yet.
@@ -331,9 +394,13 @@ impl News {
         if let Some(tab) = tab.filter(|tab| !tab.current) {
             tab.mark.clone_from(&word);
         }
-        // The tab each of them is on first: the one the toast goes to.
-        for (skill, tab, _) in open_on(sim, page) {
-            let fresh = self.fresh.contains(&skill_key(content, skill));
+        // The tab each skill is on first, the one the toast goes to; and those
+        // that opened alone.
+        let skills = open_on(sim, page).into_iter();
+        let skills = skills.map(|(skill, tab, _)| (tab, skill_key(content, skill)));
+        let own = tabs_open(sim, page).into_iter();
+        for (tab, key) in skills.chain(own.map(|(tab, key, _)| (tab, key))) {
+            let fresh = self.fresh.contains(&key);
             let tab = view.page.tabs_mut().get_mut(usize::from(tab));
             if let Some(tab) = tab.filter(|tab| fresh && !tab.current) {
                 tab.mark.clone_from(&word);

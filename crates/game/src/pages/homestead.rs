@@ -756,7 +756,13 @@ fn needs(sim: &Sim, project: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedV
     let content = &sim.content;
     let done = sim.world.projects.going.get(&project).map_or(0, |g| g.done);
     let of = rest_of(content.projects.get(project), done);
-    let need = |(input, n): (Input, u64)| need::need(sim, Want::of_input(&input), n, text, fmt);
+    // It is built a piece at a time.
+    let need = |(input, n): (Input, u64)| {
+        let (Input::Item { count, .. } | Input::Tag { count, .. }) = &input;
+        let want = Want::of_input(&input);
+        let all = (want.held(sim, Pick::Best), n, u64::from(*count));
+        need::by_loads(sim, want, all, text, fmt)
+    };
     of.into_iter().map(need).collect()
 }
 

@@ -113,7 +113,7 @@ result = 60%-100% of target, the low end rising with Familiarity
 
 Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
 on Smithing and Carpentry, from skill 5. It works on the tools, weapons,
-shields, armour, jewelry and strongboxes those trades make, each by the skill
+shields, armour and jewelry those trades make, each by the skill
 that makes it, not on loose heads or crates. A worn thing gets back
 to its best there first, at any skill (§6); basic tools and stone ones do only
 that.

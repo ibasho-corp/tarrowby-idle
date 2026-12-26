@@ -87,7 +87,7 @@ road to the trader raises the price of goods, not of animals.
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **20s** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
-| Strongboxes | 3 to 18 slots from the locksmith; only the best one owned counts (`smithing.md` §7) |
+| Chests | an oak chest 4 slots, a cedar chest 8; the best eight owned count (`wood.md` §4) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 

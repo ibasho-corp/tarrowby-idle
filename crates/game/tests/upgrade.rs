@@ -233,7 +233,7 @@ fn everything_that_wears_can_be_brought_back() {
     let mut n = 0;
     for (item, def) in content.items.iter() {
         if def.tool.is_none() && def.equip.is_none() {
-            // Jewelry and strongboxes never wear: upgrading only raises them.
+            // Jewelry never wears: upgrading only raises it.
             if let Some((profile, _)) = def.improve {
                 let steps = &content.improve.get(profile).steps;
                 assert!(!steps.is_empty(), "{} never wears", def.id);

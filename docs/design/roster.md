@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**75 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming.
+**69 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming.
 
 ## 1. Rules this roster follows
 
@@ -23,7 +23,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 |---|---|---|---|---|---|
 | `body_strength` | Body strength | **Might** | Brawn | Carry more, take less damage, deal more melee/archery damage (+1% archery dmg per point) | Max hit and damage cap; trip capacity for gathering; lower damage taken |
 | `body_stamina` | Body stamina | **Endurance** | Brawn | Size of the stamina bar | How long away counts (`skills.md` §7) |
-| `body_control` | Body control | **Finesse** | Craft | Evasion in fights; needed to ride (18) and steal (15); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, joinery, fletching) |
+| `body_control` | Body control | **Finesse** | Craft | Evasion in fights; needed to ride (18) and steal (15); accuracy | Evasion and accuracy; small success bonus on fine work (jewelry, furniture, arrows) |
 | `mind_logic` | Mind logic | **Reason** | Craft | Main stat of carpentry and smithing; action-queue length; boat command | Success bonus on crafting and improving; extra action-queue slots (work orders) |
 | `mind_speed` | Mind speed | **Quickness** | Craft | Main stat of fighting | Combat swing speed; global action-time reduction (about 1% per 5 points over 20) |
 | `soul_strength` | Soul strength | **Resolve** | Spirit | Resists hostile spells; dominate and rebirth casting | Enchant power; prayer success; spell resistance vs. caster creatures |
@@ -48,12 +48,12 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
-| Crafting | **Carpentry** | slice | Carpentry, Joinery, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
+| Crafting | **Carpentry** | slice | Carpentry, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
-| Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making, Locksmithing | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Locks / Upgrade |
+| Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Upgrade |
 | Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics, great beasts' blood into elixirs; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
-| Kitchen | **Cooking** | slice | Cooking, Hot food cooking, Baking, Beverages, Dairy, Milling | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill (Milling) |
+| Kitchen | **Cooking** | slice | Cooking, Baking | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill |
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | Husbandry | **Farming** | p2 | Farming | Field plots on real-time growth; sow, tend, harvest; Garden tab for herbs, bushes and climbers. Tabs: Fields / Garden ([`farming.md`](farming.md)) |
 | Husbandry | **Ranch** | p2 | Ranching | Pens of animals: feed, breed for traits, shear, milk; tame wild beasts ([`ranch.md`](ranch.md)). Tabs: Pens / Herd / Milking / Taming |
@@ -83,10 +83,10 @@ Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 | Firemaking | firemaking | Keeps the forge and campfire hot: a hot forge to smith at, and a use for logs |
 | Carpentry | carpentry | Planks, shafts, handles: tool assembly and the first Projects (crate, stool) |
 | Blacksmithing | smithing | Tool heads and nails; the first upgrading (heat, file, quench, temper, polish) |
-| Hot food cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
+| Cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
 | Fighting | combat | 3-4 creatures (barn rat, acorn boar, cinder wolf, moss bear), Normal mode, fixed raw drops |
 
-Also gaining without their own action cards: Smithing, Cooking, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw, and all 7 characteristics.
+Also gaining without their own action cards: Smithing, Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw, and all 7 characteristics.
 
 Slice stations are given, not built: the homestead starts with a campfire, and a starter forge and anvil, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify]). Weapons in the slice: the shortsword a new player holds, the hatchet and the carving knife (tools and weapons), and a wooden buckler to block with (ticket 0219); armour is none or cloth from a vendor.
 
@@ -98,11 +98,11 @@ Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and mo
 
 ### 4.3 Homestead (early-access core): 31 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Joinery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Milling, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
 ### 4.4 Breadth: 22 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Locksmithing, Beverages, Dairy, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
 Phase totals: slice 19, next 3, p2 31, p3 22. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
@@ -143,7 +143,6 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
 | `carpentry` | Carpentry | - | production | carpentry | Finesse, Might | slice (active) | Saw planks from a log; Carve shafts; Carve wooden handles; Make pegs; Make a mallet; Make a wooden beam; Make a small crate; Make a stool. *Note: upgrading wood: trim, patch, pin, sand, oil (`quality.md` §5)* |
-| `joinery` | Joinery | Carpentry | production | carpentry | Finesse, Resolve | p2 | Make a barrel; Make a small barrel; Make a spinning wheel; Make a loom; Make a cart (wheels, axles); Make a bed; Make a wardrobe |
 | `boatbuilding` | Boatbuilding | Carpentry | production | carpentry | Might, Reason | p3 | Build rowing boat; Build sailboat; Build cog; Build corbita; Build knarr; Build caravel; Add hull planks / deck boards (assembly part). *Note: Ships are multi-part Projects; boats unlock coast and deep-sea fishing areas* |
 | `bowcraft` | Bowcraft | - | production | bowcraft | Finesse, Quickness | p3 | Twist a bowstring; Make a bow; Split arrow shafts; Make arrows |
 | `smithing` | Smithing | - | production | smithing | Resolve, Might | slice (passive) | Trained through its four children; Smelt ore into lumps [verify]. *Note: Parent node; its level shows in the Smithing page header* |
@@ -151,7 +150,6 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `weaponsmithing` | Weaponsmithing | Smithing | production | smithing | Might, Quickness | p2 | Smith sword, sickle and scythe blades, axe, hammer and spear heads and arrowheads; Assemble weapons |
 | `armoursmithing` | Armoursmithing | Smithing | production | smithing | Might, Endurance | p3 | Smith chain and plate armour and metal shields |
 | `jewelry_making` | Jewelry making | Smithing | production | smithing | Finesse, Reason | p3 | Smith gold ring; Smith silver ring; Smith bracelet; Smith necklace; Set a gem; Smith silver mirror; Smith a deity statuette (our own deities). |
-| `locksmithing` | Locksmithing | Smithing | production | smithing | Finesse, Reason | p3 | Smith small padlock; Smith large padlock; Smith door lock; Smith key; Smith lock picks |
 | `tailoring` | Tailoring | - | production | tailoring | Finesse, Quickness | p2 | Trained through Cloth tailoring and Leatherworking |
 | `cloth_tailoring` | Cloth tailoring | Tailoring | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. *Note: upgrading cloth: steam, darn, brush, press (`quality.md` §5)* |
 | `leatherworking` | Leatherworking | Tailoring | production | tailoring | Might, Finesse | p2 | Tan hide into leather; Make leather gloves; Make leather boots; Make leather cap; Make leather jacket; Make a saddle; Make a bridle; Make a backpack [verify] |
@@ -162,12 +160,8 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `cooking` | Cooking | - | production | cooking | Reason, Quickness | slice (passive) | Trained through its five children; Discover a recipe (container + heat + ingredient groups) |
-| `hot_food` | Hot food | Cooking | production | cooking | Quickness, Reason | slice (active) | Fry meat in a frying pan; Fry fish; Cook meat stew in a cooking pot; Make vegetable soup; Roast vegetables; Make a casserole; Make an omelette [verify]. *Note: Slice: meat from fixed combat drops, veg/berries from Foraging; each meal gives a timed personal affinity* |
-| `baking` | Baking | Cooking | production | cooking | Resolve, Finesse | p2 | Bake bread; Bake a pie; Bake a cake; Bake muffins; Bake cookies; Bake a pizza; Bake a pastry [verify] |
-| `beverages` | Beverages | Cooking | production | cooking | Attunement, Reason | p3 | Press fruit juice (fruit press); Brew tea; Roast coffee beans; Ferment beer; Ferment cider; Ferment wine (wine barrel); Distil whisky (still); Press oil. |
-| `dairy` | Dairy | Cooking | production | cooking | Endurance, Quickness | p3 | Churn butter; Make cheese; Make feta cheese; Make cream; Make bison cheese [verify] |
-| `milling` | Milling | Cooking | production | cooking | Endurance, Might | p2 | Grind wheat into flour; Grind barley flour; Grind rye flour; Grind oat flour; Grind corn flour; Grind rock salt into salt. |
+| `cooking` | Cooking | - | production | cooking | Quickness, Reason | slice (active) | Fry meat in a frying pan; Cook meat stew in a cooking pot; Press fruit juice; Brew tea; Churn butter; Make cheese; Grind wheat into flour; Grind rock salt into salt; Discover a recipe |
+| `baking` | Baking | - | production | cooking | Resolve, Finesse | p2 | Bake bread; Bake a pie; Bake a cake; Bake muffins; Bake cookies; Bake a pizza; Bake a pastry [verify] |
 | `butchering` | Butchering | - | production | butchery | Finesse, Might | p2 | Butcher a corpse for meat; Take the hide/pelt; Take fat; Take bones; Take horns and teeth; Fillet fish; Fillet meat. *Note: Slice uses fixed raw drops; p2 adds the corpse queue + auto-butcher toggle* |
 
 ### Husbandry

@@ -19,7 +19,7 @@ use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
 use rules::state::Until;
-use rules::{Command, InstanceId, Pts, Ql, Sim, World};
+use rules::{Command, InstanceId, Mult, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -819,10 +819,11 @@ fn an_old_save_over_full_of_food_gets_its_slots_back() {
 fn joined() -> Arc<Content> {
     let add = "    renames: [(kind: Skill, from: \"carving\", to: \"woodcutting\"),\n\
                (kind: Skill, from: \"whittling\", to: \"woodcutting\")],\n\
-               gone: [(item: \"broom\", value: \"20c\")],\n    tuning: [";
+               gone: [(item: \"broom\", value: \"20c\"),\n\
+               (item: \"box\", value: \"3s\", single: true, rare_sells: 40)],\n    tuning: [";
     let text = fixtures::TINY.replacen("    tuning: [", add, 1).replacen(
         "text: {",
-        "text: { \"gone.broom\": \"Broom\",",
+        "text: { \"gone.broom\": \"Broom\", \"gone.box\": \"Box\",",
         1,
     );
     let file = ContentFile {
@@ -891,9 +892,9 @@ fn an_item_that_is_no_more_is_paid_for_once() {
     assert_eq!((item.as_str(), *count), ("broom", 12));
     // What the shop would have paid for them.
     let sold = |count, ql: u32| {
-        let value = rules::units::Coins(20);
+        let broom = content.gone["broom"];
         let common = rules::state::Rarity::Common;
-        rules::rarity::gone_worth(&content, value, common, Ql(ql * Ql::SCALE), count).0
+        rules::rarity::gone_worth(&content, broom, common, Ql(ql * Ql::SCALE), count).0
     };
     assert_eq!(paid.0, sold(10, 50) + sold(2, 20));
     assert!(paid.0 > 0);
@@ -902,6 +903,31 @@ fn an_item_that_is_no_more_is_paid_for_once() {
     let (again, _, notes) = load(&content, &save(&sim));
     assert_eq!(again.world.coins, sim.world.coins);
     assert_eq!(notes.gone.len(), 0);
+}
+
+/// A thing that didn't stack, and one that sold for more when it was Rare, is paid for
+/// as the shop did.
+#[test]
+fn a_rare_thing_that_is_no_more_is_paid_for_as_such() {
+    let content = joined();
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    let had = file.world.coins;
+    file.world.bank.instances.push(InstanceDto {
+        id: 900,
+        item: "box".to_owned(),
+        rarity: "rare".to_owned(),
+        ql: 500_000,
+        ..InstanceDto::default()
+    });
+    let (sim, _, notes) = load(&content, &file.to_text());
+    let core = &content.tuning.core;
+    let by_ql = core.price_by_ql.at(500_000);
+    let want = rules::units::apply_mults(300, &[by_ql, core.sell_ratio, Mult(40 * Mult::SCALE)]);
+    assert_eq!(
+        notes.gone,
+        [("box".to_owned(), 1, rules::units::Coins(want))]
+    );
+    assert_eq!(sim.world.coins.0, had + want);
 }
 
 /// A fight saved while its style was the fight's own (before ticket 0331) goes on.

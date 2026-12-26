@@ -11,7 +11,7 @@
 
 use serde::Deserialize;
 
-use crate::content::Content;
+use crate::content::{Content, GoneItem};
 use crate::ids::{InstanceId, ItemId};
 use crate::state::{Bank, Instance, Rarity};
 use crate::units::{Chance, Coins, Dec, Mult, Ql, Steps, apply_mults};
@@ -153,17 +153,24 @@ pub fn price(content: &Content, item: ItemId, tier: Rarity) -> Mult {
         return Mult::ONE;
     };
     let def = content.items.get(item);
-    let own = |g: &TierGives| {
-        if def.stack && def.food.is_none() {
+    let stacks = def.stack && def.food.is_none();
+    times(content, g, stacks, def.rare_sells)
+}
+
+/// What a tier that gives `g` multiplies the price of a thing by, one that
+/// `stacks` or not, with its `own` number for a Rare one if it has any.
+fn times(content: &Content, g: &TierGives, stacks: bool, own: Option<u32>) -> Mult {
+    let of = |g: &TierGives| {
+        if stacks {
             g.sells_stack
         } else {
             g.sells_single
         }
     };
     // An item's own number is Rare's: the higher tiers keep their distance.
-    let times = def.rare_sells.map_or(own(g), |rare| {
-        let first = own(&content.tuning.rarity.rare).max(1);
-        rare.saturating_mul(own(g) / first)
+    let times = own.map_or(of(g), |rare| {
+        let first = of(&content.tuning.rarity.rare).max(1);
+        rare.saturating_mul(of(g) / first)
     });
     Mult(times.saturating_mul(Mult::SCALE))
 }
@@ -190,12 +197,13 @@ pub fn sells_for(
     sale(content, value, times, ql, count)
 }
 
-/// The same for a thing that stacked, is no more and was worth `value`.
+/// The same for `item`, which is no more.
 #[must_use]
-pub fn gone_worth(content: &Content, value: Coins, tier: Rarity, ql: Ql, count: u64) -> Coins {
-    let times = of(content, tier).map_or(1, |g| g.sells_stack);
-    let times = Mult(times.saturating_mul(Mult::SCALE));
-    sale(content, value, [times, Mult::ONE], ql, count)
+pub fn gone_worth(content: &Content, item: GoneItem, tier: Rarity, ql: Ql, count: u64) -> Coins {
+    let times = of(content, tier).map_or(Mult::ONE, |g| {
+        times(content, g, !item.single, item.rare_sells)
+    });
+    sale(content, item.value, [times, Mult::ONE], ql, count)
 }
 
 /// What `count` things worth `value` sell for at `times` the price, each of them.

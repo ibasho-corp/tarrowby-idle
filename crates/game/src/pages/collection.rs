@@ -11,7 +11,7 @@
 //! `skin/glyph/collection.rs` its painter.
 
 use rules::content::kinds::page::PageLayout;
-use rules::ids::SkillId;
+use rules::ids::{PetId, SkillId};
 use rules::pets::{self, HOUR, PetCmd};
 use rules::state::Rarity;
 use rules::units::Chance;
@@ -111,7 +111,7 @@ pub fn tabs(sim: &Sim) -> Vec<CollectionTab> {
 /// the first pet, find or animal.
 pub fn begun(sim: &Sim) -> bool {
     let pets = &sim.world.pets;
-    let has = !pets.found.is_empty() || !sim.world.finds.is_empty();
+    let has = !pets.found.is_empty() || !pets.old.is_empty() || !sim.world.finds.is_empty();
     let has = has || !sim.world.ranch.book.is_empty();
     has || pets.worked_in_all() >= SHOWS_AFTER
 }
@@ -143,6 +143,8 @@ pub enum PetDoes {
     Nothing,
     /// Shows it beside the work.
     Show(SkillId),
+    /// Shows this one of a skill that is no more.
+    ShowOld(PetId),
     /// Shows none.
     PutAway,
     /// Goes to its skill's work.
@@ -344,14 +346,40 @@ pub fn words(sim: &Sim, skill: SkillId, text: &Text<'_>) -> [String; 3] {
     ["", ".kind", ".about"].map(|part| text.get(&format!("pet.{id}{part}")))
 }
 
+/// The pets that stayed though their skill is no more. Their tiles come after
+/// the others'.
+pub fn stayed(sim: &Sim) -> Vec<PetId> {
+    sim.world.pets.old.keys().copied().collect()
+}
+
+/// The words of the old pet `id`, as [`words`], and the name of its skill then.
+pub fn old_words(sim: &Sim, id: PetId, text: &Text<'_>) -> Option<([String; 3], String)> {
+    let id = &pets::old(&sim.content, id)?.def.id;
+    let words = ["", ".kind", ".about"].map(|part| text.get(&format!("pet.{id}{part}")));
+    Some((words, text.get(&format!("was.{id}"))))
+}
+
+/// The skill the old pet `id` makes faster, by name; `None` when it helps none.
+pub fn old_helps(sim: &Sim, id: PetId, text: &Text<'_>) -> Option<String> {
+    let skill = pets::old(&sim.content, id)?.skill?;
+    let helps = pets::old_helps(&sim.content, &sim.world, id);
+    helps.then(|| skill_name(sim, skill, text))
+}
+
 /// The pets' tab of `sim`'s world: the one picked, else the one shown, else
 /// the first is told of.
 fn pets_view(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> PetsView {
     let (all, pets) = (skills(sim), &sim.world.pets);
     let picked = ui.selection.get(&PageRef::Collection);
-    let picked = picked.and_then(|&n| all.get(usize::from(n)).copied());
-    let shown = pets.shown.filter(|s| all.contains(s));
-    let picked = picked.or(shown).or(all.first().copied());
+    let stayed = stayed(sim);
+    let place = picked.map(|&n| usize::from(n));
+    let place = place.filter(|&n| n < all.len() + stayed.len());
+    let shown_old = stayed.iter().position(|&id| pets.shown_old == Some(id));
+    let shown_old = shown_old.map(|n| all.len() + n);
+    let shown = all.iter().position(|&s| pets.shown == Some(s));
+    let place = place.or(shown).or(shown_old).unwrap_or(0);
+    let picked = all.get(place).copied();
+    let picked_old = place.checked_sub(all.len()).and_then(|n| stayed.get(n));
     let tiles = all.iter().map(|&skill| {
         let found = pets.found.contains_key(&skill);
         let skill_name = skill_name(sim, skill, text);
@@ -374,13 +402,26 @@ fn pets_view(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> PetsView {
             picked: picked == Some(skill),
         }
     });
-    let tiles: Vec<PetTile> = tiles.collect();
+    let old_ones = stayed.iter().filter_map(|&id| {
+        let ([name, ..], was) = old_words(sim, id, text)?;
+        Some(PetTile {
+            id: pets::old(&sim.content, id)?.def.id.clone(),
+            name,
+            note: was,
+            found: true,
+            shown: pets.shown_old == Some(id),
+            picked: picked_old == Some(&id),
+        })
+    });
+    let tiles: Vec<PetTile> = tiles.chain(old_ones).collect();
     let found = tiles.iter().filter(|t| t.found).count();
     let ctx = text.ctx();
     PetsView {
         count: ctx.text_with("pets.found", &[("found", &found), ("all", &tiles.len())]),
         about: ctx.text_with("pets.about", &[("faster", &faster(sim))]),
-        detail: picked.map(|skill| detail(sim, skill, text, fmt)),
+        detail: picked
+            .map(|skill| detail(sim, skill, text, fmt))
+            .or_else(|| old_detail(sim, *picked_old?, text)),
         tiles,
     }
 }
@@ -509,6 +550,43 @@ fn detail(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> PetDetail {
     }
 }
 
+/// What the page tells of the old pet `id`.
+fn old_detail(sim: &Sim, id: PetId, text: &Text<'_>) -> Option<PetDetail> {
+    let pets = &sim.world.pets;
+    let ([title, kind, about], was) = old_words(sim, id, text)?;
+    let gives = old_helps(sim, id, text).map_or_else(
+        || text.get("pets.gives_nothing"),
+        |skill| {
+            let words = [("skill", &skill as _), ("faster", &faster(sim) as _)];
+            text.ctx().text_with("pets.gives_value", &words)
+        },
+    );
+    let shown = pets.shown_old == Some(id);
+    let fact = |key: &str, value: String| Fact::new(text.get(key), value);
+    Some(PetDetail {
+        id: pets::old(&sim.content, id)?.def.id.clone(),
+        found: true,
+        title,
+        kind,
+        about,
+        facts: vec![
+            fact("pets.gives", gives),
+            fact("pets.from", was),
+            fact("pets.came", hours(pets.old.get(&id)?.after, text)),
+        ],
+        button: ButtonView {
+            label: text.get(if shown { "pets.away" } else { "pets.show" }),
+            enabled: true,
+            lit: !shown,
+        },
+        does: if shown {
+            PetDoes::PutAway
+        } else {
+            PetDoes::ShowOld(id)
+        },
+    })
+}
+
 /// Where `skill` is worked, if the menu has its page: the first work of it
 /// there, or the fights.
 pub fn work_of(sim: &Sim, skill: SkillId) -> Option<Place> {
@@ -569,6 +647,7 @@ pub fn input(view: &CollectionView, pointer: &PointerInput) -> Vec<Intent> {
     let detail = detail.filter(|_| hit.widget == widget::BUTTON);
     match detail.map(|d| &d.does) {
         Some(PetDoes::Show(skill)) => vec![Intent::Run(Command::Pet(PetCmd::Show(Some(*skill))))],
+        Some(PetDoes::ShowOld(id)) => vec![Intent::Run(Command::Pet(PetCmd::ShowOld(*id)))],
         Some(PetDoes::PutAway) => vec![Intent::Run(Command::Pet(PetCmd::Show(None)))],
         Some(PetDoes::Go(place)) => vec![Intent::Go(place.clone())],
         Some(PetDoes::Nothing) | None => Vec::new(),

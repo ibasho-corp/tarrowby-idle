@@ -230,12 +230,17 @@ pub struct PlanLabels {
 impl PlanLabels {
     /// The labels in `text`'s language, for `action`: what an hour of
     /// it makes is said in its skill's own word where that has one
-    /// (`made.mining`, "Mined").
+    /// (`made.mining`, "Mined"), or its tab's (`made.cooking.mill`, "Milled").
     // check-text: not a data name, text keys
     pub fn of(sim: &Sim, action: Option<ActionId>, text: &Text<'_>) -> PlanLabels {
         let content = &sim.content;
-        let skill = action.map(|a| &content.skills.get(content.actions.get(a).skill).id);
-        let own = skill.and_then(|id| text.find(&format!("made.{id}")));
+        let own = action.and_then(|a| {
+            let def = content.actions.get(a);
+            let skill = &content.skills.get(def.skill).id;
+            let tab = def.tab.as_deref().unwrap_or("");
+            let of_tab = text.find(&format!("made.{skill}.{tab}"));
+            of_tab.or_else(|| text.find(&format!("made.{skill}")))
+        });
         let made = own.map(|word| {
             text.ctx()
                 .text_with("pages.label_made_own", &[("made", &word)])
@@ -304,10 +309,20 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
     )
 }
 
+/// Which of `page`'s tabs an action goes on: the one its content names, else
+/// the first of its skill or its kind.
+pub fn tab_of(page: &PageDef, def: &ActionDef) -> Option<usize> {
+    let named = def.tab.as_ref();
+    let named = named.and_then(|name| page.tabs.iter().position(|t| t.id == *name));
+    named.or_else(|| {
+        let mut tabs = page.tabs.iter();
+        tabs.position(|t| t.skills.contains(&def.skill) || t.kinds.contains(&def.kind))
+    })
+}
+
 /// The tabs a skill page shows and the actions each lists, the lowest
 /// level needed first (then the easiest, then content order). An
-/// action goes on the tab its content names, else on the first tab of its
-/// skill or its kind; a page with no tabs lists everything on one. A tab
+/// action goes on its own tab ([`tab_of`]); a page with no tabs lists everything on one. A tab
 /// with nothing to list is left out, and so are recipes not found yet and the
 /// kinds whose system hasn't landed. Upgrading goes on a tab of its own kind
 /// alone ([`upgrade`]).
@@ -338,16 +353,11 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         if over.is_some() {
             continue;
         }
-        let by_name = def
-            .tab
-            .as_ref()
-            .and_then(|name| page.tabs.iter().position(|t| t.id == *name));
-        let tab = by_name.or_else(|| {
-            page.tabs
-                .iter()
-                .position(|t| t.skills.contains(&def.skill) || t.kinds.contains(&def.kind))
-        });
-        let slot = if page.tabs.is_empty() { Some(0) } else { tab };
+        let slot = if page.tabs.is_empty() {
+            Some(0)
+        } else {
+            tab_of(page, def)
+        };
         if let Some(i) = slot {
             out[i].1.push(id);
         }
@@ -562,12 +572,15 @@ fn level_text(sim: &Sim, (skill, level): (SkillId, rules::Pts), text: &Text<'_>)
     text.ctx().text_with("open.level", &words)
 }
 
-/// What opens a tab of `actions` that waits for another trade: none is open,
-/// and the first asks for a level of a skill that isn't its own.
+/// What opens a tab of `actions` that waits for work elsewhere: none is open, and
+/// the first asks for a level of another skill, or of its own, which some
+/// other tab's work can raise.
 fn closed(sim: &Sim, actions: &[ActionId], text: &Text<'_>) -> Option<String> {
     let first = sim.content.actions.get(*actions.first()?);
     let unmet = sim.first_unmet(&first.requires);
-    let elsewhere = matches!(unmet, Some(Req::Skill(skill, _)) if *skill != first.skill);
+    let own = sim.content.actions_of_skill.get(&first.skill);
+    let raised = own.into_iter().flatten().any(|&a| sim.unlocked(a));
+    let elsewhere = matches!(unmet, Some(Req::Skill(skill, _)) if raised || *skill != first.skill);
     let shut = elsewhere && !actions.iter().any(|&a| sim.unlocked(a));
     shut.then(|| opens_at(sim, first, text)).flatten()
 }
@@ -1137,6 +1150,9 @@ mod tests {
         };
         assert_eq!(made("mine_iron"), "Mined / hr");
         assert_eq!(made("smith_nails"), "Forged / hr");
+        // One skill, and a word for each tab.
+        assert_eq!(made("make_salt"), "Milled / hr");
+        assert_eq!(made("make_nettle_tea"), "Brewed / hr");
         assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
     }
 

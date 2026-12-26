@@ -5,7 +5,7 @@
 
 use rules::away::AwayReport;
 use rules::event::Event;
-use rules::ids::{SkillId, SpeciesId};
+use rules::ids::{PetId, SkillId, SpeciesId};
 use rules::pets::PetEvent;
 use rules::{Sim, Steps};
 
@@ -59,9 +59,20 @@ pub fn next_card(ui: &mut UiState, sim: &Sim) -> bool {
 
 /// Shows `skill`'s pet on the Collection page, its row in sight.
 pub fn go(ui: &mut UiState, sim: &Sim, skill: SkillId) {
+    go_to(ui, collection::place(sim, skill).unwrap_or(0));
+}
+
+/// Shows the old pet `id` there.
+pub fn go_to_old(ui: &mut UiState, sim: &Sim, id: PetId) {
+    let at = collection::stayed(sim).iter().position(|&one| one == id);
+    let place = collection::skills(sim).len() + at.unwrap_or(0);
+    go_to(ui, u16::try_from(place).unwrap_or(0));
+}
+
+/// Shows the pet in `place` there.
+fn go_to(ui: &mut UiState, place: u16) {
     ui.page = PageRef::Collection;
     ui.tabs.insert(PageRef::Collection, 0);
-    let place = collection::place(sim, skill).unwrap_or(0);
     ui.selection.insert(PageRef::Collection, place);
     let row = usize::from(place) / collection::ACROSS;
     let row = u16::try_from(row).unwrap_or(0);

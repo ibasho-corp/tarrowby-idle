@@ -3,6 +3,7 @@
 //! brought in; and what the farm's content owes the rest of the game. On the
 //! public files alone, which grow nothing, there is nothing to test.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use game::pages;
@@ -17,7 +18,7 @@ use rules::farm::{self, Season, rotation};
 use rules::shop::total_price;
 use rules::state::Until;
 use rules::units::{Pts, Ql};
-use rules::{Command, CropId, Sim, VecSink};
+use rules::{Command, CropId, ItemId, Sim, VecSink};
 use shuyi::prelude::Rect;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::Hit;
@@ -381,11 +382,47 @@ fn looking_in_often_pays_no_more_with_an_old_crop() {
     }
 }
 
+/// What a player of `level` in every skill can get in the season `sim` is in:
+/// bought, found, harvested, or made of such things.
+fn to_be_had(sim: &Sim, level: u32) -> BTreeSet<ItemId> {
+    let content = &sim.content;
+    let offers = content.shops.iter().flat_map(|(_, s)| &s.offers);
+    let sold = offers.filter_map(|o| match o.give {
+        Give::Item { item, .. } if sim.first_unmet(&o.requires).is_none() => Some(item),
+        _ => None,
+    });
+    let finds = content.loot.iter().flat_map(|(_, t)| &t.entries);
+    let crops = content.crops.iter().filter(|&(id, _)| {
+        farm::grown(content, &sim.world, id).is_ok() && farm::in_season(content, &sim.world, id)
+    });
+    let mut had: BTreeSet<ItemId> = sold.chain(finds.map(|f| f.item)).collect();
+    had.extend(crops.map(|(_, c)| c.item));
+    let low = |r: &Req| !matches!(r, Req::Skill(_, at) if *at > Pts::points(level));
+    loop {
+        let before = had.len();
+        for (_, work) in content.actions.iter() {
+            let ready = work.inputs.iter().all(|input| match input {
+                Input::Item { item, .. } => had.contains(item),
+                Input::Tag { tag, .. } => {
+                    let mut all = had.iter();
+                    all.any(|&item| content.items.get(item).tags.contains(tag))
+                }
+            });
+            if ready && work.requires.iter().all(low) {
+                had.extend(work.outputs.iter().map(|out| out.item));
+            }
+        }
+        if had.len() == before {
+            return had;
+        }
+    }
+}
+
 #[test]
 fn no_dish_a_cook_knows_lacks_what_it_takes_in_any_season() {
     let Some(sim) = content() else { return };
     let content = Arc::clone(&sim.content);
-    let kitchen = ["hot_food", "baking", "drinks", "dairy", "cooking"];
+    let kitchen = ["cooking", "baking"];
     for (level, least) in [(5, 1), (12, 3), (20, 6), (35, 8)] {
         let known = content.actions.iter().map(|(_, d)| d).filter(|d| {
             let skill = content.skills.get(d.skill).id.as_str();
@@ -397,6 +434,7 @@ fn no_dish_a_cook_knows_lacks_what_it_takes_in_any_season() {
         for (n, season) in (0u32..).zip(Season::ALL) {
             let sim = at(&sim, level, n);
             assert_eq!(farm::season(&content, &sim.world), season);
+            let had = to_be_had(&sim, level);
             let mut fresh = Vec::new();
             for dish in &known {
                 for input in &dish.inputs {
@@ -414,15 +452,9 @@ fn no_dish_a_cook_knows_lacks_what_it_takes_in_any_season() {
                             && farm::in_season(&content, &sim.world, c)
                     });
                     let grown: Vec<CropId> = grown.collect();
-                    // Out of season, or above the farmer, a stall sells it or
-                    // it grows wild, which knows no seasons.
-                    let mut offers = content.shops.iter().flat_map(|(_, s)| &s.offers);
-                    let sold = offers.any(|o| {
-                        matches!(o.give, Give::Item { item, .. } if takes(item))
-                            && sim.first_unmet(&o.requires).is_none()
-                    });
-                    let mut finds = content.loot.iter().flat_map(|(_, t)| &t.entries);
-                    let sold = sold || finds.any(|find| takes(find.item));
+                    // Out of season, or above the farmer, a stall sells it, it
+                    // grows wild, which knows no seasons, or other work gives it.
+                    let sold = had.iter().any(|&item| takes(item));
                     assert!(
                         sold || !grown.is_empty(),
                         "{} at {level} in {season:?}: no source",
