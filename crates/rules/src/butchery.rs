@@ -5,20 +5,28 @@
 //! kept with the food (`content::pantry`), so there is no limit to how many
 //! wait. A `Butcher` action cuts one kind of corpse in the action engine, as
 //! a `Make` does; a miss keeps the corpse (its `fail_consumes` is 0). In a
-//! fight the character makes one attempt after each kill, and one after
-//! another while it rests ([`cut`]), unless the player said no.
+//! fight the character cuts after each kill ([`after_kill`]), and one corpse
+//! after another while it rests ([`cut`]), unless the player said no. After a
+//! kill it makes a second attempt while a corpse still waits, so that what it
+//! missed goes down again by itself and never piles up (ticket 0654).
+//! Each attempt says what came of it ([`Event::Butchered`]).
 
+use crate::combat::Fight;
 use crate::content::kinds::action::{ActionKind, Input};
-use crate::event::Sink;
-use crate::ids::ActionId;
+use crate::event::{Event, Sink};
+use crate::ids::{ActionId, ItemId};
 use crate::sim::Sim;
-use crate::state::Until;
-use crate::units::Chance;
+use crate::state::{Rarity, Until};
+use crate::units::{Chance, Steps};
 use crate::work::{self, Job};
 
 /// The least chance at which the character cuts a corpse by itself: under it
 /// the corpse waits for a better hand.
 pub const LEAST: Chance = Chance(250_000_000);
+
+/// The most attempts after one kill: the corpse just left, and one more while
+/// any waits. With one alone every miss would lie there for good.
+pub const AFTER_KILL: u32 = 2;
 
 /// Whether the character has ever held what `action` cuts.
 #[must_use]
@@ -31,6 +39,22 @@ pub fn met(sim: &Sim, action: ActionId) -> bool {
         Input::Tag { .. } => true,
     };
     sim.content.actions.get(action).inputs.iter().all(known)
+}
+
+/// The corpses that wait for the character to cut them: not the rare ones, nor
+/// those locked, which are the player's to use.
+#[must_use]
+pub fn waiting(sim: &Sim) -> u64 {
+    let cuts = sim.content.actions.iter();
+    let cuts = cuts.filter(|(_, def)| def.kind == ActionKind::Butcher);
+    let kinds = cuts.flat_map(|(_, def)| &def.inputs);
+    let kinds = kinds.filter_map(|input| match *input {
+        Input::Item { item, .. } => Some(item),
+        Input::Tag { .. } => None,
+    });
+    let stacks = kinds.flat_map(|item| sim.world.bank.stacks_of(item));
+    let stacks = stacks.filter(|(key, stack)| key.rarity == Rarity::Common && !stack.locked);
+    stacks.map(|(_, stack)| stack.count).sum()
 }
 
 /// The cut the character makes by itself: of the kinds of corpse it holds and
@@ -53,9 +77,45 @@ pub fn best(sim: &Sim) -> Option<ActionId> {
         .map(|(_, action)| action)
 }
 
-/// One attempt at the [`best`] cut, now, beside whatever the character does;
-/// says the steps it takes: 0 when there is none, or the player said no.
-pub(crate) fn cut(sim: &mut Sim, sink: &mut dyn Sink) -> u32 {
+/// What is butchered passes through here to `to`, noting what came in.
+struct Noted<'a> {
+    to: &'a mut dyn Sink,
+    success: bool,
+    got: Vec<(ItemId, u64)>,
+}
+
+impl Sink for Noted<'_> {
+    fn push(&mut self, e: Event) {
+        match &e {
+            Event::Got { key, count, .. } => self.got.push((key.item, *count)),
+            Event::Completed { success, .. } => self.success = *success,
+            _ => {}
+        }
+        self.to.push(e);
+    }
+
+    fn now(&mut self, now: Steps) {
+        self.to.now(now);
+    }
+}
+
+/// The cuts after a kill in the fight under way, [`AFTER_KILL`] at most; says
+/// the steps they take.
+pub(crate) fn after_kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> u32 {
+    let mut steps = 0u32;
+    for _ in 0..AFTER_KILL {
+        match cut(sim, fight, sink) {
+            0 => break,
+            more => steps = steps.saturating_add(more),
+        }
+    }
+    steps
+}
+
+/// One attempt at the [`best`] cut, now, between the foes of `fight`, which
+/// counts it; says the steps it takes: 0 when there is none, or the player
+/// said no.
+pub(crate) fn cut(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> u32 {
     if sim.world.settings.no_butcher {
         return 0;
     }
@@ -67,6 +127,20 @@ pub(crate) fn cut(sim: &mut Sim, sink: &mut dyn Sink) -> u32 {
         target: None,
         until: Until::Forever,
     };
-    let done = work::once(sim, job, None, sink);
-    done.map_or(0, |done| done.plan.steps)
+    let mut noted = Noted {
+        to: sink,
+        success: false,
+        got: Vec::new(),
+    };
+    let Ok(done) = work::once(sim, job, None, &mut noted) else {
+        return 0;
+    };
+    let Noted { success, got, .. } = noted;
+    fight.cut = fight.cut.saturating_add(success.into());
+    sink.push(Event::Butchered {
+        action,
+        success,
+        got,
+    });
+    done.plan.steps
 }

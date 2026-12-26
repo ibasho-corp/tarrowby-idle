@@ -663,6 +663,62 @@ fn opened(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
     }
 }
 
+/// The line `says` makes of `kinds`, as many of them as fit in it, the first
+/// ones, and how many more there are; none for no kinds.
+fn kinds_line(kinds: &[String], text: &Text<'_>, says: impl Fn(&str) -> String) -> Option<String> {
+    let sep = text.get("combat.drop_sep");
+    let line = |named: usize| {
+        let more = kinds.len() - named;
+        let more = (more > 0).then(|| text.ctx().text_with("away.kinds_more", &[("n", &more)]));
+        let all = kinds[..named].iter().cloned().chain(more);
+        says(&all.collect::<Vec<_>>().join(&sep))
+    };
+    let most = kinds.len().min(4);
+    let fits = |n: &usize| line(*n).chars().count() <= SUMMARY;
+    (most > 0).then(|| line((1..=most).rev().find(fits).unwrap_or(1)))
+}
+
+/// What the character butchered by itself between its fights: the corpses and
+/// how many wait now, then what came of them.
+fn butchered(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    if report.butchered.is_empty() {
+        return Vec::new();
+    }
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let some = |n: u64, name: String| {
+        ctx.text_with("combat.drop", &[("count", &count(n)), ("item", &name)])
+    };
+    let most_first = |mut all: Vec<(u64, String)>| -> Vec<String> {
+        all.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        all.into_iter().map(|(n, name)| some(n, name)).collect()
+    };
+    let cut = report.butchered.iter().filter(|(_, all)| all.cut > 0);
+    let cut = cut.map(|(&action, all)| {
+        let name = action_name(content.actions.get(action), text);
+        (u64::from(all.cut), name)
+    });
+    let waits = rules::butchery::waiting(sim);
+    let cut = kinds_line(&most_first(cut.collect()), text, |all| {
+        let words = [("corpses", &all as _), ("n", &count(waits) as _)];
+        if waits > 0 {
+            ctx.text_with("away.butchered_waits", &words)
+        } else {
+            ctx.text_with("away.butchered", &words[..1])
+        }
+    });
+    let mut got: std::collections::BTreeMap<_, u64> = std::collections::BTreeMap::new();
+    for (&item, &n) in report.butchered.values().flat_map(|all| &all.got) {
+        *got.entry(item).or_default() += n;
+    }
+    let got = got.into_iter();
+    let got = got.map(|(item, n)| (n, pages::item_name(content, item, text)));
+    let got = kinds_line(&most_first(got.collect()), text, |all| {
+        ctx.text_with("away.butchered_got", &[("goods", &all)])
+    });
+    cut.into_iter().chain(got).collect()
+}
+
 /// The report's lines above its lists.
 fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
     let (content, ctx) = (&sim.content, text.ctx());
@@ -677,8 +733,12 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     });
     let laying = report.activity_at_start;
     let laying = laying.is_some_and(|a| content.road_of(a).is_some());
+    // The corpses cut between fights have a line of their own.
+    let cuts = report.butchered.values();
+    let cuts: u64 = cuts.map(|b| u64::from(b.cut) + u64::from(b.missed)).sum();
+    let attempts = report.completions.saturating_sub(cuts);
     // Upgrading is told by what got better.
-    if report.completions > 0 && !on_things {
+    if attempts > 0 && !on_things {
         summary.push(ctx.text_with(
             if laying {
                 "away.road_loads"
@@ -686,7 +746,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
                 "away.attempts"
             },
             &[
-                ("attempts", &count(report.completions)),
+                ("attempts", &count(attempts)),
                 // Stacked things and single ones alike.
                 ("made", &count(report.got.values().map(|(n, _)| n).sum())),
             ],
@@ -701,22 +761,11 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let words = [("count", &count(u64::from(n)) as _), ("item", &name as _)];
         ctx.text_with("combat.drop", &words)
     });
-    // The most killed: a line's worth.
     let kills: Vec<String> = kills.collect();
-    let sep = text.get("combat.drop_sep");
-    let line = |named: usize| {
-        let more = kills.len() - named;
-        let more = (more > 0).then(|| ctx.text_with("away.kinds_more", &[("n", &more)]));
-        let all = kills[..named].iter().cloned().chain(more);
-        let all = all.collect::<Vec<_>>().join(&sep);
+    summary.extend(kinds_line(&kills, text, |all| {
         ctx.text_with("away.killed", &[("kills", &all)])
-    };
-    if !kills.is_empty() {
-        let most = kills.len().min(4);
-        let fits = |n: &usize| line(*n).chars().count() <= SUMMARY;
-        let named = (1..=most).rev().find(fits).unwrap_or(1);
-        summary.push(line(named));
-    }
+    }));
+    summary.extend(butchered(report, sim, text, fmt));
     if let Some(when) = report.meal_over {
         let when = fmt.duration_steps(when.0);
         summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));

@@ -384,6 +384,9 @@ pub struct FightView {
     pub next_text: String,
     /// The character rests, while it does.
     pub rest: Option<RestView>,
+    /// What was butchered in this fight and what waits, in words; none before
+    /// the first corpse.
+    pub butchered: Option<String>,
     /// The corpse it is cutting, in words.
     pub cutting: Option<String>,
 }
@@ -1290,12 +1293,33 @@ fn fight_view(
             words: text.get("combat.resting_how"),
             bar: rest_bar(sim, fmt),
         }),
+        butchered: butchered(sim, fight, text, fmt),
         cutting: cutting(sim, fight, line).map(|action| {
             let name = action_name(content.actions.get(action), text);
             let words = [("corpse", &name as _)];
             text.ctx().text_with("combat.cutting", &words)
         }),
     }
+}
+
+/// The corpses cut between the foes of `fight` and those that wait, in words.
+/// The rules count them, so a time away is in it.
+fn butchered(sim: &Sim, fight: &combat::Fight, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let waits = rules::butchery::waiting(sim);
+    if fight.cut == 0 && waits == 0 {
+        return None;
+    }
+    let key = if sim.world.settings.no_butcher {
+        "combat.butchered_off"
+    } else {
+        "combat.butchered"
+    };
+    let words = [
+        ("n", &count(fight.cut.into()) as _),
+        ("waits", &count(waits) as _),
+    ];
+    Some(text.ctx().text_with(key, &words))
 }
 
 /// The corpse the wait of `fight` goes to, as `line` remembers it.

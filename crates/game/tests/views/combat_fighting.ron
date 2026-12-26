@@ -169,6 +169,7 @@
         next: None,
         next_text: "Next creature coming",
         rest: None,
+        butchered: None,
         cutting: None,
     )),
     preview: None,
@@ -182,7 +183,7 @@
         lit: false,
     ),
     spoils: (
-        title: "Loot from this fight",
+        title: "Loot",
         items: [],
         empty: "Loot shows up here",
     ),

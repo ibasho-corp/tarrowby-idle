@@ -141,7 +141,7 @@
         lit: false,
     ),
     spoils: (
-        title: "Loot from this fight",
+        title: "Loot",
         items: [],
         empty: "Loot shows up here",
     ),

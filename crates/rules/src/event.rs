@@ -189,6 +189,16 @@ pub enum Event {
         /// By how much, in the smallest coin.
         delta: i64,
     },
+    /// The character cut up a corpse by itself between the foes of a fight, or
+    /// missed. Its `Used`, `Got` and `Completed` came before.
+    Butchered {
+        /// The action that cuts its kind.
+        action: ActionId,
+        /// Whether it succeeded.
+        success: bool,
+        /// What came of it: each item and how many.
+        got: Vec<(ItemId, u64)>,
+    },
     /// Something in a fight.
     Combat(combat::CombatEvent),
     /// Something about a project.

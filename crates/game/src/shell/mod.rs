@@ -60,6 +60,7 @@ use crate::pages::{
     self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench, yard,
 };
 use crate::pointing::{self, Gate};
+use crate::session::run::{self as ended, Run};
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
 use crate::session::{FrameOut, STEPS_PER_SECOND, Session};
@@ -103,6 +104,8 @@ pub struct Shell {
     gate: Gate,
     /// The screen last built.
     shown: Option<Shown>,
+    /// The game's menu or the credits lie over it, or did till this frame.
+    covered: bool,
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
@@ -136,6 +139,7 @@ impl Shell {
             sounds: Sounds::default(),
             gate: Gate::default(),
             shown: None,
+            covered: false,
             #[cfg(feature = "tools")]
             script: std::collections::VecDeque::new(),
         }
@@ -178,7 +182,13 @@ impl Shell {
 
     /// Writes the save into `ctx`'s storage now.
     pub fn save(&mut self, ctx: &mut Ctx<Data>) {
-        let write = self.prepare_save(clock::now_ms());
+        self.save_as(ctx, Run::Open);
+    }
+
+    /// Writes the save into `ctx`'s storage now, which says the world stands
+    /// as `run`.
+    fn save_as(&mut self, ctx: &mut Ctx<Data>, run: Run) {
+        let write = self.prepare_save(clock::now_ms(), run);
         self.saved(saves::write(&mut ctx.storage, &write));
     }
 
@@ -191,16 +201,27 @@ impl Shell {
     }
 
     /// The save to write at wall time `now_ms`, the guide's place in it: a
-    /// file imported elsewhere goes on from there.
-    pub fn prepare_save(&mut self, now_ms: Option<u64>) -> saves::Write {
+    /// file imported elsewhere goes on from there. Its head says how the world
+    /// stands, `run`, and the page shown.
+    pub fn prepare_save(&mut self, now_ms: Option<u64>, run: Run) -> saves::Write {
         self.keep();
-        self.session.prepare_save(now_ms)
+        let mut write = self.session.prepare_save(now_ms);
+        write.head.run = run;
+        self.ui.page.id().clone_into(&mut write.head.page);
+        write
     }
 
     /// Has the next save say where the guide stands and what was told of.
     fn keep(&mut self) {
         self.session.keep_guide(self.ui.guide.kept.text());
         self.session.keep_opened(self.ui.news.text());
+    }
+
+    /// The time without a frame up to `now_ms`, in milliseconds, while the world
+    /// was the screen shown and played here: under the menu it has none.
+    pub fn gap(&self, now_ms: Option<u64>) -> Option<u64> {
+        let plays = !self.covered && !self.ui.elsewhere;
+        (self.session.since_frame(now_ms)).filter(|_| plays)
     }
 
     /// What the player set about the screens, as `prefs` has it.
@@ -640,7 +661,7 @@ impl Shell {
                     self.play_here(ctx);
                     return Transition::None;
                 }
-                Intent::Leave(PauseChoice::Quit) => return Transition::Quit,
+                Intent::Leave(PauseChoice::Quit) => return quit(ctx),
                 Intent::Leave(choice) => {
                     return Transition::pop_with(Left::by(choice, self.gate));
                 }
@@ -750,6 +771,7 @@ impl Shell {
         self.ui.hover = None;
         self.ui.held = false;
         self.ui.grab = None;
+        self.covered = true;
     }
 
     /// Plays what says how loud the sound group at `group` of
@@ -1104,6 +1126,10 @@ impl Screen<Data> for Shell {
         self.cheats(ctx);
         self.read_mail(ctx);
         let now = clock::now_ms();
+        if let Some(line) = ended::stalled(self.gap(now)) {
+            ended::log(ctx, line);
+        }
+        self.covered = false;
         // Back after a while: another window may have gone on with the game.
         if self.session.back_from_away(now) {
             self.ui.elsewhere |= saves::taken(&ctx.storage, self.session.owner());
@@ -1206,10 +1232,11 @@ impl Screen<Data> for Shell {
         match left.map(|left| left.choice) {
             Some(PauseChoice::Save) => return self.menu(ctx),
             Some(choice @ (PauseChoice::Title | PauseChoice::Quit)) => {
-                self.save(ctx);
+                let quits = choice == PauseChoice::Quit;
+                self.save_as(ctx, if quits { Run::Quit } else { Run::Title });
                 if self.save_failed.is_none() {
                     return match choice {
-                        PauseChoice::Quit => Transition::Quit,
+                        PauseChoice::Quit => quit(ctx),
                         _ => Transition::pop_with(Left::by(choice, self.gate)),
                     };
                 }
@@ -1283,4 +1310,10 @@ fn told_once(told: &mut BTreeSet<ItemId>, events: &[Event]) -> Vec<Event> {
         _ => true,
     });
     news.cloned().collect()
+}
+
+/// Quits the game, which the log says.
+fn quit(ctx: &mut Ctx<Data>) -> Transition<Data> {
+    ended::log(ctx, ended::over(Run::Quit, None));
+    Transition::Quit
 }

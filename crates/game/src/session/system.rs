@@ -22,6 +22,7 @@ use shuyi::prelude::{Ctx, Game, SystemEvent};
 use shuyi::ui::frame_cap::FrameCap;
 
 use crate::pages::settings::Notice;
+use crate::session::run::{self, Run};
 use crate::session::{STEPS_PER_SECOND, Session, saves};
 use crate::shell::Shell;
 use crate::title::Title;
@@ -41,9 +42,15 @@ thread_local! {
 /// Hears `event`.
 pub fn on_system(game: &mut Game<Data>, event: SystemEvent) {
     match event {
-        SystemEvent::Suspend | SystemEvent::QuitRequested | SystemEvent::LowBattery => save(game),
+        SystemEvent::Suspend | SystemEvent::LowBattery => save(game, Run::Open),
+        SystemEvent::QuitRequested => {
+            let gap = game.screen_mut::<Shell>();
+            let gap = gap.and_then(|shell| shell.gap(clock::now_ms()));
+            save(game, Run::Asked);
+            run::log(game.ctx_mut(), run::over(Run::Asked, gap));
+        }
         SystemEvent::FocusLost => {
-            save(game);
+            save(game, Run::Open);
             slow_down(game.ctx_mut());
         }
         SystemEvent::FocusGained => speed_up(game.ctx_mut()),
@@ -141,12 +148,12 @@ fn speed_up(ctx: &mut Ctx<Data>) {
     }
 }
 
-/// Saves the open world, if one is open.
-fn save(game: &mut Game<Data>) {
+/// Saves the open world, if one is open, which stands as `run` then.
+fn save(game: &mut Game<Data>, run: Run) {
     let now = clock::now_ms();
     let Some(write) = game
         .screen_mut::<Shell>()
-        .map(|screen| screen.prepare_save(now))
+        .map(|screen| screen.prepare_save(now, run))
     else {
         return;
     };

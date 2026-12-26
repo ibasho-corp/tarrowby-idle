@@ -4,6 +4,7 @@
 //! for the shops, the den, the ores and the corpses.
 
 use game::pages::closed::ClosedView;
+use game::session::run::Run;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::skin::widget;
@@ -408,7 +409,7 @@ fn a_save_from_before_has_the_padlocks_and_no_false_news() {
     learn(&mut h, "digging", 5);
     h.wait(1.0);
     let shell_ = h.screen_mut::<Shell>().unwrap();
-    let text = shell_.prepare_save(None).text;
+    let text = shell_.prepare_save(None, Run::Open).text;
     let content = shell_.session().sim.content.clone();
     let file = rules::save::SaveFile::read(&text).unwrap().0;
     // As early demo 16 wrote it: Gear was no page yet, so it was not known.
