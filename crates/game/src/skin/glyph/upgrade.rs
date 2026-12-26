@@ -297,6 +297,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         toward,
         progress,
         lack,
+        uses,
         button,
     } = &d.foot;
     kit.patch(
@@ -350,6 +351,12 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         return;
     }
     let mut low = middle + 2;
+    if uses.is_some() {
+        let room = Rect::new(left, low, wide - S3, 2 * kit.line_height(Face::Note));
+        let ink = ink(warns[1], Ink::Tan);
+        kit.need_wrapped(uses.as_ref(), second, (Face::Note, ink), room);
+        return;
+    }
     for line in kit.some_lines(Face::Note, second, wide - S3, 2) {
         kit.text(Face::Note, &line, left, low, ink(warns[1], Ink::Tan));
         low += kit.line_height(Face::Note);

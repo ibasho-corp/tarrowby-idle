@@ -24,7 +24,7 @@ use rules::in_use::Thing;
 use rules::rarity::pass;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
-use rules::{Holding, Sim};
+use rules::{Holding, Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
@@ -94,6 +94,8 @@ pub mod hit {
     pub const CLOSE: u32 = u32::MAX - 2;
     /// Its list's rows, from here on.
     pub const ROW: u32 = 100;
+    /// "Only this" of each row of the list of what may be used, from here on.
+    pub const ONLY: u32 = 1_000;
 }
 
 /// What a count picked is for.
@@ -177,6 +179,10 @@ pub fn shown(
         let shown = crate::skin::glyph::modal::away_rows(away, region);
         let all = crate::skin::glyph::modal::away_total(away, region);
         view.scroll = ScrollView::new(ui.modal_scroll, shown, all);
+    }
+    if let ModalBody::Allow(allow) = &view.body {
+        let shown = crate::skin::glyph::modal::allow_rows(allow, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, allow.rows.len());
     }
     if let ModalBody::Uses(uses) = &view.body {
         let shown = crate::skin::glyph::modal::use_rows(uses, region);
@@ -310,7 +316,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 None => vec![lit(button(text, "away.continue"))],
             };
             let mut view = away_view(report, sim, text, fmt);
-            view.next = next.map(|(_, place)| place);
+            view.next = next.map(|(_, intent)| intent);
             ModalView {
                 title: text.get("away.title"),
                 close,
@@ -381,6 +387,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             scroll: ScrollView::default(),
             body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
         },
+        ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
@@ -445,21 +452,26 @@ pub fn shows_card(report: &AwayReport, sim: &Sim) -> bool {
 }
 
 /// What to do about why the report's work stopped: the button's words, and
-/// where it goes.
-fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Place)> {
+/// what it does.
+fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Intent)> {
     let page = |page: PageRef| Place {
         page: page.id().to_owned(),
         ..Place::default()
     };
     let why = &report.stopped.as_ref()?.0;
     if *why == StopReason::BankFull {
-        return Some((text.get("storage_full.open_bank"), page(PageRef::Bank)));
+        let bank = workbench::visit(&page(PageRef::Bank));
+        return Some((text.get("storage_full.open_bank"), bank));
     }
     // The line over it says what ran out: this, where there is more.
-    let place = Want::of_stop(why)?.source(sim)?;
+    let want = Want::of_stop(why)?;
+    if want.choice(sim).is_some() {
+        return Some((text.get("away.choose"), need::way(sim, want)?));
+    }
+    let place = want.source(sim)?;
     let from = need::place_name(&place, text);
     let label = text.ctx().text_with("away.go", &[("page", &from)]);
-    Some((label, place))
+    Some((label, workbench::visit(&place)))
 }
 
 /// The view of `report`, named from `sim`'s content.
@@ -730,11 +742,19 @@ fn not_repaired(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> 
     let (content, ctx) = (&sim.content, text.ctx());
     let mut kinds: std::collections::BTreeMap<_, Vec<String>> = std::collections::BTreeMap::new();
     for (&item, &tag) in &report.cant_restore {
+        // There may be some that the player switched off.
+        let why = pages::allow::none_to_restore(sim, item, tag);
+        let off = matches!(why, Refusal::NoneAllowed(..));
         let item = pages::item_name(content, item, text);
-        kinds.entry(tag).or_default().push(item);
+        kinds.entry((tag, off)).or_default().push(item);
     }
-    let lines = kinds.into_iter().filter_map(|(tag, items)| {
+    let lines = kinds.into_iter().filter_map(|((tag, off), items)| {
         let what = pages::some_of(content, tag, text);
+        let what = if off {
+            ctx.text_with("toast.allowed", &[("what", &what)])
+        } else {
+            what
+        };
         if let [item] = &items[..] {
             let words = [("item", item as _), ("what", &what as _)];
             return Some(ctx.text_with("toast.cant_restore", &words));
@@ -1308,6 +1328,15 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
             vec![Intent::Close, Intent::UseIn(action, uses.holding)]
         });
     }
+    if let (ModalBody::Allow(allow), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
+        let nth = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+        let act = match hit.item.checked_sub(hit::ONLY).map(nth) {
+            Some(n) if allow.rows.get(n).is_some_and(|row| row.only.enabled) => allow.onlys.get(n),
+            Some(_) => None,
+            None => allow.acts.get(nth(row)),
+        };
+        return act.map_or_default(|act| vec![Intent::Run(Command::Setting(act.clone()))]);
+    }
     match usize::try_from(hit.item) {
         Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => {
             pressed(&view.body, ui, i, view.buttons.len() > 2)
@@ -1349,6 +1378,9 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
                 _ => vec![Intent::Close],
             }
         }
+        (ModalBody::Allow(allow), _) if let Some(press) = allow.presses.get(i) => {
+            vec![Intent::Run(Command::Setting(press.clone()))]
+        }
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
         }
@@ -1363,7 +1395,7 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
             vec![Intent::Close, Intent::Open(PageRef::Shop)]
         }
         (ModalBody::Away(view), _) if i == 0 => {
-            let next = view.next.as_ref().map(workbench::visit);
+            let next = view.next.clone();
             std::iter::once(Intent::Close).chain(next).collect()
         }
         (ModalBody::CatchingUp(_), _) => Vec::new(),

@@ -131,8 +131,12 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
     for (n, input) in (0..).zip(&d.inputs) {
         let y = top + 20 + n * 40;
         let words = format!("{} × {}", input.item.count, input.item.name);
-        let words = kit.fitted(Face::Body, &words, half - S3 - x);
-        kit.text(Face::Body, &words, x, y, Ink::Script);
+        let mark = if input.need.chosen { 18 + S2 } else { 0 };
+        let words = kit.fitted(Face::Body, &words, half - S3 - mark - x);
+        let end = kit.text(Face::Body, &words, x, y, Ink::Script);
+        if input.need.chosen {
+            kit.sieve(end + S2, y + 3);
+        }
         let ink = if input.missing {
             Ink::ScriptDanger
         } else {

@@ -3,6 +3,7 @@
 //! page a craft's materials are shown on. Each craft remembers its own
 //! (`PlaySettings::picks`).
 
+use rules::allow::{self, Taker};
 use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::improve;
@@ -79,11 +80,9 @@ fn materials(sim: &Sim, action: ActionId) -> Vec<ItemId> {
     let content: &Content = &sim.content;
     let def = content.actions.get(action);
     let of = |tag: TagId| {
-        content
-            .items_with_tag
-            .get(&tag)
-            .cloned()
-            .unwrap_or_default()
+        let rule = allow::rule(content, &sim.world, Taker::Action(action), tag);
+        let on = allow::fits(content, tag).iter().copied();
+        on.filter(|&item| rule.may(item)).collect::<Vec<_>>()
     };
     let mut all: Vec<ItemId> = if def.kind == ActionKind::Improve {
         improve::materials(content, action)
@@ -104,17 +103,9 @@ fn materials(sim: &Sim, action: ActionId) -> Vec<ItemId> {
     all
 }
 
-/// How many units of `item` there are for `pick`.
+/// How many units of `item` there are for `pick`: none that is locked or rare.
 pub fn held(sim: &Sim, item: ItemId, pick: Pick) -> u64 {
-    let bank = &sim.world.bank;
-    let stacks = bank.stacks_of(item).filter(|(_, stack)| !stack.locked);
-    let stacks = stacks.map(|(_, stack)| stack.count_of(pick));
-    let fits = |ql: rules::Ql| !matches!(pick, Pick::Only(only) if only != ql.band());
-    let single = bank.instances.values();
-    let single = single
-        .filter(|i| i.item == item && !i.locked && fits(i.ql))
-        .count();
-    stacks.sum::<u64>() + u64::try_from(single).unwrap_or(0)
+    allow::free(&sim.world.bank, item, pick)
 }
 
 /// The button of `action`, if the player chooses what it uses.

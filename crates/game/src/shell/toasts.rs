@@ -6,7 +6,8 @@
 //!   (`+7 birch log, quality 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
 //!   for a rare find); at most [`MAX_TOASTS`] show, the
 //!   next waiting for one to leave ([`MAX_WAITING`] at most). None shows
-//!   while [`Toasts::hold`] is on, under the away report. Each [`ToastKind`] can be turned off; the log
+//!   while [`Toasts::hold`] is on, under an open window: what came meanwhile
+//!   shows after it, all of it. Each [`ToastKind`] can be turned off; the log
 //!   keeps every one.
 //! - **Floaters**: each skill gain (`+0.022230`) rises for
 //!   [`FLOATER_TICKS`].
@@ -26,7 +27,7 @@ use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::hunt::camps::CampEvent;
 use rules::hunt::uniques::BeastEvent;
-use rules::ids::{ActionId, SkillId};
+use rules::ids::{ActionId, ItemId, SkillId, TagId};
 use rules::in_use::{Role, Thing};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
@@ -39,6 +40,7 @@ use rules::{Holding, ProjectId, Refusal, RoadId, Sim, SpeciesId};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
+use crate::pages::allow::{none_to_restore, none_words};
 use crate::pages::bank::Fact;
 use crate::pages::camps;
 use crate::pages::coats;
@@ -52,7 +54,6 @@ use crate::pages::ranch;
 use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
-use crate::pages::workbench;
 use crate::pages::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
@@ -574,7 +575,9 @@ pub struct Toast {
     /// Ticks since it began or last grew.
     pub age: u32,
     /// Where what it says there is no more of is had: a click goes there.
-    pub way: Option<Place>,
+    pub way: Option<Intent>,
+    /// It came while none showed: it is never forgotten for want of room.
+    pub kept: bool,
 }
 
 /// A floater rising.
@@ -628,7 +631,7 @@ impl Toasts {
     }
 
     /// The same, which leads to `way`.
-    pub fn add_for(&mut self, part: Part, icon: String, way: Option<Place>) {
+    pub fn add_for(&mut self, part: Part, icon: String, way: Option<Intent>) {
         self.note(&part, &icon);
         self.show_with(part, icon, way);
     }
@@ -647,7 +650,7 @@ impl Toasts {
 
     /// [`show`](Self::show) with the icon `icon` as its picture, leading to
     /// `way`.
-    fn show_with(&mut self, part: Part, icon: String, way: Option<Place>) {
+    fn show_with(&mut self, part: Part, icon: String, way: Option<Intent>) {
         if part.quiet() || self.off.contains(&part.kind()) && !part.always() {
             return;
         }
@@ -664,15 +667,21 @@ impl Toasts {
             icon,
             age: 0,
             way,
+            kept: self.hold,
         });
         self.fill();
-        while self.waiting.len() > MAX_WAITING {
-            self.waiting.pop_front();
+        while self.waiting.iter().filter(|t| !t.kept).count() > MAX_WAITING
+            && let Some(first) = self.waiting.iter().position(|t| !t.kept)
+        {
+            self.waiting.remove(first);
         }
     }
 
     /// The ticks since a level was gained, while its toast shows.
     pub fn cheer(&self) -> Option<u32> {
+        if self.hold {
+            return None;
+        }
         let levels = self
             .shown
             .iter()
@@ -733,7 +742,7 @@ impl Toasts {
     pub fn away(&mut self, report: &AwayReport, what: Option<String>, sim: &Sim, text: &Text<'_>) {
         let short = away_steps(report) < AWAY_CARD_STEPS;
         let lacks = report.stopped.as_ref();
-        let lacks = lacks.and_then(|(why, _)| Want::of_stop(why)?.source(sim));
+        let lacks = lacks.and_then(|(why, _)| need::way(sim, Want::of_stop(why)?));
         for (part, icon) in away_parts(report, what, sim, text) {
             self.log.push_front(Entry {
                 part: part.clone(),
@@ -804,7 +813,7 @@ impl Toasts {
         let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
         let toast = self.shown.get(index)?;
         if let Some(way) = &toast.way {
-            return Some(workbench::visit(way));
+            return Some(way.clone());
         }
         let all = match &toast.part {
             Part::Opened(all) => all,
@@ -850,13 +859,13 @@ impl Toasts {
 
     /// The toasts' views, the one that stays first.
     pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
-        let view = |part: &Part, icon: &str, age, way: Option<&Place>| ToastView {
+        let view = |part: &Part, icon: &str, age, way: Option<&Intent>| ToastView {
             kind: part.kind(),
             icon: IconRef::new(icon),
             text: words(part, text, fmt),
             tail: tail(part, text, fmt),
             lines: match way {
-                Some(way) => vec![need::place_name(way, text)],
+                Some(way) => vec![need::way_name(way, text)],
                 None => lines(part, text),
             },
             copper: part.copper(),
@@ -1001,7 +1010,7 @@ impl Toasts {
             if logged || (spoils && matches!(part, Part::Got { .. })) {
                 self.note(&part, &icon);
             } else {
-                let way = want.and_then(|want| want.source(sim));
+                let way = want.and_then(|want| need::way(sim, want));
                 self.add_for(part, icon, way);
             }
         }
@@ -1180,6 +1189,19 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     all.map(|(part, icon, _)| (part, icon)).collect()
 }
 
+/// That `item` needs repair, and there is no `tag` for it, or none that is on.
+fn cant_restore(sim: &Sim, item: ItemId, tag: TagId, text: &Text<'_>) -> Part {
+    let content = &sim.content;
+    let stuff = match none_to_restore(sim, item, tag) {
+        Refusal::NoneAllowed(..) => {
+            let some = some_of(content, tag, text);
+            text.ctx().text_with("toast.allowed", &[("what", &some)])
+        }
+        _ => stuff(content, tag, text),
+    };
+    Part::CantRestore(item_in_line(content, item, text), stuff)
+}
+
 /// The same, each with what it says there is no more of.
 fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Option<Want>)> {
     let content = &sim.content;
@@ -1219,10 +1241,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
                 ..
             } => Some(Part::Upgraded(item(*id), (from.0, ql.0), *clean)),
             Event::Restored { item: id, ql, .. } => Some(Part::Restored(item(*id), ql.0)),
-            Event::CantRestore { item: id, tag } => {
-                let item = item_in_line(content, *id, text);
-                Some(Part::CantRestore(item, stuff(content, *tag, text)))
-            }
+            Event::CantRestore { item: id, tag } => Some(cant_restore(sim, *id, *tag, text)),
             Event::Learned { action } => Some(Part::Learned(action_name(
                 content.actions.get(*action),
                 text,
@@ -1681,6 +1700,12 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
             let (any, band) = (any_of(content, *tag, text), band_name(*band));
             ctx.text_with("stop.needs_in", &[("item", &any), ("band", &band)])
         }
+        StopReason::NoneAllowed(_, tag, off) => none_words(
+            content,
+            (*tag, *off),
+            ["stop.none_allowed", "stop.none_on"],
+            text,
+        ),
         StopReason::NoTool(kind) => {
             let tool = tool_name(content, *kind, text).to_lowercase();
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
@@ -1722,6 +1747,12 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
             let (any, band) = (any_of(content, *tag, text), band_name(*band));
             ctx.text_with("refused.none_in", &[("item", &any), ("band", &band)])
         }
+        Refusal::NoneAllowed(_, tag, off) => none_words(
+            content,
+            (*tag, *off),
+            ["pages.none_allowed", "pages.none_on"],
+            text,
+        ),
         Refusal::Unknown => text.get("refused.unknown"),
         Refusal::Locked(_) => text.get("refused.locked"),
         Refusal::NoStation(_) => text.get("refused.no_station"),
@@ -1999,6 +2030,27 @@ mod tests {
         assert_eq!(views(&toasts), 1);
         toasts.clear();
         assert_eq!(views(&toasts), 0);
+    }
+
+    #[test]
+    fn what_comes_while_none_shows_all_shows_after_it() {
+        let mut toasts = Toasts {
+            hold: true,
+            ..Toasts::default()
+        };
+        // check-text: not player text, test names
+        let find = |n: usize| Part::Rare(1, format!("find {n}"));
+        let all = MAX_TOASTS + MAX_WAITING + 5;
+        (0..all).for_each(|n| toasts.add(find(n)));
+        toasts.hold = false;
+        // What comes later pushes none of them out.
+        toasts.add(find(all));
+        let mut seen = Vec::new();
+        while let Some(toast) = toasts.shown.first() {
+            seen.push(toast.part.clone());
+            toasts.dismiss(0);
+        }
+        assert_eq!(seen, (0..=all).map(find).collect::<Vec<_>>());
     }
 
     #[test]

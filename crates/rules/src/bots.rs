@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use shuyi_core::TurnRules;
 
+use crate::allow::{self, Taker};
 use crate::bank_cmd::{self, BankCmd};
 use crate::buffs;
 use crate::combat::{self, CombatEvent, FightCmd};
@@ -580,7 +581,8 @@ const fn stop_word(why: &StopReason) -> Option<&'static str> {
         StopReason::OutOfInputs(_)
         | StopReason::OutOfAny(_)
         | StopReason::OutOfInputsIn(..)
-        | StopReason::OutOfAnyIn(..) => "out_of_inputs",
+        | StopReason::OutOfAnyIn(..)
+        | StopReason::NoneAllowed(..) => "out_of_inputs",
         StopReason::NoTool(_) => "no_tool",
         StopReason::BankFull => "bank_full",
         StopReason::Died => "died",
@@ -775,6 +777,11 @@ impl Bot {
             }
         }
         let held = content.items.names.ids().filter_map(|item| {
+            let def = content.items.get(item);
+            // Tar burns as a log does, and is worth more.
+            if def.fuel.is_none() && !def.asked.is_empty() {
+                return None;
+            }
             let (heat, _) = fires::fuel(content, item)?;
             (self.have(item) >= PLENTY).then_some((heat, item))
         });
@@ -1340,7 +1347,9 @@ impl Bot {
         };
         // A worn one is brought back first, which takes a material too.
         match self.sim.check(&start) {
-            Err(Refusal::NoneOf(tag)) => self.get(self.tagged(tag, &[])?, 5, job, 1),
+            Err(Refusal::NoneOf(tag) | Refusal::NoneAllowed(_, tag, _)) => {
+                self.get(self.tagged(tag, &[])?, 5, job, 1)
+            }
             _ => Some(start),
         }
     }
@@ -1844,8 +1853,11 @@ impl Bot {
     /// The item of `tag` to use, none of `but`: the one there is most of, else
     /// the first.
     fn tagged(&self, tag: TagId, but: &[ItemId]) -> Option<ItemId> {
-        let items = self.sim.content.items_with_tag.get(&tag)?;
-        let items = items.iter().rev().filter(|i| !but.contains(i));
+        let (content, world) = (&self.sim.content, &self.sim.world);
+        // A bot switches nothing on or off.
+        let rule = allow::rule(content, world, Taker::Any, tag);
+        let items = allow::fits(content, tag).iter().rev();
+        let items = items.filter(|i| !but.contains(i) && rule.may(**i));
         let most = items.max_by_key(|&&i| self.have(i))?;
         Some(*most)
     }

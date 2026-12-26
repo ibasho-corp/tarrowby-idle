@@ -12,6 +12,7 @@
 
 use std::ops::Range;
 
+use rules::allow::{self, Taker};
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::improve::ImproveDef;
@@ -207,6 +208,9 @@ pub struct FootView {
     /// What it waits for, and where it is had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
+    /// What its second line tells of using, where the player can choose of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uses: Option<NeedView>,
     /// How far the skill is toward the level asked, when that is why it
     /// can't start.
     pub toward: Option<(u32, u32)>,
@@ -383,21 +387,22 @@ fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Unti
     aim(sim, ui, action, held).until(held.best, limit)
 }
 
-/// How many units of `tag` the bank holds unlocked for `pick`, and the quality of all
-/// of them, summed.
-fn stock(sim: &Sim, tag: TagId, pick: Pick) -> (u64, u64) {
-    let items = sim.content.items_with_tag.get(&tag);
-    let items = items.into_iter().flatten();
+/// How many units of `tag` that `action` may use the bank holds unlocked for
+/// `pick`, and the quality of all of them, summed.
+fn stock(sim: &Sim, (action, tag): (ActionId, TagId), pick: Pick) -> (u64, u64) {
+    let rule = allow::rule(&sim.content, &sim.world, Taker::Action(action), tag);
+    let items = allow::fits(&sim.content, tag).iter();
+    let items = items.filter(|&&item| rule.may(item));
     let stacks = items.flat_map(|&i| sim.world.bank.stacks_of(i));
-    let stacks = stacks.filter(|(_, stack)| !stack.locked);
+    let stacks = stacks.filter(|(key, stack)| key.is_plain() && !stack.locked);
     stacks.fold((0, 0), |(count, sum), (_, stack)| {
         (count + stack.count_of(pick), sum + stack.ql_sum)
     })
 }
 
-/// How many units of `tag` the bank holds for `pick`.
-fn units(sim: &Sim, tag: TagId, pick: Pick) -> u64 {
-    stock(sim, tag, pick).0
+/// How many units of `tag` the bank holds for `action` and `pick`.
+fn units(sim: &Sim, by: (ActionId, TagId), pick: Pick) -> u64 {
+    stock(sim, by, pick).0
 }
 
 /// Before the tab is built: works out what the thing told of would take, if
@@ -421,7 +426,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         let up = plan.upgrade?;
         let left = match up.uses {
             ImproveStep::Material(tag) => {
-                let (left, quality) = stock(sim, tag, pick);
+                let (left, quality) = stock(sim, (action, tag), pick);
                 sum += quality;
                 left
             }
@@ -436,7 +441,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         steps: steps.collect(),
         pick: (pick, sum),
         restores: improve::restores(&sim.content, held.item)
-            .map_or(0, |tag| units(sim, tag, Pick::Best)),
+            .map_or(0, |tag| units(sim, (action, tag), Pick::Best)),
     };
     if ui
         .upgrade
@@ -705,10 +710,12 @@ impl Maker<'_> {
             let used = used.map(|t| t.item);
             let used = used.or_else(|| Some(plan.takes.first()?.item));
             // What there is of it in the game, without one.
-            let fits = want_of(step.uses).items(content);
+            let want = want_of(step.uses, self.action);
+            let fits = want.items(content);
             let words = match step.uses {
                 ImproveStep::Material(tag) => {
-                    let n = i64::try_from(units(sim, tag, self.pick())).unwrap_or(i64::MAX);
+                    let n = i64::try_from(units(sim, (self.action, tag), self.pick()))
+                        .unwrap_or(i64::MAX);
                     let (n, what) = (fmt.count(n), stuff(content, tag, text));
                     text.ctx()
                         .text_with("upgrade.held", &[("n", &n), ("what", &what)])
@@ -741,7 +748,7 @@ impl Maker<'_> {
                     std::cmp::Ordering::Greater => StepState::Waiting,
                 },
                 missing,
-                need: need::plain(sim, want_of(step.uses), missing, text),
+                need: need::plain(sim, want, missing, text),
             }
         })
         .collect()
@@ -757,9 +764,16 @@ impl Maker<'_> {
     /// How many steps what there is of `uses` is enough for: any, for a tool.
     fn left(&self, uses: ImproveStep) -> u64 {
         match uses {
-            ImproveStep::Material(tag) => units(self.sim, tag, self.pick()),
+            ImproveStep::Material(tag) => units(self.sim, (self.action, tag), self.pick()),
             ImproveStep::Tool(_) => u64::MAX,
         }
+    }
+
+    /// Why there is no `tag` for a step to use.
+    fn none_of(&self, tag: TagId) -> Refusal {
+        let (sim, by) = (self.sim, Taker::Action(self.action));
+        let rule = allow::rule(&sim.content, &sim.world, by, tag);
+        rule.lacking(&sim.world.bank, self.pick())
     }
 
     /// The words of what the steps still to come over `held` lack, if any
@@ -774,12 +788,8 @@ impl Maker<'_> {
             }
             ImproveStep::Material(tag) => tag,
         };
-        if units(sim, tag, self.pick()) == 0 {
-            let lacks = match self.pick() {
-                Pick::Only(band) => Refusal::NoneIn(tag, band),
-                _ => Refusal::NoneOf(tag),
-            };
-            return Some(refusal_text(sim, &lacks, text));
+        if units(sim, (self.action, tag), self.pick()) == 0 {
+            return Some(refusal_text(sim, &self.none_of(tag), text));
         }
         let still = usize::from(held.pass.at)..profile.steps.len();
         let n = Self::uses(profile, still, step.uses);
@@ -927,7 +937,7 @@ impl Maker<'_> {
             let lacks = steps.iter().find(|s| s.missing).map(|s| s.need.clone());
             return FootView {
                 first,
-                lack: lacks.filter(|need| need.source.is_some()),
+                lack: lacks.filter(NeedView::leads),
                 warns: [true, false],
                 button: button("pages.start", false),
                 ..FootView::default()
@@ -955,8 +965,10 @@ impl Maker<'_> {
             enabled,
             lit: true,
         };
-        if units(sim, profile.restore, Pick::Best) == 0 {
-            let why = Refusal::NoneOf(profile.restore);
+        let by = Taker::Action(self.action);
+        if units(sim, (self.action, profile.restore), Pick::Best) == 0 {
+            let rule = allow::rule(&sim.content, &sim.world, by, profile.restore);
+            let why = rule.lacking(&sim.world.bank, Pick::Best);
             let lack = need::lack(sim, &why, text);
             return FootView {
                 first: refusal_text(sim, &why, text),
@@ -967,9 +979,11 @@ impl Maker<'_> {
                 ..FootView::default()
             };
         }
+        let uses = need::plain(sim, Want::Tag(profile.restore, by), short, text);
         FootView {
             first,
             second,
+            uses: Some(uses).filter(|need| need.choice),
             warns: [false, short],
             button: button(self.gets_better()),
             ..FootView::default()
@@ -1018,10 +1032,10 @@ impl Maker<'_> {
     }
 }
 
-/// What a step uses, as something wanted.
-const fn want_of(uses: ImproveStep) -> Want {
+/// What a step of upgrading by `action` uses, as something wanted.
+const fn want_of(uses: ImproveStep, action: ActionId) -> Want {
     match uses {
-        ImproveStep::Material(tag) => Want::Tag(tag),
+        ImproveStep::Material(tag) => Want::Tag(tag, Taker::Action(action)),
         ImproveStep::Tool(kind) => Want::Tool(kind),
     }
 }

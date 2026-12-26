@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::{self, Allow, Taker};
 use crate::buffs;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionKind, Input};
@@ -36,6 +37,15 @@ pub enum SettingCmd {
         action: ActionId,
         /// Which units.
         pick: Pick,
+    },
+    /// Says what may be used where any of a kind is taken ([`crate::allow`]).
+    Allow {
+        /// Who takes it.
+        taker: Taker,
+        /// Any of what.
+        tag: TagId,
+        /// What changes.
+        what: Allow,
     },
     /// Keeps Rested for later, or uses it again.
     KeepRested(bool),
@@ -86,6 +96,7 @@ pub fn picks(content: &Content, action: ActionId) -> bool {
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
 pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
+        SettingCmd::Allow { taker, tag, what } => allow::apply(sim, (taker, tag), what),
         SettingCmd::KeepRested(on) => {
             buffs::keep(&mut sim.world, on);
             Ok(())

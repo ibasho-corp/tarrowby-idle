@@ -97,6 +97,8 @@ result = 60%-100% of target, the low end rising with Familiarity
   one band. The chance, the quality and the count shown follow it. With one
   band only the work stops when that band runs out and says so. It holds for
   crafts, upgrades, building and loads, and for loose tool heads too.
+- **What may be used** is the player's choice too, wherever any of a kind will do
+  ("any fuel", "any plank", "any meat"). See below.
 - What feeds a gathering or a prayer (bait, candles) and what brings a worn
   thing back to its best takes the worst first: its QL changes nothing there.
 - A sale of part of a stack takes the worst first; the bank can sell one band
@@ -108,6 +110,28 @@ result = 60%-100% of target, the low end rising with Familiarity
 - Rare, supreme and fantastic materials keep their **own stacks**.
 - Tools, weapons, armour, jewelry and other gear are **single items**, each
   with its own QL, best QL, rarity, enchants and maker's mark.
+
+### What may be used of a kind
+
+Tickets 0660 to 0662. A click on a need of any of a kind opens a list of all that fits,
+held or not, with a switch each and a button that leaves that one alone on.
+
+- **What is off is never used**: live, away, in a load, in an upgrade or by itself.
+- **Fuel** is one choice for the whole game. For any other kind the choice is the recipe's
+  own. **Use everywhere** makes it hold for all that takes that kind, and **Each recipe for
+  itself** gives each its own choice back.
+- Fields and beds, pens, compost, the troughs and the bow have a choice each, as a recipe does.
+- **When what is on runs out the work stops** and names what is off: "Out of allowed fuel.
+  Birch log is switched off". A click on that opens the list. The count of what is held, the
+  most that can be made, the forecast and "Can make" count what is on alone.
+- Where the player said nothing and locked what is on, the stop names the lock.
+- Best first, worst first or one band holds among what is on.
+- **Everything is on at first** but the fuels worth more than wood ([`stations.md`](stations.md)
+  §3). An item says so itself (`asked`).
+- One rule decides it, `rules/src/allow.rs`, and whatever uses a thing up by its kind asks it. The test
+  `whoever_takes_any_of_a_kind_asks_the_rule` names each file that reads kinds for another reason.
+- **Named by the player, so not asked there**: a hearth's fuel, a cure of the bag, a meal, a
+  seed, a cutting, what a new dish is tried with, a rare unit. A rare thing is never used without being picked.
 
 ## 5. Upgrading
 
