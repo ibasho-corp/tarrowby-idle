@@ -14,14 +14,14 @@
 use crate::combat::Fight;
 use crate::content::kinds::action::{ActionKind, Input};
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, ItemId};
+use crate::ids::{ActionId, CreatureId, ItemId};
 use crate::sim::Sim;
 use crate::state::{Rarity, Until};
 use crate::units::{Chance, Steps};
 use crate::work::{self, Job};
 
 /// The least chance at which the character cuts a corpse by itself: under it
-/// the corpse waits for a better hand.
+/// the corpse is left for when the skill is higher.
 pub const LEAST: Chance = Chance(250_000_000);
 
 /// The most attempts after one kill: the corpse just left, and one more while
@@ -75,6 +75,38 @@ pub fn best(sim: &Sim) -> Option<ActionId> {
     });
     open.reduce(|best, next| if next.0 > best.0 { next } else { best })
         .map(|(_, action)| action)
+}
+
+/// The steps from a kill of `creature` to the next foe, on average: its `respawn`,
+/// or the cuts of its corpse if they take longer. A miss leaves the corpse for a
+/// second cut after a later kill, so a kill has one cut or two ([`AFTER_KILL`]).
+#[must_use]
+pub fn waits(sim: &Sim, creature: CreatureId, respawn: u32) -> u32 {
+    if sim.world.settings.no_butcher {
+        return respawn;
+    }
+    let content = &sim.content;
+    let loot = content.loot.get(content.creatures.get(creature).loot);
+    let left = |input: &Input| match *input {
+        Input::Item { item, .. } => loot.always.iter().any(|row| row.item == item),
+        Input::Tag { .. } => false,
+    };
+    let kinds = content.actions.iter();
+    let mut cuts = kinds.filter(|(action, def)| {
+        def.kind == ActionKind::Butcher && def.inputs.iter().all(left) && sim.unlocked(*action)
+    });
+    let plan = cuts.find_map(|(action, _)| sim.plan(action, None).ok());
+    let Some(plan) = plan.filter(|plan| plan.chance >= LEAST) else {
+        return respawn;
+    };
+    let one = respawn.max(plan.steps);
+    let two = respawn.max(plan.steps.saturating_mul(AFTER_KILL));
+    // A corpse takes 1 / chance cuts: what is over one is the part of the kills
+    // with a second.
+    let chance = plan.chance.0.clamp(1, Chance::ONE.0);
+    let again = u64::from((Chance::ONE.0 - chance).min(chance));
+    let more = u64::from(two - one) * again / u64::from(chance);
+    one.saturating_add(u32::try_from(more).unwrap_or(u32::MAX))
 }
 
 /// What is butchered passes through here to `to`, noting what came in.

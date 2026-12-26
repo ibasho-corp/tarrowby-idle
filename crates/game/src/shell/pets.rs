@@ -1,7 +1,7 @@
 //! What the shell does when a pet comes (ticket 0416): a card over the page
 //! for each, one after another, once nothing else is open; the away
 //! report's rows; and the way to a pet's place on the Collection page, and
-//! to a kind of animal's coats there.
+//! to a kind of animal's coats in the ranch's herd book.
 
 use rules::away::AwayReport;
 use rules::event::Event;
@@ -10,7 +10,8 @@ use rules::pets::PetEvent;
 use rules::{Sim, Steps};
 
 use crate::pages::coats;
-use crate::pages::collection::{self, CollectionTab};
+use crate::pages::collection;
+use crate::pages::ranch::{Mode, Pick, RanchUi};
 use crate::skin::pets::face_of;
 use crate::text::Text;
 use crate::view::IconRef;
@@ -79,17 +80,20 @@ fn go_to(ui: &mut UiState, place: u16) {
     ui.scrolls.insert(PageRef::Collection, row);
 }
 
-/// Shows the coats of `species` on the Collection page, its row in sight.
+/// Opens the herd book at the coats of `species`, its row in sight.
 pub fn go_to_coats(ui: &mut UiState, sim: &Sim, species: SpeciesId) {
-    let mut tabs = (0u8..).zip(collection::tabs(sim));
-    let Some((tab, _)) = tabs.find(|(_, tab)| *tab == CollectionTab::Coats) else {
+    let Some(place) = coats::pens(sim) else {
         return;
     };
-    ui.page = PageRef::Collection;
-    ui.tabs.insert(PageRef::Collection, tab);
-    ui.selection.remove(&PageRef::Collection);
+    let page = PageRef::Page(place.page);
+    ui.tabs.insert(page.clone(), place.tab);
+    ui.ranch = RanchUi {
+        pick: Some(Pick::Book),
+        mode: Mode::Look,
+    };
     let row = coats::place(sim, species).unwrap_or(0);
-    ui.scrolls.insert(PageRef::Collection, row);
+    ui.scrolls.insert(page.clone(), row);
+    ui.page = page;
 }
 
 /// The card of `skill`'s pet.

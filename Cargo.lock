@@ -1857,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "tarrowby-idle"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "miniquad",
  "ron",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "tarrowby-idle-rules"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "proptest",
  "ron",

@@ -311,12 +311,10 @@ ranch-sell-coat|cheat_ranch,click_sidebar_ranch__ranch_209__ranch_13|0.2
 ranch-beast|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_211|0.2
 ranch-den|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_106|0.2
 ranch-empty-pen|cheat_ranch,click_sidebar_ranch__ranch_104|0.2
-ranch-book|cheat_ranch,click_sidebar_ranch__ranch_2|0.2
 ranch-rounds|cheat_ranch,click_sidebar_ranch__ranch_0|3
 ranch-full|cheat_ranch_full,click_sidebar_ranch|0.2
 ranch-full-end|cheat_ranch_full,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 ranch-full-ewe|cheat_ranch_full,click_sidebar_ranch__ranch_218|0.2
-ranch-full-book|cheat_ranch_full,click_sidebar_ranch__ranch_2|0.2
 ranch-herd|cheat_ranch,click_sidebar_ranch__tab_1|0.2
 ranch-herd-fresh|cheat_ranch_new,click_sidebar_ranch__tab_1|0.2
 ranch-hay|cheat_ranch_new,click_sidebar_ranch__tab_1__card_0|3
@@ -389,6 +387,7 @@ camp-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_1,cheat_cam
 camp-strong|cheat_camp_strong,click_sidebar_combat__place_5__button_40|33 33 10
 camp-waits|cheat_skill_50,cheat_camp,click_sidebar_combat__place_3|0.4
 camp-tab|cheat_skill_50,cheat_camp,click_sidebar_combat__tab_2|0.4
+camp-tab-none|cheat_skill_50,click_sidebar_combat__tab_2|0.4
 camp-tab-fighting|cheat_camp_strong,click_sidebar_combat__place_5__button_40__tab_2|33 33 33 33
 camp-late|cheat_camp_strong,click_sidebar_combat__place_5__button_40|33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 camp-chests|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__place_1|0.4
@@ -448,9 +447,9 @@ collection-all|cheat_pets_all,click_sidebar_collection|0.4
 collection-put-away|cheat_pets_some,click_sidebar_collection__button_0|0.4
 collection-over|cheat_pets_some,click_sidebar_collection,look_over_pet_4|0.4
 collection-finds|cheat_pets_some,cheat_finds,click_sidebar_collection__tab_1__pet_2|0.4
-collection-coats|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10|0.4
-collection-coats-end|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
-collection-coats-late|cheat_ranch_full,cheat_coats,click_sidebar_ranch__ranch_2__ranch_10__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
+herd-book|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2|0.4
+herd-book-end|cheat_ranch,cheat_coats,click_sidebar_ranch__ranch_2__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
+herd-book-late|cheat_ranch_full,cheat_coats,click_sidebar_ranch__ranch_2__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.4
 collection-running|cheat_pet,click_card_0__sidebar_collection|1
 pet-card|cheat_pet_soon,click_card_0|3.5
 pet-away|cheat_pet_soon,click_card_0__sidebar_mining,cheat_away_1h|0.8

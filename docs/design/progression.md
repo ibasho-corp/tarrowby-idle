@@ -178,13 +178,17 @@ defaults [tune].
 
 **The rock face.** It always gives stone. Each success may uncover a vein:
 
+- **Only the rock uncovers veins** (2026-12-25, ticket 0670). Mining a vein never
+  uncovers another, and brings the next find no nearer.
 - The first of all is iron: 10%, and 3 points more with every try. Nobody waits
   over two minutes; the guide's goal is "Discover an iron vein".
-- After it 8% before any help, shared by the ores looked for. Mining, Prospecting
-  and the pickaxe's quality raise it, and every try since the last find, at the rock or a vein, adds a
-  little. The harder an ore, the rarer its veins; the first vein of a new ore is
-  three times as easy to find. The page shows the chance a turn has, misses counted,
-  and each ore's part.
+- The first vein of every other ore has three times that chance once its level is reached,
+  and comes before any vein of an ore found before: it turns up within minutes at the rock.
+  A vein left open from before is mined after it.
+- The ores found before share 3%, which Mining, Prospecting and the pickaxe's quality
+  raise, and 4 points more with every try at the rock since the last find. The
+  harder an ore, the smaller its part. The page shows the chance a turn has, misses
+  counted, and each ore's part.
 - A vein holds an amount of ore, shown as a bar. Each one found makes the next of
   its kind a fifth larger, up to five times the first.
 - "Mine veins as I find them" (on) mines each one at once and goes back to the rock,

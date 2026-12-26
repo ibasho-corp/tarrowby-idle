@@ -19,8 +19,8 @@ use super::camps;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BESIDE, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow, FoeView,
-    FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow,
+    FoeView, FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
@@ -292,6 +292,9 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
     let roomy = r.h >= ROOMY;
     let y = if roomy {
         r.y + S2
+    } else if open && foe.threat.is_some() {
+        // Beside the name: the line under it is the threat's and the skill's.
+        r.y + r.h / 2 - 19
     } else {
         kit.middle(Face::Note, r)
     };
@@ -314,7 +317,7 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
             };
             end = kit.text(Face::Note, &threat.word, x, y, ink) + S2;
         }
-        end = teaches(kit, foe, open, (end, y), right);
+        end = hour(kit, foe, open, (end, y), right);
         let line = kit.line_height(Face::Note);
         let left = usize::try_from((r.y + r.h - 2 - y - 19) / line).unwrap_or(0);
         let mut drops = foe.drops.as_str();
@@ -331,25 +334,59 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
         let ink = threat_ink(threat.level);
         let end = kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink) + S2;
-        teaches(kit, foe, open, (end, r.y + r.h / 2), share - S2);
+        hour(kit, foe, open, (end, r.y + r.h / 2), right);
     } else {
         let y = kit.middle(Face::Body, r);
         kit.text(Face::Body, &name, x, y, ink);
     }
 }
 
-/// What `foe` teaches from `(x, y)` to `right` where that is no longer all of it;
-/// says where it ends.
+/// The skill an hour of `foe` from `(x, y)` to `right`, the best of its place lit
+/// and called so; says where it ends.
 // check-text: not a data name, the view's words in the player's language
-fn teaches(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, (x, y): (i32, i32), right: i32) -> i32 {
-    if foe.teaches.well || !open {
+fn hour(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, (x, y): (i32, i32), right: i32) -> i32 {
+    let Some(hour) = foe.hour.as_ref().filter(|_| open) else {
+        return x;
+    };
+    let gain = kit.width(Face::Note, &hour.gain);
+    let (words, dim) = match &hour.best {
+        Some(best) => (best, Ink::Lit),
+        None => (&hour.label, Ink::Dim),
+    };
+    let label = kit.width(Face::Note, words) + S1;
+    if x + gain > right {
         return x;
     }
-    // A great beast's word leaves no room: its own side of the page has it.
-    if x + kit.width(Face::Note, &foe.teaches.word) > right {
-        return x;
+    let mut end = x;
+    // The number alone where its label has no room.
+    if x + label + gain <= right {
+        end = kit.text(Face::Note, words, x, y, dim) + S1;
     }
-    kit.text(Face::Note, &foe.teaches.word, x, y, Ink::Dim) + S2
+    let ink = match (&hour.low, &hour.best) {
+        (Some(_), _) => Ink::Dim,
+        (_, Some(_)) => Ink::Lit,
+        _ => Ink::Tan,
+    };
+    kit.text(Face::Note, &hour.gain, end, y, ink) + S2
+}
+
+/// The way to a creature that brings more, in the middle of `r` in as many lines as
+/// it takes: a click shows its place.
+fn better(kit: &mut Kit<'_>, view: &BetterView, r: PxRect) {
+    let arrow = kit.link_width(Face::Note, "");
+    let lines = kit.lines(Face::Note, &view.words, r.w - arrow);
+    let mut y = r.y;
+    for (n, line) in lines.iter().enumerate() {
+        if n + 1 < lines.len() {
+            kit.text_center(Face::Note, line, r, y, Ink::Copper);
+        } else {
+            let x = r.x + (r.w - kit.link_width(Face::Note, line)) / 2;
+            kit.link(Face::Note, line, (x, y), Ink::Copper);
+        }
+        y += kit.line_height(Face::Note);
+    }
+    let all = Rect::new(r.x, r.y, r.w, y - r.y);
+    kit.link_to(all, (widget::PLACE, view.row));
 }
 
 // ---- the fighters
@@ -752,9 +789,28 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     bars(kit, view, &wounds, swing, leaves, low);
     // Under its swing's bar.
     let line = Rect::new(low.x, low.y + 24 + 2 * BAR + S2, low.w, BAR);
-    let teaches = kit.fitted(Face::Note, &foe.teaches.words, line.w);
     let y = kit.middle(Face::Note, line);
-    kit.text(Face::Note, &teaches, line.x, y, Ink::Tan);
+    if let Some(hour) = &foe.hour {
+        let end = kit.text(Face::Note, &hour.label, line.x, y, Ink::Tan) + S1;
+        let end = kit.text(Face::Note, &hour.gain, end, y, Ink::Parchment) + S2;
+        let right = line.x + line.w;
+        match (&hour.low, &foe.better) {
+            // The way to a creature that brings more; its hint names it.
+            (Some(low), Some(_)) => {
+                let arrow = kit.link_width(Face::Note, "");
+                let low = kit.fitted(Face::Note, low, right - end - arrow);
+                let x = right - kit.link_width(Face::Note, &low);
+                kit.link(Face::Note, &low, (x, y), Ink::Copper);
+                let at = Rect::new(x, y, right - x, kit.line_height(Face::Note));
+                kit.link_hit(at, combat::BETTER);
+            }
+            (Some(low), None) => {
+                let low = kit.fitted(Face::Note, low, right - end);
+                kit.text_right(Face::Note, &low, right, y, Ink::Copper);
+            }
+            _ => {}
+        }
+    }
     mark(kit, latest(view, true, RISE_TICKS).filter(|_| here), at);
 }
 
@@ -812,6 +868,9 @@ fn alone(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     for line in kit.lines(Face::Body, &view.idle, low.w) {
         kit.text_center(Face::Body, &line, low, y, Ink::Tan);
         y += kit.line_height(Face::Body);
+    }
+    if let Some(most) = &view.most {
+        better(kit, most, Rect::new(low.x, y + S1, low.w, low.h));
     }
 }
 

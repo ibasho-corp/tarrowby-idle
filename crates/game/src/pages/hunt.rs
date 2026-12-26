@@ -25,7 +25,8 @@ use shuyi::ui::input::PointerInput;
 use super::camps;
 use super::cards::item_of;
 use super::combat::{
-    FactView, ThreatView, fact, fight_of, foe_name, kind_facts, kind_word, req_text, threat_view,
+    FactView, ThreatView, fact, fight_of, foe_name, hour_view, kind_facts, kind_word, req_text,
+    threat_view,
 };
 use super::need::{self, Gear, NeedView, Want};
 use super::wear_facts::in_fight;
@@ -512,11 +513,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView 
     let others = all.iter().filter(|&&(_, area, creature)| {
         here.is_none_or(|h| (h.area, h.creature) != (area, creature))
     });
-    let about = if all.is_empty() {
-        "combat.beast.nowhere"
-    } else {
-        "combat.beast.about"
-    };
     let fighting = sim.content.tuning.combat.fighting;
     let level = fighting.map_or(Pts::ZERO, |s| sim.world.skill(s));
     let none = match all.first().map(|&(from, ..)| from) {
@@ -524,22 +520,58 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView 
             let ctx = text.ctx();
             ctx.text_with("combat.beast.first_from", &[("level", &from.whole())])
         }
-        Some(_) if here.is_none() => text.get("combat.beast.none"),
-        _ => String::new(),
+        Some(from) => next_comes(sim, from, text),
+        None => text.get("combat.beast.nowhere"),
     };
     BeastsView {
         tabs: page_tabs(sim, ui, text),
-        about: if here.is_some() {
-            String::new()
-        } else {
-            let rounds = sim.content.tuning.hunt.uniques.rounds;
-            text.ctx().text_with(about, &[("rounds", &rounds)])
-        },
+        // The rules of the fight, once there is one to fight.
+        about: here.map_or_default(|_| text.get("combat.beast.about")),
         here: here.map(|here| here_view(sim, &here, text, fmt)),
         none: if here.is_some() { String::new() } else { none },
         beasts: others.map(|&at| beast(sim, at, level, text)).collect(),
         pays_label: text.get("combat.beast.pays"),
     }
+}
+
+/// When the next great beast comes, by the rules' own numbers: the first of all
+/// after the level `first_from` is reached.
+fn next_comes(sim: &Sim, first_from: Pts, text: &Text<'_>) -> String {
+    let t = &sim.content.tuning.hunt.uniques;
+    // check-text: not player text, text keys
+    let (key, (from, to)) = if sim.world.hunt.uniques.shown == 0 {
+        ("combat.beast.none_first", t.first)
+    } else {
+        ("combat.beast.none", t.wait)
+    };
+    let time = span(from.0, to.0, text);
+    let words = [("time", &time as _), ("level", &first_from.whole() as _)];
+    text.ctx().text_with(key, &words)
+}
+
+/// The time between `from` and `to` in words: `1 to 2.5 days`, `6 to 18 hours`.
+pub fn span(from: Steps, to: Steps, text: &Text<'_>) -> String {
+    let hour = Steps::secs(3_600).0;
+    let days = from.0 >= 24 * hour;
+    // In halves, which a day and a half is told in.
+    let half = if days { 12 * hour } else { hour / 2 };
+    let say = |time: Steps| {
+        let halves = time.0 / half;
+        let part = if halves.is_multiple_of(2) {
+            String::new()
+        } else {
+            format!("{}5", text.get("fmt.decimal"))
+        };
+        format!("{}{part}", halves / 2)
+    };
+    // check-text: not player text, text keys
+    let key = if days {
+        "combat.span_days"
+    } else {
+        "combat.span_hours"
+    };
+    let words = [("from", &say(from) as _), ("to", &say(to) as _)];
+    text.ctx().text_with(key, &words)
 }
 
 /// At these odds or worse a great beast is too strong.
@@ -622,6 +654,9 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
         facts.push(fact("combat.beast.takes", takes, text));
     }
     facts.push(fact("combat.beast.stays", stays, text));
+    if let Some(hour) = hour_view(sim, &[(here.creature, None, 1)], text, fmt) {
+        facts.push(fact("pages.label_gain", hour.gain, text));
+    }
     facts.extend(kind_facts(def, text));
     let beaten = world
         .hunt

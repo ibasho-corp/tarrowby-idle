@@ -92,11 +92,17 @@ Guard takes fewer wounds from Easy ones; neither is best everywhere.
 
 **A foe teaches up to a level** (Nick, 2026-12-24; ticket 0620): all it can to ten
 levels past the one it is a match for, then less and less, and barely anything
-from thirty past it on (`skills.md` §2). The page says so in few words: on the
-list *Teaches less*, *Teaches little* or *Barely teaches*, and with the foe the
-level up to which it teaches well (*Teaches little (well up to 34)*). The words go by Fighting; each skill a fight
+from thirty past it on (`skills.md` §2). Each skill a fight
 trains learns by its own level. At every level some foe of an open place teaches
 well: the last, the backward knight, to 100.
+
+**The page shows it as all other work does** (ticket 0671): **Skill / hr +0.41**, the Fighting
+an hour of play with that creature brings the character as it is now, the waits, rests and
+corpses cut included; under 0.01 it says **<0.01**. It stands on each creature of a place, with the creature itself, on a great
+beast and on a camp (for the goblins still standing), and is worked out by the same sum as the
+time to the next level (`combat/pace.rs`). The creature of a place with the most that isn't Deadly
+is marked **Most skill**. One outgrown so far that it teaches under 40% has the words *Low skill gain*
+and a link to the creature that brings the most of all open places.
 
 ## 5. Stance and weak zones
 
@@ -356,6 +362,10 @@ rarer (`quality.md` §7).
 
 Nothing a great beast leaves is ever left behind for want of room.
 
+With none here the tab says only when the next one may come, that it comes whatever the
+character does and that a notice tells of it. The rules of the fight stand with a beast that is
+here (ticket 0671). The Camps tab does the same. Both take their times from the tuning.
+
 The Great beasts tab shows the one that is here, with its health, the chance to
 win, how long it stays and about how long it takes to beat as you are, and all the others with the
 level each turns up from. A toast tells of one that comes and stays until it is
@@ -396,8 +406,8 @@ Built in ticket 0330.
 - The character butchers **between fights** and all through a rest, unless the
   switch on the Butchery page is off. After a kill it cuts one corpse, and one more
   while any waits, so what it missed and what lay there before go down by
-  themselves (ticket 0654). A corpse with under a 25% chance waits for
-  a better hand. **Butcher all** goes through every kind that waits.
+  themselves (ticket 0654). A corpse with under a 25% chance is
+  left for when the skill is higher. **Butcher all** goes through every kind that waits.
 - The Combat page counts what was butchered in the fight and what waits, a time
   away included. The away report says how many corpses of each kind were cut, how
   many wait and what came of them.

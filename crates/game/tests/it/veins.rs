@@ -112,6 +112,40 @@ fn an_hour_of_mining_brings_about_as_much_ore_as_before() {
     }
 }
 
+/// No vein of the game leads to another (ticket 0670): an hour of mining any of
+/// them finds nothing, however many ores were never found.
+#[test]
+fn no_vein_of_the_game_leads_to_another() {
+    let content = data().own;
+    let veins = content.actions.iter().filter(|(_, def)| def.vein.is_some());
+    let mut mined = 0;
+    for (ore, def) in veins {
+        let mut sim = miner(90, u64::from(ore.0));
+        sim.world.veins.skip.clear();
+        sim.world.bank.slots = 5_000;
+        let vein = rules::veins::Vein {
+            cap: Ql(40 * Ql::SCALE),
+            left: 9_999,
+            size: 9_999,
+        };
+        sim.world.veins.open.insert(ore, vein);
+        sim.world.veins.found.insert(ore, 1);
+        let start = Command::Start {
+            action: ore,
+            target: None,
+            until: Until::Forever,
+        };
+        run(&mut sim, &start);
+        run(&mut sim, &Command::Advance { steps: 216_000 });
+        let veins = &sim.world.veins;
+        let left = veins.open.get(&ore).map(|v| v.left);
+        assert!(left.is_some_and(|l| l < 9_999), "{}: {left:?}", def.id);
+        assert_eq!((veins.found.len(), veins.turns), (1, 0), "{}", def.id);
+        mined += 1;
+    }
+    assert!(mined > 3, "{mined} veins");
+}
+
 fn page(h: &H) -> PageView {
     let shell = h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"));
     shell.view().page.clone()

@@ -294,6 +294,17 @@ fn nor_does_it_with_an_empty_bank() {
     every_click(crate::fits::used_up(), 100);
 }
 
+/// The same with everything there and little skill: nothing can be made better.
+#[test]
+fn nor_does_it_with_little_skill() {
+    let mut h = crate::fits::everything();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let world = &mut shell.session_mut().sim.world;
+    world.skills.fill(rules::Pts::points(10));
+    h.steps(2);
+    every_click(h, 100);
+}
+
 /// A new game, its pages mostly locked, and a save of one's own, whose path
 /// `TARROWBY_SAVE` has.
 #[test]

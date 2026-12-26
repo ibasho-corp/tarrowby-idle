@@ -78,7 +78,7 @@ Thievery), the tool skills or the arms.
 ## 4. On screen
 
 - **Collection**, a fixed page under the groups, from the first hour of work
-  on (or the first pet, rare find or animal). A notice says so once. Its **Pets** tab
+  on (or the first pet or rare find). A notice says so once. Its **Pets** tab
   has a tile for each: the pet, or its shape in shadow with the hours worked so
   far.
 - The picked one is told of beside them. One that came: its sentence, what it
@@ -87,7 +87,7 @@ Thievery), the tool skills or the arms.
   and a button to its skill's page.
 - Its **Finds** tab shows once something rare was found: every thing that came
   rare or better, the best first, with how often in each tier.
-- Its **Coats** tab has the coats of the animals (`ranch.md` §5).
+- The colors of the animals are in the ranch's herd book (`ranch.md` §5).
 - **Beside the work:** the pet shown stands in every page's painted place. It
   breathes, blinks and looks around while work runs, and sleeps while nothing
   does. A click on it opens its place on the page.

@@ -1,7 +1,8 @@
 //! The ranch's Pens tab (ticket 0355): what is ready and the two buttons a
 //! visit needs, a row for each pen and the den with its animals as pictures,
 //! and beside them the sheet of what is picked: an animal, its mate to
-//! choose, a pen and what it can hold, or the herd book.
+//! choose, or a pen and what it can hold. The herd book ([`super::coats`]) takes
+//! the place of both.
 //!
 //! Everything the pointer lands on is one widget ([`widget::RANCH`]) whose
 //! item stands for an [`Act`] of the view: a row, an animal and a button
@@ -23,9 +24,10 @@ use shuyi::assets::message::ToArg;
 use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
+use super::coats::{self, BookView};
 use super::combat::BesideView;
 use super::need::{self, NeedView, Want};
-use super::{coats, item_name, running};
+use super::{Place, item_name, running};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -49,7 +51,9 @@ pub mod item {
     pub const FEMALE: u32 = 4;
     /// The sign of a male.
     pub const MALE: u32 = 5;
-    /// The first of the sheet's buttons.
+    /// An animal's numbers.
+    pub const GENES: u32 = 6;
+    /// The first of the sheet's buttons, or of the herd book's rows.
     pub const SHEET: u32 = 10;
     /// The first of the pens.
     pub const PEN: u32 = 100;
@@ -114,8 +118,12 @@ pub enum Act {
     Pick(Pick),
     /// Something to do with the animal picked.
     Mode(Mode),
-    /// The coats of a kind, on the Collection page.
-    Coats(SpeciesId),
+    /// The herd book, to close.
+    CloseBook,
+    /// The herd book, to open at a kind.
+    Book(SpeciesId),
+    /// Where a kind of the herd book is bought or tamed.
+    Go(Place),
     /// An animal to choose a mate for.
     Mate(AnimalId),
 }
@@ -237,8 +245,7 @@ pub struct TraitView {
     pub fault: bool,
 }
 
-/// A line of the sheet's list: a mate, a kind to buy, a pen to move to, a
-/// line of the herd book.
+/// A line of the sheet's list: a mate, a kind to buy, a pen to move to.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct RowView {
@@ -340,8 +347,11 @@ pub struct PensView {
     /// The hay it takes, where there is any to fill: where it is had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hay: Option<NeedView>,
-    /// Shows the herd book.
+    /// Opens the herd book, or closes it.
     pub book: ButtonView,
+    /// The herd book, while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open: Option<BookView>,
     /// The pens, the den, and the next pen.
     pub homes: Vec<HomeView>,
     /// What is picked.
@@ -501,14 +511,22 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PensView {
     };
     let pick = picked(sim, &ui.ranch);
     strip(&at, pick, &mut view);
-    homes(&at, pick, &mut view);
+    if pick != Some(Pick::Book) {
+        homes(&at, pick, &mut view);
+    }
     let mut buttons = Buttons {
         acts: &mut view.acts,
         next: item::SHEET,
     };
     view.sheet = match pick {
         None => welcome(&at),
-        Some(Pick::Book) => book(&at, &mut buttons),
+        Some(Pick::Book) => {
+            let all = coats::kinds(sim).into_iter();
+            let acts = (item::SHEET..).zip(all.map(|kind| coats::act(sim, kind)));
+            view.acts.extend(acts);
+            view.open = Some(coats::build(sim, item::SHEET, text, &at.fmt));
+            PenSheet::default()
+        }
         Some(Pick::Pen(DEN)) => den(&at),
         Some(Pick::Pen(pen)) => pen_sheet(&at, pen, &mut buttons),
         Some(Pick::Animal(id)) => match ui.ranch.mode {
@@ -534,6 +552,22 @@ fn picked(sim: &Sim, ui: &RanchUi) -> Option<Pick> {
 /// The strip over the pens: what is ready, the rounds, the troughs.
 fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
     let (sim, text) = (at.sim, at.text);
+    let open = pick == Some(Pick::Book);
+    let (label, act) = if open {
+        ("ranch.back", Act::CloseBook)
+    } else {
+        ("ranch.book", Act::Pick(Pick::Book))
+    };
+    view.book = ButtonView {
+        label: text.get(label),
+        enabled: true,
+        lit: false,
+    };
+    view.acts.insert(item::BOOK, act);
+    if open {
+        // The book stands where the rest would.
+        return;
+    }
     let (content, world) = (&*sim.content, &sim.world);
     let waiting = work::waiting(content, world);
     let units: u64 = waiting.iter().map(|(_, n)| n).sum();
@@ -608,12 +642,6 @@ fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
         tag.map_or(Want::Item(item), |tag| Want::Tag(tag, Taker::Trough))
     });
     view.hay = feed.map(|want| need::plain(sim, want, held == 0, text));
-    view.book = ButtonView {
-        label: text.get("ranch.book"),
-        enabled: true,
-        lit: pick == Some(Pick::Book),
-    };
-    view.acts.insert(item::BOOK, Act::Pick(Pick::Book));
 }
 
 /// The works that win a beast for the den, as what they ask for.
@@ -785,53 +813,10 @@ fn welcome(at: &At<'_>) -> PenSheet {
     }
 }
 
-/// The herd book: what was owned of each kind, a line each, and what an
-/// animal's numbers do.
-fn book(at: &At<'_>, buttons: &mut Buttons<'_>) -> PenSheet {
-    let content = &*at.sim.content;
-    let mut seen: Vec<_> = at.sim.world.ranch.book.iter().collect();
-    seen.sort_by_key(|(s, _)| content.species.get(**s).sort);
-    let first = seen.first().map(|(species, _)| **species);
-    let facts = seen.into_iter().map(|(&species, line)| {
-        let coats = line.coats.count_ones();
-        let [a, b, c] = line.best;
-        let words = [("c", &c as _), ("coats", &coats as _)];
-        let best = if at.kind(species).beast.is_some() {
-            at.say("ranch.best_beast", &words)
-        } else {
-            let words = [("a", &a as _), ("b", &b as _), words[0], words[1]];
-            at.say("ranch.best", &words)
-        };
-        Fact::new(at.many(species), best)
-    });
-    let facts: Vec<Fact> = facts.collect();
-    // check-text: not player text, text keys
-    let lines = ["ranch.about_yield", "ranch.about_vigor", "ranch.about_mark"];
-    // With more kinds than these there is no room to say it, and no need.
-    let new = facts.len() <= 9;
-    PenSheet {
-        title: at.text.get("ranch.book"),
-        sub: at.text.get(if facts.is_empty() {
-            "ranch.book_empty"
-        } else {
-            "ranch.book_about"
-        }),
-        facts,
-        lines: (lines.iter().filter(|_| new))
-            .map(|key| at.text.get(key))
-            .collect(),
-        buttons: first
-            .map(|s| to_coats(at, s, buttons))
-            .into_iter()
-            .collect(),
-        ..PenSheet::default()
-    }
-}
-
-/// The button that leads to the coats of `species` on the Collection page.
+/// The button that opens the herd book at the coats of `species`.
 fn to_coats(at: &At<'_>, species: SpeciesId, buttons: &mut Buttons<'_>) -> SheetButton {
-    let label = at.text.get("tab.collection.coats");
-    let mut button = buttons.add(label, true, false, Act::Coats(species));
+    let label = at.text.get("ranch.colors");
+    let mut button = buttons.add(label, true, false, Act::Book(species));
     button.hint = at.text.get("hint.coats");
     button
 }
@@ -1450,6 +1435,10 @@ pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
         // Another list, from its top.
         ui.side_scroll = 0;
     }
+    if view.open.is_some() || matches!(act, Act::Pick(Pick::Book)) {
+        // The book has its own list in the pens' place.
+        ui.scrolls.remove(&ui.page);
+    }
     let ranch = &mut ui.ranch;
     match act {
         Act::Pick(pick) => {
@@ -1484,7 +1473,16 @@ pub fn input(view: &PensView, ui: &mut UiState, pointer: &PointerInput) -> Vec<I
             until: Until::Due,
         })],
         Act::Stop => vec![Intent::Run(Command::Stop)],
-        Act::Coats(species) => vec![Intent::Coats(*species)],
+        Act::Book(species) => vec![Intent::Coats(*species)],
+        Act::CloseBook => {
+            *ranch = RanchUi::default();
+            Vec::new()
+        }
+        Act::Go(place) => {
+            *ranch = RanchUi::default();
+            // Its tab too, whatever the page was left on.
+            vec![Intent::Go(place.clone()), Intent::Tab(place.tab)]
+        }
     }
 }
 

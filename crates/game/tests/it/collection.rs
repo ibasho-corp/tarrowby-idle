@@ -234,7 +234,7 @@ fn the_finds_have_a_tab_once_there_is_one() {
     let finds = |h: &H| match view(h).page {
         PageView::Collection(page) => match page.body {
             CollectionBody::Finds(finds) => finds,
-            other => panic!("not the finds: {other:?}"),
+            other @ CollectionBody::Pets(_) => panic!("not the finds: {other:?}"),
         },
         other => panic!("{other:?}"),
     };

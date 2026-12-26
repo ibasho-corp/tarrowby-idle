@@ -42,11 +42,11 @@
                     level: Easy,
                     word: "Easy",
                 )),
-                teaches: (
-                    well: true,
-                    word: "Teaches well",
-                    words: "Teaches well up to 100",
-                ),
+                hour: Some((
+                    label: "Skill / hr",
+                    gain: "+1.65",
+                    raw: 1655402,
+                )),
                 active: true,
                 beast: false,
             ),
@@ -144,11 +144,11 @@
                 level: Easy,
                 word: "Easy",
             )),
-            teaches: (
-                well: true,
-                word: "Teaches well",
-                words: "Teaches well up to 100",
-            ),
+            hour: Some((
+                label: "Skill / hr",
+                gain: "+1.64",
+                raw: 1646120,
+            )),
             facts: [
                 (
                     label: "Hit",

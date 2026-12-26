@@ -4,7 +4,6 @@
 //! picked one told of beside them; a click shows it beside the work, puts it
 //! away, or goes to where a missing one may still come. **Finds**: every
 //! thing that came rare or better, the best first, with how often.
-//! **Coats** ([`super::coats`]): each kind of animal with its coats.
 //!
 //! A tab shows once it has something to say ([`tabs`]). A system that adds
 //! one gives [`CollectionTab`] its place, [`CollectionBody`] its view and
@@ -20,7 +19,6 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
-use super::coats::{self, CoatsView};
 use super::{Place, item_name, rares, tabs as page_tabs};
 use crate::fmt::{CHANCE_SCALE, Fmt};
 use crate::shell::intent::{Intent, PageRef};
@@ -55,8 +53,6 @@ pub enum CollectionTab {
     Pets,
     /// The rare things found.
     Finds,
-    /// The coats of the animals.
-    Coats,
     /// Every thing that came in.
     Things,
     /// Every creature fought.
@@ -67,10 +63,9 @@ pub enum CollectionTab {
 
 impl CollectionTab {
     /// Every tab, in order.
-    pub const ALL: [CollectionTab; 6] = [
+    pub const ALL: [CollectionTab; 5] = [
         CollectionTab::Pets,
         CollectionTab::Finds,
-        CollectionTab::Coats,
         CollectionTab::Things,
         CollectionTab::Creatures,
         CollectionTab::Progress,
@@ -82,7 +77,6 @@ impl CollectionTab {
         match self {
             CollectionTab::Pets => "pets",
             CollectionTab::Finds => "finds",
-            CollectionTab::Coats => "coats",
             CollectionTab::Things => "things",
             CollectionTab::Creatures => "creatures",
             CollectionTab::Progress => "progress",
@@ -95,7 +89,6 @@ impl CollectionTab {
         match self {
             CollectionTab::Pets => true,
             CollectionTab::Finds => !sim.world.finds.is_empty(),
-            CollectionTab::Coats => !sim.content.species.is_empty(),
             CollectionTab::Things | CollectionTab::Creatures | CollectionTab::Progress => false,
         }
     }
@@ -108,11 +101,10 @@ pub fn tabs(sim: &Sim) -> Vec<CollectionTab> {
 }
 
 /// Whether the page is open: after an hour of work, or with
-/// the first pet, find or animal.
+/// the first pet or find.
 pub fn begun(sim: &Sim) -> bool {
     let pets = &sim.world.pets;
     let has = !pets.found.is_empty() || !pets.old.is_empty() || !sim.world.finds.is_empty();
-    let has = has || !sim.world.ranch.book.is_empty();
     has || pets.worked_in_all() >= SHOWS_AFTER
 }
 
@@ -242,17 +234,14 @@ pub enum CollectionBody {
     Pets(PetsView),
     /// The rare things found.
     Finds(FindsView),
-    /// The coats of the animals.
-    Coats(CoatsView),
 }
 
 impl CollectionBody {
-    /// How many tiles it has; of the coats, how many rows.
+    /// How many tiles it has.
     pub fn tiles(&self) -> usize {
         match self {
             CollectionBody::Pets(view) => view.tiles.len(),
             CollectionBody::Finds(view) => view.tiles.len(),
-            CollectionBody::Coats(view) => view.kinds.len(),
         }
     }
 }
@@ -286,7 +275,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CollectionV
     CollectionView {
         tabs: views.collect(),
         body: match tabs.get(shown) {
-            Some(CollectionTab::Coats) => CollectionBody::Coats(coats::build(sim, text, fmt)),
             Some(CollectionTab::Finds) => CollectionBody::Finds(finds_view(sim, ui, text, fmt)),
             _ => CollectionBody::Pets(pets_view(sim, ui, text, fmt)),
         },
@@ -629,14 +617,6 @@ pub fn input(view: &CollectionView, pointer: &PointerInput) -> Vec<Intent> {
         let tile = hit.item.checked_sub(item::TILE);
         let tile = tile.and_then(|n| u16::try_from(n).ok());
         let tile = tile.filter(|&n| usize::from(n) < view.body.tiles());
-        if let CollectionBody::Coats(view) = &view.body {
-            let kind = tile.and_then(|n| view.kinds.get(usize::from(n)));
-            let go = |kind: &coats::KindView| {
-                // Its tab too, whatever the page was left on.
-                vec![Intent::Go(kind.place.clone()), Intent::Tab(kind.place.tab)]
-            };
-            return kind.map_or_default(go);
-        }
         let pick = |n| Intent::Select(crate::shell::intent::SelectRef::Body(n));
         return tile.map(pick).into_iter().collect();
     }
