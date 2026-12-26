@@ -395,3 +395,20 @@ game drops its workaround.
   battery, and this game needs neither.
 - **What the game does:** nothing. A player can choose the chip in Windows'
   Settings, Display, Graphics.
+
+## The log doesn't say how a run ended (ticket 0655)
+
+- **Engine rev:** `b8ca28e8ce03cc6c914e6eef8ba9c6b5592cf760`.
+- **Command:** any release build closed by its window's button, or ended by the
+  system. `latest.log` holds its first line and nothing else either way: a build
+  without debug tools drops every `Info` line (`Ctx::log`, `log_sink`), `run_app`
+  logs nothing as it leaves its loop, and `SystemEvent::QuitRequested` doesn't say
+  who asked.
+- **Expected:** a last line in the log of every build that says how the run ended
+  (the game quit, or the window was asked to close); at the next start a line when
+  the last run's file has none; and a line for a frame that took seconds. On
+  Windows, `WM_QUERYENDSESSION` heard as `QuitRequested` too: miniquad 0.4.11
+  doesn't hear it, so a player who signs out loses what was played since the
+  last save.
+- **What the game does:** writes how the world stands in the head of its save,
+  and logs those lines itself as warnings (`crates/game/src/session/run.rs`).

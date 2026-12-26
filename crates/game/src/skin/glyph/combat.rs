@@ -838,7 +838,12 @@ fn tips(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
 // check-text: not a data name, the view's words in the player's language
 fn spoils(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let right = r.x + r.w;
-    kit.section(&view.spoils.title, r.x, r.y, right);
+    let cut = view.fight.as_ref().and_then(|f| f.butchered.as_deref());
+    let room = cut.map_or(0, |words| kit.width(Face::Note, words) + S2);
+    kit.section(&view.spoils.title, r.x, r.y, right - room);
+    if let Some(words) = cut {
+        kit.text_right(Face::Note, words, right, r.y, Ink::Tan);
+    }
     let drawer = Rect::new(r.x, r.y + SPOILS_TOP, r.w, TRAY + 16);
     kit.drawer(drawer);
     if view.spoils.items.is_empty() {

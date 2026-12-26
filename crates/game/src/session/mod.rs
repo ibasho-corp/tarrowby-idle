@@ -29,6 +29,7 @@
 //! handed it.
 
 pub mod ring;
+pub mod run;
 pub mod saves;
 pub mod system;
 
@@ -234,6 +235,12 @@ impl Session {
         gap.is_some_and(|(now, last)| now.saturating_sub(last) >= AWAY_AFTER_SECONDS * 1_000)
     }
 
+    /// The time from the last frame to `now_ms`, in milliseconds, if the clock
+    /// says.
+    pub fn since_frame(&self, now_ms: Option<u64>) -> Option<u64> {
+        now_ms?.checked_sub(self.last_wall_ms?)
+    }
+
     /// Once a frame: the wall clock's gap becomes owed time, an open away
     /// run gets its slices, else the frame's ticks and whole owed seconds
     /// are played; then the autosave timer.
@@ -335,7 +342,10 @@ impl Session {
         }
         let meta = self.meta_at(now_ms);
         let text = save::to_text(&self.sim, &crate::made(), &meta);
-        let head = SaveHead::of(&self.sim, meta.saved_at_ms, self.edited).owned_by(self.owner);
+        let head = SaveHead {
+            run: run::Run::Open,
+            ..SaveHead::of(&self.sim, meta.saved_at_ms, self.edited).owned_by(self.owner)
+        };
         let claim = !std::mem::replace(&mut self.claimed, true);
         let rotate = self.since_prev >= PREV_EVERY_TICKS;
         if rotate {
@@ -368,7 +378,11 @@ impl Session {
     /// The head that makes the stored save this session's, for a save just
     /// loaded: nothing else of it changes.
     fn head(&self) -> SaveHead {
-        SaveHead::of(&self.sim, self.meta.saved_at_ms, self.edited).owned_by(self.owner)
+        let head = SaveHead::of(&self.sim, self.meta.saved_at_ms, self.edited);
+        SaveHead {
+            run: run::Run::Open,
+            ..head.owned_by(self.owner)
+        }
     }
 
     /// Moves the world onto `content` (a hot reload), through its save

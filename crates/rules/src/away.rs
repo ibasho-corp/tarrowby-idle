@@ -116,6 +116,10 @@ pub struct AwayReport {
     pub ran_out: BTreeMap<ItemId, Steps>,
     /// Kills, by creature (the combat system folds its events here).
     pub kills: BTreeMap<CreatureId, u32>,
+    /// The corpses the character cut by itself between fights, by the action
+    /// that cuts them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub butchered: BTreeMap<ActionId, Butchered>,
     /// Deaths.
     pub deaths: u32,
     /// The animals born, and those that came home tamed.
@@ -185,6 +189,27 @@ pub struct AwayReport {
     pub season: Option<Season>,
 }
 
+/// What the character cut of one kind of corpse by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Butchered {
+    /// The corpses cut.
+    pub cut: u32,
+    /// The attempts that missed, which keep the corpse.
+    pub missed: u32,
+    /// What came of them, by item.
+    pub got: BTreeMap<ItemId, u64>,
+}
+
+impl Butchered {
+    /// Adds `more`.
+    fn join(&mut self, more: Butchered) {
+        let Butchered { cut, missed, got } = more;
+        self.cut.add(cut);
+        self.missed.add(missed);
+        summed(&mut self.got, got);
+    }
+}
+
 /// Something found rare or better while away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Find {
@@ -250,6 +275,7 @@ impl Sink for AwayReport {
                 let n = self.kills.entry(creature).or_insert(0);
                 *n = n.saturating_add(1);
             }
+            Event::Butchered { action, success, got } => self.cut_up(action, (success, got)),
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
             Event::Road(RoadEvent::Stretch { road, .. }) => {
                 let n = self.roads.entry(road).or_insert(0);
@@ -333,6 +359,23 @@ impl AwayReport {
             if let Some((least, _)) = all.min_by_key(|(_, f)| f.tier) {
                 self.finds.remove(least);
             }
+        }
+    }
+
+    /// Notes a corpse cut by `action`, or missed, and what came of it.
+    fn cut_up(&mut self, action: ActionId, (success, got): (bool, Vec<(ItemId, u64)>)) {
+        let one = Butchered {
+            cut: success.into(),
+            missed: (!success).into(),
+            got: got.into_iter().collect(),
+        };
+        self.all_cut(BTreeMap::from([(action, one)]));
+    }
+
+    /// Adds the corpses `more` cut.
+    fn all_cut(&mut self, more: BTreeMap<ActionId, Butchered>) {
+        for (action, more) in more {
+            self.butchered.entry(action).or_default().join(more);
         }
     }
 
@@ -430,6 +473,7 @@ impl AwayReport {
             meal_over,
             ran_out,
             kills,
+            butchered,
             deaths,
             animals,
             coats,
@@ -461,12 +505,8 @@ impl AwayReport {
         self.latest(learned, settled, season);
         let over = self.meal_over.filter(|_| eaten.is_empty());
         self.meal_over = meal_over.map(later).or(over);
-        // Something went on after it.
-        if completions > 0 || !kills.is_empty() {
-            self.stopped = None;
-        }
         let stopped = stopped.map(|(why, when)| (why, later(when)));
-        self.stopped = stopped.or(self.stopped.take());
+        self.stops(stopped, completions > 0 || !kills.is_empty());
         self.credited.0.add(credited.0);
         self.beyond_cap.0.add(beyond_cap.0);
         self.rested_gained.0.add(rested_gained.0);
@@ -494,6 +534,7 @@ impl AwayReport {
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
         summed(&mut self.kills, kills);
+        self.all_cut(butchered);
         summed(&mut self.caskets, caskets);
         summed(&mut self.loads, loads);
         summed(&mut self.roads, roads);
@@ -523,6 +564,15 @@ impl AwayReport {
         for (species, new) in coats {
             *self.coats.entry(species).or_default() |= new;
         }
+    }
+
+    /// What stopped the run after this one, which `went_on` after this one's
+    /// own stop or not.
+    fn stops(&mut self, stopped: Option<(StopReason, Steps)>, went_on: bool) {
+        if went_on {
+            self.stopped = None;
+        }
+        self.stopped = stopped.or(self.stopped.take());
     }
 
     /// The dish learned, the easier foe and the season, as last told.
@@ -803,6 +853,14 @@ mod tests {
             meal_over: Some(Steps(9)),
             ran_out: BTreeMap::from([(ItemId(5), Steps(8))]),
             kills: BTreeMap::from([(CreatureId(1), 6)]),
+            butchered: BTreeMap::from([(
+                ActionId(3),
+                Butchered {
+                    cut: 5,
+                    missed: 1,
+                    got: BTreeMap::from([(ItemId(7), 9)]),
+                },
+            )]),
             deaths: 1,
             animals: vec![AnimalId(3)],
             coats: BTreeMap::from([(SpeciesId(0), 5)]),
@@ -853,6 +911,8 @@ mod tests {
         assert_eq!(joined.animals.len(), 2);
         assert_eq!(joined.pets.len(), 2);
         assert_eq!(joined.roads[&RoadId(0)], 4);
+        let cut = &joined.butchered[&ActionId(3)];
+        assert_eq!((cut.cut, cut.missed, cut.got[&ItemId(7)]), (10, 2, 18));
         assert_eq!(joined.stopped, Some((StopReason::BankFull, Steps(665))));
         // Work that went on since is no longer stopped.
         let went_on = AwayReport {

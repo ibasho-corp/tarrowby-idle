@@ -669,6 +669,7 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Sold { .. }
         | Event::Bought { .. }
         | Event::Coins { .. }
+        | Event::Butchered { .. }
         | Event::Project(_)
         | Event::Farm(_)
         | Event::Ranch(_)

@@ -3,6 +3,7 @@
 //! about and answered, and a stored game that can't be read is never lost
 //! to a New game nor passed over in silence.
 
+use game::session::run::Run;
 use game::session::{Session, saves};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
@@ -382,4 +383,69 @@ fn settings_row(h: &H) -> u32 {
     at.into_iter()
         .find_map(|(n, row)| (row.id == "settings").then_some(n))
         .unwrap_or(u32::MAX)
+}
+
+/// What the log says of how runs ended.
+fn ends(h: &H) -> Vec<String> {
+    let lines = h.log().lines().map(|line| line.text.clone());
+    lines
+        .filter(|l| l.contains("this run ends") || l.contains("the last run"))
+        .collect()
+}
+
+/// The log says how a run ended, and the next start says it of one that ended
+/// without a word (ticket 0655).
+#[test]
+fn the_log_says_how_each_run_ended() {
+    // The window is asked to close.
+    let stands = |h: &H| saves::head(&h.ctx().storage).unwrap().run;
+    let mut h = in_the_world();
+    assert_eq!(ends(&h), [""; 0]);
+    // From the first save on.
+    assert_eq!(stands(&h), Run::Open);
+    h.system(SystemEvent::QuitRequested);
+    let said = ends(&h);
+    assert!(
+        said.len() == 1 && said[0].contains("asked to close"),
+        "{said:?}"
+    );
+    assert_eq!(stands(&h), Run::Asked);
+    // The player quits from the menu, after a run that closed.
+    let mut h = again(h);
+    h.steps(1);
+    assert_eq!(ends(&h), [""; 0]);
+    click_key(&mut h, "title.continue");
+    assert_eq!(stands(&h), Run::Open);
+    choose_in_menu(&mut h, PauseChoice::Quit);
+    assert!(h.quit_requested());
+    assert_eq!(ends(&h), ["this run ends: the player quit"]);
+    assert_eq!(stands(&h), Run::Quit);
+    // It is gone while it plays.
+    let mut h = again(h);
+    h.steps(1);
+    click_key(&mut h, "title.continue");
+    shell_page(&mut h, "bank");
+    h.system(SystemEvent::FocusLost);
+    let mut h = again(h);
+    h.steps(1);
+    let said = ends(&h);
+    assert!(said.len() == 1, "{said:?}");
+    assert!(
+        said[0].contains("ended without closing") && said[0].contains("page bank"),
+        "{said:?}"
+    );
+    // Back at the title it closed the world.
+    click_key(&mut h, "title.continue");
+    choose_in_menu(&mut h, PauseChoice::Title);
+    assert_eq!(stands(&h), Run::Title);
+    // Once a run.
+    assert_eq!(ends(&h).len(), 1);
+}
+
+/// Shows the page `id`.
+fn shell_page(h: &mut H, id: &str) {
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.ui_mut().page = PageRef::from_id(id);
+    }
+    h.steps(1);
 }

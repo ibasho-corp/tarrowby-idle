@@ -28,7 +28,7 @@ use shuyi_core::timer::Countdown;
 
 use std::borrow::Cow;
 
-use crate::away::{AwayReport, AwayRun, Find};
+use crate::away::{AwayReport, AwayRun, Butchered, Find};
 use crate::body::{Body, Meal};
 use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
@@ -544,6 +544,9 @@ pub struct ReportDto {
     pub ran_out: BTreeMap<String, u64>,
     /// Kills, by creature id.
     pub kills: BTreeMap<String, u32>,
+    /// The corpses cut between fights, by the id of the action that cuts them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub butchered: BTreeMap<String, ButcheredDto>,
     /// The animals that came, by their numbers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animals: Vec<u32>,
@@ -605,6 +608,17 @@ pub struct ReportDto {
     /// What became of camps, and the great beasts that turned up.
     #[serde(default, skip_serializing_if = "is_default")]
     pub hunt: hunt::ToldDto,
+}
+
+/// What was cut of one kind of corpse while away, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ButcheredDto {
+    /// The corpses cut.
+    pub cut: u32,
+    /// The attempts that missed.
+    pub missed: u32,
+    /// What came of them, by item id.
+    pub got: BTreeMap<String, u64>,
 }
 
 /// Something found rare or better while away, saved.
@@ -1803,6 +1817,34 @@ fn find_from(f: &FindDto, load: &mut Loader<'_>) -> Option<Find> {
     })
 }
 
+/// The corpses `all` cut, saved.
+fn cuts_dto(
+    all: &BTreeMap<ActionId, Butchered>,
+    content: &Content,
+) -> BTreeMap<String, ButcheredDto> {
+    let one = |(&action, all): (&ActionId, &Butchered)| {
+        let got = named(&all.got, |i| content.items.names.name(i).to_owned());
+        let (cut, missed) = (all.cut, all.missed);
+        let name = content.actions.names.name(action).to_owned();
+        (name, ButcheredDto { cut, missed, got })
+    };
+    all.iter().map(one).collect()
+}
+
+/// The corpses `all` cut, loaded.
+fn cuts_from(
+    all: BTreeMap<String, ButcheredDto>,
+    load: &mut Loader<'_>,
+) -> BTreeMap<ActionId, Butchered> {
+    let one = |(name, all): (String, ButcheredDto)| {
+        let ButcheredDto { cut, missed, got } = all;
+        let action = load.action(&name)?;
+        let got = known(got, |name| load.item(name));
+        Some((action, Butchered { cut, missed, got }))
+    };
+    all.into_iter().filter_map(one).collect()
+}
+
 impl SavePart for AwayReport {
     type Dto = ReportDto;
 
@@ -1879,6 +1921,7 @@ impl SavePart for AwayReport {
             animals: self.animals.iter().map(|id| id.0).collect(),
             meal_over: self.meal_over.map(|at| at.0),
             kills: self.kills.iter().map(|(&c, n)| (foe(c), *n)).collect(),
+            butchered: cuts_dto(&self.butchered, content),
             deaths: self.deaths,
             rests: self.rests,
             left_behind: left.map(|(i, n)| (item(*i), *n)).collect(),
@@ -1978,6 +2021,7 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(n);
             }
         }
+        report.butchered = cuts_from(dto.butchered, load);
         report.pets = pets::came_from(dto.pets, load);
         report.roads = known(dto.roads, |name| load.road(name));
         report.hunt = hunt::Told::from_dto(dto.hunt, load);

@@ -33,6 +33,7 @@ use shuyi::ui::storage::{Storage, StorageError};
 
 use crate::Data;
 use crate::session::Session;
+use crate::session::run::Run;
 
 /// The live save's key.
 // check-text: not player text, a storage key
@@ -70,6 +71,13 @@ pub struct SaveHead {
     pub edited: bool,
     /// The open world the save is of ([`Session::owner`]); 0 for none.
     pub owner: u64,
+    /// How that world stands: played, or how it was left.
+    #[serde(skip_serializing_if = "Run::unsaid")]
+    pub run: Run,
+    /// The id of the page shown, for the log of a run that ended without a
+    /// word.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub page: String,
 }
 
 impl SaveHead {
@@ -90,6 +98,8 @@ impl SaveHead {
             doing,
             edited,
             owner: 0,
+            run: Run::Unsaid,
+            page: String::new(),
         }
     }
 

@@ -193,6 +193,33 @@ fn a_cut_lengthens_the_wait_only_past_the_next_foes_own() {
     assert_eq!((wait, corpses), (180, 1));
 }
 
+/// The corpses it missed, and a heap from before, go down as it fights on: none
+/// piles up (ticket 0654).
+#[test]
+fn a_heap_of_corpses_goes_down_between_foes() {
+    let mut sim = fighting(40, 7, Some("hare"));
+    let content = sim.content.clone();
+    let hare = item(&sim, "corpse_hare");
+    sim.world.grant(&content, hare, 60, Ql(300_000));
+    assert_eq!(rules::butchery::waiting(&sim), 60);
+    let events = advance(&mut sim, HOUR);
+    let missed = events
+        .iter()
+        .filter(|e| matches!(e, Event::Butchered { success: false, .. }));
+    assert!(missed.count() > 0, "some are missed");
+    let kills = sim.world.stats.kills;
+    assert!(kills > 60, "{kills}");
+    // The last kill's may have been missed twice.
+    assert!(
+        rules::butchery::waiting(&sim) <= 3,
+        "{}",
+        held(&sim, "corpse_hare")
+    );
+    // The fight counts them, a time away's too.
+    let cut = fight(&sim).cut;
+    assert_eq!(u64::from(cut) + held(&sim, "corpse_hare"), kills + 60);
+}
+
 #[test]
 fn a_hopeless_corpse_waits_for_a_better_hand() {
     let mut sim = at(2, 7);
@@ -776,6 +803,17 @@ fn a_night_with_all_of_it_is_the_same_live_away_split_and_saved() {
         let of = |f: fn(&CombatEvent) -> bool| u32::try_from(count(&events, f)).unwrap();
         assert_eq!(report.rests, of(|c| matches!(c, CombatEvent::Fled)));
         assert!(report.rests > 0, "level {level}");
+        // The run was saved and loaded on its way: none of its cuts is lost.
+        let tries = |hit| {
+            let all = events.iter();
+            let all =
+                all.filter(|e| matches!(e, Event::Butchered { success, .. } if *success == hit));
+            u32::try_from(all.count()).unwrap()
+        };
+        let told = report.butchered.values();
+        let told = told.fold((0, 0), |n, b| (n.0 + b.cut, n.1 + b.missed));
+        assert!(told.0 > 0, "level {level}");
+        assert_eq!(told, (tries(true), tries(false)));
     }
 }
 

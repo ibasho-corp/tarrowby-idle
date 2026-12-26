@@ -2,6 +2,7 @@
 //! line of the log and of the away report, marks on the menu and the tab until
 //! the player looks; and what is closed says what opens it.
 
+use game::session::run::Run;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::shell::news::JOBS;
@@ -186,7 +187,7 @@ fn what_was_told_is_in_the_save_and_an_old_save_is_told_nothing() {
     learn(&mut h, "herb_picking", 6);
     h.wait(1.0);
     let shell_ = h.screen_mut::<Shell>().unwrap();
-    let write = shell_.prepare_save(None);
+    let write = shell_.prepare_save(None, Run::Open);
     let content = shell_.session().sim.content.clone();
     let load = |text: &str| {
         let loaded = game::session::Session::load(content.clone(), text, None);

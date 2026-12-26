@@ -349,6 +349,7 @@ pub(crate) fn back_in(
     combat::engageable(sim, fight.area, None)?;
     let camp = sim.world.hunt.camps.camp.as_ref();
     let mut again = Fight::new(fight.area, fight.pick);
+    again.cut = fight.cut;
     again.camp = camp.is_some_and(|c| c.area == fight.area && !c.given_up);
     if !again.camp && !last {
         return Err(Refusal::Rule(work::REFUSED_NOTHING_DUE));

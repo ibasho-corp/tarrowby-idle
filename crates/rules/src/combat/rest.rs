@@ -54,7 +54,7 @@ pub(crate) fn begin(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
 
 /// The next piece of a rest: a corpse cut, or the wait for the next healing.
 pub(crate) fn go_on(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
-    let steps = match butchery::cut(sim, sink) {
+    let steps = match butchery::cut(sim, fight, sink) {
         0 => sim.world.body.heal.remaining(),
         cut => {
             sim.world.next_foe = sim.world.now.plus(cut.into());

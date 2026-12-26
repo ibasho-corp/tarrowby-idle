@@ -394,8 +394,13 @@ Built in ticket 0330.
   quality bound the quality; the **carving knife** helps. A miss costs the time
   and keeps the corpse.
 - The character butchers **between fights** and all through a rest, unless the
-  switch on the Butchery page is off. A corpse with under a 25% chance waits for
+  switch on the Butchery page is off. After a kill it cuts one corpse, and one more
+  while any waits, so what it missed and what lay there before go down by
+  themselves (ticket 0654). A corpse with under a 25% chance waits for
   a better hand. **Butcher all** goes through every kind that waits.
+- The Combat page counts what was butchered in the fight and what waits, a time
+  away included. The away report says how many corpses of each kind were cut, how
+  many wait and what came of them.
 - A drop with no room is left behind, which is said once, and the away report has
   how many of each; the fight goes on.
 - Butchery opens at Fighting 2. Its page lists every kind of corpse, held or not.

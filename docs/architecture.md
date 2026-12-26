@@ -1454,7 +1454,7 @@ Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`)
 | `save_auto` | the live `SaveFile` |
 | `save_prev` | the previous good save: at a session's first write, every 10 min of play and whenever it is missing, the save being replaced becomes it if it reads |
 | `save_kept` | the last save replaced that this build couldn't read (a later version's, or a damaged one), as it was |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241) |
+| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner, run, page }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241). `run` says how that world stands, played or left and how, and `page` what was shown: the next start logs a run that ended without closing (`session/run.rs`, 0655) |
 | `screens` | the player's, for every world: notifications off, groups folded, less movement |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
