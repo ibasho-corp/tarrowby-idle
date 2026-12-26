@@ -45,7 +45,7 @@ fn load<'a>(set: &mut Set<'a>, id: &'a str, (x, y): (i32, i32), free: i32) {
 }
 
 /// A leaf or two shaken loose at `from`, floating down.
-fn leaves(set: &mut Set<'_>, from: i32) {
+pub fn leaves(set: &mut Set<'_>, from: i32) {
     const FALLS: [(i32, i32, i32); 4] = [(5, -6, 0), (-4, -3, 3), (11, -2, 5), (1, -8, 8)];
     for (n, (x, y, wait)) in (0..).zip(FALLS) {
         let age = set.t - from - wait;
@@ -91,43 +91,6 @@ pub fn pick(set: &mut Set<'_>) {
     set.prop(if closed { "hand.grip" } else { "hand.open" }, x, y);
     set.prop("tuft", shaken, 4);
     leaves(set, 48);
-}
-
-/// Looking after an animal, which the picture shows: a hand comes to it and
-/// strokes it twice.
-pub fn stroke(set: &mut Set<'_>) {
-    const TO: i32 = 66;
-    let down = set.arc(18, 40, 9) + set.arc(42, 64, 9);
-    let x = set.go(2, 18, OUT, -8) + set.go(20, 62, 0, 14) - set.go(TO, 82, 0, 14 - 8 - OUT);
-    set.prop("hand.open", x, -8 + down);
-    for (n, from) in (0..).zip([38, 60]) {
-        if set.in_(from, from + 14) {
-            let long = 1 + set.arc(from, from + 14, 3);
-            set.dot(Ink::Glint, 14 + n * 5, -9 - n * 3, long, 1);
-            set.dot(Ink::Glint, 14 + n * 5, -9 - n * 3, 1, long);
-        }
-    }
-}
-
-/// Milking: two hands draw down in turn, and a stream falls in the pail.
-pub fn milk(set: &mut Set<'_>) {
-    const RIM: i32 = 8;
-    for (n, side) in (0..).zip([-1, 1]) {
-        // Half a turn apart: down while the stream falls, up without it.
-        let t = (set.t + n * 36) % 72;
-        let down = if t < 24 { t / 6 } else { (72 - t) / 12 };
-        if (8..30).contains(&t) {
-            for y in (down..RIM).step_by(2) {
-                set.dot(Ink::Parchment, side * 3, y, 1, 2);
-            }
-        }
-        set.prop("hand.grip", side * 2, -6 + down).flip = side > 0;
-    }
-    let id = set.brought();
-    set.icon(id, 0, RIM + 7);
-    for (n, x) in (0..).zip([-3, 3]) {
-        set.splash([Ink::Parchment, Ink::Vellum], 12 + n * 36, (x, RIM));
-    }
 }
 
 /// Digging with bare hands: the same, out of a hole in the ground.
@@ -337,42 +300,40 @@ fn drips(set: &mut Set<'_>, from: i32, to: i32, (x, y): (i32, i32)) {
     }
 }
 
-/// Archery: the bow is drawn back, and the arrow flies to what stands at the
-/// right.
+/// Archery: the bow is drawn back, and the arrow flies into what stands
+/// there, which the picture shows; the focus is its middle.
 pub fn shoot(set: &mut Set<'_>) {
     const LOOSE: i32 = 38;
-    const HIT: i32 = 46;
-    const MARK: i32 = 26;
-    let bow = set.work.tool.unwrap_or("item.birch_bow");
-    // A target asks for no arrow, and one is shot all the same.
-    let arrow = set
-        .work
-        .takes
-        .first()
-        .copied()
-        .unwrap_or("item.plain_arrow");
-    let mark = set.brought();
-    let shake = if set.in_(HIT, HIT + 12) {
-        [2, -2, 1, -1][at((set.t - HIT) / 3, 4)]
+    const HIT: i32 = 45;
+    const BOW: i32 = -34;
+    // How far before the grip the arrow's point is, not drawn.
+    const POINT: i32 = 17;
+    let pull = if set.t < LOOSE {
+        set.go(6, 28, 0, 2)
     } else {
         0
     };
-    set.icon(mark, MARK + shake, 2);
-    let drawn = set.go(6, 30, 0, 5) - set.fall(LOOSE, LOOSE + 3, 0, 5);
+    let bow = ["bow.0", "bow.1", "bow.2"][at(pull, 3)];
+    let drawn = pull * 5;
+    let shake = if set.in_(HIT, HIT + 9) {
+        [1, -1, 0][at((set.t - HIT) / 3, 3)]
+    } else {
+        0
+    };
+    set.prop(bow, BOW, 0);
     if set.t < LOOSE {
-        set.icon(arrow, -20 - drawn, 0);
+        set.prop("arrow", BOW + POINT - drawn, 0);
     } else if set.t < HIT {
-        let x = set.fall(LOOSE, HIT, -25, MARK - 6);
-        set.icon(arrow, x, 0);
+        let x = set.fall(LOOSE, HIT, BOW + POINT - 10, 0);
+        set.prop("arrow", x, 0);
     } else if set.t < 70 {
-        set.icon(arrow, MARK - 6 + shake, 0);
+        set.prop("arrow", 0, shake);
     } else {
         // The next one from the quiver.
-        let y = set.go(70, 82, 30, 0);
-        set.icon(arrow, -20, y);
+        let y = set.go(70, 82, 40, 0);
+        set.prop("arrow", BOW + POINT, y);
     }
-    set.icon(bow, -22, 0);
-    set.splash([Ink::Tan, Ink::Parchment], HIT, (MARK - 4, 0));
+    set.splash([Ink::Tan, Ink::Parchment], HIT, (0, 0));
 }
 
 /// A spear held over a ring, thrust in, and drawn out with a fish on it.

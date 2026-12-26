@@ -630,16 +630,18 @@ pub fn running(sim: &Sim) -> Option<(ActionId, (u32, u32))> {
 /// The icon of `def`: its own, else that of the first thing it gives, else
 /// its skill's.
 pub fn action_icon(content: &Content, def: &ActionDef) -> IconRef {
-    let id = def
-        .icon
-        .clone()
-        .or_else(|| {
-            def.gives(content)
-                .next()
-                .map(|item| content.items.get(item).icon.clone())
-        })
-        .unwrap_or_else(|| content.skills.get(def.skill).icon.clone());
-    IconRef::new(id)
+    IconRef::new(action_icon_id(content, def))
+}
+
+/// The id of the icon of `def`: its own, or that of what it gives first, or
+/// its skill's.
+pub fn action_icon_id<'a>(content: &'a Content, def: &'a ActionDef) -> &'a str {
+    let gives = || {
+        let item = def.gives(content).next()?;
+        Some(content.items.get(item).icon.as_str())
+    };
+    let own = def.icon.as_deref().or_else(gives);
+    own.unwrap_or_else(|| content.skills.get(def.skill).icon.as_str())
 }
 
 /// The name of `item`.

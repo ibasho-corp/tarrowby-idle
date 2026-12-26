@@ -325,7 +325,7 @@
     "grove.nothing_how": "Choose a tree for an empty place. You find cuttings when you chop trees.",
     "grove.no_room": "A tree is ready, but its logs need a free slot.",
     "grove.pick": "Place {n}: what to plant",
-    "grove.pick_now": "It is planted the next time you see to the grove.",
+    "grove.pick_now": "It is planted the next time you tend the grove.",
     "grove.pick_later": "It is planted after the tree here is felled.",
     "grove.cuttings": "Cuttings: {n}",
     "grove.level": "{skill} {level}",

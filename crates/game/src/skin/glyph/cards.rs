@@ -414,6 +414,7 @@ impl CardPainter<'_> {
         live::place(self.skin, what, at, hour, look, self.buf);
         if card.active && card.progress.is_some() {
             let work = Work::of(&card.plan, &card.icon.id);
+            let work = work.on_card(&card.action, card.progress, tray);
             work::paint(self.skin, &work, at, look, self.buf);
         }
         let rim = if card.active {

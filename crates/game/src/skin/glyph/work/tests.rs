@@ -32,7 +32,7 @@ fn each_motion(mut check: impl FnMut(&Work<'_>)) {
 /// The bits of `work` that show in a card's window.
 fn seen(work: &Work<'_>, now: u64) -> Vec<String> {
     let room = |b: &&Bit<'_>| b.x.abs() < 50 && b.y.abs() < 24;
-    let bits = scene(work, now);
+    let bits = scene(work, Stage::default(), now);
     bits.iter().filter(room).map(|b| format!("{b:?}")).collect()
 }
 
@@ -47,14 +47,14 @@ fn a_motion_ends_where_it_starts_and_brings_the_next_thing() {
         let round = (work.brings.len() * work.takes.len().max(1) * 2) as u64;
         for t in [0, 7, length / 2, length - 1] {
             assert_eq!(
-                scene(work, t),
-                scene(work, t + length * round),
+                scene(work, Stage::default(), t),
+                scene(work, Stage::default(), t + length * round),
                 "{motion:?}"
             );
         }
         // Hands and tools are where they were, not in the middle of things.
         let hands = |t: u64| {
-            let bits = scene(work, t).into_iter();
+            let bits = scene(work, Stage::default(), t).into_iter();
             let held = |b: &Bit<'_>| match b.what {
                 What::Prop(name) => name.starts_with("hand"),
                 What::Tool(..) => true,
@@ -82,7 +82,7 @@ fn nothing_of_a_motion_leaves_its_window() {
     let skin = crate::skin::of(&ctx.game);
     let black = Rgb::new(0, 0, 0);
     each_motion(|work| {
-        if work.motion.strikes() {
+        if work.motion == Motion::Swing {
             return;
         }
         let sizes: &[(i32, i32)] = if work.motion.outdoors() {
@@ -115,7 +115,7 @@ fn every_prop_and_pose_has_its_picture_and_its_letter() {
     let letters = crate::skin::GlyphSkin::game();
     each_motion(|work| {
         for now in 0..264 {
-            for bit in scene(work, now) {
+            for bit in scene(work, Stage::default(), now) {
                 match bit.what {
                     What::Prop(name) => {
                         let kind = name.split('.').next().unwrap_or(name);
@@ -142,7 +142,7 @@ fn what_is_picked_drops_into_the_middle_of_the_basket() {
     each_motion(|work| {
         let (length, _) = work.motion.script();
         let falls = (0..u64::try_from(length).unwrap()).filter_map(|t| {
-            let bits = scene(work, t);
+            let bits = scene(work, Stage::default(), t);
             let basket = |b: &Bit<'_>| b.what == What::Prop("basket.back");
             let at = bits.iter().position(basket)?;
             let front = bits
@@ -162,4 +162,288 @@ fn what_is_picked_drops_into_the_middle_of_the_basket() {
         }
     });
     assert!(baskets > 0);
+}
+
+/// No card and no recipe shows the sign of a missing picture, whatever it
+/// takes and gives: each icon of its work is there, in both skins (ticket
+/// 0658).
+#[test]
+fn no_work_shows_the_sign_of_a_missing_picture() {
+    use crate::skin::glyph::UNKNOWN;
+    let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let skin = crate::skin::of(&ctx.game);
+    let letters = crate::skin::GlyphSkin::game();
+    let drawn = |id: &str| skin.art().is_none() || skin.picture_of(id).is_some();
+    let mut wrong = Vec::new();
+    for (_, def) in data.own.actions.iter() {
+        for last in [false, true] {
+            let work = Work::shown(&data.own, def, last);
+            let icons = work.brings.iter().chain(&work.takes).copied();
+            for id in icons.chain([work.makes]).chain(work.tool) {
+                if id == UNKNOWN || !letters.has(id) || !drawn(id) {
+                    wrong.push(format!("{}: {id}", def.id));
+                }
+            }
+        }
+    }
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What a motion's working end is: a prop or a tool by the start of its
+/// name, a thing's icon, or a drop.
+#[derive(Clone, Copy, Debug)]
+enum End {
+    Named(&'static str),
+    Icon,
+    Drop(Ink),
+}
+
+/// What it meets: the focus, which is where the card's picture has its mark,
+/// a prop by the start of its name, or a thing.
+#[derive(Clone, Copy, Debug)]
+enum On {
+    Focus,
+    Named(&'static str),
+    Icon,
+}
+
+/// At a tick, an end, with the point of it that works, is on something, in
+/// the box round that: left, top, right, foot.
+type Meets = (u64, End, (i32, i32), On, [i32; 4]);
+
+/// Where each motion's tool or hand meets its work. A new motion says it too:
+/// this list has no other arm.
+fn meets(motion: Motion) -> Option<Meets> {
+    use End::{Drop, Icon, Named as By};
+    use On::{Focus, Named as Of};
+    const ON: On = On::Icon;
+    const THING: [i32; 4] = [-8, -8, 8, 8];
+    const SPOT: [i32; 4] = [-2, -2, 4, 2];
+    let tool = By("item.");
+    Some(match motion {
+        // The icon of a tool that has no work of its own: `live` tests it.
+        Motion::Swing => return None,
+        Motion::Fell | Motion::Mine => (30, tool, (0, 0), Focus, SPOT),
+        Motion::Pick => (36, By("hand.grip"), (5, 0), ON, THING),
+        Motion::Cut => (50, tool, (-20, 0), Focus, [-6, -9, 6, 9]),
+        Motion::Dig => (27, tool, (0, 13), Focus, [-3, 9, 3, 22]),
+        Motion::Grub => (44, By("hand.grip"), (5, 0), Focus, [-5, 0, 5, 14]),
+        Motion::Rod => (62, By("bobber"), (0, 0), Focus, [16, 4, 20, 12]),
+        Motion::Spear => (42, tool, (0, 0), Focus, [6, 6, 20, 26]),
+        Motion::Trap => (10, tool, (0, 0), Focus, [0, 6, 8, 30]),
+        Motion::Scoop => (44, By("hand.cup"), (0, 0), ON, THING),
+        Motion::Pan => (10, tool, (0, -2), ON, THING),
+        Motion::Pot => (40, By("spoon"), (0, 0), Of("item."), [-12, -3, 12, 5]),
+        Motion::Roast => (46, By("fork"), (0, 0), ON, THING),
+        Motion::Bake => (44, By("peel"), (0, 0), ON, [-8, 0, 8, 10]),
+        Motion::Knead => (16, By("pin"), (0, 0), Of("rolled"), [-17, -12, 17, 12]),
+        Motion::Chop => (24, tool, (0, 0), Of("board"), [-22, -2, 22, 2]),
+        Motion::Pour => (50, By("jug"), (0, 0), ON, [-8, -24, 8, 0]),
+        Motion::Churn => (10, By("churn"), (0, 18), Of("board"), [-23, -1, 23, 2]),
+        Motion::Mill => (10, By("peg"), (0, 0), Of("quern.top"), [-13, -5, 13, 5]),
+        Motion::Saw => (40, tool, (0, 0), Of("beam"), [-7, -2, 7, 10]),
+        Motion::Carve => (40, tool, (0, 0), Of("stick"), [-26, -2, 26, 4]),
+        Motion::Nail => (20, tool, (0, 0), Of("nail"), [-3, -4, 3, 2]),
+        Motion::Forge => (22, tool, (0, 0), ON, THING),
+        Motion::Smelt | Motion::Heat => (10, By("bellows"), (0, 0), Of("fire"), [-14, -8, 14, 10]),
+        Motion::Fit => (37, Icon, (0, 0), ON, THING),
+        Motion::File => (20, tool, (0, 0), ON, [-8, -9, 8, 0]),
+        Motion::Quench => (40, Icon, (0, 0), Of("tub.front"), [-17, -2, 17, 14]),
+        Motion::Dip => (22, Icon, (0, 0), Of("tub.front"), [-17, -2, 17, 14]),
+        Motion::Rub => (40, By("cloth"), (0, 0), ON, [-9, -8, 9, 8]),
+        Motion::Lay => (62, tool, (0, 0), Focus, [-14, -2, 8, 16]),
+        Motion::Break => (26, tool, (0, 0), ON, THING),
+        Motion::Wall => (38, tool, (0, 0), ON, [-7, -9, 7, 0]),
+        Motion::Throw => (50, By("hand.open"), (0, 0), ON, THING),
+        Motion::Chisel => (26, tool, (0, 0), Of("chisel"), [-3, -15, 3, -10]),
+        Motion::Sew => (7, By("needle"), (0, 0), ON, THING),
+        Motion::Twist => (20, By("hand.grip"), (0, 0), Focus, [-16, -12, 16, -5]),
+        Motion::Stir => (
+            40,
+            By("pestle"),
+            (0, 0),
+            Of("mortar.front"),
+            [-10, 0, 10, 13],
+        ),
+        Motion::Mix => (40, By("spoon"), (0, 0), Of("bowl.front"), [-14, -4, 14, 6]),
+        Motion::Weave => (12, By("shuttle"), (0, 0), Of("loom"), [-15, -17, 15, 17]),
+        Motion::Scrape => (20, tool, (0, 0), ON, [-9, -9, 9, 0]),
+        Motion::Treat => (40, Icon, (0, 0), ON, [-8, -14, 8, -6]),
+        Motion::Shoot => (50, By("arrow"), (0, 0), Focus, [-2, -2, 2, 2]),
+        Motion::Milk => (4, Drop(Ink::Parchment), (0, 0), Focus, [-8, -2, 8, 2]),
+        Motion::Wash => (
+            60,
+            By("hand.hold"),
+            (0, 0),
+            Of("gold_pan"),
+            [-21, -3, 21, 3],
+        ),
+        Motion::Sift => (60, By("hand.hold"), (0, 0), Of("sieve"), [-21, -3, 21, 3]),
+        Motion::Feed => (50, By("hen.peck"), (-15, -4), Focus, [-10, -6, 12, 3]),
+        Motion::Groom => (20, By("brush"), (0, 0), Focus, [-10, -2, 10, 2]),
+        Motion::Shear => (40, By("shears"), (0, 0), Focus, [-10, -2, 10, 2]),
+        Motion::Offer => (60, By("hand.offer"), (0, 0), Focus, [-7, -3, 2, 4]),
+        Motion::Shoe => (20, tool, (0, 0), Focus, [-2, -2, 2, 2]),
+        Motion::Trim => (26, tool, (0, 0), Focus, [-10, -2, 10, 2]),
+        Motion::Tap => (25, Drop(Ink::Heat1), (0, 0), Focus, [-2, -4, 2, 2]),
+        Motion::Peel => (40, tool, (-20, 0), Focus, [-5, -14, 5, 14]),
+        Motion::Pluck => (40, By("hand.grip"), (5, 0), ON, THING),
+        Motion::Lop => (48, tool, (-20, 4), ON, THING),
+    })
+}
+
+/// How far a point may be from what it should touch, in the art's pixels.
+const NEAR: i32 = 3;
+
+/// The hand or the tool is on its work when it does it: none floats beside
+/// it (ticket 0658).
+#[test]
+fn each_tool_meets_what_it_works_on() {
+    each_motion(|work| {
+        let Some((tick, end, (dx, dy), on, [left, top, right, foot])) = meets(work.motion) else {
+            return;
+        };
+        let bits = scene(work, Stage::default(), tick);
+        let named = |b: &Bit<'_>, start: &str| match b.what {
+            What::Prop(name) | What::Tool(name, ..) => name.starts_with(start),
+            _ => false,
+        };
+        let icon = |b: &Bit<'_>| matches!(b.what, What::Icon(_) | What::Slice(..));
+        let ends = bits.iter().filter(|b| match end {
+            End::Named(start) => named(b, start),
+            End::Icon => icon(b),
+            End::Drop(ink) => matches!(b.what, What::Dot(i, ..) if i == ink),
+        });
+        let mut on: Vec<(i32, i32)> = match on {
+            On::Focus => vec![(0, 0)],
+            On::Named(start) => bits
+                .iter()
+                .filter(|b| named(b, start))
+                .map(|b| (b.x, b.y))
+                .collect(),
+            On::Icon => bits
+                .iter()
+                .filter(|b| icon(b))
+                .map(|b| (b.x, b.y))
+                .collect(),
+        };
+        if matches!((end, on.len()), (End::Icon, 2)) && work.motion == Motion::Fit {
+            // Each part to the other, not to itself.
+            on.pop();
+        }
+        let off = ends.flat_map(|b| {
+            let (x, y) = (b.x + dx, b.y + dy);
+            on.iter().map(move |&(ox, oy)| {
+                let across = (ox + left - x).max(x - ox - right).max(0);
+                across.max((oy + top - y).max(y - oy - foot).max(0))
+            })
+        });
+        let off = off.min();
+        assert!(
+            off.is_some_and(|off| off <= NEAR),
+            "{:?} at tick {tick}: its tool is {off:?} pixels from its work",
+            work.motion
+        );
+    });
+}
+
+/// The part of a card's picture a hand hides, round its middle: the arm goes
+/// off to the left, or up.
+fn hides(name: &str) -> Option<[i32; 4]> {
+    Some(match name {
+        "hand.open" | "hand.grip" | "hand.cup" => [-72, -9, 12, 9],
+        "hand.offer" | "hand.empty" => [-72, -4, 3, 6],
+        "hand.sow" => [-6, -48, 6, 4],
+        "hand.hold" => [-40, -6, 8, 48],
+        _ => return None,
+    })
+}
+
+/// No hand is over an animal's head, in any card, at any tick (ticket 0659);
+/// and each work that has to meet something of its card's picture has a mark
+/// there.
+#[test]
+fn no_hand_covers_an_animals_head() {
+    let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let skin = crate::skin::of(&ctx.game);
+    let Some(art) = skin.art() else { return };
+    let mut heads = 0;
+    let mut wrong = Vec::new();
+    for (_, def) in data.own.actions.iter() {
+        let work = Work::shown(&data.own, def, false);
+        if !work.motion.outdoors() {
+            continue;
+        }
+        let mark = art.mark(&def.id);
+        if work.motion.has_a_mark() && mark.is_none() {
+            wrong.push(format!(
+                "{}: {:?} with no mark in its picture",
+                def.id, work.motion
+            ));
+        }
+        let Some(mark) = mark else { continue };
+        heads += mark.heads.len();
+        let (length, _) = work.motion.script();
+        for now in 0..u64::try_from(length).unwrap() {
+            for bit in scene(&work, Stage::default(), now) {
+                let What::Prop(name) = bit.what else { continue };
+                let Some([mut left, top, mut right, foot]) = hides(name) else {
+                    continue;
+                };
+                if bit.flip {
+                    (left, right) = (-right, -left);
+                }
+                let (x, y) = (mark.at.0 + bit.x, mark.at.1 + bit.y);
+                for &(hx, hy, w, h) in &mark.heads {
+                    let over =
+                        x + left < hx + w && x + right > hx && y + top < hy + h && y + foot > hy;
+                    if over {
+                        wrong.push(format!("{}: {name} over a head at tick {now}", def.id));
+                    }
+                }
+            }
+        }
+    }
+    wrong.dedup_by_key(|w| w.split(" at tick").next().unwrap_or("").to_owned());
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(heads > 0);
+}
+
+/// Panning keeps the time of its job's bar: empty hands at neither end, and
+/// what is found gone to the tray as the job is done (ticket 0657).
+#[test]
+fn panning_goes_with_the_jobs_bar() {
+    let tray = Rect::new(150, 40, 72, 72);
+    for of in [120, 300, 540] {
+        let at = |done: u32| {
+            let mut work = Work::on(Motion::Wash, None, None, "item.rock_crystal");
+            work = work.on_card("pan_brook", Some((done, of)), tray);
+            // The clock's own time changes nothing.
+            let bits = |now| format!("{:?}", scene(&work, Stage::default(), now));
+            assert_eq!(bits(0), bits(77));
+            scene(&work, Stage::default(), 0)
+                .iter()
+                .map(|b| (format!("{:?}", b.what), b.x, b.y))
+                .collect::<Vec<_>>()
+        };
+        let find = |bits: &[(String, i32, i32)]| {
+            let mut found = bits.iter().filter(|b| b.0.contains("rock_crystal"));
+            found.next().map(|b| (b.1, b.2))
+        };
+        assert_eq!(find(&at(of / 2)), None, "nothing found half way");
+        assert!(find(&at(of * 8 / 10)).is_some(), "it lies in the pan");
+        let (x, y) = find(&at(of * 94 / 100 - 1)).unwrap();
+        let (tx, ty) = Stage::default().tray;
+        assert!((x - tx).abs() <= NEAR && (y - ty).abs() <= NEAR, "{x}, {y}");
+        assert_eq!(find(&at(of - 1)), None);
+        // The last picture of a job and the first of the next are the same.
+        let pan =
+            |bits: &[(String, i32, i32)]| bits.iter().find(|b| b.0.contains("gold_pan")).cloned();
+        let (last, first) = (pan(&at(of - 1)).unwrap(), pan(&at(0)).unwrap());
+        assert_eq!((last.0, last.1), (first.0, first.1));
+        assert!((last.2 - first.2).abs() <= 1);
+    }
 }

@@ -43,6 +43,10 @@ motions-gathering|look_work_0|1
 motions-more|look_work_1|1
 motions-tall|look_work_2|1
 motions-bench|look_work_3|1
+motions-kinds-0|look_work_5|1
+motions-kinds-1|look_work_6|1
+motions-kinds-2|look_work_7|1
+motions-kinds-3|look_work_8|1
 hover-card|look_over_card_1|0.2
 hover-row|look_over_sidebar_3|0.2
 locked-roads|click_sidebar_roadbuilding|0.2
