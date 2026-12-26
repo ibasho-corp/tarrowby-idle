@@ -156,6 +156,7 @@ fn what_is_made_is_worth_more_than_what_it_takes() {
                     Input::Item { item, count, .. } => value(*item) * u64::from(*count),
                     Input::Tag { tag, count, .. } => {
                         let fits = content.items_with_tag[tag].iter();
+                        let fits = fits.filter(|&&i| !content.items.get(i).asked.contains(tag));
                         let least = fits.map(|&i| value(i)).min().unwrap_or(0);
                         least * u64::from(*count)
                     }

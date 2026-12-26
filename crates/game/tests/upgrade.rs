@@ -12,7 +12,9 @@ use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
-use rules::{Coins, Command, Content, Event, InstanceId, Pts, Ql, Sim, bank_cmd, gear, improve};
+use rules::{
+    Coins, Command, Content, Event, InstanceId, ItemId, Pts, Ql, Sim, bank_cmd, gear, improve,
+};
 use shuyi::core::TurnRules;
 
 const HOUR: u64 = 3_600 * 60;
@@ -78,7 +80,10 @@ fn at(
             ImproveStep::Tool(_) => None,
         });
         for tag in steps.chain([profile.restore]) {
-            let item = content.items_with_tag[&tag][0];
+            // What is used until the player says otherwise.
+            let mut of = content.items_with_tag[&tag].iter();
+            let asked = |i: ItemId| content.items.get(i).asked.contains(&tag);
+            let item = *there(of.find(|&&i| !asked(i)));
             sim.world.bank.stacks.retain(|key, _| key.item != item);
             sim.world.bank.put(item, Rarity::Common, 90_000, ql(goods));
         }
@@ -342,7 +347,10 @@ fn stock(sim: &mut Sim, action: rules::ActionId, goods: u32) {
             Input::Item { item, .. } => *item,
             Input::Tag { tag, .. } => {
                 let mut of = content.items_with_tag[tag].iter();
-                *there(of.find(|&&i| content.items.get(i).stack))
+                *there(of.find(|&&i| {
+                    let def = content.items.get(i);
+                    def.stack && !def.asked.contains(tag)
+                }))
             }
         };
         if content.items.get(item).stack {

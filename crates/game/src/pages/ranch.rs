@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use rules::allow::Taker;
 use rules::content::kinds::animal::SpeciesDef;
 use rules::ranch::breed::{self, NoPair};
 use rules::ranch::{
@@ -602,8 +603,9 @@ fn strip(at: &At<'_>, pick: Option<Pick>, view: &mut PensView) {
     let feed = content.tuning.ranch.feeds.first().filter(|_| eats);
     // Any of it: by its tag, where it has one.
     let feed = feed.map(|&(item, _)| {
-        let tag = content.items.get(item).tags.first();
-        tag.map_or(Want::Item(item), |&tag| Want::Tag(tag))
+        let tag = rules::allow::hay(content);
+        let tag = tag.filter(|tag| content.items.get(item).tags.contains(tag));
+        tag.map_or(Want::Item(item), |tag| Want::Tag(tag, Taker::Trough))
     });
     view.hay = feed.map(|want| need::plain(sim, want, held == 0, text));
     view.book = ButtonView {
@@ -714,7 +716,11 @@ fn built_of(at: &At<'_>, goods: &[(ItemId, u64, u64); 3]) -> Vec<NeedView> {
     let Some((planks, _, shafts)) = at.sim.content.tuning.ranch.built_of else {
         return Vec::new();
     };
-    let wants = [Want::Tag(planks), Want::Item(goods[1].0), Want::Tag(shafts)];
+    let wants = [
+        Want::Tag(planks, Taker::Pen),
+        Want::Item(goods[1].0),
+        Want::Tag(shafts, Taker::Pen),
+    ];
     let all = wants.into_iter().zip(goods);
     let need = |(want, &(_, n, held)): (Want, &(ItemId, u64, u64))| {
         need::counted(at.sim, want, (held, n), at.text, &at.fmt)

@@ -145,7 +145,12 @@ pub fn strap(
 ) -> Option<StrapView> {
     let (content, bank) = (&sim.content, &sim.world.bank);
     let def = content.actions.get(action);
-    let short = |why: &Refusal| matches!(why, Refusal::NoInputs(_) | Refusal::NoneOf(_));
+    let short = |why: &Refusal| {
+        matches!(
+            why,
+            Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoneAllowed(..)
+        )
+    };
     if !plan.missing.iter().all(short) {
         return None;
     }

@@ -17,7 +17,8 @@ use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView, WonView,
+    AllowView, AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
+    WonView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -27,6 +28,8 @@ pub const DIM: f32 = 0.45;
 pub const TITLE: i32 = 64;
 /// A small modal's width in cells.
 const SMALL: i32 = 66;
+/// The width of the list of what may be used, whose rows say more.
+const LIST: i32 = 82;
 /// The picture beside a small modal's words.
 const PICTURE: i32 = 72;
 /// What a modal's buttons take at its foot.
@@ -69,13 +72,14 @@ pub fn paint(
     } else {
         let kit = Kit::new(skin, look, buf);
         let ch = modal.cell.1.max(1);
-        let tall = TITLE + small_height(&kit, &view.body, SMALL * modal.cell.0) + FOOT;
+        let wide = width(&view.body);
+        let tall = TITLE + small_height(&kit, &view.body, wide * modal.cell.0) + FOOT;
         let tall = if view.buttons.is_empty() {
             tall - BUTTON
         } else {
             tall
         };
-        modal.centered(SMALL, (tall + ch - 1) / ch)
+        modal.centered(wide, (tall + ch - 1) / ch)
     };
     let r = boxed.px();
     if r.w < 8 * S3 || r.h < TITLE + FOOT {
@@ -124,6 +128,10 @@ pub fn paint(
             kit.text(Face::Body, &uses.about, body.x, body.y - S2, Ink::Tan);
             use_list(skin, uses, view.scroll, body, look, buf);
         }
+        ModalBody::Allow(allow) => {
+            allow_words(&mut kit, allow, body);
+            allow_list(skin, allow, view.scroll, body, look, buf);
+        }
         ModalBody::Confirm(confirm) => {
             let mut y = body.y;
             for line in kit.lines(Face::Body, &confirm.question, body.w) {
@@ -145,16 +153,7 @@ pub fn paint(
         }
         ModalBody::Pet(card) => pet_card(&mut kit, card, body, look.now()),
         ModalBody::Won(won) => won_body(&mut kit, won, body),
-        ModalBody::StorageFull(lines) => {
-            let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
-            kit.item(CHEST, false, tray, Rim::Common);
-            let left = PICTURE + S3;
-            let mut at = Rect::new(body.x + left, body.y + S2, body.w - left, body.h);
-            for line in lines {
-                let h = kit.text_wrapped(Face::Body, line, at, Ink::Parchment);
-                at = Rect::new(at.x, at.y + h, at.w, at.h - h);
-            }
-        }
+        ModalBody::StorageFull(lines) => full_body(&mut kit, lines, body),
     }
     let gone = matches!(view.body, ModalBody::Confirm(_));
     buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
@@ -170,6 +169,129 @@ pub fn use_rows(view: &UsesView, modal: &Region) -> usize {
     let room = (modal.px().h - TITLE - FOOT - LINE - S3) / ROW;
     let room = usize::try_from(room).unwrap_or(0);
     view.rows.len().min(USES).min(room.max(1))
+}
+
+/// The full bank's chest, with `lines` beside it.
+fn full_body(kit: &mut Kit<'_>, lines: &[String], body: Rect) {
+    let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
+    kit.item(CHEST, false, tray, Rim::Common);
+    let left = PICTURE + S3;
+    let mut at = Rect::new(body.x + left, body.y + S2, body.w - left, body.h);
+    for line in lines {
+        let h = kit.text_wrapped(Face::Body, line, at, Ink::Parchment);
+        at = Rect::new(at.x, at.y + h, at.w, at.h - h);
+    }
+}
+
+/// The line over the list of what may be used, at the top of `body`.
+fn allow_words(kit: &mut Kit<'_>, view: &AllowView, body: Rect) {
+    let (words, ink) = match &view.warn {
+        Some(warn) => (warn, Ink::Danger),
+        None => (&view.about, Ink::Tan),
+    };
+    let words = kit.fitted(Face::Body, words, body.w);
+    kit.text(Face::Body, &words, body.x, body.y - S2, ink);
+}
+
+/// The most things the list of what may be used shows at once.
+const ALLOWS: usize = 9;
+/// A row's switch.
+const SWITCH: i32 = 56;
+/// How tall a row's switch and its "Only this" are.
+const SMALL_BUTTON: i32 = 24;
+
+/// How wide a small modal with `body` is, in cells.
+const fn width(body: &ModalBody) -> i32 {
+    match body {
+        ModalBody::Allow(_) => LIST,
+        _ => SMALL,
+    }
+}
+
+/// How many of the things of `view` show at once in the box `modal` holds.
+pub fn allow_rows(view: &AllowView, modal: &Region) -> usize {
+    let room = (modal.px().h - TITLE - FOOT - LINE - S3) / ROW;
+    let room = usize::try_from(room).unwrap_or(0);
+    view.rows.len().min(ALLOWS).min(room.max(1))
+}
+
+/// The cells of `body` a list takes under its line of words.
+fn list_of(body: PxRect, (cw, ch): (i32, i32)) -> Region {
+    let top = (body.y + LINE + ch - 1) / ch;
+    let tall = ((body.y + body.h) / ch - top).max(0);
+    Region::new(Rect::new(body.x / cw, top, body.w / cw, tall), (cw, ch))
+}
+
+/// What may be used, in `body` from the row it is scrolled to: each a `MODAL`
+/// hit from [`hit::ROW`] on that switches it, with the way to where it is had
+/// under its name.
+// check-text: not a data name, the view's words in the player's language
+fn allow_list(
+    skin: &dyn Skin,
+    view: &AllowView,
+    scroll: ScrollView,
+    body: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let list = list_of(body, buf.spec().cell_px());
+    let at = super::scroll::paint(skin, Bar::Modal, scroll, &list, look, buf).px();
+    let mut kit = Kit::new(skin, look, buf);
+    let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
+    let mut y = at.y;
+    // cut: it scrolls.
+    for (item, row) in rows.take(usize::from(scroll.shown)) {
+        let on = row.switch.lit;
+        let r = Rect::new(at.x, y, at.w, ROW - S1);
+        kit.tag(r, false);
+        kit.buf.hit(r, widget::MODAL, item);
+        let tray = Rect::new(r.x + S1, r.y + 2, TRAY, TRAY);
+        kit.item(
+            &row.icon.id,
+            !on,
+            tray,
+            if on { Rim::Common } else { Rim::Empty },
+        );
+        let mark = Rect::new(
+            r.x + r.w - S2 - SWITCH,
+            r.y + (r.h - SMALL_BUTTON) / 2,
+            SWITCH,
+            SMALL_BUTTON,
+        );
+        kit.tag(mark, on);
+        let ink = if on { Ink::Moss } else { Ink::Ash };
+        let top = kit.middle(Face::Note, mark) - 1;
+        kit.text_center(Face::Note, &row.switch.label, mark, top, ink);
+        let wide = kit.width(Face::Note, &row.only.label) + 2 * S2;
+        let only = Rect::new(mark.x - S1 - wide, mark.y, wide, SMALL_BUTTON);
+        let press = if row.only.enabled {
+            Press::Quiet
+        } else {
+            Press::Off
+        };
+        let own = (widget::MODAL, item - hit::ROW + hit::ONLY);
+        kit.button(&row.only.label, only, press, own);
+        let mut right = only.x - GAP;
+        if let Some((ql, band)) = &row.ql {
+            right -= kit.width(Face::Note, ql) + 22;
+            let top = kit.middle(Face::Note, r);
+            let ink = if on { Ink::Text } else { Ink::Dim };
+            kit.quality_in(Face::Note, *band, ql, (right, top), ink);
+            right -= GAP;
+        }
+        let x = tray.x + TRAY + GAP;
+        let name = kit.fitted(Face::Body, &row.name, right - x);
+        let ink = if on { Ink::Parchment } else { Ink::Dim };
+        kit.text(Face::Body, &name, x, r.y + 1, ink);
+        let words = if row.need.full.is_empty() {
+            &row.need.count
+        } else {
+            &row.need.full
+        };
+        let ink = (Face::Note, Ink::Tan);
+        kit.need_line(Some(&row.need), words, ink, (x, r.y + 21), right - x);
+        y += ROW;
+    }
 }
 
 /// Something found, over `body`: large in its tray, its name and what it does.
@@ -205,10 +327,7 @@ fn use_list(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let (cw, ch) = buf.spec().cell_px();
-    let top = (body.y + LINE + ch - 1) / ch;
-    let tall = ((body.y + body.h) / ch - top).max(0);
-    let list = Region::new(Rect::new(body.x / cw, top, body.w / cw, tall), (cw, ch));
+    let list = list_of(body, buf.spec().cell_px());
     let at = super::scroll::paint(skin, Bar::Modal, scroll, &list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
     let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
@@ -272,6 +391,10 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         }
         ModalBody::Uses(uses) => {
             let rows = i32::try_from(uses.rows.len().min(USES)).unwrap_or(1);
+            LINE + S3 + rows * ROW
+        }
+        ModalBody::Allow(allow) => {
+            let rows = i32::try_from(allow.rows.len().min(ALLOWS)).unwrap_or(1);
             LINE + S3 + rows * ROW
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),

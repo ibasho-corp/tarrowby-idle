@@ -238,6 +238,8 @@ pub fn named(sim: &Sim, what: Holding, text: &Text<'_>, fmt: &Fmt) -> Option<Nee
         full: String::new(),
         from: need::place_name(&place, text),
         source: Some(place),
+        choice: false,
+        chosen: false,
         hit: Want::Thing(what).hit(),
     })
 }

@@ -350,6 +350,10 @@ pub struct RawItem {
     /// Its tags.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// More tags it has, whose takers use it only where the player says so
+    /// (`crate::allow`): charcoal as any fuel.
+    #[serde(default)]
+    pub asked: Vec<String>,
     /// Its material.
     #[serde(default)]
     pub material: Option<String>,
@@ -407,6 +411,8 @@ pub struct ItemDef {
     pub stack: bool,
     /// Its tags.
     pub tags: Vec<TagId>,
+    /// Those of its tags whose takers use it only where the player says so.
+    pub asked: Vec<TagId>,
     /// Its material.
     pub material: Option<MaterialId>,
     /// Its weight.
@@ -544,7 +550,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,
-        tags: raw.tags.iter().map(|t| cx.tag(at, t)).collect(),
+        tags: {
+            let all = raw.tags.iter().chain(&raw.asked);
+            all.map(|t| cx.tag(at, t)).collect()
+        },
+        asked: raw.asked.iter().map(|t| cx.tag(at, t)).collect(),
         material: cx.opt(at, raw.material.as_ref(), Cx::material),
         weight: raw.weight.0,
         value: raw.value.0,

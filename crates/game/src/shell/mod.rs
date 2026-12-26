@@ -445,7 +445,11 @@ impl Shell {
             scroll,
             side,
             hint: String::new(),
-            toasts: ui.toasts.views(&text, &fmt),
+            // None lies over a window, not even in the frame it comes up in.
+            toasts: match &modal {
+                Some(_) => Vec::new(),
+                None => ui.toasts.views(&text, &fmt),
+            },
             floaters: ui.toasts.floater_views(),
             find: finds::card(ui, sim, &text, &fmt),
             guide,
@@ -467,7 +471,7 @@ impl Shell {
         view.header.finished = ui.stopped == Some(StopReason::UntilMet);
         let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
         let lack = want.map(|want| need::plain(sim, want, true, &text));
-        view.header.lack = lack.filter(|need| need.source.is_some());
+        view.header.lack = lack.filter(need::NeedView::leads);
         let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
@@ -1000,7 +1004,7 @@ impl Shell {
         let text = Text::over(ctx, &sim.content.text);
         let why = toasts::refusal_words(refusal, sim, &text);
         let icon = toasts::refusal_icon(refusal, sim);
-        let way = need::Want::of(refusal).and_then(|want| want.source(sim));
+        let way = need::Want::of(refusal).and_then(|want| need::way(sim, want));
         ui.toasts.add_for(toasts::Part::Refused(why), icon, way);
         if *refusal == Refusal::BankFull && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
@@ -1178,8 +1182,7 @@ impl Screen<Data> for Shell {
             self.ui.toasts.note(&part, icon);
             self.ui.open(ModalOpen::Notice(words));
         }
-        self.ui.toasts.hold = matches!(self.ui.modal, Some(ModalOpen::Away(_)))
-            || self.session.sim.world.away.is_some();
+        self.ui.toasts.hold = self.ui.modal.is_some() || self.session.sim.world.away.is_some();
         let over = self.ui.hover.filter(|on| on.widget == widget::TOAST.0);
         let over = over.and_then(|on| usize::try_from(on.item).ok());
         let pinned = usize::from(self.ui.toasts.pinned.is_some());

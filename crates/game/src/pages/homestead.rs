@@ -9,6 +9,7 @@
 //! after it ([`Until::Due`]). Over it all, at the page's head, is the yard, in
 //! which everything built stands ([`super::yard`]).
 
+use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input};
 use rules::content::kinds::project::ProjectDef;
@@ -124,7 +125,8 @@ pub struct FireView {
     pub title: String,
     /// What it does now, in a line.
     pub state: String,
-    /// The fuel it is out of, or any, with none held: where it is had.
+    /// The fuel it is out of, or any, with none held: where it is had. For a fuel
+    /// the player switched off for recipes, what they may burn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
     /// What is left of the piece burning.
@@ -608,14 +610,28 @@ fn fire_view(
             let want = Want::Item(fuel);
             (want.held(sim, Pick::Best) == 0).then_some(want)
         }
-        None if bare => content.tags.get(FUEL).map(Want::Tag),
+        None if bare => content.tags.get(FUEL).map(|tag| Want::Tag(tag, Taker::Any)),
         None => None,
     });
     let lack = out.flatten();
+    // What burns here is this fire's own choice, whatever recipes may burn: it is
+    // told where the player switched that fuel off, not of one off by itself.
+    let fuel = content.tags.get(FUEL);
+    let apart = fuel.zip(feed).filter(|&(tag, feed)| {
+        let rule = rules::allow::rule(content, world, Taker::Hearth, tag);
+        lack.is_none() && rule.at_first(feed) && !rule.may(feed)
+    });
+    let (state, choose) = match apart {
+        Some((tag, _)) => (text.get("home.apart"), Some(Want::Tag(tag, Taker::Hearth))),
+        None => (state, None),
+    };
+    let short = lack.is_some();
     Some(FireView {
         title: text.get("home.fire"),
         state,
-        lack: lack.map(|want| need::plain(sim, want, true, text)),
+        lack: lack
+            .or(choose)
+            .map(|want| need::plain(sim, want, short, text)),
         burning: lit.map(|(b, _)| BarView::of(b.left, fmt)),
         fuels: std::iter::once(none).chain(fuels).collect(),
         more: (others > 0).then(|| ctx.text_with("home.more_fuels", &[("n", &others)])),
@@ -751,15 +767,20 @@ fn rest_of(def: &ProjectDef, done: u32) -> Vec<(Input, u64)> {
     all
 }
 
-/// What the rest of `project` takes.
-fn needs(sim: &Sim, project: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+/// What the rest of `project` takes, built by `action`.
+fn needs(
+    sim: &Sim,
+    (project, action): (ProjectId, ActionId),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<NeedView> {
     let content = &sim.content;
     let done = sim.world.projects.going.get(&project).map_or(0, |g| g.done);
     let of = rest_of(content.projects.get(project), done);
     // It is built a piece at a time.
     let need = |(input, n): (Input, u64)| {
         let (Input::Item { count, .. } | Input::Tag { count, .. }) = &input;
-        let want = Want::of_input(&input);
+        let want = Want::of_input(&input, Taker::Action(action));
         let all = (want.held(sim, Pick::Best), n, u64::from(*count));
         need::by_loads(sim, want, all, text, fmt)
     };
@@ -812,7 +833,7 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
         gives: gives(def, plan.ql.1.max(Ql(20 * Ql::SCALE)), text, fmt).join(" · "),
         words: ctx.text_with("home.pieces_left", &time),
         built: (done, pieces),
-        needs: needs(sim, project, text, fmt),
+        needs: needs(sim, (project, action), text, fmt),
         quality,
         lack: locked.and_then(|r| need::lack(sim, r, text)),
         locked: locked.map(|r| refusal_text(sim, r, text)),

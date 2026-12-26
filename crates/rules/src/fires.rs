@@ -23,6 +23,7 @@
 use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
+use crate::allow::{self, Taker};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
@@ -358,10 +359,12 @@ pub(crate) fn stoke(sim: &mut Sim, def: &ActionDef, sink: &mut dyn Sink) {
 /// the work needs is never burnt under it.
 fn to_spare(sim: &Sim, def: &ActionDef, item: ItemId) -> bool {
     let content = &sim.content;
+    let action = content.actions.names.get(&def.id);
+    let by = action.map_or(Taker::Any, Taker::Action);
     let inputs = projects::inputs(content, &sim.world, def).iter();
     let own = inputs.filter(|input| match input {
         Input::Item { item: own, .. } => *own == item,
-        Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
+        Input::Tag { tag, .. } => allow::rule(content, &sim.world, by, *tag).may(item),
     });
     let own = own.map(|(Input::Item { count, .. } | Input::Tag { count, .. })| u64::from(*count));
     let need: u64 = own.sum();

@@ -660,6 +660,9 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         if missing {
             kit.lack(tray);
         }
+        if need.is_some_and(|need| need.chosen) {
+            kit.chosen(tray);
+        }
         let mut end = right;
         if let Some((ql, band)) = ql {
             end -= kit.width(Face::Body, ql) + 22;

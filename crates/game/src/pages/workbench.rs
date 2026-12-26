@@ -16,6 +16,7 @@
 //! ([`super::bench_list`], ticket 0412), and only the rows on screen are
 //! planned and in the view.
 
+use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::ids::{ProjectId, TagId};
@@ -31,6 +32,7 @@ use rules::{ActionId, Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::allow;
 use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
 use super::homestead;
@@ -375,7 +377,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
             let much = much.map(|much| super::food::share(much, &fmt));
             row.much = match (def.kind, def.inputs.first()) {
                 (ActionKind::Butcher, Some(corpse)) => {
-                    let n = held(sim, corpse, Pick::Best);
+                    let n = held(sim, action, corpse, Pick::Best);
                     Some(fmt.count(i64::try_from(n).unwrap_or(i64::MAX)))
                 }
                 _ => much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string())),
@@ -458,7 +460,8 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
         note: match (def.kind, why, def.inputs.first()) {
             // How many wait, before the chance to cut one well.
             (ActionKind::Butcher, None, Some(input)) => {
-                let n = fmt.count(i64::try_from(held(sim, input, Pick::Best)).unwrap_or(i64::MAX));
+                let n =
+                    fmt.count(i64::try_from(held(sim, id, input, Pick::Best)).unwrap_or(i64::MAX));
                 let chance = fmt.chance(plan.chance.0);
                 text.ctx()
                     .text_with("bench.corpses", &[("n", &n), ("chance", &chance)])
@@ -562,16 +565,22 @@ fn filters(
     }
 }
 
-/// How many of the bank's units and instances `input` asks for that `pick`
-/// may take.
-pub fn held(sim: &Sim, input: &Input, pick: Pick) -> u64 {
-    let of = |&item: &rules::ItemId| picks::held(sim, item, pick);
-    match input {
-        Input::Item { item, .. } => of(item),
-        Input::Tag { tag, .. } => {
-            let items = sim.content.items_with_tag.get(tag);
-            items.into_iter().flatten().map(of).sum()
-        }
+/// How many of the bank's units and instances `input` of `action` asks for that
+/// `pick` may take, of what may be used.
+pub fn held(sim: &Sim, action: ActionId, input: &Input, pick: Pick) -> u64 {
+    Want::of_input(input, Taker::Action(action)).held(sim, pick)
+}
+
+/// What of `input` the player switched off for `by`, in words, where `pick` finds
+/// too little of what is on.
+fn off_of(sim: &Sim, (by, input): (Taker, &Input), pick: Pick, text: &Text<'_>) -> Option<String> {
+    let Input::Tag { tag, .. } = input else {
+        return None;
+    };
+    let rule = rules::allow::rule(&sim.content, &sim.world, by, *tag);
+    match rule.lacking(&sim.world.bank, pick) {
+        Refusal::NoneAllowed(_, tag, off) => allow::off_words(&sim.content, (tag, off), text),
+        _ => None,
     }
 }
 
@@ -585,6 +594,7 @@ pub fn inputs(
 ) -> Vec<InputLine> {
     let content = &sim.content;
     let pick = sim.world.settings.pick(plan.action);
+    let by = Taker::Action(plan.action);
     let asked = projects::inputs(content, &sim.world, def);
     let mut takes = plan.takes.iter().peekable();
     asked
@@ -610,10 +620,9 @@ pub fn inputs(
             let ql = u32::try_from(ql_sum / u64::from(had.max(1))).unwrap_or(u32::MAX);
             let item = take.map(|t| t.item).or_else(|| match input {
                 Input::Item { item, .. } => Some(*item),
-                Input::Tag { tag, .. } => content
-                    .items_with_tag
-                    .get(tag)
-                    .and_then(|items| super::plainest(content, items)),
+                Input::Tag { tag, .. } => {
+                    super::plainest(content, rules::allow::fits(content, *tag))
+                }
             });
             let icon = item.map(|i| IconRef::new(content.items.get(i).icon.clone()));
             let own = item.map_or_default(|i| item_name(content, i, text));
@@ -632,10 +641,10 @@ pub fn inputs(
                 count: fmt.count(i64::from(count)),
                 ql: take.map_or_default(|_| fmt.ql(ql)),
             };
-            let count = held(sim, input, pick);
+            let count = held(sim, plan.action, input, pick);
             let none = count == 0 && take.is_none();
             let held = fmt.count(i64::try_from(count).unwrap_or(i64::MAX));
-            let need = need::plain(sim, Want::of_input(input), short, text);
+            let need = need::plain(sim, Want::of_input(input, by), short, text);
             let made = need.source.as_ref().filter(|_| short);
             // check-text: not a data name, text keys
             let room = text.get(if item.is_some_and(|i| content.in_pantry(i)) {
@@ -644,7 +653,10 @@ pub fn inputs(
                 "bench.room.bank"
             });
             let ctx = text.ctx();
+            let off = off_of(sim, (by, input), pick, text).filter(|_| short);
             let words = match made {
+                // It is there, and the player said no.
+                _ if let Some(off) = off => off,
                 // Of one quality only: what there is of it.
                 _ if let Pick::Only(band) = pick => {
                     let band = picks::band_name(band);

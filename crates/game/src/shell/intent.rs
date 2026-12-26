@@ -7,9 +7,10 @@
 //! of the shared files (architecture §3): each page ticket changes its own
 //! line, so the lines merge in ticket order.
 
+use rules::allow::Taker;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::PetId;
-use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId};
+use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId, TagId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
@@ -116,6 +117,8 @@ pub enum ModalOpen {
     Find(Found),
     /// The recipes a rare thing goes in.
     Uses(Holding),
+    /// What may be used of a kind, by who takes any of it.
+    Allow(Taker, TagId),
     /// A great beast that was beaten.
     Won(hunt::Won),
 }

@@ -35,7 +35,7 @@ use crate::session::Session;
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::sidebar::RowKind;
-use crate::view::{HoverRef, ShellView};
+use crate::view::{HoverRef, PageView, ShellView};
 
 use super::intent::{Intent, ModalOpen};
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
@@ -534,7 +534,7 @@ const WIDGETS: [(&str, WidgetKey); 23] = [
 pub struct Click {
     /// What it lands on.
     widget: WidgetKey,
-    /// Which: a number, a sidebar row's id or a tab's.
+    /// Which: a number, a sidebar row's id, a tab's or the tag of a recipe's need.
     item: String,
     /// Whether it is a right-click.
     right: bool,
@@ -555,6 +555,15 @@ impl Click {
             if self.widget == widget::TAB {
                 let mut tabs = view.page.tabs().iter();
                 return u32::try_from(tabs.position(|t| t.id == self.item)?).ok();
+            }
+            if self.widget == widget::NEED {
+                // Any of a kind a recipe takes, by its tag.
+                let PageView::Workbench(bench) = &view.page else {
+                    return None;
+                };
+                let own = format!("tag.{}", self.item);
+                let mut inputs = bench.detail.as_ref()?.inputs.iter();
+                return Some(inputs.find(|input| input.need.want == own)?.need.hit);
             }
             let mut rows = view.sidebar.rows.iter();
             let row = rows.position(|r| r.kind != RowKind::Group && r.id == self.item)?;
@@ -612,7 +621,10 @@ fn goods(sim: &Sim) -> Vec<Command> {
         });
         steps.chain([profile.restore])
     });
-    let first = |tag| content.items_with_tag.get(&tag)?.first().copied();
+    let first = |tag| {
+        let mut of = content.items_with_tag.get(&tag)?.iter().copied();
+        of.find(|&item| !content.items.get(item).asked.contains(&tag))
+    };
     let items: std::collections::BTreeSet<_> = all.filter_map(first).collect();
     let grant = |item| {
         let ql = Ql(40 * Ql::SCALE);

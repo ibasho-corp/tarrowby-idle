@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::allow::{self, Taker};
 use crate::bank_cmd;
 use crate::body;
 use crate::command::Holding;
@@ -16,6 +17,7 @@ use crate::gear;
 use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
+use crate::kitchen;
 use crate::loot;
 use crate::mods::{self, Target};
 use crate::projects;
@@ -438,7 +440,8 @@ pub(crate) fn lacking_in(lacking: Refusal, pick: Pick) -> Refusal {
 /// units the player picked for it first (`PlaySettings::pick`): an item input the
 /// highest quality stack holding enough (or the best instances, for an
 /// item that doesn't stack), a tag input the pinned stack while it
-/// qualifies, else the highest quality (for gathering, praying and casting, the plainest).
+/// qualifies, else the highest quality (for gathering, praying and casting, the plainest)
+/// of what the player lets it use ([`crate::allow`]).
 /// The `rare` units the player picked go in first, each a take of its own. A missing input goes to `missing`
 /// (once each).
 fn take_inputs(
@@ -488,7 +491,11 @@ fn take_inputs(
                 (picked, Refusal::NoInputs(item))
             }
             Input::Tag { tag, min_ql, .. } => {
+                let rule = allow::rule(&sim.content, &sim.world, Taker::Action(action), tag);
+                // What a dish is tried with was put in by the player.
+                let tried = !kitchen::knows(&sim.content, &sim.world, action);
                 let pin = sim.world.settings.pin(action, tag);
+                let pin = pin.filter(|key| tried || rule.may(key.item));
                 // The quality of bait or of a candle at a prayer changes little:
                 // the plainest goes first.
                 let kind = def.kind;
@@ -498,11 +505,11 @@ fn take_inputs(
                 );
                 let plain = plain && pin.is_none() && min_ql.is_none();
                 let found = if plain {
-                    let key = bank.pick_plainest(&sim.content, tag, u64::from(count));
+                    let key = bank.pick_plainest(&sim.content, &rule, u64::from(count));
                     key.map(|key| (key, Pick::Worst))
                 } else {
                     let asks = (u64::from(count), min_ql);
-                    bank.pick_tag_as(&sim.content, tag, asks, pin, pick)
+                    bank.pick_tag_as(&rule, asks, pin, pick)
                 };
                 let stack = found.map(|(key, way)| of_stack(bank, key, count, way));
                 let pinned = found.is_some_and(|(key, _)| Some(key) == pin);
@@ -510,7 +517,7 @@ fn take_inputs(
                 let instances = tagged
                     .into_iter()
                     .flatten()
-                    .filter(|&&i| !pinned && !sim.content.items.get(i).stack)
+                    .filter(|&&i| !pinned && !sim.content.items.get(i).stack && rule.may(i))
                     .filter_map(|&i| instances_of(sim, (bank, kept), i, (count, min_ql), pick));
                 // A stack before instances of the same quality, then the
                 // lowest item.
@@ -522,7 +529,12 @@ fn take_inputs(
                         Pick::Best | Pick::Only(_) if t.ql > best.ql => t,
                         _ => best,
                     });
-                (picked, Refusal::NoneOf(tag))
+                // Looking for why goes over the bank: only where there is too little.
+                let lacking = match picked {
+                    Some(_) => Refusal::NoneOf(tag),
+                    None => rule.lacking(&sim.world.bank, pick),
+                };
+                (picked, lacking)
             }
         };
         let Some(take) = picked else {

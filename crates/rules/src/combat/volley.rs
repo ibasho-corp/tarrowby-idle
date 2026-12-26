@@ -22,6 +22,7 @@ use shuyi_core::timer::Countdown;
 
 use super::swing::{self, Swing};
 use super::{CombatEvent, Fight, Foe};
+use crate::allow::{self, Taker};
 use crate::body;
 use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
@@ -95,20 +96,29 @@ fn does(content: &Content, bow: &Bow<'_>) -> u64 {
     does / u64::from(bow.shoots.draw.unwrap_or(1).max(1))
 }
 
-/// Whether a fight may use the stack `s` of `key`: not locked, no rare find.
-fn free(key: StackKey, s: &Stack) -> bool {
-    !s.locked && key.rarity == Rarity::Common
+/// The arrows a fight may use: not locked, no rare find, not switched off
+/// ([`crate::allow`]).
+fn quiver<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = (StackKey, &'a Stack, &'a ShootsDef)> {
+    let rule = allow::arrow(content).map(|tag| allow::rule(content, world, Taker::Bow, tag));
+    let on = move |item| rule.is_none_or(|rule| !rule.fits(item) || rule.may(item));
+    let stacks = world.bank.stacks.iter();
+    let free = stacks.filter(|(key, s)| !s.locked && key.rarity == Rarity::Common);
+    free.filter_map(move |(key, s)| {
+        let shoots = content.items.get(key.item).shoots.as_ref()?;
+        (shoots.draw.is_none() && on(key.item)).then_some((*key, s, shoots))
+    })
 }
 
 /// The arrow shot next: the unlocked plain one that does most, then the best.
 #[must_use]
 pub fn arrow(content: &Content, world: &World) -> Option<StackKey> {
-    let stacks = world.bank.stacks.iter().filter(|(key, s)| free(**key, s));
-    let arrows = stacks.filter_map(|(key, s)| {
-        let shoots = content.items.get(key.item).shoots.as_ref()?;
+    let arrows = quiver(content, world).filter(|(_, s, _)| s.count > 0);
+    let arrows = arrows.map(|(key, s, shoots)| {
         let (low, high) = shoots.damage;
-        let arrow = shoots.draw.is_none() && s.count > 0;
-        arrow.then_some((low.0 + high.0, s.ql(), std::cmp::Reverse(*key)))
+        (low.0 + high.0, s.ql(), std::cmp::Reverse(key))
     });
     arrows.max().map(|(_, _, key)| key.0)
 }
@@ -116,12 +126,7 @@ pub fn arrow(content: &Content, world: &World) -> Option<StackKey> {
 /// How many arrows the bank holds that a fight may use.
 #[must_use]
 pub fn arrows(content: &Content, world: &World) -> u64 {
-    let stacks = world.bank.stacks.iter().filter(|(key, s)| free(**key, s));
-    let arrows = stacks.filter(|(key, _)| {
-        let shoots = content.items.get(key.item).shoots.as_ref();
-        shoots.is_some_and(|s| s.draw.is_none())
-    });
-    arrows.map(|(_, s)| s.count).sum()
+    quiver(content, world).map(|(_, s, _)| s.count).sum()
 }
 
 /// The volley a foe that comes now is met with, if one is.

@@ -1,6 +1,7 @@
 //! Why a command was refused (`docs/architecture.md` §7.5). A refused
 //! command changes nothing.
 
+use crate::allow::{Off, Taker};
 use crate::content::kinds::action::Req;
 use crate::ids::{ActionId, ItemId, ProjectId, TagId, ToolKind};
 use crate::units::{Band, Coins};
@@ -22,6 +23,9 @@ pub enum Refusal {
     NoInputsIn(ItemId, Band),
     /// An input that takes any of a kind is missing in that band.
     NoneIn(TagId, Band),
+    /// What may be used of an input that takes any of a kind is missing: the
+    /// player switched the rest off.
+    NoneAllowed(Taker, TagId, Off),
     /// The station isn't built.
     NoStation(ProjectId),
     /// The action needs an item to work on.

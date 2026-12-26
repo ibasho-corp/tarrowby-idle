@@ -61,7 +61,7 @@ One screen holds the whole game while you play. A fixed grid of text cells
 | **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
-| **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log |
+| **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log. None shows while a window is open: what came meanwhile shows once it is closed, none left out |
 | **Modals** | a framed box over the dimmed page; the sidebar, header and the game itself keep running |
 
 ## 2. The look
@@ -306,6 +306,14 @@ and in look.
     says what is worn, not that it is better.
 - **The report of a time away** (ticket 0680) shows two rows of its lists at least: the lines of a
   long summary that find no room above them come after them, in the same scroll.
+- **A need of any of a kind opens a list** (ticket 0661): everything that fits, each with its
+  picture, its name, how many are held and where it is had (a link), its
+  quality, a switch and **Only this**, which switches it on and all others off in one go: work
+  under way never finds everything off.
+  While there is too little of it and nothing is switched off that would help, a click
+  goes to where it is had instead, as for any other need. What is held comes first. A dish nobody has found is left out. A kind with one thing alone has no
+  list. The need says what is used next, and has a small sieve on its tray once the player chose.
+  Code: `pages/allow.rs`. The test `every_need_by_a_tag_opens_a_list_of_all_that_fits` goes over the content.
 - **Where a thing is had** (ticket 0616) is decided in one place, `pages/source.rs`.
   In this order: a shop that gives it for nothing; open work done for it, the one that
   gives most an hour first; a crop or a tree; a walk or a cast that often finds it; a shop that

@@ -31,6 +31,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use crate::allow::{self, Rule, Taker};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::improve::{ImproveDef, ImproveStepDef};
@@ -45,7 +46,7 @@ use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
 use crate::work::check::{self, Parts};
 use crate::work::gain::{self, Gains, Lesson};
-use crate::work::plan::{Pace, Plan, Source, Take, attempt, lacking_in, of_stack, per_hour};
+use crate::work::plan::{Pace, Plan, Source, Take, attempt, of_stack, per_hour};
 use crate::work::{familiarity, use_up};
 
 /// The text key of an upgrade refused for a thing the action doesn't work on, or
@@ -181,6 +182,22 @@ pub fn materials(content: &Content, action: ActionId) -> BTreeSet<TagId> {
     uses.collect()
 }
 
+/// The same, with what brings the things it works on back to their best.
+#[must_use]
+pub fn every_material(content: &Content, action: ActionId) -> BTreeSet<TagId> {
+    let def = content.actions.get(action);
+    let items = content.items.names.ids();
+    let restores = items.filter_map(|item| Some(profile(content, def, item)?.restore));
+    let mut all: BTreeSet<TagId> = restores.collect();
+    all.append(&mut materials(content, action));
+    all
+}
+
+/// What `action` may use of `tag`.
+fn may_use(sim: &Sim, action: ActionId, tag: TagId) -> Rule<'_> {
+    allow::rule(&sim.content, &sim.world, Taker::Action(action), tag)
+}
+
 /// The highest quality the character can upgrade a thing to by `action`:
 /// its skill's say alone, no tool's.
 #[must_use]
@@ -278,8 +295,10 @@ pub fn skips_restoring(sim: &Sim, held: &Instance, until: Until) -> bool {
     let profile = sim.content.improve.get(profile);
     let bank = &sim.world.bank;
     let none = || {
-        bank.pick_plainest(&sim.content, profile.restore, 1)
-            .is_none()
+        action_for(&sim.content, held.item).is_none_or(|action| {
+            let rule = may_use(sim, action, profile.restore);
+            bank.pick_plainest(&sim.content, &rule, 1).is_none()
+        })
     };
     held.ql < held.best && goes_on(sim, profile, (held.ql, held.best), until) && none()
 }
@@ -310,14 +329,15 @@ fn restoring(
     };
     let plan = attempt(sim, action, None, Pts::ZERO, Pace::Fixed(core.restore_time));
     let gain = share(plan.gain);
-    let take = bank.pick_plainest(&sim.content, profile.restore, 1);
+    let rule = may_use(sim, action, profile.restore);
+    let take = bank.pick_plainest(&sim.content, &rule, 1);
     Plan {
         chance: Chance::ONE,
         gain,
         pre_tool: (share(plan.pre_tool.0), Pts::ZERO),
         gain_per_hour: per_hour(Chance::ONE, gain, Pts::ZERO, plan.steps),
         missing: (take.is_none())
-            .then_some(Refusal::NoneOf(profile.restore))
+            .then(|| rule.lacking(bank, Pick::Best))
             .into_iter()
             .collect(),
         takes: take
@@ -376,9 +396,15 @@ fn step(
         ImproveStep::Material(tag) => {
             let pin = sim.world.settings.pin(action, tag);
             let pick = sim.world.settings.pick(action);
-            let found = bank.pick_tag_as(content, tag, (1, None), pin, pick);
+            let rule = may_use(sim, action, tag);
+            let pin = pin.filter(|key| rule.may(key.item));
+            let found = bank.pick_tag_as(&rule, (1, None), pin, pick);
             let take = found.map(|(key, way)| of_stack(bank, key, 1, way));
-            (None, take, lacking_in(Refusal::NoneOf(tag), pick))
+            let lacking = match take {
+                Some(_) => Refusal::NoneOf(tag),
+                None => rule.lacking(bank, pick),
+            };
+            (None, take, lacking)
         }
     };
     let with = hand.map(|t| {
@@ -505,6 +531,16 @@ pub(crate) fn upkeep(
     steps
 }
 
+/// The kind `why` says there is none of.
+fn out_of(why: &Refusal) -> Option<TagId> {
+    match why {
+        Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) | Refusal::NoneAllowed(_, tag, _) => {
+            Some(*tag)
+        }
+        _ => None,
+    }
+}
+
 /// What upgrading `target` by `action` `until` then would come to with
 /// what the bank holds: the expected values at the present skill, drawing
 /// nothing; at most [`MOST_PASSES`] passes. `None` for a thing it can't
@@ -585,13 +621,9 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
         if out.reaches >= up.limit {
             break;
         }
-        match plan.missing.first() {
-            Some(Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _)) => {
-                out.runs_out = Some(*tag);
-                break;
-            }
-            Some(_) => break,
-            None => {}
+        if let Some(why) = plan.missing.first() {
+            out.runs_out = out_of(why);
+            break;
         }
         if let ImproveStep::Material(tag) = up.uses {
             for take in &plan.takes {

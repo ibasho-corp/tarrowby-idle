@@ -828,7 +828,12 @@ fn new_dish(
     let why = kept.or(few).or_else(|| {
         let missing = sim.plan(new, None).map_or_default(|plan| plan.missing);
         let mut other = missing.iter();
-        let other = other.find(|w| !matches!(w, Refusal::NoInputs(_) | Refusal::NoneOf(_)));
+        let other = other.find(|w| {
+            !matches!(
+                w,
+                Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoneAllowed(..)
+            )
+        });
         view.lack = other.and_then(|why| need::lack(sim, why, text));
         other.map(|why| refusal_text(sim, why, text))
     });

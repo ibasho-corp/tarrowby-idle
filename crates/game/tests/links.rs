@@ -32,6 +32,7 @@ use game::skin::{self, Look, widget};
 use game::text::Text;
 use game::view::sidebar::{Standing, listed, standing};
 use game::view::{HoverRef, PageView, ShellView};
+use rules::allow::Taker;
 use rules::combat::{REFUSED_NO_WEAPON, STOPPED_NO_WEAPON};
 use rules::content::givers::{Giver, ONE};
 use rules::content::kinds::action::{ActionKind, Req};
@@ -298,7 +299,8 @@ fn each<'v>(view: &'v Value, path: &str, tell: &mut impl FnMut(&str, &'v Value))
 fn wants(content: &Content) -> BTreeMap<String, Want> {
     let ids = |n: usize| 0..u16::try_from(n).unwrap_or(u16::MAX);
     let items = content.items.iter().map(|(id, _)| Want::Item(id));
-    let tags = content.items_with_tag.keys().map(|&tag| Want::Tag(tag));
+    let tags = content.items_with_tag.keys();
+    let tags = tags.map(|&tag| Want::Tag(tag, Taker::Any));
     let tools = content.items.iter();
     let tools = tools.filter_map(|(_, def)| Some(Want::Tool(def.tool.as_ref()?.kind)));
     let stations = content.projects.iter().map(|(id, _)| Want::Station(id));
@@ -318,7 +320,7 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
     for want in wants(content).into_values() {
         let why = match want {
             Want::Item(item) => Refusal::NoInputs(item),
-            Want::Tag(tag) => Refusal::NoneOf(tag),
+            Want::Tag(tag, _) => Refusal::NoneOf(tag),
             Want::Tool(kind) => Refusal::NoTool(kind),
             Want::Station(p) => Refusal::NoStation(p),
             Want::Weapon => Refusal::Rule(REFUSED_NO_WEAPON),
@@ -456,11 +458,10 @@ fn wrong(
             texts.push((path.to_owned(), words));
         }
     });
-    let hits: BTreeSet<u32> = look
-        .hits
-        .iter()
-        .filter(|hit| hit.widget == widget::NEED)
-        .map(|hit| hit.item)
+    // Any of a kind has a hit for each that takes it.
+    let hits = look.hits.iter().filter(|hit| hit.widget == widget::NEED);
+    let hits: BTreeSet<String> = hits
+        .filter_map(|hit| Some(Want::from_hit(hit.item)?.id(&sim.content)))
         .collect();
     for want in &shown {
         let Some(it) = wants.get(want) else {
@@ -468,7 +469,7 @@ fn wrong(
             continue;
         };
         let leads = need::go(sim, it.hit()).is_some();
-        if leads && !hits.contains(&it.hit()) {
+        if leads && !hits.contains(want) {
             out.push(format!(
                 "{want} is told of, but a click on it leads nowhere"
             ));
@@ -989,7 +990,7 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
     for want in wants(&content).into_values() {
         let event = match want {
             Want::Item(item) => stopped(StopReason::OutOfInputs(item)),
-            Want::Tag(tag) => stopped(StopReason::OutOfAny(tag)),
+            Want::Tag(tag, _) => stopped(StopReason::OutOfAny(tag)),
             Want::Tool(kind) => stopped(StopReason::NoTool(kind)),
             Want::Weapon => stopped(StopReason::Rule(STOPPED_NO_WEAPON.into())),
             // Nothing stops for want of these.

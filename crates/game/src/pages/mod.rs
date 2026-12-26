@@ -15,6 +15,7 @@
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
+pub mod allow;
 pub mod bag;
 pub mod bank;
 pub mod bench_list;
@@ -58,6 +59,7 @@ pub mod yard;
 use std::collections::BTreeSet;
 
 use rules::Sim;
+use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
@@ -786,6 +788,12 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             let band = picks::band_name(*band);
             ctx.text_with("pages.none_in", &[("what", &any), ("band", &band)])
         }
+        Refusal::NoneAllowed(_, tag, off) => allow::none_words(
+            content,
+            (*tag, *off),
+            ["pages.none_allowed", "pages.none_on"],
+            text,
+        ),
         Refusal::BankFull => text.get("pages.bank_full"),
         Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
         Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),
@@ -897,7 +905,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made_per_hour,
         made,
         takes,
-        uses: uses(sim, def, text, fmt),
+        uses: uses(sim, plan.action, text, fmt),
         asks_tool: asks_tool(sim, def, held.is_none(), text),
         finds,
         tool,
@@ -911,12 +919,13 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     }
 }
 
-/// What an attempt of `def` asks for and uses up.
-fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+/// What an attempt of `action` asks for and uses up.
+fn uses(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+    let def = sim.content.actions.get(action);
     let inputs = projects::inputs(&sim.content, &sim.world, def).iter();
     let need = |input: &Input| {
         let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
-        let want = Want::of_input(input);
+        let want = Want::of_input(input, Taker::Action(action));
         let short = want.held(sim, Pick::Best) < u64::from(*count);
         let count = fmt.count(i64::from(*count));
         need::plain(sim, want, short, text).said(count, text)

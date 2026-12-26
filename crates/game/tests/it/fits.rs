@@ -12,14 +12,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use game::shell::intent::ModalOpen;
 use game::shell::modal::hit as modal;
 use game::shell::{Shell, cheats};
 use game::skin::laid::{self, Laid, What};
 use game::skin::widget;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
+use rules::allow::{self, Taker};
 use rules::ids::Table;
-use rules::units::{Coins, Pts};
+use rules::state::Rarity;
+use rules::units::{Coins, Pts, Ql};
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, PxRect};
 
@@ -310,6 +313,7 @@ const fn picture_of(body: &ModalBody) -> &'static str {
         ModalBody::StorageFull(_) => "storage-full",
         ModalBody::Find(_) => "find-masterwork",
         ModalBody::Uses(_) => "rare-uses",
+        ModalBody::Allow(_) => "need-list",
         ModalBody::Won(_) => "beasts-won",
         ModalBody::Pet(_) => "pet-card",
     }
@@ -328,6 +332,7 @@ fn nothing_leaves_its_box_in_any_kind_of_window() {
         "storage-full",
         "find-masterwork",
         "rare-uses",
+        "need-list",
         "beasts-won",
         "pet-card",
     ];
@@ -412,6 +417,69 @@ fn what_is_to_find_has_its_line_under_every_length_of_list() {
         assert!(hits.any(|hit| (hit.widget, hit.item) == line), "{n} known");
     }
     assert!((9..=12).all(|n| lengths.contains(&n)), "{lengths:?}");
+    found.none();
+}
+
+/// Every list of what may be used, scrolled from end to end, with the names there are,
+/// a long count and a long quality: beside "Only this" and the switch no name is cut. A
+/// click on "Only this" leaves that one on, and a second one changes nothing.
+#[test]
+fn every_list_of_what_may_be_used_has_room_for_only_this() {
+    let mut h = crate::in_the_world();
+    let world = sim(&mut h).unwrap();
+    let content = world.content.clone();
+    world.world.bank.slots = 10_000;
+    let hidden = content.kitchen.hidden.iter().copied();
+    world.world.kitchen.learned.extend(hidden);
+    let stacks = content.items.iter().filter(|(_, def)| def.stack);
+    for (item, _) in stacks {
+        let bank = &mut world.world.bank;
+        bank.put(item, Rarity::Common, 888_800, Ql(88 * Ql::SCALE + 8_800));
+    }
+    let actions = content.actions.iter().map(|(id, _)| Taker::Action(id));
+    let takers: Vec<Taker> = actions.chain([Taker::Trough, Taker::Bow]).collect();
+    let mut found = Found::default();
+    let mut lists = 0;
+    for &tag in content.items_with_tag.keys() {
+        let by = takers.iter().find(|by| by.takes(&content, tag));
+        let Some(&by) = by.filter(|_| allow::fits(&content, tag).len() > 1) else {
+            continue;
+        };
+        lists += 1;
+        let name = content.tags.name(tag);
+        let shell = h.screen_mut::<Shell>().unwrap();
+        shell.ui_mut().open(ModalOpen::Allow(by, tag));
+        for first in (0..allow::fits(&content, tag).len()).step_by(7) {
+            let shell = h.screen_mut::<Shell>().unwrap();
+            shell.ui_mut().modal_scroll = first.try_into().unwrap();
+            h.steps(2);
+            found.look(&mut h, name, false);
+        }
+        let hits = h.game().buffer().hits().iter();
+        let only = |hit: &&Hit| {
+            hit.widget == widget::MODAL && (modal::ONLY..modal::ONLY + 900).contains(&hit.item)
+        };
+        let on = hits.filter(only).map(|hit| hit.rect).next_back().unwrap();
+        let on = (on.x + on.w / 2, on.y + on.h / 2);
+        // A press on the spot of the last, in a window just opened, is no click yet.
+        h.wait(0.6);
+        // Not where the last one was: the pointer has to come here.
+        h.point(on.0 - 1, on.1);
+        h.point(on.0, on.1);
+        h.steps(1);
+        let hint = h.screen::<Shell>().unwrap().view().hint.clone();
+        assert!(hint.contains("only this"), "{name}: {hint:?}");
+        found.look(&mut h, name, false);
+        for _ in 0..2 {
+            h.click(on.0, on.1);
+            h.steps(1);
+            let world = sim(&mut h).unwrap();
+            let rule = allow::rule(&content, &world.world, by, tag);
+            let fits = allow::fits(&content, tag).iter();
+            assert_eq!(fits.filter(|i| rule.may(**i)).count(), 1, "{name}");
+        }
+    }
+    assert!(lists > 0);
     found.none();
 }
 

@@ -8,6 +8,7 @@
 //! The pages of the places show how much faster their road makes them
 //! ([`tag`]), a click there back to the map.
 
+use rules::allow::Taker;
 use rules::content::kinds::action::{ActionDef, Input, Req};
 use rules::content::kinds::page::PageLayout;
 use rules::mods::{Op, Sel, Target};
@@ -407,7 +408,7 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     let says = roads::forecast(sim, action, &plan);
     view.stretch = says
         .as_ref()
-        .map(|says| stretch(sim, road, row, says, text, fmt));
+        .map(|says| stretch(sim, (road, action), says, text, fmt));
     let mut plan_view = plan_view(sim, row, &plan, text, fmt);
     // The line under the button says so while there is none.
     plan_view.asks_tool = None;
@@ -452,13 +453,13 @@ fn input_name(sim: &Sim, input: &Input, text: &Text<'_>) -> String {
 /// The stretch of `road` that `def` lays, planned as `plan`.
 fn stretch(
     sim: &Sim,
-    road: RoadId,
-    def: &ActionDef,
+    (road, action): (RoadId, ActionId),
     says: &Forecast,
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> StretchView {
     let ctx = text.ctx();
+    let def = sim.content.actions.get(action);
     let length = sim.content.roads.get(road).length;
     let part = roads::laid(&sim.world, road).part;
     let needs = def
@@ -467,8 +468,9 @@ fn stretch(
         .zip(&says.needs)
         .map(|(input, &(n, held))| {
             let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
+            let want = Want::of_input(input, Taker::Action(action));
             let all = (held, n, u64::from(*count));
-            need::by_loads(sim, Want::of_input(input), all, text, fmt)
+            need::by_loads(sim, want, all, text, fmt)
         });
     let yards = [("done", &(part / 100) as _), ("of", &(length / 100) as _)];
     StretchView {

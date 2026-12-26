@@ -2,6 +2,7 @@
 //! does. The next job is always worked out from the state and never kept, so
 //! what the player changes meanwhile counts at once.
 
+use crate::allow::Taker;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, Input};
 use crate::event::{Event, Sink};
@@ -377,7 +378,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
                 count: 1,
                 min_ql: None,
             });
-            let stacks = one.map(|one| projects::stacks(content, &world.bank, &one, Pick::Worst));
+            let by = Taker::Compost;
+            let stacks = one.map(|one| projects::stacks(content, world, (by, &one), Pick::Worst));
             let plainest = stacks.and_then(|all| all.first().copied());
             let take = plainest.map(|(key, ..)| of_stack(&world.bank, key, 1, Pick::Worst));
             plan.takes.extend(take);

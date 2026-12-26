@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::{Off, Taker};
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
 use crate::in_use::{Role, Thing};
@@ -258,6 +259,9 @@ pub enum StopReason {
     OutOfInputsIn(ItemId, Band),
     /// An input that takes any of a kind ran out in that band.
     OutOfAnyIn(TagId, Band),
+    /// What may be used of an input that takes any of a kind ran out: the
+    /// player switched the rest off.
+    NoneAllowed(Taker, TagId, Off),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
     /// Its `Until` was met.

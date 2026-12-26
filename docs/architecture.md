@@ -154,6 +154,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `loot.rs` | a loot table's rolls into the bank: a kill's drops, and what work finds (an action's `extra`) | 0208, 0304 |
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
+| `allow.rs` | what may be used where any of a kind will do | 0660 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
 | `farm/{mod,jobs,rotation,seasons,save}.rs` | plots, `FarmCmd`; the jobs of a round; what follows what and the soil; the year; the save; `HOOKS` | T21 |
 | `ranch/` | pens, animals, breeding, coats and their sets, sales, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356, 0631, 0633 |
