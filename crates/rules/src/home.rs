@@ -2,7 +2,8 @@
 //! chest (an item's `home` part, ticket 0309). Nothing is placed: of each
 //! spot the best thing owned counts by itself, and its bonuses are one
 //! source of [`crate::mods::lasting`]. A stack counts as one thing, its best
-//! unit (ticket 0692).
+//! unit (ticket 0692), which it knows whatever poorer ones lie beside it
+//! ([`stacks`], ticket 0702).
 //!
 //! ```text
 //! times = whole tens of quality       0 to 10, for its `mods`
@@ -15,7 +16,7 @@
 //! takes nothing new until there is room.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::command::Holding;
 use crate::content::Content;
@@ -23,7 +24,7 @@ use crate::content::kinds::item::HomeDef;
 use crate::ids::ItemId;
 use crate::mods::{Modifier, Op};
 use crate::rarity::gives;
-use crate::state::{Bank, Pick, Rarity, World};
+use crate::state::{Bank, Pick, Rarity, StackKey, World};
 use crate::units::Ql;
 
 /// The spot of which more than one thing holds.
@@ -67,6 +68,14 @@ impl<'a> AtHome<'a> {
     }
 }
 
+/// The items that stack and help at home. Their stacks know their best units.
+#[must_use]
+pub fn stacks(content: &Content) -> BTreeSet<ItemId> {
+    let all = content.items.iter();
+    let all = all.filter(|(_, def)| def.stack && def.home.is_some());
+    all.map(|(id, _)| id).collect()
+}
+
 /// How many times what a thing of quality `ql` and of `tier` gives at home
 /// counts.
 #[must_use]
@@ -94,7 +103,14 @@ fn owned<'a>(content: &'a Content, bank: &'a Bank) -> impl Iterator<Item = AtHom
         })
     };
     // A locked stack that is empty has no unit to look at.
-    let stacks = bank.stacks.iter().filter_map(move |(&key, stack)| {
+    // Asked for each attempt and blow: a walk over every stack of a full bank would
+    // be most of its cost.
+    let stacks = bank.best_known.iter().flat_map(|&item| {
+        let first = StackKey::common(item);
+        let of = bank.stacks.range(first..);
+        of.take_while(move |(key, _)| key.item == item)
+    });
+    let stacks = stacks.filter_map(move |(&key, stack)| {
         let best = || stack.peek(1, Pick::Best);
         at_home(Holding::Stack(key), key.item, key.rarity, &best)
     });

@@ -273,6 +273,8 @@ fn an_old_save_with_the_ware_gets_what_it_does_and_loses_none() {
     let read = save::from_text(new.clone(), &text);
     let (mut now, _, notes) = read.unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(notes, save::LoadNotes::default());
+    // Which stacks know their best unit is the content's to say, not the save's.
+    was.world.bank.best_known = rules::home::stacks(&new);
     assert_eq!(now.world, was.world, "nothing is lost, the meal goes on");
     assert_eq!(left(&now), Some(time - 900));
     assert_eq!(fed::parts(&old, &was.world).len() + 1, comes_to(&now).len());

@@ -52,7 +52,8 @@ owned. Of each kind the best one counts, more with its quality; Upgrade raises i
 
 Each whole ten of quality counts once, and a Rare, Masterwork or Fabled thing counts
 one, two or three times more (ticket 0692). So thirteen times is the most, for
-everything that helps at home ([`quality.md`](quality.md) §7). A chest's slots don't
+everything that helps at home ([`quality.md`](quality.md) §7). Of a stack the best
+one counts, and one poorer more never lowers it (ticket 0702). A chest's slots don't
 depend on its quality or its rarity. No work is surer than 99%, nor brings double
 more often than half the time, whatever is owned.
 
