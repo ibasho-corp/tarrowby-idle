@@ -4,11 +4,12 @@
 
 use std::sync::Arc;
 
+use rules::allow::{Rule, Taker};
 use rules::content::fixtures::{TINY, tiny};
 use rules::content::kinds::action::Req;
 use rules::content::{Content, ContentFile};
 use rules::settings::SettingCmd;
-use rules::state::{Activity, StackKey, Until};
+use rules::state::{Activity, PlaySettings, StackKey, Until};
 use rules::{ActionId, Command, Event, ItemId, Pts, Ql, Refusal, Sim, StopReason};
 use shuyi_core::TurnRules;
 
@@ -363,22 +364,24 @@ fn tag_inputs_take_the_pin_else_the_highest_quality_then_the_lowest_item() {
     let birch = item(&sim, "log_birch");
     let oak = item(&sim, "log_oak");
     let common = rules::state::Rarity::Common;
+    let settings = PlaySettings::default();
+    let any_log = Rule::new(&content, &settings, (Taker::Any, log_tag));
     let bank = &mut sim.world.bank;
     let birch_key = bank.put(birch, common, 5, Ql(300_000));
     let oak_key = bank.put(oak, common, 5, Ql(300_000));
     assert_eq!(
-        bank.pick_tag(&content, log_tag, 2, None, None),
+        bank.pick_tag(&any_log, 2, None, None),
         Some(birch_key),
         "a tie in quality: the lower item"
     );
     bank.put(oak, common, 1, Ql(900_000));
     assert_eq!(
-        bank.pick_tag(&content, log_tag, 2, None, None),
+        bank.pick_tag(&any_log, 2, None, None),
         Some(oak_key),
         "the higher quality"
     );
     assert_eq!(
-        bank.pick_tag(&content, log_tag, 7, None, None),
+        bank.pick_tag(&any_log, 7, None, None),
         None,
         "no one stack holds seven"
     );

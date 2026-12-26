@@ -28,6 +28,7 @@ use shuyi_core::timer::Countdown;
 
 use std::borrow::Cow;
 
+use crate::allow::{self, AllowDto};
 use crate::away::{AwayReport, AwayRun, Butchered, Find};
 use crate::body::{Body, Meal};
 use crate::buffs::Buffs;
@@ -896,6 +897,9 @@ pub struct SettingsDto {
     /// Whether fights open without the bow.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_bow: bool,
+    /// What may be used where any of a kind is taken, where the player said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<AllowDto>,
 }
 
 /// One pinned stack, saved.
@@ -1637,6 +1641,7 @@ impl SavePart for PlaySettings {
             no_upkeep: self.no_upkeep,
             no_butcher: self.no_butcher,
             no_bow: self.no_bow,
+            allow: allow::save(&self.allow, content),
         }
     }
 
@@ -1645,6 +1650,7 @@ impl SavePart for PlaySettings {
             no_upkeep: dto.no_upkeep,
             no_butcher: dto.no_butcher,
             no_bow: dto.no_bow,
+            allow: allow::load(dto.allow, load),
             ..PlaySettings::default()
         };
         for p in dto.pins {
@@ -1759,6 +1765,10 @@ fn stop_dto(why: &StopReason, at: Steps, content: &Content) -> StopDto {
             let tag = content.tags.name(*t);
             ("out_of_any_in", format!("{}:{tag}", band.0))
         }
+        StopReason::NoneAllowed(taker, tag, off) => {
+            let words = allow::stop_save(content, (*taker, *tag), *off);
+            ("none_allowed", words)
+        }
         StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
         StopReason::UntilMet => ("until_met", String::new()),
         StopReason::BankFull => ("bank_full", String::new()),
@@ -1784,6 +1794,10 @@ fn stop_back(s: StopDto, load: &mut Loader<'_>) -> Option<(StopReason, Steps)> {
         "out_of_any_in" => {
             let (band, id) = banded(&s.id)?;
             StopReason::OutOfAnyIn(load.content.tags.get(id)?, band)
+        }
+        "none_allowed" => {
+            let (taker, tag, off) = allow::stop_load(&s.id, load)?;
+            StopReason::NoneAllowed(taker, tag, off)
         }
         "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
         "until_met" => StopReason::UntilMet,

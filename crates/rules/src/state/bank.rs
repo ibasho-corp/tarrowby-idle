@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::Rule;
 use crate::content::Content;
-use crate::ids::{EnchantId, InstanceId, ItemId, TagId};
+use crate::ids::{EnchantId, InstanceId, ItemId};
 use crate::units::{BANDS, Band, Power, Ql};
 
 use super::activity::is_zero;
@@ -555,19 +556,18 @@ impl Bank {
         self.choose(asks, pick, |key| key.item == item)
     }
 
-    /// The plain stack an input of `count` units with `tag` takes from: the
-    /// `pinned` stack when it qualifies, else the highest quality of the units
+    /// The plain stack an input of `count` units by a tag takes from, of what its
+    /// `rule` lets it use: the `pinned` stack when it qualifies, else the highest quality of the units
     /// it would take, then the lowest `ItemId` (then the lowest key).
     #[must_use]
     pub fn pick_tag(
         &self,
-        content: &Content,
-        tag: TagId,
+        rule: &Rule<'_>,
         count: u64,
         min_ql: Option<Ql>,
         pinned: Option<StackKey>,
     ) -> Option<StackKey> {
-        let found = self.pick_tag_as(content, tag, (count, min_ql), pinned, Pick::Best);
+        let found = self.pick_tag_as(rule, (count, min_ql), pinned, Pick::Best);
         found.map(|(key, _)| key)
     }
 
@@ -576,32 +576,35 @@ impl Bank {
     #[must_use]
     pub fn pick_tag_as(
         &self,
-        content: &Content,
-        tag: TagId,
+        rule: &Rule<'_>,
         asks: (u64, Option<Ql>),
         pinned: Option<StackKey>,
         pick: Pick,
     ) -> Option<(StackKey, Pick)> {
-        let tagged = |key: &StackKey| content.items.get(key.item).tags.contains(&tag);
         if let Some(pin) = pinned
             && pin.is_plain()
-            && tagged(&pin)
+            && rule.fits(pin.item)
             && let Some((_, way)) = self.stack(pin).and_then(|s| s.offers(asks, pick))
         {
             return Some((pin, way));
         }
-        self.choose(asks, pick, tagged)
+        self.choose(asks, pick, |key| rule.may(key.item))
     }
 
-    /// The plain stack a gathering's input of `count` units with `tag` takes from,
-    /// whose quality changes nothing it brings: the item worth least, then
+    /// The plain stack a gathering's input of `count` units by a tag takes from, of
+    /// what its `rule` lets it use, whose quality changes nothing it brings: the item worth least, then
     /// its lowest quality, then the lowest key. Its units go the worst first
     /// ([`Pick::Worst`]).
     #[must_use]
-    pub fn pick_plainest(&self, content: &Content, tag: TagId, count: u64) -> Option<StackKey> {
+    pub fn pick_plainest(
+        &self,
+        content: &Content,
+        rule: &Rule<'_>,
+        count: u64,
+    ) -> Option<StackKey> {
         let held = self.stacks.iter();
         held.filter(|(key, s)| key.is_plain() && s.count >= count && !s.locked)
-            .filter(|(key, _)| content.items.get(key.item).tags.contains(&tag))
+            .filter(|(key, _)| rule.may(key.item))
             .min_by_key(|(key, s)| {
                 let ql = s.peek(count, Pick::Worst);
                 (content.items.get(key.item).value, ql, **key)

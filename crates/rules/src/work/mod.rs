@@ -380,7 +380,7 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     if !waiting.is_empty() && why != StopReason::UntilMet && !left {
         let held = work.target.and_then(|t| sim.world.bank.instances.get(&t));
         match (&why, held) {
-            (StopReason::OutOfAny(tag), Some(held)) => {
+            (StopReason::OutOfAny(tag) | StopReason::NoneAllowed(_, tag, _), Some(held)) => {
                 let (item, tag) = (held.item, *tag);
                 sink.push(Event::CantRestore { item, tag });
             }
@@ -555,6 +555,7 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
         Refusal::NoInputsIn(item, band) => StopReason::OutOfInputsIn(item, band),
         Refusal::NoneIn(tag, band) => StopReason::OutOfAnyIn(tag, band),
+        Refusal::NoneAllowed(taker, tag, off) => StopReason::NoneAllowed(taker, tag, off),
         Refusal::BankFull => StopReason::BankFull,
         Refusal::Rule(combat::REFUSED_NO_WEAPON) => {
             StopReason::Rule(Cow::Borrowed(combat::STOPPED_NO_WEAPON))

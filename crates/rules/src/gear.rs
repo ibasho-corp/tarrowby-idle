@@ -18,6 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::{self, Taker};
 use crate::combat::SetDef;
 use crate::content::Content;
 use crate::content::kinds::creature::DmgKind;
@@ -413,7 +414,9 @@ pub(crate) fn wear(
         && inst.lost() >= due
         && !world.settings.no_upkeep
         && let Some(tag) = improve::restores(content, item)
-        && world.bank.pick_plainest(content, tag, 1).is_none()
+        && let Some(by) = improve::action_for(content, item)
+        && let rule = allow::rule(content, world, Taker::Action(by), tag)
+        && world.bank.pick_plainest(content, &rule, 1).is_none()
     {
         sink.push(Event::CantRestore { item, tag });
     }

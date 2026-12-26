@@ -19,6 +19,7 @@ use game::skin::widget;
 use game::title::Title;
 use game::view::HoverRef;
 use game::view::header::MENU;
+use game::view::overlay::ToastKind;
 use game::view::sidebar::RowKind;
 use rules::Command;
 use shuyi::ui::RawInputEvent;
@@ -62,6 +63,16 @@ fn over(h: &H) -> Option<HoverRef> {
         Some("credits") => h.screen::<CreditsScreen>()?.view(h.ctx()).hover,
         _ => h.screen::<Title>()?.pointed(),
     }
+}
+
+/// Whether `on` is a notice that came in by itself in the last three steps: the
+/// work under way found something just then, whatever was clicked.
+fn came_in(h: &H, on: HoverRef) -> bool {
+    let shell = h.screen::<Shell>().filter(|_| on.widget == widget::TOAST.0);
+    let toasts = shell.map(|s| &s.view().toasts);
+    let nth = usize::try_from(on.item).unwrap_or(usize::MAX);
+    let toast = toasts.and_then(|all| all.get(nth));
+    toast.is_some_and(|t| t.age < 3 && t.kind == ToastKind::Got)
 }
 
 /// What the world's screen keeps that a click may change, but for where the
@@ -147,7 +158,7 @@ fn twice(h: &mut H, (x, y): (i32, i32), place: &str, faults: &mut Vec<String>) -
         let now = there(h);
         if now != was {
             h.steps(3);
-            if let Some(still) = over(h) {
+            if let Some(still) = over(h).filter(|still| !came_in(h, *still)) {
                 faults.push(format!("{place}: {was:?} gave way to {still:?}"));
             }
             let first = seen(h);

@@ -9,6 +9,7 @@
 //! what one more plot asks for. The game is played with the mouse alone
 //! (ADR-0011).
 
+use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::Input;
 use rules::content::kinds::crop::CropDef;
@@ -16,7 +17,7 @@ use rules::event::Event;
 use rules::farm::rotation::{self, Order};
 use rules::farm::{self, Do, FarmCmd, FarmEvent, Growing, Plot, STEPS, Season, Seed};
 use rules::shop::{ShopCmd, total_price};
-use rules::state::{Activity, Bank, Until, Work};
+use rules::state::{Activity, Bank, Pick, Until, Work};
 use rules::units::{Chance, Ql, Steps};
 use rules::{ActionId, Command, CropId, ItemId, Refusal, Sim, work};
 use serde::Serialize;
@@ -1306,17 +1307,11 @@ fn new_detail(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> Pl
 
 /// What `input` wants, how many it takes and how many are held.
 fn asked(b: &Build<'_>, input: &Input) -> (Want, u32, u64) {
-    let want = Want::of_input(input);
+    let want = Want::of_input(input, Taker::Plot);
     match *input {
         Input::Item { item, count, .. } => (want, count, free(&b.sim.world.bank, item)),
-        Input::Tag { tag, count, .. } => (want, count, tagged(b.sim, tag)),
+        Input::Tag { count, .. } => (want, count, want.held(b.sim, Pick::Best)),
     }
-}
-
-/// How many units of `tag` the bank holds.
-fn tagged(sim: &Sim, tag: rules::TagId) -> u64 {
-    let items = sim.content.items_with_tag.get(&tag).into_iter().flatten();
-    items.map(|&item| free(&sim.world.bank, item)).sum()
 }
 
 /// How many plain units of `item` work may take: none of a locked stack.
@@ -1484,10 +1479,11 @@ fn foot(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> FarmFoot
         (None, None) => due_words(b),
     };
     let compost_tag = content.tuning.farm.compost.map(|(tag, _)| tag);
-    let held = compost_tag.map_or(0, |tag| tagged(sim, tag));
-    let compost_need = compost_tag.map(|tag| {
-        let need = need::plain(sim, Want::Tag(tag), held == 0, text);
-        need.source.is_some().then_some(need)
+    let compost_want = compost_tag.map(|tag| Want::Tag(tag, Taker::Compost));
+    let held = compost_want.map_or(0, |want| want.held(sim, Pick::Best));
+    let compost_need = compost_want.map(|want| {
+        let need = need::plain(sim, want, held == 0, text);
+        need.leads().then_some(need)
     });
     let held = fmt.count(i64::try_from(held).unwrap_or(i64::MAX));
     let key = match (runs.is_some(), garden) {

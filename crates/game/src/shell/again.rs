@@ -34,6 +34,9 @@ pub const fn of(modal: &ModalOpen) -> Again {
         ModalOpen::StorageFull => Again::Header,
         ModalOpen::Pet(_) => Again::Collection,
         ModalOpen::Notice(_) | ModalOpen::Find(_) | ModalOpen::Won(_) => Again::Log,
-        ModalOpen::Confirm(_) | ModalOpen::Quantity(_) | ModalOpen::Uses(_) => Again::Asked,
+        ModalOpen::Confirm(_)
+        | ModalOpen::Quantity(_)
+        | ModalOpen::Uses(_)
+        | ModalOpen::Allow(..) => Again::Asked,
     }
 }

@@ -24,6 +24,7 @@ use crate::skin::widget;
 use crate::text::Text;
 
 use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
+use crate::view::overlay::ModalBody;
 use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
 use shuyi::ui::frame::WidgetKey;
@@ -34,6 +35,23 @@ const PICK: HoverRef = HoverRef {
     item: picks::ITEM,
 };
 
+/// The hint of "Only this" in the list of what may be used.
+fn of_only(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
+    let ModalBody::Allow(allow) = &view.modal.as_ref()?.body else {
+        return None;
+    };
+    let row = over.item.checked_sub(super::modal::hit::ONLY);
+    let row = row.filter(|_| over.widget == widget::MODAL.0)?;
+    let row = allow.rows.get(usize::try_from(row).ok()?)?;
+    let key = if row.only.enabled {
+        "hint.only"
+    } else {
+        "hint.only_on"
+    };
+    // check-text: not a data name, the view's, already as the player reads it
+    Some(text.ctx().text_with(key, &[("item", &row.name)]))
+}
+
 /// The hint of `view`'s frame for what the pointer is over.
 pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let Some(over) = view.hover else {
@@ -42,7 +60,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
     let own = own.or_else(|| of_pet(over, view, text));
-    if let Some(hint) = own {
+    if let Some(hint) = own.or_else(|| of_only(over, view, text)) {
         return hint;
     }
     let gone = view

@@ -5,6 +5,7 @@
 //! the character works, and the properties that hold whatever is done.
 
 use proptest::prelude::*;
+use rules::allow::{Allow, Taker};
 use rules::combat::FightCmd;
 use rules::content::Content;
 use rules::content::ContentFile;
@@ -599,6 +600,34 @@ fn its_best_never_goes_past_it_with_nothing_to_bring_it_back_with() {
     let events = attempt(&mut sim);
     assert_eq!(stopped(&events), Some(StopReason::OutOfAny(plank(&sim))));
     assert_eq!(held(&sim, SAW).pass, Pass::default());
+}
+
+/// What it is brought back with is switched off as it is used: that is said too, and
+/// the work it was taken from goes on.
+#[test]
+fn a_repair_whose_material_is_switched_off_says_so_and_the_work_goes_on() {
+    let mut sim = carpenter(1, 40, 90, 9);
+    let fell = action(&sim, "fell_birch");
+    done(sim.apply(&Command::Start {
+        action: fell,
+        target: None,
+        until: Until::Forever,
+    }));
+    worn(&mut sim, SAW, Ql(145_000));
+    done(sim.apply(&restore(&sim, SAW)));
+    let tag = there(sim.content.tags.get("plank"));
+    done(sim.apply(&Command::Setting(SettingCmd::Allow {
+        taker: Taker::Action(action(&sim, "improve_wood")),
+        tag,
+        what: Allow::Nothing,
+    })));
+    let events = attempt(&mut sim);
+    let cant = Event::CantRestore {
+        item: item(&sim, "saw"),
+        tag,
+    };
+    assert!(events.contains(&cant), "{events:?}");
+    assert_eq!(sim.world.activity.action(), Some(fell));
 }
 
 #[test]

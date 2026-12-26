@@ -14,6 +14,7 @@ pub mod bank;
 pub use activity::{Activity, ImproveStep, Until, Work};
 pub use bank::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey};
 
+use crate::allow::Choices;
 use crate::away::AwayRun;
 use crate::content::Content;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, SlotId, TagId};
@@ -317,6 +318,9 @@ pub struct PlaySettings {
     /// Whether fights open without the bow.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_bow: bool,
+    /// What work that takes any of a kind may use.
+    #[serde(default, skip_serializing_if = "Choices::is_empty")]
+    pub allow: Choices,
 }
 
 impl PlaySettings {

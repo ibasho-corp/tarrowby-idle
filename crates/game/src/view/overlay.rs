@@ -11,6 +11,7 @@ use super::{ButtonView, HoverRef, IconRef, TabView};
 use crate::pages::Place;
 use crate::pages::bank::Fact;
 use crate::pages::need::NeedView;
+use crate::shell::intent::Intent;
 
 /// What a toast is about: each kind can be turned off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -146,6 +147,46 @@ pub struct UsesView {
     pub about: String,
     /// The recipes.
     pub rows: Vec<UseRow>,
+}
+
+/// A thing of a kind that may be used, or not.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AllowRow {
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its name.
+    pub name: String,
+    /// How many are held, or that none is, and where it is had: a click on
+    /// that goes there.
+    pub need: NeedView,
+    /// The quality of what is held, and its band.
+    pub ql: Option<(String, u8)>,
+    /// Whether it may be used: a switch, lit while on.
+    pub switch: ButtonView,
+    /// Switches it on and all others off; off itself while that is so.
+    pub only: ButtonView,
+}
+
+/// Everything that fits a need of any of a kind, a switch each.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AllowView {
+    /// What the choice holds for.
+    pub about: String,
+    /// That nothing is on, if so.
+    pub warn: Option<String>,
+    /// The things, those held first.
+    pub rows: Vec<AllowRow>,
+    /// What a click on each row does.
+    #[serde(skip)]
+    pub acts: Vec<rules::settings::SettingCmd>,
+    /// What each row's "Only this" does.
+    #[serde(skip)]
+    pub onlys: Vec<rules::settings::SettingCmd>,
+    /// What each button does; the last only closes.
+    #[serde(skip)]
+    pub presses: Vec<rules::settings::SettingCmd>,
 }
 
 /// The guide's note: one small goal, or the one just met.
@@ -293,6 +334,8 @@ pub enum ModalBody {
     Find(FindView),
     /// The recipes a rare thing goes in.
     Uses(UsesView),
+    /// What may be used where any of a kind will do.
+    Allow(AllowView),
     /// A great beast that was beaten.
     Won(WonView),
     /// A pet that came.
@@ -381,9 +424,10 @@ pub struct AwayView {
     /// skills, characteristics (each only when
     /// it has a row).
     pub sections: Vec<AwaySection>,
-    /// Where its first button goes, when the work stopped for want of
+    /// What its first button does, when the work stopped for want of
     /// something.
-    pub next: Option<Place>,
+    #[serde(skip)]
+    pub next: Option<Intent>,
 }
 
 /// A list of the away report.

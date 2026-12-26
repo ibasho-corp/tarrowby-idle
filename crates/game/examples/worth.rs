@@ -94,6 +94,8 @@ fn minutes(content: &Content, def: &ActionDef, of: &BTreeMap<ItemId, f64>) -> Op
             Input::Item { item, count, .. } => Some(of.get(item)? * f64::from(*count)),
             Input::Tag { tag, count, .. } => {
                 let fits = content.items_with_tag.get(tag).into_iter().flatten();
+                // What is only used when asked for sets no price.
+                let fits = fits.filter(|i| !content.items.get(**i).asked.contains(tag));
                 let least = fits.filter_map(|i| of.get(i)).copied().reduce(f64::min);
                 Some(least? * f64::from(*count))
             }

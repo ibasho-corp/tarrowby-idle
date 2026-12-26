@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::Taker;
 use crate::command::Command;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
@@ -765,10 +766,10 @@ pub fn clearable(sim: &Sim, garden: bool) -> Result<&More, Refusal> {
         return Err(Refusal::NotEnoughCoins { need: more.coins });
     }
     for input in &more.inputs {
-        let (need, lacks) = projects::asks(input);
-        let stacks = projects::stacks(content, &world.bank, input, Pick::Worst);
-        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < need {
-            return Err(lacks);
+        let by = (Taker::Plot, input);
+        let stacks = projects::stacks(content, world, by, Pick::Worst);
+        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < projects::asks(input) {
+            return Err(projects::lacking(content, world, by, Pick::Worst));
         }
     }
     Ok(more)
@@ -780,8 +781,9 @@ fn clear(sim: &mut Sim, garden: bool, sink: &mut dyn Sink) -> Result<(), Refusal
     let more = clearable(sim, garden)?.clone();
     let world = &mut sim.world;
     for input in &more.inputs {
-        let (mut left, _) = projects::asks(input);
-        for (key, band, held) in projects::stacks(&content, &world.bank, input, Pick::Worst) {
+        let mut left = projects::asks(input);
+        let by = (Taker::Plot, input);
+        for (key, band, held) in projects::stacks(&content, world, by, Pick::Worst) {
             let count = held.min(left);
             if count > 0 {
                 world.bank.take_as(key, count, Pick::Only(band));

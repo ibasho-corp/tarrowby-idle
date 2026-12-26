@@ -80,7 +80,7 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 
 | Fuel | Heat | A piece of quality 50 lasts |
 | --- | --- | --- |
-| Any log | 4% | 4 min |
+| Any log, tar, pine resin, tallow, nut oil | 4% | 4 min |
 | Peat | 7% | 8 min |
 | Briquette | 9% | 14 min |
 | Charcoal | 10% | 8 min |
@@ -88,7 +88,13 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 | Hard charcoal | 13% | 12 min |
 | White charcoal | 20% | 15 min |
 
-Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
+**As "any fuel" of a recipe** logs, peat and pit coal are on at first. Charcoal, hard and white
+charcoal, briquettes, tar, pine resin, tallow and nut oil are off until the player switches
+them on ([`quality.md`](quality.md) §4), so smelting never uses them up by accident. Kindling
+and pitch are no fuel: one log makes three kindling, and tar and a log make more pitch than they
+are, so fuel would come out of fuel. A test looks for that in every recipe.
+
+A hearth's own fuel is a choice apart. Its line says so when the player switched that fuel off for recipes.
 
 ## 4. Loads
 
