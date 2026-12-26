@@ -39,6 +39,7 @@ use super::homestead;
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
 use super::rares::{self, StrapView};
+use super::ware::{self, WareView};
 use super::{
     BarView, Place, PlanLabels, PlanView, action_icon, action_name, item_name, plan_view,
     refusal_text, running, toward,
@@ -217,6 +218,9 @@ pub struct RecipeDetail {
     pub plan: PlanView,
     /// Each input, in order.
     pub inputs: Vec<InputLine>,
+    /// What it is better with, which it keeps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ware: Option<WareView>,
     /// Which quality it uses, where the player chooses.
     pub pick: Option<PickView>,
     /// The station it needs, by name.
@@ -772,6 +776,7 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             parts.push(tool);
         }
     }
+    parts.extend(ware::bound(&sim.content, plan, text, fmt));
     parts
 }
 
@@ -796,7 +801,8 @@ fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Vec<(IconRef, String, Pl
     for (_, page) in content.pages.iter() {
         for (tab, (_, actions)) in (0u8..).zip(super::tabs(sim, page)) {
             for action in actions.into_iter().map(|a| content.actions.get(a)) {
-                if def.outputs.iter().any(|o| takes(sim, action, o.item)) {
+                let used = |item| action.ware == Some(item) || takes(sim, action, item);
+                if def.outputs.iter().any(|o| used(o.item)) {
                     let place = Place {
                         page: page.id.clone(),
                         tab,
@@ -939,6 +945,7 @@ fn detail(
         icon: action_icon(content, def),
         bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
+        ware: ware::of(sim, def, plan, text, fmt),
         plan: plan_view,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),
         lack: plan

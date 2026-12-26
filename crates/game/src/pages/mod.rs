@@ -54,6 +54,7 @@ pub mod tool_pick;
 pub mod treasure;
 pub mod upgrade;
 pub mod veins;
+pub mod ware;
 pub mod wear_facts;
 pub mod workbench;
 pub mod yard;

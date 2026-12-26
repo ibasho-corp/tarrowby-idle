@@ -41,6 +41,7 @@ mod shell;
 mod sound;
 mod upgrade;
 mod veins;
+mod wares;
 mod wood;
 mod yard;
 

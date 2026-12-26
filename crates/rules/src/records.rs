@@ -7,7 +7,7 @@
 //! got by itself calls [`got`]. What no item, kill or skill shows is a deed:
 //! `records::did(world, "animal_born")`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,10 @@ pub struct Records {
     /// How many times each named deed was done.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deeds: BTreeMap<String, u32>,
+    /// The wares that work has used ([`crate::work::ware`]): the player was
+    /// told of each at its first use.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub wares: BTreeSet<ItemId>,
 }
 
 /// Counts `count` units of `item` of quality `ql` that came in.
@@ -90,6 +94,9 @@ pub struct RecordsDto {
     /// Deeds, by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub deeds: BTreeMap<String, u32>,
+    /// The wares that work has used, by item id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub wares: Vec<String>,
 }
 
 impl SavePart for Records {
@@ -103,12 +110,15 @@ impl SavePart for Records {
             };
             (content.items.names.name(*item).to_owned(), row)
         });
+        let wares = self.wares.iter();
+        let wares = wares.map(|item| content.items.names.name(*item).to_owned());
         let kills = self.kills.iter();
         let kills = kills.map(|(c, n)| (content.creatures.names.name(*c).to_owned(), *n));
         RecordsDto {
             things: things.collect(),
             kills: kills.collect(),
             deeds: self.deeds.clone(),
+            wares: wares.collect(),
         }
     }
 
@@ -125,6 +135,14 @@ impl SavePart for Records {
                     had.best = had.best.max(Ql(row.best));
                 }
                 None => load.orphan(format!("thing:{name}"), &row),
+            }
+        }
+        for name in dto.wares {
+            match load.item(&name) {
+                Some(item) => {
+                    records.wares.insert(item);
+                }
+                None => load.orphan(format!("ware:{name}"), &true),
             }
         }
         for (name, n) in dto.kills {

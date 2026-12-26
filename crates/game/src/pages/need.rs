@@ -27,7 +27,7 @@ use serde::Serialize;
 
 use super::{
     Place, allow, collection, homestead, in_use, item_name, locked_away, picks, plainest, source,
-    tool_name, tool_pick,
+    tool_name, tool_pick, ware,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -223,7 +223,14 @@ impl Want {
                 return Want::of(&allow::none_to_restore(sim, *item, *tag));
             }
             Event::MealOver { .. } if body::next_food(sim).is_none() => Want::Food,
-            Event::Medicine(MedicineEvent::Out { item, .. }) => Want::Item(*item),
+            Event::Medicine(MedicineEvent::Out { item, .. }) | Event::WareBroke { item, .. } => {
+                Want::Item(*item)
+            }
+            // To the one it used, whose sheet has the lock.
+            Event::WareUsed { item } => match rules::work::ware::pick(&sim.world.bank, *item) {
+                Some((key, _)) => Want::Thing(Holding::Stack(key)),
+                None => Want::Item(*item),
+            },
             Event::Combat(CombatEvent::NoArrows { .. }) => return Want::arrows(content),
             Event::Farm(FarmEvent::NoSeed { crop, .. }) => {
                 Want::Item(content.crops.get(*crop).plant)
@@ -589,6 +596,8 @@ pub fn way_name(way: &Intent, text: &Text<'_>) -> String {
     match way {
         Intent::Go(place) => place_name(place, text),
         Intent::Open(page) => text.get(&format!("page.{}", page.id())),
+        // Only things that aren't food are led to so.
+        Intent::Thing(Holding::Stack(_)) => text.get("page.bank"),
         _ => text.get("away.choose"),
     }
 }
@@ -614,6 +623,10 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     }
     let page = place_name(&want.source(sim)?, text);
     let name = want.name(&sim.content, text);
+    let name = match want {
+        Want::Item(item) => ware::hint(sim, item, text).unwrap_or(name),
+        _ => name,
+    };
     let words = [("what", &name as _), ("page", &page as _)];
     Some(text.ctx().text_with("hint.need", &words))
 }

@@ -136,7 +136,8 @@ Our name for Wurm's affinities.
 
 The dish's QL comes from Cooking, or Baking for a bake, the ingredients' QL and
 the container's QL. Complexity counts the ingredients and the steps behind
-them (flour that was milled, meat that was minced).
+them (flour that was milled, meat that was minced). Soups and stews are better with a clay
+bowl, preserves with a clay jar and drinks with a clay jug ([`quality.md`](quality.md) §4).
 
 ### Known and found
 

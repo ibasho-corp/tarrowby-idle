@@ -135,6 +135,12 @@ pub struct AwayReport {
     /// What was left behind for want of room, and how many.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_behind: BTreeMap<ItemId, u64>,
+    /// The wares that work used for the first time ever.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub wares_used: BTreeSet<ItemId>,
+    /// The wares that broke at work, by item.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wares_broke: BTreeMap<ItemId, u32>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
     /// The pets that came: each one's skill, and the time worked in it.
@@ -290,9 +296,10 @@ impl Sink for AwayReport {
             Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
             Event::LeftBehind { item, count } => {
-                let n = self.left_behind.entry(item).or_default();
-                *n = n.saturating_add(count);
+                self.left_behind.entry(item).or_default().add(count);
             }
+            Event::WareUsed { item } => self.wares_used.extend([item]),
+            Event::WareBroke { item, .. } => self.wares_broke.entry(item).or_default().add(1),
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
             }
@@ -495,6 +502,8 @@ impl AwayReport {
             coats,
             rests,
             left_behind,
+            wares_used,
+            wares_broke,
             rarities,
             pets,
             finds,
@@ -548,6 +557,8 @@ impl AwayReport {
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
         summed(&mut self.left_behind, left_behind);
+        self.wares_used.extend(wares_used);
+        summed(&mut self.wares_broke, wares_broke);
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
         summed(&mut self.kills, kills);
@@ -899,6 +910,8 @@ mod tests {
             coats: BTreeMap::from([(SpeciesId(0), 5)]),
             rests: 2,
             left_behind: BTreeMap::from([(ItemId(6), 5)]),
+            wares_used: BTreeSet::from([ItemId(6)]),
+            wares_broke: BTreeMap::from([(ItemId(6), 7)]),
             rarities: [1, 0, 0],
             pets: vec![(SkillId(0), Steps(100))],
             finds: vec![Find {

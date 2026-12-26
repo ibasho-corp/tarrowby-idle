@@ -329,6 +329,9 @@ pub struct RawAction {
     /// What it consumes.
     #[serde(default)]
     pub inputs: Vec<RawInput>,
+    /// The item it is better with, which it keeps ([`crate::work::ware`]).
+    #[serde(default)]
+    pub ware: Option<String>,
     /// The share of the inputs a failure consumes, each floored (if not
     /// written, half for a `Make` and all for the others).
     #[serde(default)]
@@ -410,6 +413,8 @@ pub struct ActionDef {
     pub station: Option<ProjectId>,
     /// What it consumes.
     pub inputs: Vec<Input>,
+    /// The item it is better with, which it keeps ([`crate::work::ware`]).
+    pub ware: Option<ItemId>,
     /// The share of the inputs a failure consumes.
     pub fail_consumes: Mult,
     /// What it makes.
@@ -668,6 +673,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         tool,
         station: cx.opt(at, raw.station.as_ref(), Cx::project),
         inputs,
+        ware: cx.opt(at, raw.ware.as_ref(), Cx::item),
         fail_consumes: Cx::or(raw.fail_consumes.as_ref(), lost),
         outputs,
         extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),

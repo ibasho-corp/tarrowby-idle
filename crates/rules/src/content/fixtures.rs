@@ -93,6 +93,7 @@ pub const TINY: &str = r#"(
             fam_bonus: [("0", "0"), ("100", "5")],
             fam_speed: [("0", "1.0"), ("100", "0.9")],
             fam_floor: [("0", "0.6"), ("100", "0.8")],
+            ware: (ql: [("0", "1"), ("100", "4")], breaks: [("0", "4%"), ("100", "2%")]),
             wear_every: "1m",
             wear_share: "1%",
             parent_divisor: 10,

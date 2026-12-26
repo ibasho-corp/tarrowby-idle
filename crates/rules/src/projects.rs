@@ -27,7 +27,9 @@
 //! gain    = the action's for its length x units / room              capped as any attempt's
 //! ```
 //!
-//! Each unit draws exactly [`BURN_DRAWS`] from `rng.world`.
+//! Each unit draws exactly [`BURN_DRAWS`] from `rng.world`, and one number more
+//! if it is better with a ware ([`crate::work::ware`]) and one is held then. The
+//! load holds none while it burns.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -52,7 +54,7 @@ use crate::time::Hooks;
 use crate::units::{Band, Mult, Pts, Ql, mul_div};
 use crate::work::gain::{self, Gains, Lesson};
 use crate::work::plan::{Pace, attempt, lacking_in};
-use crate::work::quality;
+use crate::work::{quality, ware};
 
 /// The share of its quality a unit that misses comes out with.
 pub const MISSED: Mult = Mult(5_000);
@@ -555,6 +557,20 @@ pub fn most_units(sim: &Sim, action: ActionId) -> u32 {
     fits
 }
 
+/// The bank's slots that the most units of `action` one load can have now leave free:
+/// those of the stacks they use up whole.
+pub(crate) fn freed_by_load(sim: &Sim, action: ActionId) -> u64 {
+    let bands = share_out(&sources(sim, action), most_units(sim, action)).unwrap_or_default();
+    let mut taken: BTreeMap<StackKey, u64> = BTreeMap::new();
+    for (key, _, n) in bands {
+        *taken.entry(key).or_default() += n;
+    }
+    let slotted = taken
+        .iter()
+        .filter(|(key, n)| !sim.content.in_pantry(key.item) && sim.world.bank.count(**key) <= **n);
+    slotted.count() as u64
+}
+
 /// Why `action` can't be loaded now, changing nothing; the room it would go
 /// in if it can.
 pub fn loadable(sim: &Sim, action: ActionId) -> Result<usize, Refusal> {
@@ -696,7 +712,17 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         let d = draws::<BURN_DRAWS>(&mut sim.world.rng.world).0;
         let good = def.never_fails || ppb_hit(d[0], plan.chance);
         let ql = quality::roll(aim, spread, d[1]);
-        let ql = if good { ql } else { quality::made(ql, MISSED) };
+        let came = |ql| if good { ql } else { quality::made(ql, MISSED) };
+        let bank = &sim.world.bank;
+        let ware = ware::plan(&content, bank, def).filter(|ware| {
+            let better = came(ql.add_capped(ware.adds));
+            ware::fits(&content, bank, def, (came(ql), better), || 0)
+        });
+        let more = ware.map_or(Ql::ZERO, |ware| ware.adds);
+        let ql = came(ql.add_capped(more));
+        if let Some(ware) = &ware {
+            ware::used(&mut sim.world, ware, sink);
+        }
         for row in &def.outputs {
             let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
             let stacks = content.items.get(row.item).stack;

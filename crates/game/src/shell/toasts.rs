@@ -55,6 +55,7 @@ use crate::pages::ranch;
 use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
+use crate::pages::ware;
 use crate::pages::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
@@ -193,7 +194,7 @@ pub enum Part {
     Ripe(Vec<String>),
     /// Time away was caught up: its steps, and what ran.
     Away(u64, Option<String>),
-    /// Something to know of the save or the clock, in words, and whether it
+    /// Something to know of the save, the clock or a ware, in words, and whether it
     /// is good news. No switch turns it off, and no report takes its place.
     Told(String, bool),
     /// A station is finished: its name.
@@ -1136,6 +1137,8 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::NotPassed { item }
         | Event::RareLeft { item, .. }
         | Event::LeftBehind { item, .. }
+        | Event::WareUsed { item }
+        | Event::WareBroke { item, .. }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
         | Event::CantRestore { item, .. }
@@ -1314,6 +1317,14 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
     parts
 }
 
+/// The news that work has begun to use the ware `item`, told once ever: the player may
+/// have kept it for something else. No switch turns it off.
+fn ware_used(sim: &Sim, item: ItemId, text: &Text<'_>) -> Part {
+    let item = item_in_line(&sim.content, item, text);
+    let words = [("item", &item as _)];
+    Part::Told(text.ctx().text_with("toast.ware_used", &words), true)
+}
+
 /// The news that `to` is used for `role` in the place of `from`.
 fn took_over(sim: &Sim, role: &Role, (from, to): (&Thing, &Thing), text: &Text<'_>) -> Part {
     let fmt = Fmt::of(text.ctx());
@@ -1428,6 +1439,10 @@ fn away_parts(
     for (role, (from, to)) in &report.took_over {
         let icon = content.items.get(to.item).icon.clone();
         parts.push((took_over(sim, role, (from, to), text), icon));
+    }
+    for &ware in &report.wares_used {
+        let icon = content.items.get(ware).icon.clone();
+        parts.push((ware_used(sim, ware, text), icon));
     }
     for &road in report.roads.keys() {
         let icon = sim.content.roads.get(road).icon.clone();
@@ -1612,6 +1627,22 @@ fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
             let words = text
                 .ctx()
                 .text_with("toast.left_behind", &[("item", &item)]);
+            Part::Gone(words)
+        }
+        Event::WareUsed { item } => ware_used(sim, *item, text),
+        // One of many is no news, nor is the last if more were made since.
+        Event::WareBroke { item: id, last } => {
+            if !last || ware::ready(sim, *id) > 0 {
+                return None;
+            }
+            let item = item_in_line(&sim.content, *id, text);
+            // check-text: not a data name, text keys
+            let key = if sim.world.bank.owns(*id) {
+                "toast.ware_kept"
+            } else {
+                "toast.ware_broke"
+            };
+            let words = text.ctx().text_with(key, &[("item", &item)]);
             Part::Gone(words)
         }
         Event::Rarity {

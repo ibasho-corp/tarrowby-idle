@@ -379,6 +379,25 @@
                 Is("/scene/data/page/Upgrade/detail/motion", "Quench"),
             ],
         ),
+        // Ticket 0691: a recipe is better with a crucible, starts without one, and
+        // a click on it goes where one is made.
+        (
+            name: "a recipe says how many of its ware are left",
+            steps: [act("Confirm"), debug("cheat_wares,cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__type_steel__recipe_0"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/action", "alloy_steel"),
+                Is("/scene/data/page/Workbench/detail/ware/used", "true"),
+                Is("/scene/data/page/Workbench/detail/ware/words", "3 in bank · 1 in 34 breaks"),
+            ],
+        ),
+        (
+            name: "a click on a ware goes where it is made",
+            steps: [act("Confirm"), debug("cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__type_steel__recipe_0__need_ware"), wait(0.1)],
+            expect: [
+                Is("/scene/data/header/page", "pottery"),
+                Is("/scene/data/page/Workbench/detail/action", "kiln_crucible"),
+            ],
+        ),
         (
             name: "a tool gets better while the game is closed",
             steps: [act("Confirm"), debug("cheat_goods,cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__tab_improve__button_0"), wait(0.2), debug("cheat_away_1h"), wait(1.0)],

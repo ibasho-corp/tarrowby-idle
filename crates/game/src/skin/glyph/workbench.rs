@@ -95,9 +95,10 @@ const TWO_LINES: i32 = 36;
 /// The least tall a foot is that keeps its lines well apart.
 const FOOT: i32 = 92;
 
-/// How many trays recipe `d`'s sheet has: its inputs and its tool.
+/// How many trays recipe `d`'s sheet has: its inputs, its tool and its ware.
 fn trays(d: &RecipeDetail) -> usize {
-    d.inputs.len() + usize::from(d.plan.tool.is_some() || d.plan.asks_tool.is_some())
+    let tool = d.plan.tool.is_some() || d.plan.asks_tool.is_some();
+    d.inputs.len() + usize::from(tool) + usize::from(d.ware.is_some())
 }
 
 /// How tall recipe `d`'s sheet is: it ends at its content.
@@ -642,7 +643,9 @@ fn paint_sheet(
     // An input told of in one line is a longer one.
     let one_line = input_size(trays(d)).0 < TWO_LINES;
     let half = tray.x + if one_line { 410 } else { 318 };
-    paint_takes(&mut kit, view, d, Rect::new(tray.x, y, half - tray.x, 0));
+    let takes = Rect::new(tray.x, y, half - tray.x, 0);
+    paint_takes(&mut kit, view, d, takes);
+    paint_ware(&mut kit, d, takes);
     let r = Rect::new(half + S4, y, right - half - S4, 0);
     match &d.project {
         Some(project) => paint_parts(&mut kit, project, r),
@@ -782,6 +785,55 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         let (icon, name) = (&tool.icon.id, &tool.name);
         line(icon, name, None, &tool.full, (true, Some(tool)));
     }
+}
+
+/// What the recipe is better with, in the row after what it takes from the top of
+/// `r`: dim with none, but not as what lacks is.
+// check-text: not a data name, the view's words in the player's language
+fn paint_ware(kit: &mut Kit<'_>, d: &RecipeDetail, r: PxRect) {
+    let Some(ware) = &d.ware else { return };
+    let (side, gap) = input_size(trays(d));
+    let above = i32::try_from(trays(d)).unwrap_or(1) - 1;
+    let r = Rect::new(r.x, r.y + S4 + 1 + above * (side + gap), r.w, side);
+    let rim = if ware.used { Rim::Common } else { Rim::Empty };
+    kit.item(
+        &ware.icon.id,
+        !ware.used,
+        Rect::new(r.x, r.y, side, side),
+        rim,
+    );
+    let (x, right) = (r.x + side + 10, r.x + r.w);
+    let ink = if ware.used {
+        Ink::Script
+    } else {
+        Ink::ScriptDim
+    };
+    let one_line = side < TWO_LINES;
+    let top = if one_line {
+        r.y + (side - kit.line_height(Face::Body)) / 2
+    } else {
+        r.y + (side - SMALL) / 2
+    };
+    let mut end = right;
+    if ware.used {
+        end -= kit.width(Face::Body, &ware.ql) + 22;
+        kit.quality_in(Face::Body, ware.band, &ware.ql, (end, top), Ink::Script);
+    }
+    if one_line {
+        // How many are left stands before the quality.
+        let low = kit.width(Face::Note, &ware.short);
+        end -= low + S2;
+        kit.text(Face::Note, &ware.short, end, top + 1, Ink::ScriptDim);
+        let words = (Face::Body, ink);
+        kit.need_words(&ware.need, &ware.name, words, (x, top), end - S2 - x);
+    } else {
+        let name = kit.fitted(Face::Body, &ware.name, end - S2 - x);
+        kit.text(Face::Body, &name, x, top, ink);
+        let words = (Face::Note, Ink::ScriptDim);
+        kit.need_words(&ware.need, &ware.words, words, (x, top + 19), right - x);
+    }
+    let at = Rect::new(r.x - S1, r.y - 2, r.w + S1, side + S1);
+    kit.need_hit(&ware.need, at);
 }
 
 /// How far each part of the project is, from the top of `r`.

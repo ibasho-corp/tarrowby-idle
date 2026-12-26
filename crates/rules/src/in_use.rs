@@ -17,6 +17,7 @@
 //! Bed       the best bed                                    buffs::bed
 //! Home      the best of its spot, eight chests              home::stand
 //! Cure      the best the medicine bag may use               medicine::next
+//! Ware      the best that isn't locked                      work::ware::pick
 //! ```
 //!
 //! A new thing the game picks by itself gets a [`Role`] here, and with it its
@@ -26,7 +27,7 @@
 //! said once ([`Event::TookOver`]): what was in use is worked out again as if it
 //! had not come. So nothing is said of the first of its kind, of a thing in use
 //! that gets better, nor of one that takes over because the other wore down.
-//! What is used up (arrows, cures) comes over and over: it is told of the first
+//! What is used up (arrows, cures, wares) comes over and over: it is told of the first
 //! time there is any of it.
 
 use std::cell::RefCell;
@@ -47,6 +48,7 @@ use crate::rarity;
 use crate::sim::Sim;
 use crate::state::{Activity, ImproveStep, Instance, Rarity, World};
 use crate::units::Ql;
+use crate::work::ware;
 use crate::{buffs, farm, gear, home, medicine, wardrobe};
 
 /// What one thing is used for at a time, or a few.
@@ -77,6 +79,8 @@ pub enum Role {
     Home(String),
     /// The medicine bag's cure of this kind.
     Cure(CureKind),
+    /// Work that is better with this ware.
+    Ware(ItemId),
 }
 
 impl Role {
@@ -101,6 +105,7 @@ impl Role {
             Role::Bed => "bed".to_owned(),
             Role::Home(spot) => format!("home.{spot}"),
             Role::Cure(kind) => format!("cure.{}", medicine::name(*kind)),
+            Role::Ware(item) => format!("ware.{}", content.items.get(*item).id),
         }
     }
 
@@ -131,6 +136,7 @@ impl Role {
                 let all = [CureKind::Dressing, CureKind::Salve, CureKind::Tonic];
                 Role::Cure(all.into_iter().find(|k| medicine::name(*k) == of)?)
             }
+            "ware" => Role::Ware(content.items.find(of)?.0),
             _ => return None,
         })
     }
@@ -169,6 +175,7 @@ pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
     }
     all.extend(def.home.as_ref().map(|h| Role::Home(h.spot.clone())));
     all.extend(def.cure.as_ref().map(|c| Role::Cure(c.kind)));
+    all.extend(content.wares.contains(&item).then_some(Role::Ware(item)));
     all
 }
 
@@ -219,6 +226,12 @@ fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
         Role::Cure(kind) => {
             let next = medicine::next(content, world, *kind);
             next.map(|(key, _)| Holding::Stack(key))
+                .into_iter()
+                .collect()
+        }
+        Role::Ware(item) => {
+            let used = ware::pick(&world.bank, *item);
+            used.map(|(key, _)| Holding::Stack(key))
                 .into_iter()
                 .collect()
         }
@@ -419,7 +432,7 @@ impl<'a> InUse<'a> {
             pick.is_some() && pick == item(other) && pick != item(what)
         };
         match (role, other) {
-            (Role::Arrow | Role::Cure(_), _) => return Than::First,
+            (Role::Arrow | Role::Cure(_) | Role::Ware(_), _) => return Than::First,
             (Role::Worn(_), _) => return Than::Chosen,
             (Role::Tool(kind), _) if picked(*kind, None) => return Than::Chosen,
             (Role::ToolFor(kind, s), _) if picked(*kind, Some(*s)) => return Than::Chosen,
@@ -460,24 +473,29 @@ pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
 }
 
 /// The skills whose work `role` is for: for a tool, all whose work takes one, or
-/// whose upgrading does, those with the most such work first.
+/// whose upgrading does, for a ware all whose work is better with it, those with
+/// the most such work first.
 #[must_use]
 pub fn works(content: &Content, role: &Role) -> Vec<SkillId> {
-    let kind = match role {
-        Role::Tool(kind) => *kind,
+    let tool = match role {
+        Role::Tool(kind) => Some(*kind),
+        Role::Ware(_) => None,
         Role::Clothes(_, skill) | Role::ToolFor(_, skill) => return vec![*skill],
         _ => return Vec::new(),
     };
-    let all = content.actions.iter();
-    let with = all.filter(|(id, _)| works_with(content, *id, kind));
+    let with = content.actions.iter().filter(|(id, def)| match role {
+        Role::Ware(item) => def.ware == Some(*item),
+        _ => tool.is_some_and(|kind| works_with(content, *id, kind)),
+    });
     let mut skills: BTreeMap<SkillId, usize> = BTreeMap::new();
     for (_, def) in with {
         *skills.entry(def.skill).or_default() += 1;
     }
     let improved = content.items.iter().filter_map(|(_, item)| item.improve);
+    let improved = improved.filter(|_| tool.is_some());
     for (profile, skill) in improved {
         let mut steps = content.improve.get(profile).steps.iter();
-        if steps.any(|s| s.uses == ImproveStep::Tool(kind)) {
+        if steps.any(|s| tool.is_some_and(|kind| s.uses == ImproveStep::Tool(kind))) {
             skills.entry(skill).or_default();
         }
     }
@@ -589,7 +607,8 @@ fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
 /// used up.
 fn used_up(content: &Content, item: ItemId) -> bool {
     let def = content.items.get(item);
-    def.cure.is_some() || def.shoots.as_ref().is_some_and(|s| s.draw.is_none())
+    let arrow = def.shoots.as_ref().is_some_and(|s| s.draw.is_none());
+    def.cure.is_some() || arrow || content.wares.contains(&item)
 }
 
 /// Says what took the place of something else by a command: `sim` is the world

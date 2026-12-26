@@ -23,8 +23,8 @@ use super::need::{self, NeedView, Want};
 use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
-    Place, action_icon, action_name, any_of, item_name, locked_away, refusal_text, running, source,
-    workbench,
+    Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, refusal_text,
+    running, source, workbench,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -872,10 +872,17 @@ fn new_dish(
     });
     view.lacking = why.is_some();
     view.cost = why.unwrap_or_else(|| {
-        let chance = sim.plan(new, None).map_or(0, |plan| plan.chance.0);
+        let plan = sim.plan(new, None).ok();
         let uses = uses.join(", ");
-        let chance = fmt.chance(chance);
-        ctx.text_with("kitchen.uses", &[("what", &uses), ("chance", &chance)])
+        let chance = fmt.chance(plan.as_ref().map_or(0, |plan| plan.chance.0));
+        let mut words = vec![("what", &uses as _), ("chance", &chance as _)];
+        let Some(helps) = plan.and_then(|plan| plan.ware) else {
+            return ctx.text_with("kitchen.uses", &words);
+        };
+        let ware = item_in_line(content, helps.key.item, text);
+        let adds = fmt.ql(helps.adds.0);
+        words.extend([("ware", &ware as _), ("adds", &adds as _)]);
+        ctx.text_with("kitchen.uses_ware", &words)
     });
     view.main.enabled = !view.lacking;
     view.main.lit = !view.lacking;

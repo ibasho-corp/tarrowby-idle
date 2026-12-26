@@ -20,7 +20,7 @@ pub mod pantry;
 pub mod scan;
 pub mod validate;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use shuyi_assets::fnv::Hasher;
 
@@ -157,6 +157,8 @@ pub struct Content {
     /// What stands for each skill's work with each kind of tool, by how the
     /// metals help there.
     pub tool_work: crate::gear::Samples,
+    /// The items some work is better with (`ActionDef::ware`).
+    pub wares: BTreeSet<ItemId>,
     /// Each tag's items.
     pub items_with_tag: BTreeMap<TagId, Vec<ItemId>>,
     /// What gives each item ([`givers`]).
@@ -314,6 +316,8 @@ impl Content {
         self.givers = givers::of(self);
         self.pantry = pantry::of(self);
         self.kitchen = crate::kitchen::Book::of(self);
+        let wares = self.actions.iter().filter_map(|(_, def)| def.ware);
+        self.wares = wares.collect();
         self.tool_work = crate::gear::samples(self);
     }
 

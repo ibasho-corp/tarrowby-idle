@@ -10,6 +10,7 @@ use shuyi::ui::frame::PxRect;
 use super::cards::tab_row;
 use super::workbench::halves;
 use crate::pages::loads::{LoadDetail, LoadRow, LoadsView, RoomState, RoomView, item};
+use crate::pages::ware::WareView;
 use crate::shell::layout::Region;
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
@@ -147,6 +148,13 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
         kit.need_words(&input.need, &input.held_text, ink, (x, y + 19), room);
         kit.need_hit(&input.need, Rect::new(x - S1, y, room + S1, 38));
     }
+    if let Some(ware) = &d.ware {
+        let above = i32::try_from(d.inputs.len()).unwrap_or(0);
+        let y = top + 20 + above * 40;
+        // Under two inputs, clear of the line over the buttons.
+        let (y, tall) = if above > 1 { (y - 2, 18) } else { (y, 38) };
+        paint_ware(kit, ware, Rect::new(x, y, half - S3 - x, tall));
+    }
     for (n, (label, value)) in (0..).zip(&d.facts) {
         let line = Rect::new(half, top + n * 22, right - half, 22);
         kit.fact(label, value, line, Ink::Script);
@@ -179,6 +187,30 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
         let ink = (Face::Note, Ink::ScriptDanger);
         kit.need_line(d.lack.as_ref(), why, ink, (at + S1, y), right - at - S1);
     }
+}
+
+/// What it is better with, `ware`, over the row `r`: in one line where there is
+/// no room for two.
+// check-text: not a data name, the view's words in the player's language
+fn paint_ware(kit: &mut Kit<'_>, ware: &WareView, r: PxRect) {
+    let ink = if ware.used {
+        Ink::Script
+    } else {
+        Ink::ScriptDim
+    };
+    let quiet = Ink::ScriptDim;
+    if r.h < 38 {
+        let room = r.w - kit.width(Face::Note, &ware.short) - S2;
+        let taken = kit.link_width(Face::Body, &ware.name).min(room);
+        kit.need_words(&ware.need, &ware.name, (Face::Body, ink), (r.x, r.y), room);
+        kit.text(Face::Note, &ware.short, r.x + taken + S2, r.y + 3, quiet);
+    } else {
+        let name = kit.fitted(Face::Body, &ware.name, r.w);
+        kit.text(Face::Body, &name, r.x, r.y, ink);
+        let words = (Face::Note, quiet);
+        kit.need_words(&ware.need, &ware.words, words, (r.x, r.y + 19), r.w);
+    }
+    kit.need_hit(&ware.need, Rect::new(r.x - S1, r.y, r.w + S1, r.h));
 }
 
 /// The room `room` over `r`; its button is the hit `hit`.

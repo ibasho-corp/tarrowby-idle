@@ -29,7 +29,7 @@ use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
 use crate::pages::in_use;
-use crate::pages::need::{self, Want};
+use crate::pages::need::{self, NeedView, Want};
 use crate::pages::roads;
 use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
 use crate::skin::widget;
@@ -912,6 +912,22 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
     roads.collect()
 }
 
+/// A row for each ware that broke: a click goes where it is made.
+// check-text: not a data name, text keys
+fn broke_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let rows = report.wares_broke.iter().map(|(&ware, &n)| {
+        let def = sim.content.items.get(ware);
+        let need = need::plain(sim, Want::Item(ware), false, text);
+        let name = pages::item_name(&sim.content, ware, text);
+        let what = text.get("away.broke");
+        AwayRow {
+            lack: need.leads().then_some(need),
+            ..spent_row(fmt, (&def.id, &def.icon), name, what, u64::from(n))
+        }
+    });
+    rows.collect()
+}
+
 /// The report's lists, each only when it has a row.
 fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwaySection> {
     let content = &sim.content;
@@ -1005,7 +1021,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
         got.collect(),
-        used.collect(),
+        used.chain(broke_rows(report, sim, text, fmt)).collect(),
         eaten.collect(),
         skills.collect(),
         chars.collect(),
@@ -1022,7 +1038,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         .collect()
 }
 
-/// A row of each thing that took the place of another, which leads to it.
+/// A row of each thing that took the place of another, and of each ware that work
+/// used for the first time, which leads to it.
 fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
     let row = |(role, (from, to)): (_, &(Thing, Thing))| {
         let def = sim.content.items.get(to.item);
@@ -1039,7 +1056,26 @@ fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
             lack: in_use::named(sim, to.what, text, fmt),
         }
     };
-    report.took_over.iter().map(row).collect()
+    let wares = report.wares_used.iter().map(|&ware| {
+        let def = sim.content.items.get(ware);
+        // To the one it uses, whose sheet has the lock; with none left, where it is made.
+        let left = rules::work::ware::pick(&sim.world.bank, ware);
+        let named = left.and_then(|(key, _)| in_use::named(sim, Holding::Stack(key), text, fmt));
+        let made = || Some(need::plain(sim, Want::Item(ware), false, text)).filter(NeedView::leads);
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: pages::item_name(&sim.content, ware, text),
+            value: text.get("use.can_break"),
+            // No quality: the words need the row.
+            note: String::new(),
+            rarity: 0,
+            raw: (1, 0),
+            spent: false,
+            lack: named.or_else(made),
+        }
+    });
+    report.took_over.iter().map(row).chain(wares).collect()
 }
 
 /// A row of each animal that was born or came home tamed.
