@@ -105,6 +105,8 @@ pub struct CoreTuning {
     pub fam_speed: Curve<Pts, Mult>,
     /// The lowest quality share by familiarity.
     pub fam_floor: Curve<Pts, Mult>,
+    /// What a ware does for the work that uses it.
+    pub ware: WareTuning,
     /// The use after which a thing loses a little quality, in steps.
     #[serde(deserialize_with = "length")]
     pub wear_every: u32,
@@ -157,11 +159,22 @@ pub struct CoreTuning {
     pub sell_ratio: Mult,
 }
 
+/// What a bowl, jar, jug or crucible does for the work that uses one
+/// ([`crate::work::ware`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WareTuning {
+    /// The quality it adds, by its own.
+    pub ql: Curve<Ql, Ql>,
+    /// Its chance to break at each try, by its quality.
+    pub breaks: Curve<Ql, Chance>,
+}
+
 impl CoreTuning {
     /// The curves that must never turn back (each rises or falls the whole
     /// way), by name.
     #[must_use]
-    pub fn monotonic(&self) -> [(&'static str, bool); 15] {
+    pub fn monotonic(&self) -> [(&'static str, bool); 17] {
         [
             ("success", self.success.is_monotonic()),
             ("headroom", self.headroom.is_monotonic()),
@@ -178,6 +191,8 @@ impl CoreTuning {
             ("upgrade_room", self.upgrade_room.is_monotonic()),
             ("upgrade_help", self.upgrade_help.is_monotonic()),
             ("price_by_ql", self.price_by_ql.is_monotonic()),
+            ("ware", self.ware.ql.is_monotonic()),
+            ("ware", self.ware.breaks.is_monotonic()),
         ]
     }
 }

@@ -456,6 +456,17 @@ tailoring-upgrade|cheat_cloth,click_sidebar_tailoring__tab_3|0.2
 tailoring-upgrading|cheat_cloth,click_sidebar_tailoring__tab_3__recipe_2__button_0|4
 alchemy|cheat_cloth,click_sidebar_alchemy__recipe_5|0.2
 alchemy-running|cheat_cloth,click_sidebar_alchemy__recipe_1__button_0|3
+ware|cheat_wares,cheat_skill_50,click_sidebar_smithing__type_steel__recipe_0|0.2
+ware-none|cheat_skill_50,click_sidebar_smithing__type_steel__recipe_0|0.2
+ware-soup|cheat_wares,cheat_skill_50,click_sidebar_cooking__type_soup__recipe_0|0.2
+ware-tonic|cheat_wares,cheat_skill_50,click_sidebar_alchemy__tab_jars|0.2
+ware-tonic-none|cheat_cloth,click_sidebar_alchemy__tab_jars|0.2
+ware-report|cheat_wares,cheat_skill_50,click_sidebar_cooking__type_soup__recipe_0__button_0,cheat_away_1h|1
+ware-bank|cheat_wares,click_sidebar_bank__slot_3|0.2
+ware-first|cheat_wares,show_ware_used|0.4
+ware-last|show_ware_broke|0.4
+ware-last-kept|show_ware_kept|0.4
+ware-discover|cheat_ingredients,cheat_wares,cheat_skill_50,click_sidebar_cooking__tab_5__type_trout__slot_0__button_11__button_12__button_13|0.2
 jars|cheat_cloth,click_sidebar_alchemy__tab_1__cloth_1__cloth_3|5
 callers|cheat_cloth,click_sidebar_alchemy__tab_healing__recipe_1__button_0|4
 bag-empty|cheat_skill_50,click_sidebar_alchemy__tab_bag|0.2

@@ -251,6 +251,13 @@ impl Found {
     }
 }
 
+/// As [`check`], with the names there are alone: for what was picked as the longest.
+pub fn check_as_it_is(h: &mut H, place: &str) {
+    let mut found = Found::default();
+    found.look(h, place, false);
+    found.none();
+}
+
 /// Fails if anything in the next frame of `h` leaves its box or covers its
 /// neighbor, as it is and with the longest names.
 pub fn check(h: &mut H, place: &str) {
@@ -555,6 +562,7 @@ fn rich(world: World) -> H {
         cheats::RARES,
         cheats::GEAR,
         cheats::WORN,
+        cheats::WARES,
         cheats::FARM,
         cheats::GROVE,
         cheats::VEINS,

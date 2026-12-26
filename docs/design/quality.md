@@ -157,6 +157,28 @@ both are told of as used.
   click, and one click on "Best one" gives it back. The bank's **Use for all work** does what it says; where
   that would clear a skill's own pick it opens the window first.
 
+### Bowls, jars, jugs and crucibles
+
+Tickets 0690, 0691 and 0700. **Work turns out better with the right ware, and is done as well without one.**
+
+| Ware | Better with one |
+|---|---|
+| Clay bowl | soups, stews, broths, porridges, puddings, fools and white sauce |
+| Clay jar | preserves, dried fruit and raisins, salves and tonics |
+| Clay jug | every drink |
+| Crucible | steel and the finer metals, not bronze, pewter or brass |
+
+- It adds 1 quality at quality 0 and 4 at 100, on top of the skill, the materials and the tool.
+- It is kept. It breaks 1 time in 25 at quality 0 and 1 in 50 at 100, whether the work succeeds or not.
+- The best one is used. A locked one and a rare one never are.
+- It is no lack: work doesn't stop when the last one breaks. The sheet shows it dim, and a click goes to
+  where it is made.
+- A load of the jar shelf uses one for each tonic.
+- The first time work ever uses one of a kind, a notice says so, or the report of the time away: that
+  it can break, and that Lock keeps it. The hint of a ware and the bank's sheet of it say that too.
+- With a bank so full that the better thing would need a slot of its own, none is used, and
+  the sheet says so, a load's too.
+
 ## 5. Upgrading
 
 Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab

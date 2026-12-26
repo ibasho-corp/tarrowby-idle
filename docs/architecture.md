@@ -137,6 +137,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `sim.rs` | `Sim`, `Sim::new`, `TurnRules for Sim` (dispatch to systems), `Sim::hash` | 0204 |
 | `time.rs` | `Hooks`, `ORDER`, `advance_by` (the only loop that moves time) | 0204 |
 | `work/mod.rs` | the activity system: `HOOKS`, `start`, `stop`, `complete` (one completion, fixed order) | 0205 |
+| `work/ware.rs` | the ware an action names (`ActionDef.ware`): which one is used, what it adds, how often it breaks; loads (`projects.rs`) ask it a unit at a time | 0690 |
 | `work/plan.rs` | `Plan`, `Sim::plan` (pure; the UI's numbers and the rules' numbers are the same code) | 0205 |
 | `work/check.rs`, `gain.rs`, `quality.rs`, `tools.rs`, `familiarity.rs` | the formulas of §9 | 0205 |
 | `mods.rs` | `Mods`, `Target`, `Sel`, `Op`, `Source`, `Mods::of`, `value`, `mult`, `blocks`, `why` | T18 (stub returns identity in 0201) |
@@ -851,7 +852,10 @@ while the character does something else (a cut between two fights).
 3. Draw `Draws<6>` from `rng.work`.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
 5. Consume inputs (all on success; on failure `fail_consumes` of them, floored; none on a success
-   whose `d[3]`, read from its top, hits the plan's `refund`).
+   whose `d[3]`, read from its top, hits the plan's `refund`). Then the ware the plan uses, if it uses
+   one, breaks or not, success or not: one draw of `rng.world`, made only when a ware is used
+   (`ware::used`, `WareBroke`). The first use of each kind is kept in `records.wares` and told once
+   (`WareUsed`).
 6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), twice what stacks when `d[3]` hits
    the plan's `double`; `extra` loot from `rng.loot`. A `Build` of a project sets a piece of it
    instead (§10.6). An upgrade works on its item instead,

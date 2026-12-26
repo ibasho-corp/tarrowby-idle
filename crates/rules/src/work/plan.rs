@@ -33,6 +33,7 @@ use crate::veins::{self, Vein};
 
 use super::check::{self, Parts, ToolInHand};
 use super::gain::{self, Basis, Lesson};
+use super::ware::{self, WarePlan};
 use super::{familiarity, quality, tools};
 
 /// Steps in an hour of play.
@@ -90,8 +91,10 @@ pub struct Plan {
     pub target: Ql,
     /// The shares of `target` a success's quality falls between.
     pub spread: (Mult, Mult),
-    /// The quality the tool's rarity and its metal add to that.
+    /// The quality the tool's rarity, its metal and the ware add to that.
     pub more_ql: Ql,
+    /// The ware it uses, which is held ([`ActionDef::ware`]).
+    pub ware: Option<WarePlan>,
     /// The chance a success brings double: what it gathers, or a stack it
     /// makes, cuts from a corpse or harvests (`Target::Double`).
     pub double: Chance,
@@ -256,9 +259,8 @@ impl Sim {
         let most = Chance::ONE.0 / 2;
         let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
-        let (lo, hi) = quality::range(aim, spread);
-        let ql = (lo.add_capped(plan.more_ql), hi.add_capped(plan.more_ql));
         let room = Room::of(content, &world.bank, &takes);
+        let (ware, more_ql, ql) = room.bettered((self, action), plan.more_ql, (aim, spread));
         if !room.holds(def, ql) {
             missing.push(Refusal::BankFull);
         }
@@ -279,6 +281,8 @@ impl Sim {
             missing,
             target: aim,
             spread,
+            more_ql,
+            ware,
             double,
             vein,
             rare: help,
@@ -383,6 +387,7 @@ pub(crate) fn attempt(
         target: Ql::ZERO,
         spread: (Mult::ZERO, Mult::ZERO),
         more_ql,
+        ware: None,
         double,
         refund,
         vein: None,
@@ -657,6 +662,36 @@ impl<'a> Room<'a> {
             spent: spent.into_keys().collect(),
             freed,
         }
+    }
+
+    /// The ware `action` uses, the quality that and `more` add to what is made
+    /// aiming at `aim` with `spread`, and the range then. A ware never fills the bank:
+    /// where only what is made without it has room, it isn't used. A load takes one for
+    /// each unit that has its room when it is done: where neither the worst nor the best
+    /// would, none in between does.
+    fn bettered(
+        &self,
+        (sim, action): (&Sim, ActionId),
+        more: Ql,
+        (aim, spread): (Ql, (Mult, Mult)),
+    ) -> (Option<WarePlan>, Ql, (Ql, Ql)) {
+        let def = self.content.actions.get(action);
+        let (lo, hi) = quality::range(aim, spread);
+        let with = |more: Ql| (lo.add_capped(more), hi.add_capped(more));
+        let ware = ware::plan(self.content, self.bank, def).filter(|ware| {
+            if def.kind == ActionKind::Burn {
+                let better = with(more.add_capped(ware.adds));
+                let plain = with(more);
+                let freed = || projects::freed_by_load(sim, action);
+                return [(plain.0, better.0), (plain.1, better.1)]
+                    .into_iter()
+                    .any(|qls| ware::fits(self.content, self.bank, def, qls, freed));
+            }
+            self.holds(def, with(more.add_capped(ware.adds))) || !self.holds(def, with(more))
+        });
+        let adds = ware.map_or(Ql::ZERO, |ware| ware.adds);
+        let more = more.add_capped(adds);
+        (ware, more, with(more))
     }
 
     /// Whether `n` more slots are free.

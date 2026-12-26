@@ -87,6 +87,19 @@ pub enum Event {
         /// How many.
         count: u64,
     },
+    /// Work used a ware of this item for the first time ever
+    /// ([`crate::work::ware`]).
+    WareUsed {
+        /// Its item.
+        item: ItemId,
+    },
+    /// The ware that work used broke ([`crate::work::ware`]).
+    WareBroke {
+        /// Its item.
+        item: ItemId,
+        /// Whether work has no other of it to use.
+        last: bool,
+    },
     /// An upgrade pass over an instance ended.
     Improved {
         /// The instance.

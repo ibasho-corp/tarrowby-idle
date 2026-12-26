@@ -18,6 +18,7 @@ use super::bench_list;
 use super::cards::item_of;
 use super::draughts::Sure;
 use super::need::{self, NeedView};
+use super::ware::{self, WareView};
 use super::workbench::{InputLine, inputs};
 use super::{BarView, action_icon, action_name, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
@@ -74,6 +75,9 @@ pub struct LoadDetail {
     pub icon: IconRef,
     /// What it takes for one.
     pub inputs: Vec<InputLine>,
+    /// What each is better with, which stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ware: Option<WareView>,
     /// How long it takes, its quality, each with its label.
     pub facts: Vec<(String, String)>,
     /// What a cure or a thing worn made of it does, in a line.
@@ -250,6 +254,8 @@ fn detail(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
     let mut facts = vec![(text.get("loads.time"), hours)];
     if !plan.takes.is_empty() {
         facts.push((text.get("pages.label_quality"), ql));
+        let more = ware::bound(content, &plan, text, fmt);
+        facts.extend(more.map(|more| (more.label, more.ql)));
     }
     let fill = UNITS.map(|n| {
         // check-text: not player text, text keys
@@ -268,6 +274,7 @@ fn detail(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
         name: action_name(def, text),
         icon: action_icon(content, def),
         inputs: inputs(sim, def, &plan, text, fmt),
+        ware: ware::of(sim, def, &plan, text, fmt),
         facts,
         does: super::wear_facts::short(sim, out.item, plan.ql.1.max(Ql::MIN_MADE), text, fmt),
         fill: fill.to_vec(),

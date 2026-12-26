@@ -125,7 +125,7 @@ fn the_best_of_every_kind_is_marked_and_the_next_is_a_spare() {
     let mut wrong = Vec::new();
     for (id, (role, item)) in &kinds {
         // What is used up is told of by the stack; eight chests hold at once.
-        if matches!(role, Role::Arrow | Role::Cure(_)) {
+        if matches!(role, Role::Arrow | Role::Cure(_) | Role::Ware(_)) {
             continue;
         }
         let mut sim = bare(content);
@@ -233,13 +233,13 @@ fn a_bow_opens_fights_while_there_are_arrows() {
     assert!(!opens(&sim), "the arrows are locked");
 }
 
-/// Arrows and cures come in stacks: the one that is used first has the mark.
+/// Arrows, cures and wares come in stacks: the one that is used first has the mark.
 #[test]
 fn what_is_used_up_first_is_marked() {
     let ctx = game();
     let content = &ctx.game.own;
     for (id, (role, _)) in kinds(content) {
-        if !matches!(role, Role::Arrow | Role::Cure(_)) {
+        if !matches!(role, Role::Arrow | Role::Cure(_) | Role::Ware(_)) {
             continue;
         }
         let mut sim = bare(content);
