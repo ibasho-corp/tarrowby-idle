@@ -26,8 +26,8 @@ use rules::{Holding, Sim, body};
 use serde::Serialize;
 
 use super::{
-    Place, allow, collection, homestead, in_use, item_name, locked_away, picks, plainest, source,
-    tool_name, tool_pick, ware,
+    Place, allow, collection, homestead, in_use, item_name, kit_list, locked_away, picks, plainest,
+    source, tool_name, tool_pick, ware,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -58,6 +58,9 @@ pub enum Want {
     Better(Gear),
     /// Something held, to look at: what is in use.
     Thing(Holding),
+    /// The tool of some work, to look at: its row on the Tools page, also of one
+    /// that is fought with too.
+    Kit(InstanceId),
     /// Another tool of a kind for the work of a skill, of those held; and which
     /// of its work this is, by how the metals help it (`rules::gear::Samples`).
     Pick(ToolKind, SkillId, u8),
@@ -66,6 +69,8 @@ pub enum Want {
 /// The `NEED` items of single things begin here, those of stacks at half of it.
 const SINGLE: u32 = 1 << 30;
 const STACK: u32 = 1 << 29;
+/// And those of the tools of work here.
+const KIT: u32 = 1 << 31;
 
 /// Gear there is better of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -107,6 +112,7 @@ impl Want {
     pub fn hit(self) -> u32 {
         let (kind, id) = match self {
             Want::Thing(Holding::Instance(id)) => return SINGLE | id.0,
+            Want::Kit(id) => return KIT | id.0,
             Want::Thing(Holding::Stack(key)) => {
                 let rarity = u32::from(tier_of(key.rarity));
                 return STACK | u32::from(key.tier) << 18 | rarity << 16 | u32::from(key.item.0);
@@ -138,6 +144,9 @@ impl Want {
     /// What the `NEED` item `hit` wants.
     pub fn from_hit(hit: u32) -> Option<Want> {
         let id = u16::try_from(hit % Self::EACH).ok()?;
+        if let Some(id) = hit.checked_sub(KIT) {
+            return (id < SINGLE).then_some(Want::Kit(InstanceId(id)));
+        }
         if hit >= SINGLE {
             let id = InstanceId(hit - SINGLE);
             return (hit < SINGLE * 2).then_some(Want::Thing(Holding::Instance(id)));
@@ -278,7 +287,7 @@ impl Want {
                 let own = content.items.iter().filter(|(_, d)| gear.is(d));
                 own.map(|(id, _)| id).collect()
             }
-            Want::Station(_) | Want::Skill(_) | Want::Thing(_) => Vec::new(),
+            Want::Station(_) | Want::Skill(_) | Want::Thing(_) | Want::Kit(_) => Vec::new(),
         }
     }
 
@@ -289,7 +298,7 @@ impl Want {
             Want::Thing(Holding::Stack(key)) => {
                 format!("used.{}", content.items.get(key.item).id)
             }
-            Want::Thing(Holding::Instance(id)) => format!("used.{}", id.0),
+            Want::Thing(Holding::Instance(id)) | Want::Kit(id) => format!("used.{}", id.0),
             Want::Item(id) => format!("item.{}", content.items.get(id).id),
             Want::Tag(id, _) => format!("tag.{}", content.tags.name(id)),
             Want::Tool(id) | Want::Pick(id, ..) => {
@@ -418,6 +427,10 @@ impl Want {
                 source::finest(sim, &items, gear == Gear::Weapon).or_else(|| source(sim, &items))
             }
             Want::Station(p) => homestead::place_of(&sim.content, p),
+            Want::Kit(id) => Some(Place {
+                page: kit_list::row_of(sim, id)?.0.id().to_owned(),
+                ..Place::default()
+            }),
             Want::Skill(skill) => collection::work_of(sim, skill),
             Want::Thing(what) => {
                 Thing::of(&sim.world, what)?;
@@ -580,6 +593,9 @@ pub fn way(sim: &Sim, want: Want) -> Option<Intent> {
     if let Want::Thing(what) = want {
         return Some(Intent::Thing(what));
     }
+    if let Want::Kit(id) = want {
+        return Some(Intent::Kit(id));
+    }
     if let Want::Pick(kind, skill, nth) = want {
         let open = tool_pick::at_head(sim, (kind, skill, nth))?;
         return Some(Intent::Modal(ModalOpen::Tool(open)));
@@ -607,6 +623,9 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     let want = Want::from_hit(hit)?;
     if let Want::Thing(what) = want {
         return in_use::hint(sim, what, text);
+    }
+    if let Want::Kit(id) = want {
+        return in_use::kit_hint(sim, id, text);
     }
     if let Want::Pick(kind, skill, nth) = want {
         return in_use::pick_hint(sim, (kind, skill, nth), text);
@@ -651,6 +670,7 @@ mod tests {
             Want::Better(Gear::Shield),
             Want::Pick(ToolKind(25), SkillId(130), 3),
             Want::Thing(Holding::Instance(InstanceId(70_000))),
+            Want::Kit(InstanceId(70_000)),
             Want::Thing(Holding::Stack(StackKey {
                 item: ItemId(900),
                 rarity: Rarity::Supreme,

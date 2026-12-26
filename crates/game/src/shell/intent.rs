@@ -150,6 +150,8 @@ pub enum Intent {
     See(Holding),
     /// Show where a thing in use is told of, else the thing in the bank.
     Thing(Holding),
+    /// Show the row of the Tools page that tells of a tool in use.
+    Kit(InstanceId),
     /// Show an action's recipe with one of a rare thing chosen for it.
     UseIn(ActionId, Holding),
     /// Put the guide away for this world, by its close mark.

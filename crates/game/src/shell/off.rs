@@ -10,7 +10,7 @@ use crate::pages::{
 };
 use crate::shell::modal::hit;
 use crate::skin::widget;
-use crate::view::header::{COINS, PRICE};
+use crate::view::header::{COINS, PRICE, SKILL};
 use crate::view::overlay::ModalBody;
 use crate::view::{ButtonView, PageView, ShellView};
 
@@ -18,7 +18,7 @@ use crate::view::{ButtonView, PageView, ShellView};
 /// itself, the ground around a window and what is off don't.
 pub fn does(view: &ShellView, on: Hit) -> bool {
     let tells = match on.widget {
-        widget::HEADER => matches!(on.item, 0 | COINS | PRICE..),
+        widget::HEADER => matches!(on.item, 0 | COINS | SKILL | PRICE..),
         widget::BUTTON => on.item == combat::CONDITION,
         widget::MODAL => matches!(on.item, hit::BOX | hit::OUTSIDE),
         widget::YARD => match &view.page {

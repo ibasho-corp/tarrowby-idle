@@ -71,6 +71,32 @@ fn newest(sim: &Sim) -> InstanceId {
     *last.unwrap_or_else(|| panic!("nothing there"))
 }
 
+/// How many units of a stack [`bring`] brings.
+const BROUGHT: u32 = 3;
+
+/// Brings `item` in, a single one or a stack, and says where it is. Of what
+/// stacks, `better` ones are Rare: they lie in a stack of their own.
+fn bring(sim: &mut Sim, item: ItemId, ql: u32, better: bool) -> Holding {
+    if !sim.content.items.get(item).stack {
+        grant(sim, item, ql);
+        return Holding::Instance(newest(sim));
+    }
+    let rarity = if better { Rarity::Rare } else { Rarity::Common };
+    let ql = Ql(ql * Ql::SCALE);
+    let stock = CheatCmd::Stock {
+        item,
+        rarity,
+        count: BROUGHT,
+        ql,
+        best: ql,
+    };
+    assert!(sim.apply(&Command::Cheat(stock)).is_ok());
+    Holding::Stack(StackKey {
+        rarity,
+        ..StackKey::common(item)
+    })
+}
+
 /// Those of `events` that say that something took over.
 fn told(events: &[Event]) -> Vec<&Event> {
     let own = events.iter();
@@ -138,33 +164,35 @@ fn the_best_of_every_kind_is_marked_and_the_next_is_a_spare() {
         if let (Role::Bow, Some((_, arrow))) = (role, kinds.get("arrow")) {
             grant(&mut sim, *arrow, 60);
         }
-        grant(&mut sim, *item, 20);
-        let spare = newest(&sim);
+        let spare = bring(&mut sim, *item, 20, false);
         for _ in 0..full {
-            grant(&mut sim, *item, 60);
-            best.push(newest(&sim));
+            best.push(bring(&mut sim, *item, 60, true));
         }
-        if matches!(role, Role::Worn(_) | Role::Weapon | Role::Shield) {
-            let wear = Command::Gear(GearCmd::Wear(best[0]));
+        if let (Role::Worn(_) | Role::Weapon | Role::Shield, Holding::Instance(one)) =
+            (role, best[0])
+        {
+            let wear = Command::Gear(GearCmd::Wear(one));
             assert!(sim.apply(&wear).is_ok(), "{id}");
         }
         // A ring goes on both hands.
         let two = content.items.get(*item).equip.as_ref();
         if two.is_some_and(|e| e.also.is_some()) {
-            sim.world.equipped.retain(|_, on| *on == best[0]);
+            sim.world
+                .equipped
+                .retain(|_, on| Holding::Instance(*on) == best[0]);
         }
         for &one in &best {
-            let view = bank_of(&ctx, &sim, Holding::Instance(one));
+            let view = bank_of(&ctx, &sim, one);
             let mark = view.picked.is_some_and(|s| s.has(SlotMark::InUse));
             let used = view.detail.and_then(|d| d.used);
             if !mark || !used.as_ref().is_some_and(|u| u.used && !u.words.is_empty()) {
                 wrong.push(format!("{id}: the best says {used:?}, marked: {mark}"));
             }
         }
-        let view = bank_of(&ctx, &sim, Holding::Instance(spare));
+        let view = bank_of(&ctx, &sim, spare);
         let mark = view.picked.is_some_and(|s| s.has(SlotMark::InUse));
         let used = view.detail.and_then(|d| d.used);
-        let there = rules::in_use::Thing::of(&sim.world, Holding::Instance(best[0]));
+        let there = rules::in_use::Thing::of(&sim.world, best[0]);
         let name = there.map(|t| in_use::thing(&sim, &t, &text, &fmt));
         let name = name.unwrap_or_default();
         let names = |u: &in_use::UseView| !u.used && u.words.contains(&name) && u.other.is_some();
@@ -177,12 +205,17 @@ fn the_best_of_every_kind_is_marked_and_the_next_is_a_spare() {
             below: Ql::MAX,
         };
         let _ = sim.apply(&Command::Bank(all));
-        let bank = &sim.world.bank.instances;
-        if bank.contains_key(&spare) || !best.iter().all(|id| bank.contains_key(id)) {
-            wrong.push(format!(
-                "{id}: selling the lower ones took {:?}",
-                bank.keys()
-            ));
+        let left = |what: &Holding| match what {
+            Holding::Stack(key) => sim.world.bank.count(*key),
+            Holding::Instance(id) => u64::from(sim.world.bank.instances.contains_key(id)),
+        };
+        // Of a stack every unit stays.
+        let whole = |what: &Holding| match what {
+            Holding::Stack(_) => left(what) == u64::from(BROUGHT),
+            Holding::Instance(_) => left(what) == 1,
+        };
+        if left(&spare) > 0 || !best.iter().all(whole) {
+            wrong.push(format!("{id}: selling the lower ones took another"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -292,7 +325,7 @@ fn shown(ctx: &Ctx<Data>, sim: &Sim, tool: &in_use::ToolHead) -> Option<Instance
     let text = Text::over(ctx, &sim.content.text);
     let fmt = Fmt::of(ctx);
     match Want::from_hit(tool.need.hit)? {
-        Want::Thing(Holding::Instance(id)) => return Some(id),
+        Want::Thing(Holding::Instance(id)) | Want::Kit(id) => return Some(id),
         Want::Pick(..) => {}
         _ => return None,
     }
@@ -381,7 +414,7 @@ fn every_page_whose_work_takes_a_tool_shows_it() {
                     }
                     let hit = tool.as_ref().map(|t| Want::from_hit(t.need.hit));
                     let want = match held {
-                        Some(&id) => Want::Thing(Holding::Instance(id)),
+                        Some(&id) => Want::Kit(id),
                         None => Want::Tool(
                             def.tool
                                 .as_ref()

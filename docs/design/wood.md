@@ -39,16 +39,22 @@ cones.
 Carpentry makes things that help at home for as long as they are
 owned. Of each kind the best one counts, more with its quality; Upgrade raises it.
 
-| Kind | Things | At quality 100 |
-|---|---|---|
-| Seat | stool, chair, carved cabinet | 0.5, 1, 2 points more success in making |
-| Table | side table, long table | the kitchen 3%, 6% faster |
-| Bench | workbench | crafts 4% faster |
-| Rack | tool rack | gathering 3% faster |
-| Post | training post | 4% more damage |
-| Cart | handcart, wagon | 3%, 6% chance of double when gathering |
-| Clock | longcase clock | 50 minutes more offline progress |
-| Chest | oak chest, cedar chest | 4, 8 bank slots each; the best eight count |
+| Kind | Things | At quality 100 | A Fabled one at 100 |
+|---|---|---|---|
+| Seat | stool, chair, carved cabinet | 0.5, 1, 2 points more success in making | 0.65, 1.3, 2.6 |
+| Table | side table, long table | the kitchen 3%, 6% faster | 3.9%, 7.8% |
+| Bench | workbench | crafts 4% faster | 5.2% |
+| Rack | tool rack | gathering 3% faster | 3.9% |
+| Post | training post | 4% more damage | 5.2% |
+| Cart | handcart, wagon | 3%, 6% chance of double when gathering | 3.9%, 7.8% |
+| Clock | longcase clock | 50 minutes more offline progress | 65 minutes |
+| Chest | oak chest, cedar chest | 4, 8 bank slots each; the best eight count | the same |
+
+Each whole ten of quality counts once, and a Rare, Masterwork or Fabled thing counts
+one, two or three times more (ticket 0692). So thirteen times is the most, for
+everything that helps at home ([`quality.md`](quality.md) §7). A chest's slots don't
+depend on its quality or its rarity. No work is surer than 99%, nor brings double
+more often than half the time, whatever is owned.
 
 The furniture has a tab of its own, Joinery, from Carpentry 8 on. It is the same
 skill (Nick, 2026-12-25, ticket 0673): the one ladder has something new in one tab

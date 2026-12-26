@@ -47,7 +47,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
-| Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
+| Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain; plates, a teapot and vases for home. Tabs: Shape / Fire / Upgrade |
 | Crafting | **Carpentry** | slice | Carpentry, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
 | Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Upgrade |

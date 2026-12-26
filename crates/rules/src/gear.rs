@@ -242,7 +242,10 @@ fn fights(content: &Content, item: ItemId) -> bool {
 
 /// What is worn and in use, whatever for: not a shield beside a weapon for
 /// both hands.
-fn in_use<'a>(content: &'a Content, world: &'a World) -> impl Iterator<Item = InstanceId> + 'a {
+pub(crate) fn in_use<'a>(
+    content: &'a Content,
+    world: &'a World,
+) -> impl Iterator<Item = InstanceId> + 'a {
     let hands = [MAIN_HAND, OFF_HAND].map(|slot| content.slots.get(slot));
     let worn = world.equipped.iter();
     let worn = worn.filter(move |(slot, _)| !hands.contains(&Some(**slot)));
@@ -293,14 +296,20 @@ pub fn worn_mods<'a>(
     let whole = whole.filter(|(set, n)| *n >= set.pieces);
     let whole = whole.flat_map(|(set, _)| set.mods.iter().map(|m| (m, 1)));
     let worn = in_use(content, world).filter_map(|id| world.bank.instances.get(&id));
-    let worn = worn.flat_map(|i| {
-        let equip = content.items.get(i.item).equip.iter();
-        equip.flat_map(|e| {
-            let times = e.counts.at(i.ql);
-            e.mods.iter().map(move |m| (m, times))
-        })
-    });
-    worn.chain(whole)
+    worn.flat_map(|i| own_mods(content, i)).chain(whole)
+}
+
+/// What `held` gives by itself while it is worn.
+pub(crate) fn own_mods<'a>(
+    content: &'a Content,
+    held: &Instance,
+) -> impl Iterator<Item = (&'a Modifier, i64)> + use<'a> {
+    let ql = held.ql;
+    let equip = content.items.get(held.item).equip.iter();
+    equip.flat_map(move |e| {
+        let times = e.counts.at(ql);
+        e.mods.iter().map(move |m| (m, times))
+    })
 }
 
 /// The armour worn in body slot `slot`, and the thing it is.

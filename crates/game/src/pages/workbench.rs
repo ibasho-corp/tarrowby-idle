@@ -956,8 +956,7 @@ fn detail(
         makes,
         food: def.outputs.first().and_then(|o| {
             let item = content.items.get(o.item);
-            let food = item.food.as_ref();
-            let food = food.map(|food| super::food::short(content, food, text, fmt));
+            let food = super::food::short(sim, o.item, text, fmt);
             let line = food.or_else(|| super::goods::line(sim, item, plan.ql.1, text, fmt));
             let line = line.or_else(|| super::wear_facts::short(sim, o.item, plan.ql.1, text, fmt));
             // What a tool's metal gives goes before what it does in a fight.

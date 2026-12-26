@@ -18,17 +18,21 @@ use game::shell::modal::hit as modal;
 use game::shell::{Shell, cheats, guide};
 use game::skin::laid::{self, Laid, What};
 use game::skin::widget;
+use game::view::header;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
 use rules::Command;
 use rules::allow::{self, Taker};
+use rules::body::Meal;
 use rules::content::kinds::action::ActionKind;
 use rules::gear::ToolPick;
 use rules::ids::Table;
+use rules::mods::{Modifier, Target};
 use rules::settings::SettingCmd;
-use rules::state::Rarity;
+use rules::state::{Instance, Rarity};
 use rules::units::{Coins, Pts, Ql};
 use shuyi::core::TurnRules;
+use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, PxRect};
 
@@ -571,6 +575,7 @@ fn rich(world: World) -> H {
         cheats::DRAUGHTS,
         cheats::FIND_ALL,
         cheats::HOMESTEAD_TOP,
+        cheats::HOMESTEAD_RARE,
         cheats::ROADS_ALL,
         cheats::RANCH_FULL,
         cheats::PETS_ALL,
@@ -927,6 +932,129 @@ fn the_longest_hint_of_a_heads_tool_is_whole() {
         }
     }
     assert!(seen > 3, "{seen}");
+}
+
+/// The slip under a page's skill names what adds to it in whole: each food and each thing
+/// worn or at home, of every rarity, with Rested beside it (ticket 0693).
+#[test]
+fn what_adds_to_skill_is_named_in_whole() {
+    let mut h = crate::in_the_world();
+    let content = sim(&mut h).unwrap().content.clone();
+    let foods = content.items.iter().filter(|(_, def)| def.food.is_some());
+    let foods: Vec<_> = foods.map(|(item, _)| item).collect();
+    let gains = |mods: &[Modifier]| mods.iter().any(|m| matches!(m.target, Target::Gain(_)));
+    let mut things = content.items.iter().filter(|(_, def)| {
+        let worn = def.equip.as_ref().is_some_and(|e| gains(&e.mods));
+        worn || def.home.as_ref().is_some_and(|h| gains(&h.mods))
+    });
+    let (x, y) = crate::hit_px(&h, widget::HEADER, header::SKILL).unwrap();
+    h.point(x, y);
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for (n, &item) in foods.iter().enumerate() {
+        let thing = things.next();
+        for rarity in [Rarity::Rare, Rarity::Supreme, Rarity::Fantastic] {
+            if n > 0 && thing.is_none() && rarity != Rarity::Supreme {
+                continue;
+            }
+            let world = &mut sim(&mut h).unwrap().world;
+            world.buffs.rested = 1_000_000_000;
+            world.body.meal = Some(Meal {
+                item,
+                ql: Ql::MAX,
+                left: Countdown::new(9_999),
+                rarity,
+            });
+            world.equipped.clear();
+            if let Some((own, def)) = thing {
+                world.bank.stacks.retain(|key, _| key.item == own);
+                if let Some(equip) = &def.equip {
+                    let id = world.new_instance();
+                    let held = Instance {
+                        rarity,
+                        ..Instance::new(own, Ql::MAX)
+                    };
+                    world.bank.instances.insert(id, held);
+                    world.equipped.insert(equip.slot, id);
+                } else {
+                    world.bank.put(own, rarity, 1, Ql::MAX);
+                }
+            }
+            h.steps(2);
+            let head = h.screen::<Shell>().map(|s| s.view().header.skill.clone());
+            let facts = head.flatten().unwrap().more;
+            let all = frame(&mut h);
+            for fact in facts {
+                seen += 1;
+                let drawn = |own: &str| all.iter().any(|l| l.what == What::Words(own.to_owned()));
+                if !drawn(&fact.label) || !drawn(&fact.value) {
+                    cut.insert(fact.label);
+                }
+            }
+        }
+    }
+    assert!(seen > foods.len() * 3, "{seen}");
+    assert!(cut.is_empty(), "{} are cut: {cut:#?}", cut.len());
+}
+
+/// What the metal of a tool gives is whole on its sheet in the bank, also where it
+/// gives two things, and no line of the sheet lies on another.
+#[test]
+fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
+    let mut h = rich(World::Rich);
+    let content = sim(&mut h).unwrap().content.clone();
+    let more = game::text::Text::of(h.ctx()).get("combat.drop_sep");
+    let (mut seen, mut bad) = (0, BTreeSet::new());
+    for (item, def) in content.items.iter() {
+        if def.tool.is_none() || rules::gear::metal(&content, item).is_none() {
+            continue;
+        }
+        let sim = sim(&mut h).unwrap();
+        sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+        let newest = sim.world.bank.instances.keys().next_back();
+        let what = rules::Holding::Instance(*newest.unwrap());
+        let world = sim.clone();
+        let shell = h.screen_mut::<Shell>().unwrap();
+        game::pages::bank::show(shell.ui_mut(), &world, what, 8);
+        h.steps(2);
+        let all = frame(&mut h);
+        let said = |one: &Laid| matches!(&one.what, What::Words(text) if text.contains(&more) && text.contains('%'));
+        seen += usize::from(all.iter().any(said));
+        for line in wrong(&all, &[], false) {
+            bad.insert(format!("{}: {line}", def.id));
+        }
+        let sim = self::sim(&mut h).unwrap();
+        if let rules::Holding::Instance(id) = what {
+            sim.world.bank.instances.remove(&id);
+        }
+    }
+    assert!(seen > 10, "{seen}");
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// What a thing does, in two lines over why it can't be made, begins inside the
+/// seam round it: a hatchet's metal and its blows, and a table for the home.
+#[test]
+fn two_lines_of_what_a_thing_does_are_inside_the_seam() {
+    let shots = gallery();
+    for (name, begins) in [
+        ("smithing-tools", "Hard silver: "),
+        ("rare-home-make", "At home: "),
+    ] {
+        let shot = shots.iter().find(|shot| shot[0] == name);
+        let mut h = crate::gpu::on_page(shot.unwrap()[1]);
+        h.steps(30);
+        let all = frame(&mut h);
+        let first = |one: &&Laid| matches!(&one.what, What::Words(t) if t.starts_with(begins));
+        let line = all.iter().find(first).unwrap();
+        let around = |b: &&Laid| b.what == What::Panel && b.rect.contains(line.rect.x, line.rect.y);
+        let patch = all
+            .iter()
+            .filter(around)
+            .min_by_key(|b| b.rect.w * b.rect.h);
+        let under = line.rect.y - patch.unwrap().rect.y;
+        assert!(under >= 12, "{name}: {under}");
+        assert_eq!(wrong(&all, &[], false), Vec::<String>::new(), "{name}");
+    }
 }
 
 /// The two buttons that say whose work a pick is for are whole in the window of

@@ -27,8 +27,8 @@
 //! said once ([`Event::TookOver`]): what was in use is worked out again as if it
 //! had not come. So nothing is said of the first of its kind, of a thing in use
 //! that gets better, nor of one that takes over because the other wore down.
-//! What is used up (arrows, cures, wares) comes over and over: it is told of the first
-//! time there is any of it.
+//! What stacks (arrows, cures, wares, things at home) comes over and over: it is told
+//! of the first time there is any of it.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -221,7 +221,7 @@ fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
         Role::Home(spot) => {
             let mut all = home::stand(content, &world.bank);
             let there = all.remove(spot.as_str()).unwrap_or_default();
-            there.into_iter().map(Holding::Instance).collect()
+            there.into_iter().map(|thing| thing.what).collect()
         }
         Role::Cure(kind) => {
             let next = medicine::next(content, world, *kind);
@@ -604,11 +604,13 @@ fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
 }
 
 /// Whether the units of `item` are told of when they are first there: they are
-/// used up.
-fn used_up(content: &Content, item: ItemId) -> bool {
+/// used up, or stand at home.
+fn told_once(content: &Content, item: ItemId) -> bool {
     let def = content.items.get(item);
-    let arrow = def.shoots.as_ref().is_some_and(|s| s.draw.is_none());
-    def.cure.is_some() || arrow || content.wares.contains(&item)
+    def.stack && def.home.is_some()
+        || def.cure.is_some()
+        || def.shoots.as_ref().is_some_and(|s| s.draw.is_none())
+        || content.wares.contains(&item)
 }
 
 /// Says what took the place of something else by a command: `sim` is the world
@@ -623,7 +625,7 @@ pub(crate) fn after_command(before: &World, sim: &mut Sim, sink: &mut dyn Sink) 
     }
     for &key in sim.world.bank.stacks.keys() {
         let known = before.records.things.contains_key(&key.item) || before.bank.owns(key.item);
-        if !known && used_up(&sim.content, key.item) {
+        if !known && told_once(&sim.content, key.item) {
             came.push((Holding::Stack(key), None));
         }
     }
@@ -636,7 +638,7 @@ pub(crate) fn after_command(before: &World, sim: &mut Sim, sink: &mut dyn Sink) 
 /// may take over.
 pub(crate) struct Ears<'a> {
     to: &'a mut dyn Sink,
-    /// The stacks that got units of what is used up, and how many.
+    /// The stacks that got units of what is told of once, and how many.
     got: BTreeMap<crate::state::StackKey, u64>,
     /// The number of the next single thing, as the pass began.
     next: u32,
@@ -695,7 +697,7 @@ impl<'a> Ears<'a> {
 impl Sink for Ears<'_> {
     fn push(&mut self, e: Event) {
         if let Event::Got { key, count, .. } = &e
-            && used_up(&self.content, key.item)
+            && told_once(&self.content, key.item)
         {
             let n = self.got.entry(*key).or_default();
             *n = n.saturating_add(*count);

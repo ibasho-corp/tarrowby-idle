@@ -16,6 +16,7 @@ use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
+use crate::mods::{self, Served};
 use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -295,20 +296,43 @@ pub(crate) const fn busy(world: &World) -> bool {
     matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
 }
 
+/// How long a meal of `item` of `tier` begun now lasts: the food's own time, or a
+/// rare meal's, times what the lasting bonuses add for a dish or a drink
+/// ([`mods::lasts`]). None for what is no food. The one rule of it: eating and
+/// every page ask it. A meal keeps the time it began with, whatever is
+/// owned after.
+#[must_use]
+pub fn lasts(content: &Content, world: &World, (item, tier): (ItemId, Rarity)) -> Steps {
+    let def = content.items.get(item);
+    let Some(food) = &def.food else {
+        return Steps(0);
+    };
+    let (_, own) = rarity::gives::meal(content, tier);
+    let own = own.unwrap_or(Steps(u64::from(food.lasts)));
+    let kinds = [Served::Dish, Served::Drink].into_iter();
+    let mut kinds = kinds.filter(|kind| {
+        let tag = content.tags.get(kind.tag());
+        tag.is_some_and(|tag| def.tags.contains(&tag))
+    });
+    let by = kinds
+        .next()
+        .map_or(Mult::ONE, |kind| mods::lasts(content, world, kind));
+    Steps(by.apply(own.0))
+}
+
 /// Eats one of the stack of `key`, as `pick` says: it is the meal now.
 fn eat(sim: &mut Sim, key: StackKey, pick: Pick, sink: &mut dyn Sink) -> Result<(), Refusal> {
     if key.item.0 >= sim.content.items.len() {
         return Err(Refusal::Unknown);
     }
-    let Some(food) = &sim.content.items.get(key.item).food else {
+    if sim.content.items.get(key.item).food.is_none() {
         return Err(Refusal::Unknown);
-    };
+    }
     let world = &mut sim.world;
     if world.bank.stack(key).is_none_or(|s| s.count_of(pick) == 0) {
         return Err(Refusal::NoInputs(key.item));
     }
-    let (_, lasts) = rarity::gives::meal(&sim.content, key.rarity);
-    let lasts = lasts.map_or(food.lasts, Steps::clamp_u32);
+    let lasts = lasts(&sim.content, world, (key.item, key.rarity)).clamp_u32();
     let ql = world.bank.take_as(key, 1, pick).ql();
     world.body.meal = Some(Meal {
         item: key.item,

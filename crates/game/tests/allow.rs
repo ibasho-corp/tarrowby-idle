@@ -966,8 +966,12 @@ fn what_lacks_leads_to_where_it_is_had_unless_the_list_would_help() {
 /// The files of the rules that may read which items have a tag without asking `allow::Rule`
 /// what the player lets be used, and why. Whatever uses something up by its tag
 /// is no reason: it asks the rule.
-const READS_TAGS: [(&str, &str); 12] = [
+const READS_TAGS: [(&str, &str); 13] = [
     ("allow.rs", "the rule itself"),
+    (
+        "body.rs",
+        "whether a meal is a dish or a drink, which says how long it lasts",
+    ),
     ("content/", "the content as it is built and checked"),
     ("cheat.rs", "the tools give things"),
     (
@@ -1003,7 +1007,8 @@ const READS_TAGS: [(&str, &str); 12] = [
 ];
 
 /// How many times a file on that list may, so that a new place there is looked at too.
-const TIMES: [(&str, usize); 8] = [
+const TIMES: [(&str, usize); 9] = [
+    ("body.rs", 1),
     ("bots.rs", 3),
     ("buffs.rs", 1),
     ("fires.rs", 1),

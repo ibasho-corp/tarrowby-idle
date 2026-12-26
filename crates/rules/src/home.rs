@@ -1,10 +1,12 @@
 //! Things that help at home while they are owned: a chair, a tool rack, a
 //! chest (an item's `home` part, ticket 0309). Nothing is placed: of each
 //! spot the best thing owned counts by itself, and its bonuses are one
-//! source of [`crate::mods::lasting`].
+//! source of [`crate::mods::lasting`]. A stack counts as one thing, its best
+//! unit (ticket 0692).
 //!
 //! ```text
 //! times = whole tens of quality       0 to 10, for its `mods`
+//!       + 1, 2 or 3                   Rare, Masterwork, Fabled (tuning `home`)
 //! holds : added to the bank's slots, whatever the quality; the spot `chest`
 //!         counts its best eight, every other spot its best one
 //! ```
@@ -15,11 +17,13 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::item::HomeDef;
-use crate::ids::InstanceId;
+use crate::ids::ItemId;
 use crate::mods::{Modifier, Op};
-use crate::state::{Bank, World};
+use crate::rarity::gives;
+use crate::state::{Bank, Pick, Rarity, World};
 use crate::units::Ql;
 
 /// The spot of which more than one thing holds.
@@ -28,44 +32,88 @@ pub const CHEST: &str = "chest";
 /// How many chests count.
 pub const CHESTS: usize = 8;
 
-/// How many times a thing of quality `ql` counts.
-fn times(ql: Ql) -> i64 {
-    i64::from(ql.0 / (10 * Ql::SCALE))
+/// Something the bank holds that does something at home.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtHome<'a> {
+    /// Which stack or single thing.
+    pub what: Holding,
+    /// Its item.
+    pub item: ItemId,
+    /// What it does there.
+    pub def: &'a HomeDef,
+    /// Its quality; of a stack, its best unit's.
+    pub ql: Ql,
+    /// Its rarity.
+    pub rarity: Rarity,
+    /// How many times its bonuses count.
+    pub times: i64,
 }
 
-/// How much a thing of quality `ql` gives, to tell the best of a spot.
-fn worth(def: &HomeDef, ql: Ql) -> i64 {
-    let amounts = def.mods.iter().map(|m| match m.op {
-        Op::Add(a) => a.saturating_abs(),
-        Op::Pct(p) => i64::from(p).abs(),
-        Op::Block => 0,
+impl<'a> AtHome<'a> {
+    /// What it gives, each modifier with its times.
+    pub fn gives(self) -> impl Iterator<Item = (&'a Modifier, i64)> + use<'a> {
+        self.def.mods.iter().map(move |m| (m, self.times))
+    }
+
+    /// How much it gives, to tell the best of a spot.
+    #[must_use]
+    pub fn worth(&self) -> i64 {
+        let amounts = self.def.mods.iter().map(|m| match m.op {
+            Op::Add(a) => a.saturating_abs(),
+            Op::Pct(p) => i64::from(p).abs(),
+            Op::Block => 0,
+        });
+        amounts.sum::<i64>().saturating_mul(self.times)
+    }
+}
+
+/// How many times what a thing of quality `ql` and of `tier` gives at home
+/// counts.
+#[must_use]
+pub fn times(content: &Content, ql: Ql, tier: Rarity) -> i64 {
+    i64::from(ql.0 / (10 * Ql::SCALE)) + i64::from(gives::home(content, tier))
+}
+
+/// What `bank` holds that does something at home: the stacks, then the single
+/// things, the oldest first.
+fn owned<'a>(content: &'a Content, bank: &'a Bank) -> impl Iterator<Item = AtHome<'a>> + 'a {
+    let at_home = |what, item: ItemId, rarity, ql: &dyn Fn() -> Option<Ql>| {
+        // Content with no items holds nothing (the bank's own tests).
+        if item.0 >= content.items.len() {
+            return None;
+        }
+        let def = content.items.get(item).home.as_ref()?;
+        let ql = ql()?;
+        Some(AtHome {
+            what,
+            item,
+            def,
+            ql,
+            rarity,
+            times: times(content, ql, rarity),
+        })
+    };
+    // A locked stack that is empty has no unit to look at.
+    let stacks = bank.stacks.iter().filter_map(move |(&key, stack)| {
+        let best = || stack.peek(1, Pick::Best);
+        at_home(Holding::Stack(key), key.item, key.rarity, &best)
     });
-    amounts.sum::<i64>().saturating_mul(times(ql))
-}
-
-/// What `bank` holds that does something at home.
-fn owned<'a>(
-    content: &'a Content,
-    bank: &'a Bank,
-) -> impl Iterator<Item = (InstanceId, &'a HomeDef, Ql)> + 'a {
-    let held = bank.instances.iter();
-    // Content with no items holds nothing (the bank's own tests).
-    let held = held.filter(|(_, i)| i.item.0 < content.items.len());
-    held.filter_map(|(id, i)| Some((*id, content.items.get(i.item).home.as_ref()?, i.ql)))
+    let single = bank.instances.iter().filter_map(move |(&id, held)| {
+        let ql = || Some(held.ql);
+        at_home(Holding::Instance(id), held.item, held.rarity, &ql)
+    });
+    stacks.chain(single)
 }
 
 /// The thing that counts of each spot: the one that gives most, then the
 /// best quality, then the oldest.
 #[must_use]
-pub fn best<'a>(
-    content: &'a Content,
-    bank: &'a Bank,
-) -> BTreeMap<&'a str, (InstanceId, &'a HomeDef, Ql)> {
-    let mut best: BTreeMap<&str, (InstanceId, &HomeDef, Ql)> = BTreeMap::new();
-    for (id, def, ql) in owned(content, bank).filter(|(_, def, _)| !def.mods.is_empty()) {
-        let spot = best.entry(def.spot.as_str()).or_insert((id, def, ql));
-        if (worth(def, ql), ql) > (worth(spot.1, spot.2), spot.2) {
-            *spot = (id, def, ql);
+pub fn best<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, AtHome<'a>> {
+    let mut best: BTreeMap<&str, AtHome<'_>> = BTreeMap::new();
+    for thing in owned(content, bank).filter(|thing| !thing.def.mods.is_empty()) {
+        let spot = best.entry(thing.def.spot.as_str()).or_insert(thing);
+        if (thing.worth(), thing.ql) > (spot.worth(), spot.ql) {
+            *spot = thing;
         }
     }
     best
@@ -77,15 +125,17 @@ pub(crate) fn mods<'a>(
     world: &'a World,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
     let best = best(content, &world.bank).into_values();
-    best.flat_map(|(_, def, ql)| def.mods.iter().map(move |m| (m, times(ql))))
+    best.flat_map(AtHome::gives)
 }
 
 /// The bank slots the things of `bank` add.
 #[must_use]
 pub fn holds(content: &Content, bank: &Bank) -> u16 {
     let mut spots: BTreeMap<&str, Vec<u16>> = BTreeMap::new();
-    for (_, def, _) in owned(content, bank).filter(|(_, def, _)| def.holds > 0) {
-        spots.entry(def.spot.as_str()).or_default().push(def.holds);
+    for def in owned(content, bank).map(|thing| thing.def) {
+        if def.holds > 0 {
+            spots.entry(def.spot.as_str()).or_default().push(def.holds);
+        }
     }
     let of = |(spot, mut all): (&str, Vec<u16>)| {
         all.sort_unstable_by(|a, b| b.cmp(a));
@@ -104,16 +154,17 @@ fn counts(spot: &str) -> usize {
 /// The things that stand in each spot, as many as count there: the one that
 /// gives or holds most first, then the best quality, then the oldest.
 #[must_use]
-pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<InstanceId>> {
-    let mut spots: BTreeMap<&str, Vec<_>> = BTreeMap::new();
-    for (id, def, ql) in owned(content, bank) {
-        let rank = Reverse((worth(def, ql), def.holds, ql));
-        spots.entry(&def.spot).or_default().push((rank, id));
+pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<AtHome<'a>>> {
+    let mut spots: BTreeMap<&str, Vec<AtHome<'_>>> = BTreeMap::new();
+    for thing in owned(content, bank) {
+        spots.entry(&thing.def.spot).or_default().push(thing);
     }
-    let of = |(spot, mut all): (&'a str, Vec<_>)| {
-        all.sort_unstable();
-        let first = all.into_iter().take(counts(spot));
-        (spot, first.map(|(_, id)| id).collect())
-    };
-    spots.into_iter().map(of).collect()
+    for (spot, all) in &mut spots {
+        all.sort_by_key(|thing| {
+            let rank = (thing.worth(), thing.def.holds, thing.ql);
+            (Reverse(rank), thing.what)
+        });
+        all.truncate(counts(spot));
+    }
+    spots
 }

@@ -18,7 +18,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CasketId, InstanceId, ItemId};
-use crate::in_use::InUse;
+use crate::in_use::{InUse, Role};
 use crate::mods;
 use crate::rarity;
 use crate::refusal::Refusal;
@@ -272,7 +272,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 
 /// Sells everything of `item` (or every item) below `below` that may be
 /// sold, but never what is in use, nor a rare find: those are sold by
-/// themselves, one question each. Refused when that is nothing.
+/// themselves, one question each. Of a stack in use at home the best unit stays. Refused when that is nothing.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -286,14 +286,21 @@ fn sell_below(
     let bank = &sim.world.bank;
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
+    let used = InUse::of(sim);
+    let at_home = |key| {
+        let about = used.about(Holding::Stack(key));
+        about.used.iter().any(|role| matches!(role, Role::Home(_)))
+    };
     let poor: Vec<(StackKey, u64)> = stacks
         .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
-        .map(|(key, stack)| (*key, stack.count_below(below)))
+        .map(|(key, stack)| {
+            let most = stack.count.saturating_sub(u64::from(at_home(*key)));
+            (*key, stack.count_below(below).min(most))
+        })
         .filter(|(_, n)| *n > 0)
         .collect();
     let what = bank.instances.iter();
     let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
-    let used = InUse::of(sim);
     let what = what.filter(|(id, i)| {
         let free = !i.locked && !in_use(&sim.world, **id);
         free && i.best < below && !used.uses(Holding::Instance(**id))

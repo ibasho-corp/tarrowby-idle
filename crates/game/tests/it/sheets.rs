@@ -917,6 +917,39 @@ fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
     assert_eq!(view.rows[view.selected].id, "felling");
 }
 
+/// The only hatchet, in hand too, is told of on Arms; the head of Woodcutting,
+/// where it is the tool, leads to its row on Tools, and its hint says so.
+#[test]
+fn the_tool_at_the_head_goes_to_the_tools_page_with_the_hatchet_in_hand() {
+    use rules::gear::GearCmd;
+    use shuyi::core::TurnRules;
+    let mut h = shell();
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let content = sim.content.clone();
+    let hatchet = |sim: &rules::Sim| {
+        let mut all = sim.world.bank.instances.iter();
+        let kind = |item| content.items.get(item).tool.as_ref().map(|t| t.kind);
+        let felling = content.tool_kinds.get("felling");
+        all.find(|(_, held)| kind(held.item) == felling)
+            .map(|(&id, _)| id)
+    };
+    let held = hatchet(sim).unwrap();
+    sim.apply(&Command::Gear(GearCmd::Wear(held))).unwrap();
+    open(&mut h, "woodcutting");
+    let need = the_shell(&h).view().header.tool.clone().unwrap().need;
+    assert!(!need.choice);
+    assert_eq!(need.source.map(|to| to.page).as_deref(), Some("tools"));
+    let sim = &the_shell(&h).session().sim;
+    let text = Text::of(h.ctx());
+    let hint = game::pages::need::hint(sim, need.hit, &text).unwrap();
+    assert!(hint.contains(&text.get("page.tools")), "{hint}");
+    click(&mut h, widget::NEED, need.hit);
+    let PageView::Kit(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the list of tools: {:?}", the_shell(&h).ui().page);
+    };
+    assert_eq!(view.rows[view.selected].id, "felling");
+}
+
 #[test]
 fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     let mut h = shell();

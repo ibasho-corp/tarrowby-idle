@@ -4,13 +4,13 @@
 
 use rules::content::Content;
 use rules::content::kinds::item::ItemDef;
-use rules::mods::{Modifier, Op, Sel, Target};
+use rules::mods::{Modifier, Op, Sel, Served, Target};
+use rules::state::Rarity;
 use rules::units::{Mult, Ql, apply_mults};
 use rules::{Sim, home};
 
 use super::bank::Fact;
-use super::food::share;
-use crate::fmt::Fmt;
+use crate::fmt::{CHANCE_SCALE, Fmt};
 use crate::text::Text;
 
 /// What `m` comes to counted `times`, in words (`Crafting 1.6% faster`).
@@ -23,7 +23,7 @@ fn gives(content: &Content, m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt
         Op::Block => 0,
     };
     let by = u32::try_from(by.unsigned_abs()).unwrap_or(u32::MAX);
-    let part = share(Mult(by), fmt);
+    let part = fmt.chance_fine(by.saturating_mul(CHANCE_SCALE / Mult::SCALE));
     let of = |sel: &Sel| match sel {
         Sel::All => text.get("home.all"),
         Sel::Skill(s) => text.get(&format!("skill.{}", content.skills.get(*s).id)),
@@ -40,7 +40,7 @@ fn gives(content: &Content, m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt
         // A chance is written in parts per billion, a share in ten-thousandths.
         Target::Chance(sel) => ctx.text_with(
             "home.success",
-            &[("what", &of(sel)), ("share", &fmt.chance(by))],
+            &[("what", &of(sel)), ("share", &fmt.chance_fine(by))],
         ),
         Target::Double(sel) => {
             ctx.text_with("goods.double", &[("what", &of(sel)), ("share", &part)])
@@ -50,16 +50,19 @@ fn gives(content: &Content, m: &Modifier, times: i64, text: &Text<'_>, fmt: &Fmt
             let time = fmt.duration_steps(u64::from(by));
             ctx.text_with("home.away", &[("time", &time)])
         }
+        Target::Gain(_) => ctx.text_with("home.gain", &[("share", &part)]),
+        Target::Lasts(Served::Dish) => ctx.text_with("home.dishes", &[("share", &part)]),
+        Target::Lasts(Served::Drink) => ctx.text_with("home.drinks", &[("share", &part)]),
         _ => part,
     }
 }
 
-/// What `def` of quality `ql` gives at home, in words; `None` for what does
-/// nothing there.
+/// What `def` of quality `ql` and of `tier` gives at home, in words; `None` for
+/// what does nothing there.
 pub fn at_home(
     content: &Content,
     def: &ItemDef,
-    ql: Ql,
+    (ql, tier): (Ql, Rarity),
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<String> {
@@ -71,7 +74,7 @@ pub fn at_home(
                 .text_with("home.holds", &[("n", &slots.to_string())]),
         );
     }
-    let times = i64::from(ql.0 / (10 * Ql::SCALE));
+    let times = home::times(content, ql, tier);
     let all = home.mods.iter();
     let all: Vec<String> = all.map(|m| gives(content, m, times, text, fmt)).collect();
     (!all.is_empty()).then(|| all.join(&text.get("combat.drop_sep")))
@@ -113,12 +116,12 @@ pub fn line(sim: &Sim, def: &ItemDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
         let words: Vec<String> = shots.into_iter().map(|(l, v)| format!("{l} {v}")).collect();
         return Some(words.join(" · "));
     }
-    let gives = at_home(content, def, ql, text, fmt)?;
+    let gives = at_home(content, def, (ql, Rarity::Common), text, fmt)?;
     let spot = def.home.as_ref().filter(|h| h.holds == 0)?.spot.clone();
     let best = home::best(content, &sim.world.bank);
-    let now = best.get(spot.as_str()).and_then(|(id, _, ql)| {
-        let held = sim.world.bank.instances.get(id)?;
-        at_home(content, content.items.get(held.item), *ql, text, fmt)
+    let now = best.get(spot.as_str()).and_then(|own| {
+        let item = content.items.get(own.item);
+        at_home(content, item, (own.ql, own.rarity), text, fmt)
     });
     Some(match now {
         Some(now) => ctx.text_with("home.line_now", &[("gives", &gives), ("now", &now)]),
@@ -126,10 +129,18 @@ pub fn line(sim: &Sim, def: &ItemDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
     })
 }
 
-/// The bank's facts of `def`: at home, and how it shoots.
-pub fn facts(content: &Content, def: &ItemDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+/// The bank's facts of `def` of quality `ql`: how it shoots, and what it gives at
+/// home, where one of quality `best.0` and rarity `best.1` counts.
+pub fn facts(
+    content: &Content,
+    def: &ItemDef,
+    ql: Ql,
+    best: (Ql, Rarity),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<Fact> {
     let shots = shoots(content, def, ql, text, fmt).into_iter();
-    let home = at_home(content, def, ql, text, fmt);
+    let home = at_home(content, def, best, text, fmt);
     let home = home.map(|gives| Fact::new(text.get("home.fact"), gives));
     shots.map(|(l, v)| Fact::new(l, v)).chain(home).collect()
 }

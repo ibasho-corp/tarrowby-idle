@@ -8,8 +8,8 @@
 //! ```
 //!
 //! An action's minutes are its own time at a skill that suits it, its misses,
-//! and the minutes of everything it uses; its worth is what comes out at
-//! quality 50. The **fair** worth of a minute rises with the level
+//! and the minutes of everything it uses, with its share of the bowl, jar, jug or
+//! crucible that breaks (one of quality 50); its worth is what comes out at quality 50. The **fair** worth of a minute rises with the level
 //! (`FAIR`), so that no craft beats its neighbours by far: made goods lie
 //! within `MADE` times it, what is taken from the land within `TAKEN`. An
 //! estimate, to find a price that is off; the pacing bots have the last word.
@@ -19,8 +19,9 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::units::Pts;
-use rules::{Content, ItemId};
+use rules::units::{Chance, Pts};
+use rules::work::ware;
+use rules::{Content, ItemId, Ql};
 
 /// Copper a minute is worth at quality 50, by level.
 const FAIR: [(f64, f64); 8] = [
@@ -101,12 +102,16 @@ fn minutes(content: &Content, def: &ActionDef, of: &BTreeMap<ItemId, f64>) -> Op
             }
         })
         .sum();
+    // Without a ware it is done as well, so one that nobody makes costs nothing.
+    let breaks = ware::breaks(&content.tuning.core.ware, Ql(50 * Ql::SCALE));
+    let ware = def.ware.and_then(|ware| of.get(&ware)).unwrap_or(&0.0);
+    let ware = ware * f64::from(breaks.0) / f64::from(Chance::ONE.0);
     // What burns by itself takes no one's time.
     let own = match def.kind {
         ActionKind::Burn => 0.0,
         _ => f64::from(def.time) * PACE / 3_600.0,
     };
-    Some(own + used?)
+    Some(own + used? + ware)
 }
 
 /// The least minutes a unit of each item takes; what only a fight gives counts

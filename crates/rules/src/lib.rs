@@ -36,6 +36,7 @@ pub mod cheat;
 pub mod combat;
 pub mod draughts;
 pub mod farm;
+pub mod fed;
 pub mod fires;
 pub mod gear;
 pub mod ghosts;

@@ -24,7 +24,7 @@ use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, refusal_text,
-    running, source, workbench,
+    running, source, tool_name, workbench,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -396,13 +396,8 @@ fn lacks(sim: &Sim, vessel: Vessel) -> Option<Refusal> {
 fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
     let content = &sim.content;
     match (vessel.tool, vessel.station) {
-        (Some(kind), _) => {
-            // The plain one's name, not the crude one's.
-            let items = content.items.iter();
-            let own = items.filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind));
-            let names = own.map(|(item, _)| item_name(content, item, text));
-            names.min_by_key(String::len).unwrap_or_default()
-        }
+        // The kind's name, whatever it is made of: the head says which one is used.
+        (Some(kind), _) => tool_name(content, kind, text),
         (None, Some(p)) => text.get(&format!("project.{}", content.projects.get(p).id)),
         (None, None) => text.get("kitchen.no_fire"),
     }
@@ -712,9 +707,8 @@ fn tell(
             view.other_does = listed(sim, page, id);
         } else {
             let food = def.outputs.first();
-            let food = food.and_then(|o| content.items.get(o.item).food.as_ref());
-            view.more =
-                food.map_or_default(|f| super::food::short(&sim.content, f, text, &Fmt::of(ctx)));
+            let line = food.and_then(|o| super::food::short(sim, o.item, text, &Fmt::of(ctx)));
+            view.more = line.unwrap_or_default();
             view.main = show;
             view.does = listed(sim, page, id);
         }

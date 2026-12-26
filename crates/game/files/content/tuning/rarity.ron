@@ -14,15 +14,15 @@
     // What rare units teach stops at so many levels a job.
     pass_material: "20%", pass_fitted: "80%", lesson_most: "10",
     rare: (
-        tool_speed: "5%", tool_ql: "3", damage: "6%", block: "3%", armour: "3%", rested: "25%",
+        tool_speed: "5%", tool_ql: "3", damage: "6%", block: "3%", armour: "3%", rested: "25%", home: 1,
         meal: "1.5", meal_lasts: "6h", lesson: "15m", lesson_ql: "10", sells_stack: 50, sells_single: 10,
     ),
     supreme: (
-        tool_speed: "10%", tool_ql: "6", damage: "12%", block: "6%", armour: "6%", rested: "50%",
+        tool_speed: "10%", tool_ql: "6", damage: "12%", block: "6%", armour: "6%", rested: "50%", home: 2,
         meal: "2", meal_lasts: "12h", lesson: "2h", lesson_ql: "20", sells_stack: 500, sells_single: 100,
     ),
     fantastic: (
-        tool_speed: "20%", tool_ql: "10", damage: "20%", block: "10%", armour: "10%", rested: "100%",
+        tool_speed: "20%", tool_ql: "10", damage: "20%", block: "10%", armour: "10%", rested: "100%", home: 3,
         meal: "3", meal_lasts: "48h", lesson: "24h", lesson_ql: "30", sells_stack: 5000, sells_single: 1000,
     ),
 ))])

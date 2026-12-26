@@ -115,7 +115,7 @@ A hearth's own fuel is a choice apart. Its line says so when the player switched
 | Skill | Opens | What it is for |
 | --- | --- | --- |
 | Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; charcoal by hand from Woodcutting 7, tar, pitch, and the piles; fuel lasts longer |
-| Pottery | Digging 3 | bricks, bowls, jars, lamps, tiles, crucibles and porcelain: shaped by hand, then fired |
+| Pottery | Digging 3 | bricks, tiles, lamps; bowls, jars, jugs and crucibles, which make other work better; plates, a teapot and vases for home: shaped by hand, then fired |
 | Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell; its Stone cutting tab, from Mining 7, has blocks, flagstones, slates and carved marble |
 
 Cutting stone and building with it train one skill (ticket 0696).
@@ -130,7 +130,8 @@ and whatever is built stands there.
 
 - **What stands**: the house; every station in the look of its grade; the shed,
   the stores and the boats; the best thing of each spot at home, in the house or
-  before it, and the bed; every chest that counts, eight at most; the plots with what
+  before it, and the bed: the plates on their shelf, the teapot under them, the vase with
+  its flowers before the door; every chest that counts, eight at most; the plots with what
   grows on them; the pens, one more with each that is laid out, with some of their
   animals; the pets that came and the beast that goes along.
 - **An animal** has the picture of its kind, coat, sex and age.

@@ -448,7 +448,7 @@ fn finds_view(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> FindsView 
         });
         FindDetail {
             tile: tile.clone(),
-            about: rares::does(&sim.content, *item, TIERS[*best], text, fmt).unwrap_or_default(),
+            about: rares::does(sim, *item, TIERS[*best], text, fmt).unwrap_or_default(),
             facts: facts.collect(),
         }
     });
