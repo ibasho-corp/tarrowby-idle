@@ -197,10 +197,27 @@ the Homestead phase.
 | Replacement tools early | until you can make good ones |
 | Merchant offers | rare seeds, rugs, recipe scraps |
 | Hiring help on projects [later, optional] | pay coins to skip a project part's labour, never its materials |
+| Lessons, from level 50 | for coins with nothing left to buy (below) |
 | Keeping gear up | a lump, a plank or a stone for each QL or so that use takes |
 
 Not proposed: upkeep or rent (Wurm's deed upkeep). It punishes absence and
 breaks pillar 3.
+
+**Lessons** (ticket 0698) are a tab of the Shop. A lesson makes one skill gain 2% more for good, up to 10 lessons
+a skill, which is 20%.
+
+- Every skill that rises by itself has a row, tool, weapon and parent skills too. A row below level 50 has a
+  padlock and says what it needs. At 100 there is nothing more to learn.
+- The first costs 5g and each next 1.35 times the last: 5g, 6g 75s, 9g 11s 25c, up to 74g 46s 74c. All ten cost
+  272g 94s 70c.
+- At 5g an hour, what a player at 90 earns by selling all they make (an estimate), one skill takes about 55 hours
+  of selling and ten about 550. At 1g 70s, at level 70, one takes about 160.
+- All ten take a sixth off the hours a skill needs. From 50 to 90 a skill takes 66 hours of its best work (mean of 30
+  skills, Farming left out), 55 with all ten from the start, and 60 when each is bought as soon as the skill's own
+  work could have paid for it. From 90 to 99: 172, 143 and 144.
+- The pacing bots buy none and reach what they reached before: nobody needs a lesson to go on.
+- When two skills are joined, the higher count stays and what the other's lessons cost is paid back in coins. A
+  skill that is gone keeps its count in the save.
 
 ## Where this came from
 

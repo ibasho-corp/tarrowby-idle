@@ -46,4 +46,9 @@
         (give: Item(item: "wool", ql: "40"), price: "18c"),
         (give: Item(item: "pelt", ql: "30"), price: "25c"),
     ]),
+    // Lessons: one ladder for every skill that can rise. All ten of a skill
+    // cost 272g 94s 70c.
+    (id: "lessons", sort: 20, lessons: (
+        price: "5g", growth: "135%", most: 10, level: "50", gain: "2%",
+    )),
 ])

@@ -6,7 +6,7 @@
 //! a `limit` sells that many times in all; an upgrade sells once. Buying
 //! `count` at once costs the sum of the next `count` prices. What was
 //! bought is counted per offer in the world (`Shops`), so prices hold
-//! across saves.
+//! across saves; lessons are counted by their skill ([`crate::lessons`]).
 
 use std::collections::BTreeMap;
 
@@ -16,10 +16,11 @@ use crate::content::Content;
 use crate::content::kinds::shop::{Give, Offer};
 use crate::event::{Event, Sink};
 use crate::ids::{InstanceId, ShopId};
+use crate::lessons;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey, World};
-use crate::units::Coins;
+use crate::units::{Coins, Pts};
 
 /// What the player asks of a shop.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,15 @@ impl Shops {
     }
 }
 
+/// How many times `offer`, number `place` of `shop`, has been bought.
+#[must_use]
+pub fn bought(world: &World, shop: ShopId, place: u16, offer: &Offer) -> u32 {
+    match offer.give {
+        Give::Lesson(skill) => world.lessons.count(skill),
+        _ => world.shops.count(shop, place),
+    }
+}
+
 /// The price of `offer`'s purchase number `n` (from 0): its first price
 /// grown `n` times, floored at each step.
 #[must_use]
@@ -96,11 +106,15 @@ pub fn total_price(offer: &Offer, bought: u32, count: u32) -> Coins {
 }
 
 /// How many more times `offer` sells: its limit less what was bought (an
-/// upgrade sells once), or `None` with no limit.
+/// upgrade sells once, and a skill at its most has no use for a lesson), or
+/// `None` with no limit.
 #[must_use]
 pub fn left(world: &World, offer: &Offer, bought: u32) -> Option<u32> {
     if let Give::Upgrade(id) = &offer.give {
         return Some(u32::from(!world.upgrades.contains(id)));
+    }
+    if matches!(offer.give, Give::Lesson(skill) if world.skill(skill) >= Pts::MAX) {
+        return Some(0);
     }
     offer
         .limit
@@ -125,7 +139,7 @@ pub fn fits(content: &Content, world: &World, offer: &Offer, count: u32) -> bool
                 world.bank.has_room_for_instances(content, u64::from(count))
             }
         }
-        Give::BankSlots(_) | Give::Upgrade(_) => true,
+        Give::BankSlots(_) | Give::Upgrade(_) | Give::Lesson(_) => true,
     }
 }
 
@@ -148,9 +162,12 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
         return Err(Refusal::Locked(req.clone()));
     }
     let world = &mut sim.world;
-    let bought = world.shops.count(shop, offer);
+    let bought = bought(world, shop, offer, def);
     if left(world, def, bought).is_some_and(|left| count > left) {
-        return Err(Refusal::Rule("refused.sold_out"));
+        return Err(Refusal::Rule(match def.give {
+            Give::Lesson(_) => lessons::REFUSED_NO_MORE,
+            _ => "refused.sold_out",
+        }));
     }
     let need = total_price(def, bought, count);
     if world.coins < need {
@@ -179,14 +196,14 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
         Give::Upgrade(id) => {
             world.upgrades.insert(id.clone());
         }
+        Give::Lesson(_) => {}
     }
-    let n = world
-        .shops
-        .bought
-        .entry(shop)
-        .or_default()
-        .entry(offer)
-        .or_insert(0);
+    let n = match def.give {
+        Give::Lesson(skill) => world.lessons.learned.entry(skill).or_default(),
+        _ => (world.shops.bought.entry(shop).or_default())
+            .entry(offer)
+            .or_default(),
+    };
     *n = n.saturating_add(count);
     // What is free moves no coins.
     if need.0 > 0 {

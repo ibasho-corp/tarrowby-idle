@@ -13,11 +13,13 @@ use game::text::Text;
 use rules::bank_cmd::BankCmd;
 use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::shop::Give;
 use rules::content::kinds::skill::SkillKind;
 use rules::content::{Content, RenameKind};
 use rules::save::{self, SaveFile, SaveMeta};
+use rules::shop::total_price;
 use rules::state::Rarity;
-use rules::{Command, Holding, Pts, Ql, Sim};
+use rules::{Coins, Command, Holding, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 use shuyi::core::made::{ContentHash, Made};
 
@@ -328,6 +330,44 @@ fn a_stone_cutters_save_goes_on_as_a_masons() {
     assert!(sim.apply(&Command::Advance { steps: 3_600 }).is_ok());
     assert!(sim.world.familiarity[&cut] > 321);
     assert!(sim.world.skill(masonry) > Pts::points(40));
+}
+
+/// Lessons in both Stone cutting and Masonry (tickets 0696, 0698): the higher count stays,
+/// what the other's cost comes back in coins, once, and the load says so.
+#[test]
+fn lessons_in_stone_cutting_too_are_paid_back() {
+    let content = content();
+    let find = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
+    let (Some(masonry), Some(def)) = (find("masonry"), &content.lessons) else {
+        return;
+    };
+    assert_eq!(find("stone_cutting"), None);
+    let price = |n: u32| {
+        let shops = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+        let mut own = shops.filter(|o| o.give == Give::Lesson(masonry));
+        own.next().map(|offer| total_price(offer, 0, n))
+    };
+    assert_eq!(price(1), Some(def.price));
+    for (cut, laid, kept, back) in [(3, 7, 7, 3), (7, 3, 7, 3), (10, 10, 10, 10), (4, 0, 4, 0)] {
+        let sim = Sim::new(content.clone(), 3);
+        let made = Made::new("tests", ContentHash(content.fingerprint));
+        let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+        let own = [("stone_cutting", cut), ("masonry", laid)];
+        let own = own.into_iter().filter(|(_, n)| *n > 0);
+        let own = own.map(|(id, n)| (id.to_owned(), n));
+        file.world.lessons.extend(own);
+        let read =
+            |text: &str| save::from_text(content.clone(), text).unwrap_or_else(|e| panic!("{e:?}"));
+        let (now, meta, notes) = read(&file.to_text());
+        assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+        assert_eq!(now.world.lessons.count(masonry), kept);
+        assert_eq!(now.world.lessons.learned.len(), 1);
+        assert_eq!(Some(notes.lessons), price(back));
+        assert_eq!(now.world.coins.0, sim.world.coins.0 + notes.lessons.0);
+        let (again, _, notes) = read(&save::to_text(&now, &made, &meta));
+        assert_eq!(notes.lessons, Coins(0), "once");
+        assert_eq!(again.world, now.world);
+    }
 }
 
 /// Far on in Stone cutting and new to Masonry (ticket 0696): all that either opened stays

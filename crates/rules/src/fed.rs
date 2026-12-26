@@ -1,13 +1,14 @@
-//! What makes all skill gained more, by name (ticket 0693): the meal, Rested, and
-//! each thing at home or worn. The rules multiply by `body::gain_mults`, which
-//! fights, work, medicine and the ranch share; this names its parts, and what it
+//! What makes all skill gained more, by name (ticket 0693): the meal, Rested, the
+//! skill's lessons, and each thing at home or worn. The rules multiply by
+//! `body::gain_mults`, which fights, work, medicine and the ranch share; this names its parts, and what it
 //! can't name it still counts ([`From::Rest`]), so the parts always come to the whole.
 
 use crate::command::Holding;
 use crate::content::Content;
+use crate::ids::SkillId;
 use crate::state::World;
 use crate::units::{Mult, apply_mults};
-use crate::{body, buffs, gear, home, mods};
+use crate::{body, buffs, gear, home, lessons, mods};
 
 /// Where some of the skill gained comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,16 +17,18 @@ pub enum From {
     Meal,
     /// Rested.
     Rested,
+    /// The lessons learned in the skill, which `gain::award` counts.
+    Lessons,
     /// A thing at home, or worn.
     Thing(Holding),
     /// All else: pets, roads, whole sets.
     Rest,
 }
 
-/// Each source of more skill now, with the share it adds. The things and the rest
-/// are added up, then the meal, Rested and they multiply.
+/// Each source of more of `skill` now, with the share it adds. The things and the
+/// rest are added up, then the meal, Rested, the lessons and they multiply.
 #[must_use]
-pub fn parts(content: &Content, world: &World) -> Vec<(From, i64)> {
+pub fn parts(content: &Content, world: &World, skill: SkillId) -> Vec<(From, i64)> {
     let over = |m: Mult| i64::from(m.0) - i64::from(Mult::SCALE);
     let home = home::best(content, &world.bank).into_values();
     let home = home.map(|thing| (thing.what, mods::share_by(thing.gives(), mods::gains)));
@@ -40,6 +43,10 @@ pub fn parts(content: &Content, world: &World) -> Vec<(From, i64)> {
     let mut all = vec![
         (From::Meal, i64::from(body::gives(content, world).gain.0)),
         (From::Rested, over(buffs::gain(content, world))),
+        (
+            From::Lessons,
+            lessons::share(content, world, skill).0.into(),
+        ),
     ];
     all.extend(things);
     all.push((From::Rest, rest));
@@ -47,10 +54,11 @@ pub fn parts(content: &Content, world: &World) -> Vec<(From, i64)> {
     all
 }
 
-/// What all of it multiplies the skill gained by.
+/// What all of it multiplies the gain of `skill` by.
 #[must_use]
-pub fn whole(content: &Content, world: &World) -> Mult {
+pub fn whole(content: &Content, world: &World, skill: SkillId) -> Mult {
     let all = body::gain_mults(content, world);
     let by = apply_mults(u64::from(Mult::SCALE), &all);
+    let by = lessons::with(content, world, skill, by.into());
     Mult(u32::try_from(by).unwrap_or(u32::MAX))
 }

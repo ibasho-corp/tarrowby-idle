@@ -41,10 +41,12 @@ const CLOTH: &str = r#"(
     ],
     shops: [(id: "giver", offers: [
         (give: Item(item: "wood_apron", ql: "50"), price: "1c"), (give: Item(item: "pack", ql: "50"), price: "1c"),
-        (give: Item(item: "field_apron", ql: "50"), price: "1c")])],
+        (give: Item(item: "field_apron", ql: "50"), price: "1c")]),
+        (id: "school", lessons: (price: "5g", growth: "135%", most: 10, level: "50", gain: "2%"))],
     tuning: [Medicine((dressing: "first_aid", salve: "healing", busy: "90s"))],
     text: {
         "skill.first_aid": "First aid", "skill.healing": "Healing", "shop.giver": "Giver",
+        "shop.school": "School",
         "item.wood_apron": "Wood apron", "item.wood_apron.about": "An apron.",
         "item.field_apron": "Field apron", "item.field_apron.about": "An apron.",
         "item.pack": "Pack", "item.pack.about": "A pack.", "item.rag": "Rag", "item.rag.about": "A rag.",
@@ -561,6 +563,25 @@ fn one_can_be_used_by_hand_out_of_a_fight() {
     run(&mut sim, &balm);
     let on = Refusal::Rule(medicine::REFUSED_SALVE_ON);
     assert_eq!(sim.check(&balm), Err(on));
+}
+
+/// Ten lessons (ticket 0698) bring a fifth more of what a cure teaches.
+#[test]
+fn healing_counts_its_lessons() {
+    let taught = |n: u32| {
+        let mut sim = sim();
+        let healing = skill(&sim, "healing");
+        sim.world.lessons.learned.insert(healing, n);
+        give(&mut sim, "balm", 1, 50);
+        sim.world.body.wounds = ql(30);
+        let was = sim.world.skill(healing).0;
+        let balm = Command::Medicine(MedicineCmd::Use(item(&sim, "balm")));
+        run(&mut sim, &balm);
+        sim.world.skill(healing).0 - was
+    };
+    let bare = taught(0);
+    assert!(bare > 0);
+    assert!(taught(10).abs_diff(bare * 6 / 5) <= 1);
 }
 
 #[test]

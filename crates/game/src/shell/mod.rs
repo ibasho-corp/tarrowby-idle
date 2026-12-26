@@ -295,6 +295,10 @@ impl Shell {
             note(ctx.text_with("load.gone", &words));
             all = all.saturating_add(paid.0);
         }
+        if notes.lessons.0 > 0 {
+            let coins = fmt.coins(notes.lessons.0);
+            note(ctx.text_with("load.lessons", &[("coins", &coins)]));
+        }
         if !notes.gone.is_empty() {
             let coins = fmt.coins(all);
             let words = ctx.text_with("load.gone_all", &[("coins", &coins)]);

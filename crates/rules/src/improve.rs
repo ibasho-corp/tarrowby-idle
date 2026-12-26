@@ -45,7 +45,7 @@ use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
 use crate::work::check::{self, Parts};
 use crate::work::gain::{self, Gains, Lesson};
-use crate::work::plan::{Pace, Plan, Source, Take, attempt, of_stack, per_hour};
+use crate::work::plan::{Pace, Plan, Source, Take, an_hour, attempt, of_stack};
 use crate::work::{familiarity, use_up};
 
 /// The text key of an upgrade refused for a thing the action doesn't work on, or
@@ -334,7 +334,13 @@ fn restoring(
         chance: Chance::ONE,
         gain,
         pre_tool: (share(plan.pre_tool.0), Pts::ZERO),
-        gain_per_hour: per_hour(Chance::ONE, gain, Pts::ZERO, plan.steps),
+        gain_per_hour: an_hour(
+            sim,
+            sim.content.actions.get(action).skill,
+            Chance::ONE,
+            (gain, Pts::ZERO),
+            plan.steps,
+        ),
         missing: (take.is_none())
             .then(|| rule.lacking(bank, Pick::Best))
             .into_iter()

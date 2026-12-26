@@ -44,6 +44,7 @@ use crate::ids::{
     RoadId, SkillId, SlotId, TagId,
 };
 use crate::in_use::{Role, Thing};
+use crate::lessons::Lessons;
 use crate::luck::Rngs;
 use crate::mods;
 use crate::projects::{self, Projects, ProjectsDto};
@@ -139,13 +140,15 @@ impl<'a> Loader<'a> {
     }
 
     /// Gives `world` what the things that are no more sold for, the bonuses to
-    /// prices with it.
+    /// prices with it, and what lessons in skills that are one now cost.
     fn pay_out(&mut self, world: &mut World) {
         let better = mods::prices(self.content, world);
         for (_, _, paid) in &mut self.notes.gone {
             paid.0 = apply_mults(paid.0, &[better]);
             world.coins.0 = world.coins.0.saturating_add(paid.0);
         }
+        let lessons = self.notes.lessons.0;
+        world.coins.0 = world.coins.0.saturating_add(lessons);
     }
 
     /// The characteristic `id` is now.
@@ -353,6 +356,9 @@ pub struct WorldDto {
     /// Purchases by shop id and offer place (left out while none).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shops: BTreeMap<String, BTreeMap<u16, u32>>,
+    /// Lessons learned, by skill id (ticket 0698).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lessons: BTreeMap<String, u32>,
     /// Projects, stations and their loads (ticket 0309).
     #[serde(default, skip_serializing_if = "is_default")]
     pub projects: ProjectsDto,
@@ -1006,6 +1012,7 @@ impl WorldDto {
             "skill" => into(&mut self.skills),
             "char" => into(&mut self.chars),
             "familiarity" => into(&mut self.familiarity),
+            "lesson" => into(&mut self.lessons),
             "learned" => {
                 self.kitchen.learned.insert(id.to_owned());
                 true
@@ -1156,6 +1163,7 @@ impl SavePart for World {
                 .iter()
                 .map(|(s, o)| (content.shops.names.name(*s).to_owned(), o.clone()))
                 .collect(),
+            lessons: self.lessons.to_dto(content),
             projects: self.projects.to_dto(content),
             farm: self.farm.to_dto(content),
             ranch: self.ranch.to_dto(content),
@@ -1254,6 +1262,7 @@ impl SavePart for World {
                 }
             }
         }
+        world.lessons = Lessons::from_dto(dto.lessons, load);
         world.projects = Projects::from_dto(dto.projects, load);
         world.farm = farm::Farm::from_dto(dto.farm, load);
         world.ranch = Ranch::from_dto(dto.ranch, load);

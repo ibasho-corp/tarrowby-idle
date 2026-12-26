@@ -9,7 +9,7 @@ use rules::content::{Content, ContentFile};
 use rules::fed::{self, From};
 use rules::state::{Pick, Rarity, StackKey, Until};
 use rules::units::{Mult, Ql, Steps};
-use rules::{Command, Event, Holding, ItemId, Sim, save};
+use rules::{Command, Event, Holding, ItemId, Sim, SkillId, save};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -216,7 +216,7 @@ fn the_time_away_counts_them_as_time_at_the_screen_does() {
 
 /// What the parts named come to, as the rules multiply them.
 fn comes_to(sim: &Sim) -> Vec<(From, i64)> {
-    let parts = fed::parts(&sim.content, &sim.world);
+    let parts = fed::parts(&sim.content, &sim.world, SkillId(0));
     let of = |own: &dyn Fn(From) -> bool| {
         let own = parts.iter().filter(|(from, _)| own(*from));
         let by: i64 = own.map(|(_, by)| by).sum();
@@ -227,7 +227,7 @@ fn comes_to(sim: &Sim) -> Vec<(From, i64)> {
     let rest = of(&|from| !matches!(from, From::Meal | From::Rested));
     let mults = [meal, rested, rest];
     let all = rules::units::apply_mults(u64::from(Mult::SCALE), &mults);
-    let whole = fed::whole(&sim.content, &sim.world);
+    let whole = fed::whole(&sim.content, &sim.world, SkillId(0));
     assert_eq!(all, u64::from(whole.0), "{parts:?}");
     parts
 }
@@ -277,6 +277,9 @@ fn an_old_save_with_the_ware_gets_what_it_does_and_loses_none() {
     was.world.bank.best_known = rules::home::stacks(&new);
     assert_eq!(now.world, was.world, "nothing is lost, the meal goes on");
     assert_eq!(left(&now), Some(time - 900));
-    assert_eq!(fed::parts(&old, &was.world).len() + 1, comes_to(&now).len());
+    assert_eq!(
+        fed::parts(&old, &was.world, SkillId(0)).len() + 1,
+        comes_to(&now).len()
+    );
     assert_eq!(eaten(&mut now, "stew", Rarity::Common), time * 112 / 100);
 }

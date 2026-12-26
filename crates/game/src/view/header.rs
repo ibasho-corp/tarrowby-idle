@@ -251,7 +251,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             decimals,
             next: next_level(sim, id, text, fmt),
             draught: draughts::banner(sim, id, text, fmt),
-            more: adds(sim, text, fmt),
+            more: adds(sim, id, text, fmt),
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
@@ -365,10 +365,11 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
     pages::next_level(sim, &plans, skill, text, fmt)
 }
 
-/// What adds to all skill gained, a line each, and all of it where there are a few
-/// (`rules::fed`): the same for every skill, at work and in fights.
+/// What adds to the gain of `skill`, a line each, and all of it where there are a few
+/// (`rules::fed`): the same at work and in fights, and for every skill but its
+/// lessons.
 // check-text: not a data name, text keys
-fn adds(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+fn adds(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let (content, world) = (&sim.content, &sim.world);
     let by = |share: i64| {
         let share = u32::try_from(share.max(0)).unwrap_or(u32::MAX);
@@ -382,11 +383,12 @@ fn adds(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             .as_ref()
             .map_or_default(|meal| finds::name(sim, meal.item, meal.rarity, text)),
         From::Rested => text.get("shell.meter.rested"),
+        From::Lessons => text.get("shop.lessons"),
         From::Thing(what) => Thing::of(world, what)
             .map_or_default(|thing| finds::name(sim, thing.item, thing.rarity, text)),
         From::Rest => text.get("gain.other"),
     };
-    let parts = fed::parts(content, world);
+    let parts = fed::parts(content, world, skill);
     let mut all: Vec<Fact> = parts
         .iter()
         .map(|&(from, share)| Fact::new(name(from), by(share)))
@@ -394,7 +396,7 @@ fn adds(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if all.is_empty() {
         all.push(Fact::new(text.get("gain.none"), String::new()));
     } else if all.len() > 1 {
-        let whole = i64::from(fed::whole(content, world).0) - i64::from(Mult::SCALE);
+        let whole = i64::from(fed::whole(content, world, skill).0) - i64::from(Mult::SCALE);
         all.push(Fact::new(text.get("gain.all"), by(whole)));
     }
     all

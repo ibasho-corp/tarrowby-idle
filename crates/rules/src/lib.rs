@@ -46,6 +46,7 @@ pub mod hunt;
 pub mod improve;
 pub mod in_use;
 pub mod kitchen;
+pub mod lessons;
 pub mod medicine;
 pub mod mods;
 pub mod pets;

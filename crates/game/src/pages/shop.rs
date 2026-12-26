@@ -12,11 +12,12 @@
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Req};
 use rules::content::kinds::shop::{Give, Offer};
-use rules::ids::{ItemId, ToolKind};
+use rules::ids::{ItemId, SkillId, ToolKind};
+use rules::lessons;
 use rules::refusal::Refusal;
-use rules::shop::{ShopCmd, fits, left, price_at, total_price};
+use rules::shop::{ShopCmd, bought, fits, left, price_at, total_price};
 use rules::state::ImproveStep;
-use rules::units::Mult;
+use rules::units::{Mult, Pts};
 use rules::{Command, ShopId, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -60,6 +61,9 @@ pub struct ShopTab {
     /// a level: it has a padlock.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed: Option<String>,
+    /// The word on it while it has something new.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
 }
 
 /// One offer.
@@ -95,6 +99,9 @@ pub struct OfferView {
     /// Whether it waits for a level: it has a padlock.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// Whether all its lessons are learned: it can't be clicked either.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
     /// The thing's id, for what leads to it; empty for no item.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub item: String,
@@ -161,6 +168,14 @@ pub fn tab_of(sim: &Sim, shop: ShopId) -> Option<u8> {
     u8::try_from(at).ok()
 }
 
+/// The tab of the shop that teaches, once a skill is far enough for a lesson.
+pub fn lessons_open(sim: &Sim) -> Option<u8> {
+    let mut shops = sim.content.shops.iter();
+    let (shop, def) = shops.find(|(_, def)| def.lessons.is_some())?;
+    let open = |offer: &Offer| sim.first_unmet(&offer.requires).is_none();
+    def.offers.iter().any(open).then(|| tab_of(sim, shop))?
+}
+
 /// A multiplier in words: its whole part and up to four decimals,
 /// trailing zeros cut (`1.5`, `2`).
 fn mult_text(m: Mult, fmt: &Fmt) -> String {
@@ -178,7 +193,7 @@ fn mult_text(m: Mult, fmt: &Fmt) -> String {
 /// is free.
 pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     let world = &sim.world;
-    let bought = world.shops.count(shop, place);
+    let bought = bought(world, shop, place, offer);
     let mut hi = left(world, offer, bought).unwrap_or(MOST).min(MOST);
     if let Give::Item { item, .. } = offer.give
         && !sim.content.items.get(item).stack
@@ -239,7 +254,40 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
             icon: IconRef::new(format!("upgrade.{id}")),
             ql: None,
         },
+        Give::Lesson(skill) => Given {
+            name: super::collection::skill_name(sim, *skill, text),
+            about: lesson(sim, *skill, text, fmt),
+            icon: IconRef::new(sim.content.skills.get(*skill).icon.clone()),
+            ql: None,
+        },
     }
+}
+
+/// What the lessons in `skill` give now, and what the next one makes of it.
+// check-text: not a data name, text keys
+fn lesson(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> String {
+    let Some(def) = &sim.content.lessons else {
+        return String::new();
+    };
+    let n = sim.world.lessons.count(skill);
+    let [now, next] = [n, n + 1].map(|n| share(lessons::share_of(def, n), fmt));
+    let name = super::collection::skill_name(sim, skill, text);
+    let key = match n {
+        0 => "shop.lesson_first",
+        n if n < def.most.into() && sim.world.skill(skill) < Pts::points(100) => "shop.lesson_next",
+        _ => "shop.lesson_all",
+    };
+    let words = [
+        ("skill", &name as _),
+        ("now", &now as _),
+        ("next", &next as _),
+    ];
+    text.ctx().text_with(key, &words)
+}
+
+/// A share in words.
+fn share(by: Mult, fmt: &Fmt) -> String {
+    super::coats::percent(by.0.into(), fmt)
 }
 
 /// Whether the shop shows `offer`: not a tool nothing works with yet, nor a
@@ -322,7 +370,7 @@ fn picker(
     let (place, count) = ui.shop.pick?;
     let offer = defs.get(usize::from(place))?;
     let max = most(sim, shop, place, offer);
-    let bought = sim.world.shops.count(shop, place);
+    let bought = bought(&sim.world, shop, place, offer);
     let total = total_price(offer, bought, count);
     let purse = sim.world.coins.0;
     let mut buttons: Vec<ButtonView> = COUNTS
@@ -371,6 +419,27 @@ fn picker(
     })
 }
 
+/// The tab of `shop`.
+// check-text: not a data name, the shop's words in the player's language
+fn tab_view(sim: &Sim, shop: ShopId, text: &Text<'_>) -> ShopTab {
+    let shop = sim.content.shops.get(shop);
+    let closed = if let Some(def) = &shop.lessons {
+        // Any skill opens it: not the names of the first few.
+        let words = [("level", &def.level.whole() as _)];
+        let closed = || text.ctx().text_with("shop.lessons_closed", &words);
+        lessons_open(sim).is_none().then(closed)
+    } else {
+        let asked = shop.offers.iter().map(|offer| &offer.requires[..]);
+        super::closed::opens_first(sim, asked, text)
+    };
+    ShopTab {
+        id: shop.id.clone(),
+        label: text.get(&format!("shop.{}", shop.id)),
+        closed,
+        mark: String::new(),
+    }
+}
+
 /// The shop of `sim`'s world as the player looks at it.
 // check-text: not a data name, the view's words in the player's language
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
@@ -379,57 +448,64 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     let last = shops.len().saturating_sub(1);
     let tab = ui.tab().min(u8::try_from(last).unwrap_or(0));
     let shop = shops.get(usize::from(tab)).copied().unwrap_or(ShopId(0));
-    let tabs = shops
-        .iter()
-        .map(|&s| content.shops.get(s))
-        .map(|s| ShopTab {
-            id: s.id.clone(),
-            label: text.get(&format!("shop.{}", s.id)),
-            closed: {
-                let asked = s.offers.iter().map(|offer| &offer.requires[..]);
-                super::closed::opens_first(sim, asked, text)
-            },
-        })
-        .collect();
+    let tabs = shops.iter().map(|&s| tab_view(sim, s, text)).collect();
     let ctx = text.ctx();
-    let defs: &[Offer] = if shops.is_empty() {
-        &[]
+    let (defs, teaches): (&[Offer], _) = if shops.is_empty() {
+        (&[], None)
     } else {
-        &content.shops.get(shop).offers
+        let shop = content.shops.get(shop);
+        (&shop.offers, shop.lessons.as_ref())
     };
     let mut offers: Vec<OfferView> = (0u16..)
         .zip(defs)
         .filter(|(_, offer)| shown(sim, offer))
         .map(|(place, offer)| {
-            let bought = sim.world.shops.count(shop, place);
+            let bought = bought(&sim.world, shop, place, offer);
             let given = given(sim, offer, text, fmt);
             let waits = waits(sim, offer, text);
             let locked = waits.is_some() || sim.first_unmet(&offer.requires).is_some();
-            let why = waits.or_else(|| why_not(sim, shop, place, text));
+            let mut why = waits.or_else(|| why_not(sim, shop, place, text));
+            let enabled = why.is_none();
+            // Nothing left has no price: the words for it stand there.
+            let done = teaches.is_some() && left(&sim.world, offer, bought) == Some(0);
+            let done = done.then(|| why.take()).flatten();
+            if let Some(def) = teaches.filter(|_| locked) {
+                // The card is named after the skill.
+                let words = [("level", &def.level.whole() as _)];
+                why = Some(ctx.text_with("shop.lessons_level", &words));
+            }
             OfferView {
                 place,
                 name: given.name,
                 about: given.about,
                 icon: given.icon,
                 ql: given.ql,
-                price: if is_free(offer) {
-                    text.get("shop.free")
+                copper: if done.is_some() {
+                    0
                 } else {
-                    fmt.coins(price_at(offer, bought).0)
+                    price_at(offer, bought).0
                 },
-                copper: price_at(offer, bought).0,
-                growth: (offer.growth != Mult::ONE).then(|| {
+                growth: (offer.growth != Mult::ONE && done.is_none()).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
                 }),
                 stock: offer.limit.map(|limit| {
-                    ctx.text_with("shop.stock", &[("bought", &bought), ("limit", &limit)])
+                    let key = teaches.map_or("shop.stock", |_| "shop.learned");
+                    ctx.text_with(key, &[("bought", &bought), ("limit", &limit)])
                 }),
-                enabled: why.is_none(),
+                locked: locked || done.is_some(),
+                done: done.is_some(),
+                price: done.unwrap_or_else(|| {
+                    if is_free(offer) {
+                        text.get("shop.free")
+                    } else {
+                        fmt.coins(price_at(offer, bought).0)
+                    }
+                }),
+                enabled,
                 lack: sim
                     .first_unmet(&offer.requires)
                     .and_then(|req| need::lack(sim, &Refusal::Locked(req.clone()), text)),
                 why,
-                locked,
                 item: match offer.give {
                     Give::Item { item, .. } => content.items.get(item).id.clone(),
                     _ => String::new(),
@@ -447,9 +523,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
     let mut gives = defs.iter().map(|offer| &offer.give);
     let slots = gives.any(|give| matches!(give, Give::BankSlots(_)));
     // The free things together, before what costs something; those that wait
-    // for their work after all.
+    // for their work after all, as lessons do for their level.
     offers.sort_by_key(|o| {
-        if o.copper > 0 {
+        if teaches.is_some() {
+            u8::from(o.locked) + u8::from(o.done)
+        } else if o.copper > 0 {
             1
         } else {
             2 * u8::from(o.locked)

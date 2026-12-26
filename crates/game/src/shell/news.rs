@@ -9,7 +9,7 @@
 //! comes up as the first logs are in, and not on the first screen.
 //!
 //! A tab that opens later than its skill, as Joinery does, has no toast: only
-//! its mark.
+//! its mark. So has the shop's tab of lessons.
 //!
 //! What was told, and what of it is still marked, is kept in the save, in this
 //! file's words ([`News::text`]). A save from before has none: all it has open
@@ -25,11 +25,11 @@ use rules::{Content, Sim};
 
 use super::intent::PageRef;
 use super::state::UiState;
-use crate::pages::{self, Place, collection, homestead, kitchen, tabs};
+use crate::pages::{self, Place, collection, homestead, kitchen, shop, tabs};
 use crate::text::Text;
 use crate::view::overlay::AwayRow;
 use crate::view::sidebar::{self, RowKind};
-use crate::view::{IconRef, ShellView};
+use crate::view::{IconRef, PageView, ShellView};
 
 /// The jobs done on a page before its other skills are told of.
 pub const JOBS: u32 = 6;
@@ -110,6 +110,10 @@ fn tabs_open(sim: &Sim, page: &PageDef) -> Vec<(u8, String, SkillId)> {
     }
     open
 }
+
+/// The word of the shop's tab of lessons.
+// check-text: not player text, a stored word
+const LESSONS: &str = "shop.lessons";
 
 /// What the words of great beasts' visits begin with.
 // check-text: not player text, a stored word
@@ -197,6 +201,8 @@ impl News {
         }
         let fixed = fixed_open(sim).map(|page| page_key(page.id()));
         news.known.extend(fixed);
+        news.known
+            .extend(shop::lessons_open(sim).map(|_| LESSONS.to_owned()));
         news.know_tabs(sim);
         news
     }
@@ -288,6 +294,9 @@ impl News {
             }
             self.look_at_tabs(sim, page, false);
         }
+        if shop::lessons_open(sim).is_some() && self.known.insert(LESSONS.to_owned()) {
+            self.fresh.insert(LESSONS.to_owned());
+        }
         for page in fixed_open(sim) {
             let id = page.id();
             let key = page_key(id);
@@ -319,6 +328,9 @@ impl News {
             self.fresh.retain(|w| !w.starts_with(BEAST));
         }
         self.fresh.remove(&page_key(ui.page.id()));
+        if ui.page == PageRef::Shop && shop::lessons_open(sim) == Some(ui.tab()) {
+            self.fresh.remove(LESSONS);
+        }
         if kitchen::shown(sim, ui) {
             // Its own tab, past those of the work.
             return;
@@ -382,7 +394,10 @@ impl News {
                     let page = content.pages.find(&row.id);
                     page.is_some_and(|(_, page)| self.marks(content, page))
                 }
-                RowKind::Fixed => self.fresh.contains(&page_key(&row.id)),
+                RowKind::Fixed => {
+                    self.fresh.contains(&page_key(&row.id))
+                        || row.id == PageRef::Shop.id() && self.fresh.contains(LESSONS)
+                }
                 // A folded group hides its pages' marks.
                 RowKind::Group if row.open == Some(false) => pages_open(sim).any(|(_, page)| {
                     content.groups.get(page.group).id == row.id && self.marks(content, page)
@@ -392,6 +407,13 @@ impl News {
             if marked {
                 row.mark.clone_from(&word);
             }
+        }
+        if let PageView::Shop(view) = &mut view.page
+            && self.fresh.contains(LESSONS)
+            && let Some(tab) = shop::lessons_open(sim)
+            && let Some(tab) = view.tabs.get_mut(usize::from(tab))
+        {
+            tab.mark.clone_from(&word);
         }
         let Some((_, page)) = pages::page_of(sim, ui) else {
             return;

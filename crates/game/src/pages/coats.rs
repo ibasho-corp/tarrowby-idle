@@ -101,7 +101,7 @@ pub fn coat_name(sim: &Sim, species: SpeciesId, coat: u8, text: &Text<'_>) -> St
 }
 
 /// A share of ten-thousandths, whole percents without a decimal.
-fn percent(share: i64, fmt: &Fmt) -> String {
+pub(super) fn percent(share: i64, fmt: &Fmt) -> String {
     if share % 100 == 0 {
         format!("{}%", share.abs() / 100)
     } else {

@@ -10,7 +10,7 @@ use crate::pets;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Instance, Rarity, StackKey};
-use crate::units::{Pts, Ql, Steps, Wounds};
+use crate::units::{Coins, Pts, Ql, Steps, Wounds};
 use crate::{caskets, veins};
 
 /// What a test or a tool asks for.
@@ -78,6 +78,9 @@ pub enum CheatCmd {
     Camp(u8),
     /// This great beast turns up.
     Beast(CreatureId),
+    /// This many lessons in every skill, each at 50 at least, and 300
+    /// gold, or 10 where there are some.
+    Lessons(u32),
 }
 
 /// What [`CheatCmd::Disarm`] does.
@@ -170,6 +173,16 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
         }
         CheatCmd::Hunter => {
             hunter(sim, sink);
+            Ok(())
+        }
+        CheatCmd::Lessons(n) => {
+            for skill in crate::lessons::can_rise(&sim.content) {
+                let points = &mut sim.world.skills[usize::from(skill.0)];
+                *points = (*points).max(Pts::points(50));
+                sim.world.lessons.learned.insert(skill, n);
+            }
+            sim.world.lessons.learned.retain(|_, n| *n > 0);
+            sim.world.coins = Coins(if n == 0 { 3_000_000 } else { 100_000 });
             Ok(())
         }
         CheatCmd::Disarm => {
