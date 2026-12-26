@@ -17,6 +17,7 @@
 
 use std::collections::BTreeSet;
 
+use rules::content::RenameKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::ids::{ActionId, PageId, SkillId};
 use rules::work::familiarity::completions;
@@ -80,6 +81,15 @@ fn page_key(id: &str) -> String {
 // check-text: not player text, a stored word
 fn skill_key(content: &Content, skill: SkillId) -> String {
     format!("skill.{}", content.skills.get(skill).id)
+}
+
+/// What the kept `word` is now: the word of a skill that became part of another
+/// is the other's.
+// check-text: not player text, a stored word
+fn now(content: &Content, word: &str) -> String {
+    let was = word.strip_prefix("skill.");
+    let joined = was.and_then(|was| content.renames.get(RenameKind::Skill, was));
+    joined.map_or_else(|| word.to_owned(), |to| format!("skill.{to}"))
 }
 
 /// What the words of tabs begin with.
@@ -161,7 +171,7 @@ impl News {
     pub fn read(text: &str, sim: &Sim) -> News {
         let words = |part: &str| {
             let words = part.split(',').filter(|w| !w.is_empty());
-            words.map(str::to_owned).collect()
+            words.map(|w| now(&sim.content, w)).collect()
         };
         if let Some((known, fresh)) = text.split_once(';') {
             let mut news = News {

@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use game::content_files;
+use game::shell::intent::{PageRef, page_view};
+use game::shell::state::UiState;
+use game::text::Text;
 use rules::bank_cmd::BankCmd;
 use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
@@ -110,8 +113,22 @@ fn work_is_as_hard_as_the_level_it_opens_at() {
 /// and never goes long without one.
 #[test]
 fn cooking_opens_something_new_all_the_way_up() {
+    opens_something_new(&[("cooking", 12, 3), ("baking", 12, 6)]);
+}
+
+/// Two ladders became one in Masonry (ticket 0696), beside its stations.
+#[test]
+fn masonry_opens_something_new_all_the_way_up() {
+    if content().actions.find("cut_stone_block").is_some() {
+        opens_something_new(&[("masonry", 3, 6)]);
+    }
+}
+
+/// Each skill, by its name, opens work from the start to 90 or higher: at most `most` at
+/// one level, and never more than `gap` levels apart.
+fn opens_something_new(skills: &[(&str, u32, u32)]) {
     let content = content();
-    for (name, most, gap) in [("cooking", 12, 3), ("baking", 12, 6)] {
+    for &(name, most, gap) in skills {
         let Some((skill, _)) = content.skills.find(name) else {
             panic!("no {name}");
         };
@@ -147,7 +164,10 @@ fn nothing_opens_before_what_it_is_made_of() {
     let mut bad = Vec::new();
     let mut looked = 0;
     for def in works(&content) {
-        for input in &def.inputs {
+        // A station takes what each of its courses does.
+        let project = def.project.map(|p| content.projects.get(p));
+        let parts = project.into_iter().flat_map(|p| &p.parts);
+        for input in def.inputs.iter().chain(parts.flat_map(|p| &p.inputs)) {
             let Input::Item { item, .. } = input else {
                 continue;
             };
@@ -231,6 +251,163 @@ fn an_old_save_keeps_the_best_of_the_skills_that_became_one() {
         };
         assert_eq!(back.world, sim.world);
         assert_eq!(notes.joined, []);
+    }
+}
+
+/// Stone cutting is Masonry's (ticket 0696): the block being cut goes on; what was done
+/// stays; the chisel picked for the one skill is picked for the other; and its pet stays,
+/// shown, and helps.
+#[test]
+fn a_stone_cutters_save_goes_on_as_a_masons() {
+    let content = content();
+    let find = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
+    let (Some((cut, def)), Some(masonry)) =
+        (content.actions.find("cut_stone_block"), find("masonry"))
+    else {
+        return;
+    };
+    assert_eq!(def.skill, masonry);
+    let Some((chisel, _)) = content.items.find("crude_stone_chisel") else {
+        panic!("no chisel");
+    };
+    let Some((shard, _)) = content.items.find("rock_shard") else {
+        panic!("no shards");
+    };
+    let mut sim = Sim::new(content.clone(), 3);
+    sim.world.grant(&content, chisel, 1, Ql(20 * Ql::SCALE));
+    sim.world.grant(&content, shard, 500, Ql(20 * Ql::SCALE));
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+    let world = &mut file.world;
+    let level = |level: u32| Pts::points(level).0;
+    world.skills.insert("stone_cutting".to_owned(), level(40));
+    world.skills.insert("masonry".to_owned(), level(12));
+    world.skills.insert("mining".to_owned(), level(30));
+    world.familiarity.insert("cut_stone_block".to_owned(), 321);
+    let found = rules::pets::FoundDto { at: 5, after: 7 };
+    world.pets.found.insert("stone_cutting".to_owned(), found);
+    world.pets.shown = Some("stone_cutting".to_owned());
+    world.settings.tools.push(rules::gear::pick::ToolPickDto {
+        kind: "stone_chisel".to_owned(),
+        skill: "stone_cutting".to_owned(),
+        item: "crude_stone_chisel".to_owned(),
+    });
+    let work = save::dto::ActivityDto {
+        kind: "working".to_owned(),
+        work: Some(save::dto::WorkDto {
+            action: "cut_stone_block".to_owned(),
+            timer: save::dto::TimerDto {
+                left: 5,
+                length: 100,
+            },
+            ..save::dto::WorkDto::default()
+        }),
+        ..world.activity.clone()
+    };
+    world.activity = work;
+    let (mut sim, meta, notes) = match save::from_text(content.clone(), &file.to_text()) {
+        Ok(loaded) => loaded,
+        Err(e) => panic!("{e:?}"),
+    };
+    assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+    let joined = [("stone_cutting".to_owned(), "masonry".to_owned())];
+    assert_eq!(notes.joined, joined);
+    assert!(!notes.stopped);
+    assert_eq!(sim.world.skill(masonry), Pts::points(40));
+    assert_eq!(sim.world.familiarity.get(&cut), Some(&321));
+    let Some(kind) = content.tool_kinds.get("stone_chisel") else {
+        panic!("no chisels");
+    };
+    let pick = rules::gear::pick::ToolPick::Item(chisel);
+    assert_eq!(sim.world.settings.tools.own(kind, masonry), Some(pick));
+    let Some(pet) = sim.world.pets.shown_old else {
+        panic!("its pet is not shown");
+    };
+    assert!(rules::pets::old_helps(&content, &sim.world, pet));
+    // The work goes on, and teaches Masonry.
+    assert!(sim.apply(&Command::Advance { steps: 3_600 }).is_ok());
+    assert!(sim.world.familiarity[&cut] > 321);
+    assert!(sim.world.skill(masonry) > Pts::points(40));
+}
+
+/// Far on in Stone cutting and new to Masonry (ticket 0696): all that either opened stays
+/// open, a stone of level 48 and a kiln go on, and the pages show no tab as closed.
+#[test]
+fn a_save_far_on_in_stone_cutting_alone_locks_and_stops_nothing() {
+    let content = content();
+    let Some((masonry, _)) = content.skills.find("masonry") else {
+        panic!("no masonry");
+    };
+    if content.actions.find("cut_stone_block").is_none() {
+        return;
+    }
+    for doing in ["cut_marble_block", "raise_kiln_1"] {
+        let Some((action, def)) = content.actions.find(doing) else {
+            panic!("no {doing}");
+        };
+        let mut sim = Sim::new(content.clone(), 3);
+        sim.world.bank.slots = 5_000;
+        for (item, def) in content.items.iter() {
+            let count = if def.stack { 100_000 } else { 1 };
+            if def.stack || def.tool.is_some() {
+                sim.world.grant(&content, item, count, Ql(50 * Ql::SCALE));
+            }
+        }
+        let made = Made::new("tests", ContentHash(content.fingerprint));
+        let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+        let level = |level: u32| Pts::points(level).0;
+        for (skill, at) in [
+            ("stone_cutting", 70),
+            ("masonry", 5),
+            ("mining", 30),
+            ("digging", 30),
+        ] {
+            file.world.skills.insert(skill.to_owned(), level(at));
+        }
+        file.world.activity = save::dto::ActivityDto {
+            kind: "working".to_owned(),
+            work: Some(save::dto::WorkDto {
+                action: doing.to_owned(),
+                timer: save::dto::TimerDto {
+                    left: 5,
+                    length: 100,
+                },
+                ..save::dto::WorkDto::default()
+            }),
+            ..file.world.activity.clone()
+        };
+        let (mut sim, _, notes) = match save::from_text(content.clone(), &file.to_text()) {
+            Ok(loaded) => loaded,
+            Err(e) => panic!("{e:?}"),
+        };
+        assert!(!notes.stopped, "{doing}");
+        for (id, def) in content.actions.iter() {
+            // What opens at a level of Masonry alone.
+            let own = |r: &Req| matches!(r, Req::Skill(skill, _) if *skill == masonry);
+            if def.skill == masonry && def.requires.iter().all(own) && opens(def) <= 70 {
+                assert!(sim.unlocked(id), "{} is locked", def.id);
+            }
+        }
+        let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &content.text);
+        for page in ["bank", "homestead", "masonry"] {
+            let ui = UiState {
+                page: PageRef::from_id(page),
+                ..UiState::default()
+            };
+            let view = page_view(&ui.page, &text, &sim, &ui);
+            let shut: Vec<_> = view.tabs().iter().filter(|t| t.closed.is_some()).collect();
+            assert!(shut.is_empty(), "{page}: {shut:?}");
+        }
+        let done = |sim: &Sim| sim.world.familiarity.get(&action).copied().unwrap_or(0);
+        let hour = sim.apply(&Command::Advance { steps: 3_600 });
+        assert!(hour.is_ok(), "{doing}");
+        assert!(done(&sim) > 1, "{doing}: {} done", done(&sim));
+        // A kiln stops when it is built.
+        assert!(
+            def.project.is_some() || !sim.world.activity.is_idle(),
+            "{doing}"
+        );
     }
 }
 

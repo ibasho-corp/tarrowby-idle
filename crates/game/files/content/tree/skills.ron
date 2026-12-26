@@ -24,7 +24,6 @@
     (id: "roadbuilding", kind: Main, chars: [("endurance", "2%"), ("might", "1%")], page: "roadbuilding", icon: "skill.roadbuilding", phase: 1),
     (id: "firemaking", kind: Main, chars: [("resolve", "2%"), ("quickness", "1%")], page: "firemaking", icon: "skill.firemaking", phase: 1),
     (id: "masonry", kind: Main, chars: [("might", "2%"), ("finesse", "1%")], page: "masonry", icon: "skill.masonry", phase: 2),
-    (id: "stone_cutting", kind: Main, parent: "masonry", parent_share: "20%", chars: [("finesse", "2%"), ("might", "1%")], page: "masonry", icon: "skill.stone_cutting", phase: 2),
     (id: "pottery", kind: Main, chars: [("finesse", "2%"), ("resolve", "1%")], page: "pottery", icon: "skill.pottery", phase: 2),
     (id: "carpentry", kind: Main, chars: [("finesse", "2%"), ("might", "1%")], page: "carpentry", icon: "skill.carpentry", phase: 0),
     (id: "boatbuilding", kind: Main, parent: "carpentry", parent_share: "20%", chars: [("might", "2%"), ("reason", "1%")], page: "carpentry", icon: "skill.boatbuilding", phase: 3),

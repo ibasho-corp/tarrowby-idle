@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**69 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming.
+**68 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, and ticket 0696 Stone cutting part of Masonry.
 
 ## 1. Rules this roster follows
 
@@ -46,7 +46,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
-| Refining | **Masonry** | p2 | Masonry, Stone cutting | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
+| Refining | **Masonry** | p2 | Masonry | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain. Tabs: Shape / Fire / Upgrade |
 | Crafting | **Carpentry** | slice | Carpentry, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
@@ -98,7 +98,7 @@ Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and mo
 
 ### 4.3 Homestead (early-access core): 31 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Stone cutting, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
 ### 4.4 Breadth: 22 skills
 
@@ -135,7 +135,6 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 |---|---|---|---|---|---|---|---|
 | `firemaking` | Firemaking | - | production | firemaking | Resolve, Quickness | slice (active) | Make kindling from a log; Light a campfire; Light the forge; Light the oven; Light the kiln; Fuel a fire with logs; Bank the forge (keep glowing). |
 | `masonry` | Masonry | - | production | masonry | Might, Finesse | p2 | Make stone brick (shards + chisel); Build stone forge; Build stone oven; Build kiln; Build smelter; Build stone wall; Make grindstone [verify]. *Note: Stations are Projects that unlock other skills' actions* |
-| `stone_cutting` | Stone cutting | Masonry | production | masonry | Finesse, Might | p2 | Cut stone slab; Cut marble brick; Cut slate shingle; Cut sandstone brick; Carve stone keystone; Cut marble slab. *Note: [verify]* |
 | `pottery` | Pottery | - | production | pottery | Finesse, Resolve | p2 | Shape pottery bowl; Shape pottery jar; Shape pottery flask; Shape amphora; Shape flowerpot; Shape clay shingle; Fire pottery in the kiln |
 
 ### Crafting

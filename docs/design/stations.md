@@ -116,8 +116,9 @@ A hearth's own fuel is a choice apart. Its line says so when the player switched
 | --- | --- | --- |
 | Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; charcoal by hand from Woodcutting 7, tar, pitch, and the piles; fuel lasts longer |
 | Pottery | Digging 3 | bricks, bowls, jars, lamps, tiles, crucibles and porcelain: shaped by hand, then fired |
-| Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell |
-| Stone cutting | Mining 7 | blocks, flagstones, slates and carved marble |
+| Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell; its Stone cutting tab, from Mining 7, has blocks, flagstones, slates and carved marble |
+
+Cutting stone and building with it train one skill (ticket 0696).
 
 Clay ware is a trade that upgrades: it is pared, smoothed and fired again
 ([`quality.md`](quality.md) §5).

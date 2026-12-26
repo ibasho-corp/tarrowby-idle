@@ -195,6 +195,63 @@ fn a_tab_that_opens_later_than_its_skill_is_marked_until_it_is_looked_at() {
     assert!(old.text().ends_with(';'), "{}", old.text());
 }
 
+/// Stone cutting was a skill of the Masonry page (ticket 0696). Who knew only
+/// that one is not told of Masonry as something new.
+#[test]
+fn a_skill_known_by_its_old_name_is_no_news() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    learn(&mut h, "mining", 7);
+    learn(&mut h, "digging", 5);
+    let sim = &shell(&h).session().sim;
+    let read = |text: &str| game::shell::news::News::read(text, sim).text();
+    let known = read("page.masonry,skill.stone_cutting;");
+    assert!(known.contains("skill.masonry"), "{known}");
+    assert!(!known.contains("skill.stone_cutting"), "{known}");
+    assert!(known.contains("tab.masonry.stone_cutting"), "{known}");
+    assert!(known.ends_with(';'), "{known}");
+    let fresh = read("page.masonry,skill.stone_cutting;skill.stone_cutting");
+    assert!(fresh.ends_with(";skill.masonry"), "{fresh}");
+}
+
+/// Stone cutting is Masonry work on a tab of its own (ticket 0696): it opens with the
+/// stone, is marked until it is looked at, and has the chisel at the page's head.
+#[test]
+fn the_stone_cutting_tab_of_masonry_opens_with_the_stone() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    learn(&mut h, "digging", 5);
+    h.wait(1.0);
+    there(h.screen_mut::<Shell>()).ui_mut().page = PageRef::Page("masonry".to_owned());
+    h.wait(0.1);
+    let cut = |h: &H| {
+        let v = view(h);
+        let mut tabs = v.page.tabs().iter().enumerate();
+        let (n, tab) = there(tabs.find(|(_, t)| t.id == "stone_cutting"));
+        (
+            u32::try_from(n).unwrap(),
+            tab.closed.clone(),
+            tab.mark.clone(),
+        )
+    };
+    assert_eq!(cut(&h).1.as_deref(), Some("Opens at Mining 7"));
+    learn(&mut h, "mining", 7);
+    h.wait(1.0);
+    let (n, closed, mark) = cut(&h);
+    assert_eq!((closed, mark.as_str()), (None, "New"));
+    click_hit(&mut h, widget::TAB, n);
+    h.wait(0.1);
+    assert_eq!(cut(&h).2, "");
+    let head = view(&h).header;
+    assert_eq!(head.title, "Masonry");
+    let tool = there(head.tool);
+    assert!(format!("{tool:?}").contains("chisel"), "{tool:?}");
+}
+
 #[test]
 fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
     let mut h = alone();

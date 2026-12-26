@@ -70,7 +70,6 @@
     "skill.mapmaking": ('M', "moss"),
     "skill.firemaking": ('F', "ochre"),
     "skill.masonry": ('M', "ochre"),
-    "skill.stone_cutting": ('s', "ochre"),
     "skill.roadbuilding": ('R', "ochre"),
     "skill.pottery": ('P', "ochre"),
     "skill.carpentry": ('C', "bark"),
