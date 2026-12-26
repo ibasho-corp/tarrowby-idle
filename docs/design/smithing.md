@@ -43,6 +43,63 @@ hammers and worse blades. Other alloys are for goods: pewter, brass, bell
 metal, hard silver, rose gold, electrum, black bronze, pale gold, evenbright.
 In the data these are a material's `vars`; `worth` prices the things of it.
 
+### What a tool's metal gives
+
+Asked for and decided by Nick, 2026-12-25 (tickets 0663 to 0669). Tools come in six
+metals, and each is good at something:
+
+| Metal | rank | Hard | Slow | A tool of it | Counts as |
+|---|---|---|---|---|---|
+| Iron | | | | nothing special | 0 |
+| Bronze | 4 | 12 | 1.0 | works 2 points more often; wears half as fast | 3 |
+| Steel | 20 | 28 | 1.3 | 5% faster | 6 |
+| Hard silver | 40 | 50 | 1.7 | +2 quality of what comes of the work | 6 |
+| Black bronze | 62 | 70 | 2.2 | 6% chance of a second one | 6 |
+| Sky steel | 66 | 72 | 2.6 | 12% faster; wears half as fast | 12 |
+
+- It holds for every kind of tool, at any quality and rarity. The metal's `tool:` in the
+  data says it once; a tool's own row says nothing of it. A sword is no tool and gets nothing.
+- **Counts as** is the quality the metal is worth when the game picks a tool by itself
+  ([`quality.md`](quality.md) §4). The player may pick another.
+- **A second one** is twice what was gathered, harvested, cut from a corpse or made in a
+  stack. Where one single thing is made, a piece is built or a road is laid, the materials
+  come back in its place. Upgrading, sowing, tending and prospecting have no second one.
+- **Quality** goes to what is gathered, harvested, made or built. At an upgrade the tool
+  counts as 2 better.
+- Faster work teaches the same an hour, as everywhere.
+
+### The tools
+
+Built in tickets 0665 and 0666. Each is made in all six metals, on Smithing's **Tools** tab, by
+Blacksmithing. The iron ones open as they always did and are named for their metal too ("Iron
+pickaxe"). In another metal a tool opens at the metal's rank plus its step.
+
+| Tool | Lumps | Step | Made of |
+|---|---|---|---|
+| Hammer | 1 | 0 | head, shaft |
+| Carving knife | 1 | 3 | blade, handle |
+| Saw | 1 | 4 | blade, handle |
+| Hatchet | 2 | 5 | head, shaft |
+| Needle, file | 1 | 5 | in one |
+| Stone chisel | 1 | 6 | in one, with a handle |
+| Frying pan | 2 | 6 | in one, with a handle |
+| Sickle | 1 | 7 | blade, handle |
+| Pickaxe | 2 | 8 | head, shaft |
+| Shovel | 2 | 10 | blade, shaft |
+| Flat iron, fishing spear | 2, 1 | 12 | in one, with a handle or a shaft |
+| Cooking pot | 3 | 14 | in one |
+| Scythe | 3 | 17 | blade, shaft, handle |
+
+- **A tool's value** is the metal's `worth` (bronze 30, steel 70, hard silver 130, black bronze
+  360, sky steel 720) three times for one lump, five times for two, eight for three; two times
+  for a needle, a file and a chisel, and four for a pan, which take little work. No shop sells one.
+- **Fitting** a head is as hard as the metal's rank and 3.
+- **A miss** loses half the lumps, rounded down: one lump or one head is never lost.
+- **Caskets** of iron hold bronze tools, of silver and gold steel ones, and the jeweled one sky
+  steel. The wooden one holds iron.
+- Not made of metal: what is of wood or stone as it is (rake, rod, trap, loom, quern, mortar,
+  whetstone), and the basic tools.
+
 ## 3. Weapons
 
 Fourteen types in five metals (the iron shortsword stays Blacksmithing's).

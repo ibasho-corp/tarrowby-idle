@@ -19,7 +19,7 @@ use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::kitchen;
 use crate::loot;
-use crate::mods::{self, Target};
+use crate::mods;
 use crate::projects;
 use crate::ranch;
 use crate::rarity;
@@ -65,7 +65,7 @@ pub struct Plan {
     pub made_per_hour_milli: u64,
     /// The gain-rating pips, 1 to 5.
     pub stars: u8,
-    /// The tool it uses: the best owned of the kind.
+    /// The tool it uses: the one picked, or the best owned of the kind.
     pub tool: Option<InstanceId>,
     /// Which stacks and instances the inputs come from, and their quality:
     /// one for each input there is enough of, in the inputs' order.
@@ -90,12 +90,13 @@ pub struct Plan {
     pub target: Ql,
     /// The shares of `target` a success's quality falls between.
     pub spread: (Mult, Mult),
-    /// The quality a rare tool adds to that.
+    /// The quality the tool's rarity and its metal add to that.
     pub more_ql: Ql,
     /// The chance a success brings double: what it gathers, or a stack it
-    /// makes (`Target::Double`).
+    /// makes, cuts from a corpse or harvests (`Target::Double`).
     pub double: Chance,
-    /// The chance a success of a `Make` uses nothing up (`Target::Refund`).
+    /// The chance a success uses nothing up (`Target::Refund`, and what a tool's
+    /// metal gives where one single thing is made or built).
     pub refund: Chance,
     /// The vein it is mined from.
     pub vein: Option<Vein>,
@@ -214,7 +215,7 @@ impl Sim {
         let tool = def
             .tool
             .as_ref()
-            .and_then(|u| gear::best_tool(content, &world.bank, u.kind));
+            .and_then(|u| gear::best_tool(content, world, &world.bank, (u.kind, Some(def.skill))));
         if let Some(u) = &def.tool
             && u.need == Need::Required
             && tool.is_none()
@@ -322,7 +323,7 @@ pub(crate) fn attempt(
     let core = &content.tuning.core;
     let def = content.actions.get(action);
     let fam = familiarity::level(core, familiarity::completions(world, action));
-    let help = mods::Gathered::of(content, world, def);
+    let help = mods::Gathered::of(content, world, def, hand.map(|t| t.instance));
     let parts = Parts::with(content, world, (def, help.iter()), hand, fam);
     let eff = parts.eff();
     let margin = check::margin(eff, difficulty);
@@ -331,8 +332,11 @@ pub(crate) fn attempt(
     let pre_margin = check::margin(parts.pre_tool(), difficulty);
     let pre_chance = check::chance_of(content, world, def, pre_margin);
     // A rare tool's help is a factor of its own, beside the lasting bonuses.
-    let tier = hand.map(|t| rarity::gives::tier_of(&world.bank, t.instance));
-    let (rare_speed, more_ql) = rarity::gives::tool(content, tier.unwrap_or_default());
+    let tool = hand.and_then(|t| world.bank.instances.get(&t.instance));
+    let tier = tool.map_or(Rarity::Common, |tool| tool.rarity);
+    let (rare_speed, _) = rarity::gives::tool(content, tier);
+    let more_ql = tool.map_or(Ql::ZERO, |tool| gear::more_ql(content, tool));
+    let (double, refund) = help.twice_or_back(content, def);
     let steps = match pace {
         Pace::Tool(ql) => {
             let quick = tools::quickness(content, world, def);
@@ -380,20 +384,8 @@ pub(crate) fn attempt(
         target: Ql::ZERO,
         spread: (Mult::ZERO, Mult::ZERO),
         more_ql,
-        double: match def.kind {
-            ActionKind::Gather | ActionKind::Make => mods::again_by(
-                help.iter(),
-                |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
-            ),
-            _ => Chance::ZERO,
-        },
-        refund: match def.kind {
-            ActionKind::Make => mods::again_by(
-                help.iter(),
-                |t| matches!(t, Target::Refund(sel) if sel.reaches(content, def)),
-            ),
-            _ => Chance::ZERO,
-        },
+        double,
+        refund,
         vein: None,
         grove: None,
         rare: Help::default(),

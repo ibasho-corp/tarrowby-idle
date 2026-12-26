@@ -249,7 +249,7 @@ const SOURCES: [(&str, From); 9] = [
     ("nails", From::Bench("smithing", 1, "smith_nails")),
     (
         "hammer_head",
-        From::Bench("smithing", 1, "smith_hammer_head"),
+        From::Bench("smithing", 2, "smith_hammer_head"),
     ),
     ("shaft", From::Bench("carpentry", 0, "carve_shaft")),
     (
@@ -260,7 +260,7 @@ const SOURCES: [(&str, From); 9] = [
         "small_crate",
         From::Bench("carpentry", 0, "make_small_crate"),
     ),
-    ("hammer", From::Bench("smithing", 1, "assemble_hammer")),
+    ("hammer", From::Bench("smithing", 2, "assemble_hammer")),
 ];
 
 /// Works until `count` of `id` are held; what the work runs out of, the

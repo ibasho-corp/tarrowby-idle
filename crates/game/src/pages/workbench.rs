@@ -1335,7 +1335,7 @@ mod tests {
         let view = view_of(&sim, &ui);
         let first = usize::try_from(USES).unwrap();
         let to = (first..).map_while(|n| source_of(&view, n));
-        let smithy = to.filter(|to| to.page == "smithing" && to.tab == 1);
+        let smithy = to.filter(|to| to.page == "smithing" && to.tab == 2);
         assert!(smithy.count() > 0, "a shaft is fitted at the smithy");
     }
 

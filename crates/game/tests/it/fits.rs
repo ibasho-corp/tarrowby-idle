@@ -12,17 +12,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use game::pages::{Place, tabs};
 use game::shell::intent::ModalOpen;
 use game::shell::modal::hit as modal;
-use game::shell::{Shell, cheats};
+use game::shell::{Shell, cheats, guide};
 use game::skin::laid::{self, Laid, What};
 use game::skin::widget;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
+use rules::Command;
 use rules::allow::{self, Taker};
+use rules::content::kinds::action::ActionKind;
+use rules::gear::ToolPick;
 use rules::ids::Table;
+use rules::settings::SettingCmd;
 use rules::state::Rarity;
 use rules::units::{Coins, Pts, Ql};
+use shuyi::core::TurnRules;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, PxRect};
 
@@ -761,4 +767,68 @@ fn the_menu_of_kinds_has_room_for_all_there_are() {
             assert!(kinds.len() <= 11, "{}: {}", page.id, kinds.len());
         }
     }
+}
+
+/// The longest names a tool has are those of the smith's longest metal: each is
+/// whole on the sheet of every recipe its kind is for, and in every step of an
+/// upgrade (ticket 0665).
+#[test]
+fn a_tool_of_the_longest_name_is_whole_wherever_it_is_used() {
+    const LONGEST: &str = "black_bronze";
+    let mut h = rich(World::Rich);
+    let mut places = Vec::new();
+    if let Some(sim) = sim(&mut h) {
+        let content = sim.content.clone();
+        for (item, def) in content.items.iter() {
+            let Some(tool) = def.tool.as_ref().filter(|_| def.id.ends_with(LONGEST)) else {
+                continue;
+            };
+            sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+            let pick = SettingCmd::Tool {
+                kind: tool.kind,
+                skill: None,
+                pick: Some(ToolPick::Item(item)),
+            };
+            sim.apply(&Command::Setting(pick)).unwrap();
+        }
+        for (_, page) in content.pages.iter() {
+            for (tab, (_, actions)) in (0u8..).zip(tabs(sim, page)) {
+                places.extend(actions.into_iter().filter_map(|action| {
+                    let def = content.actions.get(action);
+                    let used = def.tool.is_some() && def.kind == ActionKind::Make;
+                    (used || def.kind == ActionKind::Improve).then(|| Place {
+                        page: page.id.clone(),
+                        tab,
+                        action: def.id.clone(),
+                    })
+                }));
+            }
+        }
+    }
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for place in &places {
+        let world = h.screen::<Shell>().map(|s| s.session().sim.clone());
+        if let (Some(sim), Some(shell)) = (world, h.screen_mut::<Shell>()) {
+            guide::go_to(shell.ui_mut(), &sim, place);
+        }
+        let all = frame(&mut h);
+        let hits = h.game().buffer().hits();
+        let rows = hits.iter().filter(|hit| hit.widget == widget::RECIPE);
+        let rows: Vec<PxRect> = rows.map(|hit| hit.rect).collect();
+        for one in &all {
+            let What::Words(text) = &one.what else {
+                continue;
+            };
+            let listed = rows.iter().any(|row| holds(*row, one.rect));
+            if listed || !text.starts_with("Black") {
+                continue;
+            }
+            seen += 1;
+            if text.ends_with('…') {
+                cut.insert(format!("{}: {}", place.action, words(one)));
+            }
+        }
+    }
+    assert!(seen > 200 || places.len() < 100, "{seen}");
+    assert!(cut.is_empty(), "{} are cut: {cut:#?}", cut.len());
 }

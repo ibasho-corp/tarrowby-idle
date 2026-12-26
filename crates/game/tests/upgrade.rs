@@ -68,7 +68,7 @@ fn at(
     for (_, profile) in content.improve.iter() {
         for step in &profile.steps {
             if let ImproveStep::Tool(kind) = step.uses
-                && gear::best_tool(content, &sim.world.bank, kind).is_none()
+                && gear::best_tool(content, &sim.world, &sim.world.bank, (kind, None)).is_none()
             {
                 let of_kind = |d: &ItemDef| d.tool.as_ref().is_some_and(|t| t.kind == kind);
                 let (item, _) = there(content.items.iter().find(|(_, d)| of_kind(d)));

@@ -254,7 +254,7 @@ pub fn forecast(sim: &Sim, action: ActionId, plan: &Plan) -> Option<Forecast> {
             held(sim, action, input, sim.world.settings.pick(action)),
         );
         // Parts per billion of a unit an attempt uses, hit or miss.
-        let each = each_uses(def, count, chance);
+        let each = each_uses(def, count, chance, plan.refund);
         let need = u128::from(attempts) * u128::from(each) / u128::from(one);
         needs.push((
             u64::try_from(need).unwrap_or(u64::MAX).max(count.into()),
@@ -275,11 +275,12 @@ pub fn forecast(sim: &Sim, action: ActionId, plan: &Plan) -> Option<Forecast> {
 }
 
 /// How many units of an input of `count` an attempt of `def` uses on
-/// average, in parts per billion.
-fn each_uses(def: &ActionDef, count: u32, chance: u64) -> u64 {
+/// average, in parts per billion: a success gives them back at the chance `back`.
+fn each_uses(def: &ActionDef, count: u32, chance: u64, back: Chance) -> u64 {
     let one = u64::from(Chance::ONE.0);
+    let used = chance - mul_div(chance, back.0.into(), one).min(chance);
     let missed = def.fail_consumes.apply(count.into());
-    u64::from(count) * chance + missed * one.saturating_sub(chance)
+    u64::from(count) * used + missed * one.saturating_sub(chance)
 }
 
 /// How many units a load takes of `input`.

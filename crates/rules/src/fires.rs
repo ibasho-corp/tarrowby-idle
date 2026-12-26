@@ -25,7 +25,7 @@ use shuyi_core::timer::Countdown;
 
 use crate::allow::{self, Taker};
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, ActionKind, Input};
+use crate::content::kinds::action::{ActionDef, Input};
 use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::{ItemId, ProjectId};
@@ -120,6 +120,8 @@ impl Rate {
 struct Own<'a> {
     def: &'a ActionDef,
     mods: Vec<(&'a Modifier, i64)>,
+    /// What the tool's metal gives.
+    metal: Vec<(&'a Modifier, i64)>,
     tool: Option<ToolInHand>,
     fam: Pts,
     quick: Mult,
@@ -128,13 +130,15 @@ struct Own<'a> {
 impl<'a> Own<'a> {
     fn of(content: &'a Content, world: &'a World, def: &'a ActionDef) -> Own<'a> {
         let tool = def.tool.as_ref();
-        let tool = tool.and_then(|t| gear::best_tool(content, &world.bank, t.kind));
+        let tool = tool
+            .and_then(|t| gear::best_tool(content, world, &world.bank, (t.kind, Some(def.skill))));
         let done = content.actions.names.get(&def.id);
         let done = done.map_or(0, |a| familiarity::completions(world, a));
         let lasting = mods::lasting(content, world);
         Own {
             def,
             mods: lasting.chain(wardrobe::mods(content, world, def)).collect(),
+            metal: gear::tool_mods(content, &world.bank, tool.map(|t| t.0)).collect(),
             tool: tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql)),
             fam: familiarity::level(&content.tuning.core, done),
             quick: tools::quickness(content, world, def),
@@ -145,11 +149,10 @@ impl<'a> Own<'a> {
     fn at(&self, content: &Content, world: &World, p: ProjectId) -> Rate {
         let def = self.def;
         let heat = could_burn(content, world, p).map_or(0, |heat| i64::from(heat.0));
-        let mods = || {
-            let own = self.mods.iter().copied();
-            own.chain(grade_helps(content, world, p))
-                .chain(std::iter::once((&HEAT, heat)))
-        };
+        let own = self.mods.iter().copied();
+        let own = own.chain(grade_helps(content, world, p));
+        let others: Vec<_> = own.chain(std::iter::once((&HEAT, heat))).collect();
+        let mods = || others.iter().chain(&self.metal).copied();
         let parts = Parts::with(content, world, (def, mods()), self.tool, self.fam);
         let eff = parts.eff();
         let margin = check::margin(eff, def.difficulty);
@@ -158,13 +161,7 @@ impl<'a> Own<'a> {
         let ql = self.tool.map_or(Ql::ZERO, |t| t.ql);
         let core = &content.tuning.core;
         let steps = tools::steps(core, def, eff, ql, self.fam, self.quick);
-        let more = match def.kind {
-            ActionKind::Gather | ActionKind::Make => mods::again_by(
-                mods(),
-                |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
-            ),
-            _ => Chance::ZERO,
-        };
+        let (more, _) = mods::twice_or_back(content, def, &others, &self.metal);
         let made = u128::from(Chance::ONE.0) + u128::from(more.0);
         Rate {
             made: u128::from(chance.0) * made,

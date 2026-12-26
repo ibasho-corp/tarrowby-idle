@@ -197,8 +197,9 @@ fn open_to(sim: &Sim, skill: SkillId, own: bool) -> Vec<ActionId> {
     let content = &sim.content;
     let can = |id: ActionId, def: &ActionDef| {
         let tool = def.tool.as_ref().filter(|t| t.need == Need::Required);
-        let armed =
-            tool.is_none_or(|t| gear::best_tool(content, &sim.world.bank, t.kind).is_some());
+        let armed = tool.is_none_or(|t| {
+            gear::best_tool(content, &sim.world, &sim.world.bank, (t.kind, None)).is_some()
+        });
         def.kind == ActionKind::Gather
             && (def.skill == skill) == own
             // What uses something up, or comes and goes, is no place to be sent to.

@@ -6,11 +6,13 @@
 //! what is worn in a slot is used there, and with nothing worn the best owned
 //! thing for it is. Ticket 0309 adds the body's slots and rings, what worn
 //! armour takes off a blow ([`armour`]) and what worn things give
-//! ([`worn_mods`]).
+//! ([`worn_mods`]). Tickets 0663 and 0664 add what a tool's metal gives
+//! ([`metal()`]) and which tool is used ([`best_tool`]).
 //!
 //! Use lowers a thing's quality slowly ([`wear`], ticket 0231): after each
 //! `wear_every` of use, by `wear_share` of what it has, down to
-//! quality 1. Nothing ever breaks, and work never stops for it.
+//! quality 1. Nothing ever breaks, and work never stops for it. A tool of some
+//! metals wears more slowly ([`metal::wear_every`]).
 //!
 //! ```text
 //! 12h of use = 72 x 10 minutes, each x 0.999      93% of the quality is left
@@ -30,9 +32,15 @@ use crate::mods::{self, Modifier, Target};
 use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, Instance, World};
+use crate::state::{Instance, World};
 use crate::units::{Mult, Ql};
 use crate::wardrobe;
+
+pub mod metal;
+pub mod pick;
+
+pub use metal::{helps, metal, more_ql, tool_mods, tool_rank};
+pub use pick::{ToolPick, ToolPicks, best_tool};
 
 /// The slot a weapon is held in.
 pub const MAIN_HAND: &str = "main_hand";
@@ -367,25 +375,8 @@ pub(crate) fn armour_by<'a>(
     Mult(u32::try_from(taken).unwrap_or(u32::MAX)).min(ARMOUR_MOST)
 }
 
-/// The tool of `kind` an action uses: of the owned instances whose item is
-/// a tool of that kind, the highest quality with its tier's help
-/// ([`rarity::rank`]), then the lowest `InstanceId`.
-/// Says the instance and its quality.
-#[must_use]
-pub fn best_tool(content: &Content, bank: &Bank, kind: ToolKind) -> Option<(InstanceId, Ql)> {
-    let of_kind = bank.instances.iter().filter(|(_, instance)| {
-        let tool = content.items.get(instance.item).tool.as_ref();
-        tool.is_some_and(|t| t.kind == kind)
-    });
-    // Instances come in ascending id order: only a strictly better one
-    // replaces the one found first.
-    of_kind
-        .map(|(id, instance)| (*id, instance.ql, rarity::rank(content, instance)))
-        .reduce(|best, next| if next.2 > best.2 { next } else { best })
-        .map(|(id, ql, _)| (id, ql))
-}
-
-/// Counts `steps` of use of `id`: each `wear_every` of it takes
+/// Counts `steps` of use of `id`: each `wear_every` of it (more for a tool of
+/// a metal that wears slowly, whatever it is used for) takes
 /// `wear_share` of the quality it has, never below quality 1. Says so once
 /// when it is worn enough to be kept up as the character works and nothing
 /// is there to do it with.
@@ -400,7 +391,7 @@ pub(crate) fn wear(
     let Some(inst) = world.bank.instances.get_mut(&id) else {
         return;
     };
-    let every = core.wear_every.max(1);
+    let every = metal::wear_every(content, inst.item, core.wear_every).max(1);
     let used = inst.used.saturating_add(steps);
     inst.used = used % every;
     let before = inst.lost();

@@ -567,7 +567,7 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
         (detail.skill.id, held.name, held.in_hand)
     };
     let of = |skill: &str, name: &str, on| (skill.to_owned(), name.to_owned(), Some(on));
-    assert_eq!(held(&h), of("swords", "Shortsword", true));
+    assert_eq!(held(&h), of("swords", "Iron shortsword", true));
     let pick = |h: &mut H, skill: &str| {
         let at = arms(h).skill_ids().position(|s| s == skill);
         let at = u32::try_from(at.expect(skill)).expect("a few skills");
@@ -576,15 +576,15 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
     pick(&mut h, "shields");
     assert_eq!(held(&h), of("shields", "Wooden buckler", true));
     pick(&mut h, "axes");
-    assert_eq!(held(&h), of("axes", "Hatchet", false));
+    assert_eq!(held(&h), of("axes", "Iron hatchet", false));
     click(&mut h, widget::BUTTON, sheet::WEAR);
     assert_eq!(the_shell(&h).view().hint, "Click to use this in fights");
-    assert_eq!(held(&h), of("axes", "Hatchet", true));
+    assert_eq!(held(&h), of("axes", "Iron hatchet", true));
     open(&mut h, "combat");
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
         panic!("not the combat page");
     };
-    assert_eq!(view.you.weapon.expect("a weapon").name, "Hatchet");
+    assert_eq!(view.you.weapon.expect("a weapon").name, "Iron hatchet");
     assert_eq!(view.you.figure, "you.axes.shield");
 }
 
@@ -896,7 +896,7 @@ fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     click(&mut h, widget::RECIPE, u32::try_from(saw).unwrap_or(0));
     let detail = sheet(&h).detail.expect("a skill told of");
     assert_eq!(detail.skill.id, "saw");
-    assert_eq!(detail.held.expect("a saw is held").name, "Saw");
+    assert_eq!(detail.held.expect("a saw is held").name, "Iron saw");
     let to: Vec<&str> = detail
         .rises
         .iter()
@@ -909,7 +909,7 @@ fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     };
     // On a recipe the saw is used for.
     let detail = bench.detail.expect("a recipe picked");
-    assert_eq!(detail.plan.tool.expect("its tool").name, "Saw");
+    assert_eq!(detail.plan.tool.expect("its tool").name, "Iron saw");
 }
 
 #[test]

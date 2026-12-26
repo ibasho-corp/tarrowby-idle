@@ -1179,7 +1179,7 @@ impl Bot {
         let bed = buffs::bed(content, world).map(|(id, _)| id);
         let used = |id: InstanceId, item: ItemId| {
             let tool = content.items.get(item).tool.as_ref();
-            let best = tool.and_then(|t| gear::best_tool(content, bank, t.kind));
+            let best = tool.and_then(|t| self.best_tool(t.kind));
             best.is_some_and(|(best, _)| best == id)
                 || armed.contains(&id)
                 || bed == Some(id)
@@ -1189,6 +1189,12 @@ impl Bot {
         let mut rare = rare.filter(|(_, i)| i.rarity > Rarity::Common && !i.locked);
         let spare = rare.find(|(id, i)| !used(**id, i.item));
         spare.map(|(id, _)| Holding::Instance(*id))
+    }
+
+    /// The tool of `kind` it uses: it picks none by hand.
+    fn best_tool(&self, kind: ToolKind) -> Option<(InstanceId, Ql)> {
+        let world = &self.sim.world;
+        gear::best_tool(&self.sim.content, world, &world.bank, (kind, None))
     }
 
     /// The first offer `wanted` that the bot can pay for.
@@ -1252,7 +1258,7 @@ impl Bot {
             ..job
         };
         kinds.into_iter().find_map(|kind| {
-            match gear::best_tool(content, &self.sim.world.bank, kind) {
+            match self.best_tool(kind) {
                 None => self.tool(kind, job, 0),
                 // A few seconds' work is nothing to leave on.
                 Some((id, _)) => (!leaving).then(|| self.restore(id, job)).flatten(),
@@ -1270,7 +1276,7 @@ impl Bot {
         };
         let mut all = content.actions.iter();
         tool.need == Need::Required
-            || gear::best_tool(content, &self.sim.world.bank, tool.kind).is_some()
+            || self.best_tool(tool.kind).is_some()
             || all.any(|(a, d)| self.sim.unlocked(a) && d.outputs.iter().any(|o| is_kind(o.item)))
     }
 
@@ -1305,7 +1311,7 @@ impl Bot {
         let least = if best { Ql::ZERO } else { ROOM };
         let mut picked: Option<(Ql, InstanceId, ActionId, ItemId)> = None;
         for kind in content.tool_kinds.ids() {
-            let Some((id, _)) = gear::best_tool(content, bank, kind) else {
+            let Some((id, _)) = self.best_tool(kind) else {
                 continue;
             };
             let held = &bank.instances[&id];
@@ -1325,7 +1331,7 @@ impl Bot {
         let steps = &content.improve.get(profile).steps;
         for step in steps {
             match step.uses {
-                ImproveStep::Tool(kind) if gear::best_tool(content, bank, kind).is_none() => {
+                ImproveStep::Tool(kind) if self.best_tool(kind).is_none() => {
                     return self.tool(kind, job, 1);
                 }
                 ImproveStep::Tool(_) => {}
@@ -1968,7 +1974,7 @@ mod tests {
         bot.sim
             .apply_to(&Command::Advance { steps: 9_000 }, &mut bot.log)
             .unwrap();
-        let best = gear::best_tool(&content, &bot.sim.world.bank, kind);
+        let best = bot.best_tool(kind);
         assert_eq!(best, Some((saw, Ql(200_000))));
         assert_eq!(bot.upkeep(job), None);
         // A little worn, with nothing to bring it back with: that first.

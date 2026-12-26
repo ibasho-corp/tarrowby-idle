@@ -96,6 +96,7 @@
      tabs: [
          (id: "smelt", skills: ["smithing"]),
          (id: "blacksmithing", skills: ["blacksmithing"]),
+         (id: "tools", skills: ["blacksmithing"]),
          (id: "weapons", skills: ["weaponsmithing"]),
          (id: "armour", skills: ["armoursmithing"]),
          (id: "jewelry", skills: ["jewelry_making"]),

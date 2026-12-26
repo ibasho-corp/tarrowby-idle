@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! role      what fills it                                   picked by
-//! Tool      the best tool of its kind                       gear::best_tool
+//! Tool      the tool of its kind that all work uses         gear::best_tool
+//! ToolFor   the same for a skill with a pick of its own     gear::best_tool
 //! Weapon    what the hand holds, else the best owned        gear::weapon
 //! Shield    the same                                        gear::shield
 //! Bow       the one that does most, while there are arrows  combat::volley::bow
@@ -48,8 +49,12 @@ use crate::{buffs, farm, gear, home, medicine, wardrobe};
 /// What one thing is used for at a time, or a few.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Role {
-    /// Work with a tool of this kind.
+    /// Work with a tool of this kind, but for the skills that have a pick of
+    /// their own ([`Role::ToolFor`]).
     Tool(ToolKind),
+    /// This skill's work with a tool of this kind, where the player picked one
+    /// for it alone.
+    ToolFor(ToolKind, SkillId),
     /// The weapon swung in fights.
     Weapon,
     /// The shield of fights.
@@ -77,6 +82,10 @@ impl Role {
     pub fn id(&self, content: &Content) -> String {
         match self {
             Role::Tool(kind) => format!("tool.{}", content.tool_kinds.name(*kind)),
+            Role::ToolFor(kind, skill) => {
+                let kind = content.tool_kinds.name(*kind);
+                format!("tool_for.{kind}.{}", content.skills.get(*skill).id)
+            }
             Role::Weapon => "weapon".to_owned(),
             Role::Shield => "shield".to_owned(),
             Role::Bow => "bow".to_owned(),
@@ -98,6 +107,11 @@ impl Role {
         let (kind, of) = id.split_once('.').unwrap_or((id, ""));
         Some(match kind {
             "tool" => Role::Tool(content.tool_kinds.get(of)?),
+            "tool_for" => {
+                let (kind, skill) = of.split_once('.')?;
+                let skill = content.skills.find(skill)?.0;
+                Role::ToolFor(content.tool_kinds.get(kind)?, skill)
+            }
             "weapon" => Role::Weapon,
             "shield" => Role::Shield,
             "bow" => Role::Bow,
@@ -118,7 +132,8 @@ impl Role {
     }
 }
 
-/// The roles `item` could fill, its main one first.
+/// The roles `item` could fill, its main one first. What the player picked a tool for
+/// alone ([`Role::ToolFor`]) is the world's to know: [`InUse`] adds it.
 #[must_use]
 pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
     let def = content.items.get(item);
@@ -156,9 +171,14 @@ pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
 /// What fills `role` in `world`.
 fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
     let one = |id: Option<InstanceId>| id.map(Holding::Instance).into_iter().collect();
+    let tool = |kind, skill| {
+        let used = gear::best_tool(content, world, &world.bank, (kind, skill));
+        one(used.map(|t| t.0))
+    };
     let bow = || volley::bow(content, world).filter(|_| !world.settings.no_bow);
     match role {
-        Role::Tool(kind) => one(gear::best_tool(content, &world.bank, *kind).map(|t| t.0)),
+        Role::Tool(kind) => tool(*kind, None),
+        Role::ToolFor(kind, skill) => tool(*kind, Some(*skill)),
         Role::Weapon => one(gear::weapon(content, world).map(|t| t.0)),
         Role::Shield => one(gear::shield(content, world).map(|t| t.0)),
         // With no arrow left it stays in the bag.
@@ -198,7 +218,7 @@ pub enum Than {
     Better,
     /// It is as good, and was there first.
     AsGood,
-    /// The slot holds it, better or not: the player may change it.
+    /// The slot holds it, or the player picked it, better or not.
     Chosen,
     /// It is used up first, then this.
     First,
@@ -277,8 +297,51 @@ impl<'a> InUse<'a> {
         };
         let mut known = self.roles.borrow_mut();
         let own = known.entry(thing.item);
-        own.or_insert_with(|| Rc::new(roles(self.content, thing.item)))
+        own.or_insert_with(|| Rc::new(self.with_picks(thing.item)))
             .clone()
+    }
+
+    /// [`roles`] of `item`, with those of the skills that have a pick of their own.
+    fn with_picks(&self, item: ItemId) -> Vec<Role> {
+        let mut all = roles(self.content, item);
+        if let Some(tool) = &self.content.items.get(item).tool {
+            let at = all.iter().position(|role| *role == Role::Tool(tool.kind));
+            if let Some(at) = at {
+                all.splice(at..=at, self.tools(tool.kind));
+            }
+        }
+        all
+    }
+
+    /// The roles of a tool of `kind`: for all work, unless every skill has a pick
+    /// of its own, then for each skill that has.
+    #[must_use]
+    pub fn tools(&self, kind: ToolKind) -> Vec<Role> {
+        let own = self.world.settings.tools.skills(kind);
+        let own: Vec<Role> = own.map(|skill| Role::ToolFor(kind, skill)).collect();
+        let all = Role::Tool(kind);
+        let every = own.is_empty() || !self.works(&all).is_empty();
+        every.then_some(all).into_iter().chain(own).collect()
+    }
+
+    /// The skills whose work `role` is for in this world: [`works`], without
+    /// those that have a tool of their own.
+    #[must_use]
+    pub fn works(&self, role: &Role) -> Vec<SkillId> {
+        let mut all = works(self.content, role);
+        if let Role::Tool(kind) = role {
+            let picks = &self.world.settings.tools;
+            all.retain(|&skill| picks.own(*kind, skill).is_none());
+        }
+        all
+    }
+
+    /// The tool of `kind` that the work of `skill` uses.
+    #[must_use]
+    pub fn tool(&self, kind: ToolKind, skill: SkillId) -> Option<Holding> {
+        let own = self.world.settings.tools.own(kind, skill);
+        let role = own.map_or(Role::Tool(kind), |_| Role::ToolFor(kind, skill));
+        self.filling(&role).first().copied()
     }
 
     /// Whether `what` is in use for anything.
@@ -310,9 +373,17 @@ impl<'a> InUse<'a> {
     /// How `other`, which fills `role`, stands beside `what`.
     fn than(&self, role: &Role, what: Holding, other: Holding) -> Than {
         let worn = |id| self.world.equipped.values().any(|&on| on == id);
+        let item = |what| Thing::of(self.world, what).map(|t| t.item);
+        // The item picked for the role, while it is used and `what` is another.
+        let picked = |kind, skill| {
+            let pick = self.world.settings.tools.item(kind, skill);
+            pick.is_some() && pick == item(other) && pick != item(what)
+        };
         match (role, other) {
             (Role::Arrow | Role::Cure(_), _) => return Than::First,
             (Role::Worn(_), _) => return Than::Chosen,
+            (Role::Tool(kind), _) if picked(*kind, None) => return Than::Chosen,
+            (Role::ToolFor(kind, s), _) if picked(*kind, Some(*s)) => return Than::Chosen,
             (Role::Weapon | Role::Shield, Holding::Instance(id)) if worn(id) => {
                 return Than::Chosen;
             }
@@ -323,11 +394,10 @@ impl<'a> InUse<'a> {
             Holding::Stack(_) => None,
         };
         let same = held(what).zip(held(other)).is_some_and(|(a, b)| {
-            let ranked = matches!(
-                role,
-                Role::Tool(_) | Role::Weapon | Role::Shield | Role::Bed
-            );
-            let rank = |i| rarity::rank(self.content, i);
+            let tool = matches!(role, Role::Tool(_) | Role::ToolFor(..));
+            let ranked = tool || matches!(role, Role::Weapon | Role::Shield | Role::Bed);
+            let rank = if tool { gear::tool_rank } else { rarity::rank };
+            let rank = |i| rank(self.content, i);
             let alike = (a.item, a.ql, a.rarity) == (b.item, b.ql, b.rarity);
             alike || (ranked && rank(a) == rank(b))
         });
@@ -339,13 +409,8 @@ impl<'a> InUse<'a> {
 /// farm's work one some crop is harvested with.
 #[must_use]
 pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
-    let crops = || {
-        let garden = farm::in_garden(content, action);
-        let mut crops = content.crops.iter();
-        crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
-    };
     let own = content.actions.get(action).tool.as_ref();
-    own.is_some_and(|t| t.kind == kind) || (farm::plans(content, action) && crops())
+    own.is_some_and(|t| t.kind == kind) || farm::harvests_with(content, action, kind)
 }
 
 /// The skills whose work `role` is for: for a tool, all whose work takes one, or
@@ -354,7 +419,7 @@ pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
 pub fn works(content: &Content, role: &Role) -> Vec<SkillId> {
     let kind = match role {
         Role::Tool(kind) => *kind,
-        Role::Clothes(_, skill) => return vec![*skill],
+        Role::Clothes(_, skill) | Role::ToolFor(_, skill) => return vec![*skill],
         _ => return Vec::new(),
     };
     let all = content.actions.iter();

@@ -215,6 +215,10 @@ long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
 smithing-metals|cheat_skill_50,cheat_hoard,click_sidebar_smithing__recipe_9|0.2
+smithing-tools|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__recipe_6|0.2
+smithing-tools-new|click_sidebar_smithing__tab_tools|0.2
+smithing-tools-steel|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__type_steel__recipe_4|0.2
+smithing-tools-long|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__type_black__recipe_3|0.2
 smithing-weapons|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_weapons__recipe_6|0.2
 smithing-weapons-new|click_sidebar_smithing__tab_weapons|0.2
 smithing-armour|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_armour__recipe_4|0.2
@@ -329,11 +333,11 @@ quality|cheat_mixed,cheat_skill_50,click_sidebar_carpentry|0.2
 quality-menu|cheat_mixed,cheat_skill_50,click_sidebar_carpentry__button_90|0.2
 quality-only|cheat_mixed,cheat_skill_50,click_sidebar_carpentry__button_90__modal_3|0.2
 quality-cooking|cheat_mixed,cheat_skill_50,click_sidebar_cooking__button_90|0.2
-quality-upgrade|cheat_mixed,cheat_skill_50,click_sidebar_smithing__tab_2__button_90|0.2
+quality-upgrade|cheat_mixed,cheat_skill_50,click_sidebar_smithing__tab_improve__button_90|0.2
 coins|look_over_header_3|0.2
 coins-price|cheat_mixed,click_sidebar_bank__slot_4,look_over_header_2147483651|0.2
 level-smithing|cheat_kit_slice,click_sidebar_smithing__button_0|3
-level-upgrade|cheat_goods,cheat_skill_50,click_sidebar_smithing__tab_2__button_0|3
+level-upgrade|cheat_goods,cheat_skill_50,click_sidebar_smithing__tab_improve__button_0|3
 link-source|click_sidebar_carpentry,look_over_button_1|0.2
 link-many|cheat_long_list,cheat_skill_50,click_sidebar_cooking__type_feast__recipe_0,look_over_button_1|0.2
 tools-knife|click_sidebar_tools__recipe_3|0.2

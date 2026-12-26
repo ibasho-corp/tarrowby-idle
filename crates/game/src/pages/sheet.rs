@@ -12,10 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::gear::GearCmd;
+use rules::gear::tool_rank;
 use rules::ids::{InstanceId, PageId, SkillId};
 use rules::improve;
 use rules::in_use::{InUse, Role};
-use rules::rarity::rank;
 use rules::settings::SettingCmd;
 use rules::units::Ql;
 use rules::{ActionId, Command, Holding, Sim};
@@ -267,7 +267,7 @@ pub fn picked(
     let all = family(sim, skill);
     let ql = |id: &InstanceId| {
         let held = sim.world.bank.instances.get(id);
-        held.map(|i| rank(&sim.content, i))
+        held.map(|i| tool_rank(&sim.content, i))
     };
     let of = |things: BTreeMap<SkillId, InstanceId>| {
         let ids = all.iter().filter_map(|s| things.get(s).copied());
@@ -395,7 +395,9 @@ fn rises_names(sim: &Sim, skill: SkillId, text: &Text<'_>) -> (String, Vec<Strin
 fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
     let mut used = best_held(sim);
     let in_use = InUse::of(sim);
-    let kinds = sim.content.tool_kinds.ids().map(Role::Tool);
+    // Of a kind, the one all work uses comes last.
+    let kinds = sim.content.tool_kinds.ids();
+    let kinds = kinds.flat_map(|kind| in_use.tools(kind).into_iter().rev());
     // What fights comes last: it is told of before a tool of the same skill.
     for role in kinds.chain([Role::Weapon, Role::Shield]) {
         for &there in in_use.filling(&role).iter() {
@@ -404,7 +406,7 @@ fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
             {
                 let def = sim.content.items.get(inst.item);
                 let skill = match role {
-                    Role::Tool(_) => def.tool.as_ref().and_then(|t| t.skill),
+                    Role::Tool(_) | Role::ToolFor(..) => def.tool.as_ref().and_then(|t| t.skill),
                     _ => def.fights_with(),
                 };
                 used.extend(skill.map(|skill| (skill, id)));
@@ -422,7 +424,7 @@ fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
         let raises = tool.into_iter().chain(def.fights_with());
-        let own = (rank(&sim.content, inst), Reverse(id));
+        let own = (tool_rank(&sim.content, inst), Reverse(id));
         for skill in raises.collect::<BTreeSet<_>>() {
             let had = best.entry(skill).or_insert(own);
             *had = (*had).max(own);

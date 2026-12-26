@@ -145,6 +145,8 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
 | `in_use.rs` | `InUse`: whether a thing is in use, for what, and what is used in its place; `Event::TookOver` | 0651 |
 | `gear.rs` | `GearCmd` (`Wear`, `TakeOff`), slots, armour, sets, two hands | 0205 (tools), 0219 (hands), T24 (armour) |
+| `gear/metal.rs` | what a tool's metal gives (`MaterialDef.tool`): `tool_mods`, `more_ql`, `wear_every`, `second`, `helps`, `tool_rank` | 0663 |
+| `gear/pick.rs` | which tool is used: `best_tool`, the player's `ToolPicks` | 0664 |
 | `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
 | `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
@@ -918,8 +920,17 @@ A new item starts below its potential on purpose; upgrading raises it.
 
 ### 9.5 Tools and wear
 
-- The rules use the best owned instance whose `ToolDef.kind` matches (highest QL, then
-  lowest `InstanceId`); `Need::Required` refuses without one, `Need::Helps` runs slower without.
+- `gear::best_tool(content, world, bank, (kind, skill))` says which owned instance whose
+  `ToolDef.kind` matches is used, and nothing else does (a test reads the source for it): the item
+  picked for the work's skill, else the one picked for all work, while one of it is owned; among those
+  left the highest `gear::tool_rank` (QL, and what its rarity and metal count for), then the lowest
+  `InstanceId`. `Need::Required` refuses without one, `Need::Helps` runs slower without.
+- `PlaySettings.tools` keeps the picks (`SettingCmd::Tool`). `in_use::Role::ToolFor(kind, skill)` is the
+  role of a skill with one of its own; `Role::Tool(kind)` is all other work.
+- **A tool's metal** is a source of modifiers of its own: `mods::Gathered::of` takes the tool in hand and
+  adds `gear::tool_mods` after the lasting ones, so `Speed`, `Chance` and `Double` are read where they
+  always are. `Ql` is read by `gear::more_ql` and `Wear` by `gear::metal::wear_every` alone. Its `Double`
+  becomes a `Refund` where there is no second one (`gear::metal::second`).
 - Wear is by time, in one place (`gear::wear`): `Instance.used` counts the steps of use, and each
   `wear_every` of them takes `wear_share` of the quality the thing has, never below `Ql::MIN_MADE`.
   A tool counts its attempt, a weapon its swing, a shield and worn armour the foe's swing, and death

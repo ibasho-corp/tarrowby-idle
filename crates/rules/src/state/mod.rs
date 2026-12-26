@@ -17,6 +17,7 @@ pub use bank::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey};
 use crate::allow::Choices;
 use crate::away::AwayRun;
 use crate::content::Content;
+use crate::gear::ToolPicks;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
@@ -321,6 +322,9 @@ pub struct PlaySettings {
     /// What work that takes any of a kind may use.
     #[serde(default, skip_serializing_if = "Choices::is_empty")]
     pub allow: Choices,
+    /// Which tools are used, where the player picked.
+    #[serde(default, skip_serializing_if = "ToolPicks::is_empty")]
+    pub tools: ToolPicks,
 }
 
 impl PlaySettings {

@@ -325,7 +325,7 @@ fn a_save_with_damaged_and_broken_things_has_them_whole() {
         assert_eq!(held.used, 0);
     }
     let saw = content.tool_kinds.get("saw").unwrap();
-    assert!(rules::gear::best_tool(&content, &sim.world.bank, saw).is_some());
+    assert!(rules::gear::best_tool(&content, &sim.world, &sim.world.bank, (saw, None)).is_some());
     assert!(!sim.world.settings.no_upkeep, "on, as in a new world");
     let run = sim.world.away.as_ref().unwrap();
     assert_eq!(run.report.stopped, None, "a reason there is no more");

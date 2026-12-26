@@ -301,22 +301,25 @@ fn the_guide_points_at_start_though_the_picks_row_is_out_of_sight() {
     let live = h.screen_mut::<Shell>().unwrap();
     let sim = &mut live.session_mut().sim;
     let content = sim.content.clone();
-    let (lump, _) = content.items.find("lump_iron").unwrap();
     let ql = content.tuning.combat.drop_ql;
-    sim.world.grant(&content, lump, 5, ql);
-    let nails = guide::goals().position(|g| g.id == "nails");
-    live.ui_mut().guide.at = nails;
+    // The nails that come before the planks, and what those are sawn from.
+    for (id, n) in [("nails", 4), ("log_birch", 20)] {
+        let (item, _) = content.items.find(id).unwrap();
+        sim.world.grant(&content, item, n, ql);
+    }
+    let planks = guide::goals().position(|g| g.id == "planks");
+    live.ui_mut().guide.at = planks;
     let place = Place {
-        page: "smithing".to_owned(),
-        tab: 1,
-        action: "smith_nails".to_owned(),
+        page: "carpentry".to_owned(),
+        tab: 0,
+        action: "saw_plank_birch".to_owned(),
     };
     go_to(&mut h, &place);
-    h.screen_mut::<Shell>().unwrap().ui_mut().bench.search.query = "hammer".to_owned();
+    h.screen_mut::<Shell>().unwrap().ui_mut().bench.search.query = "cooking".to_owned();
     h.steps(1);
     assert_eq!(bench(&h).selected, None);
     let note = shell(&h).view().guide.clone().unwrap();
-    assert_eq!(note.id, "nails");
+    assert_eq!(note.id, "planks");
     let aim = note.target.unwrap();
     assert_eq!((aim.widget, aim.item), (widget::BUTTON.0, 0));
 }

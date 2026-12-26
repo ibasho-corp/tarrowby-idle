@@ -42,7 +42,7 @@ use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::action::{Input, RawInput, Req, resolve_inputs};
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, CropId, ItemId, SkillId, TagId};
+use crate::ids::{ActionId, CropId, ItemId, SkillId, TagId, ToolKind};
 use crate::projects;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -530,6 +530,15 @@ pub fn plans(content: &Content, action: ActionId) -> bool {
 #[must_use]
 pub fn in_garden(content: &Content, action: ActionId) -> bool {
     work_of(content, true) == Some(action)
+}
+
+/// Whether a crop of the farm's work `action` is harvested with a tool of
+/// `kind`.
+#[must_use]
+pub fn harvests_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
+    let garden = in_garden(content, action);
+    let mut crops = content.crops.iter();
+    plans(content, action) && crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
 }
 
 /// The work of the fields, or of the garden.
